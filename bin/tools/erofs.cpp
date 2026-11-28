@@ -9,8 +9,9 @@
 //     erofs <image> <channel>
 //
 // The image is bin/rootfs/image.py's layout: a header, a node table, a
-// table of the directories' entries, sorted by name in each, their names,
-// then the bytes of the files and links. A node's inode is its place in
+// table of the nodes' digests, a file's the md5 of its bytes, a table of
+// the directories' entries, sorted by name in each, their names, then the
+// bytes of the files and links. A node's inode is its place in
 // the table plus one, a name is found by a binary search, and an entry's
 // position, which a READDIR gives the entries after, is its place among
 // its directory's. erofs reads what is before the bytes into its memory as
@@ -19,7 +20,9 @@
 // process that reads them, through the memfd of it a READ brings, one copy
 // (copy_file_range), and a link's target is read when it is asked for. dev
 // is the image's: the number of a pair erofs makes as it starts, which no
-// other pair in the kernel has.
+// other pair in the kernel has. A file's FSTAT brings its digest after the
+// stat, the file's id (lib/protocol), by which with dev the kernel keeps
+// a program's code.
 //
 // The image lets who asks do what its modes let them: root everything but
 // executing what nobody may, the owner what the owner's bits say, the
@@ -80,6 +83,7 @@ namespace {
     struct Image {
         int fd = -1;
         const Node* nodes = nullptr;
+        const u8* digests = nullptr; // a node's, md5Size bytes at its number
         u32 count = 0;
         const Entry* entries = nullptr;
         u32 entryCount = 0;
@@ -90,6 +94,7 @@ namespace {
 }
 
 constexpr u32 noEntry = 0xffffffff;
+constexpr usize md5Size = 16;
 
 static Image image;
 
@@ -494,9 +499,15 @@ static void fileCall(Endpoint* ep, const Header& h, Body body, int fd) {
             return ok(fd, &pos, sizeof pos);
         }
         case opFstat: {
-            const Stat st = statOf(node);
-            ok(fd, &st, sizeof st);
-            return;
+            struct [[gnu::packed]] {
+                Stat st;
+                u8 digest[md5Size];
+            } reply{statOf(node), {}};
+            if (!S_ISREG(node->mode)) {
+                return ok(fd, &reply.st, sizeof reply.st);
+            }
+            memcpy(reply.digest, image.digests + md5Size * (node - image.nodes), md5Size);
+            return ok(fd, &reply, sizeof reply);
         }
         case opFstatfs: {
             const Statfs st = statfsOf();
@@ -524,7 +535,7 @@ static void closing(Endpoint*) {
 // inside what was read: a node's entries and parent, an entry's name
 // and node; a file's and a link's bytes, inside the image.
 static void openImage(int fd) {
-    u32 header[11];
+    u32 header[12];
     struct stat st;
     if (fstat(fd, &st) != 0 || pread(fd, header, sizeof header, 0) != ssize_t(sizeof header)) {
         fatal("erofs: no image: errno %d", errno);
@@ -533,7 +544,7 @@ static void openImage(int fd) {
     const u32 entries = header[3];
     const u64 tables = header[7];
     const u64 size = header[8];
-    if (memcmp(header, "PZIM", 4) != 0 || header[1] != 2 || count == 0 || size != u64(st.st_size) || tables > size || tables < sizeof header || (header[4] | header[5]) % 4 != 0 || u64(header[4]) + u64(count) * sizeof(Node) > tables || u64(header[5]) + u64(entries) * sizeof(Entry) > tables || header[6] > tables) {
+    if (memcmp(header, "PZIM", 4) != 0 || header[1] != 3 || count == 0 || size != u64(st.st_size) || tables > size || tables < sizeof header || (header[4] | header[5]) % 4 != 0 || u64(header[4]) + u64(count) * sizeof(Node) > tables || u64(header[5]) + u64(entries) * sizeof(Entry) > tables || header[6] > tables || u64(header[11]) + u64(count) * md5Size > tables) {
         fatal("erofs: the image is none of image.py's");
     }
     auto* bytes = static_cast<u8*>(allocate(tables));
@@ -542,6 +553,7 @@ static void openImage(int fd) {
     }
     image.fd = fd;
     image.nodes = reinterpret_cast<const Node*>(bytes + header[4]);
+    image.digests = bytes + header[11];
     image.count = count;
     image.entries = reinterpret_cast<const Entry*>(bytes + header[5]);
     image.entryCount = entries;

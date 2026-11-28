@@ -5206,7 +5206,7 @@ static Mount* mountStarted(int channel, const Stat& point, Name name, u32 perm) 
 // The image's header, of size bytes: where erofs's program is in it, the
 // file of /bin/tools, its offset and size.
 static void serverOf(const u32* header, u32 imageSize, u32& offset, u32& size) {
-    if (memcmp(header, "PZIM", 4) != 0 || header[1] != 2 || header[8] != imageSize || header[9] > imageSize || header[10] == 0 || header[10] > imageSize - header[9]) {
+    if (memcmp(header, "PZIM", 4) != 0 || header[1] != 3 || header[8] != imageSize || header[9] > imageSize || header[10] == 0 || header[10] > imageSize - header[9]) {
         fatal("rootfs: the image is none of image.py's");
     }
     offset = header[9];

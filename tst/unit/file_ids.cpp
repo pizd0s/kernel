@@ -5,10 +5,11 @@
 // funiqid, the id of a file's bytes as they are: one for every open of
 // the file while its bytes are, another once they change, by a write of
 // as many bytes in their place too, and another file's another; of a
-// file of the image's, of /run's, and a memfile's, another each time;
-// ERANGE where the room is short, EBADF of no descriptor. And exec by it:
-// a program rewritten in its place runs as it is now, though the kernel
-// keeps a program's code by its dev and id.
+// file of the image's, the md5 of its bytes, as md5sum says, of /run's,
+// and a memfile's, another each time; ERANGE where the room is short,
+// EBADF of no descriptor. And exec by it: a program rewritten in its
+// place runs as it is now, though the kernel keeps a program's code by
+// its dev and id.
 
 #include <assert.h>
 #include <errno.h>
@@ -77,7 +78,15 @@ int main(int argc, char** argv) {
     const int other = open("/run/other", O_RDWR | O_CREAT | O_TRUNC, 0644);
     assert(other >= 0 && write(other, "two", 3) == 3 && !same(idOf(other), second));
     const int image = open("/bin/true", O_RDONLY);
-    assert(image >= 0 && same(idOf(image), idOf(image)));
+    assert(image >= 0);
+    const Id digest = idOf(image);
+    assert(digest.length == 16 && same(idOf(image), digest));
+    char hex[33], line[128];
+    for (int i = 0; i < 16; ++i) {
+        snprintf(hex + 2 * i, 3, "%02x", digest.bytes[i]);
+    }
+    FILE* sum = popen("md5sum /bin/true", "r");
+    assert(sum && fgets(line, sizeof line, sum) && pclose(sum) == 0 && strncmp(line, hex, 32) == 0);
     static char memory[16];
     const int mem = memfile(memory, sizeof memory, O_RDWR);
     assert(mem >= 0 && !same(idOf(mem), idOf(mem)));

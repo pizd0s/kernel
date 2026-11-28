@@ -22,11 +22,12 @@ erofs. No times, no owners: the same inputs are the same image.
 
 The layout, little-endian, its tables at offsets a multiple of 16:
 
-    header   "PZIM", version u32 2, nodes u32, entries u32,
+    header   "PZIM", version u32 3, nodes u32, entries u32,
              node table u32, entry table u32, names u32, data u32,
-             size u32, server u32, server size u32
+             size u32, server u32, server size u32, digest table u32
     node     mode u32, nlink u32, uid u32, gid u32, size u32, data u32,
              parent u32, entry u32
+    digest   md5 u8[16]
     entry    name u32, length u32, node u32
 
 A node's number is its place in the node table, the root's 0, its inode
@@ -38,8 +39,11 @@ size), a file's at an offset a multiple of 16, all of them from the
 header's data on: the header and the tables are before it. A directory's
 nlink is two and one for each directory in it, every other node's one.
 The header's server is where the bytes of the server's program are, the
-file --server names.
+file --server names. A node's digest, the digest table's at its number,
+is the md5 of a file's bytes, zeros of every other node's: the file's id,
+which erofs's FSTAT brings after the stat (lib/protocol).
 """
+import hashlib
 import os
 import stat
 import struct
@@ -54,8 +58,9 @@ import pkg  # noqa: E402
 DIRS = {"dev", "run"}
 ROOT = {"bin": "pzd/realm/system/bin", "etc": "pzd/realm/system/etc", "usr": "/"}
 NONE = 0xFFFFFFFF
-HEADER = struct.Struct("<4s10I")
+HEADER = struct.Struct("<4s11I")
 NODE = struct.Struct("<8I")
+DIGEST = 16
 ENTRY = struct.Struct("<3I")
 
 
@@ -92,6 +97,7 @@ def layout(dirs, files, symlinks, server):
     names = bytearray()
     entries = []
     nodes = []
+    digests = []
     data = []
     first = {}
 
@@ -112,17 +118,21 @@ def layout(dirs, files, symlinks, server):
             subdirs = sum(1 for kid in children[path].values() if kid in children)
             entry = NONE if path == "" else first[parent] + sorted(children[parent], key=lambda n: n.encode()).index(name)
             nodes.append([stat.S_IFDIR | 0o755, 2 + subdirs, 0, 0, len(children[path]), first[path], number[parent] if path else 0, entry])
+            digests.append(bytes(DIGEST))
         elif path in files:
             content, mode = files[path]
             nodes.append([stat.S_IFREG | mode, 1, 0, 0, len(content), 0, number[parent], NONE])
+            digests.append(hashlib.md5(content).digest())
             data.append((len(nodes) - 1, content, 16))
         else:
             target = symlinks[path].encode()
             nodes.append([stat.S_IFLNK | 0o777, 1, 0, 0, len(target), 0, number[parent], NONE])
+            digests.append(bytes(DIGEST))
             data.append((len(nodes) - 1, target, 1))
 
     node_table = align(HEADER.size)
-    entry_table = align(node_table + NODE.size * len(nodes))
+    digest_table = align(node_table + NODE.size * len(nodes))
+    entry_table = align(digest_table + DIGEST * len(nodes))
     names_at = align(entry_table + ENTRY.size * len(entries))
     data_at = align(names_at + len(names))
     blob = bytearray()
@@ -138,6 +148,8 @@ def layout(dirs, files, symlinks, server):
     for node in nodes:
         out += NODE.pack(*node)
 
+    out += bytes(digest_table - len(out))
+    out += b"".join(digests)
     out += bytes(entry_table - len(out))
 
     for entry in entries:
@@ -148,8 +160,8 @@ def layout(dirs, files, symlinks, server):
     out += bytes(data_at - len(out))
     out += blob
     program = nodes[number[server]]
-    HEADER.pack_into(out, 0, b"PZIM", 2, len(nodes), len(entries), node_table, entry_table, names_at, data_at, len(out), program[5],
-                     program[4])
+    HEADER.pack_into(out, 0, b"PZIM", 3, len(nodes), len(entries), node_table, entry_table, names_at, data_at, len(out), program[5],
+                     program[4], digest_table)
 
     return bytes(out)
 
