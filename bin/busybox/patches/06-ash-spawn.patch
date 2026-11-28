@@ -1,0 +1,97 @@
+ash runs a command of a file in the foreground by posix_spawn, which the
+system's libc makes over vfork (lib/libc/spawn.c), and no longer by fork:
+vm's kernel has no copy on write, and its fork copies all of the shell's
+memory into a new instance for a child that throws both away at its
+exec. The child of fork did nothing else such a command needs; job
+control and whatever spawn cannot start stay fork's.
+
+--- a/shell/ash.c
++++ b/shell/ash.c
+@@ -188,6 +188,7 @@
+ #include <fnmatch.h>
+ #include <sys/times.h>
+ #include <sys/utsname.h> /* for setting $HOSTNAME */
++#include <spawn.h>
+ #include "busybox.h" /* for applet_names */
+ #if ENABLE_FEATURE_SH_EMBEDDED_SCRIPTS
+ # include "embedded_scripts.h"
+@@ -10314,6 +10315,68 @@
+ 	 * as POSIX mandates */
+ 	return back_exitstatus;
+ }
++/*
++ * A command of a file run in the foreground and waited for starts by
++ * posix_spawn, which vm's libc makes over vfork: fork would copy all of
++ * the shell's memory, which vm's kernel has no copy on write of, for a
++ * child that throws it away at its exec. That child does nothing else
++ * the command needs: its redirections and variables are the shell's
++ * already, the descriptors the shell keeps close on exec, and exec puts
++ * caught signals back to their defaults. The signals forkchild's
++ * setsignal puts back from what the root shell ignores for itself, the
++ * spawn's attributes put back. Job control, which hands the terminal to
++ * the child's process group, and what spawn cannot start, a script exec
++ * does not run, or an error to report, stay fork's: 0 then.
++ */
++static pid_t
++spawncommand(struct job *jp, union node *n, char **argv, const char *path, int idx)
++{
++	static const int reset[] = { SIGINT, SIGQUIT, SIGTERM };
++	posix_spawnattr_t attr;
++	sigset_t set;
++	char *name;
++	char **envp;
++	pid_t pid;
++	unsigned i;
++	int err;
++
++#if JOBS
++	if (jp->jobctl)
++		return 0;
++#endif
++	name = argv[0];
++	if (!strchr(name, '/')) {
++		/* where find_command found it, where shellexec starts */
++		if (idx < 0)
++			return 0;
++		for (;;) {
++			int len = padvance(&path, argv[0]);
++			if (len < 0)
++				return 0;
++			if (--idx < 0 && pathopt == NULL) {
++				name = stackblock();
++				grabstackblock(len);
++				break;
++			}
++		}
++	}
++	envp = listvars(VEXPORT, VUNSET, /*strlist:*/ NULL, /*end:*/ NULL);
++	sigemptyset(&set);
++	for (i = 0; i < ARRAY_SIZE(reset); i++) {
++		if (sigmode[reset[i] - 1] == S_IGN && !trap[reset[i]])
++			sigaddset(&set, reset[i]);
++	}
++	posix_spawnattr_init(&attr);
++	posix_spawnattr_setsigdefault(&attr, &set);
++	posix_spawnattr_setflags(&attr, POSIX_SPAWN_SETSIGDEF);
++	err = posix_spawn(&pid, name, NULL, &attr, argv, envp);
++	posix_spawnattr_destroy(&attr);
++	if (err)
++		return 0;
++	forkparent(jp, n, FORK_FG, pid);
++	return pid;
++}
++
+ static int
+ evalcommand(union node *cmd, int flags)
+ {
+@@ -10572,7 +10635,9 @@
+ 			INT_OFF;
+ 			get_tty_state();
+ 			jp = makejob(/*cmd,*/ 1);
+-			if (forkshell(jp, cmd, FORK_FG) != 0) {
++			if (spawncommand(jp, cmd, argv, path, cmdentry.u.index) > 0
++			 || forkshell(jp, cmd, FORK_FG) != 0
++			) {
+ 				/* parent */
+ 				break;
+ 			}
