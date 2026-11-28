@@ -1036,13 +1036,13 @@ dash = package(
     color="cyan",
 )
 
-# bash, the GNU shell (bin/bash), with its official patches, its line
-# editor its readline on libtinfo, bash.wasm packed.
+# bash, the GNU shell (bin/bash), with its official patches and ours, its
+# line editor its readline on libtinfo, bash.wasm packed.
 bash = package(
     "bin/bash",
     ["--file", "bin/bash", "$(B)/bin/bash/bash"],
-    inputs=[*LIBC_HEADERS, "$(S)/bin/bash/make.py", "$(S)/bin/bash/bash-config.h", "$(S)/bin/bash/buildconf.h", "$(S)/dev/wasm.py",
-            "$(S)/dev/exe.py"],
+    inputs=[*LIBC_HEADERS, "$(S)/bin/bash/make.py", "$(S)/bin/bash/bash-config.h", "$(S)/bin/bash/buildconf.h",
+            *build.glob("$(S)/bin/bash/patches/*.patch"), "$(S)/dev/wasm.py", "$(S)/dev/exe.py"],
     outputs=["$(B)/bin/bash/bash.wasm", "$(B)/bin/bash/bash"],
     deps=[bash_tarball, *bash_patches, libc, libtinfo],
     recipe=[

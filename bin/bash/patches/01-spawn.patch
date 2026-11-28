@@ -1,0 +1,350 @@
+bash starts a command of a file that runs in the foreground by
+posix_spawn, which the system's libc makes over vfork (lib/libc/spawn.c),
+and no longer by fork: vm's kernel has no copy on write, and its fork
+copies all of the shell's memory into a new instance for a child that
+throws both away at its exec. The child of make_child did nothing else
+such a command needs without job control: it closed the descriptors the
+shell marks, piped, and had the shell's signal mask and the signals
+restore_original_signals gave it, which the spawn's file actions and
+attributes have now. Redirections of words that expand to themselves the
+shell makes for it, as it does for a builtin, and undoes. Job control, an
+interactive shell's signals, and what spawn cannot start, a script exec
+does not run or an error to report, stay fork's.
+
+--- a/execute_cmd.c
++++ b/execute_cmd.c
+@@ -5735,6 +5735,136 @@
+     }
+ }
+ 
++#if defined (JOB_CONTROL)
++/* Whether the shell can make REDIRECTS for a command it spawns as it does
++   for a builtin's, which a child of make_child would make for itself:
++   when their words expand to themselves, of no parameter, command or
++   process substitution, so that it is the same whose they are, and when
++   none is a here document or string, or assigns a variable. */
++static int
++literal_redirects (REDIRECT *redirects)
++{
++  REDIRECT *r;
++
++  for (r = redirects; r; r = r->next)
++    {
++      if (r->rflags & REDIR_VARASSIGN)
++	return 0;
++      switch (r->instruction)
++	{
++	case r_reading_until:
++	case r_deblank_reading_until:
++	case r_reading_string:
++	  return 0;
++	case r_duplicating_input:
++	case r_duplicating_output:
++	case r_close_this:
++	case r_move_input:
++	case r_move_output:
++	  break;
++	default:
++	  if (r->redirectee.filename == 0 || strpbrk (r->redirectee.filename->word, "$`(") != 0)
++	    return 0;
++	  break;
++	}
++    }
++  return 1;
++}
++
++/* A command of a file that runs in the foreground starts by posix_spawn,
++   which the system's libc makes over vfork, and not by make_child: fork
++   copies all of the shell's memory, of which vm's kernel has no copy on
++   write, for a child that throws it away at its exec. Without job
++   control, which hands the terminal to the child's process group, that
++   child does nothing else for the command than the spawn does: it closes
++   FDS_TO_CLOSE and pipes as do_piping does, by the spawn's file actions,
++   and has the shell's signal mask and the signals restore_original_signals
++   gives it (jobs.c:spawn_child, trap.c:spawn_signal_defaults). Its
++   redirections the shell makes, as for a builtin, and undoes after, when
++   it does not pipe and they are literal_redirects; when the spawn fails
++   they are the shell's still, in *UNDO for make_child's child to keep and
++   the parent to undo. The pid, 0 for make_child to fork, or -1 when the
++   redirections fail, as that child would exit then. An interactive shell
++   forks still, its signals its own. */
++static pid_t
++spawn_command (char *command, WORD_LIST *words, REDIRECT *redirects,
++	       int pipe_in, int pipe_out, struct fd_bitmap *fds_to_close,
++	       char *command_line, REDIRECT **undo)
++{
++  posix_spawn_file_actions_t actions;
++  sigset_t defaults;
++  char **args;
++  pid_t pid;
++  int i, closes, err;
++
++  if (job_control || interactive_shell)
++    return 0;
++
++  closes = 0;
++  for (i = 0; fds_to_close && i < fds_to_close->size; i++)
++    closes += fds_to_close->bitmap[i] != 0;
++
++  if (redirects && (pipe_in != NO_PIPE || pipe_out != NO_PIPE || closes || literal_redirects (redirects) == 0))
++    return 0;
++  if (spawn_signal_defaults (&defaults) < 0)
++    return 0;
++
++  posix_spawn_file_actions_init (&actions);
++  err = 0;
++  for (i = 0; closes && err == 0 && i < fds_to_close->size; i++)
++    if (fds_to_close->bitmap[i])
++      err = posix_spawn_file_actions_addclose (&actions, i);
++  if (err == 0 && pipe_in != NO_PIPE)
++    {
++      err = posix_spawn_file_actions_adddup2 (&actions, pipe_in, 0);
++      if (err == 0 && pipe_in > 0)
++	err = posix_spawn_file_actions_addclose (&actions, pipe_in);
++    }
++  if (err == 0 && pipe_out != NO_PIPE)
++    {
++      if (pipe_out != REDIRECT_BOTH)
++	{
++	  err = posix_spawn_file_actions_adddup2 (&actions, pipe_out, 1);
++	  if (err == 0 && (pipe_out == 0 || pipe_out > 1))
++	    err = posix_spawn_file_actions_addclose (&actions, pipe_out);
++	}
++      else
++	err = posix_spawn_file_actions_adddup2 (&actions, 1, 2);
++    }
++  if (err)
++    {
++      posix_spawn_file_actions_destroy (&actions);
++      return 0;
++    }
++
++  if (redirects)
++    {
++      if (do_redirections (redirects, RX_ACTIVE|RX_UNDOABLE) != 0)
++	{
++	  undo_partial_redirects ();
++	  dispose_exec_redirects ();
++	  posix_spawn_file_actions_destroy (&actions);
++	  return -1;
++	}
++      *undo = redirection_undo_list;
++      redirection_undo_list = (REDIRECT *)NULL;
++      dispose_exec_redirects ();
++    }
++
++  args = strvec_from_word_list (words, 0, 0, (int *)NULL);
++  pid = spawn_child (command_line, command, args, export_env, &actions, &defaults);
++  free (args);
++  posix_spawn_file_actions_destroy (&actions);
++
++  if (pid > 0 && *undo)
++    {
++      cleanup_redirects (*undo);
++      *undo = (REDIRECT *)NULL;
++    }
++  return (pid > 0 ? pid : 0);
++}
++#endif
++
+ /* Execute a simple command that is hopefully defined in a disk file
+    somewhere.
+ 
+@@ -5777,6 +5907,7 @@
+   pid_t pid;
+   SHELL_VAR *hookf;
+   WORD_LIST *wl;
++  REDIRECT *undo;
+ 
+   stdpath = (cmdflags & CMD_STDPATH);	/* use command -p path */
+   nofork = (cmdflags & CMD_NO_FORK);	/* Don't fork, just exec, if no pipes */
+@@ -5826,12 +5957,29 @@
+      of COMMAND, since we want the error messages to be redirected. */
+   /* If we can get away without forking and there are no pipes to deal with,
+      don't bother to fork, just directly exec the command. */
++  undo = (REDIRECT *)NULL;
+   if (nofork && pipe_in == NO_PIPE && pipe_out == NO_PIPE)
+     pid = 0;
+   else
+     {
+       fork_flags = async ? FORK_ASYNC : 0;
+-      pid = make_child (p = savestring (command_line), fork_flags);
++      p = savestring (command_line);
++#if defined (JOB_CONTROL)
++      pid = (command && async == 0) ? spawn_command (command, words, redirects, pipe_in, pipe_out, fds_to_close, p, &undo) : 0;
++      if (pid < 0)
++	{
++	  free (p);
++	  result = last_command_exit_value = EXECUTION_FAILURE;
++	  goto parent_return;
++	}
++      if (pid > 0)
++	goto parent_return;
++#endif
++      pid = make_child (p, fork_flags);
++      if (undo && pid == 0)
++	redirects = (REDIRECT *)NULL;	/* the shell made them, the child has them */
++      else if (undo)
++	cleanup_redirects (undo);
+     }
+ 
+   if (pid == 0)
+--- a/jobs.c
++++ b/jobs.c
+@@ -2501,6 +2501,73 @@
+   return (pid);
+ }
+ 
++/* The shell's signal mask, which its children have (sig.c). */
++extern sigset_t top_level_mask;
++
++/* A child that posix_spawn starts of PATH (execute_cmd.c:spawn_command),
++   in the place of one make_child forks without job control: the spawn
++   has what make_child's child would do for a command that runs, the
++   shell's signal mask and the defaults DEFAULTS has, and the shell has it
++   in the pipeline and the job table as make_child's parent would. COMMAND
++   is the job table's then. -1, and no child, when the spawn fails, which
++   leaves it to the caller to fork. */
++pid_t
++spawn_child (char *command, char *path, char **argv, char **envp,
++	     posix_spawn_file_actions_t *actions, sigset_t *defaults)
++{
++  posix_spawnattr_t attr;
++  sigset_t set, oset;
++  pid_t pid;
++  int err;
++
++  sigemptyset (&set);
++  sigaddset (&set, SIGCHLD);
++  sigaddset (&set, SIGINT);
++  sigaddset (&set, SIGTERM);
++
++  sigemptyset (&oset);
++  sigprocmask (SIG_BLOCK, &set, &oset);
++
++  making_children ();
++
++  if (default_buffered_input != -1)
++    sync_buffered_stream (default_buffered_input);
++
++  posix_spawnattr_init (&attr);
++  posix_spawnattr_setsigmask (&attr, &top_level_mask);
++  posix_spawnattr_setsigdefault (&attr, defaults);
++  posix_spawnattr_setflags (&attr, POSIX_SPAWN_SETSIGMASK|POSIX_SPAWN_SETSIGDEF);
++  err = posix_spawn (&pid, path, actions, &attr, argv, envp);
++  posix_spawnattr_destroy (&attr);
++
++  if (err)
++    {
++      sigprocmask (SIG_SETMASK, &oset, (sigset_t *)NULL);
++      return (-1);
++    }
++
++  if (pipeline_pgrp == 0)
++    pipeline_pgrp = shell_pgrp;
++
++  add_process (command, pid);
++
++#if defined (RECYCLES_PIDS)
++  if (last_asynchronous_pid == pid)
++    last_asynchronous_pid = 1;
++#endif
++
++  delete_old_job (pid);
++  bgp_delete (pid);
++  last_made_pid = pid;
++
++  js.c_totforked++;
++  js.c_living++;
++
++  sigprocmask (SIG_SETMASK, &oset, (sigset_t *)NULL);
++
++  return (pid);
++}
++
+ /* These two functions are called only in child processes. */
+ void
+ ignore_tty_job_signals (void)
+--- a/jobs.h
++++ b/jobs.h
+@@ -28,6 +28,8 @@
+ 
+ #include "posixwait.h"
+ 
++#include <spawn.h>
++
+ /* Defines controlling the fashion in which jobs are listed. */
+ #define JLIST_STANDARD       0
+ #define JLIST_LONG	     1
+@@ -295,6 +297,7 @@
+ extern void list_running_jobs (int);
+ 
+ extern pid_t make_child (char *, int);
++extern pid_t spawn_child (char *, char *, char **, char **, posix_spawn_file_actions_t *, sigset_t *);
+ 
+ extern int get_tty_state (void);
+ extern int set_tty_state (void);
+--- a/trap.c
++++ b/trap.c
+@@ -1491,6 +1491,51 @@
+   reset_or_restore_signal_handlers (restore_signal);
+ }
+ 
++/* The signals a command posix_spawn starts in the place of a child of
++   make_child has to have back at their defaults (execute_cmd.c:
++   spawn_command): those the shell ignores that such a child, without job
++   control, would not after default_tty_job_signals and
++   restore_original_signals, which decide here as they would there. The
++   rest the command inherits as it would of that child, and exec puts
++   what is caught back to its default. -1 when the child would ignore one
++   the shell catches, which exec cannot keep ignored. */
++int
++spawn_signal_defaults (sigset_t *set)
++{
++  struct sigaction now;
++  SigHandler *child;
++  int sig;
++
++  sigemptyset (set);
++  for (sig = 1; sig < NSIG; sig++)
++    {
++      if (sigmodes[sig] & SIG_TRAPPED && trap_list[sig] == (char *)IGNORE_SIG)
++	child = SIG_IGN;
++      else if (sigmodes[sig] & (SIG_TRAPPED|SIG_SPECIAL))
++	{
++	  child = original_signals[sig];
++	  if (child == IMPOSSIBLE_TRAP_HANDLER)
++	    return -1;
++	  if ((sigmodes[sig] & SIG_ASYNCSIG) && (sigmodes[sig] & SIG_TRAPPED) && child == SIG_IGN)
++	    child = SIG_DFL;
++	}
++#if defined (JOB_CONTROL)
++      else if (sig == SIGTSTP || sig == SIGTTIN || sig == SIGTTOU)
++	child = (sigmodes[sig] & SIG_HARD_IGNORE) ? SIG_IGN : SIG_DFL;
++#endif
++      else
++	continue;
++
++      if (sigaction (sig, (struct sigaction *)NULL, &now) < 0)
++	return -1;
++      if (child == SIG_IGN && now.sa_handler != SIG_IGN)
++	return -1;
++      if (child != SIG_IGN && now.sa_handler == SIG_IGN)
++	sigaddset (set, sig);
++    }
++  return 0;
++}
++
+ /* Change the flags associated with signal SIG without changing the trap
+    string. The string is TRAP_LIST[SIG] if we need it. */
+ static void
+--- a/trap.h
++++ b/trap.h
+@@ -100,6 +100,7 @@
+ extern void free_trap_strings (void);
+ extern void reset_signal_handlers (void);
+ extern void restore_original_signals (void);
++extern int spawn_signal_defaults (sigset_t *);
+ extern void restore_traps (void);
+ 
+ extern void get_original_signal (int);

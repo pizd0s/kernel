@@ -7,19 +7,20 @@ libtinfo.
             <bash.wasm> <patch>...
 
 The patches, bash53-001 and on, apply in their order, as patch -p0 has
-them. What bash's configure would make is made here: config.h and
-buildconf.h are ours (bash-config.h, buildconf.h), pathnames.h and
-pipesize.h of its values, the pipe's size the kernel's. The sources its
-build makes its own generators make: mkversion.sh, a script of the host's
-shell, and mkbuiltins, mksyntax and mksignames, programs the host's C
-compiler makes and runs, by native tools, a JSON object of its cc,
-cppflags and ldflags, as bash's Makefiles make them when they
-cross-compile: the names of the signals the shell takes of lib/c's
-signal.h as it starts (support/signames.c). y.tab.c is the release's, as
-the patches leave parse.y. clang compiles the shell, its builtins and its
-libraries, glob, sh and readline, which has the history and tilde's, for
-wasm32 against lib/c's headers and libtinfo's, and wasm-ld links them with
-libtinfo.a and libc.a.
+them, and then those of patches/, ours, as patch -p1 has them. What bash's
+configure would make is made here: config.h and buildconf.h are ours
+(bash-config.h, buildconf.h), pathnames.h and pipesize.h of its values,
+the pipe's size the kernel's. The sources its build makes its own
+generators make: mkversion.sh, a script of the host's shell, and
+mkbuiltins, mksyntax and mksignames, programs the host's C compiler makes
+and runs, by native tools, a JSON object of its cc, cppflags and ldflags,
+as bash's Makefiles make them when they cross-compile: the names of the
+signals the shell takes of lib/c's signal.h as it starts
+(support/signames.c). y.tab.c is the release's, as the patches leave
+parse.y. clang compiles the shell, its builtins and its libraries, glob,
+sh and readline, which has the history and tilde's, for wasm32 against
+lib/c's headers and libtinfo's, and wasm-ld links them with libtinfo.a and
+libc.a.
 """
 import json
 import os
@@ -108,6 +109,9 @@ def main():
 
     for patch in patches:
         subprocess.run(["patch", "-p0", "--batch", "--forward", "-s", "-d", str(tree), "-i", str(Path(patch).resolve())], check=True)
+
+    for change in sorted((HERE / "patches").glob("*.patch")):
+        subprocess.run(["patch", "-p1", "--batch", "--forward", "-s", "-d", str(tree), "-i", str(change)], check=True)
 
     with tarfile.open(tinfo_include) as archive:
         archive.extractall(work / "tinfo", filter="data")
