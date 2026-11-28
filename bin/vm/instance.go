@@ -193,10 +193,10 @@ func current() *Instance {
 }
 
 func instantiate(pool *Pool, name string, obj *CodeObject, imports Imports, stack uint64) *Instance {
-	return throw2(newInstance(pool, nil, link(name, obj, imports), stack))
+	return throw2(newInstance(pool, nil, link(name, obj, imports), stack, false))
 }
 
-func newInstance(pool *Pool, by *Process, c *Code, stack uint64) (*Instance, error) {
+func newInstance(pool *Pool, by *Process, c *Code, stack uint64, fresh bool) (*Instance, error) {
 	meta := c.obj.meta
 	below, distance := profileBytes(meta), distanceOf(meta.instanceSize)
 	pages := uint64(0)
@@ -226,7 +226,18 @@ func newInstance(pool *Pool, by *Process, c *Code, stack uint64) (*Instance, err
 	i.region = pool.mem[x.at : x.at+used : x.at+used]
 	i.block = i.region[below:size:size]
 
-	clear(i.region)
+	if memory := meta.memory; fresh && memory != nil && memory.shadow == 0 {
+		base, at := below+distance, uint64(0)
+
+		for _, r := range memory.data {
+			clear(i.region[at : base+uint64(r[0])])
+			at = base + uint64(r[1])
+		}
+
+		clear(i.region[at:])
+	} else {
+		clear(i.region)
+	}
 	i.holds.Store(1)
 
 	initialized := false
@@ -271,7 +282,7 @@ func newInstance(pool *Pool, by *Process, c *Code, stack uint64) (*Instance, err
 }
 
 func (i *Instance) clone(by *Process, stack uint64, from, to uint64) (*Instance, error) {
-	c, err := newInstance(i.pool, by, i.code, stack)
+	c, err := newInstance(i.pool, by, i.code, stack, false)
 
 	if err != nil {
 		return nil, err

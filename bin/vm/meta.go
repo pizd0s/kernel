@@ -20,6 +20,8 @@ type MemoryMeta struct {
 	sites   []ProfileSite
 
 	shadow uint32
+
+	data [][2]uint32
 }
 
 type ProfileSite struct {
@@ -177,7 +179,7 @@ func decodeNote(data []byte) *Meta {
 
 	flags := r.u()
 
-	if flags&7 != 0 && m.memory == nil {
+	if flags&39 != 0 && m.memory == nil {
 		throwFmt("memory metadata without a memory")
 	}
 
@@ -238,6 +240,23 @@ func decodeNote(data []byte) *Meta {
 
 	if flags&16 != 0 {
 		m.functions, m.functionCount = r.u32(), r.u32()
+	}
+
+	if flags&32 != 0 {
+		m.memory.data = make([][2]uint32, r.count())
+		end := uint64(0)
+
+		for k := range m.memory.data {
+			start := r.u()
+			n := r.u()
+
+			if start < end || n == 0 || start+n > m.memory.min*pageSize {
+				throwFmt("invalid places of data")
+			}
+
+			end = start + n
+			m.memory.data[k] = [2]uint32{uint32(start), uint32(end)}
+		}
 	}
 
 	m.symbols = make([]string, r.count())

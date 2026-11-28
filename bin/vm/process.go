@@ -459,7 +459,7 @@ func (p *Process) runImage(img *ExecImage, i *Instance, enter func()) (next *Exe
 	if i == nil {
 		var err error
 
-		if i, err = newInstance(p.k.pool, p, img.code, runStack); err != nil {
+		if i, err = newInstance(p.k.pool, p, img.code, runStack, true); err != nil {
 			p.starved = true
 
 			throw(err)

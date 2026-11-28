@@ -3735,6 +3735,10 @@ namespace {
         // shadow is the instance slot of the shadow map's base: an asan
         // object, which has no tail.
         u32 shadow{};
+        // data are the places of the memory the init writes whole before
+        // the code runs, the active data segments', in order and apart:
+        // each one's start and end.
+        Slice<u32> data{};
     };
 
     struct ValueRange {
@@ -19608,6 +19612,43 @@ static void objCodeCallGo(ObjCode* oc, String sym) {
 
 // description is what the symbols do not tell a loader: the instance, its
 // memory, tables and globals, the imports and exports of those.
+// dataPlaces are the places the active data segments of a fixed place in
+// the memory's minimum bytes write, in order, those that meet as one: start
+// and end of each.
+static Slice<u32> objCodeDataPlaces(Module* m, u64 minimum) {
+    Slice<u32> out{};
+    for (Int i = 0; i < length(m->datas); ++i) {
+        const Data& d = m->datas[i];
+        const auto at = d.mode == segmentActive && d.memory == 0 ? constOffset(d.offset) : Tuple2<i64, bool>{0, false};
+        const u64 start = u64(u32(at.v0));
+        const u64 end = start + u64(length(d.bytes));
+        if (!at.v1 || end == start || end > minimum) {
+            continue;
+        }
+        Int k = length(out);
+        out = appendValues(appendValues(out, u32(start)), u32(end));
+        for (; k > 0 && out[k - 2] > out[k]; k -= 2) {
+            const u32 s = out[k - 2];
+            const u32 e = out[k - 1];
+            out[k - 2] = out[k];
+            out[k - 1] = out[k + 1];
+            out[k] = s;
+            out[k + 1] = e;
+        }
+    }
+    Int kept = 0;
+    for (Int k = 0; k < length(out); k += 2) {
+        if (kept > 0 && out[k] <= out[kept - 1]) {
+            out[kept - 1] = maximum(out[kept - 1], out[k + 1]);
+            continue;
+        }
+        out[kept] = out[k];
+        out[kept + 1] = out[k + 1];
+        kept += 2;
+    }
+    return subslice(out, 0, kept);
+}
+
 static Meta* objCodeDescription(ObjCode* oc) {
     Module* m = oc->m;
     Layout* lay = oc->lay;
@@ -19631,6 +19672,7 @@ static Meta* objCodeDescription(ObjCode* oc) {
         if (m->asan) {
             meta->memory->shadow = convert<u32>(lay->shadow);
         }
+        meta->memory->data = objCodeDataPlaces(m, l.min * u64(pageBytes));
     }
     auto tables = m->tables;
     for (Int i = 0; i < length(tables); ++i) {
@@ -24643,13 +24685,14 @@ static Slice<u8> encodeNote(Meta* m) {
     }
     // What follows is optional, by its flags: the accessible tail and its
     // slot, the tail's profile counters, the shadow map's slot, the
-    // source lines, function descriptors.
+    // source lines, function descriptors, the places the init writes.
     const bool tail = !isNil(m->memory) && m->memory->tail != 0;
     const bool profile = tail && m->memory->profile != 0;
     const bool asan = !isNil(m->memory) && m->memory->shadow != 0;
     const bool lines = length(m->lines) != 0;
     const bool functions = m->functionCount != 0;
-    metaWriterU(w, (tail ? 1 : 0) | (profile ? 2 : 0) | (asan ? 4 : 0) | (lines ? 8 : 0) | (functions ? 16 : 0));
+    const bool data = !isNil(m->memory) && length(m->memory->data) != 0;
+    metaWriterU(w, (tail ? 1 : 0) | (profile ? 2 : 0) | (asan ? 4 : 0) | (lines ? 8 : 0) | (functions ? 16 : 0) | (data ? 32 : 0));
     if (tail) {
         metaWriterU(w, m->memory->tail);
         metaWriterU(w, convert<u64>(m->memory->tailEnd));
@@ -24685,6 +24728,13 @@ static Slice<u8> encodeNote(Meta* m) {
     if (functions) {
         metaWriterU(w, m->functions);
         metaWriterU(w, m->functionCount);
+    }
+    if (data) {
+        metaWriterU(w, convert<u64>(length(m->memory->data) / 2));
+        for (Int k = 0; k < length(m->memory->data); k += 2) {
+            metaWriterU(w, m->memory->data[k]);
+            metaWriterU(w, m->memory->data[k + 1] - m->memory->data[k]);
+        }
     }
     metaWriterU(w, convert<u64>(length(m->symbols)));
     for (Int i = 0; i < length(m->symbols); ++i) {

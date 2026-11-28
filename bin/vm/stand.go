@@ -211,7 +211,7 @@ func standCommand(args []string) int {
 			m.i.release()
 		}
 
-		i := throw2(newInstance(pool, nil, code, runStack))
+		i := throw2(newInstance(pool, nil, code, runStack, false))
 
 		i.start()
 
