@@ -1,11 +1,12 @@
 package main
 
 import (
+	"encoding/binary"
 	"sync"
 	"sync/atomic"
 )
 
-var memfdInodes atomic.Uint64
+var memfdInodes, memfdIds atomic.Uint64
 
 type MemfdFile struct {
 	ObjectIdent
@@ -269,6 +270,8 @@ func (f *MemfdFile) copyFrom(p *Process, in *Description, from, to int64, n int)
 func (f *MemfdFile) call(p *Process, d *Description, r Request, group uint32, waits bool) (bool, error) {
 	switch r := r.(type) {
 	case *FileStat:
+		r.id = binary.LittleEndian.AppendUint64(binary.LittleEndian.AppendUint64(nil, f.ino), memfdIds.Add(1))
+
 		return false, f.stat(p, r.st)
 	case *FileRead:
 		var err error

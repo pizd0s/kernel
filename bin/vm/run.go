@@ -1,6 +1,7 @@
 package main
 
 import (
+	"crypto/sha256"
 	"os"
 	"slices"
 	"strings"
@@ -125,7 +126,7 @@ func runKernel(k *Kernel, path string, argv []string, asan, network bool, data [
 		p.modes = EXEC_ASAN
 	}
 
-	code, err := k.codeOf(p, data, path, obj)
+	code, err := k.codeOf(p, sha256.Sum256(data), data, path, obj)
 
 	throw(err)
 

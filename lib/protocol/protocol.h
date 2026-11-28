@@ -208,7 +208,15 @@
 //                                         dirent64 hold, (19 + length + 1
 //                                         + 7) & ~7 each; the position moves
 //                                         to the last one's
-//     FSTAT                               OK stat
+//     FSTAT                               OK stat, then the file's id
+//                                         where its file system has one:
+//                                         what names its bytes as they
+//                                         are, the same while they are,
+//                                         another once they change, at
+//                                         most uniqidMax bytes. With none
+//                                         the kernel's is the stat's ino,
+//                                         size, mtime and ctime (funiqid,
+//                                         unistd.h)
 //     FCHMOD    arg mode
 //     FCHOWN                uid u32 gid u32
 //     FUTIMES   arg when    atime u64 mtime u64
@@ -608,6 +616,8 @@ enum : uint32_t {
 // of them, and before it a READ's or WRITE's memfd, a ctl's descriptors
 // or a send's rights.
 constexpr size_t maxFds = 32;
+// The most bytes of the id of a file FSTAT's answer brings after its stat.
+constexpr size_t uniqidMax = 64;
 constexpr uint32_t noId = 0xffffffff; // a uid or gid CHOWN keeps
 constexpr uint32_t fsNocache = 1;     // ROOT's flags: the file system changes by itself
 // SETCTTY's how.

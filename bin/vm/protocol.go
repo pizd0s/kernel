@@ -30,6 +30,7 @@ const (
 	remoteHeader          = 24
 	remoteStat            = 64
 	remoteStatfs          = 52
+	uniqidMax             = 64
 	whenAtimeNow          = 2
 	whenMtimeNow          = 4
 	whenAtimeKept         = 8

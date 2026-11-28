@@ -224,6 +224,10 @@ func libcFdid(fd, at uint32) uint32 {
 	return proc().libcFdid(fd, at)
 }
 
+func libcFuniqid(fd, buf, n uint32) uint32 {
+	return proc().libcFuniqid(fd, buf, n)
+}
+
 func libcFstatfs(fd, at, atSize uint32) uint32 {
 	p := proc()
 

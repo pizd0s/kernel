@@ -34,7 +34,8 @@ type Kernel struct {
 	procs   map[int32]*Process
 	lastPid int32
 
-	codes map[CodeKey]*CodeEntry
+	codes   map[CodeKey]*CodeEntry
+	uniques map[UniqueKey][sha256.Size]byte
 
 	fifos      map[FileKey]*Pipe
 	semaphores map[string]*Semaphore
@@ -50,7 +51,7 @@ type Kernel struct {
 }
 
 func newKernel(user Cred, memory uint64) *Kernel {
-	k := &Kernel{procs: map[int32]*Process{}, codes: map[CodeKey]*CodeEntry{}, fifos: map[FileKey]*Pipe{},
+	k := &Kernel{procs: map[int32]*Process{}, codes: map[CodeKey]*CodeEntry{}, uniques: map[UniqueKey][sha256.Size]byte{}, fifos: map[FileKey]*Pipe{},
 		semaphores: map[string]*Semaphore{},
 		exit:       make(chan int, 1), root: opened(newNoRoot(), O_RDONLY), user: user, cttys: map[int32]*Description{}, pool: newPool(memory)}
 
@@ -129,8 +130,28 @@ func (k *Kernel) process(pid int32, parent *Process) *Process {
 	return p
 }
 
-func (k *Kernel) code(p *Process, f *Description, name string) (*Code, error) {
-	exe, ok, err := programData(p, f, false)
+func (k *Kernel) code(p *Process, f *Description, name string, st *Stat, id []byte) (*Code, error) {
+	unique := UniqueKey{dev: st.Dev, id: string(id)}
+
+	k.mu.Lock()
+
+	hash, known := k.uniques[unique]
+	e := k.codes[CodeKey{hash: hash, asan: p.modes&EXEC_ASAN != 0}]
+	ready := known && e != nil && e.done && e.err == nil
+
+	k.mu.Unlock()
+
+	if ready {
+		return k.traced(e, name, p.tracedCalls())
+	}
+
+	head := make([]byte, 2)
+
+	if n, _ := p.filePread(f, bytesFile(head), len(head), 0); n == 2 && string(head) == "#!" {
+		return nil, ENOEXEC
+	}
+
+	exe, ok, err := readProgram(st.Size, func(b []byte, off int64) error { return readAt(p, f, b, off) }, false)
 
 	if err != nil {
 		return nil, err
@@ -140,23 +161,16 @@ func (k *Kernel) code(p *Process, f *Description, name string) (*Code, error) {
 		return nil, fmt.Errorf("%s: no executable of PZD1: %w", name, ENOEXEC)
 	}
 
-	return k.codeOf(p, exe, name, nil)
-}
+	hash = sha256.Sum256(exe)
+	code, err := k.codeOf(p, hash, exe, name, nil)
 
-func programData(p *Process, f *Description, module bool) (data []byte, ok bool, err error) {
-	var st Stat
-
-	if err := p.fileStat(f, &st); err == EBADF {
-		return nil, false, EACCES
-	} else if err != nil {
-		return nil, false, err
+	if err == nil {
+		k.mu.Lock()
+		k.uniques[unique] = hash
+		k.mu.Unlock()
 	}
 
-	if f.status()&O_PATH != 0 {
-		return nil, false, EACCES
-	}
-
-	return readProgram(st.Size, func(b []byte, off int64) error { return readAt(p, f, b, off) }, module)
+	return code, err
 }
 
 func readProgram(size int64, readAt func(b []byte, off int64) error, module bool) (data []byte, ok bool, err error) {
@@ -218,8 +232,8 @@ type CodeEntry struct {
 	traced  map[uint32]*Code
 }
 
-func (k *Kernel) codeOf(p *Process, data []byte, name string, obj *CodeObject) (*Code, error) {
-	key := CodeKey{hash: sha256.Sum256(data), asan: p.modes&EXEC_ASAN != 0}
+func (k *Kernel) codeOf(p *Process, hash [sha256.Size]byte, data []byte, name string, obj *CodeObject) (*Code, error) {
+	key := CodeKey{hash: hash, asan: p.modes&EXEC_ASAN != 0}
 
 	k.mu.Lock()
 
@@ -567,6 +581,7 @@ func (k *Kernel) functionTable() map[string]any {
 		"__kernel_fdioctl":                 libc__kernel_fdioctl,
 		"ctl":                              libcCtl,
 		"fdid":                             libcFdid,
+		"funiqid":                          libcFuniqid,
 		"execmode":                         libcExecmode,
 		"fstatfs":                          libcFstatfs,
 		"acct":                             libcAcct,

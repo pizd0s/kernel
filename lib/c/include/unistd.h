@@ -190,6 +190,17 @@ int fchroot(int);
  */
 int fdid(int, unsigned long long*);
 /*
+ * funiqid puts into buf the id of the descriptor's file as its bytes are
+ * now, at most 64 bytes: its file system's (FSTAT, lib/protocol), or the
+ * file's ino, size, mtime and ctime where it has none. It is the same
+ * while the bytes are and another once they change, and with the file's
+ * dev it names them: the kernel keeps a program's code by the two. A
+ * memfile's bytes are memory, which changes as it will: its id is
+ * another each time. It returns the id's length, or -1 and ERANGE where
+ * buflen is shorter.
+ */
+ssize_t funiqid(int, void*, size_t);
+/*
  * ctl calls the server of a descriptor's file (CTL, lib/protocol): the
  * request's bytes and descriptors go to it, with who calls, which the
  * kernel says, and the answer's come back, its bytes into out, as many as

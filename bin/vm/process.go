@@ -982,7 +982,9 @@ func (p *Process) execFrom(path, program string, f *Description, argv, envp []st
 func (p *Process) loadFrom(path, program string, f *Description, argv []string) (*ExecImage, error) {
 	var st Stat
 
-	if err := statFile(p, f, &st); err != nil {
+	id, err := p.fileUniqid(f, &st)
+
+	if err != nil {
 		return nil, err
 	}
 
@@ -990,13 +992,7 @@ func (p *Process) loadFrom(path, program string, f *Description, argv []string) 
 		return nil, EACCES
 	}
 
-	head := make([]byte, 2)
-
-	if n, _ := p.filePread(f, bytesFile(head), len(head), 0); n == 2 && string(head) == "#!" {
-		return nil, ENOEXEC
-	}
-
-	code, err := p.k.code(p, f, path)
+	code, err := p.k.code(p, f, path, &st, id)
 
 	if err != nil {
 		return nil, err
@@ -6159,6 +6155,29 @@ func (p *Process) libcFdid(fd, at uint32) uint32 {
 	return 0
 }
 
+func (p *Process) libcFuniqid(fd, buf, n uint32) uint32 {
+	d, err := p.description(fd)
+
+	if err != nil {
+		return p.result(0, err)
+	}
+
+	var st Stat
+
+	id, err := p.fileUniqid(d, &st)
+
+	switch {
+	case err != nil:
+		return p.result(0, err)
+	case uint32(len(id)) > n:
+		return p.result(0, ERANGE)
+	}
+
+	copy(p.span(buf, uint32(len(id))), id)
+
+	return uint32(len(id))
+}
+
 func (p *Process) libcFchroot(fd uint32) uint32 {
 	d, err := p.description(fd)
 
@@ -8358,6 +8377,39 @@ func (p *Process) fileStat(d *Description, st *Stat) error {
 	p.stats.put(r)
 
 	return err
+}
+
+func (p *Process) fileUniqid(d *Description, st *Stat) ([]byte, error) {
+	if p.chaosFail("file-stat") {
+		return nil, EIO
+	}
+
+	r := p.stats.get()
+
+	r.st = st
+
+	err := p.request(d, r)
+	id := r.id
+
+	p.stats.put(r)
+
+	if err == nil && id == nil {
+		id = uniqidOf(st)
+	}
+
+	return id, err
+}
+
+func uniqidOf(st *Stat) []byte {
+	le := binary.LittleEndian
+	id := make([]byte, 32)
+
+	le.PutUint64(id, st.Ino)
+	le.PutUint64(id[8:], uint64(st.Size))
+	le.PutUint64(id[16:], uint64(st.Mtim.Sec*1e9+st.Mtim.Nsec))
+	le.PutUint64(id[24:], uint64(st.Ctim.Sec*1e9+st.Ctim.Nsec))
+
+	return id
 }
 
 func (p *Process) identity(d *Description) (FileIdentity, error) {
