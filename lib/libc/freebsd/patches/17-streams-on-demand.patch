@@ -1,0 +1,30 @@
+The streams of a program are stdin, stdout and stderr, static, and those
+fopen and the like add, in blocks malloc gives as they are asked for:
+FreeBSD's table of FOPEN_MAX - 3 more static streams is gone, which of
+our FOPEN_MAX of 1000 was 127 KB of zeros in every program's memory, and
+997 slots exit's fflush walked.
+
+--- a/lib/libc/stdio/findfp.c
++++ b/lib/libc/stdio/findfp.c
+@@ -63,10 +63,6 @@
+ 	._write = __swrite,		\
+ 	._fl_mutex = PTHREAD_MUTEX_INITIALIZER, \
+ }
+-				/* the usual - (stdin + stdout + stderr) */
+-static FILE usual[FOPEN_MAX - 3];
+-static struct glue uglue = { NULL, FOPEN_MAX - 3, usual };
+-
+ static FILE __sF[3] = {
+ 	std(__SRD, STDIN_FILENO),
+ 	std(__SWR, STDOUT_FILENO),
+@@ -77,8 +73,8 @@
+ FILE *__stdoutp = &__sF[1];
+ FILE *__stderrp = &__sF[2];
+ 
+-struct glue __sglue = { &uglue, 3, __sF };
+-static struct glue *lastglue = &uglue;
++struct glue __sglue = { NULL, 3, __sF };
++static struct glue *lastglue = &__sglue;
+ 
+ static struct glue *	moreglue(int);
+ 
