@@ -2556,6 +2556,7 @@ namespace {
     struct FormatValue {
         String text{};
         u64 number = 0;
+        bool negative = false;
 
         FormatValue(String value);
         template <typename T>
@@ -2568,9 +2569,10 @@ inline FormatValue::FormatValue(String value)
 {
 }
 
+// A number's bits, and its sign for %d.
 template <typename T>
 inline FormatValue::FormatValue(T value)
-    : number(u64(value))
+    : number(u64(value)), negative(value < T(0))
 {
 }
 
@@ -2602,6 +2604,10 @@ static String fmtSprintf(String format, A... values) {
         require(kind == 'd' || kind == 'x' || kind == 'X', "format kind");
         u32 base = kind == 'd' ? 10 : 16;
         u64 number = arg.number;
+        if (kind == 'd' && arg.negative) {
+            out.pushBack('-');
+            number = u64(0) - number;
+        }
         u8 buffer[32];
         usize at = sizeof(buffer);
         do {
@@ -8930,7 +8936,7 @@ static void moduleDataSection(Module* m, Reader* r) {
                 break;
             }
             default: {
-                compilerError(String("malformed data segment kind %d"));
+                compilerError(fmtSprintf(String("malformed data segment kind %d"), flags));
                 break;
             }
         }
@@ -8945,7 +8951,7 @@ static void moduleElemSection(Module* m, Reader* r) {
     for (; i < n; i++) {
         u32 flags = readerU32(r);
         if (flags > 7) {
-            compilerError(String("malformed elements segment kind %d"));
+            compilerError(fmtSprintf(String("malformed elements segment kind %d"), flags));
         }
         Elem e = Elem{{}, {}, {}, FuncRef, {}};
         if ((flags & 1) == 0) {
@@ -8968,7 +8974,7 @@ static void moduleElemSection(Module* m, Reader* r) {
             } else {
                 u8 kind = readerByte(r);
                 if (kind != 0) {
-                    compilerError(String("malformed element kind %d"));
+                    compilerError(fmtSprintf(String("malformed element kind %d"), kind));
                 }
             }
         }
@@ -8992,10 +8998,10 @@ static void moduleExportSection(Module* m, Reader* r) {
     for (; i < n; i++) {
         Export e = Export{readerName(r), readerByte(r), readerU32(r)};
         if (e.kind > externGlobal) {
-            compilerError(String("malformed export kind %d"));
+            compilerError(fmtSprintf(String("malformed export kind %d"), e.kind));
         }
         if (seen[e.name]) {
-            compilerError(String("duplicate export name %q"));
+            compilerError(fmtSprintf(String("duplicate export name \"%s\""), e.name));
         }
         setMap(seen, e.name, true);
         m->exports = appendValues(m->exports, e);
@@ -9033,7 +9039,7 @@ static void moduleImportSection(Module* m, Reader* r) {
                 break;
             }
             default: {
-                compilerError(String("malformed import kind %d"));
+                compilerError(fmtSprintf(String("malformed import kind %d"), imp.kind));
                 break;
             }
         }
@@ -9047,7 +9053,7 @@ static void moduleTypeSection(Module* m, Reader* r) {
     for (; i < n; i++) {
         u8 form = readerByte(r);
         if (form != 96) {
-            compilerError(String("malformed function type form 0x%02x"));
+            compilerError(fmtSprintf(String("malformed function type form 0x%02x"), form));
         }
         FuncType t = {};
         u32 np = readerU32(r);
@@ -12332,7 +12338,7 @@ static Tuple2<Slice<ValType>, Slice<ValType>> frontendBlockType(Frontend* fe) {
     }
     i64 index = readerSleb(r, 33);
     if (index < 0 || convert<i64>(index) >= length(fe->m->types)) {
-        compilerError(String("unknown type %d"));
+        compilerError(fmtSprintf(String("unknown type %d"), index));
     }
     FuncType* t = &fe->m->types[index];
     return {t->params, t->results};
@@ -12482,7 +12488,7 @@ static void frontendBody(Frontend* fe) {
             case 16: {
                 u32 index = readerU32(r);
                 if (convert<i64>(index) >= length(fe->m->funcs)) {
-                    compilerError(String("unknown function %d"));
+                    compilerError(fmtSprintf(String("unknown function %d"), index));
                 }
                 frontendCall(fe, OpCall, moduleFuncType(fe->m, index), convert<i64>(index), 0, {});
                 break;
@@ -12491,10 +12497,10 @@ static void frontendBody(Frontend* fe) {
                 u32 typeIndex = readerU32(r);
                 u32 table = readerU32(r);
                 if (convert<i64>(typeIndex) >= length(fe->m->types)) {
-                    compilerError(String("unknown type %d"));
+                    compilerError(fmtSprintf(String("unknown type %d"), typeIndex));
                 }
                 if (convert<i64>(table) >= length(fe->m->tables)) {
-                    compilerError(String("unknown table %d"));
+                    compilerError(fmtSprintf(String("unknown table %d"), table));
                 }
                 i32 elem = frontendPop(fe);
                 frontendCall(fe, OpCallIndirect, &fe->m->types[typeIndex], convert<i64>(typeIndex), convert<i32>(table), sliceOf<i32>({elem}));
@@ -12914,7 +12920,7 @@ static void frontendBody(Frontend* fe) {
             case 210: {
                 u32 index = readerU32(r);
                 if (convert<i64>(index) >= length(fe->m->funcs)) {
-                    compilerError(String("unknown function %d"));
+                    compilerError(fmtSprintf(String("unknown function %d"), index));
                 }
                 frontendPush(fe, frontendEmit(fe, OpRefFunc, FuncRef, convert<i64>(index), Span<const i32>({})));
                 break;
@@ -12924,7 +12930,7 @@ static void frontendBody(Frontend* fe) {
                 break;
             }
             default: {
-                compilerError(String("illegal opcode 0x%02x at offset %d"));
+                compilerError(fmtSprintf(String("illegal opcode 0x%02x at offset %d"), op, fe->pos));
                 break;
             }
         }
@@ -12966,7 +12972,7 @@ static void frontendCall(Frontend* fe, Op op, FuncType* t, i64 aux, i32 aux2, Sl
 
 static void frontendCheckData(Frontend* fe, u32 seg) {
     if (convert<i64>(seg) >= fe->m->dataCount) {
-        compilerError(String("unknown data segment %d"));
+        compilerError(fmtSprintf(String("unknown data segment %d"), seg));
     }
 }
 
@@ -13089,7 +13095,7 @@ static void frontendEnd(Frontend* fe) {
 static u32 frontendGlobalIndex(Frontend* fe) {
     u32 index = readerU32(&fe->r);
     if (convert<i64>(index) >= length(fe->m->globals)) {
-        compilerError(String("unknown global %d"));
+        compilerError(fmtSprintf(String("unknown global %d"), index));
     }
     return index;
 }
@@ -13102,7 +13108,7 @@ static void frontendJump(Frontend* fe, i32 to, Slice<i32> args) {
 
 static Control* frontendLabel(Frontend* fe, u32 depth) {
     if (convert<i64>(depth) >= length(fe->ctrls)) {
-        compilerError(String("unknown label %d"));
+        compilerError(fmtSprintf(String("unknown label %d"), depth));
     }
     return &fe->ctrls[length(fe->ctrls) - 1 - convert<i64>(depth)];
 }
@@ -13129,7 +13135,7 @@ static void frontendLoad(Frontend* fe, ValType t, Int width, bool signedValue) {
 static i32 frontendLocalIndex(Frontend* fe) {
     u32 index = readerU32(&fe->r);
     if (convert<i64>(index) >= length(fe->locals)) {
-        compilerError(String("unknown local %d"));
+        compilerError(fmtSprintf(String("unknown local %d"), index));
     }
     return convert<i32>(index);
 }
@@ -13145,7 +13151,7 @@ static void frontendMarkDead(Frontend* fe) {
 static void frontendMemIndex(Frontend* fe) {
     u32 mem = readerU32(&fe->r);
     if (mem != 0 || length(fe->m->mems) == 0) {
-        compilerError(String("unknown memory %d"));
+        compilerError(fmtSprintf(String("unknown memory %d"), mem));
     }
 }
 
@@ -13158,7 +13164,7 @@ static Tuple2<i64, i32> frontendMemarg(Frontend* fe) {
         mem = readerU32(r);
     }
     if (mem != 0 || length(fe->m->mems) == 0) {
-        compilerError(String("unknown memory %d"));
+        compilerError(fmtSprintf(String("unknown memory %d"), mem));
     }
     if (align >= 32) {
         compilerError(String("malformed memop flags"));
@@ -13267,7 +13273,7 @@ static void frontendPrefixFC(Frontend* fe) {
             u32 seg = readerU32(r);
             u32 table = frontendTableIndex(fe);
             if (convert<i64>(seg) >= length(fe->m->elems)) {
-                compilerError(String("unknown elem segment %d"));
+                compilerError(fmtSprintf(String("unknown elem segment %d"), seg));
             }
             i32 n = frontendPop(fe);
             i32 s = frontendPop(fe);
@@ -13279,7 +13285,7 @@ static void frontendPrefixFC(Frontend* fe) {
         case 13: {
             u32 seg = readerU32(r);
             if (convert<i64>(seg) >= length(fe->m->elems)) {
-                compilerError(String("unknown elem segment %d"));
+                compilerError(fmtSprintf(String("unknown elem segment %d"), seg));
             }
             frontendEmit(fe, OpElemDrop, TNone, convert<i64>(seg), Span<const i32>({}));
             break;
@@ -13315,7 +13321,7 @@ static void frontendPrefixFC(Frontend* fe) {
             break;
         }
         default: {
-            compilerError(String("illegal opcode 0xfc %d"));
+            compilerError(fmtSprintf(String("illegal opcode 0xfc %d"), sub));
             break;
         }
     }
@@ -13642,7 +13648,7 @@ static void frontendSkip(Frontend* fe, u8 op) {
                 }
                 default: {
                     if (sub > 7) {
-                        compilerError(String("illegal opcode 0xfc %d"));
+                        compilerError(fmtSprintf(String("illegal opcode 0xfc %d"), sub));
                     }
                     break;
                 }
@@ -13653,7 +13659,7 @@ static void frontendSkip(Frontend* fe, u8 op) {
             if (op >= 40 && op <= 62) {
                 frontendMemarg(fe);
             } else if (op > 196 && op != 209) {
-                compilerError(String("illegal opcode 0x%02x"));
+                compilerError(fmtSprintf(String("illegal opcode 0x%02x"), op));
             }
             break;
         }
@@ -13673,7 +13679,7 @@ static void frontendStore(Frontend* fe, Int width) {
 static u32 frontendTableIndex(Frontend* fe) {
     u32 index = readerU32(&fe->r);
     if (convert<i64>(index) >= length(fe->m->tables)) {
-        compilerError(String("unknown table %d"));
+        compilerError(fmtSprintf(String("unknown table %d"), index));
     }
     return index;
 }
@@ -16839,7 +16845,7 @@ static void lowererLowerValue(Lowerer* l, i32 v) {
             break;
         }
         default: {
-            compilerError(String("unsupported operator %s in function %d"));
+            compilerError(fmtSprintf(String("unsupported operator %d in function %d"), val->op, f->index));
             break;
         }
     }
@@ -20664,7 +20670,7 @@ static void objCodeInitThunk(ObjCode* oc) {
                 i64 off = temporary1058.v0;
                 bool ok = temporary1058.v1;
                 if (!ok) {
-                    compilerError(String("unsupported: element segment %d with a computed offset"));
+                    compilerError(fmtSprintf(String("unsupported: element segment %d with a computed offset"), i));
                 }
                 i32 tb = lay->tables[e.table];
                 i64 n = convert<i64>(length(e.exprs));
@@ -22990,7 +22996,7 @@ static bool optimizerOuterConstants(Optimizer* o) {
 
 static u8 readerByte(Reader* r) {
     if (r->pos >= length(r->data)) {
-        compilerError(String("unexpected end at offset %d"));
+        compilerError(fmtSprintf(String("unexpected end at offset %d"), r->pos));
     }
     u8 b = r->data[r->pos];
     r->pos++;
@@ -22999,7 +23005,7 @@ static u8 readerByte(Reader* r) {
 
 static Slice<u8> readerBytes(Reader* r, Int n) {
     if (n < 0 || n > length(r->data) - r->pos) {
-        compilerError(String("unexpected end at offset %d: need %d bytes"));
+        compilerError(fmtSprintf(String("unexpected end at offset %d: need %d bytes"), r->pos, n));
     }
     Slice<u8> b = subslice(r->data, r->pos, r->pos + n);
     r->pos += n;
@@ -23051,13 +23057,13 @@ static Slice<u8> readerConstExpr(Reader* r) {
             }
             case 253: {
                 if (readerU32(r) != 12) {
-                    compilerError(String("constant expression required at offset %d"));
+                    compilerError(fmtSprintf(String("constant expression required at offset %d"), r->pos));
                 }
                 readerBytes(r, 16);
                 break;
             }
             default: {
-                compilerError(String("constant expression required: opcode 0x%02x at offset %d"));
+                compilerError(fmtSprintf(String("constant expression required: opcode 0x%02x at offset %d"), op, r->pos - 1));
                 break;
             }
         }
@@ -23089,7 +23095,7 @@ static u64 readerLeb(Reader* r, Uint bits) {
     while (true) {
         u8 b = readerByte(r);
         if (shift + 7 >= bits && shiftRight(u8(b & 127), bits - shift) != 0) {
-            compilerError(String("integer too large at offset %d"));
+            compilerError(fmtSprintf(String("integer too large at offset %d"), r->pos - 1));
         }
         result |= shiftLeft(convert<u64>(u8(b & 127)), shift);
         if (u8(b & 128) == 0) {
@@ -23097,7 +23103,7 @@ static u64 readerLeb(Reader* r, Uint bits) {
         }
         shift += 7;
         if (shift >= bits) {
-            compilerError(String("integer representation too long at offset %d"));
+            compilerError(fmtSprintf(String("integer representation too long at offset %d"), r->pos - 1));
         }
     }
 }
@@ -23106,7 +23112,7 @@ static Limits readerLimits(Reader* r, bool memory) {
     u8 flags = readerByte(r);
     Limits l = {};
     if (flags > 7 || (!memory && flags > 1)) {
-        compilerError(String("integer too large: limits flags 0x%02x"));
+        compilerError(fmtSprintf(String("integer too large: limits flags 0x%02x"), flags));
     }
     l.hasMax = u8(flags & 1) != 0;
     l.shared = u8(flags & 2) != 0;
@@ -23124,7 +23130,7 @@ static String readerName(Reader* r) {
     u32 n = readerU32(r);
     Slice<u8> b = readerBytes(r, convert<i64>(n));
     if (!utf8Valid(b)) {
-        compilerError(String("malformed UTF-8 encoding at offset %d"));
+        compilerError(fmtSprintf(String("malformed UTF-8 encoding at offset %d"), r->pos - Int(n)));
     }
     return asString(b);
 }
@@ -23132,7 +23138,7 @@ static String readerName(Reader* r) {
 static ValType readerRefType(Reader* r) {
     ValType t = convert<ValType>(readerByte(r));
     if (t != FuncRef && t != ExternRef) {
-        compilerError(String("malformed reference type 0x%02x at offset %d"));
+        compilerError(fmtSprintf(String("malformed reference type 0x%02x at offset %d"), t, r->pos - 1));
     }
     return t;
 }
@@ -23155,9 +23161,9 @@ static i64 readerSleb(Reader* r, Uint bits) {
             i8 rest = shiftRight(convert<i8>(shiftLeft(b, 1)), bits - shift);
             if (u8(b & 128) != 0 || (rest != 0 && rest != -1)) {
                 if (u8(b & 128) != 0) {
-                    compilerError(String("integer representation too long at offset %d"));
+                    compilerError(fmtSprintf(String("integer representation too long at offset %d"), r->pos - 1));
                 }
-                compilerError(String("integer too large at offset %d"));
+                compilerError(fmtSprintf(String("integer too large at offset %d"), r->pos - 1));
             }
         }
         result |= shiftLeft(convert<i64>(u8(b & 127)), shift);
@@ -23193,7 +23199,7 @@ static ValType readerValType(Reader* r) {
             return t;
         }
     }
-    compilerError(String("malformed value type 0x%02x at offset %d"));
+    compilerError(fmtSprintf(String("malformed value type 0x%02x at offset %d"), t, r->pos - 1));
     return ValType(0LL);
 }
 
@@ -24449,12 +24455,12 @@ static Module* decodeModule(Slice<u8> data) {
                 break;
             }
             default: {
-                compilerError(String("malformed section id %d"));
+                compilerError(fmtSprintf(String("malformed section id %d"), id));
                 break;
             }
         }
         if (!readerEof(body)) {
-            compilerError(String("section size mismatch in section %d"));
+            compilerError(fmtSprintf(String("section size mismatch in section %d"), id));
         }
     }
     if (codes != length(funcTypes)) {
@@ -24466,17 +24472,17 @@ static Module* decodeModule(Slice<u8> data) {
     }
     for (Int i = 0, end = length(m->funcs); i < end; ++i) {
         if (convert<i64>(m->funcs[i].typ) >= length(m->types)) {
-            compilerError(String("unknown type %d"));
+            compilerError(fmtSprintf(String("unknown type %d"), m->funcs[i].typ));
         }
     }
     if (length(m->mems) > 1) {
-        compilerError(String("unsupported: %d memories"));
+        compilerError(fmtSprintf(String("unsupported: %d memories"), length(m->mems)));
     }
     auto datas = m->datas;
     for (Int i = 0; i < length(datas); ++i) {
         Data d = datas[i];
         if (d.memory != 0) {
-            compilerError(String("unsupported: data segment %d of memory %d"));
+            compilerError(fmtSprintf(String("unsupported: data segment %d of memory %d"), i, d.memory));
         }
     }
     return m;
@@ -25170,7 +25176,7 @@ static u64 foldUnary(Op op, ValType t, ValType from, u64 a) {
 static bool globalMutability(Reader* r) {
     u8 b = readerByte(r);
     if (b > 1) {
-        compilerError(String("malformed mutability 0x%02x"));
+        compilerError(fmtSprintf(String("malformed mutability 0x%02x"), b));
     }
     return b == 1;
 }
