@@ -42,6 +42,9 @@ LLVM = "23.1.5"
 FREEBSD = "14.3"
 OPTIMIZED_ROUTINES = "26.07"
 MC = "4.8.33"
+DASH = "0.5.13.6"
+BASH = "5.3"
+LIBEDIT = "20260512-3.1"
 GLIB = "2.90.1"
 SLANG = "2.3.3"
 PCRE2 = "10.49"
@@ -54,6 +57,11 @@ ZSTD = "1.5.7"
 # SQLite 3.54.1, as its download names it, and the year of its directory.
 SQLITE = "3540100"
 SQLITE_YEAR = "2026"
+
+
+# The host's C compiler, for the programs a build makes and runs as it
+# goes: its clang, CPPFLAGS and LDFLAGS.
+NATIVE_TOOLS = json.dumps({"cc": CLANG, "cppflags": build.cppflags, "ldflags": build.ldflags})
 
 
 def fetch(name, url, sha256, output):
@@ -191,6 +199,58 @@ freebsd_slice = cut("freebsd_slice", freebsd_tarball, "usr/src", "$(S)/lib/libc/
                     f"$(B)/ext/freebsd-{FREEBSD}-libc.tar.gz")
 llvm_libc_slice = cut("llvm_libc_slice", llvm_tarball, f"llvm-project-{LLVM}.src", "$(S)/lib/libc/llvm/slice.txt",
                       f"$(B)/ext/llvm-project-{LLVM}-libc.tar.gz")
+
+libedit_tarball = fetch(
+    "libedit_tarball",
+    f"https://thrysoee.dk/editline/libedit-{LIBEDIT}.tar.gz",
+    "432d5e7ea8b0116dd39f2eca7bc11d0eed77faa6b77ea526ace89907c23ea4a0",
+    f"$(B)/ext/libedit-{LIBEDIT}.tar.gz",
+)
+
+dash_tarball = fetch(
+    "dash_tarball",
+    f"http://gondor.apana.org.au/~herbert/dash/files/dash-{DASH}.tar.gz",
+    "26aac476f476cef391c600cb064417d82a5465d8fc7c4fd56158c276e86538c1",
+    f"$(B)/ext/dash-{DASH}.tar.gz",
+)
+
+bash_tarball = fetch(
+    "bash_tarball",
+    f"https://ftp.gnu.org/gnu/bash/bash-{BASH}.tar.gz",
+    "0d5cd86965f869a26cf64f4b71be7b96f90a3ba8b3d74e27e8e9d9d5550f31ba",
+    f"$(B)/ext/bash-{BASH}.tar.gz",
+)
+
+# bash's official patches of its release, bash53-001 and on, in their
+# order: each its sha256.
+BASH_PATCHES = [
+    "1f608434364af86b9b45c8b0ea3fb3b165fb830d27697e6cdfc7ac17dee3287f",
+    "e385548a00130765ec7938a56fbdca52447ab41fabc95a25f19ade527e282001",
+    "f245d9c7dc3f5a20d84b53d249334747940936f09dc97e1dcb89fc3ab37d60ed",
+    "9591d245045529f32f0812f94180b9d9ce9023f5a765c039b852e5dfc99747d0",
+    "cca1ef52dbbf433bc98e33269b64b2c814028efe2538be1e2c9a377da90bc99d",
+    "29119addefed8eff91ae37fd51822c31780ee30d4a28376e96002706c995ff10",
+    "c0976bbfffa1453c7cfdd62058f206a318568ff2d690f5d4fa048793fa3eb299",
+    "097cd723cbfb8907674ac32214063a3fd85282657ec5b4e544d2c0f719653fb4",
+    "eee30fe78a4b0cb2fe20e010e00308899cfc613e0774ebb3c8557a1552f24f8c",
+    "cf76f1cce2ea300c18bff9f002d21f280cc931acd17c28518110b93fe6e72569",
+    "0298df8f5ea2a31d3be43ed7d269c5b3c7c342dd5b570bea7f64d66dcbbe7531",
+    "d71379b39bebaedaf123414414e77fb458a0a43b9ad3116594c6df7ca6754573",
+    "042f9cda967e24bf4211944697441e93d06ff42b4b998629a98a1b249279f200",
+    "bd4360b401d38507e358783dcad8536a99c6789f0d3a5bd0cfb8c4a34144696c",
+    "55b79ceee2fc27f6767eed697e939a7eb2fe2a28c01556bd75f18d581014f46e",
+    "9ea29b266b7d24cb34d0ff3f1c4631e4d527bfe2d1ef15d17cdb924bf31ef767",
+    "443b927b45c1558ca72052410f8b8f6e5152b617ed707061a2781d4375b0d1c3",
+    "ae715d76c50341d7d7095e9a8d2eeed1ca9546152c2ac7289206f90cf30ac697",
+    "a25c581e4d0057dea3833918438a930e2e86ee4c6dc17fe15267b7f04cbc4e3d",
+    "df217ed3a9122aa2286d9b67bbe348661b6a9db262b580c29150dae55d532896",
+]
+bash_patches = []
+
+for number, sha256 in enumerate(BASH_PATCHES, 1):
+    name = f"bash{BASH.replace('.', '')}-{number:03}"
+    bash_patches.append(fetch(f"bash_patch_{number:03}", f"https://ftp.gnu.org/gnu/bash/bash-{BASH}-patches/{name}", sha256,
+                              f"$(B)/ext/bash-{BASH}-patches/{name}"))
 
 # Midnight Commander and what it stands on (bin/mc); ncurses for its
 # source of the terminals' descriptions (dev/terminfo.py).
@@ -929,6 +989,14 @@ libglib = library("glib", glib_tarball, "libglib.a", extra=[libpcre2.outputs[1]]
 libslang = library("slang", slang_tarball, "libslang.a", extra=[terminfo_pkg.outputs[-1]], deps=[terminfo_pkg],
                    inputs=["$(S)/lib/slang/slang-config.h", "$(S)/dev/pkg.py"])
 
+# ncurses' terminfo library (lib/ncurses), the termcap functions over the
+# terminfo package's database, which bash's readline stands on, and
+# libedit (lib/edit) on it: the line editor and history of dash.
+libtinfo = library("ncurses", ncurses_tarball, "libtinfo.a", extra=[terminfo_pkg.outputs[-1], NATIVE_TOOLS], deps=[terminfo_pkg],
+                   inputs=["$(S)/lib/ncurses/ncurses_cfg.h", "$(S)/dev/pkg.py"])
+libedit = library("edit", libedit_tarball, "libedit.a", extra=[libtinfo.outputs[1]], deps=[libtinfo],
+                  inputs=["$(S)/lib/edit/config.h"])
+
 # mc: Midnight Commander on GLib and S-Lang, with bin/mc's patches,
 # mc.wasm, and mc.tar, what it reads as it runs: its configuration, skins,
 # syntax rules, scripts and help, in its package; mcedit, mcview and
@@ -951,13 +1019,48 @@ mc = package(
     color="cyan",
 )
 
+# dash, the shell of POSIX (bin/dash), with libedit's line editor and
+# history, dash.wasm packed.
+dash = package(
+    "bin/dash",
+    ["--file", "bin/dash", "$(B)/bin/dash/dash"],
+    inputs=[*LIBC_HEADERS, "$(S)/bin/dash/make.py", "$(S)/bin/dash/dash-config.h", "$(S)/dev/wasm.py", "$(S)/dev/exe.py"],
+    outputs=["$(B)/bin/dash/dash.wasm", "$(B)/bin/dash/dash"],
+    deps=[dash_tarball, libc, libedit, libtinfo],
+    recipe=[
+        ["python3", "$(S)/bin/dash/make.py", CLANG, WASM_LD, "$(S)/lib/c/include", libc.outputs[0], dash_tarball.outputs[0],
+         NATIVE_TOOLS, libedit.outputs[1], libedit.outputs[0], libtinfo.outputs[0], "$(B)/bin/dash/dash.wasm"],
+        packing("$(B)/bin/dash/dash.wasm", "$(B)/bin/dash/dash"),
+    ],
+    descr="CC",
+    color="cyan",
+)
+
+# bash, the GNU shell (bin/bash), with its official patches, its line
+# editor its readline on libtinfo, bash.wasm packed.
+bash = package(
+    "bin/bash",
+    ["--file", "bin/bash", "$(B)/bin/bash/bash"],
+    inputs=[*LIBC_HEADERS, "$(S)/bin/bash/make.py", "$(S)/bin/bash/bash-config.h", "$(S)/bin/bash/buildconf.h", "$(S)/dev/wasm.py",
+            "$(S)/dev/exe.py"],
+    outputs=["$(B)/bin/bash/bash.wasm", "$(B)/bin/bash/bash"],
+    deps=[bash_tarball, *bash_patches, libc, libtinfo],
+    recipe=[
+        ["python3", "$(S)/bin/bash/make.py", CLANG, WASM_LD, LLVM_AR, "$(S)/lib/c/include", libc.outputs[0], bash_tarball.outputs[0],
+         NATIVE_TOOLS, libtinfo.outputs[1], libtinfo.outputs[0], "$(B)/bin/bash/bash.wasm", *(patch.outputs[0] for patch in bash_patches)],
+        packing("$(B)/bin/bash/bash.wasm", "$(B)/bin/bash/bash"),
+    ],
+    descr="CC",
+    color="cyan",
+)
+
 # /bin/aot: the compiler as a program of the system, aot.wasm packed.
 aot_exe = executable("aot_exe", aot, "$(B)/bin/aot/exe/aot")
 aot_pkg = package("bin/aot", ["--file", "bin/aot", aot_exe.outputs[0]], deps=[aot_exe])
 
 # The system: the base system, python, mc, the terminals' descriptions,
-# doom and the compiler.
-SYSTEM = [*BASE, python, mc, terminfo_pkg, doom, aot_pkg]
+# doom, the compiler, dash and bash.
+SYSTEM = [*BASE, python, mc, terminfo_pkg, doom, aot_pkg, dash, bash]
 rootfs_image, rootfs = system("rootfs", SYSTEM, "bin/rootfs")
 
 # clang for this system: LLVM's multicall program of the release lib/cxx
