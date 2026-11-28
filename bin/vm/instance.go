@@ -564,11 +564,13 @@ func (i *Instance) specFunctionRef(index uint64) (uintptr, bool) {
 
 	at := uint64(m.functions) + index*descBytes
 
-	if binary.LittleEndian.Uint64(i.block[at:]) == 0 {
+	if binary.LittleEndian.Uint64(i.obj.rodata[at:]) == 0 {
 		return 0, false
 	}
 
-	return uintptr(at), true
+	text := (max(len(i.obj.text), 1) + objectPage - 1) &^ (objectPage - 1)
+
+	return i.code.base + uintptr(text) + uintptr(at), true
 }
 
 type TailProfileSite struct {

@@ -73,6 +73,10 @@ func readObject(data []byte) *CodeObject {
 	}
 
 	obj.meta = decodeNote(part(3))
+
+	if m := obj.meta; m.functionCount != 0 && (m.functions%descBytes != 0 || uint64(m.functions)+uint64(m.functionCount)*descBytes > uint64(len(obj.rodata))) {
+		throwFmt("invalid function descriptors")
+	}
 	obj.defined = obj.meta.defined
 	obj.regions = sync.OnceValue(obj.tables.regions)
 	obj.describe()

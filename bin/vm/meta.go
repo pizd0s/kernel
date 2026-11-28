@@ -238,10 +238,6 @@ func decodeNote(data []byte) *Meta {
 
 	if flags&16 != 0 {
 		m.functions, m.functionCount = r.u32(), r.u32()
-
-		if m.functions < headerSize || m.functions&15 != 0 || m.functionCount == 0 || uint64(m.functions)+uint64(m.functionCount)*descBytes > uint64(m.instanceSize) {
-			throwFmt("invalid function descriptors")
-		}
 	}
 
 	m.symbols = make([]string, r.count())

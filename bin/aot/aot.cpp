@@ -3448,7 +3448,6 @@ namespace {
         i32 shadow{};
         Slice<i32> globals{};
         Slice<i32> tables{};
-        i32 descs{};
         i32 dropped{};
         i32 size{};
     };
@@ -3477,6 +3476,8 @@ namespace {
         i32 end{};
         i32 label{};
         u8 kind{};
+        // addend is how far past the label's place the operand is.
+        i32 addend{};
     };
 
     // A displacement written into the code: of width bytes at at, to
@@ -4206,6 +4207,11 @@ namespace {
         Slice<TextAddress> addresses{};
         Slice<Region> regions{};
         String regionName{};
+        // descs is the label of the first of the constants' chunks of the
+        // functions' descriptors, which lie one after another: a function's
+        // is descBytes at its index, its code's place from the descriptor's
+        // own and its type's id; -1 with no functions.
+        i32 descs = -1;
         // functionsAt and functionsEnd are where the module's functions,
         // one run of the text, start and end; with none both are 0.
         u32 functionsAt{};
@@ -4509,6 +4515,10 @@ static constexpr Int tableMax = 12;
 static constexpr Int tableBytes = 16;
 
 static constexpr Int descBytes = 16;
+
+// The most functions' descriptors in one of the chunks of the constants
+// that hold them (objCodeAddDescs).
+static constexpr Int descChunk = 2048;
 
 static constexpr Int labelLocal = 0;
 
@@ -5357,7 +5367,6 @@ static Slice<i32> functionRpo(Function* f);
 
 static i32 layoutDataDropped(Layout* l, Int seg);
 
-static i32 layoutDesc(Layout* l, Int f);
 
 static i32 layoutElemDropped(Layout* l, Module* m, Int seg);
 
@@ -6047,6 +6056,10 @@ static void metaWriterStr(MetaWriter* w, String s);
 static void metaWriterU(MetaWriter* w, u64 x);
 
 static i32 objCodeAddBlob(ObjCode* oc, Slice<u8> b, Int align);
+
+static void objCodeAddDescs(ObjCode* oc);
+
+static Mem objCodeDescMem(ObjCode* oc, Int f);
 
 static void objCodeAddFixedBlobs(ObjCode* oc);
 
@@ -7186,10 +7199,6 @@ static Slice<i32> functionRpo(Function* f) {
 
 static i32 layoutDataDropped(Layout* l, Int seg) {
     return l->dropped + convert<i32>(seg);
-}
-
-static i32 layoutDesc(Layout* l, Int f) {
-    return l->descs + convert<i32>(f) * descBytes;
 }
 
 static i32 layoutElemDropped(Layout* l, Module* m, Int seg) {
@@ -11607,7 +11616,7 @@ static void asmModrmMem(Asm* a, Int reg, Amem m, Int imm) {
     u8 r = shiftLeft(lo3(reg), 3);
     if (m.label >= 0) {
         asmBytes(a, {u8(u8(r | 5))});
-        a->fixups = appendValues(a->fixups, RipFixup{asmPos(a), asmPos(a) + 4 + convert<i32>(imm), m.label, m.labelKind});
+        a->fixups = appendValues(a->fixups, RipFixup{asmPos(a), asmPos(a) + 4 + convert<i32>(imm), m.label, m.labelKind, m.disp});
         asmU32(a, 0);
         return;
     }
@@ -15391,19 +15400,26 @@ static void lowererCallIndirect(Lowerer* l, i32 v, Int typeIndex, Int table, Spa
     i64 id = convert<i64>(typeID(t));
     if (id == convert<i64>(convert<i32>(id))) {
         MInst ci = inst(mCmpMemImm);
-        ci.mem = Mem{memReg, desc, u8(1LL), i32(8 - instanceDistance), -1};
+        ci.mem = Mem{desc, noReg, u8(1LL), 8, -1};
         ci.imm = id;
         ci.size = 8;
         lowererEmit(l, ci);
     } else {
         MInst cm = inst(mCmpMem);
         cm.src = lowererConstReg(l, id, 8);
-        cm.mem = Mem{memReg, desc, u8(1LL), i32(8 - instanceDistance), -1};
+        cm.mem = Mem{desc, noReg, u8(1LL), 8, -1};
         cm.size = 8;
         lowererEmit(l, cm);
     }
     lowererTrapIf(l, ccNE, trapIndirectType);
-    VReg code = lowererLoad64(l, Mem{memReg, desc, u8(1LL), i32(-instanceDistance), -1});
+    // The descriptor has its code's place from itself.
+    VReg rel = lowererLoad64(l, Mem{desc, noReg, u8(1LL), 0, -1});
+    VReg code = mFuncNewReg(l->mf, classGPR);
+    MInst at = inst(mLea);
+    at.dst = code;
+    at.mem = Mem{desc, rel, u8(1LL), 0, -1};
+    at.size = 8;
+    lowererEmit(l, at);
     auto temporary746 = lowererPlaceArgs(l, args);
     Slice<VReg> uses = temporary746.v0;
     Int stack = temporary746.v1;
@@ -16774,11 +16790,11 @@ static void lowererLowerValue(Lowerer* l, i32 v) {
             if (fn < l->m->importedFuncs && !l->oc->importCode[fn]) {
                 compilerError(String("ref.func of a function no element, export or global names"));
             }
-            // A function reference is its descriptor's offset in the
-            // instance, which a move of the instance leaves as it is.
-            MInst in = inst(mMovImm);
+            // A function reference is its descriptor's address, of the
+            // code's constants, which every instance of the code shares.
+            MInst in = inst(mLea);
             in.dst = lowererDef(l, v);
-            in.imm = convert<i64>(layoutDesc(l->lay, convert<i64>(val->aux)));
+            in.mem = objCodeDescMem(l->oc, fn);
             in.size = 8;
             lowererEmit(l, in);
             break;
@@ -19527,6 +19543,24 @@ static i32 objCodeAddBlob(ObjCode* oc, Slice<u8> b, Int align) {
     return convert<i32>(length(oc->blobs) - 1);
 }
 
+// addDescs adds the chunks of the functions' descriptors to the
+// constants, which lay them out one after another; resolve fills them in
+// once the code is in its place.
+static void objCodeAddDescs(ObjCode* oc) {
+    const Int n = length(oc->m->funcs);
+    for (Int at = 0; at < n; at += descChunk) {
+        const i32 label = objCodeAddBlob(oc, makeSlice<u8>(minimum(descChunk, n - at) * descBytes), 16);
+        if (at == 0) {
+            oc->descs = label;
+        }
+    }
+}
+
+// descMem is the operand of function f's descriptor.
+static Mem objCodeDescMem(ObjCode* oc, Int f) {
+    return Mem{noReg, noReg, {}, convert<i32>(f * descBytes), oc->descs};
+}
+
 static void objCodeAddFixedBlobs(ObjCode* oc) {
     auto mask = [&](u64 lo, u64 hi) mutable -> Slice<u8> {
         Slice<u8> b = makeSlice<u8>(16);
@@ -19578,7 +19612,7 @@ static Meta* objCodeDescription(ObjCode* oc) {
     Module* m = oc->m;
     Layout* lay = oc->lay;
     Meta* meta = activePool->make<Meta>(Meta{convert<u32>(lay->size), {}, {}, {}, {}, {}, {}, {}});
-    meta->functions = convert<u32>(lay->descs);
+    meta->functions = oc->descs >= 0 ? convert<u32>(oc->blobAt[oc->descs]) : 0;
     meta->functionCount = convert<u32>(length(m->funcs));
     if (length(m->mems) > 0) {
         Limits l = m->mems[0].limits;
@@ -20570,8 +20604,8 @@ static void objCodeTrampolines(ObjCode* oc) {
     }
 }
 
-// initThunk fills function descriptors and active elements, then sets
-// globals, initializes data and calls start. Large, statically safe data
+// initThunk fills the active elements, then sets globals, initializes
+// data and calls start. Large, statically safe data
 // initializers run here; the other cases stay in the generated function.
 static void objCodeInitThunk(ObjCode* oc) {
     Module* m = oc->m;
@@ -20579,20 +20613,6 @@ static void objCodeInitThunk(ObjCode* oc) {
     Asm* a = &oc->a;
     setMap(oc->globals, symInit, true);
     objCodeThunk(oc, symInit, {}, {}, -1, [&]() mutable -> void {
-        auto range1052 = m->funcs;
-        for (Int index1053 = 0, rangeEnd1054 = length(range1052); index1053 < rangeEnd1054; ++index1053) {
-            Int i = index1053;
-            if (i < m->importedFuncs && !oc->importCode[i]) {
-                continue;
-            }
-            i32 d = layoutDesc(lay, i);
-            asmBytes(a, {u8(u8(72LL)), u8(u8(141LL)), u8(u8(5LL))});
-            a->fixups = appendValues(a->fixups, RipFixup{asmPos(a), asmPos(a) + 4, convert<i32>(i), labelFunc});
-            asmU32(a, 0);
-            asmStore(a, 8, RAX, instanceAt(d));
-            asmMovImm(a, 8, RAX, convert<i64>(typeID(moduleFuncType(m, convert<u32>(i)))));
-            asmStore(a, 8, RAX, instanceAt(d + 8));
-        }
         auto range1055 = m->elems;
         for (Int index1056 = 0, rangeEnd1057 = length(range1055); index1056 < rangeEnd1057; ++index1056) {
             Int i = index1056;
@@ -20610,10 +20630,12 @@ static void objCodeInitThunk(ObjCode* oc) {
                 auto range1059 = e.exprs;
                 for (Int index1060 = 0, rangeEnd1061 = length(range1059); index1060 < rangeEnd1061; ++index1060) {
                     Slice<u8> x = range1059[index1060];
+                    // A function's descriptor past the one before the
+                    // first, 0 for none.
                     i32 d = {};
                     if (x[0] == 210) {
                         Reader* r = activePool->make<Reader>(Reader{subslice(x, 1, length(x)), {}});
-                        d = layoutDesc(lay, convert<i64>(readerU32(r)));
+                        d = convert<i32>((convert<i64>(readerU32(r)) + 1) * descBytes);
                     }
                     arr = littleAppendUint32(arr, convert<u32>(d));
                 }
@@ -20626,12 +20648,19 @@ static void objCodeInitThunk(ObjCode* oc) {
                 if (n > 0) {
                     i32 label = objCodeAddBlob(oc, arr, 4);
                     asmLea(a, 8, RSI, Amem{-1, -1, {}, {}, label, labelModule});
+                    if (oc->descs >= 0) {
+                        asmLea(a, 8, R8, Amem{-1, -1, {}, -i32(descBytes), oc->descs, labelModule});
+                    }
                     asmLoad(a, 8, 8, false, RDI, instanceAt(tb + tableEntries));
                     asmMovImm(a, 8, RAX, 8 * off);
                     asmAluRR(a, aluAdd, 8, RDI, RAX);
                     asmMovImm(a, 4, RCX, n);
                     i32 loop = asmPos(a);
-                    asmOpRM(a, true, Span<const u8>({u8(99LL)}), 0, baseAt(RSI, 0), 0, false);
+                    asmLoad(a, 4, 4, false, RAX, baseAt(RSI, 0));
+                    asmTest(a, 4, RAX, RAX);
+                    i32 none = asmJcc8(a, ccE);
+                    asmLea(a, 8, RAX, Amem{R8, RAX, u8(1LL), 0, -1, {}});
+                    asmHere8(a, none);
                     asmStore(a, 8, RAX, baseAt(RDI, 0));
                     asmAluRI(a, aluAdd, 8, RSI, 4);
                     asmAluRI(a, aluAdd, 8, RDI, 8);
@@ -20733,7 +20762,7 @@ static void objCodeResolve(ObjCode* oc) {
         RipFixup f = fixups[i];
         switch (f.kind) {
             case labelModule: {
-                put(f.at, textSize + oc->blobAt[f.label], f.end);
+                put(f.at, textSize + oc->blobAt[f.label] + f.addend, f.end);
                 break;
             }
             case labelGot: {
@@ -20751,6 +20780,20 @@ static void objCodeResolve(ObjCode* oc) {
     for (Int i = 0; i < length(addresses); ++i) {
         TextAddress r = addresses[i];
         littlePutUint64(subslice(a->buf, r.at, length(a->buf)), u64(i64(r.target) - i64(r.base)));
+    }
+    // The descriptors: a function's code's place from the descriptor and
+    // its type's id; an import with no code has none.
+    Module* m = oc->m;
+    for (Int f = 0; f < length(m->funcs); ++f) {
+        const Int chunk = oc->descs + f / descChunk;
+        const i64 at = textSize + oc->blobAt[oc->descs] + f * descBytes;
+        require(oc->blobAt[chunk] + (f % descChunk) * descBytes == oc->blobAt[oc->descs] + f * descBytes, "descriptors out of their run");
+        if (f < m->importedFuncs && !oc->importCode[f]) {
+            continue;
+        }
+        Slice<u8> desc = subslice(oc->blobs[chunk].bytes, (f % descChunk) * descBytes, length(oc->blobs[chunk].bytes));
+        littlePutUint64(desc, u64(i64(oc->funcAt[f]) - at));
+        littlePutUint64(subslice(desc, 8, length(desc)), u64(convert<i64>(typeID(moduleFuncType(m, convert<u32>(f))))));
     }
     auto calls = oc->calls;
     for (Int i = 0; i < length(calls); ++i) {
@@ -25587,8 +25630,6 @@ static Layout* newLayout(Module* m) {
         l->tables = appendValues(l->tables, off);
         off += tableBytes;
     }
-    l->descs = off;
-    off += convert<i32>(length(m->funcs)) * descBytes;
     l->dropped = off;
     off += convert<i32>(length(m->datas) + length(m->elems));
     l->size = (off + 15) & ~15;
@@ -28879,6 +28920,7 @@ static void compileWithOptions(CompileOptions options) {
         code->forwards[i] = objCodeForward(module, i);
     }
     objCodeAddFixedBlobs(code);
+    objCodeAddDescs(code);
     objCodeImportAdapters(code);
     const Int adapters = length(code->regions);
     const i64 stackPointer = moduleStackPointer(module);
