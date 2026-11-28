@@ -2,8 +2,8 @@
 """Build lib/c's archive, what of the C library a program keeps: its
 forwarders to the kernel (src/kernel.c), which is where every other function
 of the headers is, the kernel's Go or its libc.wasm (lib/libc); its entry and
-the variables POSIX has it define (src/crt.c, src/main.c); and the compiler's
-runtime (src/builtins.c).
+the variables POSIX has it define (src/crt.c, src/main.c,
+src/environment.c); and the compiler's runtime (src/builtins.c).
 
     make.py <cc> <ar> <libc.a>
     make.py headers <include.tar>
