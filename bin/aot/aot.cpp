@@ -28653,6 +28653,10 @@ static PageVec<u8>* linkNames(Linker* l, Slice<u8> subsections) {
     return out;
 }
 
+// The most zeros between two of libc.wasm's segments that one data
+// segment of the linked module copies rather than start another copy.
+static constexpr u32 linkDataGap = 512;
+
 // The linked module, of the pool the link began in.
 static Slice<u8> linkModule(Linker* l, ObjPool* owner) {
     LinkObject* o = l->o;
@@ -28671,22 +28675,44 @@ static Slice<u8> linkModule(Linker* l, ObjPool* owner) {
             ++addedBodies;
         }
     }
+    // The live segments with bytes, in their places, which are in order:
+    // one data segment of the module takes in those that follow with at
+    // most linkDataGap zeros between, the zeros too, as the instance's
+    // init copies a data segment at once.
+    Slice<Int> kept{};
     for (Int s = 0; s < length(l->segLive); ++s) {
         const LinkPiece piece = o->segments[s];
         bool zeros = length(piece.relocs) == 0;
         for (Int i = 0; zeros && i < length(piece.data); ++i) {
             zeros = piece.data[i] == 0;
         }
-        if (!l->segLive[s] || zeros) {
-            continue;
+        if (l->segLive[s] && !zeros) {
+            kept = appendValues(kept, s);
+        }
+    }
+    for (Int first = 0; first < length(kept);) {
+        const u32 start = l->segAt[kept[first]];
+        u32 end = start + convert<u32>(length(o->segments[kept[first]].data));
+        Int last = first;
+        while (last + 1 < length(kept) && l->segAt[kept[last + 1]] - end <= linkDataGap) {
+            ++last;
+            end = l->segAt[kept[last]] + convert<u32>(length(o->segments[kept[last]].data));
         }
         segments->pushBack(0);
         segments->pushBack(0x41);
-        sinkSleb(segments, i64(convert<i32>(l->segAt[s])));
+        sinkSleb(segments, i64(convert<i32>(start)));
         segments->pushBack(0x0b);
-        sinkLeb(segments, u64(length(piece.data)));
-        linkPatch(l, segments, piece);
+        sinkLeb(segments, u64(end - start));
+        u32 at = start;
+        for (Int k = first; k <= last; ++k) {
+            for (; at < l->segAt[kept[k]]; ++at) {
+                segments->pushBack(0);
+            }
+            linkPatch(l, segments, o->segments[kept[k]]);
+            at += convert<u32>(length(o->segments[kept[k]].data));
+        }
         ++addedSegments;
+        first = last + 1;
     }
     Int shift = 0;
     bool moved = false;
