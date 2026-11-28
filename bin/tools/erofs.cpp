@@ -1,10 +1,11 @@
 // erofs: the image of the system, read-only: a file system of the VFS's
 // (lib/protocol/protocol.h), which rootfs starts first, from the image
-// itself, and mounts on the root, with a memfd of the image, rootfs's
-// memory, and the channel it gives it. rootfs walks the VFS's paths and
-// asks it by node, its root node 1, one name at a time; an open file is an
-// endpoint of erofs's, which the kernel reads. It ends when rootfs has let
-// go of its channel and the last open file is closed.
+// itself, and mounts on the root, with the disk of the image and the
+// channel it gives it. rootfs walks the VFS's paths and asks it by node,
+// its root node 1, one name at a time; an open file is the kernel's, a
+// part of the image's disk (subfile, unistd.h), which answers its calls
+// itself: erofs keeps no open file. It ends when rootfs has let go of its
+// channel.
 //
 //     erofs <image> <channel>
 //
@@ -16,13 +17,12 @@
 // position, which a READDIR gives the entries after, is its place among
 // its directory's. erofs reads what is before the bytes into its memory as
 // it starts, checked to be where the header says, and nothing else of the
-// image: a file's bytes go from there straight to the memory of the
-// process that reads them, through the memfd of it a READ brings, one copy
-// (copy_file_range), and a link's target is read when it is asked for. dev
-// is the image's: the number of a pair erofs makes as it starts, which no
-// other pair in the kernel has. A file's FSTAT brings its digest after the
-// stat, the file's id (lib/protocol), by which with dev the kernel keeps
-// a program's code.
+// image: the kernel reads a file's bytes from the disk, and a link's
+// target is read when it is asked for. dev is the image's: the number of
+// a pair erofs makes as it starts, which no other pair in the kernel has.
+// An open file gets the file's stat and its digest, the file's id
+// (lib/protocol), by which with dev the kernel keeps a program's code, and
+// the image's statfs.
 //
 // The image lets who asks do what its modes let them: root everything but
 // executing what nobody may, the owner what the owner's bits say, the
@@ -254,39 +254,6 @@ static int linkError(const Node* dst, Name newName, const Header& h) {
 
 // ---- calls on a node ---------------------------------------------------------
 
-// A READ of a file of the image: its bytes at the open file's position
-// or the offset, as many as asked up to its end, from the image into the
-// memfd; the position moves by them.
-static void readNode(Endpoint* ep, const Header& h, Body body, int fd) {
-    Io io;
-    if (!ioOf(body, io) || io.off > INT64_MAX) {
-        return error(fd, EINVAL);
-    }
-    const u64 off = ioOffset(ep, io, false, 0);
-    const auto* node = static_cast<const Node*>(ep->node);
-    const int w = memfd();
-    if (w < 0) {
-        return error(fd, EINVAL);
-    }
-    if (!S_ISREG(node->mode)) {
-        return error(fd, EINVAL);
-    }
-    const usize count = off >= node->size ? 0 : MIN(usize(h.arg), usize(node->size - off));
-    off_t from = off_t(node->data + off);
-    off_t to = 0;
-    for (usize left = count; left > 0;) {
-        const ssize_t n = copy_file_range(image.fd, &from, w, &to, left, 0);
-        if (n <= 0) {
-            return error(fd, EIO);
-        }
-        left -= usize(n);
-    }
-    if ((io.flags & ioAt) == 0) {
-        ep->pos = off + count;
-    }
-    return readCount(fd, count);
-}
-
 // A link's target, read from the image.
 static void readlinkNode(const Node* n, int fd) {
     if (!S_ISLNK(n->mode)) {
@@ -366,7 +333,9 @@ static void pathOf(const Node* n, int fd) {
 // An open of a node, answered where its request says with a new open
 // file: read as its access mode says and who asks may, never written,
 // EROFS. A link is ELOOP, ENOTDIR with O_DIRECTORY; a directory is
-// rootfs's to open, EISDIR here.
+// rootfs's to open, EISDIR here. A file is the kernel's, its bytes of the
+// disk's, which says what an FSTAT and an FSTATFS of it would have: the
+// answer is it alone, of no opened.
 static void openNode(const Node* n, u32 flags, const Header& h, int fd) {
     const u32 access = flags & O_ACCMODE;
     const bool reads = access != O_WRONLY;
@@ -387,7 +356,18 @@ static void openNode(const Node* n, u32 flags, const Header& h, int fd) {
     if (writes || truncates) {
         return error(fd, EROFS);
     }
-    openFile(fd, flags, const_cast<Node*>(n), image.dev, inoOf(n), true, false);
+    struct [[gnu::packed]] {
+        Stat st;
+        u8 digest[md5Size];
+    } said{statOf(n), {}};
+    memcpy(said.digest, image.digests + md5Size * (n - image.nodes), md5Size);
+    const Statfs fs = statfsOf();
+    const int file = subfile(image.fd, off_t(n->data), n->size, &said, sizeof said, &fs, sizeof fs);
+    if (file < 0) {
+        return error(fd, errno);
+    }
+    reply(fd, opOk, 0, nullptr, 0, &file, 1);
+    close(file);
 }
 
 // A call of rootfs's on its channel, by node, answered on fd.
@@ -480,50 +460,10 @@ static void fsCall(const Header& h, Body body, int fd) {
     }
 }
 
-// A call on an open file, answered on fd. What the image opens is open
-// to read only, and changes nothing.
-static void fileCall(Endpoint* ep, const Header& h, Body body, int fd) {
-    const auto* node = static_cast<const Node*>(ep->node);
-    switch (h.op) {
-        case opRead:
-            return readNode(ep, h, body, fd);
-        case opWrite:
-            return error(fd, EBADF);
-        case opReaddir:
-            return error(fd, ENOTDIR);
-        case opSeek: {
-            u64 pos;
-            if (const int e = seekTo(ep, h, body, node->size, pos); e != 0) {
-                return error(fd, e);
-            }
-            return ok(fd, &pos, sizeof pos);
-        }
-        case opFstat: {
-            struct [[gnu::packed]] {
-                Stat st;
-                u8 digest[md5Size];
-            } reply{statOf(node), {}};
-            if (!S_ISREG(node->mode)) {
-                return ok(fd, &reply.st, sizeof reply.st);
-            }
-            memcpy(reply.digest, image.digests + md5Size * (node - image.nodes), md5Size);
-            return ok(fd, &reply, sizeof reply);
-        }
-        case opFstatfs: {
-            const Statfs st = statfsOf();
-            ok(fd, &st, sizeof st);
-            return;
-        }
-        case opFsync:
-            return answer(fd, 0);
-        case opFchmod:
-        case opFchown:
-        case opFutimes:
-        case opFtruncate:
-            return error(fd, EROFS);
-        default:
-            return error(fd, unserved(h.op));
-    }
+// A call on an open file: erofs keeps none, the kernel answers them
+// (openNode).
+static void fileCall(Endpoint*, const Header& h, Body, int fd) {
+    return error(fd, unserved(h.op));
 }
 
 // An endpoint that closes: nothing is kept of it.
@@ -531,7 +471,7 @@ static void closing(Endpoint*) {
 }
 
 // What is before the image's bytes, its header and tables, read from
-// the memfd into memory and checked to be where the header says,
+// the disk into memory and checked to be where the header says,
 // inside what was read: a node's entries and parent, an entry's name
 // and node; a file's and a link's bytes, inside the image.
 static void openImage(int fd) {

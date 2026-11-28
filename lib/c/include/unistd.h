@@ -201,6 +201,18 @@ int fdid(int, unsigned long long*);
  */
 ssize_t funiqid(int, void*, size_t);
 /*
+ * subfile makes the kernel's file of the length bytes of the descriptor's
+ * file at offset, a file a pread reads, a disk's or a memfile's: read only,
+ * and close on exec. It answers as a file of a read-only file system: its
+ * reads, from its own position or at an offset, and its seeks are of
+ * those bytes; fstat says stat, an FSTAT's answer of lib/protocol, the
+ * stat and the file's id after it, its size length; fstatfs says statfs,
+ * an FSTATFS's answer; a change of its mode, owner, times or size is
+ * EROFS, a write EBADF. Its locks are those of the stat's dev and ino. A
+ * file system opens a file so, with no server of its own to ask after.
+ */
+int subfile(int, off_t, size_t, const void*, size_t, const void*, size_t);
+/*
  * ctl calls the server of a descriptor's file (CTL, lib/protocol): the
  * request's bytes and descriptors go to it, with who calls, which the
  * kernel says, and the answer's come back, its bytes into out, as many as

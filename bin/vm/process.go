@@ -6369,6 +6369,38 @@ func (p *Process) libcMemfile(at, n, flags uint32) uint32 {
 	return p.result(fd, nil)
 }
 
+func (p *Process) libcSubfile(fd uint32, off uint64, n, stat, statSize, statfs, statfsSize uint32) uint32 {
+	base, err := p.description(fd)
+
+	if err != nil {
+		return p.result(0, err)
+	}
+
+	var st Stat
+	var sfs Statfs
+
+	said := p.span(stat, statSize)
+
+	switch {
+	case int64(off) < 0 || off+uint64(n) < off || statSize > remoteStat+uniqidMax || statfsSize != remoteStatfs:
+		return p.result(0, EINVAL)
+	case decodeStat(said, &st) != nil || decodeStatfs(p.span(statfs, statfsSize), &sfs) != nil || st.Mode&S_IFMT != S_IFREG:
+		return p.result(0, EINVAL)
+	}
+
+	var id []byte
+
+	if len(said) > remoteStat {
+		id = bytes.Clone(said[remoteStat:])
+	}
+
+	st.Size = int64(n)
+
+	file, err := p.installDesc(opened(newSubFile(base, int64(off), int64(n), st, id, sfs), O_RDONLY), 0, true)
+
+	return p.result(file, err)
+}
+
 func (p *Process) libcSocketpair(domain, kind, protocol, at uint32) uint32 {
 	if domain != AF_UNIX {
 		return p.result(0, EOPNOTSUPP)

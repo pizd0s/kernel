@@ -129,7 +129,10 @@
 //                                         reply: the entries after the
 //                                         position after that room holds
 //     OPEN      arg flags   node u64          OK, fds[0] the open file; a
-//                                         FIFO's OK is its stat alone
+//                                         FIFO's OK is its stat alone; of
+//                                         no opened, a file of the
+//                                         kernel's as it is (subfile,
+//                                         unistd.h)
 //     CREATE    arg flags   node u64, mode u32, name   OK, fds[0] the open
 //                                         file of the name, made when it is
 //                                         not there, opened's made 1 then;

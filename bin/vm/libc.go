@@ -228,6 +228,10 @@ func libcFuniqid(fd, buf, n uint32) uint32 {
 	return proc().libcFuniqid(fd, buf, n)
 }
 
+func libcSubfile(fd uint32, off uint64, n, stat, statSize, statfs, statfsSize uint32) uint32 {
+	return proc().libcSubfile(fd, off, n, stat, statSize, statfs, statfsSize)
+}
+
 func libcFstatfs(fd, at, atSize uint32) uint32 {
 	p := proc()
 

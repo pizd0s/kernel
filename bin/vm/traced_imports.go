@@ -85,7 +85,7 @@ var callFormats = func() map[string]string {
 		sigprocmask:ddpdpd sigqueue:dddd sigqueueinfo:dddpd sigsetjmp:dpdd sigsuspend:dpd sigtimedwait:dpdpdpd sigwait:dpdp
 		sigwaitinfo:dpdpd socketpair:ddddp stpcpy:sps stpncpy:spsd strcasecmp:dss strcasestr:sss strcat:sps strchr:ssd strchrnul:ssd
 		strcmp:dss strcpy:sps strcspn:dss strdup:ss strlcat:dpsd strlcpy:dpsd strlen:ds strncasecmp:dssd strncat:spsd strncmp:dssd
-		strncpy:spsd strndup:ssd strnlen:dsd strpbrk:sss strrchr:ssd strsep:sps strspn:dss strstr:sss strtok:sps strtok_r:spsp swab:vppd
+		strncpy:spsd strndup:ssd strnlen:dsd strpbrk:sss strrchr:ssd strsep:sps strspn:dss strstr:sss strtok:sps strtok_r:spsp subfile:ddddpdpd swab:vppd
 		sync:v syncfs:dd sysconf:dd sysinfo:dpd thrd_create:dpdp thrd_current:d thrd_detach:dd thrd_equal:ddd thrd_join:ddp
 		thrd_sleep:dpdpd thrd_yield:v timer_create:ddpdp timer_delete:dd timer_getoverrun:dd timer_gettime:ddpd timer_settime:dddpdpd
 		timerfd_create:ddd timerfd_gettime:ddpd timerfd_settime:dddpdpd times:dpd timespec_get:dpdd tss_create:dpd tss_delete:vd

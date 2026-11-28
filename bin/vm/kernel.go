@@ -582,6 +582,7 @@ func (k *Kernel) functionTable() map[string]any {
 		"ctl":                              libcCtl,
 		"fdid":                             libcFdid,
 		"funiqid":                          libcFuniqid,
+		"subfile":                          libcSubfile,
 		"execmode":                         libcExecmode,
 		"fstatfs":                          libcFstatfs,
 		"acct":                             libcAcct,
