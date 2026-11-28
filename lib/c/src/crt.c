@@ -24,6 +24,7 @@ char* optarg;
 int optind = 1;
 int opterr = 1;
 int optopt;
+int optreset;
 int signgam;
 const struct in6_addr in6addr_any = IN6ADDR_ANY_INIT;
 const struct in6_addr in6addr_loopback = IN6ADDR_LOOPBACK_INIT;
@@ -35,7 +36,8 @@ int __main_argc_argv(int, char**);
 void __wasm_call_ctors(void);
 
 static const struct __start program = {
-    &errnoValue, &environ, tzname, &timezone, &daylight, &optarg, &optind, &opterr, &optopt, &signgam, __wasm_call_ctors, __main_argc_argv,
+    &errnoValue, &environ, tzname, &timezone, &daylight, &optarg, &optind, &opterr, &optopt, &optreset, &signgam, __wasm_call_ctors,
+    __main_argc_argv,
 };
 
 __attribute__((__export_name__("_start"))) void _start(void) {

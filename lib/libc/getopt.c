@@ -1,12 +1,12 @@
 /*
- * getopt, FreeBSD's, for a program's variables: optarg, optind, opterr and
- * optopt are the program's, whose places libc.wasm has from its start
- * (kernel.h). FreeBSD's functions keep the four as variables of their own,
- * and optreset beside, which starts a scan anew: what the program has in
- * optind, opterr and optopt goes into them before a call, and what the call
- * leaves comes back after it. An optind the program has changed since the
- * last call starts a scan anew, one of 0, GNU's way to say so, at the
- * first argument. A long option comes with its size, as the kernel's
+ * getopt, FreeBSD's, for a program's variables: optarg, optind, opterr,
+ * optopt and optreset are the program's, whose places libc.wasm has from
+ * its start (kernel.h). FreeBSD's functions keep them as variables of their
+ * own: what the program has in optind, opterr, optopt and optreset goes
+ * into them before a call, and what the call leaves comes back after it.
+ * An optind the program has changed since the last call starts a scan
+ * anew, as optreset does, one of 0, GNU's way to say so, at the first
+ * argument. A long option comes with its size, as the kernel's
  * structures do, the one layout it has had.
  */
 #include "kernel.h"
@@ -18,7 +18,7 @@
 extern int optreset;
 
 static void begin(void) {
-    if (*__program->optindAt != optind) {
+    if (*__program->optresetAt || *__program->optindAt != optind) {
         optreset = 1;
         optind = *__program->optindAt ? *__program->optindAt : 1;
     }
@@ -31,6 +31,7 @@ static int end(int result) {
     *__program->optargAt = optarg;
     *__program->optindAt = optind;
     *__program->optoptAt = optopt;
+    *__program->optresetAt = optreset;
 
     return result;
 }

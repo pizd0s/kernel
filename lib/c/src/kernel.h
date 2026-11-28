@@ -28,6 +28,7 @@ struct __start {
     int* optindAt;
     int* opterrAt;
     int* optoptAt;
+    int* optresetAt;
     int* signgamAt;
     void (*constructors)(void);
     int (*main)(int, char**);
