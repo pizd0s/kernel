@@ -12,6 +12,7 @@ busybox.links. Nothing is compiled for the host: kconfig is replaced by reading 
 symbol declarations and taking <config> literally, the applet and usage tables
 are evaluated by the target compiler's preprocessor (CC, default clang).
 """
+import bz2
 import os
 import re
 import subprocess
@@ -626,12 +627,18 @@ def c_literal(data):
     return '"' + "".join(out) + '"'
 
 
-def usage_header(texts):
+def usage_header(texts, compressed):
+    """usage_compressed.h: the texts, and with compressed them as
+    applets/usage_compressed packs them, bzip2 -1 without the stream's
+    first two bytes, which appletlib.c unpacks as it is asked for usage."""
+    packed = bz2.compress(texts, 1)[2:] if compressed else b""
+    rows = [",".join(f"0x{byte:02x}" for byte in packed[at:at + 16]) for at in range(0, len(packed), 16)]
+
     return "\n".join([
         f"#define UNPACKED_USAGE {c_literal(texts)}",
         f"#define UNPACKED_USAGE_LENGTH {len(texts)}",
         "",
-        "#define PACKED_USAGE",
+        "#define PACKED_USAGE" + "".join(f" \\\n\t{row}," for row in rows),
         "",
     ])
 
@@ -654,7 +661,7 @@ def links(tree):
 
 
 def unsupported(config):
-    for name in ("FEATURE_SH_EMBEDDED_SCRIPTS", "FEATURE_COMPRESS_USAGE", "BBCONFIG", "FEATURE_USE_BSS_TAIL"):
+    for name in ("FEATURE_SH_EMBEDDED_SCRIPTS", "BBCONFIG", "FEATURE_USE_BSS_TAIL"):
         if name in config and enabled(config, name):
             raise SystemExit(f"CONFIG_{name}=y needs a generator this build does not have")
 
@@ -680,7 +687,7 @@ def main():
     table, count = applet_table(tree, config)
     (include / "applet_tables.h").write_text(table)
     (include / "NUM_APPLETS.h").write_text(f"#define NUM_APPLETS {count}\n")
-    (include / "usage_compressed.h").write_text(usage_header(usage_texts(tree, config)))
+    (include / "usage_compressed.h").write_text(usage_header(usage_texts(tree, config), enabled(config, "FEATURE_COMPRESS_USAGE")))
     (include / "common_bufsiz.h").write_text(
         "enum { COMMON_BUFSIZE = 1024 };\n"
         "extern char bb_common_bufsiz1[];\n"
