@@ -14,6 +14,13 @@
  * and dev_t; struct layouts below are what the kernel reads and writes.
  */
 
+/*
+ * A wchar_t is a character of ISO/IEC 10646 by its number, as C has an
+ * implementation say so: of Unicode 15.0, which lib/libc's tables are of
+ * (lib/libc/unicode.h).
+ */
+#define __STDC_ISO_10646__ 202209L
+
 #ifdef __cplusplus
 #define __BEGIN_DECLS extern "C" {
 #define __END_DECLS }
