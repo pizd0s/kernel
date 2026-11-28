@@ -5,11 +5,14 @@
 __BEGIN_DECLS
 
 /*
- * What setjmp saves is the kernel's, under the jmp_buf's address: a
- * jmp_buf is only a place, which longjmp names the saved state by.
+ * What setjmp saves is the kernel's, a jmp_buf its number, which setjmp
+ * writes and longjmp reads: a copy of a jmp_buf names the state its
+ * original does, as bash's copy of its top level counts on. A state lasts
+ * while the frame that saved it does, and until a later setjmp of the
+ * same jmp_buf in that frame.
  */
 typedef struct {
-    int __place;
+    int __state;
 } jmp_buf[1];
 
 typedef jmp_buf sigjmp_buf;

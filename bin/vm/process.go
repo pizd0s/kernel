@@ -154,9 +154,10 @@ type Process struct {
 
 	timers [3]Itimer
 
-	jumps   map[uint32]*JmpBuf
-	stackAt uint32
-	sig     SignalState
+	jumps    map[uint32]*JmpBuf
+	nextJump uint32
+	stackAt  uint32
+	sig      SignalState
 
 	vfork *VforkFrame
 
@@ -480,7 +481,7 @@ func (p *Process) runImage(img *ExecImage, i *Instance, enter func()) (next *Exe
 		p.posixTimers = nil
 		p.aioDrop()
 		p.mappings = map[uint32]Mapping{}
-		p.jumps, p.stackAt = map[uint32]*JmpBuf{}, 0
+		p.jumps, p.nextJump, p.stackAt = map[uint32]*JmpBuf{}, 0, 0
 		enter = func() {
 			p.chaosStart(img.envp)
 			p.asanStart()
@@ -2092,7 +2093,7 @@ func (p *Process) startVfork() uint32 {
 	c.setInstance(p.inst)
 	c.image, c.vfork = p.image, v
 	c.heap, c.stack, c.static, c.errnoAt, c.environAt, c.siginfo = p.heap, p.stack, p.static, p.errnoAt, p.environAt, p.siginfo
-	c.constants, c.jumps, c.stackAt = p.constants, p.jumps, p.stackAt
+	c.constants, c.jumps, c.nextJump, c.stackAt = p.constants, p.jumps, p.nextJump, p.stackAt
 	c.iconvs, c.nextIconv = p.iconvs, p.nextIconv
 	c.syncs, c.nextSync, c.semOpens, c.keys, c.thread = p.syncs, p.nextSync, p.semOpens, p.keys, p.thread
 	c.defaultStack, c.defaultGuard = p.defaultStack, p.defaultGuard
@@ -2149,7 +2150,7 @@ func (p *Process) fork() (int32, error) {
 	c.heap, c.stack, c.static, c.errnoAt, c.environAt, c.siginfo = p.heap.clone(), p.stack.clone(), p.static, p.errnoAt, p.environAt, p.siginfo
 	c.stackAt = p.stackAt
 	c.nameAt = p.nameAt
-	c.constants, c.jumps = map[string]uint32{}, map[uint32]*JmpBuf{}
+	c.constants, c.jumps, c.nextJump = map[string]uint32{}, map[uint32]*JmpBuf{}, p.nextJump
 	c.iconvs, c.nextIconv = map[uint32]*Iconv{}, p.nextIconv
 
 	for id, cd := range p.iconvs {
@@ -2188,11 +2189,11 @@ func (p *Process) fork() (int32, error) {
 		c.mappings[at] = m
 	}
 
-	for buf, o := range p.jumps {
+	for id, o := range p.jumps {
 		if o.sp() <= j.sp() {
 			copied := *o
 
-			c.jumps[buf] = &copied
+			c.jumps[id] = &copied
 		}
 	}
 
@@ -3410,6 +3411,7 @@ type JmpBuf struct {
 	stack uint32
 	mask  uint64
 	saved bool
+	buf   uint32
 }
 
 func (p *Process) stackPointer() uint32 {
@@ -3427,26 +3429,35 @@ func (p *Process) stackPointer() uint32 {
 }
 
 func (p *Process) setjmp(buf uint32, saveMask bool) uint32 {
-	j := p.jumps[buf]
-
-	if j == nil {
-		j = new(JmpBuf)
-	}
+	j := new(JmpBuf)
 
 	if !p.inst.setjmp(&j.Jump) {
 		p.crash("setjmp: called through a pointer", SIGABRT)
 	}
 
 	j.stack = binary.LittleEndian.Uint32(p.inst.block[p.stackPointer():])
-	j.mask, j.saved = p.mask(), saveMask
+	j.mask, j.saved, j.buf = p.mask(), saveMask, buf
 
-	p.jumps[buf] = j
+	for id, o := range p.jumps {
+		if o.sp() > j.sp() || o.buf == buf && o.sp() == j.sp() {
+			delete(p.jumps, id)
+		}
+	}
+
+	p.nextJump++
+
+	for p.nextJump == 0 || p.jumps[p.nextJump] != nil {
+		p.nextJump++
+	}
+
+	p.jumps[p.nextJump] = j
+	p.put32(buf, p.nextJump)
 
 	return 0
 }
 
 func (p *Process) longjmp(buf, val uint32) {
-	j := p.jumps[buf]
+	j := p.jumps[p.u32(buf)]
 
 	if j == nil {
 		p.crash("longjmp: the jmp_buf was not set", SIGABRT)
@@ -3456,9 +3467,9 @@ func (p *Process) longjmp(buf, val uint32) {
 		val = 1
 	}
 
-	for b, o := range p.jumps {
+	for id, o := range p.jumps {
 		if o.sp() > j.sp() {
-			delete(p.jumps, b)
+			delete(p.jumps, id)
 		}
 	}
 

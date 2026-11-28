@@ -6,10 +6,11 @@
 #include <signal.h>
 #include <stdint.h>
 #include <stdio.h>
+#include <string.h>
 #include <sys/wait.h>
 #include <unistd.h>
 
-static jmp_buf repeated, outside, forkJump;
+static jmp_buf repeated, outside, forkJump, top;
 static sigjmp_buf savedMask, signalJump;
 static volatile int trips;
 static volatile sig_atomic_t caught;
@@ -39,6 +40,23 @@ __attribute__((noinline)) static int leaveNested(int depth) {
     }
     longjmp(outside, 42);
     return scratch[0];
+}
+
+// bash's top level: a deeper frame keeps the jmp_buf's bytes, sets it for
+// itself, round after round, then puts the bytes back and jumps to the
+// state of the outer frame they name.
+__attribute__((noinline)) static void keepTop(int value) {
+    jmp_buf kept;
+    memcpy(kept, top, sizeof kept);
+    for (int k = 0; k != 3; ++k) {
+        int inner = setjmp(top);
+        if (inner == 0) {
+            longjmp(top, 5 + k);
+        }
+        assert(inner == 5 + k);
+    }
+    memcpy(top, kept, sizeof top);
+    longjmp(top, value);
 }
 
 static void signalAction(int sig) {
@@ -78,6 +96,11 @@ int main() {
         leaveNested(8);
     }
     assert(value == 42);
+    value = setjmp(top);
+    if (value == 0) {
+        keepTop(31);
+    }
+    assert(value == 31);
 
     sigset_t original;
     assert(sigprocmask(SIG_SETMASK, nullptr, &original) == 0);
