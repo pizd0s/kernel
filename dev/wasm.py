@@ -89,6 +89,19 @@ def compile_all(cc, units, cwd=None, places=()):
         raise SystemExit(f"{len(failed)} of {len(units)} objects failed to compile")
 
 
+def signals(cc, include, directory):
+    """Makes directory's signal.h, the signals of include's, lib/c's: their
+    names and numbers, its macros, and nothing else of it. A program a
+    build makes and runs as it goes, with this directory before its own
+    headers, writes the system's table of signals whatever libc the
+    program itself is on: the host's has other real-time ones."""
+    preprocessed = subprocess.run([cc, *CFLAGS, "-isystem", str(include), "-E", "-dM", "-x", "c", "-"], input="#include <signal.h>\n",
+                                  capture_output=True, text=True, check=True)
+    macros = sorted(line for line in preprocessed.stdout.split("\n") if re.match(r"#define (SIG[A-Z0-9]+|_?NSIG) ", line))
+    Path(directory).mkdir(parents=True, exist_ok=True)
+    (Path(directory) / "signal.h").write_text("\n".join(macros) + "\n")
+
+
 def archive(ar, output, objects):
     Path(output).parent.mkdir(parents=True, exist_ok=True)
     Path(output).unlink(missing_ok=True)

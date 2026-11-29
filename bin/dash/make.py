@@ -10,8 +10,9 @@ ours (dash-config.h). The sources its build makes
 its own generators make: mktokens and mkbuiltins, scripts of the host's
 shell, and mkinit, mknodes, mksyntax and mksignames, programs the host's C
 compiler makes and runs, by native tools, a JSON object of its cc,
-cppflags and ldflags. The signals' names are so the host's, whose numbers
-are lib/c's too. clang compiles dash for wasm32 against lib/c's headers and
+cppflags and ldflags. The signals' names and numbers are lib/c's, which
+mksignames reads in a signal.h made of lib/c's (dev/wasm.py's signals),
+not in the host's. clang compiles dash for wasm32 against lib/c's headers and
 libedit's, and wasm-ld links it with libedit.a, lib/ncurses's libtinfo.a,
 libedit's terminal, and libc.a.
 """
@@ -65,9 +66,11 @@ def main():
     subprocess.run([cc, *wasm.CFLAGS, *flags, "-E", "-P", "-x", "c", "-o", "builtins.def", "builtins.def.in"], cwd=src, check=True)
     subprocess.run(["sh", "mkbuiltins", "builtins.def"], cwd=src, env=scripts, check=True)
 
+    wasm.signals(cc, include, work / "signals")
+
     for helper in HELPERS:
-        subprocess.run([native["cc"], *native["cppflags"], *DEFINES, "-I", ".", "-O2", "-w", f"{helper}.c", "-o", helper,
-                        *native["ldflags"]], cwd=src, check=True)
+        subprocess.run([native["cc"], "-I", str(work / "signals"), *native["cppflags"], *DEFINES, "-I", ".", "-O2", "-w", f"{helper}.c",
+                        "-o", helper, *native["ldflags"]], cwd=src, check=True)
 
     subprocess.run(["./mkinit", *SOURCES], cwd=src, check=True)
     subprocess.run(["./mknodes", "nodetypes", "nodes.c.pat"], cwd=src, check=True)

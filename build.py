@@ -1475,6 +1475,30 @@ cc_pkg = package(
 )
 clang_image = image("clang_image", "$(B)/tst/clang.img", [*SYSTEM, clang_pkg, libc_pkg, libcxx_pkg, pzd_pkg, cc_pkg, make, ninja])
 
+# What boot's scripts make of in the system (boot/env.sh): the scripts,
+# the recipes they run and what those read of the tree, a tar test_boot
+# gives the system on a disk (dev/tree.py).
+ROOT = os.path.dirname(os.path.abspath(__file__))
+
+
+def tree(*patterns):
+    """The files of the tree the patterns name, but those python leaves
+    beside its sources."""
+    return [path for pattern in patterns for path in build.glob(pattern)
+            if "/__pycache__" not in path and os.path.isfile(path.replace("$(S)", ROOT, 1))]
+
+
+BOOT_SOURCES = tree("$(S)/boot/**/*", "$(S)/dev/*.py", "$(S)/lib/c/**/*", "$(S)/lib/ncurses/**/*", "$(S)/lib/edit/**/*",
+                    "$(S)/bin/dash/**/*")
+boot_sources = command(
+    name="boot_sources",
+    inputs=["$(S)/dev/tree.py", *BOOT_SOURCES],
+    outputs=["$(B)/tst/boot/src.tar"],
+    cmd=["python3", "$(S)/dev/tree.py", "$(B)/tst/boot/src.tar", "$(S)", *BOOT_SOURCES],
+    descr="TR",
+    color="cyan",
+)
+
 E2E_TESTED = {
     "aot": [aot, vm, chaos_check, rootfs],
     "asan": [vm, rootfs, tests_image],
@@ -1540,6 +1564,7 @@ APPLICATION_TESTED = {
     "watchdir": [vm, rootfs, watch_dir],
     "unix_sockets": [vm, rootfs, unix_sockets],
     "vfs": [vm, rootfs],
+    "boot": [vm, rootfs, clang_image, boot_sources, ncurses_tarball, libedit_tarball, dash_tarball],
     "busybox_abi": [busybox],
     "busybox": [vm, rootfs, tests_image],
     "cc": [vm, rootfs, clang_image, dash_tarball],
