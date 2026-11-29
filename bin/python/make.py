@@ -12,7 +12,8 @@ those of the libraries of lib/ (zlib, bzip2's, liblzma, zstd's and SQLite)
 with their include.tars, and links Programs/_freeze_module against it and
 the libraries. python runs that freezer, packed into an executable
 (dev/exe.py), in the kernel, which compiles it, to freeze the modules the
-Makefile freezes, and links python.wasm with them, main.c, its own main,
+Makefile freezes: in the system vm starts, or, with no vm ("") where the
+build runs, the system itself; and links python.wasm with them, main.c, its own main,
 and the libraries: main finds the standard library in the program's own
 file, the library, without its tests, with the build's sysconfig data, as
 stdlib.zip, the tail of python's executable, where zipimport finds it. The
@@ -451,28 +452,12 @@ def stdlib_zip(tree, pyconfig):
     return out.getvalue()
 
 
-def python(cc, ld, vm, rootfs, tarball, pyconfig, libc_include, libc, libpython, freeze, output, stdlib, prefix, *archives):
-    global PREFIX, STDLIB
-    PREFIX, STDLIB = prefix, posixpath.join(prefix, "lib", f"python{VERSION}")
-    work = Path(os.environ.get("TMPDIR") or "/tmp") / "python"
-    shutil.rmtree(work, ignore_errors=True)
-    work.mkdir(parents=True)
-    tree, _ = extract(tarball, work)
-    include = work / "include"
-    include.mkdir()
-    shutil.copy(pyconfig, include / "pyconfig.h")
-    # The headers go where frozen.c and getpath.c include them from: the
-    # first as frozen_modules/, the second as Python/frozen_modules/.
-    frozen = work / "gen" / "frozen_modules"
-    frozen.mkdir(parents=True)
-    out = tree / "frozen"
-    modules = list(frozen_modules(tree))
-
-    # The modules freeze in the system: rootfs, whose image has busybox and
-    # the tools, takes a tar of the freezer and the sources on the disk in,
-    # freezes each, side by side, in a directory of /run, and writes a tar
-    # of the headers to the disk out. The system's standard streams are a
-    # terminal's, which carries no binary data.
+def freeze_in(vm, rootfs, work, tree, freeze, modules):
+    """The modules freeze in the system, which vm starts: rootfs, whose image
+    has busybox and the tools, takes a tar of the freezer and the sources on
+    the disk in, freezes each, side by side, in a directory of /run, and
+    writes a tar of the headers to the disk out. The system's standard
+    streams are a terminal's, which carries no binary data."""
     payload = io.BytesIO()
 
     with tarfile.open(fileobj=payload, mode="w") as archive:
@@ -499,6 +484,42 @@ def python(cc, ld, vm, rootfs, tarball, pyconfig, libc_include, libc, libpython,
 
     with tarfile.open(disks / "out.tar") as archive:
         archive.extractall(tree, filter="data")
+
+
+def freeze_here(work, tree, freeze, modules):
+    """The modules freeze where the build runs, the system itself, of no vm:
+    the freezer is a program of it like another, each module a process."""
+    program = work / "freeze"
+    program.write_bytes(exe.pack(Path(freeze).read_bytes()))
+    program.chmod(0o755)
+    (tree / "frozen").mkdir()
+    freezers = [subprocess.Popen([str(program), name, source, f"frozen/{header}"], cwd=tree) for name, source, header in modules]
+
+    if any([freezer.wait() != 0 for freezer in freezers]):
+        raise SystemExit("the freezer failed")
+
+
+def python(cc, ld, vm, rootfs, tarball, pyconfig, libc_include, libc, libpython, freeze, output, stdlib, prefix, *archives):
+    global PREFIX, STDLIB
+    PREFIX, STDLIB = prefix, posixpath.join(prefix, "lib", f"python{VERSION}")
+    work = Path(os.environ.get("TMPDIR") or "/tmp") / "python"
+    shutil.rmtree(work, ignore_errors=True)
+    work.mkdir(parents=True)
+    tree, _ = extract(tarball, work)
+    include = work / "include"
+    include.mkdir()
+    shutil.copy(pyconfig, include / "pyconfig.h")
+    # The headers go where frozen.c and getpath.c include them from: the
+    # first as frozen_modules/, the second as Python/frozen_modules/.
+    frozen = work / "gen" / "frozen_modules"
+    frozen.mkdir(parents=True)
+    out = tree / "frozen"
+    modules = list(frozen_modules(tree))
+
+    if vm:
+        freeze_in(vm, rootfs, work, tree, freeze, modules)
+    else:
+        freeze_here(work, tree, freeze, modules)
 
     for name, source, header in modules:
         shutil.copy(out / header, frozen / header)

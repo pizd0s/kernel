@@ -1489,7 +1489,8 @@ def tree(*patterns):
 
 
 BOOT_SOURCES = tree("$(S)/boot/**/*", "$(S)/dev/*.py", "$(S)/lib/c/**/*", "$(S)/lib/ncurses/**/*", "$(S)/lib/edit/**/*",
-                    "$(S)/bin/dash/**/*")
+                    "$(S)/bin/dash/**/*", "$(S)/lib/z/**/*", "$(S)/lib/bz2/**/*", "$(S)/lib/lzma/**/*", "$(S)/lib/zstd/**/*",
+                    "$(S)/lib/sqlite3/**/*", "$(S)/bin/python/**/*")
 boot_sources = command(
     name="boot_sources",
     inputs=["$(S)/dev/tree.py", *BOOT_SOURCES],
@@ -1564,7 +1565,8 @@ APPLICATION_TESTED = {
     "watchdir": [vm, rootfs, watch_dir],
     "unix_sockets": [vm, rootfs, unix_sockets],
     "vfs": [vm, rootfs],
-    "boot": [vm, rootfs, clang_image, boot_sources, ncurses_tarball, libedit_tarball, dash_tarball],
+    "boot": [vm, rootfs, clang_image, boot_sources, ncurses_tarball, libedit_tarball, dash_tarball, zlib_tarball, bzip2_tarball,
+             xz_tarball, zstd_tarball, sqlite_tarball, python_tarball],
     "busybox_abi": [busybox],
     "busybox": [vm, rootfs, tests_image],
     "cc": [vm, rootfs, clang_image, dash_tarball],
