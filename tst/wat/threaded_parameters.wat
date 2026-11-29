@@ -4,11 +4,9 @@
   (func $choose (param $selector i32) (param $seed i32) (result i32)
     (local $key i32)
     ;; LOCALS
-    (block $join (result ;; TYPES
-      )
+    (block $join
       ;; ENTRIES
     )
-    (local.set $key)
     ;; TAKE_VALUES
     (block $default
       (block $one

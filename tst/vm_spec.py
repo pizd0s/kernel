@@ -7,7 +7,7 @@ Every top-level .wast is converted by wast2json and run by vm, which
 compiles and loads its modules and counts its checks, but those about
 linking modules to each other: a process imports the kernel's functions
 only. A file that does not convert is not counted. The test fails when a
-file crashes or fails more checks than KNOWN allows, and prints the totals.
+file crashes or fails a check, and prints the totals.
 """
 import concurrent.futures
 import os
@@ -17,13 +17,6 @@ import sys
 import tarfile
 import tempfile
 from pathlib import Path
-
-# Failures of what vm does not implement, by file: table.grow, which
-# fails.
-KNOWN = {
-    "table_grow.wast": 28,
-    "table_size.wast": 15,
-}
 
 
 def linking(wast):
@@ -115,7 +108,7 @@ def main():
                     for f in failures[:5]:
                         print("    " + f)
 
-                if failed > KNOWN.get(name, 0):
+                if failed:
                     bad.append(name)
 
         print(f"TOTAL {totals[0]} passed, {totals[1]} failed, {totals[2]} skipped")
@@ -123,7 +116,7 @@ def main():
             print(f"native/Wasm AOT: {compiled} spec modules have identical objects or matching rejections")
 
         if bad:
-            sys.exit(f"failing beyond the known: {', '.join(bad)}")
+            sys.exit(f"failing: {', '.join(bad)}")
 
     Path(stamp).parent.mkdir(parents=True, exist_ok=True)
     Path(stamp).touch()

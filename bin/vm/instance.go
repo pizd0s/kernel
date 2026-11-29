@@ -5,7 +5,6 @@ import (
 	"encoding/json"
 	"fmt"
 	"maps"
-	"math"
 	"os"
 	"reflect"
 	"runtime"
@@ -36,7 +35,7 @@ type Instance struct {
 	holds      atomic.Int32
 	block      []byte
 	memory     *LinearMemory
-	tables     [][]uintptr
+	table      []uintptr
 
 	mem     []byte
 	windows []*Description
@@ -263,17 +262,14 @@ func newInstance(pool *Pool, by *Process, c *Code, stack uint64, fresh bool) (*I
 		i.setMemory()
 	}
 
-	for _, t := range meta.tables {
+	if t := meta.table; t != nil {
 		if t.min > 1<<24 {
 			throwFmt("table of %d elements", t.min)
 		}
 
-		entries := make([]uintptr, t.min+1)
-
-		i.tables = append(i.tables, entries)
-		i.put64(t.offset+tableEntries, uint64(uintptr(unsafe.Pointer(unsafe.SliceData(entries)))))
+		i.table = make([]uintptr, t.min+1)
+		i.put64(t.offset+tableEntries, uint64(uintptr(unsafe.Pointer(unsafe.SliceData(i.table)))))
 		binary.LittleEndian.PutUint32(i.block[t.offset+tableSize:], uint32(t.min))
-		binary.LittleEndian.PutUint32(i.block[t.offset+tableMax:], uint32(min(t.max, math.MaxUint32)))
 	}
 
 	initialized = true
@@ -325,11 +321,9 @@ func (i *Instance) clone(by *Process, stack uint64, from, to uint64) (*Instance,
 
 	c.put64(offTokens, binary.LittleEndian.Uint64(i.block[offTokens:]))
 
-	for k, t := range i.obj.meta.tables {
-		entries := c.tables[k]
-
-		copy(entries, i.tables[k])
-		c.put64(t.offset+tableEntries, uint64(uintptr(unsafe.Pointer(unsafe.SliceData(entries)))))
+	if t := i.obj.meta.table; t != nil {
+		copy(c.table, i.table)
+		c.put64(t.offset+tableEntries, uint64(uintptr(unsafe.Pointer(unsafe.SliceData(c.table)))))
 	}
 
 	return c, nil
@@ -347,7 +341,7 @@ func (i *Instance) release() {
 		was.events.drop(&i.relocation)
 	}
 
-	i.block, i.memory, i.tables, i.windows = nil, nil, nil, nil
+	i.block, i.memory, i.table, i.windows = nil, nil, nil, nil
 	i.unhold()
 }
 
@@ -409,8 +403,8 @@ func (i *Instance) symbol(name string) uintptr {
 }
 
 // start copies the active data segments to their places in the memory and
-// the active element segments into their tables, then runs vm.init: the
-// globals, the start function.
+// the active element segments into the table, then runs vm.init, which
+// sets the globals.
 func (i *Instance) start() {
 	if m := i.obj.meta.memory; m != nil {
 		data := i.obj.data
@@ -424,7 +418,7 @@ func (i *Instance) start() {
 	}
 
 	for _, e := range i.code.elements {
-		copy(i.tables[e.table][e.offset:], e.entries)
+		copy(i.table[e.offset:], e.entries)
 	}
 
 	nativeFunc(reflect.TypeFor[func(uintptr)](), i.symbol(i.obj.meta.init)).Interface().(func(uintptr))(i.handle())
@@ -582,24 +576,6 @@ func (i *Instance) globalExport(name string) (uint32, bool) {
 	}
 
 	return binary.LittleEndian.Uint32(i.block[at:]), true
-}
-
-func (i *Instance) specFunctionRef(index uint64) (uintptr, bool) {
-	m := i.obj.meta
-
-	if index >= uint64(m.functionCount) {
-		return 0, false
-	}
-
-	at := uint64(m.functions) + index*descBytes
-
-	if binary.LittleEndian.Uint64(i.obj.rodata[at:]) == 0 {
-		return 0, false
-	}
-
-	text := (max(len(i.obj.text), 1) + objectPage - 1) &^ (objectPage - 1)
-
-	return i.code.base + uintptr(text) + uintptr(at), true
 }
 
 type TailProfileSite struct {

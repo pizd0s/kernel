@@ -223,31 +223,11 @@ func (r *SpecRunner) moduleOf(a *SpecAction) *Instance {
 	return i
 }
 
-func specArg(i *Instance, v SpecValue) (reflect.Value, bool) {
+func specArg(v SpecValue) (reflect.Value, bool) {
 	var s string
 
 	if json.Unmarshal(v.Value, &s) != nil {
 		return reflect.Value{}, false
-	}
-
-	if v.Type == "funcref" || v.Type == "externref" {
-		if s == "null" {
-			return reflect.ValueOf(uintptr(0)), true
-		}
-
-		x, err := strconv.ParseUint(s, 10, 64)
-
-		if err != nil {
-			return reflect.Value{}, false
-		}
-
-		if v.Type == "funcref" {
-			ref, ok := i.specFunctionRef(x)
-
-			return reflect.ValueOf(ref), ok
-		}
-
-		return reflect.ValueOf(uintptr(x + 1)), true
 	}
 
 	x, err := strconv.ParseUint(s, 10, 64)
@@ -303,12 +283,6 @@ func (r *SpecRunner) invoke(a *SpecAction) (func() []reflect.Value, bool) {
 		return nil, false
 	}
 
-	for _, t := range append(append([]ValType{}, e.params...), e.results...) {
-		if t == V128 {
-			return nil, false
-		}
-	}
-
 	f, _ := i.export(e.name)
 	args := []reflect.Value{reflect.ValueOf(i.handle())}
 
@@ -317,11 +291,7 @@ func (r *SpecRunner) invoke(a *SpecAction) (func() []reflect.Value, bool) {
 	}
 
 	for k, v := range a.Args {
-		if e.params[k] == FuncRef && v.Type != "funcref" || e.params[k] == ExternRef && v.Type != "externref" {
-			return nil, false
-		}
-
-		x, ok := specArg(i, v)
+		x, ok := specArg(v)
 
 		if !ok || x.Type() != goType(e.params[k]) {
 			return nil, false
@@ -347,14 +317,12 @@ func specBits(t ValType, bits uint64) reflect.Value {
 		return reflect.ValueOf(math.Float32frombits(uint32(bits)))
 	case F64:
 		return reflect.ValueOf(math.Float64frombits(bits))
-	case FuncRef, ExternRef:
-		return reflect.ValueOf(uintptr(bits))
 	}
 
 	return reflect.ValueOf(bits)
 }
 
-func matches(i *Instance, got reflect.Value, want SpecValue) (bool, string) {
+func matches(got reflect.Value, want SpecValue) (bool, string) {
 	var bits uint64
 
 	switch x := got.Interface().(type) {
@@ -366,17 +334,11 @@ func matches(i *Instance, got reflect.Value, want SpecValue) (bool, string) {
 		bits = uint64(math.Float32bits(x))
 	case float64:
 		bits = math.Float64bits(x)
-	case uintptr:
-		bits = uint64(x)
 	}
 
 	shown := fmt.Sprintf("%s %#x", want.Type, bits)
 
 	var s string
-
-	if len(want.Value) == 0 {
-		return bits != 0, shown
-	}
 
 	if json.Unmarshal(want.Value, &s) != nil {
 		return false, shown
@@ -391,24 +353,12 @@ func matches(i *Instance, got reflect.Value, want SpecValue) (bool, string) {
 		return bits&0x7fc00000 == 0x7fc00000, shown
 	case s == "nan:arithmetic":
 		return bits&0x7ff8000000000000 == 0x7ff8000000000000, shown
-	case s == "null":
-		return bits == 0, shown
 	}
 
 	x, err := strconv.ParseUint(s, 10, 64)
 
 	if err != nil {
 		return false, shown
-	}
-
-	if want.Type == "funcref" {
-		ref, ok := i.specFunctionRef(x)
-
-		return ok && bits == uint64(ref), shown
-	}
-
-	if want.Type == "externref" {
-		x++
 	}
 
 	return bits == x, shown
@@ -421,14 +371,6 @@ func (r *SpecRunner) assertReturn(c *SpecCmd) {
 		r.skipped++
 
 		return
-	}
-
-	for _, v := range c.Expected {
-		if v.Type == "v128" {
-			r.skipped++
-
-			return
-		}
 	}
 
 	var out []reflect.Value
@@ -447,7 +389,7 @@ func (r *SpecRunner) assertReturn(c *SpecCmd) {
 		}
 
 		for k := range out {
-			if ok, shown := matches(r.moduleOf(c.Action), out[k], c.Expected[k]); !ok {
+			if ok, shown := matches(out[k], c.Expected[k]); !ok {
 				r.fail(c.Line, "result %d is %s, expected %s", k, shown, strings.Trim(string(c.Expected[k].Value), `"`))
 
 				return

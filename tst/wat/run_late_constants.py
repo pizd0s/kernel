@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
-"""Keep chains of loop parameters explicit as they gradually become constants.
+"""Keep chains of values a loop carries explicit as they gradually become
+constants.
 
     run_late_constants.py <vm> <native-aot> <wazero> <wat2wasm> <fixture.wat> <rootfs>
 """
@@ -23,9 +24,9 @@ def program(template):
     for depth in (8, 12, 16, 20, 32):
         function = body.replace("$scan", f"$scan{depth}")
         function = function.replace(";; LOCALS", " ".join(f"(local $p{i} i32)" for i in range(depth)))
-        function = function.replace(";; INITIAL", " ".join(["(i32.const 37)"] * depth))
-        function = function.replace(";; PARAMETERS", "(param " + " ".join(["i32"] * depth) + ")")
-        function = function.replace(";; RESTORE", " ".join(f"(local.set $p{i})" for i in reversed(range(depth))))
+        # The loop carries p0..pN, each taking its successor's value at the
+        # end of a pass and the last a 37.
+        function = function.replace(";; INITIAL", " ".join(f"(local.set $p{i} (i32.const 37))" for i in range(depth)))
         reads = []
         for i in range(depth):
             reads.append(f"""(local.set $sum (i32.add (local.get $sum)
@@ -34,8 +35,8 @@ def program(template):
                 (then (global.set $tag (i32.add (global.get $tag) (i32.const 1))))
                 (else (global.set $tag (i32.sub (global.get $tag) (i32.const 1)))))""")
         function = function.replace(";; READS", "\n".join(reads))
-        rotation = " ".join(f"(local.get $p{i})" for i in range(1, depth)) + " (i32.const 37)"
-        function = function.replace(";; ROTATION", rotation).replace(";; DROP", " ".join(["drop"] * depth))
+        rotation = " ".join(f"(local.set $p{i} (local.get $p{i + 1}))" for i in range(depth - 1)) + f" (local.set $p{depth - 1} (i32.const 37))"
+        function = function.replace(";; ROTATION", rotation)
         functions.append(function)
         for count in (1, 2, 17):
             for bits in (0, 1, 2, 37, 0xffffffff):
@@ -50,11 +51,9 @@ def program(template):
     for depth in (4, 8, 12, 16):
         function = copy_body.replace("$collapse", f"$collapse{depth}")
         function = function.replace(";; LOCALS", " ".join(f"(local $p{i} i32)" for i in range(depth)))
-        function = function.replace(";; INITIAL", " ".join(["(i32.const 0)"] * depth))
-        function = function.replace(";; PARAMETERS", "(param " + " ".join(["i32"] * depth) + ")")
-        function = function.replace(";; RESTORE", " ".join(f"(local.set $p{i})" for i in reversed(range(depth))))
-        rotation = " ".join(f"(local.get $p{i})" for i in range(1, depth)) + " (i32.const 0)"
-        function = function.replace(";; ROTATION", rotation).replace(";; DROP", " ".join(["drop"] * depth))
+        function = function.replace(";; INITIAL", " ".join(f"(local.set $p{i} (i32.const 0))" for i in range(depth)))
+        rotation = " ".join(f"(local.set $p{i} (local.get $p{i + 1}))" for i in range(depth - 1)) + f" (local.set $p{depth - 1} (i32.const 0))"
+        function = function.replace(";; ROTATION", rotation)
         copies.append(function)
         for count in (0, 1, 17, 97):
             expected = image[count - 1] if count else 85
@@ -91,7 +90,7 @@ def main():
             # A mode is a boot of the system of its own.
             result = system.run(vm, rootfs, [("input", module.read_bytes(), [], b"")], env=env)[0]
             assert result == (0, b"", b""), (strict, result)
-    print(f"WAT late constants: {count} checks of carried parameters and zero-coefficient repeated stores agree with an integer model, wazero and both AOTs")
+    print(f"WAT late constants: {count} checks of carried values and zero-coefficient repeated stores agree with an integer model, wazero and both AOTs")
 
 
 if __name__ == "__main__":

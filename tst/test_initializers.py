@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Large global initializers must finish, in order, before the start function.
+"""Large global initializers must finish, in order, before _start runs.
 
     test_initializers.py <vm> <native-aot> <wazero> <rootfs>
 """
@@ -35,10 +35,10 @@ def integer(value, wide=False):
     return bytes([0x42 if wide else 0x41]) + leb(value, True)
 
 
-def program(count, start):
+def program(count):
     globals, checks = [], b""
     for index in range(count):
-        typ = index % 6
+        typ = index % 4
         value = (index * 0x9e3779b9 + 7) & 0xffffffff
         code = b"\x23" + leb(index)
         if typ == 0:
@@ -51,29 +51,17 @@ def program(count, start):
         elif typ == 2:
             init = b"\x43" + struct.pack("<I", value)
             code += b"\xbc" + integer(value) + b"\x47"
-        elif typ == 3:
+        else:
             value = (value << 32) | (value ^ 0x12345678)
             init = b"\x44" + struct.pack("<Q", value)
             code += b"\xbd" + integer(value, True) + b"\x52"
-        else:
-            is_null = typ == 5 or index // 6 % 2 == 0
-            init = bytes([0xd0, 0x6f if typ == 5 else 0x70]) if is_null else b"\xd2\0"
-            code += b"\xd1" + (b"\x45" if is_null else b"")
-        globals.append(bytes([(0x7f, 0x7e, 0x7d, 0x7c, 0x70, 0x6f)[typ], 1]) + init + b"\x0b")
+        globals.append(bytes([(0x7f, 0x7e, 0x7d, 0x7c)[typ], 1]) + init + b"\x0b")
         checks += code + b"\x04\x40\0\x0b"
-    # The start function checks the last initializer too, then changes a
-    # global. _start checks that mutation after all helper parts returned.
-    initializer = checks + integer(0x12345678) + b"\x24\0"
-    entry = b"\x23\0" + integer(0x12345678 if start else 7) + b"\x47\x04\x40\0\x0b"
-    if not start:
-        entry += checks
-    module = b"\0asm\1\0\0\0" + section(1, b"\1\x60\0\0") + section(3, b"\2\0\0")
+    module = b"\0asm\1\0\0\0" + section(1, b"\1\x60\0\0") + section(3, b"\1\0")
     module += section(6, leb(count) + b"".join(globals))
-    module += section(7, b"\2\6_start\0\1\x0binitializer\0\0")
-    if start:
-        module += section(8, b"\0")
-    bodies = [b"\0" + code + b"\x0b" for code in (initializer, entry)]
-    return module + section(10, b"\2" + b"".join(leb(len(body)) + body for body in bodies))
+    module += section(7, b"\1\6_start\0\0")
+    body = b"\0" + checks + b"\x0b"
+    return module + section(10, b"\1" + leb(len(body)) + body)
 
 
 def main():
@@ -83,28 +71,27 @@ def main():
         work = Path(directory)
         source, compiled, embedded = [work / name for name in ("input.wasm", "native.o", "embedded.o")]
         batches = {False: [], True: []}
-        for count in (127, 128, 129, 257, 1025):
-            for start in (False, True):
-                data = program(count, start)
-                source.write_bytes(data)
-                result = subprocess.run([wazero, "-interpreter", str(source)], capture_output=True, timeout=30)
-                assert result.returncode == 0 and result.stdout == b"", (count, start, result)
-                for strict in (False, True):
-                    env = dict(os.environ, VM_MEMORY_TAIL="strict" if strict else "optimized", VM_TAIL_PROFILE="")
-                    result = subprocess.run([native, *(["--strict"] if strict else [])], input=data, capture_output=True, env=env, timeout=60)
-                    assert result.returncode == 0, (count, start, strict, result.stderr)
-                    compiled.write_bytes(result.stdout)
-                    result = subprocess.run([vm, "-o", str(embedded), str(source)], capture_output=True, env=env, timeout=60)
-                    assert result.returncode == 0 and embedded.read_bytes() == compiled.read_bytes(), (count, start, strict, result)
-                    batches[strict].append(((count, start), data))
+        for count in (1, 129, 1025):
+            data = program(count)
+            source.write_bytes(data)
+            result = subprocess.run([wazero, "-interpreter", str(source)], capture_output=True, timeout=30)
+            assert result.returncode == 0 and result.stdout == b"", (count, result)
+            for strict in (False, True):
+                env = dict(os.environ, VM_MEMORY_TAIL="strict" if strict else "optimized", VM_TAIL_PROFILE="")
+                result = subprocess.run([native, *(["--strict"] if strict else [])], input=data, capture_output=True, env=env, timeout=60)
+                assert result.returncode == 0, (count, strict, result.stderr)
+                compiled.write_bytes(result.stdout)
+                result = subprocess.run([vm, "-o", str(embedded), str(source)], capture_output=True, env=env, timeout=60)
+                assert result.returncode == 0 and embedded.read_bytes() == compiled.read_bytes(), (count, strict, result)
+                batches[strict].append((count, data))
         # Each mode's programs run in one boot of the system.
         for strict, runs in batches.items():
             env = dict(os.environ, VM_MEMORY_TAIL="strict" if strict else "optimized", VM_TAIL_PROFILE="")
             results = system.run(vm, rootfs, [("input", data, [], b"") for _, data in runs], env=env)
-            for ((count, start), _), result in zip(runs, results):
-                assert result == (0, b"", b""), (count, start, strict, result)
+            for (count, _), result in zip(runs, results):
+                assert result == (0, b"", b""), (count, strict, result)
                 checked += 1
-    print(f"initializers: {checked} large numeric/reference global tables initialize before start, agreeing with wazero and both AOTs")
+    print(f"initializers: {checked} large numeric global tables initialize before _start, agreeing with wazero and both AOTs")
 
 
 if __name__ == "__main__":

@@ -23,7 +23,6 @@ const (
 	profileCounterBytes = 8
 	tableEntries        = 0
 	tableSize           = 8
-	tableMax            = 12
 	tableBytes          = 16
 	descBytes           = 16
 )

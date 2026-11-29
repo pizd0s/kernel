@@ -5,7 +5,7 @@ import (
 	"strings"
 )
 
-var typeLetters = map[ValType]byte{I32: 'i', I64: 'I', F32: 'f', F64: 'F', V128: 'v', FuncRef: 'r', ExternRef: 'e'}
+var typeLetters = map[ValType]byte{I32: 'i', I64: 'I', F32: 'f', F64: 'F'}
 
 const (
 	symInit          = "vm.init"
@@ -16,7 +16,6 @@ const (
 	symTrapAt        = "vm.trap_at"
 	symAsanRange     = "vm.asan_range"
 	symMemoryGrow    = "vm.memory_grow"
-	symTableGrow     = "vm.table_grow"
 	symInterruptCall = "vm.interrupt_call"
 	symStackGrow     = "vm.stack_grow"
 	symStr           = "str."

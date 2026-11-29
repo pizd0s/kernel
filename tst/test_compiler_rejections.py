@@ -1,6 +1,9 @@
 #!/usr/bin/env python3
-"""Reject malformed control flow, segments, unsupported import addresses and
-uses of the stack pointer a frame of a growing stack cannot have.
+"""Reject malformed control flow, segments, unsupported import addresses,
+uses of the stack pointer a frame of a growing stack cannot have, and what
+a valid module may have that our programs do not: a start function, tables
+of more than one, of externref, values of reference types or v128, passive
+segments, a block of a function type.
 
     test_compiler_rejections.py <vm> <native-aot> <wazero> <rootfs>
 """
@@ -30,7 +33,7 @@ def section(kind, body):
     return bytes([kind]) + leb(len(body)) + body
 
 
-def program(code, *, elements=None, data=None, exports=None, import_name=None, addressable=False, global_import=False, globals=None, start=None, memory_import=False, stack=False, locals=0):
+def program(code, *, elements=None, data=None, exports=None, import_name=None, addressable=False, global_import=False, globals=None, start=None, memory_import=False, stack=False, locals=0, tables=b"\1\x70\0\1"):
     types = b"\2\x60\0\0" + (b"\x60\1\x7f\1\x7f" if import_name == "strlen" else b"\x60\0\1\x7f")
     module = b"\0asm\1\0\0\0" + section(1, types)
     if import_name:
@@ -39,7 +42,7 @@ def program(code, *, elements=None, data=None, exports=None, import_name=None, a
         module += section(2, b"\1" + text("env") + text("base") + b"\3\x7f\0")
     elif memory_import:
         module += section(2, b"\1" + text("env") + text("memory") + b"\2\0\1")
-    module += section(3, b"\1\0") + section(4, b"\1\x70\0\1")
+    module += section(3, b"\1\0") + section(4, tables)
     if not memory_import:
         module += section(5, b"\1\0\1")
     if globals is not None:
@@ -64,6 +67,11 @@ def program(code, *, elements=None, data=None, exports=None, import_name=None, a
     return module
 
 
+# The cases of valid modules, which wazero compiles.
+VALID = {"imported-global", "low-data", "low-stack", "imported-memory", "start", "table-get", "ref-func", "table-init", "passive-data",
+         "declared-elements", "two-tables", "externref-table", "externref-global", "v128-global", "function-type-block"}
+
+
 def main():
     vm, native, wazero, rootfs = sys.argv[1:]
     cases = [("large-branch-table", program(b"\x41\0\x0e" + leb(1048577)), "br_table too large"),
@@ -71,28 +79,32 @@ def main():
              ("trailing-operators", program(b"\x0b\1"), "operators remaining after end of function"),
              ("else-without-if", program(b"\5"), "else without if"),
              ("unknown-block-type", program(b"\x02\2\x0b"), "unknown type"),
-             ("unknown-table", program(b"\x41\0\x25\1\x1a"), "unknown table"),
+             ("unknown-table", program(b"\x41\0\x11\0\1"), "unknown table 1"),
              ("unknown-memarg-memory", program(b"\x41\0\x28\x42\1\0\x1a"), "unknown memory"),
              ("bad-memarg-flags", program(b"\x41\0\x28\x20\0\x1a"), "malformed memop flags"),
-             ("unknown-table-init-segment", program(b"\x41\0" * 3 + b"\xfc\14\0\0"), "unknown elem segment"),
-             ("unknown-element-drop", program(b"\xfc\15\0"), "unknown elem segment"),
              ("unknown-bulk-operator", program(b"\xfc\22"), "illegal opcode 0xfc"),
-             ("unknown-data-segment", program(b"\xfc\11\1", data=b"\1\1\1x"), "unknown data segment"),
-             ("bad-element-kind", program(b"", elements=b"\1\1\1\0"), "malformed element kind"),
+             ("bad-element-kind", program(b"", elements=b"\1\2\0\x41\0\x0b\1\0"), "malformed element kind 1"),
              ("bad-elements-mode", program(b"", elements=b"\1\10"), "malformed elements segment kind"),
              ("bad-data-mode", program(b"", data=b"\1\3"), "malformed data segment kind"),
-             ("bad-simd-constant", program(b"", globals=b"\1\x7b\0\xfd\x0d" + b"\0" * 16 + b"\x0b"), "constant expression required at offset"),
+
              ("bad-global-mutability", program(b"", globals=b"\1\x7f\2\x41\0\x0b"), "malformed mutability"),
              ("imported-global", program(b"", global_import=True), "unsupported: an imported global"),
              ("low-data", program(b"", data=b"\1\0\x41\0\x0b\1x"), "unsupported: data or the stack in the first KiB"),
              ("low-stack", program(b"", globals=b"\1\x7f\1\x41\x10\x0b"), "unsupported: data or the stack in the first KiB"),
              ("imported-memory", program(b"", memory_import=True), "unsupported: an imported memory"),
-             ("unknown-start", program(b"", start=33), "unknown function"),
-             ("nonvoid-start", program(b"", import_name="getpid", start=0), "type mismatch"),
+             ("start", program(b"", start=0), "unsupported: a start function"),
              ("bad-export-kind", program(b"", exports=text("_start") + b"\4\0"), "malformed export kind"),
              ("duplicate-export", program(b"", exports=text("alias") + b"\0\0", addressable=True), "duplicate export name"),
-             ("undeclared-import-reference", program(b"\x41\0\xd2\0\x26\0", import_name="getpid"), "ref.func of a function no element, export or global names"),
-             ("undeclared-compiled-import-reference", program(b"\x41\0\xd2\0\x26\0", import_name="strlen"), "ref.func of a function no element, export or global names"),
+             ("table-get", program(b"\x41\0\x25\0\x1a"), "illegal opcode 0x25"),
+             ("ref-func", program(b"\xd2\0\x1a"), "illegal opcode 0xd2"),
+             ("table-init", program(b"\x41\0" * 3 + b"\xfc\14\0\0", elements=b"\1\1\0\0"), "unsupported: element segment 0 of kind 1"),
+             ("passive-data", program(b"", data=b"\1\1\1x"), "unsupported: passive data segment 0"),
+             ("declared-elements", program(b"", elements=b"\1\3\0\1\0"), "unsupported: element segment 0 of kind 3"),
+             ("two-tables", program(b"", tables=b"\2\x70\0\1\x70\0\1"), "unsupported: 2 tables"),
+             ("externref-table", program(b"", tables=b"\1\x6f\0\1"), "unsupported: a table of externref"),
+             ("externref-global", program(b"", globals=b"\1\x6f\0\xd0\x6f\x0b"), "unsupported: a value of reference type 0x6f"),
+             ("v128-global", program(b"", globals=b"\1\x7b\0\xfd\x0c" + b"\0" * 16 + b"\x0b"), "unsupported: v128"),
+             ("function-type-block", program(b"\x02\0\x0b"), "unsupported: a block of function type 0"),
              # A frame below the stack pointer read, and below that read
              # an address of its own: where the frame would have been.
              ("stack-address-below-frame", program(b"\x23\0\x22\0\x41\x10\x6b\x24\0\x20\0\x41\x08\x6b\x41\0\x36\2\0", stack=True, locals=1),
@@ -114,7 +126,7 @@ def main():
             env = dict(env, VM_MEMORY_TAIL="optimized" if padded else "strict")
             source.write_bytes(data)
             reference = subprocess.run([wazero, "-compile", str(source)], capture_output=True, timeout=30)
-            if label not in ("imported-global", "low-data", "low-stack", "imported-memory") and not label.startswith("stack-"):
+            if label not in VALID and not label.startswith("stack-"):
                 assert reference.returncode != 0, (label, reference)
             else:
                 assert reference.returncode == 0, (label, reference)
@@ -139,7 +151,7 @@ def main():
         results = system.run(vm, rootfs, [("input", data, [], b"") for _, data in runs], env=dict(env, VM_MEMORY_TAIL="strict"))
         for (label, _), result in zip(runs, results):
             assert result == (0, b"", b""), (label, result)
-    print(f"compiler rejections: {len(cases)} control, segment, index, import-address and stack errors preserve output with both AOTs")
+    print(f"compiler rejections: {len(cases)} control, segment, index, import-address, stack and unsupported-feature errors preserve output with both AOTs")
 
 
 if __name__ == "__main__":

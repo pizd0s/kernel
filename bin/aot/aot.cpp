@@ -3070,8 +3070,9 @@ namespace {
         u64 hash() const;
     };
 
+    // Data is an active data segment, the only kind: its memory, its offset
+    // and its bytes.
     struct Data {
-        u8 mode{};
         u32 memory{};
         Slice<u8> offset{};
         Slice<u8> bytes{};
@@ -3083,12 +3084,10 @@ namespace {
 
     struct Control {
         Int kind{};
-        Slice<ValType> params{};
         Slice<ValType> results{};
         Int height{};
         i32 target{};
         i32 elseBlock{};
-        Slice<i32> elseArgs{};
         bool dead{};
         bool outer{};
     };
@@ -3201,7 +3200,6 @@ namespace {
         Slice<Memory> mems{};
         Slice<Global> globals{};
         Slice<Export> exports{};
-        i64 start{};
         Slice<Elem> elems{};
         Slice<Data> datas{};
         i64 dataCount{};
@@ -3452,22 +3450,20 @@ namespace {
         // shadow is the slot holding the shadow map's base, in an asan object.
         i32 shadow{};
         Slice<i32> globals{};
-        Slice<i32> tables{};
-        i32 dropped{};
+        // table is the slot of the table, -1 with none.
+        i32 table = -1;
         i32 size{};
     };
 
     struct TableMeta {
         u32 offset{};
         u64 min{};
-        u64 max{};
     };
 
     // ElemMeta is an active element segment, which the kernel copies into
-    // its table before the instance starts: the table, the offset, and of
-    // each element the function's index plus 1, 0 for none (elemFunction).
+    // the table before the instance starts: its offset and the indices of
+    // its functions.
     struct ElemMeta {
-        u32 table{};
         u32 offset{};
         Slice<u32> funcs{};
     };
@@ -3477,12 +3473,12 @@ namespace {
         i32 end{};
     };
 
+    // Elem is an active element segment, the only kind: its table, its
+    // offset and the indices of its functions.
     struct Elem {
-        u8 mode{};
         u32 table{};
         Slice<u8> offset{};
-        ValType typ{};
-        Slice<Slice<u8>> exprs{};
+        Slice<u32> funcs{};
     };
 
     struct RipFixup {
@@ -4257,8 +4253,8 @@ namespace {
         Slice<ProfileSite> sites{};
     };
 
+    // Table is the module's table of functions, the one it may have.
     struct Table {
-        ValType elem{};
         Limits limits{};
     };
 
@@ -4529,8 +4525,6 @@ static constexpr Int tableEntries = 0;
 
 static constexpr Int tableSize = 8;
 
-static constexpr Int tableMax = 12;
-
 static constexpr Int tableBytes = 16;
 
 static constexpr Int descBytes = 16;
@@ -4735,10 +4729,6 @@ static constexpr Op OpMemCopy = Op(73LL);
 
 static constexpr Op OpMemFill = Op(74LL);
 
-static constexpr Op OpMemInit = Op(75LL);
-
-static constexpr Op OpDataDrop = Op(76LL);
-
 static constexpr Op OpGlobalGet = Op(77LL);
 
 static constexpr Op OpGlobalSet = Op(78LL);
@@ -4748,28 +4738,6 @@ static constexpr Op OpCall = Op(79LL);
 static constexpr Op OpCallIndirect = Op(80LL);
 
 static constexpr Op OpExtract = Op(81LL);
-
-static constexpr Op OpRefNull = Op(82LL);
-
-static constexpr Op OpRefIsNull = Op(83LL);
-
-static constexpr Op OpRefFunc = Op(84LL);
-
-static constexpr Op OpTableGet = Op(85LL);
-
-static constexpr Op OpTableSet = Op(86LL);
-
-static constexpr Op OpTableSize = Op(87LL);
-
-static constexpr Op OpTableGrow = Op(88LL);
-
-static constexpr Op OpTableFill = Op(89LL);
-
-static constexpr Op OpTableCopy = Op(90LL);
-
-static constexpr Op OpTableInit = Op(91LL);
-
-static constexpr Op OpElemDrop = Op(92LL);
 
 static constexpr Op OpCopyForward = Op(93LL);
 
@@ -4961,8 +4929,6 @@ static constexpr Int constF32Abs = 1;
 static constexpr Int constF64Sign = 2;
 
 static constexpr Int constF64Abs = 3;
-
-static constexpr Int constCount = 4;
 
 static constexpr VReg RAX = VReg(0LL);
 
@@ -5282,12 +5248,6 @@ static constexpr Int externMemory = 2;
 
 static constexpr Int externGlobal = 3;
 
-static constexpr Int segmentActive = 0;
-
-static constexpr Int segmentPassive = 1;
-
-static constexpr Int segmentDeclarative = 2;
-
 static constexpr i32 maxPos = 1073741824;
 
 static const String symInit = String("vm.init");
@@ -5309,8 +5269,6 @@ static const String symTrapAt = String("vm.trap_at");
 static const String symAsanRange = String("vm.asan_range");
 
 static const String symMemoryGrow = String("vm.memory_grow");
-
-static const String symTableGrow = String("vm.table_grow");
 
 static const String symInterruptCall = String("vm.interrupt_call");
 
@@ -5383,8 +5341,6 @@ static i32 functionNewBlock(Function* f);
 static i32 functionNewValue(Function* f, Op op, ValType typ, i32 block, i64 aux, Span<const i32> args);
 
 static Slice<i32> functionRpo(Function* f);
-
-static i32 layoutDataDropped(Layout* l, Int seg);
 
 static Span<i32> mFuncHotOrder(MFunc* mf, Span<i32> order);
 
@@ -5705,13 +5661,11 @@ static i32 frontendAddParam(Frontend* fe, i32 b, ValType t);
 
 static void frontendBinary(Frontend* fe, Op op, ValType t);
 
-static Tuple2<Slice<ValType>, Slice<ValType>> frontendBlockType(Frontend* fe);
+static Slice<ValType> frontendBlockType(Frontend* fe);
 
 static void frontendBody(Frontend* fe);
 
 static void frontendCall(Frontend* fe, Op op, FuncType* t, i64 aux, i32 aux2, Slice<i32> extra);
-
-static void frontendCheckData(Frontend* fe, u32 seg);
 
 static i32 frontendConstant(Frontend* fe, ValType t, i64 bits);
 
@@ -5766,8 +5720,6 @@ static void frontendSeal(Frontend* fe, i32 b);
 static void frontendSkip(Frontend* fe, u8 op);
 
 static void frontendStore(Frontend* fe, Int width);
-
-static u32 frontendTableIndex(Frontend* fe);
 
 static Slice<i32> frontendTop(Frontend* fe, Int n);
 
@@ -5941,7 +5893,7 @@ static void lowererSign(Lowerer* l, i32 v);
 
 static void lowererStrPair(Lowerer* l, i32 v, Span<const i32> args, String sym);
 
-static void lowererCallIndirect(Lowerer* l, i32 v, Int typeIndex, Int table, Span<const i32> args);
+static void lowererCallIndirect(Lowerer* l, i32 v, Int typeIndex, Span<const i32> args);
 
 static void lowererCheckRange(Lowerer* l, VReg a, VReg n, Mem limit, i64 code);
 
@@ -6015,8 +5967,6 @@ static void lowererMemCopy(Lowerer* l, Span<const i32> args, String sym);
 
 static void lowererMemFill(Lowerer* l, Span<const i32> args);
 
-static void lowererMemInit(Lowerer* l, Int seg, Span<const i32> args);
-
 static void lowererMov(Lowerer* l, VReg dst, VReg src, u8 size);
 
 static void lowererOutgoing(Lowerer* l, Int stackArgs, Slice<VReg> regs);
@@ -6038,10 +5988,6 @@ static void lowererSetcc(Lowerer* l, i32 v);
 static void lowererShift(Lowerer* l, i32 v, Op op, i32 a, i32 b, u8 size);
 
 static void lowererStore(Lowerer* l, i32 v, i32 addr, i32 value);
-
-static void lowererTableGet(Lowerer* l, i32 v, Int table, i32 index);
-
-static void lowererTableSet(Lowerer* l, Int table, i32 index, i32 value);
 
 static MInst lowererTailCounter(Lowerer* l, u8 kind, i64 amount, u32 pos);
 
@@ -6309,8 +6255,6 @@ static void functionStackAllocs(Function* f, i64 sp);
 
 static MInst copyMachineInst(MInst in);
 
-static i32 dataLabel(Int seg);
-
 static Module* decodeModule(Slice<u8> data);
 
 static String displayName(String s);
@@ -6435,8 +6379,6 @@ template <typename Data>
 static void pdqsort_func(Data data, Int a, Int b, Int limit);
 
 static bool readsState(Op op);
-
-static Slice<u8> refFuncExpr(u32 index);
 
 static Int regNum(VReg r);
 
@@ -6695,8 +6637,7 @@ static Slice<VReg> resultGPRs{};
 
 static Slice<VReg> resultXMMs{};
 
-// Signatures contain readerValType's seven types or synthesized scalar
-// types. The remaining type after these six cases is ExternRef.
+// Signatures contain readerValType's four types.
 static u8 typeLetter(ValType t) {
     switch (t) {
         case I32:
@@ -6707,12 +6648,9 @@ static u8 typeLetter(ValType t) {
             return 'f';
         case F64:
             return 'F';
-        case V128:
-            return 'v';
-        case FuncRef:
-            return 'r';
     }
-    return 'e';
+    require(false, "a signature of a type of no letter");
+    return 0;
 }
 
 static void initializeCompilerTables() {
@@ -7209,12 +7147,6 @@ static Slice<i32> functionRpo(Function* f) {
         post[j] = temporary73;
     }
     return post;
-}
-
-// dataDropped is the byte that tells a passive data segment dropped; an
-// active one is dropped before the instance starts, its byte unused.
-static i32 layoutDataDropped(Layout* l, Int seg) {
-    return l->dropped + convert<i32>(seg);
 }
 
 // succAt is the i-th successor a depth-first walk takes. Reverse
@@ -8397,7 +8329,6 @@ static i32 memoryLoopVersion(MemoryLoop* l) {
                     case OpCallIndirect:
                     case OpMemCopy:
                     case OpMemFill:
-                    case OpMemInit:
                     case OpCopyForward:
                     case OpStackAlloc: {
                         l->allowLoads = false;
@@ -8804,31 +8735,18 @@ static i32 memoryLoopVersionOne(MemoryLoop* l) {
     return fast;
 }
 
-// addInitFunction appends a function that initializes the globals, then
-// calls the start function. The active data segments are in the memory
-// before it runs: the kernel lays them out (objCodeDataPlaces).
+// addInitFunction appends a function that initializes the globals. The
+// kernel has laid the active data and element segments out before it runs
+// (objCodeDataPlaces, objCodeElements).
 static Int moduleAddInitFunction(Module* m) {
     Slice<u8> code = sliceOf<u8>({u8(0LL)});
-    Slice<Slice<u8>> parts = {};
-    Int steps = 0;
-    auto next = [&]() mutable -> void {
-        if (steps == 128) {
-            parts = appendValues(parts, appendValues(code, u8(11LL)));
-            code = sliceOf<u8>({u8(0LL)});
-            steps = 0;
-        }
-        steps++;
-    };
-    {
-        Int i = 0;
-        for (; i < length(m->globals); i++) {
-            next();
-            Global* g = &m->globals[i];
-            code = appendSlice(code, subslice(g->init, 0, length(g->init) - 1));
-            code = appendValues(code, u8(36LL));
-            code = appendLeb(code, convert<u64>(i));
-        }
+    for (Int i = 0; i < length(m->globals); i++) {
+        Global* g = &m->globals[i];
+        code = appendSlice(code, subslice(g->init, 0, length(g->init) - 1));
+        code = appendValues(code, u8(36LL));
+        code = appendLeb(code, convert<u64>(i));
     }
+    code = appendValues(code, u8(11LL));
     Int typ = -1;
     auto types = m->types;
     for (Int i = 0; i < length(types); ++i) {
@@ -8841,25 +8759,6 @@ static Int moduleAddInitFunction(Module* m) {
     if (typ < 0) {
         m->types = appendValues(m->types, FuncType{});
         typ = length(m->types) - 1;
-    }
-    if (length(parts) > 0) {
-        parts = appendValues(parts, appendValues(code, u8(11LL)));
-        code = sliceOf<u8>({u8(0LL)});
-        auto range355 = parts;
-        for (Int index356 = 0, rangeEnd357 = length(range355); index356 < rangeEnd357; ++index356) {
-            Int k = index356;
-            Slice<u8> body = range355[index356];
-            Int fn = length(m->funcs);
-            m->funcs = appendValues(m->funcs, Func{convert<u32>(typ), {}, {}, fmtSprintf(String("init.part%d"), k), body, {}});
-            code = appendLeb(appendValues(code, u8(16LL)), convert<u64>(fn));
-        }
-    }
-    if (m->start >= 0) {
-        code = appendLeb(appendValues(code, u8(16LL)), convert<u64>(m->start));
-    }
-    code = appendValues(code, u8(11LL));
-    if (m->dataCount < 0) {
-        m->dataCount = convert<i64>(length(m->datas));
     }
     m->funcs = appendValues(m->funcs, Func{convert<u32>(typ), {}, {}, String("init"), code, {}});
     return length(m->funcs) - 1;
@@ -8877,7 +8776,7 @@ static void moduleDataSection(Module* m, Reader* r) {
                 break;
             }
             case 1: {
-                d.mode = segmentPassive;
+                compilerError(fmtSprintf(String("unsupported: passive data segment %d"), i));
                 break;
             }
             case 2: {
@@ -8897,45 +8796,30 @@ static void moduleDataSection(Module* m, Reader* r) {
 
 static void moduleElemSection(Module* m, Reader* r) {
     u32 n = readerU32(r);
-    u32 i = 0;
-    for (; i < n; i++) {
+    for (u32 i = 0; i < n; i++) {
         u32 flags = readerU32(r);
         if (flags > 7) {
             compilerError(fmtSprintf(String("malformed elements segment kind %d"), flags));
         }
-        Elem e = Elem{{}, {}, {}, FuncRef, {}};
-        if ((flags & 1) == 0) {
-            e.mode = segmentActive;
-        } else if ((flags & 2) == 0) {
-            e.mode = segmentPassive;
-        } else {
-            e.mode = segmentDeclarative;
+        // An active segment of functions' indices, as wasm-ld writes it:
+        // of the table 0, or of the table it names.
+        if (flags != 0 && flags != 2) {
+            compilerError(fmtSprintf(String("unsupported: element segment %d of kind %d"), i, flags));
         }
-        if ((flags & 1) == 0) {
-            if ((flags & 2) != 0) {
-                e.table = readerU32(r);
-            }
-            e.offset = readerConstExpr(r);
+        Elem e = Elem{};
+        if (flags == 2) {
+            e.table = readerU32(r);
         }
-        bool exprs = (flags & 4) != 0;
-        if ((flags & 3) != 0) {
-            if (exprs) {
-                e.typ = readerRefType(r);
-            } else {
-                u8 kind = readerByte(r);
-                if (kind != 0) {
-                    compilerError(fmtSprintf(String("malformed element kind %d"), kind));
-                }
+        e.offset = readerConstExpr(r);
+        if (flags == 2) {
+            u8 kind = readerByte(r);
+            if (kind != 0) {
+                compilerError(fmtSprintf(String("malformed element kind %d"), kind));
             }
         }
         u32 count = readerU32(r);
-        u32 j = 0;
-        for (; j < count; j++) {
-            if (exprs) {
-                e.exprs = appendValues(e.exprs, readerConstExpr(r));
-            } else {
-                e.exprs = appendValues(e.exprs, refFuncExpr(readerU32(r)));
-            }
+        for (u32 j = 0; j < count; j++) {
+            e.funcs = appendValues(e.funcs, readerU32(r));
         }
         m->elems = appendValues(m->elems, e);
     }
@@ -9077,8 +8961,7 @@ static ValueRange valueRangesOf(ValueRanges* r, i32 v, Int depth) {
         case OpFLt:
         case OpFGt:
         case OpFLe:
-        case OpFGe:
-        case OpRefIsNull: {
+        case OpFGe: {
             out.hi = 1;
             break;
         }
@@ -12265,14 +12148,17 @@ static void frontendBinary(Frontend* fe, Op op, ValType t) {
     frontendPush(fe, frontendEmit(fe, op, t, 0, Span<const i32>({a, b})));
 }
 
-static Tuple2<Slice<ValType>, Slice<ValType>> frontendBlockType(Frontend* fe) {
+// blockType is the result of a block, a loop or an if: none or one value.
+// A block of a function type, of parameters or of more results, is not one
+// our programs have.
+static Slice<ValType> frontendBlockType(Frontend* fe) {
     Reader* r = &fe->r;
     if (r->pos < length(r->data)) {
         u8 b = r->data[r->pos];
         switch (b) {
             case 64: {
                 r->pos++;
-                return {{}, {}};
+                return {};
             }
             case 127:
             case 126:
@@ -12281,8 +12167,7 @@ static Tuple2<Slice<ValType>, Slice<ValType>> frontendBlockType(Frontend* fe) {
             case 123:
             case 112:
             case 111: {
-                r->pos++;
-                return {{}, sliceOf<ValType>({convert<ValType>(b)})};
+                return sliceOf<ValType>({readerValType(r)});
             }
         }
     }
@@ -12290,8 +12175,8 @@ static Tuple2<Slice<ValType>, Slice<ValType>> frontendBlockType(Frontend* fe) {
     if (index < 0 || convert<i64>(index) >= length(fe->m->types)) {
         compilerError(fmtSprintf(String("unknown type %d"), index));
     }
-    FuncType* t = &fe->m->types[index];
-    return {t->params, t->results};
+    compilerError(fmtSprintf(String("unsupported: a block of function type %d"), index));
+    return {};
 }
 
 static void frontendBody(Frontend* fe) {
@@ -12317,43 +12202,29 @@ static void frontendBody(Frontend* fe) {
             }
             case 2:
             case 3: {
-                auto temporary622 = frontendBlockType(fe);
-                Slice<ValType> params = temporary622.v0;
-                Slice<ValType> results = temporary622.v1;
-                Slice<i32> args = frontendPopN(fe, length(params));
-                Control c = Control{ctrlBlock, params, results, length(fe->stack), {}, -1, {}, {}, {}};
+                Slice<ValType> results = frontendBlockType(fe);
+                Control c = Control{ctrlBlock, results, length(fe->stack), {}, -1, {}, {}};
                 if (op == 3) {
                     c.kind = ctrlLoop;
                     fe->f->hasLoops = true;
                     i32 header = frontendNewBlock(fe);
                     fe->f->blocks[header].pos = fe->pos;
                     c.target = header;
-                    Slice<i32> vals = makeSlice<i32>(length(params));
-                    for (Int i = 0; i < length(params); ++i) {
-                        ValType t = params[i];
-                        vals[i] = frontendAddExplicit(fe, header, t);
-                    }
-                    frontendJump(fe, header, args);
+                    frontendJump(fe, header, {});
                     fe->cur = header;
-                    args = vals;
                 } else {
                     c.target = frontendNewBlock(fe);
                     for (Int i = 0; i < length(results); ++i) {
-                        ValType t = results[i];
-                        frontendAddExplicit(fe, c.target, t);
+                        frontendAddExplicit(fe, c.target, results[i]);
                     }
                 }
                 fe->ctrls = appendValues(fe->ctrls, c);
-                fe->stack = appendSlice(fe->stack, args);
                 break;
             }
             case 4: {
-                auto temporary629 = frontendBlockType(fe);
-                Slice<ValType> params = temporary629.v0;
-                Slice<ValType> results = temporary629.v1;
+                Slice<ValType> results = frontendBlockType(fe);
                 i32 cond = frontendPop(fe);
-                Slice<i32> args = frontendPopN(fe, length(params));
-                Control c = Control{ctrlIf, params, results, length(fe->stack), {}, {}, args, {}, {}};
+                Control c = Control{ctrlIf, results, length(fe->stack), {}, {}, {}, {}};
                 c.target = frontendNewBlock(fe);
                 for (Int i = 0; i < length(results); ++i) {
                     ValType t = results[i];
@@ -12371,7 +12242,6 @@ static void frontendBody(Frontend* fe) {
                 frontendSeal(fe, c.elseBlock);
                 fe->cur = then;
                 fe->ctrls = appendValues(fe->ctrls, c);
-                fe->stack = appendSlice(fe->stack, args);
                 break;
             }
             case 5: {
@@ -12500,19 +12370,6 @@ static void frontendBody(Frontend* fe) {
             case 36: {
                 u32 index = frontendGlobalIndex(fe);
                 frontendEmit(fe, OpGlobalSet, TNone, convert<i64>(index), Span<const i32>({frontendPop(fe)}));
-                break;
-            }
-            case 37: {
-                u32 table = frontendTableIndex(fe);
-                i32 index = frontendPop(fe);
-                frontendPush(fe, frontendEmit(fe, OpTableGet, fe->m->tables[table].elem, convert<i64>(table), Span<const i32>({index})));
-                break;
-            }
-            case 38: {
-                u32 table = frontendTableIndex(fe);
-                i32 val = frontendPop(fe);
-                i32 index = frontendPop(fe);
-                frontendEmit(fe, OpTableSet, TNone, convert<i64>(table), Span<const i32>({index, val}));
                 break;
             }
             case 40: {
@@ -12858,23 +12715,6 @@ static void frontendBody(Frontend* fe) {
                 frontendUnary(fe, OpExtend32S, I64);
                 break;
             }
-            case 208: {
-                ValType t = readerRefType(r);
-                frontendPush(fe, functionNewValue(fe->f, OpRefNull, t, -1, 0, Span<const i32>({})));
-                break;
-            }
-            case 209: {
-                frontendUnary(fe, OpRefIsNull, I32);
-                break;
-            }
-            case 210: {
-                u32 index = readerU32(r);
-                if (convert<i64>(index) >= length(fe->m->funcs)) {
-                    compilerError(fmtSprintf(String("unknown function %d"), index));
-                }
-                frontendPush(fe, frontendEmit(fe, OpRefFunc, FuncRef, convert<i64>(index), Span<const i32>({})));
-                break;
-            }
             case 252: {
                 frontendPrefixFC(fe);
                 break;
@@ -12920,12 +12760,6 @@ static void frontendCall(Frontend* fe, Op op, FuncType* t, i64 aux, i32 aux2, Sl
     }
 }
 
-static void frontendCheckData(Frontend* fe, u32 seg) {
-    if (convert<i64>(seg) >= fe->m->dataCount) {
-        compilerError(fmtSprintf(String("unknown data segment %d"), seg));
-    }
-}
-
 static i32 frontendConstant(Frontend* fe, ValType t, i64 bits) {
     ConstKey key = ConstKey{t, bits};
     {
@@ -12964,7 +12798,7 @@ static void frontendElseOp(Frontend* fe) {
     if (fe->cur >= 0) {
         frontendJump(fe, c->target, frontendPopN(fe, length(c->results)));
     }
-    fe->stack = appendSlice(subslice(fe->stack, 0, c->height), c->elseArgs);
+    fe->stack = subslice(fe->stack, 0, c->height);
     fe->cur = c->elseBlock;
     c->elseBlock = -1;
     c->kind = ctrlElse;
@@ -13007,9 +12841,12 @@ static void frontendEnd(Frontend* fe) {
         return;
     }
     if (frame.kind == ctrlIf) {
+        if (length(frame.results) != 0) {
+            compilerError(String("type mismatch: an if of a result without else"));
+        }
         i32 cur = fe->cur;
         fe->cur = frame.elseBlock;
-        frontendJump(fe, frame.target, frame.elseArgs);
+        frontendJump(fe, frame.target, {});
         fe->cur = cur;
     }
     if (live && length(fe->preds[frame.target]) == 0) {
@@ -13063,11 +12900,11 @@ static Control* frontendLabel(Frontend* fe, u32 depth) {
     return &fe->ctrls[length(fe->ctrls) - 1 - convert<i64>(depth)];
 }
 
-// branchArgs are the values a branch to frame c passes: a loop's parameters
-// or a block's results.
+// labelTypes are the values a branch to frame c passes: none to a loop's
+// start, a block's results to its end.
 static Slice<ValType> frontendLabelTypes(Frontend* fe, Control* c) {
     if (c->kind == ctrlLoop) {
-        return c->params;
+        return {};
     }
     return c->results;
 }
@@ -13186,22 +13023,6 @@ static void frontendPrefixFC(Frontend* fe) {
             frontendUnary(fe, op, I64);
             break;
         }
-        case 8: {
-            u32 seg = readerU32(r);
-            frontendMemIndex(fe);
-            frontendCheckData(fe, seg);
-            i32 n = frontendPop(fe);
-            i32 s = frontendPop(fe);
-            i32 d = frontendPop(fe);
-            frontendEmit(fe, OpMemInit, TNone, convert<i64>(seg), Span<const i32>({d, s, n}));
-            break;
-        }
-        case 9: {
-            u32 seg = readerU32(r);
-            frontendCheckData(fe, seg);
-            frontendEmit(fe, OpDataDrop, TNone, convert<i64>(seg), Span<const i32>({}));
-            break;
-        }
         case 10: {
             frontendMemIndex(fe);
             frontendMemIndex(fe);
@@ -13217,57 +13038,6 @@ static void frontendPrefixFC(Frontend* fe) {
             i32 val = frontendPop(fe);
             i32 d = frontendPop(fe);
             frontendEmit(fe, OpMemFill, TNone, 0, Span<const i32>({d, val, n}));
-            break;
-        }
-        case 12: {
-            u32 seg = readerU32(r);
-            u32 table = frontendTableIndex(fe);
-            if (convert<i64>(seg) >= length(fe->m->elems)) {
-                compilerError(fmtSprintf(String("unknown elem segment %d"), seg));
-            }
-            i32 n = frontendPop(fe);
-            i32 s = frontendPop(fe);
-            i32 d = frontendPop(fe);
-            i32 v = frontendEmit(fe, OpTableInit, TNone, convert<i64>(seg), Span<const i32>({d, s, n}));
-            fe->f->values[v].aux2 = convert<i32>(table);
-            break;
-        }
-        case 13: {
-            u32 seg = readerU32(r);
-            if (convert<i64>(seg) >= length(fe->m->elems)) {
-                compilerError(fmtSprintf(String("unknown elem segment %d"), seg));
-            }
-            frontendEmit(fe, OpElemDrop, TNone, convert<i64>(seg), Span<const i32>({}));
-            break;
-        }
-        case 14: {
-            u32 dst = frontendTableIndex(fe);
-            u32 src = frontendTableIndex(fe);
-            i32 n = frontendPop(fe);
-            i32 s = frontendPop(fe);
-            i32 d = frontendPop(fe);
-            i32 v = frontendEmit(fe, OpTableCopy, TNone, convert<i64>(dst), Span<const i32>({d, s, n}));
-            fe->f->values[v].aux2 = convert<i32>(src);
-            break;
-        }
-        case 15: {
-            u32 table = frontendTableIndex(fe);
-            i32 n = frontendPop(fe);
-            i32 val = frontendPop(fe);
-            frontendPush(fe, frontendEmit(fe, OpTableGrow, I32, convert<i64>(table), Span<const i32>({val, n})));
-            break;
-        }
-        case 16: {
-            u32 table = frontendTableIndex(fe);
-            frontendPush(fe, frontendEmit(fe, OpTableSize, I32, convert<i64>(table), Span<const i32>({})));
-            break;
-        }
-        case 17: {
-            u32 table = frontendTableIndex(fe);
-            i32 n = frontendPop(fe);
-            i32 val = frontendPop(fe);
-            i32 d = frontendPop(fe);
-            frontendEmit(fe, OpTableFill, TNone, convert<i64>(table), Span<const i32>({d, val, n}));
             break;
         }
         default: {
@@ -13463,7 +13233,7 @@ static void frontendRun(Frontend* fe) {
         frontendWrite(fe, convert<i32>(i), entry, frontendZero(fe, fe->locals[i]));
     }
     i32 ret = frontendNewBlock(fe);
-    fe->ctrls = appendValues(fe->ctrls, Control{ctrlFunc, {}, f->typ->results, {}, ret, -1, {}, {}, {}});
+    fe->ctrls = appendValues(fe->ctrls, Control{ctrlFunc, f->typ->results, {}, ret, -1, {}, {}});
     auto results = f->typ->results;
     for (Int i = 0; i < length(results); ++i) {
         ValType t = results[i];
@@ -13494,7 +13264,7 @@ static void frontendSkip(Frontend* fe, u8 op) {
         case 3:
         case 4: {
             frontendBlockType(fe);
-            fe->ctrls = appendValues(fe->ctrls, Control{ctrlBlock, {}, {}, length(fe->stack), {}, -1, {}, {}, true});
+            fe->ctrls = appendValues(fe->ctrls, Control{ctrlBlock, {}, length(fe->stack), {}, -1, {}, true});
             if (op == 4) {
                 fe->ctrls[length(fe->ctrls) - 1].kind = ctrlIf;
             }
@@ -13527,10 +13297,7 @@ static void frontendSkip(Frontend* fe, u8 op) {
         case 33:
         case 34:
         case 35:
-        case 36:
-        case 37:
-        case 38:
-        case 210: {
+        case 36: {
             readerU32(r);
             break;
         }
@@ -13568,31 +13335,15 @@ static void frontendSkip(Frontend* fe, u8 op) {
             readerBytes(r, 8);
             break;
         }
-        case 208: {
-            readerRefType(r);
-            break;
-        }
         case 252: {
             u32 sub = readerU32(r);
             switch (sub) {
-                case 8:
-                case 12:
-                case 14: {
-                    readerU32(r);
-                    readerU32(r);
-                    break;
-                }
                 case 10: {
                     readerU32(r);
                     readerU32(r);
                     break;
                 }
-                case 9:
-                case 11:
-                case 13:
-                case 15:
-                case 16:
-                case 17: {
+                case 11: {
                     readerU32(r);
                     break;
                 }
@@ -13608,7 +13359,7 @@ static void frontendSkip(Frontend* fe, u8 op) {
         default: {
             if (op >= 40 && op <= 62) {
                 frontendMemarg(fe);
-            } else if (op > 196 && op != 209) {
+            } else if (op > 196 || op == 37 || op == 38) {
                 compilerError(fmtSprintf(String("illegal opcode 0x%02x"), op));
             }
             break;
@@ -13624,14 +13375,6 @@ static void frontendStore(Frontend* fe, Int width) {
     i32 addr = frontendPop(fe);
     i32 v = frontendEmit(fe, OpStore, TNone, offset, Span<const i32>({addr, val}));
     fe->f->values[v].aux2 = convert<i32>(makeMemKind(width, false));
-}
-
-static u32 frontendTableIndex(Frontend* fe) {
-    u32 index = readerU32(&fe->r);
-    if (convert<i64>(index) >= length(fe->m->tables)) {
-        compilerError(fmtSprintf(String("unknown table %d"), index));
-    }
-    return index;
 }
 
 // top returns the n values on top of the stack without popping them.
@@ -13683,9 +13426,6 @@ static void frontendWrite(Frontend* fe, i32 local, i32 b, i32 v) {
 }
 
 static i32 frontendZero(Frontend* fe, ValType t) {
-    if (t == FuncRef || t == ExternRef) {
-        return functionNewValue(fe->f, OpRefNull, t, -1, 0, Span<const i32>({}));
-    }
     return frontendConstant(fe, t, 0);
 }
 
@@ -15337,11 +15077,11 @@ static void lowererGoResult(Lowerer* l, GoLoc loc, ValType type, VReg d) {
     }
 }
 
-static void lowererCallIndirect(Lowerer* l, i32 v, Int typeIndex, Int table, Span<const i32> args) {
+static void lowererCallIndirect(Lowerer* l, i32 v, Int typeIndex, Span<const i32> args) {
     FuncType* t = &l->m->types[typeIndex];
     i32 elem = args[length(args) - 1];
     args = subslice(args, 0, length(args) - 1);
-    i32 tb = l->lay->tables[table];
+    i32 tb = l->lay->table;
     VReg re = lowererUse(l, elem);
     MInst c = inst(mCmpMem);
     c.src = re;
@@ -15414,7 +15154,7 @@ static void lowererCheckRange(Lowerer* l, VReg a, VReg n, Mem limit, i64 code) {
 }
 
 static u8 lowererClassOf(Lowerer* l, ValType t) {
-    if (isFloat(t) || t == V128) {
+    if (isFloat(t)) {
         return classXMM;
     }
     return classGPR;
@@ -16239,7 +15979,7 @@ static Tuple2<i64, bool> lowererImm(Lowerer* l, i32 v, u8 size) {
 
 static bool lowererIsConst(Lowerer* l, i32 v) {
     Op op = l->f->values[v].op;
-    return op == OpConst || op == OpUndef || op == OpRefNull;
+    return op == OpConst || op == OpUndef;
 }
 
 // LEA computes a sum in one instruction with an independent destination.
@@ -16696,22 +16436,6 @@ static void lowererLowerValue(Lowerer* l, i32 v) {
             lowererMemFill(l, args);
             break;
         }
-        case OpMemInit: {
-            lowererMemInit(l, convert<i64>(val->aux), args);
-            break;
-        }
-        case OpDataDrop: {
-            // An active segment is dropped before the instance starts.
-            if (l->m->datas[convert<i64>(val->aux)].mode == segmentActive) {
-                break;
-            }
-            MInst in = inst(mStoreImm);
-            in.mem = instanceMem(layoutDataDropped(l->lay, convert<i64>(val->aux)));
-            in.size = 1;
-            in.imm = 1;
-            lowererEmit(l, in);
-            break;
-        }
         case OpGlobalGet: {
             lowererGlobalGet(l, v, convert<i64>(val->aux));
             break;
@@ -16743,59 +16467,10 @@ static void lowererLowerValue(Lowerer* l, i32 v) {
             break;
         }
         case OpCallIndirect: {
-            lowererCallIndirect(l, v, convert<i64>(val->aux), convert<i64>(val->aux2), args);
+            lowererCallIndirect(l, v, convert<i64>(val->aux), args);
             break;
         }
         case OpExtract: {
-            break;
-        }
-        case OpRefFunc: {
-            Int fn = convert<i64>(val->aux);
-            if (fn < l->m->importedFuncs && !l->oc->importCode[fn]) {
-                compilerError(String("ref.func of a function no element, export or global names"));
-            }
-            // A function reference is its descriptor's address, of the
-            // code's constants, which every instance of the code shares.
-            MInst in = inst(mLea);
-            in.dst = lowererDef(l, v);
-            in.mem = objCodeDescMem(l->oc, fn);
-            in.size = 8;
-            lowererEmit(l, in);
-            break;
-        }
-        case OpRefIsNull: {
-            MInst in = inst(mTest);
-            VReg a = lowererUse(l, args[0]);
-            in.src = a;
-            in.src2 = a;
-            in.size = 8;
-            lowererEmit(l, in);
-            MInst set = inst(mSetcc);
-            set.dst = lowererDef(l, v);
-            set.cc = ccE;
-            lowererEmit(l, set);
-            break;
-        }
-        case OpTableGet: {
-            lowererTableGet(l, v, convert<i64>(val->aux), args[0]);
-            break;
-        }
-        case OpTableSet: {
-            lowererTableSet(l, convert<i64>(val->aux), args[0], args[1]);
-            break;
-        }
-        case OpTableSize: {
-            MInst in = inst(mLoad);
-            in.dst = lowererDef(l, v);
-            in.mem = instanceMem(l->lay->tables[val->aux] + tableSize);
-            in.size = 4;
-            in.dsize = 4;
-            lowererEmit(l, in);
-            break;
-        }
-        case OpTableGrow: {
-            VReg table = lowererConstReg(l, val->aux, 4);
-            lowererGoCall(l, v, sliceOf<VReg>({table, lowererUse(l, args[1]), lowererUse(l, args[0])}), sliceOf<ValType>({I32, I32, FuncRef}), sliceOf<ValType>({I32}), symTableGrow);
             break;
         }
         default: {
@@ -17026,18 +16701,9 @@ static bool lowererTransparent(Op op) {
         case OpMemGrow:
         case OpMemCopy:
         case OpMemFill:
-        case OpMemInit:
-        case OpDataDrop:
         case OpGlobalSet:
         case OpCall:
         case OpCallIndirect:
-        case OpTableGet:
-        case OpTableSet:
-        case OpTableGrow:
-        case OpTableFill:
-        case OpTableCopy:
-        case OpTableInit:
-        case OpElemDrop:
         case OpCopyForward:
         case OpStackAlloc:
         case OpInvalid: {
@@ -17210,9 +16876,9 @@ static Mem lowererAccessAddress(Lowerer* l, i32 access, i32 addr, i64 offset, In
 
 // The bulk memory instructions and the imports of lib/c's memcpy,
 // memmove and memset check their ranges and call lib/str's functions
-// through trampolines, which make the addresses host ones: memory.init's
-// source is the segment's bytes in the object. A constant length of inlineCopyMax bytes or less is loads
-// and stores instead, as a native compiler makes them.
+// through trampolines, which make the addresses host ones. A constant
+// length of inlineCopyMax bytes or less is loads and stores instead, as a
+// native compiler makes them.
 static constexpr i64 inlineCopyMax = 32;
 
 namespace {
@@ -18345,71 +18011,6 @@ static void lowererStrCopy(Lowerer* l, i32 v, Span<const i32> args, bool append,
     }
 }
 
-static void lowererMemInit(Lowerer* l, Int seg, Span<const i32> args) {
-    VReg d = lowererUse(l, args[0]);
-    VReg s = lowererUse(l, args[1]);
-    VReg n = lowererUse(l, args[2]);
-    // An active segment is dropped before the instance starts: it has no
-    // bytes, and there is nothing to copy.
-    const bool active = l->m->datas[seg].mode == segmentActive;
-    VReg lengthValue = lowererConstReg(l, active ? 0 : convert<i64>(length(l->m->datas[seg].bytes)), 8);
-    if (!active) {
-        VReg zero = lowererConstReg(l, 0, 4);
-        VReg flag = mFuncNewReg(l->mf, classGPR);
-        MInst ld = inst(mLoad);
-        ld.dst = flag;
-        ld.mem = instanceMem(layoutDataDropped(l->lay, seg));
-        ld.size = 1;
-        ld.dsize = 4;
-        lowererEmit(l, ld);
-        MInst tst = inst(mTest);
-        tst.src = flag;
-        tst.src2 = flag;
-        tst.size = 4;
-        lowererEmit(l, tst);
-        MInst cm = inst(mCmov);
-        cm.dst = lengthValue;
-        cm.src = zero;
-        cm.cc = ccNE;
-        cm.size = 8;
-        lowererEmit(l, cm);
-    }
-    VReg t = mFuncNewReg(l->mf, classGPR);
-    lowererMov(l, t, s, 8);
-    MInst add = inst(mAlu);
-    add.dst = t;
-    add.src = n;
-    add.size = 8;
-    add.aux = 0;
-    lowererEmit(l, add);
-    MInst c = inst(mCmp);
-    c.src = t;
-    c.src2 = lengthValue;
-    c.size = 8;
-    lowererEmit(l, c);
-    lowererTrapIf(l, ccA, trapMemoryOOB);
-    lowererCheckRange(l, d, n, instanceMem(l->lay->memoryEnd), trapMemoryOOB);
-    if (active) {
-        return;
-    }
-    if (l->m->asan) {
-        lowererAsanRange(l, d, n);
-    }
-    VReg src = mFuncNewReg(l->mf, classGPR);
-    MInst lea = inst(mLea);
-    lea.dst = src;
-    lea.mem = Mem{noReg, noReg, {}, {}, dataLabel(seg)};
-    lea.size = 8;
-    lowererEmit(l, lea);
-    MInst addS = inst(mAlu);
-    addS.dst = src;
-    addS.src = s;
-    addS.size = 8;
-    addS.aux = 0;
-    lowererEmit(l, addS);
-    lowererStrCall(l, symMemmove, Span<const VReg>({d, src, n}), 1, false);
-}
-
 static void lowererMov(Lowerer* l, VReg dst, VReg src, u8 size) {
     MInst in = inst(mMov);
     if (vRegIsXMM(dst) || (!vRegIsPhys(dst) && mFuncRegClass(l->mf, dst) == classXMM)) {
@@ -18822,54 +18423,6 @@ static void lowererStore(Lowerer* l, i32 v, i32 addr, i32 value) {
     in.src = lowererUse(l, value);
     in.size = width;
     lowererEmit(l, in);
-}
-
-static void lowererTableGet(Lowerer* l, i32 v, Int table, i32 index) {
-    i32 tb = l->lay->tables[table];
-    VReg ri = lowererUse(l, index);
-    MInst c = inst(mCmpMem);
-    c.src = ri;
-    c.mem = instanceMem(tb + tableSize);
-    c.size = 4;
-    lowererEmit(l, c);
-    lowererTrapIf(l, ccAE, trapTableOOB);
-    VReg entries = mFuncNewReg(l->mf, classGPR);
-    MInst ld = inst(mLoad);
-    ld.dst = entries;
-    ld.mem = instanceMem(tb + tableEntries);
-    ld.size = 8;
-    ld.dsize = 8;
-    lowererEmit(l, ld);
-    ld = inst(mLoad);
-    ld.dst = lowererDef(l, v);
-    ld.mem = Mem{entries, ri, u8(8LL), {}, -1};
-    ld.size = 8;
-    ld.dsize = 8;
-    lowererEmit(l, ld);
-}
-
-static void lowererTableSet(Lowerer* l, Int table, i32 index, i32 value) {
-    i32 tb = l->lay->tables[table];
-    VReg ri = lowererUse(l, index);
-    VReg rv = lowererUse(l, value);
-    MInst c = inst(mCmpMem);
-    c.src = ri;
-    c.mem = instanceMem(tb + tableSize);
-    c.size = 4;
-    lowererEmit(l, c);
-    lowererTrapIf(l, ccAE, trapTableOOB);
-    VReg entries = mFuncNewReg(l->mf, classGPR);
-    MInst ld = inst(mLoad);
-    ld.dst = entries;
-    ld.mem = instanceMem(tb + tableEntries);
-    ld.size = 8;
-    ld.dsize = 8;
-    lowererEmit(l, ld);
-    MInst st = inst(mStore);
-    st.src = rv;
-    st.mem = Mem{entries, ri, u8(8LL), {}, -1};
-    st.size = 8;
-    lowererEmit(l, st);
 }
 
 // tailCounter adds amount to a new counter of the tail profile.
@@ -19544,14 +19097,6 @@ static void objCodeAddFixedBlobs(ObjCode* oc) {
     objCodeAddBlob(oc, mask(u64(2147483647LL), u64(0LL)), 16);
     objCodeAddBlob(oc, mask(u64(9223372036854775808ULL), u64(0LL)), 16);
     objCodeAddBlob(oc, mask(u64(9223372036854775807LL), u64(0LL)), 16);
-    // A passive data segment is memory.init's, in the constants; an active
-    // one is the object's data, which the kernel copies (writeObject), and
-    // has none.
-    auto datas = oc->m->datas;
-    for (Int i = 0; i < length(datas); ++i) {
-        Data d = datas[i];
-        objCodeAddBlob(oc, d.mode == segmentActive ? Slice<u8>{} : d.bytes, 1);
-    }
 }
 
 static void objCodeAlign16(ObjCode* oc) {
@@ -19583,31 +19128,16 @@ static void objCodeCallGo(ObjCode* oc, String sym) {
 
 // description is what the symbols do not tell a loader: the instance, its
 // memory, tables and globals, the imports and exports of those.
-// elemFunction is the function an element's constant expression refers
-// to, its index plus 1, or 0 for none: of ref.func only, a null otherwise.
-static u32 elemFunction(Slice<u8> expr) {
-    if (expr[0] != 210) {
-        return 0;
-    }
-    Reader r{subslice(expr, 1, length(expr)), {}};
-    return readerU32(&r) + 1;
-}
-
-// elements are the active element segments with elements, which the kernel
-// copies into their tables before the instance starts, the descriptors'
+// elements are the element segments with functions, which the kernel
+// copies into the table before the instance starts, as the descriptors'
 // addresses of their functions.
 static Slice<ElemMeta> objCodeElements(Module* m) {
     Slice<ElemMeta> out{};
     for (Int i = 0; i < length(m->elems); ++i) {
         const Elem& e = m->elems[i];
-        if (e.mode != segmentActive || length(e.exprs) == 0) {
-            continue;
+        if (length(e.funcs) > 0) {
+            out = appendValues(out, ElemMeta{u32(constOffset(e.offset).v0), e.funcs});
         }
-        Slice<u32> funcs = makeSlice<u32>(length(e.exprs));
-        for (Int k = 0; k < length(e.exprs); ++k) {
-            funcs[k] = elemFunction(e.exprs[k]);
-        }
-        out = appendValues(out, ElemMeta{e.table, u32(constOffset(e.offset).v0), funcs});
     }
     return out;
 }
@@ -19620,7 +19150,7 @@ static Slice<u32> objCodeDataPlaces(Module* m) {
     Slice<u32> out{};
     for (Int i = 0; i < length(m->datas); ++i) {
         const Data& d = m->datas[i];
-        if (d.mode != segmentActive || length(d.bytes) == 0) {
+        if (length(d.bytes) == 0) {
             continue;
         }
         const u32 start = u32(constOffset(d.offset).v0);
@@ -19659,14 +19189,8 @@ static Meta* objCodeDescription(ObjCode* oc) {
         }
         meta->memory->data = objCodeDataPlaces(m);
     }
-    auto tables = m->tables;
-    for (Int i = 0; i < length(tables); ++i) {
-        Table t = tables[i];
-        u64 max = u64(4294967295LL);
-        if (t.limits.hasMax) {
-            max = t.limits.max;
-        }
-        meta->tables = appendValues(meta->tables, TableMeta{convert<u32>(lay->tables[i]), t.limits.min, max});
+    if (lay->table >= 0) {
+        meta->tables = appendValues(meta->tables, TableMeta{convert<u32>(lay->table), m->tables[0].limits.min});
     }
     auto globals = m->globals;
     for (Int i = 0; i < length(globals); ++i) {
@@ -20472,26 +19996,16 @@ static void objCodeImportAdapters(ObjCode* oc) {
     }
 }
 
-// namedFunctions marks the functions the module's elements, exports and
-// globals name: the only ones whose address it can take, by ref.func
-// too, which a valid module keeps to them.
+// namedFunctions marks the functions the module's elements and exports
+// name: the only ones whose address it can take.
 static Slice<bool> objCodeNamedFunctions(ObjCode* oc) {
     Module* m = oc->m;
     Slice<bool> named = makeSlice<bool>(length(m->funcs));
-    auto refFunc = [&](Slice<u8> x) mutable -> void {
-        if (length(x) > 0 && x[0] == 210) {
-            Reader r = Reader{subslice(x, 1, length(x)), {}};
-            u32 index = readerU32(&r);
-            if (convert<i64>(index) < length(named)) {
-                named[index] = true;
-            }
-        }
-    };
     auto elems = m->elems;
     for (Int i = 0; i < length(elems); ++i) {
-        auto exprs = elems[i].exprs;
-        for (Int k = 0; k < length(exprs); ++k) {
-            refFunc(exprs[k]);
+        auto funcs = elems[i].funcs;
+        for (Int k = 0; k < length(funcs); ++k) {
+            named[funcs[k]] = true;
         }
     }
     auto exports = m->exports;
@@ -20499,10 +20013,6 @@ static Slice<bool> objCodeNamedFunctions(ObjCode* oc) {
         if (exports[i].kind == externFunc) {
             named[exports[i].index] = true;
         }
-    }
-    auto globals = m->globals;
-    for (Int i = 0; i < length(globals); ++i) {
-        refFunc(globals[i].init);
     }
     return named;
 }
@@ -20593,10 +20103,10 @@ static void objCodeTrampolines(ObjCode* oc) {
     }
 }
 
-// initThunk calls the init function, which sets the globals and calls
-// start. The kernel has filled the tables with the active element segments
-// and laid the active data segments out in the memory before
-// (objCodeElements, objCodeDataPlaces).
+// initThunk calls the init function, which sets the globals. The kernel
+// has filled the table with the active element segments and laid the
+// active data segments out in the memory before (objCodeElements,
+// objCodeDataPlaces).
 static void objCodeInitThunk(ObjCode* oc) {
     setMap(oc->globals, symInit, true);
     objCodeThunk(oc, symInit, {}, {}, -1, [&]() mutable -> void {
@@ -20604,8 +20114,7 @@ static void objCodeInitThunk(ObjCode* oc) {
     });
 }
 
-// placeBlobs lays the constants and the passive data segments out in
-// .rodata.
+// placeBlobs lays the constants out in .rodata.
 static void objCodePlaceBlobs(ObjCode* oc) {
     oc->blobAt = makeSlice<i32>(length(oc->blobs));
     u64 offset = 0;
@@ -22899,13 +22408,8 @@ static Slice<u8> readerConstExpr(Reader* r) {
                 readerBytes(r, 8);
                 break;
             }
-            case 35:
-            case 210: {
+            case 35: {
                 readerU32(r);
-                break;
-            }
-            case 208: {
-                readerRefType(r);
                 break;
             }
             case 106:
@@ -22914,13 +22418,6 @@ static Slice<u8> readerConstExpr(Reader* r) {
             case 124:
             case 125:
             case 126: {
-                break;
-            }
-            case 253: {
-                if (readerU32(r) != 12) {
-                    compilerError(fmtSprintf(String("constant expression required at offset %d"), r->pos));
-                }
-                readerBytes(r, 16);
                 break;
             }
             default: {
@@ -23053,11 +22550,17 @@ static ValType readerValType(Reader* r) {
         case I32:
         case I64:
         case F32:
-        case F64:
-        case V128:
+        case F64: {
+            return t;
+        }
+        case V128: {
+            compilerError(String("unsupported: v128"));
+            break;
+        }
         case FuncRef:
         case ExternRef: {
-            return t;
+            compilerError(fmtSprintf(String("unsupported: a value of reference type 0x%02x"), t));
+            break;
         }
     }
     compilerError(fmtSprintf(String("malformed value type 0x%02x at offset %d"), t, r->pos - 1));
@@ -23838,11 +23341,10 @@ static Tuple2<Int, SortedHint> choosePivot_func(Data data, Int a, Int b) {
 
 // moduleLowFree tells whether the module keeps nothing in the first
 // boundSlack bytes of its own memory, which compilation with the tail
-// requires: every active data segment at a constant address of
-// boundSlack or more (a passive one is placed by memory.init, as a store
-// is), and its stack, when the first global is a mutable i32 with a
-// constant start, as wasm-ld's __stack_pointer is, starting at boundSlack
-// or more. wasm-ld places data at 1024 by default; our toolchain links
+// requires: every data segment at boundSlack or more, and its stack, when
+// the first global is a mutable i32 with a constant start, as wasm-ld's
+// __stack_pointer is, starting at boundSlack or more. wasm-ld places data
+// at 1024 by default; our toolchain links
 // the stack first, its lowest boundSlack bytes a red zone past the
 // program's budget. An address that wrapped around 2^32 is then out of
 // bounds, and a sum's base may be checked for it (lowererAddress).
@@ -23851,12 +23353,7 @@ static bool moduleLowFree(Module* m) {
         return false;
     }
     for (Int i = 0; i < length(m->datas); ++i) {
-        Data d = m->datas[i];
-        if (d.mode != segmentActive) {
-            continue;
-        }
-        auto offset = constOffset(d.offset);
-        if (!offset.v1 || offset.v0 < boundSlack) {
+        if (constOffset(m->datas[i].offset).v0 < boundSlack) {
             return false;
         }
     }
@@ -23874,7 +23371,7 @@ static bool moduleLowFree(Module* m) {
 // stackPointer is the global wasm-ld's __stack_pointer is, which the
 // module exports, or -1. Its frames are frames of a stack that grows
 // (functionStackAllocs) only where the stack is linked first: a mutable
-// i32 starting at a constant every active data segment lies at or above,
+// i32 starting at a constant every data segment lies at or above,
 // so that the stack's first block, at 0, holds nothing but the stack.
 static i64 moduleStackPointer(Module* m) {
     if (length(m->mems) == 0) {
@@ -23894,12 +23391,7 @@ static i64 moduleStackPointer(Module* m) {
             return -1;
         }
         for (Int k = 0; k < length(m->datas); ++k) {
-            Data d = m->datas[k];
-            if (d.mode != segmentActive) {
-                continue;
-            }
-            auto offset = constOffset(d.offset);
-            if (!offset.v1 || offset.v0 < top.v0) {
+            if (constOffset(m->datas[k].offset).v0 < top.v0) {
                 return -1;
             }
         }
@@ -24199,13 +23691,9 @@ static MInst copyMachineInst(MInst in) {
     return in;
 }
 
-static i32 dataLabel(Int seg) {
-    return constCount + convert<i32>(seg);
-}
-
 static Module* decodeModule(Slice<u8> data) {
     Reader* r = activePool->make<Reader>(Reader{data, {}});
-    Module* m = activePool->make<Module>(Module{{}, {}, {}, {}, {}, {}, {}, {}, {}, {}, {}, {}, {}, {}, {}, {}, {}, {}, i64(-1LL), {}, {}, i64(-1LL), {}});
+    Module* m = activePool->make<Module>(Module{{}, {}, {}, {}, {}, {}, {}, {}, {}, {}, {}, {}, {}, {}, {}, {}, {}, {}, {}, {}, i64(-1LL), {}});
     if ((asString(readerBytes(r, 4)) != String("\000asm"))) {
         compilerError(String("magic header not detected"));
     }
@@ -24251,8 +23739,10 @@ static Module* decodeModule(Slice<u8> data) {
                 u32 n = readerU32(body);
                 u32 i = 0;
                 for (; i < n; i++) {
-                    ValType elem = readerRefType(body);
-                    m->tables = appendValues(m->tables, Table{elem, readerLimits(body, false)});
+                    if (readerRefType(body) != FuncRef) {
+                        compilerError(String("unsupported: a table of externref"));
+                    }
+                    m->tables = appendValues(m->tables, Table{readerLimits(body, false)});
                 }
                 break;
             }
@@ -24280,7 +23770,7 @@ static Module* decodeModule(Slice<u8> data) {
                 break;
             }
             case 8: {
-                m->start = convert<i64>(readerU32(body));
+                compilerError(String("unsupported: a start function"));
                 break;
             }
             case 9: {
@@ -24334,9 +23824,12 @@ static Module* decodeModule(Slice<u8> data) {
     if (length(m->mems) > 1) {
         compilerError(fmtSprintf(String("unsupported: %d memories"), length(m->mems)));
     }
-    // The kernel lays the active data segments out before the instance
-    // starts (objCodeDataPlaces): each at a constant address, within the
-    // memory's initial size, past the end of the one before it.
+    if (length(m->tables) > 1) {
+        compilerError(fmtSprintf(String("unsupported: %d tables"), length(m->tables)));
+    }
+    // The kernel lays the data segments out before the instance starts
+    // (objCodeDataPlaces): each at a constant address, within the memory's
+    // initial size, past the end of the one before it.
     const u64 minimum = length(m->mems) > 0 ? m->mems[0].limits.min * u64(pageBytes) : 0;
     u64 end = 0;
     auto datas = m->datas;
@@ -24344,9 +23837,6 @@ static Module* decodeModule(Slice<u8> data) {
         Data d = datas[i];
         if (d.memory != 0) {
             compilerError(fmtSprintf(String("unsupported: data segment %d of memory %d"), i, d.memory));
-        }
-        if (d.mode != segmentActive) {
-            continue;
         }
         if (length(d.offset) == 0 || d.offset[0] != 0x41 || !constOffset(d.offset).v1) {
             compilerError(fmtSprintf(String("unsupported: data segment %d at a computed address"), i));
@@ -24364,27 +23854,23 @@ static Module* decodeModule(Slice<u8> data) {
         }
         end = start + size;
     }
-    // The kernel fills the tables with the active element segments the same
-    // way (objCodeElements): each at a constant offset, within its table's
+    // The kernel fills the table with the element segments the same way
+    // (objCodeElements): each at a constant offset, within the table's
     // initial size.
     for (Int i = 0; i < length(m->elems); ++i) {
         const Elem& e = m->elems[i];
-        if (e.mode != segmentActive) {
-            continue;
-        }
         if (Int(e.table) >= length(m->tables)) {
             compilerError(fmtSprintf(String("unknown table %d"), e.table));
         }
         if (length(e.offset) == 0 || e.offset[0] != 0x41 || !constOffset(e.offset).v1) {
             compilerError(fmtSprintf(String("unsupported: element segment %d with a computed offset"), i));
         }
-        if (u64(constOffset(e.offset).v0) + u64(length(e.exprs)) > m->tables[e.table].limits.min) {
+        if (u64(constOffset(e.offset).v0) + u64(length(e.funcs)) > m->tables[e.table].limits.min) {
             compilerError(fmtSprintf(String("unsupported: element segment %d past its table's initial size"), i));
         }
-        for (Int k = 0; k < length(e.exprs); ++k) {
-            const u32 f = elemFunction(e.exprs[k]);
-            if (f != 0 && Int(f - 1) >= length(m->funcs)) {
-                compilerError(fmtSprintf(String("unknown function %d"), f - 1));
+        for (Int k = 0; k < length(e.funcs); ++k) {
+            if (Int(e.funcs[k]) >= length(m->funcs)) {
+                compilerError(fmtSprintf(String("unknown function %d"), e.funcs[k]));
             }
         }
     }
@@ -24565,7 +24051,6 @@ static Slice<u8> encodeNote(Meta* m) {
         TableMeta t = tables[i];
         metaWriterU(w, convert<u64>(t.offset));
         metaWriterU(w, t.min);
-        metaWriterU(w, t.max);
     }
     metaWriterU(w, convert<u64>(length(m->globals)));
     auto globals = m->globals;
@@ -24652,7 +24137,6 @@ static Slice<u8> encodeNote(Meta* m) {
         metaWriterU(w, convert<u64>(length(m->elements)));
         for (Int k = 0; k < length(m->elements); ++k) {
             const ElemMeta& e = m->elements[k];
-            metaWriterU(w, e.table);
             metaWriterU(w, e.offset);
             metaWriterU(w, convert<u64>(length(e.funcs)));
             for (Int j = 0; j < length(e.funcs); ++j) {
@@ -25166,20 +24650,11 @@ static bool hasEffect(Op op) {
         case OpMemGrow:
         case OpMemCopy:
         case OpMemFill:
-        case OpMemInit:
-        case OpDataDrop:
         case OpCopyForward:
         case OpStackAlloc:
         case OpGlobalSet:
         case OpCall:
-        case OpCallIndirect:
-        case OpTableGet:
-        case OpTableSet:
-        case OpTableGrow:
-        case OpTableFill:
-        case OpTableCopy:
-        case OpTableInit:
-        case OpElemDrop: {
+        case OpCallIndirect: {
             return true;
         }
     }
@@ -25577,7 +25052,7 @@ static Bitset newBitset(Int n) {
 }
 
 static Layout* newLayout(Module* m) {
-    Layout* l = activePool->make<Layout>(Layout{offMemSize, {}, {}, {}, {}, {}});
+    Layout* l = activePool->make<Layout>(Layout{offMemSize, {}, {}, -1, {}});
     i32 off = headerSize;
     if (m->memoryTail != 0) {
         l->memoryEnd = off;
@@ -25587,25 +25062,15 @@ static Layout* newLayout(Module* m) {
         l->shadow = off;
         off += 8;
     }
-    auto globals = m->globals;
-    for (Int i = 0; i < length(globals); ++i) {
-        Global g = globals[i];
-        if (g.typ == V128) {
-            off = (off + 15) & ~15;
-        }
+    for (Int i = 0; i < length(m->globals); ++i) {
         l->globals = appendValues(l->globals, off);
         off += 8;
-        if (g.typ == V128) {
-            off += 8;
-        }
     }
     off = (off + 15) & ~15;
-    for (Int i = 0, end = length(m->tables); i < end; ++i) {
-        l->tables = appendValues(l->tables, off);
+    if (length(m->tables) > 0) {
+        l->table = off;
         off += tableBytes;
     }
-    l->dropped = off;
-    off += convert<i32>(length(m->datas));
     l->size = (off + 15) & ~15;
     return l;
 }
@@ -25932,8 +25397,6 @@ static bool readsState(Op op) {
         case OpLoad:
         case OpMemSize:
         case OpGlobalGet:
-        case OpTableGet:
-        case OpTableSize:
         case OpExtract:
         case OpParam:
         case OpUndef: {
@@ -25941,13 +25404,6 @@ static bool readsState(Op op) {
         }
     }
     return hasEffect(op);
-}
-
-// refFuncExpr is the constant expression ref.func index.
-static Slice<u8> refFuncExpr(u32 index) {
-    Slice<u8> expr = sliceOf<u8>({u8(210LL)});
-    expr = appendLeb(expr, convert<u64>(index));
-    return appendValues(expr, u8(11LL));
 }
 
 static Int regNum(VReg r) {
@@ -26502,9 +25958,6 @@ static u8 typeSize(ValType t) {
         case F32: {
             return u8(4LL);
         }
-        case V128: {
-            return u8(16LL);
-        }
     }
     return u8(8LL);
 }
@@ -26550,14 +26003,9 @@ static u64 valTypeCode(ValType t) {
         case F64: {
             return u64(4LL);
         }
-        case V128: {
-            return u64(5LL);
-        }
-        case FuncRef: {
-            return u64(6LL);
-        }
     }
-    return u64(7LL);
+    require(false, "a function type of a type of no code");
+    return 0;
 }
 
 // versionedPreds brings predecessors up to date after versioning a loop:
@@ -26674,7 +26122,7 @@ static bool windowBase(Function* f, i32 addr, i64 end, i32* base, i64* c) {
     }
     auto constant = [&](i32 v) {
         const Op op = f->values[v].op;
-        return op == OpConst || op == OpUndef || op == OpRefNull;
+        return op == OpConst || op == OpUndef;
     };
     Span<i32> args = functionArgs(f, addr);
     i32 b = args[0];
@@ -26720,9 +26168,7 @@ static void writeObject(ObjCode* oc, Meta* meta, Slice<u8> description) {
     auto datas = oc->m->datas;
     u64 data = 0;
     for (Int i = 0; i < length(datas); ++i) {
-        if (datas[i].mode == segmentActive) {
-            data += convert<u64>(length(datas[i].bytes));
-        }
+        data += convert<u64>(length(datas[i].bytes));
     }
     const u64 text = convert<u64>(length(oc->a.buf));
     const u64 head = alignUp(objectHeader + 8 * usize(length(externs)), objectPage);
@@ -26769,9 +26215,7 @@ static void writeObject(ObjCode* oc, Meta* meta, Slice<u8> description) {
     }
     writeZeros(1, dataAt - position);
     for (Int i = 0; i < length(datas); ++i) {
-        if (datas[i].mode == segmentActive) {
-            writeBytes(1, datas[i].bytes);
-        }
+        writeBytes(1, datas[i].bytes);
     }
 }
 

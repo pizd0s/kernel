@@ -85,17 +85,19 @@ def program(mode, count, start, factor, overlapping):
         memory[DEST + at] = memory[SOURCE + at]
         memory[destination + p] = memory[source + p]
         touched.update((DEST + at, SOURCE + at, destination + p, source + p))
+    # The memory grows to its 32 pages, and a loop of the entry writes HIGH
+    # at SOURCE, past the page it started with.
     entry = check(constant(31) + b"\x40\0", 1)
-    entry += constant(SOURCE) + constant(0) + constant(len(HIGH)) + b"\xfc\10\1\0\xfc\11\1"
+    entry += b"\x03\x40" + constant(SOURCE) + get(0) + b"\x6a" + get(0) + constant(13) + b"\x6c" + constant(7) + b"\x6a"
+    entry += constant(251) + b"\x70\x3a\0\0" + get(0) + constant(1) + b"\x6a\x22\0" + constant(len(HIGH)) + b"\x49\x0d\0\x0b"
     entry += check(b"".join(constant(value) for value in (destination, source, count, start, factor)) + b"\x10\0", start + count)
     for at in sorted(touched):
         entry += check(constant(at) + b"\x2d\0\0", memory[at])
     module = b"\0asm\1\0\0\0" + section(1, b"\2\x60\5" + b"\x7f" * 5 + b"\1\x7f\x60\0\0")
     module += section(3, b"\2\0\1") + section(5, b"\1\1\1\x20") + section(7, b"\1\6_start\0\1")
-    module += section(12, b"\2")
-    bodies = [b"\0" + body + b"\x0b" for body in (code, entry)]
+    bodies = [b"\0" + code + b"\x0b", b"\1\1\x7f" + entry + b"\x0b"]
     module += section(10, b"\2" + b"".join(leb(len(body)) + body for body in bodies))
-    return module + section(11, b"\2\0" + constant(4096) + b"\x0b" + leb(len(LOW) - 4096) + LOW[4096:] + b"\1" + leb(len(HIGH)) + HIGH)
+    return module + section(11, b"\1\0" + constant(4096) + b"\x0b" + leb(len(LOW) - 4096) + LOW[4096:])
 
 
 def main():

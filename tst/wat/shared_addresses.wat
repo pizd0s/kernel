@@ -8,8 +8,7 @@
     (if (local.get $count)
       (then
         ;; INITIAL
-        (loop $next ;; PARAMETERS
-          ;; RESTORE
+        (loop $next
           ;; Each expression reads its predecessor twice. With p0 == 0,
           ;; all of them still address the current byte, including the
           ;; copies whose p0 becomes a constant only late in optimization.
@@ -18,10 +17,8 @@
           (i32.store8 (i32.add (local.get $dest) (local.get $g16))
             (i32.load8_u (i32.add (local.get $source) (local.get $g16))))
           (local.set $index (i32.add (local.get $index) (i32.const 1)))
-          (br_if $next ;; ROTATION
-            (i32.lt_u (local.get $index) (local.get $count)))
-          ;; DROP
-        )))
+          ;; ROTATION
+          (br_if $next (i32.lt_u (local.get $index) (local.get $count))))))
     (local.get $index))
   ;; END_FUNCTION
   ;; DATA

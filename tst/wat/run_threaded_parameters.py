@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Drop interleaved parameters before threading known and unknown table keys.
+"""Drop interleaved unused values before threading known and unknown table keys.
 
     run_threaded_parameters.py <vm> <native-aot> <wazero> <wat2wasm> <fixture.wat> <rootfs>
 """
@@ -25,31 +25,26 @@ def program(template):
     body, suffix = rest.split(";; END_FUNCTION")
     functions, checks, count = [], [], 0
     for width in (0, 3, 8, 24):
-        name, arity = f"choose_{width}", 2 * width + 1
+        name = f"choose_{width}"
         entries = []
         for entry, key in ((1, "(i32.const -1)"), (2, "(i32.const 7)"),
                            (3, "(i32.const 1)"), (4, "(local.get $seed)"), (0, "(i32.const 0)")):
-            values = []
             for index in range(width):
                 salt = entry * 1009 + (index + 1) * 97
-                # The first value of every pair is unused. Its parameter is
-                # removed while its live neighbour must retain its value.
-                values.extend((f"(i32.const {index + 1})",
-                               f"(i32.xor (local.get $seed) (i32.const {salt}))"))
-            values.append(key)
+                # The first value of every pair is unused. Its value at the
+                # join is dropped while its live neighbour must retain its.
+                entries.extend((f"(local.set $unused{index} (i32.const {index + 1}))",
+                                f"(local.set $value{index} (i32.xor (local.get $seed) (i32.const {salt})))"))
+            entries.append(f"(local.set $key {key})")
             if entry:
-                entries.extend(("(br_if $join " + " ".join(values) +
-                                f" (i32.eq (local.get $selector) (i32.const {entry})))", "drop\n" * arity))
-            else:
-                entries.extend(values)
+                entries.append(f"(br_if $join (i32.eq (local.get $selector) (i32.const {entry})))")
         result = "(i32.add (local.get $seed) (local.get $key))"
         for index in range(width):
             result = f"(i32.xor (i32.rotl {result} (i32.const 3)) (local.get $value{index}))"
         function = body.replace("$choose", "$" + name)
-        function = function.replace(";; LOCALS", "\n".join(f"(local $value{index} i32)" for index in range(width)))
-        function = function.replace(";; TYPES", " ".join("i32" for _ in range(arity)))
+        function = function.replace(";; LOCALS", "\n".join(f"(local $unused{index} i32) (local $value{index} i32)" for index in range(width)))
         function = function.replace(";; ENTRIES", "\n".join(entries))
-        function = function.replace(";; TAKE_VALUES", "\n".join(f"(local.set $value{index})\ndrop" for index in reversed(range(width))))
+        function = function.replace(";; TAKE_VALUES", "\n".join(f"(drop (local.get $unused{index}))\n(drop (local.get $value{index}))" for index in range(width)))
         functions.append(function.replace(";; HASH", result))
         for selector in (0, 1, 2, 3, 4, MASK):
             for seed in (0, 1, 17, 0x7fffffff, 0x80000000, MASK):
@@ -93,7 +88,7 @@ def main():
             # A mode is a boot of the system of its own.
             result = system.run(vm, rootfs, [("input", module.read_bytes(), [], b"")], env=env)[0]
             assert result == (0, b"", b""), (strict, result)
-    print(f"WAT threaded parameters: {count} known/unknown table keys retain up to 24 values after dropping interleaved parameters, with a model, wazero and both AOTs")
+    print(f"WAT threaded parameters: {count} known/unknown table keys retain up to 24 values after dropping interleaved unused ones, with a model, wazero and both AOTs")
 
 
 if __name__ == "__main__":

@@ -33,15 +33,15 @@ func (m *Meta) asan() bool {
 }
 
 type TableMeta struct {
-	offset   uint32
-	min, max uint64
+	offset uint32
+	min    uint64
 }
 
-// ElementMeta is an active element segment, which start copies into its
-// table: of each element the function's index plus 1, 0 for none.
+// ElementMeta is an element segment, which start copies into the table:
+// its offset and its functions' indices.
 type ElementMeta struct {
-	table, offset uint32
-	funcs         []uint32
+	offset uint32
+	funcs  []uint32
 }
 
 type GlobalMeta struct {
@@ -84,7 +84,7 @@ type LineEntry struct {
 type Meta struct {
 	instanceSize uint32
 	memory       *MemoryMeta
-	tables       []TableMeta
+	table        *TableMeta
 	globals      []GlobalMeta
 	imports      []ImportMeta
 	exports      []ExportMeta
@@ -162,10 +162,12 @@ func decodeNote(data []byte) *Meta {
 		m.memory = &MemoryMeta{min: r.u(), max: r.u()}
 	}
 
-	m.tables = make([]TableMeta, r.count())
-
-	for i := range m.tables {
-		m.tables[i] = TableMeta{offset: r.u32(), min: r.u(), max: r.u()}
+	switch r.count() {
+	case 0:
+	case 1:
+		m.table = &TableMeta{offset: r.u32(), min: r.u()}
+	default:
+		throwFmt("more tables than one")
 	}
 
 	m.globals = make([]GlobalMeta, r.count())
@@ -272,17 +274,17 @@ func decodeNote(data []byte) *Meta {
 		m.elements = make([]ElementMeta, r.count())
 
 		for k := range m.elements {
-			e := ElementMeta{table: r.u32(), offset: r.u32()}
+			e := ElementMeta{offset: r.u32()}
 
 			e.funcs = make([]uint32, r.count())
 
 			for j := range e.funcs {
-				if e.funcs[j] = r.u32(); e.funcs[j] > m.functionCount {
+				if e.funcs[j] = r.u32(); e.funcs[j] >= m.functionCount {
 					throwFmt("invalid elements")
 				}
 			}
 
-			if uint64(e.table) >= uint64(len(m.tables)) || uint64(e.offset)+uint64(len(e.funcs)) > m.tables[e.table].min {
+			if m.table == nil || uint64(e.offset)+uint64(len(e.funcs)) > m.table.min {
 				throwFmt("invalid elements")
 			}
 

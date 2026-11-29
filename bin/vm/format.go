@@ -5,9 +5,6 @@ const (
 	I64               ValType = 0x7e
 	F32               ValType = 0x7d
 	F64               ValType = 0x7c
-	V128              ValType = 0x7b
-	FuncRef           ValType = 0x70
-	ExternRef         ValType = 0x6f
 	externFunc                = 0
 	externTable               = 1
 	externMemory              = 2

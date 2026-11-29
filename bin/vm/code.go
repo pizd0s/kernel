@@ -21,15 +21,15 @@ type Code struct {
 	thunks  []byte
 	thunkOf map[string]uintptr
 
-	// elements are the active element segments' entries, the addresses of
-	// their functions' descriptors in the image, which start copies into
-	// the tables.
+	// elements are the element segments' entries, the addresses of their
+	// functions' descriptors in the image, which start copies into the
+	// table.
 	elements []CodeElements
 }
 
 type CodeElements struct {
-	table, offset uint32
-	entries       []uintptr
+	offset  uint32
+	entries []uintptr
 }
 
 func helperTrap(code uint32) {
@@ -73,10 +73,6 @@ func helperStackGrow(sp uint32, n uint64) uint32 {
 	return p.stackGrow(sp, n)
 }
 
-func helperTableGrow(table, delta uint32, init uintptr) uint32 {
-	return math.MaxUint32
-}
-
 func funcval(f any) uintptr {
 	return (*[2]uintptr)(unsafe.Pointer(&f))[1]
 }
@@ -91,11 +87,9 @@ func goType(t ValType) reflect.Type {
 		return reflect.TypeFor[float32]()
 	case F64:
 		return reflect.TypeFor[float64]()
-	case FuncRef, ExternRef:
-		return reflect.TypeFor[uintptr]()
 	}
 
-	throwFmt("unsupported value type v128")
+	throwFmt("unsupported value type %#x", t)
 
 	return nil
 }
@@ -162,8 +156,6 @@ func (c *Code) resolve(sym string, imports Imports) uintptr {
 		return asanRangeStub()
 	case symMemoryGrow:
 		return c.keepFunc(helperMemoryGrow)
-	case symTableGrow:
-		return c.keepFunc(helperTableGrow)
 	}
 
 	if strings.HasPrefix(sym, symStr) {
@@ -227,18 +219,16 @@ func link(name string, obj *CodeObject, imports Imports) *Code {
 	copy(c.image, obj.image)
 	c.base = uintptr(unsafe.Pointer(unsafe.SliceData(c.image))) + uintptr(head)
 
-	descs := c.base + uintptr(textSize) + uintptr(obj.meta.functions) - descBytes
+	descs := c.base + uintptr(textSize) + uintptr(obj.meta.functions)
 
 	for _, e := range obj.meta.elements {
 		entries := make([]uintptr, len(e.funcs))
 
 		for k, f := range e.funcs {
-			if f != 0 {
-				entries[k] = descs + uintptr(f)*descBytes
-			}
+			entries[k] = descs + uintptr(f)*descBytes
 		}
 
-		c.elements = append(c.elements, CodeElements{table: e.table, offset: e.offset, entries: entries})
+		c.elements = append(c.elements, CodeElements{offset: e.offset, entries: entries})
 	}
 
 	for k, sym := range obj.got {

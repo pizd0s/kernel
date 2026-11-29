@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Keep duplicate branch payloads and return values after fixed memory loops.
+"""Keep two ordered results after fixed memory loops and a branch table.
 
     run_unrolled_results.py <vm> <native-aot> <wazero> <wat2wasm> <fixture.wat> <rootfs>
 """
@@ -66,7 +66,7 @@ def main():
             # A mode is a boot of the system of its own.
             result = system.run(vm, rootfs, [("input", module.read_bytes(), [], b"")], env=env)[0]
             assert result == (0, b"", b""), (strict, result)
-    print(f"WAT unrolled results: {count} modeled memory loops retain duplicate branch payloads and two ordered results, with wazero and both AOTs in strict/optimized modes")
+    print(f"WAT unrolled results: {count} modeled memory loops keep two ordered results through a branch table, with wazero and both AOTs in strict/optimized modes")
 
 
 if __name__ == "__main__":

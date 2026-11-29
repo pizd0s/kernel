@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
-"""Rotate checked and unchecked addresses through long cyclic parameter chains.
+"""Rotate checked and unchecked addresses through long cyclic chains of values
+a loop carries.
 
     run_address_rotation.py <vm> <native-aot> <wazero> <wat2wasm> <fixture.wat> <rootfs>
 """
@@ -20,15 +21,15 @@ def program(template, trap_depth=None):
     body, suffix = rest.split(";; END_FUNCTION")
     functions, checks = [], []
     for depth in (32, 64, 96, 128):
-        types = " ".join(["i32"] * depth)
         function = body.replace("$rotate", f"$rotate{depth}")
         function = function.replace(";; LOCALS", " ".join(f"(local $p{i} i32)" for i in range(depth)))
-        function = function.replace(";; INITIAL", " ".join(["(local.get $a)"] * (depth - 1) + ["(local.get $b)"]))
-        function = function.replace(";; PARAMETERS", f"(param {types}) (result {types})")
-        restore = " ".join(f"(local.set $p{i})" for i in reversed(range(depth)))
-        function = function.replace(";; RESTORE", restore)
-        rotation = " ".join(f"(local.get $p{i})" for i in range(1, depth)) + " (local.get $p0)"
-        functions.append(function.replace(";; ROTATION", rotation))
+        # The loop carries p0..pN, a's address in all but the last, b's;
+        # each pass gives each its successor's value, and the last p0's.
+        initial = [f"(local.set $p{i} (local.get $a))" for i in range(depth - 1)] + [f"(local.set $p{depth - 1} (local.get $b))"]
+        function = function.replace(";; INITIAL", " ".join(initial))
+        rotation = ["(local.set $first (local.get $p0))", *(f"(local.set $p{i} (local.get $p{i + 1}))" for i in range(depth - 1)),
+                    f"(local.set $p{depth - 1} (local.get $first))"]
+        functions.append(function.replace(";; ROTATION", " ".join(rotation)))
         for count in (1, 2, depth - 2, depth - 1, depth, depth + 1, 2 * depth - 1):
             expected = 231 if count % depth == depth - 1 else 19
             checks.append(f"(if (i32.ne (call $rotate{depth} (i32.const 8192) (i32.const 12288) "

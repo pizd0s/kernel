@@ -11,15 +11,12 @@
     (local.set $left (local.get $count))
     (global.set $tag (i32.const 0))
     ;; INITIAL
-    (loop $next ;; PARAMETERS
-      ;; RESTORE
+    (loop $next
       ;; READS
       ;; Each pass replaces the final carried value with the same constant.
-      ;; Earlier parameters become constants only after their successors do.
-      (br_if $next ;; ROTATION
-        (local.tee $left (i32.sub (local.get $left) (i32.const 1))))
-      ;; DROP
-    )
+      ;; Earlier carried values become constants only after their successors do.
+      ;; ROTATION
+      (br_if $next (local.tee $left (i32.sub (local.get $left) (i32.const 1)))))
     (i32.add (local.get $sum) (global.get $tag)))
   ;; END_FUNCTION
 
@@ -30,8 +27,7 @@
     (if (local.get $count)
       (then
         ;; INITIAL
-        (loop $next ;; PARAMETERS
-          ;; RESTORE
+        (loop $next
           ;; Both products become zero late. Every iteration writes the
           ;; same destination byte, so it must retain the final source byte.
           (i32.store8
@@ -41,10 +37,8 @@
                 (i32.mul (i32.add (local.get $index) (i32.const 1)) (local.get $p0))))
             (i32.load8_u (i32.add (local.get $source) (local.get $index))))
           (local.set $index (i32.add (local.get $index) (i32.const 1)))
-          (br_if $next ;; ROTATION
-            (i32.lt_u (local.get $index) (local.get $count)))
-          ;; DROP
-        )))
+          ;; ROTATION
+          (br_if $next (i32.lt_u (local.get $index) (local.get $count))))))
     (local.get $index))
   ;; END_COPY_FUNCTION
 
