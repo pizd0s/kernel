@@ -408,7 +408,25 @@ func (i *Instance) symbol(name string) uintptr {
 	return i.code.base + uintptr(at[0])
 }
 
+// start copies the active data segments to their places in the memory and
+// the active element segments into their tables, then runs vm.init: the
+// globals, the start function.
 func (i *Instance) start() {
+	if m := i.obj.meta.memory; m != nil {
+		data := i.obj.data
+
+		for _, r := range m.data {
+			at, n := uint64(r[0]), uint64(r[1]-r[0])
+
+			moveMemory(i.memory.data[at:at+n], data[:n])
+			data = data[n:]
+		}
+	}
+
+	for _, e := range i.code.elements {
+		copy(i.tables[e.table][e.offset:], e.entries)
+	}
+
 	nativeFunc(reflect.TypeFor[func(uintptr)](), i.symbol(i.obj.meta.init)).Interface().(func(uintptr))(i.handle())
 }
 

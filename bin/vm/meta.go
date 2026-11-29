@@ -37,6 +37,13 @@ type TableMeta struct {
 	min, max uint64
 }
 
+// ElementMeta is an active element segment, which start copies into its
+// table: of each element the function's index plus 1, 0 for none.
+type ElementMeta struct {
+	table, offset uint32
+	funcs         []uint32
+}
+
 type GlobalMeta struct {
 	offset  uint32
 	typ     ValType
@@ -90,6 +97,8 @@ type Meta struct {
 	lines []LineEntry
 
 	functions, functionCount uint32
+
+	elements []ElementMeta
 }
 
 type MetaReader struct {
@@ -256,6 +265,28 @@ func decodeNote(data []byte) *Meta {
 
 			end = start + n
 			m.memory.data[k] = [2]uint32{uint32(start), uint32(end)}
+		}
+	}
+
+	if flags&64 != 0 {
+		m.elements = make([]ElementMeta, r.count())
+
+		for k := range m.elements {
+			e := ElementMeta{table: r.u32(), offset: r.u32()}
+
+			e.funcs = make([]uint32, r.count())
+
+			for j := range e.funcs {
+				if e.funcs[j] = r.u32(); e.funcs[j] > m.functionCount {
+					throwFmt("invalid elements")
+				}
+			}
+
+			if uint64(e.table) >= uint64(len(m.tables)) || uint64(e.offset)+uint64(len(e.funcs)) > m.tables[e.table].min {
+				throwFmt("invalid elements")
+			}
+
+			m.elements[k] = e
 		}
 	}
 

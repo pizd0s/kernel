@@ -20,6 +20,16 @@ type Code struct {
 	keep    []any
 	thunks  []byte
 	thunkOf map[string]uintptr
+
+	// elements are the active element segments' entries, the addresses of
+	// their functions' descriptors in the image, which start copies into
+	// the tables.
+	elements []CodeElements
+}
+
+type CodeElements struct {
+	table, offset uint32
+	entries       []uintptr
 }
 
 func helperTrap(code uint32) {
@@ -216,6 +226,20 @@ func link(name string, obj *CodeObject, imports Imports) *Code {
 	c.image = mmap(head+textSize+page(len(obj.rodata)), syscall.PROT_READ|syscall.PROT_WRITE)
 	copy(c.image, obj.image)
 	c.base = uintptr(unsafe.Pointer(unsafe.SliceData(c.image))) + uintptr(head)
+
+	descs := c.base + uintptr(textSize) + uintptr(obj.meta.functions) - descBytes
+
+	for _, e := range obj.meta.elements {
+		entries := make([]uintptr, len(e.funcs))
+
+		for k, f := range e.funcs {
+			if f != 0 {
+				entries[k] = descs + uintptr(f)*descBytes
+			}
+		}
+
+		c.elements = append(c.elements, CodeElements{table: e.table, offset: e.offset, entries: entries})
+	}
 
 	for k, sym := range obj.got {
 		binary.LittleEndian.PutUint64(c.image[got+8*k:], uint64(c.resolve(sym, imports)))

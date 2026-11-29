@@ -9,7 +9,7 @@ import (
 const (
 	objectMagic  = "PZO1"
 	objectPage   = 4096
-	objectHeader = 120
+	objectHeader = 136
 )
 
 type CodeObject struct {
@@ -17,6 +17,10 @@ type CodeObject struct {
 	head   int
 	text   []byte
 	rodata []byte
+
+	// data are the active data segments' bytes, one after another, which
+	// start copies to the description's places of them.
+	data []byte
 
 	functions [2]uint32
 	defined   map[string][2]uint32
@@ -73,6 +77,19 @@ func readObject(data []byte) *CodeObject {
 	}
 
 	obj.meta = decodeNote(part(3))
+	obj.data = part(4)
+
+	size := uint64(0)
+
+	if m := obj.meta.memory; m != nil {
+		for _, r := range m.data {
+			size += uint64(r[1] - r[0])
+		}
+	}
+
+	if size != uint64(len(obj.data)) {
+		throwFmt("malformed object")
+	}
 
 	if m := obj.meta; m.functionCount != 0 && (m.functions%descBytes != 0 || uint64(m.functions)+uint64(m.functionCount)*descBytes > uint64(len(obj.rodata))) {
 		throwFmt("invalid function descriptors")

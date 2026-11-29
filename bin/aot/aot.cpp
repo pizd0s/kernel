@@ -3206,7 +3206,6 @@ namespace {
         Slice<Data> datas{};
         i64 dataCount{};
         Int importedFuncs{};
-        bool batchData{};
     };
 
     struct MetaWriter {
@@ -3462,6 +3461,15 @@ namespace {
         u32 offset{};
         u64 min{};
         u64 max{};
+    };
+
+    // ElemMeta is an active element segment, which the kernel copies into
+    // its table before the instance starts: the table, the offset, and of
+    // each element the function's index plus 1, 0 for none (elemFunction).
+    struct ElemMeta {
+        u32 table{};
+        u32 offset{};
+        Slice<u32> funcs{};
     };
 
     struct LoadRangeLoop_version741 {
@@ -3741,9 +3749,9 @@ namespace {
         // shadow is the instance slot of the shadow map's base: an asan
         // object, which has no tail.
         u32 shadow{};
-        // data are the places of the memory the init writes whole before
-        // the code runs, the active data segments', in order and apart:
-        // each one's start and end.
+        // data are the places of the active data segments, which the
+        // kernel copies from the object's data before the code runs, in
+        // order and apart: each one's start and end.
         Slice<u32> data{};
     };
 
@@ -3930,6 +3938,8 @@ namespace {
         // symbols are the text's the kernel calls by name: the exports'
         // thunks and the init, each from its offset to its end.
         Slice<TextSymbol> symbols{};
+        // elements are the active element segments (objCodeElements).
+        Slice<ElemMeta> elements{};
     };
 
     struct CfgInfo {
@@ -4228,7 +4238,6 @@ namespace {
         u32 functionsEnd{};
         Map<String, bool> globals{};
         Int initFn{};
-        i32 dataInitTable = -1;
         // importSyms are the imported functions' symbols by function index,
         // importIntrinsics the kernel's functions the code compiles at
         // their direct calls, an import's or a function of libc.wasm's of
@@ -4548,7 +4557,7 @@ static constexpr Int ppF2 = 3;
 
 // The object's header and the page its text and constants start from
 // (writeObject).
-static constexpr usize objectHeader = 120;
+static constexpr usize objectHeader = 136;
 
 static constexpr usize objectPage = 4096;
 
@@ -5376,9 +5385,6 @@ static i32 functionNewValue(Function* f, Op op, ValType typ, i32 block, i64 aux,
 static Slice<i32> functionRpo(Function* f);
 
 static i32 layoutDataDropped(Layout* l, Int seg);
-
-
-static i32 layoutElemDropped(Layout* l, Module* m, Int seg);
 
 static Span<i32> mFuncHotOrder(MFunc* mf, Span<i32> order);
 
@@ -6276,8 +6282,6 @@ static Slice<VReg> assigned(Slice<VReg> regs);
 static Amem baseAt(VReg base, i32 disp);
 
 static Amem instanceAt(i32 off);
-
-static Amem instanceIndexed(VReg index);
 
 static Mem instanceMem(i32 off);
 
@@ -7207,12 +7211,10 @@ static Slice<i32> functionRpo(Function* f) {
     return post;
 }
 
+// dataDropped is the byte that tells a passive data segment dropped; an
+// active one is dropped before the instance starts, its byte unused.
 static i32 layoutDataDropped(Layout* l, Int seg) {
     return l->dropped + convert<i32>(seg);
-}
-
-static i32 layoutElemDropped(Layout* l, Module* m, Int seg) {
-    return l->dropped + convert<i32>(length(m->datas) + seg);
 }
 
 // succAt is the i-th successor a depth-first walk takes. Reverse
@@ -8802,47 +8804,10 @@ static i32 memoryLoopVersionOne(MemoryLoop* l) {
     return fast;
 }
 
-// Large collections of constant data segments do not need a compiler
-// pipeline per copy. Only omit their bounds checks when fresh, private
-// memory is guaranteed to contain every destination, including empty ones.
-static bool moduleCanBatchData(Module* m) {
-    if (length(m->mems) != 1) {
-        return false;
-    }
-    const u64 minimum = m->mems[0].limits.min * u64(pageBytes);
-    if (m->start >= 0) {
-        if (u64(m->start) >= u64(length(m->funcs)) || m->funcs[Int(m->start)].returnsTwice) {
-            return false;
-        }
-        const auto* type = moduleFuncType(m, u32(m->start));
-        if (length(type->params) || length(type->results)) {
-            return false;
-        }
-    }
-    u32 count = 0;
-    for (Int i = 0; i < length(m->datas); ++i) {
-        const Data& data = m->datas[i];
-        if (data.mode != segmentActive) {
-            continue;
-        }
-        if (data.memory != 0 || !length(data.offset) || data.offset[0] != 0x41) {
-            return false;
-        }
-        const auto offset = constOffset(data.offset);
-        if (!offset.v1 || u64(offset.v0) > minimum || u64(length(data.bytes)) > minimum - u64(offset.v0)) {
-            return false;
-        }
-        ++count;
-    }
-    // The existing initializer splits after 128 operations. Keep small
-    // initializers on that path and bound the descriptor allocation.
-    return count >= 128 && count <= 0x7fffffff / 16;
-}
-
-// addInitFunction appends a function that initializes the globals and
-// applies the active data segments, then calls the start function.
+// addInitFunction appends a function that initializes the globals, then
+// calls the start function. The active data segments are in the memory
+// before it runs: the kernel lays them out (objCodeDataPlaces).
 static Int moduleAddInitFunction(Module* m) {
-    m->batchData = moduleCanBatchData(m);
     Slice<u8> code = sliceOf<u8>({u8(0LL)});
     Slice<Slice<u8>> parts = {};
     Int steps = 0;
@@ -8863,21 +8828,6 @@ static Int moduleAddInitFunction(Module* m) {
             code = appendValues(code, u8(36LL));
             code = appendLeb(code, convert<u64>(i));
         }
-    }
-    auto datas = m->datas;
-    for (Int i = 0; i < length(datas); ++i) {
-        Data d = datas[i];
-        if (m->batchData || d.mode != segmentActive) {
-            continue;
-        }
-        next();
-        code = appendSlice(code, subslice(d.offset, 0, length(d.offset) - 1));
-        code = appendValues(code, u8(65LL), u8(0LL), u8(65LL));
-        code = appendSleb(code, convert<i64>(convert<i32>(convert<u32>(length(d.bytes)))));
-        code = appendValues(code, u8(252LL), u8(8LL));
-        code = appendLeb(code, convert<u64>(i));
-        code = appendValues(code, u8(0LL), u8(252LL), u8(9LL));
-        code = appendLeb(code, convert<u64>(i));
     }
     Int typ = -1;
     auto types = m->types;
@@ -8904,7 +8854,7 @@ static Int moduleAddInitFunction(Module* m) {
             code = appendLeb(appendValues(code, u8(16LL)), convert<u64>(fn));
         }
     }
-    if (m->start >= 0 && !m->batchData) {
+    if (m->start >= 0) {
         code = appendLeb(appendValues(code, u8(16LL)), convert<u64>(m->start));
     }
     code = appendValues(code, u8(11LL));
@@ -16751,6 +16701,10 @@ static void lowererLowerValue(Lowerer* l, i32 v) {
             break;
         }
         case OpDataDrop: {
+            // An active segment is dropped before the instance starts.
+            if (l->m->datas[convert<i64>(val->aux)].mode == segmentActive) {
+                break;
+            }
             MInst in = inst(mStoreImm);
             in.mem = instanceMem(layoutDataDropped(l->lay, convert<i64>(val->aux)));
             in.size = 1;
@@ -18395,26 +18349,31 @@ static void lowererMemInit(Lowerer* l, Int seg, Span<const i32> args) {
     VReg d = lowererUse(l, args[0]);
     VReg s = lowererUse(l, args[1]);
     VReg n = lowererUse(l, args[2]);
-    VReg lengthValue = lowererConstReg(l, convert<i64>(length(l->m->datas[seg].bytes)), 8);
-    VReg zero = lowererConstReg(l, 0, 4);
-    VReg flag = mFuncNewReg(l->mf, classGPR);
-    MInst ld = inst(mLoad);
-    ld.dst = flag;
-    ld.mem = instanceMem(layoutDataDropped(l->lay, seg));
-    ld.size = 1;
-    ld.dsize = 4;
-    lowererEmit(l, ld);
-    MInst tst = inst(mTest);
-    tst.src = flag;
-    tst.src2 = flag;
-    tst.size = 4;
-    lowererEmit(l, tst);
-    MInst cm = inst(mCmov);
-    cm.dst = lengthValue;
-    cm.src = zero;
-    cm.cc = ccNE;
-    cm.size = 8;
-    lowererEmit(l, cm);
+    // An active segment is dropped before the instance starts: it has no
+    // bytes, and there is nothing to copy.
+    const bool active = l->m->datas[seg].mode == segmentActive;
+    VReg lengthValue = lowererConstReg(l, active ? 0 : convert<i64>(length(l->m->datas[seg].bytes)), 8);
+    if (!active) {
+        VReg zero = lowererConstReg(l, 0, 4);
+        VReg flag = mFuncNewReg(l->mf, classGPR);
+        MInst ld = inst(mLoad);
+        ld.dst = flag;
+        ld.mem = instanceMem(layoutDataDropped(l->lay, seg));
+        ld.size = 1;
+        ld.dsize = 4;
+        lowererEmit(l, ld);
+        MInst tst = inst(mTest);
+        tst.src = flag;
+        tst.src2 = flag;
+        tst.size = 4;
+        lowererEmit(l, tst);
+        MInst cm = inst(mCmov);
+        cm.dst = lengthValue;
+        cm.src = zero;
+        cm.cc = ccNE;
+        cm.size = 8;
+        lowererEmit(l, cm);
+    }
     VReg t = mFuncNewReg(l->mf, classGPR);
     lowererMov(l, t, s, 8);
     MInst add = inst(mAlu);
@@ -18430,6 +18389,9 @@ static void lowererMemInit(Lowerer* l, Int seg, Span<const i32> args) {
     lowererEmit(l, c);
     lowererTrapIf(l, ccA, trapMemoryOOB);
     lowererCheckRange(l, d, n, instanceMem(l->lay->memoryEnd), trapMemoryOOB);
+    if (active) {
+        return;
+    }
     if (l->m->asan) {
         lowererAsanRange(l, d, n);
     }
@@ -19582,10 +19544,13 @@ static void objCodeAddFixedBlobs(ObjCode* oc) {
     objCodeAddBlob(oc, mask(u64(2147483647LL), u64(0LL)), 16);
     objCodeAddBlob(oc, mask(u64(9223372036854775808ULL), u64(0LL)), 16);
     objCodeAddBlob(oc, mask(u64(9223372036854775807LL), u64(0LL)), 16);
+    // A passive data segment is memory.init's, in the constants; an active
+    // one is the object's data, which the kernel copies (writeObject), and
+    // has none.
     auto datas = oc->m->datas;
     for (Int i = 0; i < length(datas); ++i) {
         Data d = datas[i];
-        objCodeAddBlob(oc, d.bytes, 1);
+        objCodeAddBlob(oc, d.mode == segmentActive ? Slice<u8>{} : d.bytes, 1);
     }
 }
 
@@ -19618,41 +19583,55 @@ static void objCodeCallGo(ObjCode* oc, String sym) {
 
 // description is what the symbols do not tell a loader: the instance, its
 // memory, tables and globals, the imports and exports of those.
-// dataPlaces are the places the active data segments of a fixed place in
-// the memory's minimum bytes write, in order, those that meet as one: start
-// and end of each.
-static Slice<u32> objCodeDataPlaces(Module* m, u64 minimum) {
+// elemFunction is the function an element's constant expression refers
+// to, its index plus 1, or 0 for none: of ref.func only, a null otherwise.
+static u32 elemFunction(Slice<u8> expr) {
+    if (expr[0] != 210) {
+        return 0;
+    }
+    Reader r{subslice(expr, 1, length(expr)), {}};
+    return readerU32(&r) + 1;
+}
+
+// elements are the active element segments with elements, which the kernel
+// copies into their tables before the instance starts, the descriptors'
+// addresses of their functions.
+static Slice<ElemMeta> objCodeElements(Module* m) {
+    Slice<ElemMeta> out{};
+    for (Int i = 0; i < length(m->elems); ++i) {
+        const Elem& e = m->elems[i];
+        if (e.mode != segmentActive || length(e.exprs) == 0) {
+            continue;
+        }
+        Slice<u32> funcs = makeSlice<u32>(length(e.exprs));
+        for (Int k = 0; k < length(e.exprs); ++k) {
+            funcs[k] = elemFunction(e.exprs[k]);
+        }
+        out = appendValues(out, ElemMeta{e.table, u32(constOffset(e.offset).v0), funcs});
+    }
+    return out;
+}
+
+// dataPlaces are the places of the active data segments, which the kernel
+// copies into the memory before the instance starts, in their order, those
+// that meet as one: start and end of each. The segments' bytes, one after
+// another, are the object's data (writeObject).
+static Slice<u32> objCodeDataPlaces(Module* m) {
     Slice<u32> out{};
     for (Int i = 0; i < length(m->datas); ++i) {
         const Data& d = m->datas[i];
-        const auto at = d.mode == segmentActive && d.memory == 0 ? constOffset(d.offset) : Tuple2<i64, bool>{0, false};
-        const u64 start = u64(u32(at.v0));
-        const u64 end = start + u64(length(d.bytes));
-        if (!at.v1 || end == start || end > minimum) {
+        if (d.mode != segmentActive || length(d.bytes) == 0) {
             continue;
         }
-        Int k = length(out);
-        out = appendValues(appendValues(out, u32(start)), u32(end));
-        for (; k > 0 && out[k - 2] > out[k]; k -= 2) {
-            const u32 s = out[k - 2];
-            const u32 e = out[k - 1];
-            out[k - 2] = out[k];
-            out[k - 1] = out[k + 1];
-            out[k] = s;
-            out[k + 1] = e;
-        }
-    }
-    Int kept = 0;
-    for (Int k = 0; k < length(out); k += 2) {
-        if (kept > 0 && out[k] <= out[kept - 1]) {
-            out[kept - 1] = maximum(out[kept - 1], out[k + 1]);
+        const u32 start = u32(constOffset(d.offset).v0);
+        const u32 end = start + u32(length(d.bytes));
+        if (length(out) > 0 && out[length(out) - 1] == start) {
+            out[length(out) - 1] = end;
             continue;
         }
-        out[kept] = out[k];
-        out[kept + 1] = out[k + 1];
-        kept += 2;
+        out = appendValues(appendValues(out, start), end);
     }
-    return subslice(out, 0, kept);
+    return out;
 }
 
 static Meta* objCodeDescription(ObjCode* oc) {
@@ -19678,7 +19657,7 @@ static Meta* objCodeDescription(ObjCode* oc) {
         if (m->asan) {
             meta->memory->shadow = convert<u32>(lay->shadow);
         }
-        meta->memory->data = objCodeDataPlaces(m, l.min * u64(pageBytes));
+        meta->memory->data = objCodeDataPlaces(m);
     }
     auto tables = m->tables;
     for (Int i = 0; i < length(tables); ++i) {
@@ -19708,6 +19687,7 @@ static Meta* objCodeDescription(ObjCode* oc) {
             meta->exports = appendValues(meta->exports, ExportMeta{e.kind, e.name, e.index, {}, {}, {}});
         }
     }
+    meta->elements = objCodeElements(m);
     objCodeLines(oc, meta);
     auto regions = oc->regions;
     for (Int i = 0; i < length(regions); ++i) {
@@ -20527,45 +20507,6 @@ static Slice<bool> objCodeNamedFunctions(ObjCode* oc) {
     return named;
 }
 
-// Every destination was checked against the private memory's minimum.
-// Sources remain the original data blobs; the table preserves segment
-// order, overlapping writes, and each segment's dropped state.
-static void objCodeInitData(ObjCode* oc) {
-    Module* m = oc->m;
-    Asm* a = &oc->a;
-    Int count = 0;
-    for (Int i = 0; i < length(m->datas); ++i) {
-        count += m->datas[i].mode == segmentActive;
-    }
-    Slice<u8> table = makeSlice<u8>(count * 16);
-    Int row = 0;
-    for (Int i = 0; i < length(m->datas); ++i) {
-        const Data& data = m->datas[i];
-        if (data.mode != segmentActive) {
-            continue;
-        }
-        auto entry = subslice(table, row++ * 16, length(table));
-        littlePutUint32(entry, u32(constOffset(data.offset).v0));
-        littlePutUint32(subslice(entry, 4, length(entry)), u32(length(data.bytes)));
-        littlePutUint32(subslice(entry, 12, length(entry)), u32(layoutDataDropped(oc->lay, i)));
-    }
-    oc->dataInitTable = objCodeAddBlob(oc, table, 4);
-    asmLea(a, 8, R8, Amem{-1, -1, {}, {}, oc->dataInitTable, labelModule});
-    asmMovImm(a, 4, R9, count);
-    const i32 loop = asmPos(a);
-    asmLoad(a, 4, 4, false, RDI, baseAt(R8, 0));
-    asmAluRR(a, aluAdd, 8, RDI, memReg);
-    asmLoad(a, 4, 4, false, RCX, baseAt(R8, 4));
-    asmLoad(a, 4, 8, true, RSI, baseAt(R8, 8));
-    asmAluRR(a, aluAdd, 8, RSI, R8);
-    asmBytes(a, {0xf3, 0xa4});
-    asmLoad(a, 4, 4, false, RAX, baseAt(R8, 12));
-    asmStoreImm(a, 1, instanceIndexed(RAX), 1);
-    asmAluRI(a, aluAdd, 8, R8, 16);
-    asmAluRI(a, aluSub, 4, R9, 1);
-    asmPatch32(a, asmJccRel(a, ccNE), loop);
-}
-
 // trampolineName names a trampoline's region.
 static String trampolineName(Trampoline t) {
     if (length(t.sym) == 0) {
@@ -20652,85 +20593,19 @@ static void objCodeTrampolines(ObjCode* oc) {
     }
 }
 
-// initThunk fills the active elements, then sets globals, initializes
-// data and calls start. Large, statically safe data
-// initializers run here; the other cases stay in the generated function.
+// initThunk calls the init function, which sets the globals and calls
+// start. The kernel has filled the tables with the active element segments
+// and laid the active data segments out in the memory before
+// (objCodeElements, objCodeDataPlaces).
 static void objCodeInitThunk(ObjCode* oc) {
-    Module* m = oc->m;
-    Layout* lay = oc->lay;
-    Asm* a = &oc->a;
     setMap(oc->globals, symInit, true);
     objCodeThunk(oc, symInit, {}, {}, -1, [&]() mutable -> void {
-        auto range1055 = m->elems;
-        for (Int index1056 = 0, rangeEnd1057 = length(range1055); index1056 < rangeEnd1057; ++index1056) {
-            Int i = index1056;
-            Elem e = range1055[index1056];
-            if (e.mode == segmentActive) {
-                auto temporary1058 = constOffset(e.offset);
-                i64 off = temporary1058.v0;
-                bool ok = temporary1058.v1;
-                if (!ok) {
-                    compilerError(fmtSprintf(String("unsupported: element segment %d with a computed offset"), i));
-                }
-                i32 tb = lay->tables[e.table];
-                i64 n = convert<i64>(length(e.exprs));
-                Slice<u8> arr = makeSlice<u8>(0, 4 * n);
-                auto range1059 = e.exprs;
-                for (Int index1060 = 0, rangeEnd1061 = length(range1059); index1060 < rangeEnd1061; ++index1060) {
-                    Slice<u8> x = range1059[index1060];
-                    // A function's descriptor past the one before the
-                    // first, 0 for none.
-                    i32 d = {};
-                    if (x[0] == 210) {
-                        Reader* r = activePool->make<Reader>(Reader{subslice(x, 1, length(x)), {}});
-                        d = convert<i32>((convert<i64>(readerU32(r)) + 1) * descBytes);
-                    }
-                    arr = littleAppendUint32(arr, convert<u32>(d));
-                }
-                asmLoad(a, 4, 4, false, RAX, instanceAt(tb + tableSize));
-                asmMovImm(a, 8, RCX, off + n);
-                asmAluRR(a, aluCmp, 8, RAX, RCX);
-                i32 fits = asmJcc8(a, ccAE);
-                objCodeTrapCall(oc, trapTableOOB);
-                asmHere8(a, fits);
-                if (n > 0) {
-                    i32 label = objCodeAddBlob(oc, arr, 4);
-                    asmLea(a, 8, RSI, Amem{-1, -1, {}, {}, label, labelModule});
-                    if (oc->descs >= 0) {
-                        asmLea(a, 8, R8, Amem{-1, -1, {}, -i32(descBytes), oc->descs, labelModule});
-                    }
-                    asmLoad(a, 8, 8, false, RDI, instanceAt(tb + tableEntries));
-                    asmMovImm(a, 8, RAX, 8 * off);
-                    asmAluRR(a, aluAdd, 8, RDI, RAX);
-                    asmMovImm(a, 4, RCX, n);
-                    i32 loop = asmPos(a);
-                    asmLoad(a, 4, 4, false, RAX, baseAt(RSI, 0));
-                    asmTest(a, 4, RAX, RAX);
-                    i32 none = asmJcc8(a, ccE);
-                    asmLea(a, 8, RAX, Amem{R8, RAX, u8(1LL), 0, -1, {}});
-                    asmHere8(a, none);
-                    asmStore(a, 8, RAX, baseAt(RDI, 0));
-                    asmAluRI(a, aluAdd, 8, RSI, 4);
-                    asmAluRI(a, aluAdd, 8, RDI, 8);
-                    asmAluRI(a, aluSub, 4, RCX, 1);
-                    asmPatch32(a, asmJccRel(a, ccNE), loop);
-                }
-            }
-            if (e.mode != segmentPassive) {
-                asmStoreImm(a, 1, instanceAt(layoutElemDropped(lay, m, i)), 1);
-            }
-        }
         objCodeCallFunc(oc, oc->initFn);
-        if (m->batchData) {
-            objCodeInitData(oc);
-            if (m->start >= 0) {
-                objCodeCallFunc(oc, Int(m->start));
-            }
-        }
     });
 }
 
-// placeBlobs lays the constants and data segments out in .rodata.
+// placeBlobs lays the constants and the passive data segments out in
+// .rodata.
 static void objCodePlaceBlobs(ObjCode* oc) {
     oc->blobAt = makeSlice<i32>(length(oc->blobs));
     u64 offset = 0;
@@ -20742,20 +20617,6 @@ static void objCodePlaceBlobs(ObjCode* oc) {
         offset += length(blob.bytes);
     }
     oc->rodataSize = offset;
-    if (oc->dataInitTable >= 0) {
-        auto table = oc->blobs[oc->dataInitTable].bytes;
-        const i32 base = oc->blobAt[oc->dataInitTable];
-        Int row = 0;
-        for (Int i = 0; i < length(oc->m->datas); ++i) {
-            if (oc->m->datas[i].mode != segmentActive) {
-                continue;
-            }
-            const i32 at = row++ * 16;
-            const i64 source = i64(oc->blobAt[dataLabel(i)]) - (i64(base) + at);
-            require(source >= -2147483648LL && source <= 2147483647LL, "data initializer displacement overflow");
-            littlePutUint32(subslice(table, at + 8, length(table)), u32(source));
-        }
-    }
 }
 
 // recordFrame writes the jump frame in an adapter, whose RBP is set while
@@ -23510,11 +23371,6 @@ static Amem instanceAt(i32 off) {
     return baseAt(memReg, off - i32(instanceDistance));
 }
 
-// instanceIndexed is the operand of the instance's byte at index.
-static Amem instanceIndexed(VReg index) {
-    return Amem{memReg, index, u8(1LL), i32(-instanceDistance), -1, {}};
-}
-
 // instanceMem is the machine operand of the instance's word at off.
 static Mem instanceMem(i32 off) {
     return memAt(memReg, off - i32(instanceDistance));
@@ -24349,7 +24205,7 @@ static i32 dataLabel(Int seg) {
 
 static Module* decodeModule(Slice<u8> data) {
     Reader* r = activePool->make<Reader>(Reader{data, {}});
-    Module* m = activePool->make<Module>(Module{{}, {}, {}, {}, {}, {}, {}, {}, {}, {}, {}, {}, {}, {}, {}, {}, {}, {}, i64(-1LL), {}, {}, i64(-1LL), {}, {}});
+    Module* m = activePool->make<Module>(Module{{}, {}, {}, {}, {}, {}, {}, {}, {}, {}, {}, {}, {}, {}, {}, {}, {}, {}, i64(-1LL), {}, {}, i64(-1LL), {}});
     if ((asString(readerBytes(r, 4)) != String("\000asm"))) {
         compilerError(String("magic header not detected"));
     }
@@ -24478,11 +24334,58 @@ static Module* decodeModule(Slice<u8> data) {
     if (length(m->mems) > 1) {
         compilerError(fmtSprintf(String("unsupported: %d memories"), length(m->mems)));
     }
+    // The kernel lays the active data segments out before the instance
+    // starts (objCodeDataPlaces): each at a constant address, within the
+    // memory's initial size, past the end of the one before it.
+    const u64 minimum = length(m->mems) > 0 ? m->mems[0].limits.min * u64(pageBytes) : 0;
+    u64 end = 0;
     auto datas = m->datas;
     for (Int i = 0; i < length(datas); ++i) {
         Data d = datas[i];
         if (d.memory != 0) {
             compilerError(fmtSprintf(String("unsupported: data segment %d of memory %d"), i, d.memory));
+        }
+        if (d.mode != segmentActive) {
+            continue;
+        }
+        if (length(d.offset) == 0 || d.offset[0] != 0x41 || !constOffset(d.offset).v1) {
+            compilerError(fmtSprintf(String("unsupported: data segment %d at a computed address"), i));
+        }
+        const u64 start = u64(constOffset(d.offset).v0);
+        const u64 size = u64(length(d.bytes));
+        if (start + size > minimum) {
+            compilerError(fmtSprintf(String("unsupported: data segment %d past the memory's initial size"), i));
+        }
+        if (size == 0) {
+            continue;
+        }
+        if (start < end) {
+            compilerError(fmtSprintf(String("unsupported: data segment %d before the end of the one before it"), i));
+        }
+        end = start + size;
+    }
+    // The kernel fills the tables with the active element segments the same
+    // way (objCodeElements): each at a constant offset, within its table's
+    // initial size.
+    for (Int i = 0; i < length(m->elems); ++i) {
+        const Elem& e = m->elems[i];
+        if (e.mode != segmentActive) {
+            continue;
+        }
+        if (Int(e.table) >= length(m->tables)) {
+            compilerError(fmtSprintf(String("unknown table %d"), e.table));
+        }
+        if (length(e.offset) == 0 || e.offset[0] != 0x41 || !constOffset(e.offset).v1) {
+            compilerError(fmtSprintf(String("unsupported: element segment %d with a computed offset"), i));
+        }
+        if (u64(constOffset(e.offset).v0) + u64(length(e.exprs)) > m->tables[e.table].limits.min) {
+            compilerError(fmtSprintf(String("unsupported: element segment %d past its table's initial size"), i));
+        }
+        for (Int k = 0; k < length(e.exprs); ++k) {
+            const u32 f = elemFunction(e.exprs[k]);
+            if (f != 0 && Int(f - 1) >= length(m->funcs)) {
+                compilerError(fmtSprintf(String("unknown function %d"), f - 1));
+            }
         }
     }
     return m;
@@ -24691,14 +24594,17 @@ static Slice<u8> encodeNote(Meta* m) {
     }
     // What follows is optional, by its flags: the accessible tail and its
     // slot, the tail's profile counters, the shadow map's slot, the
-    // source lines, function descriptors, the places the init writes.
+    // source lines, function descriptors, the places of the data, the
+    // tables' elements.
     const bool tail = !isNil(m->memory) && m->memory->tail != 0;
     const bool profile = tail && m->memory->profile != 0;
     const bool asan = !isNil(m->memory) && m->memory->shadow != 0;
     const bool lines = length(m->lines) != 0;
     const bool functions = m->functionCount != 0;
     const bool data = !isNil(m->memory) && length(m->memory->data) != 0;
-    metaWriterU(w, (tail ? 1 : 0) | (profile ? 2 : 0) | (asan ? 4 : 0) | (lines ? 8 : 0) | (functions ? 16 : 0) | (data ? 32 : 0));
+    const bool elements = length(m->elements) != 0;
+    metaWriterU(w, (tail ? 1 : 0) | (profile ? 2 : 0) | (asan ? 4 : 0) | (lines ? 8 : 0) | (functions ? 16 : 0) | (data ? 32 : 0) |
+                       (elements ? 64 : 0));
     if (tail) {
         metaWriterU(w, m->memory->tail);
         metaWriterU(w, convert<u64>(m->memory->tailEnd));
@@ -24740,6 +24646,18 @@ static Slice<u8> encodeNote(Meta* m) {
         for (Int k = 0; k < length(m->memory->data); k += 2) {
             metaWriterU(w, m->memory->data[k]);
             metaWriterU(w, m->memory->data[k + 1] - m->memory->data[k]);
+        }
+    }
+    if (elements) {
+        metaWriterU(w, convert<u64>(length(m->elements)));
+        for (Int k = 0; k < length(m->elements); ++k) {
+            const ElemMeta& e = m->elements[k];
+            metaWriterU(w, e.table);
+            metaWriterU(w, e.offset);
+            metaWriterU(w, convert<u64>(length(e.funcs)));
+            for (Int j = 0; j < length(e.funcs); ++j) {
+                metaWriterU(w, e.funcs[j]);
+            }
         }
     }
     metaWriterU(w, convert<u64>(length(m->symbols)));
@@ -25687,7 +25605,7 @@ static Layout* newLayout(Module* m) {
         off += tableBytes;
     }
     l->dropped = off;
-    off += convert<i32>(length(m->datas) + length(m->elems));
+    off += convert<i32>(length(m->datas));
     l->size = (off + 15) & ~15;
     return l;
 }
@@ -26778,11 +26696,13 @@ static bool windowBase(Function* f, i32 addr, i64 end, i32* base, i64* c) {
 // last, in pages before the text; the text; the constants from the page
 // after the text. After the image, what the kernel reads to run it: the Go
 // runtime's tables of the text, the functions' names (the tables', an empty
-// one first), the GOT's symbols, of a slot each in their order, and the
-// description. The header is "PZO1" and four bytes of zeros, then words of
-// eight bytes: the object's size, where the text starts, the text's size
-// and the constants', where in the text the module's functions start and
-// end, and the offset and the size of each of the four parts.
+// one first), the GOT's symbols, of a slot each in their order, the
+// description, and the data, the active data segments' bytes one after
+// another, which the kernel copies to the description's places of them
+// (objCodeDataPlaces). The header is "PZO1" and four bytes of zeros, then
+// words of eight bytes: the object's size, where the text starts, the
+// text's size and the constants', where in the text the module's functions
+// start and end, and the offset and the size of each of the five parts.
 static void writeObject(ObjCode* oc, Meta* meta, Slice<u8> description) {
     auto regions = oc->regions;
     Slice<u8> names = sliceOf<u8>({u8(0LL)});
@@ -26797,6 +26717,13 @@ static void writeObject(ObjCode* oc, Meta* meta, Slice<u8> description) {
         got = appendValues(appendSlice(got, externs[i]), u8(0LL));
     }
     const Array<Slice<u8>, 4> parts{{goTables(oc, meta, nameAt), names, got, description}};
+    auto datas = oc->m->datas;
+    u64 data = 0;
+    for (Int i = 0; i < length(datas); ++i) {
+        if (datas[i].mode == segmentActive) {
+            data += convert<u64>(length(datas[i].bytes));
+        }
+    }
     const u64 text = convert<u64>(length(oc->a.buf));
     const u64 head = alignUp(objectHeader + 8 * usize(length(externs)), objectPage);
     const u64 textEnd = head + alignUp(usize(text > 0 ? text : 1), usize(objectPage));
@@ -26807,6 +26734,8 @@ static void writeObject(ObjCode* oc, Meta* meta, Slice<u8> description) {
         partAt[k] = at;
         at += convert<u64>(length(parts[k]));
     }
+    const u64 dataAt = alignUp(usize(at), usize(8));
+    at = dataAt + data;
     u8 header[objectHeader]{};
     memcpy(header, "PZO1", 4);
     storeLittle(header + 8, at);
@@ -26819,6 +26748,8 @@ static void writeObject(ObjCode* oc, Meta* meta, Slice<u8> description) {
         storeLittle(header + 56 + 16 * k, partAt[k]);
         storeLittle(header + 64 + 16 * k, convert<u64>(length(parts[k])));
     }
+    storeLittle(header + 120, dataAt);
+    storeLittle(header + 128, data);
     writeAll(1, header, sizeof(header));
     writeZeros(1, head - sizeof(header));
     writeBytes(1, oc->a.buf);
@@ -26835,6 +26766,12 @@ static void writeObject(ObjCode* oc, Meta* meta, Slice<u8> description) {
         writeZeros(1, partAt[k] - position);
         writeBytes(1, parts[k]);
         position = partAt[k] + convert<u64>(length(parts[k]));
+    }
+    writeZeros(1, dataAt - position);
+    for (Int i = 0; i < length(datas); ++i) {
+        if (datas[i].mode == segmentActive) {
+            writeBytes(1, datas[i].bytes);
+        }
     }
 }
 
@@ -28774,8 +28711,8 @@ static Slice<u8> linkModule(Linker* l, ObjPool* owner) {
     }
     // The live segments with bytes, in their places, which are in order:
     // one data segment of the module takes in those that follow with at
-    // most linkDataGap zeros between, the zeros too, as the instance's
-    // init copies a data segment at once.
+    // most linkDataGap zeros between, the zeros too, as the kernel copies
+    // a data segment at once.
     Slice<Int> kept{};
     for (Int s = 0; s < length(l->segLive); ++s) {
         const LinkPiece piece = o->segments[s];
