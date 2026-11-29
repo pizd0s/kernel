@@ -2220,7 +2220,7 @@ namespace {
         Ask question() const;
         Step fail(int e);
         Step up();
-        Step settle(Place next);
+        Step settle(Place next, Name name);
         Step finish();
         Step settleLast(Place t);
         Step current();
@@ -2230,6 +2230,9 @@ namespace {
         bool onlyDots() const;
         bool follow(Name to, bool lastOne);
         void ask(u32 call, const Place& at, Name name, Wait w);
+        void went(Name name);
+        void rose();
+        bool whole(Buffer& out) const;
 
         Header h{};
         Place root;
@@ -2241,6 +2244,13 @@ namespace {
         bool found = false;
         Buffer path; // the names left, from at on
         usize at = 0;
+        // A walk told to record keeps the names it went through from the
+        // root of the process to here, each with a slash before it, while
+        // it knows them (rooted): from its start at the root, or from where
+        // a link took it there.
+        bool records = false;
+        Buffer real;
+        bool rooted = false;
         bool slash = false;
         bool fresh = false;  // the walk starts on its path: "." alone asks nobody
         bool ending = false; // the ".." asked is the last name
@@ -2283,6 +2293,8 @@ void Walk::start(const Header& head, const Place& from, const Place& top, Name p
     moveTo(root, top);
     moveTo(here, p.length != 0 && p.at[0] == '/' ? top : from);
     root.fresh = here.fresh = false; // their stats are older calls'
+    real.clear();
+    rooted = records && same(here, root);
     path.clear();
     path.append(p.at, p.length);
     at = 0;
@@ -2362,8 +2374,52 @@ bool Walk::follow(Name to, bool lastOne) {
     }
     if (to.at[0] == '/') {
         moveTo(here, root);
+        real.clear();
+        rooted = records;
     }
     fresh = lastOne;
+    return true;
+}
+
+// The walk went from here into a name of it.
+void Walk::went(Name n) {
+    if (rooted) {
+        real.append("/", 1);
+        real.append(n.at, n.length);
+    }
+}
+
+// The walk went from here up to its parent: the last name it went into is
+// behind it. One that goes up from where it knows no name knows its path
+// no more.
+void Walk::rose() {
+    const char* text = static_cast<const char*>(real.data());
+    usize n = real.size();
+    if (!rooted) {
+        return;
+    }
+    if (n == 0) {
+        rooted = false;
+        return;
+    }
+    while (text[n - 1] != '/') {
+        --n;
+    }
+    real.resize(n - 1);
+}
+
+// The path from the root of the process of what a walk that is done
+// found, when the walk knows it: the names it went through, and the last
+// name after them.
+bool Walk::whole(Buffer& out) const {
+    if (!rooted) {
+        return false;
+    }
+    out.append(real.data(), real.size());
+    if (kind == lastName) {
+        out.append("/", 1);
+        out.append(last.at, last.length);
+    }
     return true;
 }
 
@@ -2399,10 +2455,12 @@ Walk::Step Walk::up() {
     }
     if (out.m) {
         moveTo(here, out);
+        rose();
         return Step::Go;
     }
     if (const Entry* e = keptAt(here, literal("..")); e && e->node) {
         moveTo(here, keptPlace(here.m, e->node));
+        rose();
         return Step::Go;
     }
     ask(fsLookup, here, literal(".."), Wait::Parent);
@@ -2445,10 +2503,11 @@ Walk::Step Walk::current() {
 
 // A name the walk goes through: into what is mounted on it, on along a
 // link's target, or into it.
-Walk::Step Walk::settle(Place next) {
+Walk::Step Walk::settle(Place next, Name n) {
     next = down(next);
     if (!isLink(next)) {
         moveTo(here, next);
+        went(n);
         return Step::Go;
     }
     if (links >= maxLinks) {
@@ -2569,7 +2628,7 @@ Walk::Step Walk::run() {
             return finish();
         }
         if (Mount* m = mountNamed(here, n)) {
-            if (const Step s = settle(rootOf(m)); s != Step::Go) {
+            if (const Step s = settle(rootOf(m), n); s != Step::Go) {
                 return s;
             }
             continue;
@@ -2578,7 +2637,7 @@ Walk::Step Walk::run() {
             if (!e->node) {
                 return fail(ENOENT);
             }
-            if (const Step s = settle(keptPlace(here.m, e->node)); s != Step::Go) {
+            if (const Step s = settle(keptPlace(here.m, e->node), n); s != Step::Go) {
                 return s;
             }
             continue;
@@ -2609,7 +2668,7 @@ Walk::Step Walk::answered(const Answer& a) {
                 return fail(EIO);
             }
             remember(here, name, &st, a.current);
-            if (const Step s = settle(theirPlace(here.m, st)); s != Step::Go) {
+            if (const Step s = settle(theirPlace(here.m, st), name); s != Step::Go) {
                 return s;
             }
             return run();
@@ -2619,6 +2678,7 @@ Walk::Step Walk::answered(const Answer& a) {
             }
             remember(here, literal(".."), &st, a.current);
             moveTo(here, theirPlace(here.m, st));
+            rose();
             if (ending) {
                 kind = lastDotdot;
                 return finish();
@@ -3200,7 +3260,10 @@ static Task statfsCall(Header h, int fd, Place root, Place from, Name path) {
 // then where its mount is mounted. A removed directory has none, nor one the root is
 // not above: ENOENT. PATH's place is a handle's; REALPATH's is what a
 // path names, a last link followed: its directory's path and its name,
-// or a directory's own, with no ".", ".." or link in it.
+// or a directory's own, with no ".", ".." or link in it. A walk that
+// went from the root of the process knows that path, the names it went
+// through, and no file system is asked; one that began elsewhere, at a
+// handle, asks for where it came to.
 static Task pathCall(Header h, int fd, Place root, Place from, bool walks, Name path) {
     Reply r{fd};
     Held top(root);
@@ -3208,12 +3271,20 @@ static Task pathCall(Header h, int fd, Place root, Place from, bool walks, Name 
     Path out;
     if (walks) {
         Walk w;
+        w.records = true;
         w.start(h, from, root, path, true, true, false);
         for (Walk::Step s = w.run(); s != Walk::Step::Done; s = w.answered(co_await w.question())) {
             if (s == Walk::Step::Failed) {
                 error(fd, w.error);
                 co_return;
             }
+        }
+        if (Buffer went; w.whole(went)) {
+            if (went.size() == 0) {
+                went.append("/", 1);
+            }
+            ok(fd, went.data(), went.size());
+            co_return;
         }
         if (isDir(w.target)) {
             up.become(w.target);
