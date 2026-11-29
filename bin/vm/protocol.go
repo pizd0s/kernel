@@ -102,7 +102,7 @@ func readiness(events uint32) int16 {
 func replyOf(pk *Packet, eof bool) error {
 	if eof || len(pk.data) < remoteHeader {
 		dropFiles(pk.files)
-		pk.files = nil
+		pk.files = pk.files[:0]
 
 		return EIO
 	}
@@ -110,17 +110,17 @@ func replyOf(pk *Packet, eof bool) error {
 	switch binary.LittleEndian.Uint32(pk.data) {
 	case rErr:
 		dropFiles(pk.files)
-		pk.files = nil
+		pk.files = pk.files[:0]
 
 		return Errno(binary.LittleEndian.Uint32(pk.data[4:]))
 	case rBackground:
 		dropFiles(pk.files)
-		pk.files = nil
+		pk.files = pk.files[:0]
 
 		return Background(binary.LittleEndian.Uint32(pk.data[4:]))
 	case rMove:
 		dropFiles(pk.files)
-		pk.files = nil
+		pk.files = pk.files[:0]
 	}
 
 	pk.arg = binary.LittleEndian.Uint32(pk.data[4:])

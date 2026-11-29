@@ -92,6 +92,7 @@ type Process struct {
 	packets []*Packet
 
 	stats  Slots[FileStat]
+	ctls   Slots[Ctl]
 	reads  Slots[FileRead]
 	writes Slots[FileWrite]
 	epolls Slots[EpollWait]
@@ -191,8 +192,8 @@ type Process struct {
 
 type ExecImage struct {
 	code *Code
-	argv []string
-	envp []string
+	argv Strings
+	envp Strings
 
 	path string
 }
@@ -407,7 +408,7 @@ func (p *Process) traceCall(class uint32, name string, args, out []reflect.Value
 	p.sinkWrite([]byte(b.String()))
 }
 
-func (p *Process) chaosStart(env []string) {
+func (p *Process) chaosStart(env Strings) {
 	if p.chaos == nil {
 		p.chaos = chaosRulesIn(env)
 	}
@@ -710,11 +711,11 @@ func (p *Process) libc__kernel_begin(errnoAt, environAt, argcAt, argvAt uint32) 
 		p.exitWith(SIGABRT)
 	}
 
-	if len(p.image.argv) > 0 {
-		p.nameAt = p.u32(argv) + uint32(strings.LastIndexByte(p.image.argv[0], '/')+1)
+	if p.image.argv.count > 0 {
+		p.nameAt = p.u32(argv) + uint32(bytes.LastIndexByte(p.image.argv.first(), '/')+1)
 	}
 
-	p.put32(argcAt, uint32(len(p.image.argv)))
+	p.put32(argcAt, uint32(p.image.argv.count))
 	p.put32(argvAt, argv)
 	p.put32(environAt, env)
 }
@@ -743,12 +744,9 @@ func (p *Process) libc__kernel_program(buf, size uint32) uint32 {
 // start takes its arguments and its environment: one block, of the
 // pointers, a null after them, and then the strings, each after the one
 // before it. 0 when there is no room for it.
-func (p *Process) stringArray(list []string) uint32 {
-	size := uint64(4 * (len(list) + 1))
-
-	for _, s := range list {
-		size += uint64(len(s)) + 1
-	}
+func (p *Process) stringArray(list Strings) uint32 {
+	head := 4 * (list.count + 1)
+	size := uint64(head) + uint64(len(list.bytes))
 
 	if size > math.MaxUint32 {
 		return 0
@@ -761,16 +759,16 @@ func (p *Process) stringArray(list []string) uint32 {
 	}
 
 	b := p.span(arr, uint32(size))
-	at := 4 * (len(list) + 1)
+	at := head
 
-	for i, s := range list {
+	copy(b[head:], list.bytes)
+
+	for i := range list.count {
 		binary.LittleEndian.PutUint32(b[4*i:], arr+uint32(at))
-		copy(b[at:], s)
-		b[at+len(s)] = 0
-		at += len(s) + 1
+		at += bytes.IndexByte(b[at:], 0) + 1
 	}
 
-	binary.LittleEndian.PutUint32(b[4*len(list):], 0)
+	binary.LittleEndian.PutUint32(b[4*list.count:], 0)
 
 	return arr
 }
@@ -872,21 +870,26 @@ func (p *Process) str(at uint32) string {
 	return string(p.cstr(at))
 }
 
-func (p *Process) strings(at uint32) []string {
-	n := uint32(0)
+// strings are the strings of a vector of the program's memory, a null
+// after the last, as exec is given its arguments and its environment.
+func (p *Process) strings(at uint32) Strings {
+	out := Strings{}
+	size := 0
 
-	for p.u32(at+4*n) != 0 {
-		n++
+	for ; ; out.count++ {
+		s := p.u32(at + 4*uint32(out.count))
+
+		if s == 0 {
+			break
+		}
+
+		size += len(p.cstr(s)) + 1
 	}
 
-	if n == 0 {
-		return nil
-	}
+	out.bytes = make([]byte, 0, size)
 
-	out := make([]string, n)
-
-	for k := range out {
-		out[k] = p.str(p.u32(at + 4*uint32(k)))
+	for k := range out.count {
+		out.bytes = append(append(out.bytes, p.cstr(p.u32(at+4*uint32(k)))...), 0)
 	}
 
 	return out
@@ -1000,7 +1003,7 @@ func hostLimits() [RLIM_NLIMITS]Rlimit {
 	return out
 }
 
-func (p *Process) execFrom(path, program string, f *Description, argv, envp []string) error {
+func (p *Process) execFrom(path, program string, f *Description, argv, envp Strings) error {
 	img, err := p.loadFrom(path, program, f, argv)
 
 	for err == EINTR {
@@ -1023,7 +1026,7 @@ func (p *Process) execFrom(path, program string, f *Description, argv, envp []st
 	return ELOOP
 }
 
-func (p *Process) loadFrom(path, program string, f *Description, argv []string) (*ExecImage, error) {
+func (p *Process) loadFrom(path, program string, f *Description, argv Strings) (*ExecImage, error) {
 	var st Stat
 
 	id, err := p.fileUniqid(f, &st)
@@ -4443,8 +4446,8 @@ func (p *Process) crash(msg string, status int) {
 func (p *Process) stderrReport(msg string, stack []uintptr) {
 	name := "?"
 
-	if p.image != nil && len(p.image.argv) > 0 {
-		name = p.image.argv[0]
+	if p.image != nil && p.image.argv.count > 0 {
+		name = string(p.image.argv.first())
 	}
 
 	var b strings.Builder
@@ -6342,23 +6345,31 @@ func (p *Process) libcCtl(fd, at, flags uint32) uint32 {
 		return p.result(0, EMFILE)
 	}
 
-	r := Ctl{data: bytes.Clone(p.span(in, size))}
+	r := p.ctls.get()
+
+	r.data, r.files = append(r.room[:0], p.span(in, size)...), r.slots[:0]
 
 	for i := range n {
 		f, err := p.ctlDescription(int32(p.u32(fds + 4*i)))
 
 		if err != nil {
+			p.ctls.put(r)
+
 			return p.result(0, err)
 		}
 
 		r.files = append(r.files, f)
 	}
 
-	if err := p.ctlCall(d, &r, flags&CTL_RESTART != 0); err != nil {
-		return p.result(0, err)
+	err = p.ctlCall(d, r, flags&CTL_RESTART != 0)
+
+	if err == nil {
+		err = p.ctlAnswer(at, r, flags)
 	}
 
-	return p.result(0, p.ctlAnswer(at, &r, flags))
+	p.ctls.put(r)
+
+	return p.result(0, err)
 }
 
 func (p *Process) ctlCall(d *Description, r *Ctl, restarts bool) error {
@@ -6422,7 +6433,9 @@ func (p *Process) ctlAnswer(at uint32, r *Ctl, flags uint32) error {
 		return EIO
 	}
 
-	objs := make([]*Description, 0, len(files)+n)
+	var few [4]*Description
+
+	objs := few[:0]
 
 	for i := range n {
 		obj, rest, err := p.ctlOpened(data[i*sizeofOpened:(i+1)*sizeofOpened], files, flags)
@@ -6936,6 +6949,8 @@ func (p *Process) libc__kernel_socksend(fd, iov, count, flags, x uint32) uint32 
 	return p.result(r.count, err)
 }
 
+// packet is a packet for the process to fill, one it kept (packetDone)
+// with the room of its bytes and of its descriptors, or a new one.
 func (p *Process) packet() *Packet {
 	k := len(p.packets)
 
@@ -6950,6 +6965,10 @@ func (p *Process) packet() *Packet {
 	return pk
 }
 
+// packetDone keeps a packet the process is done with, whose bytes and
+// descriptors nothing else has, for its next: a packet goes from who
+// fills it to who reads it, a request's to its server and an answer's
+// back to who asked.
 func (p *Process) packetDone(pk *Packet) {
 	if pk == nil || len(p.packets) >= packetsKept {
 		return
@@ -6957,7 +6976,7 @@ func (p *Process) packetDone(pk *Packet) {
 
 	data, files := pk.data[:0], pk.files[:0]
 
-	clear(pk.files)
+	clear(files[:cap(files)])
 
 	if cap(data) > packetRoomKept {
 		data = nil
@@ -7789,8 +7808,8 @@ func (p *Process) name() string {
 		return *p.comm
 	}
 
-	if p.image != nil && len(p.image.argv) > 0 {
-		return truncate(path.Base(p.image.argv[0]), 15)
+	if p.image != nil && p.image.argv.count > 0 {
+		return truncate(path.Base(string(p.image.argv.first())), 15)
 	}
 
 	return ""

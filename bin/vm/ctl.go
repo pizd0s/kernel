@@ -1,6 +1,11 @@
 package main
 
-import "bytes"
+// The bytes and the descriptors a Ctl has room for in itself, of its
+// request and of its answer each.
+const (
+	ctlRoom  = 96
+	ctlSlots = 2
+)
 
 type Ctl struct {
 	data   []byte
@@ -8,6 +13,14 @@ type Ctl struct {
 	opened uint32
 	answer []byte
 	got    []*Description
+
+	// The request's bytes and descriptors, and then the answer's, are
+	// here when they fit, the Ctl's own: nothing keeps them past the
+	// call.
+	room  [ctlRoom]byte
+	back  [ctlRoom]byte
+	slots [ctlSlots]*Description
+	took  [ctlSlots]*Description
 }
 
 func (r *Ctl) op() uint32 {
@@ -23,7 +36,7 @@ func (r *Ctl) ser(p *Process, b []byte) (uint32, []byte, []*Description) {
 }
 
 func (r *Ctl) des(p *Process, pk *Packet) error {
-	r.opened, r.answer, r.got = pk.arg, bytes.Clone(pk.data), pk.files
+	r.opened, r.answer, r.got = pk.arg, append(r.back[:0], pk.data...), append(r.took[:0], pk.files...)
 
 	return nil
 }

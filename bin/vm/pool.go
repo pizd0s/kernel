@@ -21,6 +21,10 @@ type Pool struct {
 	extents    []*Extent
 	compacting bool
 	waiting    []*Process
+
+	// spans is where gaps gives its answer, the lock's: an answer holds
+	// until the next.
+	spans [][2]uint64
 }
 
 func newPool(size uint64) *Pool {
@@ -221,12 +225,29 @@ func (pl *Pool) view(skip *Extent) []*Extent {
 	return v
 }
 
+// gaps are the pool's free runs but for skip's, in the order of their
+// places: an answer holds until the next gaps.
 func (pl *Pool) gaps(skip *Extent) [][2]uint64 {
-	var gaps [][2]uint64
+	gaps := pl.spans[:0]
+	extents := pl.extents
+
+	// The extents are in the order of their places; where one moves to
+	// is not, and a view has it in its place.
+	for _, x := range extents {
+		if x != skip && x.to != noMove {
+			extents = pl.view(skip)
+
+			break
+		}
+	}
 
 	reached := uint64(0)
 
-	for _, x := range pl.view(skip) {
+	for _, x := range extents {
+		if x == skip {
+			continue
+		}
+
 		if x.at > reached {
 			gaps = append(gaps, [2]uint64{reached, x.at})
 		}
@@ -237,6 +258,8 @@ func (pl *Pool) gaps(skip *Extent) [][2]uint64 {
 	if top := uint64(len(pl.mem)); top > reached {
 		gaps = append(gaps, [2]uint64{reached, top})
 	}
+
+	pl.spans = gaps
 
 	return gaps
 }

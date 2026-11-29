@@ -11,7 +11,7 @@ func setupVmChaos() {
 
 type ChaosRulesOf struct{}
 
-func chaosRulesIn([]string) *ChaosRulesOf {
+func chaosRulesIn(Strings) *ChaosRulesOf {
 	return nil
 }
 

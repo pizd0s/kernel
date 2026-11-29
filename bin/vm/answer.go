@@ -19,12 +19,29 @@ type Answer struct {
 	on    *RemoteFD
 	done  atomic.Bool
 
-	mu       sync.Mutex
-	data     []byte
-	files    []*Description
+	mu sync.Mutex
+
+	// pk is the answer: the packet of its first write, a packet of the
+	// server's, with the bytes and the descriptors of every write.
+	pk       *Packet
 	said     uint32
 	uid, gid uint32
 	watchers Subscribers
+
+	// by is the description the server answers by, and self the answer
+	// as the object of it: they are made with the answer, as one.
+	by   Description
+	self Object
+}
+
+func newAnswer(p *Process, d *Description, f *RemoteFD) *Answer {
+	a := &Answer{ObjectIdent: newObjectIdent(), asker: p, of: d, on: f}
+
+	a.self = a
+	a.by.obj.Store(&a.self)
+	a.by.flags.Store(O_RDWR)
+
+	return a
 }
 
 func (a *Answer) closed(d *Description) {
@@ -48,22 +65,27 @@ func (a *Answer) leave() {
 	a.mu.Lock()
 	a.said = answerLeft
 
-	files := a.files
+	pk := a.pk
 
-	a.files = nil
+	a.pk = nil
 	a.watchers.tell()
 	a.mu.Unlock()
-	dropFiles(files)
+
+	if pk != nil {
+		dropFiles(pk.files)
+	}
 }
 
-func (a *Answer) taken() Packet {
+// taken is the answer as it was written, the asker's from then on: nil
+// of none.
+func (a *Answer) taken() *Packet {
 	a.mu.Lock()
 
 	defer a.mu.Unlock()
 
-	pk := Packet{data: a.data, files: a.files}
+	pk := a.pk
 
-	a.files = nil
+	a.pk = nil
 
 	return pk
 }
@@ -90,40 +112,51 @@ func (a *Answer) heard(b []byte) (int, error) {
 	return 0, EAGAIN
 }
 
-func (a *Answer) put(data []byte, files []*Description) (int, error) {
+// put adds a write, the bytes of pk and files, to the answer: the first
+// write's packet is the answer's from then on, kept says, and a later
+// one's bytes go after it.
+func (a *Answer) put(pk *Packet, files []*Description) (n int, kept bool, err error) {
 	a.mu.Lock()
 
 	defer a.mu.Unlock()
 
 	if a.said&answerLeft != 0 {
-		return 0, EPIPE
+		return 0, false, EPIPE
 	}
 
-	if len(a.data)+len(data) > packetMax {
-		return 0, EMSGSIZE
+	data, have := pk.data, 0
+
+	if a.pk != nil {
+		have = len(a.pk.data)
 	}
 
-	if len(a.data) == 0 && len(data) >= remoteHeader && binary.LittleEndian.Uint32(data) == rMove {
+	if have+len(data) > packetMax {
+		return 0, false, EMSGSIZE
+	}
+
+	if have == 0 && len(data) >= remoteHeader && binary.LittleEndian.Uint32(data) == rMove {
 		if a.on == nil || len(files) != 1 {
-			return 0, EINVAL
+			return 0, false, EINVAL
 		}
 
 		if err := a.on.move(a.of, files[0]); err != nil {
-			return 0, err
+			return 0, false, err
 		}
 	}
 
 	holdFiles(files)
 
-	if len(a.data) > 0 {
-		a.data = append(a.data, data...)
-	} else {
-		a.data = data
+	if a.pk == nil {
+		pk.files = append(pk.files[:0], files...)
+		a.pk = pk
+
+		return len(data), true, nil
 	}
 
-	a.files = append(a.files, files...)
+	a.pk.data = append(a.pk.data, data...)
+	a.pk.files = append(a.pk.files, files...)
 
-	return len(data), nil
+	return len(data), false, nil
 }
 
 func (a *Answer) poll(d *Description, events int16, through []*Epoll) int16 {
@@ -163,18 +196,31 @@ func (a *Answer) write(p *Process, r *FileWrite) error {
 		return EISCONN
 	}
 
-	var data []byte
+	// The write's bytes are in a packet, the write's own or one of the
+	// process's: the answer keeps it, or the process does.
+	pk := r.pk
 
-	if pk := r.pk; pk != nil {
-		data, r.pk = pk.data, nil
-	} else {
-		data = make([]byte, r.n)
-		data = data[:r.from.memory().take(0, data)]
+	if pk == nil {
+		pk = p.packet()
+
+		buf := pk.data[:cap(pk.data)]
+
+		if r.n > len(buf) {
+			buf = make([]byte, r.n)
+		}
+
+		pk.data = buf[:r.from.memory().take(0, buf[:r.n])]
 	}
 
-	var err error
+	r.pk = nil
 
-	r.count, err = a.put(data, r.files)
+	n, kept, err := a.put(pk, r.files)
+
+	if !kept {
+		p.packetDone(pk)
+	}
+
+	r.count = n
 
 	return err
 }

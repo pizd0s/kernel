@@ -107,19 +107,19 @@ static int interpreter(char* head, size_t n, char** interp, char** arg) {
 // a script's interpreter, depth more deep at most, or the program,
 // which the kernel runs. The descriptor is closed when it fails.
 static int run(int fd, const char* path, const char* program, char* const argv[], char* const envp[], int depth) {
-    char head[256];
-    ssize_t n = pread(fd, head, sizeof head - 1, 0);
-
     // The kernel's checks are a script's too: ENOEXEC is its answer of
-    // one it may run.
+    // one it may run, and only then is the file's head read, for its
+    // "#!".
     __kernel_exec(fd, path, program, argv, envp);
 
     int saved = errno;
+    char head[256];
+    ssize_t n = saved == ENOEXEC ? pread(fd, head, sizeof head - 1, 0) : -1;
 
     close(fd);
     errno = saved;
 
-    if (saved != ENOEXEC || n < 2 || head[0] != '#' || head[1] != '!') {
+    if (n < 2 || head[0] != '#' || head[1] != '!') {
         return -1;
     }
 

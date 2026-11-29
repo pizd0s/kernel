@@ -965,12 +965,12 @@ static Mount* mountedOn(const Place& p) {
     return found;
 }
 
-// What a name's place is to a walk: the root of what is mounted on it.
-static Place down(Place p) {
+// What a name's place is to a walk: the root of what is mounted on it,
+// which takes its place where it is.
+static void descend(Place& p) {
     while (Mount* m = mountedOn(p)) {
         p = rootOf(m);
     }
-    return p;
 }
 
 // The mount whose point is a name of a directory of a mount's, or none:
@@ -2504,7 +2504,7 @@ Walk::Step Walk::current() {
 // A name the walk goes through: into what is mounted on it, on along a
 // link's target, or into it.
 Walk::Step Walk::settle(Place next, Name n) {
-    next = down(next);
+    descend(next);
     if (!isLink(next)) {
         moveTo(here, next);
         went(n);
@@ -2551,7 +2551,7 @@ Walk::Step Walk::finish() {
 // What the last name names: what is mounted on it, and a link followed
 // when the walk follows it.
 Walk::Step Walk::settleLast(Place t) {
-    t = down(t);
+    descend(t);
     if (isLink(t) && (followLast || slash)) {
         if (links >= maxLinks) {
             return fail(ELOOP);

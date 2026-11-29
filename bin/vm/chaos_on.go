@@ -84,10 +84,10 @@ type ChaosRulesOf struct {
 	rules map[string]uint32
 }
 
-func chaosRulesIn(env []string) *ChaosRulesOf {
+func chaosRulesIn(env Strings) *ChaosRulesOf {
 	var c *ChaosRulesOf
 
-	for _, e := range env {
+	for _, e := range env.list() {
 		if text, ok := strings.CutPrefix(e, "PIZDOS_CHAOS="); ok {
 			c = &ChaosRulesOf{rules: map[string]uint32{}}
 

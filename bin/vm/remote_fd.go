@@ -91,19 +91,29 @@ func (f *RemoteFD) deliver(pk *Packet) {
 	dropFiles(pk.files)
 }
 
-func (f *RemoteFD) exchange(p *Process, d *Description, data []byte, files []*Description, interruptible bool) (pk Packet, cancelled bool, err error) {
+// exchange sends a request, a packet of the process's with its bytes and
+// its descriptors, to the server, the answer's description after them,
+// and waits for the answer. The request's packet is the server's from
+// then on, and the answer's, an empty one of no answer, the process's.
+func (f *RemoteFD) exchange(p *Process, d *Description, out *Packet, interruptible bool) (back *Packet, cancelled bool, err error) {
 	if interruptible && p.interrupts(true) {
-		return Packet{}, false, EINTR
+		p.packetDone(out)
+
+		return nil, false, EINTR
 	}
 
-	a := &Answer{ObjectIdent: newObjectIdent(), asker: p, of: d, on: f}
+	a := newAnswer(p, d, f)
 
 	defer a.leave()
 
 	end, _ := f.end.object().(*PairEnd)
 
-	if end == nil || end.deliver(p, &Packet{data: data, files: append(files, newDescription(a, O_RDWR))}, IoMode{quiet: true, kernel: true}) != nil {
-		return Packet{}, false, EIO
+	out.files = append(out.files, &a.by)
+
+	if end == nil || end.deliver(p, out, IoMode{quiet: true, kernel: true}) != nil {
+		p.packetDone(out)
+
+		return nil, false, EIO
 	}
 
 	outer, was := p.ask(a)
@@ -112,7 +122,11 @@ func (f *RemoteFD) exchange(p *Process, d *Description, data []byte, files []*De
 	cancelled = p.cancelled
 	p.unask(outer, was)
 
-	return a.taken(), cancelled, nil
+	if back = a.taken(); back == nil {
+		back = p.packet()
+	}
+
+	return back, cancelled, nil
 }
 
 func (f *RemoteFD) call(p *Process, d *Description, r Request, group uint32, waits bool) (bool, error) {
@@ -163,14 +177,33 @@ func (f *RemoteFD) call(p *Process, d *Description, r Request, group uint32, wai
 		return false, EINTR
 	}
 
-	arg, data, files := r.ser(p, make([]byte, remoteHeader, remoteHeader+64))
+	// The request is a packet of the process's, with room for the most
+	// of them, and what it carries is its own: no slice of the request's.
+	out := p.packet()
+	room := out.data[:0]
+
+	if cap(room) < remoteHeader+64 {
+		room = make([]byte, 0, remoteHeader+64)
+	}
+
+	arg, data, files := r.ser(p, room[:remoteHeader])
+
+	// A new packet takes room for the request's descriptors and for the
+	// answer's description at once.
+	if cap(out.files) <= len(files) {
+		out.files = make([]*Description, 0, len(files)+1)
+	}
 
 	p.head(data, op, arg, group)
+	out.data, out.files = data, append(out.files[:0], files...)
 
-	pk, cancelled, err := f.exchange(p, d, data, files, waits)
+	back, cancelled, err := f.exchange(p, d, out, waits)
 
-	if (err == EIO || err == nil && len(pk.data) < remoteHeader) && d != nil && d.object() != Object(f) {
-		dropFiles(pk.files)
+	if (err == EIO || err == nil && len(back.data) < remoteHeader) && d != nil && d.object() != Object(f) {
+		if back != nil {
+			dropFiles(back.files)
+			p.packetDone(back)
+		}
 
 		return d.object().call(p, d, r, group, waits)
 	}
@@ -179,11 +212,19 @@ func (f *RemoteFD) call(p *Process, d *Description, r Request, group uint32, wai
 		return false, err
 	}
 
-	if err := replyOf(&pk, false); err != nil {
-		return cancelled, err
+	// A request keeps none of its answer's packet: what it takes of the
+	// bytes it copies, and the descriptors it keeps it takes out of it.
+	whole := back.data
+	err = replyOf(back, false)
+
+	if err == nil {
+		err = r.des(p, back)
 	}
 
-	return cancelled, r.des(p, &pk)
+	back.data = whole
+	p.packetDone(back)
+
+	return cancelled, err
 }
 
 func (f *RemoteFD) objectID() uint64 {

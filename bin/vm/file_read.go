@@ -70,7 +70,8 @@ func (r *FileRead) des(p *Process, pk *Packet) error {
 		return EIO
 	}
 
-	r.out, r.addr, r.files = binary.LittleEndian.Uint32(d[4:]), bytes.Clone(d[12:12+binary.LittleEndian.Uint32(d[8:])]), pk.files
+	r.out, r.addr = binary.LittleEndian.Uint32(d[4:]), bytes.Clone(d[12:12+binary.LittleEndian.Uint32(d[8:])])
+	r.files, pk.files = pk.files, nil
 
 	return nil
 }

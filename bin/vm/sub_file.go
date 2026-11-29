@@ -1,9 +1,6 @@
 package main
 
-import (
-	"bytes"
-	"sync/atomic"
-)
+import "sync/atomic"
 
 type SubFile struct {
 	ObjectIdent
@@ -76,7 +73,8 @@ func (f *SubFile) call(p *Process, d *Description, r Request, group uint32, wait
 
 		return false, nil
 	case *FileStat:
-		*r.st, r.id = f.st, bytes.Clone(f.id)
+		// The id is the file's for as long as it is: who asks reads it.
+		*r.st, r.id = f.st, f.id
 
 		return false, nil
 	case *FileStatfs:

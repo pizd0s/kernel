@@ -91,7 +91,7 @@ func (k *Kernel) aot(module []byte, size func(first []byte) int, arguments ...st
 	p.files.put(2, opened(diagnostic, O_WRONLY), false)
 	p.files.put(3, opened(newMemfd(&LinearMemory{data: libcBlob}, 0, int64(len(libcBlob))), O_RDONLY), false)
 
-	status := p.run(&ExecImage{code: code, argv: append([]string{"aot"}, arguments...), envp: compilerEnv()})
+	status := p.run(&ExecImage{code: code, argv: stringsOf(append([]string{"aot"}, arguments...)), envp: stringsOf(compilerEnv())})
 	text := strings.TrimSpace(string(diagnostic.bytes()))
 	failed := ""
 

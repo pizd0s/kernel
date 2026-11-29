@@ -9,6 +9,9 @@ const (
 
 	// A chunk of the blocks' sizes is those of fitChunk granules.
 	fitChunk = 256
+
+	// The nodes a region has room for in itself, of each of its trees.
+	fitRoom = 8
 )
 
 // FitRegion is the first fitSize bytes of a heap: the free pieces by
@@ -20,11 +23,16 @@ type FitRegion struct {
 	bySize  FitTree
 	used    [fitGrains / fitChunk]*[fitChunk]uint16
 	frozen  bool
+
+	// room is where the trees keep their first nodes, the region's own:
+	// a tree that outgrows its part takes room of its own.
+	room [2][fitRoom]FitNode
 }
 
 func newFitRegion() *FitRegion {
 	r := &FitRegion{byStart: newFitTree(), bySize: newFitTree()}
 
+	r.byStart.nodes, r.bySize.nodes = r.room[0][:0], r.room[1][:0]
 	r.add(0, fitGrains)
 
 	return r

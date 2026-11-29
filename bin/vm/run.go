@@ -191,7 +191,7 @@ func runKernel(k *Kernel, path string, argv []string, asan, network bool, data [
 	k.first = p
 	k.fg = p.pgid.Load()
 
-	go p.run(&ExecImage{code: code, argv: argv, envp: env})
+	go p.run(&ExecImage{code: code, argv: stringsOf(argv), envp: stringsOf(env)})
 
 	status := <-k.exit
 

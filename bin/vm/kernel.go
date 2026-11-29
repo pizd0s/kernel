@@ -134,11 +134,10 @@ func (k *Kernel) process(pid int32, parent *Process) *Process {
 }
 
 func (k *Kernel) code(p *Process, f *Description, name string, st *Stat, id []byte) (*Code, error) {
-	unique := UniqueKey{dev: st.Dev, id: string(id)}
-
 	k.mu.Lock()
 
-	hash, known := k.uniques[unique]
+	// A key made where it is looked up is no string of its own.
+	hash, known := k.uniques[UniqueKey{dev: st.Dev, id: string(id)}]
 	e := k.codes[CodeKey{hash: hash, asan: p.modes&EXEC_ASAN != 0}]
 	ready := known && e != nil && e.done && e.err == nil
 
@@ -169,7 +168,7 @@ func (k *Kernel) code(p *Process, f *Description, name string, st *Stat, id []by
 
 	if err == nil {
 		k.mu.Lock()
-		k.uniques[unique] = hash
+		k.uniques[UniqueKey{dev: st.Dev, id: string(id)}] = hash
 		k.mu.Unlock()
 	}
 
