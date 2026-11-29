@@ -3,9 +3,14 @@
  * packs one: "PZD1" and the executable's length, header included, a 32-bit
  * little-endian number; the module as one zstd frame (RFC 8878) of raw
  * blocks, which needs no compressor; then the tail, when given, the
- * program's own, which the kernel never reads.
+ * program's own, which the kernel never reads. With -d it is the other
+ * way: the module of an executable, and its tail when a file for it is
+ * named, of a frame whose blocks are raw or one byte repeated, as pzd
+ * writes them; a compressed block is dev/exe.py's, which pzd does not
+ * unpack.
  *
  *     pzd <module.wasm> <executable> [<tail>]
+ *     pzd -d <executable> <module.wasm> [<tail>]
  */
 #include <errno.h>
 #include <stdint.h>
@@ -53,9 +58,134 @@ static void put32(unsigned char* at, uint32_t value) {
     at[3] = (unsigned char)(value >> 24);
 }
 
+static uint32_t get32(const unsigned char* at) {
+    return (uint32_t)at[0] | (uint32_t)at[1] << 8 | (uint32_t)at[2] << 16 | (uint32_t)at[3] << 24;
+}
+
+static void save(const char* path, const unsigned char* data, size_t size) {
+    FILE* out = fopen(path, "wb");
+
+    if (out == NULL) {
+        fprintf(stderr, "pzd: %s: %s\n", path, strerror(errno));
+        exit(1);
+    }
+
+    put(out, data, size, path);
+
+    if (fclose(out) != 0) {
+        fprintf(stderr, "pzd: %s: %s\n", path, strerror(errno));
+        exit(1);
+    }
+}
+
+/*
+ * The module of an executable, and its tail. The frame's header is its
+ * magic, a descriptor and what the descriptor says follows: a window's
+ * byte unless the frame is a single segment, a dictionary's id of 0, 1, 2
+ * or 4 bytes, and the content's size of 0, 1, 2, 4 or 8 bytes.
+ */
+static int unpack(const char* from, const char* to, const char* tailTo) {
+    static const unsigned char magic[4] = {0x28, 0xb5, 0x2f, 0xfd};
+    static const size_t ids[4] = {0, 1, 2, 4}, sizes[4] = {0, 2, 4, 8};
+    size_t size;
+    unsigned char* exe = readAll(from, &size);
+
+    if (size < 8 || memcmp(exe, "PZD1", 4) != 0 || get32(exe + 4) < 8 || get32(exe + 4) > size) {
+        fprintf(stderr, "pzd: %s: not an executable of PZD1\n", from);
+        return 1;
+    }
+
+    const size_t length = get32(exe + 4);
+    size_t at = 8;
+
+    if (length - at < 5 || memcmp(exe + at, magic, 4) != 0) {
+        fprintf(stderr, "pzd: %s: no zstd frame\n", from);
+        return 1;
+    }
+
+    const unsigned descriptor = exe[at + 4];
+    const int single = (descriptor & 0x20) != 0;
+    size_t content = sizes[descriptor >> 6];
+
+    if (content == 0 && single) {
+        content = 1;
+    }
+
+    at += 5 + (single ? 0 : 1) + ids[descriptor & 3] + content;
+
+    unsigned char* module = malloc(length);
+    size_t made = 0, room = length;
+
+    if (module == NULL) {
+        fprintf(stderr, "pzd: %s: no memory for its module\n", from);
+        return 1;
+    }
+
+    for (int last = 0; !last;) {
+        if (at + 3 > length) {
+            fprintf(stderr, "pzd: %s: a frame cut short\n", from);
+            return 1;
+        }
+
+        const uint32_t block = (uint32_t)exe[at] | (uint32_t)exe[at + 1] << 8 | (uint32_t)exe[at + 2] << 16;
+        const unsigned type = block >> 1 & 3;
+        const size_t n = block >> 3;
+
+        last = (block & 1) != 0;
+        at += 3;
+
+        if (type > 1) {
+            fprintf(stderr, "pzd: %s: a compressed block, none of pzd's\n", from);
+            return 1;
+        }
+
+        if (at + (type == 0 ? n : 1) > length) {
+            fprintf(stderr, "pzd: %s: a frame cut short\n", from);
+            return 1;
+        }
+
+        if (made + n > room) {
+            room = (made + n) * 2;
+            module = realloc(module, room);
+
+            if (module == NULL) {
+                fprintf(stderr, "pzd: %s: no memory for its module\n", from);
+                return 1;
+            }
+        }
+
+        if (type == 0) {
+            memcpy(module + made, exe + at, n);
+            at += n;
+        } else {
+            memset(module + made, exe[at], n);
+            at += 1;
+        }
+
+        made += n;
+    }
+
+    save(to, module, made);
+
+    if (tailTo != NULL) {
+        save(tailTo, exe + length, size - length);
+    }
+
+    return 0;
+}
+
 int main(int argc, char** argv) {
+    if (argc >= 2 && strcmp(argv[1], "-d") == 0) {
+        if (argc != 4 && argc != 5) {
+            fprintf(stderr, "usage: pzd -d <executable> <module.wasm> [<tail>]\n");
+            return 2;
+        }
+
+        return unpack(argv[2], argv[3], argc == 5 ? argv[4] : NULL);
+    }
+
     if (argc != 3 && argc != 4) {
-        fprintf(stderr, "usage: pzd <module.wasm> <executable> [<tail>]\n");
+        fprintf(stderr, "usage: pzd <module.wasm> <executable> [<tail>]\n       pzd -d <executable> <module.wasm> [<tail>]\n");
         return 2;
     }
 

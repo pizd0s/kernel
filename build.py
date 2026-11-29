@@ -50,6 +50,8 @@ SLANG = "2.3.3"
 PCRE2 = "10.49"
 NCURSES = "6.6"
 FSTACK = "2.0"
+MAKE = "4.4.1"
+NINJA = "1.13.2"
 ZLIB = "1.3.2"
 BZIP2 = "1.0.8"
 XZ = "5.8.4"
@@ -287,6 +289,22 @@ ncurses_tarball = fetch(
     f"https://ftp.gnu.org/gnu/ncurses/ncurses-{NCURSES}.tar.gz",
     "355b4cbbed880b0381a04c46617b7656e362585d52e9cf84a67e2009b749ff11",
     f"$(B)/ext/ncurses-{NCURSES}.tar.gz",
+)
+
+# What builds a program inside the system: GNU make and ninja (bin/make,
+# bin/ninja), the releases ix builds.
+make_tarball = fetch(
+    "make_tarball",
+    f"https://ftp.gnu.org/gnu/make/make-{MAKE}.tar.gz",
+    "dd16fb1d67bfab79a72f5e8390735c49e3e8e70b4945a15ab1f81ddb78658fb3",
+    f"$(B)/ext/make-{MAKE}.tar.gz",
+)
+
+ninja_tarball = fetch(
+    "ninja_tarball",
+    f"https://github.com/ninja-build/ninja/archive/refs/tags/v{NINJA}.tar.gz",
+    "974d6b2f4eeefa25625d34da3cb36bdcebe7fbce40f4c16ac0835fd1c0cbae17",
+    f"$(B)/ext/ninja-{NINJA}.tar.gz",
 )
 
 # doom1.wad of the shareware 1.9, the last one id released
@@ -1054,6 +1072,38 @@ bash = package(
     color="cyan",
 )
 
+# GNU make (bin/make): make.wasm packed.
+make = package(
+    "bin/make",
+    ["--file", "bin/make", "$(B)/bin/make/make"],
+    inputs=[*LIBC_HEADERS, "$(S)/bin/make/make.py", "$(S)/bin/make/make-config.h", "$(S)/dev/wasm.py", "$(S)/dev/exe.py"],
+    outputs=["$(B)/bin/make/make.wasm", "$(B)/bin/make/make"],
+    deps=[make_tarball, libc],
+    recipe=[
+        ["python3", "$(S)/bin/make/make.py", CLANG, WASM_LD, "$(S)/lib/c/include", libc.outputs[0], make_tarball.outputs[0],
+         "$(B)/bin/make/make.wasm"],
+        packing("$(B)/bin/make/make.wasm", "$(B)/bin/make/make"),
+    ],
+    descr="CC",
+    color="cyan",
+)
+
+# ninja (bin/ninja), on lib/cxx: ninja.wasm packed.
+ninja = package(
+    "bin/ninja",
+    ["--file", "bin/ninja", "$(B)/bin/ninja/ninja"],
+    inputs=[*LIBC_HEADERS, "$(S)/bin/ninja/make.py", "$(S)/dev/wasm.py", "$(S)/dev/exe.py"],
+    outputs=["$(B)/bin/ninja/ninja.wasm", "$(B)/bin/ninja/ninja"],
+    deps=[ninja_tarball, libc, libcxx],
+    recipe=[
+        ["python3", "$(S)/bin/ninja/make.py", CLANG, WASM_LD, "$(S)/lib/c/include", libc.outputs[0], libcxx.outputs[1], libcxx.outputs[0],
+         ninja_tarball.outputs[0], "$(B)/bin/ninja/ninja.wasm"],
+        packing("$(B)/bin/ninja/ninja.wasm", "$(B)/bin/ninja/ninja"),
+    ],
+    descr="CC",
+    color="cyan",
+)
+
 # /bin/aot: the compiler as a program of the system, aot.wasm packed.
 aot_exe = executable("aot_exe", aot, "$(B)/bin/aot/exe/aot")
 aot_pkg = package("bin/aot", ["--file", "bin/aot", aot_exe.outputs[0]], deps=[aot_exe])
@@ -1386,12 +1436,14 @@ tests_image = image(
 )
 SYSTEM_TOOLS = {"vm": vm.outputs[0], "rootfs": rootfs.outputs[0], "image": tests_image.outputs[0]}
 
-# The image test_clang boots: the system's packages and clang's. bin/clang
-# is LLVM's multicall executable, bin/llvm, with clang, clang++ and
-# wasm-ld links, and its resource headers in lib/clang beside it, where
-# clang finds them from its file; lib/c and lib/cxx are lib/c's and
-# lib/cxx's headers and libraries, which the realm has in its include and
-# lib; bin/pzd is pzd.
+# The image of the system and its toolchain, which test_clang and test_cc
+# boot: the system's packages, clang's and those of what builds a program
+# inside. bin/clang is LLVM's multicall executable, bin/llvm, with clang,
+# clang++ and wasm-ld links, and its resource headers in lib/clang beside
+# it, where clang finds them from its file; lib/c and lib/cxx are lib/c's
+# and lib/cxx's headers and libraries, which the realm has in its include
+# and lib; bin/pzd is pzd; bin/cc is cc and the other usual names of a
+# toolchain; bin/make and bin/ninja are make and ninja.
 clang_pkg = package("bin/clang", ["--file", "bin/llvm", llvm_exe.outputs[0],
                                   *(arg for name in ("clang", "clang++", "wasm-ld") for arg in ("--link", "bin/" + name, "llvm")),
                                   "--tar", "lib/clang", clang.outputs[1], "lib/clang"], deps=[llvm_exe, clang])
@@ -1400,7 +1452,28 @@ libc_pkg = package("lib/c", ["--tar", "include", libc_headers.outputs[0], "inclu
 libcxx_pkg = package("lib/cxx", ["--tar", "include/c++", libcxx.outputs[1], "include/c++", "--file", "lib/libc++.a", libcxx.outputs[0]],
                      deps=[libcxx])
 pzd_pkg = package("bin/pzd", ["--file", "bin/pzd", pzd.outputs[0]], deps=[pzd])
-clang_image = image("clang_image", "$(B)/tst/clang.img", [*SYSTEM, clang_pkg, libc_pkg, libcxx_pkg, pzd_pkg])
+
+# cc for this system (bin/cc): cc, c++ and cpp, clang with what a program
+# of the system is compiled and linked with, clang's configuration files
+# of etc/cc; ld, wasm-ld whose output pzd packs, so that what is linked
+# runs, and strip, which strips such an executable's module; gcc and g++,
+# their other names; the names LLVM's program has its other tools by; and
+# the libraries a program names besides libc, empty.
+CC_SCRIPTS = ["cc", "c++", "cpp", "ld", "strip"]
+CC_TOOLS = ["ar", "ranlib", "nm", "objcopy", "objdump", "readelf", "size"]
+CC_LIBRARIES = ["m", "pthread", "rt", "dl", "crypt", "util", "resolv", "xnet"]
+cc_pkg = package(
+    "bin/cc",
+    [*(arg for name in CC_SCRIPTS for arg in ("--file", "bin/" + name, "$(S)/bin/cc/" + name)),
+     "--link", "bin/gcc", "cc", "--link", "bin/g++", "c++",
+     *(arg for name in CC_TOOLS for arg in ("--link", "bin/" + name, "/bin/llvm")),
+     "--file", "etc/cc/cc.cfg", "$(B)/bin/cc/cc.cfg", "--file", "etc/cc/c++.cfg", "$(B)/bin/cc/c++.cfg",
+     *(arg for name in CC_LIBRARIES for arg in ("--file", f"lib/lib{name}.a", "$(B)/bin/cc/empty.a"))],
+    inputs=[*("$(S)/bin/cc/" + name for name in CC_SCRIPTS), "$(S)/bin/cc/make.py", "$(S)/dev/wasm.py"],
+    outputs=["$(B)/bin/cc/cc.cfg", "$(B)/bin/cc/c++.cfg", "$(B)/bin/cc/empty.a"],
+    recipe=[["python3", "$(S)/bin/cc/make.py", "$(B)/bin/cc/cc.cfg", "$(B)/bin/cc/c++.cfg", "$(B)/bin/cc/empty.a"]],
+)
+clang_image = image("clang_image", "$(B)/tst/clang.img", [*SYSTEM, clang_pkg, libc_pkg, libcxx_pkg, pzd_pkg, cc_pkg, make, ninja])
 
 E2E_TESTED = {
     "aot": [aot, vm, chaos_check, rootfs],
@@ -1469,6 +1542,7 @@ APPLICATION_TESTED = {
     "vfs": [vm, rootfs],
     "busybox_abi": [busybox],
     "busybox": [vm, rootfs, tests_image],
+    "cc": [vm, rootfs, clang_image, dash_tarball],
     "clang": [vm, rootfs, clang_image],
     "doom": [vm, rootfs, tests_image],
     "mc": [vm, rootfs, tests_image],

@@ -1,0 +1,5 @@
+#!/bin/sh
+# cc: clang with what a program of this system is compiled and linked with
+# (/etc/cc/cc.cfg), so that cc of a source and nothing else makes a program
+# that runs.
+exec /bin/clang --config=/etc/cc/cc.cfg "$@"

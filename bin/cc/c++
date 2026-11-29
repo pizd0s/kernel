@@ -1,0 +1,4 @@
+#!/bin/sh
+# c++: clang++ with what a C++ program of this system is compiled and linked
+# with (/etc/cc/c++.cfg).
+exec /bin/clang++ --config=/etc/cc/c++.cfg "$@"

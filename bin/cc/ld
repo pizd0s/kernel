@@ -1,0 +1,117 @@
+#!/bin/sh
+# ld: wasm-ld links a program's module, and pzd packs it into an executable
+# of the kernel in the module's place: what is linked runs. The output of a
+# relocatable link is an object and stays one.
+
+out=a.out
+object=
+named=
+
+# The words of a response file, a line each, as the linker reads them: apart
+# at blanks, a quote's text and the character after a backslash as they are.
+words='
+{
+    text = text $0 "\n"
+}
+
+END {
+    size = length(text)
+
+    for (at = 1; at <= size; at++) {
+        c = substr(text, at, 1)
+
+        if (quote != "") {
+            if (c == quote) {
+                quote = ""
+            } else {
+                if (c == "\\" && at < size) {
+                    c = substr(text, ++at, 1)
+                }
+
+                word = word c
+            }
+        } else if (c == "\"" || c == "\047") {
+            quote = c
+            any = 1
+        } else if (c == "\\" && at < size) {
+            word = word substr(text, ++at, 1)
+            any = 1
+        } else if (c == " " || c == "\t" || c == "\n" || c == "\r") {
+            if (any) {
+                print word
+            }
+
+            word = ""
+            any = 0
+        } else {
+            word = word c
+            any = 1
+        }
+    }
+
+    if (any) {
+        print word
+    }
+}'
+
+# The output's name and whether the link is relocatable, by the arguments and
+# by those of the response files among them.
+scan() {
+    for word do
+        if [ -n "$named" ]; then
+            named=
+            out=$word
+            continue
+        fi
+
+        case $word in
+        -o)
+            named=1
+            ;;
+        -o*)
+            out=${word#-o}
+            ;;
+        -r | -relocatable | --relocatable)
+            object=1
+            ;;
+        @*)
+            if [ -f "${word#@}" ]; then
+                old=$IFS
+                IFS='
+'
+                set -f
+                scan $(awk "$words" "${word#@}")
+                set +f
+                IFS=$old
+            fi
+            ;;
+        esac
+    done
+}
+
+scan "$@"
+
+if [ -n "$object" ]; then
+    exec /bin/wasm-ld "$@"
+fi
+
+# A program's memory is its stack and then its data, which the kernel gives
+# it up to 4 GiB of, and the kernel reads where its heap begins and where
+# its stack pointer is.
+/bin/wasm-ld --stack-first --max-memory=4294967296 --export=__heap_base --export=__stack_pointer --gc-sections "$@" || exit
+
+if [ ! -f "$out" ]; then
+    exit 0
+fi
+
+# A module begins with "\0asm".
+if [ "$(head -c 4 "$out" | od -An -tx1 | tr -d ' \n')" != 0061736d ]; then
+    exit 0
+fi
+
+if /bin/pzd "$out" "$out.pzd.$$" && mv -f "$out.pzd.$$" "$out"; then
+    exit 0
+fi
+
+rm -f "$out.pzd.$$"
+exit 1

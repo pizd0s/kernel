@@ -10,10 +10,10 @@ it, an assert's __FILE__ and a debug line's file, is its path from the
 tree's root or from the build's temporary directory (placeless), so that
 the same sources make the same object wherever they are built.
 """
-import concurrent.futures
 import io
 import os
 import re
+import selectors
 import subprocess
 import sys
 import tarfile
@@ -48,32 +48,39 @@ def placeless(*directories):
     return [flag for root in roots for flag in (f"-ffile-prefix-map={root}=.", f"-ffile-prefix-map={root}/=")]
 
 
-def compile_one(cc, source, output, flags, cwd, places):
-    Path(output).parent.mkdir(parents=True, exist_ok=True)
-    result = subprocess.run(
-        [cc, *CFLAGS, *placeless(*places), *flags, "-c", str(source), "-o", str(output)],
-        cwd=cwd,
-        capture_output=True,
-        text=True,
-    )
-
-    return source, result
-
-
 def compile_all(cc, units, cwd=None, places=()):
     """Compiles the units, each a source, its object and its flags. places
     are the directories of random names a script has sources in, which
-    placeless leaves out of their names with the build's own."""
+    placeless leaves out of their names with the build's own. The compilers
+    run jobs() at once, each a process whose errors are read as they come,
+    and no thread is made for them: the system itself, whose processes
+    have one thread, compiles so too."""
     failed = []
+    waiting = list(reversed(units))
 
-    with concurrent.futures.ThreadPoolExecutor(max_workers=jobs()) as pool:
-        futures = [pool.submit(compile_one, cc, source, output, flags, cwd, places) for source, output, flags in units]
+    with selectors.DefaultSelector() as running:
+        while waiting or running.get_map():
+            while waiting and len(running.get_map()) < jobs():
+                source, output, flags = waiting.pop()
+                Path(output).parent.mkdir(parents=True, exist_ok=True)
+                compiler = subprocess.Popen([cc, *CFLAGS, *placeless(*places), *flags, "-c", str(source), "-o", str(output)],
+                                            cwd=cwd, stdout=subprocess.DEVNULL, stderr=subprocess.PIPE)
+                running.register(compiler.stderr, selectors.EVENT_READ, (compiler, source, []))
 
-        for future in concurrent.futures.as_completed(futures):
-            source, result = future.result()
+            for key, _ in running.select():
+                compiler, source, said = key.data
+                part = os.read(key.fd, 1 << 16)
 
-            if result.returncode != 0:
-                failed.append((str(source), result.stderr))
+                if part:
+                    said.append(part)
+                    continue
+
+                # Its errors have ended: so has the compiler.
+                running.unregister(key.fileobj)
+                key.fileobj.close()
+
+                if compiler.wait() != 0:
+                    failed.append((str(source), b"".join(said).decode(errors="replace")))
 
     for source, stderr in sorted(failed):
         sys.stderr.write(stderr)

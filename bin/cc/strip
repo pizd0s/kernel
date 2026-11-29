@@ -1,0 +1,99 @@
+#!/bin/sh
+# strip: llvm-strip, which strips an object or a module; of an executable of
+# the kernel it strips the module, unpacked, and pzd packs it again, with
+# the executable's tail.
+
+# The files among the arguments, a line each, and the output's name: an
+# option's own argument is no file.
+out=
+files=
+value=
+
+for word do
+    if [ -n "$value" ]; then
+        if [ "$value" = -o ]; then
+            out=$word
+        fi
+
+        value=
+        continue
+    fi
+
+    case $word in
+    -o | -N | -K | -R | -W)
+        value=$word
+        ;;
+    -*) ;;
+    *)
+        files="$files$word
+"
+        ;;
+    esac
+done
+
+# Whether a file is an executable of the kernel: it begins with "PZD1".
+packed() {
+    [ -f "$1" ] && [ "$(head -c 4 "$1")" = PZD1 ]
+}
+
+old=$IFS
+IFS='
+'
+any=
+
+for file in $files; do
+    if packed "$file"; then
+        any=1
+    fi
+done
+
+IFS=$old
+
+if [ -z "$any" ]; then
+    exec /bin/llvm strip "$@"
+fi
+
+# An executable among them: each file by itself, with the options and no
+# other file.
+IFS='
+'
+status=0
+
+for file in $files; do
+    IFS=$old
+    to=${out:-$file}
+    set -- "$@" --
+    options=
+
+    while [ "$1" != -- ]; do
+        case $1 in
+        -o)
+            shift
+            ;;
+        -N | -K | -R | -W)
+            set -- "$@" "$1" "$2"
+            shift
+            ;;
+        -*)
+            set -- "$@" "$1"
+            ;;
+        esac
+
+        shift
+    done
+
+    shift
+
+    if packed "$file"; then
+        module=$to.strip.$$
+        /bin/pzd -d "$file" "$module" "$module.tail" && /bin/llvm strip "$@" "$module" && /bin/pzd "$module" "$to" "$module.tail" || status=1
+        rm -f "$module" "$module.tail"
+    else
+        /bin/llvm strip "$@" -o "$to" "$file" || status=1
+    fi
+
+    IFS='
+'
+done
+
+exit $status

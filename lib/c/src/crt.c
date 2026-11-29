@@ -14,18 +14,23 @@
  * give (__errno_location). __dso_handle is the compiler's, the object a
  * C++ destructor is registered with. The start is libc.wasm's
  * (kernel.h): the entry gives it the places, the constructors and main.
+ * A variable of POSIX's is weak, as lib/c's functions are (kernel.c): a
+ * program's own of the name, as those of the getopt it brings, is the
+ * one, and its place the one the kernel gets.
  */
+#define WEAK __attribute__((__weak__))
+
 static int errnoValue;
-char** environ;
-char* tzname[2] = {"UTC", "UTC"};
-long timezone;
-int daylight;
-char* optarg;
-int optind = 1;
-int opterr = 1;
-int optopt;
-int optreset;
-int signgam;
+WEAK char** environ;
+WEAK char* tzname[2] = {"UTC", "UTC"};
+WEAK long timezone;
+WEAK int daylight;
+WEAK char* optarg;
+WEAK int optind = 1;
+WEAK int opterr = 1;
+WEAK int optopt;
+WEAK int optreset;
+WEAK int signgam;
 const struct in6_addr in6addr_any = IN6ADDR_ANY_INIT;
 const struct in6_addr in6addr_loopback = IN6ADDR_LOOPBACK_INIT;
 void* __dso_handle;

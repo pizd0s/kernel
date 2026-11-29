@@ -1,0 +1,3 @@
+#!/bin/sh
+# cpp: clang as the preprocessor, with the headers cc compiles with.
+exec /bin/clang --driver-mode=cpp --config=/etc/cc/cc.cfg "$@"

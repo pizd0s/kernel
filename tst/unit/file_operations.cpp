@@ -168,5 +168,11 @@ int main() {
     assert(copy_file_range(fd, nullptr, -1, nullptr, 1, 0) == -1 && errno == EBADF);
     assert(copy_file_range(fd, nullptr, target, nullptr, 1, 1) == -1 && errno == EINVAL);
     assert(close(target) == 0 && close(fd) == 0);
+    // An open that truncates marks the times of a file of no bytes too.
+    int empty = open("empty", O_RDWR | O_CREAT | O_EXCL, 0600);
+    assert(empty >= 0 && futimens(empty, nanoseconds) == 0 && close(empty) == 0);
+    empty = open("empty", O_WRONLY | O_TRUNC);
+    assert(empty >= 0 && fstat(empty, &metadata) == 0 && metadata.st_size == 0);
+    assert(metadata.st_mtim.tv_sec > 1000000003 && close(empty) == 0);
     puts("file operations: ok");
 }

@@ -1009,7 +1009,8 @@ static void pathOf(const Node* n, int fd) {
 
 // An open of a node, answered where its request says with a new open
 // file: read or written as its access mode says and who asks may,
-// emptied when O_TRUNC asks. A link is ELOOP, ENOTDIR with O_DIRECTORY; a
+// emptied when O_TRUNC asks, and its times marked then, of an empty one
+// too. A link is ELOOP, ENOTDIR with O_DIRECTORY; a
 // directory is rootfs's to open, EISDIR here; a FIFO is an opened of
 // openedFifo, its dev, ino and mode: the kernel makes its pipe. made: who asks made it now.
 static void openNode(Node* n, u32 flags, bool made, const Header& h, int fd) {
@@ -1036,8 +1037,10 @@ static void openNode(Node* n, u32 flags, bool made, const Header& h, int fd) {
         reply(fd, opOk, 1, &said, 1);
         return;
     }
-    if (truncates && n->content.size() > 0) {
-        resize(tree, n, 0);
+    if (truncates) {
+        if (n->content.size() > 0) {
+            resize(tree, n, 0);
+        }
         touch(n);
     }
     if (openFile(fd, flags, n, tree.dev, n->ino, reads, writes, made)) {
