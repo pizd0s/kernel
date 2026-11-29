@@ -42,7 +42,11 @@ const (
 	pageRun       = 0xfe
 	pageTail      = 0xfd
 	pageSlab      = 0xfc
+	pagePacked    = 0xfb
 	noPage        = -1
+	packGrain     = 16
+	packLargest   = 1024
+	packLimit     = 1 << 16
 )
 
 type Heap struct {
@@ -50,6 +54,10 @@ type Heap struct {
 	top      uint32
 	pages    []HeapPage
 	segments []HeapSegment
+
+	packing  bool
+	packed   uint32
+	packPage int32
 
 	runs    [segmentPages + 1]int32
 	classes [smallClasses]HeapClass
@@ -96,7 +104,7 @@ func pagesFor(n uint64) uint32 {
 
 func newHeap(base uint32) *Heap {
 	first := (uint64(base) + heapPageSize - 1) &^ (heapPageSize - 1)
-	h := &Heap{base: uint32(first), top: uint32(first)}
+	h := &Heap{base: uint32(first), top: uint32(first), packPage: noPage}
 
 	for i := range h.runs {
 		h.runs[i] = noPage
@@ -227,6 +235,44 @@ func (h *Heap) unlist(cls int, page int32) {
 
 	if pg.next != noPage {
 		h.pages[pg.next].prev = pg.prev
+	}
+}
+
+func (h *Heap) grainOf(page int32, ptr uint32) (uint32, bool) {
+	pg := &h.pages[page]
+	off := ptr - h.address(page)
+	g := off / packGrain
+
+	return g, off%packGrain == 0 && g < uint32(pg.bump) && pg.used[g/64]&(1<<(g%64)) != 0
+}
+
+func packedEnd(pg *HeapPage, g uint32) uint32 {
+	from := g + 1
+
+	for w := from / 64; w < uint32(len(pg.used)); w++ {
+		word := pg.used[w]
+
+		if w == from/64 {
+			word &= ^uint64(0) << (from % 64)
+		}
+
+		if word != 0 {
+			return min(w*64+uint32(bits.TrailingZeros64(word)), uint32(pg.bump))
+		}
+	}
+
+	return uint32(pg.bump)
+}
+
+func (h *Heap) freeze() {
+	h.packing = false
+
+	if page := h.packPage; page != noPage {
+		h.packPage = noPage
+
+		if h.pages[page].live == 0 {
+			h.releasePages(page, 1)
+		}
 	}
 }
 

@@ -3684,6 +3684,7 @@ func (p *Process) heapInit() *Heap {
 	}
 
 	p.heap = newHeap(base)
+	p.heap.packing = p.shadow() == nil
 
 	return p.heap
 }
@@ -3874,6 +3875,114 @@ func (p *Process) malloc(n uint32) uint32 {
 		h = p.heapInit()
 	}
 
+	if h.packing && n <= packLargest {
+		if at, ok := p.pack(h, n); ok {
+			return at
+		}
+	}
+
+	return p.mallocClass(h, n)
+}
+
+func (p *Process) pack(h *Heap, n uint32) (uint32, bool) {
+	grains := max((n+packGrain-1)/packGrain, 1)
+
+	if h.packed+grains*packGrain > packLimit {
+		h.freeze()
+
+		return 0, false
+	}
+
+	page := h.packPage
+
+	if page == noPage || uint32(h.pages[page].bump)+grains > heapPageSize/packGrain {
+		if page != noPage {
+			h.packPage = noPage
+
+			if h.pages[page].live == 0 {
+				h.releasePages(page, 1)
+			}
+		}
+
+		next, ok := p.takePages(h, 1)
+
+		if !ok {
+			return 0, true
+		}
+
+		pg := &h.pages[next]
+		words := heapPageSize / packGrain / 64
+
+		pg.kind, pg.live, pg.bump = pagePacked, 0, 0
+
+		if cap(pg.used) >= words {
+			pg.used = pg.used[:words]
+			clear(pg.used)
+		} else {
+			pg.used = make([]uint64, words)
+		}
+
+		h.packPage, page = next, next
+	}
+
+	pg := &h.pages[page]
+	g := uint32(pg.bump)
+
+	pg.used[g/64] |= 1 << (g % 64)
+	pg.live++
+	pg.bump += uint16(grains)
+	h.packed += grains * packGrain
+
+	return h.address(page) + g*packGrain, true
+}
+
+func (p *Process) unpack(h *Heap, page int32, ptr uint32) {
+	pg := &h.pages[page]
+	g, ok := h.grainOf(page, ptr)
+
+	if !ok {
+		p.invalidPointer("free", ptr)
+
+		return
+	}
+
+	pg.used[g/64] &^= 1 << (g % 64)
+	pg.live--
+
+	switch {
+	case page != h.packPage:
+		if pg.live == 0 {
+			h.releasePages(page, 1)
+		}
+	case pg.live == 0:
+		pg.bump = 0
+	case packedEnd(pg, g) == uint32(pg.bump):
+		pg.bump = uint16(g)
+	}
+}
+
+func (p *Process) growPacked(page int32, g, n uint32) bool {
+	h := p.heap
+	pg := &h.pages[page]
+
+	if !h.packing || page != h.packPage || n > heapPageSize || packedEnd(pg, g) != uint32(pg.bump) {
+		return false
+	}
+
+	grains := (n + packGrain - 1) / packGrain
+	more := g + grains - uint32(pg.bump)
+
+	if g+grains > heapPageSize/packGrain || h.packed+more*packGrain > packLimit {
+		return false
+	}
+
+	pg.bump = uint16(g + grains)
+	h.packed += more * packGrain
+
+	return true
+}
+
+func (p *Process) mallocClass(h *Heap, n uint32) uint32 {
 	if n > smallLimit {
 		if n > heapMax {
 			return 0
@@ -3944,6 +4053,16 @@ func (p *Process) usedBlock(ptr uint32) (page int32, slot, size uint32, ok bool)
 		return page, 0, pg.run << heapPageShift, true
 	}
 
+	if pg.kind == pagePacked {
+		g, ok := h.grainOf(page, ptr)
+
+		if !ok {
+			return 0, 0, 0, false
+		}
+
+		return page, g, (packedEnd(pg, g) - g) * packGrain, true
+	}
+
 	if slot, ok = h.slotOf(page, ptr); !ok {
 		return 0, 0, 0, false
 	}
@@ -3984,6 +4103,12 @@ func (p *Process) free(ptr uint32) {
 	}
 
 	pg := &h.pages[page]
+
+	if pg.kind == pagePacked {
+		p.unpack(h, page, ptr)
+
+		return
+	}
 
 	if pg.kind == pageRun {
 		if ptr != h.address(page) {
@@ -4093,13 +4218,17 @@ func (p *Process) realloc(ptr, n uint32) uint32 {
 		return 0
 	}
 
-	page, _, size := p.block(ptr, "realloc")
+	page, slot, size := p.block(ptr, "realloc")
 	run := p.heap.pages[page].kind == pageRun
 	asked := p.blockAsked(ptr, size)
 
 	if n <= size && !run {
 		p.shadowBlock(ptr, n, size)
 
+		return ptr
+	}
+
+	if p.heap.pages[page].kind == pagePacked && p.growPacked(page, slot, n) {
 		return ptr
 	}
 
@@ -4177,7 +4306,7 @@ func (p *Process) memalign(align, n uint32) uint32 {
 
 	if size := max(n, align); size <= smallLimit && align <= heapPageSize {
 		cls := classOf(1 << bits.Len32(size-1))
-		at := p.malloc(classSizes[cls])
+		at := p.mallocClass(h, classSizes[cls])
 
 		if at != 0 {
 			p.shadowBlock(at, n, classSizes[cls])
