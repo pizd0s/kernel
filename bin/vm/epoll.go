@@ -43,6 +43,10 @@ type EpollMember struct {
 	data     uint64
 	queued   bool
 	disabled bool
+
+	// removed tells a member taken out of its epoll, of the epoll's lock:
+	// one still queued or rung is then no member.
+	removed bool
 }
 
 func (m *EpollMember) again(events uint32) {
@@ -63,6 +67,10 @@ func (ep *Epoll) closed(d *Description) {
 	ep.mu.Lock()
 
 	members := ep.members
+
+	for _, m := range members {
+		m.removed = true
+	}
 
 	ep.members, ep.ready = map[EpollKey]*EpollMember{}, MsgChannel[*EpollMember]{}
 	ep.mu.Unlock()
@@ -108,7 +116,7 @@ func (ep *Epoll) poll(d *Description, events int16, through []*Epoll) int16 {
 
 		ep.ready.put(m)
 
-		if !m.disabled && ep.members[m.key] == m {
+		if !m.disabled && !m.removed {
 			marked = append(marked, asked{m, m.events})
 		}
 	}
@@ -149,7 +157,7 @@ func (ep *Epoll) ring(m *EpollMember) {
 
 	ep.mu.Lock()
 
-	if !m.disabled && ep.members[m.key] == m {
+	if !m.disabled && !m.removed {
 		ep.mark(m)
 
 		if !ep.told {
@@ -209,6 +217,7 @@ func (ep *Epoll) epollCtl(op uint32, key EpollKey, events uint32, data uint64) e
 		}
 
 		delete(ep.members, key)
+		m.removed = true
 		ep.mu.Unlock()
 		key.desc.unsubscribe(&m.sub)
 		key.desc.release()
@@ -252,7 +261,7 @@ func (ep *Epoll) collect(buf []byte, max int) int {
 
 		m.queued = false
 
-		if m.disabled || ep.members[m.key] != m {
+		if m.disabled || m.removed {
 			continue
 		}
 
@@ -263,7 +272,7 @@ func (ep *Epoll) collect(buf []byte, max int) int {
 
 		ep.mu.Lock()
 
-		if revents == 0 || ep.members[m.key] != m {
+		if revents == 0 || m.removed {
 			continue
 		}
 

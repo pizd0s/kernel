@@ -1,29 +1,60 @@
 package main
 
-import (
-	"maps"
-	"math"
-)
+import "math"
 
 const (
 	fitGrain  = 16
 	fitSize   = 1 << 16
 	fitGrains = fitSize / fitGrain
+
+	// A chunk of the blocks' sizes is those of fitChunk granules.
+	fitChunk = 256
 )
 
+// FitRegion is the first fitSize bytes of a heap: the free pieces by
+// their starts and by their sizes, and of each block its size in granules
+// at the granule it starts at, 0 where none does, in chunks made when a
+// block first starts in one.
 type FitRegion struct {
 	byStart FitTree
 	bySize  FitTree
-	used    map[uint32]uint32
+	used    [fitGrains / fitChunk]*[fitChunk]uint16
 	frozen  bool
 }
 
 func newFitRegion() *FitRegion {
-	r := &FitRegion{byStart: newFitTree(), bySize: newFitTree(), used: map[uint32]uint32{}}
+	r := &FitRegion{byStart: newFitTree(), bySize: newFitTree()}
 
 	r.add(0, fitGrains)
 
 	return r
+}
+
+// sizeOf is the size in granules of the block that starts at a granule,
+// 0 when none does.
+func (r *FitRegion) sizeOf(start uint32) uint32 {
+	if c := r.used[start/fitChunk]; c != nil {
+		return uint32(c[start%fitChunk])
+	}
+
+	return 0
+}
+
+// sized says the block that starts at a granule is of size granules, 0
+// that none starts there.
+func (r *FitRegion) sized(start, size uint32) {
+	c := r.used[start/fitChunk]
+
+	if c == nil {
+		if size == 0 {
+			return
+		}
+
+		c = new([fitChunk]uint16)
+		r.used[start/fitChunk] = c
+	}
+
+	c[start%fitChunk] = uint16(size)
 }
 
 func fitGrainsOf(n uint32) uint32 {
@@ -31,7 +62,17 @@ func fitGrainsOf(n uint32) uint32 {
 }
 
 func (r *FitRegion) clone() *FitRegion {
-	return &FitRegion{byStart: r.byStart.clone(), bySize: r.bySize.clone(), used: maps.Clone(r.used), frozen: r.frozen}
+	c := &FitRegion{byStart: r.byStart.clone(), bySize: r.bySize.clone(), frozen: r.frozen}
+
+	for k, sizes := range r.used {
+		if sizes != nil {
+			copied := *sizes
+
+			c.used[k] = &copied
+		}
+	}
+
+	return c
 }
 
 func (r *FitRegion) add(start, size uint32) {
@@ -59,7 +100,7 @@ func (r *FitRegion) alloc(grains uint32) (uint32, bool) {
 		r.add(start+grains, size-grains)
 	}
 
-	r.used[start] = grains
+	r.sized(start, grains)
 
 	return start, true
 }
@@ -93,9 +134,9 @@ func (r *FitRegion) coalesce(start, size uint32) {
 }
 
 func (r *FitRegion) release(start uint32) {
-	size := r.used[start]
+	size := r.sizeOf(start)
 
-	delete(r.used, start)
+	r.sized(start, 0)
 
 	if !r.frozen {
 		r.coalesce(start, size)
@@ -103,11 +144,11 @@ func (r *FitRegion) release(start uint32) {
 }
 
 func (r *FitRegion) resize(start, grains uint32) bool {
-	size := r.used[start]
+	size := r.sizeOf(start)
 
 	if grains <= size {
 		if grains < size && !r.frozen {
-			r.used[start] = grains
+			r.sized(start, grains)
 			r.coalesce(start+grains, size-grains)
 		}
 
@@ -126,7 +167,7 @@ func (r *FitRegion) resize(start, grains uint32) bool {
 		r.add(start+grains, size+next.value-grains)
 	}
 
-	r.used[start] = grains
+	r.sized(start, grains)
 
 	return true
 }

@@ -35,7 +35,6 @@ type Instance struct {
 	holds      atomic.Int32
 	block      []byte
 	memory     *LinearMemory
-	table      []uintptr
 
 	mem     []byte
 	windows []*Description
@@ -262,13 +261,9 @@ func newInstance(pool *Pool, by *Process, c *Code, stack uint64, fresh bool) (*I
 		i.setMemory()
 	}
 
+	// The table is the code's, the same for its every instance.
 	if t := meta.table; t != nil {
-		if t.min > 1<<24 {
-			throwFmt("table of %d elements", t.min)
-		}
-
-		i.table = make([]uintptr, t.min+1)
-		i.put64(t.offset+tableEntries, uint64(uintptr(unsafe.Pointer(unsafe.SliceData(i.table)))))
+		i.put64(t.offset+tableEntries, uint64(uintptr(unsafe.Pointer(unsafe.SliceData(c.table)))))
 		binary.LittleEndian.PutUint32(i.block[t.offset+tableSize:], uint32(t.min))
 	}
 
@@ -321,11 +316,6 @@ func (i *Instance) clone(by *Process, stack uint64, from, to uint64) (*Instance,
 
 	c.put64(offTokens, binary.LittleEndian.Uint64(i.block[offTokens:]))
 
-	if t := i.obj.meta.table; t != nil {
-		copy(c.table, i.table)
-		c.put64(t.offset+tableEntries, uint64(uintptr(unsafe.Pointer(unsafe.SliceData(c.table)))))
-	}
-
 	return c, nil
 }
 
@@ -341,7 +331,7 @@ func (i *Instance) release() {
 		was.events.drop(&i.relocation)
 	}
 
-	i.block, i.memory, i.table, i.windows = nil, nil, nil, nil
+	i.block, i.memory, i.windows = nil, nil, nil
 	i.unhold()
 }
 
@@ -403,8 +393,8 @@ func (i *Instance) symbol(name string) uintptr {
 }
 
 // start lays the instance out before it runs: the data segments in the
-// memory, the element segments in the table, the globals' initial values in
-// their slots.
+// memory and the globals' initial values in their slots. The table is the
+// code's (link).
 func (i *Instance) start() {
 	if m := i.obj.meta.memory; m != nil {
 		data := i.obj.data
@@ -415,10 +405,6 @@ func (i *Instance) start() {
 			moveMemory(i.memory.data[at:at+n], data[:n])
 			data = data[n:]
 		}
-	}
-
-	for _, e := range i.code.elements {
-		copy(i.table[e.offset:], e.entries)
 	}
 
 	for _, g := range i.obj.meta.globals {
@@ -441,7 +427,7 @@ func (i *Instance) export(name string) (reflect.Value, *ExportMeta) {
 		e := &i.obj.meta.exports[k]
 
 		if e.name == name && e.kind == externFunc {
-			return nativeFunc(exportType(e.params, e.results), i.symbol(e.sym)), e
+			return nativeFunc(e.goType(), i.symbol(e.sym)), e
 		}
 	}
 
@@ -561,8 +547,8 @@ func (i *Instance) resume(f *Frames) uint64 {
 }
 
 func (i *Instance) globalAt(name string) (uint32, bool) {
-	for _, e := range i.obj.meta.exports {
-		if e.kind == externGlobal && e.name == name {
+	for k := range i.obj.meta.exports {
+		if e := &i.obj.meta.exports[k]; e.kind == externGlobal && e.name == name {
 			return i.obj.meta.globals[e.index].offset, true
 		}
 	}

@@ -8,7 +8,6 @@ const (
 )
 
 type Thread struct {
-	values      [PTHREAD_KEYS_MAX]uint32
 	cancelState uint32
 	cancelType  uint32
 	cancelled   bool

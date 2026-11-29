@@ -54,8 +54,10 @@ func (pl *Pool) take(by *Process, owner *Instance, used uint64) (*Extent, error)
 		if at, _, ok := pl.place(nil, used, used); ok {
 			x := &Extent{at: at, used: used, capacity: used, to: noMove, owner: owner}
 
-			pl.extents = append(pl.extents, x)
-			pl.order()
+			// The extents are in the order of their places.
+			k, _ := slices.BinarySearchFunc(pl.extents, x, byPlace)
+
+			pl.extents = slices.Insert(pl.extents, k, x)
 
 			return x, nil
 		}
@@ -195,6 +197,7 @@ func (pl *Pool) order() {
 
 func (pl *Pool) view(skip *Extent) []*Extent {
 	v := make([]*Extent, 0, len(pl.extents)+1)
+	moving := false
 
 	for _, x := range pl.extents {
 		if x == skip {
@@ -205,10 +208,15 @@ func (pl *Pool) view(skip *Extent) []*Extent {
 
 		if x.to != noMove {
 			v = append(v, &Extent{at: x.to, used: x.toCapacity, capacity: x.toCapacity, to: noMove})
+			moving = true
 		}
 	}
 
-	slices.SortFunc(v, byPlace)
+	// The extents are in the order of their places; where one moves to
+	// is not.
+	if moving {
+		slices.SortFunc(v, byPlace)
+	}
 
 	return v
 }

@@ -1,6 +1,10 @@
 package main
 
-import "encoding/binary"
+import (
+	"encoding/binary"
+	"reflect"
+	"sync/atomic"
+)
 
 var siteKinds = [...]string{"check", "guard", "fallback", "omitted", "loop", "entry", "fast_loop", "fast_entry"}
 
@@ -72,6 +76,23 @@ type ExportMeta struct {
 	sym     string
 	params  []ValType
 	results []ValType
+
+	// typ is the Go type of an exported function, made when it is first
+	// called (goType).
+	typ atomic.Pointer[reflect.Type]
+}
+
+// goType is the Go type the kernel calls an exported function by.
+func (e *ExportMeta) goType() reflect.Type {
+	if t := e.typ.Load(); t != nil {
+		return *t
+	}
+
+	t := exportType(e.params, e.results)
+
+	e.typ.Store(&t)
+
+	return t
 }
 
 type Region struct {

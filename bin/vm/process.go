@@ -144,7 +144,7 @@ type Process struct {
 	posixTimers  map[int32]*PosixTimer
 	syncs        map[int32]Object
 	nextSync     int32
-	keys         [PTHREAD_KEYS_MAX]Key
+	keys         *Keys
 	thread       Thread
 	semOpens     map[string]*SemOpen
 	defaultStack uint32
@@ -473,7 +473,7 @@ func (p *Process) runImage(img *ExecImage, i *Instance, enter func()) (next *Exe
 		p.nameAt = 0
 		// The maps of what a program makes, which its first of each makes.
 		p.constants, p.iconvs = nil, nil
-		p.syncs, p.nextSync, p.semOpens, p.keys, p.thread = nil, 0, nil, [PTHREAD_KEYS_MAX]Key{}, Thread{}
+		p.syncs, p.nextSync, p.semOpens, p.keys, p.thread = nil, 0, nil, nil, Thread{}
 		p.defaultStack, p.defaultGuard = 0, 0
 
 		for _, t := range p.posixTimers {
@@ -567,10 +567,12 @@ func trapSignal(code uint32) int {
 func (p *Process) terminate(status int) {
 	p.unwound = true
 
-	if sig := status & 0x7f; sig != 0 {
-		p.trace(TRACE_PROCESS, "killed "+signalName(sig))
-	} else {
-		p.trace(TRACE_PROCESS, fmt.Sprintf("exit %d", status>>8&0xff))
+	if p.traces(TRACE_PROCESS) {
+		if sig := status & 0x7f; sig != 0 {
+			p.trace(TRACE_PROCESS, "killed "+signalName(sig))
+		} else {
+			p.trace(TRACE_PROCESS, fmt.Sprintf("exit %d", status>>8&0xff))
+		}
 	}
 
 	p.aioDrop()
@@ -737,24 +739,38 @@ func (p *Process) libc__kernel_program(buf, size uint32) uint32 {
 	return p.pointer(buf, nil)
 }
 
+// stringArray places a vector of strings in the heap, as the program's
+// start takes its arguments and its environment: one block, of the
+// pointers, a null after them, and then the strings, each after the one
+// before it. 0 when there is no room for it.
 func (p *Process) stringArray(list []string) uint32 {
-	arr := p.malloc(uint32(4 * (len(list) + 1)))
+	size := uint64(4 * (len(list) + 1))
+
+	for _, s := range list {
+		size += uint64(len(s)) + 1
+	}
+
+	if size > math.MaxUint32 {
+		return 0
+	}
+
+	arr := p.malloc(uint32(size))
 
 	if arr == 0 {
 		return 0
 	}
 
+	b := p.span(arr, uint32(size))
+	at := 4 * (len(list) + 1)
+
 	for i, s := range list {
-		at := p.newString(s)
-
-		if at == 0 {
-			return 0
-		}
-
-		p.put32(arr+uint32(4*i), at)
+		binary.LittleEndian.PutUint32(b[4*i:], arr+uint32(at))
+		copy(b[at:], s)
+		b[at+len(s)] = 0
+		at += len(s) + 1
 	}
 
-	p.put32(arr+uint32(4*len(list)), 0)
+	binary.LittleEndian.PutUint32(b[4*len(list):], 0)
 
 	return arr
 }
@@ -904,6 +920,10 @@ func (p *Process) constant(s string) uint32 {
 }
 
 func errnoOf(err error) Errno {
+	if e, ok := err.(Errno); ok {
+		return e
+	}
+
 	var e Errno
 	errors.As(err, &e)
 
@@ -993,7 +1013,11 @@ func (p *Process) execFrom(path, program string, f *Description, argv, envp []st
 	}
 
 	img.envp = envp
-	p.trace(TRACE_PROCESS, "exec "+strconv.Quote(path))
+
+	if p.traces(TRACE_PROCESS) {
+		p.trace(TRACE_PROCESS, "exec "+strconv.Quote(path))
+	}
+
 	p.execImage(img)
 
 	return ELOOP
@@ -2114,14 +2138,17 @@ func (p *Process) startVfork() uint32 {
 	c.heap, c.stack, c.static, c.errnoAt, c.environAt, c.siginfo = p.heap, p.stack, p.static, p.errnoAt, p.environAt, p.siginfo
 	c.constants, c.jumps, c.stackAt = p.constants, p.jumps, p.stackAt
 	c.iconvs, c.nextIconv = p.iconvs, p.nextIconv
-	c.syncs, c.nextSync, c.semOpens, c.keys, c.thread = p.syncs, p.nextSync, p.semOpens, p.keys, p.thread
+	c.syncs, c.nextSync, c.semOpens, c.keys, c.thread = p.syncs, p.nextSync, p.semOpens, p.keys.clone(), p.thread
 	c.defaultStack, c.defaultGuard = p.defaultStack, p.defaultGuard
 	c.mappings = p.mappings
 	c.nameAt = p.nameAt
 	c.token.Store(p.token.Load())
 	c.inherit(p)
 	p.inst.attach(c)
-	c.trace(TRACE_PROCESS, fmt.Sprintf("child of %d", p.pid))
+
+	if c.traces(TRACE_PROCESS) {
+		c.trace(TRACE_PROCESS, fmt.Sprintf("child of %d", p.pid))
+	}
 
 	return c.result(0, nil)
 }
@@ -2180,7 +2207,7 @@ func (p *Process) fork() (int32, error) {
 		c.constants[s] = at
 	}
 
-	c.syncs, c.nextSync, c.semOpens, c.keys, c.thread = map[int32]Object{}, p.nextSync, map[string]*SemOpen{}, p.keys, p.thread
+	c.syncs, c.nextSync, c.semOpens, c.keys, c.thread = map[int32]Object{}, p.nextSync, map[string]*SemOpen{}, p.keys.clone(), p.thread
 	c.defaultStack, c.defaultGuard = p.defaultStack, p.defaultGuard
 
 	for h, o := range p.syncs {
@@ -2568,11 +2595,24 @@ func (s *SignalState) sent(sig int) {
 	}
 }
 
+// queued are the infos of a signal's posts not taken yet.
+func (s *SignalState) queued(sig int) []SigInfo {
+	if s.infos == nil {
+		return nil
+	}
+
+	return s.infos[sig]
+}
+
 func (s *SignalState) post(sig int, info SigInfo) bool {
 	switch {
-	case sig >= SIGRTMIN && len(s.infos[sig]) >= sigQueueMax:
+	case sig >= SIGRTMIN && len(s.queued(sig)) >= sigQueueMax:
 		return false
 	case sig >= SIGRTMIN || s.pending&sigBit(sig) == 0:
+		if s.infos == nil {
+			s.infos = new([NSIG][]SigInfo)
+		}
+
 		s.infos[sig] = append(s.infos[sig], info)
 	}
 
@@ -2584,20 +2624,23 @@ func (s *SignalState) post(sig int, info SigInfo) bool {
 func (s *SignalState) taken(sig int) SigInfo {
 	var info SigInfo
 
-	if q := s.infos[sig]; len(q) > 0 {
+	if q := s.queued(sig); len(q) > 0 {
 		info, s.infos[sig] = q[0], q[1:]
 	}
 
-	if len(s.infos[sig]) == 0 {
+	if len(s.queued(sig)) == 0 {
 		s.pending &^= sigBit(sig)
-		s.infos[sig] = nil
+
+		if s.infos != nil {
+			s.infos[sig] = nil
+		}
 	}
 
 	return info
 }
 
 func (s *SignalState) drop(mask uint64) {
-	for sig := 1; sig < NSIG; sig++ {
+	for sig := 1; s.infos != nil && sig < NSIG; sig++ {
 		if mask&sigBit(sig) != 0 {
 			s.infos[sig] = nil
 		}
@@ -2617,7 +2660,10 @@ type SignalState struct {
 	actions [NSIG]SigAction
 	blocked uint64
 	pending uint64
-	infos   [NSIG][]SigInfo
+
+	// infos are the infos of the signals posted and not taken, by signal,
+	// from the first post on.
+	infos *[NSIG][]SigInfo
 
 	dead bool
 
@@ -2960,7 +3006,10 @@ func (p *Process) handleSignals() (taken, restart bool) {
 		}
 
 		taken = true
-		p.trace(TRACE_SIGNALS, "signal "+signalName(sig))
+
+		if p.traces(TRACE_SIGNALS) {
+			p.trace(TRACE_SIGNALS, "signal "+signalName(sig))
+		}
 
 		switch act.handler {
 		case SIG_IGN:
@@ -3881,9 +3930,8 @@ func (p *Process) fitMalloc(h *Heap, n uint32) (uint32, bool) {
 
 func (p *Process) fitBlock(h *Heap, ptr uint32) (uint32, bool) {
 	off := ptr - h.base
-	_, ok := h.fit.used[off/fitGrain]
 
-	return off / fitGrain, off%fitGrain == 0 && ok
+	return off / fitGrain, off%fitGrain == 0 && h.fit.sizeOf(off/fitGrain) != 0
 }
 
 func (p *Process) heapGrow(h *Heap) bool {
@@ -4147,7 +4195,7 @@ func (p *Process) usedBlock(ptr uint32) (page int32, slot, size uint32, ok bool)
 			return 0, 0, 0, false
 		}
 
-		return int32((ptr - h.base) >> heapPageShift), g, h.fit.used[g] * fitGrain, true
+		return int32((ptr - h.base) >> heapPageShift), g, h.fit.sizeOf(g) * fitGrain, true
 	}
 
 	if page = h.pageOf(ptr); page == noPage {
@@ -6872,8 +6920,10 @@ func (p *Process) libc__kernel_socksend(fd, iov, count, flags, x uint32) uint32 
 			return p.result(0, err)
 		}
 
+		// The packet is the write's bytes: an end of a pair and an answer
+		// take it, and a served socket makes a file of it (FileWrite.ser).
 		pk.data = data
-		r.from, r.n, r.pk = pk.bytes(), len(data), pk
+		r.n, r.pk = len(data), pk
 	}
 
 	r.mode, r.sock, r.flags = d.mode(), true, flags
@@ -6909,13 +6959,11 @@ func (p *Process) packetDone(pk *Packet) {
 
 	clear(pk.files)
 
-	view := pk.view
-
 	if cap(data) > packetRoomKept {
-		data, view = nil, nil
+		data = nil
 	}
 
-	*pk = Packet{data: data, files: files, view: view}
+	*pk = Packet{data: data, files: files}
 	p.packets = append(p.packets, pk)
 }
 
@@ -9469,10 +9517,16 @@ func (p *Process) libcPthread_getattr_np(thread, attr uint32) uint32 {
 }
 
 func (p *Process) libcPthread_key_create(key, fn uint32) uint32 {
-	for k := range p.keys {
-		if !p.keys[k].used {
-			p.keys[k] = Key{used: true, destructor: fn}
-			p.thread.values[k] = 0
+	if p.keys == nil {
+		p.keys = &Keys{}
+	}
+
+	t := p.keys
+
+	for k := range t.keys {
+		if !t.keys[k].used {
+			t.keys[k] = Key{used: true, destructor: fn}
+			t.values[k] = 0
 			p.put32(key, uint32(k))
 
 			return 0
@@ -9483,7 +9537,7 @@ func (p *Process) libcPthread_key_create(key, fn uint32) uint32 {
 }
 
 func (p *Process) keyUsed(key uint32) bool {
-	return key < PTHREAD_KEYS_MAX && p.keys[key].used
+	return p.keys != nil && key < PTHREAD_KEYS_MAX && p.keys.keys[key].used
 }
 
 func (p *Process) libcPthread_key_delete(key uint32) uint32 {
@@ -9491,8 +9545,8 @@ func (p *Process) libcPthread_key_delete(key uint32) uint32 {
 		return uint32(EINVAL)
 	}
 
-	p.keys[key] = Key{}
-	p.thread.values[key] = 0
+	p.keys.keys[key] = Key{}
+	p.keys.values[key] = 0
 
 	return 0
 }
@@ -9502,7 +9556,7 @@ func (p *Process) libcPthread_getspecific(key uint32) uint32 {
 		return 0
 	}
 
-	return p.thread.values[key]
+	return p.keys.values[key]
 }
 
 func (p *Process) libcPthread_setspecific(key, value uint32) uint32 {
@@ -9510,17 +9564,19 @@ func (p *Process) libcPthread_setspecific(key, value uint32) uint32 {
 		return uint32(EINVAL)
 	}
 
-	p.thread.values[key] = value
+	p.keys.values[key] = value
 
 	return 0
 }
 
 func (p *Process) libc__pthread_key_take(key, fn uint32) uint32 {
-	for k := p.u32(key); k < PTHREAD_KEYS_MAX; k++ {
-		if v := p.thread.values[k]; v != 0 && p.keys[k].used && p.keys[k].destructor != 0 {
-			p.thread.values[k] = 0
+	t := p.keys
+
+	for k := p.u32(key); t != nil && k < PTHREAD_KEYS_MAX; k++ {
+		if v := t.values[k]; v != 0 && t.keys[k].used && t.keys[k].destructor != 0 {
+			t.values[k] = 0
 			p.put32(key, k+1)
-			p.put32(fn, p.keys[k].destructor)
+			p.put32(fn, t.keys[k].destructor)
 
 			return v
 		}
@@ -10414,7 +10470,7 @@ func (p *Process) timerQueued(t *PosixTimer) bool {
 
 	defer p.sig.mu.Unlock()
 
-	for _, info := range p.sig.infos[t.signal] {
+	for _, info := range p.sig.queued(t.signal) {
 		if info.code == SI_TIMER && info.timer == t.id {
 			return true
 		}

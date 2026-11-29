@@ -41,6 +41,11 @@ func (r *FileWrite) ser(p *Process, b []byte) (uint32, []byte, []*Description) {
 	if r.sock {
 		b = binary.LittleEndian.AppendUint32(binary.LittleEndian.AppendUint32(b, r.flags), uint32(len(r.to)))
 
+		// A vector gathered into a packet has no file of its bytes yet.
+		if r.from == nil {
+			r.from = bytesFile(r.pk.data)
+		}
+
 		return uint32(r.n), append(b, r.to...), append([]*Description{r.from}, r.files...)
 	}
 

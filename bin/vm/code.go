@@ -21,15 +21,11 @@ type Code struct {
 	thunks  []byte
 	thunkOf map[string]uintptr
 
-	// elements are the element segments' entries, the addresses of their
-	// functions' descriptors in the image, which start copies into the
-	// table.
-	elements []CodeElements
-}
-
-type CodeElements struct {
-	offset  uint32
-	entries []uintptr
+	// table is the table of functions, the addresses of their descriptors
+	// in the image where the element segments put them and 0 elsewhere,
+	// with an entry past its size: no code changes it, and every instance
+	// of the code calls through it.
+	table []uintptr
 }
 
 func helperTrap(code uint32) {
@@ -219,16 +215,20 @@ func link(name string, obj *CodeObject, imports Imports) *Code {
 	copy(c.image, obj.image)
 	c.base = uintptr(unsafe.Pointer(unsafe.SliceData(c.image))) + uintptr(head)
 
-	descs := c.base + uintptr(textSize) + uintptr(obj.meta.functions)
-
-	for _, e := range obj.meta.elements {
-		entries := make([]uintptr, len(e.funcs))
-
-		for k, f := range e.funcs {
-			entries[k] = descs + uintptr(f)*descBytes
+	if t := obj.meta.table; t != nil {
+		if t.min > 1<<24 {
+			throwFmt("table of %d elements", t.min)
 		}
 
-		c.elements = append(c.elements, CodeElements{offset: e.offset, entries: entries})
+		descs := c.base + uintptr(textSize) + uintptr(obj.meta.functions)
+
+		c.table = make([]uintptr, t.min+1)
+
+		for _, e := range obj.meta.elements {
+			for k, f := range e.funcs {
+				c.table[int(e.offset)+k] = descs + uintptr(f)*descBytes
+			}
+		}
 	}
 
 	for k, sym := range obj.got {
