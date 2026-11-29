@@ -1,48 +1,82 @@
 package main
 
-import "math"
+import "slices"
 
 const (
 	fitGrain  = 16
 	fitSize   = 1 << 16
 	fitGrains = fitSize / fitGrain
 
-	// A chunk of the blocks' sizes is those of fitChunk granules.
+	// A chunk of the granules' marks is those of fitChunk granules.
 	fitChunk = 256
 
-	// The nodes a region has room for in itself, of each of its trees.
-	fitRoom = 8
+	// The free pieces a region has room for in itself.
+	fitRoom = 16
+
+	// A granule's mark is a size in granules, with fitFirst at the first
+	// granule of a free piece and fitLast at its last: with neither it is
+	// the size of the block that starts there.
+	fitFirst = 0x8000
+	fitLast  = 0x4000
+	fitCount = 0x1fff
 )
 
-// FitRegion is the first fitSize bytes of a heap: the free pieces by
-// their starts and by their sizes, and of each block its size in granules
-// at the granule it starts at, 0 where none does, in chunks made when a
-// block first starts in one.
+// FitRegion is the first fitSize bytes of a heap, where a block takes the
+// least free piece it fits in, the lowest of those. The free pieces are a
+// list in the order of their sizes and then of their places, each
+// size<<16|start. The granules have marks, in chunks made when a granule
+// of one is first marked: of a block its size at the granule it starts
+// at, and of a free piece its size at its first granule and at its last,
+// where the blocks beside it find it. The piece that reaches the region's
+// end has no marks: top is where it starts, fitGrains when there is none.
 type FitRegion struct {
-	byStart FitTree
-	bySize  FitTree
-	used    [fitGrains / fitChunk]*[fitChunk]uint16
-	frozen  bool
+	free   []uint32
+	marks  [fitGrains / fitChunk]*[fitChunk]uint16
+	top    uint32
+	frozen bool
 
-	// room is where the trees keep their first nodes, the region's own:
-	// a tree that outgrows its part takes room of its own.
-	room [2][fitRoom]FitNode
+	// room is where the free pieces are while they are few, the region's
+	// own.
+	room [fitRoom]uint32
 }
 
 func newFitRegion() *FitRegion {
-	r := &FitRegion{byStart: newFitTree(), bySize: newFitTree()}
+	r := &FitRegion{top: fitGrains}
 
-	r.byStart.nodes, r.bySize.nodes = r.room[0][:0], r.room[1][:0]
+	r.free = r.room[:0]
 	r.add(0, fitGrains)
 
 	return r
 }
 
+func (r *FitRegion) mark(at uint32) uint16 {
+	if c := r.marks[at/fitChunk]; c != nil {
+		return c[at%fitChunk]
+	}
+
+	return 0
+}
+
+func (r *FitRegion) marked(at uint32, mark uint16) {
+	c := r.marks[at/fitChunk]
+
+	if c == nil {
+		if mark == 0 {
+			return
+		}
+
+		c = new([fitChunk]uint16)
+		r.marks[at/fitChunk] = c
+	}
+
+	c[at%fitChunk] = mark
+}
+
 // sizeOf is the size in granules of the block that starts at a granule,
 // 0 when none does.
 func (r *FitRegion) sizeOf(start uint32) uint32 {
-	if c := r.used[start/fitChunk]; c != nil {
-		return uint32(c[start%fitChunk])
+	if m := r.mark(start); m&(fitFirst|fitLast) == 0 {
+		return uint32(m)
 	}
 
 	return 0
@@ -51,18 +85,7 @@ func (r *FitRegion) sizeOf(start uint32) uint32 {
 // sized says the block that starts at a granule is of size granules, 0
 // that none starts there.
 func (r *FitRegion) sized(start, size uint32) {
-	c := r.used[start/fitChunk]
-
-	if c == nil {
-		if size == 0 {
-			return
-		}
-
-		c = new([fitChunk]uint16)
-		r.used[start/fitChunk] = c
-	}
-
-	c[start%fitChunk] = uint16(size)
+	r.marked(start, uint16(size))
 }
 
 func fitGrainsOf(n uint32) uint32 {
@@ -70,42 +93,88 @@ func fitGrainsOf(n uint32) uint32 {
 }
 
 func (r *FitRegion) clone() *FitRegion {
-	c := &FitRegion{byStart: r.byStart.clone(), bySize: r.bySize.clone(), frozen: r.frozen}
+	c := &FitRegion{top: r.top, frozen: r.frozen}
 
-	for k, sizes := range r.used {
-		if sizes != nil {
-			copied := *sizes
+	c.free = append(c.room[:0], r.free...)
 
-			c.used[k] = &copied
+	for k, marks := range r.marks {
+		if marks != nil {
+			copied := *marks
+
+			c.marks[k] = &copied
 		}
 	}
 
 	return c
 }
 
+// bound marks a free piece at its ends, and the one that reaches the
+// region's end is the top.
+func (r *FitRegion) bound(start, size uint32) {
+	switch end := start + size; {
+	case end == fitGrains:
+		r.top = start
+	case size == 1:
+		r.marked(start, fitFirst|fitLast|1)
+	default:
+		r.marked(start, fitFirst|uint16(size))
+		r.marked(end-1, fitLast|uint16(size))
+	}
+}
+
+func (r *FitRegion) unbound(start, size uint32) {
+	end := start + size
+
+	if end == fitGrains {
+		r.top = fitGrains
+
+		return
+	}
+
+	r.marked(start, 0)
+
+	if size > 1 {
+		r.marked(end-1, 0)
+	}
+}
+
 func (r *FitRegion) add(start, size uint32) {
-	r.byStart.insert(start, size)
-	r.bySize.insert(size<<16|start, 0)
+	key := size<<16 | start
+	k, _ := slices.BinarySearch(r.free, key)
+
+	r.free = slices.Insert(r.free, k, key)
+	r.bound(start, size)
 }
 
 func (r *FitRegion) drop(start, size uint32) {
-	r.byStart.remove(start)
-	r.bySize.remove(size<<16 | start)
+	k, _ := slices.BinarySearch(r.free, size<<16|start)
+
+	r.free = slices.Delete(r.free, k, k+1)
+	r.unbound(start, size)
 }
 
 func (r *FitRegion) alloc(grains uint32) (uint32, bool) {
-	best, ok := r.bySize.ceil(grains << 16)
+	k, _ := slices.BinarySearch(r.free, grains<<16)
 
-	if !ok {
+	if k == len(r.free) {
 		return 0, false
 	}
 
-	size, start := best.key>>16, best.key&0xffff
+	size, start := r.free[k]>>16, r.free[k]&0xffff
 
-	r.drop(start, size)
+	r.unbound(start, size)
 
 	if size > grains {
-		r.add(start+grains, size-grains)
+		// What is left of the piece is a lesser one: it goes down the
+		// list to its place, and those between go up by one.
+		rest := (size-grains)<<16 | (start + grains)
+		j, _ := slices.BinarySearch(r.free[:k], rest)
+
+		copy(r.free[j+1:k+1], r.free[j:k])
+		r.free[j] = rest
+		r.bound(start+grains, size-grains)
+	} else {
+		r.free = slices.Delete(r.free, k, k+1)
 	}
 
 	r.sized(start, grains)
@@ -113,32 +182,51 @@ func (r *FitRegion) alloc(grains uint32) (uint32, bool) {
 	return start, true
 }
 
-func (r *FitRegion) coalesce(start, size uint32) {
-	r.add(start, size)
-
-	for {
-		if next, ok := r.byStart.ceil(start + 1); ok && start+size == next.key {
-			r.drop(start, size)
-			r.drop(next.key, next.value)
-			size += next.value
-			r.add(start, size)
-
-			continue
-		}
-
-		if start > 0 {
-			if prev, ok := r.byStart.floor(start - 1); ok && prev.key+prev.value == start {
-				r.drop(prev.key, prev.value)
-				r.drop(start, size)
-				start, size = prev.key, prev.value+size
-				r.add(start, size)
-
-				continue
-			}
-		}
-
-		return
+// after is the size of the free piece that starts at a granule, 0 when
+// none does.
+func (r *FitRegion) after(end uint32) uint32 {
+	switch {
+	case end >= fitGrains:
+		return 0
+	case end == r.top:
+		return fitGrains - end
 	}
+
+	if m := r.mark(end); m&fitFirst != 0 {
+		return uint32(m & fitCount)
+	}
+
+	return 0
+}
+
+// before is the size of the free piece that ends where a granule starts,
+// 0 when none does.
+func (r *FitRegion) before(start uint32) uint32 {
+	if start == 0 {
+		return 0
+	}
+
+	if m := r.mark(start - 1); m&fitLast != 0 {
+		return uint32(m & fitCount)
+	}
+
+	return 0
+}
+
+// coalesce makes a free piece of granules no block has any more, one
+// with the free pieces beside them: no two free pieces touch.
+func (r *FitRegion) coalesce(start, size uint32) {
+	if n := r.after(start + size); n != 0 {
+		r.drop(start+size, n)
+		size += n
+	}
+
+	if n := r.before(start); n != 0 {
+		r.drop(start-n, n)
+		start, size = start-n, size+n
+	}
+
+	r.add(start, size)
 }
 
 func (r *FitRegion) release(start uint32) {
@@ -163,16 +251,16 @@ func (r *FitRegion) resize(start, grains uint32) bool {
 		return true
 	}
 
-	next, ok := r.byStart.ceil(start + size)
+	next := r.after(start + size)
 
-	if r.frozen || !ok || next.key != start+size || size+next.value < grains {
+	if r.frozen || next == 0 || size+next < grains {
 		return false
 	}
 
-	r.drop(next.key, next.value)
+	r.drop(start+size, next)
 
-	if size+next.value > grains {
-		r.add(start+grains, size+next.value-grains)
+	if size+next > grains {
+		r.add(start+grains, size+next-grains)
 	}
 
 	r.sized(start, grains)
@@ -180,10 +268,8 @@ func (r *FitRegion) resize(start, grains uint32) bool {
 	return true
 }
 
+// usedEnd is where the free piece that reaches the region's end starts,
+// the region's end when none does.
 func (r *FitRegion) usedEnd() uint32 {
-	if last, ok := r.byStart.floor(math.MaxUint32); ok && last.key+last.value == fitGrains {
-		return last.key
-	}
-
-	return fitGrains
+	return r.top
 }
