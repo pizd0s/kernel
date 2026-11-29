@@ -1,12 +1,14 @@
 //@ host: false
 //@ compile-flags: -O2 -fno-builtin
-//@ stdout: "heap packing: ok\n"
+//@ stdout: "heap first region: ok\n"
 
-// A program's first small blocks lie next to each other on pages they
-// share, whatever their sizes, and the last block of the page gives its
-// bytes back when freed; once 64 KiB of them is handed out they stay
-// where they are, freed as any block is, and the size classes take the
-// rest: a class's block is on a page of its own class.
+// The heap's first 64 KiB are divided by best fit: a block takes the
+// smallest free piece it fits, split from its bottom, and a freed block
+// merges with the free pieces next to it, so a program's first blocks lie
+// next to each other whatever their sizes. Once a block does not fit, the
+// region keeps what it has, its freed blocks no longer used again, and
+// the size classes take the rest past it: a class's block is on a page of
+// its own class.
 
 #include <assert.h>
 #include <malloc.h>
@@ -17,7 +19,6 @@
 
 static const size_t SIZES[] = {16, 32, 48, 96, 160, 320, 512, 640, 1024};
 static const int CLASSES = sizeof SIZES / sizeof *SIZES;
-
 // How many pages of 4 KiB the blocks lie on.
 static int pages(char* const* blocks) {
     uintptr_t seen[CLASSES];
@@ -51,27 +52,38 @@ static void check(char* const* blocks) {
 }
 
 int main() {
-    char* packed[CLASSES];
+    char* first[CLASSES];
     for (int i = 0; i < CLASSES; ++i) {
-        packed[i] = static_cast<char*>(malloc(SIZES[i]));
+        first[i] = static_cast<char*>(malloc(SIZES[i]));
     }
-    fill(packed);
-    assert(pages(packed) <= 2);
+    fill(first);
+    assert(pages(first) <= 2);
 
-    char* last = static_cast<char*>(malloc(200));
-    assert(last);
-    const uintptr_t lastAt = reinterpret_cast<uintptr_t>(last);
-    free(last);
-    char* again = static_cast<char*>(malloc(200));
-    assert(reinterpret_cast<uintptr_t>(again) == lastAt);
+    char* a = static_cast<char*>(malloc(1000));
+    char* b = static_cast<char*>(malloc(1000));
+    char* c = static_cast<char*>(malloc(1000));
+    char* d = static_cast<char*>(malloc(1000));
+    assert(a && b && c && d);
+    const uintptr_t at = reinterpret_cast<uintptr_t>(b);
+    free(b);
+    char* again = static_cast<char*>(malloc(1000));
+    assert(reinterpret_cast<uintptr_t>(again) == at);
     free(again);
+    free(c);
+    char* merged = static_cast<char*>(malloc(2000));
+    assert(reinterpret_cast<uintptr_t>(merged) == at);
+    free(merged);
+    free(a);
+    free(d);
 
+    // 128 KiB of blocks, more than the region has: one of them does not fit.
     static char* spent[256];
     for (int i = 0; i < 256; ++i) {
         spent[i] = static_cast<char*>(malloc(512));
         assert(spent[i]);
         memset(spent[i], i, 512);
     }
+
     char* classed[CLASSES];
     for (int i = 0; i < CLASSES; ++i) {
         classed[i] = static_cast<char*>(malloc(SIZES[i]));
@@ -79,19 +91,26 @@ int main() {
     fill(classed);
     assert(pages(classed) == CLASSES);
 
-    check(packed);
-    for (int i = 0; i < 256; ++i) {
+    const uintptr_t kept = reinterpret_cast<uintptr_t>(spent[0]);
+    free(spent[0]);
+    spent[0] = nullptr;
+    char* later = static_cast<char*>(malloc(512));
+    assert(reinterpret_cast<uintptr_t>(later) != kept);
+    free(later);
+
+    check(first);
+    for (int i = 1; i < 256; ++i) {
         assert(spent[i][0] == char(i) && spent[i][511] == char(i));
         free(spent[i]);
     }
     for (int i = 0; i < CLASSES; ++i) {
-        packed[i] = static_cast<char*>(realloc(packed[i], SIZES[i] * 3));
-        assert(packed[i] && packed[i][0] == 'a' + i && packed[i][SIZES[i] - 1] == 'a' + i);
-        free(packed[i]);
+        first[i] = static_cast<char*>(realloc(first[i], SIZES[i] * 3));
+        assert(first[i] && first[i][0] == 'a' + i && first[i][SIZES[i] - 1] == 'a' + i);
+        free(first[i]);
     }
     check(classed);
     for (int i = 0; i < CLASSES; ++i) {
         free(classed[i]);
     }
-    puts("heap packing: ok");
+    puts("heap first region: ok");
 }

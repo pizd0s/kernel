@@ -7,7 +7,9 @@
 // whole: one of them gets 16 pages in a row freed, and then sixteen others
 // every other page, freed after it, so it is the last segment that got free
 // pages. A block of 64 KiB then lies in those 16 pages, the one place it
-// fits, and the heap adds no segment for it.
+// fits, and the heap adds no segment for it. The size classes' all this
+// is: the first block, of 128 KiB, does not fit the heap's first region,
+// which keeps what it has then.
 
 #include <assert.h>
 #include <stdint.h>
@@ -22,6 +24,7 @@ extern "C" unsigned char __heap_base;
 int main() {
     enum { page = 4096, perSegment = 32, segment = perSegment * page, spread = 16, count = 64 * perSegment };
     static char* pages[count];
+    free(malloc(segment));
     for (int i = 0; i < count; ++i) {
         pages[i] = static_cast<char*>(malloc(page));
         assert(pages[i]);
