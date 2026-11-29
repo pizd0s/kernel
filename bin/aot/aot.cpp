@@ -3932,7 +3932,7 @@ namespace {
         u32 functions{};
         u32 functionCount{};
         // symbols are the text's the kernel calls by name: the exports'
-        // thunks and the init, each from its offset to its end.
+        // thunks, each from its offset to its end.
         Slice<TextSymbol> symbols{};
         // elements are the active element segments (objCodeElements).
         Slice<ElemMeta> elements{};
@@ -3964,6 +3964,9 @@ namespace {
         u32 offset{};
         ValType typ{};
         bool mutableValue{};
+        // init is the bits of the initial value, which the kernel writes
+        // to the instance before it runs.
+        u64 init{};
     };
 
     struct ValueRanges {
@@ -4233,7 +4236,6 @@ namespace {
         u32 functionsAt{};
         u32 functionsEnd{};
         Map<String, bool> globals{};
-        Int initFn{};
         // importSyms are the imported functions' symbols by function index,
         // importIntrinsics the kernel's functions the code compiles at
         // their direct calls, an import's or a function of libc.wasm's of
@@ -5250,8 +5252,6 @@ static constexpr Int externGlobal = 3;
 
 static constexpr i32 maxPos = 1073741824;
 
-static const String symInit = String("vm.init");
-
 static const String symMorestackStub = String("vm.morestack");
 
 static const String symImport = String("vm.import.");
@@ -5372,8 +5372,6 @@ static LoopSpan memoryLoopSpan(MemoryLoop* l, i32 v, Int depth);
 static i32 memoryLoopVersion(MemoryLoop* l);
 
 static i32 memoryLoopVersionOne(MemoryLoop* l);
-
-static Int moduleAddInitFunction(Module* m);
 
 static void moduleDataSection(Module* m, Reader* r);
 
@@ -6056,8 +6054,6 @@ static Amem objCodeGotMem(ObjCode* oc, String sym);
 static void objCodeImportAdapters(ObjCode* oc);
 
 static Slice<bool> objCodeNamedFunctions(ObjCode* oc);
-
-static void objCodeInitThunk(ObjCode* oc);
 
 static i32 objCodeTrampoline(ObjCode* oc, String sym, u8 guests, bool pointer);
 
@@ -8733,35 +8729,6 @@ static i32 memoryLoopVersionOne(MemoryLoop* l) {
         }
     }
     return fast;
-}
-
-// addInitFunction appends a function that initializes the globals. The
-// kernel has laid the active data and element segments out before it runs
-// (objCodeDataPlaces, objCodeElements).
-static Int moduleAddInitFunction(Module* m) {
-    Slice<u8> code = sliceOf<u8>({u8(0LL)});
-    for (Int i = 0; i < length(m->globals); i++) {
-        Global* g = &m->globals[i];
-        code = appendSlice(code, subslice(g->init, 0, length(g->init) - 1));
-        code = appendValues(code, u8(36LL));
-        code = appendLeb(code, convert<u64>(i));
-    }
-    code = appendValues(code, u8(11LL));
-    Int typ = -1;
-    auto types = m->types;
-    for (Int i = 0; i < length(types); ++i) {
-        FuncType t = types[i];
-        if (length(t.params) == 0 && length(t.results) == 0) {
-            typ = i;
-            break;
-        }
-    }
-    if (typ < 0) {
-        m->types = appendValues(m->types, FuncType{});
-        typ = length(m->types) - 1;
-    }
-    m->funcs = appendValues(m->funcs, Func{convert<u32>(typ), {}, {}, String("init"), code, {}});
-    return length(m->funcs) - 1;
 }
 
 static void moduleDataSection(Module* m, Reader* r) {
@@ -19128,6 +19095,24 @@ static void objCodeCallGo(ObjCode* oc, String sym) {
 
 // description is what the symbols do not tell a loader: the instance, its
 // memory, tables and globals, the imports and exports of those.
+// globalBits is the bits of a global's initial value, a constant of its
+// type (decodeModule): an i32's and an f32's in the low half.
+static u64 globalBits(const Global& g) {
+    Reader r{g.init, {}};
+    switch (readerByte(&r)) {
+        case 65: {
+            return u64(u32(readerS32(&r)));
+        }
+        case 66: {
+            return u64(readerS64(&r));
+        }
+        case 67: {
+            return u64(readerF32(&r));
+        }
+    }
+    return readerF64(&r);
+}
+
 // elements are the element segments with functions, which the kernel
 // copies into the table before the instance starts, as the descriptors'
 // addresses of their functions.
@@ -19195,7 +19180,7 @@ static Meta* objCodeDescription(ObjCode* oc) {
     auto globals = m->globals;
     for (Int i = 0; i < length(globals); ++i) {
         Global g = globals[i];
-        meta->globals = appendValues(meta->globals, GlobalMeta{convert<u32>(lay->globals[i]), g.typ, g.mutableValue});
+        meta->globals = appendValues(meta->globals, GlobalMeta{convert<u32>(lay->globals[i]), g.typ, g.mutableValue, globalBits(g)});
     }
     auto imports = m->imports;
     for (Int i = 0; i < length(imports); ++i) {
@@ -20101,17 +20086,6 @@ static void objCodeTrampolines(ObjCode* oc) {
         asmRet(a);
         objCodeEndRegion(oc, start);
     }
-}
-
-// initThunk calls the init function, which sets the globals. The kernel
-// has filled the table with the active element segments and laid the
-// active data segments out in the memory before (objCodeElements,
-// objCodeDataPlaces).
-static void objCodeInitThunk(ObjCode* oc) {
-    setMap(oc->globals, symInit, true);
-    objCodeThunk(oc, symInit, {}, {}, -1, [&]() mutable -> void {
-        objCodeCallFunc(oc, oc->initFn);
-    });
 }
 
 // placeBlobs lays the constants out in .rodata.
@@ -23827,6 +23801,38 @@ static Module* decodeModule(Slice<u8> data) {
     if (length(m->tables) > 1) {
         compilerError(fmtSprintf(String("unsupported: %d tables"), length(m->tables)));
     }
+    // The kernel writes the globals' initial values before the instance
+    // starts (globalBits): each a constant of its type.
+    for (Int i = 0; i < length(m->globals); ++i) {
+        const Global& g = m->globals[i];
+        Reader r{g.init, {}};
+        const u8 op = readerByte(&r);
+        switch (op) {
+            case 65: {
+                readerS32(&r);
+                break;
+            }
+            case 66: {
+                readerS64(&r);
+                break;
+            }
+            case 67: {
+                readerF32(&r);
+                break;
+            }
+            case 68: {
+                readerF64(&r);
+                break;
+            }
+        }
+        if (op < 65 || op > 68 || readerByte(&r) != 11) {
+            compilerError(fmtSprintf(String("unsupported: global %d of a computed initial value"), i));
+        }
+        const ValType typ[] = {I32, I64, F32, F64};
+        if (g.typ != typ[op - 65]) {
+            compilerError(fmtSprintf(String("type mismatch: global %d of another type's constant"), i));
+        }
+    }
     // The kernel lays the data segments out before the instance starts
     // (objCodeDataPlaces): each at a constant address, within the memory's
     // initial size, past the end of the one before it.
@@ -23911,11 +23917,11 @@ static Span<Move> dropSelfMoves(Span<Move> moves) {
 // that find a function by pc are, with sizes), then those tables. Every
 // offset is from the start of the text, wherever it lies. A function's name
 // is its symbol's in .strtab, at nameAt, which the runtime takes for its
-// table of names; its files and lines are the description's.
+// table of names; its files and lines are the description's. A module of no
+// code has the tables of no functions.
 static Slice<u8> goTables(ObjCode* oc, Meta* meta, Slice<u32> nameAt) {
     auto regions = oc->regions;
     const Int count = length(regions);
-    require(count > 0, "no code");
     Slice<u8> pctab = sliceOf<u8>({u8(0LL)});
     Slice<u8> ftab = {};
     Slice<u8> pcln = {};
@@ -23994,7 +24000,7 @@ static Slice<u8> goTables(ObjCode* oc, Meta* meta, Slice<u32> nameAt) {
             pcln = littleAppendUint32(pcln, words[w]);
         }
     }
-    const u32 end = regions[count - 1].end;
+    const u32 end = count > 0 ? regions[count - 1].end : 0;
     ftab = littleAppendUint32(littleAppendUint32(ftab, end), 0);
     // A bucket of 4 KiB of the text: the first function it may hold, and no
     // subbuckets, so that the runtime walks the entries from there.
@@ -24035,8 +24041,8 @@ static Slice<u8> goTables(ObjCode* oc, Meta* meta, Slice<u32> nameAt) {
     return appendSlice(out, buckets);
 }
 
-// encodeNote writes the descriptor: imports and exports of functions, the
-// init symbol and the regions are not in it.
+// encodeNote writes the descriptor: imports and exports of functions and the
+// regions are not in it.
 static Slice<u8> encodeNote(Meta* m) {
     MetaWriter* w = activePool->make<MetaWriter>(MetaWriter{});
     metaWriterU(w, convert<u64>(m->instanceSize));
@@ -24059,6 +24065,7 @@ static Slice<u8> encodeNote(Meta* m) {
         metaWriterU(w, convert<u64>(g.offset));
         metaWriterU(w, convert<u64>(g.typ));
         metaWriterFlag(w, g.mutableValue);
+        metaWriterU(w, g.init);
     }
     metaWriterU(w, convert<u64>(length(m->imports)));
     auto imports = m->imports;
@@ -28345,7 +28352,6 @@ static void compileWithOptions(CompileOptions options) {
     code->regions = makeSlice<Region>(0);
     code->globals = makeMap<String, bool>();
     code->sites = makeSlice<ProfileSite>(0);
-    code->initFn = moduleAddInitFunction(module);
     code->lay = newLayout(module);
     instanceDistance = distanceOf(code->lay->size);
     code->funcAt = makeSlice<i32>(length(module->funcs));
@@ -28387,7 +28393,6 @@ static void compileWithOptions(CompileOptions options) {
         compilerError(String("unsupported: an instance larger than 1 GiB"));
     }
     objCodeExportThunks(code);
-    objCodeInitThunk(code);
     objCodePlaceBlobs(code);
     objCodeResolve(code);
     Meta* meta = objCodeDescription(code);

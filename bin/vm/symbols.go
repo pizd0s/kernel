@@ -8,7 +8,6 @@ import (
 var typeLetters = map[ValType]byte{I32: 'i', I64: 'I', F32: 'f', F64: 'F'}
 
 const (
-	symInit          = "vm.init"
 	symMorestackStub = "vm.morestack"
 	symImport        = "vm.import."
 	symExport        = "vm.export."

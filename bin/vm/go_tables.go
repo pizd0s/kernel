@@ -40,7 +40,7 @@ func readTables(data, names []byte, textSize int) *GoTables {
 
 	t := &GoTables{nfunc: word(0), end: uint32(word(1)), names: names}
 
-	if t.nfunc <= 0 || int(t.end) > textSize {
+	if t.nfunc < 0 || int(t.end) > textSize {
 		throwFmt("malformed .vm.pcln")
 	}
 

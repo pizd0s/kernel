@@ -402,9 +402,9 @@ func (i *Instance) symbol(name string) uintptr {
 	return i.code.base + uintptr(at[0])
 }
 
-// start copies the active data segments to their places in the memory and
-// the active element segments into the table, then runs vm.init, which
-// sets the globals.
+// start lays the instance out before it runs: the data segments in the
+// memory, the element segments in the table, the globals' initial values in
+// their slots.
 func (i *Instance) start() {
 	if m := i.obj.meta.memory; m != nil {
 		data := i.obj.data
@@ -421,7 +421,9 @@ func (i *Instance) start() {
 		copy(i.table[e.offset:], e.entries)
 	}
 
-	nativeFunc(reflect.TypeFor[func(uintptr)](), i.symbol(i.obj.meta.init)).Interface().(func(uintptr))(i.handle())
+	for _, g := range i.obj.meta.globals {
+		i.put64(g.offset, g.init)
+	}
 }
 
 func (i *Instance) startCommand() {

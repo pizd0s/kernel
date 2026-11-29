@@ -44,10 +44,13 @@ type ElementMeta struct {
 	funcs  []uint32
 }
 
+// GlobalMeta is a global: its slot in the instance, its type, and the bits
+// of its initial value, which start writes there.
 type GlobalMeta struct {
 	offset  uint32
 	typ     ValType
 	mutable bool
+	init    uint64
 }
 
 type ImportMeta struct {
@@ -89,7 +92,6 @@ type Meta struct {
 	imports      []ImportMeta
 	exports      []ExportMeta
 
-	init    string
 	symbols []string
 	defined map[string][2]uint32
 
@@ -173,7 +175,14 @@ func decodeNote(data []byte) *Meta {
 	m.globals = make([]GlobalMeta, r.count())
 
 	for i := range m.globals {
-		m.globals[i] = GlobalMeta{offset: r.u32(), typ: ValType(r.u()), mutable: r.flag()}
+		g := GlobalMeta{offset: r.u32(), typ: ValType(r.u()), mutable: r.flag(), init: r.u()}
+		narrow := g.typ == I32 || g.typ == F32
+
+		if g.typ != I32 && g.typ != I64 && g.typ != F32 && g.typ != F64 || narrow && g.init>>32 != 0 || uint64(g.offset)+8 > uint64(m.instanceSize) {
+			throwFmt("invalid global %d", i)
+		}
+
+		m.globals[i] = g
 	}
 
 	m.imports = make([]ImportMeta, r.count())

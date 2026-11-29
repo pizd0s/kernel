@@ -246,7 +246,10 @@ func link(name string, obj *CodeObject, imports Imports) *Code {
 		throw(syscall.Mprotect(c.thunks[:cap(c.thunks)], syscall.PROT_READ|syscall.PROT_EXEC))
 	}
 
-	registerTables(name, c.base, uintptr(len(obj.text)), obj)
+	// Code of no functions has nothing the runtime finds by pc.
+	if obj.tables.nfunc > 0 {
+		registerTables(name, c.base, uintptr(len(obj.text)), obj)
+	}
 
 	return c
 }

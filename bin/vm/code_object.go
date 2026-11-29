@@ -104,8 +104,6 @@ func readObject(data []byte) *CodeObject {
 func (obj *CodeObject) describe() {
 	m := obj.meta
 
-	m.init = symInit
-
 	for _, name := range m.symbols {
 		if at := obj.defined[name]; at[0] >= at[1] || at[1] > uint32(len(obj.text)) {
 			throwFmt("symbol %s out of the text", name)
@@ -114,10 +112,6 @@ func (obj *CodeObject) describe() {
 		if names, t, ok := parseFuncSymbol(name, symExport, 1); ok {
 			m.exports = append(m.exports, ExportMeta{kind: externFunc, name: names[0], sym: name, params: t.params, results: t.results})
 		}
-	}
-
-	if _, ok := obj.defined[symInit]; !ok {
-		throwFmt("no %s", symInit)
 	}
 
 	for _, name := range obj.got {
