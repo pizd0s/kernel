@@ -98,8 +98,11 @@ type Process struct {
 	k      *Kernel
 	pid    int32
 	ppid   int32
-	pgid   atomic.Int32
-	sid    atomic.Int32
+	// children are the processes whose parent this one is, of the
+	// kernel's lock.
+	children []*Process
+	pgid     atomic.Int32
+	sid      atomic.Int32
 
 	nice      int32
 	policy    int32
@@ -154,10 +157,9 @@ type Process struct {
 
 	timers [3]Itimer
 
-	jumps    map[uint32]*JmpBuf
-	nextJump uint32
-	stackAt  uint32
-	sig      SignalState
+	jumps   *Jumps
+	stackAt uint32
+	sig     SignalState
 
 	vfork *VforkFrame
 
@@ -469,9 +471,9 @@ func (p *Process) runImage(img *ExecImage, i *Instance, enter func()) (next *Exe
 		i.attach(p)
 		p.heap, p.stack, p.static, p.errnoAt, p.environAt, p.siginfo = nil, nil, 0, 0, 0, 0
 		p.nameAt = 0
-		p.constants = map[string]uint32{}
-		p.iconvs = map[uint32]*Iconv{}
-		p.syncs, p.nextSync, p.semOpens, p.keys, p.thread = map[int32]Object{}, 0, map[string]*SemOpen{}, [PTHREAD_KEYS_MAX]Key{}, Thread{}
+		// The maps of what a program makes, which its first of each makes.
+		p.constants, p.iconvs = nil, nil
+		p.syncs, p.nextSync, p.semOpens, p.keys, p.thread = nil, 0, nil, [PTHREAD_KEYS_MAX]Key{}, Thread{}
 		p.defaultStack, p.defaultGuard = 0, 0
 
 		for _, t := range p.posixTimers {
@@ -480,8 +482,8 @@ func (p *Process) runImage(img *ExecImage, i *Instance, enter func()) (next *Exe
 
 		p.posixTimers = nil
 		p.aioDrop()
-		p.mappings = map[uint32]Mapping{}
-		p.jumps, p.nextJump, p.stackAt = map[uint32]*JmpBuf{}, 0, 0
+		p.mappings = nil
+		p.jumps, p.stackAt = nil, 0
 		enter = func() {
 			p.chaosStart(img.envp)
 			p.asanStart()
@@ -604,19 +606,22 @@ func (p *Process) terminate(status int) {
 		joined = append(joined, p.pgid.Load())
 	}
 
-	for _, q := range k.procs {
-		if q.ppid == p.pid {
-			q.ppid = k.first.pid
-			adopted = adopted || q.zombie
+	for _, q := range p.children {
+		q.ppid = k.first.pid
+		adopted = adopted || q.zombie
 
-			if q.pdeathsig != 0 && !q.zombie {
-				bereaved = append(bereaved, q)
-			}
-
-			if !q.zombie && q.pgid.Load() != p.pgid.Load() && q.sid.Load() == p.sid.Load() {
-				joined = append(joined, q.pgid.Load())
-			}
+		if q.pdeathsig != 0 && !q.zombie {
+			bereaved = append(bereaved, q)
 		}
+
+		if !q.zombie && q.pgid.Load() != p.pgid.Load() && q.sid.Load() == p.sid.Load() {
+			joined = append(joined, q.pgid.Load())
+		}
+	}
+
+	if p != k.first {
+		k.first.children = append(k.first.children, p.children...)
+		p.children = nil
 	}
 
 	notify := parent != nil && !parent.discardsChildren()
@@ -625,6 +630,10 @@ func (p *Process) terminate(status int) {
 		p.zombie, p.status = true, status
 	} else {
 		delete(k.procs, p.pid)
+
+		if parent != nil {
+			parent.unchild(p)
+		}
 	}
 
 	k.mu.Unlock()
@@ -848,17 +857,23 @@ func (p *Process) str(at uint32) string {
 }
 
 func (p *Process) strings(at uint32) []string {
-	var out []string
+	n := uint32(0)
 
-	for ; ; at += 4 {
-		s := p.u32(at)
-
-		if s == 0 {
-			return out
-		}
-
-		out = append(out, p.str(s))
+	for p.u32(at+4*n) != 0 {
+		n++
 	}
+
+	if n == 0 {
+		return nil
+	}
+
+	out := make([]string, n)
+
+	for k := range out {
+		out[k] = p.str(p.u32(at + 4*uint32(k)))
+	}
+
+	return out
 }
 
 func (p *Process) putString(at uint32, s string) {
@@ -877,6 +892,10 @@ func (p *Process) constant(s string) uint32 {
 
 	if at == 0 {
 		p.exitWith(SIGABRT)
+	}
+
+	if p.constants == nil {
+		p.constants = map[string]uint32{}
 	}
 
 	p.constants[s] = at
@@ -2093,7 +2112,7 @@ func (p *Process) startVfork() uint32 {
 	c.setInstance(p.inst)
 	c.image, c.vfork = p.image, v
 	c.heap, c.stack, c.static, c.errnoAt, c.environAt, c.siginfo = p.heap, p.stack, p.static, p.errnoAt, p.environAt, p.siginfo
-	c.constants, c.jumps, c.nextJump, c.stackAt = p.constants, p.jumps, p.nextJump, p.stackAt
+	c.constants, c.jumps, c.stackAt = p.constants, p.jumps, p.stackAt
 	c.iconvs, c.nextIconv = p.iconvs, p.nextIconv
 	c.syncs, c.nextSync, c.semOpens, c.keys, c.thread = p.syncs, p.nextSync, p.semOpens, p.keys, p.thread
 	c.defaultStack, c.defaultGuard = p.defaultStack, p.defaultGuard
@@ -2150,7 +2169,7 @@ func (p *Process) fork() (int32, error) {
 	c.heap, c.stack, c.static, c.errnoAt, c.environAt, c.siginfo = p.heap.clone(), p.stack.clone(), p.static, p.errnoAt, p.environAt, p.siginfo
 	c.stackAt = p.stackAt
 	c.nameAt = p.nameAt
-	c.constants, c.jumps, c.nextJump = map[string]uint32{}, map[uint32]*JmpBuf{}, p.nextJump
+	c.constants, c.jumps = map[string]uint32{}, p.jumps.above(j.sp())
 	c.iconvs, c.nextIconv = map[uint32]*Iconv{}, p.nextIconv
 
 	for id, cd := range p.iconvs {
@@ -2187,14 +2206,6 @@ func (p *Process) fork() (int32, error) {
 		}
 
 		c.mappings[at] = m
-	}
-
-	for id, o := range p.jumps {
-		if o.sp() <= j.sp() {
-			copied := *o
-
-			c.jumps[id] = &copied
-		}
 	}
 
 	c.inherit(p)
@@ -2281,8 +2292,8 @@ func (p *Process) reap(selects func(*Process) bool, options uint32) (int32, int,
 
 	found := false
 
-	for _, q := range k.procs {
-		if q.ppid != p.pid || !selects(q) {
+	for _, q := range p.children {
+		if !selects(q) {
 			continue
 		}
 
@@ -2291,6 +2302,7 @@ func (p *Process) reap(selects func(*Process) bool, options uint32) (int32, int,
 		if q.zombie && options&WEXITED != 0 {
 			if options&WNOWAIT == 0 {
 				delete(k.procs, q.pid)
+				p.unchild(q)
 			}
 
 			return q.pid, q.status, true
@@ -2306,6 +2318,20 @@ func (p *Process) reap(selects func(*Process) bool, options uint32) (int32, int,
 	}
 
 	return 0, 0, found
+}
+
+// unchild takes q off p's children, of the kernel's lock.
+func (p *Process) unchild(q *Process) {
+	for k, c := range p.children {
+		if c == q {
+			last := len(p.children) - 1
+
+			p.children[k], p.children[last] = p.children[last], nil
+			p.children = p.children[:last]
+
+			return
+		}
+	}
 }
 
 func (p *Process) waitChild(selects func(*Process) bool, options uint32) (int32, int, error) {
@@ -3218,6 +3244,31 @@ func (p *Process) libcSigaction(sig, act, old uint32) uint32 {
 	return p.result(0, nil)
 }
 
+// libc__kernel_sigdefault gives its default action to every signal of set
+// and to every one a handler catches, as signal(sig, SIG_DFL) does to one:
+// a child of posix_spawn's, before it runs its program, at once.
+func (p *Process) libc__kernel_sigdefault(set uint64) {
+	reset := uint64(0)
+
+	p.sig.mu.Lock()
+
+	for sig := 1; sig < NSIG; sig++ {
+		handler := p.sig.actions[sig].handler
+
+		if sig != SIGKILL && sig != SIGSTOP && (set&sigBit(sig) != 0 || handler != SIG_DFL && handler != SIG_IGN) {
+			reset |= sigBit(sig)
+		}
+	}
+
+	p.sig.mu.Unlock()
+
+	for sig := 1; sig < NSIG; sig++ {
+		if reset&sigBit(sig) != 0 {
+			p.setAction(sig, SigAction{handler: SIG_DFL, flags: SA_RESTART})
+		}
+	}
+}
+
 func (p *Process) libcSigprocmask(how, set, old uint32) uint32 {
 	return p.result(0, p.sigprocmask(how, set, old))
 }
@@ -3412,6 +3463,58 @@ type JmpBuf struct {
 	mask  uint64
 	saved bool
 	buf   uint32
+	id    uint32
+}
+
+// Jumps are the states setjmp saved, which longjmp may return to, by the
+// depth of their frames, the deepest last; a process and the child of its
+// vfork share them until the child executes. spare are those dropped, for
+// setjmp to fill again; next is the number the last saved got, what the
+// jmp_buf holds.
+type Jumps struct {
+	list  []*JmpBuf
+	spare []*JmpBuf
+	next  uint32
+}
+
+// find is the saved state of number id, or nil.
+func (s *Jumps) find(id uint32) *JmpBuf {
+	if s != nil {
+		for k := len(s.list) - 1; k >= 0; k-- {
+			if s.list[k].id == id {
+				return s.list[k]
+			}
+		}
+	}
+
+	return nil
+}
+
+// cut drops the states past the first keep.
+func (s *Jumps) cut(keep int) {
+	s.spare = append(s.spare, s.list[keep:]...)
+	clear(s.list[keep:])
+	s.list = s.list[:keep]
+}
+
+// above is a copy of the states of frames at depth sp or above it: a
+// child of fork's, of the frames it keeps.
+func (s *Jumps) above(sp uint64) *Jumps {
+	if s == nil {
+		return nil
+	}
+
+	c := &Jumps{next: s.next}
+
+	for _, o := range s.list {
+		if o.sp() <= sp {
+			copied := *o
+
+			c.list = append(c.list, &copied)
+		}
+	}
+
+	return c
 }
 
 func (p *Process) stackPointer() uint32 {
@@ -3429,7 +3532,19 @@ func (p *Process) stackPointer() uint32 {
 }
 
 func (p *Process) setjmp(buf uint32, saveMask bool) uint32 {
-	j := new(JmpBuf)
+	if p.jumps == nil {
+		p.jumps = &Jumps{}
+	}
+
+	s := p.jumps
+
+	var j *JmpBuf
+
+	if k := len(s.spare); k > 0 {
+		j, s.spare = s.spare[k-1], s.spare[:k-1]
+	} else {
+		j = new(JmpBuf)
+	}
 
 	if !p.inst.setjmp(&j.Jump) {
 		p.crash("setjmp: called through a pointer", SIGABRT)
@@ -3438,26 +3553,51 @@ func (p *Process) setjmp(buf uint32, saveMask bool) uint32 {
 	j.stack = binary.LittleEndian.Uint32(p.inst.block[p.stackPointer():])
 	j.mask, j.saved, j.buf = p.mask(), saveMask, buf
 
-	for id, o := range p.jumps {
-		if o.sp() > j.sp() || o.buf == buf && o.sp() == j.sp() {
-			delete(p.jumps, id)
+	// The states of frames deeper than this one are gone, and an earlier
+	// one of this jmp_buf in this frame is this one's; those of the frame
+	// are last.
+	keep := len(s.list)
+
+	for keep > 0 && s.list[keep-1].sp() > j.sp() {
+		keep--
+	}
+
+	at := keep
+
+	for k := keep - 1; k >= 0 && s.list[k].sp() == j.sp(); k-- {
+		at = k
+	}
+
+	kept := at
+
+	for _, o := range s.list[at:keep] {
+		if o.buf != buf {
+			s.list[kept] = o
+			kept++
+		} else {
+			s.spare = append(s.spare, o)
 		}
 	}
 
-	p.nextJump++
+	s.spare = append(s.spare, s.list[keep:]...)
+	clear(s.list[kept:])
+	s.list = s.list[:kept]
 
-	for p.nextJump == 0 || p.jumps[p.nextJump] != nil {
-		p.nextJump++
+	s.next++
+
+	for s.next == 0 || s.find(s.next) != nil {
+		s.next++
 	}
 
-	p.jumps[p.nextJump] = j
-	p.put32(buf, p.nextJump)
+	j.id = s.next
+	s.list = append(s.list, j)
+	p.put32(buf, j.id)
 
 	return 0
 }
 
 func (p *Process) longjmp(buf, val uint32) {
-	j := p.jumps[p.u32(buf)]
+	j := p.jumps.find(p.u32(buf))
 
 	if j == nil {
 		p.crash("longjmp: the jmp_buf was not set", SIGABRT)
@@ -3467,11 +3607,14 @@ func (p *Process) longjmp(buf, val uint32) {
 		val = 1
 	}
 
-	for id, o := range p.jumps {
-		if o.sp() > j.sp() {
-			delete(p.jumps, id)
-		}
+	s := p.jumps
+	keep := len(s.list)
+
+	for keep > 0 && s.list[keep-1].sp() > j.sp() {
+		keep--
 	}
+
+	s.cut(keep)
 
 	binary.LittleEndian.PutUint32(p.inst.block[p.stackPointer():], j.stack)
 
@@ -4600,6 +4743,10 @@ func (p *Process) libcMmap(addr, n, prot, flags, fd uint32, off uint64) uint32 {
 		if flags&MAP_SHARED != 0 && prot&PROT_WRITE != 0 {
 			m.read = bytes.Clone(p.span(at, n))
 		}
+	}
+
+	if p.mappings == nil {
+		p.mappings = map[uint32]Mapping{}
 	}
 
 	p.mappings[at] = m
@@ -6726,7 +6873,7 @@ func (p *Process) libc__kernel_socksend(fd, iov, count, flags, x uint32) uint32 
 		}
 
 		pk.data = data
-		r.from, r.n, r.pk = bytesFile(data), len(data), pk
+		r.from, r.n, r.pk = pk.bytes(), len(data), pk
 	}
 
 	r.mode, r.sock, r.flags = d.mode(), true, flags
@@ -6762,11 +6909,13 @@ func (p *Process) packetDone(pk *Packet) {
 
 	clear(pk.files)
 
+	view := pk.view
+
 	if cap(data) > packetRoomKept {
-		data = nil
+		data, view = nil, nil
 	}
 
-	*pk = Packet{data: data, files: files}
+	*pk = Packet{data: data, files: files, view: view}
 	p.packets = append(p.packets, pk)
 }
 
@@ -8256,6 +8405,10 @@ func (p *Process) libcIconv_open(to, from uint32) uint32 {
 		return ^uint32(0)
 	}
 
+	if p.iconvs == nil {
+		p.iconvs = map[uint32]*Iconv{}
+	}
+
 	p.nextIconv++
 	p.iconvs[p.nextIconv] = c
 
@@ -8763,6 +8916,10 @@ func (p *Process) addSync(o Object) int32 {
 		if p.syncs[p.nextSync] == nil {
 			break
 		}
+	}
+
+	if p.syncs == nil {
+		p.syncs = map[int32]Object{}
 	}
 
 	p.syncs[p.nextSync] = o
@@ -9855,6 +10012,10 @@ func (p *Process) semOpen(name string, flags, va uint32) (uint32, error) {
 	}
 
 	p.put32(at, uint32(p.addSync(s)))
+	if p.semOpens == nil {
+		p.semOpens = map[string]*SemOpen{}
+	}
+
 	p.semOpens[key] = &SemOpen{at: at, count: 1}
 
 	return at, nil

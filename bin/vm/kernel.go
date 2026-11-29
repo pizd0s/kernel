@@ -90,12 +90,15 @@ func (k *Kernel) newProcess(parent *Process) (*Process, error) {
 
 	k.procs[p.pid] = p
 
+	if parent != nil {
+		parent.children = append(parent.children, p)
+	}
+
 	return p, nil
 }
 
 func (k *Kernel) process(pid int32, parent *Process) *Process {
-	p := &Process{k: k, pid: pid, umask: 0o022, iconvs: map[uint32]*Iconv{}, seed: 0, syncs: map[int32]Object{},
-		semOpens: map[string]*SemOpen{}}
+	p := &Process{k: k, pid: pid, umask: 0o022}
 
 	p.own.signal.kind, p.own.continued.kind = eventSignal, eventContinued
 	p.own.child.kind, p.own.compiled.kind, p.own.pool.kind = eventChild, eventCompiled, eventPool
@@ -579,6 +582,7 @@ func (k *Kernel) functionTable() map[string]any {
 		"__kernel_socksend":                libc__kernel_socksend,
 		"fchroot":                          libcFchroot,
 		"__kernel_fdioctl":                 libc__kernel_fdioctl,
+		"__kernel_sigdefault":              libc__kernel_sigdefault,
 		"ctl":                              libcCtl,
 		"fdid":                             libcFdid,
 		"funiqid":                          libcFuniqid,

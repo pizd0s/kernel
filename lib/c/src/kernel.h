@@ -49,6 +49,12 @@ char* __kernel_program(char* path, size_t size) __KERNEL(__kernel_program);
 // which lib/c's ioctl calls (ctl).
 int __kernel_fdioctl(int fd, unsigned long request, void* arg) __KERNEL(__kernel_fdioctl);
 
+// __kernel_sigdefault gives its default action to every signal of set, of
+// a sigset_t's bits, and to every one a handler catches, as signal(sig,
+// SIG_DFL) would to each: what a child of posix_spawn does before it runs
+// its program (spawn.c).
+void __kernel_sigdefault(unsigned long long set) __KERNEL(__kernel_sigdefault);
+
 // The kernel's of what lib/c's functions of paths and of sockets make of
 // them (vfs.c, sockets.c, exec.c): the kernel knows no path. __kernel_exec
 // runs the program of a descriptor, path the name it was asked by and

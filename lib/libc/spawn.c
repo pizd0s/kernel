@@ -9,6 +9,7 @@
  * or the parent's. The file actions are a list of the heap the object
  * points to; the child takes no heap.
  */
+#include "kernel.h"
 #include "sized.h"
 
 #include <errno.h>
@@ -350,14 +351,7 @@ int __kernel_posix_spawn(pid_t* restrict pid, const char* restrict path, const p
     if (child == 0) {
         int flags = attr ? attr->__flags : 0;
 
-        for (int sig = 1; sig < NSIG; sig++) {
-            struct sigaction now;
-
-            if (sigaction(sig, NULL, &now) == 0 && ((flags & POSIX_SPAWN_SETSIGDEF && sigismember(&attr->__sigdefault, sig) == 1) ||
-                                                    (now.sa_handler != SIG_IGN && now.sa_handler != SIG_DFL))) {
-                signal(sig, SIG_DFL);
-            }
-        }
+        __kernel_sigdefault(flags & POSIX_SPAWN_SETSIGDEF ? attr->__sigdefault.__bits : 0);
 
         int e = attr ? attributes(attr) : 0;
 

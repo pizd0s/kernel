@@ -212,6 +212,10 @@ func libc__kernel_fdioctl(fd, req, arg uint32) uint32 {
 	return proc().libc__kernel_fdioctl(fd, req, arg)
 }
 
+func libc__kernel_sigdefault(set uint64) {
+	proc().libc__kernel_sigdefault(set)
+}
+
 func libcCtl(fd, at, atSize, flags uint32) uint32 {
 	p := proc()
 
