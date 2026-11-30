@@ -110,7 +110,7 @@ def unpack(tarball, work):
 
 def patched(tree, patches):
     for change in sorted(patches.glob("*.patch")):
-        subprocess.run(["patch", "-p1", "--batch", "--forward", "-s", "-d", str(tree), "-i", str(change)], check=True)
+        wasm.patched(tree, change)
 
     return tree
 

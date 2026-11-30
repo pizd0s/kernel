@@ -24,17 +24,31 @@ LD=wasm-ld
 AR=ar
 NATIVE='{"cc": "cc", "cppflags": [], "ldflags": []}'
 
-# ext <name>: the tarball of a release, the one file of B's ext of that name.
+# ext <name> [<end>]: the tarball of a release, the one file of B's ext
+# of that name, and of that end where a release has more than one, as its
+# sources and a slice of them.
 ext() {
-    release=$1
-    set -- "$B"/ext/"$release"-*
+    tarball=
 
-    if [ $# != 1 ] || [ ! -f "$1" ]; then
-        echo "boot: $B/ext has no one tarball of $release" >&2
+    for path in "$B"/ext/"$1"-*"${2:-}"; do
+        if [ ! -f "$path" ]; then
+            continue
+        fi
+
+        if [ -n "$tarball" ]; then
+            echo "boot: $B/ext has more than one tarball of $1: $tarball and $path" >&2
+            exit 1
+        fi
+
+        tarball=$path
+    done
+
+    if [ -z "$tarball" ]; then
+        echo "boot: $B/ext has no tarball of $1" >&2
         exit 1
     fi
 
-    echo "$1"
+    echo "$tarball"
 }
 
 # stored <name>: the directory of the store the system has a package in,

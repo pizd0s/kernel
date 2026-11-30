@@ -165,40 +165,108 @@ def headers(output, include, files):
     write_tar(output, Path(include).parent, include)
 
 
-def patched(tree, patch):
-    """Applies a unified diff to a tree: every hunk's old lines are the
-    file's at the place the hunk names, or it is an error. What comes
-    before the first file's header is the patch's explanation."""
-    name = None
-    files = {}
+UNIFIED = re.compile(rb"@@ -(\d+)(?:,(\d+))? \+\d+(?:,(\d+))? @@")
+CONTEXT_OLD = re.compile(rb"\*\*\* (\d+)(?:,\d+)? \*\*\*\*$")
+CONTEXT_NEW = re.compile(rb"--- (\d+)(?:,(\d+))? ----$")
 
-    for line in patch.read_text().split("\n"):
-        if line.startswith("--- a/"):
-            name = None
-        elif line.startswith("+++ b/"):
-            name = line[len("+++ b/"):]
-            files[name] = []
-        elif name is not None and line.startswith("@@"):
-            start = int(re.match(r"@@ -(\d+)", line)[1])
-            files[name].append((start, [], []))
-        elif name is not None and files[name] and line[:1] in (" ", "-", "+"):
-            _, old, new = files[name][-1]
 
-            if line[0] != "+":
+def unified(lines, at):
+    """The hunks of a file's unified diff from lines[at] on, each the line
+    its old lines start at, those lines and the new ones, and where the
+    diff ends."""
+    hunks = []
+
+    while at < len(lines) and (header := UNIFIED.match(lines[at])):
+        start, olds, news = int(header[1]), int(header[2] or 1), int(header[3] or 1)
+        old, new = [], []
+        at += 1
+
+        while len(old) < olds or len(new) < news:
+            line = lines[at]
+            at += 1
+
+            # a context line that is empty has lost its space on some way here
+            if line[:1] in (b" ", b"-", b""):
                 old.append(line[1:])
 
-            if line[0] != "-":
+            if line[:1] in (b" ", b"+", b""):
                 new.append(line[1:])
 
-    for name, hunks in files.items():
+        hunks.append((start, old, new))
+
+    return hunks, at
+
+
+def context(lines, at):
+    """The same of a file's diff of context: a hunk's old lines and its
+    new ones each with what is around them, and those of the two with no
+    change of their own left out, which are the other's lines around."""
+    hunks = []
+
+    while at + 1 < len(lines) and lines[at].startswith(b"***************") and (header := CONTEXT_OLD.match(lines[at + 1])):
+        at += 2
+        parts = [[], []]
+
+        while not (ends := CONTEXT_NEW.match(lines[at])):
+            parts[0].append(lines[at])
+            at += 1
+
+        at += 1
+        count = int(ends[2] or ends[1]) - int(ends[1]) + 1 if int(ends[1]) else 0
+
+        if at < len(lines) and lines[at][:2] in (b"  ", b"+ ", b"! "):
+            parts[1] = lines[at:at + count]
+            at += count
+
+        around = [[line[2:] for line in part if line[:2] not in (b"- ", b"+ ", b"! ")] for part in parts]
+        old, new = ([line[2:] for line in part] if part else around[1 - i] for i, part in enumerate(parts))
+        hunks.append((int(header[1]), old, new))
+
+    return hunks, at
+
+
+def patched(tree, patch, strip=1):
+    """Applies a diff to a tree, a unified one or one of context, as patch
+    -p<strip> applies one that fits: a hunk's old lines are the file's at
+    the place the hunk names, or at the nearest to it past the hunk
+    before, the one after first of two as near, where the hunks before
+    were found counted in; with no such place it is an error. The file is
+    the one the diff's new name says, less strip directories of it. What
+    is no file's diff is the patch's explanation. No program does this,
+    so that a recipe patches the same wherever it runs, the system
+    itself, whose patch is not the host's, among them."""
+    lines = patch.read_bytes().split(b"\n")
+    at = 0
+
+    while at + 2 < len(lines):
+        if lines[at].startswith(b"--- ") and lines[at + 1].startswith(b"+++ ") and UNIFIED.match(lines[at + 2]):
+            hunks, end = unified(lines, at + 2)
+        elif lines[at].startswith(b"*** ") and lines[at + 1].startswith(b"--- ") and lines[at + 2].startswith(b"***************"):
+            hunks, end = context(lines, at + 2)
+        else:
+            at += 1
+            continue
+
+        name = lines[at + 1][4:].split(b"\t")[0].decode().split("/", strip)[-1]
         path = tree / name
-        lines = path.read_text().split("\n")
+        at = end
+        text = path.read_bytes().split(b"\n")
+        found = []
+        moved, floor = 0, 0
+
+        for start, old, new in hunks:
+            guess = (start - 1 if old else start) + moved
+            places = (guess + sign * far for far in range(len(text) + 1) for sign in (1, -1) if far or sign > 0)
+            first = next((place for place in places if place >= floor and text[place:place + len(old)] == old), None)
+
+            if first is None:
+                raise SystemExit(f"{patch.name}: {name}: the lines at {start} are not the patch's, nor are any near")
+
+            found.append((first, old, new))
+            moved, floor = moved + first - guess, first + len(old)
 
         # from the last hunk to the first, so that the lines before keep their numbers
-        for start, old, new in reversed(hunks):
-            if lines[start - 1:start - 1 + len(old)] != old:
-                raise SystemExit(f"{patch.name}: {name}: the lines at {start} are not the patch's")
+        for first, old, new in reversed(found):
+            text[first:first + len(old)] = new
 
-            lines[start - 1:start - 1 + len(old)] = new
-
-        path.write_text("\n".join(lines))
+        path.write_bytes(b"\n".join(text))

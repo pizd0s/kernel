@@ -82,7 +82,7 @@ def main():
     tree = next(work.glob("busybox-*"))
 
     for change in sorted((HERE / "patches").glob("*.patch")):
-        subprocess.run(["patch", "-p1", "--batch", "--forward", "-s", "-d", str(tree), "-i", str(change)], check=True)
+        wasm.patched(tree, change)
 
     objects_list = work / "objects.txt"
     os.environ.setdefault("CC", cc)

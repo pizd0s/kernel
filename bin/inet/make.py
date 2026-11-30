@@ -87,44 +87,6 @@ FILTERED = re.compile(r"__STDC__|__STDC_HOSTED__|__STDC_VERSION__|__APPLE__|__MA
                       r"__gnu__linux__|\blinux\b|_WIN32|_WIN64|__STDC_EMBED")
 
 
-def patched(tree, patch):
-    """Applies a unified diff to a tree: every hunk's old lines are the
-    file's at the place the hunk names, or it is an error. What comes
-    before the first file's header is the patch's explanation."""
-    name = None
-    files = {}
-
-    for line in patch.read_text().split("\n"):
-        if line.startswith("--- a/"):
-            name = None
-        elif line.startswith("+++ b/"):
-            name = line[len("+++ b/"):]
-            files[name] = []
-        elif name is not None and line.startswith("@@"):
-            start = int(re.match(r"@@ -(\d+)", line)[1])
-            files[name].append((start, [], []))
-        elif name is not None and files[name] and line[:1] in (" ", "-", "+"):
-            _, old, new = files[name][-1]
-
-            if line[0] != "+":
-                old.append(line[1:])
-
-            if line[0] != "-":
-                new.append(line[1:])
-
-    for name, hunks in files.items():
-        path = tree / name
-        lines = path.read_text().split("\n")
-
-        for start, old, new in reversed(hunks):
-            if lines[start - 1:start - 1 + len(old)] != old:
-                raise SystemExit(f"{patch.name}: {name}: the lines at {start} are not the patch's")
-
-            lines[start - 1:start - 1 + len(old)] = new
-
-        path.write_text("\n".join(lines))
-
-
 def unpack(tarball, work):
     """The tarball's lib and freebsd, without DPDK and the rest."""
     top = f"f-stack-{VERSION}/"
@@ -168,7 +130,7 @@ def main():
     with tempfile.TemporaryDirectory(dir=output.parent, prefix="inet-") as work:
         work = Path(work)
         tree = unpack(tarball, work)
-        patched(tree, HERE / "fstack-wasm32.patch")
+        wasm.patched(tree, HERE / "fstack-wasm32.patch")
         gen = work / "gen"
         generated(cc, tree, gen)
 

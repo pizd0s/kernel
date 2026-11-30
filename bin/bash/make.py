@@ -108,10 +108,10 @@ def main():
     tree = wasm.unpack(tarball, work / "src")
 
     for patch in patches:
-        subprocess.run(["patch", "-p0", "--batch", "--forward", "-s", "-d", str(tree), "-i", str(Path(patch).resolve())], check=True)
+        wasm.patched(tree, Path(patch), strip=0)
 
     for change in sorted((HERE / "patches").glob("*.patch")):
-        subprocess.run(["patch", "-p1", "--batch", "--forward", "-s", "-d", str(tree), "-i", str(change)], check=True)
+        wasm.patched(tree, change)
 
     with tarfile.open(tinfo_include) as archive:
         archive.extractall(work / "tinfo", filter="data")

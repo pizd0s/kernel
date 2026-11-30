@@ -1551,14 +1551,29 @@ def tree(*patterns):
             if "/__pycache__" not in path and os.path.isfile(path.replace("$(S)", ROOT, 1))]
 
 
-BOOT_SOURCES = tree("$(S)/boot/**/*", "$(S)/dev/*.py", "$(S)/lib/c/**/*", "$(S)/lib/ncurses/**/*", "$(S)/lib/edit/**/*",
-                    "$(S)/bin/dash/**/*", "$(S)/lib/z/**/*", "$(S)/lib/bz2/**/*", "$(S)/lib/lzma/**/*", "$(S)/lib/zstd/**/*",
-                    "$(S)/lib/sqlite3/**/*", "$(S)/bin/python/**/*")
+BOOT_SOURCES = tree("$(S)/boot/**/*", "$(S)/dev/*.py", "$(S)/lib/**/*", "$(S)/bin/**/*", "$(S)/tst/libc/make.py")
 boot_sources = command(
     name="boot_sources",
     inputs=["$(S)/dev/tree.py", *BOOT_SOURCES],
     outputs=["$(B)/tst/boot/src.tar"],
     cmd=["python3", "$(S)/dev/tree.py", "$(B)/tst/boot/src.tar", "$(S)", *BOOT_SOURCES],
+    descr="TR",
+    color="cyan",
+)
+
+# The releases boot's scripts make of, as the build's ext has them, in one
+# tar for test_boot to give the system on a disk: a system is given some
+# thirty disks and no more.
+BOOT_RELEASES = [ncurses_tarball, libedit_tarball, dash_tarball, zlib_tarball, bzip2_tarball, xz_tarball, zstd_tarball, sqlite_tarball,
+                 python_tarball, llvm_tarball, make_tarball, ninja_tarball, cmake_tarball, doomgeneric_tarball, doom_wad, busybox_tarball,
+                 bash_tarball, *bash_patches, pcre2_tarball, glib_tarball, slang_tarball, mc_tarball, e2fsprogs_tarball, freebsd_slice,
+                 llvm_libc_slice, arm_tarball, str_tarball]
+boot_releases = command(
+    name="boot_releases",
+    inputs=["$(S)/dev/tree.py"],
+    outputs=["$(B)/tst/boot/ext.tar"],
+    deps=BOOT_RELEASES,
+    cmd=["python3", "$(S)/dev/tree.py", "$(B)/tst/boot/ext.tar", "$(B)", *(node.outputs[0] for node in BOOT_RELEASES)],
     descr="TR",
     color="cyan",
 )
@@ -1628,8 +1643,7 @@ APPLICATION_TESTED = {
     "watchdir": [vm, rootfs, watch_dir],
     "unix_sockets": [vm, rootfs, unix_sockets],
     "vfs": [vm, rootfs],
-    "boot": [vm, rootfs, clang_image, boot_sources, ncurses_tarball, libedit_tarball, dash_tarball, zlib_tarball, bzip2_tarball,
-             xz_tarball, zstd_tarball, sqlite_tarball, python_tarball],
+    "boot": [vm, rootfs, clang_image, boot_sources, boot_releases, rootfs_module, libc_wasm],
     "busybox_abi": [busybox],
     "busybox": [vm, rootfs, tests_image],
     "cc": [vm, rootfs, clang_image, dash_tarball],
