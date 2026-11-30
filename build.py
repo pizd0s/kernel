@@ -53,6 +53,7 @@ FSTACK = "2.0"
 MAKE = "4.4.1"
 NINJA = "1.13.2"
 CMAKE = "3.31.6"
+GAWK = "5.4.0"
 ZLIB = "1.3.2"
 BZIP2 = "1.0.8"
 XZ = "5.8.4"
@@ -292,8 +293,9 @@ ncurses_tarball = fetch(
     f"$(B)/ext/ncurses-{NCURSES}.tar.gz",
 )
 
-# What builds a program inside the system: GNU make, ninja and CMake
-# (bin/make, bin/ninja, bin/cmake), the releases ix builds.
+# What builds a program inside the system: GNU make, ninja, CMake and
+# GNU awk (bin/make, bin/ninja, bin/cmake, bin/gawk), the releases ix
+# builds.
 make_tarball = fetch(
     "make_tarball",
     f"https://ftp.gnu.org/gnu/make/make-{MAKE}.tar.gz",
@@ -313,6 +315,13 @@ cmake_tarball = fetch(
     f"https://github.com/Kitware/CMake/archive/refs/tags/v{CMAKE}.tar.gz",
     "a325dc0566c1421c611dd7507dabd2706419081af8126273dc436d4b1066873c",
     f"$(B)/ext/cmake-{CMAKE}.tar.gz",
+)
+
+gawk_tarball = fetch(
+    "gawk_tarball",
+    f"https://ftp.gnu.org/gnu/gawk/gawk-{GAWK}.tar.xz",
+    "3dd430f0cd3b4428c6c3f6afc021b9cd3c1f8c93f7a688dc268ca428a90b4ac1",
+    f"$(B)/ext/gawk-{GAWK}.tar.xz",
 )
 
 # doom1.wad of the shareware 1.9, the last one id released
@@ -928,12 +937,16 @@ rootfs_module = command(
 )
 
 
+# The realms of the images, by an image's name.
+REALMS = {}
+
+
 def image(name, output, packages, arguments=(), deps=()):
     """The image of packages: their realm, the system, as ix links one
     (dev/pkg.py), and the root that names it, with the files of
     arguments, image.py's."""
     realm = f"$(B)/realm/{name}.tar.zst"
-    linked = command(
+    linked = REALMS[name] = command(
         name=name + "_realm",
         inputs=["$(S)/dev/pkg.py"],
         outputs=[realm],
@@ -1132,6 +1145,23 @@ cmake = package(
          "$(B)/bin/cmake/cmake.wasm", "$(B)/bin/cmake/ctest.wasm", "$(B)/bin/cmake/share.tar"],
         packing("$(B)/bin/cmake/cmake.wasm", "$(B)/bin/cmake/cmake"),
         packing("$(B)/bin/cmake/ctest.wasm", "$(B)/bin/cmake/ctest"),
+    ],
+    descr="CC",
+    color="cyan",
+)
+
+# GNU awk (bin/gawk): gawk.wasm packed, and awk a link to it: the awk of
+# a system that builds, where busybox's is the base system's.
+gawk = package(
+    "bin/gawk",
+    ["--file", "bin/gawk", "$(B)/bin/gawk/gawk", "--link", "bin/awk", "gawk"],
+    inputs=[*LIBC_HEADERS, "$(S)/bin/gawk/make.py", "$(S)/bin/gawk/gawk-config.h", "$(S)/dev/wasm.py", "$(S)/dev/exe.py"],
+    outputs=["$(B)/bin/gawk/gawk.wasm", "$(B)/bin/gawk/gawk"],
+    deps=[gawk_tarball, libc],
+    recipe=[
+        ["python3", "$(S)/bin/gawk/make.py", CLANG, WASM_LD, "$(S)/lib/c/include", libc.outputs[0], gawk_tarball.outputs[0],
+         "$(B)/bin/gawk/gawk.wasm"],
+        packing("$(B)/bin/gawk/gawk.wasm", "$(B)/bin/gawk/gawk"),
     ],
     descr="CC",
     color="cyan",
@@ -1503,7 +1533,9 @@ SYSTEM_TOOLS = {"vm": vm.outputs[0], "rootfs": rootfs.outputs[0], "image": tests
 # it, where clang finds them from its file; lib/c and lib/cxx are lib/c's
 # and lib/cxx's headers and libraries, which the realm has in its include
 # and lib; bin/pzd is pzd; bin/cc is cc and the other usual names of a
-# toolchain; bin/make, bin/ninja and bin/cmake are make, ninja and CMake.
+# toolchain; bin/make, bin/ninja and bin/cmake are make, ninja and CMake,
+# and bin/gawk GNU awk, awk here: its link is the realm's of the two awks,
+# the package being after busybox's.
 clang_pkg = package("bin/clang", ["--file", "bin/llvm", llvm_exe.outputs[0],
                                   *(arg for name in ("clang", "clang++", "wasm-ld") for arg in ("--link", "bin/" + name, "llvm")),
                                   "--tar", "lib/clang", clang.outputs[1], "lib/clang"], deps=[llvm_exe, clang])
@@ -1536,7 +1568,7 @@ cc_pkg = package(
     recipe=[["python3", "$(S)/bin/cc/make.py", "$(B)/bin/cc/cc.cfg", "$(B)/bin/cc/c++.cfg", "$(B)/bin/cc/c++-noexcept.cfg",
              "$(B)/bin/cc/empty.a"]],
 )
-clang_image = image("clang_image", "$(B)/tst/clang.img", [*SYSTEM, clang_pkg, libc_pkg, libcxx_pkg, pzd_pkg, cc_pkg, make, ninja, cmake])
+clang_image = image("clang_image", "$(B)/tst/clang.img", [*SYSTEM, clang_pkg, libc_pkg, libcxx_pkg, pzd_pkg, cc_pkg, make, ninja, cmake, gawk])
 
 # What boot's scripts make of in the system (boot/env.sh): the scripts,
 # the recipes they run and what those read of the tree, a tar test_boot
@@ -1565,9 +1597,9 @@ boot_sources = command(
 # tar for test_boot to give the system on a disk: a system is given some
 # thirty disks and no more.
 BOOT_RELEASES = [ncurses_tarball, libedit_tarball, dash_tarball, zlib_tarball, bzip2_tarball, xz_tarball, zstd_tarball, sqlite_tarball,
-                 python_tarball, llvm_tarball, make_tarball, ninja_tarball, cmake_tarball, doomgeneric_tarball, doom_wad, busybox_tarball,
-                 bash_tarball, *bash_patches, pcre2_tarball, glib_tarball, slang_tarball, mc_tarball, e2fsprogs_tarball, freebsd_slice,
-                 llvm_libc_slice, arm_tarball, str_tarball]
+                 python_tarball, llvm_tarball, make_tarball, ninja_tarball, cmake_tarball, gawk_tarball, doomgeneric_tarball, doom_wad,
+                 busybox_tarball, bash_tarball, *bash_patches, pcre2_tarball, glib_tarball, slang_tarball, mc_tarball, e2fsprogs_tarball,
+                 fstack_tarball, freebsd_slice, llvm_libc_slice, arm_tarball, str_tarball]
 boot_releases = command(
     name="boot_releases",
     inputs=["$(S)/dev/tree.py"],
@@ -1643,7 +1675,7 @@ APPLICATION_TESTED = {
     "watchdir": [vm, rootfs, watch_dir],
     "unix_sockets": [vm, rootfs, unix_sockets],
     "vfs": [vm, rootfs],
-    "boot": [vm, rootfs, clang_image, boot_sources, boot_releases, rootfs_module, libc_wasm],
+    "boot": [vm, rootfs, clang_image, boot_sources, boot_releases, rootfs_module, libc_wasm, REALMS["rootfs_image"]],
     "busybox_abi": [busybox],
     "busybox": [vm, rootfs, tests_image],
     "cc": [vm, rootfs, clang_image, dash_tarball],

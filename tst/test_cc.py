@@ -3,7 +3,10 @@
 cpp and ld (bin/cc), clang with what a program of the system is compiled
 and linked with, whose linker packs what it links, so that cc of a source
 and nothing else makes a program that runs; ar and the other names of
-LLVM's tools; make and ninja (bin/make, bin/ninja). A C and a C++ program
+LLVM's tools; make and ninja (bin/make, bin/ninja); and GNU awk for awk
+(bin/gawk), which prints by a width that is an argument, matches a brace
+that begins no interval and runs a command both ways, as scripts a build
+runs have it and busybox's awk does not. A C and a C++ program
 are built by cc and c++ alone, with a library of ar's and -lm, one of
 libc's other names; strip makes an executable smaller, and it still runs;
 a C++ program throws and catches, what the library throws too, its objects
@@ -146,6 +149,10 @@ tail -n 1 built
 ninja | cat
 touch twice.c
 ninja -j1 | cat
+echo "- awk"
+awk --version | head -n 1
+echo "CODE {" | awk '/^CODE[ ]*{$/ { printf "%*s|%-*d|\n", 6, $1, 4, NF }'
+awk 'BEGIN { command = "tr a-z A-Z"; print "both ways" |& command; close(command, "to"); command |& getline back; print back }'
 echo "- configure"
 mkdir /run/cc/dash && cd /run/cc/dash
 tar xzf /dev/blk/dash/data
@@ -183,6 +190,10 @@ make: 'main' is up to date.
 ninja: no work to do.
 [1/2] cc -O2 -MD -MF twice.o.d -c twice.c -o twice.o
 [2/2] cc -o main main.o twice.o
+- awk
+GNU Awk 5.4.0
+  CODE|2   |
+BOTH WAYS
 - configure
 src/dash 42
 """
@@ -197,7 +208,7 @@ def main():
         print(f"FAIL cc: exit {r.returncode}, said {r.stdout!r}, want {WANT!r}\n{r.stderr[-3000:]}")
         sys.exit(1)
 
-    print("cc: cc, c++, ld, ar, make and ninja built their programs, and dash's configure and make built a dash that ran")
+    print("cc: cc, c++, ld, ar, make and ninja built their programs, awk is GNU's, and dash's configure and make built a dash that ran")
 
 
 if __name__ == "__main__":

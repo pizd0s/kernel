@@ -2,29 +2,35 @@
 """boot in the system: the scripts of boot run in the image of the system
 and the toolchain, on the tree's sources, a tar on a disk, and on the
 releases' tarballs, another, which is the build's ext, where a script
-finds one. They make there, by the recipes build.py runs outside
-and by the system's own python3, clang, wasm-ld, ar, make, ninja and
-cmake, what the system and its toolchain are made of but LLVM, the
-network's server and the kernel: lib/c and lib/cxx, the libraries, the
-programs and their packages. What is made is the system's own, byte for
-byte: a library the realm's, a program's module the one of its
-executable in /bin, python's with its standard library, a package's
-every file and link its directory's of the store; and rootfs's module
-and libc.wasm, which no image has, the host's. libstr.o is made and not
+finds one. They make there, by the recipes build.py runs outside and by
+the system's own python3, clang, wasm-ld, ar, make, ninja, cmake and awk,
+what the system and its toolchain are made of but LLVM and the kernel:
+lib/c and lib/cxx, the libraries, the programs, their packages, and of
+those the system itself, its realm, its image and rootfs, the one
+executable it is. What is made is the system's own, byte for byte: a
+library the realm's, a program's module the one of its executable in
+/bin, python's with its standard library, a package's every file and
+link its directory's of the store; rootfs's module and libc.wasm, which
+no image has, the host's; and rootfs the very file this test boots,
+whose realm's name the host's realm tells. libstr.o is made and not
 compared: str's compiler makes one of two objects by the directory it
 runs in (lib/str/make.py). The dash and the python built run.
 
-    test_boot.py <vm> <rootfs> <clang.img> <src.tar> <ext.tar> <rootfs.wasm> <libc.wasm>
+    test_boot.py <vm> <rootfs> <clang.img> <src.tar> <ext.tar> <rootfs.wasm> <libc.wasm> <realm.tar.zst>
 """
 import subprocess
 import sys
 from pathlib import Path
 
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "dev"))
+
+import pkg  # noqa: E402
+
 STEPS = ["lib/c", "lib/c-lite", "aux/terminfo", "lib/ncurses", "lib/edit", "bin/dash",
          "lib/z", "lib/bz2", "lib/lzma", "lib/zstd", "lib/sqlite3", "bin/python",
          "lib/cxx", "bin/make", "bin/ninja", "bin/cmake", "bin/pzd", "bin/cc", "bin/aot",
-         "bin/tools", "bin/rootfs", "bin/doom", "bin/busybox", "bin/bash",
-         "lib/pcre2", "lib/glib", "lib/slang", "bin/mc", "bin/fuse2fs", "etc/base", "lib/libc", "lib/str"]
+         "bin/gawk", "bin/tools", "bin/rootfs", "bin/doom", "bin/busybox", "bin/bash",
+         "lib/pcre2", "lib/glib", "lib/slang", "bin/mc", "bin/fuse2fs", "bin/inet", "etc/base", "lib/libc", "lib/str", "rlm/system"]
 
 SCRIPT = r"""
 set -e
@@ -33,6 +39,7 @@ cd /run/src
 tar xf /dev/blk/src/data
 tar xf /dev/blk/ext/data -C /run/build
 {files}
+export REALM={realm}
 for step in {steps}; do
     sh /run/src/boot/$step.sh > /run/build/said 2>&1 || {{ echo "boot/$step.sh failed"; tail -n 40 /run/build/said; exit 1; }}
 done
@@ -52,12 +59,12 @@ FILES = [("lib/c/libc.a", REALM + "/lib/libc.a"), ("lib/cxx/libc++.a", REALM + "
          ("lib/cxx/exceptions/libc++.a", REALM + "/lib/exceptions/libc++.a"), ("bin/cc/cc.cfg", REALM + "/etc/cc/cc.cfg"),
          ("bin/cc/c++.cfg", REALM + "/etc/cc/c++.cfg"), ("bin/cc/c++-noexcept.cfg", REALM + "/etc/cc/c++-noexcept.cfg"),
          ("bin/cc/empty.a", REALM + "/lib/libm.a"), ("bin/rootfs/rootfs.wasm", "/run/host/rootfs.wasm"),
-         ("lib/libc/libc.wasm", "/run/host/libc.wasm")]
+         ("lib/libc/libc.wasm", "/run/host/libc.wasm"), ("bin/rootfs/rootfs", "/run/host/rootfs")]
 MODULES = [("bin/dash/dash.wasm", "dash"), ("bin/python/python.wasm", "python3"), ("bin/make/make.wasm", "make"),
            ("bin/ninja/ninja.wasm", "ninja"), ("bin/cmake/cmake.wasm", "cmake"), ("bin/cmake/ctest.wasm", "ctest"),
            ("bin/pzd/pzd.wasm", "pzd"), ("bin/aot/aot.wasm", "aot"), ("bin/tools/tools.wasm", "tools"), ("bin/doom/doom.wasm", "doom"),
            ("bin/busybox/busybox.wasm", "busybox"), ("bin/bash/bash.wasm", "bash"), ("bin/mc/mc.wasm", "mc"),
-           ("bin/fuse2fs/fuse2fs.wasm", "fuse2fs")]
+           ("bin/fuse2fs/fuse2fs.wasm", "fuse2fs"), ("bin/gawk/gawk.wasm", "gawk"), ("bin/inet/inet.wasm", "inet")]
 
 
 def read(path):
@@ -109,30 +116,31 @@ bin/python/python3 -c 'import sqlite3, sys, zlib; print(sys.argv[0], 6 * 7)'
 """
 
 SAME = ["lib/c/libc.a", "lib/cxx/libc++.a", "lib/cxx/exceptions/libc++.a", "bin/cc/cc.cfg", "bin/cc/c++.cfg", "bin/cc/c++-noexcept.cfg",
-        "bin/cc/empty.a", "bin/rootfs/rootfs.wasm", "lib/libc/libc.wasm",
+        "bin/cc/empty.a", "bin/rootfs/rootfs.wasm", "lib/libc/libc.wasm", "bin/rootfs/rootfs",
         "bin/dash/dash.wasm", "bin/python/python.wasm", "bin/make/make.wasm", "bin/ninja/ninja.wasm", "bin/cmake/cmake.wasm",
         "bin/cmake/ctest.wasm", "bin/pzd/pzd.wasm", "bin/aot/aot.wasm", "bin/tools/tools.wasm", "bin/doom/doom.wasm",
-        "bin/busybox/busybox.wasm", "bin/bash/bash.wasm", "bin/mc/mc.wasm", "bin/fuse2fs/fuse2fs.wasm",
+        "bin/busybox/busybox.wasm", "bin/bash/bash.wasm", "bin/mc/mc.wasm", "bin/fuse2fs/fuse2fs.wasm", "bin/gawk/gawk.wasm",
+        "bin/inet/inet.wasm",
         *(f"pkg/{name}.tar.zst" for name in sorted(["aux-terminfo", "bin-aot", "bin-bash", "bin-busybox", "bin-cc", "bin-cmake", "bin-dash",
-                                                   "bin-doom", "bin-fuse2fs", "bin-make", "bin-mc", "bin-ninja", "bin-python", "bin-pzd",
-                                                   "bin-tools", "etc-base", "lib-c", "lib-cxx"]))]
+                                                   "bin-doom", "bin-fuse2fs", "bin-gawk", "bin-inet", "bin-make", "bin-mc", "bin-ninja",
+                                                   "bin-python", "bin-pzd", "bin-tools", "etc-base", "lib-c", "lib-cxx"]))]
 WANT = "".join(f"{name} the same\n" for name in SAME) + "lib/str/libstr.o made\nbin/dash/dash 42\n-c 42\n"
 
 
 def main():
-    if len(sys.argv) != 8:
+    if len(sys.argv) != 9:
         raise SystemExit(__doc__)
 
-    vm, rootfs, image, sources, releases, *files = sys.argv[1:]
+    vm, rootfs, image, sources, releases, *files, realm = sys.argv[1:]
     disks = ["--disk", f"image={image}", "--disk", f"src={sources}", "--disk", f"ext={releases}"]
     copies = []
 
-    # the host's, to compare with
-    for number, path in enumerate(files):
+    # the host's, to compare with: rootfs's module, libc.wasm and the system this test boots another's image by
+    for number, path in enumerate([*files, rootfs]):
         disks += ["--disk", f"host{number}={path}"]
         copies.append(f"cat /dev/blk/host{number}/data > /run/host/{Path(path).name}")
 
-    script = SCRIPT.format(files="\n".join(copies), steps=" ".join(STEPS))
+    script = SCRIPT.format(files="\n".join(copies), steps=" ".join(STEPS), realm=pkg.root(realm))
     r = subprocess.run([vm, "run", *disks, "--", rootfs, "-c", script], capture_output=True, text=True, timeout=3600)
 
     if r.returncode != 0 or r.stdout != WANT:
@@ -141,7 +149,8 @@ def main():
         print(f"FAIL boot: exit {r.returncode}, said besides what it should: {other}\n{r.stderr[-3000:]}")
         sys.exit(1)
 
-    print(f"boot: {len(SAME)} libraries, programs and packages, built in the system by their recipes, are the system's own, byte for byte")
+    print(f"boot: {len(SAME)} libraries, programs and packages, built in the system by their recipes, the system's executable among them, "
+          "are the system's own, byte for byte")
 
 
 if __name__ == "__main__":

@@ -4,7 +4,9 @@
 # built goes, as build.py's $(S) and $(B) are, with the releases'
 # tarballs, which the system does not fetch, in B's ext. TMPDIR is a
 # directory of the script's own, made anew, where its recipe unpacks and
-# compiles, as ix gives each build its own and no /tmp. A recipe is told
+# compiles, as ix gives each build its own and no /tmp, and gone with
+# the script: B is in memory, which the work the recipes leave, all of
+# them together, fills. A recipe is told
 # its tools: the system's clang, wasm-ld and ar, and for a program the
 # build makes and runs as it goes cc, whose programs run here.
 set -eu
@@ -18,6 +20,7 @@ export PYTHONDONTWRITEBYTECODE=1
 
 rm -rf "$TMPDIR"
 mkdir -p "$TMPDIR"
+trap 'rm -rf "$TMPDIR"' EXIT
 
 CC=clang
 LD=wasm-ld
