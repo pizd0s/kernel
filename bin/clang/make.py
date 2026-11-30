@@ -25,6 +25,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent
 sys.path.insert(0, str(ROOT.parent.parent / "dev"))
 
+import cross  # noqa: E402
 import wasm  # noqa: E402
 
 # libc/ is LLVM libc, whose shared headers LLVM includes; lld takes Mach-O's
@@ -79,9 +80,6 @@ set(CMAKE_STATIC_LIBRARY_PREFIX "lib")
 set(CMAKE_STATIC_LIBRARY_SUFFIX ".a")
 """
 
-# The libraries a program names besides libc.
-EMPTY = ["libm.a", "libpthread.a", "librt.a", "libdl.a"]
-
 
 def extract(tarball, work):
     with tarfile.open(tarball) as archive:
@@ -133,30 +131,8 @@ def toolchain(work, cc, cxx, ar, ranlib, libc_include, libc, cxx_include, libcxx
     cflags = " ".join(flags + ["-isystem", libc_include])
     cxxflags = " ".join(flags + ["-nostdinc++", "-isystem", cxx_include, "-isystem", libc_include])
     ldflags = " ".join(LINK + ["-L" + str(work / "lib")])
-    (work / "cmake/Platform").mkdir(parents=True)
-    (work / "cmake/Platform/Pizdos.cmake").write_text(PLATFORM)
-    path = work / "toolchain.cmake"
-    path.write_text(f"""\
-list(APPEND CMAKE_MODULE_PATH "{work / "cmake"}")
-set(CMAKE_SYSTEM_NAME Pizdos)
-set(CMAKE_SYSTEM_PROCESSOR wasm32)
-set(CMAKE_C_COMPILER "{cc}")
-set(CMAKE_CXX_COMPILER "{cxx}")
-set(CMAKE_AR "{ar}")
-set(CMAKE_RANLIB "{ranlib}")
-set(CMAKE_C_COMPILER_TARGET wasm32-unknown-unknown)
-set(CMAKE_CXX_COMPILER_TARGET wasm32-unknown-unknown)
-set(CMAKE_C_FLAGS_INIT "{cflags}")
-set(CMAKE_CXX_FLAGS_INIT "{cxxflags}")
-set(CMAKE_EXE_LINKER_FLAGS_INIT "{ldflags}")
-set(CMAKE_C_STANDARD_LIBRARIES "{libc}")
-set(CMAKE_CXX_STANDARD_LIBRARIES "{libcxx} {libc}")
-set(CMAKE_FIND_ROOT_PATH_MODE_PROGRAM NEVER)
-set(CMAKE_FIND_ROOT_PATH_MODE_LIBRARY ONLY)
-set(CMAKE_FIND_ROOT_PATH_MODE_INCLUDE ONLY)
-""")
 
-    return path
+    return cross.toolchain(work, "Pizdos", PLATFORM, cc, cxx, ar, ranlib, cflags, cxxflags, ldflags, libc, f"{libcxx} {libc}")
 
 
 def quiet(command, env):
@@ -187,9 +163,7 @@ def main():
     with tarfile.open(cxx_include_tar) as archive:
         archive.extractall(work / "cxx", filter="data")
 
-    for name in EMPTY:
-        subprocess.run([ar, "rcs", str(work / "lib" / name)], check=True)
-
+    cross.empty(ar, work / "lib")
     chain = toolchain(work, cc, cxx, ar, ranlib, str(Path(libc_include).resolve()), str(Path(libc).resolve()),
                       str(work / "cxx/include/c++/v1"), str(Path(libcxx).resolve()))
     # the configuration is all here, none from the environment's flags

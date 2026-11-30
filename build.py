@@ -52,6 +52,7 @@ NCURSES = "6.6"
 FSTACK = "2.0"
 MAKE = "4.4.1"
 NINJA = "1.13.2"
+CMAKE = "3.31.6"
 ZLIB = "1.3.2"
 BZIP2 = "1.0.8"
 XZ = "5.8.4"
@@ -291,8 +292,8 @@ ncurses_tarball = fetch(
     f"$(B)/ext/ncurses-{NCURSES}.tar.gz",
 )
 
-# What builds a program inside the system: GNU make and ninja (bin/make,
-# bin/ninja), the releases ix builds.
+# What builds a program inside the system: GNU make, ninja and CMake
+# (bin/make, bin/ninja, bin/cmake), the releases ix builds.
 make_tarball = fetch(
     "make_tarball",
     f"https://ftp.gnu.org/gnu/make/make-{MAKE}.tar.gz",
@@ -305,6 +306,13 @@ ninja_tarball = fetch(
     f"https://github.com/ninja-build/ninja/archive/refs/tags/v{NINJA}.tar.gz",
     "974d6b2f4eeefa25625d34da3cb36bdcebe7fbce40f4c16ac0835fd1c0cbae17",
     f"$(B)/ext/ninja-{NINJA}.tar.gz",
+)
+
+cmake_tarball = fetch(
+    "cmake_tarball",
+    f"https://github.com/Kitware/CMake/archive/refs/tags/v{CMAKE}.tar.gz",
+    "a325dc0566c1421c611dd7507dabd2706419081af8126273dc436d4b1066873c",
+    f"$(B)/ext/cmake-{CMAKE}.tar.gz",
 )
 
 # doom1.wad of the shareware 1.9, the last one id released
@@ -1104,6 +1112,31 @@ ninja = package(
     color="cyan",
 )
 
+# CMake (bin/cmake), on lib/cxx's library of exceptions: cmake and ctest,
+# their modules packed, and the modules and templates they find beside
+# their programs, share/cmake-<version>. The host gives cmake and ninja, as
+# for LLVM.
+cmake = package(
+    "bin/cmake",
+    ["--file", "bin/cmake", "$(B)/bin/cmake/cmake", "--file", "bin/ctest", "$(B)/bin/cmake/ctest",
+     "--tar", "share", "$(B)/bin/cmake/share.tar", "share"],
+    inputs=[*LIBC_HEADERS, "$(S)/bin/cmake/make.py", "$(S)/bin/cmake/pizdos.cmake", "$(S)/dev/cross.py", "$(S)/dev/wasm.py",
+            "$(S)/dev/exe.py"],
+    outputs=["$(B)/bin/cmake/cmake.wasm", "$(B)/bin/cmake/ctest.wasm", "$(B)/bin/cmake/share.tar", "$(B)/bin/cmake/cmake",
+             "$(B)/bin/cmake/ctest"],
+    deps=[cmake_tarball, libc, libcxx],
+    recipe=[
+        ["python3", "$(S)/bin/cmake/make.py", CLANG, CLANGXX, LLVM_AR, LLVM_RANLIB,
+         shutil.which("cmake") or "cmake", shutil.which("ninja") or "ninja", cmake_tarball.outputs[0],
+         "$(S)/lib/c/include", libc.outputs[0], libcxx.outputs[1], libcxx.outputs[2],
+         "$(B)/bin/cmake/cmake.wasm", "$(B)/bin/cmake/ctest.wasm", "$(B)/bin/cmake/share.tar"],
+        packing("$(B)/bin/cmake/cmake.wasm", "$(B)/bin/cmake/cmake"),
+        packing("$(B)/bin/cmake/ctest.wasm", "$(B)/bin/cmake/ctest"),
+    ],
+    descr="CC",
+    color="cyan",
+)
+
 # /bin/aot: the compiler as a program of the system, aot.wasm packed.
 aot_exe = executable("aot_exe", aot, "$(B)/bin/aot/exe/aot")
 aot_pkg = package("bin/aot", ["--file", "bin/aot", aot_exe.outputs[0]], deps=[aot_exe])
@@ -1122,7 +1155,7 @@ CLANG_TBLGEN = shutil.which("clang-tblgen") or ""
 
 clang = command(
     name="clang",
-    inputs=[*LIBC_HEADERS, "$(S)/bin/clang/make.py", "$(S)/dev/wasm.py"],
+    inputs=[*LIBC_HEADERS, "$(S)/bin/clang/make.py", "$(S)/dev/cross.py", "$(S)/dev/wasm.py"],
     outputs=["$(B)/bin/clang/llvm.wasm", "$(B)/bin/clang/resource.tar"],
     deps=[llvm_tarball, libc, libcxx],
     cmd=[
@@ -1463,14 +1496,14 @@ tests_image = image(
 )
 SYSTEM_TOOLS = {"vm": vm.outputs[0], "rootfs": rootfs.outputs[0], "image": tests_image.outputs[0]}
 
-# The image of the system and its toolchain, which test_clang and test_cc
-# boot: the system's packages, clang's and those of what builds a program
-# inside. bin/clang is LLVM's multicall executable, bin/llvm, with clang,
+# The image of the system and its toolchain, which test_clang, test_cc and
+# test_cmake boot: the system's packages, clang's and those of what builds
+# a program inside. bin/clang is LLVM's multicall executable, bin/llvm, with clang,
 # clang++ and wasm-ld links, and its resource headers in lib/clang beside
 # it, where clang finds them from its file; lib/c and lib/cxx are lib/c's
 # and lib/cxx's headers and libraries, which the realm has in its include
 # and lib; bin/pzd is pzd; bin/cc is cc and the other usual names of a
-# toolchain; bin/make and bin/ninja are make and ninja.
+# toolchain; bin/make, bin/ninja and bin/cmake are make, ninja and CMake.
 clang_pkg = package("bin/clang", ["--file", "bin/llvm", llvm_exe.outputs[0],
                                   *(arg for name in ("clang", "clang++", "wasm-ld") for arg in ("--link", "bin/" + name, "llvm")),
                                   "--tar", "lib/clang", clang.outputs[1], "lib/clang"], deps=[llvm_exe, clang])
@@ -1503,7 +1536,7 @@ cc_pkg = package(
     recipe=[["python3", "$(S)/bin/cc/make.py", "$(B)/bin/cc/cc.cfg", "$(B)/bin/cc/c++.cfg", "$(B)/bin/cc/c++-noexcept.cfg",
              "$(B)/bin/cc/empty.a"]],
 )
-clang_image = image("clang_image", "$(B)/tst/clang.img", [*SYSTEM, clang_pkg, libc_pkg, libcxx_pkg, pzd_pkg, cc_pkg, make, ninja])
+clang_image = image("clang_image", "$(B)/tst/clang.img", [*SYSTEM, clang_pkg, libc_pkg, libcxx_pkg, pzd_pkg, cc_pkg, make, ninja, cmake])
 
 # What boot's scripts make of in the system (boot/env.sh): the scripts,
 # the recipes they run and what those read of the tree, a tar test_boot
@@ -1601,6 +1634,7 @@ APPLICATION_TESTED = {
     "busybox": [vm, rootfs, tests_image],
     "cc": [vm, rootfs, clang_image, dash_tarball],
     "clang": [vm, rootfs, clang_image],
+    "cmake": [vm, rootfs, clang_image],
     "doom": [vm, rootfs, tests_image],
     "mc": [vm, rootfs, tests_image],
     "python": [vm, rootfs, tests_image],
