@@ -5,8 +5,10 @@
  * are destroyed on the way, and no other; it is thrown again, replaced,
  * kept and thrown later; the library's own are caught as any; a
  * constructor that throws leaves nothing made; a function that sets a
- * jump is gone through as any other; a function that says it throws
- * nothing and does ends the program by its terminate handler.
+ * jump is gone through as any other, and so is one of the C library that
+ * calls the program's, qsort and bsearch their comparator; a function
+ * that says it throws nothing and does ends the program by its terminate
+ * handler.
  * With an argument, uncaught, the program throws what nothing catches.
  */
 
@@ -283,6 +285,50 @@ static void jumped() {
     }
 }
 
+// compare orders two numbers, and throws at 13.
+static int compare(const void* a, const void* b) {
+    Guard guard(300);
+    int x = *static_cast<const int*>(a);
+    int y = *static_cast<const int*>(b);
+
+    if (x == 13 || y == 13) {
+        throw Error(13, "compared " + std::to_string(x + y - 13));
+    }
+
+    return (x > y) - (x < y);
+}
+
+// The C library's functions that call the program's: what the program's
+// throws leaves them, and reaches the handler around their call.
+static void callbacks() {
+    int numbers[] = {13, 5};
+    int sorted[] = {1, 2, 4, 5, 8, 21};
+    int plain[] = {3, 1, 2};
+    int key = 13;
+
+    try {
+        Guard guard(301);
+
+        std::qsort(numbers, 2, sizeof numbers[0], compare);
+        std::printf("qsort: no exception\n");
+    } catch (const Error& e) {
+        std::printf("qsort %s alive %d\n", e.what(), alive);
+    }
+
+    try {
+        Guard guard(302);
+
+        std::printf("bsearch: found %p\n", std::bsearch(&key, sorted, 6, sizeof sorted[0], compare));
+    } catch (const Error& e) {
+        std::printf("bsearch %d alive %d\n", e.code_, alive);
+    }
+
+    std::qsort(plain, 3, sizeof plain[0], compare);
+    key = 8;
+    std::printf("sorted %d %d %d found %d\n", plain[0], plain[1], plain[2],
+                *static_cast<int*>(std::bsearch(&key, sorted, 6, sizeof sorted[0], compare)));
+}
+
 static void lie() noexcept {
     throw 1;
 }
@@ -304,6 +350,7 @@ int main(int argc, char** argv) {
     library();
     calls();
     jumped();
+    callbacks();
     std::set_terminate([] {
         std::printf("terminate alive %d\n", alive);
         std::fflush(stdout);

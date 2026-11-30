@@ -53,6 +53,9 @@ constructor half destroyed 1 alive 0
 function 9 alive 0
 loop 1203051 alive 0 uncaught 0
 jump 6 14 4 alive 0
+qsort compared 5 alive 0
+bsearch 13 alive 0
+sorted 1 2 3 found 8
 terminate alive 0
 Aborted
 status 134

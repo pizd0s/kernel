@@ -3230,8 +3230,7 @@ namespace {
         Int importedFuncs{};
         // tags are the types of the exceptions' tags, each of no value or
         // of one i32: a module of none raises no exception. quiet marks
-        // the functions whose call no exception leaves, the kernel's and
-        // those the code compiles at their calls.
+        // the functions whose call no exception leaves (moduleQuiet).
         Slice<u32> tags{};
         Slice<bool> quiet{};
     };
@@ -4221,6 +4220,14 @@ namespace {
     struct GoLoc {
         VReg reg{};
         i32 off{};
+    };
+
+    // QuietCall is a direct call of a function, among those of the same
+    // function: who calls, and the next of them, one more than its place
+    // among all, or 0 (moduleQuiet).
+    struct QuietCall {
+        u32 caller;
+        u32 next;
     };
 
     struct Func {
@@ -27844,8 +27851,10 @@ static void linkExpr(Reader* r, PageVec<u8>* out, Slice<u32> funcs) {
     }
 }
 
-// The immediates of an instruction that names no function.
-static void linkImmediates(Reader* r, u8 op) {
+// The immediates of an instruction that names no function. The walk of a
+// body's instructions is the link's and that of the calls no exception
+// leaves (quietNoisy), and this is part of the loop of each.
+static inline __attribute__((always_inline)) void linkImmediates(Reader* r, u8 op) {
     if (op <= 0x01 || op == 0x05 || op == 0x0b || op == 0x0f || op == 0x1a || op == 0x1b || op == 0xd1 || (op >= 0x45 && op <= 0xc4)) {
         return;
     }
@@ -27878,7 +27887,10 @@ static void linkImmediates(Reader* r, u8 op) {
         }
         for (u32 n = op == 0x1f ? readerU32(r) : 0; n > 0; --n) {
             const u8 kind = readerByte(r);
-            require(kind <= 3, "wasm: a catch clause of no kind");
+            if (kind > 3) {
+                // as the frontend says it, whichever reads the clause first
+                compilerError(fmtSprintf(String("malformed catch clause of kind %d"), kind));
+            }
             if (kind < 2) {
                 linkSkip(r, 5);
             }
@@ -28984,6 +28996,80 @@ static Slice<u8> linkModule(Linker* l, ObjPool* owner) {
     return Slice<u8>::of(module, 0, u32(module->count), u32(module->count));
 }
 
+// noisy tells of a function's body what an exception may come of: a
+// throw, a reference thrown again, or a call through a pointer, which is
+// of any function, one that throws among them. libc.wasm's qsort is such,
+// by the comparator it is given. With none of these the function's direct
+// calls go to calls, each among those of the function it calls (heads).
+static bool quietNoisy(Module* m, Int index, Slice<u32> heads, PageVec<QuietCall>* calls) {
+    Reader r{m->funcs[index].body, 0};
+    for (u32 n = readerU32(&r); n > 0; --n) {
+        linkSkip(&r, 5);
+        readerByte(&r);
+    }
+    while (!readerEof(&r)) {
+        const u8 op = readerByte(&r);
+        if (op == 0x10 || op == 0x12) {
+            const u32 callee = readerU32(&r);
+            if (convert<i64>(callee) >= length(m->funcs)) {
+                // The frontend's to refuse.
+                return true;
+            }
+            calls->pushBack(QuietCall{convert<u32>(index), heads[callee]});
+            heads[callee] = convert<u32>(calls->size());
+        } else if (op == 0x08 || op == 0x0a || op == 0x11 || op == 0x13) {
+            return true;
+        } else if (op == 0xd2) {
+            linkSkip(&r, 5);
+        } else {
+            linkImmediates(&r, op);
+        }
+    }
+    return false;
+}
+
+// quiet marks, of a module with tags, the functions whose call no
+// exception leaves (Module.quiet). The kernel's own are such: an import,
+// whose frames no exception crosses, and what the code compiles at its
+// calls. Of the others one is that is not noisy and calls, directly, only
+// such: a function of libc.wasm's that calls none of the program's, and
+// lib/c's over it, as a function of the program's own. The rest reach a
+// noisy one by direct calls, and are found from the noisy ones back,
+// through the callers of each.
+static __attribute__((noinline)) void moduleQuiet(Module* m, ObjCode* code) {
+    const Int n = length(m->funcs);
+    m->quiet = makeSlice<bool>(n);
+    ObjPool work;
+    PoolScope scope(work);
+    // heads[f] is the last call of f among calls, one more than its place,
+    // or 0; found are the functions known not to be quiet whose callers
+    // are yet to be told, each there once.
+    Slice<u32> heads = makeSlice<u32>(n);
+    Slice<u32> found = makeSlice<u32>(n);
+    PageVec<QuietCall> calls;
+    Int count = 0;
+    for (Int i = 0; i < n; ++i) {
+        m->quiet[i] = true;
+        if (i < m->importedFuncs || code->importIntrinsics[i] != intrinsicNone) {
+            continue;
+        }
+        if (quietNoisy(m, i, heads, &calls)) {
+            m->quiet[i] = false;
+            found[count++] = convert<u32>(i);
+        }
+    }
+    while (count > 0) {
+        const u32 callee = found[--count];
+        for (u32 at = heads[callee]; at != 0; at = calls[at - 1].next) {
+            const u32 caller = calls[at - 1].caller;
+            if (m->quiet[caller]) {
+                m->quiet[caller] = false;
+                found[count++] = caller;
+            }
+        }
+    }
+}
+
 // The program with what it takes of libc.wasm, of descriptor 3; nil where
 // it takes nothing. The link's own is gone with it.
 static Slice<u8> linkLibc(Slice<u8> program) {
@@ -29096,13 +29182,7 @@ static void compileWithOptions(CompileOptions options) {
     objCodeAddDescs(code);
     objCodeImportAdapters(code);
     if (length(module->tags) != 0) {
-        // No exception leaves a call of the kernel's functions: an import,
-        // a function that is one to who calls it, one the code compiles
-        // at its calls.
-        module->quiet = makeSlice<bool>(length(module->funcs));
-        for (Int i = 0; i < length(module->funcs); ++i) {
-            module->quiet[i] = i < module->importedFuncs || code->forwards[i] >= 0 || code->importIntrinsics[i] != intrinsicNone;
-        }
+        moduleQuiet(module, code);
     }
     const Int adapters = length(code->regions);
     const i64 stackPointer = moduleStackPointer(module);
