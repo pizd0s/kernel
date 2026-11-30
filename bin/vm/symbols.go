@@ -17,6 +17,7 @@ const (
 	symMemoryGrow    = "vm.memory_grow"
 	symInterruptCall = "vm.interrupt_call"
 	symStackGrow     = "vm.stack_grow"
+	symThrow         = "vm.throw"
 	symStr           = "str."
 )
 

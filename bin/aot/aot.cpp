@@ -3090,6 +3090,30 @@ namespace {
         i32 elseBlock{};
         bool dead{};
         bool outer{};
+        // handler is a try_table's (Frontend's handlers), 0 for none.
+        i32 handler{};
+    };
+
+    // Catch is a clause of a try_table: its kind, 0 to 3 as the module has
+    // them, the tag of one that names a tag, and its label, the frame of
+    // it counted from the function's.
+    struct Catch {
+        u8 kind{};
+        u32 tag{};
+        Int frame{};
+    };
+
+    // Handler is what a try_table does with an exception a call or a
+    // throw within it raises: its clauses; block, where every such
+    // exception goes, the block's one explicit parameter, and where the
+    // try_table's end puts the clauses' code (frontendHandle), -1 until
+    // the first of them is met; and outer, the handler of the try_table
+    // around this one, where an exception of no clause goes on, 0 for
+    // none. Handlers are counted from 1.
+    struct Handler {
+        Slice<Catch> catches{};
+        i32 block{};
+        i32 outer{};
     };
 
     struct FrameRegalloc324 {
@@ -3204,6 +3228,12 @@ namespace {
         Slice<Data> datas{};
         i64 dataCount{};
         Int importedFuncs{};
+        // tags are the types of the exceptions' tags, each of no value or
+        // of one i32: a module of none raises no exception. quiet marks
+        // the functions whose call no exception leaves, the kernel's and
+        // those the code compiles at their calls.
+        Slice<u32> tags{};
+        Slice<bool> quiet{};
     };
 
     struct MetaWriter {
@@ -3252,6 +3282,9 @@ namespace {
         // tablePads are the paddings before the tables, a position and a
         // length, of at least a byte for the same reason.
         Vec<Array<i32, 2>> tablePads;
+        // landings are the calls an exception may leave, each where it
+        // returns and the block the exception lands in.
+        Slice<JumpFixup> landings{};
     };
 }
 
@@ -3526,6 +3559,7 @@ namespace {
         Int jumpCalls{};
         Int trampolineCalls{};
         Int addresses{};
+        Int landings{};
     };
 
     // A jump of a function's code as it is emitted, long, to a block or to
@@ -3686,6 +3720,11 @@ namespace {
         // pos is the address of the instruction being decoded in the
         // module's line table: its offset in the code section's contents.
         u32 pos{};
+        // handlers are the function's try_tables', and handler the one of
+        // the innermost try_table around the instruction being decoded, 0
+        // outside of any.
+        Slice<Handler> handlers{};
+        i32 handler{};
     };
 
     struct Export {
@@ -4132,6 +4171,9 @@ namespace {
         NodeVec<Block> blocks;
         // Only Wasm loops make cycles; the frontend notes whether it saw one.
         bool hasLoops = false;
+        // The frontend notes a call an exception may leave as well
+        // (TermInvoke).
+        bool hasInvokes = false;
         // An analysis of the current graph, with up-to-date predecessors, or
         // null once a pass may have changed edges since it was made.
         CfgInfo* cfg = nullptr;
@@ -4253,6 +4295,14 @@ namespace {
         // sites are the tail profile's counters the functions made, in the
         // order of their slots.
         Slice<ProfileSite> sites{};
+        // What unwinds the functions for an exception (objCodeUnwind), of a
+        // module with tags: landings, the calls an exception may leave in
+        // the order of the code, each where it returns and where the
+        // exception lands, and frames, the functions in that order, each
+        // where its code starts and what its entry pushed (frameWord and
+        // the registers' bits, calleeSaved's in order).
+        Slice<TextAddress> landings{};
+        Slice<Array<u32, 2>> frames{};
     };
 
     // Table is the module's table of functions, the one it may have.
@@ -4535,6 +4585,15 @@ static constexpr Int descBytes = 16;
 // that hold them (objCodeAddDescs).
 static constexpr Int descChunk = 2048;
 
+// What unwinds the functions for an exception reads the module's table of
+// them (objCodeUnwind), constants of at most unwindChunk entries each, one
+// after another. frameWord is, in what a function's entry pushed, the
+// word before the registers: the token of one that calls a function
+// returning twice.
+static constexpr Int unwindChunk = 4096;
+
+static constexpr u32 frameWord = 32;
+
 static constexpr Int labelLocal = 0;
 
 static constexpr Int labelModule = 1;
@@ -4566,6 +4625,9 @@ static constexpr Int ctrlIf = 2;
 static constexpr Int ctrlElse = 3;
 
 static constexpr Int ctrlFunc = 4;
+
+// ctrlTry is a try_table: a block with handlers (Handler).
+static constexpr Int ctrlTry = 5;
 
 static constexpr Int gStackHi = 8;
 
@@ -4750,7 +4812,19 @@ static constexpr Op OpCopyForward = Op(93LL);
 // stack's next block (functionStackAllocs).
 static constexpr Op OpStackAlloc = Op(94LL);
 
-static constexpr Op opCount = Op(95LL);
+// Landing is the exception a call left its block with, the first
+// instruction of the block the exception lands in (TermInvoke). Throw
+// raises its argument, an exception, to the function's caller, and
+// returns when no function that runs catches it; a throw a try_table of
+// its own function catches is a jump to that one's handlers instead
+// (frontendRaise). An exception is a word, its tag's number and one in
+// the high half and its value in the low one: none is zero, a null
+// reference.
+static constexpr Op OpLanding = Op(95LL);
+
+static constexpr Op OpThrow = Op(96LL);
+
+static constexpr Op opCount = Op(97LL);
 
 static constexpr ValType TNone = ValType(0LL);
 
@@ -4771,6 +4845,14 @@ static constexpr TermKind TermSwitch = TermKind(3LL);
 static constexpr TermKind TermReturn = TermKind(4LL);
 
 static constexpr TermKind TermTrap = TermKind(5LL);
+
+// TermInvoke ends a block whose last instruction is a call an exception
+// may leave, one within a try_table. Its first edge is where the call
+// returns and its second where the exception lands: each a block of this
+// one predecessor that takes no argument, the second's first instruction
+// OpLanding. No pass sends either edge elsewhere, adds an instruction
+// after the call or copies the block.
+static constexpr TermKind TermInvoke = TermKind(6LL);
 
 static constexpr Int trapUnreachable = 1;
 
@@ -4799,6 +4881,10 @@ static constexpr Int trapNullRef = 11;
 // a range a bulk operation or a string function would read or write.
 static constexpr Int trapAsan = 12;
 
+// trapException is an exception no try_table of the functions that run
+// caught.
+static constexpr Int trapException = 13;
+
 static constexpr u8 asanLoad = 0;
 
 static constexpr u8 asanStore = 1;
@@ -4825,6 +4911,12 @@ static constexpr Int calleeGo = 3;
 static constexpr Int calleeStr = 4;
 
 static constexpr Int calleeTrampoline = 5;
+
+// calleeInvoke calls a function of the module as calleeFunc does, or, of
+// an indirect call, tells the same of it: a call an exception may leave,
+// the last instruction of its block, whose table is the block it returns
+// into, the block the exception lands in and its own (lowererEmitCall).
+static constexpr Int calleeInvoke = 6;
 
 // The kernel's functions of libc the code compiles itself at a direct
 // call of one, memcpy and the like: it does there what the kernel's
@@ -5242,6 +5334,8 @@ static constexpr ValType FuncRef = ValType(112LL);
 
 static constexpr ValType ExternRef = ValType(111LL);
 
+static constexpr ValType ExnRef = ValType(105LL);
+
 static constexpr Int externFunc = 0;
 
 static constexpr Int externTable = 1;
@@ -5249,6 +5343,8 @@ static constexpr Int externTable = 1;
 static constexpr Int externMemory = 2;
 
 static constexpr Int externGlobal = 3;
+
+static constexpr Int externTag = 4;
 
 static constexpr i32 maxPos = 1073741824;
 
@@ -5269,6 +5365,11 @@ static const String symTrapAt = String("vm.trap_at");
 static const String symAsanRange = String("vm.asan_range");
 
 static const String symMemoryGrow = String("vm.memory_grow");
+
+// throw is the loader's stub that unwinds the functions that run to the
+// nearest landing of an exception (stubs_amd64.s), by the module's table
+// of them (objCodeUnwind); it returns when there is none.
+static const String symThrow = String("vm.throw");
 
 static const String symInterruptCall = String("vm.interrupt_call");
 
@@ -5665,6 +5766,24 @@ static void frontendBody(Frontend* fe);
 
 static void frontendCall(Frontend* fe, Op op, FuncType* t, i64 aux, i32 aux2, Slice<i32> extra);
 
+static bool frontendCaught(Frontend* fe, i32 v, Int depth);
+
+static void frontendException(Frontend* fe, u8 op);
+
+static void frontendNullType(Frontend* fe);
+
+static Slice<Catch> frontendCatches(Frontend* fe);
+
+static void frontendHandle(Frontend* fe, i32 h);
+
+static i32 frontendHandlerBlock(Frontend* fe, i32 h);
+
+static void frontendInvoke(Frontend* fe);
+
+static void frontendRaise(Frontend* fe, i32 e);
+
+static u32 frontendTagIndex(Frontend* fe);
+
 static i32 frontendConstant(Frontend* fe, ValType t, i64 bits);
 
 static void frontendDeadAfter(Frontend* fe);
@@ -5892,6 +6011,10 @@ static void lowererSign(Lowerer* l, i32 v);
 static void lowererStrPair(Lowerer* l, i32 v, Span<const i32> args, String sym);
 
 static void lowererCallIndirect(Lowerer* l, i32 v, Int typeIndex, Span<const i32> args);
+
+static void lowererEmitCall(Lowerer* l, i32 v, MInst in, Slice<ValType> results, Slice<VReg> regs, Int stack);
+
+static void lowererException(Lowerer* l, i32 v);
 
 static void lowererCheckRange(Lowerer* l, VReg a, VReg n, Mem limit, i64 code);
 
@@ -8798,13 +8921,21 @@ static void moduleExportSection(Module* m, Reader* r) {
     u32 i = 0;
     for (; i < n; i++) {
         Export e = Export{readerName(r), readerByte(r), readerU32(r)};
-        if (e.kind > externGlobal) {
+        if (e.kind > externTag) {
             compilerError(fmtSprintf(String("malformed export kind %d"), e.kind));
         }
         if (seen[e.name]) {
             compilerError(fmtSprintf(String("duplicate export name \"%s\""), e.name));
         }
         setMap(seen, e.name, true);
+        if (e.kind == externTag) {
+            // A tag is the module's own business: who loads it asks for
+            // none (an imported tag).
+            if (convert<i64>(e.index) >= length(m->tags)) {
+                compilerError(fmtSprintf(String("unknown tag %d"), e.index));
+            }
+            continue;
+        }
         m->exports = appendValues(m->exports, e);
     }
 }
@@ -8837,6 +8968,11 @@ static void moduleImportSection(Module* m, Reader* r) {
             }
             case externGlobal: {
                 compilerError(String("unsupported: an imported global"));
+                break;
+            }
+            case externTag: {
+                // An exception is the process's own: no other raises it.
+                compilerError(String("unsupported: an imported tag"));
                 break;
             }
             default: {
@@ -12115,9 +12251,10 @@ static void frontendBinary(Frontend* fe, Op op, ValType t) {
     frontendPush(fe, frontendEmit(fe, op, t, 0, Span<const i32>({a, b})));
 }
 
-// blockType is the result of a block, a loop or an if: none or one value.
-// A block of a function type, of parameters or of more results, is not one
-// our programs have.
+// blockType is the results of a block, a loop, an if or a try_table:
+// none, one value, or those of a function type, as the block has that an
+// exception lands in with its value. A block of parameters is not one our
+// programs have.
 static Slice<ValType> frontendBlockType(Frontend* fe) {
     Reader* r = &fe->r;
     if (r->pos < length(r->data)) {
@@ -12133,7 +12270,8 @@ static Slice<ValType> frontendBlockType(Frontend* fe) {
             case 124:
             case 123:
             case 112:
-            case 111: {
+            case 111:
+            case 105: {
                 return sliceOf<ValType>({readerValType(r)});
             }
         }
@@ -12142,8 +12280,10 @@ static Slice<ValType> frontendBlockType(Frontend* fe) {
     if (index < 0 || convert<i64>(index) >= length(fe->m->types)) {
         compilerError(fmtSprintf(String("unknown type %d"), index));
     }
-    compilerError(fmtSprintf(String("unsupported: a block of function type %d"), index));
-    return {};
+    if (length(fe->m->types[index].params) != 0) {
+        compilerError(fmtSprintf(String("unsupported: a block of parameters, of type %d"), index));
+    }
+    return fe->m->types[index].results;
 }
 
 static void frontendBody(Frontend* fe) {
@@ -12213,6 +12353,14 @@ static void frontendBody(Frontend* fe) {
             }
             case 5: {
                 frontendElseOp(fe);
+                break;
+            }
+            case 8:
+            case 10:
+            case 31:
+            case 208:
+            case 209: {
+                frontendException(fe, op);
                 break;
             }
             case 11: {
@@ -12716,6 +12864,12 @@ static void frontendCall(Frontend* fe, Op op, FuncType* t, i64 aux, i32 aux2, Sl
     }
     i32 v = frontendEmit(fe, op, typ, aux, args);
     fe->f->values[v].aux2 = aux2;
+    // An exception leaves a call of a function of the module's within a
+    // try_table for that one's handlers; the kernel's functions raise
+    // none, nor do those the code compiles at their calls.
+    if (fe->handler != 0 && (op == OpCallIndirect || (aux >= fe->m->importedFuncs && !(aux < length(fe->m->quiet) && fe->m->quiet[aux])))) {
+        frontendInvoke(fe);
+    }
     if (length(t->results) == 1) {
         frontendPush(fe, v);
     } else {
@@ -12725,6 +12879,246 @@ static void frontendCall(Frontend* fe, Op op, FuncType* t, i64 aux, i32 aux2, Sl
             frontendPush(fe, frontendEmit(fe, OpExtract, rt, convert<i64>(i), Span<const i32>({v})));
         }
     }
+}
+
+// caught tells of a value that it is an exception, no null reference,
+// where that is plain: the parameter of a handler's block, which takes
+// what landed or was thrown, or a parameter of a block with every edge to
+// it there, as the block after the label of a clause is, that gets such a
+// value on each.
+static bool frontendCaught(Frontend* fe, i32 v, Int depth) {
+    const Value* val = &fe->f->values[v];
+    if (val->op != OpParam || depth > 4) {
+        return false;
+    }
+    const i32 b = val->block;
+    for (Int h = 0; h < length(fe->handlers); ++h) {
+        if (fe->handlers[h].block == b) {
+            return true;
+        }
+    }
+    const Int k = convert<Int>(val->aux);
+    if (!fe->sealed[b] || k >= fe->explicitValue[b] || length(fe->preds[b]) == 0) {
+        return false;
+    }
+    auto preds = fe->preds[b];
+    for (Int i = 0; i < length(preds); ++i) {
+        const Edge* e = &fe->f->blocks[preds[i].block].term.edges[preds[i].edge];
+        if (k >= length(e->args) || !frontendCaught(fe, frontendResolve(fe, e->args[k]), depth + 1)) {
+            return false;
+        }
+    }
+    return true;
+}
+
+// exception decodes an instruction of exceptions, apart from the rest
+// (frontendBody), whose code stays what it was without them: throw, an
+// exception of a tag with its value; throw_ref, an exception again, a
+// trap for none, which what a clause passed is not; try_table, a block
+// whose clauses are its handler's while the module has a tag to raise an
+// exception of; and the null reference to one and its test.
+static __attribute__((noinline)) void frontendException(Frontend* fe, u8 op) {
+    switch (op) {
+        case 8: {
+            const u32 tag = frontendTagIndex(fe);
+            i32 e = frontendConstant(fe, I64, convert<i64>(convert<u64>(tag + 1) << 32));
+            if (length(fe->m->types[fe->m->tags[tag]].params) != 0) {
+                const i32 value = frontendEmit(fe, OpExtendU, I64, 0, Span<const i32>({frontendPop(fe)}));
+                e = frontendEmit(fe, OpOr, I64, 0, Span<const i32>({value, e}));
+            }
+            frontendRaise(fe, e);
+            break;
+        }
+        case 10: {
+            const i32 e = frontendPop(fe);
+            if (!frontendCaught(fe, e, 0)) {
+                const i32 none = frontendEmit(fe, OpEqz, I32, 0, Span<const i32>({e}));
+                const i32 trap = frontendNewBlock(fe);
+                const i32 next = frontendNewBlock(fe);
+                Block* blk = &fe->f->blocks[fe->cur];
+                blk->term.kind = TermIf;
+                blk->term.value = none;
+                blk->term.pos = fe->pos;
+                frontendAddEdge(fe, fe->cur, trap, {});
+                frontendAddEdge(fe, fe->cur, next, {});
+                frontendSeal(fe, trap);
+                frontendSeal(fe, next);
+                fe->f->blocks[trap].term = Term{TermTrap, {}, {}, {}, trapNullRef, fe->pos};
+                fe->cur = next;
+            }
+            frontendRaise(fe, e);
+            break;
+        }
+        case 31: {
+            Slice<ValType> results = frontendBlockType(fe);
+            Slice<Catch> catches = frontendCatches(fe);
+            Control c = Control{ctrlBlock, results, length(fe->stack), {}, -1, {}, {}};
+            c.target = frontendNewBlock(fe);
+            for (Int i = 0; i < length(results); ++i) {
+                frontendAddExplicit(fe, c.target, results[i]);
+            }
+            if (length(fe->m->tags) != 0) {
+                fe->handlers = appendValues(fe->handlers, Handler{catches, -1, fe->handler});
+                c.kind = ctrlTry;
+                c.handler = convert<i32>(length(fe->handlers));
+                fe->handler = c.handler;
+            }
+            fe->ctrls = appendValues(fe->ctrls, c);
+            break;
+        }
+        case 208: {
+            frontendNullType(fe);
+            frontendPush(fe, frontendConstant(fe, I64, 0));
+            break;
+        }
+        case 209: {
+            frontendUnary(fe, OpEqz, I32);
+            break;
+        }
+    }
+}
+
+// nullType reads the type of a null reference: one to an exception, or
+// to none, is ours.
+static __attribute__((noinline)) void frontendNullType(Frontend* fe) {
+    const u8 heap = readerByte(&fe->r);
+    if (heap != 105 && heap != 116) {
+        compilerError(fmtSprintf(String("unsupported: a null reference of type 0x%02x"), heap));
+    }
+}
+
+// catches reads the clauses of a try_table: their labels count from the
+// frame around it.
+static Slice<Catch> frontendCatches(Frontend* fe) {
+    Reader* r = &fe->r;
+    Slice<Catch> out = {};
+    for (u32 n = readerU32(r); n > 0; --n) {
+        Catch c = {};
+        c.kind = readerByte(r);
+        if (c.kind > 3) {
+            compilerError(fmtSprintf(String("malformed catch clause of kind %d"), c.kind));
+        }
+        if (c.kind < 2) {
+            c.tag = frontendTagIndex(fe);
+        }
+        const u32 depth = readerU32(r);
+        if (convert<i64>(depth) >= length(fe->ctrls)) {
+            compilerError(fmtSprintf(String("unknown label %d"), depth));
+        }
+        c.frame = length(fe->ctrls) - 1 - convert<i64>(depth);
+        out = appendValues(out, c);
+    }
+    return out;
+}
+
+// handlerBlock is the block of handler h, made when the first exception
+// goes there: its explicit parameter is the exception.
+static i32 frontendHandlerBlock(Frontend* fe, i32 h) {
+    if (fe->handlers[h - 1].block < 0) {
+        const i32 b = frontendNewBlock(fe);
+        frontendAddExplicit(fe, b, I64);
+        fe->handlers[h - 1].block = b;
+    }
+    return fe->handlers[h - 1].block;
+}
+
+// handle writes the code of handler h in its block, at the end of its
+// try_table, when every exception that goes there has: the clauses in
+// their order, each a branch to its label when the exception has its tag,
+// or whatever tag for a clause that names none, with what the clause
+// passes, the exception's value, the exception, or both. An exception of
+// no clause's goes on to the handler around, and with none to the
+// function's caller. A module of one tag has no other to tell it from.
+static __attribute__((noinline)) void frontendHandle(Frontend* fe, i32 h) {
+    const Handler handler = fe->handlers[h - 1];
+    if (handler.block < 0) {
+        return;
+    }
+    const i32 cur = fe->cur;
+    frontendSeal(fe, handler.block);
+    fe->cur = handler.block;
+    const i32 e = fe->f->blocks[handler.block].params[0];
+    bool taken = false;
+    for (Int i = 0; i < length(handler.catches) && !taken; ++i) {
+        const Catch c = handler.catches[i];
+        Control* frame = &fe->ctrls[c.frame];
+        Slice<i32> args = {};
+        if (c.kind < 2 && length(fe->m->types[fe->m->tags[c.tag]].params) != 0) {
+            args = appendValues(args, frontendEmit(fe, OpWrap, I32, 0, Span<const i32>({e})));
+        }
+        if (c.kind == 1 || c.kind == 3) {
+            args = appendValues(args, e);
+        }
+        if (length(args) != length(frontendLabelTypes(fe, frame))) {
+            compilerError(String("type mismatch: a catch clause's label"));
+        }
+        if (c.kind >= 2 || length(fe->m->tags) == 1) {
+            frontendJump(fe, frame->target, args);
+            taken = true;
+            break;
+        }
+        const i32 tag = frontendEmit(fe, OpShrU, I64, 0, Span<const i32>({e, frontendConstant(fe, I64, 32)}));
+        const i32 same = frontendEmit(fe, OpEq, I32, 0, Span<const i32>({tag, frontendConstant(fe, I64, convert<i64>(c.tag) + 1)}));
+        const i32 next = frontendNewBlock(fe);
+        Block* blk = &fe->f->blocks[fe->cur];
+        blk->term.kind = TermIf;
+        blk->term.value = same;
+        blk->term.pos = fe->pos;
+        frontendAddEdge(fe, fe->cur, frame->target, args);
+        frontendAddEdge(fe, fe->cur, next, {});
+        frontendSeal(fe, next);
+        fe->cur = next;
+    }
+    if (!taken && handler.outer != 0) {
+        frontendJump(fe, frontendHandlerBlock(fe, handler.outer), sliceOf<i32>({e}));
+    } else if (!taken) {
+        frontendEmit(fe, OpThrow, TNone, 0, Span<const i32>({e}));
+        fe->f->blocks[fe->cur].term = Term{TermTrap, {}, {}, {}, trapException, fe->pos};
+    }
+    fe->cur = cur;
+}
+
+// invoke ends the current block at its last instruction, a call within a
+// try_table (TermInvoke): the call returns into a block of its own, and
+// an exception that leaves it lands in another, which sends it to the
+// try_table's handlers.
+static __attribute__((noinline)) void frontendInvoke(Frontend* fe) {
+    const i32 from = fe->cur;
+    const i32 next = frontendNewBlock(fe);
+    const i32 landing = frontendNewBlock(fe);
+    fe->f->blocks[from].term.kind = TermInvoke;
+    fe->f->blocks[from].term.pos = fe->pos;
+    fe->f->hasInvokes = true;
+    frontendAddEdge(fe, from, next, {});
+    frontendAddEdge(fe, from, landing, {});
+    frontendSeal(fe, next);
+    frontendSeal(fe, landing);
+    fe->cur = landing;
+    const i32 e = frontendEmit(fe, OpLanding, I64, 0, Span<const i32>({}));
+    frontendJump(fe, frontendHandlerBlock(fe, fe->handler), sliceOf<i32>({e}));
+    fe->cur = next;
+}
+
+// raise leaves the current block with an exception: for the handlers of
+// the try_table around, a jump to their block, and with no try_table
+// around for the function's caller (OpThrow), whose return is a trap,
+// that of an exception nothing caught.
+static void frontendRaise(Frontend* fe, i32 e) {
+    if (fe->handler != 0) {
+        frontendJump(fe, frontendHandlerBlock(fe, fe->handler), sliceOf<i32>({e}));
+    } else {
+        frontendEmit(fe, OpThrow, TNone, 0, Span<const i32>({e}));
+        fe->f->blocks[fe->cur].term = Term{TermTrap, {}, {}, {}, trapException, fe->pos};
+    }
+    frontendMarkDead(fe);
+}
+
+static u32 frontendTagIndex(Frontend* fe) {
+    u32 index = readerU32(&fe->r);
+    if (convert<i64>(index) >= length(fe->m->tags)) {
+        compilerError(fmtSprintf(String("unknown tag %d"), index));
+    }
+    return index;
 }
 
 static i32 frontendConstant(Frontend* fe, ValType t, i64 bits) {
@@ -12798,6 +13192,10 @@ static void frontendEnd(Frontend* fe) {
     Control frame = *c;
     fe->ctrls = subslice(fe->ctrls, 0, length(fe->ctrls) - 1);
     fe->stack = subslice(fe->stack, 0, frame.height);
+    if (frame.kind == ctrlTry) {
+        fe->handler = fe->handlers[frame.handler - 1].outer;
+        frontendHandle(fe, frame.handler);
+    }
     if (frame.kind == ctrlLoop) {
         frontendSeal(fe, frame.target);
         if (live) {
@@ -13229,8 +13627,12 @@ static void frontendSkip(Frontend* fe, u8 op) {
     switch (op) {
         case 2:
         case 3:
-        case 4: {
+        case 4:
+        case 31: {
             frontendBlockType(fe);
+            if (op == 31) {
+                frontendCatches(fe);
+            }
             fe->ctrls = appendValues(fe->ctrls, Control{ctrlBlock, {}, length(fe->stack), {}, -1, {}, true});
             if (op == 4) {
                 fe->ctrls[length(fe->ctrls) - 1].kind = ctrlIf;
@@ -13245,6 +13647,7 @@ static void frontendSkip(Frontend* fe, u8 op) {
             frontendEnd(fe);
             break;
         }
+        case 8:
         case 12:
         case 13: {
             readerU32(r);
@@ -13256,6 +13659,13 @@ static void frontendSkip(Frontend* fe, u8 op) {
             for (; i <= n; i++) {
                 readerU32(r);
             }
+            break;
+        }
+        case 208: {
+            frontendNullType(fe);
+            break;
+        }
+        case 209: {
             break;
         }
         case 16:
@@ -13470,6 +13880,18 @@ static void funcEmitterBlock(FuncEmitter* e, MBlock* blk, Int at) {
                 break;
             }
         }
+    }
+}
+
+// landing notes, after a call an exception may leave, which ends its
+// block, where the exception lands: the second of the blocks the call
+// names. The call returns here, on its way to the first of them, from the
+// third, its own.
+static __attribute__((noinline)) void funcEmitterLanding(FuncEmitter* e, MInst* in) {
+    const auto table = mInstTable(in);
+    e->landings = appendValues(e->landings, JumpFixup{asmPos(e->a), table[1]});
+    if (!funcEmitterLands(e, e->positions[table[2]], table[0])) {
+        funcEmitterJumpTo(e, -1, table[0]);
     }
 }
 
@@ -13868,6 +14290,11 @@ static void funcEmitterInst(FuncEmitter* e, MInst* in) {
                     e->oc->trampolineCalls = appendValues(e->oc->trampolineCalls, CallFixup{asmCallRel(a), convert<i32>(in->imm)});
                     break;
                 }
+                case calleeInvoke: {
+                    objCodeCallFunc(e->oc, convert<i64>(in->imm));
+                    funcEmitterLanding(e, in);
+                    break;
+                }
                 default: {
                     objCodeCallFunc(e->oc, convert<i64>(in->imm));
                     break;
@@ -13877,6 +14304,9 @@ static void funcEmitterInst(FuncEmitter* e, MInst* in) {
         }
         case mCallInd: {
             asmCallReg(a, in->src);
+            if (in->aux == calleeInvoke) {
+                funcEmitterLanding(e, in);
+            }
             break;
         }
         case mRet: {
@@ -14953,8 +15383,40 @@ static void lowererCall(Lowerer* l, i32 v, Int index, Span<const i32> args) {
         in.aux = calleeJump;
         l->mf->returnsTwice = true;
     }
+    if (l->f->hasInvokes) {
+        lowererEmitCall(l, v, in, t->results, regs, stack);
+        return;
+    }
     lowererEmit(l, in);
     lowererTakeResults(l, v, t->results, regs, stack);
+}
+
+// emitCall emits a call and takes its results. A call an exception may
+// leave is its block's last instruction (TermInvoke), in the machine's
+// code too (calleeInvoke): the instruction names the block it returns into
+// and the one the exception lands in, and its results are taken where it
+// returns. So
+// what the block leaves in its registers and slots for the two is what
+// they hold while the call runs, the registers a function keeps or the
+// slots: an exception lands with those registers as the call would
+// return them (vm.throw), and with the others gone, as a return leaves
+// them.
+static __attribute__((noinline)) void lowererEmitCall(Lowerer* l, i32 v, MInst in, Slice<ValType> results, Slice<VReg> regs, Int stack) {
+    const Block* blk = &l->f->blocks[l->block];
+    if (blk->term.kind != TermInvoke || blk->instrs[length(blk->instrs) - 1] != v) {
+        lowererEmit(l, in);
+        lowererTakeResults(l, v, results, regs, stack);
+        return;
+    }
+    const i32 next = l->mblk[blk->term.edges[0].block];
+    const i32 landing = l->mblk[blk->term.edges[1].block];
+    in.aux = calleeInvoke;
+    mInstExtra(&in)->table.assign(Span<const i32>({next, landing, l->cur}));
+    lowererEmit(l, in);
+    const i32 cur = l->cur;
+    l->cur = next;
+    lowererTakeResults(l, v, results, regs, stack);
+    l->cur = cur;
 }
 
 // goCall calls the function sym names as Go calls a function: the
@@ -15097,6 +15559,10 @@ static void lowererCallIndirect(Lowerer* l, i32 v, Int typeIndex, Span<const i32
     mInstExtra(&in)->uses.assign(uses);
     mInstExtra(&in)->defs.assign(assigned(regs));
     l->mf->hasCalls = true;
+    if (l->f->hasInvokes) {
+        lowererEmitCall(l, v, in, t->results, regs, stack);
+        return;
+    }
     lowererEmit(l, in);
     lowererTakeResults(l, v, t->results, regs, stack);
 }
@@ -15695,7 +16161,7 @@ static i32 lowererEdgeBlock(Lowerer* l, i32 b, Int i) {
     // lower lowers each SSA terminator once, and the terminator visits
     // each edge index once. No edge block can have been created earlier.
     i32 s = convert<i32>(length(l->mf->blocks));
-    l->mf->blocks.pushBack(MBlock{{}, {}, {}, l->mf->blocks[l->cur].depth, -1, {}});
+    l->mf->blocks.pushBack(MBlock{{}, {}, {}, l->mf->blocks[l->cur].depth, -1, l->mf->blocks[l->cur].cold});
     i32 saved = l->cur;
     l->cur = s;
     lowererCountEntry(l, b, e->block);
@@ -15791,6 +16257,10 @@ static Slice<i32> lowererExtracts(Lowerer* l, i32 call) {
             continue;
         }
         auto range789 = subslice(blk->instrs.view(), i + 1, length(blk->instrs));
+        if (blk->term.kind == TermInvoke && i + 1 == length(instrs)) {
+            // The call ends its block: they begin the one it returns into.
+            range789 = f->blocks[blk->term.edges[0].block].instrs.view();
+        }
         for (Int index790 = 0, rangeEnd791 = length(range789); index790 < rangeEnd791; ++index790) {
             i32 w = range789[index790];
             if (f->values[w].op != OpExtract || functionArgs(f, w)[0] != call) {
@@ -16010,6 +16480,14 @@ static void lowererLinkBlocks(Lowerer* l) {
                     }
                     break;
                 }
+            }
+        }
+        // A call an exception may leave ends its block, and names the two
+        // it goes on in (lowererEmitCall).
+        if (l->f->hasInvokes && length(blk->insts) > 0) {
+            MInst* last = &blk->insts[length(blk->insts) - 1];
+            if ((last->op == mCall || last->op == mCallInd) && last->aux == calleeInvoke) {
+                blk->succs = appendUnique(appendUnique(blk->succs, mInstTable(last)[0]), mInstTable(last)[1]);
             }
         }
     }
@@ -16440,11 +16918,41 @@ static void lowererLowerValue(Lowerer* l, i32 v) {
         case OpExtract: {
             break;
         }
+        case OpLanding:
+        case OpThrow: {
+            lowererException(l, v);
+            break;
+        }
         default: {
             compilerError(fmtSprintf(String("unsupported operator %d in function %d"), val->op, f->index));
             break;
         }
     }
+}
+
+// exception lowers OpLanding and OpThrow. The exception lands where a
+// call's first result comes, in RAX (vm.throw), and is taken as the entry
+// takes an argument. The stub that throws takes it there too: when it
+// returns, nothing caught the exception, and the trap that follows is
+// that.
+static __attribute__((noinline)) void lowererException(Lowerer* l, i32 v) {
+    if (l->f->values[v].op == OpLanding) {
+        if (l->uses[v] > 0) {
+            MInst pm = inst(mParMove);
+            mInstExtra(&pm)->moves.pushBack(Move{lowererDef(l, v), RAX});
+            lowererEmit(l, pm);
+        }
+        return;
+    }
+    MInst pm = inst(mParMove);
+    mInstExtra(&pm)->moves.pushBack(Move{RAX, lowererUse(l, functionArgs(l->f, v)[0])});
+    lowererEmit(l, pm);
+    MInst in = inst(mCall);
+    in.aux = calleeTrampoline;
+    in.imm = convert<i64>(objCodeTrampoline(l->oc, symThrow, 0, false));
+    mInstExtra(&in)->uses.assign(Span<const VReg>({RAX}));
+    l->mf->hasCalls = true;
+    lowererEmit(l, in);
 }
 
 // markDeferred finds comparisons whose only use is the branch or a select of
@@ -18502,6 +19010,19 @@ static void lowererTakeResults(Lowerer* l, i32 v, Slice<ValType> results, Slice<
     }
 }
 
+// invoked checks a block that a call an exception may leave ends: the
+// call, lowered last, is its terminator and names where it goes on
+// (lowererEmitCall), and the two blocks are that call's own.
+static __attribute__((noinline)) void lowererInvoked(Lowerer* l, Term* t) {
+    MBlock* blk = &l->mf->blocks[l->cur];
+    require(length(blk->insts) > 0 && blk->insts[length(blk->insts) - 1].aux == calleeInvoke && length(mInstTable(&blk->insts[length(blk->insts) - 1])) == 3, "a call an exception may leave does not end its block");
+    for (Int k = 0; k < 2; ++k) {
+        const Block* to = &l->f->blocks[t->edges[k].block];
+        require(length(t->edges[k].args) == 0 && length(to->params) == 0 && length(to->preds) == 1, "a block a call leaves for is not its own");
+        require(k == 0 || (length(to->instrs) > 0 && l->f->values[to->instrs[0]].op == OpLanding), "an exception lands in a block of no landing");
+    }
+}
+
 static void lowererTerminator(Lowerer* l, i32 b) {
     Term* t = &l->f->blocks[b].term;
     switch (t->kind) {
@@ -18679,6 +19200,10 @@ static void lowererTerminator(Lowerer* l, i32 b) {
             lowererEmit(l, in);
             break;
         }
+        case TermInvoke: {
+            lowererInvoked(l, t);
+            break;
+        }
             // All live blocks are terminated by the frontend or by a CFG rewrite.
     }
 }
@@ -18761,6 +19286,26 @@ static VReg lowererUse(Lowerer* l, i32 v) {
 // those spans are therefore never copied into a fallback.
 // The fast copy retains i32 address arithmetic and drops covered checks;
 // entry into the tail itself therefore remains supported by the cold copy.
+// versioned keeps, of a function with calls an exception may leave, what
+// the pieces a block was cut in owe to it, those made from made on, the
+// last of them last: the pieces of a cold block are cold, and a call
+// that ended the block ends the last piece, its own block now.
+static __attribute__((noinline)) void lowererVersioned(Lowerer* l, i32 b, Int made, i32 last) {
+    MFunc* mf = l->mf;
+    if (mf->blocks[b].cold) {
+        for (Int k = made; k < length(mf->blocks); ++k) {
+            mf->blocks[k].cold = true;
+        }
+    }
+    MBlock* blk = &mf->blocks[last];
+    if (length(blk->insts) > 0) {
+        MInst* in = &blk->insts[length(blk->insts) - 1];
+        if ((in->op == mCall || in->op == mCallInd) && in->aux == calleeInvoke) {
+            mInstTable(in)[2] = last;
+        }
+    }
+}
+
 static void lowererVersionTailRanges(Lowerer* l) {
     Function* f = l->f;
     MFunc* mf = l->mf;
@@ -18838,6 +19383,7 @@ static void lowererVersionTailRanges(Lowerer* l) {
             Vec<MInst> originalInsts = move(mf->blocks[b].insts);
             original.insts = originalInsts.view();
             changed = true;
+            const Int made = length(mf->blocks);
             Slice<TailRangeRegion> regions = {};
             auto range934 = selected;
             for (Int index935 = 0, rangeEnd936 = length(range934); index935 < rangeEnd936; ++index935) {
@@ -18950,6 +19496,9 @@ static void lowererVersionTailRanges(Lowerer* l) {
                     mf->blocks[continuation].insts.assign(subslice(original.insts, start, length(original.insts)));
                     mf->blocks[continuation].succs = appendSlice(Slice<i32>{}, original.succs);
                 }
+            }
+            if (f->hasInvokes) {
+                lowererVersioned(l, convert<i32>(b), made, continuation);
             }
         }
     }
@@ -19469,6 +20018,12 @@ static void objCodeCompact(ObjCode* oc, FuncEmitter* e, i32 start, Slice<JumpSit
         oc->addresses[i].target = codeSiteMove(sites, codeSiteAt(sites, target), target);
         oc->addresses[i].base = codeSiteMove(sites, codeSiteAt(sites, base), base);
     }
+    restart();
+    for (Int i = marks.landings; i < length(oc->landings); ++i) {
+        const i32 target = oc->landings[i].target;
+        oc->landings[i].at = moved(oc->landings[i].at);
+        oc->landings[i].target = codeSiteMove(sites, codeSiteAt(sites, target), target);
+    }
     // The displacements again, in the order they were written: a jump
     // made short has its displacement in a byte.
     for (Int i = 0; i < length(a->patches); ++i) {
@@ -19491,7 +20046,7 @@ static void objCodeEmitFunction(ObjCode* oc, Int index, MFunc* mf, Allocator* al
     Asm* a = &oc->a;
     i32 start = objCodeBeginRegion(oc, objCodeFuncName(oc, index));
     oc->funcAt[index] = start;
-    const CodeMarks marks{length(a->fixups), length(a->sps), length(a->lines), length(oc->calls), length(oc->jumpCalls), length(oc->trampolineCalls), length(oc->addresses)};
+    const CodeMarks marks{length(a->fixups), length(a->sps), length(a->lines), length(oc->calls), length(oc->jumpCalls), length(oc->trampolineCalls), length(oc->addresses), length(oc->landings)};
     a->lastPos = 0;
     a->patches = Slice<CodePatch>{};
     a->logPatches = true;
@@ -19510,6 +20065,35 @@ static void objCodeEmitFunction(ObjCode* oc, Int index, MFunc* mf, Allocator* al
     }
     a->patches = Slice<CodePatch>{};
     objCodeEndRegion(oc, start);
+}
+
+// frame notes what a function's entry pushed after RBP, for an exception
+// to give back on its way through the function (objCodeUnwind): a word of
+// one that calls a function returning twice, then the registers it keeps,
+// calleeSaved's in their order.
+static __attribute__((noinline)) void objCodeFrame(ObjCode* oc, i32 start, MFunc* mf, FuncEmitter* e) {
+    u32 pushed = mf->returnsTwice ? frameWord : 0;
+    for (Int i = 0; i < length(e->pushes); ++i) {
+        for (Int k = 0; k < length(calleeSaved); ++k) {
+            if (calleeSaved[k] == e->pushes[i]) {
+                pushed |= u32(1) << k;
+            }
+        }
+    }
+    oc->frames = appendValues(oc->frames, Array<u32, 2>{{convert<u32>(start), pushed}});
+}
+
+// landings gives the module the landings of a function emitted, the
+// blocks now places in the code.
+static __attribute__((noinline)) void objCodeLandings(ObjCode* oc, FuncEmitter* e) {
+    for (Int i = 0; i < length(e->landings); ++i) {
+        const JumpFixup j = e->landings[i];
+        const i32 to = e->blockAt[funcEmitterTarget(e, j.block)];
+        // A block that is not cold and that only cold ones reach has no
+        // place in the order (mFuncHotOrder).
+        require(to >= 0, "an exception lands in a block of no code");
+        oc->landings = appendValues(oc->landings, TextAddress{j.at, to, 0});
+    }
 }
 
 static FuncEmitter* objCodeEmitBody(ObjCode* oc, MFunc* mf, Allocator* al) {
@@ -19535,6 +20119,10 @@ static FuncEmitter* objCodeEmitBody(ObjCode* oc, MFunc* mf, Allocator* al) {
         e->pushes = sliceOf<VReg>({R12});
     }
     const VReg checkTemp = length(e->pushes) ? e->pushes[0] : noReg;
+    if (length(oc->m->tags) != 0) {
+        // The function's code starts here, the entry first.
+        objCodeFrame(oc, asmPos(a), mf, e);
+    }
     e->framed = mf->hasCalls || e->frame > 0 || length(e->pushes) > 0;
     e->body = 8 * convert<i32>(length(e->pushes)) + e->frame;
     if (e->framed) {
@@ -19725,6 +20313,9 @@ static FuncEmitter* objCodeEmitBody(ObjCode* oc, MFunc* mf, Allocator* al) {
     for (Int index1012 = 0, rangeEnd1013 = length(range1011); index1012 < rangeEnd1013; ++index1012) {
         JumpFixup j = range1011[index1012];
         asmPatch32(a, j.at, e->blockAt[j.block]);
+    }
+    if (length(e->landings) != 0) {
+        objCodeLandings(oc, e);
     }
     auto tables = e->tables;
     // Copies of one dispatch share its table.
@@ -20007,6 +20598,9 @@ static String trampolineName(Trampoline t) {
     if (length(t.sym) == 0) {
         return String("vm.copy.forward");
     }
+    if (t.sym == symThrow) {
+        return String("vm.unwind");
+    }
     return String("vm.str.") + t.sym + fmtSprintf(String(".%d"), convert<i64>(t.guests)) + (t.pointer ? String(".pointer") : String(""));
 }
 
@@ -20030,18 +20624,68 @@ static i32 objCodeTrampoline(ObjCode* oc, String sym, u8 guests, bool pointer) {
     return i;
 }
 
+// unwind makes the table an exception unwinds the module's functions by
+// (vm.throw), constants one after another, and gives the first's label:
+// where the functions' run of the text starts and ends and the counts of
+// the landings and of the frames, words of 32 bits; then the landings,
+// each the place a call an exception may leave returns to and the place
+// the exception lands, and the frames, each the place a function starts
+// and what its entry pushed. Both are in the order of the code, by which
+// the stub finds a place in them.
+static i32 objCodeUnwind(ObjCode* oc) {
+    Slice<u8> head = makeSlice<u8>(16);
+    littlePutUint32(head, oc->functionsAt);
+    littlePutUint32(subslice(head, 4, length(head)), oc->functionsEnd);
+    littlePutUint32(subslice(head, 8, length(head)), convert<u32>(length(oc->landings)));
+    littlePutUint32(subslice(head, 12, length(head)), convert<u32>(length(oc->frames)));
+    const i32 label = objCodeAddBlob(oc, head, 8);
+    auto add = [&](Int count, auto&& entry) {
+        for (Int at = 0; at < count; at += unwindChunk) {
+            const Int n = minimum(unwindChunk, count - at);
+            Slice<u8> b = makeSlice<u8>(8 * n);
+            for (Int i = 0; i < n; ++i) {
+                const Array<u32, 2> words = entry(at + i);
+                littlePutUint32(subslice(b, 8 * i, length(b)), words[0]);
+                littlePutUint32(subslice(b, 8 * i + 4, length(b)), words[1]);
+            }
+            objCodeAddBlob(oc, b, 8);
+        }
+    };
+    add(length(oc->landings), [&](Int i) {
+        return Array<u32, 2>{{convert<u32>(oc->landings[i].at), convert<u32>(oc->landings[i].target)}};
+    });
+    add(length(oc->frames), [&](Int i) {
+        return oc->frames[i];
+    });
+    return label;
+}
+
 // trampolines emits the trampolines the functions call, after the last of
 // them: outside the code the instance may be interrupted in. A
 // trampoline for pointer returns the address in AX, 0 for none, and in DX
 // 1 when there is one and 0 when not, as an address of 0 may be found.
 // The call through it leaves the stack as aligned as a call of the
-// function would.
+// function would. The one of a throw gives the stub that unwinds the
+// module's table (objCodeUnwind) in RCX and the text's start in RDX, the
+// exception being in RAX: who threw is who the stub returns to when
+// nothing catches.
 static void objCodeTrampolines(ObjCode* oc) {
     Asm* a = &oc->a;
     const VReg regs[] = {RAX, RCX, RDX, RSI};
     oc->trampolineAt = makeSlice<i32>(length(oc->trampolines));
     for (Int i = 0; i < length(oc->trampolines); ++i) {
         Trampoline t = oc->trampolines[i];
+        if (t.sym == symThrow) {
+            i32 start = objCodeBeginRegion(oc, trampolineName(t));
+            oc->trampolineAt[i] = start;
+            asmLea(a, 8, RCX, Amem{-1, -1, {}, {}, objCodeUnwind(oc), labelModule});
+            // lea rdx, [rip + d]: the text starts at 0
+            asmBytes(a, {u8(0x48), u8(0x8d), u8(0x15)});
+            asmU32(a, convert<u32>(-(asmPos(a) + 4)));
+            asmJmpMem(a, objCodeGotMem(oc, symThrow));
+            objCodeEndRegion(oc, start);
+            continue;
+        }
         if (length(t.sym) == 0) {
             i32 start = objCodeBeginRegion(oc, trampolineName(t));
             oc->trampolineAt[i] = start;
@@ -20568,6 +21212,10 @@ static bool optimizerCleanup(Optimizer* o) {
         for (Int j = 0; j < length(preds); ++j) {
             i32 p = preds[j];
             Term* pt = &f->blocks[p].term;
+            if (pt->kind == TermInvoke) {
+                // The block a call returns into is that call's alone.
+                continue;
+            }
             for (Int i = 0, end = length(pt->edges); i < end; ++i) {
                 Edge* e = &pt->edges[i];
                 if (e->block == convert<i32>(b)) {
@@ -22531,6 +23179,10 @@ static ValType readerValType(Reader* r) {
             compilerError(String("unsupported: v128"));
             break;
         }
+        case ExnRef: {
+            // A reference to an exception is the exception, a word.
+            return I64;
+        }
         case FuncRef:
         case ExternRef: {
             compilerError(fmtSprintf(String("unsupported: a value of reference type 0x%02x"), t));
@@ -23774,6 +24426,17 @@ static Module* decodeModule(Slice<u8> data) {
                 m->dataCount = convert<i64>(readerU32(body));
                 break;
             }
+            case 13: {
+                u32 n = readerU32(body);
+                u32 i = 0;
+                for (; i < n; i++) {
+                    if (readerByte(body) != 0) {
+                        compilerError(fmtSprintf(String("malformed attribute of tag %d"), i));
+                    }
+                    m->tags = appendValues(m->tags, readerU32(body));
+                }
+                break;
+            }
             default: {
                 compilerError(fmtSprintf(String("malformed section id %d"), id));
                 break;
@@ -23797,6 +24460,20 @@ static Module* decodeModule(Slice<u8> data) {
     }
     if (length(m->mems) > 1) {
         compilerError(fmtSprintf(String("unsupported: %d memories"), length(m->mems)));
+    }
+    // An exception is a word, half of it the value (OpThrow): a tag is of
+    // no value or of one i32, as C++'s is, a pointer.
+    for (Int i = 0; i < length(m->tags); ++i) {
+        if (convert<i64>(m->tags[i]) >= length(m->types)) {
+            compilerError(fmtSprintf(String("unknown type %d"), m->tags[i]));
+        }
+        const FuncType& t = m->types[m->tags[i]];
+        if (length(t.results) != 0) {
+            compilerError(fmtSprintf(String("non-empty tag result type: tag %d"), i));
+        }
+        if (length(t.params) > 1 || (length(t.params) == 1 && t.params[0] != I32)) {
+            compilerError(fmtSprintf(String("unsupported: tag %d of values other than one i32"), i));
+        }
     }
     if (length(m->tables) > 1) {
         compilerError(fmtSprintf(String("unsupported: %d tables"), length(m->tables)));
@@ -24221,6 +24898,11 @@ static MemoryLoop* findMemoryLoop(Function* f, CfgInfo* ci, i32 h) {
         i32 b = order[i];
         if (!l->members[b]) {
             continue;
+        }
+        if (f->blocks[b].term.kind == TermInvoke) {
+            // The blocks such a call leaves for are of one predecessor
+            // and no parameter: no copy of the loop shares them.
+            return {};
         }
         l->order = appendValues(l->order, b);
         insts += length(f->blocks[b].instrs);
@@ -24661,7 +25343,9 @@ static bool hasEffect(Op op) {
         case OpStackAlloc:
         case OpGlobalSet:
         case OpCall:
-        case OpCallIndirect: {
+        case OpCallIndirect:
+        case OpLanding:
+        case OpThrow: {
             return true;
         }
     }
@@ -24807,6 +25491,33 @@ static u8 lo3(Int r) {
     return convert<u8>(r & 7);
 }
 
+// cold marks the blocks that only an exception reaches, those no path
+// reaches but through the landing of one: they are laid out after the
+// others (mFuncHotOrder).
+static __attribute__((noinline)) void lowererCold(Lowerer* l) {
+    Function* f = l->f;
+    Slice<bool> warm = makeSlice<bool>(length(f->blocks));
+    Slice<i32> work = sliceOf<i32>({l->ci->order[0]});
+    warm[l->ci->order[0]] = true;
+    while (length(work) > 0) {
+        const i32 b = work[length(work) - 1];
+        work = subslice(work, 0, length(work) - 1);
+        const Term* t = &f->blocks[b].term;
+        const Int edges = t->kind == TermInvoke ? 1 : length(t->edges);
+        for (Int k = 0; k < edges; ++k) {
+            const i32 to = t->edges[k].block;
+            if (!warm[to]) {
+                warm[to] = true;
+                work = appendValues(work, to);
+            }
+        }
+    }
+    auto order = l->ci->order;
+    for (Int i = 0; i < length(order); ++i) {
+        l->mf->blocks[l->mblk[order[i]]].cold = !warm[order[i]];
+    }
+}
+
 static MFunc* lowerFunction(ObjCode* oc, Function* f) {
     Lowerer* l = activePool->make<Lowerer>(Lowerer{oc->m, f, oc->lay, {}, activePool->make<MFunc>(MFunc{}), {}, {}, {}, {}, {}, {}, {}, -1, {}, {}, makeMap<i32, i64>(), {}, {}, {}, {}});
     l->oc = oc;
@@ -24825,6 +25536,9 @@ static MFunc* lowerFunction(ObjCode* oc, Function* f) {
         i32 b = order[i];
         l->mblk[b] = convert<i32>(length(l->mf->blocks));
         l->mf->blocks.pushBack(MBlock{{}, {}, {}, l->ci->depth[b], b, {}});
+    }
+    if (f->hasInvokes) {
+        lowererCold(l);
     }
     auto range1556 = l->ci->order;
     for (Int index1557 = 0, rangeEnd1558 = length(range1556); index1557 < rangeEnd1558; ++index1557) {
@@ -25175,18 +25889,17 @@ static void optimize(Function* f) {
 }
 
 // order ranks section ids in their required order; datacount goes before
-// code.
+// code, and the tags between the memories and the globals.
 static Int order(u8 id) {
     switch (id) {
         case 12: {
-            return 10;
+            return 19;
         }
-        case 10:
-        case 11: {
-            return convert<i64>(id) + 1;
+        case 13: {
+            return 11;
         }
     }
-    return convert<i64>(id);
+    return 2 * convert<i64>(id);
 }
 
 // order2_func returns x,y where data[x] <= data[y], where x,y=a,b or x,y=b,a.
@@ -27156,6 +27869,21 @@ static void linkImmediates(Reader* r, u8 op) {
         linkSkip(r, 10);
     } else if (op == 0x43 || op == 0x44) {
         readerBytes(r, op == 0x43 ? 4 : 8);
+    } else if (op == 0x08 || op == 0x0a || op == 0x1f) {
+        // Exceptions, the rare ones last: throw has a tag, throw_ref
+        // nothing, and a try_table its type, then its clauses, each a
+        // kind, the tag of one that names a tag, and a label.
+        if (op != 0x0a) {
+            linkSkip(r, 5);
+        }
+        for (u32 n = op == 0x1f ? readerU32(r) : 0; n > 0; --n) {
+            const u8 kind = readerByte(r);
+            require(kind <= 3, "wasm: a catch clause of no kind");
+            if (kind < 2) {
+                linkSkip(r, 5);
+            }
+            linkSkip(r, 5);
+        }
     } else {
         require(op == 0xfc, "wasm: an instruction of no kind");
         const u32 sub = readerU32(r);
@@ -28352,6 +29080,8 @@ static void compileWithOptions(CompileOptions options) {
     code->regions = makeSlice<Region>(0);
     code->globals = makeMap<String, bool>();
     code->sites = makeSlice<ProfileSite>(0);
+    code->landings = makeSlice<TextAddress>(0);
+    code->frames = makeSlice<Array<u32, 2>>(0);
     code->lay = newLayout(module);
     instanceDistance = distanceOf(code->lay->size);
     code->funcAt = makeSlice<i32>(length(module->funcs));
@@ -28365,6 +29095,15 @@ static void compileWithOptions(CompileOptions options) {
     objCodeAddFixedBlobs(code);
     objCodeAddDescs(code);
     objCodeImportAdapters(code);
+    if (length(module->tags) != 0) {
+        // No exception leaves a call of the kernel's functions: an import,
+        // a function that is one to who calls it, one the code compiles
+        // at its calls.
+        module->quiet = makeSlice<bool>(length(module->funcs));
+        for (Int i = 0; i < length(module->funcs); ++i) {
+            module->quiet[i] = i < module->importedFuncs || code->forwards[i] >= 0 || code->importIntrinsics[i] != intrinsicNone;
+        }
+    }
     const Int adapters = length(code->regions);
     const i64 stackPointer = moduleStackPointer(module);
     for (Int i = module->importedFuncs; i < length(module->funcs); ++i) {

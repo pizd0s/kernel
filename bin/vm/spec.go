@@ -23,6 +23,7 @@ var specTraps = []struct {
 	{"invalid conversion to integer", trapConversion}, {"indirect call type mismatch", trapIndirectType},
 	{"undefined element", trapUndefinedElem}, {"uninitialized element", trapUninitElem},
 	{"call stack exhausted", trapStack}, {"out of bounds table access", trapTableOOB},
+	{"null exception reference", trapNullRef},
 }
 
 var spectestFunctions = map[string]any{
@@ -186,7 +187,7 @@ func (r *SpecRunner) command(c *SpecCmd) {
 		r.passed++
 	case "assert_return", "action":
 		r.assertReturn(c)
-	case "assert_trap", "assert_exhaustion":
+	case "assert_trap", "assert_exhaustion", "assert_exception":
 		r.assertTrap(c)
 	case "assert_uninstantiable":
 		i := r.load(c.Filename)
@@ -419,6 +420,8 @@ func (r *SpecRunner) assertTrap(c *SpecCmd) {
 
 	if c.Type == "assert_exhaustion" {
 		want = trapStack
+	} else if c.Type == "assert_exception" {
+		want = trapException
 	} else {
 		for _, t := range specTraps {
 			if strings.HasPrefix(c.Text, t.prefix) {

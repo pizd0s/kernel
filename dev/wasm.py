@@ -9,6 +9,11 @@ An object has no name of the directory it was built in: a source's name in
 it, an assert's __FILE__ and a debug line's file, is its path from the
 tree's root or from the build's temporary directory (placeless), so that
 the same sources make the same object wherever they are built.
+
+A C++ program that throws is compiled with EXCEPTIONS besides, and linked
+with lib/cxx's library of them: WebAssembly's exceptions as its standard
+has them, which the kernel's compiler compiles (bin/aot), not the legacy
+instructions clang makes of them unless told.
 """
 import io
 import os
@@ -29,6 +34,8 @@ CFLAGS = [
     "-ffunction-sections",
     "-fdata-sections",
 ]
+
+EXCEPTIONS = ["-fwasm-exceptions", "-mllvm", "-wasm-use-legacy-eh=false"]
 
 
 def jobs():

@@ -1,15 +1,25 @@
 #!/usr/bin/env python3
 """Build lib/cxx: libc++ and libc++abi of the LLVM release tarball, for lib/c.
 
-    make.py <cc> <ar> <llvm-tarball> <libc-include> <libc++.a> <include.tar>
+    make.py <cc> <ar> <llvm-tarball> <libc-include> <libc++.a> <include.tar> <libc++.a of exceptions>
 
 The flags and sources are those of LLVM's runtimes build configured for this
 system (__config_site: lib/c's threads, locales and wide characters, and
-the filesystem library), without its probes: libc++abi without exceptions,
-new and delete from libc++abi, thread_local destructors registered with
-lib/c.
+the filesystem library), without its probes: new and delete from libc++abi,
+thread_local destructors registered with lib/c.
 libc++.a holds both libraries; include.tar is include/c++/v1, the headers a
 C++ program includes before lib/c's.
+
+The library is made twice. libc++.a is without exceptions, for a program
+compiled with -fno-exceptions, as the system's own are: what would throw
+aborts, and nothing of exceptions is in it. The other is the library of a
+program that throws (dev/wasm.py's EXCEPTIONS): libc++abi's exceptions and
+its personality, and of libunwind the file that raises one, by the
+instruction, and tells the personality of a landing; who unwinds is the
+kernel. A program without exceptions linked with it is half as large again.
+Its terminate handler names the type of an exception as the compiler
+mangled it: libc++abi's demangler, which that handler alone would bring
+into every program, is nine tenths of what a small one has of exceptions.
 """
 import os
 import shutil
@@ -23,7 +33,7 @@ sys.path.insert(0, str(ROOT.parent.parent / "dev"))
 import wasm  # noqa: E402
 
 PARTS = ["libcxx/include/", "libcxx/src/", "libcxx/vendor/", "libcxxabi/include/", "libcxxabi/src/", "libunwind/include/",
-         "libc/"]
+         "libunwind/src/", "libc/"]
 
 CXX_SOURCES = """
 algorithm.cpp any.cpp atomic.cpp barrier.cpp bind.cpp call_once.cpp charconv.cpp chrono.cpp
@@ -37,14 +47,20 @@ stdexcept.cpp string.cpp strstream.cpp system_error.cpp text_encoding.cpp thread
 variant.cpp vector.cpp verbose_abort.cpp
 """.split()
 
+# libc++abi's sources, with a place for those of its exceptions
 CXXABI_SOURCES = """
 abort_message.cpp cxa_aux_runtime.cpp cxa_default_handlers.cpp cxa_demangle.cpp cxa_exception_storage.cpp
-cxa_guard.cpp cxa_handlers.cpp cxa_noexception.cpp cxa_vector.cpp cxa_virtual.cpp
+cxa_guard.cpp cxa_handlers.cpp {} cxa_vector.cpp cxa_virtual.cpp
 fallback_malloc.cpp private_typeinfo.cpp stdlib_exception.cpp stdlib_new_delete.cpp stdlib_stdexcept.cpp
 stdlib_typeinfo.cpp
-""".split()
+"""
 
-COMMON = ["-O2", "-nostdinc++", "-fno-exceptions", "-w", "-DLIBCXX_BUILDING_LIBCXXABI", "-D_FILE_OFFSET_BITS=64",
+# What differs between the two: how exceptions are compiled, and what of
+# libc++abi and libunwind they are made of.
+PLAIN = (["-fno-exceptions"], "cxa_noexception.cpp", [])
+THROWING = ([*wasm.EXCEPTIONS, "-DLIBCXXABI_NON_DEMANGLING_TERMINATE"], "cxa_exception.cpp cxa_personality.cpp", ["Unwind-wasm.c"])
+
+COMMON = ["-O2", "-nostdinc++", "-w", "-DLIBCXX_BUILDING_LIBCXXABI", "-D_FILE_OFFSET_BITS=64",
           "-D_LARGEFILE_SOURCE", "-D_LIBCPP_AVAILABILITY_MINIMUM_HEADER_VERSION=2", "-D_LIBCPP_BUILDING_LIBRARY",
           "-D_LIBCPP_HAS_NO_PRAGMA_SYSTEM_HEADER", "-D__STDC_CONSTANT_MACROS", "-D__STDC_FORMAT_MACROS",
           "-D__STDC_LIMIT_MACROS", "-fvisibility-inlines-hidden", "-fvisibility=hidden", "-fsized-deallocation"]
@@ -53,6 +69,8 @@ CXX_FLAGS = ["-std=c++26", "-D_LIBCPP_REMOVE_TRANSITIVE_INCLUDES", "-DLIBC_NAMES
              "-faligned-allocation"]
 CXXABI_FLAGS = ["-std=c++23", "-D_LIBCPP_HAS_THREAD_API_PTHREAD", "-D_LIBCXXABI_BUILDING_LIBRARY", "-D_DEBUG",
                 "-fstrict-aliasing"]
+# libunwind's file is C, with no symbol of its own to export and no log
+UNWIND_FLAGS = ["-O2", "-w", "-D_LIBUNWIND_HIDE_SYMBOLS", "-DNDEBUG"]
 
 
 def extract(tarball, work):
@@ -102,8 +120,29 @@ def headers(tree, include):
         shutil.copy(tree / "libcxxabi/include" / name, include / name)
 
 
+def units(tree, objects, paths, libc, kind):
+    """The units of one of the two libraries, its objects under objects: paths
+    are where C++ finds its headers, libc where C does."""
+    exceptions, abi, unwind = kind
+    out = []
+
+    for source in CXX_SOURCES:
+        obj = objects / ("cxx_" + source.replace("/", "_")).replace(".cpp", ".o")
+        out.append((tree / "libcxx/src" / source, obj, COMMON + exceptions + CXX_FLAGS + paths))
+
+    for source in CXXABI_SOURCES.format(abi).split():
+        obj = objects / ("cxxabi_" + source).replace(".cpp", ".o")
+        out.append((tree / "libcxxabi/src" / source, obj, COMMON + exceptions + CXXABI_FLAGS + paths))
+
+    for source in unwind:
+        obj = objects / ("unwind_" + source).replace(".c", ".o")
+        out.append((tree / "libunwind/src" / source, obj, UNWIND_FLAGS + exceptions + libc))
+
+    return out
+
+
 def main():
-    cc, ar, tarball, libc_include, library, include_tar = sys.argv[1:7]
+    cc, ar, tarball, libc_include, library, include_tar, throwing = sys.argv[1:8]
     work = Path(os.environ.get("TMPDIR") or "/tmp") / "cxx"
     shutil.rmtree(work, ignore_errors=True)
     work.mkdir(parents=True)
@@ -113,18 +152,13 @@ def main():
     paths = ["-I", str(tree / "libcxx/src"), "-I", str(include), "-I", str(tree / "libcxxabi/include"),
              "-isystem", str(tree / "libc"), "-isystem", str(Path(libc_include).resolve()),
              "-isystem", str(tree / "libunwind/include")]
-    units = []
+    libc = ["-isystem", str(Path(libc_include).resolve()), "-isystem", str(tree / "libunwind/include")]
+    plain = units(tree, work / "obj", paths, libc, PLAIN)
+    thrown = units(tree, work / "obj-exceptions", paths, libc, THROWING)
 
-    for source in CXX_SOURCES:
-        obj = work / "obj" / ("cxx_" + source.replace("/", "_")).replace(".cpp", ".o")
-        units.append((tree / "libcxx/src" / source, obj, COMMON + CXX_FLAGS + paths))
-
-    for source in CXXABI_SOURCES:
-        obj = work / "obj" / ("cxxabi_" + source).replace(".cpp", ".o")
-        units.append((tree / "libcxxabi/src" / source, obj, COMMON + CXXABI_FLAGS + paths))
-
-    wasm.compile_all(cc, units)
-    wasm.archive(ar, library, [obj for source, obj, flags in units])
+    wasm.compile_all(cc, plain + thrown)
+    wasm.archive(ar, library, [obj for source, obj, flags in plain])
+    wasm.archive(ar, throwing, [obj for source, obj, flags in thrown])
     wasm.write_tar(include_tar, work / "out", include)
 
 

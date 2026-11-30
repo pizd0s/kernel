@@ -67,7 +67,7 @@ def main():
     unsupported = [("table-get", b"\x41\0\x25\0\x1a", b"illegal opcode 0x25"),
                    ("table-set", b"\x26\0", b"illegal opcode 0x26"),
                    ("table-size", b"\xfc\x10\0\x1a", b"illegal opcode 0xfc 16"),
-                   ("ref-null", b"\xd0\x70\x1a", b"illegal opcode 0xd0"),
+                   ("ref-null", b"\xd0\x70\x1a", b"unsupported: a null reference of type 0x70"),
                    ("ref-func", b"\xd2\0\x1a", b"illegal opcode 0xd2"),
                    ("reference-select", b"\x1c\1\x70\x1a", b"unsupported: a value of reference type 0x70")]
     with tempfile.TemporaryDirectory(prefix="pizdos-dead-instructions-") as directory:

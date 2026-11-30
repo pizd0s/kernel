@@ -144,6 +144,8 @@ func (c *Code) resolve(sym string, imports Imports) uintptr {
 		return interruptStub()
 	case symStackGrow:
 		return stackGrowStub()
+	case symThrow:
+		return throwStub()
 	case symTrap:
 		return c.keepFunc(helperTrap)
 	case symTrapAt:

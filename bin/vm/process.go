@@ -560,6 +560,8 @@ func trapSignal(code uint32) int {
 		return SIGSEGV
 	case trapIntOverflow, trapDivByZero, trapConversion:
 		return SIGFPE
+	case trapException:
+		return SIGABRT
 	}
 
 	return SIGILL

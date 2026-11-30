@@ -553,6 +553,146 @@ bytes:
 done:
 	RET
 
+// vmThrow is what a module's code calls, through its trampoline, to raise
+// an exception: AX is the exception, CX the module's table of landings and
+// frames (objCodeUnwind of bin/aot) and DX its text's start, and the stub
+// returns to who threw. It goes up the frame pointers from there, R8 a
+// place in a function, an offset into the text in R9, DI that function's
+// frame and SI the stack pointer a return to that place leaves. A place
+// among the table's landings is the return of a call an exception may
+// leave: the stub lands there, in that frame, the exception in AX and
+// the registers a function keeps as the call would return them. Else it
+// gives those registers back what the function's entry pushed below its
+// frame pointer, which the table's frames tell of the function, and goes
+// on with the frame above and its return address. A place outside the
+// module's functions ends it: nothing caught the exception, and the stub
+// returns, to a trap. BX, R9, R10, R11 and R12, the registers kept, are on
+// the stack from its top on while the stub goes up, and are its scratch.
+// A table is entries of two 32-bit words in the order of the first, and a
+// search leaves in R12 the last entry at or before R9, -1 for none.
+TEXT ·vmThrow(SB), NOSPLIT|NOFRAME, $0-0
+	NO_LOCAL_POINTERS
+	MOVQ	0(SP), R8
+	MOVQ	BP, DI
+	LEAQ	8(SP), SI
+	ADJSP	$40
+	MOVQ	BX, 0(SP)
+	MOVQ	R9, 8(SP)
+	MOVQ	R10, 16(SP)
+	MOVQ	R11, 24(SP)
+	MOVQ	R12, 32(SP)
+up:
+	MOVQ	R8, R9
+	SUBQ	DX, R9
+	MOVL	0(CX), R10
+	CMPQ	R9, R10
+	JB	none
+	MOVL	4(CX), R10
+	CMPQ	R9, R10
+	JAE	none
+	LEAQ	16(CX), R10
+	MOVL	8(CX), R11
+	MOVQ	$-1, R12
+landing:
+	MOVQ	R11, BX
+	SUBQ	R12, BX
+	CMPQ	BX, $1
+	JLE	landed
+	SHRQ	$1, BX
+	ADDQ	R12, BX
+	CMPL	R9, (R10)(BX*8)
+	JB	before
+	MOVQ	BX, R12
+	JMP	landing
+before:
+	MOVQ	BX, R11
+	JMP	landing
+landed:
+	CMPQ	R12, $0
+	JLT	frames
+	CMPL	R9, (R10)(R12*8)
+	JEQ	land
+frames:
+	MOVL	8(CX), R11
+	LEAQ	16(CX)(R11*8), R10
+	MOVL	12(CX), R11
+	MOVQ	$-1, R12
+frame:
+	MOVQ	R11, BX
+	SUBQ	R12, BX
+	CMPQ	BX, $1
+	JLE	framed
+	SHRQ	$1, BX
+	ADDQ	R12, BX
+	CMPL	R9, (R10)(BX*8)
+	JB	after
+	MOVQ	BX, R12
+	JMP	frame
+after:
+	MOVQ	BX, R11
+	JMP	frame
+framed:
+	CMPQ	R12, $0
+	JLT	none
+	MOVL	4(R10)(R12*8), BX
+	LEAQ	-8(DI), R9
+	TESTL	$32, BX
+	JEQ	bx
+	SUBQ	$8, R9
+bx:
+	TESTL	$1, BX
+	JEQ	r9
+	MOVQ	(R9), R10
+	MOVQ	R10, 0(SP)
+	SUBQ	$8, R9
+r9:
+	TESTL	$2, BX
+	JEQ	r10
+	MOVQ	(R9), R10
+	MOVQ	R10, 8(SP)
+	SUBQ	$8, R9
+r10:
+	TESTL	$4, BX
+	JEQ	r11
+	MOVQ	(R9), R10
+	MOVQ	R10, 16(SP)
+	SUBQ	$8, R9
+r11:
+	TESTL	$8, BX
+	JEQ	r12
+	MOVQ	(R9), R10
+	MOVQ	R10, 24(SP)
+	SUBQ	$8, R9
+r12:
+	TESTL	$16, BX
+	JEQ	next
+	MOVQ	(R9), R10
+	MOVQ	R10, 32(SP)
+next:
+	LEAQ	16(DI), SI
+	MOVQ	8(DI), R8
+	MOVQ	(DI), DI
+	JMP	up
+land:
+	MOVL	4(R10)(R12*8), R9
+	ADDQ	R9, DX
+	MOVQ	0(SP), BX
+	MOVQ	8(SP), R9
+	MOVQ	16(SP), R10
+	MOVQ	24(SP), R11
+	MOVQ	32(SP), R12
+	MOVQ	DI, BP
+	MOVQ	SI, SP
+	JMP	DX
+none:
+	MOVQ	0(SP), BX
+	MOVQ	8(SP), R9
+	MOVQ	16(SP), R10
+	MOVQ	24(SP), R11
+	MOVQ	32(SP), R12
+	ADJSP	$-40
+	RET
+
 // The addresses of the stubs (stubs.go).
 TEXT ·morestackStub(SB), NOSPLIT, $0-8
 	LEAQ	·vmMorestack(SB), AX
@@ -591,5 +731,10 @@ TEXT ·resumeStub(SB), NOSPLIT, $0-8
 
 TEXT ·resumeReturnStub(SB), NOSPLIT, $0-8
 	LEAQ	·vmResumeReturn(SB), AX
+	MOVQ	AX, ret+0(FP)
+	RET
+
+TEXT ·throwStub(SB), NOSPLIT, $0-8
+	LEAQ	·vmThrow(SB), AX
 	MOVQ	AX, ret+0(FP)
 	RET

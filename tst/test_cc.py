@@ -6,7 +6,10 @@ and nothing else makes a program that runs; ar and the other names of
 LLVM's tools; make and ninja (bin/make, bin/ninja). A C and a C++ program
 are built by cc and c++ alone, with a library of ar's and -lm, one of
 libc's other names; strip makes an executable smaller, and it still runs;
-a relocatable link stays an object; make and ninja
+a C++ program throws and catches, what the library throws too, its objects
+on the way destroyed, and one c++ is told -fno-exceptions of is smaller,
+of the library without them; a relocatable link stays an object; make and
+ninja
 build a program of two sources, in parallel, and build nothing when
 nothing changed; and dash is built as its release says, by its configure
 and make, and runs.
@@ -53,6 +56,34 @@ int main() {
     return 0;
 }
 END
+cat > throws.cpp <<'END'
+#include <cstdio>
+#include <stdexcept>
+#include <string>
+
+struct Guard {
+    ~Guard() {
+        std::puts("destroyed");
+    }
+};
+
+static int parse(const std::string& text) {
+    Guard guard;
+
+    return std::stoi(text);
+}
+
+int main() {
+    try {
+        std::printf("%d\n", parse("42"));
+        std::printf("%d\n", parse("no number"));
+    } catch (const std::invalid_argument& e) {
+        std::puts("caught");
+    }
+
+    return 0;
+}
+END
 echo "- cc"
 cc main.c twice.c
 ./a.out
@@ -72,6 +103,11 @@ test $(wc -c < stripped) -lt $(wc -c < whole)
 echo "- c++"
 c++ -O2 words.cpp -o words
 ./words
+c++ -O2 throws.cpp -o throws
+./throws
+c++ -O2 -fno-exceptions words.cpp -o plain
+./plain
+test $(wc -c < plain) -lt $(wc -c < words)
 echo "- ld"
 ld -r -o both.o main.o twice.o
 head -c 4 both.o | od -An -c
@@ -126,6 +162,11 @@ WANT = """- cc
 PZD1
 ./stripped: 2 1.414
 - c++
+apple 4 3
+destroyed
+42
+destroyed
+caught
 apple 4 3
 - ld
   \\0   a   s   m

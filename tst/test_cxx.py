@@ -2,7 +2,11 @@
 """lib/cxx's C++ library in the system: tst/cxx/check.cpp, the image of
 the tests' /tests/cxx/check, prints one line of results per area, between
 its static and thread_local objects' lines, which must be these. It makes
-its files in /run.
+its files in /run. tst/cxx/throws.cpp, /tests/cxx/throws, is a program
+that throws, over the library of exceptions: its lines are one per case,
+the last its terminate handler's, which aborts it; and with what nothing
+catches the kernel ends it as abort would, its objects on the way
+destroyed.
 
     test_cxx.py <vm> <rootfs> <tests.img>
 """
@@ -32,14 +36,46 @@ destroy second
 destroy first
 """
 
+THROWS = """\
+int 3 alive 0 destroyed 7
+none 24 alive 0
+class error 4 alive 0 destroyed 16
+own 7 error 7
+again inner 6
+again outer 6 alive 0
+any replaced alive 0
+kept 10 error 10
+nested inner in outer
+library out_of_range
+library invalid_argument
+library bad_alloc
+constructor half destroyed 1 alive 0
+function 9 alive 0
+loop 1203051 alive 0 uncaught 0
+jump 6 14 4 alive 0
+terminate alive 0
+Aborted
+status 134
+uncaught
+Aborted
+status 134
+"""
+
+SCRIPT = """
+cd /run && /tests/cxx/check || exit
+/tests/cxx/throws
+echo "status $?"
+/tests/cxx/throws uncaught
+echo "status $?"
+"""
+
 
 def main():
     vm, rootfs, image = sys.argv[1:4]
-    r = subprocess.run([vm, "run", "--disk", f"image={image}", "--", rootfs, "-c", "cd /run && exec /tests/cxx/check"],
-                       capture_output=True, text=True, timeout=120)
+    r = subprocess.run([vm, "run", "--disk", f"image={image}", "--", rootfs, "-c", SCRIPT], capture_output=True, text=True, timeout=120)
 
-    if r.returncode != 0 or r.stdout != EXPECTED:
-        got, want = r.stdout.splitlines(), EXPECTED.splitlines()
+    if r.returncode != 0 or r.stdout != EXPECTED + THROWS:
+        got, want = r.stdout.splitlines(), (EXPECTED + THROWS).splitlines()
 
         for i, (g, w) in enumerate(zip(got, want)):
             if g != w:
@@ -48,7 +84,7 @@ def main():
         print(f"FAIL check: exit {r.returncode}, {len(got)} lines of {len(want)}\n{r.stderr[-2000:]}")
         sys.exit(1)
 
-    print(f"cxx: {len(EXPECTED.splitlines())} lines of results as expected")
+    print(f"cxx: {len((EXPECTED + THROWS).splitlines())} lines of results as expected")
 
 
 if __name__ == "__main__":

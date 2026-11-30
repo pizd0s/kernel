@@ -18,6 +18,8 @@ func resumeReturnStub() uintptr
 
 func asanRangeStub() uintptr
 
+func throwStub() uintptr
+
 func moveMemory(dst, src []byte) {
 	if len(src) > len(dst) {
 		throwFmt("a copy of %d bytes into %d", len(src), len(dst))

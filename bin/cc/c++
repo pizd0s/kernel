@@ -1,4 +1,16 @@
 #!/bin/sh
 # c++: clang++ with what a C++ program of this system is compiled and linked
-# with (/etc/cc/c++.cfg).
-exec /bin/clang++ --config=/etc/cc/c++.cfg "$@"
+# with (/etc/cc/c++.cfg): with exceptions, and lib/cxx's library of them.
+# Told -fno-exceptions, the last word of the two, it is c++-noexcept.cfg:
+# the library without them, what a program that throws nothing is half the
+# size with.
+config=/etc/cc/c++.cfg
+
+for argument in "$@"; do
+    case $argument in
+    -fno-exceptions) config=/etc/cc/c++-noexcept.cfg ;;
+    -fexceptions) config=/etc/cc/c++.cfg ;;
+    esac
+done
+
+exec /bin/clang++ --config=$config "$@"

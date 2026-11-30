@@ -21,6 +21,7 @@ const (
 	trapTableOOB              = 10
 	trapNullRef               = 11
 	trapAsan                  = 12
+	trapException             = 13
 	asanLoad                  = 0
 	asanStore                 = 1
 	asanRange                 = 2

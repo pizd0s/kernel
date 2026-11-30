@@ -356,10 +356,10 @@ libc_headers = command(
 libcxx = command(
     name="libcxx",
     inputs=[*LIBC_HEADERS, "$(S)/lib/cxx/make.py", "$(S)/lib/cxx/__config_site", "$(S)/dev/wasm.py"],
-    outputs=["$(B)/lib/cxx/libc++.a", "$(B)/lib/cxx/include.tar"],
+    outputs=["$(B)/lib/cxx/libc++.a", "$(B)/lib/cxx/include.tar", "$(B)/lib/cxx/exceptions/libc++.a"],
     deps=[llvm_tarball],
     cmd=["python3", "$(S)/lib/cxx/make.py", CLANG, LLVM_AR, llvm_tarball.outputs[0], "$(S)/lib/c/include",
-         "$(B)/lib/cxx/libc++.a", "$(B)/lib/cxx/include.tar"],
+         "$(B)/lib/cxx/libc++.a", "$(B)/lib/cxx/include.tar", "$(B)/lib/cxx/exceptions/libc++.a"],
     descr="CC",
     color="green",
 )
@@ -1204,6 +1204,19 @@ cxx_check = command(
 )
 cxx_check_exe = executable("cxx_check_exe", cxx_check, "$(B)/tst/cxx/check")
 
+# Its program that throws, over lib/cxx's library of exceptions.
+cxx_throws = command(
+    name="cxx_throws",
+    inputs=[*LIBC_HEADERS, "$(S)/tst/cxx/throws.cpp", "$(S)/tst/cxx/make.py", "$(S)/dev/wasm.py"],
+    outputs=["$(B)/tst/cxx/throws.wasm"],
+    deps=[libc, libcxx],
+    cmd=["python3", "$(S)/tst/cxx/make.py", CLANG, WASM_LD, "$(S)/tst/cxx/throws.cpp", "$(S)/lib/c/include", libc.outputs[0],
+         libcxx.outputs[1], libcxx.outputs[2], "$(B)/tst/cxx/throws.wasm", "exceptions"],
+    descr="CC",
+    color="green",
+)
+cxx_throws_exe = executable("cxx_throws_exe", cxx_throws, "$(B)/tst/cxx/throws")
+
 
 # The WebAssembly spec testsuite through `vm spec`; wast2json comes from
 # wabt, under ix run bld/wabt.
@@ -1224,6 +1237,19 @@ vm_spec_test = command(
     outputs=["$(B)/tst/vm_spec.stamp"],
     deps=[vm, aot_native, testsuite_tarball],
     cmd=["python3", "$(S)/tst/vm_spec.py", vm.outputs[0], WAST2JSON, testsuite_tarball.outputs[0], "$(B)/tst/vm_spec.stamp", aot_native.outputs[0]],
+    descr="TS",
+    color="green",
+)
+
+# Exceptions, a file of our own through `vm spec` (tst/wat/exceptions.wast):
+# wast2json reads too little of the testsuite's.
+exceptions_test = command(
+    name="test_exceptions",
+    inputs=["$(S)/tst/test_exceptions.py", "$(S)/tst/vm_spec.py", "$(S)/tst/wat/exceptions.wast"],
+    outputs=["$(B)/tst/exceptions.stamp"],
+    deps=[vm, aot_native],
+    cmd=[["python3", "$(S)/tst/test_exceptions.py", vm.outputs[0], WAST2JSON, "$(S)/tst/wat/exceptions.wast", aot_native.outputs[0]],
+         touch("$(B)/tst/exceptions.stamp")],
     descr="TS",
     color="green",
 )
@@ -1418,6 +1444,7 @@ for source in build.glob("$(S)/tst/unit/**/*.cpp"):
 TEST_FILES = [
     ("/tests/libc/check", libc_check_exe),
     ("/tests/cxx/check", cxx_check_exe),
+    ("/tests/cxx/throws", cxx_throws_exe),
     ("/tests/asan/check", asan_check_exe),
     ("/tests/chaos/check", chaos_check_exe),
 ]
@@ -1449,7 +1476,8 @@ clang_pkg = package("bin/clang", ["--file", "bin/llvm", llvm_exe.outputs[0],
                                   "--tar", "lib/clang", clang.outputs[1], "lib/clang"], deps=[llvm_exe, clang])
 libc_pkg = package("lib/c", ["--tar", "include", libc_headers.outputs[0], "include", "--file", "lib/libc.a", libc.outputs[0]],
                    deps=[libc_headers, libc])
-libcxx_pkg = package("lib/cxx", ["--tar", "include/c++", libcxx.outputs[1], "include/c++", "--file", "lib/libc++.a", libcxx.outputs[0]],
+libcxx_pkg = package("lib/cxx", ["--tar", "include/c++", libcxx.outputs[1], "include/c++", "--file", "lib/libc++.a", libcxx.outputs[0],
+                                 "--file", "lib/exceptions/libc++.a", libcxx.outputs[2]],
                      deps=[libcxx])
 pzd_pkg = package("bin/pzd", ["--file", "bin/pzd", pzd.outputs[0]], deps=[pzd])
 
@@ -1468,10 +1496,12 @@ cc_pkg = package(
      "--link", "bin/gcc", "cc", "--link", "bin/g++", "c++",
      *(arg for name in CC_TOOLS for arg in ("--link", "bin/" + name, "/bin/llvm")),
      "--file", "etc/cc/cc.cfg", "$(B)/bin/cc/cc.cfg", "--file", "etc/cc/c++.cfg", "$(B)/bin/cc/c++.cfg",
+     "--file", "etc/cc/c++-noexcept.cfg", "$(B)/bin/cc/c++-noexcept.cfg",
      *(arg for name in CC_LIBRARIES for arg in ("--file", f"lib/lib{name}.a", "$(B)/bin/cc/empty.a"))],
     inputs=[*("$(S)/bin/cc/" + name for name in CC_SCRIPTS), "$(S)/bin/cc/make.py", "$(S)/dev/wasm.py"],
-    outputs=["$(B)/bin/cc/cc.cfg", "$(B)/bin/cc/c++.cfg", "$(B)/bin/cc/empty.a"],
-    recipe=[["python3", "$(S)/bin/cc/make.py", "$(B)/bin/cc/cc.cfg", "$(B)/bin/cc/c++.cfg", "$(B)/bin/cc/empty.a"]],
+    outputs=["$(B)/bin/cc/cc.cfg", "$(B)/bin/cc/c++.cfg", "$(B)/bin/cc/c++-noexcept.cfg", "$(B)/bin/cc/empty.a"],
+    recipe=[["python3", "$(S)/bin/cc/make.py", "$(B)/bin/cc/cc.cfg", "$(B)/bin/cc/c++.cfg", "$(B)/bin/cc/c++-noexcept.cfg",
+             "$(B)/bin/cc/empty.a"]],
 )
 clang_image = image("clang_image", "$(B)/tst/clang.img", [*SYSTEM, clang_pkg, libc_pkg, libcxx_pkg, pzd_pkg, cc_pkg, make, ninja])
 
@@ -1709,6 +1739,9 @@ for name, runner, fixture in (("wat_updates", "run_updates.py", "update_branches
 coverage_case("test_vm_spec",
               ["python3", "$(S)/tst/vm_spec.py", "$VM", WAST2JSON, testsuite_tarball.outputs[0], "$OUT.stamp", "$AOT"],
               ["$(S)/tst/vm_spec.py"], [testsuite_tarball])
+coverage_case("test_exceptions",
+              ["python3", "$(S)/tst/test_exceptions.py", "$VM", WAST2JSON, "$(S)/tst/wat/exceptions.wast", "$AOT"],
+              ["$(S)/tst/test_exceptions.py", "$(S)/tst/vm_spec.py", "$(S)/tst/wat/exceptions.wast"], [])
 
 coverage = command(
     name="coverage",
@@ -1745,6 +1778,6 @@ coverage_check = command(
 group("install", libcxx, libc_headers, clang, llvm_exe, busybox, busybox_exe, busybox_abi, doom, python, pzd,
       vm, aot_native, aot, aot_aot, wazero, rootfs)
 group("unit", *unit_tests)
-group("e2e", *e2e_tests, *unit_tests, vm_spec_test)
-group("test", *tests, *unit_tests, vm_spec_test)
+group("e2e", *e2e_tests, *unit_tests, vm_spec_test, exceptions_test)
+group("test", *tests, *unit_tests, vm_spec_test, exceptions_test)
 group("stand", vm, aot_native, aot, aot_aot, busybox, stand_corpus, *decode_stand, python, rootfs, stand_python_native)

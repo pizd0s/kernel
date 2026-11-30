@@ -9,7 +9,7 @@ var trapNames = map[uint32]string{
 	trapDivByZero: "integer divide by zero", trapConversion: "invalid conversion to integer",
 	trapIndirectType: "indirect call type mismatch", trapUndefinedElem: "undefined element",
 	trapUninitElem: "uninitialized element", trapStack: "call stack exhausted", trapTableOOB: "out of bounds table access",
-	trapNullRef: "null reference", trapAsan: "inaccessible memory",
+	trapNullRef: "null reference", trapAsan: "inaccessible memory", trapException: "uncaught exception",
 }
 
 type Trap struct {
