@@ -1177,16 +1177,18 @@ SYSTEM = [*BASE, python, mc, terminfo_pkg, doom, aot_pkg, dash, bash]
 rootfs_image, rootfs = system("rootfs", SYSTEM, "bin/rootfs")
 
 # clang for this system: LLVM's multicall program of the release lib/cxx
-# comes from, compiled against lib/c and lib/cxx, and the headers clang
-# keeps beside it. The host gives cmake, ninja and the release's
-# llvm-tblgen and clang-tblgen on PATH.
+# comes from, compiled against lib/c and lib/cxx, the headers clang keeps
+# beside it, and the release's two table generators for the system, which
+# LLVM's recipe is given there. The host gives cmake, ninja and its own
+# llvm-tblgen and clang-tblgen of the release on PATH.
 LLVM_TBLGEN = shutil.which("llvm-tblgen") or ""
 CLANG_TBLGEN = shutil.which("clang-tblgen") or ""
 
 clang = command(
     name="clang",
     inputs=[*LIBC_HEADERS, "$(S)/bin/clang/make.py", "$(S)/dev/cross.py", "$(S)/dev/wasm.py"],
-    outputs=["$(B)/bin/clang/llvm.wasm", "$(B)/bin/clang/resource.tar"],
+    outputs=["$(B)/bin/clang/llvm.wasm", "$(B)/bin/clang/resource.tar", "$(B)/bin/clang/llvm-tblgen.wasm",
+             "$(B)/bin/clang/clang-tblgen.wasm"],
     deps=[llvm_tarball, libc, libcxx],
     cmd=[
         "python3", "$(S)/bin/clang/make.py",
@@ -1194,7 +1196,7 @@ clang = command(
         shutil.which("cmake") or "cmake", shutil.which("ninja") or "ninja",
         llvm_tarball.outputs[0], LLVM_TBLGEN, CLANG_TBLGEN,
         "$(S)/lib/c/include", libc.outputs[0], libcxx.outputs[1], libcxx.outputs[0],
-        "$(B)/bin/clang/llvm.wasm", "$(B)/bin/clang/resource.tar",
+        "$(B)/bin/clang/llvm.wasm", "$(B)/bin/clang/resource.tar", "$(B)/bin/clang/llvm-tblgen.wasm", "$(B)/bin/clang/clang-tblgen.wasm",
     ],
     descr="CL",
     color="green",
@@ -1529,8 +1531,9 @@ SYSTEM_TOOLS = {"vm": vm.outputs[0], "rootfs": rootfs.outputs[0], "image": tests
 # The image of the system and its toolchain, which test_clang, test_cc and
 # test_cmake boot: the system's packages, clang's and those of what builds
 # a program inside. bin/clang is LLVM's multicall executable, bin/llvm, with clang,
-# clang++ and wasm-ld links, and its resource headers in lib/clang beside
-# it, where clang finds them from its file; lib/c and lib/cxx are lib/c's
+# clang++ and wasm-ld links, its resource headers in lib/clang beside
+# it, where clang finds them from its file, and llvm-tblgen and
+# clang-tblgen, which a build of LLVM runs; lib/c and lib/cxx are lib/c's
 # and lib/cxx's headers and libraries, which the realm has in its include
 # and lib; bin/pzd is pzd; bin/cc is cc and the other usual names of a
 # toolchain; bin/make, bin/ninja and bin/cmake are make, ninja and CMake,
@@ -1538,7 +1541,12 @@ SYSTEM_TOOLS = {"vm": vm.outputs[0], "rootfs": rootfs.outputs[0], "image": tests
 # the package being after busybox's.
 clang_pkg = package("bin/clang", ["--file", "bin/llvm", llvm_exe.outputs[0],
                                   *(arg for name in ("clang", "clang++", "wasm-ld") for arg in ("--link", "bin/" + name, "llvm")),
-                                  "--tar", "lib/clang", clang.outputs[1], "lib/clang"], deps=[llvm_exe, clang])
+                                  "--tar", "lib/clang", clang.outputs[1], "lib/clang",
+                                  "--file", "bin/llvm-tblgen", "$(B)/bin/clang/llvm-tblgen",
+                                  "--file", "bin/clang-tblgen", "$(B)/bin/clang/clang-tblgen"],
+                    inputs=["$(S)/dev/exe.py"], outputs=["$(B)/bin/clang/llvm-tblgen", "$(B)/bin/clang/clang-tblgen"],
+                    recipe=[packing(clang.outputs[2], "$(B)/bin/clang/llvm-tblgen"), packing(clang.outputs[3], "$(B)/bin/clang/clang-tblgen")],
+                    deps=[llvm_exe, clang])
 libc_pkg = package("lib/c", ["--tar", "include", libc_headers.outputs[0], "include", "--file", "lib/libc.a", libc.outputs[0]],
                    deps=[libc_headers, libc])
 libcxx_pkg = package("lib/cxx", ["--tar", "include/c++", libcxx.outputs[1], "include/c++", "--file", "lib/libc++.a", libcxx.outputs[0],

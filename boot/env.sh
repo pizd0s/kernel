@@ -5,14 +5,15 @@
 # tarballs, which the system does not fetch, in B's ext. TMPDIR is a
 # directory of the script's own, made anew, where its recipe unpacks and
 # compiles, as ix gives each build its own and no /tmp, and gone with
-# the script: B is in memory, which the work the recipes leave, all of
-# them together, fills. A recipe is told
+# the script: B is in memory unless told, /run/build, which the work the
+# recipes leave, all of them together, fills. LLVM's alone does: its B
+# is a disk's file system, mounted and told (bin/clang.sh). A recipe is told
 # its tools: the system's clang, wasm-ld and ar, and for a program the
 # build makes and runs as it goes cc, whose programs run here.
 set -eu
 
 S=$(cd "$(dirname "$0")/../.." && pwd)
-B=/run/build
+B=${B:-/run/build}
 
 export TMPDIR="$B/tmp/$(basename "$(dirname "$0")")-$(basename "$0" .sh)"
 export HOME="$TMPDIR"

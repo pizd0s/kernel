@@ -6,9 +6,13 @@ shared libraries) and compiled to wasm32 against lib/c and lib/cxx.
 
     make.py <cc> <c++> <ar> <ranlib> <cmake> <ninja> <llvm-tarball> <llvm-tblgen> <clang-tblgen>
             <libc-include> <libc.a> <cxx-include.tar> <libc++.a> <llvm.wasm> <resource.tar>
+            <llvm-tblgen.wasm> <clang-tblgen.wasm>
 
 The host gives the compilers, cmake, ninja and the release's llvm-tblgen
-and clang-tblgen; nothing is built for it. CMake sees Pizdos, a Unix whose
+and clang-tblgen; nothing is built for it. The two generators are made
+for the system besides, llvm-tblgen.wasm and clang-tblgen.wasm, which no
+program of LLVM's here runs: the system has them for this recipe, which
+makes LLVM there as it does outside. CMake sees Pizdos, a Unix whose
 programs are wasm32 modules: dev/wasm.py's flags, lib/cxx's and lib/c's
 libraries, and the libraries a program names besides libc empty, as
 musl's are, since libc has their functions. A process has one thread, so
@@ -100,10 +104,14 @@ def extract(tarball, work):
 
 
 def patch(tree):
-    """Two cases: is_local has none for wasm, and the BSD statfs its default
+    """Three cases: is_local has none for wasm, and the BSD statfs its default
     reads is not lib/c's statvfs; isStackNearlyExhausted takes the distance
     from the bottom of the stack for its depth, which is none where the
-    kernel grows the stack in blocks wherever it has room."""
+    kernel grows the stack in blocks wherever it has room; and config.guess,
+    which LLVM's build asks what machine it runs on, has no word for the
+    system: there it says wasm32-unknown-none, what a configure script is
+    told of it (--build). The build makes nothing of the answer, the triple
+    of LLVM's host being given, but none stops it."""
     path = tree / "llvm/lib/Support/Unix/Path.inc"
     anchor = "#elif defined(__EMSCRIPTEN__)\n  // Emscripten doesn't currently support remote filesystem mounts.\n  return true;\n"
     src = path.read_text()
@@ -124,10 +132,19 @@ def patch(tree):
     case = "#if defined(__wasm__)\n  // The kernel grows the stack in blocks and limits its depth itself.\n  return false;\n#endif\n"
     path.write_text(src.replace(anchor, anchor + case))
 
+    path = tree / "llvm/cmake/config.guess"
+    anchor = 'case "${UNAME_MACHINE}:${UNAME_SYSTEM}:${UNAME_RELEASE}:${UNAME_VERSION}" in\n'
+    src = path.read_text()
+
+    if src.count(anchor) != 1:
+        raise SystemExit("config.guess has no cases of the machines")
+
+    path.write_text(src.replace(anchor, anchor + "    wasm32:pizdos:*:*)\n\techo wasm32-unknown-none\n\texit ;;\n"))
+
 
 def toolchain(work, cc, cxx, ar, ranlib, libc_include, libc, cxx_include, libcxx):
     # clang's export macros know no wasm object format; every library is static
-    flags = [flag for flag in wasm.CFLAGS if not flag.startswith("--target=")] + ["-DCLANG_BUILD_STATIC"]
+    flags = [flag for flag in wasm.CFLAGS if not flag.startswith("--target=")] + ["-DCLANG_BUILD_STATIC"] + wasm.placeless(work)
     cflags = " ".join(flags + ["-isystem", libc_include])
     cxxflags = " ".join(flags + ["-nostdinc++", "-isystem", cxx_include, "-isystem", libc_include])
     ldflags = " ".join(LINK + ["-L" + str(work / "lib")])
@@ -148,7 +165,7 @@ def quiet(command, env):
 
 def main():
     (cc, cxx, ar, ranlib, cmake, ninja, tarball, llvm_tblgen, clang_tblgen, libc_include, libc, cxx_include_tar, libcxx,
-     output, resource_tar) = sys.argv[1:16]
+     output, resource_tar, llvm_tblgen_output, clang_tblgen_output) = sys.argv[1:18]
 
     for tool in (llvm_tblgen, clang_tblgen):
         if not tool:
@@ -172,9 +189,13 @@ def main():
     quiet([cmake, "-G", "Ninja", "-S", str(tree / "llvm"), "-B", str(build), f"-DCMAKE_MAKE_PROGRAM={ninja}",
            f"-DCMAKE_TOOLCHAIN_FILE={chain}", f"-DLLVM_TABLEGEN={llvm_tblgen}", f"-DCLANG_TABLEGEN={clang_tblgen}",
            *(f"-D{k}={v}" for k, v in CONFIG.items())], env)
-    quiet([ninja, "-C", str(build), "--quiet", "-j", str(wasm.jobs()), "llvm-driver", "clang-resource-headers"], env)
-    Path(output).parent.mkdir(parents=True, exist_ok=True)
-    shutil.copy(build / "bin/llvm", output)
+    quiet([ninja, "-C", str(build), "--quiet", "-j", str(wasm.jobs()), "llvm-driver", "clang-resource-headers", "llvm-tblgen",
+           "clang-tblgen"], env)
+
+    for program, path in (("llvm", output), ("llvm-tblgen", llvm_tblgen_output), ("clang-tblgen", clang_tblgen_output)):
+        Path(path).parent.mkdir(parents=True, exist_ok=True)
+        shutil.copy(build / "bin" / program, path)
+
     (version,) = (build / "lib/clang").iterdir()
     wasm.write_tar(resource_tar, build, version / "include")
 

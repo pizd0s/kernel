@@ -29,7 +29,10 @@ open file's: one another holds is busy to try and waited for, a range's
 as the file's, and goes with its open. A directory made after one was
 removed
 gets its inode, and nothing of the removed one's: not its names, not
-its "..". A file system of
+its "..". A name that is there is not made again, a directory, a link
+or a FIFO: libfuse refuses it, as Linux does before it asks a file
+system, and the file system goes on being written; fuse2fs, asked,
+takes it for a fault of the disk's and writes no more. A file system of
 features fuse2fs does not know is refused.
 
     test_mounts.py <vm> <rootfs> <watch_dir>
@@ -385,6 +388,18 @@ for root in ("/run/two", "/run/four"):
     print("locks:", tried, os.read(r, 2), ranged)
 '
 python3 -c '
+import errno, os
+for root in ("/run/two", "/run/four"):
+    said = []
+    for make in (lambda: os.mkdir(root + "/sub"), lambda: os.symlink("x", root + "/sub"), lambda: os.link(root + "/hello.txt", root + "/sub"),
+                 lambda: os.mkfifo(root + "/sub")):
+        try: make(); said.append("made")
+        except OSError as e: said.append(errno.errorcode[e.errno])
+    open(root + "/after", "w").write("written")
+    print("there:", *said, open(root + "/after").read())
+    os.unlink(root + "/after")
+'
+python3 -c '
 import os
 for name in "/run/two/hello.txt", "/run/four/hello.txt":
     f = os.open(name, os.O_RDONLY)
@@ -442,6 +457,8 @@ nothing of gone in back
 1004 b'tail'
 locks: busy b'pc' busy
 locks: busy b'pc' busy
+there: EEXIST EEXIST EEXIST EEXIST written
+there: EEXIST EEXIST EEXIST EEXIST written
 names: existing a
 names: idle
 quick: existing a

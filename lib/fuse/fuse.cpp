@@ -615,7 +615,12 @@ static void fsCall(Request& r) {
             if (r.h.op == fsUnlink && attributes(path, st) == 0) {
                 removed = uint64_t(st.st_ino);
             }
-            if (r.h.op == fsMkdir) {
+            if (r.h.op != fsUnlink && attributes(path, st) == 0) {
+                // A file system is asked to make what is not there, as
+                // Linux asks one: fuse2fs takes a name that is for a
+                // fault of the disk's, and writes to it no more.
+                e = EEXIST;
+            } else if (r.h.op == fsMkdir) {
                 e = operations.mkdir ? result(operations.mkdir(path, mode_t(r.h.arg & 07777))) : ENOSYS;
             } else if (r.h.op == fsMknod) {
                 e = operations.mknod ? result(operations.mknod(path, mode_t(r.h.arg), 0)) : ENOSYS;
@@ -637,7 +642,11 @@ static void fsCall(Request& r) {
                 return fail(r.reply(), EINVAL);
             }
             char* path = joined(at, name, length);
-            e = operations.symlink ? result(operations.symlink(target, path)) : ENOSYS;
+            if (attributes(path, st) == 0) {
+                e = EEXIST;
+            } else {
+                e = operations.symlink ? result(operations.symlink(target, path)) : ENOSYS;
+            }
             free(path);
             break;
         }
@@ -666,7 +675,11 @@ static void fsCall(Request& r) {
             // says.
             uint64_t nodes[2] = {0, 0};
             if (r.h.op == fsLink) {
-                e = operations.link ? result(operations.link(at, target)) : ENOSYS;
+                if (attributes(target, st) == 0) {
+                    e = EEXIST;
+                } else {
+                    e = operations.link ? result(operations.link(at, target)) : ENOSYS;
+                }
             } else {
                 char* from = joined(at, old, oldLength);
                 if (attributes(from, st) == 0) {
