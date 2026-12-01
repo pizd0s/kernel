@@ -21,7 +21,7 @@ sys.path.insert(0, str(ROOT.parent.parent / "dev"))
 
 import wasm  # noqa: E402
 
-FLAGS = ["-O2", "-std=c99", "-D_XOPEN_SOURCE=700", "-w", "-I", str(ROOT / "src"), "-isystem", str(ROOT / "include")]
+FLAGS = [*wasm.LIBC, "-O2", "-std=c99", "-D_XOPEN_SOURCE=700", "-w", "-I", str(ROOT / "src"), "-isystem", str(ROOT / "include")]
 
 
 def main():

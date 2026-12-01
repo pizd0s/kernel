@@ -23,7 +23,7 @@ def main():
 
     with tempfile.TemporaryDirectory() as tmp:
         obj = Path(tmp) / "check.o"
-        wasm.compile_all(cc, [(Path(source), obj, ["-O2", "-std=c11", "-Werror=implicit-function-declaration",
+        wasm.compile_all(cc, [(Path(source), obj, [*wasm.LIBC, "-O2", "-std=c11", "-Werror=implicit-function-declaration",
                                                    "-isystem", str(Path(include).resolve()), *cflags])])
         Path(output).parent.mkdir(parents=True, exist_ok=True)
         subprocess.run([ld, *LINK, "-o", output, str(obj), libc], check=True)

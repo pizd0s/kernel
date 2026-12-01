@@ -73,7 +73,7 @@ import symbols  # noqa: E402
 import wasm  # noqa: E402
 
 INCLUDE = ["-isystem", str(LIBC / "include")]
-FORWARDER_FLAGS = ["-O2", "-std=c99", "-D_XOPEN_SOURCE=700", "-w", "-I", str(LIBC / "src"), *INCLUDE]
+FORWARDER_FLAGS = [*wasm.LIBC, "-O2", "-std=c99", "-D_XOPEN_SOURCE=700", "-w", "-I", str(LIBC / "src"), *INCLUDE]
 FLAGS = ["-O2", "-std=c11", "-D_GNU_SOURCE", "-Wall", "-Werror", "-I", str(LIBC / "src"), *INCLUDE]
 # What other places FreeBSD's Makefiles give libcrypt's and tzcode's files
 # to include of, as their .PATH and CFLAGS have them: libmd's hashes and
@@ -283,7 +283,7 @@ def main():
     # and the compiler's runtime, plain objects; the sources, bitcode.
     forwarders = (LIBC / "src" / "kernel.c", objects / "kernel.o", FORWARDER_FLAGS)
     runtime = (LIBC / "src" / "builtins.c", objects / "builtins.o", FORWARDER_FLAGS)
-    wasm.compile_all(cc, [*((source, obj, [*flags, "-flto"]) for source, obj, flags in units), forwarders, runtime])
+    wasm.compile_all(cc, [*((source, obj, [*wasm.LIBC, *flags, "-flto"]) for source, obj, flags in units), forwarders, runtime])
 
     # libc.wasm's forwarders: bitcode too, strong but those of a name a
     # source defines, which are weak and linked after them, so that the

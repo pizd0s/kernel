@@ -904,10 +904,11 @@ def forwarded(program):
 def main():
     vm, rootfs, busybox = sys.argv[1:4]
     # What busybox calls of these, it calls through lib/c's forwarding
-    # functions.
+    # functions. It calls no memcpy, memmove or memset: its compiler knows
+    # them, and copies and fills by WebAssembly's instructions.
     imported, forwarding = forwarded(Path(busybox).read_bytes())
     ours = set(FUNCTIONS) & imported
-    assert len(ours) >= 20 and ours <= forwarding, (sorted(ours), sorted(ours - forwarding))
+    assert len(ours) >= 15 and ours <= forwarding, (sorted(ours), sorted(ours - forwarding))
     memory, pools = image()
     programs, checks, heaps, verdicts = [], [], [], []
     calls = traps = 0

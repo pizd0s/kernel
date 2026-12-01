@@ -1,9 +1,32 @@
 """The system's wasm32 C toolchain: flags every object is built with and a parallel compiler driver.
 
 Long double is 64-bit (cc1 -mlong-double-64): the ABI has no binary128 and so
-no compiler-rt soft-float. -fno-builtin keeps the compiler from inventing
-calls to libc functions the translation unit never declared, which would
-reach the linker without their kernel import attribute.
+no compiler-rt soft-float.
+
+The compiler knows the C library's functions in a program, as on any
+system: a memcpy of a word is a load and a store, a sqrt an instruction,
+and what it calls of the library that the unit never declared is libc.a's
+like the rest, which has every function. Every object was compiled without
+that knowledge (-fno-builtin), once, when a function of lib/c was an import
+its header declared: clang, which reads a pointer and its bits by a memcpy
+of a word, kept the word in memory for that in every such function, and
+took 0.82 s over a file of libc++'s headers that it takes 0.66 s over, the
+host's clang 0.50. The compiler does not know the four functions that
+return twice, setjmp's three and vfork: lib/c's headers define them inline,
+the kernel's call in the frame of who calls, and a compiler that knows
+them keeps such a definition a function of its own, whose frame is gone
+when the call returns again. The library itself is compiled without the
+knowledge (LIBC): of a loop that is a strlen the compiler makes a call of
+strlen, which in strlen is no strlen. So are the programs that test the
+library (tst/libc, tst/unit): a call they make of it is a call, whatever
+the compiler knows of what is called.
+
+The compiler folds no call of a floating-point function of constants
+(-disable-fp-call-folding): it folds one by the mathematics of the machine
+it runs on, and where that says the call is an error it does not fold.
+The host's and the system's are two, the system's raising no exception of
+floating point: an object of sqrt(-1.0) was one made on the host and
+another made in the system.
 
 An object has no name of the directory it was built in: a source's name in
 it, an assert's __FILE__ and a debug line's file, is its path from the
@@ -30,12 +53,20 @@ CFLAGS = [
     "-mlong-double-64",
     "-mbulk-memory",
     "-nostdinc",
-    "-fno-builtin",
+    "-fno-builtin-setjmp",
+    "-fno-builtin-_setjmp",
+    "-fno-builtin-sigsetjmp",
+    "-fno-builtin-vfork",
+    "-mllvm",
+    "-disable-fp-call-folding",
     "-ffunction-sections",
     "-fdata-sections",
 ]
 
 EXCEPTIONS = ["-fwasm-exceptions", "-mllvm", "-wasm-use-legacy-eh=false"]
+
+# What the C library's own sources are compiled with besides.
+LIBC = ["-fno-builtin"]
 
 
 def jobs():
