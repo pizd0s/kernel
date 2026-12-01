@@ -13867,9 +13867,10 @@ static void funcEmitterBlock(FuncEmitter* e, MBlock* blk, Int at) {
                 break;
             }
             case mJcc: {
-                // Lowering keeps the final branch suffix adjacent.
-                // A paired condition's earlier jump is followed by a
-                // required comparison or its constant, not silent prep.
+                // Lowering keeps the final branch suffix adjacent: a
+                // conditional jump the block's last jump follows goes
+                // the other way when its own target is where the block
+                // falls.
                 const Int last = i + 1;
                 if (last == n - 1 && insts[last].op == mJmp && funcEmitterLands(e, at, in->target)) {
                     const i32 other = insts[last].target;
@@ -19046,20 +19047,48 @@ static void lowererTerminator(Lowerer* l, i32 b) {
             i32 els = lowererEdgeBlock(l, b, 1);
             if (l->deferred[t->value] && lowererBranchPair(l, t->value)) {
                 // a && b leaves for the else when a fails, a || b for the
-                // then when a holds; b decides the rest.
+                // then when a holds; b decides the rest. A block is left
+                // at its end alone: there the allocator reads where a
+                // value is on each of its edges, and it moves a value
+                // between any two of its instructions. So the second
+                // comparison has a block of its own, and so has each of
+                // the two ways to the target both comparisons leave for,
+                // a jump the moves of that way go by: with none it emits
+                // nothing. That target is the second block's first
+                // successor, as it was the one block's: the order of the
+                // blocks is what the first jump made it.
                 const bool conjunction = l->f->values[t->value].op == OpAnd;
                 Span<i32> args = functionArgs(l->f, t->value);
+                const i32 shared = conjunction ? els : then;
+                const i32 second = convert<i32>(length(l->mf->blocks));
+                l->mf->blocks.pushBack(MBlock{{}, {}, {}, l->mf->blocks[l->cur].depth, -1, l->mf->blocks[l->cur].cold});
+                const i32 first = l->cur;
+                Array<i32, 2> ways = {};
+                for (Int k = 0; k < 2; ++k) {
+                    ways[k] = convert<i32>(length(l->mf->blocks));
+                    l->mf->blocks.pushBack(MBlock{{}, {}, {}, l->mf->blocks[shared].depth, -1, l->mf->blocks[shared].cold});
+                    l->cur = ways[k];
+                    MInst j = inst(mJmp);
+                    j.target = shared;
+                    lowererEmit(l, j);
+                }
+                l->cur = first;
                 MInst j = inst(mJcc);
-                const u8 first = lowererCompare(l, args[0]).v0;
-                j.cc = conjunction ? convert<u8>(first ^ 1) : first;
-                j.target = conjunction ? els : then;
-                lowererEmit(l, j);
-                j = inst(mJcc);
-                j.cc = lowererCompare(l, args[1]).v0;
-                j.target = then;
+                const u8 holds = lowererCompare(l, args[0]).v0;
+                j.cc = conjunction ? convert<u8>(holds ^ 1) : holds;
+                j.target = ways[0];
                 lowererEmit(l, j);
                 j = inst(mJmp);
-                j.target = els;
+                j.target = second;
+                lowererEmit(l, j);
+                l->cur = second;
+                l->mf->blocks[second].succs = sliceOf<i32>({ways[1], conjunction ? then : els});
+                j = inst(mJcc);
+                j.cc = lowererCompare(l, args[1]).v0;
+                j.target = conjunction ? then : ways[1];
+                lowererEmit(l, j);
+                j = inst(mJmp);
+                j.target = conjunction ? ways[1] : els;
                 lowererEmit(l, j);
                 break;
             }
