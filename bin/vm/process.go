@@ -4550,6 +4550,13 @@ func (p *Process) stackGrow(sp uint32, n uint64) uint32 {
 		panic(newTrap(trapStack, 2))
 	}
 
+	// A frame the block below sp holds over its lowest boundSlack bytes
+	// takes sp: the compiled frame compares the offset of sp in its block,
+	// which is 0 at the block's start, and leaves that case to here.
+	if uint64((sp-1)&(stackBlock-1)) >= n+boundSlack-1 {
+		return sp
+	}
+
 	block := (sp - 1) &^ (stackBlock - 1)
 	need := n + boundSlack
 

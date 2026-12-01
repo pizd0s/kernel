@@ -5721,6 +5721,8 @@ static void asmTest(Asm* a, u8 size, VReg x, VReg y);
 
 static void asmTestImm(Asm* a, u8 size, VReg x, i64 imm);
 
+static void asmCmpRI16(Asm* a, VReg dst, u16 x);
+
 static void asmU32(Asm* a, u32 x);
 
 static void asmU64(Asm* a, u64 x);
@@ -6166,6 +6168,7 @@ static Meta* objCodeDescription(ObjCode* oc);
 static void objCodeEmitFunction(ObjCode* oc, Int index, MFunc* mf, Allocator* al);
 
 static FuncEmitter* objCodeEmitBody(ObjCode* oc, MFunc* mf, Allocator* al);
+
 
 static void objCodeEndRegion(ObjCode* oc, i32 start);
 
@@ -11958,6 +11961,15 @@ static void asmTest(Asm* a, u8 size, VReg x, VReg y) {
     asmOpRR(a, size == 8, Span<const u8>({u8(133LL)}), convert<i64>(y), convert<i64>(x), false);
 }
 
+// cmpRI16 emits "cmp r16, x": the low 16 bits of dst against x.
+static void asmCmpRI16(Asm* a, VReg dst, u16 x) {
+    asmBytes(a, {u8(102LL)});
+    asmRex(a, false, -1, -1, convert<i64>(dst), false);
+    asmBytes(a, {u8(129LL)});
+    asmModrmReg(a, convert<i64>(aluCmp), convert<i64>(dst));
+    asmBytes(a, {u8(x & 255), u8(x >> 8)});
+}
+
 static void asmTestImm(Asm* a, u8 size, VReg x, i64 imm) {
     asmRex(a, size == 8, -1, -1, convert<i64>(x), false);
     asmBytes(a, {u8(u8(247LL))});
@@ -13852,12 +13864,215 @@ static bool funcEmitterLands(FuncEmitter* e, Int at, i32 b) {
     return position > at && position <= e->reach[usize(at)];
 }
 
+// What an instruction does with the flags, as tidy sees it: nothing, it
+// sets them, from its result or as undefined, and reads none it found, or
+// it reads them by its cc alone; anything else is taken to do both.
+static constexpr u8 tidyNeutral = 0;
+static constexpr u8 tidyWrites = 1;
+static constexpr u8 tidyReads = 2;
+static constexpr u8 tidyOther = 3;
+
+static u8 tidyFlags(const MInst* in) {
+    switch (in->op) {
+        case mNop:
+        case mMov:
+        case mLoad:
+        case mStore:
+        case mStoreImm:
+        case mLea:
+        case mExt:
+        case mFMov:
+        case mFLoad:
+        case mFStore:
+        case mMovGX:
+        case mMovXG:
+        case mParMove:
+        case mStackArg:
+        case mLoadArg: {
+            return tidyNeutral;
+        }
+        case mMovImm: {
+            // A zero is xor's.
+            return in->imm == 0 ? tidyWrites : tidyNeutral;
+        }
+        case mAlu:
+        case mAluImm:
+        case mAluMem: {
+            const AluOp op = convert<AluOp>(in->aux);
+            return op == aluAdd || op == aluOr || op == aluAnd || op == aluSub || op == aluXor || op == aluCmp ? tidyWrites : tidyOther;
+        }
+        case mCmp:
+        case mCmpImm:
+        case mCmpMem:
+        case mCmpMemImm:
+        case mTest:
+        case mTestImm:
+        case mCall:
+        case mCallInd: {
+            return tidyWrites;
+        }
+        case mJcc:
+        case mSetcc:
+        case mCmov:
+        case mTrapIf:
+        case mTrapAt: {
+            return tidyReads;
+        }
+    }
+    return tidyOther;
+}
+
+// tidyWritesReg tells whether in writes register r.
+static bool tidyWritesReg(MInst* in, VReg r) {
+    bool writes = false;
+    mInstForEachOperand(in, [&](VReg* x, Int role) {
+        if (*x == r && ((role & roleDef) != 0 || role == roleTemp)) {
+            writes = true;
+        }
+    });
+    return writes;
+}
+
+// tidyFlagsDead tells whether the flags, as they are at the start of
+// block b, are read by none of its instructions before one sets them,
+// nor, past its end, by a block it goes on to.
+static bool tidyFlagsDead(MFunc* mf, i32 b, Int depth) {
+    if (depth > 4) {
+        return false;
+    }
+    auto insts = mf->blocks[b].insts.view();
+    for (Int i = 0; i < length(insts); ++i) {
+        const u8 f = tidyFlags(&insts[i]);
+        if (f == tidyWrites) {
+            return true;
+        }
+        if (f == tidyReads) {
+            return false;
+        }
+        if (f == tidyOther) {
+            if (insts[i].op == mRet) {
+                return true;
+            }
+            return insts[i].op == mJmp && tidyFlagsDead(mf, insts[i].target, depth + 1);
+        }
+    }
+    auto succs = mf->blocks[b].succs;
+    for (Int k = 0; k < length(succs); ++k) {
+        if (!tidyFlagsDead(mf, succs[k], depth + 1)) {
+            return false;
+        }
+    }
+    return true;
+}
+
+// tidyReaders tells whether the instructions of block blk after the one
+// at i that read the flags it left read them by conditions of allowed
+// alone (a mask of cc), up to the instruction that next sets them, or
+// else the block's end, past which none reads them. It makes each such
+// condition cc what rewrite maps it to.
+template <typename F>
+static bool tidyReaders(MFunc* mf, MBlock* blk, Int i, u32 allowed, F rewrite) {
+    auto insts = blk->insts.view();
+    // Whether the flags reach the block's end, and the blocks after it.
+    bool reach = true;
+    for (Int j = i + 1; reach && j < length(insts); ++j) {
+        MInst* in = &insts[j];
+        const u8 f = tidyFlags(in);
+        if (f == tidyWrites) {
+            reach = false;
+        } else if (f == tidyReads) {
+            if (((allowed >> in->cc) & 1) == 0) {
+                return false;
+            }
+        } else if (f == tidyOther) {
+            if (in->op != mJmp && in->op != mRet) {
+                return false;
+            }
+            reach = in->op == mJmp;
+            break;
+        }
+    }
+    auto succs = blk->succs;
+    for (Int k = 0; reach && k < length(succs); ++k) {
+        if (!tidyFlagsDead(mf, succs[k], 0)) {
+            return false;
+        }
+    }
+    for (Int j = i + 1; j < length(insts); ++j) {
+        MInst* in = &insts[j];
+        const u8 f = tidyFlags(in);
+        if (f == tidyWrites || f == tidyOther) {
+            break;
+        }
+        if (f == tidyReads) {
+            in->cc = rewrite(in->cc);
+        }
+    }
+    return true;
+}
+
+// tidy drops, or rewrites, an instruction of the block, the one at i,
+// before it is emitted, and tells whether it dropped it: a test of a
+// register whose flags the flags hold already, those of an add, a sub or
+// a logical operation of it just before, prev, which leave its zero and
+// its sign as a test does (a logical one all a test does); or those of a
+// condition a setcc made the register, flag, which the flags hold still:
+// what reads them then reads that condition, cc. A lea of a register to
+// itself that such a test follows next is an add, and the test goes.
+static __attribute__((noinline)) bool funcEmitterTidy(FuncEmitter* e, MBlock* blk, Int i, MInst* prev, VReg flag, u8 cc) {
+    const u32 any = 65535;
+    const u32 zeroSign = (u32(1) << ccE) | (u32(1) << ccNE) | (u32(1) << ccS) | (u32(1) << ccNS);
+    const u32 zero = (u32(1) << ccE) | (u32(1) << ccNE);
+    const auto same = [](u8 x) { return x; };
+    Span<MInst> insts = blk->insts.view();
+    MInst* in = &insts[i];
+    if (in->op == mLea) {
+        const Int j = i + 1;
+        if (in->mem.label >= 0 || in->mem.disp == 0 || (in->size != 4 && in->size != 8) || insts[j].src != in->dst || insts[j].src2 != in->dst ||
+            insts[j].size != in->size || !tidyReaders(e->mf, blk, j, zeroSign, same)) {
+            return false;
+        }
+        MInst add = inst(mAluImm);
+        add.dst = in->dst;
+        add.imm = in->mem.disp;
+        add.size = in->size;
+        add.aux = convert<u8>(aluAdd);
+        add.pos = in->pos;
+        *in = add;
+        insts[j].op = mNop;
+        return false;
+    }
+    if (isSlot(in->src) || (in->size != 4 && in->size != 8)) {
+        return false;
+    }
+    if (prev && (prev->op == mAlu || prev->op == mAluImm || prev->op == mAluMem) && prev->dst == in->src && prev->size == in->size) {
+        const AluOp op = convert<AluOp>(prev->aux);
+        const bool logical = op == aluAnd || op == aluOr || op == aluXor;
+        if ((logical || op == aluAdd || op == aluSub) && tidyReaders(e->mf, blk, i, logical ? any : zeroSign, same)) {
+            return true;
+        }
+    }
+    return flag == in->src && tidyReaders(e->mf, blk, i, zero, [&](u8 x) { return convert<u8>(x == ccNE ? cc : cc ^ 1); });
+}
+
 static void funcEmitterBlock(FuncEmitter* e, MBlock* blk, Int at) {
     Span<MInst> insts = blk->insts.view();
     Int n = length(insts);
+    // The instruction emitted last, and the register a setcc made the
+    // flag of a condition while the flags hold it (funcEmitterTidy).
+    MInst* prev = nullptr;
+    VReg flag = noReg;
+    u8 cc = 0;
     Int i = 0;
     for (; i < n; i++) {
         MInst* in = &insts[i];
+        // A test of a register, or a lea of one to itself the test of it
+        // follows, may go (funcEmitterTidy).
+        if (((in->op == mTest && in->src == in->src2) ||
+             (in->op == mLea && in->mem.base == in->dst && in->mem.index == noReg && i + 1 < n && insts[i + 1].op == mTest)) &&
+            funcEmitterTidy(e, blk, i, prev, flag, cc)) {
+            continue;
+        }
         asmMarkPos(e->a, in->pos);
         switch (in->op) {
             case mJmp: {
@@ -13888,6 +14103,17 @@ static void funcEmitterBlock(FuncEmitter* e, MBlock* blk, Int at) {
                 break;
             }
         }
+        if (flag != noReg) {
+            const u8 f = tidyFlags(in);
+            if (f == tidyWrites || f == tidyOther || tidyWritesReg(in, flag)) {
+                flag = noReg;
+            }
+        }
+        if (in->op == mSetcc) {
+            flag = in->dst;
+            cc = in->cc;
+        }
+        prev = in;
     }
 }
 
@@ -13953,6 +14179,13 @@ static void funcEmitterShadow(FuncEmitter* e, MInst* in) {
 // the byte below src, which a block holds whole, is compared. Else the
 // stack grows (vmStackGrow in vm): the stub hands back, in place of the
 // stack pointer pushed, one the frame fits below.
+//
+// A frame of imm bytes compares the low 16 bits of src, its offset in its
+// block, with the least the frame fits above: the byte below src is in
+// the block then, past the frame and the slack. An offset of 0, src at
+// the very start of a block, the whole of the block below free, goes to
+// the stub as well, where the kernel finds the frame fits and hands src
+// back.
 static void funcEmitterStackAlloc(FuncEmitter* e, MInst* in) {
     Asm* a = e->a;
     const VReg top = in->src;
@@ -13962,6 +14195,31 @@ static void funcEmitterStackAlloc(FuncEmitter* e, MInst* in) {
     const i64 bytes = in->imm;
     const i64 align = i64(1) << in->aux;
     const i64 slack = align - 1 + boundSlack - 1;
+    if (size == noReg && bytes + slack + 1 < stackBlock) {
+        const auto take = [=](VReg from) {
+            asmLea(a, 4, d, baseAt(from, -convert<i32>(bytes)));
+            if (align > 1) {
+                asmAluRI(a, aluAnd, 4, d, -align);
+            }
+        };
+        asmCmpRI16(a, top, convert<u16>(bytes + slack + 1));
+        const i32 unsure = asmJccRel(a, ccB);
+        take(top);
+        const i32 resume = asmPos(a);
+        e->late = appendValues(e->late, [=]() mutable -> void {
+            asmPatch32(a, unsure, asmPos(a));
+            asmMovImm(a, 8, t, bytes + align - 1);
+            asmPush(a, t);
+            asmPush(a, top);
+            asmCallMem(a, objCodeGotMem(e->oc, symStackGrow));
+            asmPop(a, t);
+            asmLea(a, 8, RSP, rspAt(8));
+            require(a->sp == e->body, "internal error: a frame's slow path moves the stack pointer");
+            take(t);
+            asmPatch32(a, asmJmpRel(a), resume);
+        });
+        return;
+    }
     asmLea(a, 4, t, baseAt(top, -1));
     asmAluRI(a, aluAnd, 4, t, stackBlock - 1);
     Slice<i32> slow = {};
@@ -15140,17 +15398,25 @@ static Mem lowererAddress(Lowerer* l, i32 addr, i64 offset, Int width, bool prov
         return memIndexed(memReg, ra, convert<i32>(offset));
     }
     VReg t = mFuncNewReg(l->mf, classGPR);
-    MInst mi = inst(mMovImm);
-    mi.dst = t;
-    mi.imm = end;
-    mi.size = 8;
-    lowererEmit(l, mi);
-    MInst add = inst(mAlu);
-    add.dst = t;
-    add.src = ra;
-    add.size = 8;
-    add.aux = 0;
-    lowererEmit(l, add);
+    if (end <= 2147483647) {
+        MInst sum = inst(mLea);
+        sum.dst = t;
+        sum.mem = memAt(ra, convert<i32>(end));
+        sum.size = 8;
+        lowererEmit(l, sum);
+    } else {
+        MInst mi = inst(mMovImm);
+        mi.dst = t;
+        mi.imm = end;
+        mi.size = 8;
+        lowererEmit(l, mi);
+        MInst add = inst(mAlu);
+        add.dst = t;
+        add.src = ra;
+        add.size = 8;
+        add.aux = 0;
+        lowererEmit(l, add);
+    }
     MInst c = inst(mCmpMem);
     c.src = t;
     c.mem = instanceMem(l->lay->memoryEnd);
@@ -15161,12 +15427,12 @@ static Mem lowererAddress(Lowerer* l, i32 addr, i64 offset, Int width, bool prov
         return memIndexed(memReg, ra, convert<i32>(offset));
     }
     VReg p = mFuncNewReg(l->mf, classGPR);
-    mi = inst(mMovImm);
+    MInst mi = inst(mMovImm);
     mi.dst = p;
     mi.imm = offset;
     mi.size = 8;
     lowererEmit(l, mi);
-    add = inst(mAlu);
+    MInst add = inst(mAlu);
     add.dst = p;
     add.src = ra;
     add.size = 8;
@@ -17698,13 +17964,11 @@ static VReg lowererStrResult(Lowerer* l) {
 // sum is a + b in 64 bits, in a register of its own.
 static VReg lowererSum(Lowerer* l, VReg a, VReg b) {
     VReg t = mFuncNewReg(l->mf, classGPR);
-    lowererMov(l, t, a, 8);
-    MInst add = inst(mAlu);
-    add.dst = t;
-    add.src = b;
-    add.size = 8;
-    add.aux = convert<u8>(aluAdd);
-    lowererEmit(l, add);
+    MInst sum = inst(mLea);
+    sum.dst = t;
+    sum.mem = Mem{a, b, u8(1LL), 0, -1};
+    sum.size = 8;
+    lowererEmit(l, sum);
     return t;
 }
 
