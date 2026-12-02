@@ -17,4 +17,9 @@ EDITS = [
     ("runtime2.go",
      "\twaitReasonCleanupWait:           \"cleanup wait\",\n}\n",
      "\twaitReasonCleanupWait:           \"cleanup wait\",\n\twaitReasonSeat:                  \"seat\",\n}\n"),
+    # A compiled function that keeps no frame pointer has no saved one below
+    # its return address (frames.go).
+    ("stack.go",
+     "\tif (goarch.ArchFamily == goarch.AMD64 || goarch.ArchFamily == goarch.ARM64) && frame.argp-frame.varp == 2*goarch.PtrSize {\n",
+     "\tif (goarch.ArchFamily == goarch.AMD64 || goarch.ArchFamily == goarch.ARM64) && frame.argp-frame.varp == 2*goarch.PtrSize && frame.fn.funcID != framelessFuncID {\n"),
 ]

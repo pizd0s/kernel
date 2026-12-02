@@ -3046,6 +3046,9 @@ namespace {
         u32 end{};
         Slice<SpEntry> sp{};
         Slice<LineMark> lines{};
+        // frameless is a function's of the module's that keeps no frame
+        // pointer (funcIDFrameless).
+        bool frameless{};
     };
 
     struct Anonymous49 {
@@ -4275,6 +4278,9 @@ namespace {
         Slice<TextAddress> addresses{};
         Slice<Region> regions{};
         String regionName{};
+        // regionFrameless tells that the region's code keeps no frame
+        // pointer (Region.frameless).
+        bool regionFrameless{};
         // descs is the label of the first of the constants' chunks of the
         // functions' descriptors, which lie one after another: a function's
         // is descBytes at its index, its code's place from the descriptor's
@@ -4596,11 +4602,19 @@ static constexpr Int descChunk = 2048;
 // What unwinds the functions for an exception reads the module's table of
 // them (objCodeUnwind), constants of at most unwindChunk entries each, one
 // after another. frameWord is, in what a function's entry pushed, the
-// word before the registers: the token of one that calls a function
-// returning twice.
+// RBP and the token before the registers of one that calls a function
+// returning twice; the frame's size is above frameSizeShift (objCodeFrame).
 static constexpr Int unwindChunk = 4096;
 
 static constexpr u32 frameWord = 32;
+
+static constexpr u32 frameSizeShift = 6;
+
+// funcIDFrameless is the funcID of a function of the module's that keeps
+// no frame pointer, in Go's tables (goTables): the word below its return
+// address is no saved RBP, which Go's runtime leaves as it is when it
+// moves the stack (lib/goruntime's framelessFuncID).
+static constexpr u32 funcIDFrameless = 255;
 
 static constexpr Int labelLocal = 0;
 
@@ -20106,6 +20120,7 @@ static i32 objCodeBeginRegion(ObjCode* oc, String name) {
     objCodeAlign16(oc);
     asmSetSP(&oc->a, 0);
     oc->regionName = name;
+    oc->regionFrameless = false;
     return asmPos(&oc->a);
 }
 
@@ -20529,6 +20544,7 @@ static void objCodeEmitFunction(ObjCode* oc, Int index, MFunc* mf, Allocator* al
     a->logPatches = true;
     FuncEmitter* e = objCodeEmitBody(oc, mf, al);
     a->logPatches = false;
+    oc->regionFrameless = !e->framed;
     bool realign = false;
     for (usize k = 0; k < e->spans.size(); ++k) {
         realign = realign || alignPad(e->aligned[k] - e->padded[k], e->spans[k]) != e->padded[k];
@@ -20544,10 +20560,12 @@ static void objCodeEmitFunction(ObjCode* oc, Int index, MFunc* mf, Allocator* al
     objCodeEndRegion(oc, start);
 }
 
-// frame notes what a function's entry pushed after RBP, for an exception
-// to give back on its way through the function (objCodeUnwind): a word of
-// one that calls a function returning twice, then the registers it keeps,
-// calleeSaved's in their order.
+// frame notes what a function's entry pushed below its return address, for
+// an exception to give back on its way through the function
+// (objCodeUnwind): RBP and a token word of one that calls a function
+// returning twice (frameWord), then the registers it keeps, calleeSaved's
+// in their order; and above those bits, from bit frameSizeShift, how far
+// below its return address its stack pointer is wherever it calls.
 static __attribute__((noinline)) void objCodeFrame(ObjCode* oc, i32 start, MFunc* mf, FuncEmitter* e) {
     u32 pushed = mf->returnsTwice ? frameWord : 0;
     for (Int i = 0; i < length(e->pushes); ++i) {
@@ -20557,7 +20575,8 @@ static __attribute__((noinline)) void objCodeFrame(ObjCode* oc, i32 start, MFunc
             }
         }
     }
-    oc->frames = appendValues(oc->frames, Array<u32, 2>{{convert<u32>(start), pushed}});
+    require(e->body >= 0 && e->body < (i32(1) << (32 - frameSizeShift)), "unsupported: a frame of 64 MiB or more");
+    oc->frames = appendValues(oc->frames, Array<u32, 2>{{convert<u32>(start), pushed | convert<u32>(e->body) << frameSizeShift}});
 }
 
 // landings gives the module the landings of a function emitted, the
@@ -20596,11 +20615,13 @@ static FuncEmitter* objCodeEmitBody(ObjCode* oc, MFunc* mf, Allocator* al) {
         e->pushes = sliceOf<VReg>({R12});
     }
     const VReg checkTemp = length(e->pushes) ? e->pushes[0] : noReg;
-    if (length(oc->m->tags) != 0) {
-        // The function's code starts here, the entry first.
-        objCodeFrame(oc, asmPos(a), mf, e);
-    }
-    e->framed = mf->hasCalls || e->frame > 0 || length(e->pushes) > 0;
+    // Only a function that calls one returning twice keeps the frame
+    // pointer: the jump frame names its frame by its RBP, the token below
+    // it (objCodeRecordFrame). Every other frame is its stack pointer and
+    // its size, Go's runtime finding it by the stack pointer table and an
+    // exception by the frames (objCodeFrame); RBP stays the frame pointer
+    // of the Go frame that called in, or of such a function.
+    e->framed = mf->returnsTwice;
     e->body = 8 * convert<i32>(length(e->pushes)) + e->frame;
     if (e->framed) {
         e->body += 8;
@@ -20609,6 +20630,10 @@ static FuncEmitter* objCodeEmitBody(ObjCode* oc, MFunc* mf, Allocator* al) {
         e->body += 8;
     }
     e->incoming = e->body + 8;
+    if (length(oc->m->tags) != 0) {
+        // The function's code starts here, the entry first.
+        objCodeFrame(oc, asmPos(a), mf, e);
+    }
     if (e->framed) {
         asmPush(a, RBP);
         asmMovRR(a, 8, RBP, RSP);
@@ -20828,7 +20853,7 @@ static FuncEmitter* objCodeEmitBody(ObjCode* oc, MFunc* mf, Allocator* al) {
 static void objCodeEndRegion(ObjCode* oc, i32 start) {
     PoolScope persistent(*oc->pool);
     i32 end = asmPos(&oc->a);
-    oc->regions = appendValues(oc->regions, Region{oc->regionName, convert<u32>(start), convert<u32>(end), asmSpTable(&oc->a, start, end), asmLineTable(&oc->a, start, end)});
+    oc->regions = appendValues(oc->regions, Region{oc->regionName, convert<u32>(start), convert<u32>(end), asmSpTable(&oc->a, start, end), asmLineTable(&oc->a, start, end), oc->regionFrameless});
 }
 
 // exportThunks gives every exported function a thunk Go calls, global.
@@ -25149,8 +25174,10 @@ static Slice<u8> goTables(ObjCode* oc, Meta* meta, Slice<u32> nameAt) {
         ftab = littleAppendUint32(littleAppendUint32(ftab, r.start), convert<u32>(length(pcln)));
         // The record (_func): the entry, the name, no arguments or
         // deferreturn, the three tables, no pcdata, the unit, the first line,
-        // the funcID, flags and two funcdata, both of no pointers.
-        const Array<u32, 13> words{{r.start, nameAt[index], 0, 0, pcsp, pcfile, pcline, 0, 0, u32(rows[0].delta), u32(2) << 24, 0, 0}};
+        // the funcID, flags and two funcdata, both of no pointers. A function
+        // that keeps no frame pointer has a funcID of its own.
+        const u32 funcID = r.frameless ? funcIDFrameless : 0;
+        const Array<u32, 13> words{{r.start, nameAt[index], 0, 0, pcsp, pcfile, pcline, 0, 0, u32(rows[0].delta), u32(2) << 24 | funcID, 0, 0}};
         for (Int w = 0; w < 13; ++w) {
             pcln = littleAppendUint32(pcln, words[w]);
         }
@@ -27345,7 +27372,7 @@ static bool windowBase(Function* f, i32 addr, i64 end, i32* base, i64* c) {
 // one first), the GOT's symbols, of a slot each in their order, the
 // description, and the data, the active data segments' bytes one after
 // another, which the kernel copies to the description's places of them
-// (objCodeDataPlaces). The header is "PZO2" and four bytes of zeros, then
+// (objCodeDataPlaces). The header is "PZO3" and four bytes of zeros, then
 // words of eight bytes: the object's size, where the text starts, the
 // text's size and the constants', where in the text the module's functions
 // start and end, and the offset and the size of each of the five parts.
@@ -27381,7 +27408,7 @@ static void writeObject(ObjCode* oc, Meta* meta, Slice<u8> description) {
     const u64 dataAt = alignUp(usize(at), usize(8));
     at = dataAt + data;
     u8 header[objectHeader]{};
-    memcpy(header, "PZO2", 4);
+    memcpy(header, "PZO3", 4);
     storeLittle(header + 8, at);
     storeLittle(header + 16, head);
     storeLittle(header + 24, text);

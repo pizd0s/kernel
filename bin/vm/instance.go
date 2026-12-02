@@ -453,17 +453,45 @@ func (i *Instance) longjmp(j *Jump, val uint32) {
 
 	j.code = [2]uint64{uint64(i.code.base) + uint64(regions[k].start), uint64(i.code.base) + uint64(regions[k].end)}
 
+	if !i.running(j) {
+		return
+	}
+
 	land := nativeFunc(reflect.TypeFor[func(uintptr, uint32, uintptr) uint32](), landStub())
 
 	land.Interface().(func(uintptr, uint32, uintptr) uint32)(uintptr(unsafe.Pointer(j)), val, i.handle())
 	runtime.KeepAlive(j)
 }
 
+// frameAt is the offset below the stack's top of the frame pointer Go's
+// unwinder gives the frame of the jump frame's caller, a function of the
+// module that calls one returning twice: its RBP, of the frame's, is two
+// words below, past its return address.
+func (i *Instance) frameAt(j *Jump) uint64 {
+	return binary.LittleEndian.Uint64(i.block[offBase:]) + j.frame[jumpBP] - 16
+}
+
+// running tells whether the jump frame's caller runs still: the stack has
+// its frame, suspended in its code (vmLand takes the invocation by its
+// token).
+func (i *Instance) running(j *Jump) bool {
+	at, found := i.frameAt(j), false
+
+	runtime.StackFrames(func(pc, fp uintptr) bool {
+		if uint64(fp) == at {
+			found = uint64(pc) >= j.code[0] && uint64(pc) < j.code[1]
+		}
+
+		return uint64(fp) > at
+	})
+
+	return found
+}
+
 type FramesRequest struct {
-	ctx, sp, bp          uint64
-	funcs, entry, resume [2]uint64
-	buf, cap             uint64
-	size, top            uint64
+	ctx, sp, bp, end uint64
+	buf, cap         uint64
+	size, top        uint64
 }
 
 type ResumeRequest struct {
@@ -510,8 +538,39 @@ func (i *Instance) frames(j *Jump, entry string) (*Frames, bool) {
 
 	lo, hi := resumeReturnRange()
 	resume := [2]uint64{uint64(lo), uint64(hi)}
+
+	// The frames go from the jump frame's caller up to the one the entry
+	// thunk or the resume stub's continuation called, each a function's of
+	// the module; they end at its frame pointer.
+	first, top, run, ended := i.frameAt(j), uint64(0), false, false
+
+	runtime.StackFrames(func(pc, fp uintptr) bool {
+		at, p := uint64(fp), uint64(pc)
+
+		if !run && at != first {
+			return at > first
+		}
+
+		run = true
+
+		if p >= funcs[0] && p < funcs[1] {
+			top = at
+
+			return true
+		}
+
+		ended = p >= thunk[0] && p < thunk[1] || p >= resume[0] && p < resume[1]
+
+		return false
+	})
+
+	if !ended {
+		return nil, false
+	}
+
 	buf := make([]byte, 16<<10)
-	req := &FramesRequest{ctx: uint64(i.ctx()), sp: j.frame[jumpSP], bp: j.frame[jumpBP], funcs: funcs, entry: thunk, resume: resume}
+	end := top - binary.LittleEndian.Uint64(i.block[offBase:])
+	req := &FramesRequest{ctx: uint64(i.ctx()), sp: j.frame[jumpSP], bp: j.frame[jumpBP], end: end}
 	stub := nativeFunc(reflect.TypeFor[func(uintptr)](), framesStub()).Interface().(func(uintptr))
 
 	for {

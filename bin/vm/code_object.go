@@ -7,7 +7,7 @@ import (
 )
 
 const (
-	objectMagic  = "PZO2"
+	objectMagic  = "PZO3"
 	objectPage   = 4096
 	objectHeader = 136
 )

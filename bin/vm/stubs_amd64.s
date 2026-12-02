@@ -285,37 +285,18 @@ based:
 
 // vmLand is what longjmp calls, func(jump uintptr, val uint32, inst
 // uintptr) uint32 with AX, BX and CX: inst is the Instance; jump is a Jump
-// (jump.go), its frame,
-// then the code of the caller's function, [start, end). It returns from
-// the call that wrote the frame again, with val, when the caller's RBP is
-// on the chain of frame pointers from its own caller, the frame below
-// returns into that code and the token is the frame's: the invocation is
-// the one that made the call. Else it returns 0. The switch is a ret.
+// (jump.go), its frame, whose caller the kernel found on the stack, running
+// still (Instance.longjmp). It returns from the call that wrote the frame
+// again, with val, when the word below the caller's RBP is the frame's
+// token: the invocation is the one that made the call. Else it returns 0.
+// The switch is a ret.
 TEXT ·vmLand(SB), NOSPLIT|NOFRAME, $0-0
 	NO_LOCAL_POINTERS
-	MOVQ	8(R14), DX
-	MOVQ	DX, R9
+	MOVQ	8(R14), R9
 	MOVQ	16(CX), R10
 	SUBQ	120(R10), R9
 	MOVQ	R9, SI
 	SUBQ	16(AX), SI
-	MOVQ	BP, DI
-walk:
-	MOVQ	(DI), R8
-	CMPQ	R8, SI
-	JEQ	found
-	CMPQ	R8, DI
-	JBE	fail
-	CMPQ	R8, DX
-	JAE	fail
-	MOVQ	R8, DI
-	JMP	walk
-found:
-	MOVQ	8(DI), R8
-	CMPQ	R8, 72(AX)
-	JB	fail
-	CMPQ	R8, 80(AX)
-	JAE	fail
 	MOVQ	-8(SI), R8
 	CMPQ	R8, 64(AX)
 	JNE	fail
@@ -344,85 +325,58 @@ fail:
 	RET
 
 // vmFrames is what fork calls first, func(request uintptr) with AX, on a
-// FramesRequest (instance.go): it walks the frame pointers from the jump
-// frame's caller up while each returns into a function of the module, to
-// the frame that returns into the entry thunk or the resume stub's
-// continuation, and copies those frames, from the caller's stack pointer
-// to that return address, when they fit the buffer. In the copy each saved
-// RBP is an offset from its start, the top one 0. A leaf that only reads
-// the stack.
+// FramesRequest (instance.go): it copies the stack from the jump frame's
+// caller's stack pointer to the end of the frames the kernel found above
+// (Instance.frames), when they fit the buffer, and makes each RBP saved in
+// them an offset from the copy's start: those of the functions that call
+// one returning twice, which keep it, chained from the caller's RBP, the
+// last pointing above the frames, 0. A leaf that only reads the stack.
 TEXT ·vmFrames(SB), NOSPLIT|NOFRAME, $0-0
 	NO_LOCAL_POINTERS
-	MOVQ	8(R14), DX
+	MOVQ	8(R14), R9
 	MOVQ	0(AX), R10
-	MOVQ	DX, R9
 	SUBQ	120(R10), R9
 	MOVQ	R9, SI
 	SUBQ	8(AX), SI
-	MOVQ	R9, DI
-	SUBQ	16(AX), DI
-walk:
-	MOVQ	8(DI), R8
-	CMPQ	R8, 40(AX)
-	JB	notentry
-	CMPQ	R8, 48(AX)
-	JB	top
-notentry:
-	CMPQ	R8, 56(AX)
-	JB	notresume
-	CMPQ	R8, 64(AX)
-	JB	top
-notresume:
-	CMPQ	R8, 24(AX)
-	JB	fail
-	CMPQ	R8, 32(AX)
-	JAE	fail
-	MOVQ	(DI), R8
-	CMPQ	R8, DI
-	JBE	fail
-	CMPQ	R8, DX
-	JAE	fail
-	MOVQ	R8, DI
-	JMP	walk
-top:
-	LEAQ	16(DI), CX
+	MOVQ	R9, CX
+	SUBQ	24(AX), CX
 	SUBQ	SI, CX
-	MOVQ	CX, 88(AX)
-	MOVQ	DI, R11
-	SUBQ	SI, R11
-	MOVQ	R11, 96(AX)
-	CMPQ	CX, 80(AX)
+	MOVQ	CX, 48(AX)
+	CMPQ	CX, 40(AX)
 	JA	done
 	MOVQ	SI, BX
-	MOVQ	72(AX), R10
+	MOVQ	32(AX), R10
 	MOVQ	R10, DI
 	REP; MOVSB
-	MOVQ	8(AX), R8
+	MOVQ	R9, R8
 	SUBQ	16(AX), R8
+	SUBQ	BX, R8
+	MOVQ	48(AX), R11
 relink:
-	CMPQ	R8, R11
-	JEQ	last
 	MOVQ	(R10)(R8*1), CX
 	SUBQ	BX, CX
+	CMPQ	CX, R11
+	JAE	last
+	CMPQ	CX, R8
+	JBE	last
 	MOVQ	CX, (R10)(R8*1)
 	MOVQ	CX, R8
 	JMP	relink
 last:
-	MOVQ	$0, (R10)(R11*1)
+	MOVQ	$0, (R10)(R8*1)
+	MOVQ	R8, 56(AX)
 done:
-	RET
-fail:
-	MOVQ	$0, 88(AX)
 	RET
 
 // vmResume is what a child of fork enters by, func(request uintptr)
 // uint64 with AX, on a ResumeRequest (instance.go): it grows the stack until
 // the frames fit, then vmResumePlace, with a frame of its own, places the
-// frames below its stack pointer, links them to its frame and returns from
-// the call of the jump frame with 0, the instance's base set so that the
-// parent's offsets hold. The top frame returns into vmResumeReturn's
-// continuation, after a push never executed that gives it the frame of
-// the saved RBP, and that returns to Go with what the frame left in AX.
+// frames below its stack pointer, links the last saved RBP of them to its
+// frame and returns from the call of the jump frame with 0, the instance's
+// base set so that the parent's offsets hold. The top frame returns into
+// vmResumeReturn's continuation, after a push never executed that gives it
+// the frame of the saved RBP, and that returns to Go with what the frame
+// left in AX.
 // Writing below its stack pointer, vmResumePlace must not be preempted,
 // which assembly is not.
 TEXT ·vmResume(SB), NOSPLIT|NOFRAME, $0-0
@@ -467,8 +421,8 @@ relink:
 last:
 	MOVQ	BP, (DX)(SI*1)
 	LEAQ	·vmResumeReturn+1(SB), DI
-	LEAQ	(DX)(SI*1), CX
-	MOVQ	DI, 8(CX)
+	MOVQ	16(AX), CX
+	MOVQ	DI, -8(DX)(CX*1)
 	MOVQ	8(R14), DI
 	SUBQ	DX, DI
 	SUBQ	40(AX), DI
@@ -556,19 +510,22 @@ done:
 // vmThrow is what a module's code calls, through its trampoline, to raise
 // an exception: AX is the exception, CX the module's table of landings and
 // frames (objCodeUnwind of bin/aot) and DX its text's start, and the stub
-// returns to who threw. It goes up the frame pointers from there, R8 a
-// place in a function, an offset into the text in R9, DI that function's
-// frame and SI the stack pointer a return to that place leaves. A place
-// among the table's landings is the return of a call an exception may
-// leave: the stub lands there, in that frame, the exception in AX and
-// the registers a function keeps as the call would return them. Else it
-// gives those registers back what the function's entry pushed below its
-// frame pointer, which the table's frames tell of the function, and goes
-// on with the frame above and its return address. A place outside the
-// module's functions ends it: nothing caught the exception, and the stub
-// returns, to a trap. BX, R9, R10, R11 and R12, the registers kept, are on
-// the stack from its top on while the stub goes up, and are its scratch.
-// A table is entries of two 32-bit words in the order of the first, and a
+// returns to who threw. It goes up the frames from there, R8 a place in a
+// function, an offset into the text in R9, SI the stack pointer a return
+// to that place leaves, which is the function's wherever it calls, and DI
+// the RBP the function has. A place among the table's landings is the
+// return of a call an exception may leave: the stub lands there, in that
+// frame, the exception in AX and the registers a function keeps as the
+// call would return them. Else it gives those registers back what the
+// function's entry pushed below its return address, which the table's
+// frames tell of the function with how far below that its stack pointer
+// is, and goes on with the frame above and its return address: a function
+// that calls one returning twice pushed RBP first, its caller's, and a
+// token, and the others keep RBP as it was. A place outside the module's
+// functions ends it: nothing caught the exception, and the stub returns,
+// to a trap. BX, R9, R10, R11 and R12, the registers kept, are on the
+// stack from its top on while the stub goes up, and are its scratch. A
+// table is entries of two 32-bit words in the order of the first, and a
 // search leaves in R12 the last entry at or before R9, -1 for none.
 TEXT ·vmThrow(SB), NOSPLIT|NOFRAME, $0-0
 	NO_LOCAL_POINTERS
@@ -635,10 +592,14 @@ framed:
 	CMPQ	R12, $0
 	JLT	none
 	MOVL	4(R10)(R12*8), BX
-	LEAQ	-8(DI), R9
+	MOVQ	BX, R11
+	SHRQ	$6, R11
+	ADDQ	SI, R11
+	LEAQ	-8(R11), R9
 	TESTL	$32, BX
 	JEQ	bx
-	SUBQ	$8, R9
+	MOVQ	(R9), DI
+	SUBQ	$16, R9
 bx:
 	TESTL	$1, BX
 	JEQ	r9
@@ -669,9 +630,8 @@ r12:
 	MOVQ	(R9), R10
 	MOVQ	R10, 32(SP)
 next:
-	LEAQ	16(DI), SI
-	MOVQ	8(DI), R8
-	MOVQ	(DI), DI
+	LEAQ	8(R11), SI
+	MOVQ	(R11), R8
 	JMP	up
 land:
 	MOVL	4(R10)(R12*8), R9
