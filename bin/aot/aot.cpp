@@ -5227,6 +5227,10 @@ static constexpr MOp mTrapAt = MOp(70LL);
 // 1 << aux; temps are its scratch (funcEmitterStackAlloc).
 static constexpr MOp mStackAlloc = MOp(71LL);
 
+// testMemImm tests a memory operand of size bytes with the mask imm, for
+// a branch or a select on the zero flag alone (lowererTestBits).
+static constexpr MOp mTestMemImm = MOp(72LL);
+
 // aluMemImm and aluMemReg update a memory operand with an immediate or a
 // register: mem op= imm, mem op= src.
 static constexpr MOp mAluMemImm = MOp(67LL);
@@ -5721,6 +5725,8 @@ static void asmTest(Asm* a, u8 size, VReg x, VReg y);
 
 static void asmTestImm(Asm* a, u8 size, VReg x, i64 imm);
 
+static void asmTestMI(Asm* a, u8 size, Amem m, i64 mask);
+
 static void asmCmpRI16(Asm* a, VReg dst, u16 x);
 
 static void asmU32(Asm* a, u32 x);
@@ -6090,6 +6096,8 @@ static void lowererMarkFoldable(Lowerer* l);
 static void lowererMarkUpdates(Lowerer* l);
 
 static Tuple2<Mem, bool> lowererFoldedLoad(Lowerer* l, i32 v);
+
+static bool lowererFoldsAs(Lowerer* l, i32 v, u8 size);
 
 static bool lowererTransparent(Op op);
 
@@ -7441,6 +7449,7 @@ static void mInstForEachOperand(MInst* in, F cb) {
         }
         case mStoreImm:
         case mCmpMemImm:
+        case mTestMemImm:
         case mCounter:
         case mAluMemImm: {
             mem();
@@ -11292,11 +11301,16 @@ static void asmAluMI(Asm* a, AluOp op, u8 size, Amem m, i64 x) {
     if (size == 2) {
         asmBytes(a, {u8(u8(102LL))});
     }
-    // The only 16-bit uses are load tests against zero and shadow checks
-    // against -1. General folded operands and memory updates are 32/64-bit.
     if (x == convert<i64>(convert<i8>(x))) {
         asmOpRM(a, size == 8, Span<const u8>({u8(131LL)}), convert<i64>(op), m, 1, false);
         asmBytes(a, {u8(convert<u8>(x))});
+        return;
+    }
+    // A 16-bit operand's immediate is of 16 bits: a halfword compared
+    // with a constant (lowererCompare).
+    if (size == 2) {
+        asmOpRM(a, false, Span<const u8>({u8(129LL)}), convert<i64>(op), m, 2, false);
+        asmBytes(a, {u8(convert<u8>(x)), u8(convert<u8>(x >> 8))});
         return;
     }
     asmOpRM(a, size == 8, Span<const u8>({u8(129LL)}), convert<i64>(op), m, 4, false);
@@ -11975,6 +11989,29 @@ static void asmTestImm(Asm* a, u8 size, VReg x, i64 imm) {
     asmBytes(a, {u8(u8(247LL))});
     asmModrmReg(a, 0, convert<i64>(x));
     asmU32(a, convert<u32>(imm));
+}
+
+// testMI tests size bytes of memory with mask for the zero flag alone:
+// the byte that holds every bit of the mask, when one does, else the
+// whole operand (a mask of eight bytes fits an imm32).
+static void asmTestMI(Asm* a, u8 size, Amem m, i64 mask) {
+    const u64 bits = size == 8 ? convert<u64>(mask) : convert<u64>(mask) & ((u64(1) << (8 * size)) - 1);
+    for (u8 k = 0; k < size; ++k) {
+        if ((bits & ~(u64(255) << (8 * k))) == 0) {
+            m.disp += k;
+            asmOpRM(a, false, Span<const u8>({u8(246LL)}), 0, m, 1, false);
+            asmBytes(a, {u8(convert<u8>(bits >> (8 * k)))});
+            return;
+        }
+    }
+    if (size == 2) {
+        asmBytes(a, {u8(102LL)});
+        asmOpRM(a, false, Span<const u8>({u8(247LL)}), 0, m, 2, false);
+        asmBytes(a, {u8(convert<u8>(bits)), u8(convert<u8>(bits >> 8))});
+        return;
+    }
+    asmOpRM(a, size == 8, Span<const u8>({u8(247LL)}), 0, m, 4, false);
+    asmU32(a, convert<u32>(bits));
 }
 
 static void asmU32(Asm* a, u32 x) {
@@ -13907,6 +13944,7 @@ static u8 tidyFlags(const MInst* in) {
         case mCmpMemImm:
         case mTest:
         case mTestImm:
+        case mTestMemImm:
         case mCall:
         case mCallInd: {
             return tidyWrites;
@@ -14394,6 +14432,10 @@ static void funcEmitterInst(FuncEmitter* e, MInst* in) {
         }
         case mCmpMemImm: {
             asmAluMI(a, aluCmp, in->size, funcEmitterMem(e, in->mem), in->imm);
+            break;
+        }
+        case mTestMemImm: {
+            asmTestMI(a, in->size, funcEmitterMem(e, in->mem), in->imm);
             break;
         }
         case mAluMemImm: {
@@ -15522,12 +15564,12 @@ static void lowererAsanRange(Lowerer* l, VReg a, VReg n) {
 }
 
 static void lowererAlu(Lowerer* l, i32 v, Op op, i32 a, i32 b, u8 size) {
-    if (op != OpSub && op != OpMul && l->foldable[a] && l->deferred[a] && !(l->foldable[b] && l->deferred[b])) {
+    if (op != OpSub && op != OpMul && lowererFoldsAs(l, a, size) && !lowererFoldsAs(l, b, size)) {
         auto swapped = a;
         a = b;
         b = swapped;
     }
-    if (op != OpMul && l->foldable[b] && l->deferred[b]) {
+    if (op != OpMul && lowererFoldsAs(l, b, size)) {
         VReg ra = lowererUse(l, a);
         Mem m = lowererFoldedLoad(l, b).v0;
         VReg d = lowererDef(l, v);
@@ -15977,11 +16019,17 @@ static Tuple2<u8, Int> lowererCompare(Lowerer* l, i32 c) {
     if (ok) {
         auto folded = lowererFoldedLoad(l, a);
         if (folded.v1) {
+            const MemKind kind = convert<MemKind>(f->values[a].aux2);
             MInst in = inst(mCmpMemImm);
             in.mem = folded.v0;
             in.imm = x;
-            in.size = convert<u8>(memKindWidth(convert<MemKind>(f->values[a].aux2)));
+            in.size = convert<u8>(memKindWidth(kind));
             lowererEmit(l, in);
+            // Bytes a load zero-extends compare as unsigned ones with a
+            // constant they hold, both nonnegative (lowererNarrowConstant).
+            if (in.size < size && !memKindSigned(kind)) {
+                cc = convert<u8>(cc == ccL ? ccB : cc == ccLE ? ccBE : cc == ccG ? ccA : cc == ccGE ? ccAE : Int(cc));
+            }
             return {cc, 0};
         }
         MInst in = inst(mCmpImm);
@@ -15995,13 +16043,13 @@ static Tuple2<u8, Int> lowererCompare(Lowerer* l, i32 c) {
         lowererEmit(l, in);
         return {cc, 0};
     }
-    if (l->foldable[a] && l->deferred[a] && !(l->foldable[b] && l->deferred[b])) {
+    if (lowererFoldsAs(l, a, size) && !lowererFoldsAs(l, b, size)) {
         auto swapped = a;
         a = b;
         b = swapped;
         cc = swapCC(cc);
     }
-    if (l->foldable[b] && l->deferred[b]) {
+    if (lowererFoldsAs(l, b, size)) {
         MInst in = inst(mCmpMem);
         in.src = lowererUse(l, a);
         in.mem = lowererFoldedLoad(l, b).v0;
@@ -17462,13 +17510,98 @@ static bool lowererTransparent(Op op) {
     return true;
 }
 
+// narrowConstant tells whether the constant k, compared with the load v
+// that reads fewer bytes than its value has, compares with the bytes as
+// it does with the value: a value of the bytes' own, zero-extended or
+// sign-extended as the load extends them. Then the bytes compare with
+// k's own as the value does, by an unsigned condition in place of a
+// signed one where the load is zero-extended, both being nonnegative
+// (lowererCompare).
+static bool lowererNarrowConstant(Lowerer* l, i32 v, i32 k) {
+    const Value* val = &l->f->values[v];
+    const MemKind kind = convert<MemKind>(val->aux2);
+    const Int bits = 8 * memKindWidth(kind);
+    const u64 raw = convert<u64>(lowererConstBits(l, k));
+    const i64 c = val->typ == I32 ? convert<i64>(convert<i32>(convert<u32>(raw))) : convert<i64>(raw);
+    // An immediate of the compare as lowererImm takes it.
+    if (c != convert<i64>(convert<i32>(c))) {
+        return false;
+    }
+    if (memKindSigned(kind)) {
+        return c >= -(i64(1) << (bits - 1)) && c < (i64(1) << (bits - 1));
+    }
+    return c >= 0 && c < (i64(1) << bits);
+}
+
+// testMask is the mask a test of the load v's own bytes takes for the
+// test of its value with the constant k, and whether there is one: bits
+// past a zero-extended load's bytes are zero and those past a
+// sign-extended one's are its sign; a mask of eight bytes is an imm32's
+// unless one byte holds it (asmTestMI).
+static Tuple2<u64, bool> lowererTestMask(Lowerer* l, i32 v, i32 k) {
+    const Value* val = &l->f->values[v];
+    const MemKind kind = convert<MemKind>(val->aux2);
+    const Int width = memKindWidth(kind);
+    u64 mask = convert<u64>(lowererConstBits(l, k));
+    if (val->typ == I32) {
+        mask &= u64(4294967295ULL);
+    }
+    if (width < Int(typeSize(val->typ))) {
+        const u64 low = (u64(1) << (8 * width)) - 1;
+        const bool high = (mask & ~low) != 0;
+        mask &= low;
+        if (memKindSigned(kind) && high) {
+            mask |= u64(1) << (8 * width - 1);
+        }
+    }
+    if (width < 8) {
+        return {mask, true};
+    }
+    for (Int b = 0; b < 8; ++b) {
+        if ((mask & ~(u64(255) << (8 * b))) == 0) {
+            return {mask, true};
+        }
+    }
+    return {mask, mask == convert<u64>(convert<i64>(convert<i32>(convert<u32>(mask))))};
+}
+
+// testedAnd tells whether the value at k of block b, an and with a
+// constant deferred and used once, is the zero flag of a test where it
+// is used: the condition of the block's branch, of a select, or what an
+// eqz takes (lowererMarkDeferred, lowererTestBits).
+static bool lowererTestedAnd(Lowerer* l, i32 b, Int k) {
+    Function* f = l->f;
+    auto instrs = f->blocks[b].instrs.view();
+    const i32 u = instrs[k];
+    if (f->values[u].op != OpAnd || l->uses[u] != 1 || !l->deferred[u]) {
+        return false;
+    }
+    const Term* t = &f->blocks[b].term;
+    if (t->kind == TermIf && t->value == u) {
+        return true;
+    }
+    for (Int i = k + 1; i < length(instrs); ++i) {
+        const Value* w = &f->values[instrs[i]];
+        Span<i32> args = functionArgs(f, instrs[i]);
+        for (Int a = 0; a < length(args); ++a) {
+            if (args[a] == u) {
+                return w->op == OpEqz || (w->op == OpSelect && a == 0);
+            }
+        }
+    }
+    return false;
+}
+
 // markFoldable defers a load whose only use reads it once as an operand
 // an x86 instruction can take from memory: the second of a two-operand
 // integer or float operation, either of a commutative one, a compared
-// value, at the width it is used with, or a value compared with zero at
-// any width. Between the load and where its user is lowered, which for
-// a deferred user is the block's end, no value may write memory or trap
-// otherwise than a load: the load and its check move to the user.
+// value, at the width it is used with, a value compared with zero at any
+// width, the bytes of a narrower load compared with a constant they hold
+// (lowererNarrowConstant), or a value tested with a mask for a branch or
+// a select (lowererTestMask). Between the load and where its user is
+// lowered, which for a deferred user is the block's end, no value may
+// write memory or trap otherwise than a load: the load and its check move
+// to the user.
 static void lowererMarkFoldable(Lowerer* l) {
     Function* f = l->f;
     auto order = l->ci->order;
@@ -17499,7 +17632,7 @@ static void lowererMarkFoldable(Lowerer* l) {
                 continue;
             }
             const Int width = memKindWidth(convert<MemKind>(val->aux2));
-            if (width != 4 && width != 8) {
+            if (width != 1 && width != 2 && width != 4 && width != 8) {
                 continue;
             }
             Int k = j + 1;
@@ -17533,10 +17666,18 @@ static void lowererMarkFoldable(Lowerer* l) {
             const i32 other = length(args) == 2 ? args[second ? 0 : 1] : -1;
             const bool full = width == Int(typeSize(val->typ));
             const bool zero = other >= 0 && lowererIsConst(l, other) && lowererConstBits(l, other) == 0;
+            const bool narrow = !full && other >= 0 && !isFloat(val->typ) && lowererIsConst(l, other) && lowererNarrowConstant(l, v, other);
             bool ok = false;
             switch (user->op) {
+                case OpAnd: {
+                    if (!isFloat(val->typ) && (first || second) && other >= 0 && lowererIsConst(l, other)) {
+                        ok = lowererTestedAnd(l, b, k) && lowererTestMask(l, v, other).v1;
+                        break;
+                    }
+                    ok = full && !isFloat(val->typ) && (first || second) && !lowererIsConst(l, other);
+                    break;
+                }
                 case OpAdd:
-                case OpAnd:
                 case OpOr:
                 case OpXor: {
                     ok = full && !isFloat(val->typ) && (first || second) && !lowererIsConst(l, other);
@@ -17552,7 +17693,7 @@ static void lowererMarkFoldable(Lowerer* l) {
                 }
                 case OpEq:
                 case OpNe: {
-                    ok = (first || second) && (full || zero);
+                    ok = (first || second) && (full || zero || narrow);
                     break;
                 }
                 case OpLtS:
@@ -17563,7 +17704,7 @@ static void lowererMarkFoldable(Lowerer* l) {
                 case OpLeU:
                 case OpGeS:
                 case OpGeU: {
-                    ok = (first || second) && full;
+                    ok = (first || second) && (full || narrow);
                     break;
                 }
                 case OpFAdd:
@@ -17608,6 +17749,13 @@ static Tuple2<Mem, bool> lowererFoldedLoad(Lowerer* l, i32 v) {
     Value* val = &l->f->values[v];
     MemKind kind = convert<MemKind>(val->aux2);
     return {lowererAccessAddress(l, v, functionArgs(l->f, v)[0], val->aux, memKindWidth(kind), MemKind(kind & memProven) != MemKind(0LL), false), true};
+}
+
+// foldsAs tells whether v is a foldable load not yet lowered that reads
+// size bytes: an operand of an instruction of that size. A narrower one
+// is a compare's or a test's with a constant alone.
+static bool lowererFoldsAs(Lowerer* l, i32 v, u8 size) {
+    return l->foldable[v] && l->deferred[v] && memKindWidth(convert<MemKind>(l->f->values[v].aux2)) == Int(size);
 }
 
 // accessAddress is address for an access lowered as part of another
@@ -19514,6 +19662,28 @@ static void lowererTestBits(Lowerer* l, i32 a, i32 b) {
         auto temporary913 = a;
         a = temporary912;
         b = temporary913;
+    }
+    // A load the mask tests is tested in memory (lowererMarkFoldable), at
+    // the byte of the mask up to seven past the displacement (asmTestMI),
+    // unless that is past an i32's: then it is a register's after all.
+    if (lowererIsConst(l, b) && l->foldable[a] && l->deferred[a]) {
+        const MemKind kind = convert<MemKind>(l->f->values[a].aux2);
+        const Mem mem = lowererFoldedLoad(l, a).v0;
+        if (mem.disp <= 2147483647 - 7) {
+            MInst in = inst(mTestMemImm);
+            in.mem = mem;
+            in.imm = convert<i64>(lowererTestMask(l, a, b).v0);
+            in.size = convert<u8>(memKindWidth(kind));
+            lowererEmit(l, in);
+            return;
+        }
+        MInst load = inst(mLoad);
+        load.dst = lowererDef(l, a);
+        load.mem = mem;
+        load.size = convert<u8>(memKindWidth(kind));
+        load.dsize = typeSize(l->f->values[a].typ);
+        load.aux = memKindSigned(kind) ? 1 : 0;
+        lowererEmit(l, load);
     }
     MInst in = inst(mTest);
     in.size = typeSize(l->f->values[a].typ);

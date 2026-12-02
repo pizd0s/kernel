@@ -1800,6 +1800,7 @@ for name, runner, fixture in (("wat_updates", "run_updates.py", "update_branches
                               ("wat_branch_pair_constants", "run_branch_pair_constants.py", "branch_pair_constants.wat"),
                               ("wat_branch_pair_reloads", "run_branch_pair_reloads.py", "branch_pair_reloads.wat"),
                               ("wat_flag_reuse", "run_flag_reuse.py", "flag_reuse.wat"),
+                              ("wat_narrow_compares", "run_narrow_compares.py", "narrow_compares.wat"),
                               ("wat_diamond_lifetimes", "run_diamond_lifetimes.py", "diamond_lifetimes.wat"),
                               ("wat_conversion_diamonds", "run_conversion_diamonds.py", "conversion_diamonds.wat"),
                               ("wat_threaded_parameters", "run_threaded_parameters.py", "threaded_parameters.wat"),
