@@ -4278,7 +4278,8 @@ namespace {
         // descs is the label of the first of the constants' chunks of the
         // functions' descriptors, which lie one after another: a function's
         // is descBytes at its index, its code's place from the descriptor's
-        // own and its type's id; -1 with no functions.
+        // own, which the kernel makes the code's address, and its type's id;
+        // -1 with no functions.
         i32 descs = -1;
         // functionsAt and functionsEnd are where the module's functions,
         // one run of the text, start and end; with none both are 0.
@@ -7493,7 +7494,6 @@ static void mInstForEachOperand(MInst* in, F cb) {
         case mCheck:
         case mTrapAt:
         case mSwitch:
-        case mCallInd:
         case mStackArg:
         case mStoreRet: {
             cb(&in->src, roleUse);
@@ -7501,6 +7501,14 @@ static void mInstForEachOperand(MInst* in, F cb) {
         }
         case mShadow: {
             if (in->src != noReg) {
+                cb(&in->src, roleUse);
+            }
+            break;
+        }
+        case mCallInd: {
+            if (in->src == noReg) {
+                mem();
+            } else {
                 cb(&in->src, roleUse);
             }
             break;
@@ -14611,7 +14619,11 @@ static void funcEmitterInst(FuncEmitter* e, MInst* in) {
             break;
         }
         case mCallInd: {
-            asmCallReg(a, in->src);
+            if (in->src == noReg) {
+                asmCallMem(a, funcEmitterMem(e, in->mem));
+            } else {
+                asmCallReg(a, in->src);
+            }
             if (in->aux == calleeInvoke) {
                 funcEmitterLanding(e, in);
             }
@@ -15857,21 +15869,16 @@ static void lowererCallIndirect(Lowerer* l, i32 v, Int typeIndex, Span<const i32
         lowererEmit(l, cm);
     }
     lowererTrapIf(l, ccNE, trapIndirectType);
-    // The descriptor has its code's place from itself.
-    VReg rel = lowererLoad64(l, Mem{desc, noReg, u8(1LL), 0, -1});
-    VReg code = mFuncNewReg(l->mf, classGPR);
-    MInst at = inst(mLea);
-    at.dst = code;
-    at.mem = Mem{desc, rel, u8(1LL), 0, -1};
-    at.size = 8;
-    lowererEmit(l, at);
     auto temporary746 = lowererPlaceArgs(l, args);
     Slice<VReg> uses = temporary746.v0;
     Int stack = temporary746.v1;
     Slice<VReg> regs = resultRegs(t->results);
     lowererOutgoing(l, stack, regs);
+    // The descriptor's first word is its code's address (the kernel's
+    // link): the call is of memory.
     MInst in = inst(mCallInd);
-    in.src = code;
+    in.src = noReg;
+    in.mem = Mem{desc, noReg, u8(1LL), 0, -1};
     mInstExtra(&in)->uses.assign(uses);
     mInstExtra(&in)->defs.assign(assigned(regs));
     l->mf->hasCalls = true;
@@ -21287,8 +21294,9 @@ static void objCodeResolve(ObjCode* oc) {
         TextAddress r = addresses[i];
         littlePutUint64(subslice(a->buf, r.at, length(a->buf)), u64(i64(r.target) - i64(r.base)));
     }
-    // The descriptors: a function's code's place from the descriptor and
-    // its type's id; an import with no code has none.
+    // The descriptors: a function's code's place from the descriptor, which
+    // the kernel makes the code's address, and its type's id; an import
+    // with no code has none.
     Module* m = oc->m;
     for (Int f = 0; f < length(m->funcs); ++f) {
         const Int chunk = oc->descs + f / descChunk;
@@ -27337,7 +27345,7 @@ static bool windowBase(Function* f, i32 addr, i64 end, i32* base, i64* c) {
 // one first), the GOT's symbols, of a slot each in their order, the
 // description, and the data, the active data segments' bytes one after
 // another, which the kernel copies to the description's places of them
-// (objCodeDataPlaces). The header is "PZO1" and four bytes of zeros, then
+// (objCodeDataPlaces). The header is "PZO2" and four bytes of zeros, then
 // words of eight bytes: the object's size, where the text starts, the
 // text's size and the constants', where in the text the module's functions
 // start and end, and the offset and the size of each of the five parts.
@@ -27373,7 +27381,7 @@ static void writeObject(ObjCode* oc, Meta* meta, Slice<u8> description) {
     const u64 dataAt = alignUp(usize(at), usize(8));
     at = dataAt + data;
     u8 header[objectHeader]{};
-    memcpy(header, "PZO1", 4);
+    memcpy(header, "PZO2", 4);
     storeLittle(header + 8, at);
     storeLittle(header + 16, head);
     storeLittle(header + 24, text);

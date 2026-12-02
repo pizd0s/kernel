@@ -217,6 +217,17 @@ func link(name string, obj *CodeObject, imports Imports) *Code {
 	copy(c.image, obj.image)
 	c.base = uintptr(unsafe.Pointer(unsafe.SliceData(c.image))) + uintptr(head)
 
+	// A function's descriptor has its code's place from itself, and its
+	// code's address from here on: an indirect call calls the descriptor's
+	// first word. An import with no code has none.
+	for k := range int(obj.meta.functionCount) {
+		at := head + textSize + int(obj.meta.functions) + k*descBytes
+
+		if place := int64(binary.LittleEndian.Uint64(c.image[at:])); place != 0 {
+			binary.LittleEndian.PutUint64(c.image[at:], uint64(int64(c.base)+int64(at-head)+place))
+		}
+	}
+
 	if t := obj.meta.table; t != nil {
 		if t.min > 1<<24 {
 			throwFmt("table of %d elements", t.min)
