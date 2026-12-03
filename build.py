@@ -1773,9 +1773,11 @@ APPLICATION_TESTED = {
 TESTED = {**E2E_TESTED, **APPLICATION_TESTED}
 tests = []
 e2e_tests = []
-# test_boot, the system built in the system, the bootstrap: a group of its
-# own, run when asked, not of test's.
-bootstrap_tests = []
+# Tests of groups of their own, run when asked, not of test's: test_boot's,
+# the system built in the system, the bootstrap; and toolchain's, of the
+# system's clang, LLVM's, which a change of lib/c's headers makes again.
+GROUPED = {"boot": "bootstrap", "cc": "toolchain", "clang": "toolchain", "cmake": "toolchain"}
+grouped_tests = {"bootstrap": [], "toolchain": []}
 
 for name, source, prefix, built in unit_cases:
     unit_tests.append(command(
@@ -1814,7 +1816,7 @@ for test in build.glob("$(S)/tst/test_*.py"):
         descr="TS",
         color="green",
     )
-    (bootstrap_tests if name == "boot" else tests).append(case_test)
+    (grouped_tests[GROUPED[name]] if name in GROUPED else tests).append(case_test)
     if name not in E2E_TESTED:
         continue
     e2e_tests.append(case_test)
@@ -1949,5 +1951,6 @@ group("install", libcxx, libc_headers, clang, llvm_exe, busybox, busybox_exe, bu
 group("unit", *unit_tests)
 group("e2e", *e2e_tests, *unit_tests, vm_spec_test, exceptions_test)
 group("test", *tests, *unit_tests, vm_spec_test, exceptions_test)
-group("bootstrap", *bootstrap_tests)
+for grouped, members in grouped_tests.items():
+    group(grouped, *members)
 group("stand", vm, aot_native, aot, aot_aot, busybox, stand_corpus, *decode_stand, python, rootfs, stand_python_native)
