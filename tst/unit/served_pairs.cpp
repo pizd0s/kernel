@@ -297,9 +297,10 @@ static pid_t server(int end, const char* bytes) {
 
 // A child that serves one SEND and one RECV of the open file whose
 // endpoint end is, each with the memory of who asks, a memfd, as a READ
-// and a WRITE have it: SEND's flags u32 and len u32 of no address, its
-// bytes in the memory, whose count is the answer, then RECV's flags u32,
-// "pong" put into the memory and answered count u32, flags 0, len 0.
+// and a WRITE have it: SEND's flags u32 and len u32 of no address and no
+// control, its bytes in the memory, whose count is the answer, then
+// RECV's flags u32 and room u32 of control, none of a recv's, "pong" put
+// into the memory and answered count u32, flags 0, len 0.
 static pid_t socketServer(int end) {
     fflush(stdout);
     const pid_t child = fork();
@@ -328,9 +329,11 @@ static pid_t socketServer(int end) {
     assert(send(reply, &counted, sizeof counted, 0) == ssize_t(sizeof counted));
     close(memfd);
     close(reply);
-    assert(receiveTwo(end, packet, sizeof packet, memfd, reply) == ssize_t(sizeof h + 4) && memfd >= 0 && reply >= 0);
+    uint32_t room;
+    assert(receiveTwo(end, packet, sizeof packet, memfd, reply) == ssize_t(sizeof h + 8) && memfd >= 0 && reply >= 0);
     memcpy(&h, packet, sizeof h);
-    printf("served: %s of %u\n", h.op == opRecv ? "RECV" : "another call", h.arg);
+    memcpy(&room, packet + sizeof h + 4, sizeof room);
+    printf("served: %s of %u\n", h.op == opRecv && room == 0 ? "RECV" : "another call", h.arg);
     fflush(stdout);
     assert(pwrite(memfd, "pong", 4, 0) == 4);
 

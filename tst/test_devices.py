@@ -114,6 +114,7 @@ net
 null
 ptmx
 pts
+quic
 random
 sockmgr
 tty

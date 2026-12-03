@@ -96,6 +96,10 @@ __pycache__/
 /liblzma
 /libzstd
 /libsqlite3
+/libmbedtls
+/libpicotls
+/libngtcp2
+/quic
 /zlib_tarball
 /bzip2_tarball
 /xz_tarball

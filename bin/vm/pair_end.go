@@ -185,6 +185,11 @@ func (e *PairEnd) poll(d *Description, events int16, through []*Epoll) int16 {
 }
 
 func (e *PairEnd) send(p *Process, r *FileWrite) error {
+	// A pair's message carries rights and nothing else of control.
+	if len(r.control) > 0 {
+		return EINVAL
+	}
+
 	if len(r.to) > 0 && e.shared.kind == SOCK_DGRAM {
 		return EISCONN
 	}

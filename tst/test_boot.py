@@ -30,7 +30,8 @@ STEPS = ["lib/c", "lib/c-lite", "aux/terminfo", "lib/ncurses", "lib/edit", "bin/
          "lib/z", "lib/bz2", "lib/lzma", "lib/zstd", "lib/sqlite3", "bin/python",
          "lib/cxx", "bin/make", "bin/ninja", "bin/cmake", "bin/pzd", "bin/cc", "bin/aot",
          "bin/gawk", "bin/tools", "bin/rootfs", "bin/doom", "bin/busybox", "bin/bash",
-         "lib/pcre2", "lib/glib", "lib/slang", "bin/mc", "bin/fuse2fs", "bin/inet", "etc/base", "lib/libc", "lib/str", "rlm/system"]
+         "lib/pcre2", "lib/glib", "lib/slang", "bin/mc", "bin/fuse2fs", "bin/inet", "lib/mbedtls", "lib/picotls", "lib/ngtcp2", "bin/quic",
+         "etc/base", "lib/libc", "lib/str", "rlm/system"]
 
 SCRIPT = r"""
 set -e
@@ -64,7 +65,8 @@ MODULES = [("bin/dash/dash.wasm", "dash"), ("bin/python/python.wasm", "python3")
            ("bin/ninja/ninja.wasm", "ninja"), ("bin/cmake/cmake.wasm", "cmake"), ("bin/cmake/ctest.wasm", "ctest"),
            ("bin/pzd/pzd.wasm", "pzd"), ("bin/aot/aot.wasm", "aot"), ("bin/tools/tools.wasm", "tools"), ("bin/doom/doom.wasm", "doom"),
            ("bin/busybox/busybox.wasm", "busybox"), ("bin/bash/bash.wasm", "bash"), ("bin/mc/mc.wasm", "mc"),
-           ("bin/fuse2fs/fuse2fs.wasm", "fuse2fs"), ("bin/gawk/gawk.wasm", "gawk"), ("bin/inet/inet.wasm", "inet")]
+           ("bin/fuse2fs/fuse2fs.wasm", "fuse2fs"), ("bin/gawk/gawk.wasm", "gawk"), ("bin/inet/inet.wasm", "inet"),
+           ("bin/quic/quic.wasm", "quic")]
 
 
 def read(path):
@@ -120,10 +122,10 @@ SAME = ["lib/c/libc.a", "lib/cxx/libc++.a", "lib/cxx/exceptions/libc++.a", "bin/
         "bin/dash/dash.wasm", "bin/python/python.wasm", "bin/make/make.wasm", "bin/ninja/ninja.wasm", "bin/cmake/cmake.wasm",
         "bin/cmake/ctest.wasm", "bin/pzd/pzd.wasm", "bin/aot/aot.wasm", "bin/tools/tools.wasm", "bin/doom/doom.wasm",
         "bin/busybox/busybox.wasm", "bin/bash/bash.wasm", "bin/mc/mc.wasm", "bin/fuse2fs/fuse2fs.wasm", "bin/gawk/gawk.wasm",
-        "bin/inet/inet.wasm",
+        "bin/inet/inet.wasm", "bin/quic/quic.wasm",
         *(f"pkg/{name}.tar.zst" for name in sorted(["aux-terminfo", "bin-aot", "bin-bash", "bin-busybox", "bin-cc", "bin-cmake", "bin-dash",
                                                    "bin-doom", "bin-fuse2fs", "bin-gawk", "bin-inet", "bin-make", "bin-mc", "bin-ninja",
-                                                   "bin-python", "bin-pzd", "bin-tools", "etc-base", "lib-c", "lib-cxx"]))]
+                                                   "bin-python", "bin-pzd", "bin-quic", "bin-tools", "etc-base", "lib-c", "lib-cxx"]))]
 WANT = "".join(f"{name} the same\n" for name in SAME) + "lib/str/libstr.o made\nbin/dash/dash 42\n-c 42\n"
 
 

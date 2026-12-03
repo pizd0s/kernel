@@ -4564,6 +4564,11 @@ static bool onSocket(Endpoint* ep, const Header& h, Body body, int fd) {
                 if (length != 0) {
                     return error(fd, length > body.size() ? EINVAL : EAFNOSUPPORT);
                 }
+                // The message's control follows: an AF_UNIX socket's
+                // carries rights alone.
+                if (body.size() != 0) {
+                    return error(fd, EINVAL);
+                }
             }
             if (h.arg > 65536) {
                 return error(fd, EMSGSIZE);

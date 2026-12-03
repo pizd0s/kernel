@@ -6836,6 +6836,10 @@ func (p *Process) libc__kernel_sockrecv(fd, iov, count, flags, x uint32) uint32 
 
 	r.n, r.mode, r.sock, r.flags = totalLength(spans), d.mode(), true, flags
 
+	if x != 0 {
+		r.room = p.u32(x + 24)
+	}
+
 	if count == 1 {
 		r.into = p.memory(p.u32(iov), uint32(r.n), O_WRONLY)
 	} else {
@@ -6887,9 +6891,22 @@ func (p *Process) libc__kernel_sockrecv(fd, iov, count, flags, x uint32) uint32 
 			put++
 		}
 
+		// The control comes as the server made it, as much of it as there
+		// is room for.
+		control, took := p.u32(x+20), min(r.room, uint32(len(r.control)))
+
+		if took > 0 {
+			copy(p.span(control, took), r.control)
+		}
+
+		if took < uint32(len(r.control)) {
+			out |= MSG_CTRUNC
+		}
+
 		p.put32(x+4, uint32(len(r.addr)))
 		p.put32(x+12, put)
 		p.put32(x+16, out)
+		p.put32(x+24, took)
 	}
 
 	p.packetDone(r.pk)
@@ -6910,13 +6927,22 @@ func (p *Process) libc__kernel_socksend(fd, iov, count, flags, x uint32) uint32 
 
 	if x != 0 {
 		addr, n, fds, slots := p.u32(x), p.u32(x+4), p.u32(x+8), p.u32(x+12)
+		control, size := p.u32(x+20), p.u32(x+24)
 
 		if slots > rightsMax {
 			return p.result(0, EINVAL)
 		}
 
+		if size > controlMax {
+			return p.result(0, ENOBUFS)
+		}
+
 		if addr != 0 && n <= sizeofSockaddrStorage {
 			r.to = slices.Clone(p.span(addr, n))
+		}
+
+		if size > 0 {
+			r.control = slices.Clone(p.span(control, size))
 		}
 
 		for i := range slots {

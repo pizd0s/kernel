@@ -46,6 +46,7 @@
 #include <malloc.h>
 #include <net/if.h>
 #include <netdb.h>
+#include <netinet/quic.h>
 #include <nl_types.h>
 #include <poll.h>
 #include <pthread.h>
@@ -1274,6 +1275,12 @@ KERNEL_SIZED(int, sendmmsg, (int a, struct mmsghdr* b, unsigned c, int d), (int 
 KERNEL_SIZED(int, recvmmsg, (int a, struct mmsghdr* b, unsigned c, int d, struct timespec* e), (int a, struct mmsghdr* b, size_t b_size, size_t iov_size, unsigned c, int d, struct timespec* e, size_t e_size), (a, b, sizeof(struct mmsghdr), sizeof(struct iovec), c, d, e, sizeof(struct timespec)))
 KERNEL(int, shutdown, (int a, int b), (a, b))
 KERNEL(int, sockatmark, (int a), (a))
+
+/* netinet/quic.h */
+KERNEL(int, quic_client_handshake, (int a, const char* b, const char* c, const char* d), (a, b, c, d))
+KERNEL(int, quic_server_handshake, (int a, const char* b, const char* c, const char* d), (a, b, c, d))
+KERNEL(ssize_t, quic_sendmsg, (int a, const void* b, size_t c, int64_t d, uint32_t e), (a, b, c, d, e))
+KERNEL(ssize_t, quic_recvmsg, (int a, void* b, size_t c, int64_t* d, uint32_t* e), (a, b, c, d, e))
 
 /* sys/stat.h */
 KERNEL_SIZED(int, stat, (const char* __restrict a, struct stat* __restrict b), (const char* __restrict a, struct stat* __restrict b, size_t b_size), (a, b, sizeof(struct stat)))

@@ -14,6 +14,7 @@ type FileWrite struct {
 	sock     bool
 	flags    uint32
 	to       []byte
+	control  []byte // a socket's message's control, but its rights
 	files    []*Description
 	pk       *Packet
 }
@@ -46,7 +47,7 @@ func (r *FileWrite) ser(p *Process, b []byte) (uint32, []byte, []*Description) {
 			r.from = bytesFile(r.pk.data)
 		}
 
-		return uint32(r.n), append(b, r.to...), append([]*Description{r.from}, r.files...)
+		return uint32(r.n), append(append(b, r.to...), r.control...), append([]*Description{r.from}, r.files...)
 	}
 
 	return uint32(r.n), ioBody(b, r.at, r.explicit), []*Description{r.from}

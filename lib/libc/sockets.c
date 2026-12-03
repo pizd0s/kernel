@@ -2,17 +2,21 @@
  * The sockets of the C library, but what an end of a pair does, the
  * kernel's (lib/protocol). socket is a ctlSocket, of the root for
  * AF_UNIX, rootfs's, of an open of sockmgr's /dev/sockmgr/socket for the
- * network's families. bind, connect, listen, accept, the names, the
- * options and shutdown are CTLs of the socket (calls.h): its server
- * answers them, the kernel those of an end of a pair, and what is no
- * socket serves none, ENOTSOCK. An address of AF_UNIX is a path of the
- * VFS's, which rootfs walks: the root and the working directory go with
- * it, and a send to one is a CTL too, ctlSendto, the kernel's send of a
- * socket that serves none. A socket's bytes are the kernel's two calls,
- * a read and a write with flags, an address and rights
- * (__kernel_sockrecv, __kernel_socksend): the messages' headers and
- * their control are made of them here, the rights SCM_RIGHTS's and
- * nothing else. recvmmsg's timeout is looked at between its messages.
+ * network's families, and of quic's /dev/quic/socket for IPPROTO_QUIC's
+ * (bin/quic), whose handshake is a ctlHandshake of the socket's. bind,
+ * connect, listen, accept, the names, the options and shutdown are CTLs
+ * of the socket (calls.h): its server answers them, the kernel those of
+ * an end of a pair, and what is no socket serves none, ENOTSOCK. An
+ * address of AF_UNIX is a path of the VFS's, which rootfs walks: the
+ * root and the working directory go with it, and a send to one is a CTL
+ * too, ctlSendto, the kernel's send of a socket that serves none. A
+ * socket's bytes are the kernel's two calls, a read and a write with
+ * flags, an address, rights and the rest of a message's control
+ * (__kernel_sockrecv, __kernel_socksend): the messages' headers are made
+ * of them here, the rights SCM_RIGHTS's, and the other control goes to
+ * the socket's server and comes from it as it is, which a server that
+ * knows none of it refuses. recvmmsg's timeout is looked at between its
+ * messages.
  */
 #include "sized.h"
 #include "kernel.h"
@@ -21,6 +25,7 @@
 
 #include <errno.h>
 #include <fcntl.h>
+#include <netinet/quic.h>
 #include <poll.h>
 #include <stddef.h>
 #include <stdint.h>
@@ -167,11 +172,12 @@ int __kernel_socket(int domain, int type, int protocol) {
         return -1;
     }
 
-    int f = open("/dev/sockmgr/socket", O_RDWR | flags);
+    int quic = protocol == IPPROTO_QUIC;
+    int f = open(quic ? "/dev/quic/socket" : "/dev/sockmgr/socket", O_RDWR | flags);
 
     if (f < 0) {
         if (errno == ENOENT) {
-            errno = EAFNOSUPPORT;
+            errno = quic ? EPROTONOSUPPORT : EAFNOSUPPORT;
         }
 
         return -1;
@@ -299,29 +305,52 @@ int __kernel_sockatmark(int fd) {
     return 0;
 }
 
-// The rights of a message's control, SCM_RIGHTS's, into rights of
-// rightsMax: their count, or -1 and errno, EINVAL of other control, of a
-// header that says no size of its own, or of more.
-static int rightsOf(const struct msghdr* m, int* rights) {
+// A message's control: its rights, SCM_RIGHTS's, into rights of
+// rightsMax, their count the answer, and its other headers as they are
+// into *other, a buffer of malloc's of *size bytes, null of none; -1 and
+// errno, EINVAL of a header that says no size of its own or of more
+// rights.
+static int controlOf(const struct msghdr* m, int* rights, unsigned char** other, size_t* size) {
     const unsigned char* control = m->msg_control;
     size_t n = control ? m->msg_controllen : 0;
     size_t count = 0;
+
+    *other = NULL;
+    *size = 0;
 
     for (size_t off = 0; off + sizeof(struct cmsghdr) <= n;) {
         struct cmsghdr c;
 
         memcpy(&c, control + off, sizeof c);
 
-        size_t k = c.cmsg_len < sizeof c ? 0 : (c.cmsg_len - sizeof c) / sizeof(int);
-
-        if (c.cmsg_len < sizeof c || off + c.cmsg_len > n || c.cmsg_level != SOL_SOCKET || c.cmsg_type != SCM_RIGHTS || count + k > rightsMax) {
+        if (c.cmsg_len < sizeof c || off + c.cmsg_len > n) {
+            free(*other);
             errno = EINVAL;
 
             return -1;
         }
 
-        memcpy(rights + count, control + off + sizeof c, k * sizeof(int));
-        count += k;
+        if (c.cmsg_level == SOL_SOCKET && c.cmsg_type == SCM_RIGHTS) {
+            size_t k = (c.cmsg_len - sizeof c) / sizeof(int);
+
+            if (count + k > rightsMax) {
+                free(*other);
+                errno = EINVAL;
+
+                return -1;
+            }
+
+            memcpy(rights + count, control + off + sizeof c, k * sizeof(int));
+            count += k;
+        } else {
+            if (!*other && !(*other = calloc(1, CMSG_ALIGN(n)))) {
+                return -1;
+            }
+
+            memcpy(*other + *size, control + off, c.cmsg_len);
+            *size += CMSG_ALIGN(c.cmsg_len);
+        }
+
         off += CMSG_ALIGN(c.cmsg_len);
     }
 
@@ -333,11 +362,21 @@ static int rightsOf(const struct msghdr* m, int* rights) {
 // that serves none.
 static ssize_t sendTo(int fd, const struct msghdr* m, int flags) {
     int rights[rightsMax];
-    int nrights = rightsOf(m, rights);
+    unsigned char* other;
+    size_t size;
+    int nrights = controlOf(m, rights, &other, &size);
     size_t n = 0;
     uint32_t count = 0;
 
     if (nrights < 0) {
+        return -1;
+    }
+
+    // A message of AF_UNIX's carries rights and nothing else of control.
+    if (other) {
+        free(other);
+        errno = EINVAL;
+
         return -1;
     }
 
@@ -377,15 +416,25 @@ static ssize_t sendOf(int fd, const struct msghdr* m, int flags) {
         }
     }
 
-    int nrights = rightsOf(m, rights);
+    unsigned char* other;
+    size_t size;
+    int nrights = controlOf(m, rights, &other, &size);
 
     if (nrights < 0) {
         return -1;
     }
 
-    const struct __kernel_sockio x = {m->msg_name, m->msg_name ? m->msg_namelen : 0, rights, (unsigned)nrights, 0};
+    const struct __kernel_sockio x = {m->msg_name, m->msg_name ? m->msg_namelen : 0, rights, (unsigned)nrights, 0, other, (unsigned)size};
+    ssize_t r = __kernel_socksend(fd, m->msg_iov, (unsigned)m->msg_iovlen, flags, &x);
 
-    return __kernel_socksend(fd, m->msg_iov, (unsigned)m->msg_iovlen, flags, &x);
+    if (other) {
+        int saved = errno;
+
+        free(other);
+        errno = saved;
+    }
+
+    return r;
 }
 
 ssize_t __kernel_send(int fd, const void* buf, size_t n, int flags) {
@@ -449,14 +498,39 @@ ssize_t __kernel_recvfrom(int fd, void* buf, size_t n, int flags, struct sockadd
     return r;
 }
 
-// A message received: its sender into the header's name, the rights that
-// came into its control, one SCM_RIGHTS of as many as it has room for,
-// and what the receive says into its flags, MSG_CTRUNC of rights with no
-// room.
+// The headers of the control a server sent, n bytes at control, that fit
+// room whole: their size.
+static size_t wholeHeaders(const unsigned char* control, size_t n, size_t room) {
+    size_t off = 0;
+
+    while (off + sizeof(struct cmsghdr) <= n) {
+        struct cmsghdr c;
+
+        memcpy(&c, control + off, sizeof c);
+
+        if (c.cmsg_len < sizeof c || off + c.cmsg_len > n || off + c.cmsg_len > room) {
+            break;
+        }
+
+        off += CMSG_ALIGN(c.cmsg_len) < room - off ? CMSG_ALIGN(c.cmsg_len) : room - off;
+    }
+
+    return off;
+}
+
+// A message received: its sender into the header's name, its control
+// into the header's, the rights that came first, one SCM_RIGHTS of as
+// many as it has room for, then the server's control after them, the
+// headers there is room for, and what the receive says into its flags,
+// MSG_CTRUNC of what had no room. The server's control comes to the
+// control's start, and moves after the rights, which come seldom with
+// it.
 static ssize_t recvOf(int fd, struct msghdr* m, int flags) {
     int rights[rightsMax];
-    size_t room = m->msg_control && m->msg_controllen >= CMSG_LEN(0) ? (m->msg_controllen - CMSG_LEN(0)) / sizeof(int) : 0;
-    struct __kernel_sockio x = {m->msg_name, m->msg_name ? m->msg_namelen : 0, rights, (unsigned)(room < rightsMax ? room : rightsMax), 0};
+    size_t space = m->msg_control ? m->msg_controllen : 0;
+    size_t room = space >= CMSG_LEN(0) ? (space - CMSG_LEN(0)) / sizeof(int) : 0;
+    struct __kernel_sockio x = {m->msg_name, m->msg_name ? m->msg_namelen : 0, rights, (unsigned)(room < rightsMax ? room : rightsMax), 0,
+                                m->msg_control, (unsigned)space};
     ssize_t r = __kernel_sockrecv(fd, m->msg_iov, (unsigned)m->msg_iovlen, flags, &x);
 
     if (r < 0) {
@@ -467,19 +541,28 @@ static ssize_t recvOf(int fd, struct msghdr* m, int flags) {
         m->msg_namelen = x.alen;
     }
 
-    if (x.nfds > 0) {
-        struct cmsghdr* c = m->msg_control;
-        size_t size = CMSG_SPACE(x.nfds * sizeof(int));
+    size_t length = x.controllen;
 
-        c->cmsg_len = CMSG_LEN(x.nfds * sizeof(int));
-        c->cmsg_level = SOL_SOCKET;
-        c->cmsg_type = SCM_RIGHTS;
-        memcpy(CMSG_DATA(c), rights, x.nfds * sizeof(int));
-        m->msg_controllen = size < m->msg_controllen ? size : m->msg_controllen;
-    } else {
-        m->msg_controllen = 0;
+    if (x.nfds > 0) {
+        unsigned char* control = m->msg_control;
+        size_t head = CMSG_SPACE(x.nfds * sizeof(int));
+        size_t kept = head < space ? wholeHeaders(control, length, space - head) : 0;
+        struct cmsghdr c = {.cmsg_len = CMSG_LEN(x.nfds * sizeof(int)), .cmsg_level = SOL_SOCKET, .cmsg_type = SCM_RIGHTS};
+
+        if (kept < length) {
+            x.flags |= MSG_CTRUNC;
+        }
+
+        if (kept > 0) {
+            memmove(control + head, control, kept);
+        }
+
+        memcpy(control, &c, sizeof c);
+        memcpy(CMSG_DATA((struct cmsghdr*)control), rights, x.nfds * sizeof(int));
+        length = kept > 0 ? head + kept : (head < space ? head : space);
     }
 
+    m->msg_controllen = length;
     m->msg_flags = (int)x.flags | (flags & MSG_CMSG_CLOEXEC);
 
     return r;
@@ -567,4 +650,126 @@ int __kernel_recvmmsg(int fd, struct mmsghdr* v, size_t size, size_t iovSize, un
     }
 
     return (int)n;
+}
+
+// QUIC's (netinet/quic.h). A handshake is a ctlHandshake of the socket's,
+// which quic answers once the handshake is done: its arg 1 of a server's,
+// its body the protocols' length u32, the protocols, then a client's
+// server's name; its descriptors the files the program opened, a client's
+// authorities, a server's key and certificates. 0, or the negative errno,
+// errno too.
+static int handshake(int fd, uint32_t server, const char* alpns, const char* name, const int* files, size_t nfiles) {
+    uint32_t length = alpns ? (uint32_t)strlen(alpns) : 0;
+    struct iovec parts[3] = {{&length, 4}, {(void*)alpns, length}, {(void*)name, name ? strlen(name) : 0}};
+
+    return ofSocket(call(fd, ctlHandshake, server, parts, 3, files, nfiles, NULL, NULL, NULL, 0)) == 0 ? 0 : -errno;
+}
+
+// A file of the program's for quic, which it reads: its descriptor, or the
+// negative errno.
+static int opened(const char* path) {
+    int f = open(path, O_RDONLY | O_CLOEXEC);
+
+    return f < 0 ? -errno : f;
+}
+
+static int failing(int e) {
+    errno = e;
+
+    return -e;
+}
+
+int __kernel_quic_client_handshake(int fd, const char* pkey_file, const char* hostname, const char* alpns) {
+    if (pkey_file) {
+        return failing(EOPNOTSUPP);
+    }
+
+    const char* bundle = getenv("SSL_CERT_FILE");
+    int ca = opened(bundle && *bundle ? bundle : "/etc/ssl/certs/ca-certificates.crt");
+
+    if (ca < 0) {
+        return failing(-ca);
+    }
+
+    int r = handshake(fd, 0, alpns, hostname, &ca, 1);
+
+    closeKeeping(ca);
+
+    return r;
+}
+
+int __kernel_quic_server_handshake(int fd, const char* pkey_file, const char* cert_file, const char* alpns) {
+    if (!pkey_file || !cert_file) {
+        return failing(pkey_file ? EOPNOTSUPP : EINVAL);
+    }
+
+    int files[2] = {opened(pkey_file), opened(cert_file)};
+    int e = files[0] < 0 ? -files[0] : files[1] < 0 ? -files[1] : 0;
+    int r = e ? failing(e) : handshake(fd, 1, alpns, NULL, files, 2);
+
+    for (int i = 0; i < 2; i++) {
+        if (files[i] >= 0) {
+            closeKeeping(files[i]);
+        }
+    }
+
+    return r;
+}
+
+// The flags of a stream's, which QUIC_STREAM_INFO brings, and not the
+// message's.
+#define STREAM_FLAGS (MSG_QUIC_STREAM_NEW | MSG_QUIC_STREAM_FIN | MSG_QUIC_STREAM_UNI | MSG_QUIC_STREAM_DONTWAIT | MSG_QUIC_STREAM_SNDBLOCK)
+
+ssize_t __kernel_quic_sendmsg(int fd, const void* msg, size_t len, int64_t sid, uint32_t flags) {
+    union {
+        struct cmsghdr c;
+        unsigned char space[CMSG_SPACE(sizeof(struct quic_stream_info))];
+    } control;
+    struct quic_stream_info info = {sid, flags & STREAM_FLAGS, 0};
+    struct iovec io = {(void*)msg, len};
+    struct msghdr m = {.msg_iov = &io, .msg_iovlen = 1, .msg_control = &control, .msg_controllen = CMSG_LEN(sizeof info)};
+
+    memset(&control, 0, sizeof control);
+    control.c.cmsg_len = CMSG_LEN(sizeof info);
+    control.c.cmsg_level = SOL_QUIC;
+    control.c.cmsg_type = QUIC_STREAM_INFO;
+    memcpy(CMSG_DATA(&control.c), &info, sizeof info);
+
+    return sendOf(fd, &m, (int)(flags & ~STREAM_FLAGS));
+}
+
+ssize_t __kernel_quic_recvmsg(int fd, void* msg, size_t len, int64_t* sid, uint32_t* flags) {
+    union {
+        struct cmsghdr c;
+        unsigned char space[CMSG_SPACE(sizeof(struct quic_stream_info))];
+    } control;
+    struct iovec io = {msg, len};
+    struct msghdr m = {.msg_iov = &io, .msg_iovlen = 1, .msg_control = &control, .msg_controllen = sizeof control};
+    ssize_t r = recvOf(fd, &m, flags ? (int)*flags : 0);
+
+    if (r < 0) {
+        return r;
+    }
+
+    if (flags) {
+        *flags = (uint32_t)m.msg_flags;
+    }
+
+    struct cmsghdr* c = CMSG_FIRSTHDR(&m);
+
+    if (c && c->cmsg_level == SOL_QUIC && c->cmsg_type == QUIC_STREAM_INFO && c->cmsg_len >= CMSG_LEN(sizeof(struct quic_stream_info))) {
+        struct quic_stream_info info;
+
+        memcpy(&info, CMSG_DATA(c), sizeof info);
+
+        if (sid) {
+            *sid = info.stream_id;
+        }
+
+        if (flags) {
+            *flags |= info.stream_flags;
+        }
+    }
+
+    return r;
 }

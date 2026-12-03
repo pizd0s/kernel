@@ -61,6 +61,11 @@ ZSTD = "1.5.7"
 # SQLite 3.54.1, as its download names it, and the year of its directory.
 SQLITE = "3540100"
 SQLITE_YEAR = "2026"
+# QUIC's (bin/quic): ngtcp2's release, picotls at the commit ngtcp2's own
+# builds pin, and Mbed TLS's release of long-term support.
+NGTCP2 = "1.26.0"
+PICOTLS = "a2d95de4c875d6dcb27658e476e3b624f4381bf0"
+MBEDTLS = "3.6.8"
 
 
 # The host's C compiler, for the programs a build makes and runs as it
@@ -286,6 +291,27 @@ pcre2_tarball = fetch(
     f"$(B)/ext/pcre2-{PCRE2}.tar.bz2",
 )
 
+ngtcp2_tarball = fetch(
+    "ngtcp2_tarball",
+    f"https://github.com/ngtcp2/ngtcp2/releases/download/v{NGTCP2}/ngtcp2-{NGTCP2}.tar.gz",
+    "85174d674e7f8fd911a827c6e483fd417b21b1f54d7853dac464cee446c8d35f",
+    f"$(B)/ext/ngtcp2-{NGTCP2}.tar.gz",
+)
+
+picotls_tarball = fetch(
+    "picotls_tarball",
+    f"https://github.com/h2o/picotls/archive/{PICOTLS}.tar.gz",
+    "d54263601c4652ef28451533bb2e2fae3f5f44aff54338cf5110b9c12c4bab3a",
+    f"$(B)/ext/picotls-{PICOTLS}.tar.gz",
+)
+
+mbedtls_tarball = fetch(
+    "mbedtls_tarball",
+    f"https://github.com/Mbed-TLS/mbedtls/releases/download/mbedtls-{MBEDTLS}/mbedtls-{MBEDTLS}.tar.bz2",
+    "bc54b818e87f49c0b3281dd85d24adaede0e63b4e822e3fbd49c005a38b9595b",
+    f"$(B)/ext/mbedtls-{MBEDTLS}.tar.bz2",
+)
+
 ncurses_tarball = fetch(
     "ncurses_tarball",
     f"https://ftp.gnu.org/gnu/ncurses/ncurses-{NCURSES}.tar.gz",
@@ -405,6 +431,13 @@ libzstd = library("zstd", zstd_tarball, "libzstd.a")
 libsqlite3 = library("sqlite3", sqlite_tarball, "libsqlite3.a")
 # python's: each an archive and its include.tar.
 PYTHON_LIBRARIES = [libz, libbz2, liblzma, libzstd, libsqlite3]
+
+# QUIC's of bin/quic: Mbed TLS's cryptography and certificates, with our
+# configuration; picotls's TLS 1.3 over it; ngtcp2's QUIC over picotls.
+libmbedtls = library("mbedtls", mbedtls_tarball, "libmbedtls.a", inputs=["$(S)/lib/mbedtls/mbedtls_config.h", "$(S)/lib/mbedtls/random.c"])
+libpicotls = library("picotls", picotls_tarball, "libpicotls.a", extra=[libmbedtls.outputs[1]], deps=[libmbedtls])
+libngtcp2 = library("ngtcp2", ngtcp2_tarball, "libngtcp2.a", extra=[libpicotls.outputs[1], libmbedtls.outputs[1]],
+                    deps=[libpicotls, libmbedtls])
 
 # lib/str: pg83/str's string and memory functions, compiled by str's own
 # compiler in the convention of the code vm compiles, for its loader.
@@ -831,6 +864,28 @@ devices_service = executable("devices_service_exe", command(
     color="cyan",
 ), "$(B)/tst/devices_service")
 
+# QUIC's sockets of tst/test_quic.py's system, which it hands to the
+# system with the certificates of tst/quic, a tar of them.
+quic_sockets = executable("quic_sockets_exe", command(
+    name="quic_sockets_module",
+    inputs=["$(S)/tst/quic_sockets.cpp", *TOOL_INPUTS],
+    outputs=["$(B)/tst/quic_sockets.wasm"],
+    deps=[libc],
+    cmd=["python3", "$(S)/bin/tools/make.py", CLANG, WASM_LD, "$(S)/lib/c/include", libc.outputs[0], "$(B)/tst/quic_sockets.wasm",
+         "$(S)/tst/quic_sockets.cpp"],
+    descr="CC",
+    color="cyan",
+), "$(B)/tst/quic_sockets")
+quic_certificates = command(
+    name="quic_certificates",
+    inputs=[*build.glob("$(S)/tst/quic/*"), "$(S)/dev/wasm.py"],
+    outputs=["$(B)/tst/quic/certificates.tar"],
+    cmd=["python3", "-c", "import sys; sys.path.insert(0, sys.argv[1]); import wasm; wasm.write_tar(sys.argv[2], sys.argv[3], sys.argv[3])",
+         "$(S)/dev", "$(B)/tst/quic/certificates.tar", "$(S)/tst/quic"],
+    descr="TR",
+    color="cyan",
+)
+
 # The sockets of tst/test_net.py's system, which it hands to the system.
 inet_sockets = executable("inet_sockets_exe", command(
     name="inet_sockets_module",
@@ -911,6 +966,24 @@ inet = command(
 )
 inet_exe = executable("inet_exe", inet, "$(B)/bin/inet/inet")
 inet_pkg = package("bin/inet", ["--file", "bin/inet", inet_exe.outputs[0]], deps=[inet_exe])
+
+# quic, QUIC's sockets of the system: the protocol whole, its handshake
+# too, over the network's UDP, of ngtcp2's, picotls's and Mbed TLS's
+# (bin/quic).
+quic = command(
+    name="quic",
+    inputs=["$(S)/bin/quic/make.py", *build.glob("$(S)/bin/quic/*.cpp"), *build.glob("$(S)/bin/quic/*.h"), *PROTOCOL_SOURCES,
+            *PROTOCOL_HEADERS, "$(S)/dev/wasm.py", *LIBC_HEADERS],
+    outputs=["$(B)/bin/quic/quic.wasm"],
+    deps=[libc, libngtcp2, libpicotls, libmbedtls],
+    cmd=["python3", "$(S)/bin/quic/make.py", CLANG, WASM_LD, "$(S)/lib/c/include", libc.outputs[0], libngtcp2.outputs[1],
+         libngtcp2.outputs[0], libpicotls.outputs[1], libpicotls.outputs[0], libmbedtls.outputs[1], libmbedtls.outputs[0],
+         "$(B)/bin/quic/quic.wasm"],
+    descr="CC",
+    color="cyan",
+)
+quic_exe = executable("quic_exe", quic, "$(B)/bin/quic/quic")
+quic_pkg = package("bin/quic", ["--file", "bin/quic", quic_exe.outputs[0]], deps=[quic_exe])
 fuse2fs_pkg = package("bin/fuse2fs", ["--file", "bin/fuse2fs", fuse2fs_exe.outputs[0]], deps=[fuse2fs_exe])
 
 # The system's own /etc: its message of the day and its users, root alone.
@@ -923,7 +996,7 @@ base_etc = package("etc/base", ["--tree", "etc", "$(S)/bin/rootfs/etc"], inputs=
 # each module as it is executed. An image is packages and their realm
 # (bin/rootfs/image.py). The base system has busybox, the tools and
 # fuse2fs: its rootfs runs python's freezer as python builds.
-BASE = [busybox_pkg, tools_pkg, fuse2fs_pkg, inet_pkg, base_etc]
+BASE = [busybox_pkg, tools_pkg, fuse2fs_pkg, inet_pkg, quic_pkg, base_etc]
 rootfs_module = command(
     name="rootfs_module",
     inputs=["$(S)/bin/rootfs/rootfs.cpp", "$(S)/lib/protocol/protocol.cpp", "$(S)/lib/protocol/protocol.h", "$(S)/bin/rootfs/make.py",
@@ -1607,7 +1680,8 @@ boot_sources = command(
 BOOT_RELEASES = [ncurses_tarball, libedit_tarball, dash_tarball, zlib_tarball, bzip2_tarball, xz_tarball, zstd_tarball, sqlite_tarball,
                  python_tarball, llvm_tarball, make_tarball, ninja_tarball, cmake_tarball, gawk_tarball, doomgeneric_tarball, doom_wad,
                  busybox_tarball, bash_tarball, *bash_patches, pcre2_tarball, glib_tarball, slang_tarball, mc_tarball, e2fsprogs_tarball,
-                 fstack_tarball, freebsd_slice, llvm_libc_slice, arm_tarball, str_tarball]
+                 fstack_tarball, freebsd_slice, llvm_libc_slice, arm_tarball, str_tarball, mbedtls_tarball, picotls_tarball,
+                 ngtcp2_tarball]
 boot_releases = command(
     name="boot_releases",
     inputs=["$(S)/dev/tree.py"],
@@ -1680,6 +1754,7 @@ APPLICATION_TESTED = {
     "disks": [vm, rootfs],
     "mounts": [vm, rootfs, watch_dir],
     "net": [vm, net_probe, inet_exe, rootfs, inet_sockets],
+    "quic": [vm, rootfs, quic_sockets, quic_certificates],
     "watchdir": [vm, rootfs, watch_dir],
     "unix_sockets": [vm, rootfs, unix_sockets],
     "vfs": [vm, rootfs],

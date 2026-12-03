@@ -14,8 +14,10 @@ type FileRead struct {
 	count    int
 	sock     bool
 	flags    uint32
+	room     uint32 // of a socket's receive: the room of its control
 	out      uint32
 	addr     []byte
+	control  []byte // the control the answer brought, but its rights
 	files    []*Description
 	pk       *Packet
 }
@@ -41,7 +43,7 @@ func (r *FileRead) unserved() error {
 
 func (r *FileRead) ser(p *Process, b []byte) (uint32, []byte, []*Description) {
 	if r.sock {
-		return uint32(r.n), binary.LittleEndian.AppendUint32(b, r.flags), []*Description{r.into}
+		return uint32(r.n), binary.LittleEndian.AppendUint32(binary.LittleEndian.AppendUint32(b, r.flags), r.room), []*Description{r.into}
 	}
 
 	return uint32(r.n), ioBody(b, r.at, r.explicit), []*Description{r.into}
@@ -70,7 +72,14 @@ func (r *FileRead) des(p *Process, pk *Packet) error {
 		return EIO
 	}
 
-	r.out, r.addr = binary.LittleEndian.Uint32(d[4:]), bytes.Clone(d[12:12+binary.LittleEndian.Uint32(d[8:])])
+	end := 12 + binary.LittleEndian.Uint32(d[8:])
+
+	r.out, r.addr = binary.LittleEndian.Uint32(d[4:]), bytes.Clone(d[12:end])
+
+	if len(d) > int(end) {
+		r.control = bytes.Clone(d[end:])
+	}
+
 	r.files, pk.files = pk.files, nil
 
 	return nil

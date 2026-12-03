@@ -11,7 +11,7 @@
 packages=
 named=
 
-for package in bin-busybox bin-tools bin-fuse2fs bin-inet etc-base bin-python bin-mc aux-terminfo bin-doom bin-aot bin-dash bin-bash; do
+for package in bin-busybox bin-tools bin-fuse2fs bin-inet bin-quic etc-base bin-python bin-mc aux-terminfo bin-doom bin-aot bin-dash bin-bash; do
     packages="$packages $B/pkg/$package.tar.zst"
     named="$named --package $B/pkg/$package.tar.zst"
 done

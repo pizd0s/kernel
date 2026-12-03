@@ -14,10 +14,10 @@
 // rootfs sees none of it, so devfs tells it every name that comes or
 // goes and every directory that goes, for its watchers (NOTICE).
 // devfs starts the services of the system's devices, /bin/devices,
-// /bin/pty, /bin/sockmgr, /bin/dns, /bin/mqueue, /bin/xsi, /bin/inet of
-// the loopback, lo, /bin/blk for each disk vm gave the system and
-// /bin/inet for each card of its network, named net/<name>, and ends
-// when rootfs lets go of its channel.
+// /bin/pty, /bin/sockmgr, /bin/dns, /bin/quic, /bin/mqueue, /bin/xsi,
+// /bin/inet of the loopback, lo, /bin/blk for each disk vm gave the
+// system and /bin/inet for each card of its network, named net/<name>,
+// and ends when rootfs lets go of its channel.
 //
 //     devfs [-r fd] <channel> [<disk> <fd>]... [net/<name> <fd>]...
 //
@@ -562,6 +562,10 @@ int devfsMain(int argc, char** argv) {
     char* const dnsArgv[] = {dnsName, option, readyText, nullptr};
     char* const bareDns[] = {dnsName, nullptr};
     start("/bin/dns", ready >= 0 ? dnsArgv : bareDns, -1);
+    char quicName[] = "quic";
+    char* const quicArgv[] = {quicName, option, readyText, nullptr};
+    char* const bareQuic[] = {quicName, nullptr};
+    start("/bin/quic", ready >= 0 ? quicArgv : bareQuic, -1);
     char mqueueName[] = "mqueue";
     char* const mqueueArgv[] = {mqueueName, option, readyText, nullptr};
     char* const bareMqueue[] = {mqueueName, nullptr};

@@ -61,18 +61,21 @@ void __kernel_sigdefault(unsigned long long set) __KERNEL(__kernel_sigdefault);
 // program its path from the root, __kernel_program's, "" for none; a
 // file of "#!" is ENOEXEC. __kernel_sockrecv and __kernel_socksend are
 // a socket's read and write: the bytes of the vector, flags as recv's
-// and send's, and with x an address, descriptors, the rights, and what
-// a receive says of what it took.
+// and send's, and with x an address, descriptors, the rights, the
+// message's other control, as the socket's server makes and takes it,
+// and what a receive says of what it took.
 struct sockaddr;
 struct msghdr;
 int __kernel_exec(int fd, const char* path, const char* program, char* const argv[], char* const envp[]) __KERNEL(__kernel_exec);
 struct iovec;
 struct __kernel_sockio {
-    void* addr;     // where a send goes; where a receive puts its sender
-    unsigned alen;  // its size; of a receive the room, then the sender's size
-    int* fds;       // the rights
-    unsigned nfds;  // how many; of a receive the room, then how many came
-    unsigned flags; // what a receive says: MSG_TRUNC, MSG_CTRUNC
+    void* addr;          // where a send goes; where a receive puts its sender
+    unsigned alen;       // its size; of a receive the room, then the sender's size
+    int* fds;            // the rights
+    unsigned nfds;       // how many; of a receive the room, then how many came
+    unsigned flags;      // what a receive says: MSG_TRUNC, MSG_CTRUNC
+    void* control;       // the control but the rights, cmsghdrs
+    unsigned controllen; // its size; of a receive the room, then how much came
 };
 long __kernel_sockrecv(int fd, const struct iovec* iov, unsigned count, int flags, struct __kernel_sockio* x) __KERNEL(__kernel_sockrecv);
 long __kernel_socksend(int fd, const struct iovec* iov, unsigned count, int flags, const struct __kernel_sockio* x) __KERNEL(__kernel_socksend);

@@ -192,6 +192,10 @@ func (a *Answer) unsubscribe(d *Description, s *Subscription) {
 }
 
 func (a *Answer) write(p *Process, r *FileWrite) error {
+	if len(r.control) > 0 {
+		return EINVAL
+	}
+
 	if len(r.to) > 0 {
 		return EISCONN
 	}

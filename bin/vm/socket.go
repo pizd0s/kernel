@@ -12,6 +12,11 @@ const (
 	packetMax    = 65536
 	queueMax     = 64
 	rightsMax    = 253
+
+	// The most of a message's control but its rights a SEND carries: what
+	// its packet holds after the header, the flags, the address's length
+	// and the largest address.
+	controlMax = packetMax - remoteHeader - 8 - sizeofSockaddrStorage
 )
 
 func ioSides(events int16) (in, out bool) {

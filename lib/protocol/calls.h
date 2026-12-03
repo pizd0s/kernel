@@ -39,6 +39,10 @@ enum {
     ctlGetsockopt,
     ctlSetsockopt,
     ctlShutdown,
+    // QUIC's, of a socket of quic's (bin/quic): the handshake, which
+    // quic_client_handshake and quic_server_handshake make (lib/libc's
+    // sockets.c).
+    ctlHandshake,
     // mqueue's: of an open of ipc/mq, ctlMqOpen and ctlMqUnlink; of a
     // queue, the others.
     ctlMqOpen = 64,

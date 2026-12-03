@@ -325,20 +325,27 @@
 //
 //   A socket's bytes are the kernel's calls on its open file, READ and
 //   WRITE, and two more that are those with what a socket's take: flags,
-//   an address and rights. Their bytes are in the caller's memory, a
-//   memfd, fds[0], as a READ's and a WRITE's are, the rights after it;
-//   their arg is how many bytes. What is no socket answers them
-//   ENOTSOCK. recv(2), send(2) and their kind are these two, of any
-//   flags and with none.
-//     RECV      arg n       flags u32     OK count u32, flags u32, len u32,
-//                                         sockaddr: the bytes put into the
-//                                         memory, what the receive says of
-//                                         them, MSG_TRUNC, and whose they
-//                                         were, none of a connection's;
-//                                         fds the rights
-//     SEND      arg n       flags u32, len u32, sockaddr   to the sockaddr,
-//                                         none for a connected socket; fds
-//                                         the rights. OK count u32
+//   an address, rights and the message's other control. Their bytes are
+//   in the caller's memory, a memfd, fds[0], as a READ's and a WRITE's
+//   are, the rights after it; their arg is how many bytes. What is no
+//   socket answers them ENOTSOCK. recv(2), send(2) and their kind are
+//   these two, of any flags and with none. The control is cmsghdrs as
+//   lib/c has them, but SCM_RIGHTS's, which are the rights: what a send
+//   brings the server takes or refuses, EINVAL, and a receive's the
+//   server makes for the room the receiver has, as Linux's protocol
+//   would, the rest MSG_CTRUNC; the kernel passes it as it is, up to the
+//   room, and an end of a pair takes none.
+//     RECV      arg n       flags u32, room u32   OK count u32, flags u32,
+//                                         len u32, sockaddr, control: the
+//                                         bytes put into the memory, what
+//                                         the receive says of them,
+//                                         MSG_TRUNC, MSG_CTRUNC, and whose
+//                                         they were, none of a
+//                                         connection's; fds the rights
+//     SEND      arg n       flags u32, len u32, sockaddr, control   to
+//                                         the sockaddr, none for a
+//                                         connected socket; fds the rights.
+//                                         OK count u32
 //
 //   A socket of AF_UNIX is rootfs's. Its address is a path of the VFS's:
 //   a call with one brings the root of who asks and where the path

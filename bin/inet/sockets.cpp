@@ -285,8 +285,10 @@ namespace {
                 addr = nullptr;
                 length = 0;
                 if (h.op == opSend) {
+                    // What follows the address is the message's control,
+                    // of which the stack takes none.
                     uint32_t given;
-                    if (!take(at, stop, given) || !address(at, stop, addr, length)) {
+                    if (!take(at, stop, given) || !address(at, stop, addr, length) || at != stop) {
                         return done(EINVAL);
                     }
                     now = (given & MSG_DONTWAIT) != 0;
