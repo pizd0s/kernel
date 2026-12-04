@@ -532,6 +532,14 @@ void socketsHand(Request& r) {
     }
     if (!listens) {
         r.fds[r.count - 2] = -1;
+        // The kernel has the readiness sockmgr told of its socket, one on no
+        // stack, POLLOUT; this one is ready for nothing yet, a connect that
+        // goes on writable once it connects. It is told so before the call
+        // is answered, else a poll after a connect's EINPROGRESS finds the
+        // socket writable and a send after it ENOTCONN. The kqueue tells
+        // the rest as it comes.
+        s->told = 0;
+        tell(s->end->fd, 0);
     }
     int e = bound && ff_bind(ff, bound, boundLength) != 0 ? errno : 0;
     if (e == 0 && listens && ff_listen(ff, int(arg)) != 0) {

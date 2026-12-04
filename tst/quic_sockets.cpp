@@ -1,6 +1,6 @@
 // QUIC's sockets in the system, quic's (bin/quic), on the loopback: a
 // server, a child, and its client, the parent. The server listens twice,
-// with a key of EC's and one of RSA's, and takes five connections in turn,
+// with a key of EC's and one of RSA's, and takes six connections in turn,
 // each with quic_server_handshake, echoing what comes of each stream on
 // it, and what comes of a client's stream one way on a new one of its own,
 // until its client closes; what it finds it writes to /run/quic_server.log,
@@ -9,10 +9,11 @@
 // a stream and its echo, two streams at once, a megabyte of bytes sent and
 // read back as they come, a stream one way, a message's control as sendmsg
 // and recvmsg have it, with no room for it too; then a name the
-// certificate has not, authorities that are not its own, protocols the
-// server has none of, a server's key of RSA's, keys of PSK, and no trust
-// store; and the control of a socket of the stack's and of a pair, which
-// they refuse.
+// certificate has not, authorities that are not its own, the system's,
+// /etc/ssl/certs/ca-certificates.crt of SSL_CERT_FILE unset, which signed
+// none of the test's, protocols the server has none of, a server's key of
+// RSA's, keys of PSK, and a trust store there is none of; and the control
+// of a socket of the stack's and of a pair, which they refuse.
 //
 //     quic_sockets <dir of ca.pem, other.pem, server.pem, server.key, rsa.pem, rsa.key>
 
@@ -121,8 +122,9 @@ namespace {
                      {ec, "server.key", "server.pem"},
                      {ec, "server.key", "server.pem"},
                      {ec, "server.key", "server.pem"},
+                     {ec, "server.key", "server.pem"},
                      {rsa, "rsa.key", "rsa.pem"}};
-        for (int i = 0; i < 5; ++i) {
+        for (int i = 0; i < 6; ++i) {
             sockaddr_in peer{};
             socklen_t length = sizeof peer;
             const int c = accept(turns[i].listener, reinterpret_cast<sockaddr*>(&peer), &length);
@@ -348,6 +350,10 @@ namespace {
         snprintf(kept, sizeof kept, "%s", own ? own : "");
         setenv("SSL_CERT_FILE", file("other.pem"), 1);
         printf("authorities not its own: %s\n", said(quic_client_handshake(c, nullptr, "localhost", "sample")));
+        close(c);
+        c = connected(ec);
+        unsetenv("SSL_CERT_FILE");
+        printf("the system's authorities: %s\n", said(quic_client_handshake(c, nullptr, "localhost", "sample")));
         setenv("SSL_CERT_FILE", kept, 1);
         close(c);
         c = connected(ec);
@@ -368,7 +374,7 @@ namespace {
         c = socket(AF_INET, SOCK_DGRAM, IPPROTO_QUIC);
         printf("keys of PSK: %s\n", said(quic_client_handshake(c, "keys", "localhost", "sample")));
         printf("a handshake not connected: %s\n", said(quic_client_handshake(c, nullptr, "localhost", "sample")));
-        unsetenv("SSL_CERT_FILE");
+        setenv("SSL_CERT_FILE", file("none.pem"), 1);
         printf("no trust store: %s\n", said(quic_client_handshake(c, nullptr, "localhost", "sample")));
         close(c);
         shown("socket of AF_INET6", socket(AF_INET6, SOCK_DGRAM, IPPROTO_QUIC));

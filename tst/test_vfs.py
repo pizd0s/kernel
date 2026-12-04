@@ -370,7 +370,7 @@ B17 chdir ld ; getcwd: ok /run/p040/d
 B18 chdir up3 ; getcwd: ok /
 B19 chdir abs ; getcwd: ok /pzd/store/<uid>-rlm-system/etc
 B20 readlink f: EINVAL
-B21 listdir up3/usr/usr/etc: ok ['group', 'hosts', 'mc', 'motd', 'passwd']
+B21 listdir up3/usr/usr/etc: ok ['group', 'hosts', 'mc', 'motd', 'passwd', 'ssl']
 B22 open(O_CREAT) through dangling into missing dir: ENOENT
 B23 open(O_CREAT) through abs link into /etc: EROFS
 B24 rmdir ld: ENOTDIR
@@ -424,7 +424,7 @@ G01 open(O_DIRECTORY) /etc/motd: ENOTDIR
 G02 open(O_DIRECTORY|O_NOFOLLOW) /usr: ENOTDIR
 G03 open(O_WRONLY) d: EISDIR
 G04 listdir ld: ok ['x']
-G05 listdir /usr/usr/etc: ok ['group', 'hosts', 'mc', 'motd', 'passwd']
+G05 listdir /usr/usr/etc: ok ['group', 'hosts', 'mc', 'motd', 'passwd', 'ssl']
 H01 access dl F_OK: ok False
 H02 access dl F_OK, not following: ok True
 H03 chmod lf 600, not following ; f's mode: n/a

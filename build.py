@@ -66,6 +66,13 @@ SQLITE_YEAR = "2026"
 NGTCP2 = "1.26.0"
 PICOTLS = "a2d95de4c875d6dcb27658e476e3b624f4381bf0"
 MBEDTLS = "3.6.8"
+# curl and wget (bin/curl, bin/wget): curl's release, with nghttp2's
+# HTTP/2 under it, GNU wget's, and the authorities a client trusts,
+# Mozilla's, as curl's site extracts them, of that day.
+CURL = "8.23.0"
+NGHTTP2 = "1.71.0"
+WGET = "1.25.0"
+CACERT = "2026-12-03"
 
 
 # The host's C compiler, for the programs a build makes and runs as it
@@ -312,6 +319,34 @@ mbedtls_tarball = fetch(
     f"$(B)/ext/mbedtls-{MBEDTLS}.tar.bz2",
 )
 
+curl_tarball = fetch(
+    "curl_tarball",
+    f"https://curl.se/download/curl-{CURL}.tar.xz",
+    "8dadd7d2536a314f982ad05a651b713f426bf7d02cc2c76cffb9796f2218e6c5",
+    f"$(B)/ext/curl-{CURL}.tar.xz",
+)
+
+nghttp2_tarball = fetch(
+    "nghttp2_tarball",
+    f"https://github.com/nghttp2/nghttp2/releases/download/v{NGHTTP2}/nghttp2-{NGHTTP2}.tar.xz",
+    "c0f55121d88650e4b9227aec28cebaf664d2417ca60fe70be0f8d38829f52116",
+    f"$(B)/ext/nghttp2-{NGHTTP2}.tar.xz",
+)
+
+wget_tarball = fetch(
+    "wget_tarball",
+    f"https://ftp.gnu.org/gnu/wget/wget-{WGET}.tar.gz",
+    "766e48423e79359ea31e41db9e5c289675947a7fcf2efdcedb726ac9d0da3784",
+    f"$(B)/ext/wget-{WGET}.tar.gz",
+)
+
+cacert = fetch(
+    "cacert",
+    f"https://curl.se/ca/cacert-{CACERT}.pem",
+    "e356a5219f234da64b8589947e3a6f1ed9fc0906358c8d354d804bf3c0ff2f12",
+    f"$(B)/ext/cacert-{CACERT}.pem",
+)
+
 ncurses_tarball = fetch(
     "ncurses_tarball",
     f"https://ftp.gnu.org/gnu/ncurses/ncurses-{NCURSES}.tar.gz",
@@ -438,6 +473,9 @@ libmbedtls = library("mbedtls", mbedtls_tarball, "libmbedtls.a", inputs=["$(S)/l
 libpicotls = library("picotls", picotls_tarball, "libpicotls.a", extra=[libmbedtls.outputs[1]], deps=[libmbedtls])
 libngtcp2 = library("ngtcp2", ngtcp2_tarball, "libngtcp2.a", extra=[libpicotls.outputs[1], libmbedtls.outputs[1]],
                     deps=[libpicotls, libmbedtls])
+
+# curl's HTTP/2 (bin/curl): nghttp2's framing and HPACK over curl's TLS.
+libnghttp2 = library("nghttp2", nghttp2_tarball, "libnghttp2.a")
 
 # lib/str: pg83/str's string and memory functions, compiled by str's own
 # compiler in the convention of the code vm compiles, for its loader.
@@ -886,6 +924,18 @@ quic_certificates = command(
     color="cyan",
 )
 
+# test_fetch's certificates, tst/fetch's: an authority's, the host's
+# servers' for host.internal of it, and another authority's.
+fetch_certificates = command(
+    name="fetch_certificates",
+    inputs=[*build.glob("$(S)/tst/fetch/*"), "$(S)/dev/wasm.py"],
+    outputs=["$(B)/tst/fetch/certificates.tar"],
+    cmd=["python3", "-c", "import sys; sys.path.insert(0, sys.argv[1]); import wasm; wasm.write_tar(sys.argv[2], sys.argv[3], sys.argv[3])",
+         "$(S)/dev", "$(B)/tst/fetch/certificates.tar", "$(S)/tst/fetch"],
+    descr="TR",
+    color="cyan",
+)
+
 # The sockets of tst/test_net.py's system, which it hands to the system.
 inet_sockets = executable("inet_sockets_exe", command(
     name="inet_sockets_module",
@@ -984,6 +1034,12 @@ quic = command(
 )
 quic_exe = executable("quic_exe", quic, "$(B)/bin/quic/quic")
 quic_pkg = package("bin/quic", ["--file", "bin/quic", quic_exe.outputs[0]], deps=[quic_exe])
+
+# The authorities a client trusts, Mozilla's, as curl's site extracts them:
+# /etc/ssl/certs/ca-certificates.crt, where quic's clients (lib/libc's
+# handshake), curl and wget look for them.
+cacert_pkg = package("etc/cacert", ["--file", "etc/ssl/certs/ca-certificates.crt", cacert.outputs[0]], deps=[cacert])
+
 fuse2fs_pkg = package("bin/fuse2fs", ["--file", "bin/fuse2fs", fuse2fs_exe.outputs[0]], deps=[fuse2fs_exe])
 
 # The system's own /etc: its message of the day and its users, root alone.
@@ -994,9 +1050,10 @@ base_etc = package("etc/base", ["--tree", "etc", "$(S)/bin/rootfs/etc"], inputs=
 # of as a disk. erofs of the tools serves the image at the root, with /dev
 # and /run of its own, to the shell rootfs starts, and the kernel compiles
 # each module as it is executed. An image is packages and their realm
-# (bin/rootfs/image.py). The base system has busybox, the tools and
-# fuse2fs: its rootfs runs python's freezer as python builds.
-BASE = [busybox_pkg, tools_pkg, fuse2fs_pkg, inet_pkg, quic_pkg, base_etc]
+# (bin/rootfs/image.py). The base system has busybox, the tools,
+# fuse2fs, the network's stack and QUIC's, and the authorities a client
+# trusts: its rootfs runs python's freezer as python builds.
+BASE = [busybox_pkg, tools_pkg, fuse2fs_pkg, inet_pkg, quic_pkg, cacert_pkg, base_etc]
 rootfs_module = command(
     name="rootfs_module",
     inputs=["$(S)/bin/rootfs/rootfs.cpp", "$(S)/lib/protocol/protocol.cpp", "$(S)/lib/protocol/protocol.h", "$(S)/bin/rootfs/make.py",
@@ -1244,9 +1301,43 @@ gawk = package(
 aot_exe = executable("aot_exe", aot, "$(B)/bin/aot/exe/aot")
 aot_pkg = package("bin/aot", ["--file", "bin/aot", aot_exe.outputs[0]], deps=[aot_exe])
 
+# curl (bin/curl): libcurl and its tool, its TLS Mbed TLS's, HTTP/2
+# nghttp2's, and the encodings of a transfer zlib's and zstd's.
+CURL_LIBRARIES = [libmbedtls, libnghttp2, libz, libzstd]
+curl = command(
+    name="curl",
+    inputs=[*LIBC_HEADERS, "$(S)/bin/curl/make.py", "$(S)/bin/curl/curl_config.h", "$(S)/dev/wasm.py"],
+    outputs=["$(B)/bin/curl/curl.wasm"],
+    deps=[curl_tarball, libc, *CURL_LIBRARIES],
+    cmd=["python3", "$(S)/bin/curl/make.py", CLANG, WASM_LD, "$(S)/lib/c/include", libc.outputs[0], curl_tarball.outputs[0],
+         "$(B)/bin/curl/curl.wasm", *(output for library in CURL_LIBRARIES for output in (library.outputs[1], library.outputs[0]))],
+    descr="CC",
+    color="cyan",
+)
+curl_exe = executable("curl_exe", curl, "$(B)/bin/curl/curl")
+curl_pkg = package("bin/curl", ["--file", "bin/curl", curl_exe.outputs[0]], deps=[curl_exe])
+
+# GNU wget (bin/wget): its TLS Mbed TLS's, through a backend of ours, and a
+# transfer's gzip zlib's. Its package is after busybox's, whose wget the
+# realm's bin/wget is no more.
+WGET_LIBRARIES = [libmbedtls, libz]
+wget = command(
+    name="wget",
+    inputs=[*LIBC_HEADERS, "$(S)/bin/wget/make.py", "$(S)/bin/wget/wget-config.h", "$(S)/bin/wget/mbedtls.c", "$(S)/bin/wget/xalloc-die.c",
+            "$(S)/dev/wasm.py"],
+    outputs=["$(B)/bin/wget/wget.wasm"],
+    deps=[wget_tarball, libc, *WGET_LIBRARIES],
+    cmd=["python3", "$(S)/bin/wget/make.py", CLANG, WASM_LD, "$(S)/lib/c/include", libc.outputs[0], wget_tarball.outputs[0],
+         "$(B)/bin/wget/wget.wasm", *(output for library in WGET_LIBRARIES for output in (library.outputs[1], library.outputs[0]))],
+    descr="CC",
+    color="cyan",
+)
+wget_exe = executable("wget_exe", wget, "$(B)/bin/wget/wget")
+wget_pkg = package("bin/wget", ["--file", "bin/wget", wget_exe.outputs[0]], deps=[wget_exe])
+
 # The system: the base system, python, mc, the terminals' descriptions,
-# doom, the compiler, dash and bash.
-SYSTEM = [*BASE, python, mc, terminfo_pkg, doom, aot_pkg, dash, bash]
+# doom, the compiler, dash, bash, curl and wget.
+SYSTEM = [*BASE, python, mc, terminfo_pkg, doom, aot_pkg, dash, bash, curl_pkg, wget_pkg]
 rootfs_image, rootfs = system("rootfs", SYSTEM, "bin/rootfs")
 
 # clang for this system: LLVM's multicall program of the release lib/cxx
@@ -1681,7 +1772,7 @@ BOOT_RELEASES = [ncurses_tarball, libedit_tarball, dash_tarball, zlib_tarball, b
                  python_tarball, llvm_tarball, make_tarball, ninja_tarball, cmake_tarball, gawk_tarball, doomgeneric_tarball, doom_wad,
                  busybox_tarball, bash_tarball, *bash_patches, pcre2_tarball, glib_tarball, slang_tarball, mc_tarball, e2fsprogs_tarball,
                  fstack_tarball, freebsd_slice, llvm_libc_slice, arm_tarball, str_tarball, mbedtls_tarball, picotls_tarball,
-                 ngtcp2_tarball]
+                 ngtcp2_tarball, nghttp2_tarball, curl_tarball, wget_tarball, cacert]
 boot_releases = command(
     name="boot_releases",
     inputs=["$(S)/dev/tree.py"],
@@ -1755,6 +1846,7 @@ APPLICATION_TESTED = {
     "mounts": [vm, rootfs, watch_dir],
     "net": [vm, net_probe, inet_exe, rootfs, inet_sockets],
     "quic": [vm, rootfs, quic_sockets, quic_certificates],
+    "fetch": [vm, rootfs, fetch_certificates],
     "watchdir": [vm, rootfs, watch_dir],
     "unix_sockets": [vm, rootfs, unix_sockets],
     "vfs": [vm, rootfs],

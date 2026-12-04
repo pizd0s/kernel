@@ -8,8 +8,8 @@ trust SSL_CERT_FILE's. The handshake of each, a text and its echo on a
 stream, two streams at once, a megabyte sent and read back as it comes,
 a stream one way, the control of sendmsg and recvmsg, and the errors of
 what a socket of QUIC's refuses; the handshakes that fail of a name, of
-authorities, of protocols, and of a trust store there is none of, and their
-server's side of each; and the control of a socket of the stack's and of a
+authorities, the system's among them, of protocols, and of a trust store
+there is none of, and their server's side of each; and the control of a socket of the stack's and of a
 pair, which they refuse.
 
     test_quic.py <vm> <rootfs> <quic_sockets> <certificates.tar>
@@ -52,6 +52,7 @@ sendmsg of QUIC_HANDSHAKE_INFO: -1 Invalid argument
 recv with nothing come: -1 Resource temporarily unavailable
 a name the certificate has not: Key was rejected by service
 authorities not its own: Key was rejected by service
+the system's authorities: Key was rejected by service
 protocols the server has none of: Connection refused
 RSA's: ok
 recv on 0: "rsa" fin
@@ -67,8 +68,9 @@ server 0: recv: Transport endpoint is not connected
 server 1: from 127.0.0.1, handshake Connection refused
 server 2: from 127.0.0.1, handshake Connection refused
 server 3: from 127.0.0.1, handshake Connection refused
-server 4: from 127.0.0.1, handshake ok, ALPN sample
-server 4: recv: Transport endpoint is not connected
+server 4: from 127.0.0.1, handshake Connection refused
+server 5: from 127.0.0.1, handshake ok, ALPN sample
+server 5: recv: Transport endpoint is not connected
 """
 
 
