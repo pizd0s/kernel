@@ -3,14 +3,17 @@
 stack, which devfs starts always: tst/quic_sockets.cpp, which the test
 hands the system with the certificates of tst/quic, an authority's, a
 server's of EC's and one of RSA's for localhost, and an authority's that
-signed neither, its server a child and its client the parent, the client's
-trust SSL_CERT_FILE's. The handshake of each, a text and its echo on a
-stream, two streams at once, a megabyte sent and read back as it comes,
-a stream one way, the control of sendmsg and recvmsg, and the errors of
-what a socket of QUIC's refuses; the handshakes that fail of a name, of
-authorities, the system's among them, of protocols, and of a trust store
-there is none of, and their server's side of each; and the control of a socket of the stack's and of a
-pair, which they refuse.
+signed neither, its server a child and its client the parent, the
+client's trust SSL_CERT_FILE's. The handshake of each, a text and its
+echo on a stream, two streams at once, a megabyte sent and read back as
+it comes, a stream one way, the control of sendmsg and recvmsg, and the
+errors of what a socket of QUIC's refuses; the handshakes that fail of a
+name, of authorities, the system's among them, of protocols, and of a
+trust store there is none of, and their server's side of each; the
+handshake of a socket that does not block, EINPROGRESS, done when the
+socket is writable, and the events of a stream the server resets and of
+one it stops, after which a send to it fails; and the control of a
+socket of the stack's and of a pair, which they refuse.
 
     test_quic.py <vm> <rootfs> <quic_sockets> <certificates.tar>
 """
@@ -54,8 +57,13 @@ a name the certificate has not: Key was rejected by service
 authorities not its own: Key was rejected by service
 the system's authorities: Key was rejected by service
 protocols the server has none of: Connection refused
-RSA's: ok
+RSA's, not blocking: Operation now in progress
+poll: 1 POLLOUT
+SO_ERROR: 0
 recv on 0: "rsa" fin
+event of stream 4: state 10, error 7
+event of stream 8: state 4, error 9
+send on a stream its server stopped: -1 Invalid argument
 keys of PSK: Operation not supported
 a handshake not connected: Transport endpoint is not connected
 no trust store: No such file or directory

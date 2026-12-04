@@ -12,13 +12,18 @@
 // certificate has not, authorities that are not its own, the system's,
 // /etc/ssl/certs/ca-certificates.crt of SSL_CERT_FILE unset, which signed
 // none of the test's, protocols the server has none of, a server's key of
-// RSA's, keys of PSK, and a trust store there is none of; and the control
-// of a socket of the stack's and of a pair, which they refuse.
+// RSA's, its handshake not blocking, writable once it is done, then a
+// stream the server resets and one it stops, which events of the
+// client's say, keys of PSK, and a trust store there is none of; and the
+// control of a socket of the stack's and of a pair, which they refuse.
+// The server resets a stream of "reset" that comes, 7 its code, and
+// stops one of "stop", 9, and echoes the rest.
 //
 //     quic_sockets <dir of ca.pem, other.pem, server.pem, server.key, rsa.pem, rsa.key>
 
 #include <arpa/inet.h>
 #include <errno.h>
+#include <fcntl.h>
 #include <netinet/in.h>
 #include <netinet/quic.h>
 #include <poll.h>
@@ -96,6 +101,13 @@ namespace {
                 return;
             }
             const uint32_t fin = flags & MSG_QUIC_STREAM_FIN;
+            // A stream whose client asks it to be reset or stopped.
+            const bool reset = n == 5 && memcmp(buffer, "reset", 5) == 0;
+            if (reset || (n == 4 && memcmp(buffer, "stop", 4) == 0)) {
+                const quic_errinfo info{sid, reset ? 7u : 9u, 0};
+                setsockopt(c, SOL_QUIC, reset ? QUIC_SOCKOPT_STREAM_RESET : QUIC_SOCKOPT_STREAM_STOP_SENDING, &info, sizeof info);
+                continue;
+            }
             ssize_t m;
             if (sid & QUIC_STREAM_TYPE_UNI_MASK) {
                 m = quic_sendmsg(c, buffer, size_t(n), -1, MSG_QUIC_STREAM_NEW | MSG_QUIC_STREAM_UNI | fin);
@@ -169,6 +181,21 @@ namespace {
         check("quic_recvmsg", n);
         buffer[n] = 0;
         printf("recv on %lld: \"%s\"%s\n", (long long)sid, buffer, (flags & MSG_QUIC_STREAM_FIN) ? " fin" : "");
+    }
+
+    // An event: what it says of a stream.
+    void evented(int c) {
+        unsigned char buffer[64];
+        int64_t sid = -1;
+        uint32_t flags = 0;
+        const ssize_t n = quic_recvmsg(c, buffer, sizeof buffer, &sid, &flags);
+        quic_stream_update update{};
+        if (n != 1 + ssize_t(sizeof update) || !(flags & MSG_QUIC_NOTIFICATION) || buffer[0] != QUIC_EVENT_STREAM_UPDATE) {
+            printf("no event: %zd, flags %#x\n", n, flags);
+            return;
+        }
+        memcpy(&update, buffer + 1, sizeof update);
+        printf("event of stream %lld: state %u, error %u\n", (long long)update.id, update.state, update.errcode);
     }
 
     void sent(int c, const char* text, int64_t sid, uint32_t flags) {
@@ -360,13 +387,30 @@ namespace {
         printf("protocols the server has none of: %s\n", said(quic_client_handshake(c, nullptr, "localhost", "nope")));
         close(c);
 
-        // A server's key of RSA's.
+        // A server's key of RSA's, the handshake not blocking.
         c = connected(rsa);
+        const int mode = fcntl(c, F_GETFL);
+        fcntl(c, F_SETFL, mode | O_NONBLOCK);
         r = quic_client_handshake(c, nullptr, "localhost", "sample");
-        printf("RSA's: %s\n", said(r));
-        if (r == 0) {
+        printf("RSA's, not blocking: %s\n", said(r));
+        pollfd done{c, POLLOUT, 0};
+        printf("poll: %d%s\n", poll(&done, 1, 30000), (done.revents & POLLOUT) ? " POLLOUT" : "");
+        int error = -1;
+        socklen_t errorLength = sizeof error;
+        getsockopt(c, SOL_SOCKET, SO_ERROR, &error, &errorLength);
+        printf("SO_ERROR: %d\n", error);
+        fcntl(c, F_SETFL, mode);
+        if (error == 0) {
             sent(c, "rsa", -1, MSG_QUIC_STREAM_NEW | MSG_QUIC_STREAM_FIN);
             received(c);
+            // A stream the server resets, and one it stops: their events.
+            const quic_event_option on{QUIC_EVENT_STREAM_UPDATE, 1};
+            check("QUIC_SOCKOPT_EVENT", setsockopt(c, SOL_QUIC, QUIC_SOCKOPT_EVENT, &on, sizeof on));
+            sent(c, "reset", -1, MSG_QUIC_STREAM_NEW);
+            evented(c);
+            sent(c, "stop", -1, MSG_QUIC_STREAM_NEW);
+            evented(c);
+            shown("send on a stream its server stopped", quic_sendmsg(c, "late", 4, 8, 0));
         }
         close(c);
 

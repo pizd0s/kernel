@@ -113,6 +113,7 @@ __pycache__/
 /pkg_bin_curl
 /pkg_bin_wget
 /pkg_etc_cacert
+/h3_server_exe
 /zlib_tarball
 /bzip2_tarball
 /xz_tarball

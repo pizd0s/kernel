@@ -28,9 +28,16 @@
 // MSG_QUIC_STREAM_NEW, _FIN, _UNI and _DONTWAIT, of a receive _FIN. A
 // send of no stream's id goes to the stream last opened, or opens the
 // next; a receive gives the bytes of one stream in the order they came,
-// as Linux's. Closing a socket closes its connection. Datagrams, events,
-// tickets, early data, keys of PSK and migration are none of quic's:
-// their calls and options are refused.
+// as Linux's. A handshake of a socket that does not block is
+// EINPROGRESS, as a connect's: the socket is writable once it is done,
+// and SO_ERROR says how it failed. QUIC_SOCKOPT_STREAM_RESET and
+// _STOP_SENDING end a stream's one way, and of the events
+// QUIC_SOCKOPT_EVENT asks for a receive gives, MSG_QUIC_NOTIFICATION's,
+// a stream's its peer reset or stopped (QUIC_EVENT_STREAM_UPDATE) and
+// the peer's close (QUIC_EVENT_CONNECTION_CLOSE); the others never come.
+// Closing a socket closes its connection. Datagrams, tickets, early data,
+// keys of PSK and migration are none of quic's: their calls and options
+// are refused.
 //
 //     quic [-r fd]
 
@@ -137,6 +144,7 @@ namespace {
         size_t size;
         size_t at; // read so far
         bool fin;
+        bool event; // an event's, its type's byte and what it says
         unsigned char data[];
     };
 
@@ -230,7 +238,8 @@ namespace {
         int64_t nextUni;
         Waiting* waits[Calls];
         int error;
-        bool refused; // its client's protocols, none of which its server chose
+        bool refused;    // its client's protocols, none of which its server chose
+        uint32_t events; // of QUIC_SOCKOPT_EVENT, each type's bit
         uint32_t told;
     };
 
@@ -535,6 +544,32 @@ namespace {
         return 0;
     }
 
+    // What a receive is to give after what came before it.
+    void queued(Socket& s, Piece* p) {
+        if (s.receivedTail) {
+            s.receivedTail->next = p;
+        } else {
+            s.received = p;
+        }
+        s.receivedTail = p;
+    }
+
+    // An event of a type the program asked for, received among the
+    // streams' bytes in the order it came: its type's byte, then what it
+    // says, which a receive gives whole, MSG_QUIC_NOTIFICATION's.
+    void notify(Socket& s, uint8_t type, const void* what, size_t size) {
+        if (!(s.events & (1u << type))) {
+            return;
+        }
+        Piece* p = allocated<Piece>(sizeof(Piece) + 1 + size);
+        p->stream = -1;
+        p->event = true;
+        p->size = 1 + size;
+        p->data[0] = type;
+        memcpy(p->data + 1, what, size);
+        queued(s, p);
+    }
+
     int streamData(ngtcp2_conn*, uint32_t flags, int64_t id, uint64_t, const uint8_t* data, size_t size, void* userData, void*) {
         Socket& s = socketOf(userData);
         Piece* p = allocated<Piece>(sizeof(Piece) + size);
@@ -542,12 +577,33 @@ namespace {
         p->size = size;
         p->fin = (flags & NGTCP2_STREAM_DATA_FLAG_FIN) != 0;
         memcpy(p->data, data, size);
-        if (s.receivedTail) {
-            s.receivedTail->next = p;
-        } else {
-            s.received = p;
+        queued(s, p);
+        return 0;
+    }
+
+    // A stream its peer reset: no more comes of it, and an event says so.
+    int streamReset(ngtcp2_conn*, int64_t id, uint64_t finalSize, uint64_t code, void* userData, void*) {
+        quic_stream_update update{};
+        update.id = id;
+        update.state = QUIC_STREAM_RECV_STATE_RESET_RECVD;
+        update.errcode = uint32_t(code);
+        update.finalsz = finalSize;
+        notify(socketOf(userData), QUIC_EVENT_STREAM_UPDATE, &update, sizeof update);
+        return 0;
+    }
+
+    // A stream its peer stopped: ngtcp2 resets it, what it had to send
+    // goes, as a send to it after does, and an event says so.
+    int streamStopped(ngtcp2_conn*, int64_t id, uint64_t code, void* userData, void*) {
+        Socket& s = socketOf(userData);
+        if (Stream* st = streamOf(s, id, false)) {
+            streamFree(s, st);
         }
-        s.receivedTail = p;
+        quic_stream_update update{};
+        update.id = id;
+        update.state = QUIC_STREAM_SEND_STATE_RESET_SENT;
+        update.errcode = uint32_t(code);
+        notify(s, QUIC_EVENT_STREAM_UPDATE, &update, sizeof update);
         return 0;
     }
 
@@ -612,6 +668,8 @@ namespace {
             c.acked_stream_data_offset = streamAcknowledged;
             c.stream_open = streamOpened;
             c.stream_close = streamClosed;
+            c.stream_reset = streamReset;
+            c.recv_stop_sending = streamStopped;
             c.rand = randomCallback;
             c.remove_connection_id = connectionIdRemoved;
             c.update_key = ngtcp2_crypto_update_key_cb;
@@ -755,6 +813,13 @@ namespace {
             const ngtcp2_ccerr* theirs = ngtcp2_conn_get_ccerr2(s.conn);
             s.peerCode = theirs->error_code;
             error = shaking ? ECONNREFUSED : 0;
+            quic_connection_close close{};
+            close.errcode = uint32_t(theirs->error_code);
+            close.frame = uint32_t(theirs->frame_type);
+            if (theirs->reasonlen > 0) {
+                memcpy(close.phrase, theirs->reason, theirs->reasonlen < sizeof close.phrase - 1 ? theirs->reasonlen : sizeof close.phrase - 1);
+            }
+            notify(s, QUIC_EVENT_CONNECTION_CLOSE, &close, sizeof close);
         } else if (liberr == NGTCP2_ERR_IDLE_CLOSE || liberr == NGTCP2_ERR_HANDSHAKE_TIMEOUT) {
             error = ETIMEDOUT;
         } else if (liberr == NGTCP2_ERR_DROP_CONN) {
@@ -1011,7 +1076,7 @@ namespace {
     // A client's handshake: its connection, its client hello sent.
     int clientShakes(Socket& s, int authorities, const char* name) {
         if (s.state != State::Connected) {
-            return s.state == State::Fresh ? ENOTCONN : EINVAL;
+            return s.state == State::Fresh ? ENOTCONN : s.state == State::Handshaking ? EALREADY : EINVAL;
         }
         unsigned char* bytes = nullptr;
         int error = 0;
@@ -1105,7 +1170,10 @@ namespace {
         return 0;
     }
 
-    void handshakeCall(Socket& s, Request& r) {
+    // A handshake's call: answered when the handshake is done, or at once,
+    // EINPROGRESS, of a socket that does not block, which is writable once
+    // it is done, SO_ERROR its error.
+    void handshakeCall(Socket& s, Request& r, bool nonblock) {
         uint32_t length;
         const unsigned char* at = r.body + 8;
         const unsigned char* stop = r.body + r.size;
@@ -1141,6 +1209,9 @@ namespace {
         }
         if (s.state == State::Closed) {
             return fail(r.reply(), s.error ? s.error : ECONNRESET);
+        }
+        if (nonblock) {
+            return fail(r.reply(), EINPROGRESS);
         }
         kept(s, callOf(s, Handshake, r), r);
     }
@@ -1349,6 +1420,26 @@ namespace {
             return false;
         }
         const bool peek = (w.flags & MSG_PEEK) != 0;
+        if (s.received->event) {
+            // An event, given whole, cut to the memory's size as a
+            // datagram is, of no stream's control.
+            Piece* p = s.received;
+            const size_t k = p->size < w.n ? p->size : w.n;
+            if (k > 0 && pwrite(w.memfd, p->data, k, 0) != ssize_t(k)) {
+                fail(w.fd, EFAULT);
+                return true;
+            }
+            const uint32_t head[3] = {uint32_t(k), uint32_t(MSG_QUIC_NOTIFICATION) | (k < p->size ? uint32_t(MSG_TRUNC) : 0u), 0};
+            if (!peek) {
+                s.received = p->next;
+                if (!s.received) {
+                    s.receivedTail = nullptr;
+                }
+                free(p);
+            }
+            answer(w.fd, opOk, 0, head, w.op == opRecv ? sizeof head : 4);
+            return true;
+        }
         const int64_t id = s.received->stream;
         size_t copied = 0;
         bool fin = false;
@@ -1462,6 +1553,28 @@ namespace {
 
     // ---- the calls of a socket ---------------------------------------------
 
+    // What came of a stream and is not read, gone: its pieces, whose
+    // credit goes back to the connection's.
+    void unread(Socket& s, int64_t id) {
+        uint64_t dropped = 0;
+        Piece* last = nullptr;
+        for (Piece** at = &s.received; *at;) {
+            Piece* p = *at;
+            if (p->event || p->stream != id) {
+                last = p;
+                at = &p->next;
+                continue;
+            }
+            dropped += p->size - p->at;
+            *at = p->next;
+            free(p);
+        }
+        s.receivedTail = last;
+        if (dropped > 0) {
+            ngtcp2_conn_extend_max_offset(s.conn, dropped);
+        }
+    }
+
     void optionGet(Socket& s, Request& r) {
         uint32_t level, name;
         if (!r.at(0, level) || !r.at(4, name)) {
@@ -1552,6 +1665,47 @@ namespace {
                 s.closeCode = c.errcode;
                 return answer(r.reply(), opOk, 0);
             }
+            case QUIC_SOCKOPT_EVENT: {
+                // Any type may be asked for; only those quic has come.
+                quic_event_option o{};
+                if (length < sizeof o) {
+                    return fail(r.reply(), EINVAL);
+                }
+                memcpy(&o, value, sizeof o);
+                if (o.type == QUIC_EVENT_NONE || o.type >= QUIC_EVENT_MAX) {
+                    return fail(r.reply(), EINVAL);
+                }
+                s.events = o.on ? s.events | (1u << o.type) : s.events & ~(1u << o.type);
+                return answer(r.reply(), opOk, 0);
+            }
+            case QUIC_SOCKOPT_STREAM_RESET:
+            case QUIC_SOCKOPT_STREAM_STOP_SENDING: {
+                // A stream's sending ended, what it had to send gone, or its
+                // receiving, what came of it and is not read gone.
+                quic_errinfo info{};
+                if (length < sizeof info.stream_id + sizeof info.errcode) {
+                    return fail(r.reply(), EINVAL);
+                }
+                memcpy(&info, value, length < sizeof info ? length : sizeof info);
+                if (!s.conn || s.state != State::Established) {
+                    return fail(r.reply(), ENOTCONN);
+                }
+                const bool reset = name == QUIC_SOCKOPT_STREAM_RESET;
+                const int rv = reset ? ngtcp2_conn_shutdown_stream_write(s.conn, 0, info.stream_id, info.errcode)
+                                     : ngtcp2_conn_shutdown_stream_read(s.conn, 0, info.stream_id, info.errcode);
+                if (rv != 0) {
+                    return fail(r.reply(), EINVAL);
+                }
+                if (reset) {
+                    if (Stream* st = streamOf(s, info.stream_id, false)) {
+                        streamFree(s, st);
+                    }
+                } else {
+                    unread(s, info.stream_id);
+                }
+                flush(s);
+                return answer(r.reply(), opOk, 0);
+            }
             default:
                 return fail(r.reply(), ENOPROTOOPT);
         }
@@ -1564,7 +1718,7 @@ namespace {
                 return fail(r.reply(), ENOTTY);
             }
             if (call == ctlHandshake) {
-                return s.made ? handshakeCall(s, r) : fail(r.reply(), EINVAL);
+                return s.made ? handshakeCall(s, r, e.nonblock) : fail(r.reply(), EINVAL);
             }
             if (call != ctlSocket) {
                 return fail(r.reply(), ENOTTY);
@@ -1716,7 +1870,9 @@ namespace {
         if (s.state == State::Closed) {
             return events | POLLIN | POLLOUT | POLLHUP | (s.error ? POLLERR : 0);
         }
-        if (s.unacked < sendRoom) {
+        // Writable once its handshake is done, which a poll of a handshake
+        // that does not block waits for.
+        if (s.state == State::Established && s.unacked < sendRoom) {
             events |= POLLOUT;
         }
         return events;

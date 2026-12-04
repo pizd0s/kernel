@@ -6,7 +6,9 @@
  * getaddrinfo's, dns's (bin/tools/dns.cpp), and waits: no threads, which a
  * process of the system has one of, and no timeout of a name's lookup,
  * whose alarm would longjmp out of getaddrinfo. The authorities a client
- * trusts are Mozilla's, /etc/ssl/certs/ca-certificates.crt (aux/cacert).
+ * trusts are Mozilla's, /etc/ssl/certs/ca-certificates.crt (etc/cacert).
+ * HTTP/3 is nghttp3's over the system's QUIC sockets, quic's
+ * (USE_QUIC_SOCKETS, bin/curl/cf-quic.c).
  */
 
 #define CURL_OS "wasm32-pizdos"
@@ -19,6 +21,8 @@
 
 #define USE_MBEDTLS 1
 #define USE_NGHTTP2 1
+#define USE_NGHTTP3 1
+#define USE_QUIC_SOCKETS 1
 #define USE_IPV6 1
 #define USE_UNIX_SOCKETS 1
 #define HAVE_LIBZ 1

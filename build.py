@@ -67,10 +67,11 @@ NGTCP2 = "1.26.0"
 PICOTLS = "a2d95de4c875d6dcb27658e476e3b624f4381bf0"
 MBEDTLS = "3.6.8"
 # curl and wget (bin/curl, bin/wget): curl's release, with nghttp2's
-# HTTP/2 under it, GNU wget's, and the authorities a client trusts,
-# Mozilla's, as curl's site extracts them, of that day.
+# HTTP/2 and nghttp3's HTTP/3 under it, GNU wget's, and the authorities a
+# client trusts, Mozilla's, as curl's site extracts them, of that day.
 CURL = "8.23.0"
 NGHTTP2 = "1.71.0"
+NGHTTP3 = "1.19.0"
 WGET = "1.25.0"
 CACERT = "2026-12-03"
 
@@ -333,6 +334,13 @@ nghttp2_tarball = fetch(
     f"$(B)/ext/nghttp2-{NGHTTP2}.tar.xz",
 )
 
+nghttp3_tarball = fetch(
+    "nghttp3_tarball",
+    f"https://github.com/ngtcp2/nghttp3/releases/download/v{NGHTTP3}/nghttp3-{NGHTTP3}.tar.xz",
+    "228e17f5cc3d4de7bfced9912bd09de30e7f45741cc47503cf88d3fa9209e155",
+    f"$(B)/ext/nghttp3-{NGHTTP3}.tar.xz",
+)
+
 wget_tarball = fetch(
     "wget_tarball",
     f"https://ftp.gnu.org/gnu/wget/wget-{WGET}.tar.gz",
@@ -474,8 +482,10 @@ libpicotls = library("picotls", picotls_tarball, "libpicotls.a", extra=[libmbedt
 libngtcp2 = library("ngtcp2", ngtcp2_tarball, "libngtcp2.a", extra=[libpicotls.outputs[1], libmbedtls.outputs[1]],
                     deps=[libpicotls, libmbedtls])
 
-# curl's HTTP/2 (bin/curl): nghttp2's framing and HPACK over curl's TLS.
+# curl's HTTP/2 and HTTP/3 (bin/curl): nghttp2's framing and HPACK over
+# curl's TLS, nghttp3's and QPACK over quic's QUIC.
 libnghttp2 = library("nghttp2", nghttp2_tarball, "libnghttp2.a")
+libnghttp3 = library("nghttp3", nghttp3_tarball, "libnghttp3.a")
 
 # lib/str: pg83/str's string and memory functions, compiled by str's own
 # compiler in the convention of the code vm compiles, for its loader.
@@ -924,6 +934,19 @@ quic_certificates = command(
     color="cyan",
 )
 
+# test_fetch's HTTP/3 server of quic's sockets and nghttp3's, which the
+# test hands the system.
+h3_server = executable("h3_server_exe", command(
+    name="h3_server_module",
+    inputs=["$(S)/tst/h3_server.cpp", "$(S)/tst/h3/make.py", "$(S)/dev/wasm.py", *LIBC_HEADERS],
+    outputs=["$(B)/tst/h3_server.wasm"],
+    deps=[libc, libnghttp3],
+    cmd=["python3", "$(S)/tst/h3/make.py", CLANG, WASM_LD, "$(S)/lib/c/include", libc.outputs[0], libnghttp3.outputs[1],
+         libnghttp3.outputs[0], "$(B)/tst/h3_server.wasm", "$(S)/tst/h3_server.cpp"],
+    descr="CC",
+    color="cyan",
+), "$(B)/tst/h3_server")
+
 # test_fetch's certificates, tst/fetch's: an authority's, the host's
 # servers' for host.internal of it, and another authority's.
 fetch_certificates = command(
@@ -1302,11 +1325,13 @@ aot_exe = executable("aot_exe", aot, "$(B)/bin/aot/exe/aot")
 aot_pkg = package("bin/aot", ["--file", "bin/aot", aot_exe.outputs[0]], deps=[aot_exe])
 
 # curl (bin/curl): libcurl and its tool, its TLS Mbed TLS's, HTTP/2
-# nghttp2's, and the encodings of a transfer zlib's and zstd's.
-CURL_LIBRARIES = [libmbedtls, libnghttp2, libz, libzstd]
+# nghttp2's, HTTP/3 nghttp3's over quic's sockets (bin/curl/cf-quic.c),
+# and the encodings of a transfer zlib's and zstd's.
+CURL_LIBRARIES = [libmbedtls, libnghttp2, libnghttp3, libz, libzstd]
 curl = command(
     name="curl",
-    inputs=[*LIBC_HEADERS, "$(S)/bin/curl/make.py", "$(S)/bin/curl/curl_config.h", "$(S)/dev/wasm.py"],
+    inputs=[*LIBC_HEADERS, "$(S)/bin/curl/make.py", "$(S)/bin/curl/curl_config.h", "$(S)/bin/curl/cf-quic.c", "$(S)/bin/curl/cf-quic.h",
+            "$(S)/dev/wasm.py"],
     outputs=["$(B)/bin/curl/curl.wasm"],
     deps=[curl_tarball, libc, *CURL_LIBRARIES],
     cmd=["python3", "$(S)/bin/curl/make.py", CLANG, WASM_LD, "$(S)/lib/c/include", libc.outputs[0], curl_tarball.outputs[0],
@@ -1772,7 +1797,7 @@ BOOT_RELEASES = [ncurses_tarball, libedit_tarball, dash_tarball, zlib_tarball, b
                  python_tarball, llvm_tarball, make_tarball, ninja_tarball, cmake_tarball, gawk_tarball, doomgeneric_tarball, doom_wad,
                  busybox_tarball, bash_tarball, *bash_patches, pcre2_tarball, glib_tarball, slang_tarball, mc_tarball, e2fsprogs_tarball,
                  fstack_tarball, freebsd_slice, llvm_libc_slice, arm_tarball, str_tarball, mbedtls_tarball, picotls_tarball,
-                 ngtcp2_tarball, nghttp2_tarball, curl_tarball, wget_tarball, cacert]
+                 ngtcp2_tarball, nghttp2_tarball, nghttp3_tarball, curl_tarball, wget_tarball, cacert]
 boot_releases = command(
     name="boot_releases",
     inputs=["$(S)/dev/tree.py"],
@@ -1846,7 +1871,7 @@ APPLICATION_TESTED = {
     "mounts": [vm, rootfs, watch_dir],
     "net": [vm, net_probe, inet_exe, rootfs, inet_sockets],
     "quic": [vm, rootfs, quic_sockets, quic_certificates],
-    "fetch": [vm, rootfs, fetch_certificates],
+    "fetch": [vm, rootfs, fetch_certificates, h3_server, quic_certificates],
     "watchdir": [vm, rootfs, watch_dir],
     "unix_sockets": [vm, rootfs, unix_sockets],
     "vfs": [vm, rootfs],

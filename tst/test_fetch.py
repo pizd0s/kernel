@@ -9,10 +9,19 @@ HTTPS with the test's authority, the program's and SSL_CERT_FILE's; the
 system's authorities (/etc/ssl/certs/ca-certificates.crt, Mozilla's),
 another authority and the address for the name, which the certificate
 has not, fail, but where the check is off; and the server's key pinned,
-and another key, which fails.
+and another key, which fails. curl's --http3 to the host's, which has no
+HTTP/3, is HTTP/1.1's over TCP.
 
-    test_fetch.py <vm> <rootfs> <certificates.tar>
+And HTTP/3, curl's over quic's sockets: tst/h3_server.cpp, which the test
+hands the system, serves on the loopback with tst/quic's certificate for
+localhost, and curl fetches of it a text, a megabyte, a megabyte POSTed
+and echoed, a page there is none of and a stream the server resets, two
+on one connection and three at once; authorities not its own fail, and
+-k, quic's handshake verifying always, is none of HTTP/3's.
+
+    test_fetch.py <vm> <rootfs> <certificates.tar> <h3_server> <quic certificates.tar>
 """
+import base64
 import gzip
 import hashlib
 import http.server
@@ -74,6 +83,27 @@ echo "curl of the key pinned: $(curl -sS --cacert ca.pem --pinnedpubkey '{pin}' 
 echo "wget of the key pinned: $(wget -q --ca-certificate=ca.pem --pinnedpubkey='{pin}' -O - $T/hello)"
 curl -sS --cacert ca.pem --pinnedpubkey '{other}' $T/hello > /dev/null 2> err; echo "curl of another key pinned: $? $(head -1 err)"
 wget -nv --ca-certificate=ca.pem --pinnedpubkey='{other}' -O /dev/null $T/hello 2> err; echo "wget of another key pinned: $? $(head -1 err)"
+curl --http3 -sS --cacert ca.pem -o /dev/null -w 'curl --http3 to a server of none: %{{http_version}}\n' $T/hello
+base64 -d > /run/h3 <<'PROGRAM'
+{h3}
+PROGRAM
+chmod +x /run/h3
+mkdir /run/h3d
+{quic}/run/h3 4433 /run/h3d/server.key /run/h3d/server.pem 8 /run/h3d/ready 2> /run/h3d/err &
+for i in $(seq 100); do test -e /run/h3d/ready && break; sleep 0.1; done
+Q=https://localhost:4433
+C="curl --http3-only -sS --cacert /run/h3d/ca.pem"
+echo "curl over HTTP/3: $($C -w ' %{{http_version}}' $Q/hello | xargs)"
+$C $Q/big | sha256sum
+$C --data-binary @big $Q/echo | sha256sum
+$C -o /dev/null -w 'HTTP/3 of a page there is none of: %{{http_code}}\n' $Q/nope
+$C $Q/reset > /dev/null 2> err; echo "HTTP/3 of a stream reset: $? $(head -1 err)"
+curl --http3-only -sS --cacert /run/h3d/other.pem $Q/hello > /dev/null 2>&1; echo "HTTP/3 of authorities not its own: $?"
+curl --http3-only -sSk $Q/hello > /dev/null 2>&1; echo "HTTP/3 of -k: $?"
+echo "connections of two transfers: $($C -o /dev/null -o /dev/null -w '%{{num_connects}}\n' $Q/hello $Q/hello | xargs)"
+$C -Z -o a -o b -o c $Q/big $Q/big $Q/big && sha256sum a b c
+wait; echo "the HTTP/3 server: $?"
+cat /run/h3d/err
 """
 
 WANT = """\
@@ -109,6 +139,19 @@ curl of the key pinned: hello from the host
 wget of the key pinned: hello from the host
 curl of another key pinned: 90 curl: (90) SSL public key does not match pinned public key
 wget of another key pinned: 5 The public key does not match pinned public key!
+curl --http3 to a server of none: 1.1
+curl over HTTP/3: hello over HTTP/3 3
+{big}  -
+{big}  -
+HTTP/3 of a page there is none of: 404
+HTTP/3 of a stream reset: 95 curl: (95) HTTP/3 stream 0 reset by server (error 0x102 INTERNAL_ERROR)
+HTTP/3 of authorities not its own: 60
+HTTP/3 of -k: 4
+connections of two transfers: 1 0
+{big}  a
+{big}  b
+{big}  c
+the HTTP/3 server: 0
 """
 
 
@@ -195,8 +238,17 @@ def tls(directory, newest):
 
 
 def main():
-    vm, rootfs, certificates = sys.argv[1:4]
+    vm, rootfs, certificates, h3, quic = sys.argv[1:6]
     files = ""
+    quic_files = ""
+
+    with tarfile.open(quic) as archive:
+        for entry in sorted(archive.getmembers(), key=lambda e: e.name):
+            if entry.isfile() and entry.name in ("ca.pem", "other.pem", "server.pem", "server.key"):
+                quic_files += f"cat > /run/h3d/{entry.name} <<'PEM'\n{archive.extractfile(entry).read().decode()}PEM\n"
+
+    with open(h3, "rb") as f:
+        program = base64.encodebytes(f.read()).decode().rstrip("\n")
 
     with tempfile.TemporaryDirectory(prefix="pizdos-fetch-") as directory:
         with tarfile.open(certificates) as archive:
@@ -210,7 +262,7 @@ def main():
 
         ports = {"http": serve(), "https": serve(tls(directory, True)), "old": serve(tls(directory, False))}
 
-    script = SCRIPT.format(files=files, pin=PIN, other=OTHER_PIN, **ports)
+    script = SCRIPT.format(files=files, pin=PIN, other=OTHER_PIN, h3=program, quic=quic_files, **ports)
     r = system.shell(vm, rootfs, script, ("--net",), timeout=600)
     out, err = r.stdout.decode(errors="replace"), r.stderr.decode(errors="replace")
     want = WANT.format(big=hashlib.sha256(BIG).hexdigest())

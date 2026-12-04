@@ -31,7 +31,7 @@ STEPS = ["lib/c", "lib/c-lite", "aux/terminfo", "lib/ncurses", "lib/edit", "bin/
          "lib/cxx", "bin/make", "bin/ninja", "bin/cmake", "bin/pzd", "bin/cc", "bin/aot",
          "bin/gawk", "bin/tools", "bin/rootfs", "bin/doom", "bin/busybox", "bin/bash",
          "lib/pcre2", "lib/glib", "lib/slang", "bin/mc", "bin/fuse2fs", "bin/inet", "lib/mbedtls", "lib/picotls", "lib/ngtcp2", "bin/quic",
-         "lib/nghttp2", "bin/curl", "bin/wget", "etc/cacert", "etc/base", "lib/libc", "lib/str", "rlm/system"]
+         "lib/nghttp2", "lib/nghttp3", "bin/curl", "bin/wget", "etc/cacert", "etc/base", "lib/libc", "lib/str", "rlm/system"]
 
 SCRIPT = r"""
 set -e
