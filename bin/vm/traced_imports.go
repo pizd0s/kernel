@@ -79,7 +79,7 @@ var callFormats = func() map[string]string {
 		sched_get_priority_max:dd sched_get_priority_min:dd sched_getaffinity:dddp sched_getcpu:d sched_getparam:ddpd
 		sched_getscheduler:dd sched_rr_get_interval:ddpd sched_setaffinity:dddp sched_setparam:ddpd sched_setscheduler:dddpd sched_yield:d
 		select:ddpdpdpdpd sem_clockwait:dpddpd sem_close:dpd sem_destroy:dpd sem_getvalue:dpdp sem_init:dpddd sem_open:psdpd sem_post:dpd
-		sem_timedwait:dpdpd sem_trywait:dpd sem_unlink:ds sem_wait:dpd setdomainname:dsd setegid:dd seteuid:dd setgid:dd setgroups:ddp
+		sem_timedwait:dpdpd sem_trywait:dpd sem_unlink:ds sem_wait:dpd sendfile:dddpd setdomainname:dsd setegid:dd seteuid:dd setgid:dd setgroups:ddp
 		sethostname:dsd setitimer:ddpdpd setjmp:dpd setpgid:ddd setpriority:dddd setregid:ddd setresgid:dddd setresuid:dddd setreuid:ddd
 		setrlimit:ddpd setsid:d settimeofday:dpdpd setuid:dd sigaction:ddpdpdd sigaltstack:dpdpd siglongjmp:vpdd sigpending:dpd
 		sigprocmask:ddpdpd sigqueue:dddd sigqueueinfo:dddpd sigsetjmp:dpdd sigsuspend:dpd sigtimedwait:dpdpdpd sigwait:dpdp

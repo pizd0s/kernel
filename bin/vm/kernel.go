@@ -544,6 +544,7 @@ func (k *Kernel) functionTable() map[string]any {
 		"pread":                            libcPread,
 		"pwrite":                           libcPwrite,
 		"copy_file_range":                  libcCopy_file_range,
+		"sendfile":                         libcSendfile,
 		"fdatasync":                        libcFdatasync,
 		"sync":                             libcSync,
 		"syncfs":                           libcSyncfs,

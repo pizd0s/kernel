@@ -81,6 +81,7 @@
 #include <sys/random.h>
 #include <sys/resource.h>
 #include <sys/select.h>
+#include <sys/sendfile.h>
 #include <sys/socket.h>
 #include <sys/stat.h>
 #include <sys/statfs.h>
@@ -1252,6 +1253,9 @@ KERNEL(int, setpriority, (int a, id_t b, int c), (a, b, c))
 /* sys/select.h */
 KERNEL_SIZED(int, select, (int a, fd_set* __restrict b, fd_set* __restrict c, fd_set* __restrict d, struct timeval* __restrict e), (int a, fd_set* __restrict b, size_t b_size, fd_set* __restrict c, size_t c_size, fd_set* __restrict d, size_t d_size, struct timeval* __restrict e, size_t e_size), (a, b, sizeof(fd_set), c, sizeof(fd_set), d, sizeof(fd_set), e, sizeof(struct timeval)))
 KERNEL_SIZED(int, pselect, (int a, fd_set* __restrict b, fd_set* __restrict c, fd_set* __restrict d, const struct timespec* __restrict e, const sigset_t* __restrict f), (int a, fd_set* __restrict b, size_t b_size, fd_set* __restrict c, size_t c_size, fd_set* __restrict d, size_t d_size, const struct timespec* __restrict e, size_t e_size, const sigset_t* __restrict f, size_t f_size), (a, b, sizeof(fd_set), c, sizeof(fd_set), d, sizeof(fd_set), e, sizeof(struct timespec), f, sizeof(sigset_t)))
+
+/* sys/sendfile.h */
+KERNEL(ssize_t, sendfile, (int a, int b, off_t* c, size_t d), (a, b, c, d))
 
 /* sys/socket.h */
 KERNEL(int, socket, (int a, int b, int c), (a, b, c))

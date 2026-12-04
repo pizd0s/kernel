@@ -68,6 +68,10 @@ func libcCopy_file_range(in, offIn, out, offOut, n, flags uint32) uint32 {
 	return proc().libcCopy_file_range(in, offIn, out, offOut, n, flags)
 }
 
+func libcSendfile(out, in, offset, n uint32) uint32 {
+	return proc().libcSendfile(out, in, offset, n)
+}
+
 func libcFdatasync(fd uint32) uint32 {
 	return proc().libcFdatasync(fd)
 }

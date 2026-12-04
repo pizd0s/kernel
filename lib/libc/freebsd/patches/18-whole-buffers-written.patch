@@ -1,0 +1,39 @@
+A fully buffered stream's fwrite of more than its buffer writes all of the
+whole buffers it has in one write, as glibc's does, and musl's writes all
+of it: FreeBSD's writes one buffer a write. A program's fwrite of 64 KB
+to a file of 4 KB blocks, wget's of what it read, was 16 calls of the
+kernel's, each a request to the file's server, and is one.
+
+--- a/lib/libc/stdio/fvwrite.c
++++ b/lib/libc/stdio/fvwrite.c
+@@ -35,6 +35,7 @@
+ #if defined(LIBC_SCCS) && !defined(lint)
+ static char sccsid[] = "@(#)fvwrite.c	8.1 (Berkeley) 6/4/93";
+ #endif /* LIBC_SCCS and not lint */
++#include <limits.h>
+ #include <stdio.h>
+ #include <stdlib.h>
+ #include <string.h>
+@@ -93,7 +94,8 @@
+ 		/*
+ 		 * Fully buffered: fill partially full buffer, if any,
+ 		 * and then flush.  If there is no partial buffer, write
+-		 * one _bf._size byte chunk directly (without copying).
++		 * all whole _bf._size byte chunks directly (without
++		 * copying), in one write.
+ 		 *
+ 		 * String output is a special case: write as many bytes
+ 		 * as fit, but pretend we wrote everything.  This makes
+@@ -138,7 +140,11 @@
+ 					goto err;
+ 			} else if (len >= (w = fp->_bf._size)) {
+ 				/* write directly */
+-				w = _swrite(fp, p, w);
++				size_t whole = len - len % w;
++
++				if (whole > INT_MAX)
++					whole = INT_MAX - INT_MAX % w;
++				w = _swrite(fp, p, (int)whole);
+ 				if (w <= 0)
+ 					goto err;
+ 			} else {

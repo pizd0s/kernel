@@ -5681,6 +5681,105 @@ func (p *Process) copied(d *Description, at uint32, off int64) {
 	p.fileSeek(d, off, 0)
 }
 
+// sendfileMax is the most a sendfile moves, Linux's MAX_RW_COUNT: INT_MAX
+// rounded down to a page.
+const sendfileMax = 0x7ffff000
+
+// sendfile, Linux's: n bytes of in, a regular file, from *offset or its
+// position, written to out as write writes them, 64 KB at a time, what
+// Linux's splice carries in its pipe of 16 pages; *offset or in's
+// position is then after them, and out's is its writes'. An out of
+// O_APPEND is EINVAL, as Linux's. Of an out that waits, a write that
+// takes part of what it was given, as inet's of a socket take what its
+// buffer has room for, is followed by the rest, as Linux's sendfile into
+// a socket that waits ends with all of it; an out that does not wait, a
+// write that fails, or a signal to take ends it, and the bytes that went
+// are its result: an error is a call's that sent none.
+func (p *Process) libcSendfile(out, in, offset, n uint32) uint32 {
+	src, err := p.description(in)
+
+	if err != nil {
+		return p.result(0, err)
+	}
+
+	dst, err := p.description(out)
+
+	if err != nil {
+		return p.result(0, err)
+	}
+
+	inFlags, _ := p.fileFlags(src)
+	outFlags, _ := p.fileFlags(dst)
+
+	switch {
+	case inFlags&O_ACCMODE == O_WRONLY || outFlags&O_ACCMODE == O_RDONLY:
+		return p.result(0, EBADF)
+	case outFlags&O_APPEND != 0:
+		return p.result(0, EINVAL)
+	}
+
+	var st Stat
+
+	if err := p.fileStat(src, &st); err != nil {
+		return p.result(0, err)
+	}
+
+	if st.Mode&S_IFMT != S_IFREG {
+		return p.result(0, EINVAL)
+	}
+
+	from, err := p.copyOffset(src, offset)
+
+	if err != nil {
+		return p.result(0, err)
+	}
+
+	count := int(min(n, sendfileMax))
+	buf := make([]byte, min(count, packetMax))
+	file := bytesFile(buf)
+	done := 0
+
+	for done < count && (done == 0 || p.sig.deliverable() == 0) {
+		got, err := p.filePread(src, file, min(len(buf), count-done), from+int64(done))
+
+		if err == nil && got > 0 {
+			put, rest := 0, file
+
+			for err == nil && put < got && (put == 0 || !dst.nonblock() && p.sig.deliverable() == 0) {
+				if put > 0 {
+					rest = bytesFile(buf[put:got])
+				}
+
+				var w int
+
+				if w, err = p.fileWrite(dst, rest, got-put, dst.mode()); w == 0 {
+					break
+				}
+
+				put += w
+			}
+
+			done += put
+
+			if err == nil && put == got {
+				continue
+			}
+		}
+
+		if done == 0 && err != nil {
+			return p.result(0, err)
+		}
+
+		break
+	}
+
+	if done > 0 {
+		p.copied(src, offset, from+int64(done))
+	}
+
+	return p.result(done, nil)
+}
+
 func copyThrough(p *Process, in, out *Description, from, to int64, n int) (int, error) {
 	for _, t := range []*Description{in, out} {
 		var st Stat
@@ -7564,10 +7663,7 @@ func (p *Process) clockNow(clock uint32) (int64, error) {
 		return 0, EINVAL
 	}
 
-	var t syscall.Timespec
-	syscall.Syscall(syscall.SYS_CLOCK_GETTIME, host, uintptr(unsafe.Pointer(&t)), 0)
-
-	return t.Sec*1e9 + t.Nsec, nil
+	return int64(clockGettime(host)), nil
 }
 
 func (p *Process) libcNanosleep(req, rem uint32) uint32 {
