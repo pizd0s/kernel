@@ -370,6 +370,7 @@ namespace {
         void* allocate(usize size, usize alignment = objectAlignment);
         void grow(usize size);
         void clear();
+        void reset();
 
         template <typename T, typename... A>
         T* make(A&&... args);
@@ -692,6 +693,28 @@ void ObjPool::clear() {
     current = nullptr;
     left = 0;
     nextChunk = 128;
+}
+
+void ObjPool::reset() {
+    while (disposals != nullptr) {
+        auto* node = disposals;
+        disposals = node->next;
+        node->destroy(node);
+    }
+    if (chunks == nullptr) {
+        return;
+    }
+    Chunk* keep = chunks;
+    Chunk* extra = keep->next;
+    while (extra != nullptr) {
+        Chunk* next = extra->next;
+        releaseBlock(extra);
+        extra = next;
+    }
+    keep->next = nullptr;
+    current = reinterpret_cast<u8*>(keep + 1);
+    left = keep->size - sizeof(Chunk);
+    nextChunk = keep->size < pageBytes ? keep->size * 2 : pageBytes;
 }
 
 namespace std {
@@ -3287,6 +3310,8 @@ namespace {
         // landings are the calls an exception may leave, each where it
         // returns and the block the exception lands in.
         Slice<JumpFixup> landings{};
+        bool entryChecked{};
+        Vec<Array<i32, 2>> bodyChecks;
     };
 }
 
@@ -3706,6 +3731,7 @@ namespace {
     struct Frontend {
         Module* m{};
         Function* f{};
+        ObjCode* oc{};
         Reader r{};
         Slice<ValType> locals{};
         Slice<i32> stack{};
@@ -3917,6 +3943,7 @@ namespace {
         Vec<Interval*> active{};
         Vec<Interval*> inactive{};
         Vec<i32> slots{};
+        Vec<i32> slotVreg{};
         i32 nslots{};
         Vec<i32> posBlock{};
         Array<bool, 32> used{};
@@ -3945,6 +3972,8 @@ namespace {
         // they drop may leave a kind it no longer has.
         Vec<u32> first{};
         Vec<InstMask> masks{};
+        bool hasSetcc{};
+        bool duplicatedDispatch{};
     };
 }
 
@@ -4025,6 +4054,9 @@ namespace {
         i32 block{};
         bool leave{};
         usize base{};
+        Int checkBase{};
+        Int memFrom{};
+        Int memCount{};
     };
 
     struct FloatRange {
@@ -4176,6 +4208,10 @@ namespace {
         // The frontend notes a call an exception may leave as well
         // (TermInvoke).
         bool hasInvokes = false;
+        bool hasInlineMem = false;
+        bool hasStackAlloc = false;
+        i64 stackPointer = -1;
+        u32 memOps = 0;
         // An analysis of the current graph, with up-to-date predecessors, or
         // null once a pass may have changed edges since it was made.
         CfgInfo* cfg = nullptr;
@@ -4256,6 +4292,49 @@ namespace {
         Slice<Int> checks{};
     };
 
+    struct InlineConst {
+        ValType typ{};
+        i64 aux{};
+    };
+
+    struct InlineInst {
+        Op op{};
+        ValType typ{};
+        u8 nargs{};
+        i64 aux{};
+        i64 aux2{};
+        u32 pos{};
+        Array<i32, 3> args{};
+    };
+
+    struct InlineEdge {
+        i32 target{};
+        u8 nargs{};
+        Array<i32, 4> args{};
+    };
+
+    struct InlineBlock {
+        u16 instFrom{};
+        u16 instTo{};
+        u8 nparams{};
+        Array<ValType, 4> paramTypes{};
+        TermKind termKind{};
+        i32 termVal = -1;
+        u8 nedges{};
+        Array<InlineEdge, 2> edges{};
+        u32 pos{};
+    };
+
+    struct InlineFunc {
+        i32 nparams{};
+        ValType retTyp{};
+        bool hasRet{};
+        i32 retVal = -1;
+        Slice<InlineConst> consts{};
+        Slice<InlineInst> insts{};
+        Slice<InlineBlock> blocks{};
+    };
+
     struct ObjCode {
         ObjPool* pool{};
         Module* m{};
@@ -4304,6 +4383,11 @@ namespace {
         // of the module only calls with its own arguments, or -1
         // (objCodeForward).
         Slice<i32> forwards{};
+        Slice<i32> constTable{};
+        bool tableNoNull = false;
+        i64 stackPointer = -1;
+        Slice<u8> inlineState{};
+        Slice<InlineFunc*> inlineFuncs{};
         // allocator is the kernel's malloc among the imports, or -1.
         i32 allocator = -1;
         // sites are the tail profile's counters the functions made, in the
@@ -4363,6 +4447,7 @@ namespace {
         Int depth{};
         i32 id{};
         bool cold{};
+        bool calls{};
     };
 }
 
@@ -5545,7 +5630,7 @@ static Interval* allocatorInterval(Allocator* a, VReg r);
 
 static void allocatorLinearize(Allocator* a);
 
-static void allocatorLiveness(Allocator* a, bool copiesOnly = false);
+static void allocatorLiveness(Allocator* a, ObjPool* scratch, bool copiesOnly = false);
 
 static VReg allocatorLoc(Allocator* a, Interval* it);
 
@@ -5566,13 +5651,15 @@ static void allocatorSplitAtJoins(Allocator* a);
 
 static void allocatorConstantDefinitions(Allocator* a);
 
-static void allocatorOrderSlots(Allocator* a);
+static void allocatorOrderSlots(Allocator* a, bool droppedSpills);
 
 static void allocatorDeadMoves(Allocator* a);
 
-static void allocatorDeadSpills(Allocator* a);
+static bool allocatorDeadSpills(Allocator* a);
 
 static void allocatorCopies(Allocator* a);
+
+static void allocatorTidyFlags(Allocator* a);
 
 static void allocatorDuplicateDispatch(Allocator* a);
 
@@ -5618,6 +5705,8 @@ static i32 asmCallRel(Asm* a);
 
 static void asmCmov(Asm* a, u8 cc, u8 size, VReg dst, VReg src);
 
+static void asmCmovM(Asm* a, u8 cc, u8 size, VReg dst, Amem m);
+
 static void asmCvtFF(Asm* a, u8 from, VReg dst, VReg src);
 
 static void asmCvtFI(Asm* a, u8 isize, u8 fsize, VReg dst, VReg src);
@@ -5656,6 +5745,8 @@ static void asmLogPatch(Asm* a, i32 at, i32 target, u8 width);
 
 static void asmImul3(Asm* a, u8 size, VReg dst, VReg src, i64 x);
 
+static void asmImul3M(Asm* a, u8 size, VReg dst, Amem m, i64 x);
+
 static i32 asmJcc8(Asm* a, u8 cc);
 
 static i32 asmJccRel(Asm* a, u8 cc);
@@ -5674,7 +5765,7 @@ static void asmModrmReg(Asm* a, Int reg, Int rm);
 
 static void asmMovGX(Asm* a, u8 size, VReg dst, VReg src);
 
-static void asmMovImm(Asm* a, u8 size, VReg dst, i64 x);
+static void asmMovImm(Asm* a, u8 size, VReg dst, i64 x, bool keepFlags = false);
 
 static void asmMovRR(Asm* a, u8 size, VReg dst, VReg src);
 
@@ -5737,6 +5828,8 @@ static void asmStore(Asm* a, u8 width, VReg src, Amem m);
 static void asmStoreImm(Asm* a, u8 width, Amem m, i64 x);
 
 static void asmTest(Asm* a, u8 size, VReg x, VReg y);
+
+static void asmTestM(Asm* a, u8 size, Amem m, VReg reg);
 
 static void asmTestImm(Asm* a, u8 size, VReg x, i64 imm);
 
@@ -6229,7 +6322,7 @@ static void objCodeDropWord(ObjCode* oc);
 
 static i32 objCodeStackCheck(ObjCode* oc, i32 total, VReg temp);
 
-static Slice<i32> objCodeStackCheckBlocks(MFunc* mf);
+static i32 objCodeStackCheckBlock(MFunc* mf, Allocator* al);
 
 static i32 objCodeThunk(ObjCode* oc, String name, Slice<ValType> params, Slice<ValType> results, Int index, Fn<void()> body);
 
@@ -6241,7 +6334,7 @@ static void optimizerApply(Optimizer* o);
 
 static bool optimizerCleanup(Optimizer* o);
 
-static void optimizerCommonExpressions(Optimizer* o);
+static bool optimizerCommonExpressions(Optimizer* o);
 
 static i64 optimizerConstOf(Optimizer* o, i32 v);
 
@@ -6260,6 +6353,10 @@ static Vec<Edge*> optimizerIncoming(Optimizer* o, i32 b);
 static bool optimizerIsConst(Optimizer* o, i32 v);
 
 static bool optimizerIsZext(Optimizer* o, i32 v);
+
+static bool optimizerInlineCalls(Optimizer* o, ObjCode* oc, Int inlineDepth);
+
+static bool optimizerInlineMemory(Optimizer* o, ObjCode* oc);
 
 static bool optimizerLocalParams(Optimizer* o, i32 b);
 
@@ -6365,7 +6462,7 @@ static i32 alignTo(i32 x, i32 n);
 
 static bool allocatable(VReg r);
 
-static Allocator* allocate(MFunc* mf);
+static Allocator* allocate(MFunc* mf, ObjPool* arena, ObjPool* scratch);
 
 static Slice<u8> appendLeb(Slice<u8> b, u64 v);
 
@@ -6388,9 +6485,9 @@ static void objCodeReloadAfterGo(ObjCode* oc);
 template <typename Data>
 static void breakPatterns_func(Data data, Int a, Int b);
 
-static Function* buildFunction(Module* m, Int index);
+static Function* buildFunction(Module* m, Int index, ObjCode* oc = nullptr);
 
-static Slice<Slice<CheckedValue>> checkedValues(Function* f, CfgInfo* ci);
+static Slice<Slice<CheckedValue>> checkedValues(Function* f, CfgInfo* ci, ObjPool* scratch);
 
 template <typename Data>
 static Tuple2<Int, SortedHint> choosePivot_func(Data data, Int a, Int b);
@@ -6471,7 +6568,7 @@ static bool isSlot(VReg r);
 
 static u8 lo3(Int r);
 
-static MFunc* lowerFunction(ObjCode* oc, Function* f);
+static MFunc* lowerFunction(ObjCode* oc, Function* f, ObjPool* scratch);
 
 static MemKind makeMemKind(Int width, bool signedValue);
 
@@ -6505,7 +6602,7 @@ static Layout* newLayout(Module* m);
 
 static Uint nextPowerOfTwo(Int lengthValue);
 
-static void optimize(Function* f);
+static void optimize(ObjCode* oc, Function* f, Int inlineDepth = 0);
 
 static Int order(u8 id);
 
@@ -7405,11 +7502,23 @@ static Slice<VReg> mInstClobberSet(MInst* in, u8 registerClasses) {
 // from its slot.
 static bool mInstMemoryOperand(MInst* in, VReg* r) {
     switch (in->op) {
-        case mAlu: {
+        case mAlu:
+        case mCmov: {
             return r == &in->src && in->src != in->dst;
         }
-        case mCmp:
-        case mFAlu: {
+        case mImul3:
+        case mCmpImm:
+        case mTestImm: {
+            return r == &in->src;
+        }
+        case mCmp: {
+            return in->src != in->src2 && (r == &in->src || r == &in->src2);
+        }
+        case mTest: {
+            return r == &in->src || r == &in->src2;
+        }
+        case mFAlu:
+        case mFCmp: {
             return r == &in->src2 && in->src2 != in->src;
         }
     }
@@ -9432,6 +9541,7 @@ static void allocatorBuildIntervals(Allocator* a) {
         const i32 b = a->order[i];
         const i32 from = a->blockFrom[b];
         const i32 to = a->blockTo[b];
+        const i32 depth = i32(mf->blocks[b].depth);
         bitsetEach(a->liveOut[b], [&](Int x) {
             const VReg r = copiesOnly ? copyRegs[x] : firstVirtual + VReg(x);
             intervalAddRange(interval(r), from, to);
@@ -9445,12 +9555,15 @@ static void allocatorBuildIntervals(Allocator* a) {
                 for (Int k = 0; k < length(clobbers); ++k) {
                     intervalAddRange(interval(clobbers[k]), p + 1, p + 2);
                 }
-                if (in->op == mCall && in->aux == calleeGo) {
-                    // The function's callers keep the callee-saved
-                    // registers across their call of it: it saves them,
-                    // as Go writes them.
-                    for (Int k = 0; k < length(calleeSaved); ++k) {
-                        a->used[calleeSaved[k]] = true;
+                if (in->op == mCall || in->op == mCallInd) {
+                    mf->blocks[b].calls = true;
+                    if (in->op == mCall && in->aux == calleeGo) {
+                        // The function's callers keep the callee-saved
+                        // registers across their call of it: it saves them,
+                        // as Go writes them.
+                        for (Int k = 0; k < length(calleeSaved); ++k) {
+                            a->used[calleeSaved[k]] = true;
+                        }
                     }
                 }
             }
@@ -9477,6 +9590,7 @@ static void allocatorBuildIntervals(Allocator* a) {
                     }
                 }
             });
+            VReg memOp = noReg;
             mInstForEachOperand(in, [&](VReg* r, Int role) {
                 if (!(role & roleUse) || role == roleTemp || !accepts(*r)) {
                     return;
@@ -9486,10 +9600,15 @@ static void allocatorBuildIntervals(Allocator* a) {
                 if constexpr (!copiesOnly) {
                     // A value invariant in the loop of its use is read from
                     // memory there rather than reloaded, when that can be.
-                    if (vRegIsPhys(*r) || (needReg && !(mInstMemoryOperand(in, r) && a->invariantDepth[usize(allocatorVindex(a, *r))] < i32(mf->blocks[b].depth)))) {
+                    const bool canMem = depth > 0 && !vRegIsPhys(*r) && needReg && (memOp == noReg || memOp == *r) && mInstMemoryOperand(in, r) &&
+                                        a->invariantDepth[usize(allocatorVindex(a, *r))] < depth;
+                    if (canMem) {
+                        memOp = *r;
+                        if (!it->memUses.size() || it->memUses[it->memUses.size() - 1] != p) {
+                            it->memUses.pushBack(p);
+                        }
+                    } else if (vRegIsPhys(*r) || needReg) {
                         intervalRecordUse(it, p);
-                    } else if (needReg) {
-                        it->memUses.pushBack(p);
                     }
                 }
             });
@@ -9936,7 +10055,7 @@ static void allocatorLinearize(Allocator* a) {
 // definitions of every virtual register and finds the constants, those
 // defined only by a load of a float constant; without copiesOnly it fills
 // invariantDepth, the loop depth of a register's one definition, as well.
-static void allocatorLiveness(Allocator* a, bool copiesOnly) {
+static void allocatorLiveness(Allocator* a, ObjPool* scratch, bool copiesOnly) {
     MFunc* mf = a->mf;
     const Int n = length(mf->blocks);
     const Int nv = copiesOnly ? Int(a->copyRegs.size()) : mf->nregs;
@@ -9954,7 +10073,7 @@ static void allocatorLiveness(Allocator* a, bool copiesOnly) {
         a->invariantDepth.fill(-1);
     }
     // Gen/kill sets and operand callbacks have no users after dataflow.
-    ObjPool temporary;
+    scratch->reset();
     Vec<Bitset> kill;
     kill.resize(usize(n));
     kill.fill(Bitset{});
@@ -9967,7 +10086,7 @@ static void allocatorLiveness(Allocator* a, bool copiesOnly) {
         const i32 depth = i32(mf->blocks[b].depth);
         a->liveIn[b] = newBitset(nv);
         {
-            PoolScope scope(temporary);
+            PoolScope scope(*scratch);
             Bitset g = a->liveIn[b];
             Bitset k = newBitset(nv);
             for (Int i = 0; i < length(mf->blocks[b].insts); ++i) {
@@ -10112,6 +10231,7 @@ static u32 registerBit(VReg r) {
 
 static constexpr u8 maskSlot = 1;
 static constexpr u8 maskMove = 2;
+static constexpr u8 maskReload = 4;
 
 // slotted tells whether an operand names a spill slot, a constant's not.
 static bool slotted(VReg r) {
@@ -10126,6 +10246,9 @@ static InstMask movesMasks(Span<Move> moves) {
         m.writes |= registerBit(moves[k].dst);
         if (slotted(moves[k].src) || slotted(moves[k].dst)) {
             m.kind |= maskSlot;
+        }
+        if (isSlot(moves[k].src) && vRegIsPhys(moves[k].dst)) {
+            m.kind |= maskReload;
         }
     }
     return m;
@@ -10317,8 +10440,11 @@ static void allocatorResolve(Allocator* a) {
                 for (Int c = 0; c < length(clobbers); ++c) {
                     writes |= registerBit(clobbers[c]);
                 }
-                if (in->op == mMov || in->op == mFMov || in->op == mMovImm || in->op == mFConst || in->op == mLea || in->op == mExt) {
+                if (in->op == mMov || in->op == mFMov || in->op == mMovImm || in->op == mFConst || in->op == mLea || in->op == mExt || in->op == mSetcc) {
                     kind |= maskMove;
+                    if (in->op == mSetcc) {
+                        a->hasSetcc = true;
+                    }
                 }
                 a->masks.pushBack(InstMask{reads, writes, kind});
             }
@@ -10523,6 +10649,7 @@ static void allocatorDeadMoves(Allocator* a) {
         }
         return out;
     };
+    const bool hasReloads = a->nslots > 0 || a->constantSlots.size() > 0;
     // A dropped move can leave the one that fed it dead in turn.
     for (Int round = 0, dropped = 1; round < 4 && dropped; ++round) {
         dropped = 0;
@@ -10569,9 +10696,42 @@ static void allocatorDeadMoves(Allocator* a) {
             const usize from = first[usize(b)];
             auto instructions = mf->blocks[b].insts.view();
             for (Int i = length(instructions) - 1; i >= 0; --i) {
-                // What is no move the pass looks at only for its masks.
-                const InstMask& mask = masks[from + usize(i)];
+                // What is no move the pass looks at only for its masks,
+                // unless a preceding reload into a dying register folds
+                // straight into a memory operand of this instruction.
+                InstMask& mask = masks[from + usize(i)];
                 if ((mask.kind & maskMove) == 0) {
+                    if (round == 0 && hasReloads && i > 0 && (masks[from + usize(i - 1)].kind & maskReload) != 0 && (mask.kind & maskSlot) == 0 && mask.reads != 0) {
+                        MInst* in = &instructions[i];
+                        const auto moves = mInstMoves(&instructions[i - 1]);
+                        const bool selfTest = in->op == mTest && in->src == in->src2;
+                        bool folded = false;
+                        mInstForEachOperand(in, [&](VReg* op, Int role) {
+                            if (folded || role != roleUse || !vRegIsPhys(*op) || !mInstMemoryOperand(in, op)) {
+                                return;
+                            }
+                            const VReg r = *op;
+                            if ((live & registerBit(r)) != 0 && !((in->op == mImul3 || in->op == mFAlu) && in->dst == r)) {
+                                return;
+                            }
+                            for (Int k = 0; k < length(moves); ++k) {
+                                if (moves[k].dst == r && isSlot(moves[k].src)) {
+                                    const VReg slot = moves[k].src;
+                                    *op = slot;
+                                    if (selfTest) {
+                                        in->src2 = slot;
+                                    }
+                                    mask.reads &= ~registerBit(r);
+                                    if (slotOf(slot) < constantSlot) {
+                                        mask.kind |= maskSlot;
+                                    }
+                                    blocks[usize(b)].touched = true;
+                                    folded = true;
+                                    return;
+                                }
+                            }
+                        });
+                    }
                     live = (live & ~mask.writes) | mask.reads;
                     continue;
                 }
@@ -10587,15 +10747,13 @@ static void allocatorDeadMoves(Allocator* a) {
                     }
                     dropped += Int(moves.size() - kept);
                     moves.resize(kept);
-                } else if ((in->op == mMov || in->op == mFMov || in->op == mMovImm || in->op == mFConst || in->op == mLea || in->op == mExt) && vRegIsPhys(in->dst) && (live & registerBit(in->dst)) == 0) {
+                } else if ((in->op == mMov || in->op == mFMov || in->op == mMovImm || in->op == mFConst || in->op == mLea || in->op == mExt || in->op == mSetcc) && vRegIsPhys(in->dst) && (live & registerBit(in->dst)) == 0) {
                     *in = inst(mNop);
                     dropped++;
                 }
                 // What a drop leaves is a no-op or moves.
                 if (dropped != before) {
-                    const InstMask m = in->op == mParMove ? movesMasks(mInstMoves(in)) : InstMask{};
-                    masks[from + usize(i)].reads = m.reads;
-                    masks[from + usize(i)].writes = m.writes;
+                    masks[from + usize(i)] = in->op == mParMove ? movesMasks(mInstMoves(in)) : InstMask{};
                 }
                 live = (live & ~masks[from + usize(i)].writes) | masks[from + usize(i)].reads;
             }
@@ -10613,10 +10771,10 @@ static void allocatorDeadMoves(Allocator* a) {
 // registers does. A function that calls an import returning twice keeps
 // every store: the second return reads the slots wherever a call left
 // them.
-static void allocatorDeadSpills(Allocator* a) {
+static bool allocatorDeadSpills(Allocator* a) {
     MFunc* mf = a->mf;
     if (mf->returnsTwice || a->nslots <= 0) {
-        return;
+        return false;
     }
     const usize words = (usize(a->nslots) + 63) / 64;
     const usize n = mf->blocks.size();
@@ -10714,6 +10872,7 @@ static void allocatorDeadSpills(Allocator* a) {
     auto live = [&](i32 k) {
         return ((sets[out + usize(k) / 64] >> (u64(k) % 64)) & 1) != 0;
     };
+    bool dropped = false;
     for (Int j = 0; j < length(order); ++j) {
         const usize b = usize(order[j]);
         liveOut(b);
@@ -10735,11 +10894,15 @@ static void allocatorDeadSpills(Allocator* a) {
                         moves[kept++] = moves[m];
                     }
                 }
-                moves.resize(kept);
+                if (kept != moves.size()) {
+                    dropped = true;
+                    moves.resize(kept);
+                }
             }
             transfer(in);
         }
     }
+    return dropped;
 }
 
 // duplicateDispatch copies a dispatch, a block of a few instructions
@@ -10769,6 +10932,7 @@ static void allocatorDuplicateDispatch(Allocator* a) {
         // Lowering routes switch/conditional entries to joins through
         // jump blocks, even for one-target switches. Earlier copies
         // changed only predecessors targeting their own dispatch.
+        a->duplicatedDispatch = true;
         for (Int k = 0; k < length(preds); ++k) {
             MBlock* p = &mf->blocks[preds[k]];
             p->insts.popBack();
@@ -10780,27 +10944,30 @@ static void allocatorDuplicateDispatch(Allocator* a) {
     }
 }
 
-// copies makes a move of a register that copies another, earlier in the
-// block and unchanged since, read that other one: a chain of moves at a
-// block's end reads the values where they are, and the moves left with
-// no reader go with the dead ones.
+// copies makes instructions and moves that read a register copying another,
+// earlier in the block and unchanged since, read that other one: moves left
+// with no reader go with the dead ones.
 static void allocatorCopies(Allocator* a) {
     MFunc* mf = a->mf;
     auto order = a->order.view();
     // copy[r] is the register r holds a copy of, or noReg. involved are the
-    // registers the block made a copy or the original of: to forget any
-    // other changes nothing, and a block clears these alone.
+    // registers the block made a copy or the original of, and copied are the
+    // registers that currently hold a copy of another.
     Array<VReg, 32> copy{};
     for (Int r = 0; r < 32; ++r) {
         copy[r] = noReg;
     }
     u32 involved = 0;
+    u32 copied = 0;
     // forget takes a register of involved.
     auto forget = [&](VReg d) {
         copy[d] = noReg;
-        for (Int r = 0; r < 32; ++r) {
+        copied &= ~registerBit(d);
+        for (u32 c = copied; c != 0; c &= c - 1) {
+            const VReg r = VReg(__builtin_ctz(c));
             if (copy[r] == d) {
                 copy[r] = noReg;
+                copied &= ~registerBit(r);
             }
         }
     };
@@ -10809,6 +10976,7 @@ static void allocatorCopies(Allocator* a) {
             copy[__builtin_ctz(held)] = noReg;
         }
         involved = 0;
+        copied = 0;
         auto insts = mf->blocks[order[j]].insts.view();
         const Int from = Int(a->first[usize(order[j])]);
         for (Int i = 0; i < length(insts); ++i) {
@@ -10817,11 +10985,13 @@ static void allocatorCopies(Allocator* a) {
             if (in->op == mParMove) {
                 auto& moves = mInstExtra(in)->moves;
                 bool read = false;
-                for (usize k = 0; k < moves.size(); ++k) {
-                    const VReg src = moves[k].src;
-                    if (vRegIsPhys(src) && copy[src] != noReg && vRegIsXMM(copy[src]) == vRegIsXMM(moves[k].dst)) {
-                        moves[k].src = copy[src];
-                        read = true;
+                if ((a->masks[at].reads & copied) != 0) {
+                    for (usize k = 0; k < moves.size(); ++k) {
+                        const VReg src = moves[k].src;
+                        if (vRegIsPhys(src) && copy[src] != noReg && vRegIsXMM(copy[src]) == vRegIsXMM(moves[k].dst)) {
+                            moves[k].src = copy[src];
+                            read = true;
+                        }
                     }
                 }
                 // The moves read other registers now: what they read is
@@ -10847,10 +11017,67 @@ static void allocatorCopies(Allocator* a) {
                     }
                     if (vRegIsPhys(src) && vRegIsPhys(dst) && src != dst && !written) {
                         copy[dst] = src;
+                        copied |= registerBit(dst);
                         involved |= registerBit(dst) | registerBit(src);
                     }
                 }
                 continue;
+            }
+            if ((in->op == mMov && in->aux == 0) || in->op == mFMov) {
+                if (vRegIsPhys(in->src) && copy[in->src] != noReg && vRegIsXMM(copy[in->src]) == vRegIsXMM(in->dst)) {
+                    in->src = copy[in->src];
+                    a->masks[at].reads = registerBit(in->src);
+                }
+                if (in->dst == in->src) {
+                    *in = inst(mNop);
+                    a->masks[at] = InstMask{};
+                    continue;
+                }
+                if (vRegIsPhys(in->dst)) {
+                    if ((involved & registerBit(in->dst)) != 0) {
+                        forget(in->dst);
+                    }
+                    if (vRegIsPhys(in->src)) {
+                        copy[in->dst] = in->src;
+                        copied |= registerBit(in->dst);
+                        involved |= registerBit(in->dst) | registerBit(in->src);
+                    }
+                }
+                continue;
+            }
+            if ((a->masks[at].reads & copied) != 0) {
+                static constexpr u64 copyRewriteLo =
+                    (u64(1) << u32(mMov)) | (u64(1) << u32(mLoad)) | (u64(1) << u32(mStore)) | (u64(1) << u32(mStoreImm)) |
+                    (u64(1) << u32(mLea)) | (u64(1) << u32(mAlu)) | (u64(1) << u32(mAluMem)) | (u64(1) << u32(mImul3)) |
+                    (u64(1) << u32(mCmp)) | (u64(1) << u32(mCmpImm)) | (u64(1) << u32(mCmpMem)) | (u64(1) << u32(mCmpMemImm)) |
+                    (u64(1) << u32(mTest)) | (u64(1) << u32(mTestImm)) | (u64(1) << u32(mCmov)) | (u64(1) << u32(mShiftX)) |
+                    (u64(1) << u32(mBitCount)) | (u64(1) << u32(mExt)) | (u64(1) << u32(mFLoad)) | (u64(1) << u32(mFStore)) |
+                    (u64(1) << u32(mFAlu)) | (u64(1) << u32(mFUnary)) | (u64(1) << u32(mFCmp)) | (u64(1) << u32(mCvtIF)) |
+                    (u64(1) << u32(mCvtFI)) | (u64(1) << u32(mCvtFF)) | (u64(1) << u32(mMovGX)) | (u64(1) << u32(mMovXG)) |
+                    (u64(1) << u32(mCheck)) | (u64(1) << u32(mStackArg)) | (u64(1) << u32(mStoreRet));
+                static constexpr u64 copyRewriteHi =
+                    (u64(1) << (u32(mAluMemImm) - 64)) | (u64(1) << (u32(mAluMemReg) - 64)) |
+                    (u64(1) << (u32(mTrapAt) - 64)) | (u64(1) << (u32(mTestMemImm) - 64));
+                const u32 op = u32(in->op);
+                const bool canRewrite = (op < 64 ? (copyRewriteLo & (u64(1) << op)) : (copyRewriteHi & (u64(1) << (op - 64)))) != 0;
+                if (canRewrite) {
+                    bool read = false;
+                    mInstForEachOperand(in, [&](VReg* r, Int role) {
+                        if (role == roleUse && vRegIsPhys(*r) && copy[*r] != noReg && vRegIsXMM(copy[*r]) == vRegIsXMM(*r)) {
+                            *r = copy[*r];
+                            read = true;
+                        }
+                    });
+                    if (read) {
+                        u32 reads = 0;
+                        mInstForEachOperand(in, [&](VReg* r, Int role) {
+                            if ((role & roleUse) != 0) {
+                                reads |= registerBit(*r);
+                            }
+                        });
+                        a->masks[at].reads = reads;
+                    }
+                }
             }
             // What an instruction writes, its clobbers among it, holds a
             // copy no more, nor does a copy of it.
@@ -10925,11 +11152,12 @@ static void allocatorNarrowMasks(Allocator* a) {
     }
 }
 
-// orderSlots numbers the spill slots by how often the code reaches them,
-// a block weighing eight times the loop around it and a cold one one:
-// the slots first in the frame take an 8-bit displacement.
-static void allocatorOrderSlots(Allocator* a) {
-    if (a->nslots < 2) {
+// orderSlots colors non-overlapping spill slots (dropping slots deadSpills
+// left unused) and numbers the surviving slots by how often the code
+// reaches them, a block weighing eight times the loop around it and a cold
+// one one: the slots first in the frame take an 8-bit displacement.
+static void allocatorOrderSlots(Allocator* a, bool droppedSpills) {
+    if (a->nslots <= 0 || (a->nslots < 2 && !droppedSpills)) {
         return;
     }
     MFunc* mf = a->mf;
@@ -10959,19 +11187,71 @@ static void allocatorOrderSlots(Allocator* a) {
     each([&](VReg* r, u64 w) {
         weight[slotOf(*r)] += w;
     });
-    Slice<i32> byWeight = makeSlice<i32>(a->nslots);
+    Slice<i32> renumber = makeSlice<i32>(a->nslots);
     for (i32 k = 0; k < a->nslots; ++k) {
-        byWeight[k] = k;
+        renumber[k] = -1;
+    }
+    Slice<i32> lo = makeSlice<i32>(a->nslots);
+    Slice<i32> hi = makeSlice<i32>(a->nslots);
+    Slice<i32> active = makeSlice<i32>(0, a->nslots);
+    auto intervals = a->intervals.view();
+    for (i32 k = 0; k < a->nslots; ++k) {
+        Interval* root = intervals[a->slotVreg[usize(k)]];
+        i32 start = intervalStart(root);
+        i32 end = intervalEnd(root);
+        for (Int c = 0; c < length(root->children); ++c) {
+            end = maximum(end, intervalEnd(root->children[c]));
+        }
+        lo[k] = start;
+        hi[k] = end;
+        active = appendValues(active, k);
+    }
+    sortValuesStable(active, [&](Int x, Int y) {
+        const i32 a0 = active[x];
+        const i32 b0 = active[y];
+        return lo[a0] != lo[b0] ? lo[a0] < lo[b0] : hi[a0] < hi[b0];
+    });
+    Slice<i32> colorEnd = makeSlice<i32>(length(active));
+    Slice<u64> colorWeight = makeSlice<u64>(length(active));
+    i32 newSlots = 0;
+    Slice<i32> color = makeSlice<i32>(a->nslots);
+    for (Int i = 0; i < length(active); ++i) {
+        const i32 k = active[i];
+        i32 chosen = -1;
+        for (i32 c = 0; !mf->returnsTwice && c < newSlots; ++c) {
+            if (colorEnd[c] + 2 < lo[k]) {
+                chosen = c;
+                colorEnd[c] = hi[k];
+                colorWeight[c] += weight[k];
+                break;
+            }
+        }
+        if (chosen < 0) {
+            chosen = newSlots++;
+            colorEnd[chosen] = hi[k];
+            colorWeight[chosen] = weight[k];
+        }
+        color[k] = chosen;
+    }
+    Slice<i32> byWeight = makeSlice<i32>(newSlots);
+    for (i32 c = 0; c < newSlots; ++c) {
+        byWeight[c] = c;
     }
     sortValuesStable(byWeight, [&](Int x, Int y) {
-        return weight[byWeight[x]] > weight[byWeight[y]];
+        return colorWeight[byWeight[x]] > colorWeight[byWeight[y]];
     });
-    Slice<i32> renumber = makeSlice<i32>(a->nslots);
-    bool changed = false;
-    for (i32 k = 0; k < a->nslots; ++k) {
-        renumber[byWeight[k]] = k;
-        changed = changed || byWeight[k] != k;
+    Slice<i32> rank = makeSlice<i32>(newSlots);
+    for (i32 r = 0; r < newSlots; ++r) {
+        rank[byWeight[r]] = r;
     }
+    bool changed = false;
+    for (Int i = 0; i < length(active); ++i) {
+        const i32 k = active[i];
+        const i32 mapped = rank[color[k]];
+        renumber[k] = mapped;
+        changed = changed || mapped != k;
+    }
+    a->nslots = newSlots;
     if (!changed) {
         return;
     }
@@ -11195,6 +11475,7 @@ static void allocatorSpill(Allocator* a, Interval* it) {
         a->constantSlots.pushBack(a->constantBits[usize(x)]);
     } else if (a->slots[x] < 0) {
         a->slots[x] = a->nslots;
+        a->slotVreg.pushBack(i32(x));
         a->nslots++;
     }
 }
@@ -11365,6 +11646,13 @@ static void asmAluRIRaw(Asm* a, AluOp op, u8 size, VReg dst, i64 x) {
 
 // aluMR emits "op m, src": the memory operand is updated.
 static void asmAluMR(Asm* a, AluOp op, u8 size, Amem m, VReg src) {
+    if (size == 1) {
+        asmOpRM(a, false, Span<const u8>({u8(shiftLeft(convert<u8>(op), 3))}), convert<i64>(src), m, 0, true);
+        return;
+    }
+    if (size == 2) {
+        asmBytes(a, {u8(u8(102LL))});
+    }
     asmOpRM(a, size == 8, Span<const u8>({u8(shiftLeft(convert<u8>(op), 3) | 1)}), convert<i64>(src), m, 0, false);
 }
 
@@ -11425,6 +11713,10 @@ static i32 asmCallRel(Asm* a) {
 
 static void asmCmov(Asm* a, u8 cc, u8 size, VReg dst, VReg src) {
     asmOpRR(a, size == 8, Span<const u8>({u8(15LL), u8(64 + cc)}), convert<i64>(dst), convert<i64>(src), false);
+}
+
+static void asmCmovM(Asm* a, u8 cc, u8 size, VReg dst, Amem m) {
+    asmOpRM(a, size == 8, Span<const u8>({u8(15LL), u8(64 + cc)}), convert<i64>(dst), m, 0, false);
 }
 
 static void asmCvtFF(Asm* a, u8 from, VReg dst, VReg src) {
@@ -11547,6 +11839,16 @@ static void asmImul3(Asm* a, u8 size, VReg dst, VReg src, i64 x) {
     asmU32(a, convert<u32>(x));
 }
 
+static void asmImul3M(Asm* a, u8 size, VReg dst, Amem m, i64 x) {
+    if (x == convert<i64>(convert<i8>(x))) {
+        asmOpRM(a, size == 8, Span<const u8>({u8(107LL)}), convert<i64>(dst), m, 1, false);
+        asmBytes(a, {u8(convert<u8>(x))});
+        return;
+    }
+    asmOpRM(a, size == 8, Span<const u8>({u8(105LL)}), convert<i64>(dst), m, 4, false);
+    asmU32(a, convert<u32>(x));
+}
+
 static i32 asmJcc8(Asm* a, u8 cc) {
     asmBytes(a, {u8(u8(112 + cc)), u8(u8(0LL))});
     return asmPos(a) - 1;
@@ -11656,9 +11958,9 @@ static void asmMovGX(Asm* a, u8 size, VReg dst, VReg src) {
     asmVexRR(a, pp66, 1, size == 8, 110, regNum(dst), -1, convert<i64>(src));
 }
 
-static void asmMovImm(Asm* a, u8 size, VReg dst, i64 x) {
+static void asmMovImm(Asm* a, u8 size, VReg dst, i64 x, bool keepFlags) {
     Int d = convert<i64>(dst);
-    if (x == 0) {
+    if (x == 0 && !keepFlags) {
         asmOpRR(a, false, Span<const u8>({u8(51LL)}), d, d, false);
     } else if (size == 4 || (x >= 0 && x <= i64(4294967295LL))) {
         asmRex(a, false, -1, -1, d, false);
@@ -11995,6 +12297,10 @@ static void asmStoreImm(Asm* a, u8 width, Amem m, i64 x) {
 
 static void asmTest(Asm* a, u8 size, VReg x, VReg y) {
     asmOpRR(a, size == 8, Span<const u8>({u8(133LL)}), convert<i64>(y), convert<i64>(x), false);
+}
+
+static void asmTestM(Asm* a, u8 size, Amem m, VReg reg) {
+    asmOpRM(a, size == 8, Span<const u8>({u8(133LL)}), convert<i64>(reg), m, 0, false);
 }
 
 // cmpRI16 emits "cmp r16, x": the low 16 bits of dst against x.
@@ -12502,6 +12808,16 @@ static void frontendBody(Frontend* fe) {
                 u32 index = readerU32(r);
                 if (convert<i64>(index) >= length(fe->m->funcs)) {
                     compilerError(fmtSprintf(String("unknown function %d"), index));
+                }
+                if (fe->oc && fe->oc->forwards[fe->f->index] < 0) {
+                    Int target = convert<i64>(index);
+                    if (fe->oc->forwards[target] >= 0) {
+                        target = fe->oc->forwards[target];
+                    }
+                    const Int intr = fe->oc->importIntrinsics[target];
+                    if (intr == intrinsicMemcpy || intr == intrinsicMemmove || intr == intrinsicMemset || intr == intrinsicBcopy || intr == intrinsicBzero) {
+                        fe->f->hasInlineMem = true;
+                    }
                 }
                 frontendCall(fe, OpCall, moduleFuncType(fe->m, index), convert<i64>(index), 0, {});
                 break;
@@ -13359,6 +13675,7 @@ static void frontendLoad(Frontend* fe, ValType t, Int width, bool signedValue) {
     i32 addr = frontendPop(fe);
     i32 v = frontendEmit(fe, OpLoad, t, offset, Span<const i32>({addr}));
     fe->f->values[v].aux2 = convert<i32>(makeMemKind(width, signedValue));
+    fe->f->memOps++;
     frontendPush(fe, v);
 }
 
@@ -13472,6 +13789,7 @@ static void frontendPrefixFC(Frontend* fe) {
             i32 n = frontendPop(fe);
             i32 s = frontendPop(fe);
             i32 d = frontendPop(fe);
+            fe->f->hasInlineMem = true;
             frontendEmit(fe, OpMemCopy, TNone, 0, Span<const i32>({d, s, n}));
             break;
         }
@@ -13480,6 +13798,7 @@ static void frontendPrefixFC(Frontend* fe) {
             i32 n = frontendPop(fe);
             i32 val = frontendPop(fe);
             i32 d = frontendPop(fe);
+            fe->f->hasInlineMem = true;
             frontendEmit(fe, OpMemFill, TNone, 0, Span<const i32>({d, val, n}));
             break;
         }
@@ -13830,6 +14149,7 @@ static void frontendStore(Frontend* fe, Int width) {
     i32 addr = frontendPop(fe);
     i32 v = frontendEmit(fe, OpStore, TNone, offset, Span<const i32>({addr, val}));
     fe->f->values[v].aux2 = convert<i32>(makeMemKind(width, false));
+    fe->f->memOps++;
 }
 
 // top returns the n values on top of the stack without popping them.
@@ -13940,33 +14260,49 @@ static u8 tidyFlags(const MInst* in) {
         case mStoreImm:
         case mLea:
         case mExt:
+        case mShiftX:
         case mFMov:
         case mFLoad:
         case mFStore:
+        case mFConst:
+        case mFAlu:
+        case mFAluMem:
+        case mFUnary:
+        case mCvtIF:
+        case mCvtFI:
+        case mCvtFF:
         case mMovGX:
         case mMovXG:
         case mParMove:
         case mStackArg:
-        case mLoadArg: {
+        case mLoadArg:
+        case mStoreRet: {
             return tidyNeutral;
         }
         case mMovImm: {
-            // A zero is xor's.
-            return in->imm == 0 ? tidyWrites : tidyNeutral;
+            // A zero is xor's unless marked flag-preserving.
+            return in->imm == 0 && in->aux == 0 ? tidyWrites : tidyNeutral;
         }
         case mAlu:
         case mAluImm:
         case mAluMem: {
             const AluOp op = convert<AluOp>(in->aux);
-            return op == aluAdd || op == aluOr || op == aluAnd || op == aluSub || op == aluXor || op == aluCmp ? tidyWrites : tidyOther;
+            return op == aluAdd || op == aluOr || op == aluAnd || op == aluSub || op == aluXor || op == aluCmp || op == aluImul ? tidyWrites : tidyOther;
         }
+        case mAluMemImm:
+        case mAluMemReg:
+        case mImul3:
         case mCmp:
         case mCmpImm:
         case mCmpMem:
         case mCmpMemImm:
+        case mFCmp:
         case mTest:
         case mTestImm:
         case mTestMemImm:
+        case mCheck:
+        case mShadow:
+        case mStackAlloc:
         case mCall:
         case mCallInd: {
             return tidyWrites;
@@ -14071,18 +14407,72 @@ static bool tidyReaders(MFunc* mf, MBlock* blk, Int i, u32 allowed, F rewrite) {
     return true;
 }
 
+// tidyFlags drops a test of the register a setcc just made while the
+// flags still hold its condition, and rewrites the readers of those
+// flags to that condition; deadMoves then drops a setcc nothing else
+// reads.
+static void allocatorTidyFlags(Allocator* a) {
+    if (!a->hasSetcc) {
+        return;
+    }
+    MFunc* mf = a->mf;
+    const u32 zero = (u32(1) << ccE) | (u32(1) << ccNE);
+    auto order = a->order.view();
+    for (Int j = 0; j < length(order); ++j) {
+        MBlock* blk = &mf->blocks[order[j]];
+        Span<MInst> insts = blk->insts.view();
+        const usize from = a->first[usize(order[j])];
+        VReg flag = noReg;
+        u8 cc = 0;
+        Int setAt = 0;
+        for (Int i = 0; i < length(insts); ++i) {
+            MInst* in = &insts[i];
+            if (flag == noReg) {
+                if (in->op == mSetcc) {
+                    flag = in->dst;
+                    cc = in->cc;
+                    setAt = i;
+                }
+                continue;
+            }
+            if (in->op == mMovImm && in->imm == 0 && in->dst != flag) {
+                continue;
+            }
+            if (in->op == mTest && in->src == flag && in->src2 == flag && (in->size == 4 || in->size == 8) &&
+                tidyReaders(mf, blk, i, zero, [&](u8 x) { return convert<u8>(x == ccNE ? cc : cc ^ 1); })) {
+                for (Int z = setAt + 1; z < i; ++z) {
+                    if (insts[z].op == mMovImm) {
+                        insts[z].aux = 1;
+                    }
+                }
+                setAt = i;
+                *in = inst(mNop);
+                a->masks[from + usize(i)] = InstMask{0, 0, 0};
+                continue;
+            }
+            const u8 f = tidyFlags(in);
+            if (f == tidyWrites || f == tidyOther || tidyWritesReg(in, flag)) {
+                flag = noReg;
+            }
+            if (in->op == mSetcc) {
+                flag = in->dst;
+                cc = in->cc;
+                setAt = i;
+            }
+        }
+    }
+}
+
 // tidy drops, or rewrites, an instruction of the block, the one at i,
 // before it is emitted, and tells whether it dropped it: a test of a
 // register whose flags the flags hold already, those of an add, a sub or
 // a logical operation of it just before, prev, which leave its zero and
-// its sign as a test does (a logical one all a test does); or those of a
-// condition a setcc made the register, flag, which the flags hold still:
-// what reads them then reads that condition, cc. A lea of a register to
-// itself that such a test follows next is an add, and the test goes.
-static __attribute__((noinline)) bool funcEmitterTidy(FuncEmitter* e, MBlock* blk, Int i, MInst* prev, VReg flag, u8 cc) {
+// its sign as a test does (a logical one all a test does). A lea of a
+// register to itself that such a test follows next is an add, and the
+// test goes.
+static __attribute__((noinline)) bool funcEmitterTidy(FuncEmitter* e, MBlock* blk, Int i, MInst* prev) {
     const u32 any = 65535;
     const u32 zeroSign = (u32(1) << ccE) | (u32(1) << ccNE) | (u32(1) << ccS) | (u32(1) << ccNS);
-    const u32 zero = (u32(1) << ccE) | (u32(1) << ccNE);
     const auto same = [](u8 x) { return x; };
     Span<MInst> insts = blk->insts.view();
     MInst* in = &insts[i];
@@ -14112,17 +14502,14 @@ static __attribute__((noinline)) bool funcEmitterTidy(FuncEmitter* e, MBlock* bl
             return true;
         }
     }
-    return flag == in->src && tidyReaders(e->mf, blk, i, zero, [&](u8 x) { return convert<u8>(x == ccNE ? cc : cc ^ 1); });
+    return false;
 }
 
 static void funcEmitterBlock(FuncEmitter* e, MBlock* blk, Int at) {
     Span<MInst> insts = blk->insts.view();
     Int n = length(insts);
-    // The instruction emitted last, and the register a setcc made the
-    // flag of a condition while the flags hold it (funcEmitterTidy).
+    // The instruction emitted last (funcEmitterTidy).
     MInst* prev = nullptr;
-    VReg flag = noReg;
-    u8 cc = 0;
     Int i = 0;
     for (; i < n; i++) {
         MInst* in = &insts[i];
@@ -14130,8 +14517,37 @@ static void funcEmitterBlock(FuncEmitter* e, MBlock* blk, Int at) {
         // follows, may go (funcEmitterTidy).
         if (((in->op == mTest && in->src == in->src2) ||
              (in->op == mLea && in->mem.base == in->dst && in->mem.index == noReg && i + 1 < n && insts[i + 1].op == mTest)) &&
-            funcEmitterTidy(e, blk, i, prev, flag, cc)) {
+            funcEmitterTidy(e, blk, i, prev)) {
             continue;
+        }
+        // A 32-bit zero-extending self-move is redundant right before a
+        // 32-bit ALU/shift/unary update of the same register.
+        if (in->op == mMov && in->aux == 1 && in->dst == in->src) {
+            Int j = i + 1;
+            while (j < n && mInstSilent(&insts[j])) {
+                ++j;
+            }
+            if (j < n) {
+                MInst* next = &insts[j];
+                if (next->size == 4 && next->dst == in->dst &&
+                    (next->op == mAlu || next->op == mAluImm || next->op == mShiftImm || next->op == mUnary ||
+                     (next->op == mAluMem && next->mem.base != in->dst && next->mem.index != in->dst))) {
+                    continue;
+                }
+            }
+        }
+        // A copy followed by a shift left by 1, 2 or 3 of the destination
+        // folds into a single LEA when destination and source differ.
+        if (in->op == mMov && in->aux == 0 && in->dst != in->src && i + 1 < n) {
+            MInst* next = &insts[i + 1];
+            if (next->op == mShiftImm && next->aux == shiftShl && next->dst == in->dst && next->size == in->size && next->imm >= 1 && next->imm <= 3) {
+                asmMarkPos(e->a, next->pos);
+                const Mem m = next->imm == 1 ? Mem{in->src, in->src, 1, 0, -1} : Mem{noReg, in->src, u8(1 << next->imm), 0, -1};
+                asmLea(e->a, next->size, next->dst, memOf(m));
+                prev = next;
+                i++;
+                continue;
+            }
         }
         asmMarkPos(e->a, in->pos);
         switch (in->op) {
@@ -14162,16 +14578,6 @@ static void funcEmitterBlock(FuncEmitter* e, MBlock* blk, Int at) {
                 funcEmitterInst(e, in);
                 break;
             }
-        }
-        if (flag != noReg) {
-            const u8 f = tidyFlags(in);
-            if (f == tidyWrites || f == tidyOther || tidyWritesReg(in, flag)) {
-                flag = noReg;
-            }
-        }
-        if (in->op == mSetcc) {
-            flag = in->dst;
-            cc = in->cc;
         }
         prev = in;
     }
@@ -14255,6 +14661,12 @@ static void funcEmitterStackAlloc(FuncEmitter* e, MInst* in) {
     const i64 bytes = in->imm;
     const i64 align = i64(1) << in->aux;
     const i64 slack = align - 1 + boundSlack - 1;
+    const auto slowCheck = [e, a]() {
+        if (!e->entryChecked) {
+            const i32 at = asmPos(a);
+            e->bodyChecks.pushBack(Array<i32, 2>{{objCodeStackCheck(e->oc, 0, noReg), at}});
+        }
+    };
     if (size == noReg && bytes + slack + 1 < stackBlock) {
         const auto take = [=](VReg from) {
             asmLea(a, 4, d, baseAt(from, -convert<i32>(bytes)));
@@ -14268,6 +14680,7 @@ static void funcEmitterStackAlloc(FuncEmitter* e, MInst* in) {
         const i32 resume = asmPos(a);
         e->late = appendValues(e->late, [=]() mutable -> void {
             asmPatch32(a, unsure, asmPos(a));
+            slowCheck();
             asmMovImm(a, 8, t, bytes + align - 1);
             asmPush(a, t);
             asmPush(a, top);
@@ -14313,6 +14726,7 @@ static void funcEmitterStackAlloc(FuncEmitter* e, MInst* in) {
         for (Int i = 0; i < length(slow); ++i) {
             asmPatch32(a, slow[i], asmPos(a));
         }
+        slowCheck();
         if (size == noReg) {
             asmMovImm(a, 8, t, bytes + align - 1);
         } else {
@@ -14397,7 +14811,7 @@ static void funcEmitterInst(FuncEmitter* e, MInst* in) {
             break;
         }
         case mMovImm: {
-            asmMovImm(a, in->size, in->dst, in->imm);
+            asmMovImm(a, in->size, in->dst, in->imm, in->aux != 0);
             break;
         }
         case mLoad: {
@@ -14433,19 +14847,29 @@ static void funcEmitterInst(FuncEmitter* e, MInst* in) {
             break;
         }
         case mImul3: {
-            asmImul3(a, in->size, in->dst, in->src, in->imm);
+            if (isSlot(in->src)) {
+                asmImul3M(a, in->size, in->dst, funcEmitterSlotMem(e, slotOf(in->src)), in->imm);
+            } else {
+                asmImul3(a, in->size, in->dst, in->src, in->imm);
+            }
             break;
         }
         case mCmp: {
             if (isSlot(in->src2)) {
                 asmAluRM(a, aluCmp, in->size, in->src, funcEmitterSlotMem(e, slotOf(in->src2)));
+            } else if (isSlot(in->src)) {
+                asmAluMR(a, aluCmp, in->size, funcEmitterSlotMem(e, slotOf(in->src)), in->src2);
             } else {
                 asmAluRR(a, aluCmp, in->size, in->src, in->src2);
             }
             break;
         }
         case mCmpImm: {
-            asmAluRI(a, aluCmp, in->size, in->src, in->imm);
+            if (isSlot(in->src)) {
+                asmAluMI(a, aluCmp, in->size, funcEmitterSlotMem(e, slotOf(in->src)), in->imm);
+            } else {
+                asmAluRI(a, aluCmp, in->size, in->src, in->imm);
+            }
             break;
         }
         case mCmpMem: {
@@ -14469,11 +14893,20 @@ static void funcEmitterInst(FuncEmitter* e, MInst* in) {
             break;
         }
         case mTest: {
-            asmTest(a, in->size, in->src, in->src2);
+            if (isSlot(in->src) && in->src == in->src2) {
+                asmAluMI(a, aluCmp, in->size, funcEmitterSlotMem(e, slotOf(in->src)), 0);
+            } else if (isSlot(in->src) || isSlot(in->src2)) {
+                const bool first = isSlot(in->src);
+                asmTestM(a, in->size, funcEmitterSlotMem(e, slotOf(first ? in->src : in->src2)), first ? in->src2 : in->src);
+            } else {
+                asmTest(a, in->size, in->src, in->src2);
+            }
             break;
         }
         case mTestImm: {
-            if (in->aux == 1 && in->imm >= 0 && in->imm <= 255) {
+            if (isSlot(in->src)) {
+                asmTestMI(a, in->size, funcEmitterSlotMem(e, slotOf(in->src)), in->imm);
+            } else if (in->aux == 1 && in->imm >= 0 && in->imm <= 255) {
                 asmOpRR(a, false, Span<const u8>({u8(246LL)}), 0, convert<i64>(in->src), true);
                 asmBytes(a, {u8(convert<u8>(in->imm))});
             } else {
@@ -14486,7 +14919,11 @@ static void funcEmitterInst(FuncEmitter* e, MInst* in) {
             break;
         }
         case mCmov: {
-            asmCmov(a, in->cc, in->size, in->dst, in->src);
+            if (isSlot(in->src)) {
+                asmCmovM(a, in->cc, in->size, in->dst, funcEmitterSlotMem(e, slotOf(in->src)));
+            } else {
+                asmCmov(a, in->cc, in->size, in->dst, in->src);
+            }
             break;
         }
         case mShiftImm: {
@@ -14575,7 +15012,11 @@ static void funcEmitterInst(FuncEmitter* e, MInst* in) {
             break;
         }
         case mFCmp: {
-            asmFcmp(a, in->size, in->src, in->src2);
+            if (isSlot(in->src2)) {
+                asmFcmpM(a, in->size, in->src, funcEmitterSlotMem(e, slotOf(in->src2)));
+            } else {
+                asmFcmp(a, in->size, in->src, in->src2);
+            }
             break;
         }
         case mCvtIF: {
@@ -15334,10 +15775,26 @@ static Mem lowererAddress(Lowerer* l, i32 addr, i64 offset, Int width, bool prov
         checked = checked || (range.lo >= 0 && range.hi + end <= i64(l->m->mems[0].limits.min * 65536 + l->m->memoryTail));
     }
     const bool provenAccess = checked;
-    auto temporary740 = lookupMap(l->checked, addr);
-    i64 prior = temporary740.v0;
-    bool had = temporary740.v1;
-    checked = checked || (had && prior >= end);
+    auto lookupChecked = [&](i32 v) -> Tuple2<i64, bool> {
+        auto found = lookupMap(l->checked, v);
+        if (l->m->memoryTail && l->f->values[v].op == OpAnd && l->f->values[v].typ == I32) {
+            const Span<i32> a = functionArgs(l->f, v);
+            for (Int k = 0; k < 2; ++k) {
+                if (!lowererIsConst(l, a[k])) {
+                    const auto fk = lookupMap(l->checked, a[k]);
+                    if (fk.v1 && (!found.v1 || fk.v0 > found.v0)) {
+                        found = fk;
+                    }
+                }
+            }
+        }
+        return found;
+    };
+    auto rawAddr = lookupMap(l->checked, addr);
+    i64 prior = rawAddr.v0;
+    bool had = rawAddr.v1;
+    auto effAddr = lookupChecked(addr);
+    checked = checked || (effAddr.v1 && effAddr.v0 >= end);
     if (l->m->memoryTail && end <= boundSlack) {
         // An address base + c, with c within boundSlack either way, is
         // covered by the check of the base: the memory has boundSlack
@@ -15367,8 +15824,9 @@ static Mem lowererAddress(Lowerer* l, i32 addr, i64 offset, Int width, bool prov
             if (lowererIsConst(l, k) && !lowererIsConst(l, base)) {
                 i64 c = convert<i64>(convert<i32>(convert<u32>(lowererConstBits(l, k))));
                 i64 top = c + end;
-                auto temporary741 = lookupMap(l->checked, base);
-                const bool baseChecked = temporary741.v1 && temporary741.v0 >= top;
+                auto rawBase = lookupMap(l->checked, base);
+                auto effBase = lookupChecked(base);
+                const bool baseChecked = effBase.v1 && effBase.v0 >= top;
                 // A proven access at a sum of a bounded base and a
                 // constant is the base's: the sum does not wrap.
                 const bool boundedBase = proven && l->bounded[usize(base)] == l->block && l->block >= 0;
@@ -15378,9 +15836,9 @@ static Mem lowererAddress(Lowerer* l, i32 addr, i64 offset, Int width, bool prov
                     // does past the base, less c: the whole slack
                     // after a check of the base, only as far as a fact
                     // of the base reaches without one.
-                    i64 reach = baseChecked ? temporary741.v0 : 0;
+                    i64 reach = baseChecked ? effBase.v0 : 0;
                     if (!baseChecked && !boundedBase) {
-                        l->checkUndo = appendValues(l->checkUndo, CheckUndo{base, temporary741.v0, temporary741.v1});
+                        l->checkUndo = appendValues(l->checkUndo, CheckUndo{base, rawBase.v0, rawBase.v1});
                         setMap(l->checked, base, i64(boundSlack));
                         lowererCheck(l, rb, maximum(top, convert<i64>(width)), base);
                         reach = boundSlack;
@@ -15408,10 +15866,11 @@ static Mem lowererAddress(Lowerer* l, i32 addr, i64 offset, Int width, bool prov
                     if (range.lo < 0 || top > boundSlack || l->foldable[usize(base2)]) {
                         continue;
                     }
-                    auto known = lookupMap(l->checked, base2);
+                    auto rawBase2 = lookupMap(l->checked, base2);
+                    auto known = lookupChecked(base2);
                     i64 reach = known.v1 ? known.v0 : 0;
                     if (!known.v1 || known.v0 < top) {
-                        l->checkUndo = appendValues(l->checkUndo, CheckUndo{base2, known.v0, known.v1});
+                        l->checkUndo = appendValues(l->checkUndo, CheckUndo{base2, rawBase2.v0, rawBase2.v1});
                         setMap(l->checked, base2, i64(boundSlack));
                         lowererCheck(l, lowererUse(l, base2), maximum(top, convert<i64>(width)), base2);
                         reach = boundSlack;
@@ -15854,20 +16313,37 @@ static void lowererCallIndirect(Lowerer* l, i32 v, Int typeIndex, Span<const i32
     args = subslice(args, 0, length(args) - 1);
     i32 tb = l->lay->table;
     VReg re = lowererUse(l, elem);
-    MInst c = inst(mCmpMem);
-    c.src = re;
-    c.mem = instanceMem(tb + tableSize);
-    c.size = 4;
-    lowererEmit(l, c);
-    lowererTrapIf(l, ccAE, trapUndefinedElem);
+    const u64 tableMin = l->m->tables[0].limits.min;
+    if (isNil(l->addresses)) {
+        l->addresses = activePool->make<ValueRanges>(ValueRanges{l->f, makeSlice<ValueRange>(length(l->f->values)), makeSlice<bool>(length(l->f->values))});
+    }
+    const ValueRange elemRange = valueRangesOf(l->addresses, elem, 0);
+    if (elemRange.lo < 0 || u64(elemRange.hi) >= tableMin) {
+        if (tableMin >= 1 && tableMin <= 2147483647ULL) {
+            MInst c = inst(mCmpImm);
+            c.src = re;
+            c.imm = convert<i64>(tableMin);
+            c.size = 4;
+            lowererEmit(l, c);
+        } else {
+            MInst c = inst(mCmpMem);
+            c.src = re;
+            c.mem = instanceMem(tb + tableSize);
+            c.size = 4;
+            lowererEmit(l, c);
+        }
+        lowererTrapIf(l, ccAE, trapUndefinedElem);
+    }
     VReg entries = lowererLoad64(l, instanceMem(tb + tableEntries));
     VReg desc = lowererLoad64(l, Mem{entries, re, u8(8LL), {}, -1});
-    MInst tst = inst(mTest);
-    tst.src = desc;
-    tst.src2 = desc;
-    tst.size = 8;
-    lowererEmit(l, tst);
-    lowererTrapIf(l, ccE, trapUninitElem);
+    if (!(l->oc && l->oc->tableNoNull)) {
+        MInst tst = inst(mTest);
+        tst.src = desc;
+        tst.src2 = desc;
+        tst.size = 8;
+        lowererEmit(l, tst);
+        lowererTrapIf(l, ccE, trapUninitElem);
+    }
     i64 id = convert<i64>(typeID(t));
     if (id == convert<i64>(convert<i32>(id))) {
         MInst ci = inst(mCmpMemImm);
@@ -16523,8 +16999,13 @@ static void lowererEdgeMoves(Lowerer* l, Edge* e) {
     Slice<i32> params = l->f->blocks[e->block].params;
     MInst in = inst(mParMove);
     auto args = e->args;
+    bool hasIntConst = false;
     for (Int i = 0; i < length(args); ++i) {
         i32 a = args[i];
+        if (lowererIsConst(l, a) && !isFloat(l->f->values[a].typ)) {
+            hasIntConst = true;
+            continue;
+        }
         VReg src = lowererUse(l, a);
         VReg dst = l->vregs[params[i]];
         if (src != dst) {
@@ -16533,6 +17014,21 @@ static void lowererEdgeMoves(Lowerer* l, Edge* e) {
     }
     if (length(mInstMoves(&in)) > 0) {
         lowererEmit(l, in);
+    }
+    if (hasIntConst) {
+        for (Int i = 0; i < length(args); ++i) {
+            i32 a = args[i];
+            const ValType t = l->f->values[a].typ;
+            if (!lowererIsConst(l, a) || isFloat(t)) {
+                continue;
+            }
+            const i64 bits = lowererConstBits(l, a);
+            MInst mv = inst(mMovImm);
+            mv.dst = l->vregs[params[i]];
+            mv.size = typeSize(t);
+            mv.imm = t == I32 ? convert<i64>(convert<u32>(bits)) : bits;
+            lowererEmit(l, mv);
+        }
     }
 }
 
@@ -16748,6 +17244,12 @@ static Tuple2<i64, bool> lowererImm(Lowerer* l, i32 v, u8 size) {
         return {i64(0LL), false};
     }
     i64 x = lowererConstBits(l, v);
+    if (size == 1) {
+        return {convert<i64>(convert<i8>(x)), true};
+    }
+    if (size == 2) {
+        return {convert<i64>(convert<i16>(x)), true};
+    }
     if (size == 4) {
         return {convert<i64>(convert<i32>(x)), true};
     }
@@ -17091,6 +17593,20 @@ static void lowererLowerValue(Lowerer* l, i32 v) {
             break;
         }
         case OpWrap: {
+            const Value& sv = f->values[args[0]];
+            bool zext = sv.op == OpExtendU || (sv.op == OpLoad && memKindWidth(convert<MemKind>(sv.aux2)) < 8 && !memKindSigned(convert<MemKind>(sv.aux2)));
+            if (!zext && sv.op == OpShrU) {
+                const i32 sa = functionArgs(f, args[0])[1];
+                zext = lowererIsConst(l, sa) && (convert<u64>(lowererConstBits(l, sa)) & 63ULL) >= 32ULL;
+            } else if (!zext && sv.op == OpAnd) {
+                const Span<i32> aa = functionArgs(f, args[0]);
+                zext = (lowererIsConst(l, aa[1]) && convert<u64>(lowererConstBits(l, aa[1])) <= 4294967295ULL) ||
+                       (lowererIsConst(l, aa[0]) && convert<u64>(lowererConstBits(l, aa[0])) <= 4294967295ULL);
+            }
+            if (zext) {
+                lowererMov(l, lowererDef(l, v), lowererUse(l, args[0]), 8);
+                break;
+            }
             MInst in = inst(mMov);
             in.dst = lowererDef(l, v);
             in.src = lowererUse(l, args[0]);
@@ -17246,7 +17762,6 @@ static void lowererLowerValue(Lowerer* l, i32 v) {
                 temps = appendValues(temps, mFuncNewReg(l->mf, classGPR));
             }
             mInstExtra(&in)->temps.assign(temps);
-            l->mf->hasCalls = true;
             lowererEmit(l, in);
             break;
         }
@@ -17439,7 +17954,7 @@ static void lowererMarkUpdates(Lowerer* l) {
                     flags = c;
                 }
             }
-            if (yv->block != b || (l->uses[y] != 1 && flags < 0) || isFloat(yv->typ) || width != Int(typeSize(yv->typ)) || (width != 4 && width != 8)) {
+            if (yv->block != b || (l->uses[y] != 1 && flags < 0) || isFloat(yv->typ) || (width != Int(typeSize(yv->typ)) && (flags >= 0 || (width != 1 && width != 2)))) {
                 continue;
             }
             if (yv->op != OpAdd && yv->op != OpSub && yv->op != OpAnd && yv->op != OpOr && yv->op != OpXor) {
@@ -18206,6 +18721,30 @@ static void lowererSign(Lowerer* l, i32 v) {
         return;
     }
     VReg x = lowererStrResult(l);
+    Function* f = l->f;
+    const i32 b = f->values[v].block;
+    i32 signUses = 0;
+    Block* blk = &f->blocks[b];
+    const auto instrs = blk->instrs.view();
+    for (Int i = 0; i < length(instrs); ++i) {
+        const i32 u = instrs[i];
+        const Op uop = f->values[u].op;
+        const Span<i32> ua = functionArgs(f, u);
+        if ((uop == OpEqz && ua[0] == v) || (uop == OpSelect && ua[0] == v)) {
+            signUses++;
+        } else if ((uop == OpEq || uop == OpNe || uop == OpLtS || uop == OpGtS || uop == OpLeS || uop == OpGeS) &&
+                   ((ua[0] == v && lowererIsConst(l, ua[1]) && lowererConstBits(l, ua[1]) == 0) ||
+                    (ua[1] == v && lowererIsConst(l, ua[0]) && lowererConstBits(l, ua[0]) == 0))) {
+            signUses++;
+        }
+    }
+    if (blk->term.kind == TermIf && blk->term.value == v) {
+        signUses++;
+    }
+    if (signUses == l->uses[v]) {
+        lowererMov(l, lowererDef(l, v), x, 4);
+        return;
+    }
     MInst t = inst(mTest);
     t.src = x;
     t.src2 = x;
@@ -20602,15 +21141,12 @@ static FuncEmitter* objCodeEmitBody(ObjCode* oc, MFunc* mf, Allocator* al) {
     // callee-saved register the function saves, R12 when it saves none.
     // A function that a leaf's frame fits may check before its calls
     // instead, against the stack pointer the body has.
-    Slice<i32> checkBlocks = {};
+    i32 checkBlock = -1;
     if (mf->hasCalls && e->frame <= leafFrame && !mf->returnsTwice) {
-        checkBlocks = objCodeStackCheckBlocks(mf);
+        checkBlock = objCodeStackCheckBlock(mf, al);
     }
-    Slice<bool> checksAt = makeSlice<bool>(length(mf->blocks));
-    for (Int i = 0; i < length(checkBlocks); ++i) {
-        checksAt[checkBlocks[i]] = true;
-    }
-    const bool checks = (mf->hasCalls && length(checkBlocks) == 0) || e->frame > leafFrame;
+    const bool checks = (mf->hasCalls && checkBlock < 0) || e->frame > leafFrame;
+    e->entryChecked = checks;
     if (checks && e->frame > stackSmall && length(e->pushes) == 0) {
         e->pushes = sliceOf<VReg>({R12});
     }
@@ -20685,8 +21221,8 @@ static FuncEmitter* objCodeEmitBody(ObjCode* oc, MFunc* mf, Allocator* al) {
         while (k < length(insts) && mInstSilent(&insts[k])) {
             ++k;
         }
-        empty[usize(order[j])] = k == length(insts) && !checksAt[order[j]];
-        if (k + 1 == length(insts) && insts[k].op == mJmp && !checksAt[order[j]]) {
+        empty[usize(order[j])] = k == length(insts) && order[j] != checkBlock;
+        if (k + 1 == length(insts) && insts[k].op == mJmp && order[j] != checkBlock) {
             jumps[usize(order[j])] = insts[k].target;
         }
     }
@@ -20738,7 +21274,6 @@ static FuncEmitter* objCodeEmitBody(ObjCode* oc, MFunc* mf, Allocator* al) {
     // none, of the headers before each.
     Vec<i32> filled;
     filled.pushBack(0);
-    Vec<Array<i32, 2>> bodyChecks;
     for (Int i = 0; i < length(order); ++i) {
         i32 b = order[i];
         asmSetSP(a, e->body);
@@ -20755,9 +21290,9 @@ static FuncEmitter* objCodeEmitBody(ObjCode* oc, MFunc* mf, Allocator* al) {
             headers.pushBack(b);
         }
         e->blockAt[b] = asmPos(a);
-        if (checksAt[b]) {
+        if (b == checkBlock) {
             const i32 at = asmPos(a);
-            bodyChecks.pushBack(Array<i32, 2>{{objCodeStackCheck(oc, 0, noReg), at}});
+            e->bodyChecks.pushBack(Array<i32, 2>{{objCodeStackCheck(oc, 0, noReg), at}});
         }
         funcEmitterBlock(e, &mf->blocks[b], i);
         blockEnd[usize(b)] = asmPos(a);
@@ -20782,9 +21317,9 @@ static FuncEmitter* objCodeEmitBody(ObjCode* oc, MFunc* mf, Allocator* al) {
         asmSetSP(a, e->body - e->frame);
         objCodeSlowPath(oc, slow, retry, e->frame, checkTemp);
     }
-    for (usize k = 0; k < bodyChecks.size(); ++k) {
+    for (usize k = 0; k < e->bodyChecks.size(); ++k) {
         asmSetSP(a, e->body);
-        objCodeSlowPath(oc, bodyChecks[k][0], bodyChecks[k][1], 0, noReg);
+        objCodeSlowPath(oc, e->bodyChecks[k][0], e->bodyChecks[k][1], 0, noReg);
     }
     Map<Array<i64, 2>, i32> stubs = makeMap<Array<i64, 2>, i32>();
     auto traps = e->traps;
@@ -21391,77 +21926,53 @@ static i32 objCodeStackCheck(ObjCode* oc, i32 total, VReg temp) {
 
 // blockCalls tells whether a block calls or allocates on the stack, what
 // the stack check must come before.
-static bool objCodeBlockCalls(MBlock* block) {
-    auto insts = block->insts.view();
-    for (Int k = 0; k < length(insts); ++k) {
-        if (insts[k].op == mCall || insts[k].op == mCallInd || insts[k].op == mStackAlloc) {
-            return true;
-        }
-    }
-    return false;
-}
-
-// stackCheckBlocks gives the block that checks the stack where it
+// stackCheckBlock gives the block that checks the stack where it
 // begins, in place of the prologue, of a function with calls whose frame
 // a leaf could have: until its first call it runs as a leaf does. The
 // block is the nearest common dominator of the blocks that call, outside
-// every loop, and there is none when that is the entry. The check takes
-// the room of the prologue's.
-static Slice<i32> objCodeStackCheckBlocks(MFunc* mf) {
+// every loop, and -1 when that is the entry or none calls.
+static i32 objCodeStackCheckBlock(MFunc* mf, Allocator* al) {
     // An entry that calls is a block that calls whose dominators outside
-    // every loop end at the entry: there is none, and no dominator needs
-    // finding.
-    if (objCodeBlockCalls(&mf->blocks[0])) {
-        return {};
-    }
+    // every loop end at the entry: none needs finding. A duplicated
+    // dispatch loop checks at entry as well.
     const Int n = length(mf->blocks);
-    // The blocks in postorder from the entry, block 0.
-    Slice<i32> post = makeSlice<i32>(0);
-    Slice<bool> seen = makeSlice<bool>(n);
-    Vec<Array<i32, 2>> stack;
-    stack.pushBack(Array<i32, 2>{{0, 0}});
-    seen[0] = true;
-    while (stack.size()) {
-        const Array<i32, 2> top = stack[stack.size() - 1];
-        const auto succs = mf->blocks[top[0]].succs;
-        if (top[1] < length(succs)) {
-            stack[stack.size() - 1][1] = top[1] + 1;
-            const i32 next = succs[top[1]];
-            if (!seen[next]) {
-                seen[next] = true;
-                stack.pushBack(Array<i32, 2>{{next, 0}});
-            }
-            continue;
+    if (n <= 1 || mf->blocks[0].calls || al->duplicatedDispatch) {
+        return -1;
+    }
+    const auto order = al->order.view();
+    const Int npost = length(order);
+    Int callCount = 0;
+    i32 lastCall = -1;
+    for (Int i = 1; i < npost; ++i) {
+        const i32 b = order[i];
+        if (mf->blocks[b].calls) {
+            callCount++;
+            lastCall = b;
         }
-        post = appendValues(post, top[0]);
-        stack.resize(stack.size() - 1);
+    }
+    if (callCount == 0) {
+        return -1;
+    }
+    if (callCount == 1 && mf->blocks[lastCall].depth == 0) {
+        return lastCall;
     }
     Slice<i32> rank = makeSlice<i32>(n);
-    for (Int i = 0; i < length(post); ++i) {
-        rank[post[i]] = convert<i32>(i);
-    }
-    // The predecessors from the successors, the blocks' own lists being
-    // stale where the allocator copied a dispatch into the blocks that
-    // jumped to it.
-    Slice<Slice<i32>> preds = makeSlice<Slice<i32>>(n);
-    for (Int i = 0; i < length(post); ++i) {
-        const auto succs = mf->blocks[post[i]].succs;
-        for (Int k = 0; k < length(succs); ++k) {
-            preds[succs[k]] = appendValues(preds[succs[k]], post[i]);
-        }
-    }
     Slice<i32> idom = makeSlice<i32>(n);
     for (Int b = 0; b < n; ++b) {
         idom[b] = -1;
     }
+    for (Int i = 0; i < npost; ++i) {
+        rank[order[i]] = convert<i32>(npost - 1 - i);
+    }
     idom[0] = 0;
     for (bool changed = true; changed;) {
         changed = false;
-        for (Int i = length(post) - 2; i >= 0; --i) {
-            const i32 b = post[i];
+        for (Int i = 1; i < npost; ++i) {
+            const i32 b = order[i];
+            const auto preds = mf->blocks[b].preds;
             i32 d = -1;
-            for (Int k = 0; k < length(preds[b]); ++k) {
-                i32 x = preds[b][k];
+            for (Int k = 0; k < length(preds); ++k) {
+                i32 x = preds[k];
                 if (idom[x] < 0) {
                     continue;
                 }
@@ -21484,26 +21995,18 @@ static Slice<i32> objCodeStackCheckBlocks(MFunc* mf) {
             }
         }
     }
-    Slice<bool> checks = makeSlice<bool>(n);
-    for (Int i = 0; i < length(post); ++i) {
-        const i32 b = post[i];
-        if (!objCodeBlockCalls(&mf->blocks[b])) {
-            continue;
-        }
-        i32 at = b;
-        while (at != 0 && mf->blocks[at].depth > 0) {
-            at = idom[at];
-        }
-        if (at == 0) {
-            return {};
-        }
-        checks[at] = true;
-    }
     i32 common = -1;
-    for (Int i = 0; i < length(post); ++i) {
-        i32 x = post[i];
-        if (!checks[x]) {
+    for (Int i = 1; i < npost; ++i) {
+        const i32 b = order[i];
+        if (!mf->blocks[b].calls) {
             continue;
+        }
+        i32 x = b;
+        while (x != 0 && mf->blocks[x].depth > 0) {
+            x = idom[x];
+        }
+        if (x == 0) {
+            return -1;
         }
         if (common >= 0) {
             i32 y = common;
@@ -21521,10 +22024,7 @@ static Slice<i32> objCodeStackCheckBlocks(MFunc* mf) {
     while (common > 0 && mf->blocks[common].depth > 0) {
         common = idom[common];
     }
-    if (common <= 0) {
-        return {};
-    }
-    return sliceOf<i32>({common});
+    return common > 0 ? common : -1;
 }
 
 // thunk emits a function Go calls with ABIInternal, func(inst uintptr,
@@ -21784,7 +22284,572 @@ static bool optimizerCleanup(Optimizer* o) {
     return changed || merged;
 }
 
-static void optimizerCommonExpressions(Optimizer* o) {
+static InlineFunc* objCodeRecordInline(ObjCode* oc, Int target, Function* cf, u8 failState) {
+    Func* fn = &oc->m->funcs[target];
+    FuncType* ft = &oc->m->types[fn->typ];
+    if (fn->returnsTwice || oc->forwards[target] >= 0 || length(ft->results) > 1 || length(kernelName(oc->m, target)) != 0) {
+        oc->inlineState[target] = 2;
+        return nullptr;
+    }
+    Int liveBlocks = 0;
+    Int totalInsts = 0;
+    for (Int b = 0; b < length(cf->blocks); ++b) {
+        if (!cf->blocks[b].dead) {
+            liveBlocks++;
+            totalInsts += length(cf->blocks[b].instrs);
+            if (liveBlocks > 4 || totalInsts > 28) {
+                oc->inlineState[target] = failState;
+                return nullptr;
+            }
+        }
+    }
+    if (liveBlocks > 1 && totalInsts > 16) {
+        oc->inlineState[target] = failState;
+        return nullptr;
+    }
+    const i32 nparams = convert<i32>(length(ft->params));
+    const bool hasRet = length(ft->results) == 1;
+    const ValType retTyp = hasRet ? ft->results[0] : I32;
+    constexpr i32 unmapped = -2147483647;
+    Slice<i32> mapped = makeSlice<i32>(length(cf->values));
+    for (Int i = 0; i < length(mapped); ++i) {
+        mapped[i] = unmapped;
+    }
+    Block* cb0 = &cf->blocks[0];
+    for (Int i = 0; i < length(cb0->params); ++i) {
+        const i32 p = cb0->params[i];
+        mapped[p] = convert<i32>(cf->values[p].aux);
+    }
+    Vec<InlineConst> consts;
+    Vec<InlineInst> insts;
+    auto mapArg = [&](i32 a) -> i32 {
+        if (mapped[a] != unmapped) {
+            return mapped[a];
+        }
+        const Value& av = cf->values[a];
+        const i32 code = -2 - convert<i32>(consts.size());
+        consts.pushBack(InlineConst{av.typ, av.aux});
+        mapped[a] = code;
+        return code;
+    };
+    auto emitBlockInsts = [&](Block* cb, i32& nextCode) -> bool {
+        const auto cinstrs = cb->instrs.view();
+        for (Int i = 0; i < length(cinstrs); ++i) {
+            const i32 u = cinstrs[i];
+            const Value& uv = cf->values[u];
+            const Op op = uv.op;
+            const bool pure = (op >= OpAdd && op <= OpMul) || (op >= OpAnd && op <= OpExtendU) || (op >= OpTruncSatS && op <= OpSelect);
+            const bool mem = op == OpLoad || op == OpStore || op == OpMemSize;
+            const bool glob = (op == OpGlobalGet || op == OpGlobalSet) && uv.aux != oc->stackPointer;
+            if (!(pure || mem || glob)) {
+                return false;
+            }
+            InlineInst ii{op, uv.typ, convert<u8>(uv.nargs), uv.aux, uv.aux2, cf->positions[u], {}};
+            const Span<i32> uargs = functionArgs(cf, u);
+            for (Int k = 0; k < length(uargs); ++k) {
+                ii.args[usize(k)] = mapArg(uargs[k]);
+            }
+            mapped[u] = nextCode++;
+            insts.pushBack(ii);
+        }
+        return true;
+    };
+    if (liveBlocks == 1) {
+        if (cb0->term.kind != TermReturn) {
+            oc->inlineState[target] = failState;
+            return nullptr;
+        }
+        i32 nextCode = nparams;
+        if (!emitBlockInsts(cb0, nextCode)) {
+            oc->inlineState[target] = failState;
+            return nullptr;
+        }
+        i32 retVal = -1;
+        if (hasRet) {
+            retVal = mapArg(cb0->term.values[0]);
+        }
+        PoolScope persistent(*oc->pool);
+        InlineFunc* inf = oc->pool->make<InlineFunc>(
+            InlineFunc{nparams, retTyp, hasRet, retVal, appendSlice(Slice<InlineConst>{}, consts.view()), appendSlice(Slice<InlineInst>{}, insts.view()), {}});
+        oc->inlineFuncs[target] = inf;
+        oc->inlineState[target] = 2;
+        return inf;
+    }
+    const Slice<i32> rpo = functionRpo(cf);
+    Slice<i32> rpoIdx = makeSlice<i32>(length(cf->blocks));
+    for (Int b = 0; b < length(rpoIdx); ++b) {
+        rpoIdx[b] = -1;
+    }
+    for (Int k = 0; k < length(rpo); ++k) {
+        rpoIdx[rpo[k]] = convert<i32>(k);
+    }
+    for (Int k = 0; k < length(rpo); ++k) {
+        const Block& cb = cf->blocks[rpo[k]];
+        if ((k > 0 && length(cb.params) > 4) ||
+            (cb.term.kind != TermJump && cb.term.kind != TermIf && cb.term.kind != TermReturn)) {
+            oc->inlineState[target] = failState;
+            return nullptr;
+        }
+        for (Int e = 0; e < length(cb.term.edges); ++e) {
+            const Edge& ed = cb.term.edges[e];
+            if (rpoIdx[ed.block] <= convert<i32>(k) || length(ed.args) > 4) {
+                oc->inlineState[target] = failState;
+                return nullptr;
+            }
+        }
+    }
+    Vec<InlineBlock> iblocks;
+    i32 nextCode = nparams;
+    for (Int k = 0; k < length(rpo); ++k) {
+        Block* cb = &cf->blocks[rpo[k]];
+        InlineBlock ib{};
+        ib.pos = cb->pos;
+        if (k > 0) {
+            ib.nparams = convert<u8>(length(cb->params));
+            for (Int j = 0; j < length(cb->params); ++j) {
+                const i32 p = cb->params[j];
+                ib.paramTypes[usize(j)] = cf->values[p].typ;
+                mapped[p] = nextCode++;
+            }
+        }
+        ib.instFrom = convert<u16>(insts.size());
+        if (!emitBlockInsts(cb, nextCode)) {
+            oc->inlineState[target] = failState;
+            return nullptr;
+        }
+        ib.instTo = convert<u16>(insts.size());
+        ib.termKind = cb->term.kind;
+        if (cb->term.kind == TermIf) {
+            ib.termVal = mapArg(cb->term.value);
+        } else if (cb->term.kind == TermReturn && hasRet) {
+            ib.termVal = mapArg(cb->term.values[0]);
+        }
+        ib.nedges = convert<u8>(length(cb->term.edges));
+        for (Int e = 0; e < length(cb->term.edges); ++e) {
+            const Edge& ed = cb->term.edges[e];
+            InlineEdge ie{};
+            ie.target = rpoIdx[ed.block];
+            ie.nargs = convert<u8>(length(ed.args));
+            for (Int j = 0; j < length(ed.args); ++j) {
+                ie.args[usize(j)] = mapArg(ed.args[j]);
+            }
+            ib.edges[usize(e)] = ie;
+        }
+        iblocks.pushBack(ib);
+    }
+    PoolScope persistent(*oc->pool);
+    InlineFunc* inf = oc->pool->make<InlineFunc>(InlineFunc{
+        nparams, retTyp, hasRet, -1, appendSlice(Slice<InlineConst>{}, consts.view()), appendSlice(Slice<InlineInst>{}, insts.view()),
+        appendSlice(Slice<InlineBlock>{}, iblocks.view())});
+    oc->inlineFuncs[target] = inf;
+    oc->inlineState[target] = 2;
+    return inf;
+}
+
+static bool objCodeInlineCandidate(ObjCode* oc, Int target);
+
+static InlineFunc* objCodeInlineFunc(ObjCode* oc, Int target, Int inlineDepth) {
+    if (target < oc->m->importedFuncs || target >= length(oc->m->funcs)) {
+        return nullptr;
+    }
+    if (oc->inlineState[target] == 2) {
+        return oc->inlineFuncs[target];
+    }
+    if (oc->inlineState[target] == 1) {
+        return nullptr;
+    }
+    Func* fn = &oc->m->funcs[target];
+    FuncType* ft = &oc->m->types[fn->typ];
+    if (fn->returnsTwice || oc->forwards[target] >= 0 || length(fn->body) > 384 || length(ft->results) > 1 ||
+        length(kernelName(oc->m, target)) != 0 || !objCodeInlineCandidate(oc, target)) {
+        oc->inlineState[target] = 2;
+        return nullptr;
+    }
+    oc->inlineState[target] = 1;
+    const u8 doneState = inlineDepth == 6 ? u8(0) : u8(2);
+    ObjPool tempPool;
+    PoolScope tempScope(tempPool);
+    Function* cf = buildFunction(oc->m, target, oc);
+    if (oc->stackPointer >= 0) {
+        functionStackAllocs(cf, oc->stackPointer);
+    }
+    optimize(oc, cf, inlineDepth + 1);
+    return objCodeRecordInline(oc, target, cf, doneState);
+}
+
+// inlineCalls devirtualizes constant-index indirect calls against the
+// module's immutable table and inlines small single-block leaf functions.
+static bool optimizerInlineCalls(Optimizer* o, ObjCode* oc, Int inlineDepth) {
+    Function* f = o->f;
+    if (!oc || oc->forwards[f->index] >= 0) {
+        return false;
+    }
+    const bool canInline = inlineDepth <= 6 && f->module->memoryTail != 0 && !f->module->asan && !f->module->tailProfile && length(oc->inlineState) > 0;
+    const bool hasTable = length(oc->constTable) > 0;
+    if (!canInline && !hasTable) {
+        return false;
+    }
+    bool changed = false;
+    Int budget = inlineDepth == 0 ? 320 : 28;
+    Vec<i32> out;
+    Vec<i32> tail;
+    i32 emitted[32];
+    i32 callArgs[32];
+    i32 matConsts[32];
+    const Int origBlocks = length(f->blocks);
+    for (Int b = 0; b < origBlocks; ++b) {
+        if (f->blocks[b].dead) {
+            continue;
+        }
+        i32 curB = convert<i32>(b);
+        auto instrs = f->blocks[curB].instrs.view();
+        Int ni = length(instrs);
+        bool expanded = false;
+        for (Int i = 0; i < ni; ++i) {
+            const i32 v = instrs[i];
+            Value* val = &f->values[v];
+            if (val->op == OpCallIndirect && hasTable) {
+                Span<i32> cargs = functionArgs(f, v);
+                const i32 elem = optimizerResolve(o, cargs[length(cargs) - 1]);
+                if (f->values[elem].op == OpConst) {
+                    const u64 slot = convert<u64>(convert<u32>(f->values[elem].aux));
+                    if (slot < u64(length(oc->constTable)) && oc->constTable[Int(slot)] >= 0) {
+                        const i32 target = oc->constTable[Int(slot)];
+                        if (!f->module->funcs[target].returnsTwice &&
+                            typeID(&f->module->types[f->module->funcs[target].typ]) == typeID(&f->module->types[val->aux])) {
+                            val->op = OpCall;
+                            val->aux = target;
+                            val->aux2 = 0;
+                            optimizerSetArgs(o, v, subslice(cargs, 0, length(cargs) - 1));
+                            changed = true;
+                        }
+                    }
+                }
+            }
+            if (!canInline || val->op != OpCall || (i == ni - 1 && f->blocks[curB].term.kind == TermInvoke) || budget <= 0 || length(f->values) >= 4096) {
+                if (expanded) {
+                    out.pushBack(v);
+                }
+                continue;
+            }
+            const Int target = convert<Int>(val->aux);
+            if (target == f->index) {
+                if (expanded) {
+                    out.pushBack(v);
+                }
+                continue;
+            }
+            InlineFunc* inf = objCodeInlineFunc(oc, target, inlineDepth);
+            if (!inf || inf->nparams > 32 || length(inf->consts) > 32 || length(inf->insts) > budget ||
+                (length(inf->blocks) > 0 && (inlineDepth > 2 || length(f->blocks) >= 512))) {
+                if (expanded) {
+                    out.pushBack(v);
+                }
+                continue;
+            }
+            const Span<i32> args = functionArgs(f, v);
+            for (i32 p = 0; p < inf->nparams; ++p) {
+                callArgs[p] = optimizerResolve(o, args[p]);
+            }
+            for (Int c = 0; c < length(inf->consts); ++c) {
+                matConsts[c] = optimizerConstant(o, inf->consts[c].typ, inf->consts[c].aux);
+            }
+            auto decode = [&](i32 code) -> i32 {
+                if (code <= -2) {
+                    return matConsts[-2 - code];
+                }
+                return code < inf->nparams ? callArgs[code] : emitted[code - inf->nparams];
+            };
+            const u32 callPos = f->positions[v];
+            if (length(inf->blocks) == 0) {
+                if (!expanded) {
+                    out.resize(0);
+                    out.reserve(usize(ni) + 16);
+                    for (Int k = 0; k < i; ++k) {
+                        out.pushBack(instrs[k]);
+                    }
+                    expanded = true;
+                }
+                for (Int k = 0; k < length(inf->insts); ++k) {
+                    const InlineInst& ii = inf->insts[k];
+                    i32 iargs[3];
+                    for (u8 a = 0; a < ii.nargs; ++a) {
+                        iargs[a] = decode(ii.args[a]);
+                    }
+                    const i32 nv = functionNewValue(f, ii.op, ii.typ, curB, ii.aux, Span<const i32>(iargs, ii.nargs));
+                    f->values[nv].aux2 = ii.aux2;
+                    f->positions[nv] = ii.pos ? ii.pos : callPos;
+                    if (ii.op == OpLoad || ii.op == OpStore) {
+                        f->memOps++;
+                    }
+                    emitted[k] = nv;
+                    out.pushBack(nv);
+                }
+                if (inf->retVal != -1) {
+                    optimizerReplace(o, v, decode(inf->retVal));
+                }
+                budget -= length(inf->insts);
+                changed = true;
+                continue;
+            }
+            tail.resize(0);
+            for (Int k = i + 1; k < ni; ++k) {
+                tail.pushBack(instrs[k]);
+            }
+            const Term origTerm = f->blocks[curB].term;
+            const u32 origPos = f->blocks[curB].pos;
+            if (expanded) {
+                f->blocks[curB].instrs.assign(out.view());
+                expanded = false;
+            } else {
+                f->blocks[curB].instrs.resize(usize(i));
+            }
+            const i32 contB = functionNewBlock(f);
+            f->blocks[contB].pos = origPos;
+            f->blocks[contB].term = origTerm;
+            f->blocks[contB].instrs.assign(tail.view());
+            for (Int k = 0; k < length(tail); ++k) {
+                f->values[tail[k]].block = contB;
+            }
+            if (inf->hasRet) {
+                const i32 retParam = functionNewValue(f, OpParam, inf->retTyp, contB, 0, Span<const i32>({}));
+                f->blocks[contB].params = appendValues(f->blocks[contB].params, retParam);
+                optimizerReplace(o, v, retParam);
+            }
+            i32 mb[4];
+            mb[0] = curB;
+            for (Int k = 1; k < length(inf->blocks); ++k) {
+                mb[k] = functionNewBlock(f);
+                f->blocks[mb[k]].pos = inf->blocks[k].pos ? inf->blocks[k].pos : callPos;
+            }
+            Int valOff = 0;
+            for (Int k = 0; k < length(inf->blocks); ++k) {
+                const InlineBlock& ib = inf->blocks[k];
+                const i32 dstB = mb[k];
+                if (k > 0) {
+                    for (u8 j = 0; j < ib.nparams; ++j) {
+                        const i32 p = functionNewValue(f, OpParam, ib.paramTypes[usize(j)], dstB, convert<i64>(j), Span<const i32>({}));
+                        f->blocks[dstB].params = appendValues(f->blocks[dstB].params, p);
+                        emitted[valOff++] = p;
+                    }
+                }
+                for (u16 idx = ib.instFrom; idx < ib.instTo; ++idx) {
+                    const InlineInst& ii = inf->insts[idx];
+                    i32 iargs[3];
+                    for (u8 a = 0; a < ii.nargs; ++a) {
+                        iargs[a] = decode(ii.args[a]);
+                    }
+                    const i32 nv = functionNewValue(f, ii.op, ii.typ, dstB, ii.aux, Span<const i32>(iargs, ii.nargs));
+                    f->values[nv].aux2 = ii.aux2;
+                    f->positions[nv] = ii.pos ? ii.pos : callPos;
+                    if (ii.op == OpLoad || ii.op == OpStore) {
+                        f->memOps++;
+                    }
+                    emitted[valOff++] = nv;
+                    f->blocks[dstB].instrs.pushBack(nv);
+                }
+                if (ib.termKind == TermReturn) {
+                    Slice<i32> rargs = inf->hasRet ? sliceOf<i32>({decode(ib.termVal)}) : Slice<i32>{};
+                    f->blocks[dstB].term = Term{TermJump, {}, sliceOf<Edge>({Edge{contB, rargs}}), {}, {}};
+                } else {
+                    Slice<Edge> edges = makeSlice<Edge>(ib.nedges);
+                    for (u8 e = 0; e < ib.nedges; ++e) {
+                        const InlineEdge& ie = ib.edges[usize(e)];
+                        Slice<i32> eargs = makeSlice<i32>(ie.nargs);
+                        for (u8 j = 0; j < ie.nargs; ++j) {
+                            eargs[j] = decode(ie.args[usize(j)]);
+                        }
+                        edges[e] = Edge{mb[ie.target], eargs};
+                    }
+                    f->blocks[dstB].term = Term{ib.termKind, ib.termKind == TermIf ? decode(ib.termVal) : i32(0), edges, {}, {}};
+                }
+            }
+            budget -= length(inf->insts);
+            changed = true;
+            curB = contB;
+            instrs = f->blocks[curB].instrs.view();
+            ni = length(instrs);
+            i = -1;
+        }
+        if (expanded) {
+            f->blocks[curB].instrs.assign(out.view());
+        }
+    }
+    if (changed) {
+        optimizerApply(o);
+        o->counted = false;
+    }
+    return changed;
+}
+
+// inlineMemory expands small constant-length memory copies and fills
+// (including memcpy/memmove/memset/bcopy/bzero intrinsics) into SSA
+// loads and stores so localMemory can forward across them and drop
+// overwritten stores.
+static bool optimizerInlineMemory(Optimizer* o, ObjCode* oc) {
+    Function* f = o->f;
+    if (!f->hasInlineMem || length(f->module->mems) == 0) {
+        return false;
+    }
+    const bool compiles = oc && oc->forwards[f->index] < 0;
+    bool changed = false;
+    Vec<i32> out;
+    Array<MemChunk, 5> chunks;
+    Array<i32, 5> loaded;
+    for (Int b = 0, nb = length(f->blocks); b < nb; ++b) {
+        Block* blk = &f->blocks[b];
+        if (blk->dead) {
+            continue;
+        }
+        auto instrs = blk->instrs.view();
+        const Int ni = length(instrs);
+        bool expanded = false;
+        for (Int i = 0; i < ni; ++i) {
+            const i32 v = instrs[i];
+            const Value& val = f->values[v];
+            if (val.op < OpMemCopy || val.op > OpCall || (val.op != OpCall && val.op != OpMemCopy && val.op != OpMemFill)) {
+                if (expanded) {
+                    out.pushBack(v);
+                }
+                continue;
+            }
+            bool isCopy = false;
+            bool isFill = false;
+            bool returnsDst = false;
+            i32 dst = -1;
+            i32 src = -1;
+            i32 fillVal = -1;
+            i32 lenArg = -1;
+            if (val.op == OpMemCopy) {
+                Span<i32> args = functionArgs(f, v);
+                isCopy = true;
+                dst = optimizerResolve(o, args[0]);
+                src = optimizerResolve(o, args[1]);
+                lenArg = optimizerResolve(o, args[2]);
+            } else if (val.op == OpMemFill) {
+                Span<i32> args = functionArgs(f, v);
+                isFill = true;
+                dst = optimizerResolve(o, args[0]);
+                fillVal = optimizerResolve(o, args[1]);
+                lenArg = optimizerResolve(o, args[2]);
+            } else if (compiles && !(i == ni - 1 && blk->term.kind == TermInvoke)) {
+                Int index = convert<i64>(val.aux);
+                if (oc->forwards[index] >= 0) {
+                    index = oc->forwards[index];
+                }
+                const Int intr = oc->importIntrinsics[index];
+                if (intr == intrinsicMemcpy || intr == intrinsicMemmove) {
+                    Span<i32> args = functionArgs(f, v);
+                    isCopy = true;
+                    returnsDst = true;
+                    dst = optimizerResolve(o, args[0]);
+                    src = optimizerResolve(o, args[1]);
+                    lenArg = optimizerResolve(o, args[2]);
+                } else if (intr == intrinsicBcopy) {
+                    Span<i32> args = functionArgs(f, v);
+                    isCopy = true;
+                    src = optimizerResolve(o, args[0]);
+                    dst = optimizerResolve(o, args[1]);
+                    lenArg = optimizerResolve(o, args[2]);
+                } else if (intr == intrinsicMemset) {
+                    Span<i32> args = functionArgs(f, v);
+                    isFill = true;
+                    returnsDst = true;
+                    dst = optimizerResolve(o, args[0]);
+                    fillVal = optimizerResolve(o, args[1]);
+                    lenArg = optimizerResolve(o, args[2]);
+                } else if (intr == intrinsicBzero) {
+                    Span<i32> args = functionArgs(f, v);
+                    isFill = true;
+                    dst = optimizerResolve(o, args[0]);
+                    fillVal = -1;
+                    lenArg = optimizerResolve(o, args[1]);
+                }
+            }
+            bool canExpand = false;
+            i64 n = 0;
+            u64 byte = 0;
+            if ((isCopy || isFill) && f->values[lenArg].op == OpConst) {
+                n = convert<i64>(convert<u32>(f->values[lenArg].aux));
+                if (n >= 1 && n <= inlineCopyMax) {
+                    if (isCopy) {
+                        canExpand = true;
+                    } else if (fillVal < 0 || f->values[fillVal].op == OpConst) {
+                        byte = fillVal < 0 ? u64(0) : (convert<u64>(f->values[fillVal].aux) & u64(255ULL));
+                        // Non-zero fills wider than 8 bytes reuse one
+                        // materialized register in lowererInlineFill.
+                        canExpand = byte == 0 || n <= 8;
+                    }
+                }
+            }
+            if (!canExpand) {
+                if (expanded) {
+                    out.pushBack(v);
+                }
+                continue;
+            }
+            if (!expanded) {
+                out.resize(0);
+                out.reserve(usize(ni) + 8);
+                for (Int k = 0; k < i; ++k) {
+                    out.pushBack(instrs[k]);
+                }
+                expanded = true;
+            }
+            const u32 pos = f->positions[v];
+            const Int count = memChunks(n, &chunks);
+            if (isCopy) {
+                for (Int k = count - 1; k >= 0; --k) {
+                    const u8 w = chunks[k].width;
+                    const ValType lt = w == 8 ? I64 : I32;
+                    const i32 ld = functionNewValue(f, OpLoad, lt, convert<i32>(b), chunks[k].at, Span<const i32>({src}));
+                    f->values[ld].aux2 = convert<i64>(MemKind(w));
+                    f->positions[ld] = pos;
+                    loaded[k] = ld;
+                    out.pushBack(ld);
+                }
+                for (Int k = count - 1; k >= 0; --k) {
+                    const u8 w = chunks[k].width;
+                    const i32 st = functionNewValue(f, OpStore, TNone, convert<i32>(b), chunks[k].at, Span<const i32>({dst, loaded[k]}));
+                    f->values[st].aux2 = convert<i64>(MemKind(w));
+                    f->positions[st] = pos;
+                    out.pushBack(st);
+                }
+            } else {
+                const u64 pat = byte * 0x0101010101010101ULL;
+                for (Int k = count - 1; k >= 0; --k) {
+                    const u8 w = chunks[k].width;
+                    const i32 cv = w == 8 ? optimizerConstant(o, I64, convert<i64>(pat))
+                                          : optimizerConstant(o, I32, convert<i64>(convert<i32>(convert<u32>(pat))));
+                    const i32 st = functionNewValue(f, OpStore, TNone, convert<i32>(b), chunks[k].at, Span<const i32>({dst, cv}));
+                    f->values[st].aux2 = convert<i64>(MemKind(w));
+                    f->positions[st] = pos;
+                    out.pushBack(st);
+                }
+            }
+            if (returnsDst) {
+                optimizerReplace(o, v, dst);
+            }
+            f->memOps += 2;
+            changed = true;
+        }
+        if (expanded) {
+            blk->instrs.assign(out.view());
+        }
+    }
+    if (changed) {
+        optimizerApply(o);
+        o->counted = false;
+    }
+    return changed;
+}
+
+// commonExpressions folds repeated pure expressions across the dominator
+// tree, and in the same block walk forwards same-block (and single-pred
+// inherited) stores and loads (including 8->4 sub-loads and 4+4->8
+// combinations), drops overwritten or dead private stack stores, and
+// eliminates non-escaping stack frames left with no reads.
+static bool optimizerCommonExpressions(Optimizer* o) {
     Function* f = o->f;
     optimizerApply(o);
     CfgInfo* ci = f->cfg ? f->cfg : functionAnalyze(f);
@@ -21797,11 +22862,284 @@ static void optimizerCommonExpressions(Optimizer* o) {
         i32 value;
         i32 next;
     };
+    struct MemEntry {
+        i32 addr;
+        i64 off;
+        u8 width;
+        bool fromStore;
+        bool isSigned;
+        bool proven;
+        ValType valTyp;
+        i32 val;
+        i32 storeInst;
+    };
+    struct CheckedUndo {
+        i32 addr;
+        i64 prev;
+    };
+    struct StackInfo {
+        i32 val;
+        i32 block;
+        i32 top;
+        i64 size;
+        i64 align;
+        bool escaped;
+    };
+    constexpr Int cap = 16;
+    constexpr Int checkUndoCap = 128;
+    constexpr Int memStackCap = 128;
+    constexpr Int maxStacks = 8;
+    MemEntry memEntries[cap];
+    MemEntry memStack[memStackCap];
+    CheckedUndo checkUndo[checkUndoCap];
+    Int nCheckUndo = 0;
+    Int memStackLen = 0;
+
+    const bool trackMem = f->memOps >= 2 || (f->hasStackAlloc && f->memOps >= 1);
+    const bool asan = f->module->asan;
+    const bool padded = f->module->memoryTail != 0 && !asan;
+    const i64 minMem = length(f->module->mems) > 0 ? i64(f->module->mems[0].limits.min * u64(65536)) : 0;
+    const Int nb = length(f->blocks);
+    const i32 nOrigVals = convert<i32>(length(f->values));
+
+    Slice<i64> checkedEnd = {};
+    i32 checkedLen = 0;
+    if (trackMem && !asan) {
+        checkedLen = nOrigVals;
+        checkedEnd = makeSlice<i64>(checkedLen);
+    }
+
+    // Identify fixed-size OpStackAlloc frames and track where their address
+    // escapes or may still be read in a single RPO pass. A frame that has
+    // not escaped at a point cannot alias any other base pointer.
+    StackInfo stacks[maxStacks];
+    Int nStacks = 0;
+    bool hasStackStore = false;
+    Slice<i8> stackOfVal = {};
+    Slice<i32> stackOffVal = {};
+    Slice<i32> firstEscape[maxStacks] = {};
+    Slice<bool> escapedInPred[maxStacks] = {};
+    Slice<bool> liveBlock[maxStacks] = {};
+    Slice<bool> liveOut[maxStacks] = {};
+    if (f->hasStackAlloc && !asan) {
+        bool hasReturnsTwice = false;
+        auto markEscape = [&](i8 idx, i32 b, Int pos) {
+            stacks[idx].escaped = true;
+            if (convert<i32>(pos) < firstEscape[idx][b]) {
+                firstEscape[idx][b] = convert<i32>(pos);
+            }
+            liveBlock[idx][b] = true;
+        };
+        for (Int oi = 0; oi < length(ci->order); ++oi) {
+            const i32 b = ci->order[oi];
+            Block* blk = &f->blocks[b];
+            auto instrs = blk->instrs.view();
+            const Int ni = length(instrs);
+            for (Int i = 0; i < ni; ++i) {
+                const i32 v = instrs[i];
+                const Value& val = f->values[v];
+                if (val.op == OpCall && f->module->funcs[val.aux].returnsTwice) {
+                    hasReturnsTwice = true;
+                    break;
+                }
+                if (val.op == OpStackAlloc && nStacks < maxStacks) {
+                    const Span<i32> args = functionArgs(f, v);
+                    const Value& szv = f->values[args[1]];
+                    if (szv.op == OpConst) {
+                        const i64 sz = convert<i64>(convert<u32>(szv.aux));
+                        if (sz > 0 && sz <= 2147483647) {
+                            if (nStacks == 0) {
+                                stackOfVal = makeSlice<i8>(nOrigVals);
+                                for (i32 u = 0; u < nOrigVals; ++u) {
+                                    stackOfVal[u] = -1;
+                                }
+                                stackOffVal = makeSlice<i32>(nOrigVals);
+                            }
+                            const i8 idx = i8(nStacks++);
+                            stacks[idx] = StackInfo{v, b, args[0], sz, val.aux, false};
+                            stackOfVal[v] = idx;
+                            stackOffVal[v] = 0;
+                            firstEscape[idx] = makeSlice<i32>(nb);
+                            for (Int k = 0; k < nb; ++k) {
+                                firstEscape[idx][k] = 1 << 30;
+                            }
+                            liveBlock[idx] = makeSlice<bool>(nb);
+                        }
+                    }
+                    continue;
+                }
+                if (nStacks == 0) {
+                    continue;
+                }
+                if (val.op == OpCall || val.op == OpCallIndirect || val.op == OpThrow) {
+                    for (Int idx = 0; idx < nStacks; ++idx) {
+                        liveBlock[idx][b] = true;
+                    }
+                }
+                if (val.op == OpAdd) {
+                    const Span<i32> args = functionArgs(f, v);
+                    const bool swap = f->values[args[0]].op == OpConst && f->values[args[1]].op != OpConst;
+                    const i32 b0 = swap ? args[1] : args[0];
+                    const i32 k0 = swap ? args[0] : args[1];
+                    if (f->values[k0].op == OpConst && stackOfVal[b0] >= 0) {
+                        const i8 idx = stackOfVal[b0];
+                        const i64 off = convert<i64>(stackOffVal[b0]) + convert<i64>(convert<i32>(convert<u32>(f->values[k0].aux)));
+                        if (off >= 0 && off <= stacks[idx].size) {
+                            stackOfVal[v] = idx;
+                            stackOffVal[v] = convert<i32>(off);
+                            continue;
+                        }
+                    }
+                }
+                const Span<i32> args = functionArgs(f, v);
+                for (Int a = 0; a < length(args); ++a) {
+                    const i32 u = args[a];
+                    const i8 idx = stackOfVal[u];
+                    if (idx < 0) {
+                        continue;
+                    }
+                    if (val.op == OpLoad && a == 0) {
+                        liveBlock[idx][b] = true;
+                    } else if (val.op == OpStore && a == 0) {
+                        hasStackStore = true;
+                    } else if (val.op == OpGlobalSet && val.aux == f->stackPointer && a == 0) {
+                        // Stack pointer update.
+                    } else {
+                        markEscape(idx, b, i);
+                    }
+                }
+            }
+            if (hasReturnsTwice) {
+                break;
+            }
+            if (nStacks == 0) {
+                continue;
+            }
+            const Term& t = blk->term;
+            auto escapeTerm = [&](i32 u) {
+                if (u >= 0 && stackOfVal[u] >= 0) {
+                    markEscape(stackOfVal[u], b, ni);
+                }
+            };
+            if (t.kind == TermIf || t.kind == TermSwitch) {
+                escapeTerm(t.value);
+            }
+            for (Int k = 0; k < length(t.values); ++k) {
+                escapeTerm(t.values[k]);
+            }
+            for (Int k = 0; k < length(t.edges); ++k) {
+                for (Int j = 0; j < length(t.edges[k].args); ++j) {
+                    escapeTerm(t.edges[k].args[j]);
+                }
+            }
+        }
+        if (hasReturnsTwice) {
+            nStacks = 0;
+        }
+        if (nStacks > 0 && hasStackStore) {
+            Slice<i32> work = makeSlice<i32>(nb);
+            for (Int idx = 0; idx < nStacks; ++idx) {
+                if (stacks[idx].escaped) {
+                    escapedInPred[idx] = makeSlice<bool>(nb);
+                    Int nw = 0;
+                    for (Int oi = 0; oi < length(ci->order); ++oi) {
+                        const i32 b = ci->order[oi];
+                        if (firstEscape[idx][b] < (1 << 30)) {
+                            work[nw++] = b;
+                        }
+                    }
+                    for (Int wi = 0; wi < nw; ++wi) {
+                        const auto edges = f->blocks[work[wi]].term.edges;
+                        for (Int k = 0; k < length(edges); ++k) {
+                            const i32 succ = edges[k].block;
+                            if (!escapedInPred[idx][succ]) {
+                                escapedInPred[idx][succ] = true;
+                                if (firstEscape[idx][succ] == (1 << 30)) {
+                                    work[nw++] = succ;
+                                }
+                            }
+                        }
+                    }
+                }
+                liveOut[idx] = makeSlice<bool>(nb);
+                Int nw = 0;
+                for (Int oi = 0; oi < length(ci->order); ++oi) {
+                    const i32 b = ci->order[oi];
+                    if (liveBlock[idx][b]) {
+                        work[nw++] = b;
+                    }
+                }
+                for (Int wi = 0; wi < nw; ++wi) {
+                    const auto preds = f->blocks[work[wi]].preds;
+                    for (Int k = 0; k < length(preds); ++k) {
+                        const i32 p = preds[k];
+                        if (!f->blocks[p].dead && !liveOut[idx][p]) {
+                            liveOut[idx][p] = true;
+                            if (!liveBlock[idx][p]) {
+                                work[nw++] = p;
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    auto stackOf = [&](i32 addr) -> i8 {
+        return (nStacks > 0 && addr >= 0 && addr < nOrigVals) ? stackOfVal[addr] : i8(-1);
+    };
+    auto notEscaped = [&](i8 idx, i32 b, Int i) -> bool {
+        return hasStackStore && idx >= 0 && (!stacks[idx].escaped || (!escapedInPred[idx][b] && convert<i32>(i) < firstEscape[idx][b]));
+    };
+
+    bool memChanged = false;
+    bool simplified = false;
 
     Vec<i32> heads;
     Vec<Entry> entries;
     Vec<CseVisit> stack;
-    stack.pushBack({ci->order[0], false, 0});
+    Vec<Array<i32, 2>> inserts;
+    Vec<i32> rebuilt;
+
+    auto insertCse = [&](u64 hash, const CseKey& key, i32 v) {
+        if (entries.size() == heads.size()) {
+            heads.resize(heads.size() ? heads.size() * 2 : 16);
+            heads.fill(-1);
+            for (usize j = 0; j < entries.size(); ++j) {
+                auto& entry = entries[j];
+                const usize bucket = usize(entry.hash) & (heads.size() - 1);
+                entry.next = heads[bucket];
+                heads[bucket] = i32(j);
+            }
+        }
+        const usize bucket = usize(hash) & (heads.size() - 1);
+        const i32 at = i32(entries.size());
+        entries.pushBack({hash, key, v, heads[bucket]});
+        heads[bucket] = at;
+    };
+    auto findOrEmitPure = [&](i32 block, Int at, Op op, ValType typ, Span<const i32> args) -> i32 {
+        CseKey key{op, typ, convert<u8>(length(args)), 0, 0, {}};
+        for (Int j = 0; j < length(args); ++j) {
+            key.args[j] = args[j];
+        }
+        const u64 hash = hashValue(key);
+        if (heads.size()) {
+            i32 p = heads[usize(hash) & (heads.size() - 1)];
+            while (p >= 0) {
+                const auto& entry = entries[usize(p)];
+                if (entry.hash == hash && entry.key == key) {
+                    return entry.value;
+                }
+                p = entry.next;
+            }
+        }
+        const i32 nv = functionNewValue(f, op, typ, block, 0, args);
+        inserts.pushBack(Array<i32, 2>{{convert<i32>(at), nv}});
+        insertCse(hash, key, nv);
+        return nv;
+    };
+
+    stack.pushBack({ci->order[0], false, 0, 0, 0, 0});
     while (stack.size()) {
         const CseVisit visit = stack.popBack();
         if (visit.leave) {
@@ -21812,23 +23150,375 @@ static void optimizerCommonExpressions(Optimizer* o) {
                 heads[usize(entry.hash) & (heads.size() - 1)] = entry.next;
                 entries.resize(entries.size() - 1);
             }
+            while (nCheckUndo > visit.checkBase) {
+                const CheckedUndo u = checkUndo[--nCheckUndo];
+                checkedEnd[u.addr] = u.prev;
+            }
+            memStackLen = visit.memFrom;
             continue;
         }
         const usize base = entries.size();
-        auto instructions = f->blocks[visit.block].instrs.view();
-        for (Int i = 0; i < length(instructions); ++i) {
+        const Int checkBase = nCheckUndo;
+        const Int memBase = memStackLen;
+        Block* blk = &f->blocks[visit.block];
+        auto instructions = blk->instrs.view();
+        const Int ni = length(instructions);
+        Int nm = visit.memCount;
+        for (Int k = 0; k < nm; ++k) {
+            memEntries[k] = memStack[visit.memFrom + k];
+        }
+        const bool blockMem = trackMem && (ni >= 2 || nm > 0 || nStacks > 0);
+        bool compact = false;
+        inserts.resize(0);
+
+        auto freezeStores = [&]() {
+            for (Int k = 0; k < nm; ++k) {
+                memEntries[k].storeInst = -1;
+            }
+        };
+        auto freezeUnproven = [&]() {
+            for (Int k = 0; k < nm; ++k) {
+                if (!memEntries[k].proven) {
+                    memEntries[k].storeInst = -1;
+                }
+            }
+        };
+        auto isChecked = [&](i32 addr, i64 end) -> bool {
+            if (asan) {
+                return false;
+            }
+            if (addr < 0) {
+                return end >= 0 && end <= minMem;
+            }
+            return addr < checkedLen && checkedEnd[addr] > 0 && checkedEnd[addr] >= end;
+        };
+        auto recordChecked = [&](i32 addr, i64 end) {
+            if (asan || addr < 0 || addr >= checkedLen) {
+                return;
+            }
+            if (padded && end <= boundSlack) {
+                const Value& av = f->values[addr];
+                if ((av.op == OpParam && av.block == 0) || av.op == OpStackAlloc || av.op == OpCall || av.op == OpCallIndirect ||
+                    (av.op == OpLoad && memKindWidth(convert<MemKind>(av.aux2)) >= 4)) {
+                    end = boundSlack;
+                } else if (end <= 0) {
+                    end = 1;
+                }
+            }
+            if (end > checkedEnd[addr] && nCheckUndo < checkUndoCap) {
+                checkUndo[nCheckUndo++] = CheckedUndo{addr, checkedEnd[addr]};
+                checkedEnd[addr] = end;
+            }
+        };
+        auto pushMem = [&](MemEntry e) {
+            if (nm == cap) {
+                for (Int k = 1; k < nm; ++k) {
+                    memEntries[k - 1] = memEntries[k];
+                }
+                nm--;
+            }
+            memEntries[nm++] = e;
+        };
+        auto normalize = [&](i32 rawAddr, i64 off, u8 w) -> Tuple2<i32, i64> {
+            const i32 a = optimizerResolve(o, rawAddr);
+            const Value& av = f->values[a];
+            if (av.op != OpConst && av.op != OpAdd) {
+                return {a, off};
+            }
+            if (av.op == OpConst) {
+                return {-1, convert<i64>(convert<u64>(convert<u32>(av.aux)) + convert<u64>(off))};
+            }
+            Span<i32> args = functionArgs(f, a);
+            const i32 a0 = optimizerResolve(o, args[0]);
+            const i32 a1 = optimizerResolve(o, args[1]);
+            const bool swap = f->values[a0].op == OpConst && f->values[a1].op != OpConst;
+            const i32 b0 = swap ? a1 : a0;
+            const i32 k0 = swap ? a0 : a1;
+            if (f->values[k0].op == OpConst && f->values[b0].op != OpConst) {
+                if (padded && off + w <= boundSlack) {
+                    const i64 sc = convert<i64>(convert<i32>(convert<u32>(f->values[k0].aux)));
+                    if (sc >= -boundSlack && sc + off + w <= boundSlack) {
+                        return {b0, off + sc};
+                    }
+                } else {
+                    const i64 c = convert<i64>(convert<u32>(f->values[k0].aux));
+                    if (c <= 2147483647 && isChecked(b0, off + c + w)) {
+                        return {b0, off + c};
+                    }
+                }
+            }
+            return {a, off};
+        };
+
+        for (Int i = 0; i < ni; ++i) {
             const i32 v = instructions[i];
-            const Value& val = f->values[v];
-            if (readsState(val.op) || val.nargs > 3 || (val.typ != I32 && val.typ != I64 && val.typ != F32 && val.typ != F64)) {
+            Value* val = &f->values[v];
+            if (readsState(val->op)) {
+                if (!blockMem) {
+                    continue;
+                }
+                if (val->op == OpLoad) {
+                    const MemKind kind = convert<MemKind>(val->aux2);
+                    const u8 w = convert<u8>(memKindWidth(kind));
+                    const bool isSigned = memKindSigned(kind);
+                    const auto loc = normalize(functionArgs(f, v)[0], val->aux, w);
+                    const i32 addr = loc.v0;
+                    const i64 off = loc.v1;
+                    const ValType lt = val->typ;
+
+                    bool forwarded = false;
+                    bool mutated = false;
+                    for (Int k = nm - 1; k >= 0; --k) {
+                        const MemEntry& e = memEntries[k];
+                        if (e.addr != addr || e.off > off || off + w > e.off + e.width) {
+                            continue;
+                        }
+                        const i32 ev = optimizerResolve(o, e.val);
+                        const bool exact = e.off == off && e.width == w;
+                        if (exact && e.valTyp == lt && (w == typeSize(lt) || (!e.fromStore && e.isSigned == isSigned))) {
+                            optimizerReplace(o, v, ev);
+                            instructions[i] = -1;
+                            compact = true;
+                            memChanged = true;
+                            simplified = true;
+                            forwarded = true;
+                            break;
+                        }
+                        if (exact && e.valTyp != lt) {
+                            if (typeSize(e.valTyp) == w && typeSize(lt) == w && isFloat(e.valTyp) != isFloat(lt)) {
+                                val->op = OpReinterpret;
+                                val->aux = 0;
+                                val->aux2 = 0;
+                                optimizerSetArgs(o, v, Span<const i32>({ev}));
+                                memChanged = true;
+                                simplified = true;
+                                mutated = true;
+                                break;
+                            }
+                            if (!isFloat(e.valTyp) && !isFloat(lt) && (w == 4 || !isSigned)) {
+                                i32 cur = ev;
+                                i32 arg1 = -1;
+                                if (e.valTyp == I64) {
+                                    if (w < 4) {
+                                        cur = findOrEmitPure(visit.block, i, OpWrap, I32, Span<const i32>({cur}));
+                                        arg1 = optimizerConstant(o, I32, w == 1 ? 255 : 65535);
+                                        val->op = OpAnd;
+                                    } else {
+                                        val->op = OpWrap;
+                                    }
+                                } else {
+                                    if (w < 4) {
+                                        const i32 mc = optimizerConstant(o, I32, w == 1 ? 255 : 65535);
+                                        cur = findOrEmitPure(visit.block, i, OpAnd, I32, Span<const i32>({cur, mc}));
+                                    }
+                                    val->op = isSigned ? OpExtendS : OpExtendU;
+                                }
+                                val->aux = 0;
+                                val->aux2 = 0;
+                                const i32 newArgs[2] = {cur, arg1};
+                                optimizerSetArgs(o, v, Span<const i32>(newArgs, arg1 >= 0 ? 2 : 1));
+                                memChanged = true;
+                                simplified = true;
+                                mutated = true;
+                                break;
+                            }
+                        }
+                        if (f->values[ev].op == OpConst && !isFloat(e.valTyp) && !isFloat(lt)) {
+                            const u64 shift = convert<u64>(64 - w * 8);
+                            const u64 shifted = shiftLeft(shiftRight(convert<u64>(f->values[ev].aux), convert<u64>((off - e.off) * 8)), shift);
+                            const u64 bits = isSigned ? convert<u64>(shiftRight(convert<i64>(shifted), shift)) : shiftRight(shifted, shift);
+                            optimizerReplace(o, v, optimizerConstant(o, lt, convert<i64>(bits)));
+                            instructions[i] = -1;
+                            compact = true;
+                            memChanged = true;
+                            simplified = true;
+                            forwarded = true;
+                            break;
+                        }
+                        if (e.off == off && !isSigned && !isFloat(e.valTyp) && lt == e.valTyp && w < typeSize(lt)) {
+                            const u64 mask = w == 1 ? u64(255ULL) : w == 2 ? u64(65535ULL) : u64(4294967295ULL);
+                            const i32 mc = optimizerConstant(o, lt, convert<i64>(mask));
+                            val->op = OpAnd;
+                            val->aux = 0;
+                            val->aux2 = 0;
+                            optimizerSetArgs(o, v, Span<const i32>({ev, mc}));
+                            memChanged = true;
+                            simplified = true;
+                            mutated = true;
+                            break;
+                        }
+                        if (w == 4 && lt == I32 && e.width == 8 && e.valTyp == I64 && (off == e.off || off == e.off + 4)) {
+                            i32 src64 = ev;
+                            if (off == e.off + 4) {
+                                const i32 c32 = optimizerConstant(o, I64, 32);
+                                src64 = findOrEmitPure(visit.block, i, OpShrU, I64, Span<const i32>({ev, c32}));
+                            }
+                            val->op = OpWrap;
+                            val->aux = 0;
+                            val->aux2 = 0;
+                            optimizerSetArgs(o, v, Span<const i32>({src64}));
+                            memChanged = true;
+                            simplified = true;
+                            mutated = true;
+                            break;
+                        }
+                    }
+                    // Combine two adjacent 4-byte writes/loads into an 8-byte
+                    // I64 load to avoid x86 store-to-load forwarding stalls.
+                    if (!forwarded && !mutated && w == 8 && lt == I64 && !asan) {
+                        i32 loEv = -1;
+                        i32 hiEv = -1;
+                        for (Int k = nm - 1; k >= 0 && (loEv < 0 || hiEv < 0); --k) {
+                            const MemEntry& e = memEntries[k];
+                            if (e.addr != addr || e.width != 4 || e.valTyp != I32) {
+                                continue;
+                            }
+                            if (loEv < 0 && e.off == off) {
+                                loEv = optimizerResolve(o, e.val);
+                            } else if (hiEv < 0 && e.off == off + 4) {
+                                hiEv = optimizerResolve(o, e.val);
+                            }
+                        }
+                        if (loEv >= 0 && hiEv >= 0) {
+                            if (f->values[loEv].op == OpConst && f->values[hiEv].op == OpConst) {
+                                const u64 bits = convert<u64>(convert<u32>(f->values[loEv].aux)) |
+                                                 (convert<u64>(convert<u32>(f->values[hiEv].aux)) << 32);
+                                optimizerReplace(o, v, optimizerConstant(o, I64, convert<i64>(bits)));
+                                instructions[i] = -1;
+                                compact = true;
+                                memChanged = true;
+                                simplified = true;
+                                forwarded = true;
+                            } else {
+                                const i32 lo64 = findOrEmitPure(visit.block, i, OpExtendU, I64, Span<const i32>({loEv}));
+                                const i32 hi64 = findOrEmitPure(visit.block, i, OpExtendU, I64, Span<const i32>({hiEv}));
+                                const i32 c32 = optimizerConstant(o, I64, 32);
+                                const i32 hiShl = findOrEmitPure(visit.block, i, OpShl, I64, Span<const i32>({hi64, c32}));
+                                val->op = OpOr;
+                                val->aux = 0;
+                                val->aux2 = 0;
+                                optimizerSetArgs(o, v, Span<const i32>({lo64, hiShl}));
+                                memChanged = true;
+                                simplified = true;
+                                mutated = true;
+                            }
+                        }
+                    }
+                    if (forwarded) {
+                        continue;
+                    }
+                    if (!mutated) {
+                        const bool loadProven = isChecked(addr, off + w);
+                        const i8 loadStack = stackOf(addr);
+                        for (Int k = 0; k < nm; ++k) {
+                            if (memEntries[k].storeInst < 0) {
+                                continue;
+                            }
+                            const i8 ek = stackOf(memEntries[k].addr);
+                            if (ek != loadStack && ((ek >= 0 && notEscaped(ek, visit.block, i)) || (loadStack >= 0 && notEscaped(loadStack, visit.block, i)))) {
+                                continue;
+                            }
+                            if (!loadProven || memEntries[k].addr != addr || (memEntries[k].off < off + w && off < memEntries[k].off + memEntries[k].width)) {
+                                memEntries[k].storeInst = -1;
+                            }
+                        }
+                        recordChecked(addr, off + w);
+                        pushMem(MemEntry{addr, off, w, false, isSigned, true, lt, v, -1});
+                        continue;
+                    }
+                    // Mutated into a pure op: fall through to CSE.
+                } else if (val->op == OpStore) {
+                    const MemKind kind = convert<MemKind>(val->aux2);
+                    const u8 w = convert<u8>(memKindWidth(kind));
+                    const Span<i32> args = functionArgs(f, v);
+                    const auto loc = normalize(args[0], val->aux, w);
+                    const i32 addr = loc.v0;
+                    const i64 off = loc.v1;
+                    const i32 sv = optimizerResolve(o, args[1]);
+                    const ValType st = f->values[sv].typ;
+                    const bool proven = isChecked(addr, off + w);
+                    const i8 storeStack = stackOf(addr);
+                    bool storeProven = proven;
+
+                    bool redundant = false;
+                    for (Int k = nm - 1; k >= 0; --k) {
+                        if (memEntries[k].addr == addr && memEntries[k].off == off && memEntries[k].width == w) {
+                            if (optimizerResolve(o, memEntries[k].val) == sv && memEntries[k].valTyp == st) {
+                                redundant = true;
+                                break;
+                            }
+                            if (memEntries[k].storeInst >= 0) {
+                                instructions[memEntries[k].storeInst] = -1;
+                                storeProven = storeProven && memEntries[k].proven;
+                                compact = true;
+                                memChanged = true;
+                            }
+                        }
+                    }
+                    if (redundant) {
+                        instructions[i] = -1;
+                        compact = true;
+                        memChanged = true;
+                        continue;
+                    }
+                    if (!proven) {
+                        freezeStores();
+                    } else if (padded && addr >= 0 && off >= -boundSlack && off + w <= boundSlack) {
+                        for (Int k = 0; k < nm; ++k) {
+                            if (!memEntries[k].proven &&
+                                (memEntries[k].addr != addr || memEntries[k].off < -boundSlack || memEntries[k].off + memEntries[k].width > boundSlack)) {
+                                memEntries[k].storeInst = -1;
+                            }
+                        }
+                    } else {
+                        freezeUnproven();
+                    }
+                    Int kept = 0;
+                    for (Int k = 0; k < nm; ++k) {
+                        const i8 ek = stackOf(memEntries[k].addr);
+                        const bool disjointStack =
+                            ek != storeStack && ((ek >= 0 && notEscaped(ek, visit.block, i)) || (storeStack >= 0 && notEscaped(storeStack, visit.block, i)));
+                        if (disjointStack || (memEntries[k].addr == addr && (memEntries[k].off + memEntries[k].width <= off || off + w <= memEntries[k].off))) {
+                            memEntries[kept++] = memEntries[k];
+                        }
+                    }
+                    nm = kept;
+                    recordChecked(addr, off + w);
+                    pushMem(MemEntry{addr, off, w, true, false, storeProven, st, sv, convert<i32>(i)});
+                    continue;
+                } else {
+                    if (nm > 0 && hasEffect(val->op) && val->op != OpLanding) {
+                        if (val->op == OpCall || val->op == OpCallIndirect || val->op == OpMemCopy || val->op == OpMemFill || val->op == OpMemGrow ||
+                            val->op == OpCopyForward || val->op == OpStackAlloc) {
+                            Int keptStack = 0;
+                            if (nStacks > 0 && val->op != OpStackAlloc) {
+                                for (Int k = 0; k < nm; ++k) {
+                                    const i8 ek = stackOf(memEntries[k].addr);
+                                    if (ek >= 0 && notEscaped(ek, visit.block, i + 1) && memEntries[k].off >= 0 &&
+                                        memEntries[k].off + memEntries[k].width <= stacks[ek].size) {
+                                        memEntries[k].storeInst = -1;
+                                        memEntries[keptStack++] = memEntries[k];
+                                    }
+                                }
+                            }
+                            nm = keptStack;
+                        } else {
+                            freezeStores();
+                        }
+                    }
+                    continue;
+                }
+            }
+            if (val->nargs > 3 || (val->typ != I32 && val->typ != I64 && val->typ != F32 && val->typ != F64)) {
                 continue;
             }
-            CseKey key{val.op, val.typ, val.nargs, val.aux, val.aux2, {}};
+            CseKey key{val->op, val->typ, val->nargs, val->aux, val->aux2, {}};
             auto args = functionArgs(f, v);
             for (Int j = 0; j < length(args); ++j) {
                 key.args[j] = optimizerResolve(o, args[j]);
             }
-            if (!isFloat(val.typ)) {
-                switch (val.op) {
+            if (!isFloat(val->typ)) {
+                switch (val->op) {
                     case OpAdd:
                     case OpMul:
                     case OpAnd:
@@ -21862,27 +23552,313 @@ static void optimizerCommonExpressions(Optimizer* o) {
                 optimizerReplace(o, v, prior);
                 continue;
             }
-            if (entries.size() == heads.size()) {
-                heads.resize(heads.size() ? heads.size() * 2 : 16);
-                heads.fill(-1);
-                for (usize j = 0; j < entries.size(); ++j) {
-                    auto& entry = entries[j];
-                    const usize bucket = usize(entry.hash) & (heads.size() - 1);
-                    entry.next = heads[bucket];
-                    heads[bucket] = i32(j);
+            insertCse(hash, key, v);
+        }
+        // Drop proven stores to a private stack frame that cannot be observed
+        // on any path leaving this block.
+        if (nStacks > 0 && hasStackStore && nm > 0) {
+            for (Int k = 0; k < nm; ++k) {
+                if (memEntries[k].storeInst < 0 || !memEntries[k].proven) {
+                    continue;
+                }
+                const i8 ek = stackOf(memEntries[k].addr);
+                if (ek >= 0 && notEscaped(ek, visit.block, ni) && !liveOut[ek][visit.block]) {
+                    instructions[memEntries[k].storeInst] = -1;
+                    compact = true;
+                    memChanged = true;
                 }
             }
-            const usize bucket = usize(hash) & (heads.size() - 1);
-            const i32 at = i32(entries.size());
-            entries.pushBack({hash, key, v, heads[bucket]});
-            heads[bucket] = at;
         }
-        stack.pushBack({visit.block, true, base});
+        if (inserts.size()) {
+            rebuilt.resize(0);
+            usize ins = 0;
+            for (Int i = 0; i < ni; ++i) {
+                while (ins < inserts.size() && inserts[ins][0] == convert<i32>(i)) {
+                    rebuilt.pushBack(inserts[ins++][1]);
+                }
+                if (instructions[i] >= 0) {
+                    rebuilt.pushBack(instructions[i]);
+                }
+            }
+            blk->instrs.assign(rebuilt.view());
+        } else if (compact) {
+            usize kept = 0;
+            for (Int i = 0; i < ni; ++i) {
+                if (instructions[i] >= 0) {
+                    instructions[kept++] = instructions[i];
+                }
+            }
+            blk->instrs.resize(kept);
+        }
+        Int childMemFrom = memBase;
+        Int childMemCount = 0;
+        if (nm > 0 && blk->term.kind != TermInvoke && memStackLen + nm <= memStackCap) {
+            bool anySinglePred = false;
+            for (i32 child = children.first[usize(visit.block)]; child >= 0; child = children.next[usize(child)]) {
+                const auto preds = f->blocks[child].preds;
+                if (length(preds) == 1 && preds[0] == visit.block) {
+                    anySinglePred = true;
+                    break;
+                }
+            }
+            if (anySinglePred) {
+                childMemFrom = memStackLen;
+                childMemCount = nm;
+                for (Int k = 0; k < nm; ++k) {
+                    MemEntry inherited = memEntries[k];
+                    inherited.storeInst = -1;
+                    memStack[memStackLen++] = inherited;
+                }
+            }
+        }
+        stack.pushBack({visit.block, true, base, checkBase, memBase, 0});
         for (i32 child = children.first[usize(visit.block)]; child >= 0; child = children.next[usize(child)]) {
-            stack.pushBack({child, false, 0});
+            const auto preds = f->blocks[child].preds;
+            const bool inherit = childMemCount > 0 && length(preds) == 1 && preds[0] == visit.block;
+            stack.pushBack({child, false, 0, 0, inherit ? childMemFrom : 0, inherit ? childMemCount : 0});
         }
     }
     optimizerApply(o);
+
+    // A non-escaping fixed-size entry stack frame whose loads were all
+    // forwarded away needs neither its dead stores nor the frame itself;
+    // one used only on a cold loop-free subgraph sinks out of the entry.
+    if (nStacks == 1 && !f->hasInvokes) {
+        const StackInfo& s = stacks[0];
+        const Value& topVal = f->values[s.top];
+        bool removedZero = false;
+        if (!s.escaped && s.block == 0 && s.align <= 1 && topVal.op == OpGlobalGet && topVal.aux == f->stackPointer && topVal.block == 0) {
+            bool ok = true;
+            Int prologues = 0;
+            for (Int oi = 0; oi < length(ci->order) && ok; ++oi) {
+                const i32 b = ci->order[oi];
+                Block* blk = &f->blocks[b];
+                auto instrs = blk->instrs.view();
+                bool restored = false;
+                for (Int i = 0; i < length(instrs) && ok; ++i) {
+                    const i32 v = instrs[i];
+                    const Value& val = f->values[v];
+                    if (val.op == OpLoad) {
+                        ok = stackOf(functionArgs(f, v)[0]) != 0;
+                    } else if (val.op == OpStore) {
+                        const i32 a = functionArgs(f, v)[0];
+                        const i64 off = convert<i64>(stackOffVal[a]) + val.aux;
+                        const i64 w = convert<i64>(memKindWidth(convert<MemKind>(val.aux2)));
+                        ok = stackOf(a) != 0 || (off >= 0 && off + w <= s.size);
+                    } else if (val.op == OpGlobalGet && val.aux == f->stackPointer) {
+                        ok = v == s.top;
+                    } else if (val.op == OpGlobalSet && val.aux == f->stackPointer) {
+                        const i32 w = functionArgs(f, v)[0];
+                        const bool isPrologue = b == 0 && w == s.val;
+                        const bool isEpilogue = w == s.top || (stackOf(w) == 0 && convert<i64>(stackOffVal[w]) == s.size);
+                        prologues += isPrologue ? 1 : 0;
+                        restored = restored || isEpilogue;
+                        ok = isPrologue || isEpilogue;
+                    }
+                }
+                ok = ok && (blk->term.kind != TermReturn || restored);
+            }
+            if (ok && prologues == 1) {
+                removedZero = true;
+                for (Int oi = 0; oi < length(ci->order); ++oi) {
+                    const i32 b = ci->order[oi];
+                    Block* blk = &f->blocks[b];
+                    auto instrs = blk->instrs.view();
+                    usize kept = 0;
+                    for (Int i = 0; i < length(instrs); ++i) {
+                        const i32 v = instrs[i];
+                        const Value& val = f->values[v];
+                        const bool drop = stackOf(v) == 0 || (val.op == OpStore && stackOf(functionArgs(f, v)[0]) == 0) ||
+                                          (val.op == OpGlobalSet && val.aux == f->stackPointer);
+                        if (!drop) {
+                            instrs[kept++] = v;
+                        }
+                    }
+                    if (kept != usize(length(instrs))) {
+                        blk->instrs.resize(kept);
+                        memChanged = true;
+                    }
+                }
+            }
+        }
+        if (!removedZero) {
+            bool ok = s.block == 0 && s.align <= 1 && topVal.op == OpGlobalGet && topVal.aux == f->stackPointer && topVal.block == 0;
+            Int prologues = 0;
+            i32 useDom = -1;
+            auto meetDom = [&](i32 b) {
+                if (useDom < 0) {
+                    useDom = b;
+                    return;
+                }
+                i32 x = useDom;
+                i32 y = b;
+                while (x != y) {
+                    while (ci->rpoIndex[x] > ci->rpoIndex[y]) {
+                        x = ci->idom[x];
+                    }
+                    while (ci->rpoIndex[y] > ci->rpoIndex[x]) {
+                        y = ci->idom[y];
+                    }
+                }
+                useDom = x;
+            };
+            for (Int oi = 0; oi < length(ci->order) && ok; ++oi) {
+                const i32 b = ci->order[oi];
+                Block* blk = &f->blocks[b];
+                auto instrs = blk->instrs.view();
+                bool restored = false;
+                for (Int i = 0; i < length(instrs) && ok; ++i) {
+                    const i32 v = instrs[i];
+                    const Value& val = f->values[v];
+                    if (val.op == OpGlobalGet && val.aux == f->stackPointer) {
+                        ok = v == s.top;
+                        continue;
+                    }
+                    if (val.op == OpGlobalSet && val.aux == f->stackPointer) {
+                        const i32 w = functionArgs(f, v)[0];
+                        const bool isPrologue = b == 0 && w == s.val;
+                        const bool isEpilogue = blk->term.kind == TermReturn && (w == s.top || (stackOf(w) == 0 && convert<i64>(stackOffVal[w]) == s.size));
+                        prologues += isPrologue ? 1 : 0;
+                        restored = restored || isEpilogue;
+                        ok = isPrologue || isEpilogue;
+                        continue;
+                    }
+                    if (v == s.val || stackOf(v) == 0) {
+                        continue;
+                    }
+                    const Span<i32> vargs = functionArgs(f, v);
+                    for (Int a = 0; a < length(vargs); ++a) {
+                        if (vargs[a] == s.top || stackOf(vargs[a]) == 0) {
+                            meetDom(b);
+                        }
+                    }
+                }
+                const Term& t = blk->term;
+                auto checkTerm = [&](i32 u) {
+                    if (u >= 0 && (u == s.top || stackOf(u) == 0)) {
+                        meetDom(b);
+                    }
+                };
+                if (t.kind == TermIf || t.kind == TermSwitch) {
+                    checkTerm(t.value);
+                }
+                for (Int k = 0; k < length(t.values); ++k) {
+                    checkTerm(t.values[k]);
+                }
+                for (Int k = 0; k < length(t.edges); ++k) {
+                    for (Int j = 0; j < length(t.edges[k].args); ++j) {
+                        checkTerm(t.edges[k].args[j]);
+                    }
+                }
+                ok = ok && (t.kind != TermReturn || restored);
+            }
+            while (useDom > 0 && (ci->depth[useDom] > 0 || ci->header[useDom])) {
+                useDom = ci->idom[useDom];
+            }
+            if (ok && prologues == 1 && useDom > 0) {
+                Slice<bool> domByD = makeSlice<bool>(nb);
+                domByD[useDom] = true;
+                for (Int oi = 0; oi < length(ci->order); ++oi) {
+                    const i32 b = ci->order[oi];
+                    if (b != useDom && ci->idom[b] >= 0 && domByD[ci->idom[b]]) {
+                        domByD[b] = true;
+                    }
+                }
+                Slice<i32> postWork = makeSlice<i32>(nb);
+                Slice<bool> postSeen = makeSlice<bool>(nb);
+                Int npw = 0;
+                for (Int oi = 0; oi < length(ci->order) && ok; ++oi) {
+                    const i32 b = ci->order[oi];
+                    if (!domByD[b]) {
+                        continue;
+                    }
+                    const Term& t = f->blocks[b].term;
+                    for (Int k = 0; k < length(t.edges); ++k) {
+                        const i32 succ = t.edges[k].block;
+                        if (!domByD[succ]) {
+                            ok = ok && t.kind == TermJump;
+                            if (!postSeen[succ]) {
+                                postSeen[succ] = true;
+                                postWork[npw++] = succ;
+                            }
+                        }
+                    }
+                }
+                for (Int wi = 0; wi < npw && ok; ++wi) {
+                    const i32 pb = postWork[wi];
+                    if (s.escaped) {
+                        const auto pinstrs = f->blocks[pb].instrs.view();
+                        for (Int i = 0; i < length(pinstrs); ++i) {
+                            const Op pop = f->values[pinstrs[i]].op;
+                            ok = ok && pop != OpCall && pop != OpCallIndirect;
+                        }
+                    }
+                    const auto pedges = f->blocks[pb].term.edges;
+                    for (Int k = 0; k < length(pedges); ++k) {
+                        if (!postSeen[pedges[k].block]) {
+                            postSeen[pedges[k].block] = true;
+                            postWork[npw++] = pedges[k].block;
+                        }
+                    }
+                }
+                if (ok) {
+                    Vec<i32> sinkVals;
+                    sinkVals.pushBack(s.top);
+                    sinkVals.pushBack(s.val);
+                    i32 prologueSet = -1;
+                    for (Int oi = 0; oi < length(ci->order); ++oi) {
+                        const i32 b = ci->order[oi];
+                        Block* blk = &f->blocks[b];
+                        auto instrs = blk->instrs.view();
+                        if (!domByD[b]) {
+                            usize kept = 0;
+                            for (Int i = 0; i < length(instrs); ++i) {
+                                const i32 v = instrs[i];
+                                const Value& val = f->values[v];
+                                if (b == 0 && val.op == OpGlobalSet && val.aux == f->stackPointer) {
+                                    prologueSet = v;
+                                } else if (v == s.top || v == s.val || (val.op == OpGlobalSet && val.aux == f->stackPointer)) {
+                                } else if (stackOf(v) == 0) {
+                                    sinkVals.pushBack(v);
+                                } else {
+                                    instrs[kept++] = v;
+                                }
+                            }
+                            blk->instrs.resize(kept);
+                        } else {
+                            for (Int i = 0; i < length(instrs); ++i) {
+                                const i32 v = instrs[i];
+                                if (f->values[v].op == OpGlobalSet && f->values[v].aux == f->stackPointer) {
+                                    optimizerSetArgs(o, v, Span<const i32>({s.top}));
+                                }
+                            }
+                            if (blk->term.kind == TermJump && !domByD[blk->term.edges[0].block]) {
+                                const i32 restore = functionNewValue(f, OpGlobalSet, TNone, b, f->stackPointer, Span<const i32>({s.top}));
+                                blk->instrs.pushBack(restore);
+                            }
+                        }
+                    }
+                    sinkVals.pushBack(prologueSet);
+                    for (usize k = 0; k < sinkVals.size(); ++k) {
+                        f->values[sinkVals[k]].block = useDom;
+                    }
+                    Block* dblk = &f->blocks[useDom];
+                    const auto oldD = dblk->instrs.view();
+                    for (Int i = 0; i < length(oldD); ++i) {
+                        sinkVals.pushBack(oldD[i]);
+                    }
+                    dblk->instrs.assign(sinkVals.view());
+                    memChanged = true;
+                    simplified = true;
+                }
+            }
+        }
+    }
+
+    if (memChanged) {
+        o->counted = false;
+    }
+    return simplified;
 }
 
 static i64 optimizerConstOf(Optimizer* o, i32 v) {
@@ -22079,6 +24055,12 @@ static bool optimizerIdentity(Optimizer* o, i32 v, Op op, i32 a, i32 b, ValType 
         } else if (c == mask(t) && op == OpAnd) {
             optimizerReplace(o, v, a);
             return true;
+        } else if (c == 0 && (op == OpEq || op == OpNe) && (f->values[a].op == OpSub || f->values[a].op == OpXor) && o->uses[a] == 1 &&
+                   f->values[a].block == f->values[v].block) {
+            const Span<i32> sa = functionArgs(f, a);
+            f->values[v].op = op;
+            optimizerSetArgs(o, v, Span<const i32>({sa[0], sa[1]}));
+            return true;
         } else if (c == 0 && op == OpEq && t == I32) {
             f->values[v].op = OpEqz;
             optimizerSetArgs(o, v, Span<const i32>({a}));
@@ -22101,6 +24083,28 @@ static bool optimizerIdentity(Optimizer* o, i32 v, Op op, i32 a, i32 b, ValType 
                 optimizerReplace(o, v, a);
                 return true;
             }
+        }
+        if (op == OpAdd || op == OpAnd || op == OpOr || op == OpXor) {
+            Value* src = &f->values[a];
+            if (src->op == op) {
+                const Span<i32> sargs = functionArgs(f, a);
+                if (optimizerIsConst(o, sargs[1])) {
+                    const u64 c1 = convert<u64>(optimizerConstOf(o, sargs[1])) & mask(t);
+                    const u64 comb = (op == OpAdd ? (c1 + c) : op == OpAnd ? (c1 & c) : op == OpOr ? (c1 | c) : (c1 ^ c)) & mask(t);
+                    optimizerSetArgs(o, v, Span<const i32>({sargs[0], optimizerConstant(o, t, convert<i64>(comb))}));
+                    return true;
+                }
+            }
+        }
+    }
+    if (op == OpOr && f->values[a].op == OpAnd && f->values[b].op == OpAnd) {
+        const Span<i32> aa = functionArgs(f, a);
+        const Span<i32> ba = functionArgs(f, b);
+        if (aa[0] == ba[0] && optimizerIsConst(o, aa[1]) && optimizerIsConst(o, ba[1])) {
+            const u64 comb = (convert<u64>(optimizerConstOf(o, aa[1])) | convert<u64>(optimizerConstOf(o, ba[1]))) & mask(t);
+            f->values[v].op = OpAnd;
+            optimizerSetArgs(o, v, Span<const i32>({aa[0], optimizerConstant(o, t, convert<i64>(comb))}));
+            return true;
         }
     }
     if (a == b) {
@@ -22166,6 +24170,14 @@ static bool optimizerIsConst(Optimizer* o, i32 v) {
 // isZext reports an i64 value known to have its upper half zero.
 static bool optimizerIsZext(Optimizer* o, i32 v) {
     Value* val = &o->f->values[v];
+    if (val->op == OpShrU) {
+        const i32 sa = functionArgs(o->f, v)[1];
+        return optimizerIsConst(o, sa) && (convert<u64>(optimizerConstOf(o, sa)) & 63ULL) >= 32ULL;
+    }
+    if (val->op == OpAnd) {
+        const i32 a1 = functionArgs(o->f, v)[1];
+        return optimizerIsConst(o, a1) && convert<u64>(optimizerConstOf(o, a1)) <= u64(4294967295LL);
+    }
     return val->op == OpExtendU || (val->op == OpConst && convert<u64>(val->aux) <= u64(4294967295LL)) || (val->op == OpLoad && memKindWidth(convert<MemKind>(val->aux2)) < 8 && !memKindSigned(convert<MemKind>(val->aux2)));
 }
 
@@ -22436,6 +24448,13 @@ static void optimizerSelectTriangles(Optimizer* o) {
                     budget = 4;
                     break;
                 }
+                default: {
+                    if (f->values[t.value].typ == I32 && length(f->blocks[t.edges[0].block].params) <= 2 &&
+                        length(f->blocks[t.edges[1].block].params) <= 2) {
+                        budget = 1;
+                    }
+                    break;
+                }
             }
             if (budget == 0) {
                 continue;
@@ -22563,6 +24582,47 @@ static bool optimizerSimplify(Optimizer* o, Int from) {
     return changed;
 }
 
+static i32 optimizerNonZeroI32(Optimizer* o, i32 u, bool* mutated = nullptr) {
+    Function* f = o->f;
+    u = optimizerResolve(o, u);
+    Value* uv = &f->values[u];
+    if (uv->op == OpSelect && uv->typ == I32 && o->uses[u] == 1) {
+        const Span<i32> sa = functionArgs(f, u);
+        if (optimizerIsConst(o, sa[1]) && convert<u32>(optimizerConstOf(o, sa[1])) != 0) {
+            const i32 a0 = optimizerNonZeroI32(o, sa[0], mutated);
+            const i32 a2 = optimizerNonZeroI32(o, sa[2], mutated);
+            f->values[u].op = OpOr;
+            optimizerSetArgs(o, u, Span<const i32>({a0, a2}));
+            if (mutated) {
+                *mutated = true;
+            }
+            return u;
+        }
+    }
+    if (uv->op == OpNe) {
+        const Span<i32> ua = functionArgs(f, u);
+        if (f->values[ua[0]].typ == I32 && optimizerIsConst(o, ua[1]) && convert<u32>(optimizerConstOf(o, ua[1])) == 0) {
+            u = optimizerResolve(o, ua[0]);
+            uv = &f->values[u];
+        }
+    }
+    if (uv->op == OpShrU) {
+        const Span<i32> ua = functionArgs(f, u);
+        const i32 x = optimizerResolve(o, ua[0]);
+        if (optimizerIsConst(o, ua[1]) && f->values[x].op == OpAnd) {
+            const u32 s = convert<u32>(optimizerConstOf(o, ua[1])) & 31U;
+            const Span<i32> xa = functionArgs(f, x);
+            if (optimizerIsConst(o, xa[1])) {
+                const u32 m = convert<u32>(optimizerConstOf(o, xa[1]));
+                if (((m >> s) << s) == m) {
+                    u = x;
+                }
+            }
+        }
+    }
+    return u;
+}
+
 static bool optimizerSimplifyTerm(Optimizer* o, i32 b) {
     Function* f = o->f;
     Term* t = &f->blocks[b].term;
@@ -22589,6 +24649,12 @@ static bool optimizerSimplifyTerm(Optimizer* o, i32 b) {
             }
             if (val->op == OpNe && optimizerIsConst(o, functionArgs(f, c)[1]) && optimizerConstOf(o, functionArgs(f, c)[1]) == 0 && f->values[functionArgs(f, c)[0]].typ == I32) {
                 t->value = functionArgs(f, c)[0];
+                return true;
+            }
+            bool nzMut = false;
+            const i32 nz = optimizerNonZeroI32(o, c, &nzMut);
+            if (nz != c || nzMut) {
+                t->value = nz;
                 return true;
             }
             if (t->edges[0].block == t->edges[1].block && sameArgs(o, t->edges[0].args, t->edges[1].args)) {
@@ -22826,6 +24892,20 @@ static bool optimizerUnaryIdentity(Optimizer* o, i32 v, Op op, i32 a) {
     Value* src = &f->values[a];
     switch (op) {
         case OpEqz: {
+            if ((src->op == OpSub || src->op == OpXor) && o->uses[a] == 1 && src->block == f->values[v].block) {
+                const Span<i32> sa = functionArgs(f, a);
+                f->values[v].op = OpEq;
+                optimizerSetArgs(o, v, Span<const i32>({sa[0], sa[1]}));
+                return true;
+            }
+            if (src->typ == I32) {
+                bool nzMut = false;
+                const i32 nz = optimizerNonZeroI32(o, a, &nzMut);
+                if (nz != a || nzMut) {
+                    optimizerSetArgs(o, v, Span<const i32>({nz}));
+                    return true;
+                }
+            }
             auto temporary1346 = invertComparison(src->op);
             Op invert = temporary1346.v0;
             bool ok = temporary1346.v1;
@@ -23902,16 +25982,16 @@ static bool allocatable(VReg r) {
     return r != RSP && r != RBP && r != R14 && r != boundReg && r != memReg && r != VReg(31LL);
 }
 
-static Allocator* allocate(MFunc* mf) {
+static Allocator* allocate(MFunc* mf, ObjPool* arena, ObjPool* scratch) {
     // The first allocation is discarded after copy coalescing. Its
     // intervals and liveness facts must not overlap the second pass.
-    ObjPool* arena = activePool->make<ObjPool>();
+    arena->reset();
     PoolScope scope(*arena);
     Allocator* a = arena->make<Allocator>();
     a->mf = mf;
     allocatorLinearize(a);
     if (allocatorSelectCopies(a)) {
-        allocatorLiveness(a, true);
+        allocatorLiveness(a, scratch, true);
         allocatorBuildIntervals<true>(a);
         allocatorCoalesce(a);
         // Coalescing only rewrites operands and replaces copies with
@@ -23922,7 +26002,7 @@ static Allocator* allocate(MFunc* mf) {
         Vec<i32> posBlock(move(a->posBlock));
         // Coalescing stores register numbers and views of the original
         // move arrays in mf; none of this arena's objects escape to it.
-        arena->clear();
+        arena->reset();
         a = arena->make<Allocator>();
         a->mf = mf;
         a->order = move(order);
@@ -23930,16 +26010,17 @@ static Allocator* allocate(MFunc* mf) {
         a->blockTo = move(blockTo);
         a->posBlock = move(posBlock);
     }
-    allocatorLiveness(a);
+    allocatorLiveness(a, scratch);
     allocatorBuildIntervals(a);
     allocatorScan(a);
     allocatorSpillAtJoins(a);
     allocatorConstantDefinitions(a);
     allocatorResolve(a);
-    allocatorOrderSlots(a);
     allocatorCopies(a);
+    allocatorTidyFlags(a);
     allocatorDeadMoves(a);
-    allocatorDeadSpills(a);
+    const bool droppedSpills = allocatorDeadSpills(a);
+    allocatorOrderSlots(a, droppedSpills);
     a->first = Vec<u32>{};
     a->masks = Vec<InstMask>{};
     allocatorDuplicateDispatch(a);
@@ -24040,13 +26121,13 @@ static void breakPatterns_func(Data data, Int a, Int b) {
     }
 }
 
-static Function* buildFunction(Module* m, Int index) {
+static Function* buildFunction(Module* m, Int index, ObjCode* oc) {
     Func* fn = &m->funcs[index];
     Function* f = activePool->make<Function>();
     f->module = m;
     f->index = index;
     f->typ = &m->types[fn->typ];
-    Frontend* fe = activePool->make<Frontend>(Frontend{m, f, Reader{fn->body, {}}, {}, {}, {}, {}, {}, {}, {}, {}, {}, makeMap<ConstKey, i32>(), makeMap<i32, Slice<i32>>(), {}});
+    Frontend* fe = activePool->make<Frontend>(Frontend{m, f, oc, Reader{fn->body, {}}, {}, {}, {}, {}, {}, {}, {}, {}, {}, makeMap<ConstKey, i32>(), makeMap<i32, Slice<i32>>(), {}});
     frontendRun(fe);
     return f;
 }
@@ -24061,13 +26142,16 @@ static Function* buildFunction(Module* m, Int index) {
 // shrinks again after the first full round is dropped, so the rounds
 // end. A value's facts start at the block that defines it, and every
 // fact comes from an access done there or later.
-static Slice<Slice<CheckedValue>> checkedValues(Function* f, CfgInfo* ci) {
+static Slice<Slice<CheckedValue>> checkedValues(Function* f, CfgInfo* ci, ObjPool* scratch) {
+    if (f->memOps == 0 || length(f->blocks) <= 1 || f->module->asan) {
+        return {};
+    }
     Int limit = minimum(16384, 16777216 / length(f->blocks));
     // The analysis keeps its tables in a pool of its own; only the proofs
     // go to the caller's.
     ObjPool* caller = activePool;
-    ObjPool temporary;
-    PoolScope scope(temporary);
+    scratch->reset();
+    PoolScope scope(*scratch);
     Slice<Slice<CheckedEdge>> incoming = makeSlice<Slice<CheckedEdge>>(length(f->blocks));
     auto order = ci->order;
     for (Int i = 0; i < length(order); ++i) {
@@ -24117,6 +26201,14 @@ static Slice<Slice<CheckedValue>> checkedValues(Function* f, CfgInfo* ci) {
         i64 c = 0;
         if (sum(v, &base, &c)) {
             add(base);
+        } else if (val->op == OpAnd && val->typ == I32) {
+            const Span<i32> a = functionArgs(f, v);
+            if (f->values[a[0]].op != OpConst) {
+                add(a[0]);
+            }
+            if (f->values[a[1]].op != OpConst) {
+                add(a[1]);
+            }
         }
     };
     // An access the lowering proves from the ranges of its address
@@ -24134,12 +26226,18 @@ static Slice<Slice<CheckedValue>> checkedValues(Function* f, CfgInfo* ci) {
     };
     // The accesses of the blocks in order, each with its address and the
     // end it checks; from blocks[i] on are those of the block order[i].
-    Vec<CheckedValue> accesses;
+    struct RawAccess {
+        i32 value{};
+        i64 end{};
+        i32 slackBase = -1;
+        i64 slackSub{};
+    };
+    Vec<RawAccess> rawAccesses;
     Vec<i32> blocks;
     auto range1412 = ci->order;
     for (Int index1413 = 0, rangeEnd1414 = length(range1412); index1413 < rangeEnd1414; ++index1413) {
         i32 b = range1412[index1413];
-        blocks.pushBack(i32(accesses.size()));
+        blocks.pushBack(i32(rawAccesses.size()));
         auto instrs = f->blocks[b].instrs.view();
         for (Int i = 0; i < length(instrs); ++i) {
             i32 v = instrs[i];
@@ -24151,17 +26249,21 @@ static Slice<Slice<CheckedValue>> checkedValues(Function* f, CfgInfo* ci) {
                 i32 base = -1;
                 i64 c = 0;
                 if (windowBase(f, addr, end, &base, &c)) {
-                    if (MemKind(kind & memProven) == MemKind(0LL) && c + end > 0 && !inRange(addr, end)) {
-                        accesses.pushBack(CheckedValue{base, c + end});
+                    const bool checkedBase = MemKind(kind & memProven) == MemKind(0LL) && !inRange(addr, end);
+                    if (checkedBase && c + end > 0) {
+                        rawAccesses.pushBack(RawAccess{base, c + end, base, 0});
                         if (f->values[base].op == OpParam) {
                             add(base);
                         }
                     }
                     if (c >= 0) {
-                        accesses.pushBack(CheckedValue{addr, end});
+                        rawAccesses.pushBack(RawAccess{addr, end, checkedBase ? base : -1, c});
                     }
                 } else {
-                    accesses.pushBack(CheckedValue{addr, end});
+                    if (MemKind(kind & memProven) == MemKind(0LL)) {
+                        const bool canSlack = f->module->memoryTail && end <= boundSlack;
+                        rawAccesses.pushBack(RawAccess{addr, end, canSlack ? addr : -1, 0});
+                    }
                 }
                 if (f->values[addr].op == OpParam) {
                     add(addr);
@@ -24169,24 +26271,71 @@ static Slice<Slice<CheckedValue>> checkedValues(Function* f, CfgInfo* ci) {
             }
         }
     }
-    blocks.pushBack(i32(accesses.size()));
+    blocks.pushBack(i32(rawAccesses.size()));
     const Int n = length(values);
     if (n == 0 || n > limit) {
         return {};
     }
-    // Only accesses through tracked values check anything.
-    usize kept = 0;
-    for (usize i = 0, at = 0; i + 1 < blocks.size(); ++i) {
-        const usize end = usize(blocks[i + 1]);
-        blocks[i] = i32(kept);
-        for (; at < end; ++at) {
-            const i32 j = tracked[accesses[at].value];
-            if (j >= 0) {
-                accesses[kept++] = CheckedValue{j, accesses[at].end};
+    Slice<bool> pureSlack = makeSlice<bool>(n);
+    if (f->module->memoryTail != 0) {
+        for (Int j = 0; j < n; ++j) {
+            const Value& uv = f->values[values[j]];
+            pureSlack[j] = uv.op != OpAdd;
+        }
+        for (usize at = 0; at < rawAccesses.size(); ++at) {
+            const RawAccess& ra = rawAccesses[at];
+            const i32 j = tracked[ra.value];
+            if (j >= 0 && ra.slackBase != ra.value && ra.end < boundSlack) {
+                pureSlack[j] = false;
+            }
+        }
+        for (bool changed = true; changed;) {
+            changed = false;
+            for (Int j = 0; j < n; ++j) {
+                if (!pureSlack[j]) {
+                    continue;
+                }
+                const Value& uv = f->values[values[j]];
+                if (uv.op != OpParam || uv.block <= 0) {
+                    continue;
+                }
+                const auto inc = incoming[uv.block];
+                for (Int k = 0; k < length(inc); ++k) {
+                    const i32 aj = tracked[inc[k].edge->args[uv.aux]];
+                    if (aj < 0 || !pureSlack[aj]) {
+                        pureSlack[j] = false;
+                        changed = true;
+                        break;
+                    }
+                }
             }
         }
     }
-    blocks[blocks.size() - 1] = i32(kept);
+    // Only accesses through tracked values check anything.
+    auto maybeBounded = [&](i32 v) {
+        const Value& uv = f->values[v];
+        return !((uv.op == OpParam && uv.block == 0) || uv.op == OpStackAlloc || uv.op == OpCall || uv.op == OpCallIndirect ||
+                 uv.op == OpGlobalGet || (uv.op == OpLoad && (memKindWidth(convert<MemKind>(uv.aux2)) >= 4 || memKindSigned(convert<MemKind>(uv.aux2)))));
+    };
+    Vec<CheckedValue> accesses;
+    accesses.reserve(rawAccesses.size());
+    for (usize i = 0, at = 0; i + 1 < blocks.size(); ++i) {
+        const usize end = usize(blocks[i + 1]);
+        blocks[i] = i32(accesses.size());
+        for (; at < end; ++at) {
+            const RawAccess& ra = rawAccesses[at];
+            const i32 j = tracked[ra.value];
+            if (j >= 0) {
+                if (f->module->memoryTail != 0 && ra.slackBase == ra.value && maybeBounded(ra.value) && inRange(ra.value, ra.end)) {
+                    continue;
+                }
+                const i32 sj = ra.slackBase >= 0 ? tracked[ra.slackBase] : -1;
+                const i64 reach = (sj >= 0 && pureSlack[sj]) ? (i64(boundSlack) - ra.slackSub) : ra.end;
+                accesses.pushBack(CheckedValue{j, reach});
+            }
+        }
+    }
+    blocks[blocks.size() - 1] = i32(accesses.size());
     Slice<Slice<Int>> defs = makeSlice<Slice<Int>>(length(f->blocks));
     auto range1418 = values;
     for (Int index1419 = 0, rangeEnd1420 = length(range1418); index1419 < rangeEnd1420; ++index1419) {
@@ -24197,15 +26346,26 @@ static Slice<Slice<CheckedValue>> checkedValues(Function* f, CfgInfo* ci) {
             defs[b] = appendValues(defs[b], j);
         }
     }
-    // Each tracked argument that is a sum: the tracked index of its value
-    // and the constant, or -1.
+    // Each tracked argument that is a sum or bitwise mask: the tracked
+    // index of its operand(s) and the constant, or -1.
     Slice<i32> sumBase = makeSlice<i32>(n);
     Slice<i64> sumConst = makeSlice<i64>(n);
+    Slice<i32> and0 = makeSlice<i32>(n);
+    Slice<i32> and1 = makeSlice<i32>(n);
     for (Int j = 0; j < n; ++j) {
         i32 base = -1;
         i64 c = 0;
         sumBase[j] = sum(values[j], &base, &c) ? tracked[base] : -1;
         sumConst[j] = c;
+        const Value& uv = f->values[values[j]];
+        if (uv.op == OpAnd && uv.typ == I32) {
+            const Span<i32> a = functionArgs(f, values[j]);
+            and0[j] = tracked[a[0]];
+            and1[j] = tracked[a[1]];
+        } else {
+            and0[j] = -1;
+            and1[j] = -1;
+        }
     }
     // A block's row lists the tracked values checked at its end, by index
     // in increasing order, with how far each is checked. Few values are
@@ -24253,6 +26413,12 @@ static Slice<Slice<CheckedValue>> checkedValues(Function* f, CfgInfo* ci) {
         i64 end = lookup(rows[p], j);
         if (sumBase[j] >= 0) {
             end = maximum(end, lookup(rows[p], sumBase[j]) - sumConst[j]);
+        }
+        if (and0[j] >= 0) {
+            end = maximum(end, lookup(rows[p], and0[j]));
+        }
+        if (and1[j] >= 0) {
+            end = maximum(end, lookup(rows[p], and1[j]));
         }
         return end;
     };
@@ -24772,6 +26938,8 @@ static void functionStackAllocs(Function* f, i64 sp) {
             compilerError(String("unsupported: an unaligned frame of the stack used"));
         }
     }
+    f->stackPointer = sp;
+    f->hasStackAlloc = true;
     for (Int i = 0; i < length(order); ++i) {
         const i32 v = order[i];
         FrameShape s = frames[v];
@@ -26023,7 +28191,7 @@ static __attribute__((noinline)) void lowererCold(Lowerer* l) {
     }
 }
 
-static MFunc* lowerFunction(ObjCode* oc, Function* f) {
+static MFunc* lowerFunction(ObjCode* oc, Function* f, ObjPool* scratch) {
     Lowerer* l = activePool->make<Lowerer>(Lowerer{oc->m, f, oc->lay, {}, activePool->make<MFunc>(MFunc{}), {}, {}, {}, {}, {}, {}, {}, -1, {}, {}, makeMap<i32, i64>(), {}, {}, {}, {}});
     l->oc = oc;
     l->ci = f->cfg ? f->cfg : functionAnalyze(f);
@@ -26033,7 +28201,7 @@ static MFunc* lowerFunction(ObjCode* oc, Function* f) {
     lowererMarkDeferred(l);
     lowererPlaceFloatConstants(l);
     lowererFindRawTruncations(l);
-    Slice<Slice<CheckedValue>> proofs = checkedValues(f, l->ci);
+    Slice<Slice<CheckedValue>> proofs = checkedValues(f, l->ci, scratch);
     l->mblk.resize(f->blocks.size());
     l->mblk.fill(-1);
     auto order = l->ci->order;
@@ -26312,7 +28480,7 @@ static Uint nextPowerOfTwo(Int lengthValue) {
     return convert<Uint>(shiftLeft(Uint(1LL), shift));
 }
 
-static void optimize(Function* f) {
+static void optimize(ObjCode* oc, Function* f, Int inlineDepth) {
     Optimizer* o = activePool->make<Optimizer>(Optimizer{f, {}, makeMap<ConstKey, i32>(), {}});
     for (Int v = 0, end = length(f->values); v < end; ++v) {
         Value* val = &f->values[v];
@@ -26325,6 +28493,7 @@ static void optimize(Function* f) {
             }
         }
     }
+    optimizerInlineCalls(o, oc, inlineDepth);
     functionComputePreds(f);
     {
         Int round = 0;
@@ -26338,7 +28507,7 @@ static void optimize(Function* f) {
             }
         }
     }
-    {
+    if (inlineDepth == 0) {
         Int unrolled = 0;
         for (; unrolled < 16 && optimizerUnrollLoops(o); unrolled++) {
         }
@@ -26369,11 +28538,31 @@ static void optimize(Function* f) {
             f->cfg = nullptr;
         }
     }
-    optimizerCommonExpressions(o);
-    if (optimizerNarrowFloatComparisons(o)) {
+    optimizerInlineMemory(o, oc);
+    if (optimizerCommonExpressions(o) && optimizerSimplify(o)) {
+        f->cfg = nullptr;
+        functionComputePreds(f);
+        const bool merged = optimizerCleanup(o);
+        optimizerTrivialParams(o);
+        if (merged && f->memOps >= 2 && length(f->blocks) <= 32) {
+            optimizerCommonExpressions(o);
+        }
+    }
+    if (inlineDepth == 0 && optimizerNarrowFloatComparisons(o)) {
         optimizerDeadCode(o);
     }
     optimizerSelectTriangles(o);
+    if (inlineDepth > 0) {
+        for (Int r = 0; r < 4; ++r) {
+            bool changed = optimizerCleanup(o);
+            changed = optimizerTrivialParams(o) || changed;
+            if (!changed) {
+                break;
+            }
+        }
+        optimizerDeadCode(o);
+        return;
+    }
     const Int unversioned = length(f->blocks);
     const bool versioned = versionMemoryLoops(f);
     if (versioned) {
@@ -29494,11 +31683,44 @@ static Slice<u8> linkModule(Linker* l, ObjPool* owner) {
     return Slice<u8>::of(module, 0, u32(module->count), u32(module->count));
 }
 
+static bool objCodeInlineCandidate(ObjCode* oc, Int target) {
+    Module* m = oc->m;
+    Reader r{m->funcs[target].body, 0};
+    for (u32 n = readerU32(&r); n > 0; --n) {
+        linkSkip(&r, 5);
+        readerByte(&r);
+    }
+    while (!readerEof(&r)) {
+        const u8 op = readerByte(&r);
+        if (op == 0x10) {
+            const u32 callee = readerU32(&r);
+            const Int ci = convert<Int>(callee);
+            if (ci >= length(m->funcs) || ci == target) {
+                return false;
+            }
+            const Int eff = oc->forwards[ci] >= 0 ? convert<Int>(oc->forwards[ci]) : ci;
+            const Int intr = oc->importIntrinsics[eff];
+            const bool inlineMem = intr == intrinsicMemcpy || intr == intrinsicMemmove || intr == intrinsicMemset || intr == intrinsicBcopy ||
+                                   intr == intrinsicBzero;
+            if (!inlineMem && (ci < m->importedFuncs || (oc->inlineState[ci] == 2 ? !oc->inlineFuncs[ci] : length(m->funcs[ci].body) > 384))) {
+                return false;
+            }
+        } else if (op == 0x03 || op == 0x08 || op == 0x0a || op == 0x0e || op == 0x11 || op == 0x12 || op == 0x13 || op == 0x1f || op == 0x40 ||
+                   op == 0xd2 || (op >= 0x6d && op <= 0x70) || (op >= 0x7f && op <= 0x82) || (op >= 0xa8 && op <= 0xb1)) {
+            return false;
+        } else {
+            linkImmediates(&r, op);
+        }
+    }
+    return true;
+}
+
 // noisy tells of a function's body what an exception may come of: a
 // throw, a reference thrown again, or a call through a pointer, which is
 // of any function, one that throws among them. libc.wasm's qsort is such,
 // by the comparator it is given. With none of these the function's direct
 // calls go to calls, each among those of the function it calls (heads).
+
 static bool quietNoisy(Module* m, Int index, Slice<u32> heads, PageVec<QuietCall>* calls) {
     Reader r{m->funcs[index].body, 0};
     for (u32 n = readerU32(&r); n > 0; --n) {
@@ -29609,6 +31831,8 @@ static void compileWithOptions(CompileOptions options) {
     ObjPool modulePool;
     ObjPool ssaPool;
     ObjPool machinePool;
+    ObjPool raPool;
+    ObjPool scratchPool;
     PoolScope scope(modulePool);
     initializeCompilerTables();
     Slice<u8> input = readInput(inputPool, 0);
@@ -29684,22 +31908,59 @@ static void compileWithOptions(CompileOptions options) {
     }
     const Int adapters = length(code->regions);
     const i64 stackPointer = moduleStackPointer(module);
+    code->stackPointer = stackPointer;
+    if (length(module->tables) == 1 && module->tables[0].limits.min > 0 && module->tables[0].limits.min <= (1ULL << 20)) {
+        const Int tmin = convert<Int>(module->tables[0].limits.min);
+        code->constTable = makeSlice<i32>(tmin);
+        for (Int k = 0; k < tmin; ++k) {
+            code->constTable[k] = -1;
+        }
+        for (Int ei = 0; ei < length(module->elems); ++ei) {
+            const Elem& e = module->elems[ei];
+            const Int base = convert<Int>(constOffset(e.offset).v0);
+            for (Int k = 0; k < length(e.funcs); ++k) {
+                code->constTable[base + k] = convert<i32>(e.funcs[k]);
+            }
+        }
+        bool noNull = true;
+        for (Int k = 0; k < tmin; ++k) {
+            if (code->constTable[k] < 0) {
+                noNull = false;
+                break;
+            }
+        }
+        code->tableNoNull = noNull;
+    }
+    if (options.memoryTail && !module->asan && !module->tailProfile) {
+        code->inlineState = makeSlice<u8>(length(module->funcs));
+        code->inlineFuncs = makeSlice<InlineFunc*>(length(module->funcs));
+    }
     for (Int i = module->importedFuncs; i < length(module->funcs); ++i) {
         Function* function;
         {
             PoolScope ssaScope(ssaPool);
-            function = buildFunction(module, i);
+            function = buildFunction(module, i, code);
             if (stackPointer >= 0) {
                 functionStackAllocs(function, stackPointer);
             }
-            optimize(function);
+            optimize(code, function);
+            if (length(code->inlineState) > 0 && code->inlineState[i] == 0) {
+                if (length(function->blocks[0].instrs) <= 28 &&
+                    (function->blocks[0].term.kind == TermReturn || function->blocks[0].term.kind == TermIf || function->blocks[0].term.kind == TermJump)) {
+                    objCodeRecordInline(code, i, function, u8(2));
+                } else {
+                    code->inlineState[i] = 2;
+                }
+            }
         }
         PoolScope machineScope(machinePool);
-        MFunc* machine = lowerFunction(code, function);
-        ssaPool.clear();
-        Allocator* allocation = allocate(machine);
+        MFunc* machine = lowerFunction(code, function, &scratchPool);
+        ssaPool.reset();
+        Allocator* allocation = allocate(machine, &raPool, &scratchPool);
         objCodeEmitFunction(code, i, machine, allocation);
-        machinePool.clear();
+        raPool.reset();
+        scratchPool.reset();
+        machinePool.reset();
     }
     if (length(code->regions) > adapters) {
         code->functionsAt = code->regions[adapters].start;
