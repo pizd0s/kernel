@@ -234,6 +234,10 @@ func (e *PairEnd) send(p *Process, r *FileWrite) error {
 }
 
 func (e *PairEnd) deliver(p *Process, pk *Packet, mode IoMode) error {
+	return e.deliverHandoff(p, pk, mode, nil)
+}
+
+func (e *PairEnd) deliverHandoff(p *Process, pk *Packet, mode IoMode, handoff **Process) error {
 	holdFiles(pk.files)
 
 	end, how := time.Time{}, waitsOn
@@ -248,7 +252,7 @@ func (e *PairEnd) deliver(p *Process, pk *Packet, mode IoMode) error {
 		end, how = until(timeout)
 	}
 
-	err := e.queueAs(p, pk, !mode.kernel && mode.nonblock, end, how)
+	err := e.queueAsHandoff(p, pk, !mode.kernel && mode.nonblock, end, how, handoff)
 
 	if err != nil {
 		dropFiles(pk.files)
@@ -292,7 +296,7 @@ func totalLength(spans [][]byte) int {
 	return n
 }
 
-func (e *PairEnd) offerTo(r *PairEnd, pk *Packet) (full bool, sink func(pk *Packet), err error) {
+func (e *PairEnd) offerTo(r *PairEnd, pk *Packet, handoff **Process) (full bool, sink func(pk *Packet), err error) {
 	switch {
 	case e.noWrite.Load():
 		return false, nil, EPIPE
@@ -307,18 +311,18 @@ func (e *PairEnd) offerTo(r *PairEnd, pk *Packet) (full bool, sink func(pk *Pack
 	}
 
 	r.in.put(pk)
-	r.watchers.tellIn()
+	r.watchers.tellInHandoff(handoff)
 
 	return false, nil, nil
 }
 
-func (e *PairEnd) queueAs(p *Process, pk *Packet, nonblock bool, end time.Time, how Signalled) error {
+func (e *PairEnd) queueAsHandoff(p *Process, pk *Packet, nonblock bool, end time.Time, how Signalled, handoff **Process) error {
 	r := e.peer
 
 	r.mu.Lock()
 
 	for {
-		full, sink, err := e.offerTo(r, pk)
+		full, sink, err := e.offerTo(r, pk, handoff)
 
 		if err == nil && full && !nonblock {
 			if timedOut, failed := p.watch(&r.mu, &r.watchers, true, end, how); failed == nil && !timedOut {

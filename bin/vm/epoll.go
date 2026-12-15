@@ -147,10 +147,18 @@ func (ep *Epoll) unsubscribe(d *Description, s *Subscription) {
 }
 
 func (m *EpollMember) wake(l *Hook) {
-	m.ep.ring(m)
+	m.ep.ringHandoff(m, nil)
+}
+
+func (m *EpollMember) wakeHandoff(l *Hook, handoff **Process) {
+	m.ep.ringHandoff(m, handoff)
 }
 
 func (ep *Epoll) ring(m *EpollMember) {
+	ep.ringHandoff(m, nil)
+}
+
+func (ep *Epoll) ringHandoff(m *EpollMember, handoff **Process) {
 	var buf [4]*Hook
 
 	hooks := buf[:0]
@@ -158,7 +166,7 @@ func (ep *Epoll) ring(m *EpollMember) {
 	ep.mu.Lock()
 
 	if !m.disabled && !m.removed {
-		ep.mark(m)
+		ep.markHandoff(m, handoff)
 
 		if !ep.told {
 			ep.told = true
@@ -169,18 +177,26 @@ func (ep *Epoll) ring(m *EpollMember) {
 	ep.mu.Unlock()
 
 	for _, h := range hooks {
-		h.sub.to.wake(h)
+		if handoff != nil {
+			h.sub.to.wakeHandoff(h, handoff)
+		} else {
+			h.sub.to.wake(h)
+		}
 	}
 }
 
 func (ep *Epoll) mark(m *EpollMember) {
+	ep.markHandoff(m, nil)
+}
+
+func (ep *Epoll) markHandoff(m *EpollMember, handoff **Process) {
 	if m.queued || m.disabled {
 		return
 	}
 
 	m.queued = true
 	ep.ready.put(m)
-	ep.waiting.wake(Turn{})
+	ep.waiting.wakeHandoff(Turn{}, handoff)
 }
 
 func (ep *Epoll) epollCtl(op uint32, key EpollKey, events uint32, data uint64) error {
@@ -292,24 +308,35 @@ func (ep *Epoll) collect(buf []byte, max int) int {
 	return n
 }
 
-func (ep *Epoll) epollWait(p *Process, buf func() []byte, max int, end time.Time) (int, error) {
+func (ep *Epoll) epollWait(p *Process, handoff *Process, buf func() []byte, max int, end time.Time) (int, error) {
 	for {
 		if n := ep.collect(buf(), max); n > 0 {
+			if handoff != nil {
+				handoff.ring()
+			}
+
 			return n, nil
 		}
 
-		if timedOut, err := ep.marked(p, end); timedOut || err != nil {
+		timedOut, err := ep.marked(p, handoff, end)
+		handoff = nil
+
+		if timedOut || err != nil {
 			return 0, err
 		}
 	}
 }
 
-func (ep *Epoll) marked(p *Process, end time.Time) (timedOut bool, err error) {
+func (ep *Epoll) marked(p *Process, handoff *Process, end time.Time) (timedOut bool, err error) {
 	if !end.IsZero() && !time.Now().Before(end) {
+		if handoff != nil {
+			handoff.ring()
+		}
+
 		return true, nil
 	}
 
-	_, _, timedOut, err = attend(p, &p.turns, &ep.mu, &ep.waiting, func() bool { return ep.ready.len() > 0 }, end, interrupts)
+	_, _, timedOut, err = attendPass(p, handoff, &p.turns, &ep.mu, &ep.waiting, func() bool { return ep.ready.len() > 0 }, end, interrupts)
 
 	return timedOut, err
 }
@@ -323,7 +350,9 @@ func (ep *Epoll) call(p *Process, d *Description, r Request, group uint32, waits
 	case *EpollWait:
 		var err error
 
-		r.count, err = ep.epollWait(p, r.buf, r.max, r.end)
+		handoff := r.handoff
+		r.handoff = nil
+		r.count, err = ep.epollWait(p, handoff, r.buf, r.max, r.end)
 
 		return false, err
 	case *FileRead:

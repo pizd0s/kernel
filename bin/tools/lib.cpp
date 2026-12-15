@@ -386,18 +386,22 @@ static void flagsCall(Endpoint* ep, const Header& h, int fd) {
     ok(fd, &flags, sizeof flags);
 }
 
-static void handle(Endpoint* ep, FsCall fsCall, FileCall fileCall, Closing closing) {
+extern "C" int __kernel_reply_wait(int epfd, int replyFd, struct epoll_event* events, size_t eventSize, int maxevents, int timeout,
+                                   const void* sigmask, size_t sigsetSize)
+    __attribute__((__import_module__("kernel"), __import_name__("__kernel_reply_wait")));
+
+static int handle(Endpoint* ep, FsCall fsCall, FileCall fileCall, Closing closing, bool deferReply) {
     if (ep->dead) {
-        return;
+        return -1;
     }
     Header h;
     const i64 n = receive(ep->fd, h, 0);
     if (n == -2) {
-        return;
+        return -1;
     }
     if (n < 0) {
         closed(ep, closing);
-        return;
+        return -1;
     }
     const Body body{packet + sizeof(Header), packet + sizeof(Header) + n};
     if (packetFdCount == 0) {
@@ -407,13 +411,13 @@ static void handle(Endpoint* ep, FsCall fsCall, FileCall fileCall, Closing closi
         if (ep->role == Role::Channel) {
             fsCall(h, body, ep->fd);
         }
-        return;
+        return -1;
     }
     if (h.op == opOk || h.op == opErr) {
         for (usize i = 0; i < packetFdCount; ++i) {
             close(packetFds[i]);
         }
-        return;
+        return -1;
     }
     // The last descriptor is where the request is answered, and its close
     // the end of the answer: of a call rootfs handed on, and of a request
@@ -426,23 +430,41 @@ static void handle(Endpoint* ep, FsCall fsCall, FileCall fileCall, Closing closi
     } else {
         fsCall(h, body, fd);
     }
+    int deferred = -1;
     for (usize i = 0; i < packetFdCount; ++i) {
         if (packetFds[i] >= 0) {
-            close(packetFds[i]);
+            if (deferReply && i + 1 == packetFdCount && deferred < 0) {
+                deferred = packetFds[i];
+            } else {
+                close(packetFds[i]);
+            }
         }
     }
+    return deferred;
 }
 
 void tools::serve(FsCall fsCall, FileCall fileCall, Closing closing) {
     epoll_event events[64];
+    int replyFd = -1;
     while (endpointCount > 0) {
-        const int n = epoll_wait(watcher, events, 64, -1);
+        const int rfd = replyFd;
+        replyFd = -1;
+        const int n = __kernel_reply_wait(watcher, rfd, events, sizeof events[0], 64, -1, nullptr, 0);
         if (n < 0 && errno != EINTR) {
             fatal("%s: epoll_wait: errno %d", toolName, errno);
         }
         for (int i = 0; i < n; ++i) {
-            handle(static_cast<Endpoint*>(events[i].data.ptr), fsCall, fileCall, closing);
+            const int fd = handle(static_cast<Endpoint*>(events[i].data.ptr), fsCall, fileCall, closing, i + 1 == n);
+            if (fd >= 0) {
+                if (replyFd >= 0) {
+                    close(replyFd);
+                }
+                replyFd = fd;
+            }
         }
         bury();
+    }
+    if (replyFd >= 0) {
+        close(replyFd);
     }
 }

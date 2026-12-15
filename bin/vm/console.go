@@ -44,6 +44,10 @@ func (m *Mover) wake(*Hook) {
 	}
 }
 
+func (m *Mover) wakeHandoff(h *Hook, _ **Process) {
+	m.wake(h)
+}
+
 func termiosOf(fd int, req uintptr, t *syscall.Termios) error {
 	if _, _, e := syscall.Syscall(syscall.SYS_IOCTL, uintptr(fd), req, uintptr(unsafe.Pointer(t))); e != 0 {
 		return e

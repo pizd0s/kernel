@@ -3582,10 +3582,20 @@ static Task unmountCall(Header h, int fd, Place root, Place from, Name path) {
     ok(fd);
 }
 
-Reply::~Reply() {
-    if (fd >= 0) {
-        close(fd);
+static int pendingReplyFd = -1;
+
+static void deferReply(int fd) {
+    if (fd < 0) {
+        return;
     }
+    if (pendingReplyFd >= 0) {
+        close(pendingReplyFd);
+    }
+    pendingReplyFd = fd;
+}
+
+Reply::~Reply() {
+    deferReply(fd);
 }
 
 Held::Held(const Place& p)
@@ -5055,10 +5065,15 @@ static void handle(Endpoint* ep, ssize_t n) {
         }
     }
     // The request's descriptors are done with once it is answered; one a
-    // call kept is -1.
+    // call kept is -1. Keep the reply descriptor to hand off straight into
+    // the next turn's wait.
     for (usize i = 0; i < packetFdCount; ++i) {
         if (packetFds[i] >= 0) {
-            close(packetFds[i]);
+            if (i + 1 == packetFdCount) {
+                deferReply(packetFds[i]);
+            } else {
+                close(packetFds[i]);
+            }
         }
     }
 }
@@ -5087,6 +5102,10 @@ static Endpoint bootMarker; // what the events of bootEnd carry
 
 static void booted();
 
+extern "C" int __kernel_reply_wait(int epfd, int replyFd, struct epoll_event* events, size_t eventSize, int maxevents, int timeout,
+                                   const sigset_t* sigmask, size_t sigsetSize)
+    __attribute__((__import_module__("kernel"), __import_name__("__kernel_reply_wait")));
+
 // A turn of the loop: the next packet of an endpoint comes into packet,
 // its descriptors into packetFds, the endpoint's event into event. The
 // packet's length, 0 for an endpoint that ended; -1 when none came, for a
@@ -5094,7 +5113,9 @@ static void booted();
 static ssize_t turn(epoll_event& event, int timeout) {
     alignas(cmsghdr) static unsigned char control[CMSG_SPACE(maxFds * sizeof(int))];
     packetFdCount = 0;
-    if (epoll_pwait(watcher, &event, 1, timeout, waitMasked ? &waitMask : nullptr) <= 0) {
+    const int replyFd = pendingReplyFd;
+    pendingReplyFd = -1;
+    if (__kernel_reply_wait(watcher, replyFd, &event, sizeof event, 1, timeout, waitMasked ? &waitMask : nullptr, sizeof waitMask) <= 0) {
         return -1;
     }
     const Endpoint* ep = static_cast<const Endpoint*>(event.data.ptr);
@@ -5148,6 +5169,10 @@ static void serve() {
             handle(static_cast<Endpoint*>(event.data.ptr), n);
         }
         bury();
+    }
+    if (pendingReplyFd >= 0) {
+        close(pendingReplyFd);
+        pendingReplyFd = -1;
     }
     close(watcher);
     watcher = -1;

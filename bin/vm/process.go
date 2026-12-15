@@ -3694,6 +3694,10 @@ func (p *Process) libcLongjmp(buf, val uint32) {
 }
 
 func (p *Process) post(e *Event) {
+	p.postHandoff(e, nil)
+}
+
+func (p *Process) postHandoff(e *Event, handoff **Process) {
 	q := &p.events
 
 	q.mu.Lock()
@@ -3712,7 +3716,12 @@ func (p *Process) post(e *Event) {
 	}
 
 	q.mu.Unlock()
-	p.ring()
+
+	if handoff != nil && *handoff == nil {
+		*handoff = p
+	} else {
+		p.ring()
+	}
 }
 
 func (p *Process) ring() {
@@ -3721,6 +3730,10 @@ func (p *Process) ring() {
 
 func (p *Process) wake(l *Hook) {
 	p.post(&l.sub.event)
+}
+
+func (p *Process) wakeHandoff(l *Hook, handoff **Process) {
+	p.postHandoff(&l.sub.event, handoff)
 }
 
 func (p *Process) subscription(id uint64) *Subscription {
@@ -3853,6 +3866,115 @@ func (p *Process) await(done *atomic.Bool, end time.Time, how Signalled) (timedO
 
 		return p.interrupts(how == restarts), EINTR
 	})
+}
+
+func (p *Process) awaitPass(done *atomic.Bool, target *Process) {
+	_, _ = p.awaitPassSignalled(done, target, time.Time{}, waitsOn)
+}
+
+func (p *Process) awaitPassSignalled(done *atomic.Bool, target *Process, end time.Time, how Signalled) (timedOut bool, err error) {
+	if done.Load() {
+		if target != nil {
+			target.ring()
+		}
+
+		return false, nil
+	}
+
+	if how != waitsOn && p.interrupts(how == restarts) {
+		if target != nil {
+			target.ring()
+		}
+
+		return false, EINTR
+	}
+
+	var deadline *Event
+
+	if !end.IsZero() {
+		deadline = &Event{kind: eventDeadline}
+
+		t := time.AfterFunc(time.Until(end), func() { p.post(deadline) })
+
+		defer func() {
+			t.Stop()
+			p.events.drop(deadline)
+		}()
+	}
+
+	rung := false
+
+	for {
+		e := p.events.next()
+
+		switch {
+		case e == nil:
+			if rung {
+				rung = false
+
+				if done.Load() {
+					return false, nil
+				}
+
+				if how != waitsOn && p.interrupts(how == restarts) {
+					return false, EINTR
+				}
+			}
+
+			if deadline != nil && !time.Now().Before(end) {
+				if target != nil {
+					target.ring()
+				}
+
+				return true, nil
+			}
+
+			if target != nil {
+				to := target
+				target = nil
+				p.events.seat.Pass(&to.events.seat)
+			} else {
+				p.events.seat.Sit()
+			}
+
+			rung = true
+
+			continue
+		case e.kind == eventDeadline:
+			if e == deadline {
+				if target != nil {
+					target.ring()
+				}
+
+				return true, nil
+			}
+
+			continue
+		case e.run != nil:
+			if target != nil {
+				target.ring()
+				target = nil
+			}
+
+			e.run(p)
+		}
+
+		if done.Load() {
+			if target != nil {
+				target.ring()
+			}
+
+			return false, nil
+		}
+
+		if how != waitsOn && p.interrupts(how == restarts) {
+			if target != nil {
+				target.ring()
+			}
+
+			return false, EINTR
+		}
+	}
 }
 
 func (p *Process) ensure(end uint64) bool {
@@ -5196,13 +5318,17 @@ func min64(a, b uint64) uint64 {
 }
 
 func (p *Process) closeFd(fd int) bool {
+	return p.closeFdHandoff(fd, nil)
+}
+
+func (p *Process) closeFdHandoff(fd int, handoff **Process) bool {
 	d := p.files.take(fd)
 
 	if d == nil {
 		return false
 	}
 
-	d.release()
+	d.releaseHandoff(handoff)
 
 	return true
 }
@@ -7169,29 +7295,52 @@ func (p *Process) libcEpoll_ctl(epfd, op, fd, at uint32) uint32 {
 	return p.result(0, p.epollCtl(ep, op, EpollKey{fd, d}, events, data))
 }
 
-func (p *Process) epollWait(epfd, at, max uint32, timeout int) (int, error) {
+func (p *Process) epollWait(epfd, at, max uint32, timeout int, handoff *Process) (int, error) {
 	if int32(max) <= 0 || max > epollMaxEvents {
+		if handoff != nil {
+			handoff.ring()
+		}
+
 		return 0, EINVAL
 	}
 
 	ep, err := p.description(epfd)
 
 	if err != nil {
+		if handoff != nil {
+			handoff.ring()
+		}
+
 		return 0, err
 	}
 
-	return p.epollTake(ep, func() []byte {
+	return p.epollTake(ep, handoff, func() []byte {
 		return p.span(at, max*sizeofEpollEvent)
 	}, int(max), deadline(timeout))
 }
 
 func (p *Process) libcEpoll_wait(epfd, at, max, timeout uint32) uint32 {
-	return p.result(p.epollWait(epfd, at, max, int(int32(timeout))))
+	return p.result(p.epollWait(epfd, at, max, int(int32(timeout)), nil))
 }
 
 func (p *Process) libcEpoll_pwait(epfd, at, max, timeout, mask uint32) uint32 {
 	return p.result(p.withMask(mask, func() (int, error) {
-		return p.epollWait(epfd, at, max, int(int32(timeout)))
+		return p.epollWait(epfd, at, max, int(int32(timeout)), nil)
+	}))
+}
+
+func (p *Process) libc__kernel_reply_wait(epfd, replyFd, at, max, timeout, mask uint32) uint32 {
+	var handoff *Process
+
+	if int32(replyFd) >= 0 {
+		p.closeFdHandoff(int(int32(replyFd)), &handoff)
+	}
+
+	return p.result(p.withMask(mask, func() (int, error) {
+		h := handoff
+		handoff = nil
+
+		return p.epollWait(epfd, at, max, int(int32(timeout)), h)
 	}))
 }
 
@@ -8872,12 +9021,18 @@ func (p *Process) epollCtl(d *Description, op uint32, key EpollKey, events uint3
 	return p.request(d, &EpollCtl{ctl: op, key: key, events: events, data: data})
 }
 
-func (p *Process) epollTake(d *Description, buf func() []byte, max int, end time.Time) (int, error) {
+func (p *Process) epollTake(d *Description, handoff *Process, buf func() []byte, max int, end time.Time) (int, error) {
 	r := p.epolls.get()
 
-	r.buf, r.max, r.end = buf, max, end
+	r.buf, r.max, r.end, r.handoff = buf, max, end, handoff
 
 	err := p.request(d, r)
+
+	if r.handoff != nil {
+		r.handoff.ring()
+		r.handoff = nil
+	}
+
 	count := r.count
 
 	p.epolls.put(r)

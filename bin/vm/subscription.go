@@ -6,6 +6,7 @@ import (
 
 type Waker interface {
 	wake(l *Hook)
+	wakeHandoff(l *Hook, handoff **Process)
 }
 
 type Hook struct {
@@ -90,9 +91,17 @@ func (s *Subscribers) hooks(into []*Hook) []*Hook {
 }
 
 func (s *Subscribers) tellIn() {
+	s.tellInHandoff(nil)
+}
+
+func (s *Subscribers) tellInHandoff(handoff **Process) {
 	for l := s.first; l != nil; l = l.next {
 		if l == &l.sub.in {
-			l.sub.to.wake(l)
+			if handoff != nil {
+				l.sub.to.wakeHandoff(l, handoff)
+			} else {
+				l.sub.to.wake(l)
+			}
 		}
 	}
 }

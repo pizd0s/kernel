@@ -272,18 +272,23 @@ void stopServing() {
     stopping = true;
 }
 
+extern "C" int __kernel_reply_wait(int epfd, int replyFd, struct epoll_event* events, size_t eventSize, int maxevents, int timeout,
+                                   const void* sigmask, size_t sigsetSize)
+    __attribute__((__import_module__("kernel"), __import_name__("__kernel_reply_wait")));
+
 // Serves one event of the loop's: a connection to accept, a request to
-// handle, or the end of an endpoint.
-static void serveEvent(int epoll, Endpoint* e, Handle handle, Gone gone, Accepted accepted, Raw raw) {
+// handle, or the end of an endpoint. When deferReply is set, returns the
+// reply descriptor to hand off inside the next wait instead of closing it.
+static int serveEvent(int epoll, Endpoint* e, Handle handle, Gone gone, Accepted accepted, Raw raw, bool deferReply) {
     alignas(Header) static unsigned char packet[65536];
     if (e->fd < 0) {
-        return; // let go of during this batch
+        return -1; // let go of during this batch
     }
     if (e->raw) {
         if (raw) {
             raw(*e);
         }
-        return;
+        return -1;
     }
     if (e->listens) {
         const int connection = accept4(e->fd, nullptr, nullptr, SOCK_CLOEXEC);
@@ -292,7 +297,7 @@ static void serveEvent(int epoll, Endpoint* e, Handle handle, Gone gone, Accepte
         } else if (connection >= 0) {
             close(connection);
         }
-        return;
+        return -1;
     }
     Request r{};
     const ssize_t got = receivePacket(e->fd, packet, sizeof packet, r.fds, r.count, 0);
@@ -303,13 +308,13 @@ static void serveEvent(int epoll, Endpoint* e, Handle handle, Gone gone, Accepte
             gone(*e);
         }
         unwatch(epoll, e);
-        return;
+        return -1;
     }
     if (size_t(got) < sizeof(Header) || (r.count == 0 && e->channel)) {
         for (size_t k = 0; k < r.count; ++k) {
             close(r.fds[k]);
         }
-        return;
+        return -1;
     }
     memcpy(&r.h, packet, sizeof r.h);
     r.body = packet + sizeof(Header);
@@ -327,32 +332,53 @@ static void serveEvent(int epoll, Endpoint* e, Handle handle, Gone gone, Accepte
     } else {
         handle(*e, r);
     }
+    int deferred = -1;
     for (size_t k = 0; k < r.count; ++k) {
         if (r.fds[k] >= 0 && !(r.onEndpoint && k + 1 == r.count)) {
-            close(r.fds[k]);
+            if (deferReply && !r.onEndpoint && k + 1 == r.count && deferred < 0) {
+                deferred = r.fds[k];
+            } else {
+                close(r.fds[k]);
+            }
         }
     }
+    return deferred;
 }
 
 void serve(int epoll, Handle handle, Gone gone, Accepted accepted, Expire expire, Raw raw) {
+    int replyFd = -1;
     while (!stopping && watched > 0) {
         epoll_event events[16];
         const int timeout = expire ? expire() : -1;
-        const int n = epoll_wait(epoll, events, 16, timeout);
+        const int rfd = replyFd;
+        replyFd = -1;
+        const int n = __kernel_reply_wait(epoll, rfd, events, sizeof events[0], 16, timeout, nullptr, 0);
         if (n < 0 && errno != EINTR) {
             fatal("service: epoll_wait: errno %d", errno);
         }
         // The ends that closed first: a request the batch has came after
         // them, its caller having seen them close, and finds them gone, a
         // slave's read after its master's close the hung-up read.
+        int done = 0;
         for (int pass = 0; pass < 2; ++pass) {
             for (int i = 0; i < n; ++i) {
                 const bool hangup = (events[i].events & (EPOLLHUP | EPOLLERR)) != 0;
                 if (hangup == (pass == 0)) {
-                    serveEvent(epoll, static_cast<Endpoint*>(events[i].data.ptr), handle, gone, accepted, raw);
+                    ++done;
+                    const bool last = done == n;
+                    const int fd = serveEvent(epoll, static_cast<Endpoint*>(events[i].data.ptr), handle, gone, accepted, raw, last);
+                    if (fd >= 0) {
+                        if (replyFd >= 0) {
+                            close(replyFd);
+                        }
+                        replyFd = fd;
+                    }
                 }
             }
         }
         releaseAll();
+    }
+    if (replyFd >= 0) {
+        close(replyFd);
     }
 }

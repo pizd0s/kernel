@@ -568,6 +568,7 @@ func (k *Kernel) functionTable() map[string]any {
 		"epoll_ctl":                        libcEpoll_ctl,
 		"epoll_wait":                       libcEpoll_wait,
 		"epoll_pwait":                      libcEpoll_pwait,
+		"__kernel_reply_wait":              libc__kernel_reply_wait,
 		"fsync":                            libcFsync,
 		"ftruncate":                        libcFtruncate,
 		"fstat":                            libcFstat,

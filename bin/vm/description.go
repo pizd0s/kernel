@@ -58,6 +58,10 @@ func (d *Description) grab() bool {
 }
 
 func (d *Description) release() {
+	d.releaseHandoff(nil)
+}
+
+func (d *Description) releaseHandoff(handoff **Process) {
 	if d.holders.Add(-1) != 0 {
 		return
 	}
@@ -66,7 +70,16 @@ func (d *Description) release() {
 		t.forget(d)
 	}
 
-	d.object().closed(d)
+	obj := d.object()
+
+	if a, ok := obj.(*Answer); ok && handoff != nil && *handoff == nil {
+		a.done.Store(true)
+		*handoff = a.asker
+
+		return
+	}
+
+	obj.closed(d)
 }
 
 func (d *Description) reads() bool {

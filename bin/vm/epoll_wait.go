@@ -5,10 +5,11 @@ import (
 )
 
 type EpollWait struct {
-	buf   func() []byte
-	max   int
-	end   time.Time
-	count int
+	buf     func() []byte
+	max     int
+	end     time.Time
+	handoff *Process
+	count   int
 }
 
 func (r *EpollWait) op() uint32 {

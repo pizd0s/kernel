@@ -3,7 +3,6 @@ package main
 import (
 	"encoding/binary"
 	"sync"
-	"time"
 )
 
 type RemoteFD struct {
@@ -110,7 +109,13 @@ func (f *RemoteFD) exchange(p *Process, d *Description, out *Packet, interruptib
 
 	out.files = append(out.files, &a.by)
 
-	if end == nil || end.deliver(p, out, IoMode{quiet: true, kernel: true}) != nil {
+	var target *Process
+
+	if end == nil || end.deliverHandoff(p, out, IoMode{quiet: true, kernel: true}, &target) != nil {
+		if target != nil {
+			target.ring()
+		}
+
 		p.packetDone(out)
 
 		return nil, false, EIO
@@ -118,7 +123,7 @@ func (f *RemoteFD) exchange(p *Process, d *Description, out *Packet, interruptib
 
 	outer, was := p.ask(a)
 
-	p.await(&a.done, time.Time{}, waitsOn)
+	p.awaitPass(&a.done, target)
 	cancelled = p.cancelled
 	p.unask(outer, was)
 

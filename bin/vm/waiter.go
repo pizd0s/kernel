@@ -83,8 +83,19 @@ func (l *Waiters[T]) pop() *Waiter[T] {
 }
 
 func (l *Waiters[T]) wake(v T) {
+	l.wakeHandoff(v, nil)
+}
+
+func (l *Waiters[T]) wakeHandoff(v T, handoff **Process) {
 	for w := l.pop(); w != nil; w = l.pop() {
-		w.wake(v)
+		w.answer = v
+		w.done.Store(true)
+
+		if handoff != nil && *handoff == nil {
+			*handoff = w.to
+		} else {
+			w.to.ring()
+		}
 	}
 }
 
@@ -115,10 +126,18 @@ func (s *SpareWaiters[T]) put(w *Waiter[T]) {
 type Signalled uint8
 
 func attend[T any](p *Process, spare *SpareWaiters[T], mu *sync.Mutex, l *Waiters[T], ready func() bool, end time.Time, how Signalled) (answer T, given, timedOut bool, err error) {
+	return attendPass(p, nil, spare, mu, l, ready, end, how)
+}
+
+func attendPass[T any](p *Process, handoff *Process, spare *SpareWaiters[T], mu *sync.Mutex, l *Waiters[T], ready func() bool, end time.Time, how Signalled) (answer T, given, timedOut bool, err error) {
 	mu.Lock()
 
 	if ready() {
 		mu.Unlock()
+
+		if handoff != nil {
+			handoff.ring()
+		}
 
 		return answer, false, false, nil
 	}
@@ -138,7 +157,7 @@ func attend[T any](p *Process, spare *SpareWaiters[T], mu *sync.Mutex, l *Waiter
 		spare.put(w)
 	}()
 
-	if timedOut, err = p.await(&w.done, end, how); timedOut || err != nil {
+	if timedOut, err = p.awaitPassSignalled(&w.done, handoff, end, how); timedOut || err != nil {
 		mu.Lock()
 
 		taken := l.remove(w)
