@@ -101,9 +101,9 @@ func (f *RemoteFD) exchange(p *Process, d *Description, out *Packet, interruptib
 		return nil, false, EINTR
 	}
 
-	a := newAnswer(p, d, f)
+	a := p.answer(d, f)
 
-	defer a.leave()
+	defer a.leaveIfOpen()
 
 	end, _ := f.end.object().(*PairEnd)
 
@@ -127,7 +127,16 @@ func (f *RemoteFD) exchange(p *Process, d *Description, out *Packet, interruptib
 	cancelled = p.cancelled
 	p.unask(outer, was)
 
-	if back = a.taken(); back == nil {
+	if a.done.Load() {
+		back = a.pk
+		a.pk = nil
+		a.reclaimed = true
+		p.answerDone(a)
+	} else {
+		back = a.taken()
+	}
+
+	if back == nil {
 		back = p.packet()
 	}
 

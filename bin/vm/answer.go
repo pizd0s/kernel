@@ -14,10 +14,11 @@ const (
 type Answer struct {
 	ObjectIdent
 
-	asker *Process
-	of    *Description
-	on    *RemoteFD
-	done  atomic.Bool
+	asker     *Process
+	of        *Description
+	on        *RemoteFD
+	done      atomic.Bool
+	reclaimed bool
 
 	mu sync.Mutex
 
@@ -76,24 +77,27 @@ func (a *Answer) leave() {
 	}
 }
 
+func (a *Answer) leaveIfOpen() {
+	if !a.reclaimed {
+		a.leave()
+	}
+}
+
 // taken is the answer as it was written, the asker's from then on: nil
 // of none.
 func (a *Answer) taken() *Packet {
 	a.mu.Lock()
 
-	defer a.mu.Unlock()
-
 	pk := a.pk
 
 	a.pk = nil
+	a.mu.Unlock()
 
 	return pk
 }
 
 func (a *Answer) heard(b []byte) (int, error) {
 	a.mu.Lock()
-
-	defer a.mu.Unlock()
 
 	switch {
 	case a.said&answerCancel != 0:
@@ -103,11 +107,16 @@ func (a *Answer) heard(b []byte) (int, error) {
 		binary.LittleEndian.PutUint32(h[:], rCancel)
 		binary.LittleEndian.PutUint32(h[8:], a.uid)
 		binary.LittleEndian.PutUint32(h[12:], a.gid)
+		a.mu.Unlock()
 
 		return copy(b, h[:]), nil
 	case a.said&answerLeft != 0:
+		a.mu.Unlock()
+
 		return 0, nil
 	}
+
+	a.mu.Unlock()
 
 	return 0, EAGAIN
 }
@@ -118,9 +127,9 @@ func (a *Answer) heard(b []byte) (int, error) {
 func (a *Answer) put(pk *Packet, files []*Description) (n int, kept bool, err error) {
 	a.mu.Lock()
 
-	defer a.mu.Unlock()
-
 	if a.said&answerLeft != 0 {
+		a.mu.Unlock()
+
 		return 0, false, EPIPE
 	}
 
@@ -131,30 +140,49 @@ func (a *Answer) put(pk *Packet, files []*Description) (n int, kept bool, err er
 	}
 
 	if have+len(data) > packetMax {
+		a.mu.Unlock()
+
 		return 0, false, EMSGSIZE
 	}
 
 	if have == 0 && len(data) >= remoteHeader && binary.LittleEndian.Uint32(data) == rMove {
 		if a.on == nil || len(files) != 1 {
+			a.mu.Unlock()
+
 			return 0, false, EINVAL
 		}
 
 		if err := a.on.move(a.of, files[0]); err != nil {
+			a.mu.Unlock()
+
 			return 0, false, err
 		}
 	}
 
-	holdFiles(files)
+	if len(files) > 0 {
+		holdFiles(files)
+	}
 
 	if a.pk == nil {
-		pk.files = append(pk.files[:0], files...)
+		if len(files) > 0 {
+			pk.files = append(pk.files[:0], files...)
+		} else {
+			pk.files = pk.files[:0]
+		}
+
 		a.pk = pk
+		a.mu.Unlock()
 
 		return len(data), true, nil
 	}
 
 	a.pk.data = append(a.pk.data, data...)
-	a.pk.files = append(a.pk.files, files...)
+
+	if len(files) > 0 {
+		a.pk.files = append(a.pk.files, files...)
+	}
+
+	a.mu.Unlock()
 
 	return len(data), false, nil
 }

@@ -111,51 +111,137 @@ func (f *MemfdFile) write(p *Process, d *Description, from *MemfdFile, n int) (i
 func (f *MemfdFile) pread(p *Process, into *MemfdFile, n int, off int64) (int, error) {
 	enterBoth(f.mem, into.mem)
 
-	defer leaveBoth(f.mem, into.mem)
-
 	b := f.bytes()
 	size := int64(len(b))
 
 	switch {
 	case off < 0 || n < 0:
+		leaveBoth(f.mem, into.mem)
+
 		return 0, EINVAL
 	case n == 0 || off >= size:
+		leaveBoth(f.mem, into.mem)
+
 		return 0, nil
 	}
 
 	src := b[off : off+min(int64(n), size-off)]
+	dst := into.bytes()
+	take := min(len(src), len(dst))
 
-	return into.within(0, len(src), true, func(dst []byte) (int, error) {
-		moveMemory(dst, src[:len(dst)])
+	moveMemory(dst[:take], src[:take])
+	leaveBoth(f.mem, into.mem)
 
-		return len(dst), nil
-	})
+	return take, nil
 }
 
 func (f *MemfdFile) pwrite(p *Process, from *MemfdFile, n int, off int64) (int, error) {
 	enterBoth(f.mem, from.mem)
 
-	defer leaveBoth(f.mem, from.mem)
-
 	b := f.bytes()
 	size := int64(len(b))
 
 	switch {
 	case off < 0 || n < 0:
+		leaveBoth(f.mem, from.mem)
+
 		return 0, EINVAL
 	case n == 0:
+		leaveBoth(f.mem, from.mem)
+
 		return 0, nil
 	case off >= size:
+		leaveBoth(f.mem, from.mem)
+
 		return 0, ENOSPC
 	}
 
 	dst := b[off : off+min(int64(n), size-off)]
+	src := from.bytes()
+	take := min(len(dst), len(src))
 
-	return from.within(0, len(dst), false, func(src []byte) (int, error) {
-		moveMemory(dst, src)
+	moveMemory(dst[:take], src[:take])
+	leaveBoth(f.mem, from.mem)
 
-		return len(src), nil
-	})
+	return take, nil
+}
+
+func (f *MemfdFile) preadSpan(p *Process, buf, n uint32, off int64) (int, error) {
+	dst := p.span(buf, n)
+
+	if off < 0 {
+		return 0, EINVAL
+	}
+
+	foreign := f.mem != p.inst.memory
+
+	if foreign {
+		f.mem.enter()
+	}
+
+	b := f.bytes()
+	size := int64(len(b))
+
+	if n == 0 || off >= size {
+		if foreign {
+			f.mem.leave()
+		}
+
+		return 0, nil
+	}
+
+	take := min(int64(n), size-off)
+
+	moveMemory(dst[:take], b[off:off+take])
+
+	if foreign {
+		f.mem.leave()
+	}
+
+	return int(take), nil
+}
+
+func (f *MemfdFile) pwriteSpan(p *Process, buf, n uint32, off int64) (int, error) {
+	src := p.span(buf, n)
+
+	if off < 0 {
+		return 0, EINVAL
+	}
+
+	foreign := f.mem != p.inst.memory
+
+	if foreign {
+		f.mem.enter()
+	}
+
+	b := f.bytes()
+	size := int64(len(b))
+
+	if n == 0 {
+		if foreign {
+			f.mem.leave()
+		}
+
+		return 0, nil
+	}
+
+	if off >= size {
+		if foreign {
+			f.mem.leave()
+		}
+
+		return 0, ENOSPC
+	}
+
+	take := min(int64(n), size-off)
+
+	moveMemory(b[off:off+take], src[:take])
+
+	if foreign {
+		f.mem.leave()
+	}
+
+	return int(take), nil
 }
 
 func (f *MemfdFile) seek(d *Description, off int64, whence int) (int64, error) {
@@ -212,17 +298,35 @@ func (f *MemfdFile) within(at int64, n int, writes bool, fn func(b []byte) (int,
 }
 
 func (f *MemfdFile) put(at int, data []byte) int {
-	n, _ := f.with(int64(at), len(data), true, func(b []byte) (int, error) {
-		return copy(b, data), nil
-	})
+	if at < 0 {
+		return 0
+	}
+
+	f.mem.enter()
+
+	b := f.bytes()
+	size := len(b)
+	off := min(at, size)
+	n := copy(b[off:off+min(len(data), size-off)], data)
+
+	f.mem.leave()
 
 	return n
 }
 
-func (f *MemfdFile) take(at int, b []byte) int {
-	n, _ := f.with(int64(at), len(b), false, func(src []byte) (int, error) {
-		return copy(b, src), nil
-	})
+func (f *MemfdFile) take(at int, dst []byte) int {
+	if at < 0 {
+		return 0
+	}
+
+	f.mem.enter()
+
+	b := f.bytes()
+	size := len(b)
+	off := min(at, size)
+	n := copy(dst, b[off:off+min(len(dst), size-off)])
+
+	f.mem.leave()
 
 	return n
 }

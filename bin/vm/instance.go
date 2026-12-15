@@ -36,8 +36,10 @@ type Instance struct {
 	block      []byte
 	memory     *LinearMemory
 
-	mem     []byte
-	windows []*Description
+	mem       []byte
+	fastMem   []byte
+	hasShadow bool
+	windows   []*Description
 
 	host any
 	proc *Process
@@ -47,6 +49,10 @@ func (i *Instance) attach(host any) {
 	q, _ := host.(*Process)
 
 	i.host = host
+
+	if q != nil {
+		q.fastMem = i.fastMem
+	}
 
 	if was := i.pool.runner(i, q); was != nil && was != q && was.events.drop(&i.relocation) && q != nil {
 		q.post(&i.relocation)
@@ -172,6 +178,14 @@ func (i *Instance) setMemory() {
 	size := i.memory.pages * pageSize
 
 	i.mem = i.memory.data[:size+i.obj.meta.memory.tail]
+
+	if !i.hasShadow {
+		i.fastMem = i.mem
+
+		if i.proc != nil {
+			i.proc.fastMem = i.fastMem
+		}
+	}
 	i.memBound = uint64(int64(size+i.obj.meta.memory.tail) - boundSlack)
 	i.put64(offMemSize, size)
 	i.put64(offMemBound, i.memBound)
@@ -251,7 +265,8 @@ func newInstance(pool *Pool, by *Process, c *Code, stack uint64, fresh bool) (*I
 	i.put64(offStackLimit, stack)
 
 	if meta.memory != nil {
-		i.memory = newMemory(i.region[below+distance:], meta.memory.min, meta.memory.max, meta.memory.shadow != 0)
+		i.hasShadow = meta.memory.shadow != 0
+		i.memory = newMemory(i.region[below+distance:], meta.memory.min, meta.memory.max, i.hasShadow)
 
 		if meta.memory.tail != 0 {
 			i.memory.tailUsed = true

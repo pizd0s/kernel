@@ -89,7 +89,8 @@ const (
 )
 
 type Process struct {
-	packets []*Packet
+	packets     []*Packet
+	spareAnswer *Answer
 
 	stats  Slots[FileStat]
 	ctls   Slots[Ctl]
@@ -113,6 +114,7 @@ type Process struct {
 	undumpable bool
 	noNewPrivs bool
 	inst       *Instance
+	fastMem    []byte
 
 	image *ExecImage
 	files FdTable
@@ -807,13 +809,21 @@ func (p *Process) memoryDone(w *Description) {
 }
 
 func (p *Process) span(at, n uint32) []byte {
-	m := p.mem()
+	if int(n) <= len(p.fastMem)-int(at) {
+		return p.fastMem[at:][:n]
+	}
+
+	return spanSlow(p, at, n)
+}
+
+func spanSlow(p *Process, at, n uint32) []byte {
+	m := p.inst.mem
 
 	if uint64(at)+uint64(n) > uint64(len(m)) {
 		oob()
 	}
 
-	if p.inst.memory.shadow != nil {
+	if p.inst.hasShadow {
 		p.asanCheck(at, n)
 	}
 
@@ -2802,6 +2812,13 @@ func (p *Process) nudge() {
 func (p *Process) setInstance(i *Instance) {
 	p.sig.mu.Lock()
 	p.inst = i
+
+	if i != nil {
+		p.fastMem = i.fastMem
+	} else {
+		p.fastMem = nil
+	}
+
 	p.sig.mu.Unlock()
 }
 
@@ -2941,6 +2958,33 @@ func (p *Process) takeSignals() {
 		p.interruption = max(before, signalTaken)
 	default:
 		p.interruption = signalFinal
+	}
+}
+
+func (p *Process) answer(d *Description, f *RemoteFD) *Answer {
+	if a := p.spareAnswer; a != nil {
+		p.spareAnswer = nil
+		a.of, a.on = d, f
+		a.done.Store(false)
+		a.reclaimed = false
+		a.said = 0
+		a.by.offset = 0
+
+		if a.by.flags.Load() != O_RDWR {
+			a.by.flags.Store(O_RDWR)
+		}
+
+		return a
+	}
+
+	return newAnswer(p, d, f)
+}
+
+func (p *Process) answerDone(a *Answer) {
+	a.of, a.on = nil, nil
+
+	if p.spareAnswer == nil && a.by.holders.Load() == 0 && a.by.locks.Load() == nil && a.watchers.first == nil {
+		p.spareAnswer = a
 	}
 }
 
@@ -5707,6 +5751,18 @@ func (p *Process) libcPread(fd, buf, n uint32, off uint64) uint32 {
 		return p.result(0, err)
 	}
 
+	if f, ok := t.object().(*MemfdFile); ok {
+		if !t.reads() {
+			p.span(buf, n)
+
+			return p.result(0, EBADF)
+		}
+
+		count, err := f.preadSpan(p, buf, n, int64(off))
+
+		return p.result(count, err)
+	}
+
 	w := p.memory(buf, n, O_WRONLY)
 	count, err := p.filePread(t, w, int(n), int64(off))
 
@@ -5720,6 +5776,18 @@ func (p *Process) libcPwrite(fd, buf, n uint32, off uint64) uint32 {
 
 	if err != nil {
 		return p.result(0, err)
+	}
+
+	if f, ok := t.object().(*MemfdFile); ok {
+		if !t.writes() {
+			p.span(buf, n)
+
+			return p.result(0, EBADF)
+		}
+
+		count, err := f.pwriteSpan(p, buf, n, int64(off))
+
+		return p.result(count, err)
 	}
 
 	w := p.memory(buf, n, O_RDONLY)
@@ -7047,10 +7115,25 @@ func (p *Process) libc__kernel_sockrecv(fd, iov, count, flags, x uint32) uint32 
 		return p.result(0, err)
 	}
 
-	spans, err := p.ioSpans(iov, count)
+	var (
+		spans   [][]byte
+		base, n uint32
+	)
 
-	if err != nil {
-		return p.result(0, err)
+	if count == 1 {
+		table := p.span(iov, 8)
+		base, n = binary.LittleEndian.Uint32(table), binary.LittleEndian.Uint32(table[4:])
+		p.span(base, n)
+
+		if pe, ok := d.object().(*PairEnd); ok && pe.shared.kind != SOCK_STREAM {
+			return p.pairRecvOne(d, pe, base, n, flags, x)
+		}
+	} else {
+		spans, err = p.ioSpans(iov, count)
+
+		if err != nil {
+			return p.result(0, err)
+		}
 	}
 
 	r := p.reads.get()
@@ -7059,14 +7142,18 @@ func (p *Process) libc__kernel_sockrecv(fd, iov, count, flags, x uint32) uint32 
 
 	var buf []byte
 
-	r.n, r.mode, r.sock, r.flags = totalLength(spans), d.mode(), true, flags
+	if count == 1 {
+		r.n, r.mode, r.sock, r.flags = int(n), d.mode(), true, flags
+	} else {
+		r.n, r.mode, r.sock, r.flags = totalLength(spans), d.mode(), true, flags
+	}
 
 	if x != 0 {
 		r.room = p.u32(x + 24)
 	}
 
 	if count == 1 {
-		r.into = p.memory(p.u32(iov), uint32(r.n), O_WRONLY)
+		r.into = p.memory(base, n, O_WRONLY)
 	} else {
 		buf = make([]byte, r.n)
 		r.into = bytesFile(buf)
@@ -7139,11 +7226,173 @@ func (p *Process) libc__kernel_sockrecv(fd, iov, count, flags, x uint32) uint32 
 	return p.result(r.count, nil)
 }
 
+func (p *Process) pairRecvOne(d *Description, pe *PairEnd, base, n, flags, x uint32) uint32 {
+	pk, err := pe.take(p, (flags|d.dontwait())&MSG_DONTWAIT != 0, flags&MSG_PEEK != 0)
+
+	if err != nil {
+		return p.result(0, err)
+	}
+
+	var (
+		copied int
+		out    uint32
+		files  []*Description
+	)
+
+	if pk != nil {
+		dst := p.span(base, n)
+		copied = copy(dst, pk.data)
+
+		if copied < len(pk.data) {
+			out |= MSG_TRUNC
+		}
+
+		if flags&MSG_TRUNC != 0 {
+			copied = len(pk.data)
+		}
+
+		if flags&MSG_PEEK == 0 {
+			files = pk.files
+		}
+	}
+
+	if x == 0 {
+		dropFiles(files)
+	} else {
+		xb := p.span(x, 28)
+		fds, slots := binary.LittleEndian.Uint32(xb[8:]), binary.LittleEndian.Uint32(xb[12:])
+		put := uint32(0)
+
+		for _, f := range files {
+			if put >= slots {
+				f.release()
+
+				out |= MSG_CTRUNC
+
+				continue
+			}
+
+			got, err := p.installDesc(f, 0, flags&MSG_CMSG_CLOEXEC != 0)
+
+			if err != nil {
+				out |= MSG_CTRUNC
+
+				continue
+			}
+
+			p.put32(fds+4*put, uint32(got))
+			put++
+		}
+
+		xb = p.span(x, 28)
+		binary.LittleEndian.PutUint32(xb[4:], 0)
+		binary.LittleEndian.PutUint32(xb[12:], put)
+		binary.LittleEndian.PutUint32(xb[16:], out)
+		binary.LittleEndian.PutUint32(xb[24:], 0)
+	}
+
+	if pk != nil && flags&MSG_PEEK == 0 {
+		p.packetDone(pk)
+	}
+
+	return p.result(copied, nil)
+}
+
+func (p *Process) answerSend(a *Answer, iov, count, x uint32) uint32 {
+	var (
+		fbuf  [rightsMax]*Description
+		files []*Description
+	)
+
+	if x != 0 {
+		xb := p.span(x, 28)
+		addr, an := binary.LittleEndian.Uint32(xb), binary.LittleEndian.Uint32(xb[4:])
+		fds, slots := binary.LittleEndian.Uint32(xb[8:]), binary.LittleEndian.Uint32(xb[12:])
+		control, size := binary.LittleEndian.Uint32(xb[20:]), binary.LittleEndian.Uint32(xb[24:])
+
+		if slots > rightsMax {
+			return p.result(0, EINVAL)
+		}
+
+		if size > controlMax {
+			return p.result(0, ENOBUFS)
+		}
+
+		if addr != 0 && an <= sizeofSockaddrStorage {
+			p.span(addr, an)
+
+			if an > 0 {
+				return p.result(0, EISCONN)
+			}
+		}
+
+		if size > 0 {
+			p.span(control, size)
+
+			return p.result(0, EINVAL)
+		}
+
+		if slots > 0 {
+			files = fbuf[:0]
+
+			for i := range slots {
+				f, err := p.description(p.u32(fds + 4*i))
+
+				if err != nil {
+					return p.result(0, err)
+				}
+
+				files = append(files, f)
+			}
+		}
+	}
+
+	pk := p.packet()
+
+	if count == 1 {
+		table := p.span(iov, 8)
+		base, n := binary.LittleEndian.Uint32(table), binary.LittleEndian.Uint32(table[4:])
+		src := p.span(base, n)
+
+		if int(n) > cap(pk.data) {
+			pk.data = make([]byte, n)
+		} else {
+			pk.data = pk.data[:n]
+		}
+
+		copy(pk.data, src)
+	} else {
+		data, err := p.gatherIn(pk.data[:cap(pk.data)], iov, count, math.MaxInt)
+
+		if err != nil {
+			p.packetDone(pk)
+
+			return p.result(0, err)
+		}
+
+		pk.data = data
+	}
+
+	n, kept, err := a.put(pk, files)
+
+	if !kept {
+		p.packetDone(pk)
+	}
+
+	return p.result(n, err)
+}
+
 func (p *Process) libc__kernel_socksend(fd, iov, count, flags, x uint32) uint32 {
 	d, err := p.socket(fd)
 
 	if err != nil {
 		return p.result(0, err)
+	}
+
+	obj := d.object()
+
+	if a, ok := obj.(*Answer); ok {
+		return p.answerSend(a, iov, count, x)
 	}
 
 	r := p.writes.get()
@@ -7181,15 +7430,34 @@ func (p *Process) libc__kernel_socksend(fd, iov, count, flags, x uint32) uint32 
 		}
 	}
 
-	if count == 1 {
-		n := p.u32(iov + 4)
+	var windowed bool
 
-		r.from, r.n = p.memory(p.u32(iov), n, O_RDONLY), int(n)
+	if count == 1 {
+		table := p.span(iov, 8)
+		base, n := binary.LittleEndian.Uint32(table), binary.LittleEndian.Uint32(table[4:])
+
+		if _, isPair := obj.(*PairEnd); isPair {
+			src := p.span(base, n)
+			pk := p.packet()
+
+			if int(n) > cap(pk.data) {
+				pk.data = make([]byte, n)
+			} else {
+				pk.data = pk.data[:n]
+			}
+
+			copy(pk.data, src)
+			r.n, r.pk = int(n), pk
+		} else {
+			r.from, r.n, windowed = p.memory(base, n, O_RDONLY), int(n), true
+		}
 	} else {
 		pk := p.packet()
 		data, err := p.gatherIn(pk.data[:cap(pk.data)], iov, count, math.MaxInt)
 
 		if err != nil {
+			p.packetDone(pk)
+
 			return p.result(0, err)
 		}
 
@@ -7202,7 +7470,7 @@ func (p *Process) libc__kernel_socksend(fd, iov, count, flags, x uint32) uint32 
 	r.mode, r.sock, r.flags = d.mode(), true, flags
 	err = p.fileCall(d, r, p.group())
 
-	if count == 1 {
+	if windowed {
 		p.memoryDone(r.from)
 	}
 
@@ -7304,7 +7572,7 @@ func (p *Process) epollWait(epfd, at, max uint32, timeout int, handoff *Process)
 		return 0, EINVAL
 	}
 
-	ep, err := p.description(epfd)
+	d, err := p.description(epfd)
 
 	if err != nil {
 		if handoff != nil {
@@ -7314,9 +7582,17 @@ func (p *Process) epollWait(epfd, at, max uint32, timeout int, handoff *Process)
 		return 0, err
 	}
 
-	return p.epollTake(ep, handoff, func() []byte {
-		return p.span(at, max*sizeofEpollEvent)
-	}, int(max), deadline(timeout))
+	ep, ok := d.object().(*Epoll)
+
+	if !ok {
+		if handoff != nil {
+			handoff.ring()
+		}
+
+		return 0, EINVAL
+	}
+
+	return ep.epollWaitAt(p, handoff, at, int(max), deadline(timeout))
 }
 
 func (p *Process) libcEpoll_wait(epfd, at, max, timeout uint32) uint32 {
@@ -7324,9 +7600,20 @@ func (p *Process) libcEpoll_wait(epfd, at, max, timeout uint32) uint32 {
 }
 
 func (p *Process) libcEpoll_pwait(epfd, at, max, timeout, mask uint32) uint32 {
-	return p.result(p.withMask(mask, func() (int, error) {
-		return p.epollWait(epfd, at, max, int(int32(timeout)), nil)
-	}))
+	if mask == 0 {
+		return p.result(p.epollWait(epfd, at, max, int(int32(timeout)), nil))
+	}
+
+	old := p.setMask(p.u64(mask))
+	n, err := p.epollWait(epfd, at, max, int(int32(timeout)), nil)
+
+	if err == EINTR {
+		p.handleSignals()
+	}
+
+	p.setMask(old)
+
+	return p.result(n, err)
 }
 
 func (p *Process) libc__kernel_reply_wait(epfd, replyFd, at, max, timeout, mask uint32) uint32 {
@@ -7336,12 +7623,20 @@ func (p *Process) libc__kernel_reply_wait(epfd, replyFd, at, max, timeout, mask 
 		p.closeFdHandoff(int(int32(replyFd)), &handoff)
 	}
 
-	return p.result(p.withMask(mask, func() (int, error) {
-		h := handoff
-		handoff = nil
+	if mask == 0 {
+		return p.result(p.epollWait(epfd, at, max, int(int32(timeout)), handoff))
+	}
 
-		return p.epollWait(epfd, at, max, int(int32(timeout)), h)
-	}))
+	old := p.setMask(p.u64(mask))
+	n, err := p.epollWait(epfd, at, max, int(int32(timeout)), handoff)
+
+	if err == EINTR {
+		p.handleSignals()
+	}
+
+	p.setMask(old)
+
+	return p.result(n, err)
 }
 
 func (p *Process) opened(pk *Packet) (*Description, bool, error) {

@@ -22,6 +22,8 @@ type PairEnd struct {
 	dead    atomic.Bool
 	noWrite atomic.Bool
 	noRead  atomic.Bool
+	queued  atomic.Int32
+	hasSink atomic.Bool
 
 	mu       sync.Mutex
 	in       MsgChannel[*Packet]
@@ -57,6 +59,7 @@ func (e *PairEnd) closed(d *Description) {
 		}
 	}
 
+	e.queued.Store(0)
 	e.watchers.tell()
 	e.mu.Unlock()
 
@@ -78,6 +81,7 @@ func (e *PairEnd) ended() {
 
 		if sink == nil {
 			e.in.put(&Packet{kind: packetEnd})
+			e.queued.Store(int32(e.in.len()))
 		}
 	}
 
@@ -98,7 +102,9 @@ func (e *PairEnd) consume(sink func(pk *Packet)) {
 		queued = append(queued, pk)
 	}
 
+	e.queued.Store(0)
 	e.sink = sink
+	e.hasSink.Store(sink != nil)
 	e.mu.Unlock()
 
 	for _, pk := range queued {
@@ -146,19 +152,17 @@ func (e *PairEnd) stat(p *Process, st *Stat) error {
 }
 
 func (e *PairEnd) poll(d *Description, events int16, through []*Epoll) int16 {
+	return e.pollMask(events)
+}
+
+func (e *PairEnd) pollMask(events int16) int16 {
 	mask := int16(0)
 	dgram := e.shared.kind == SOCK_DGRAM
 	r := e.peer
 	gone := r.dead.Load()
 
 	if events&(POLLIN|POLLRDNORM) != 0 {
-		e.mu.Lock()
-
-		queued := e.in.len()
-
-		e.mu.Unlock()
-
-		if queued > 0 || e.noRead.Load() || !dgram && (gone || r.noWrite.Load()) {
+		if e.queued.Load() > 0 || e.noRead.Load() || !dgram && (gone || r.noWrite.Load()) {
 			mask |= POLLIN | POLLRDNORM
 		}
 	}
@@ -170,13 +174,7 @@ func (e *PairEnd) poll(d *Description, events int16, through []*Epoll) int16 {
 			mask |= POLLHUP
 		}
 	} else if events&(POLLOUT|POLLWRNORM) != 0 {
-		r.mu.Lock()
-
-		room := r.in.len() < queueMax || r.sink != nil
-
-		r.mu.Unlock()
-
-		if room {
+		if r.queued.Load() < queueMax || r.hasSink.Load() {
 			mask |= POLLOUT | POLLWRNORM
 		}
 	}
@@ -311,6 +309,7 @@ func (e *PairEnd) offerTo(r *PairEnd, pk *Packet, handoff **Process) (full bool,
 	}
 
 	r.in.put(pk)
+	r.queued.Store(int32(r.in.len()))
 	r.watchers.tellInHandoff(handoff)
 
 	return false, nil, nil
@@ -358,6 +357,7 @@ func (e *PairEnd) take(p *Process, nonblock, peek bool) (*Packet, error) {
 		case ok:
 			if !peek {
 				e.in.take()
+				e.queued.Store(int32(e.in.len()))
 
 				if e.in.len() == queueMax-1 {
 					e.watchers.tellOut()
@@ -509,8 +509,13 @@ func (e *PairEnd) streamTake(into *MemfdFile, at, room int, peek bool) (n int, f
 
 		if c < len(pk.data) {
 			pk.data, pk.files = pk.data[c:], nil
-		} else if e.in.take(); e.in.len() == queueMax-1 {
-			e.watchers.tellOut()
+		} else {
+			e.in.take()
+			e.queued.Store(int32(e.in.len()))
+
+			if e.in.len() == queueMax-1 {
+				e.watchers.tellOut()
+			}
 		}
 
 		if carried {

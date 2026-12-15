@@ -266,10 +266,8 @@ func (ep *Epoll) add(key EpollKey, events uint32, data uint64) error {
 	return nil
 }
 
-func (ep *Epoll) collect(buf []byte, max int) int {
+func (ep *Epoll) collectLocked(buf []byte, max int) int {
 	n := 0
-
-	ep.mu.Lock()
 
 	for left := ep.ready.len(); left > 0 && n < max; left-- {
 		m, _ := ep.ready.take()
@@ -281,12 +279,22 @@ func (ep *Epoll) collect(buf []byte, max int) int {
 			continue
 		}
 
-		ep.mu.Unlock()
-		m.again(events)
+		var revents int16
 
-		revents := m.key.desc.poll(int16(events), ep.self)
-
-		ep.mu.Lock()
+		if !m.sub.dropped.Load() {
+			if pe, ok := m.key.desc.object().(*PairEnd); ok {
+				revents = pe.pollMask(int16(events))
+			} else {
+				ep.mu.Unlock()
+				revents = m.key.desc.poll(int16(events), ep.self)
+				ep.mu.Lock()
+			}
+		} else {
+			ep.mu.Unlock()
+			m.again(events)
+			revents = m.key.desc.poll(int16(events), ep.self)
+			ep.mu.Lock()
+		}
 
 		if revents == 0 || m.removed {
 			continue
@@ -303,9 +311,91 @@ func (ep *Epoll) collect(buf []byte, max int) int {
 		}
 	}
 
+	return n
+}
+
+func (ep *Epoll) collect(buf []byte, max int) int {
+	ep.mu.Lock()
+
+	n := ep.collectLocked(buf, max)
+
 	ep.mu.Unlock()
 
 	return n
+}
+
+func (ep *Epoll) finishWaiter(p *Process, w *Waiter[Turn]) {
+	if !w.done.Load() {
+		ep.mu.Lock()
+		ep.waiting.remove(w)
+		ep.mu.Unlock()
+	}
+
+	p.turns.put(w)
+}
+
+func (ep *Epoll) waitOnce(p *Process, w *Waiter[Turn], handoff *Process, end time.Time) (taken bool, err error) {
+	defer ep.finishWaiter(p, w)
+
+	if timedOut, err := p.awaitPassSignalled(&w.done, handoff, end, interrupts); timedOut || err != nil {
+		ep.mu.Lock()
+
+		taken := ep.waiting.remove(w)
+
+		ep.mu.Unlock()
+
+		if taken {
+			return true, err
+		}
+	}
+
+	return false, nil
+}
+
+func (ep *Epoll) epollWaitAt(p *Process, handoff *Process, at uint32, max int, end time.Time) (int, error) {
+	for {
+		buf := p.span(at, uint32(max)*sizeofEpollEvent)
+
+		ep.mu.Lock()
+
+		if n := ep.collectLocked(buf, max); n > 0 {
+			ep.mu.Unlock()
+
+			if handoff != nil {
+				handoff.ring()
+			}
+
+			return n, nil
+		}
+
+		if ep.ready.len() > 0 {
+			ep.mu.Unlock()
+
+			continue
+		}
+
+		if !end.IsZero() && !time.Now().Before(end) {
+			ep.mu.Unlock()
+
+			if handoff != nil {
+				handoff.ring()
+			}
+
+			return 0, nil
+		}
+
+		w := p.turns.get(p)
+
+		ep.waiting.push(w)
+		ep.mu.Unlock()
+
+		h := handoff
+		handoff = nil
+
+		if stopped, err := ep.waitOnce(p, w, h, end); stopped {
+			return 0, err
+		}
+	}
 }
 
 func (ep *Epoll) epollWait(p *Process, handoff *Process, buf func() []byte, max int, end time.Time) (int, error) {
