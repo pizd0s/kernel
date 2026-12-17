@@ -38,7 +38,7 @@ def check(value, expected):
 def program():
     functions, entry, checks = [], bytearray(), 0
     for target in ("block", "outer", "return"):
-        for entries in (0, 1, 3):
+        for entries in (0, 1, 3, 4, 129):
             # Every index goes to the default label. The index remains a
             # function parameter so constant folding cannot choose an edge.
             depth = 1 if target == "outer" else 0
@@ -55,7 +55,7 @@ def program():
                 code += b"\x0b" + integer(0x5a5a5a5a) + b"\x73"
             index = len(functions)
             functions.append(b"\0" + code + b"\x0b")
-            for selector in (0, 1, 2, 127, 128, 0x7fffffff, 0x80000000, 0xffffffff):
+            for selector in (0, 1, 2, 3, 4, 127, 128, 129, 0x7fffffff, 0x80000000, 0xffffffff):
                 for seed in (0, 1, 0x7fffffff, 0x80000000, 0xffffffff, 0x12345678):
                     expected = (seed + 17) & 0xffffffff
                     if target != "return":

@@ -6530,8 +6530,6 @@ static Slice<u8> appendSleb(Slice<u8> b, i64 v);
 
 static Slice<u8> appendUleb(Slice<u8> out, u64 x);
 
-static Slice<i32> appendUnique(Slice<i32> list, i32 x);
-
 static Slice<VReg> assigned(Slice<VReg> regs);
 
 static Amem baseAt(VReg base, i32 disp);
@@ -17420,43 +17418,49 @@ static bool lowererLeaAdd(Lowerer* l, i32 v, i32 a, i32 b, u8 size) {
     return true;
 }
 
-// linkBlocks fills successor and predecessor lists from the branches.
+// Visit each source block once. Repeated edges from that block
+// always find it last in the destination's predecessor list. This
+// keeps linking a large branch table linear in its number of cases.
 static void lowererLinkBlocks(Lowerer* l) {
     MFunc* mf = l->mf;
     for (Int b = 0, end = length(mf->blocks); b < end; ++b) {
-        MBlock* blk = &mf->blocks[b];
-        for (Int i = 0, end = length(blk->insts.view()); i < end; ++i) {
-            MInst* in = &blk->insts[i];
-            switch (in->op) {
-                case mJmp:
-                case mJcc: {
-                    blk->succs = appendUnique(blk->succs, in->target);
-                    break;
-                }
-                case mSwitch: {
-                    auto table = mInstTable(in);
-                    for (Int i = 0; i < length(table); ++i) {
-                        i32 t = table[i];
-                        blk->succs = appendUnique(blk->succs, t);
-                    }
-                    break;
+        MBlock& block = mf->blocks[b];
+        auto link = [&](i32 target) {
+            Slice<i32>& preds = mf->blocks[target].preds;
+            if (length(preds) && preds[length(preds) - 1] == b) {
+                return;
+            }
+            preds = appendValues(preds, convert<i32>(b));
+            block.succs = appendValues(block.succs, target);
+        };
+        // A pair of comparisons can specify its successor order
+        // independently of the order of its jumps.
+        if (length(block.succs)) {
+            const auto prior = block.succs;
+            block.succs = {};
+            for (Int k = 0; k < length(prior); ++k) {
+                link(prior[k]);
+            }
+        }
+        auto insts = block.insts.view();
+        for (Int i = 0; i < length(insts); ++i) {
+            MInst* in = &insts[i];
+            if (in->op == mJmp || in->op == mJcc) {
+                link(in->target);
+            } else if (in->op == mSwitch) {
+                const auto table = mInstTable(in);
+                for (Int k = 0; k < length(table); ++k) {
+                    link(table[k]);
                 }
             }
         }
-        // A call an exception may leave ends its block, and names the two
-        // it goes on in (lowererEmitCall).
-        if (l->f->hasInvokes && length(blk->insts) > 0) {
-            MInst* last = &blk->insts[length(blk->insts) - 1];
+        // An invoke also names the two ways out of its block.
+        if (l->f->hasInvokes && length(insts)) {
+            MInst* last = &insts[length(insts) - 1];
             if ((last->op == mCall || last->op == mCallInd) && last->aux == calleeInvoke) {
-                blk->succs = appendUnique(appendUnique(blk->succs, mInstTable(last)[0]), mInstTable(last)[1]);
+                link(mInstTable(last)[0]);
+                link(mInstTable(last)[1]);
             }
-        }
-    }
-    for (Int b = 0, end = length(mf->blocks); b < end; ++b) {
-        auto succs = mf->blocks[b].succs;
-        for (Int i = 0; i < length(succs); ++i) {
-            i32 s = succs[i];
-            mf->blocks[s].preds = appendValues(mf->blocks[s].preds, convert<i32>(b));
         }
     }
 }
@@ -26263,16 +26267,6 @@ static Slice<u8> appendSleb(Slice<u8> b, i64 v) {
 
 static Slice<u8> appendUleb(Slice<u8> out, u64 x) {
     return appendLeb(out, x);
-}
-
-static Slice<i32> appendUnique(Slice<i32> list, i32 x) {
-    for (Int i = 0; i < length(list); ++i) {
-        i32 y = list[i];
-        if (y == x) {
-            return list;
-        }
-    }
-    return appendValues(list, x);
 }
 
 static Slice<VReg> assigned(Slice<VReg> regs) {
