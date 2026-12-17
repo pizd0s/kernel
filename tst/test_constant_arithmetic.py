@@ -1,14 +1,16 @@
 #!/usr/bin/env python3
-"""Evaluate raw constant expressions against Python integers and wazero.
+"""Check constant expressions and repeated divisions against Python and wazero.
 
     test_constant_arithmetic.py <vm> <native-aot> <wazero> <rootfs>
 """
 import os
 from pathlib import Path
+import re
 import subprocess
 import sys
 import tempfile
 
+import objects
 import system
 
 # A trap of integer arithmetic ends its program with SIGFPE.
@@ -79,12 +81,14 @@ def binary(kind, a, b, bits):
     return value & mask
 
 
-def module(functions, entry):
+def module(functions, entry, selector=None):
     types = b"\3\x60\0\1\x7f\x60\0\1\x7e\x60\0\0"
     functions = [(0 if bits == 32 else 1, b"\0" + code + b"\x0b") for bits, code in functions]
     functions.append((2, b"\0" + entry + b"\x0b"))
     result = b"\0asm\1\0\0\0" + section(1, types)
     result += section(3, leb(len(functions)) + b"".join(leb(typ) for typ, _ in functions))
+    if selector is not None:
+        result += section(6, b"\1\x7f\1" + constant(selector, 32) + b"\x0b")
     result += section(7, b"\1\6_start\0" + leb(len(functions) - 1))
     return result + section(10, leb(len(functions)) + b"".join(leb(len(body)) + body for _, body in functions))
 
@@ -133,6 +137,44 @@ def program():
     return module(functions, bytes(entry)), len(functions)
 
 
+# A mutable global picks the one divisor that is zero. Each check
+# branches on the same condition to the same trap, far from the
+# first divisions. Try every trap site and some successful calls.
+DIVISIONS = 20
+
+
+def divisions(selector):
+    x = 77
+    code = constant(x, 32)
+    traps = 1 <= selector <= DIVISIONS
+    for i in range(1, DIVISIONS + 1):
+        add = 3 * i + 1
+        # (x + add) / (global.get 0 - i), unsigned.
+        code += constant(add, 32) + b"\x6a\x23\0" + constant(i, 32) + b"\x6b\x6e"
+        if not traps:
+            x = ((x + add) & 0xffffffff) // ((selector - i) & 0xffffffff)
+    entry = b"\x10\0" + (b"\x1a" if traps else constant(x, 32) + b"\x47\x04\x40\0\x0b")
+    data = module([(32, code)], entry, selector)
+    return (f"divisions-{selector}", data, FPE if traps else 0, b"integer divide by zero" if traps else b"")
+
+
+def trap_branches(path):
+    obj = objects.read(path)
+    start, end = next((a, b) for name, a, b in obj.functions if name == "f0")
+    code = obj.text[start:end]
+    # test r32, r32 followed by je with an 8- or 32-bit displacement.
+    jumps = {}
+    for match in re.finditer(rb"\x85[\xc0-\xff](\x74(.)|\x0f\x84(.{4}))", code, re.S):
+        delta = int.from_bytes(match[2] or match[3], "little", signed=True)
+        jumps[match.start(1)] = match.end() + delta
+    assert len(jumps) == DIVISIONS, jumps
+    # Some short branches use another je. One more jump at most must
+    # take any of them to the single divide-by-zero pad.
+    assert any(to in jumps and to < at and code[at] == 0x74 for at, to in jumps.items()), jumps
+    pads = {jumps.get(to, to) for to in jumps.values()}
+    assert len(pads) == 1 and pads.isdisjoint(jumps), jumps
+
+
 def main():
     vm, native, wazero, rootfs = sys.argv[1:]
     data, checks = program()
@@ -144,6 +186,8 @@ def main():
             cases.append((f"zero-{bits}-{offset}", module([(bits, code)], b"\x10\0\x1a"), FPE, b"integer divide by zero"))
         code = constant(1 << (bits - 1), bits) + constant(mask, bits) + bytes([0x6d if bits == 32 else 0x7f])
         cases.append((f"overflow-{bits}", module([(bits, code)], b"\x10\0\x1a"), FPE, b"integer overflow"))
+    constant_traps = len(cases) - 1
+    cases.extend(divisions(i) for i in range(DIVISIONS + 3))
     with tempfile.TemporaryDirectory(prefix="pizdos-constant-arithmetic-") as directory:
         work = Path(directory)
         source, compiled, embedded = [work / name for name in ("input.wasm", "native.o", "embedded.o")]
@@ -158,6 +202,8 @@ def main():
                 result = subprocess.run([native, *(["--strict"] if strict else [])], input=data, capture_output=True, env=env, timeout=60)
                 assert result.returncode == 0, (label, result.stderr)
                 compiled.write_bytes(result.stdout)
+                if label == "divisions-0":
+                    trap_branches(compiled)
                 result = subprocess.run([vm, "-o", str(embedded), str(source)], capture_output=True, env=env, timeout=60)
                 assert result.returncode == 0 and embedded.read_bytes() == compiled.read_bytes(), (label, result)
         # Each mode's programs run in one boot of the system.
@@ -168,7 +214,7 @@ def main():
                 assert result[0] == status and result[1] == b"" and diagnostic in result[2], (label, result)
                 if not status:
                     assert result[2] == b"", result
-    print(f"constant arithmetic: {checks} integer expressions and {len(cases) - 1} constant traps agree with Python, wazero and both AOTs")
+    print(f"constant arithmetic: {checks} integer expressions, {constant_traps} constant traps and {DIVISIONS} division checks agree with Python, wazero and both AOTs")
 
 
 if __name__ == "__main__":

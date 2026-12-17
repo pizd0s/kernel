@@ -21553,6 +21553,8 @@ static FuncEmitter* objCodeEmitBody(ObjCode* oc, MFunc* mf, Allocator* al) {
     }
     Map<Array<i64, 2>, i32> stubs = makeMap<Array<i64, 2>, i32>();
     auto traps = e->traps;
+    i32 directPad = -1;
+    i32 directBranch = -1;
     for (Int i = 0; i < length(traps); ++i) {
         TrapFixup t = traps[i];
         Array<i64, 2> key = Array<i64, 2>{{t.code, convert<i64>(t.sp)}};
@@ -21572,6 +21574,19 @@ static FuncEmitter* objCodeEmitBody(ObjCode* oc, MFunc* mf, Allocator* al) {
             setMap(stubs, key, at);
             asmSetSP(a, t.sp);
             objCodeTrapCall(oc, t.code);
+        }
+        // A conditional jump preserves the flags. A short jump can
+        // reuse a preceding one with the same condition and trap pad.
+        // Keep only direct branches as targets to avoid chains. The
+        // two-byte form ends at t.at, where the long displacement starts.
+        const u8 op = a->buf[usize(t.at - 1)];
+        if (op == 0xe9) {
+            directPad = -1;
+        } else if (at == directPad && at - t.at > 127 && t.at - directBranch <= 128 && op == a->buf[usize(directBranch + 1)]) {
+            at = directBranch;
+        } else {
+            directPad = at;
+            directBranch = t.at - 2;
         }
         e->trapTo.pushBack(at);
         asmPatch32(a, t.at, at);
