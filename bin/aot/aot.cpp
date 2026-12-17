@@ -3757,11 +3757,27 @@ namespace {
         // positions), stamped on the instructions it emits.
         u32 pos{};
         bool checkPair{};
+        ObjPool* scratch{};
+    };
+
+    // Range and address analyses can touch just one selector in a
+    // function with a million values. Allocate small tables directly
+    // and materialise groups of large tables only on the first query.
+    // The seen bit guards every read. A new slot gets its conservative
+    // value before following operands, including recursive references.
+    template <typename T>
+    struct ValueCache {
+        static constexpr u32 groupSize = 128;
+        T* direct{};
+        Slice<T*> groups{};
+
+        explicit ValueCache(Int count);
+        T& operator[](i32 id);
     };
 
     struct AddressExpressions {
         Function* f{};
-        Slice<AddressExpression> cache{};
+        ValueCache<AddressExpression> cache;
         Slice<bool> seen{};
     };
 
@@ -4126,7 +4142,7 @@ namespace {
 
     struct ValueRanges {
         Function* f{};
-        Slice<ValueRange> cache{};
+        ValueCache<ValueRange> cache;
         Slice<bool> seen{};
     };
 
@@ -4565,6 +4581,29 @@ namespace {
         // a change of them, says nothing (mFuncSuccAt).
         i32 likely = -1;
     };
+}
+
+template <typename T>
+inline ValueCache<T>::ValueCache(Int count) {
+    static_assert(__is_trivially_copyable(T) && __is_trivially_destructible(T));
+    static_assert(groupSize * sizeof(T) <= pageBytes - sizeof(ObjPool::Chunk));
+    if (usize(count) <= (pageBytes - sizeof(ObjPool::Chunk)) / sizeof(T)) {
+        direct = static_cast<T*>(activePool->allocate(usize(count) * sizeof(T), alignof(T)));
+    } else {
+        groups = makeSlice<T*>((u32(count) + groupSize - 1) / groupSize);
+    }
+}
+
+template <typename T>
+inline T& ValueCache<T>::operator[](i32 id) {
+    if (direct) {
+        return direct[id];
+    }
+    T*& group = groups[u32(id) / groupSize];
+    if (!group) {
+        group = static_cast<T*>(groups.array()->owner->allocate(groupSize * sizeof(T), alignof(T)));
+    }
+    return group[u32(id) % groupSize];
 }
 
 inline bool RangeKeyLoop_version570::operator==(const RangeKeyLoop_version570& other) const {
@@ -7065,16 +7104,16 @@ static void initializeCompilerTables() {
 }
 
 static AddressExpression addressExpressionsOf(AddressExpressions* r, i32 v, Int depth) {
-    if (r->seen[v]) {
-        return r->cache[v];
+    const bool known = r->seen[v];
+    auto& cached = r->cache[v];
+    if (known) {
+        return cached;
     }
     Function* f = r->f;
     Value val = f->values[v];
     AddressExpression out = addressAtom(v);
-    auto temporary1 = true;
-    auto temporary2 = out;
-    r->seen[v] = temporary1;
-    r->cache[v] = temporary2;
+    r->seen[v] = true;
+    cached = out;
     if (depth > 32 || (val.typ != I32 && val.typ != I64)) {
         return out;
     }
@@ -7133,7 +7172,7 @@ static AddressExpression addressExpressionsOf(AddressExpressions* r, i32 v, Int 
             break;
         }
     }
-    r->cache[v] = out;
+    cached = out;
     return out;
 }
 
@@ -9355,6 +9394,10 @@ static void moduleTypeSection(Module* m, Reader* r) {
     }
 }
 
+static ValueRanges* makeValueRanges(Function* f) {
+    return activePool->make<ValueRanges>(ValueRanges{f, ValueCache<ValueRange>(length(f->values)), makeSlice<bool>(length(f->values))});
+}
+
 // Ranges are unsigned and inclusive. Arithmetic that could wrap stays
 // unknown; a mask, a narrow load or a shift can bound it again. A cyclic
 // dependency starts at the full range, so loop parameters never assume an
@@ -9365,12 +9408,14 @@ static void moduleTypeSection(Module* m, Reader* r) {
 // address adding such a difference to a base is still in bounds when
 // the whole interval is.
 static ValueRange valueRangesOf(ValueRanges* r, i32 v, Int depth) {
-    if (r->seen[v]) {
-        return r->cache[v];
+    const bool known = r->seen[v];
+    auto& cached = r->cache[v];
+    if (known) {
+        return cached;
     }
     const ValueRange unknown = ValueRange{0, i64(4294967295LL)};
     r->seen[v] = true;
-    r->cache[v] = unknown;
+    cached = unknown;
     Value* val = &r->f->values[v];
     if (val->typ != I32 || depth > 32) {
         return unknown;
@@ -9514,7 +9559,7 @@ static ValueRange valueRangesOf(ValueRanges* r, i32 v, Int depth) {
         }
     }
     // Every transfer preserves lo <= hi, including the seeded cache entry.
-    r->cache[v] = out;
+    cached = out;
     return out;
 }
 
@@ -16257,6 +16302,14 @@ static i32 intervalStart(Interval* it) {
     return it->ranges[0].from;
 }
 
+static ValueRange lowererRange(Lowerer* l, i32 v) {
+    if (!l->addresses) {
+        PoolScope scope(*l->scratch);
+        l->addresses = makeValueRanges(l->f);
+    }
+    return valueRangesOf(l->addresses, v, 0);
+}
+
 static Tuple2<i64, bool> lowererCheckedEnd(Lowerer* l, i32 v) {
     const u32 at = isNil(l->checked) ? 0 : l->checked[v];
     if (!at) {
@@ -16269,6 +16322,7 @@ static Tuple2<i64, bool> lowererCheckedEnd(Lowerer* l, i32 v) {
 // valid when the log grows, even if its storage moves.
 static void lowererRecordEnd(Lowerer* l, i32 v, i64 end) {
     if (isNil(l->checked)) {
+        PoolScope scope(*l->scratch);
         l->checked = makeSlice<u32>(length(l->f->values));
     }
     require(l->checkUndo.size() < 0x7fffffff, "check list too large");
@@ -16285,10 +16339,7 @@ static Mem lowererAddress(Lowerer* l, i32 addr, i64 offset, Int width, bool prov
     i64 end = offset + convert<i64>(width);
     bool checked = proven;
     if (length(l->m->mems) > 0) {
-        if (isNil(l->addresses)) {
-            l->addresses = activePool->make<ValueRanges>(ValueRanges{l->f, makeSlice<ValueRange>(length(l->f->values)), makeSlice<bool>(length(l->f->values))});
-        }
-        const ValueRange range = valueRangesOf(l->addresses, addr, 0);
+        const ValueRange range = lowererRange(l, addr);
         checked = checked || (range.lo >= 0 && range.hi + end <= i64(l->m->mems[0].limits.min * 65536 + l->m->memoryTail));
     }
     const bool provenAccess = checked;
@@ -16825,10 +16876,7 @@ static void lowererCallIndirect(Lowerer* l, i32 v, Int typeIndex, Span<const i32
     i32 tb = l->lay->table;
     VReg re = lowererUse(l, elem);
     const u64 tableMin = l->m->tables[0].limits.min;
-    if (isNil(l->addresses)) {
-        l->addresses = activePool->make<ValueRanges>(ValueRanges{l->f, makeSlice<ValueRange>(length(l->f->values)), makeSlice<bool>(length(l->f->values))});
-    }
-    const ValueRange elemRange = valueRangesOf(l->addresses, elem, 0);
+    const ValueRange elemRange = lowererRange(l, elem);
     if (elemRange.lo < 0 || u64(elemRange.hi) >= tableMin) {
         if (tableMin >= 1 && tableMin <= 2147483647ULL) {
             MInst c = inst(mCmpImm);
@@ -17111,10 +17159,7 @@ static void lowererConvert(Lowerer* l, i32 v, Op op, i32 a, u8 size) {
     in.size = typeSize(srcType);
     if (op == OpConvertU) {
         in.size = 8;
-        if (isNil(l->addresses)) {
-            l->addresses = activePool->make<ValueRanges>(ValueRanges{l->f, makeSlice<ValueRange>(length(l->f->values)), makeSlice<bool>(length(l->f->values))});
-        }
-        const ValueRange range = valueRangesOf(l->addresses, a, 0);
+        const ValueRange range = lowererRange(l, a);
         if (range.lo >= 0 && range.hi <= 2147483647) {
             in.size = 4;
         }
@@ -20743,10 +20788,7 @@ static void lowererTerminator(Lowerer* l, i32 b) {
                 }
             }
             // An index the table covers needs no comparison with its size.
-            if (isNil(l->addresses)) {
-                l->addresses = activePool->make<ValueRanges>(ValueRanges{l->f, makeSlice<ValueRange>(length(l->f->values)), makeSlice<bool>(length(l->f->values))});
-            }
-            const ValueRange range = valueRangesOf(l->addresses, t->value, 0);
+            const ValueRange range = lowererRange(l, t->value);
             const Int cases = length(edges) - 1;
             if (range.lo >= 0 && range.hi < cases) {
                 in.aux = switchCovered;
@@ -20927,7 +20969,7 @@ static __attribute__((noinline)) void lowererVersioned(Lowerer* l, i32 b, Int ma
 static void lowererVersionTailRanges(Lowerer* l) {
     Function* f = l->f;
     MFunc* mf = l->mf;
-    AddressExpressions* ranges = activePool->make<AddressExpressions>(AddressExpressions{f, makeSlice<AddressExpression>(length(f->values)), makeSlice<bool>(length(f->values))});
+    AddressExpressions* ranges = activePool->make<AddressExpressions>(AddressExpressions{f, ValueCache<AddressExpression>(length(f->values)), makeSlice<bool>(length(f->values))});
     Int n = length(mf->blocks);
     bool changed = false;
     {
@@ -27112,7 +27154,7 @@ static Slice<Slice<CheckedValue>> checkedValues(Function* f, CfgInfo* ci, ObjPoo
     ValueRanges* ranges = nullptr;
     auto inRange = [&](i32 addr, i64 end) {
         if (!ranges) {
-            ranges = activePool->make<ValueRanges>(ValueRanges{f, makeSlice<ValueRange>(length(f->values)), makeSlice<bool>(length(f->values))});
+            ranges = makeValueRanges(f);
         }
         const ValueRange range = valueRangesOf(ranges, addr, 0);
         return range.lo >= 0 && range.hi + end <= i64(f->module->mems[0].limits.min * 65536 + f->module->memoryTail);
@@ -28679,7 +28721,7 @@ static MemoryLoop* findMemoryLoop(Function* f, CfgInfo* ci, i32 h) {
     if ((multipleExits || outsidePred) && memoryLoopHasLiveOut(l)) {
         return {};
     }
-    l->valueRanges = activePool->make<ValueRanges>(ValueRanges{f, makeSlice<ValueRange>(length(f->values)), makeSlice<bool>(length(f->values))});
+    l->valueRanges = makeValueRanges(f);
     return l;
 }
 
@@ -29383,6 +29425,7 @@ static MFunc* lowerFunction(ObjCode* oc, Function* f, ObjPool* scratch) {
         lowererFindRawTruncations(l);
     }
     Slice<Slice<CheckedValue>> proofs = checkedValues(f, l->ci, scratch);
+    l->scratch = scratch;
     l->mblk.resize(f->blocks.size());
     l->mblk.fill(-1);
     auto order = l->ci->order;
@@ -29474,7 +29517,7 @@ static MFunc* lowerFunction(ObjCode* oc, Function* f, ObjPool* scratch) {
             visits.pushBack({child, false, 0});
         }
     }
-    // All proofs from checkedValues have been consumed.
+    // No address ranges or checked-value proofs survive lowering.
     scratch->reset();
     lowererLinkBlocks(l);
     // Only checks within the same machine block can form a group.
