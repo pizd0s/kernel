@@ -533,7 +533,9 @@ inline void SmallVec<T>::visit(F f) const {
 template <typename T>
 inline PageVec<T>::~PageVec() {
     pages.visit([](T* page) {
-        freePage(page);
+        if (page) {
+            freePage(page);
+        }
     });
 }
 
@@ -27538,6 +27540,11 @@ static Module* decodeModule(Slice<u8> data) {
                 }
                 Int i = 0;
                 m->codeOffset = base;
+                // The type and code counts agree. Reserve the complete
+                // list so growth leaves no old function arrays behind.
+                if (n <= length(body->data) - body->pos) {
+                    growSlice(m->funcs, n);
+                }
                 for (; i < n; i++) {
                     Int size = convert<i64>(readerU32(body));
                     Int offset = base + body->pos;
@@ -31126,8 +31133,21 @@ static void sinkSection(PageVec<u8>* out, u8 id, Span<const u8> body) {
     sinkBytes(out, body);
 }
 
-static void sinkSection(PageVec<u8>* out, u8 id, PageVec<u8>* body) {
-    sinkSection(out, id, Span<const u8>(Span<u8>(*body)));
+// A section built by the linker has no readers after this copy.
+// Give its pages back as the linked module grows.
+static void takeSection(PageVec<u8>* out, u8 id, PageVec<u8>* body) {
+    out->pushBack(id);
+    sinkLeb(out, body->size());
+    usize left = body->size();
+    for (usize i = 0; left; ++i) {
+        const usize take = left < pageBytes ? left : pageBytes;
+        u8*& page = body->pages[i];
+        out->append(page, take);
+        freePage(page);
+        page = nullptr;
+        left -= take;
+    }
+    *body = PageVec<u8>{};
 }
 
 // An LEB of at most 32 bits, and how many bytes it is.
@@ -31894,6 +31914,17 @@ static void linkPatch(Linker* l, PageVec<u8>* out, LinkPiece piece) {
     sinkBytes(out, Span<const u8>(subslice(piece.data, last, length(piece.data))));
 }
 
+// Both passes over the input code section read bodies in order.
+// The rest of the module can still refer to the pages on either
+// side, so release only complete pages behind the reader.
+static void discardCodePages(PageVec<u8>* input, usize& next, usize end) {
+    while (next < end / pageBytes) {
+        u8*& page = input->pages[next++];
+        freePage(page);
+        page = nullptr;
+    }
+}
+
 // The code section: the program's bodies renumbered, then libc.wasm's.
 // shift is how many bytes longer its count is, moved whether a body of the
 // program's changed its length.
@@ -31903,8 +31934,10 @@ static PageVec<u8>* linkCode(Linker* l, PageVec<u8>* bodies, Int added, Int* shi
     Reader r{};
     u32 count = 0;
     Int width = 1;
+    usize codePage = 0;
     if (LinkSection* s = linkSection(l, 10)) {
         r.data = s->body;
+        codePage = (usize(r.data.offset) + pageBytes - 1) / pageBytes;
         count = linkLeb(&r, &width);
     }
     const u64 total = u64(count) + u64(added);
@@ -31916,6 +31949,9 @@ static PageVec<u8>* linkCode(Linker* l, PageVec<u8>* bodies, Int added, Int* shi
         if (linkBody(out, readerBytes(&r, convert<i64>(size)), sizeWidth, l->funcMap, scratch)) {
             *moved = true;
         }
+        // Once the linker has committed to producing a new module
+        // nothing else will read these bytes from the original one.
+        discardCodePages(r.data.array()->pages(), codePage, usize(r.data.offset) + usize(r.pos));
     }
     sinkBytes(out, bodies);
     *shift = w - width;
@@ -32156,12 +32192,11 @@ static PageVec<u8>* linkElementSection(Linker* l) {
     return out;
 }
 
-static PageVec<u8>* linkDataSection(Linker* l, PageVec<u8>* segments, Int added) {
+static void linkDataSection(PageVec<u8>* out, Linker* l, PageVec<u8>* segments, Int added) {
     LinkSection* s = linkSection(l, 11);
     if (s == nullptr && added == 0) {
-        return nullptr;
+        return;
     }
-    PageVec<u8>* out = linkSink();
     u32 n = 0;
     Slice<u8> rest{};
     if (s != nullptr) {
@@ -32169,10 +32204,14 @@ static PageVec<u8>* linkDataSection(Linker* l, PageVec<u8>* segments, Int added)
         n = readerU32(&r);
         rest = subslice(s->body, r.pos, length(s->body));
     }
-    sinkLeb(out, u64(n) + u64(added));
+    // The size is already known. Avoid staging another copy of the
+    // program's data between the input and the linked module.
+    const u64 count = u64(n) + u64(added);
+    out->pushBack(11);
+    sinkLeb(out, u64(lebWidth(count)) + rest.count + segments->size());
+    sinkLeb(out, count);
     sinkBytes(out, Span<const u8>(rest));
     sinkBytes(out, segments);
-    return out;
 }
 
 static PageVec<u8>* linkDataCountSection(Linker* l, Int added) {
@@ -32278,13 +32317,12 @@ static PageVec<u8>* linkNames(Linker* l, Slice<u8> subsections) {
             sinkSection(out, id, Span<const u8>(body));
             continue;
         }
-        sub->clear();
         if (id == 1) {
             linkFunctionNames(l, body, sub);
         } else {
             linkNestedNames(l, body, sub);
         }
-        sinkSection(out, id, sub);
+        takeSection(out, id, sub);
     }
     return out;
 }
@@ -32362,7 +32400,6 @@ static Slice<u8> linkModule(Linker* l, ObjPool* owner) {
     built[7] = linkExportSection(l);
     built[8] = linkStartSection(l);
     built[9] = linkElementSection(l);
-    built[11] = linkDataSection(l, segments, addedSegments);
     built[12] = linkDataCountSection(l, addedSegments);
     built[1] = linkTypeSection(l);
 
@@ -32373,14 +32410,14 @@ static Slice<u8> linkModule(Linker* l, ObjPool* owner) {
         PageVec<u8>* custom = linkSink();
         sinkName(custom, String("vm.code_shift"));
         sinkLeb(custom, u64(shift));
-        sinkSection(out, 0, custom);
+        takeSection(out, 0, custom);
     }
     const u8 order[] = {1, 2, 3, 4, 5, 13, 6, 7, 8, 9, 12, 10, 11};
     for (const u8 id : order) {
-        if (id < 14 && built[id] != nullptr) {
-            sinkSection(out, id, built[id]);
-            // The code is most of the module: it is not kept twice.
-            *built[id] = PageVec<u8>{};
+        if (id == 11) {
+            linkDataSection(out, l, segments, addedSegments);
+        } else if (id < 14 && built[id] != nullptr) {
+            takeSection(out, id, built[id]);
         } else if (LinkSection* s = linkSection(l, id)) {
             sinkSection(out, id, Span<const u8>(s->body));
         }
@@ -32392,7 +32429,7 @@ static Slice<u8> linkModule(Linker* l, ObjPool* owner) {
             continue;
         }
         if (s.name == String("name")) {
-            sinkSection(out, 0, linkNames(l, linkAfterName(s.body)));
+            takeSection(out, 0, linkNames(l, linkAfterName(s.body)));
             named = true;
         } else {
             sinkSection(out, 0, Span<const u8>(s.body));
@@ -32400,7 +32437,7 @@ static Slice<u8> linkModule(Linker* l, ObjPool* owner) {
     }
     if (!named) {
         // A program of no names has libc.wasm's: a subsection of no function.
-        sinkSection(out, 0, linkNames(l, sliceOf<u8>({1, 1, 0})));
+        takeSection(out, 0, linkNames(l, sliceOf<u8>({1, 1, 0})));
     }
     require(out->size() <= 0x7fffffff, "wasm: the linked module exceeds the address space");
     module->count = Int(out->size());
@@ -32522,6 +32559,9 @@ static Slice<u8> linkLibc(Slice<u8> program) {
     PoolScope scope(work);
     // What is no module is refused as the compiler refuses it.
     decodeModule(program);
+    // Validation left no references in the linker. The section
+    // readers below borrow the input, which belongs to the caller.
+    work.reset();
     Linker* l = activePool->make<Linker>();
     l->sections = linkSections(program);
     l->slots = makeMap<u32, u32>();
@@ -32651,6 +32691,13 @@ static void compileWithOptions(CompileOptions options) {
         code->inlineState = makeSlice<u8>(length(module->funcs));
         code->inlineFuncs = makeSlice<InlineFunc*>(length(module->funcs));
     }
+    // Only whole pages within the function bodies can go. The ones
+    // at either end may also hold a data segment or a custom section.
+    usize codePage = 0;
+    if (module->importedFuncs < length(module->funcs)) {
+        const Func& first = module->funcs[module->importedFuncs];
+        codePage = (usize(first.offset) + pageBytes - 1) / pageBytes;
+    }
     for (Int i = module->importedFuncs; i < length(module->funcs); ++i) {
         Function* function;
         {
@@ -32669,6 +32716,12 @@ static void compileWithOptions(CompileOptions options) {
                 }
             }
         }
+        // Forwarding and exception analysis preceded this loop.
+        // Later callers either have an inline record or have ruled
+        // out inlining this function. Neither needs its Wasm again.
+        Func& compiled = module->funcs[i];
+        discardCodePages(input.array()->pages(), codePage, usize(compiled.offset) + compiled.body.count);
+        compiled.body = {};
         PoolScope machineScope(machinePool);
         MFunc* machine = lowerFunction(code, function, &scratchPool);
         ssaPool.reset();
