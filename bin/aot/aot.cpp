@@ -18,6 +18,7 @@ using uptr = __UINTPTR_TYPE__;
 // call uses this overload. Its declaration stands for <new>, which no
 // C++ library supplies.
 void* operator new(usize, void*) noexcept;
+void* operator new[](usize, void*) noexcept;
 
 static constexpr usize pageBytes = 65536;
 static constexpr usize objectAlignment = 16;
@@ -121,18 +122,58 @@ static usize allocationBytes(usize size) {
     return usize(1) << (64 - __builtin_clzll(size - 1));
 }
 
-// Every block the compiler takes from malloc fits in a page: what grows
-// past one is paged (PageVec, paged slices), so a request for more is the
-// compiler's own error.
-static void* allocateBlock(usize size) {
+// The vectors and pools of successive functions ask for the same
+// powers of two. Keep up to two pages of each size for reuse, at most
+// 64 blocks even for the smallest sizes. No single block exceeds a
+// page. Larger vectors and slices are paged.
+static constexpr usize blocksPerSize = 64;
+
+namespace {
+    struct BlockBin {
+        usize count{};
+        void* blocks[blocksPerSize]{};
+    };
+}
+
+static BlockBin blockBins[1 + __builtin_ctzll(pageBytes)];
+
+static BlockBin& blockBin(usize size) {
     require(size != 0 && size <= pageBytes, "allocation exceeds 64 KiB");
-    void* block = chaosFail(ChaosFault::Malloc) ? nullptr : ::malloc(size);
+    require((size & (size - 1)) == 0, "block size is not a power of two");
+    return blockBins[__builtin_ctzll(size)];
+}
+
+static void clearBlockBins() {
+    for (auto& bin : blockBins) {
+        while (bin.count != 0) {
+            ::free(bin.blocks[--bin.count]);
+        }
+    }
+}
+
+static void* allocateBlock(usize size) {
+    BlockBin& bin = blockBin(size);
+    require(!chaosFail(ChaosFault::Malloc), "out of memory");
+    if (bin.count != 0) {
+        return new (bin.blocks[--bin.count]) u8[size];
+    }
+    void* block = ::malloc(size);
+    if (!block) {
+        // A request of another size may need the memory kept here.
+        clearBlockBins();
+        block = ::malloc(size);
+    }
     require(block != nullptr, "out of memory");
     return block;
 }
 
-static void releaseBlock(void* block) {
-    ::free(block);
+static void releaseBlock(void* block, usize size) {
+    BlockBin& bin = blockBin(size);
+    if (bin.count < blocksPerSize && bin.count * size < 2 * pageBytes) {
+        bin.blocks[bin.count++] = block;
+    } else {
+        ::free(block);
+    }
 }
 
 static void* allocPage() {
@@ -140,7 +181,7 @@ static void* allocPage() {
 }
 
 static void freePage(void* page) {
-    releaseBlock(page);
+    releaseBlock(page, pageBytes);
 }
 
 template <typename T>
@@ -185,7 +226,7 @@ Buffer::Buffer()
 
 Buffer::~Buffer() {
     if (header() != &emptyBuffer) {
-        releaseBlock(header());
+        releaseBlock(header(), header()->allocation);
     }
 }
 
@@ -240,7 +281,7 @@ __attribute__((noinline)) void Buffer::grow(usize size) {
         memcpy(next + 1, storage, used);
     }
     if (before != &emptyBuffer) {
-        releaseBlock(before);
+        releaseBlock(before, before->allocation);
     }
     storage = next + 1;
 }
@@ -688,7 +729,7 @@ void ObjPool::clear() {
     while (chunks != nullptr) {
         auto* chunk = chunks;
         chunks = chunk->next;
-        releaseBlock(chunk);
+        releaseBlock(chunk, chunk->size);
     }
     current = nullptr;
     left = 0;
@@ -708,7 +749,7 @@ void ObjPool::reset() {
     Chunk* extra = keep->next;
     while (extra != nullptr) {
         Chunk* next = extra->next;
-        releaseBlock(extra);
+        releaseBlock(extra, extra->size);
         extra = next;
     }
     keep->next = nullptr;
@@ -1570,7 +1611,7 @@ inline InlineVec<T, inlineCount>& InlineVec<T, inlineCount>::operator=(InlineVec
 template <typename T, usize inlineCount>
 inline void InlineVec<T, inlineCount>::releaseBuffer() {
     if (contiguous && contiguous != storage.values) {
-        releaseBlock(contiguous);
+        releaseBlock(contiguous, allocationBytes(usize(space) * sizeof(T)));
     }
 }
 
@@ -32460,5 +32501,6 @@ int main(int count, char** arguments) {
     }
     require(at == count, usage);
     compileWithOptions(options);
+    clearBlockBins();
     return 0;
 }
