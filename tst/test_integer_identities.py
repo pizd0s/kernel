@@ -9,6 +9,7 @@ import subprocess
 import sys
 import tempfile
 
+import objects
 import system
 
 
@@ -79,6 +80,18 @@ def program():
                     return numerator - quotient * denominator if remainder else quotient
 
                 add([bits], bits, x + constant(divisor, bits) + bytes([(0x7f if bits == 64 else 0x6d) + operation]), valid, expected)
+        # Logical shift counts wrap modulo the operand width. Clear
+        # either a known zero bit or the highest bit that can survive.
+        for amount in (1, 7, 8, 15, 16, 23, 24, 31, 32, 63, 64, 65):
+            shift = amount % bits
+            limit = mask >> shift
+            for kept in (limit, limit >> 1):
+                body = x + constant(amount, bits) + bytes([0x88 if bits == 64 else 0x76])
+                body += constant(kept, bits) + bytes([0x83 if bits == 64 else 0x71])
+                add([bits], bits, body, samples, lambda a: (a >> shift) & kept)
+        for kept in (1, 0x80000001, 0xfffffffe):
+            body = x + bytes([0x50 if bits == 64 else 0x45]) + constant(kept) + b"\x71"
+            add([bits], 32, body, samples, lambda a: int(a == 0) & kept)
         predicates = (lambda a, b: a == b, lambda a, b: a != b,
                       lambda a, b: signed(a, bits) < signed(b, bits), lambda a, b: a < b,
                       lambda a, b: signed(a, bits) > signed(b, bits), lambda a, b: a > b,
@@ -145,7 +158,15 @@ def program():
     for extend in (0xac, 0xad):
         samples = [(value,) for value in values]
         add([32], 32, x + bytes([extend, 0xa7]), samples, lambda a: a)
-        add([32], 64, x + b"\xad" + constant(0xffffffff, 64) + b"\x83", samples, lambda a: a)
+        for kept in (0xffffffff, 0x461bffffffff, 0xffff7fff, 0x461b7fffffff):
+            body = x + bytes([extend]) + constant(kept, 64) + b"\x83"
+            add([32], 64, body, samples, lambda a: (signed(a, 32) if extend == 0xac else a) & kept)
+        # An unsigned extension and the high half can be added in
+        # place of OR. A shift by 31 still has a possible overlap.
+        for amount in (31, 32, 33):
+            body = x + bytes([extend]) + y + b"\xad" + constant(amount, 64) + b"\x86\x84"
+            add([32, 32], 64, body, [(a, b) for a in values for b in values],
+                lambda a, b: (signed(a, 32) if extend == 0xac else a) | (b << amount))
         for amount in (1, 31, 32, 63):
             body = x + bytes([extend]) + constant(amount, 64) + b"\x86\xa7"
             add([32], 32, body, samples,
@@ -158,6 +179,29 @@ def program():
             add([32], 32, body, [(1024 + i,) for i in range(0, len(image) - width, 7)],
                 lambda address: int.from_bytes(image[address - 1024:address - 1024 + width], "little") >> amount)
 
+    # Load once, branch on the value, then mask it in a different
+    # block. The high bits of a signed load and every unmasked bit of
+    # the low bytes distinguish redundant and necessary masks.
+    removed = {}
+    addresses = [(1024 + i, 0) for i in range(32)] + [(4096, 0)]
+    for bits, width, opcode in ((32, 1, 0x2c), (32, 2, 0x2e), (64, 1, 0x30), (64, 2, 0x32), (64, 4, 0x34)):
+        low = (1 << (width * 8)) - 1
+        high = (0x461b << (width * 8)) & ((1 << bits) - 1)
+        for signed_load in (False, True):
+            load = x + bytes([opcode if signed_load else opcode + 1, 0, 0])
+            first = load + b"\x22\1" + (b"\x45" if bits == 32 else b"\x50")
+            first += b"\x04\x40" + constant(7, bits) + b"\x0f\x0b"
+            for keep in (low, high | low, (high | low) ^ 1, (high | low) ^ (low // 2 + 1)):
+                def masked(address, unused):
+                    offset = address - 1024
+                    value = int.from_bytes(image[offset:offset + width], "little", signed=signed_load)
+                    return value & keep if value else 7
+
+                if not signed_load and keep == (high | low):
+                    removed[f"f{len(functions)}"] = keep.to_bytes(8 if width == 4 else 4, "little")
+                body = first + y + constant(keep, bits) + (b"\x71" if bits == 32 else b"\x83")
+                add([32, bits], bits, body, addresses, masked)
+
     functions.append((signature([], None), b"\0" + bytes(entry) + b"\x0b"))
     module = b"\0asm\1\0\0\0" + section(1, leb(len(types)) + b"".join(types))
     module += section(3, leb(len(functions)) + b"".join(leb(typ) for typ, _ in functions))
@@ -165,12 +209,12 @@ def program():
     module += section(7, b"\1\6_start\0" + leb(len(functions) - 1))
     module += section(10, leb(len(functions)) + b"".join(leb(len(body)) + body for _, body in functions))
     module += section(11, b"\1\0" + constant(1024) + b"\x0b" + leb(len(image)) + image)
-    return module, checks
+    return module, checks, removed
 
 
 def main():
     vm, native, wazero, rootfs = sys.argv[1:]
-    data, checks = program()
+    data, checks, removed = program()
     with tempfile.TemporaryDirectory(prefix="pizdos-integer-identities-") as directory:
         work = Path(directory)
         source, compiled, embedded = [work / name for name in ("input.wasm", "native.o", "embedded.o")]
@@ -182,6 +226,11 @@ def main():
             result = subprocess.run([native, *(["--strict"] if strict else [])], input=data, capture_output=True, env=env, timeout=60)
             assert result.returncode == 0, result.stderr
             compiled.write_bytes(result.stdout)
+            obj = objects.read(compiled)
+            functions = {name: obj.text[a:b] for name, a, b in obj.functions if name in removed}
+            assert functions.keys() == removed.keys()
+            for name, marker in removed.items():
+                assert marker not in functions[name], (strict, name, marker.hex(), functions[name].hex())
             result = subprocess.run([vm, "-o", str(embedded), str(source)], capture_output=True, env=env, timeout=60)
             assert result.returncode == 0 and embedded.read_bytes() == compiled.read_bytes(), result
             [result] = system.run(vm, rootfs, [("input", data, [], b"")], env=env)

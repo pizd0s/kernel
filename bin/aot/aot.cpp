@@ -24368,6 +24368,45 @@ static void optimizerDropParams(Optimizer* o, i32 b, Slice<bool> keep) {
     blk->params = params;
 }
 
+// An upper bound on the number of significant bits in the unsigned
+// value. Outside this many low bits every bit is known to be zero.
+static Int valueBitWidth(Function* f, i32 v) {
+    const Value& val = f->values[v];
+    const Int w = val.typ == I64 ? 64 : 32;
+    switch (val.op) {
+        case OpConst: {
+            const u64 c = u64(val.aux) & mask(val.typ);
+            return c == 0 ? 0 : 64 - Int(bitsLeadingZeros64(c));
+        }
+        case OpAnd: {
+            auto args = functionArgs(f, v);
+            for (Int k = 0; k < 2; ++k) {
+                if (f->values[args[k]].op == OpConst) {
+                    const u64 c = u64(f->values[args[k]].aux) & mask(val.typ);
+                    return c == 0 ? 0 : 64 - Int(bitsLeadingZeros64(c));
+                }
+            }
+            return w;
+        }
+        case OpLoad: {
+            const MemKind kind = convert<MemKind>(val.aux2);
+            const Int bytes = memKindWidth(kind);
+            return !memKindSigned(kind) && bytes * 8 < w ? bytes * 8 : w;
+        }
+        case OpExtendU: {
+            return 32;
+        }
+        case OpShrU: {
+            auto args = functionArgs(f, v);
+            if (f->values[args[1]].op == OpConst) {
+                return w - Int(u64(f->values[args[1]].aux) & u64(w - 1));
+            }
+            return w;
+        }
+    }
+    return isCompare(val.op) ? 1 : w;
+}
+
 static bool optimizerIdentity(Optimizer* o, i32 v, Op op, i32 a, i32 b, ValType t) {
     Function* f = o->f;
     if (optimizerIsConst(o, a) && !optimizerIsConst(o, b) && (op == OpAdd || op == OpMul || op == OpAnd || op == OpOr || op == OpXor || op == OpEq || op == OpNe)) {
@@ -24413,12 +24452,10 @@ static bool optimizerIdentity(Optimizer* o, i32 v, Op op, i32 a, i32 b, ValType 
             optimizerSetArgs(o, v, Span<const i32>({a, optimizerConstant(o, t, convert<i64>(bitsTrailingZeros64(c)))}));
             return true;
         }
-        if (op == OpAnd) {
-            Value* src = &f->values[a];
-            if (src->op == OpExtendU && c == u64(4294967295LL)) {
-                optimizerReplace(o, v, a);
-                return true;
-            }
+        // Trailing ones in the mask preserve each bit that can be set.
+        if (op == OpAnd && valueBitWidth(f, a) <= bitsTrailingZeros64(~c)) {
+            optimizerReplace(o, v, a);
+            return true;
         }
         if (op == OpAdd || op == OpAnd || op == OpOr || op == OpXor) {
             Value* src = &f->values[a];
@@ -25659,46 +25696,12 @@ static bool optimizerDisjointOrs(Optimizer* o) {
     auto width = [&](i32 v) -> Int {
         return f->values[v].typ == I64 ? 64 : 32;
     };
-    // The bits a value may have set, from the lowest up.
-    auto bits = [&](i32 v) -> Int {
-        const Value& val = f->values[v];
-        const Int w = width(v);
-        switch (val.op) {
-            case OpConst: {
-                const u64 c = u64(val.aux) & mask(val.typ);
-                return c == 0 ? 0 : 64 - Int(bitsLeadingZeros64(c));
-            }
-            case OpAnd: {
-                auto args = functionArgs(f, v);
-                for (Int k = 0; k < 2; ++k) {
-                    if (f->values[args[k]].op == OpConst) {
-                        const u64 c = u64(f->values[args[k]].aux) & mask(val.typ);
-                        return c == 0 ? 0 : 64 - Int(bitsLeadingZeros64(c));
-                    }
-                }
-                return w;
-            }
-            case OpLoad: {
-                const MemKind kind = convert<MemKind>(val.aux2);
-                const Int bytes = memKindWidth(kind);
-                return !memKindSigned(kind) && bytes * 8 < w ? bytes * 8 : w;
-            }
-            case OpShrU: {
-                auto args = functionArgs(f, v);
-                if (f->values[args[1]].op == OpConst) {
-                    return w - Int(u64(f->values[args[1]].aux) & u64(w - 1));
-                }
-                return w;
-            }
-        }
-        return isCompare(val.op) ? 1 : w;
-    };
     // Only an or of a value with few bits that may be set can be one.
     bool any = false;
     for (Int v = 0; v < n && !any; ++v) {
         if (f->values[v].op == OpOr && f->values[v].block >= 0) {
             auto args = functionArgs(f, i32(v));
-            any = bits(args[0]) < width(args[0]) || bits(args[1]) < width(args[1]);
+            any = valueBitWidth(f, args[0]) < width(args[0]) || valueBitWidth(f, args[1]) < width(args[1]);
         }
     }
     if (!any) {
@@ -25811,7 +25814,7 @@ static bool optimizerDisjointOrs(Optimizer* o) {
             continue;
         }
         auto args = functionArgs(f, i32(v));
-        if (bits(args[1]) <= known(args[0]) || bits(args[0]) <= known(args[1])) {
+        if (valueBitWidth(f, args[1]) <= known(args[0]) || valueBitWidth(f, args[0]) <= known(args[1])) {
             f->values[v].op = OpAdd;
             rewritten = true;
         }
