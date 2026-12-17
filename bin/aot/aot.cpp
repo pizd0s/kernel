@@ -1162,7 +1162,7 @@ inline bool Slice<T>::paged() const {
 
 template <typename T>
 inline T& Slice<T>::unchecked(u32 i) const {
-    if (!paged()) {
+    if (__builtin_expect(!paged(), true)) {
         return data[i];
     }
     const usize at = usize(offset) + i;
@@ -1288,7 +1288,7 @@ inline Span<T>::Span(Span<U> source) requires(sameType<T, const U>)
 template <typename T>
 inline T& Span<T>::operator[](Int index) const {
     const usize at = offset + usize(index);
-    if (contiguous) {
+    if (__builtin_expect(contiguous != nullptr, true)) {
         return contiguous[at];
     }
     return pages->pages.data()[at / PageVec<Value>::itemsPerPage][at % PageVec<Value>::itemsPerPage];
@@ -1406,12 +1406,12 @@ inline void Vec<T>::resize(usize count) {
 
 template <typename T>
 inline T& Vec<T>::operator[](usize index) {
-    return paged ? pages.pages.data()[index / PageVec<T>::itemsPerPage][index % PageVec<T>::itemsPerPage] : small.data()[index];
+    return __builtin_expect(paged, false) ? pages.pages.data()[index / PageVec<T>::itemsPerPage][index % PageVec<T>::itemsPerPage] : small.data()[index];
 }
 
 template <typename T>
 inline const T& Vec<T>::operator[](usize index) const {
-    return paged ? pages.pages.data()[index / PageVec<T>::itemsPerPage][index % PageVec<T>::itemsPerPage] : small.data()[index];
+    return __builtin_expect(paged, false) ? pages.pages.data()[index / PageVec<T>::itemsPerPage][index % PageVec<T>::itemsPerPage] : small.data()[index];
 }
 
 template <typename T>
