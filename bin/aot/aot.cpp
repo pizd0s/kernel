@@ -3757,6 +3757,7 @@ namespace {
         // pos is the position of the value being lowered (Function
         // positions), stamped on the instructions it emits.
         u32 pos{};
+        bool checkPair{};
     };
 
     struct AddressExpressions {
@@ -4539,6 +4540,7 @@ namespace {
         i32 id{};
         bool cold{};
         bool calls{};
+        bool hasCheck{};
         // pos is where the block's code ends in the wasm function, the
         // position of its terminator, or of its target's for a block an
         // edge made; 0 when unknown, and for the landing of an exception
@@ -20171,6 +20173,9 @@ static Mem lowererProfileCounter(Lowerer* l, u8 kind, u32 pos) {
 // at most end bytes past it, address being the address's value; the tail
 // profile counts it at the instruction being lowered.
 static void lowererCheck(Lowerer* l, VReg src, i64 end, i32 address) {
+    MBlock& block = l->mf->blocks[l->cur];
+    l->checkPair |= block.hasCheck;
+    block.hasCheck = true;
     MInst in = inst(mCheck);
     in.src = src;
     in.imm = end;
@@ -20713,6 +20718,9 @@ static void lowererVersionTailRanges(Lowerer* l) {
     {
         Int b = 0;
         for (; b < n; b++) {
+            if (!mf->blocks[b].hasCheck) {
+                continue;
+            }
             struct BlockView {
                 Span<MInst> insts;
                 Slice<i32> succs;
@@ -26595,9 +26603,8 @@ static Slice<Slice<CheckedValue>> checkedValues(Function* f, CfgInfo* ci, ObjPoo
         return {};
     }
     Int limit = minimum(16384, 16777216 / length(f->blocks));
-    // The analysis keeps its tables in a pool of its own; only the proofs
-    // go to the caller's.
-    ObjPool* caller = activePool;
+    // The entry facts are used only while lowering this function.
+    // The register allocator can reuse the scratch pages afterwards.
     scratch->reset();
     PoolScope scope(*scratch);
     Slice<Slice<CheckedEdge>> incoming = makeSlice<Slice<CheckedEdge>>(length(f->blocks));
@@ -26973,6 +26980,7 @@ static Slice<Slice<CheckedValue>> checkedValues(Function* f, CfgInfo* ci, ObjPoo
             dirty[b] = false;
             entry(b);
             Slice<CheckedValue> at = subslice(entries[b], 0, 0);
+            growSlice(at, touchedCount);
             for (Int t = 0; t < touchedCount; ++t) {
                 if (ends[touched[t]] > 0) {
                     at = appendValues(at, CheckedValue{touched[t], ends[touched[t]]});
@@ -26991,7 +26999,7 @@ static Slice<Slice<CheckedValue>> checkedValues(Function* f, CfgInfo* ci, ObjPoo
             }
             if (!same) {
                 stable = false;
-                rows[b] = appendSlice(Slice<CheckedValue>{}, subslice(row, 0, rowCount));
+                rows[b] = appendSlice(subslice(old, 0, 0), subslice(row, 0, rowCount));
                 auto edges = f->blocks[b].term.edges;
                 for (Int k = 0; k < length(edges); ++k) {
                     dirty[edges[k].block] = true;
@@ -27027,22 +27035,23 @@ static Slice<Slice<CheckedValue>> checkedValues(Function* f, CfgInfo* ci, ObjPoo
         const i32 b = preorder[i];
         through[ci->idom[b]] = maximum(through[ci->idom[b]], through[b]);
     }
-    PoolScope results(*caller);
-    Slice<Slice<CheckedValue>> proofs = makeSlice<Slice<CheckedValue>>(length(f->blocks));
-    auto range1445 = ci->order;
-    for (Int index1446 = 0, rangeEnd1447 = length(range1445); index1446 < rangeEnd1447; ++index1446) {
-        i32 b = range1445[index1446];
+    // No further iteration needs the tracked indices. Filter and
+    // translate the entry lists in place for the lowerer.
+    for (Int i = 0; i < length(order); ++i) {
+        const i32 b = order[i];
         auto facts = entries[b];
+        Int kept = 0;
         for (Int k = 0; k < length(facts); ++k) {
             const i64 end = facts[k].end;
             i32 v = values[facts[k].value];
             i32 owner = f->values[v].block;
             if (owner < 0 || (enter[owner] <= enter[b] && enter[b] <= through[owner])) {
-                proofs[b] = appendValues(proofs[b], CheckedValue{v, end});
+                facts[kept++] = CheckedValue{v, end};
             }
         }
+        entries[b] = subslice(facts, 0, kept);
     }
-    return proofs;
+    return entries;
 }
 
 // choosePivot_func chooses a pivot in data[a:b].
@@ -28978,8 +28987,12 @@ static MFunc* lowerFunction(ObjCode* oc, Function* f, ObjPool* scratch) {
             visits.pushBack({child, false, 0});
         }
     }
+    // All proofs from checkedValues have been consumed.
+    scratch->reset();
     lowererLinkBlocks(l);
-    if (l->m->tailRanges) {
+    // Only checks within the same machine block can form a group.
+    // Keep the visit order of all checks when a group is possible.
+    if (l->m->tailRanges && l->checkPair) {
         lowererVersionTailRanges(l);
     }
     if (l->m->memoryTail && !l->m->tailProfile) {
