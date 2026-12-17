@@ -3603,7 +3603,7 @@ namespace {
 
     struct Asm {
         PageVec<u8> buf{};
-        Slice<RipFixup> fixups{};
+        Vec<RipFixup> fixups{};
         i32 sp{};
         Slice<SpEntry> sps{};
         // lines marks where the code of another wasm instruction begins,
@@ -4384,21 +4384,24 @@ namespace {
         Layout* lay{};
         Asm a{};
         Slice<i32> funcAt{};
-        Slice<CallFixup> calls{};
+        // The regions, call sites and other fixups grow throughout
+        // emission. Vectors own their buffers, so growth leaves no
+        // old copies in the module's pool. Large lists add pages.
+        Vec<CallFixup> calls{};
         Map<i32, i32> jumpAt{};
-        Slice<CallFixup> jumpCalls{};
+        Vec<CallFixup> jumpCalls{};
         Slice<Trampoline> trampolines{};
         Map<String, i32> trampolineIx{};
         Slice<i32> trampolineAt{};
-        Slice<CallFixup> trampolineCalls{};
+        Vec<CallFixup> trampolineCalls{};
         Slice<CodeBlob> blobs{};
         Slice<i32> blobAt{};
         u64 rodataSize{};
         Map<Array<u64, 2>, i32> floatIx{};
         Slice<String> externs{};
         Map<String, i32> externIx{};
-        Slice<TextAddress> addresses{};
-        Slice<Region> regions{};
+        Vec<TextAddress> addresses{};
+        Vec<Region> regions{};
         String regionName{};
         // regionFrameless tells that the region's code keeps no frame
         // pointer (Region.frameless).
@@ -4442,8 +4445,8 @@ namespace {
         // exception lands, and frames, the functions in that order, each
         // where its code starts and what its entry pushed (frameWord and
         // the registers' bits, calleeSaved's in order).
-        Slice<TextAddress> landings{};
-        Slice<Array<u32, 2>> frames{};
+        Vec<TextAddress> landings{};
+        Vec<Array<u32, 2>> frames{};
     };
 
     // Table is the module's table of functions, the one it may have.
@@ -11985,7 +11988,7 @@ static void asmModrmMem(Asm* a, Int reg, Amem m, Int imm) {
     u8 r = shiftLeft(lo3(reg), 3);
     if (m.label >= 0) {
         asmBytes(a, {u8(u8(r | 5))});
-        a->fixups = appendValues(a->fixups, RipFixup{asmPos(a), asmPos(a) + 4 + convert<i32>(imm), m.label, m.labelKind, m.disp});
+        a->fixups.pushBack(RipFixup{asmPos(a), asmPos(a) + 4 + convert<i32>(imm), m.label, m.labelKind, m.disp});
         asmU32(a, 0);
         return;
     }
@@ -14902,7 +14905,7 @@ static void funcEmitterInst(FuncEmitter* e, MInst* in) {
             break;
         }
         case mCopyForward: {
-            e->oc->trampolineCalls = appendValues(e->oc->trampolineCalls, CallFixup{asmCallRel(a), convert<i32>(in->imm)});
+            e->oc->trampolineCalls.pushBack(CallFixup{asmCallRel(a), convert<i32>(in->imm)});
             break;
         }
         case mMov: {
@@ -15158,7 +15161,7 @@ static void funcEmitterInst(FuncEmitter* e, MInst* in) {
         case mCall: {
             switch (in->aux) {
                 case calleeJump: {
-                    e->oc->jumpCalls = appendValues(e->oc->jumpCalls, CallFixup{asmCallRel(a), convert<i32>(in->imm)});
+                    e->oc->jumpCalls.pushBack(CallFixup{asmCallRel(a), convert<i32>(in->imm)});
                     break;
                 }
                 case calleeGo: {
@@ -15170,7 +15173,7 @@ static void funcEmitterInst(FuncEmitter* e, MInst* in) {
                     break;
                 }
                 case calleeTrampoline: {
-                    e->oc->trampolineCalls = appendValues(e->oc->trampolineCalls, CallFixup{asmCallRel(a), convert<i32>(in->imm)});
+                    e->oc->trampolineCalls.pushBack(CallFixup{asmCallRel(a), convert<i32>(in->imm)});
                     break;
                 }
                 case calleeInvoke: {
@@ -20851,7 +20854,7 @@ static i32 objCodeBeginRegion(ObjCode* oc, String name) {
 }
 
 static void objCodeCallFunc(ObjCode* oc, Int fn) {
-    oc->calls = appendValues(oc->calls, CallFixup{asmCallRel(&oc->a), convert<i32>(fn)});
+    oc->calls.pushBack(CallFixup{asmCallRel(&oc->a), convert<i32>(fn)});
 }
 
 // callGo calls the Go function sym names, whose code address the loader
@@ -20965,10 +20968,11 @@ static Meta* objCodeDescription(ObjCode* oc) {
     }
     meta->elements = objCodeElements(m);
     objCodeLines(oc, meta);
-    auto regions = oc->regions;
+    auto regions = oc->regions.view();
     for (Int i = 0; i < length(regions); ++i) {
-        if (oc->globals[regions[i].name]) {
-            meta->symbols = appendValues(meta->symbols, TextSymbol{regions[i].name, regions[i].start, regions[i].end});
+        const Region& r = regions.at(i);
+        if (oc->globals[r.name]) {
+            meta->symbols = appendValues(meta->symbols, TextSymbol{r.name, r.start, r.end});
         }
     }
     return meta;
@@ -21195,9 +21199,10 @@ static void objCodeCompact(ObjCode* oc, FuncEmitter* e, i32 start, Slice<JumpSit
         return codeSiteMove(sites, cursor, x);
     };
     for (Int i = marks.fixups; i < length(a->fixups); ++i) {
-        const i32 to = moved(a->fixups[i].at);
-        a->fixups[i].end += to - a->fixups[i].at;
-        a->fixups[i].at = to;
+        RipFixup& f = a->fixups.at(usize(i));
+        const i32 to = moved(f.at);
+        f.end += to - f.at;
+        f.at = to;
     }
     // Entries that come to one position are one, the last, as asmSetSP and
     // asmMarkPos make them.
@@ -21219,10 +21224,11 @@ static void objCodeCompact(ObjCode* oc, FuncEmitter* e, i32 start, Slice<JumpSit
         a->lines[kept++] = mark;
     }
     a->lines = subslice(a->lines, 0, kept);
-    auto calls = [&](Slice<CallFixup> list, Int from) {
+    auto calls = [&](Span<CallFixup> list, Int from) {
         restart();
         for (Int i = from; i < length(list); ++i) {
-            list[i].at = moved(list[i].at);
+            CallFixup& call = list.at(i);
+            call.at = moved(call.at);
         }
     };
     calls(oc->calls, marks.calls);
@@ -21230,17 +21236,16 @@ static void objCodeCompact(ObjCode* oc, FuncEmitter* e, i32 start, Slice<JumpSit
     calls(oc->trampolineCalls, marks.trampolineCalls);
     restart();
     for (Int i = marks.addresses; i < length(oc->addresses); ++i) {
-        const i32 target = oc->addresses[i].target;
-        const i32 base = oc->addresses[i].base;
-        oc->addresses[i].at = moved(oc->addresses[i].at);
-        oc->addresses[i].target = codeSiteMove(sites, codeSiteAt(sites, target), target);
-        oc->addresses[i].base = codeSiteMove(sites, codeSiteAt(sites, base), base);
+        TextAddress& address = oc->addresses.at(usize(i));
+        address.at = moved(address.at);
+        address.target = codeSiteMove(sites, codeSiteAt(sites, address.target), address.target);
+        address.base = codeSiteMove(sites, codeSiteAt(sites, address.base), address.base);
     }
     restart();
     for (Int i = marks.landings; i < length(oc->landings); ++i) {
-        const i32 target = oc->landings[i].target;
-        oc->landings[i].at = moved(oc->landings[i].at);
-        oc->landings[i].target = codeSiteMove(sites, codeSiteAt(sites, target), target);
+        TextAddress& landing = oc->landings.at(usize(i));
+        landing.at = moved(landing.at);
+        landing.target = codeSiteMove(sites, codeSiteAt(sites, landing.target), landing.target);
     }
     // The displacements again, in the order they were written: a jump
     // made short has its displacement in a byte.
@@ -21302,7 +21307,7 @@ static __attribute__((noinline)) void objCodeFrame(ObjCode* oc, i32 start, MFunc
         }
     }
     require(e->body >= 0 && e->body < (i32(1) << (32 - frameSizeShift)), "unsupported: a frame of 64 MiB or more");
-    oc->frames = appendValues(oc->frames, Array<u32, 2>{{convert<u32>(start), pushed | convert<u32>(e->body) << frameSizeShift}});
+    oc->frames.pushBack(Array<u32, 2>{{convert<u32>(start), pushed | convert<u32>(e->body) << frameSizeShift}});
 }
 
 // landings gives the module the landings of a function emitted, the
@@ -21314,7 +21319,7 @@ static __attribute__((noinline)) void objCodeLandings(ObjCode* oc, FuncEmitter* 
         // A block that is not cold and that only cold ones reach has no
         // place in the order (mFuncHotOrder).
         require(to >= 0, "an exception lands in a block of no code");
-        oc->landings = appendValues(oc->landings, TextAddress{j.at, to, 0});
+        oc->landings.pushBack(TextAddress{j.at, to, 0});
     }
 }
 
@@ -21571,7 +21576,7 @@ static FuncEmitter* objCodeEmitBody(ObjCode* oc, MFunc* mf, Allocator* al) {
         auto table = t.table;
         for (Int i = 0; i < length(table); ++i) {
             i32 b = table[i];
-            oc->addresses = appendValues(oc->addresses, TextAddress{asmPos(a), e->blockAt[funcEmitterTarget(e, b)], base});
+            oc->addresses.pushBack(TextAddress{asmPos(a), e->blockAt[funcEmitterTarget(e, b)], base});
             asmU64(a, 0);
         }
     }
@@ -21582,7 +21587,7 @@ static void objCodeEndRegion(ObjCode* oc, i32 start) {
     PoolScope persistent(*oc->pool);
     Asm* a = &oc->a;
     i32 end = asmPos(a);
-    oc->regions = appendValues(oc->regions, Region{oc->regionName, convert<u32>(start), convert<u32>(end), asmSpTable(a, start, end), asmLineTable(a, start, end), oc->regionFrameless});
+    oc->regions.pushBack(Region{oc->regionName, convert<u32>(start), convert<u32>(end), asmSpTable(a, start, end), asmLineTable(a, start, end), oc->regionFrameless});
     // The region has its entries of the stack pointer, and the next takes
     // of the assembler's the last one's delta alone, where it starts: the
     // list keeps that one, and is a region's long, not the text's.
@@ -21888,10 +21893,11 @@ static i32 objCodeUnwind(ObjCode* oc) {
         }
     };
     add(length(oc->landings), [&](Int i) {
-        return Array<u32, 2>{{convert<u32>(oc->landings[i].at), convert<u32>(oc->landings[i].target)}};
+        const TextAddress& landing = oc->landings.at(usize(i));
+        return Array<u32, 2>{{convert<u32>(landing.at), convert<u32>(landing.target)}};
     });
     add(length(oc->frames), [&](Int i) {
-        return oc->frames[i];
+        return oc->frames.at(usize(i));
     });
     return label;
 }
@@ -22029,9 +22035,9 @@ static void objCodeResolve(ObjCode* oc) {
         require(d >= -2147483648LL && d <= 2147483647LL, "displacement overflow");
         littlePutUint32(subslice(a->buf, at, length(a->buf)), u32(d));
     };
-    auto fixups = a->fixups;
+    auto fixups = a->fixups.view();
     for (Int i = 0; i < length(fixups); ++i) {
-        RipFixup f = fixups[i];
+        RipFixup f = fixups.at(i);
         switch (f.kind) {
             case labelModule: {
                 put(f.at, textSize + oc->blobAt[f.label] + f.addend, f.end);
@@ -22048,9 +22054,9 @@ static void objCodeResolve(ObjCode* oc) {
                 // RIP fixups are created only for module blobs, GOT entries and functions.
         }
     }
-    auto addresses = oc->addresses;
+    auto addresses = oc->addresses.view();
     for (Int i = 0; i < length(addresses); ++i) {
-        TextAddress r = addresses[i];
+        TextAddress r = addresses.at(i);
         littlePutUint64(subslice(a->buf, r.at, length(a->buf)), u64(i64(r.target) - i64(r.base)));
     }
     // The descriptors: a function's code's place from the descriptor, which
@@ -22068,19 +22074,19 @@ static void objCodeResolve(ObjCode* oc) {
         littlePutUint64(desc, u64(i64(oc->funcAt[f]) - at));
         littlePutUint64(subslice(desc, 8, length(desc)), u64(convert<i64>(typeID(moduleFuncType(m, convert<u32>(f))))));
     }
-    auto calls = oc->calls;
+    auto calls = oc->calls.view();
     for (Int i = 0; i < length(calls); ++i) {
-        CallFixup c = calls[i];
+        CallFixup c = calls.at(i);
         asmPatch32(a, c.at, oc->funcAt[c.fn]);
     }
-    auto jumpCalls = oc->jumpCalls;
+    auto jumpCalls = oc->jumpCalls.view();
     for (Int i = 0; i < length(jumpCalls); ++i) {
-        CallFixup c = jumpCalls[i];
+        CallFixup c = jumpCalls.at(i);
         asmPatch32(a, c.at, oc->jumpAt[c.fn]);
     }
-    auto trampolineCalls = oc->trampolineCalls;
+    auto trampolineCalls = oc->trampolineCalls.view();
     for (Int i = 0; i < length(trampolineCalls); ++i) {
-        CallFixup c = trampolineCalls[i];
+        CallFixup c = trampolineCalls.at(i);
         asmPatch32(a, c.at, oc->trampolineAt[c.fn]);
     }
 }
@@ -27473,7 +27479,7 @@ static Span<Move> dropSelfMoves(Span<Move> moves) {
 // table of names; its files and lines are the description's. A module of no
 // code has the tables of no functions.
 static Slice<u8> goTables(ObjCode* oc, Meta* meta, Slice<u32> nameAt) {
-    auto regions = oc->regions;
+    auto regions = oc->regions.view();
     const Int count = length(regions);
     Slice<u8> pctab = sliceOf<u8>({u8(0LL)});
     Slice<u8> ftab = {};
@@ -27514,9 +27520,9 @@ static Slice<u8> goTables(ObjCode* oc, Meta* meta, Slice<u32> nameAt) {
     Slice<SpEntry> rows = makeSlice<SpEntry>(1);
     auto lines = meta->lines;
     for (Int index = 0; index < count; ++index) {
-        const Region r = regions[index];
+        const Region r = regions.at(index);
         const u32 size = r.end - r.start;
-        require(index == 0 || r.start >= regions[index - 1].end, "internal error: code regions out of order");
+        require(index == 0 || r.start >= regions.at(index - 1).end, "internal error: code regions out of order");
         // The stack pointer's delta: an entry where it changes, the last of
         // those at one pc.
         sp = first(sp, 0);
@@ -27566,14 +27572,14 @@ static Slice<u8> goTables(ObjCode* oc, Meta* meta, Slice<u32> nameAt) {
             pcln = littleAppendUint32(pcln, words[w]);
         }
     }
-    const u32 end = count > 0 ? regions[count - 1].end : 0;
+    const u32 end = count > 0 ? regions.at(count - 1).end : 0;
     ftab = littleAppendUint32(littleAppendUint32(ftab, end), 0);
     // A bucket of 4 KiB of the text: the first function it may hold, and no
     // subbuckets, so that the runtime walks the entries from there.
     Slice<u8> buckets = {};
     Int function = 0;
     for (u32 bucket = 0; bucket < (end + 4095) / 4096; ++bucket) {
-        while (function + 1 < count && regions[function + 1].start <= bucket * 4096) {
+        while (function + 1 < count && regions.at(function + 1).start <= bucket * 4096) {
             ++function;
         }
         buckets = littleAppendUint32(buckets, convert<u32>(function));
@@ -30016,12 +30022,12 @@ static bool windowBase(Function* f, i32 addr, i64 end, i32* base, i64* c) {
 // text's size and the constants', where in the text the module's functions
 // start and end, and the offset and the size of each of the five parts.
 static void writeObject(ObjCode* oc, Meta* meta, Slice<u8> description) {
-    auto regions = oc->regions;
+    auto regions = oc->regions.view();
     Slice<u8> names = sliceOf<u8>({u8(0LL)});
     Slice<u32> nameAt = makeSlice<u32>(length(regions));
     for (Int i = 0; i < length(regions); ++i) {
         nameAt[i] = convert<u32>(length(names));
-        names = appendValues(appendSlice(names, regions[i].name), u8(0LL));
+        names = appendValues(appendSlice(names, regions.at(i).name), u8(0LL));
     }
     Slice<u8> got = {};
     auto externs = oc->externs;
@@ -30533,9 +30539,9 @@ static void objCodeLines(ObjCode* oc, Meta* meta) {
     }
     meta->files = m->sourceFiles;
     Slice<LineEntry> out = {};
-    auto regions = oc->regions;
+    auto regions = oc->regions.view();
     for (Int i = 0; i < length(regions); ++i) {
-        const Region r = regions[i];
+        const Region r = regions.at(i);
         for (Int j = 0; j < length(r.lines); ++j) {
             const LineMark mark = r.lines[j];
             const Int k = sortSearch(length(rows), [&](Int x) mutable -> bool {
@@ -32317,29 +32323,21 @@ static void compileWithOptions(CompileOptions options) {
     ObjCode* code = modulePool.make<ObjCode>();
     code->pool = &modulePool;
     code->m = module;
-    code->a.fixups = makeSlice<RipFixup>(0);
     code->a.sps = makeSlice<SpEntry>(0);
     code->a.lines = makeSlice<LineMark>(0);
     code->a.keepLines = length(module->debugLine) != 0;
     code->funcAt = makeSlice<i32>(0);
-    code->calls = makeSlice<CallFixup>(0);
     code->jumpAt = makeMap<i32, i32>();
-    code->jumpCalls = makeSlice<CallFixup>(0);
     code->trampolines = makeSlice<Trampoline>(0);
     code->trampolineIx = makeMap<String, i32>();
     code->trampolineAt = makeSlice<i32>(0);
-    code->trampolineCalls = makeSlice<CallFixup>(0);
     code->blobs = makeSlice<CodeBlob>(0);
     code->blobAt = makeSlice<i32>(0);
     code->floatIx = makeMap<Array<u64, 2>, i32>();
     code->externs = makeSlice<String>(0);
     code->externIx = makeMap<String, i32>();
-    code->addresses = makeSlice<TextAddress>(0);
-    code->regions = makeSlice<Region>(0);
     code->globals = makeMap<String, bool>();
     code->sites = makeSlice<ProfileSite>(0);
-    code->landings = makeSlice<TextAddress>(0);
-    code->frames = makeSlice<Array<u32, 2>>(0);
     code->lay = newLayout(module);
     instanceDistance = distanceOf(code->lay->size);
     code->funcAt = makeSlice<i32>(length(module->funcs));
@@ -32413,8 +32411,8 @@ static void compileWithOptions(CompileOptions options) {
         machinePool.reset();
     }
     if (length(code->regions) > adapters) {
-        code->functionsAt = code->regions[adapters].start;
-        code->functionsEnd = code->regions[length(code->regions) - 1].end;
+        code->functionsAt = code->regions.at(usize(adapters)).start;
+        code->functionsEnd = code->regions.at(usize(length(code->regions) - 1)).end;
     }
     objCodeTrampolines(code);
     if (code->lay->size > (Int(1) << 30)) {
@@ -32423,6 +32421,16 @@ static void compileWithOptions(CompileOptions options) {
     objCodeExportThunks(code);
     objCodePlaceBlobs(code);
     objCodeResolve(code);
+    // Resolution has written the displacements and the unwind tables
+    // are already in the module's constants. Reuse those pages for
+    // the description and Go tables. Both still read the regions.
+    code->a.fixups = Vec<RipFixup>{};
+    code->addresses = Vec<TextAddress>{};
+    code->calls = Vec<CallFixup>{};
+    code->jumpCalls = Vec<CallFixup>{};
+    code->trampolineCalls = Vec<CallFixup>{};
+    code->landings = Vec<TextAddress>{};
+    code->frames = Vec<Array<u32, 2>>{};
     Meta* meta = objCodeDescription(code);
     writeObject(code, meta, encodeNote(meta));
 }
