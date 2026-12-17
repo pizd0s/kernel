@@ -37,7 +37,7 @@ def get(index):
     return b"\x20" + leb(index)
 
 
-def program(steps):
+def program(steps, seeds):
     code = get(0) + b"\x24\0"
     for index in range(steps):
         code += b"\x23\0" + constant(1664525) + b"\x7e\x23\0" + constant(17) + b"\x88\x85"
@@ -50,7 +50,7 @@ def program(steps):
             continue
         code += constant(33) + b"\x7e" + get(index) + b"\x85"
     entry = b""
-    for seed in (0, 1, MASK):
+    for seed in seeds:
         values = [((seed + index * 0x9e3779b185ebca87) ^ (index * 37)) & MASK for index in range(16)]
         state = values[0]
         for index in range(steps):
@@ -78,8 +78,12 @@ def main():
         source, compiled, embedded = [work / name for name in ("input.wasm", "native.o", "embedded.o")]
         # Small and large calculations keep the same early arguments
         # live through both dense and sparse register sets.
-        for steps in (0, 7, 127, 256, 511, 8193, 16385):
-            data = program(steps)
+        cases = [(steps, (0, 1, MASK)) for steps in (0, 7, 127, 256, 511, 8193, 16385)]
+        # In the caller, 1024 calls with 17 arguments put a list of
+        # operand IDs across the boundary of a 64 KiB pool page.
+        cases.append((3, range(256)))
+        for steps, seeds in cases:
+            data = program(steps, seeds)
             source.write_bytes(data)
             result = subprocess.run([wazero, "-interpreter", str(source)], capture_output=True, timeout=60)
             assert result.returncode == 0 and result.stdout == b"", (steps, result)

@@ -1804,10 +1804,27 @@ static Int length(const NodeVec<T>& values) {
 
 template <typename T, typename U>
 static void appendSpan(PageVec<T>& destination, Span<U> source) {
-    destination.reserve(destination.size() + source.count);
-    for (Int i = 0; i < source.count; ++i) {
-        destination.pushBack(source[i]);
+    if (!source.count) {
+        return;
     }
+    if (source.count == 1) {
+        destination.pushBack(source[0]);
+        return;
+    }
+    // Reserve the entire tail once. Growing the page table keeps
+    // existing pages valid even when source is part of destination.
+    const usize before = destination.size();
+    const usize after = checkedAdd(before, source.count);
+    destination.reserve(after);
+    if (source.count == 2) {
+        destination[before] = source[0];
+        destination[before + 1] = source[1];
+    } else {
+        for (u32 i = 0; i < source.count; ++i) {
+            destination[before + i] = source[i];
+        }
+    }
+    destination.count = after;
 }
 
 template <typename T, typename U>
@@ -7453,6 +7470,22 @@ static i32 functionNewValue(Function* f, Op op, ValType typ, i32 block, i64 aux,
     f->values.pushBack(Value{op, typ, convert<u16>(length(args)), start, aux, {}, block});
     f->positions.pushBack(0);
     return id;
+}
+
+template <typename F>
+static void functionRewriteOperands(Function* f, F resolve) {
+    // This pool contains only operand IDs. Old tails left by shortened
+    // argument lists have no users, so resolving them is harmless.
+    // Walk each page directly instead of fetching every Value header.
+    usize remaining = f->pool.size();
+    for (usize p = 0; remaining; ++p) {
+        const usize take = remaining < PageVec<i32>::itemsPerPage ? remaining : PageVec<i32>::itemsPerPage;
+        i32* operands = f->pool.pages.data()[p];
+        for (usize i = 0; i < take; ++i) {
+            operands[i] = resolve(operands[i]);
+        }
+        remaining -= take;
+    }
 }
 
 static Slice<i32> functionRpo(Function* f) {
@@ -14039,6 +14072,12 @@ static __attribute__((noinline)) void frontendCompactValues(Frontend* fe) {
             f->positions[usize(~entry)] = f->positions[v];
         }
     }
+    // No edge or parameter slice shares storage with the pool,
+    // a block's instruction list or the scalar branch condition.
+    auto remap = [&](i32 id) {
+        return id >= 0 ? aliases[id] : id;
+    };
+    functionRewriteOperands(f, remap);
     // Edge argument slices may share storage. Tag new IDs until every
     // old reference has been visited, then decode in a second walk.
     auto rewriteIds = [&]<bool decode>() {
@@ -14056,22 +14095,18 @@ static __attribute__((noinline)) void frontendCompactValues(Frontend* fe) {
                 rewrite(ids[i]);
             }
         };
-        usize remaining = f->pool.size();
-        for (usize page = 0; remaining; ++page) {
-            const usize take = remaining < PageVec<i32>::itemsPerPage ? remaining : PageVec<i32>::itemsPerPage;
-            i32* operands = f->pool.pages.data()[page];
-            for (usize i = 0; i < take; ++i) {
-                rewrite(operands[i]);
-            }
-            remaining -= take;
-        }
         for (usize b = 0; b < f->blocks.size(); ++b) {
             auto& block = f->blocks[b];
             rewriteSpan(block.params);
-            rewriteSpan(block.instrs.view());
             auto& term = block.term;
-            if (term.kind == TermIf || term.kind == TermSwitch) {
-                rewrite(term.value);
+            if constexpr (!decode) {
+                const auto ids = block.instrs.view();
+                for (u32 i = 0; i < ids.count; ++i) {
+                    ids[i] = remap(ids[i]);
+                }
+                if (term.kind == TermIf || term.kind == TermSwitch) {
+                    term.value = remap(term.value);
+                }
             }
             rewriteSpan(term.values);
             for (Int i = 0; i < length(term.edges); ++i) {
@@ -22553,18 +22588,7 @@ static void optimizerApply(Optimizer* o) {
         }
         return v;
     };
-    // This pool contains only operand IDs. Old tails left by shortened
-    // argument lists have no users, so resolving them is harmless.
-    // Walk each page directly instead of fetching every Value header.
-    usize remaining = f->pool.size();
-    for (usize p = 0; remaining; ++p) {
-        const usize take = remaining < PageVec<i32>::itemsPerPage ? remaining : PageVec<i32>::itemsPerPage;
-        i32* operands = f->pool.pages.data()[p];
-        for (usize i = 0; i < take; ++i) {
-            operands[i] = resolve(operands[i]);
-        }
-        remaining -= take;
-    }
+    functionRewriteOperands(f, resolve);
     for (Int b = 0, end = length(f->blocks); b < end; ++b) {
         Term* t = &f->blocks[b].term;
         if (t->kind == TermIf || t->kind == TermSwitch) {
