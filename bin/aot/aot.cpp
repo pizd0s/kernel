@@ -3972,6 +3972,15 @@ namespace {
         u8 kind{};
     };
 
+    // Only a register with one definition can receive a constant
+    // through a copy. A joined nonconstant group counts as Multiple.
+    enum class RegDefinition : u8 {
+        None,
+        Single,
+        FloatConstant,
+        Multiple
+    };
+
     struct Allocator {
         MFunc* mf{};
         Vec<i32> order{};
@@ -4001,11 +4010,9 @@ namespace {
         // slot, numbered from constantSlot, the constant of constantSlots:
         // it takes no room in the frame, nothing is saved to it, and the
         // emitter reads the constant where it would read the slot.
-        Vec<bool> constant{};
+        Vec<RegDefinition> definitions{};
         Vec<u64> constantBits{};
         Vec<u64> constantSlots{};
-        // definitions counts each virtual register's definitions.
-        Vec<i32> definitions{};
         // home is, for a value split at a loop header that many blocks
         // return to, its part from there: a later part of the value takes
         // that part's register while it is free, and evicts its holder when
@@ -4196,6 +4203,7 @@ namespace {
         bool hasCalls{};
         bool returnsTwice{};
         u8 registerClasses{};
+        bool hasFloatConstants{};
         Slice<u64> consts{};
     };
 }
@@ -9853,11 +9861,9 @@ static bool allocatorCoalesce(Allocator* a) {
     // A constant joins only a register its copy alone defines, so that
     // what they become is still a constant: joined into a register
     // defined otherwise too it would be saved and reloaded as a value.
-    // The liveness of the copies counted the definitions.
-    Vec<bool> constant(move(a->constant));
-    Vec<bool> lone;
-    lone.resize(usize(mf->nregs));
-    lone.fill(true);
+    // The root of a group is either a constant or Multiple. A root
+    // still marked Single must be the destination itself.
+    auto& defs = a->definitions;
     auto find = [&](i32 x) {
         while (parent[usize(x)] != x) {
             parent[usize(x)] = parent[usize(parent[usize(x)])];
@@ -9880,7 +9886,7 @@ static bool allocatorCoalesce(Allocator* a) {
         if (x == y) {
             return;
         }
-        if ((constant[usize(x)] || constant[usize(y)]) && (constant[usize(x)] || !lone[usize(x)] || a->definitions[usize(dx)] != 1)) {
+        if (defs.size() && (defs[usize(x)] == RegDefinition::FloatConstant || (defs[usize(y)] == RegDefinition::FloatConstant && defs[usize(x)] != RegDefinition::Single))) {
             return;
         }
         CopyInterval* left = a->copyIntervals[usize(x)];
@@ -9889,8 +9895,9 @@ static bool allocatorCoalesce(Allocator* a) {
             return;
         }
         parent[usize(y)] = x;
-        constant[usize(x)] = constant[usize(x)] || constant[usize(y)];
-        lone[usize(x)] = false;
+        if (defs.size()) {
+            defs[usize(x)] = defs[usize(y)] == RegDefinition::FloatConstant ? RegDefinition::FloatConstant : RegDefinition::Multiple;
+        }
         // Only root ranges are read from here. The whole allocator is
         // discarded after a join, so merged buffers can be reused now.
         mergeRanges(left->ranges, right->ranges, scratch);
@@ -10161,23 +10168,33 @@ static void allocatorLinearize(Allocator* a) {
 }
 
 // liveness finds the registers live into and out of each block, of the
-// copies' registers alone with copiesOnly, and in the same walk counts the
-// definitions of every virtual register and finds the constants, those
-// defined only by a load of a float constant; without copiesOnly it fills
-// invariantDepth, the loop depth of a register's one definition, as well.
+// copies' registers alone with copiesOnly. Both walks identify floating
+// constants. Only the final one needs their bits for spill slots and the
+// loop depth of a register's one definition for invariantDepth.
 static void allocatorLiveness(Allocator* a, ObjPool* scratch, bool copiesOnly) {
     MFunc* mf = a->mf;
     const Int n = length(mf->blocks);
     const Int nv = copiesOnly ? Int(a->copyRegs.size()) : mf->nregs;
     const auto copyIndex = a->copyIndex.view();
     const bool depths = !copiesOnly;
-    Vec<i32>& defs = a->definitions;
-    defs.resize(usize(mf->nregs));
-    defs.fill(0);
-    a->constant.resize(usize(mf->nregs));
-    a->constant.fill(false);
-    a->constantBits.resize(usize(mf->nregs));
-    a->constantBits.fill(0);
+    auto& defs = a->definitions;
+    const bool trackConstants = mf->hasFloatConstants;
+    // A single terminal block needs only an empty live-out set
+    // when it has no floating constants to classify. No edge carries
+    // a register and no loop needs invariant depths.
+    if (!trackConstants && n == 1 && mf->blocks[0].depth == 0 && !length(mf->blocks[0].succs)) {
+        scratch->reset();
+        a->liveOut.resize(1);
+        a->liveOut[0] = newBitset(nv);
+        return;
+    }
+    if (trackConstants) {
+        defs.resize(usize(mf->nregs));
+        defs.fill(RegDefinition::None);
+        if (!copiesOnly) {
+            a->constantBits.resize(usize(mf->nregs));
+        }
+    }
     if (depths) {
         a->invariantDepth.resize(usize(mf->nregs));
         a->invariantDepth.fill(-1);
@@ -10186,11 +10203,14 @@ static void allocatorLiveness(Allocator* a, ObjPool* scratch, bool copiesOnly) {
     scratch->reset();
     Vec<Bitset> kill;
     kill.resize(usize(n));
-    kill.fill(Bitset{});
     a->liveIn.resize(usize(n));
-    a->liveIn.fill(Bitset{});
     a->liveOut.resize(usize(n));
-    a->liveOut.fill(Bitset{});
+    // The walk below assigns all three sets of every reachable block.
+    if (a->order.size() != usize(n)) {
+        kill.fill(Bitset{});
+        a->liveIn.fill(Bitset{});
+        a->liveOut.fill(Bitset{});
+    }
     for (Int index = 0; index < length(a->order); ++index) {
         const i32 b = a->order[index];
         const i32 depth = i32(mf->blocks[b].depth);
@@ -10199,18 +10219,27 @@ static void allocatorLiveness(Allocator* a, ObjPool* scratch, bool copiesOnly) {
             PoolScope scope(*scratch);
             Bitset g = a->liveIn[b];
             Bitset k = newBitset(nv);
-            for (Int i = 0; i < length(mf->blocks[b].insts); ++i) {
-                MInst* in = &mf->blocks[b].insts[i];
+            auto instructions = mf->blocks[b].insts.view();
+            for (Int i = 0; i < length(instructions); ++i) {
+                MInst* in = &instructions[i];
                 mInstForEachOperand(in, [&](VReg* r, Int role) {
                     if (vRegIsPhys(*r) || *r == noReg) {
                         return;
                     }
                     Int x = allocatorVindex(a, *r);
                     if ((role & roleDef) != 0 && role != roleTemp) {
-                        defs[usize(x)]++;
-                        if (in->op == mFConst) {
-                            a->constant[usize(x)] = true;
-                            a->constantBits[usize(x)] = in->size == 4 ? u64(u32(in->imm)) : u64(in->imm);
+                        if (trackConstants) {
+                            RegDefinition& d = defs[usize(x)];
+                            if (d != RegDefinition::None) {
+                                d = RegDefinition::Multiple;
+                            } else if (in->op == mFConst) {
+                                d = RegDefinition::FloatConstant;
+                                if (!copiesOnly) {
+                                    a->constantBits[usize(x)] = in->size == 4 ? u64(u32(in->imm)) : u64(in->imm);
+                                }
+                            } else {
+                                d = RegDefinition::Single;
+                            }
                         }
                         if (depths) {
                             i32& d = a->invariantDepth[usize(x)];
@@ -10240,11 +10269,6 @@ static void allocatorLiveness(Allocator* a, ObjPool* scratch, bool copiesOnly) {
         }
         a->liveOut[b] = newBitset(nv);
     }
-    for (usize x = 0; x < defs.size(); ++x) {
-        if (defs[x] != 1) {
-            a->constant[x] = false;
-        }
-    }
     // A block only needs another visit after a successor's live-in set
     // changes. States 0/1/2 mean unreachable / idle / queued.
     Vec<i32> work;
@@ -10268,8 +10292,9 @@ static void allocatorLiveness(Allocator* a, ObjPool* scratch, bool copiesOnly) {
         --pending;
         state[usize(b)] = 1;
         Bitset out = a->liveOut[b];
-        for (Int j = 0; j < length(mf->blocks[b].succs); ++j) {
-            bitsetUnion(out, a->liveIn[mf->blocks[b].succs[j]]);
+        const auto succs = mf->blocks[b].succs;
+        for (Int j = 0; j < length(succs); ++j) {
+            bitsetUnion(out, a->liveIn[succs[j]]);
         }
         if (bitsetPropagate(a->liveIn[b], out, kill[b])) {
             auto preds = mf->blocks[b].preds;
@@ -11379,9 +11404,9 @@ static void allocatorOrderSlots(Allocator* a, bool droppedSpills) {
 // part is used by nothing after its definition: the definition goes, and
 // whatever reads the part reads the constant.
 static void allocatorConstantDefinitions(Allocator* a) {
-    for (usize x = 0; x < a->constant.size(); ++x) {
+    for (usize x = 0; x < a->definitions.size(); ++x) {
         Interval* root = a->intervals[x];
-        if (a->constant[x] && root && root->reg != noReg && length(root->uses) == 1 && length(root->memUses) == 0) {
+        if (a->definitions[x] == RegDefinition::FloatConstant && root && root->reg != noReg && length(root->uses) == 1 && length(root->memUses) == 0) {
             allocatorSpill(a, root);
         }
     }
@@ -11580,7 +11605,7 @@ static void allocatorScan(Allocator* a) {
 static void allocatorSpill(Allocator* a, Interval* it) {
     it->reg = noReg;
     Int x = allocatorVindex(a, it->vreg);
-    if (a->slots[x] < 0 && a->constant[usize(x)]) {
+    if (a->slots[x] < 0 && a->definitions.size() && a->definitions[usize(x)] == RegDefinition::FloatConstant) {
         a->slots[x] = constantSlot + i32(a->constantSlots.size());
         a->constantSlots.pushBack(a->constantBits[usize(x)]);
     } else if (a->slots[x] < 0) {
@@ -20517,6 +20542,17 @@ static void lowererTrapIf(Lowerer* l, u8 cc, i64 code) {
     lowererEmit(l, in);
 }
 
+// Only functions with an explicit floating-point constant load
+// need the definition table in the register allocator.
+static void lowererFloatConstant(Lowerer* l, VReg dst, i64 bits, u8 size) {
+    l->mf->hasFloatConstants = true;
+    MInst in = inst(mFConst);
+    in.dst = dst;
+    in.imm = bits;
+    in.size = size;
+    lowererEmit(l, in);
+}
+
 // use returns a register holding v, materializing a constant.
 static VReg lowererUse(Lowerer* l, i32 v) {
     Value* val = &l->f->values[v];
@@ -20530,11 +20566,7 @@ static VReg lowererUse(Lowerer* l, i32 v) {
                 return l->vregs[v];
             }
             VReg r = mFuncNewReg(l->mf, classXMM);
-            MInst in = inst(mFConst);
-            in.dst = r;
-            in.imm = bits;
-            in.size = typeSize(val->typ);
-            lowererEmit(l, in);
+            lowererFloatConstant(l, r, bits, typeSize(val->typ));
             return r;
         }
         VReg r = mFuncNewReg(l->mf, classGPR);
@@ -28845,11 +28877,7 @@ static MFunc* lowerFunction(ObjCode* oc, Function* f, ObjPool* scratch) {
         for (Int index1567 = 0, rangeEnd1568 = length(range1566); index1567 < rangeEnd1568; ++index1567) {
             i32 v = range1566[index1567];
             Value* val = &f->values[v];
-            MInst in = inst(mFConst);
-            in.dst = lowererDef(l, v);
-            in.imm = val->aux;
-            in.size = typeSize(val->typ);
-            lowererEmit(l, in);
+            lowererFloatConstant(l, lowererDef(l, v), val->aux, typeSize(val->typ));
         }
         auto instrs = f->blocks[b].instrs.view();
         l->block = b;
