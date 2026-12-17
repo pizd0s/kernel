@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Branch tables with only a default, including value-carrying branches.
+"""Check default labels and shared value-carrying branches in tables.
 
     test_table_defaults.py <vm> <native-aot> <wazero> <rootfs>
 """
@@ -63,6 +63,31 @@ def program():
                     entry += check(integer(selector) + integer(seed) + b"\x10" + leb(index), expected)
                     entry += check(integer(4096) + b"\x28\2\0", seed)
                     checks += 1
+    # Two tables enter overlapping sets of result blocks. The first
+    # two labels only forward their arguments. Different paths can
+    # reach the same result block with different values.
+    for count in (14, 15, 16, 65):
+        odd = [0, 1, 3, 4] * (count // 4 + 1)
+        even = [0, 2, 4, 3] * (count // 4 + 1)
+        odd, even = odd[:count] + [1], even[:count] + [3]
+        code = b"\x02\x7f" * 5
+        # The if adds one to the first table's label depths.
+        code += b"\x20\1" + integer(1) + b"\x71\x04\x40"
+        code += b"\x20\1" + integer(19) + b"\x6a\x20\0\x0e" + leb(count) + bytes(x + 1 for x in odd) + b"\x0b"
+        code += b"\x20\1" + integer(3) + b"\x6b\x20\0\x0e" + leb(count) + bytes(even)
+        code += b"\x0b\x0c\0\x0b\x0c\0\x0b" + integer(7) + b"\x6a\x0c\1\x0b" + integer(0x5a5a5a5a) + b"\x73\x0b"
+        index = len(functions)
+        functions.append(b"\0" + code + b"\x0b")
+        for selector in (*range(count + 1), 0x80000000, 0xffffffff):
+            for seed in (0, 1, 0x7fffffff, 0x80000000, 0xffffffff):
+                case = (odd if seed & 1 else even)[min(selector, count)]
+                expected = seed + (19 if seed & 1 else -3)
+                if case <= 2:
+                    expected += 7
+                elif case == 3:
+                    expected ^= 0x5a5a5a5a
+                entry += check(integer(selector) + integer(seed) + b"\x10" + leb(index), expected)
+                checks += 1
     functions.append(b"\0" + bytes(entry) + b"\x0b")
     module = b"\0asm\1\0\0\0" + section(1, b"\2\x60\2\x7f\x7f\1\x7f\x60\0\0")
     module += section(3, leb(len(functions)) + b"\0" * (len(functions) - 1) + b"\1")
@@ -94,7 +119,7 @@ def main():
         results = system.run(vm, rootfs, [("input", data, [], b"") for _, data in runs], env=env)
         for label, result in zip((label for label, _ in runs), results):
             assert result == (0, b"", b""), (label, result)
-    print(f"table defaults: {checks} empty and repeated-target tables preserve branch values and memory with wazero and both AOTs")
+    print(f"table defaults: {checks} checks of empty, repeated and overlapping tables preserve branch values and memory with wazero and both AOTs")
 
 
 if __name__ == "__main__":

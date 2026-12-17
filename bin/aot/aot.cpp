@@ -22411,6 +22411,16 @@ static bool optimizerCleanup(Optimizer* o) {
     Function* f = o->f;
     bool changed = false;
     optimizerCountUses(o);
+    // A branch table can enter many empty blocks. Record their jumps
+    // in block order and rewrite each table in a batch. Small tables
+    // keep the direct scan without allocating an index.
+    constexpr Int tableThreshold = 16;
+    struct TableJump {
+        Edge jump{-1, {}};
+        i32 source = -1;
+    };
+    Vec<TableJump> byBlock;
+    Vec<i32> tables;
     for (Int b = 0, end = length(f->blocks); b < end; ++b) {
         Block* blk = &f->blocks[b];
         if (blk->dead || b == 0 || length(blk->instrs) != 0 || blk->term.kind != TermJump || blk->term.edges[0].block == convert<i32>(b)) {
@@ -22428,12 +22438,52 @@ static bool optimizerCleanup(Optimizer* o) {
                 // The block a call returns into is that call's alone.
                 continue;
             }
+            if (pt->kind == TermSwitch && length(pt->edges) >= tableThreshold) {
+                if (!byBlock.size()) {
+                    byBlock.resize(f->blocks.size());
+                    byBlock.fill(TableJump{});
+                }
+                // A switch cannot itself be a jump. Its own entry
+                // records that this table is already queued.
+                if (byBlock[p].source < 0) {
+                    byBlock[p].source = p;
+                    tables.pushBack(p);
+                }
+                byBlock[b].jump = next;
+                continue;
+            }
             for (Int i = 0, end = length(pt->edges); i < end; ++i) {
                 Edge* e = &pt->edges[i];
                 if (e->block == convert<i32>(b)) {
                     Slice<i32> args = optimizerSubstitute(o, convert<i32>(b), next.args, e->args);
                     *e = Edge{next.block, args};
                     changed = true;
+                }
+            }
+        }
+    }
+    for (usize t = 0; t < tables.size(); ++t) {
+        const i32 p = tables[t];
+        auto edges = f->blocks[p].term.edges;
+        // The direct scan uses the original predecessor lists. A
+        // redirected edge can take another jump only at a later
+        // block that was already a target of this same table.
+        for (Int i = 0; i < length(edges); ++i) {
+            byBlock[edges[i].block].source = p;
+        }
+        for (Int i = 0; i < length(edges); ++i) {
+            Edge& edge = edges[i];
+            for (;;) {
+                const i32 b = edge.block;
+                const TableJump& entry = byBlock[b];
+                if (entry.source != p || entry.jump.block < 0) {
+                    break;
+                }
+                const Edge& next = entry.jump;
+                edge = Edge{next.block, optimizerSubstitute(o, b, next.args, edge.args)};
+                changed = true;
+                if (next.block <= b) {
+                    break;
                 }
             }
         }
