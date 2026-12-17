@@ -3090,8 +3090,8 @@ namespace {
 
     struct CheckUndo {
         i32 value{};
+        u32 previous{};
         i64 end{};
-        bool set{};
     };
 
     template <typename L, typename S>
@@ -3744,8 +3744,10 @@ namespace {
         i32 block = -1;
         Vec<i32> mblk{};
         i32 cur{};
-        Map<i32, i64> checked{};
-        Slice<CheckUndo> checkUndo{};
+        // The current fact for each SSA value is its one-based
+        // index in checkUndo. Zero means no check is in scope.
+        Slice<u32> checked{};
+        Vec<CheckUndo> checkUndo{};
         Slice<Slice<i32>> floatHomes{};
         Vec<bool> rawTrunc{};
         ValueRanges* addresses{};
@@ -15993,6 +15995,25 @@ static i32 intervalStart(Interval* it) {
     return it->ranges[0].from;
 }
 
+static Tuple2<i64, bool> lowererCheckedEnd(Lowerer* l, i32 v) {
+    const u32 at = isNil(l->checked) ? 0 : l->checked[v];
+    if (!at) {
+        return {};
+    }
+    return {l->checkUndo[at - 1].end, true};
+}
+
+// Store each fact only in the undo log. The previous index stays
+// valid when the log grows, even if its storage moves.
+static void lowererRecordEnd(Lowerer* l, i32 v, i64 end) {
+    if (isNil(l->checked)) {
+        l->checked = makeSlice<u32>(length(l->f->values));
+    }
+    require(l->checkUndo.size() < 0x7fffffff, "check list too large");
+    l->checkUndo.pushBack(CheckUndo{v, l->checked[v], end});
+    l->checked[v] = u32(l->checkUndo.size());
+}
+
 // address returns the memory operand of an access of width bytes at addr
 // plus the static offset, emitting its bounds check.
 static Mem lowererAddress(Lowerer* l, i32 addr, i64 offset, Int width, bool proven, bool store) {
@@ -16009,13 +16030,12 @@ static Mem lowererAddress(Lowerer* l, i32 addr, i64 offset, Int width, bool prov
         checked = checked || (range.lo >= 0 && range.hi + end <= i64(l->m->mems[0].limits.min * 65536 + l->m->memoryTail));
     }
     const bool provenAccess = checked;
-    auto lookupChecked = [&](i32 v) -> Tuple2<i64, bool> {
-        auto found = lookupMap(l->checked, v);
+    auto lookupChecked = [&](i32 v, Tuple2<i64, bool> found) -> Tuple2<i64, bool> {
         if (l->m->memoryTail && l->f->values[v].op == OpAnd && l->f->values[v].typ == I32) {
             const Span<i32> a = functionArgs(l->f, v);
             for (Int k = 0; k < 2; ++k) {
                 if (!lowererIsConst(l, a[k])) {
-                    const auto fk = lookupMap(l->checked, a[k]);
+                    const auto fk = lowererCheckedEnd(l, a[k]);
                     if (fk.v1 && (!found.v1 || fk.v0 > found.v0)) {
                         found = fk;
                     }
@@ -16024,10 +16044,10 @@ static Mem lowererAddress(Lowerer* l, i32 addr, i64 offset, Int width, bool prov
         }
         return found;
     };
-    auto rawAddr = lookupMap(l->checked, addr);
+    auto rawAddr = lowererCheckedEnd(l, addr);
     i64 prior = rawAddr.v0;
     bool had = rawAddr.v1;
-    auto effAddr = lookupChecked(addr);
+    auto effAddr = lookupChecked(addr, rawAddr);
     checked = checked || (effAddr.v1 && effAddr.v0 >= end);
     if (l->m->memoryTail && end <= boundSlack) {
         // An address base + c, with c within boundSlack either way, is
@@ -16058,8 +16078,8 @@ static Mem lowererAddress(Lowerer* l, i32 addr, i64 offset, Int width, bool prov
             if (lowererIsConst(l, k) && !lowererIsConst(l, base)) {
                 i64 c = convert<i64>(convert<i32>(convert<u32>(lowererConstBits(l, k))));
                 i64 top = c + end;
-                auto rawBase = lookupMap(l->checked, base);
-                auto effBase = lookupChecked(base);
+                auto rawBase = lowererCheckedEnd(l, base);
+                auto effBase = lookupChecked(base, rawBase);
                 const bool baseChecked = effBase.v1 && effBase.v0 >= top;
                 // A proven access at a sum of a bounded base and a
                 // constant is the base's: the sum does not wrap.
@@ -16072,14 +16092,12 @@ static Mem lowererAddress(Lowerer* l, i32 addr, i64 offset, Int width, bool prov
                     // of the base reaches without one.
                     i64 reach = baseChecked ? effBase.v0 : 0;
                     if (!baseChecked && !boundedBase) {
-                        l->checkUndo = appendValues(l->checkUndo, CheckUndo{base, rawBase.v0, rawBase.v1});
-                        setMap(l->checked, base, i64(boundSlack));
+                        lowererRecordEnd(l, base, i64(boundSlack));
                         lowererCheck(l, rb, maximum(top, convert<i64>(width)), base);
                         reach = boundSlack;
                     }
                     if (c >= 0 && reach - c > 0 && (!had || prior < reach - c)) {
-                        l->checkUndo = appendValues(l->checkUndo, CheckUndo{addr, prior, had});
-                        setMap(l->checked, addr, reach - c);
+                        lowererRecordEnd(l, addr, reach - c);
                     }
                     return memIndexed(memReg, rb, convert<i32>(offset + c));
                 }
@@ -16100,18 +16118,16 @@ static Mem lowererAddress(Lowerer* l, i32 addr, i64 offset, Int width, bool prov
                     if (range.lo < 0 || top > boundSlack || l->foldable[usize(base2)]) {
                         continue;
                     }
-                    auto rawBase2 = lookupMap(l->checked, base2);
-                    auto known = lookupChecked(base2);
+                    auto rawBase2 = lowererCheckedEnd(l, base2);
+                    auto known = lookupChecked(base2, rawBase2);
                     i64 reach = known.v1 ? known.v0 : 0;
                     if (!known.v1 || known.v0 < top) {
-                        l->checkUndo = appendValues(l->checkUndo, CheckUndo{base2, rawBase2.v0, rawBase2.v1});
-                        setMap(l->checked, base2, i64(boundSlack));
+                        lowererRecordEnd(l, base2, i64(boundSlack));
                         lowererCheck(l, lowererUse(l, base2), maximum(top, convert<i64>(width)), base2);
                         reach = boundSlack;
                     }
                     if (!had || prior < reach - range.hi) {
-                        l->checkUndo = appendValues(l->checkUndo, CheckUndo{addr, prior, had});
-                        setMap(l->checked, addr, reach - range.hi);
+                        lowererRecordEnd(l, addr, reach - range.hi);
                     }
                     return memIndexed(memReg, lowererUse(l, addr), convert<i32>(offset));
                 }
@@ -16151,8 +16167,7 @@ static Mem lowererAddress(Lowerer* l, i32 addr, i64 offset, Int width, bool prov
     // admits every access ending at most boundSlack past that base.
     const i64 admitted = l->m->memoryTail && end <= boundSlack ? i64(boundSlack) : end;
     if (!had || admitted > prior) {
-        l->checkUndo = appendValues(l->checkUndo, CheckUndo{addr, prior, had});
-        setMap(l->checked, addr, admitted);
+        lowererRecordEnd(l, addr, admitted);
     }
     if (end <= boundSlack) {
         lowererCheck(l, ra, end, addr);
@@ -28887,7 +28902,7 @@ static void lowererColdReach(Lowerer* l) {
 }
 
 static MFunc* lowerFunction(ObjCode* oc, Function* f, ObjPool* scratch) {
-    Lowerer* l = activePool->make<Lowerer>(Lowerer{oc->m, f, oc->lay, {}, activePool->make<MFunc>(MFunc{}), {}, {}, {}, {}, {}, {}, {}, -1, {}, {}, makeMap<i32, i64>(), {}, {}, {}, {}});
+    Lowerer* l = activePool->make<Lowerer>(Lowerer{oc->m, f, oc->lay, {}, activePool->make<MFunc>(MFunc{}), {}, {}, {}, {}, {}, {}, {}, -1, {}, {}, {}, {}, {}, {}, {}});
     l->oc = oc;
     l->ci = f->cfg ? f->cfg : functionAnalyze(f);
     l->vregs.resize(f->values.size());
@@ -28928,13 +28943,8 @@ static MFunc* lowerFunction(ObjCode* oc, Function* f, ObjPool* scratch) {
         const LowerVisit visit = visits.popBack();
         if (visit.leave) {
             while (length(l->checkUndo) > visit.undo) {
-                CheckUndo u = l->checkUndo[length(l->checkUndo) - 1];
-                l->checkUndo = subslice(l->checkUndo, 0, length(l->checkUndo) - 1);
-                if (u.set) {
-                    setMap(l->checked, u.value, u.end);
-                } else {
-                    eraseMap(l->checked, u.value);
-                }
+                const CheckUndo u = l->checkUndo.popBack();
+                l->checked[u.value] = u.previous;
             }
             continue;
         }
@@ -28946,12 +28956,11 @@ static MFunc* lowerFunction(ObjCode* oc, Function* f, ObjPool* scratch) {
             auto range1562 = proofs[b];
             for (Int index1563 = 0, rangeEnd1564 = length(range1562); index1563 < rangeEnd1564; ++index1563) {
                 CheckedValue proof = range1562[index1563];
-                auto temporary1565 = lookupMap(l->checked, proof.value);
+                auto temporary1565 = lowererCheckedEnd(l, proof.value);
                 i64 prior = temporary1565.v0;
                 bool had = temporary1565.v1;
                 if (!had || prior < proof.end) {
-                    l->checkUndo = appendValues(l->checkUndo, CheckUndo{proof.value, prior, had});
-                    setMap(l->checked, proof.value, proof.end);
+                    lowererRecordEnd(l, proof.value, proof.end);
                 }
             }
         }
@@ -28984,7 +28993,12 @@ static MFunc* lowerFunction(ObjCode* oc, Function* f, ObjPool* scratch) {
         }
         l->pos = f->blocks[b].term.pos;
         lowererTerminator(l, b);
-        visits.pushBack({b, true, undo});
+        // A sibling needs the state before this block. Otherwise
+        // the next ancestor's undo covers the whole subtree, or
+        // there are no blocks left after it.
+        if (visits.size() && !visits[visits.size() - 1].leave) {
+            visits.pushBack({b, true, undo});
+        }
         for (i32 child = children.first[usize(b)]; child >= 0; child = children.next[usize(child)]) {
             visits.pushBack({child, false, 0});
         }

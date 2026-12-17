@@ -15,7 +15,8 @@ DST, SRC, COUNT = 4096, 2048, 20
 # The offset of each memory access and loop instruction in the bodies below:
 # what a check and a loop's counts must be of. A loop the optimizer gives a
 # header of its own is known by that header's first instruction: step.
-ACCESSES = ("test", "load", "source", "gather", "store", "word", "byte")
+BRANCHES = ("first", "second", "third", "fourth")
+ACCESSES = ("test", "load", "source", "gather", "store", "word", "byte") + BRANCHES
 LOOPS = ("outer", "inner", "copy", "four", "step")
 
 
@@ -104,14 +105,39 @@ def rotated():
     return body
 
 
+def branches():
+    # The store in each leaf checks the base. Its following load
+    # can reuse that check, while the other leaves need their own.
+    body = Body()
+    body(b"\x20\1\x04\x7f")
+    for outer in range(2):
+        if outer:
+            body(b"\x05")
+        body(b"\x20\2\x04\x7f")
+        for inner in range(2):
+            if inner:
+                body(b"\x05")
+            index = 2 * outer + inner
+            body(b"\x20\0\x20\2")
+            body(b"\x3a\0" + leb(index), BRANCHES[index])
+            body(b"\x20\0\x2d\0" + leb(64 + index))
+        body(b"\x0b")
+    body(b"\x0b\x0b")
+    return body
+
+
 def module():
     start = Body()
     start(constant(BASE) + constant(LENGTH) + constant(ROUNDS) + b"\x10\1\x1a")
     start(constant(DST) + constant(SRC) + constant(COUNT) + b"\x10\2")
-    start(constant(SRC) + b"\x10\3\x1a" + constant(LENGTH) + b"\x10\4\x0b")
-    bodies = [start, walk(), copy(), four(), rotated()]
+    start(constant(SRC) + b"\x10\3\x1a" + constant(LENGTH) + b"\x10\4")
+    for first in (0, 1):
+        for second in (0, 1):
+            start(constant(DST) + constant(first) + constant(second) + b"\x10\5\x1a")
+    start(b"\x0b")
+    bodies = [start, walk(), copy(), four(), rotated(), branches()]
     types = b"\5\x60\0\0\x60\3\x7f\x7f\x7f\1\x7f\x60\3\x7f\x7f\x7f\0\x60\1\x7f\1\x7f\x60\1\x7f\0"
-    head = b"\0asm\1\0\0\0" + section(1, types) + section(3, b"\5\0\1\2\3\4")
+    head = b"\0asm\1\0\0\0" + section(1, types) + section(3, b"\6\0\1\2\3\4\1")
     head += section(5, b"\1\0\1") + section(7, b"\1\6_start\0\0")
     contents = leb(len(bodies))
     offsets = []
@@ -145,7 +171,7 @@ def main():
         rows = [json.loads(line) for line in profile.read_text().splitlines()]
         assert len(rows) == 1 and rows[0]["module"] == str(source), rows
         functions = {function["function"]: function for function in rows[0]["functions"]}
-        assert set(functions) == {1, 2, 3, 4}, functions
+        assert set(functions) == {1, 2, 3, 4, 5}, functions
         # Copies of code count as sites of their own: a site's count is the
         # sum of those of its kind at its instruction.
         sites = {}
@@ -173,6 +199,8 @@ def main():
         # The copy loop runs as its versioned copy, which its guard entered.
         assert (count("fast_loop", "copy"), count("fast_entry", "copy"), count("check", "gather")) == (COUNT, 1, COUNT), sites
         assert count("check", "byte") == 4, sites
+        assert all(count("check", name) == 1 for name in BRANCHES), sites
+        assert functions[5]["ordinary_checks"] == 4, functions[5]
         assert (count("loop", "step"), count("entry", "step")) == (LENGTH, 1), sites
         assert all((function["guards"], function["fallbacks"], function["omitted_checks"]) == (0, 0, 0) for function in functions.values())
     print("tail profile: checks, loop iterations and entries counted at their instructions")
