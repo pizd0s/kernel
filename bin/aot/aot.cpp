@@ -3799,6 +3799,19 @@ namespace {
         u64 hash() const;
     };
 
+    static constexpr u32 localGroupSize = 32;
+    using LocalGroup = Array<u32, localGroupSize>;
+
+    // Definitions, pending phis and predecessor indices are needed only
+    // while building SSA. None of these pointers escape the frontend.
+    struct FrontendBlock {
+        u32* defs{};
+        Slice<PendingPhi> incomplete{};
+        Slice<PredRef> preds{};
+        Int explicitValue{};
+        bool sealed{};
+    };
+
     struct Frontend {
         Module* m{};
         Function* f{};
@@ -3806,16 +3819,15 @@ namespace {
         Reader r{};
         Slice<ValType> locals{};
         Slice<i32> stack{};
-        Slice<Control> ctrls{};
+        Vec<Control> ctrls{};
         i32 cur{};
-        Slice<Slice<i32>> defs{};
-        Slice<bool> sealed{};
-        Slice<Slice<PendingPhi>> incomplete{};
-        Slice<Slice<PredRef>> preds{};
+        Vec<FrontendBlock> states{};
+        Int denseBlocks = 0x7fffffff;
+        Map<u64, LocalGroup*> groups{};
+        ObjPool work;
         Vec<i32> alias{};
         Map<ConstKey, i32> consts{};
         Map<i32, Slice<i32>> phiOps{};
-        Slice<Int> explicitValue{};
         // pos is the address of the instruction being decoded in the
         // module's line table: its offset in the code section's contents.
         u32 pos{};
@@ -12823,8 +12835,13 @@ static void cfgInfoLoops(CfgInfo* ci, Function* f) {
 // records it as one of b's predecessors.
 static void frontendAddEdge(Frontend* fe, i32 from, i32 to, Slice<i32> args) {
     Term* t = &fe->f->blocks[from].term;
+    if (!t->edges.space) {
+        t->edges = makeSlice<Edge>(0, t->kind == TermJump ? 1 : 2);
+    }
     t->edges = appendValues(t->edges, Edge{to, args});
-    fe->preds[to] = appendValues(fe->preds[to], PredRef{from, convert<i32>(length(t->edges) - 1)});
+    PoolScope scope(fe->work);
+    auto& preds = fe->states[to].preds;
+    preds = appendValues(preds, PredRef{from, convert<i32>(length(t->edges) - 1)});
     // Control targets are sealed only after their final structured edge.
 }
 
@@ -12832,19 +12849,20 @@ static void frontendAddEdge(Frontend* fe, i32 from, i32 to, Slice<i32> args) {
 // its argument when they are created.
 static i32 frontendAddExplicit(Frontend* fe, i32 b, ValType t) {
     // Explicit operands are added when the block is created, before reads.
-    fe->explicitValue[b]++;
+    fe->states[b].explicitValue++;
     return frontendAddParam(fe, b, t);
 }
 
 static __attribute__((noinline)) void frontendRetainOperands(Frontend* fe, i32 phi, Span<const i32> ops) {
+    PoolScope scope(fe->work);
     setMap(fe->phiOps, phi, appendSlice(Slice<i32>{}, ops));
 }
 
 static i32 frontendAddOperands(Frontend* fe, i32 local, i32 phi) {
     i32 b = fe->f->values[phi].block;
     InlineVec<i32, 2> ops;
-    ops.reserve(usize(length(fe->preds[b])));
-    auto range617 = fe->preds[b];
+    ops.reserve(usize(length(fe->states[b].preds)));
+    auto range617 = fe->states[b].preds;
     for (Int index618 = 0, rangeEnd619 = length(range617); index618 < rangeEnd619; ++index618) {
         PredRef p = range617[index618];
         ops.pushBack(frontendRead(fe, local, p.block));
@@ -12945,7 +12963,7 @@ static void frontendBody(Frontend* fe) {
                         frontendAddExplicit(fe, c.target, results[i]);
                     }
                 }
-                fe->ctrls = appendValues(fe->ctrls, c);
+                fe->ctrls.pushBack(c);
                 break;
             }
             case 4: {
@@ -12968,7 +12986,7 @@ static void frontendBody(Frontend* fe) {
                 frontendSeal(fe, then);
                 frontendSeal(fe, c.elseBlock);
                 fe->cur = then;
-                fe->ctrls = appendValues(fe->ctrls, c);
+                fe->ctrls.pushBack(c);
                 break;
             }
             case 5: {
@@ -13024,6 +13042,8 @@ static void frontendBody(Frontend* fe) {
                 blk->term.kind = TermSwitch;
                 blk->term.value = index;
                 blk->term.pos = fe->pos;
+                // The validated count includes every case and the default.
+                growSlice(blk->term.edges, length(labels));
                 for (Int i = 0; i < length(labels); ++i) {
                     u32 l = labels[i];
                     Control* c = frontendLabel(fe, l);
@@ -13528,10 +13548,10 @@ static bool frontendCaught(Frontend* fe, i32 v, Int depth) {
         }
     }
     const Int k = convert<Int>(val->aux);
-    if (!fe->sealed[b] || k >= fe->explicitValue[b] || length(fe->preds[b]) == 0) {
+    if (!fe->states[b].sealed || k >= fe->states[b].explicitValue || length(fe->states[b].preds) == 0) {
         return false;
     }
-    auto preds = fe->preds[b];
+    auto preds = fe->states[b].preds;
     for (Int i = 0; i < length(preds); ++i) {
         const Edge* e = &fe->f->blocks[preds[i].block].term.edges[preds[i].edge];
         if (k >= length(e->args) || !frontendCaught(fe, frontendResolve(fe, e->args[k]), depth + 1)) {
@@ -13593,7 +13613,7 @@ static __attribute__((noinline)) void frontendException(Frontend* fe, u8 op) {
                 c.handler = convert<i32>(length(fe->handlers));
                 fe->handler = c.handler;
             }
-            fe->ctrls = appendValues(fe->ctrls, c);
+            fe->ctrls.pushBack(c);
             break;
         }
         case 208: {
@@ -13808,7 +13828,7 @@ static i32 frontendEmit(Frontend* fe, Op op, ValType t, i64 aux, Span<const i32>
 static void frontendEnd(Frontend* fe) {
     Control* c = &fe->ctrls[length(fe->ctrls) - 1];
     if (c->outer) {
-        fe->ctrls = subslice(fe->ctrls, 0, length(fe->ctrls) - 1);
+        fe->ctrls.popBack();
         return;
     }
     bool live = fe->cur >= 0;
@@ -13819,8 +13839,7 @@ static void frontendEnd(Frontend* fe) {
             compilerError(String("type mismatch: values remaining on stack at end of block"));
         }
     }
-    Control frame = *c;
-    fe->ctrls = subslice(fe->ctrls, 0, length(fe->ctrls) - 1);
+    const Control frame = fe->ctrls.popBack();
     fe->stack = subslice(fe->stack, 0, frame.height);
     if (frame.kind == ctrlTry) {
         fe->handler = fe->handlers[frame.handler - 1].outer;
@@ -13844,7 +13863,7 @@ static void frontendEnd(Frontend* fe) {
         frontendJump(fe, frame.target, {});
         fe->cur = cur;
     }
-    if (live && length(fe->preds[frame.target]) == 0) {
+    if (live && length(fe->states[frame.target].preds) == 0) {
         fe->f->blocks[frame.target].dead = true;
         frontendSeal(fe, frame.target);
         if (frame.kind == ctrlFunc) {
@@ -13859,7 +13878,7 @@ static void frontendEnd(Frontend* fe) {
         frontendJump(fe, frame.target, results);
     }
     frontendSeal(fe, frame.target);
-    if (length(fe->preds[frame.target]) == 0) {
+    if (length(fe->states[frame.target].preds) == 0) {
         fe->f->blocks[frame.target].dead = true;
         frontendDeadAfter(fe);
         return;
@@ -13957,11 +13976,7 @@ static Tuple2<i64, i32> frontendMemarg(Frontend* fe) {
 
 static i32 frontendNewBlock(Frontend* fe) {
     i32 b = functionNewBlock(fe->f);
-    fe->defs = appendValues(fe->defs, zeroValue<Slice<i32>>());
-    fe->sealed = appendValues(fe->sealed, false);
-    fe->incomplete = appendValues(fe->incomplete, zeroValue<Slice<PendingPhi>>());
-    fe->preds = appendValues(fe->preds, zeroValue<Slice<PredRef>>());
-    fe->explicitValue = appendValues(fe->explicitValue, 0);
+    fe->states.pushBack(FrontendBlock{});
     return b;
 }
 
@@ -14049,18 +14064,42 @@ static void frontendPush(Frontend* fe, i32 v) {
     fe->stack = appendValues(fe->stack, v);
 }
 
+// Lookup alone must not allocate a group in a block with no definition.
+static u32* frontendGroup(Frontend* fe, i32 local, i32 block, bool create) {
+    const u64 key = (u64(block) << 32) | (u32(local) / localGroupSize);
+    auto* values = fe->groups[key];
+    if (!values && create) {
+        PoolScope scope(fe->work);
+        if (isNil(fe->groups)) {
+            fe->groups = makeMap<u64, LocalGroup*>();
+        }
+        values = fe->work.make<LocalGroup>();
+        setMap(fe->groups, key, values);
+    }
+    return values ? &(*values)[u32(local) % localGroupSize] : nullptr;
+}
+
 static i32 frontendRead(Frontend* fe, i32 local, i32 b) {
-    Slice<i32> d = fe->defs[b];
-    if (!isNil(d) && d[local] >= 0) {
-        return frontendResolve(fe, d[local]);
+    auto& state = fe->states[b];
+    u32 id = 0;
+    if (b < fe->denseBlocks) {
+        if (state.defs) {
+            id = state.defs[local];
+        }
+    } else if (const auto* entry = frontendGroup(fe, local, b, false)) {
+        id = *entry;
+    }
+    if (id) {
+        return frontendResolve(fe, i32(id - 1));
     }
     i32 v = {};
     ValType t = fe->locals[local];
-    if (!fe->sealed[b]) {
+    if (!state.sealed) {
         v = frontendAddParam(fe, b, t);
-        fe->incomplete[b] = appendValues(fe->incomplete[b], PendingPhi{local, v});
-    } else if (length(fe->preds[b]) == 1) {
-        v = frontendRead(fe, local, fe->preds[b][0].block);
+        PoolScope scope(fe->work);
+        state.incomplete = appendValues(state.incomplete, PendingPhi{local, v});
+    } else if (length(state.preds) == 1) {
+        v = frontendRead(fe, local, state.preds[0].block);
         // Entry locals are initialized; every other readable block has an edge.
     } else {
         v = frontendAddParam(fe, b, t);
@@ -14173,8 +14212,8 @@ static void frontendResolveAliases(Frontend* fe) {
         if (blk->dead) {
             continue;
         }
-        Slice<i32> params = subslice(blk->params, 0, fe->explicitValue[b]);
-        auto range651 = subslice(blk->params, fe->explicitValue[b], length(blk->params));
+        Slice<i32> params = subslice(blk->params, 0, fe->states[b].explicitValue);
+        auto range651 = subslice(blk->params, fe->states[b].explicitValue, length(blk->params));
         for (Int index652 = 0, rangeEnd653 = length(range651); index652 < rangeEnd653; ++index652) {
             i32 p = range651[index652];
             if (frontendResolve(fe, p) != p) {
@@ -14182,7 +14221,7 @@ static void frontendResolveAliases(Frontend* fe) {
             }
             f->values[p].aux = convert<i64>(length(params));
             params = appendValues(params, p);
-            auto range654 = fe->preds[b];
+            auto range654 = fe->states[b].preds;
             for (Int index655 = 0, rangeEnd656 = length(range654); index655 < rangeEnd656; ++index655) {
                 Int i = index655;
                 PredRef pr = range654[index655];
@@ -14220,6 +14259,13 @@ static void frontendRun(Frontend* fe) {
             }
         }
     }
+    // Short local lists use one dense row per block. For wider
+    // functions budget 1 MiB for rows, then allocate only the groups
+    // that are used. A dense row must fit in one pool chunk.
+    if (length(fe->locals) > 128) {
+        const Int n = length(fe->locals);
+        fe->denseBlocks = usize(n) <= (pageBytes - sizeof(ObjPool::Chunk)) / sizeof(u32) ? (1 << 18) / n : 0;
+    }
     i32 entry = frontendNewBlock(fe);
     frontendSeal(fe, entry);
     fe->cur = entry;
@@ -14233,7 +14279,7 @@ static void frontendRun(Frontend* fe) {
         frontendWrite(fe, convert<i32>(i), entry, frontendZero(fe, fe->locals[i]));
     }
     i32 ret = frontendNewBlock(fe);
-    fe->ctrls = appendValues(fe->ctrls, Control{ctrlFunc, f->typ->results, {}, ret, -1, {}, {}});
+    fe->ctrls.pushBack(Control{ctrlFunc, f->typ->results, {}, ret, -1, {}, {}});
     auto results = f->typ->results;
     for (Int i = 0; i < length(results); ++i) {
         ValType t = results[i];
@@ -14246,9 +14292,10 @@ static void frontendRun(Frontend* fe) {
 static void frontendSeal(Frontend* fe, i32 b) {
     // Fresh entry/if/fallthrough blocks are sealed on creation; a
     // control frame's separate target is sealed once when it is popped.
-    fe->sealed[b] = true;
-    Slice<PendingPhi> pending = fe->incomplete[b];
-    fe->incomplete[b] = {};
+    auto& state = fe->states[b];
+    state.sealed = true;
+    Slice<PendingPhi> pending = state.incomplete;
+    state.incomplete = {};
     for (Int i = 0; i < length(pending); ++i) {
         PendingPhi p = pending[i];
         frontendAddOperands(fe, p.local, p.phi);
@@ -14268,7 +14315,7 @@ static void frontendSkip(Frontend* fe, u8 op) {
             if (op == 31) {
                 frontendCatches(fe);
             }
-            fe->ctrls = appendValues(fe->ctrls, Control{ctrlBlock, {}, length(fe->stack), {}, -1, {}, true});
+            fe->ctrls.pushBack(Control{ctrlBlock, {}, length(fe->stack), {}, -1, {}, true});
             if (op == 4) {
                 fe->ctrls[length(fe->ctrls) - 1].kind = ctrlIf;
             }
@@ -14429,13 +14476,19 @@ static void frontendUnary(Frontend* fe, Op op, ValType t) {
 }
 
 static void frontendWrite(Frontend* fe, i32 local, i32 b, i32 v) {
-    if (isNil(fe->defs[b])) {
-        fe->defs[b] = makeSlice<i32>(length(fe->locals));
-        for (Int i = 0, end = length(fe->defs[b]); i < end; ++i) {
-            fe->defs[b][i] = -1;
-        }
+    // Zero denotes a missing definition. SSA value zero is valid.
+    const u32 id = u32(v) + 1;
+    if (b >= fe->denseBlocks) {
+        *frontendGroup(fe, local, b, true) = id;
+        return;
     }
-    fe->defs[b][local] = v;
+    auto& defs = fe->states[b].defs;
+    if (!defs) {
+        const usize bytes = usize(length(fe->locals)) * sizeof(u32);
+        defs = static_cast<u32*>(fe->work.allocate(bytes, alignof(u32)));
+        memset(defs, 0, bytes);
+    }
+    defs[local] = id;
 }
 
 static i32 frontendZero(Frontend* fe, ValType t) {
@@ -26927,8 +26980,17 @@ static Function* buildFunction(Module* m, Int index, ObjCode* oc) {
     f->module = m;
     f->index = index;
     f->typ = &m->types[fn->typ];
-    Frontend* fe = activePool->make<Frontend>(Frontend{m, f, oc, Reader{fn->body, {}}, {}, {}, {}, {}, {}, {}, {}, {}, {}, makeMap<ConstKey, i32>(), makeMap<i32, Slice<i32>>(), {}});
-    frontendRun(fe);
+    Frontend fe{};
+    fe.m = m;
+    fe.f = f;
+    fe.oc = oc;
+    fe.r.data = fn->body;
+    {
+        PoolScope scope(fe.work);
+        fe.consts = makeMap<ConstKey, i32>();
+        fe.phiOps = makeMap<i32, Slice<i32>>();
+    }
+    frontendRun(&fe);
     return f;
 }
 

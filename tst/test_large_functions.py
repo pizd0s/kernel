@@ -59,13 +59,14 @@ def value(kind, index):
     return ((index * 13) % 61 - 30) / 4
 
 
-def module(parameters, result, calculate, entry, image=b""):
+def module(parameters, result, calculate, entry, image=b"", extra_locals=0):
     types = b"\2\x60" + leb(len(parameters)) + bytes(parameters) + b"\1" + bytes([result]) + b"\x60\0\0"
     out = b"\0asm\1\0\0\0" + section(1, types) + section(3, b"\2\0\1")
     if image:
         out += section(5, b"\1\0" + leb((2048 + len(image) + 65535) // 65536))
     out += section(7, b"\1\6_start\0\1")
-    bodies = [b"\0" + code + b"\x0b" for code in (calculate, entry)]
+    locals_ = b"\1" + leb(extra_locals) + b"\x7e" if extra_locals else b"\0"
+    bodies = [locals_ + calculate + b"\x0b", b"\0" + entry + b"\x0b"]
     out += section(10, b"\2" + b"".join(leb(len(code)) + code for code in bodies))
     if image:
         out += section(11, b"\1\0" + constant("i32", 2048) + b"\x0b" + leb(len(image)) + image)
@@ -108,13 +109,20 @@ def wide_call(count):
     return module(parameters, 0x7e, b"".join(operations), entry)
 
 
-def wide_loop(count):
+def wide_loop(count, extra_locals=0):
     # Every arm defines a distinct value for the same join. Keep the
     # selector and both operands live across the loop's back edge.
     code = bytearray(b"\x03\x7e\x02\x7e" + b"\x02\x40" * count)
     code += b"\x20\0\x0e" + leb(count) + b"".join(leb(i) for i in range(count)) + leb(count - 1)
     for i in range(count):
-        code += b"\x0b\x20\1" + constant("i64", 17 + 2 * i) + b"\x7e\x20\2\x85"
+        code += b"\x0b\x20\1" + constant("i64", 17 + 2 * i) + b"\x7e"
+        if extra_locals:
+            # Touch a different local in each arm. The last local starts
+            # at zero and carries the sum through the join and back edge.
+            saved = leb(4 + i * 367 % (extra_locals - 1))
+            last = leb(3 + extra_locals)
+            code += b"\x21" + saved + b"\x20" + saved + b"\x20" + last + b"\x7c\x22" + last
+        code += b"\x20\2\x85"
         code += constant("i64", 101 + 13 * i) + b"\x7c\x0c" + leb(count - 1 - i)
     code += b"\x0b\x21\1\x20\0" + constant("i32", 37) + b"\x6a\x21\0"
     code += b"\x20\3\x41\1\x6b\x22\3\x0d\0\x20\1\x0b"
@@ -122,12 +130,17 @@ def wide_loop(count):
     for key in (0, 1, 127, count // 2, count - 2, count - 1, count, 0xffffffff):
         x, y = 0x7fffffffffffffff, 0xfedcba9876543210
         entry += constant("i32", key) + constant("i64", x) + constant("i64", y) + constant("i32", 5) + b"\x10\0"
+        total = 0
         for _ in range(5):
             arm = min(key, count - 1)
-            x = ((x * (17 + 2 * arm) ^ y) + 101 + 13 * arm) & ((1 << 64) - 1)
+            product = x * (17 + 2 * arm)
+            if extra_locals:
+                total = (total + product) & ((1 << 64) - 1)
+                product = total
+            x = ((product ^ y) + 101 + 13 * arm) & ((1 << 64) - 1)
             key = (key + 37) & 0xffffffff
         entry += constant("i64", x) + b"\x52\x04\x40\0\x0b"
-    return module([0x7f, 0x7e, 0x7e, 0x7f], 0x7e, code, entry)
+    return module([0x7f, 0x7e, 0x7e, 0x7f], 0x7e, code, entry, extra_locals=extra_locals)
 
 
 def main():
@@ -138,10 +151,13 @@ def main():
         cases = [(kind, count) for count in (16383, 16385, 32769) for kind in KINDS]
         cases += [("mixed-call", count) for count in (28, 31, 32, 33, 64, 96, 1000)]
         cases.append(("wide-loop", 40960))
+        cases += [("wide-locals", count) for count in (4092, 49996)]
         batches = {False: [], True: []}
         for name, count in cases:
             if name == "wide-loop":
                 data = wide_loop(count)
+            elif name == "wide-locals":
+                data = wide_loop(1024, count)
             elif name == "mixed-call":
                 data = wide_call(count)
             else:
