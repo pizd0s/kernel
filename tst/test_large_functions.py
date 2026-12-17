@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Compile and run large checksums and calls with thousands of arguments.
+"""Compile and run large checksums, wide calls and a loop with many branches.
 
     test_large_functions.py <vm> <native-aot> <rootfs>
 
@@ -108,6 +108,28 @@ def wide_call(count):
     return module(parameters, 0x7e, b"".join(operations), entry)
 
 
+def wide_loop(count):
+    # Every arm defines a distinct value for the same join. Keep the
+    # selector and both operands live across the loop's back edge.
+    code = bytearray(b"\x03\x7e\x02\x7e" + b"\x02\x40" * count)
+    code += b"\x20\0\x0e" + leb(count) + b"".join(leb(i) for i in range(count)) + leb(count - 1)
+    for i in range(count):
+        code += b"\x0b\x20\1" + constant("i64", 17 + 2 * i) + b"\x7e\x20\2\x85"
+        code += constant("i64", 101 + 13 * i) + b"\x7c\x0c" + leb(count - 1 - i)
+    code += b"\x0b\x21\1\x20\0" + constant("i32", 37) + b"\x6a\x21\0"
+    code += b"\x20\3\x41\1\x6b\x22\3\x0d\0\x20\1\x0b"
+    entry = bytearray()
+    for key in (0, 1, 127, count // 2, count - 2, count - 1, count, 0xffffffff):
+        x, y = 0x7fffffffffffffff, 0xfedcba9876543210
+        entry += constant("i32", key) + constant("i64", x) + constant("i64", y) + constant("i32", 5) + b"\x10\0"
+        for _ in range(5):
+            arm = min(key, count - 1)
+            x = ((x * (17 + 2 * arm) ^ y) + 101 + 13 * arm) & ((1 << 64) - 1)
+            key = (key + 37) & 0xffffffff
+        entry += constant("i64", x) + b"\x52\x04\x40\0\x0b"
+    return module([0x7f, 0x7e, 0x7e, 0x7f], 0x7e, code, entry)
+
+
 def main():
     vm, native, rootfs = sys.argv[1:]
     checked = 0
@@ -115,9 +137,15 @@ def main():
         work = Path(directory)
         cases = [(kind, count) for count in (16383, 16385, 32769) for kind in KINDS]
         cases += [("mixed-call", count) for count in (28, 31, 32, 33, 64, 96, 1000)]
+        cases.append(("wide-loop", 40960))
         batches = {False: [], True: []}
         for name, count in cases:
-            data = wide_call(count) if name == "mixed-call" else checksum(name, count)
+            if name == "wide-loop":
+                data = wide_loop(count)
+            elif name == "mixed-call":
+                data = wide_call(count)
+            else:
+                data = checksum(name, count)
             source = work / "input.wasm"
             source.write_bytes(data)
             for strict in (False, True):
@@ -138,7 +166,7 @@ def main():
             for ((name, count), _), result in zip(runs, results):
                 assert result == (0, b"", b""), (name, count, strict, result)
                 checked += 1
-    print(f"large functions: {checked} checksum/mixed-call programs agree with independent results and both AOTs")
+    print(f"large functions: {checked} checksum, call and loop programs agree with independent results and both AOTs")
 
 
 if __name__ == "__main__":

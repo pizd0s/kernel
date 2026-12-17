@@ -4014,6 +4014,12 @@ namespace {
         Array<i32, 32> available{};
     };
 
+    enum class AllocationTier : u8 {
+        Full,
+        Compact,
+        Local
+    };
+
     struct Allocator {
         MFunc* mf{};
         Vec<i32> order{};
@@ -4060,8 +4066,10 @@ namespace {
         Vec<u32> first{};
         Vec<InstMask> masks{};
         bool hasSetcc{};
-        bool cyclic{};
         bool duplicatedDispatch{};
+        bool cyclic{};
+        AllocationTier tier{};
+        u32 pinned{};
     };
 }
 
@@ -10271,7 +10279,7 @@ static void allocatorLiveness(Allocator* a, ObjPool* scratch, bool copiesOnly) {
     }
     // Gen/kill sets and operand callbacks have no users after dataflow.
     scratch->reset();
-    const bool forward = !a->cyclic;
+    const bool forward = !a->cyclic && a->tier == AllocationTier::Compact;
     Vec<Bitset> kill;
     if (!forward) {
         kill.resize(usize(n));
@@ -14749,7 +14757,7 @@ static bool funcEmitterReturns(FuncEmitter* e, i32 b) {
     MBlock* blk = &e->mf->blocks[b];
     Span<MInst> insts = blk->insts.view();
     const Int n = length(insts);
-    if (n == 0 || insts[n - 1].op != mRet || blk->calls) {
+    if (n == 0 || insts[n - 1].op != mRet || blk->calls || e->al->tier == AllocationTier::Local) {
         return false;
     }
     Int count = 0;
@@ -14761,9 +14769,137 @@ static bool funcEmitterReturns(FuncEmitter* e, i32 b) {
     return true;
 }
 
+// Registers fixed by calls, argument placement and special instructions
+// are live through parts of a block. Compute their masks backwards and
+// reuse the same storage for the next block.
+static void localFixed(Allocator* a, Span<MInst> insts) {
+    u32 live = 0;
+    a->masks.resize(usize(length(insts)));
+    for (Int i = length(insts) - 1; i >= 0; --i) {
+        MInst* in = &insts[i];
+        u32 reads = 0;
+        u32 writes = 0;
+        u32 temps = 0;
+        mInstForEachOperand(in, [&](VReg* r, Int role) {
+            if (!vRegIsPhys(*r) || !allocatable(*r)) {
+                return;
+            }
+            if (role & roleUse) {
+                reads |= registerBit(*r);
+            }
+            if (role & roleDef) {
+                writes |= registerBit(*r);
+            }
+            if (role == roleTemp) {
+                temps |= registerBit(*r);
+            }
+        });
+        const auto clobbers = mInstClobberSet(in, a->mf->registerClasses);
+        for (Int k = 0; k < length(clobbers); ++k) {
+            writes |= registerBit(clobbers[k]);
+        }
+        const u32 after = live | writes | temps;
+        live = reads | (live & ~(writes | temps));
+        a->masks[usize(i)] = InstMask{live | temps, after, 0};
+    }
+}
+
+// Read the operands of one instruction into temporary registers,
+// then write its results to their homes. These moves preserve flags.
+// Parallel moves already know how to read and write stack slots.
+static void funcEmitterLocal(FuncEmitter* e, MInst* in, InstMask fixed) {
+    Allocator* a = e->al;
+    if (in->op == mParMove) {
+        mInstForEachOperand(in, [&](VReg* r, Int) {
+            if (*r >= firstVirtual) {
+                *r = slotLoc(a->slots[*r - firstVirtual]);
+            }
+        });
+        funcEmitterParMove(e, mInstMoves(in));
+        return;
+    }
+    struct Operand {
+        VReg value;
+        VReg reg;
+        Int role;
+    };
+    Operand values[32];
+    Int count = 0;
+    mInstForEachOperand(in, [&](VReg* r, Int role) {
+        if (*r < firstVirtual) {
+            return;
+        }
+        for (Int i = 0; i < count; ++i) {
+            if (values[i].value == *r) {
+                values[i].role |= role;
+                return;
+            }
+        }
+        require(count < 32, "too many register operands");
+        values[count++] = Operand{*r, noReg, role};
+    });
+    u32 used = a->pinned;
+    for (Int i = 0; i < count; ++i) {
+        auto& operand = values[i];
+        u32 unavailable = used;
+        if (operand.role != roleDef) {
+            unavailable |= fixed.reads;
+        }
+        if (operand.role != roleUse) {
+            unavailable |= fixed.writes;
+        }
+        const auto regs = allocatorCandidates(mFuncRegClass(a->mf, operand.value)).regs;
+        for (Int k = 0; k < length(regs); ++k) {
+            if (!(unavailable & registerBit(regs[k]))) {
+                operand.reg = regs[k];
+                used |= registerBit(operand.reg);
+                break;
+            }
+        }
+        require(operand.reg != noReg, "no local register available");
+        if (operand.role & roleUse) {
+            funcEmitterMove(e, operand.reg, slotLoc(a->slots[operand.value - firstVirtual]));
+        }
+    }
+    mInstForEachOperand(in, [&](VReg* r, Int) {
+        if (*r >= firstVirtual) {
+            Int i = 0;
+            while (i < count && values[i].value != *r) {
+                ++i;
+            }
+            require(i < count, "missing local register");
+            *r = values[i].reg;
+        }
+    });
+    funcEmitterInst(e, in);
+    for (Int i = 0; i < count; ++i) {
+        const auto& operand = values[i];
+        if (operand.role & roleDef) {
+            funcEmitterMove(e, slotLoc(a->slots[operand.value - firstVirtual]), operand.reg);
+        }
+    }
+}
+
 static void funcEmitterBlock(FuncEmitter* e, MBlock* blk, Int at) {
     Span<MInst> insts = blk->insts.view();
     Int n = length(insts);
+    if (e->al->tier == AllocationTier::Local) {
+        localFixed(e->al, insts);
+        for (Int i = 0; i < n; ++i) {
+            MInst* in = &insts[i];
+            asmMarkPos(e->a, in->pos);
+            if (in->op == mJmp) {
+                if (!funcEmitterLands(e, at, in->target)) {
+                    funcEmitterJumpTo(e, -1, in->target);
+                }
+            } else if (in->op == mJcc) {
+                funcEmitterJumpTo(e, in->cc, in->target);
+            } else {
+                funcEmitterLocal(e, in, e->al->masks[usize(i)]);
+            }
+        }
+        return;
+    }
     // The instruction emitted last (funcEmitterTidy).
     MInst* prev = nullptr;
     Int i = 0;
@@ -22390,7 +22526,7 @@ static i32 objCodeStackCheckBlock(MFunc* mf, Allocator* al) {
     // every loop end at the entry: none needs finding. A duplicated
     // dispatch loop checks at entry as well.
     const Int n = length(mf->blocks);
-    if (n <= 1 || mf->blocks[0].calls || al->duplicatedDispatch) {
+    if (n <= 1 || mf->blocks[0].calls || al->duplicatedDispatch || al->tier == AllocationTier::Local) {
         return -1;
     }
     const auto order = al->order.view();
@@ -26444,6 +26580,223 @@ static bool allocatable(VReg r) {
     return r != RSP && r != RBP && r != R14 && r != boundReg && r != memReg && r != VReg(31LL);
 }
 
+// At 2^32 block/register pairs even one dense bit matrix would
+// occupy 512 MiB. Bound the individual dimensions too, for straight
+// code with many temporaries or a dispatch with few distinct values.
+static AllocationTier allocationTier(Allocator* a) {
+    const u64 blocks = a->mf->blocks.size();
+    const u64 regs = u64(a->mf->nregs);
+    if (blocks * regs >= (u64(1) << 32) || regs >= 262144 || blocks >= 131072 || a->posBlock.size() > 1048576) {
+        return AllocationTier::Local;
+    }
+    if (regs > denseBitsetLimit || blocks * regs >= (u64(1) << 24)) {
+        return AllocationTier::Compact;
+    }
+    return AllocationTier::Full;
+}
+
+namespace {
+    // Positions here are whole instructions. Parallel moves read all
+    // their sources before writing any destination.
+    struct LocalLife {
+        i32 from = -1;
+        i32 to{};
+        u32 references{};
+        VReg reg = noReg;
+    };
+}
+
+// In reverse postorder, merge overlapping back-edge spans. Between
+// the resulting regions every edge goes forward. Within a region
+// a cross-block value keeps its home for every trip round a loop.
+static Vec<Lrange> localRegions(Allocator* a) {
+    const auto order = a->order.view();
+    Vec<Lrange> regions;
+    if (!a->cyclic) {
+        return regions;
+    }
+    regions.resize(a->mf->blocks.size());
+    for (Int first = 0; first < length(order);) {
+        const i32 start = a->blockFrom[order[first]];
+        i32 end = a->blockTo[order[first]];
+        Int next = first;
+        while (next < length(order) && a->blockFrom[order[next]] < end) {
+            const auto preds = a->mf->blocks[order[next++]].preds;
+            for (Int i = 0; i < length(preds); ++i) {
+                end = maximum(end, a->blockTo[preds[i]]);
+            }
+        }
+        for (; first < next; ++first) {
+            regions[order[first]] = Lrange{start / 2, end / 2};
+        }
+    }
+    return regions;
+}
+
+static u32 localLifetimes(Allocator* a, Span<LocalLife> lives) {
+    MFunc* mf = a->mf;
+    u32 fixed = 0;
+    for (Int j = 0; j < length(a->order); ++j) {
+        const i32 b = a->order[j];
+        auto insts = mf->blocks[b].insts.view();
+        for (Int i = 0; i < length(insts); ++i) {
+            MInst* in = &insts[i];
+            if (in->op == mCall || in->op == mCallInd) {
+                mf->blocks[b].calls = true;
+            }
+            const auto clobbers = mInstClobberSet(in, mf->registerClasses);
+            for (Int k = 0; k < length(clobbers); ++k) {
+                fixed |= registerBit(clobbers[k]);
+            }
+            const i32 at = a->blockFrom[b] / 2 + i + 1;
+            // The entry move consumes all incoming arguments in
+            // parallel, before any virtual value needs its register.
+            const bool entry = b == 0 && i == 0 && in->op == mParMove && !length(mf->blocks[b].preds);
+            mInstForEachOperand(in, [&](VReg* r, Int role) {
+                if (*r < firstVirtual || role == roleTemp) {
+                    if (!entry || role != roleUse) {
+                        fixed |= registerBit(*r);
+                    }
+                    return;
+                }
+                LocalLife& life = lives[*r - firstVirtual];
+                if (life.from < 0) {
+                    life.from = at;
+                }
+                life.to = at + 1;
+                ++life.references;
+            });
+        }
+    }
+    return fixed;
+}
+
+// Keep the most frequent values in registers which no instruction
+// fixes or clobbers. Limit short assignments to the same two groups
+// so each instruction retains five integer and seven XMM temporaries.
+static void localRegisters(Allocator* a, Span<LocalLife> lives, u32 fixed) {
+    MFunc* mf = a->mf;
+    const u32 gprs = registerBit(RAX) | registerBit(RCX) | registerBit(RDX) | registerBit(RSI) | registerBit(RDI) | registerBit(R8);
+    const u32 xmms = u32(255) << XMM0;
+    const u32 classes[] = {gprs, xmms};
+    for (u8 c = 0; c < 2; ++c) {
+        for (u32 available = classes[c] & ~fixed; available; available &= available - 1) {
+            i32 best = -1;
+            u32 most = 16;
+            for (i32 x = 0; x < length(lives); ++x) {
+                if (lives[x].references > most && mf->classValue[x] == c && lives[x].reg == noReg) {
+                    most = lives[x].references;
+                    best = x;
+                }
+            }
+            if (best < 0) {
+                break;
+            }
+            const VReg reg = bitsTrailingZeros64(available);
+            lives[best].reg = reg;
+            a->pinned |= registerBit(reg);
+        }
+    }
+    // A value local to a block can keep one free register for its
+    // whole lifetime. Bound the lookahead independently of block size.
+    for (Int j = 0; j < length(a->order); ++j) {
+        const i32 b = a->order[j];
+        const i32 start = a->blockFrom[b] / 2 + 1;
+        auto insts = mf->blocks[b].insts.view();
+        localFixed(a, insts);
+        for (Int i = 0; i < length(insts); ++i) {
+            mInstForEachOperand(&insts[i], [&](VReg* r, Int role) {
+                if (*r < firstVirtual || role == roleTemp) {
+                    return;
+                }
+                const i32 x = *r - firstVirtual;
+                LocalLife& life = lives[x];
+                if (life.reg == noReg && life.from == start + i && life.to <= start + length(insts) && life.to - life.from <= 16) {
+                    u32 busy = a->pinned;
+                    for (Int k = i; k < life.to - start; ++k) {
+                        busy |= a->masks[k].reads | a->masks[k].writes;
+                    }
+                    const u32 available = classes[mf->classValue[x]] & ~busy;
+                    if (available && !(busy & ~(gprs | xmms))) {
+                        life.reg = bitsTrailingZeros64(available);
+                        for (Int k = i; k < life.to - start; ++k) {
+                            a->masks[k].reads |= registerBit(life.reg);
+                        }
+                    }
+                }
+                if (life.reg != noReg) {
+                    *r = life.reg;
+                }
+            });
+        }
+    }
+}
+
+// One slot per overlapping lifetime. The event lists reuse the two
+// endpoints once the register's first and last positions are known.
+static void localSlots(Allocator* a, Span<LocalLife> lives) {
+    const auto regions = localRegions(a);
+    struct Events {
+        i32 starts = -1;
+        i32 ends = -1;
+    };
+    Vec<Events> events;
+    events.resize(a->posBlock.size());
+    events.fill(Events{});
+    for (i32 x = 0; x < length(lives); ++x) {
+        auto& life = lives[x];
+        if (life.from < 0 || life.reg != noReg) {
+            continue;
+        }
+        if (a->cyclic) {
+            const i32 first = a->posBlock[life.from];
+            const i32 last = a->posBlock[life.to - 1];
+            if (first != last) {
+                life.from = regions[first].from;
+                life.to = regions[last].to;
+            }
+        }
+        auto& start = events[life.from].starts;
+        auto& end = events[life.to - 1].ends;
+        life.from = start;
+        life.to = end;
+        start = x;
+        end = x;
+    }
+    a->slots.resize(usize(length(lives)));
+    Vec<i32> freeSlots;
+    for (usize i = 0; i < events.size(); ++i) {
+        for (i32 x = events[i].starts; x >= 0; x = lives[x].from) {
+            a->slots[x] = freeSlots.size() ? freeSlots.popBack() : a->nslots++;
+        }
+        // A second return can resume with values from an earlier call.
+        if (!a->mf->returnsTwice) {
+            for (i32 x = events[i].ends; x >= 0; x = lives[x].to) {
+                freeSlots.pushBack(a->slots[x]);
+            }
+        }
+    }
+    require(a->nslots < constantSlot, "too many local spill slots");
+}
+
+// Space is linear in registers, blocks and instructions. No per-block
+// live sets, split intervals, or spill matrices are constructed here.
+static void allocatorLocal(Allocator* a) {
+    Vec<LocalLife> lives;
+    lives.resize(usize(a->mf->nregs));
+    lives.fill(LocalLife{});
+    const u32 fixed = localLifetimes(a, lives.view());
+    localRegisters(a, lives.view(), fixed);
+    localSlots(a, lives.view());
+    // Scratch registers are chosen during emission of each block.
+    for (Int i = 0; i < length(calleeSaved); ++i) {
+        a->used[calleeSaved[i]] = true;
+    }
+    a->posBlock = Vec<i32>{};
+    a->blockFrom = Vec<i32>{};
+    a->blockTo = Vec<i32>{};
+}
+
 static Allocator* allocate(MFunc* mf, ObjPool* arena, ObjPool* scratch) {
     // The first allocation is discarded after copy coalescing. Its
     // intervals and liveness facts must not overlap the second pass.
@@ -26452,6 +26805,12 @@ static Allocator* allocate(MFunc* mf, ObjPool* arena, ObjPool* scratch) {
     Allocator* a = arena->make<Allocator>();
     a->mf = mf;
     allocatorLinearize(a);
+    a->tier = allocationTier(a);
+    if (a->tier == AllocationTier::Local) {
+        scratch->reset();
+        allocatorLocal(a);
+        return a;
+    }
     if (allocatorSelectCopies(a)) {
         allocatorLiveness(a, scratch, true);
         allocatorBuildIntervals<true>(a);
@@ -26459,6 +26818,7 @@ static Allocator* allocate(MFunc* mf, ObjPool* arena, ObjPool* scratch) {
         // Coalescing only rewrites operands and replaces copies with
         // no-ops; block order and instruction positions stay valid.
         const bool cyclic = a->cyclic;
+        const auto tier = a->tier;
         Vec<i32> order(move(a->order));
         Vec<i32> blockFrom(move(a->blockFrom));
         Vec<i32> blockTo(move(a->blockTo));
@@ -26469,6 +26829,7 @@ static Allocator* allocate(MFunc* mf, ObjPool* arena, ObjPool* scratch) {
         a = arena->make<Allocator>();
         a->mf = mf;
         a->cyclic = cyclic;
+        a->tier = tier;
         a->order = move(order);
         a->blockFrom = move(blockFrom);
         a->blockTo = move(blockTo);
