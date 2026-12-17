@@ -21393,8 +21393,11 @@ static FuncEmitter* objCodeEmitBody(ObjCode* oc, MFunc* mf, Allocator* al) {
         const bool passes = next >= 0 && (empty[usize(next)] || e->forward[usize(next)] >= 0);
         e->reach[usize(j)] = next < 0 ? j : passes ? e->reach[usize(j + 1)] : j + 1;
     }
-    // Loop headers are aligned; a back edge through a forwarding block
-    // reaches its final target.
+    // A loop on a cold path can still run many times once entered.
+    // Align headers in both parts of the function. Within each part
+    // reverse postorder puts a back edge after its target, through
+    // forwarding blocks as well. A jump from cold code back to hot
+    // code may just rejoin the path it left.
     Vec<u8> header;
     header.resize(mf->blocks.size());
     header.fill(0);
@@ -21407,7 +21410,7 @@ static FuncEmitter* objCodeEmitBody(ObjCode* oc, MFunc* mf, Allocator* al) {
         for (Int k = 0; k < length(preds); ++k) {
             const i32 p = preds[k];
             const i32 to = funcEmitterTarget(e, b);
-            if (!mf->blocks[to].cold && !mf->blocks[p].cold && positions[p] >= positions[to]) {
+            if (mf->blocks[to].cold == mf->blocks[p].cold && positions[p] >= positions[to]) {
                 header[usize(to)] = 1;
                 if (latch[usize(to)] < 0 || positions[p] > positions[latch[usize(to)]]) {
                     latch[usize(to)] = p;

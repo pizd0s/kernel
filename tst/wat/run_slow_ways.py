@@ -16,9 +16,11 @@ the kernel's compiler, optimized, plain and strict; a way that traps ends
 the program. Where the ways are laid out after the code, optimized and
 plain, the fixture's constants say where each way's code is: a slow way's
 after the constant of the code that follows the branch, another's before.
+The loop within a slow way keeps its header aligned.
 """
 import os
 from pathlib import Path
+import re
 import struct
 import subprocess
 import sys
@@ -301,6 +303,13 @@ def ways(obj, placed):
             assert code.count(way) == 1 and code.count(after) >= 1, (shape, name, hex(constant), code.count(way), code.count(after))
             assert (code.index(way) > code.index(after)) == late, (shape, name, hex(constant), "a slow way" if late else "no slow way", code.hex())
             seen += 1
+        if shape == "way_loops":
+            # The five trips end with cmp r32, 5 and a short jb back to
+            # the header. Its alignment is relative to the module's text.
+            back = re.search(rb"\x83[\xf8-\xff]\x05\x72([\x80-\xff])", code)
+            assert back, (shape, name, code.hex())
+            header = back.end() + struct.unpack("b", back[1])[0]
+            assert code.index(struct.pack("<I", SLOW)) < header < back.start() and (start + header) % 32 == 0, (shape, name, start, header)
     return seen
 
 
