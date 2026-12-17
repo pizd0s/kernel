@@ -37,11 +37,13 @@ def get(index):
     return b"\x20" + leb(index)
 
 
-def program(steps, seeds):
+def program(steps, seeds, repeated=False):
     code = get(0) + b"\x24\0"
     for index in range(steps):
-        code += b"\x23\0" + constant(1664525) + b"\x7e\x23\0" + constant(17) + b"\x88\x85"
-        code += constant(index * 37 + 11) + b"\x85\x24\0"
+        factor = get(1) if repeated and index >= 32 else constant(1664525)
+        term = get(2 + index % 14) if repeated else constant(index * 37 + 11)
+        code += b"\x23\0" + factor + b"\x7e\x23\0" + constant(17) + b"\x88\x85"
+        code += term + b"\x85\x24\0"
     code += b"\x23\0\x21\x11" + get(16) + constant(1, 32) + b"\x71\x04\x7e"
     code += get(17) + get(0) + b"\x7c\x22\x11\x24\0" + get(17) + b"\x05"
     code += get(17) + get(1) + b"\x85\x22\x11\x24\0" + get(17) + b"\x0b\x21\x11" + constant(0)
@@ -54,7 +56,9 @@ def program(steps, seeds):
         values = [((seed + index * 0x9e3779b185ebca87) ^ (index * 37)) & MASK for index in range(16)]
         state = values[0]
         for index in range(steps):
-            state = ((state * 1664525) ^ (state >> 17) ^ (index * 37 + 11)) & MASK
+            factor = values[1] if repeated and index >= 32 else 1664525
+            term = values[2 + index % 14] if repeated else index * 37 + 11
+            state = ((state * factor) ^ (state >> 17) ^ term) & MASK
         for flags in (0, 1, 2, 0xffffffff):
             last = (state + values[0]) & MASK if flags & 1 else state ^ values[1]
             expected = 0
@@ -78,12 +82,16 @@ def main():
         source, compiled, embedded = [work / name for name in ("input.wasm", "native.o", "embedded.o")]
         # Small and large calculations keep the same early arguments
         # live through both dense and sparse register sets.
-        cases = [(steps, (0, 1, MASK)) for steps in (0, 7, 127, 256, 511, 8193, 16385)]
+        cases = [(steps, (0, 1, MASK), False) for steps in (0, 7, 127, 256, 511, 8193, 16385)]
         # In the caller, 1024 calls with 17 arguments put a list of
         # operand IDs across the boundary of a 64 KiB pool page.
-        cases.append((3, range(256)))
-        for steps, seeds in cases:
-            data = program(steps, seeds)
+        cases.append((3, range(256), False))
+        # Rotating the other parameters before the first use of the
+        # multiplier forces a split. Its 16385 multiplies put the
+        # remaining use positions across a 64 KiB page.
+        cases.append((32 + 16385, (1, MASK), True))
+        for steps, seeds, repeated in cases:
+            data = program(steps, seeds, repeated)
             source.write_bytes(data)
             result = subprocess.run([wazero, "-interpreter", str(source)], capture_output=True, timeout=60)
             assert result.returncode == 0 and result.stdout == b"", (steps, result)
@@ -94,14 +102,14 @@ def main():
                 compiled.write_bytes(result.stdout)
                 result = subprocess.run([vm, "-o", str(embedded), str(source)], capture_output=True, env=env, timeout=180)
                 assert result.returncode == 0 and embedded.read_bytes() == compiled.read_bytes(), (steps, result)
-                batches[strict].append(((steps, strict), source.read_bytes()))
+                batches[strict].append(((steps, repeated, strict), source.read_bytes()))
     # Each mode's programs run in one boot of the system.
     for strict, runs in batches.items():
         env = dict(os.environ, VM_MEMORY_TAIL="strict" if strict else "optimized", VM_TAIL_PROFILE="")
         results = system.run(vm, rootfs, [("input", data, [], b"") for _, data in runs], env=env)
         for label, result in zip((label for label, _ in runs), results):
             assert result == (0, b"", b""), (label, result)
-    print("sparse values: early arguments survive stateful calculations through 16385 steps and agree with a model, wazero and both AOTs")
+    print("sparse values: early arguments survive stateful calculations through 16417 steps and agree with a model, wazero and both AOTs")
 
 
 if __name__ == "__main__":

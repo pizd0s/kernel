@@ -3485,6 +3485,8 @@ namespace {
         VReg vreg{};
         u8 classValue{};
         InlineVec<Lrange, 1> ranges{};
+        // The root keeps the sorted positions of every use. Each
+        // child sees only the positions within its own interval.
         InlineVec<i32, 2> uses{};
         // memUses are the uses an instruction can read from memory: they
         // need no register, but count as uses for weighing the value.
@@ -11468,13 +11470,28 @@ static void allocatorOrderSlots(Allocator* a, bool droppedSpills) {
     }
 }
 
+// Every use has a live range. A split in a hole therefore partitions
+// the sorted positions just as a split inside a range does.
+template <usize N>
+static Int useIndex(const InlineVec<i32, N>& uses, i32 position) {
+    return sortSearch(length(uses), [&](Int i) {
+        return uses[i] >= position;
+    });
+}
+
+template <usize N>
+static i32 nextUseIn(Interval* part, const InlineVec<i32, N>& uses, i32 position) {
+    const Int at = useIndex(uses, maximum(position, intervalStart(part)));
+    return at < length(uses) && uses[at] < intervalEnd(part) ? uses[at] : maxPos;
+}
+
 // constantDefinitions moves to its constant slot a constant whose first
 // part is used by nothing after its definition: the definition goes, and
 // whatever reads the part reads the constant.
 static void allocatorConstantDefinitions(Allocator* a) {
     for (usize x = 0; x < a->definitions.size(); ++x) {
         Interval* root = a->intervals[x];
-        if (a->definitions[x] == RegDefinition::FloatConstant && root && root->reg != noReg && length(root->uses) == 1 && length(root->memUses) == 0) {
+        if (a->definitions[x] == RegDefinition::FloatConstant && root && root->reg != noReg && useIndex(root->uses, root->end) == 1 && useIndex(root->memUses, root->end) == 0) {
             allocatorSpill(a, root);
         }
     }
@@ -11518,7 +11535,9 @@ static void allocatorSplitAtJoins(Allocator* a) {
                 part = root->children[length(root->children) - 1];
             }
             Interval* child = intervalSplit(part, from);
-            parts = appendValues(parts, Part{child, length(child->uses) + length(child->memUses)});
+            const Int uses = length(root->uses) - useIndex(root->uses, from);
+            const Int memUses = length(root->memUses) - useIndex(root->memUses, from);
+            parts = appendValues(parts, Part{child, uses + memUses});
             if (!a->home.size()) {
                 a->home.resize(usize(mf->nregs));
                 a->home.fill(nullptr);
@@ -11600,7 +11619,7 @@ static void allocatorSpillAtJoins(Allocator* a) {
         bitsetEach(a->liveIn[b], [&](Int x) {
             Interval* root = a->intervals[x];
             Interval* part = allocatorPartAt(root, from);
-            if (part->reg == noReg || intervalNextUse(part, from) < intervalEnd(part) || (length(part->memUses) && part->memUses[length(part->memUses) - 1] >= from)) {
+            if (part->reg == noReg || intervalNextUse(part, from) < intervalEnd(part) || nextUseIn(part, root->memUses, from) < intervalEnd(part)) {
                 return;
             }
             const VReg r = firstVirtual + VReg(x);
@@ -15928,24 +15947,16 @@ static i32 intervalIntersection(Interval* it, Interval* o) {
 }
 
 static i32 intervalNextUse(Interval* it, i32 p) {
-    Int k = sortSearch(length(it->uses), [&](Int i) mutable -> bool {
-        return it->uses[i] >= p;
-    });
-    if (k < length(it->uses)) {
-        return it->uses[k];
-    }
-    return maxPos;
+    Interval* root = it->parent ? it->parent : it;
+    return nextUseIn(it, root->uses, p);
 }
 
 // prevUse returns the last use before p, or -1.
 static i32 intervalPrevUse(Interval* it, i32 p) {
-    Int k = sortSearch(length(it->uses), [&](Int i) mutable -> bool {
-        return it->uses[i] >= p;
-    });
-    if (k > 0) {
-        return it->uses[k - 1];
-    }
-    return -1;
+    Interval* root = it->parent ? it->parent : it;
+    const auto& uses = root->uses;
+    const Int at = useIndex(uses, minimum(p, intervalEnd(it)));
+    return at > 0 && uses[at - 1] >= intervalStart(it) ? uses[at - 1] : -1;
 }
 
 // split cuts the interval at p: the returned child covers p and later.
@@ -15969,16 +15980,6 @@ static Interval* intervalSplit(Interval* it, i32 p) {
     if (it->cursor > length(it->ranges)) {
         it->cursor = length(it->ranges);
     }
-    Int u = sortSearch(length(it->uses), [&](Int i) mutable -> bool {
-        return it->uses[i] >= p;
-    });
-    child->uses.assign(subslice(it->uses.view(), u, length(it->uses)));
-    it->uses.resize(usize(u));
-    Int mu = sortSearch(length(it->memUses), [&](Int i) mutable -> bool {
-        return it->memUses[i] >= p;
-    });
-    child->memUses.assign(subslice(it->memUses.view(), mu, length(it->memUses)));
-    it->memUses.resize(usize(mu));
     Interval* root = it;
     if (!isNil(it->parent)) {
         root = it->parent;
