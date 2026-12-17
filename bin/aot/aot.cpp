@@ -3292,6 +3292,8 @@ namespace {
         Slice<Int> positions{};
         Vec<Int> reach;
         Vec<i32> forward;
+        // returns are the short blocks that return (funcEmitterReturns).
+        Vec<u8> returns;
         // aligned are the starts of the aligned loop headers and padded
         // their padding, 32 bytes where a header is at a boundary already:
         // no padding is empty, so that what is before one and what is
@@ -4448,6 +4450,16 @@ namespace {
         i32 id{};
         bool cold{};
         bool calls{};
+        // pos is where the block's code ends in the wasm function, the
+        // position of its terminator, or of its target's for a block an
+        // edge made; 0 when unknown, and for the landing of an exception
+        // (mFuncSuccAt, lowererCold).
+        u32 pos{};
+        // likely is, of a block two ways leave, the way the shape of its
+        // condition says it takes more often than not (likelyWay), or -1;
+        // a block that is neither of the block's two successors, as after
+        // a change of them, says nothing (mFuncSuccAt).
+        i32 likely = -1;
     };
 }
 
@@ -4747,6 +4759,10 @@ static constexpr Int gInstance = 472;
 static constexpr Int stackSmall = 128;
 
 static constexpr Int leafFrame = 512;
+
+// tailInsts is the most instructions, beside its return, of a block whose
+// code takes the place of a jump to it (funcEmitterReturns).
+static constexpr Int tailInsts = 3;
 
 static constexpr Int resumeSlack = 512;
 
@@ -5556,7 +5572,7 @@ static Slice<i32> functionRpo(Function* f);
 
 static Span<i32> mFuncHotOrder(MFunc* mf, Span<i32> order);
 
-static i32 mFuncSuccAt(MFunc* mf, Slice<i32> succs, Int i);
+static i32 mFuncSuccAt(MFunc* mf, i32 b, Int i);
 
 static VReg mFuncNewReg(MFunc* mf, u8 classValue);
 
@@ -7398,14 +7414,32 @@ static Slice<i32> functionRpo(Function* f) {
     return post;
 }
 
-// succAt is the i-th successor a depth-first walk takes. Reverse
-// postorder places the last one right after its block, so of two
+// succAt is the i-th successor of block b a depth-first walk takes.
+// Reverse postorder places the last one right after its block, so of two
 // successors the one in the deeper loop is taken last: a loop's body
-// follows its header, and exits leave the loop's code.
-static i32 mFuncSuccAt(MFunc* mf, Slice<i32> succs, Int i) {
+// follows its header, and exits leave the loop's code. Of two in the
+// same loop the one the shape of the block's condition favours is taken
+// last (MBlock's likely): where the shape speaks, it is right more often
+// than the order of the producer's code. Where it says nothing, the one
+// whose code comes first in the wasm function is taken last: the
+// producer's own layout, which puts the likelier way next and the code
+// it expects not to run at the function's end, is kept where a branch
+// leaves for a block the other way does not reach.
+static i32 mFuncSuccAt(MFunc* mf, i32 b, Int i) {
+    const MBlock& blk = mf->blocks[b];
+    const Slice<i32> succs = blk.succs;
     const Int n = length(succs);
-    if (n == 2 && mf->blocks[succs[0]].depth < mf->blocks[succs[1]].depth) {
-        return succs[i];
+    if (n == 2) {
+        const MBlock& first = mf->blocks[succs[0]];
+        const MBlock& second = mf->blocks[succs[1]];
+        bool secondLast = first.depth < second.depth;
+        if (first.depth == second.depth) {
+            const bool told = blk.likely == succs[0] || blk.likely == succs[1];
+            secondLast = told ? blk.likely == succs[1] : (second.pos != 0 && second.pos < first.pos);
+        }
+        if (secondLast) {
+            return succs[i];
+        }
     }
     return succs[n - 1 - i];
 }
@@ -7433,7 +7467,7 @@ static Span<i32> mFuncHotOrder(MFunc* mf, Span<i32> order) {
         VisitMir346* top = &stack[length(stack) - 1];
         Slice<i32> succs = mf->blocks[top->block].succs;
         if (top->edge < length(succs)) {
-            i32 s = mFuncSuccAt(mf, succs, top->edge);
+            i32 s = mFuncSuccAt(mf, top->block, top->edge);
             top->edge++;
             if (!seen[s] && !mf->blocks[s].cold) {
                 seen[s] = true;
@@ -10013,7 +10047,7 @@ static void allocatorLinearize(Allocator* a) {
         auto* top = &stack[stack.size() - 1];
         auto succs = mf->blocks[top->b].succs;
         if (top->i < length(succs)) {
-            const i32 successor = mFuncSuccAt(mf, succs, top->i++);
+            const i32 successor = mFuncSuccAt(mf, top->b, top->i++);
             if (!visited[usize(successor)]) {
                 visited[usize(successor)] = 1;
                 stack.pushBack({successor, 0});
@@ -12229,7 +12263,10 @@ static Slice<SpEntry> asmSpTable(Asm* a, i32 start, i32 end) {
     Int k = sortSearch(length(a->sps), [&](Int i) mutable -> bool {
         return a->sps[i].pc > start;
     });
-    Slice<SpEntry> out = sliceOf<SpEntry>({SpEntry{0, 0}});
+    // The table has the room of all the entries from there: it lives as
+    // long as the module, and one that grew to its size would leave the
+    // arrays it outgrew, as much again, in the module's pool.
+    Slice<SpEntry> out = makeSlice<SpEntry>(1, length(a->sps) - k + 1);
     if (k > 0) {
         out[0].delta = a->sps[k - 1].delta;
     }
@@ -14505,6 +14542,32 @@ static __attribute__((noinline)) bool funcEmitterTidy(FuncEmitter* e, MBlock* bl
     return false;
 }
 
+// returns tells whether block b is a short one that returns: at most
+// tailInsts instructions that are not silent, then its return, the one
+// transfer of a block that ends with it. A jump to such a block is the
+// block's code instead, the return with it (funcEmitterBlock): the way
+// that jumped pays the block's few bytes again for a jump it does not
+// take. A block that calls is not one: it may be the block that checks
+// the stack where it begins (objCodeStackCheckBlock), which a copy of
+// its code would not, and its call costs what the jump does many times
+// over. The emitter asks before it emits any block, as it rewrites the
+// instructions of those it emits (funcEmitterTidy).
+static bool funcEmitterReturns(FuncEmitter* e, i32 b) {
+    MBlock* blk = &e->mf->blocks[b];
+    Span<MInst> insts = blk->insts.view();
+    const Int n = length(insts);
+    if (n == 0 || insts[n - 1].op != mRet || blk->calls) {
+        return false;
+    }
+    Int count = 0;
+    for (Int i = 0; i + 1 < n; ++i) {
+        if (!mInstSilent(&insts[i]) && ++count > tailInsts) {
+            return false;
+        }
+    }
+    return true;
+}
+
 static void funcEmitterBlock(FuncEmitter* e, MBlock* blk, Int at) {
     Span<MInst> insts = blk->insts.view();
     Int n = length(insts);
@@ -14552,7 +14615,15 @@ static void funcEmitterBlock(FuncEmitter* e, MBlock* blk, Int at) {
         asmMarkPos(e->a, in->pos);
         switch (in->op) {
             case mJmp: {
-                if (!funcEmitterLands(e, at, in->target)) {
+                if (funcEmitterLands(e, at, in->target)) {
+                    break;
+                }
+                // A jump to a short block that returns is that block's
+                // code, which has no jump of its own (funcEmitterReturns).
+                const i32 to = funcEmitterTarget(e, in->target);
+                if (e->returns[usize(to)]) {
+                    funcEmitterBlock(e, &e->mf->blocks[to], e->positions[to]);
+                } else {
                     funcEmitterJumpTo(e, -1, in->target);
                 }
                 break;
@@ -16981,6 +17052,7 @@ static i32 lowererEdgeBlock(Lowerer* l, i32 b, Int i) {
     // each edge index once. No edge block can have been created earlier.
     i32 s = convert<i32>(length(l->mf->blocks));
     l->mf->blocks.pushBack(MBlock{{}, {}, {}, l->mf->blocks[l->cur].depth, -1, l->mf->blocks[l->cur].cold});
+    l->mf->blocks[s].pos = l->mf->blocks[target].pos;
     i32 saved = l->cur;
     l->cur = s;
     lowererCountEntry(l, b, e->block);
@@ -20003,6 +20075,71 @@ static __attribute__((noinline)) void lowererInvoked(Lowerer* l, Term* t) {
     }
 }
 
+// likelyWay is, of the way a block takes when its condition c holds and
+// the way it takes when c fails, the one the shape of c says it takes
+// more often than not, or -1 when the shape says nothing. A condition
+// tests a value for zero, through the tests for zero made of it, and
+// three shapes of that value speak: a single bit of a word of flags is
+// clear, a number is not the constant it is compared with, and a signed
+// number is not negative, each right of four in five of the branches
+// clang took compiling. The lowest bit is a boolean's as often as a
+// flag's, set as often as not, and says nothing; nor does a comparison
+// of two values neither of which is a constant, or an unsigned one.
+static i32 likelyWay(Function* f, i32 c, i32 holds, i32 fails) {
+    while (true) {
+        const Op op = f->values[c].op;
+        if (op != OpEqz && op != OpAnd && (op < OpEq || op > OpGeS)) {
+            return -1;
+        }
+        Span<i32> args = functionArgs(f, c);
+        if (op == OpEqz) {
+            const i32 other = holds;
+            holds = fails;
+            fails = other;
+            c = args[0];
+            continue;
+        }
+        // The constant is either argument: a comparison of it with a value
+        // is the value's with it, the other way around.
+        const bool swapped = f->values[args[0]].op == OpConst;
+        const Value* k = &f->values[args[swapped ? 0 : 1]];
+        const i32 x = args[swapped ? 1 : 0];
+        if (k->op != OpConst || f->values[x].op == OpConst) {
+            return -1;
+        }
+        if (op == OpAnd) {
+            const u64 bits = k->typ == I32 ? convert<u64>(convert<u32>(k->aux)) : convert<u64>(k->aux);
+            return bits > 1 && (bits & (bits - 1)) == 0 ? fails : -1;
+        }
+        // n is the constant as the signed number of its width.
+        const i64 n = k->typ == I32 ? convert<i64>(convert<i32>(k->aux)) : k->aux;
+        if (op == OpEq || op == OpNe) {
+            if (op == OpEq) {
+                const i32 other = holds;
+                holds = fails;
+                fails = other;
+            }
+            if (n != 0) {
+                return holds;
+            }
+            // A comparison with zero is a test of the value.
+            c = x;
+            continue;
+        }
+        const bool less = op == (swapped ? OpGtS : OpLtS);
+        const bool notLess = op == (swapped ? OpLeS : OpGeS);
+        const bool greater = op == (swapped ? OpLtS : OpGtS);
+        const bool notGreater = op == (swapped ? OpGeS : OpLeS);
+        if ((less && n == 0) || (notGreater && n == -1)) {
+            return fails;
+        }
+        if ((notLess && n == 0) || (greater && n == -1)) {
+            return holds;
+        }
+        return -1;
+    }
+}
+
 static void lowererTerminator(Lowerer* l, i32 b) {
     Term* t = &l->f->blocks[b].term;
     switch (t->kind) {
@@ -20034,11 +20171,13 @@ static void lowererTerminator(Lowerer* l, i32 b) {
                 const i32 shared = conjunction ? els : then;
                 const i32 second = convert<i32>(length(l->mf->blocks));
                 l->mf->blocks.pushBack(MBlock{{}, {}, {}, l->mf->blocks[l->cur].depth, -1, l->mf->blocks[l->cur].cold});
+                l->mf->blocks[second].pos = l->mf->blocks[l->cur].pos;
                 const i32 first = l->cur;
                 Array<i32, 2> ways = {};
                 for (Int k = 0; k < 2; ++k) {
                     ways[k] = convert<i32>(length(l->mf->blocks));
                     l->mf->blocks.pushBack(MBlock{{}, {}, {}, l->mf->blocks[shared].depth, -1, l->mf->blocks[shared].cold});
+                    l->mf->blocks[ways[k]].pos = l->mf->blocks[shared].pos;
                     l->cur = ways[k];
                     MInst j = inst(mJmp);
                     j.target = shared;
@@ -20053,6 +20192,8 @@ static void lowererTerminator(Lowerer* l, i32 b) {
                 j = inst(mJmp);
                 j.target = second;
                 lowererEmit(l, j);
+                // Each comparison speaks of the ways of its own block.
+                l->mf->blocks[first].likely = likelyWay(l->f, args[0], conjunction ? second : ways[0], conjunction ? ways[0] : second);
                 l->cur = second;
                 l->mf->blocks[second].succs = sliceOf<i32>({ways[1], conjunction ? then : els});
                 j = inst(mJcc);
@@ -20062,6 +20203,7 @@ static void lowererTerminator(Lowerer* l, i32 b) {
                 j = inst(mJmp);
                 j.target = conjunction ? ways[1] : els;
                 lowererEmit(l, j);
+                l->mf->blocks[second].likely = likelyWay(l->f, args[1], conjunction ? then : ways[1], conjunction ? ways[1] : els);
                 break;
             }
             u8 cc = {};
@@ -20129,6 +20271,7 @@ static void lowererTerminator(Lowerer* l, i32 b) {
             j = inst(mJmp);
             j.target = els;
             lowererEmit(l, j);
+            l->mf->blocks[l->cur].likely = likelyWay(l->f, t->value, then, els);
             break;
         }
         case TermSwitch: {
@@ -20525,6 +20668,9 @@ static void lowererVersionTailRanges(Lowerer* l) {
                 if (r + 1 == length(regions)) {
                     mf->blocks[continuation].insts.assign(subslice(original.insts, start, length(original.insts)));
                     mf->blocks[continuation].succs = appendSlice(Slice<i32>{}, original.succs);
+                    // The block's ways are the continuation's now.
+                    mf->blocks[continuation].likely = mf->blocks[b].likely;
+                    mf->blocks[b].likely = -1;
                 }
             }
             if (f->hasInvokes) {
@@ -21209,6 +21355,8 @@ static FuncEmitter* objCodeEmitBody(ObjCode* oc, MFunc* mf, Allocator* al) {
     e->reach.resize(usize(length(order)));
     e->forward.resize(mf->blocks.size());
     e->forward.fill(-1);
+    e->returns.resize(mf->blocks.size());
+    e->returns.fill(0);
     Vec<u8> empty;
     empty.resize(mf->blocks.size());
     empty.fill(0);
@@ -21225,6 +21373,7 @@ static FuncEmitter* objCodeEmitBody(ObjCode* oc, MFunc* mf, Allocator* al) {
         if (k + 1 == length(insts) && insts[k].op == mJmp && order[j] != checkBlock) {
             jumps[usize(order[j])] = insts[k].target;
         }
+        e->returns[usize(order[j])] = funcEmitterReturns(e, order[j]);
     }
     for (Int j = 0; j < length(order); ++j) {
         const i32 b = order[j];
@@ -21387,8 +21536,14 @@ static FuncEmitter* objCodeEmitBody(ObjCode* oc, MFunc* mf, Allocator* al) {
 
 static void objCodeEndRegion(ObjCode* oc, i32 start) {
     PoolScope persistent(*oc->pool);
-    i32 end = asmPos(&oc->a);
-    oc->regions = appendValues(oc->regions, Region{oc->regionName, convert<u32>(start), convert<u32>(end), asmSpTable(&oc->a, start, end), asmLineTable(&oc->a, start, end), oc->regionFrameless});
+    Asm* a = &oc->a;
+    i32 end = asmPos(a);
+    oc->regions = appendValues(oc->regions, Region{oc->regionName, convert<u32>(start), convert<u32>(end), asmSpTable(a, start, end), asmLineTable(a, start, end), oc->regionFrameless});
+    // The region has its entries of the stack pointer, and the next takes
+    // of the assembler's the last one's delta alone, where it starts: the
+    // list keeps that one, and is a region's long, not the text's.
+    a->sps[0] = a->sps[length(a->sps) - 1];
+    a->sps = subslice(a->sps, 0, 1);
 }
 
 // exportThunks gives every exported function a thunk Go calls, global.
@@ -27296,6 +27451,17 @@ static Slice<u8> goTables(ObjCode* oc, Meta* meta, Slice<u32> nameAt) {
         }
         return appendValues(values, SpEntry{pc, value});
     };
+    // A function's values start with one at its first pc. The functions
+    // fill the same three lists one after another, which so have the room
+    // of the longest and leave nothing of every function in the pool.
+    auto first = [](Slice<SpEntry> values, i32 value) -> Slice<SpEntry> {
+        values = subslice(values, 0, 1);
+        values[0] = SpEntry{0, value};
+        return values;
+    };
+    Slice<SpEntry> sp = makeSlice<SpEntry>(1);
+    Slice<SpEntry> files = makeSlice<SpEntry>(1);
+    Slice<SpEntry> rows = makeSlice<SpEntry>(1);
     auto lines = meta->lines;
     for (Int index = 0; index < count; ++index) {
         const Region r = regions[index];
@@ -27303,7 +27469,7 @@ static Slice<u8> goTables(ObjCode* oc, Meta* meta, Slice<u32> nameAt) {
         require(index == 0 || r.start >= regions[index - 1].end, "internal error: code regions out of order");
         // The stack pointer's delta: an entry where it changes, the last of
         // those at one pc.
-        Slice<SpEntry> sp = sliceOf<SpEntry>({SpEntry{0, 0}});
+        sp = first(sp, 0);
         for (Int k = 0; k < length(r.sp); ++k) {
             const SpEntry e = r.sp[k];
             require(e.pc >= 0 && u32(e.pc) < size, "internal error: a stack entry past its region");
@@ -27320,8 +27486,8 @@ static Slice<u8> goTables(ObjCode* oc, Meta* meta, Slice<u32> nameAt) {
         }
         // The file, of the module's name first, and the line; with no lines a
         // function's line is its number.
-        Slice<SpEntry> files = sliceOf<SpEntry>({SpEntry{0, 0}});
-        Slice<SpEntry> rows = sliceOf<SpEntry>({SpEntry{0, i32(index + 1)}});
+        files = first(files, 0);
+        rows = first(rows, i32(index + 1));
         Int k = sortSearch(length(lines), [&](Int x) mutable -> bool {
             return lines[x].pc >= r.start;
         });
@@ -27332,8 +27498,8 @@ static Slice<u8> goTables(ObjCode* oc, Meta* meta, Slice<u32> nameAt) {
                 files = change(files, pc, i32(e.file + 1));
                 rows = change(rows, pc, i32(e.line));
             } else {
-                files = sliceOf<SpEntry>({SpEntry{0, i32(e.file + 1)}});
-                rows = sliceOf<SpEntry>({SpEntry{0, i32(e.line)}});
+                files = first(files, i32(e.file + 1));
+                rows = first(rows, i32(e.line));
             }
         }
         const u32 pcsp = table(sp, size);
@@ -28166,7 +28332,10 @@ static u8 lo3(Int r) {
 
 // cold marks the blocks that only an exception reaches, those no path
 // reaches but through the landing of one: they are laid out after the
-// others (mFuncHotOrder).
+// others (mFuncHotOrder). A landing's place in the wasm function is the
+// call's, before that of the block the call returns in, and is taken for
+// unknown: the allocator's order has the return next to its call, as the
+// code has (mFuncSuccAt).
 static __attribute__((noinline)) void lowererCold(Lowerer* l) {
     Function* f = l->f;
     Slice<bool> warm = makeSlice<bool>(length(f->blocks));
@@ -28187,7 +28356,230 @@ static __attribute__((noinline)) void lowererCold(Lowerer* l) {
     }
     auto order = l->ci->order;
     for (Int i = 0; i < length(order); ++i) {
-        l->mf->blocks[l->mblk[order[i]]].cold = !warm[order[i]];
+        const i32 b = order[i];
+        l->mf->blocks[l->mblk[b]].cold = !warm[b];
+        const Term* t = &f->blocks[b].term;
+        if (t->kind == TermInvoke) {
+            l->mf->blocks[l->mblk[t->edges[1].block]].pos = 0;
+        }
+    }
+}
+
+// slowWays marks cold as well the way of a branch that calls whatever
+// it does, when the other way may go on with no call: of a block two
+// ways leave, the one only that block enters, from which every path
+// calls, raises or traps before it returns or leaves the blocks the way
+// dominates, with all those blocks. Such a way is the slow one more
+// often than not, and when it is not it pays a call already: its code
+// is laid out after the function's (mFuncHotOrder), so the other way
+// runs on with no jump over it. The ways into and out of loops are left
+// alone, and a way too long to follow is taken to go on with no call.
+static void lowererSlowWays(Lowerer* l) {
+    Function* f = l->f;
+    CfgInfo* ci = l->ci;
+    const Int n = length(f->blocks);
+    auto order = ci->order;
+    Slice<bool> calls = makeSlice<bool>(n);
+    bool any = false;
+    for (Int i = 0; i < length(order); ++i) {
+        const i32 b = order[i];
+        auto instrs = f->blocks[b].instrs.view();
+        for (Int k = 0; k < length(instrs) && !calls[b]; ++k) {
+            const Op op = f->values[instrs[k]].op;
+            calls[b] = op == OpCall || op == OpCallIndirect || op == OpThrow;
+        }
+        any = any || calls[b] || f->blocks[b].term.kind == TermTrap;
+    }
+    if (!any) {
+        return;
+    }
+    // A block dominates those from its own place in the dominator
+    // tree's preorder through its subtree's last.
+    DominatorChildren children = cfgInfoChildren(ci);
+    Slice<i32> enter = makeSlice<i32>(n);
+    Slice<i32> through = makeSlice<i32>(n);
+    Vec<i32> preorder;
+    Vec<i32> work;
+    work.pushBack(order[0]);
+    while (work.size() > 0) {
+        const i32 b = work.popBack();
+        enter[b] = convert<i32>(preorder.size());
+        through[b] = enter[b];
+        preorder.pushBack(b);
+        for (i32 c = children.first[usize(b)]; c >= 0; c = children.next[usize(c)]) {
+            work.pushBack(c);
+        }
+    }
+    for (usize i = preorder.size(); i-- > 1;) {
+        const i32 b = preorder[i];
+        through[ci->idom[b]] = maximum(through[ci->idom[b]], through[b]);
+    }
+    Slice<u32> seen = makeSlice<u32>(n);
+    u32 epoch = 0;
+    // quiet tells whether a path from s returns or leaves the blocks s
+    // dominates with no call.
+    auto quiet = [&](i32 s) -> bool {
+        Int budget = 32;
+        ++epoch;
+        seen[s] = epoch;
+        work.pushBack(s);
+        bool found = false;
+        while (work.size() > 0) {
+            const i32 x = work.popBack();
+            if (found || calls[x]) {
+                continue;
+            }
+            const Term& t = f->blocks[x].term;
+            found = t.kind == TermReturn;
+            for (Int k = 0; k < length(t.edges) && !found; ++k) {
+                const i32 y = t.edges[k].block;
+                if (enter[y] < enter[s] || enter[y] > through[s] || --budget < 0) {
+                    found = true;
+                } else if (seen[y] != epoch) {
+                    seen[y] = epoch;
+                    work.pushBack(y);
+                }
+            }
+        }
+        return found;
+    };
+    MFunc* mf = l->mf;
+    for (Int i = 0; i < length(order); ++i) {
+        const i32 b = order[i];
+        const Term& t = f->blocks[b].term;
+        if (t.kind != TermIf || mf->blocks[l->mblk[b]].cold) {
+            continue;
+        }
+        for (Int k = 0; k < 2; ++k) {
+            const i32 s = t.edges[k].block;
+            const i32 other = t.edges[1 - k].block;
+            if (s == other || length(f->blocks[s].preds) != 1 || ci->depth[s] != ci->depth[b] || mf->blocks[l->mblk[s]].cold) {
+                continue;
+            }
+            if (quiet(s) || (length(f->blocks[other].preds) == 1 && !quiet(other))) {
+                continue;
+            }
+            for (i32 at = enter[s]; at <= through[s]; ++at) {
+                mf->blocks[l->mblk[preorder[usize(at)]]].cold = true;
+            }
+            break;
+        }
+    }
+}
+
+// rareWays marks cold as well the code of an if with no else that the
+// shape of the if's condition says seldom runs: of a block two ways
+// leave in one loop, the way the shape says is the rarer (MBlock's
+// likely), a block of the function's own that only this one enters,
+// when a path from it comes to the block the likelier way goes to, one
+// others enter, in the same loop and further on in the function's
+// order. A walk places such a way before the block it comes to,
+// whichever of the two it takes last (mFuncSuccAt), and the likelier
+// way jumps over it; laid out after the function's code (mFuncHotOrder)
+// it leaves the likelier way to run on with no jump, and pays two jumps
+// where it ran on with none. The shape is right of six such ways in
+// seven, and of nineteen in twenty of those of one block: the producer
+// orders its code as a walk does, and its order says nothing of a way
+// it could put nowhere else. The two ways of an if with an else, which
+// meet after both, are left alone, and a way too long to follow is
+// taken not to come back.
+static void lowererRareWays(Lowerer* l) {
+    MFunc* mf = l->mf;
+    CfgInfo* ci = l->ci;
+    const Int n = length(mf->blocks);
+    Slice<u32> seen = {};
+    u32 epoch = 0;
+    Vec<i32> work;
+    for (Int b = 0; b < n; ++b) {
+        const MBlock& blk = mf->blocks[b];
+        const Slice<i32> succs = blk.succs;
+        if (blk.likely < 0 || blk.cold || length(succs) != 2 || succs[0] == succs[1] || (blk.likely != succs[0] && blk.likely != succs[1])) {
+            continue;
+        }
+        const i32 rare = succs[blk.likely == succs[0] ? 1 : 0];
+        const MBlock& way = mf->blocks[rare];
+        const MBlock& other = mf->blocks[blk.likely];
+        if (way.id < 0 || way.cold || other.cold || other.depth != way.depth || length(way.preds) != 1) {
+            continue;
+        }
+        // The likelier way goes to join through the blocks its edge made.
+        i32 join = blk.likely;
+        for (Int hops = 0; hops < 8 && mf->blocks[join].id < 0 && length(mf->blocks[join].succs) == 1; ++hops) {
+            join = mf->blocks[join].succs[0];
+        }
+        const MBlock& met = mf->blocks[join];
+        if (met.id < 0 || met.cold || met.depth != way.depth || length(met.preds) < 2 || ci->rpoIndex[met.id] <= ci->rpoIndex[way.id]) {
+            continue;
+        }
+        // A path from the rarer way comes to join, through neither the
+        // block nor a cold one. The block is all its code: of one the
+        // lowering made of it, the second comparison of a branch of two
+        // or the end of a versioned span, the ones before it as well.
+        if (isNil(seen)) {
+            seen = makeSlice<u32>(n);
+        }
+        ++epoch;
+        seen[b] = epoch;
+        for (i32 p = convert<i32>(b); mf->blocks[p].id < 0 && length(mf->blocks[p].preds) > 0;) {
+            p = mf->blocks[p].preds[0];
+            if (seen[p] == epoch) {
+                break;
+            }
+            seen[p] = epoch;
+        }
+        seen[rare] = epoch;
+        work.pushBack(rare);
+        Int budget = 32;
+        bool found = false;
+        while (work.size() > 0) {
+            const Slice<i32> next = mf->blocks[work.popBack()].succs;
+            for (Int k = 0; k < length(next) && !found; ++k) {
+                const i32 y = next[k];
+                if (y == join) {
+                    found = true;
+                } else if (seen[y] != epoch && !mf->blocks[y].cold && --budget >= 0) {
+                    seen[y] = epoch;
+                    work.pushBack(y);
+                }
+            }
+        }
+        if (found) {
+            mf->blocks[rare].cold = true;
+        }
+    }
+}
+
+// coldReach makes cold the blocks only cold ones reach, those the
+// lowering made of a cold block's code among them (a switch's dispatch,
+// the pieces of a versioned span): the order has a place for the blocks
+// the others reach and for the cold ones (mFuncHotOrder).
+static void lowererColdReach(Lowerer* l) {
+    MFunc* mf = l->mf;
+    const Int n = length(mf->blocks);
+    bool any = false;
+    for (Int b = 0; b < n && !any; ++b) {
+        any = mf->blocks[b].cold;
+    }
+    if (!any) {
+        return;
+    }
+    Slice<bool> warm = makeSlice<bool>(n);
+    Vec<i32> work;
+    work.pushBack(0);
+    warm[0] = true;
+    while (work.size() > 0) {
+        const i32 b = work.popBack();
+        auto succs = mf->blocks[b].succs;
+        for (Int k = 0; k < length(succs); ++k) {
+            const i32 s = succs[k];
+            if (!warm[s] && !mf->blocks[s].cold) {
+                warm[s] = true;
+                work.pushBack(s);
+            }
+        }
+    }
+    for (Int b = 0; b < n; ++b) {
+        mf->blocks[b].cold = !warm[b];
     }
 }
 
@@ -28209,9 +28601,13 @@ static MFunc* lowerFunction(ObjCode* oc, Function* f, ObjPool* scratch) {
         i32 b = order[i];
         l->mblk[b] = convert<i32>(length(l->mf->blocks));
         l->mf->blocks.pushBack(MBlock{{}, {}, {}, l->ci->depth[b], b, {}});
+        l->mf->blocks[l->mblk[b]].pos = f->blocks[b].term.pos;
     }
     if (f->hasInvokes) {
         lowererCold(l);
+    }
+    if (l->m->memoryTail && !l->m->tailProfile) {
+        lowererSlowWays(l);
     }
     auto range1556 = l->ci->order;
     for (Int index1557 = 0, rangeEnd1558 = length(range1556); index1557 < rangeEnd1558; ++index1557) {
@@ -28298,6 +28694,10 @@ static MFunc* lowerFunction(ObjCode* oc, Function* f, ObjPool* scratch) {
     if (l->m->tailRanges) {
         lowererVersionTailRanges(l);
     }
+    if (l->m->memoryTail && !l->m->tailProfile) {
+        lowererRareWays(l);
+    }
+    lowererColdReach(l);
     return l->mf;
 }
 

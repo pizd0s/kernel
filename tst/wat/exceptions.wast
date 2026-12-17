@@ -297,6 +297,29 @@
             (then (return (call $adds (local.get $x)))))
           (return (call $even (local.get $x))))
         (unreachable))))
+
+  ;; A handler that switches on what it caught: the block that jumps by
+  ;; the switch's table is code only the exception reaches, as the cases.
+  (func (export "switched") (param $x i32) (result i32)
+    (local $caught i32)
+    (local.set $caught
+      (block $h (result i32)
+        (try_table (catch $e $h)
+          (return (call $thrower (local.get $x))))
+        (unreachable)))
+    (block $default
+      (block $four
+        (block $three
+          (block $two
+            (block $one
+              (block $zero
+                (br_table $zero $one $two $three $four $default (local.get $caught)))
+              (return (i32.const 100)))
+            (return (i32.const 101)))
+          (return (i32.const 102)))
+        (return (i32.const 103)))
+      (return (i32.const 104)))
+    (i32.add (local.get $caught) (i32.const 1000)))
 )
 
 (assert_return (invoke "local" (i32.const 7)) (i32.const 7))
@@ -344,6 +367,13 @@
 (assert_return (invoke "through" (i32.const 4) (i32.const 6)) (i32.const 8))
 (assert_return (invoke "through" (i32.const 5) (i32.const 6)) (i32.const 1))
 (assert_return (invoke "through" (i32.const 5) (i32.const 7)) (i32.const 0))
+(assert_return (invoke "switched" (i32.const 0)) (i32.const 100))
+(assert_return (invoke "switched" (i32.const 1)) (i32.const 101))
+(assert_return (invoke "switched" (i32.const 2)) (i32.const 102))
+(assert_return (invoke "switched" (i32.const 3)) (i32.const 103))
+(assert_return (invoke "switched" (i32.const 4)) (i32.const 104))
+(assert_return (invoke "switched" (i32.const 5)) (i32.const 1005))
+(assert_return (invoke "switched" (i32.const 77)) (i32.const 1077))
 
 ;; A module of no tag has try_tables too: blocks.
 (module

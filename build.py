@@ -2008,7 +2008,12 @@ for name, runner, fixture in (("wat_updates", "run_updates.py", "update_branches
                               ("wat_address_rotation", "run_address_rotation.py", "address_rotation.wat"),
                               ("wat_adjacent_loops", "run_adjacent_loops.py", "adjacent_loops.wat"),
                               ("wat_wide_allocation_limit", "run_wide_allocation_limit.py", "wide_allocation_limit.wat"),
-                              ("wat_loop_escapes", "run_loop_escapes.py", "loop_escapes.wat")):
+                              ("wat_loop_escapes", "run_loop_escapes.py", "loop_escapes.wat"),
+                              ("wat_slow_ways", "run_slow_ways.py", "slow_ways.wat"),
+                              ("wat_caught_ways", "run_caught_ways.py", "caught_ways.wat"),
+                              ("wat_likely_ways", "run_likely_ways.py", "likely_ways.wat"),
+                              ("wat_rare_ways", "run_rare_ways.py", "rare_ways.wat"),
+                              ("wat_return_copies", "run_return_copies.py", "return_copies.wat")):
     runner, fixture = "$(S)/tst/wat/" + runner, "$(S)/tst/wat/" + fixture
     stamp = f"$(B)/tst/{name}.stamp"
     case_test = command(
