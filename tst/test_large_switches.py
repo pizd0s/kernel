@@ -9,6 +9,7 @@ import subprocess
 import sys
 import tempfile
 
+import objects
 import system
 
 
@@ -36,6 +37,8 @@ def program(count, order):
     targets = [(i if order == "ordered" else (i * 17 + 13) % count) for i in range(count)]
     if order == "repeated":
         targets = [target % 129 for target in targets]
+    if order == "zero-default":
+        targets[0] = count - 1
     # Every nested block is a case label. Its continuation returns its
     # index through the outer result block; the table's default is last.
     calculate = b"\x02\x7f" + b"\x02\x40" * count + b"\x20\0\x0e" + leb(count)
@@ -61,7 +64,8 @@ def main():
         work = Path(directory)
         runs = []
         for count in (8193, 16385):
-            for order in ("ordered", "permuted", "repeated"):
+            sizes = {}
+            for order in ("ordered", "permuted", "repeated", "zero-default"):
                 data = program(count, order)
                 source, compiled, embedded = [work / name for name in ("input.wasm", "native.o", "embedded.o")]
                 source.write_bytes(data)
@@ -71,16 +75,33 @@ def main():
                                         capture_output=True, env=env, timeout=180)
                 assert result.returncode == 0, (count, order, result.stderr)
                 compiled.write_bytes(result.stdout)
+                obj = objects.read(compiled)
+                start, end = next((a, b) for name, a, b in obj.functions if name == "f0")
+                sizes[order] = end - start
+                if order in ("ordered", "zero-default"):
+                    code = obj.text[start:end]
+                    # Expect test eax, eax and a short or long je only
+                    # when zero has a distinct case. The bounds check
+                    # follows immediately on the way to the table.
+                    at = 0
+                    if order == "ordered":
+                        assert code.startswith((b"\x85\xc0\x74", b"\x85\xc0\x0f\x84")), (count, code[:20].hex())
+                        at = 4 if code[2] == 0x74 else 8
+                    limit = count.to_bytes(4, "little")
+                    assert code.startswith((b"\x81\xf8" + limit, b"\x3d" + limit), at), (count, order, code[:20].hex())
                 result = subprocess.run([vm, "-o", str(embedded), str(source)], capture_output=True, env=env, timeout=180)
                 assert result.returncode == 0, (count, order, result.stderr)
                 assert compiled.read_bytes() == embedded.read_bytes(), (count, order)
                 runs.append(((count, order), data))
+            # Repeated labels carry the same arguments through the
+            # same moves. The table still has one slot per input.
+            assert sizes["repeated"] < sizes["ordered"], (count, sizes)
         # The programs run in one boot of the system.
         results = system.run(vm, rootfs, [("input", data, [], b"") for _, data in runs], env=env)
         for ((count, order), _), result in zip(runs, results):
             assert result == (0, b"", b""), (count, order, result)
             checked += 1
-    print(f"large switches: {checked} ordered/permuted/repeated tables agree with wazero and both AOTs")
+    print(f"large switches: {checked} tables agree with wazero and both AOTs")
 
 
 if __name__ == "__main__":

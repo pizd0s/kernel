@@ -5327,6 +5327,10 @@ static constexpr MOp mJcc = MOp(41LL);
 
 static constexpr MOp mSwitch = MOp(42LL);
 
+// The aux field of mSwitch. An ordinary table only checks its bound.
+static constexpr u8 switchBranchZero = 1;
+static constexpr u8 switchCovered = 2;
+
 static constexpr MOp mCall = MOp(43LL);
 
 static constexpr MOp mCallInd = MOp(44LL);
@@ -15527,11 +15531,14 @@ static void funcEmitterSwitchTable(FuncEmitter* e, MInst* in) {
         funcEmitterJumpTo(e, -1, def);
         return;
     }
-    // lowererTerminator already emits the zero-case branch and marks
-    // its dispatch aux=1; a covered table is aux=2. For aux=0 either the
-    // table is smaller than four entries or entry zero is the default.
     VReg t0 = mInstTemps(in)[0];
-    if (in->aux != 2) {
+    if (in->aux != switchCovered) {
+        // Keep the dispatch on the fallthrough path. Emitting the
+        // zero test here avoids splitting the block during lowering.
+        if (in->aux == switchBranchZero) {
+            asmTest(a, 4, in->src, in->src);
+            funcEmitterJumpTo(e, ccE, mInstTable(in)[0]);
+        }
         asmAluRI(a, aluCmp, 4, in->src, convert<i64>(n));
         funcEmitterJumpTo(e, ccAE, def);
     }
@@ -20216,6 +20223,38 @@ static i32 likelyWay(Function* f, i32 c, i32 holds, i32 fails) {
     }
 }
 
+namespace {
+    // Two entries can use the same edge moves only when both the
+    // destination and its arguments agree. The SSA edges stay fixed
+    // while the machine blocks are built.
+    struct SwitchTarget {
+        const Edge* edge;
+
+        u64 hash() const;
+        bool operator==(const SwitchTarget& other) const;
+    };
+}
+
+inline u64 SwitchTarget::hash() const {
+    u64 key = hashValue(edge->block);
+    for (Int i = 0; i < length(edge->args); ++i) {
+        key = combineHash(key, hashValue(edge->args[i]));
+    }
+    return key;
+}
+
+inline bool SwitchTarget::operator==(const SwitchTarget& other) const {
+    if (edge->block != other.edge->block || length(edge->args) != length(other.edge->args)) {
+        return false;
+    }
+    for (Int i = 0; i < length(edge->args); ++i) {
+        if (edge->args[i] != other.edge->args[i]) {
+            return false;
+        }
+    }
+    return true;
+}
+
 static void lowererTerminator(Lowerer* l, i32 b) {
     Term* t = &l->f->blocks[b].term;
     switch (t->kind) {
@@ -20354,42 +20393,31 @@ static void lowererTerminator(Lowerer* l, i32 b) {
             MInst in = inst(mSwitch);
             in.src = lowererUse(l, t->value);
             mInstExtra(&in)->temps.assign(Span<const VReg>({mFuncNewReg(l->mf, classGPR)}));
-            for (Int i = 0, end = length(t->edges); i < end; ++i) {
-                mInstExtra(&in)->table.pushBack(lowererEdgeBlock(l, b, i));
+            auto& table = mInstExtra(&in)->table;
+            const auto edges = t->edges;
+            table.reserve(usize(length(edges)));
+            Map<SwitchTarget, i32> targets = makeMap<SwitchTarget, i32>();
+            for (Int i = 0; i < length(edges); ++i) {
+                const SwitchTarget key{&edges[i]};
+                const auto found = lookupMap(targets, key);
+                if (found.v1) {
+                    table.pushBack(found.v0);
+                } else {
+                    const i32 target = lowererEdgeBlock(l, b, i);
+                    setMap(targets, key, target);
+                    table.pushBack(target);
+                }
             }
             // An index the table covers needs no comparison with its size.
             if (isNil(l->addresses)) {
                 l->addresses = activePool->make<ValueRanges>(ValueRanges{l->f, makeSlice<ValueRange>(length(l->f->values)), makeSlice<bool>(length(l->f->values))});
             }
             const ValueRange range = valueRangesOf(l->addresses, t->value, 0);
-            const bool covered = range.lo >= 0 && range.hi < length(t->edges) - 1;
-            if (covered) {
-                in.aux = 2;
-            }
-            if (!covered && length(mInstTable(&in)) >= 5 && mInstTable(&in)[0] != mInstTable(&in)[length(mInstTable(&in)) - 1]) {
-                i32 dispatch = convert<i32>(length(l->mf->blocks));
-                i32 first = mInstTable(&in)[0];
-                mInstTable(&in)[0] = mInstTable(&in)[length(mInstTable(&in)) - 1];
-                in.aux = 1;
-                l->mf->blocks.pushBack(MBlock{Vec<MInst>({in}), {}, {}, l->mf->blocks[l->cur].depth, -1, {}});
-                MInst test = inst(mTest);
-                auto temporary904 = in.src;
-                auto temporary905 = in.src;
-                auto temporary906 = 4;
-                test.src = temporary904;
-                test.src2 = temporary905;
-                test.size = temporary906;
-                lowererEmit(l, test);
-                MInst j = inst(mJcc);
-                auto temporary907 = ccE;
-                auto temporary908 = first;
-                j.cc = temporary907;
-                j.target = temporary908;
-                lowererEmit(l, j);
-                j = inst(mJmp);
-                j.target = dispatch;
-                lowererEmit(l, j);
-                break;
+            const Int cases = length(edges) - 1;
+            if (range.lo >= 0 && range.hi < cases) {
+                in.aux = switchCovered;
+            } else if (cases >= 4 && table[0] != table[usize(cases)]) {
+                in.aux = switchBranchZero;
             }
             lowererEmit(l, in);
             break;
