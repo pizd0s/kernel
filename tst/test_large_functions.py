@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Compile and run large checksums, wide calls and a loop with many branches.
+"""Compile and run large checksums, wide calls and loops with many branches or constants.
 
     test_large_functions.py <vm> <native-aot> <rootfs>
 
@@ -109,6 +109,35 @@ def wide_call(count):
     return module(parameters, 0x7e, b"".join(operations), entry)
 
 
+def constant_loop(count):
+    # The unmodified seed loses its loop phi. All later constant IDs
+    # move, including constants with identical i64 and f64 bits.
+    code = bytearray(b"\x03\x40\x20\2\x20\0\x85")
+    special = (0, 1 << 63, 0x7ff8000000000123, (1 << 64) - 1)
+    terms = list(special) + [value("i64", i) for i in range(count)]
+    for bits in terms:
+        # The last expression folds to a constant already in the index.
+        for term in (constant("i64", bits), b"\x44" + struct.pack("<Q", bits) + b"\xbd",
+                     constant("i64", bits - 1) + constant("i64", 1) + b"\x7c"):
+            code += constant("i64", 7) + b"\x89" + term + b"\x85"
+    code += b"\x21\2\x20\1\x41\1\x6b\x22\1\x0d\0\x0b"
+    # The address is near the end of the SSA value table.
+    code += b"\x20\2\x20\2\xa7" + constant("i32", 255) + b"\x71\x31\0" + leb(2048) + b"\x7c"
+    entry = bytearray()
+    for seed in special:
+        for rounds in (1, 2, 5):
+            expected = 0
+            for _ in range(rounds):
+                expected ^= seed
+                for bits in terms:
+                    for _ in range(3):
+                        expected = (((expected << 7) | (expected >> 57)) ^ bits) & ((1 << 64) - 1)
+            expected += expected & 255
+            entry += constant("i64", seed) + constant("i32", rounds) + b"\x10\0"
+            entry += constant("i64", expected) + b"\x52\x04\x40\0\x0b"
+    return module([0x7e, 0x7f], 0x7e, code, entry, bytes(range(256)), extra_locals=1)
+
+
 def wide_loop(count, extra_locals=0):
     # Every arm defines a distinct value for the same join. Keep the
     # selector and both operands live across the loop's back edge.
@@ -151,11 +180,14 @@ def main():
         cases = [(kind, count) for count in (16383, 16385, 32769) for kind in KINDS]
         cases += [("mixed-call", count) for count in (28, 31, 32, 33, 64, 96, 1000)]
         cases.append(("wide-loop", 40960))
+        cases.append(("constant-loop", 4099))
         cases += [("wide-locals", count) for count in (4092, 49996)]
         batches = {False: [], True: []}
         for name, count in cases:
             if name == "wide-loop":
                 data = wide_loop(count)
+            elif name == "constant-loop":
+                data = constant_loop(count)
             elif name == "wide-locals":
                 data = wide_loop(1024, count)
             elif name == "mixed-call":

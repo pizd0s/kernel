@@ -2761,8 +2761,6 @@ namespace {
 
     struct CompileOptions;
 
-    struct ConstKey;
-
     struct Control;
 
     struct CopyAddress;
@@ -3518,7 +3516,6 @@ namespace {
     struct Optimizer {
         Function* f{};
         Vec<i32> alias{};
-        Map<ConstKey, i32> consts{};
         Vec<i32> uses{};
         // counted reports that uses matches the function; changes to operands,
         // live blocks or instruction lists clear it.
@@ -3791,14 +3788,6 @@ namespace {
         Int i{};
     };
 
-    struct ConstKey {
-        ValType typ{};
-        i64 bits{};
-
-        bool operator==(const ConstKey& other) const;
-        u64 hash() const;
-    };
-
     static constexpr u32 localGroupSize = 32;
     using LocalGroup = Array<u32, localGroupSize>;
 
@@ -3826,7 +3815,6 @@ namespace {
         Map<u64, LocalGroup*> groups{};
         ObjPool work;
         Vec<i32> alias{};
-        Map<ConstKey, i32> consts{};
         Map<i32, Slice<i32>> phiOps{};
         // pos is the address of the instruction being decoded in the
         // module's line table: its offset in the code section's contents.
@@ -3854,17 +3842,6 @@ namespace {
         i32 aux2{};
         i32 block{};
     };
-}
-
-inline bool ConstKey::operator==(const ConstKey& other) const {
-    return typ == other.typ && bits == other.bits;
-}
-
-inline u64 ConstKey::hash() const {
-    u64 result = 0;
-    result = combineHash(result, hashValue(typ));
-    result = combineHash(result, hashValue(bits));
-    return result;
 }
 
 static_assert(sizeof(Value) == 32);
@@ -4314,6 +4291,11 @@ namespace {
         Vec<i32> uses;
         ObjPool blockPool;
         NodeVec<Block> blocks;
+        // A nonempty slot is a one-based ID. Its type and bits are
+        // already in the SSA value and never change while it is indexed.
+        Vec<u32> constants;
+        u32 constantCount{};
+        Int decodedValues{};
         // Only Wasm loops make cycles; the frontend notes whether it saw one.
         bool hasLoops = false;
         // The frontend notes a call an exception may leave as well
@@ -13795,19 +13777,65 @@ static u32 frontendTagIndex(Frontend* fe) {
     return index;
 }
 
-static i32 frontendConstant(Frontend* fe, ValType t, i64 bits) {
-    ConstKey key = ConstKey{t, bits};
-    {
-        auto temporary643 = lookupMap(fe->consts, key);
-        i32 v = temporary643.v0;
-        bool ok = temporary643.v1;
-        if (ok) {
-            return v;
+static u32 constantHash(ValType typ, i64 bits) {
+    return u32(hashValue(u64(bits) ^ (u64(typ) * 0x9e3779b97f4a7c15ULL)));
+}
+
+// Rehash existing SSA IDs when the table grows. The index contains
+// only constants, whose IDs move once when the frontend removes phis.
+static __attribute__((noinline)) void growConstants(Function* f) {
+    auto& slots = f->constants;
+    const usize n = slots.size();
+    require(n < (usize(1) << 30), "too many constants");
+    Vec<u32> old = move(slots);
+    slots.resize(n ? 2 * n : 8);
+    slots.fill(0);
+    const u32 mask = u32(slots.size() - 1);
+    for (usize i = 0; i < n; ++i) {
+        const u32 id = old[i];
+        if (!id) {
+            continue;
+        }
+        const auto& val = f->values[id - 1];
+        u32 at = constantHash(val.typ, val.aux) & mask;
+        while (slots[at]) {
+            at = (at + 1) & mask;
+        }
+        slots[at] = id;
+    }
+}
+
+static i32 functionConstant(Function* f, ValType typ, i64 bits, i32 existing = -1) {
+    auto& slots = f->constants;
+    const u32 hash = constantHash(typ, bits);
+    u32 at = 0;
+    if (slots.size()) {
+        const u32 mask = u32(slots.size() - 1);
+        at = hash & mask;
+        while (const u32 id = slots[at]) {
+            const auto& v = f->values[id - 1];
+            if (v.typ == typ && v.aux == bits) {
+                return i32(id - 1);
+            }
+            at = (at + 1) & mask;
         }
     }
-    i32 v = functionNewValue(fe->f, OpConst, t, -1, bits, Span<const i32>({}));
-    setMap(fe->consts, key, v);
+    if (f->constantCount * 4 >= slots.size() * 3) {
+        growConstants(f);
+        const u32 mask = u32(slots.size() - 1);
+        at = hash & mask;
+        while (slots[at]) {
+            at = (at + 1) & mask;
+        }
+    }
+    const i32 v = existing >= 0 ? existing : functionNewValue(f, OpConst, typ, -1, bits, {});
+    slots[at] = u32(v) + 1;
+    ++f->constantCount;
     return v;
+}
+
+static i32 frontendConstant(Frontend* fe, ValType t, i64 bits) {
+    return functionConstant(fe->f, t, bits);
 }
 
 // deadAfter makes the code following a construct unreachable: nothing
@@ -14182,6 +14210,14 @@ static __attribute__((noinline)) void frontendCompactValues(Frontend* fe) {
         return id >= 0 ? aliases[id] : id;
     };
     functionRewriteOperands(f, remap);
+    // Only phi IDs can disappear. Rename the constants in place
+    // without modifying the keys or their positions in the table.
+    for (usize i = 0; i < f->constants.size(); ++i) {
+        auto& slot = f->constants[i];
+        if (slot) {
+            slot = u32(remap(i32(slot - 1))) + 1;
+        }
+    }
     // Edge argument slices may share storage. Tag new IDs until every
     // old reference has been visited, then decode in a second walk.
     auto rewriteIds = [&]<bool decode>() {
@@ -24554,18 +24590,7 @@ static i32 optimizerConstant(Optimizer* o, ValType t, i64 bits) {
     if (t == I32) {
         bits = convert<i64>(convert<i32>(bits));
     }
-    ConstKey key = ConstKey{t, bits};
-    {
-        auto temporary1166 = lookupMap(o->consts, key);
-        i32 v = temporary1166.v0;
-        bool ok = temporary1166.v1;
-        if (ok) {
-            return v;
-        }
-    }
-    i32 v = functionNewValue(o->f, OpConst, t, -1, bits, Span<const i32>({}));
-    setMap(o->consts, key, v);
-    return v;
+    return functionConstant(o->f, t, bits);
 }
 
 static void optimizerCountUses(Optimizer* o) {
@@ -26994,10 +27019,10 @@ static Function* buildFunction(Module* m, Int index, ObjCode* oc) {
     fe.r.data = fn->body;
     {
         PoolScope scope(fe.work);
-        fe.consts = makeMap<ConstKey, i32>();
         fe.phiOps = makeMap<i32, Slice<i32>>();
     }
     frontendRun(&fe);
+    f->decodedValues = length(f->values);
     return f;
 }
 
@@ -29667,17 +29692,14 @@ static Uint nextPowerOfTwo(Int lengthValue) {
 }
 
 static void optimize(ObjCode* oc, Function* f, Int inlineDepth) {
-    Optimizer state{f, {}, makeMap<ConstKey, i32>(), {}};
+    Optimizer state{f};
     Optimizer* o = &state;
-    for (Int v = 0, end = length(f->values); v < end; ++v) {
-        Value* val = &f->values[v];
-        if (val->op == OpConst && val->block < 0) {
-            ConstKey key = ConstKey{val->typ, val->aux};
-            auto temporary1586 = lookupMap(o->consts, key);
-            bool ok = temporary1586.v1;
-            if (!ok) {
-                setMap(o->consts, key, convert<i32>(v));
-            }
+    // The frontend has already interned every decoded constant.
+    // Include constants added by stack analysis, keeping the first ID.
+    for (Int v = f->decodedValues, end = length(f->values); v < end; ++v) {
+        const auto& val = f->values[v];
+        if (val.op == OpConst && val.block < 0) {
+            functionConstant(f, val.typ, val.aux, v);
         }
     }
     optimizerInlineCalls(o, oc, inlineDepth);
@@ -29770,8 +29792,9 @@ static void optimize(ObjCode* oc, Function* f, Int inlineDepth) {
     // Cleanup has marked all unreachable blocks dead. The last
     // dead-code pass counts the surviving uses, including edge arguments.
     f->uses = move(o->uses);
-    // Only the SSA values are needed after the last constant lookup.
-    o->consts.data->buckets.releaseStorage();
+    // The constants stay in SSA. Their index is no longer needed.
+    f->constants = Vec<u32>{};
+    f->constantCount = 0;
 }
 
 // order ranks section ids in their required order; datacount goes before
