@@ -3634,14 +3634,16 @@ namespace {
         Int landings{};
     };
 
-    // A jump of a function's code as it is emitted, long, to a block or to
-    // a trap: its first byte, its size, the position it goes to, and its
-    // place in the plan of which jumps are short.
+    // from, to and size describe the original branch. The layout
+    // pass keeps the new start and encoding here. targetSlot names
+    // the last change of position at or before the target.
     struct JumpSite {
         i32 from{};
-        i32 size{};
         i32 to{};
-        u8* plan{};
+        i32 compactFrom{};
+        i32 targetSlot{};
+        u8 size{};
+        bool shorten{};
     };
 
     // A piece of a function's code its compaction gives another length: a
@@ -21094,12 +21096,14 @@ static Meta* objCodeDescription(ObjCode* oc) {
     return meta;
 }
 
-// jumpSites are the jumps of an emission with every jump long, to blocks
-// and to traps, in the order of the code, each with its place in shorts or
-// in trapShorts.
-static Slice<JumpSite> objCodeJumpSites(FuncEmitter* e, Slice<u8> shorts, Slice<u8> trapShorts) {
+// Merge block and trap branches in emission order.
+static Slice<JumpSite> objCodeJumpSites(FuncEmitter* e) {
+    const Int count = length(e->jumps) + length(e->traps);
+    if (!count) {
+        return {};
+    }
     Asm* a = e->a;
-    Slice<JumpSite> sites = makeSlice<JumpSite>(0, length(e->jumps) + length(e->traps));
+    const auto sites = makeSlice<JumpSite>(count);
     Int j = 0;
     Int t = 0;
     i32 last = -1;
@@ -21111,98 +21115,100 @@ static Slice<JumpSite> objCodeJumpSites(FuncEmitter* e, Slice<u8> shorts, Slice<
         last = at;
         const bool conditional = a->buf[usize(at - 1)] != 233;
         const i32 to = block ? e->blockAt[e->jumps[j].block] : e->trapTo[usize(t)];
-        u8* plan = block ? &shorts[j] : &trapShorts[t];
+        sites[j + t] = JumpSite{at - (conditional ? 2 : 1), to, 0, 0, u8(conditional ? 6 : 5)};
         j += Int(block);
         t += Int(!block);
-        sites = appendValues(sites, JumpSite{at - (conditional ? 2 : 1), conditional ? 6 : 5, to, plan});
     }
     return sites;
 }
 
-// shortJumps chooses the jumps of an emission with every jump long that
-// can be short. Starting from all of them short, it drops those that
-// do not fit where the others' sizes and the padding of the aligned
-// loop headers put them, until all fit: the layout follows exactly
-// from the jumps' sizes and the headers' alignment.
+// Start with all potentially short jumps. Recompute the layout
+// after each pass that lengthens a jump, including loop padding,
+// until every remaining short displacement fits.
 static bool objCodeShortJumps(FuncEmitter* e, Slice<JumpSite> sites) {
     if (!length(sites)) {
         return false;
     }
     // padsTo are the paddings of the headers before each header, and
     // headersTo the headers that start at a position or before it.
-    Slice<i64> padsTo = makeSlice<i64>(i64(e->aligned.size()) + 1);
+    const Int headerCount = Int(e->aligned.size());
+    const auto padsTo = makeSlice<i64>(headerCount + 1);
     for (usize h = 0; h < e->aligned.size(); ++h) {
         padsTo[i64(h) + 1] = padsTo[i64(h)] + e->padded[h];
     }
     auto headersTo = [&](i32 x) {
-        return sortSearch(Int(e->aligned.size()), [&](Int h) {
+        return sortSearch(headerCount, [&](Int h) {
             return e->aligned[usize(h)] > x;
         });
     };
-    // A jump can be short only when it fits with every jump between
-    // its ends short and no padding there. One end is the jump's own
-    // start: the jumps from first to last start between the two.
-    for (Int k = 0; k < length(sites); ++k) {
-        const i32 to = sites[k].to;
-        const bool forward = to > sites[k].from;
-        const i32 lo = forward ? sites[k].from : to;
-        const i32 hi = forward ? to : sites[k].from;
-        const Int other = sortSearch(length(sites), [&](Int i) {
-            return sites[i].from >= (forward ? hi : lo);
+    // Every jump and aligned header has a slot even if it stays
+    // the same size. A target is always an instruction boundary.
+    // Count preceding jumps and headers once, as changing their
+    // lengths never changes their order.
+    const Int count = length(sites);
+    const i64 maxSaving = 4 * count + padsTo[headerCount];
+    const auto shifts = makeSlice<i32>(count + headerCount);
+    Int headers = 0;
+    for (Int k = 0; k < count; ++k) {
+        JumpSite& site = sites[k];
+        while (headers < headerCount && e->aligned[usize(headers)] <= site.from) {
+            ++headers;
+        }
+        const i64 d = i64(site.to) - site.from - 2;
+        // A displacement beyond the saving of the entire function
+        // does not need either search.
+        if (d < -128 - maxSaving || d > 127 + maxSaving) {
+            continue;
+        }
+        const Int targetHeaders = headersTo(site.to);
+        const Int targetJumps = sortSearch(count, [&](Int i) {
+            return sites[i].from >= site.to;
         });
-        const Int first = forward ? k : other;
-        const Int last = forward ? other : k;
-        const i64 pads = padsTo[headersTo(hi)] - padsTo[headersTo(lo)];
-        const i64 d = i64(to) - i64(sites[k].from + 2);
-        const i64 room = 4 * (last - first) + pads;
-        *sites[k].plan = d >= -128 - room && d <= 127 + room;
+        site.targetSlot = i32(targetJumps + targetHeaders) - 1;
+        // The optimistic layout loses at most four bytes per
+        // intervening jump and all the padding between the ends.
+        const bool forward = site.to > site.from;
+        const i64 pads = padsTo[targetHeaders] - padsTo[headers];
+        const i64 room = forward ? 4 * (targetJumps - k) + pads : 4 * (k - targetJumps) - pads;
+        site.shorten = d >= -128 - room && d <= 127 + room;
     }
-    // The positions where the shift of later code changes, and the
-    // shift from each on.
-    Slice<i32> at = makeSlice<i32>(0, length(sites) + i64(e->aligned.size()));
-    Slice<i32> shift = makeSlice<i32>(0, length(sites) + i64(e->aligned.size()));
-    Slice<i32> from = makeSlice<i32>(length(sites));
     for (bool changed = true; changed;) {
-        at = subslice(at, 0, 0);
-        shift = subslice(shift, 0, 0);
+        Int slot = 0;
         i32 delta = 0;
         usize h = 0;
-        for (Int k = 0; k <= length(sites); ++k) {
-            const i32 next = k < length(sites) ? sites[k].from : i32(2147483647);
+        for (Int k = 0; k <= count; ++k) {
+            const i32 next = k < count ? sites[k].from : i32(2147483647);
             for (; h < e->aligned.size() && e->aligned[h] - e->padded[h] <= next; ++h) {
                 const i32 before = e->aligned[h] - e->padded[h] + delta;
                 delta += alignPad(before, e->spans[h]) - e->padded[h];
-                at = appendValues(at, e->aligned[h]);
-                shift = appendValues(shift, delta);
+                shifts[slot++] = delta;
             }
-            if (k == length(sites)) {
+            if (k == count) {
                 break;
             }
-            from[k] = sites[k].from + delta;
-            if (*sites[k].plan) {
-                delta -= sites[k].size - 2;
-                at = appendValues(at, sites[k].from + sites[k].size);
-                shift = appendValues(shift, delta);
+            JumpSite& site = sites[k];
+            site.compactFrom = site.from + delta;
+            if (site.shorten) {
+                delta -= site.size - 2;
             }
+            shifts[slot++] = delta;
         }
         changed = false;
-        for (Int k = 0; k < length(sites); ++k) {
-            if (!*sites[k].plan) {
+        for (Int k = 0; k < count; ++k) {
+            JumpSite& site = sites[k];
+            if (!site.shorten) {
                 continue;
             }
-            const i32 t = sites[k].to;
-            const Int i = sortSearch(length(at), [&](Int i) {
-                return at[i] > t;
-            });
-            const i64 d = i64(t) + (i ? shift[i - 1] : 0) - i64(from[k] + 2);
+            const i32 shift = site.targetSlot < 0 ? 0 : shifts[site.targetSlot];
+            const i64 d = i64(site.to) + shift - site.compactFrom - 2;
             if (d < -128 || d > 127) {
-                *sites[k].plan = 0;
+                site.shorten = false;
                 changed = true;
             }
         }
     }
-    for (Int k = 0; k < length(sites); ++k) {
-        if (*sites[k].plan) {
+    for (Int k = 0; k < count; ++k) {
+        if (sites[k].shorten) {
             return true;
         }
     }
@@ -21265,7 +21271,7 @@ static void objCodeCompact(ObjCode* oc, FuncEmitter* e, i32 start, Slice<JumpSit
         for (; h < e->aligned.size() && e->aligned[h] - e->padded[h] < next; ++h) {
             sites = appendValues(sites, CodeSite{e->aligned[h] - e->padded[h], e->padded[h], e->spans[h], 0, 0, codeSiteHeader});
         }
-        if (k < length(jumps) && *jumps[k].plan) {
+        if (k < length(jumps) && jumps[k].shorten) {
             sites = appendValues(sites, CodeSite{jumps[k].from, jumps[k].size, 0, 0, 0, codeSiteJump});
         }
     }
@@ -21350,26 +21356,69 @@ static void objCodeCompact(ObjCode* oc, FuncEmitter* e, i32 start, Slice<JumpSit
     calls(oc->calls, marks.calls);
     calls(oc->jumpCalls, marks.jumpCalls);
     calls(oc->trampolineCalls, marks.trampolineCalls);
+    // Fixups have arbitrary targets. Index the first site in or
+    // after each window. Sparse functions keep the binary search.
+    constexpr i32 windowBytes = 32;
+    const Int n = length(sites);
+    Slice<i32> index{};
+    if (n >= 16) {
+        const Int windows = (sites[n - 1].from - start) / windowBytes + 1;
+        // Bound the extra storage even when sites are far apart.
+        if (windows <= 4 * n) {
+            index = makeSlice<i32>(windows);
+            Int k = 0;
+            for (Int w = 0; w < windows; ++w) {
+                while (k < n && sites[k].from < start + w * windowBytes) {
+                    ++k;
+                }
+                index[w] = i32(k);
+            }
+        }
+    }
+    auto siteAt = [&](i32 x) -> Int {
+        if (!length(index)) {
+            return codeSiteAt(sites, x);
+        }
+        if (x < start) {
+            return -1;
+        }
+        const Int window = (x - start) / windowBytes;
+        if (window >= length(index)) {
+            return n - 1;
+        }
+        Int k = index[window];
+        while (k < n && sites[k].from <= x) {
+            ++k;
+        }
+        return k - 1;
+    };
     restart();
+    i32 base = -1;
+    i32 movedBase = -1;
     for (Int i = marks.addresses; i < length(oc->addresses); ++i) {
         TextAddress& address = oc->addresses.at(usize(i));
         address.at = moved(address.at);
-        address.target = codeSiteMove(sites, codeSiteAt(sites, address.target), address.target);
-        address.base = codeSiteMove(sites, codeSiteAt(sites, address.base), address.base);
+        address.target = codeSiteMove(sites, siteAt(address.target), address.target);
+        // Every entry in a dispatch table uses the same base.
+        if (address.base != base) {
+            base = address.base;
+            movedBase = codeSiteMove(sites, siteAt(base), base);
+        }
+        address.base = movedBase;
     }
     restart();
     for (Int i = marks.landings; i < length(oc->landings); ++i) {
         TextAddress& landing = oc->landings.at(usize(i));
         landing.at = moved(landing.at);
-        landing.target = codeSiteMove(sites, codeSiteAt(sites, landing.target), landing.target);
+        landing.target = codeSiteMove(sites, siteAt(landing.target), landing.target);
     }
     // The displacements again, in the order they were written: a jump
     // made short has its displacement in a byte.
     for (Int i = 0; i < length(a->patches); ++i) {
         const CodePatch patch = a->patches[i];
-        const Int k = codeSiteAt(sites, patch.at);
+        const Int k = siteAt(patch.at);
         const i32 to = codeSiteMove(sites, k, patch.at);
-        const i32 target = codeSiteMove(sites, codeSiteAt(sites, patch.target), patch.target);
+        const i32 target = codeSiteMove(sites, siteAt(patch.target), patch.target);
         if (patch.width == 1 || (k >= 0 && patch.at < sites[k].from + sites[k].size)) {
             asmPatch8(a, to, target);
         } else {
@@ -21399,7 +21448,7 @@ static void objCodeEmitFunction(ObjCode* oc, Int index, MFunc* mf, Allocator* al
     for (usize k = 0; k < e->tablePads.size(); ++k) {
         realign = realign || (-e->tablePads[k][0] & 7) != e->tablePads[k][1];
     }
-    Slice<JumpSite> sites = objCodeJumpSites(e, makeSlice<u8>(length(e->jumps)), makeSlice<u8>(length(e->traps)));
+    Slice<JumpSite> sites = objCodeJumpSites(e);
     if (objCodeShortJumps(e, sites) || realign) {
         objCodeCompact(oc, e, start, sites, marks);
     }
