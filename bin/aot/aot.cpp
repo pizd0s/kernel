@@ -4310,6 +4310,8 @@ namespace {
         // value a pass made (frontendEmit).
         PageVec<u32> positions{};
         PageVec<i32> pool{};
+        // Final use counts passed from dead-code elimination to lowering.
+        Vec<i32> uses;
         ObjPool blockPool;
         NodeVec<Block> blocks;
         // Only Wasm loops make cycles; the frontend notes whether it saw one.
@@ -4319,6 +4321,13 @@ namespace {
         bool hasInvokes = false;
         bool hasInlineMem = false;
         bool hasStackAlloc = false;
+        // Conservative flags set when SSA values are created, including
+        // instructions copied from inlined callees. Dead values may leave
+        // a flag set, in which case lowering still runs the full analysis.
+        bool hasFloatConstants = false;
+        bool hasSaturatingTruncation = false;
+        bool hasLoads = false;
+        bool hasStores = false;
         i64 stackPointer = -1;
         u32 memOps = 0;
         // An analysis of the current graph, with up-to-date predecessors, or
@@ -6288,8 +6297,6 @@ static void lowererConvert(Lowerer* l, i32 v, Op op, i32 a, u8 size);
 
 static void lowererCopysign(Lowerer* l, i32 v, i32 a, i32 b, u8 size);
 
-static void lowererCountUses(Lowerer* l);
-
 static VReg lowererDef(Lowerer* l, i32 v);
 
 static void lowererDivide(Lowerer* l, i32 v, Op op, i32 a, i32 b, u8 size);
@@ -6330,7 +6337,7 @@ static VReg lowererLoad64(Lowerer* l, Mem mem);
 
 static void lowererLowerValue(Lowerer* l, i32 v);
 
-static void lowererMarkDeferred(Lowerer* l);
+static void lowererMarkDeferred(Lowerer* l, bool loads, bool stores);
 
 static void lowererMarkFoldable(Lowerer* l);
 
@@ -7490,6 +7497,18 @@ static i32 functionNewValue(Function* f, Op op, ValType typ, i32 block, i64 aux,
     i32 start = convert<i32>(length(f->pool));
     appendSpan(f->pool, args);
     f->values.pushBack(Value{op, typ, convert<u16>(length(args)), start, aux, {}, block});
+    if (op == OpConst && isFloat(typ) && aux != 0) {
+        f->hasFloatConstants = true;
+    }
+    if (op == OpTruncSatS || op == OpTruncSatU) {
+        f->hasSaturatingTruncation = true;
+    }
+    if (op == OpLoad) {
+        f->hasLoads = true;
+    }
+    if (op == OpStore) {
+        f->hasStores = true;
+    }
     f->positions.pushBack(0);
     return id;
 }
@@ -17099,44 +17118,6 @@ static void lowererCopysign(Lowerer* l, i32 v, i32 a, i32 b, u8 size) {
     lowererEmit(l, orValue);
 }
 
-static void lowererCountUses(Lowerer* l) {
-    Function* f = l->f;
-    l->uses.resize(f->values.size());
-    l->uses.fill(0);
-    auto order = l->ci->order;
-    for (Int i = 0; i < length(order); ++i) {
-        i32 b = order[i];
-        Block* blk = &f->blocks[b];
-        auto instrs = blk->instrs.view();
-        for (Int i = 0; i < length(instrs); ++i) {
-            i32 v = instrs[i];
-            auto args = functionArgs(f, v);
-            for (Int i = 0; i < length(args); ++i) {
-                i32 a = args[i];
-                l->uses[a]++;
-            }
-        }
-        Term* t = &blk->term;
-        if (t->kind == TermIf || t->kind == TermSwitch) {
-            l->uses[t->value]++;
-        }
-        auto values = t->values;
-        for (Int i = 0; i < length(values); ++i) {
-            i32 v = values[i];
-            l->uses[v]++;
-        }
-        auto edges = t->edges;
-        for (Int i = 0; i < length(edges); ++i) {
-            Edge e = edges[i];
-            auto args = e.args;
-            for (Int i = 0; i < length(args); ++i) {
-                i32 a = args[i];
-                l->uses[a]++;
-            }
-        }
-    }
-}
-
 static VReg lowererDef(Lowerer* l, i32 v) {
     if (l->vregs[v] == noReg) {
         l->vregs[v] = mFuncNewReg(l->mf, lowererClassOf(l, l->f->values[v].typ));
@@ -18100,7 +18081,7 @@ static void lowererLowerValue(Lowerer* l, i32 v) {
             in.src = lowererUse(l, args[0]);
             in.size = size;
             in.dsize = typeSize(f->values[args[0]].typ);
-            if (l->rawTrunc[v]) {
+            if (l->rawTrunc.size() && l->rawTrunc[v]) {
                 in.op = mCvtFI;
                 lowererEmit(l, in);
                 break;
@@ -18278,16 +18259,18 @@ static __attribute__((noinline)) void lowererException(Lowerer* l, i32 v) {
 
 // markDeferred finds comparisons whose only use is the branch or a select of
 // their own block.
-static void lowererMarkDeferred(Lowerer* l) {
+static void lowererMarkDeferred(Lowerer* l, bool loads, bool stores) {
     Function* f = l->f;
     l->deferred.resize(f->values.size());
     l->deferred.fill(false);
     l->foldable.resize(f->values.size());
     l->foldable.fill(false);
-    l->rmw.resize(f->values.size());
-    l->rmw.fill(-1);
-    l->rmwFlags.resize(f->values.size());
-    l->rmwFlags.fill(false);
+    if (stores && loads) {
+        l->rmw.resize(f->values.size());
+        l->rmw.fill(-1);
+        l->rmwFlags.resize(f->values.size());
+        l->rmwFlags.fill(false);
+    }
     l->bounded.resize(f->values.size());
     l->bounded.fill(-1);
     auto order = l->ci->order;
@@ -18295,7 +18278,7 @@ static void lowererMarkDeferred(Lowerer* l) {
     // its block address is lowered where one of them uses it, if any
     // does: lowererAddress addresses from the base when the base's check
     // covers the sum.
-    if (l->m->memoryTail) {
+    if (l->m->memoryTail && (loads || stores)) {
         Slice<i32> addressUses = makeSlice<i32>(length(f->values));
         for (Int j = 0; j < length(order); ++j) {
             i32 b = order[j];
@@ -18369,8 +18352,12 @@ static void lowererMarkDeferred(Lowerer* l) {
             }
         }
     }
-    lowererMarkUpdates(l);
-    lowererMarkFoldable(l);
+    if (stores && loads) {
+        lowererMarkUpdates(l);
+    }
+    if (loads) {
+        lowererMarkFoldable(l);
+    }
 }
 
 // markUpdates finds stores of op(load, x) to the address the load read,
@@ -20288,7 +20275,7 @@ static void lowererStore(Lowerer* l, i32 v, i32 addr, i32 value) {
     MemKind kind = convert<MemKind>(val->aux2);
     Mem mem = lowererAddress(l, addr, val->aux, memKindWidth(kind), MemKind(kind & memProven) != MemKind(0LL), true);
     u8 width = convert<u8>(memKindWidth(kind));
-    if (l->rmw[v] >= 0) {
+    if (l->rmw.size() && l->rmw[v] >= 0) {
         const i32 y = l->rmw[v];
         Value* yv = &l->f->values[y];
         Span<i32> yargs = functionArgs(l->f, y);
@@ -20634,7 +20621,7 @@ static void lowererTerminator(Lowerer* l, i32 b) {
             }
             u8 cc = {};
             Int parity = 0;
-            if (l->rmwFlags[t->value]) {
+            if (l->rmwFlags.size() && l->rmwFlags[t->value]) {
                 const Op op = l->f->values[t->value].op;
                 cc = op == OpEqz || op == OpEq ? ccE : ccNE;
             } else if (l->foldable[t->value] && l->deferred[t->value] && l->f->values[t->value].op == OpLoad) {
@@ -24962,12 +24949,15 @@ static Tuple2<i32, bool> optimizerLow32(Optimizer* o, i32 v) {
 // the original float values remain available to any other users.
 static bool optimizerNarrowFloatComparisons(Optimizer* o) {
     Function* f = o->f;
-    FloatIntegerNarrow* n = activePool->make<FloatIntegerNarrow>(FloatIntegerNarrow{o, makeSlice<u8>(length(f->values)), makeMap<i32, i32>()});
+    FloatIntegerNarrow* n = nullptr;
     bool changed = false;
     for (Int v = 0, end = length(f->values); v < end; ++v) {
         Value val = f->values[v];
         if (val.op < OpFEq || val.op > OpFGe || val.block < 0 || f->blocks[val.block].dead) {
             continue;
+        }
+        if (!n) {
+            n = activePool->make<FloatIntegerNarrow>(FloatIntegerNarrow{o, makeSlice<u8>(length(f->values)), makeMap<i32, i32>()});
         }
         Span<i32> args = functionArgs(f, convert<i32>(v));
         if (!floatIntegerNarrowCan(n, args[0], 0) || !floatIntegerNarrowCan(n, args[1], 0)) {
@@ -29345,15 +29335,28 @@ static void lowererColdReach(Lowerer* l) {
 }
 
 static MFunc* lowerFunction(ObjCode* oc, Function* f, ObjPool* scratch) {
-    Lowerer* l = activePool->make<Lowerer>(Lowerer{oc->m, f, oc->lay, {}, activePool->make<MFunc>(MFunc{}), {}, {}, {}, {}, {}, {}, {}, -1, {}, {}, {}, {}, {}, {}, {}});
+    Lowerer state{};
+    Lowerer* l = &state;
+    l->m = oc->m;
+    l->f = f;
+    l->lay = oc->lay;
+    l->mf = activePool->make<MFunc>();
     l->oc = oc;
     l->ci = f->cfg ? f->cfg : functionAnalyze(f);
     l->vregs.resize(f->values.size());
     l->vregs.fill(noReg);
-    lowererCountUses(l);
-    lowererMarkDeferred(l);
-    lowererPlaceFloatConstants(l);
-    lowererFindRawTruncations(l);
+    l->uses = move(f->uses);
+    const bool floatConsts = f->hasFloatConstants;
+    const bool saturating = f->hasSaturatingTruncation;
+    const bool loads = f->hasLoads;
+    const bool stores = f->hasStores;
+    lowererMarkDeferred(l, loads, stores);
+    if (floatConsts) {
+        lowererPlaceFloatConstants(l);
+    }
+    if (saturating) {
+        lowererFindRawTruncations(l);
+    }
     Slice<Slice<CheckedValue>> proofs = checkedValues(f, l->ci, scratch);
     l->mblk.resize(f->blocks.size());
     l->mblk.fill(-1);
@@ -29413,9 +29416,9 @@ static MFunc* lowerFunction(ObjCode* oc, Function* f, ObjPool* scratch) {
         if (l->m->tailProfile && l->ci->header[b]) {
             lowererEmit(l, lowererTailCounter(l, f->blocks[b].fast ? siteFastLoop : siteLoop, 1, lowererLoopPos(l, b)));
         }
-        auto range1566 = l->floatHomes[b];
-        for (Int index1567 = 0, rangeEnd1568 = length(range1566); index1567 < rangeEnd1568; ++index1567) {
-            i32 v = range1566[index1567];
+        const auto homes = isNil(l->floatHomes) ? Slice<i32>{} : l->floatHomes[b];
+        for (Int i = 0; i < length(homes); ++i) {
+            const i32 v = homes[i];
             Value* val = &f->values[v];
             lowererFloatConstant(l, lowererDef(l, v), val->aux, typeSize(val->typ));
         }
@@ -29664,7 +29667,8 @@ static Uint nextPowerOfTwo(Int lengthValue) {
 }
 
 static void optimize(ObjCode* oc, Function* f, Int inlineDepth) {
-    Optimizer* o = activePool->make<Optimizer>(Optimizer{f, {}, makeMap<ConstKey, i32>(), {}});
+    Optimizer state{f, {}, makeMap<ConstKey, i32>(), {}};
+    Optimizer* o = &state;
     for (Int v = 0, end = length(f->values); v < end; ++v) {
         Value* val = &f->values[v];
         if (val->op == OpConst && val->block < 0) {
@@ -29763,6 +29767,11 @@ static void optimize(ObjCode* oc, Function* f, Int inlineDepth) {
         }
     }
     optimizerDeadCode(o);
+    // Cleanup has marked all unreachable blocks dead. The last
+    // dead-code pass counts the surviving uses, including edge arguments.
+    f->uses = move(o->uses);
+    // Only the SSA values are needed after the last constant lookup.
+    o->consts.data->buckets.releaseStorage();
 }
 
 // order ranks section ids in their required order; datacount goes before

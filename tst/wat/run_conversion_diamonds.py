@@ -44,6 +44,16 @@ def program(template):
                 expected = model(seed, selector, rounds)
                 checks.append(f"(if (i32.ne (call $conversions (i32.const {seed}) (i32.const {selector}) "
                               f"(i32.const {rounds})) (i32.const {expected})) (then unreachable))")
+    for x in (-5.0, -0.5, 0.5, 17.25, 4294967294.5, 4294967296.0):
+        for y in (-7.0, 0.375, 93.25, 4294967295.75):
+            for flag in (0, 1):
+                a = max(0, min(MASK, int(x + 0.75))) if flag else 5
+                b = max(0, min(MASK, int(y + 0.75)))
+                expected = a ^ (((b << 7) | (b >> 25)) & MASK)
+                checks.append(f"(if (i32.ne (call $pair (f64.const {x}) (f64.const {y}) "
+                              f"(i32.const {flag})) (i32.const {expected})) (then unreachable))")
+    for x in (-2147483648.5, -127.75, -0.25, 0.75, 2147483647.75):
+        checks.append(f"(if (i32.ne (call $trapping (f64.const {x})) (i32.const {int(x)})) (then unreachable))")
     return template.rstrip()[:-1] + '\n(func (export "_start")\n' + "\n".join(checks) + "\n))\n", len(checks)
 
 
@@ -68,7 +78,7 @@ def main():
             # A mode is a boot of the system of its own.
             result = system.run(vm, rootfs, [("input", module.read_bytes(), [], b"")], env=env)[0]
             assert result == (0, b"", b""), (strict, result)
-    print(f"WAT conversion diamonds: {count} mixed-width divisions, leading-zero counts and saturating float updates agree with an integer model, wazero and both AOTs")
+    print(f"WAT conversion diamonds: {count} mixed-width divisions, leading-zero counts and float conversions agree with Python, wazero and both AOTs")
 
 
 if __name__ == "__main__":

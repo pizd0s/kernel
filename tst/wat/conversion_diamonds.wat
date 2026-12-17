@@ -1,4 +1,19 @@
 (module
+  ;; Inlining both calls introduces a shared float constant and two
+  ;; saturating conversions into a caller with neither in its Wasm body.
+  (func $rounded (param $v f64) (result i32)
+    (i32.trunc_sat_f64_u (f64.add (local.get $v) (f64.const 0.75))))
+  (func $pair (param $x f64) (param $y f64) (param $use i32) (result i32)
+    (local $a i32)
+    (if (local.get $use)
+      (then (local.set $a (call $rounded (local.get $x))))
+      (else (local.set $a (i32.const 5))))
+    (i32.xor (local.get $a) (i32.rotl (call $rounded (local.get $y)) (i32.const 7))))
+
+  ;; A trapping conversion has no saturation analysis of its own.
+  (func $trapping (param $v f64) (result i32)
+    (i32.trunc_f64_s (local.get $v)))
+
   ;; Retain unsigned i32 values across branches with a wide quotient and
   ;; an exact f64 sum that may saturate back to i32.
   (func $conversions (param $seed i32) (param $selector i32) (param $rounds i32) (result i32)
