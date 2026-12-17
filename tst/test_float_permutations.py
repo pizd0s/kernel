@@ -51,6 +51,11 @@ def program(bits, count, kind):
         left, right = [(i + 1) % count for i in range(count)], [(i - 1) % count for i in range(count)]
     elif kind == "reverse":
         left, right = list(reversed(range(count))), [(i + 3) % count for i in range(count)]
+    elif kind == "partial":
+        # Keep the number of moves at the merge asymmetric across
+        # the boundary between short and long operand lists.
+        left = [1, 0, *range(2, count)]
+        right = [(i + 1) % count for i in range(count)]
     else:
         step = 3
         while math.gcd(step, count) != 1:
@@ -94,6 +99,7 @@ def main():
     vm, native, wazero, rootfs = sys.argv[1:]
     cases = [(bits, count, kind) for bits in (32, 64) for count in (2, 7, 15, 16, 17, 31, 32, 33, 64)
              for kind in ("rotate", "reverse", "affine")]
+    cases += [(bits, count, "partial") for bits in (32, 64) for count in (3, 4, 5, 15, 16, 17, 33, 64)]
     with tempfile.TemporaryDirectory(prefix="pizdos-float-permutations-") as directory:
         work = Path(directory)
         source, compiled, embedded = [work / name for name in ("input.wasm", "native.o", "embedded.o")]
@@ -117,7 +123,7 @@ def main():
             results = system.run(vm, rootfs, [("input", data, [], b"") for _, data in runs], env=env)
             for (case, _), result in zip(runs, results):
                 assert result == (0, b"", b""), (case, strict, result)
-    print(f"float permutations: {len(cases)} rotation, reversal and affine permutations preserve all bits across repeated branches with both AOTs and wazero")
+    print(f"float permutations: {len(cases)} parallel permutations preserve all bits across repeated branches with both AOTs and wazero")
 
 
 if __name__ == "__main__":

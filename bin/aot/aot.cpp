@@ -1526,12 +1526,12 @@ static Int length(const Vec<T>& values) {
 namespace {
     // Short compiler work lists keep their first elements in the owner.
     // Contiguous buffers are released on growth/destruction. Page containers
-    // belong to the current ObjPool, as does the surrounding interval.
+    // belong to the current ObjPool, as does the enclosing object.
     template <typename T, usize inlineCount>
     struct InlineVec {
         static_assert(__is_trivially_copyable(T));
         static_assert(__is_trivially_destructible(T));
-        static_assert(inlineCount > 0 && inlineCount * sizeof(T) <= sizeof(u64));
+        static_assert(inlineCount > 0 && inlineCount * sizeof(T) <= 4 * sizeof(u64));
 
         union Storage {
             T values[inlineCount]{};
@@ -4474,12 +4474,14 @@ namespace {
         Limits limits{};
     };
 
+    // Short operand lists fit in the instruction's extra record.
+    // The record stays in its pool as instructions move between blocks.
     struct MInstExtra {
-        Vec<VReg> uses;
-        Vec<VReg> defs;
-        Vec<VReg> temps;
-        Vec<Move> moves;
-        Vec<i32> table;
+        InlineVec<VReg, 2> uses;
+        InlineVec<VReg, 2> defs;
+        InlineVec<VReg, 2> temps;
+        InlineVec<Move, 4> moves;
+        InlineVec<i32, 2> table;
     };
 
     struct MInst {
