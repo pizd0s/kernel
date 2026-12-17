@@ -2919,15 +2919,15 @@ static BitChunk** bitNodeChunks(BitNode* node) {
 }
 
 namespace {
-    struct BitsetData {
-        ObjPool* pool = nullptr;
-        void* storage = nullptr;
+    // A dense set keeps its words immediately after the header.
+    // The common one-word set then fits in one aligned pool object.
+    struct alignas(u64) BitsetData {
         u32 bits = 0;
         u32 occupied = 0;
     };
 
-    struct SparseBitsetStorage {
-        BitsetData data;
+    struct SparseBitsetStorage: public BitsetData {
+        ObjPool* pool = nullptr;
         SmallVec<BitNode*> nodes;
     };
 
@@ -2936,8 +2936,12 @@ namespace {
     };
 }
 
+static u64* bitsetDenseWords(BitsetData* data) {
+    return reinterpret_cast<u64*>(data + 1);
+}
+
 static u64 bitsetSparseWord(BitsetData* data, usize index) {
-    BitNode* node = static_cast<BitNode**>(data->storage)[index / 256];
+    BitNode* node = static_cast<SparseBitsetStorage*>(data)->nodes[index / 256];
     if (!node) {
         return 0;
     }
@@ -2947,36 +2951,28 @@ static u64 bitsetSparseWord(BitsetData* data, usize index) {
 
 static u64 bitsetWord(Bitset set, usize index) {
     if (set.data->bits <= denseBitsetLimit) {
-        return set.data->storage ? static_cast<u64*>(set.data->storage)[index] : 0;
+        return bitsetDenseWords(set.data)[index];
     }
     return bitsetSparseWord(set.data, index);
-}
-
-static u64* bitsetDenseWords(BitsetData* data) {
-    if (!data->storage) {
-        const usize bytes = ((usize(data->bits) + 63) / 64) * sizeof(u64);
-        data->storage = data->pool->allocate(bytes, alignof(u64));
-        memset(data->storage, 0, bytes);
-    }
-    return static_cast<u64*>(data->storage);
 }
 
 static bool bitsetAddSparseWord(BitsetData* data, usize index, u64 bits) {
     if (bits == 0) {
         return false;
     }
-    BitNode*& node = static_cast<BitNode**>(data->storage)[index / 256];
+    auto* sparse = static_cast<SparseBitsetStorage*>(data);
+    BitNode*& node = sparse->nodes[index / 256];
     if (!node) {
         const usize available = (usize(data->bits) + 255) / 256 - (index / 256) * 64;
         const usize count = available < 64 ? available : 64;
         const usize bytes = sizeof(BitNode) + count * sizeof(BitChunk*);
-        void* storage = data->pool->allocate(bytes, alignof(BitNode));
+        void* storage = sparse->pool->allocate(bytes, alignof(BitNode));
         memset(storage, 0, bytes);
         node = new (storage) BitNode;
     }
     BitChunk*& chunk = bitNodeChunks(node)[index / 4 % 64];
     if (!chunk) {
-        chunk = data->pool->make<BitChunk>();
+        chunk = sparse->pool->make<BitChunk>();
         node->occupied |= u64(1) << (index / 4 % 64);
     }
     u64& word = chunk->words[index % 4];
@@ -3001,14 +2997,14 @@ static bool bitsetAddWord(Bitset set, usize index, u64 bits) {
 template <typename F>
 static void visitBitsetWords(Bitset set, F visitor) {
     if (set.data->bits <= denseBitsetLimit) {
-        auto* words = static_cast<u64*>(set.data->storage);
+        auto* words = bitsetDenseWords(set.data);
         for (u32 occupied = set.data->occupied; occupied; occupied &= occupied - 1) {
             const usize index = usize(bitsTrailingZeros64(occupied));
             visitor(index, words[index]);
         }
         return;
     }
-    auto** nodes = static_cast<BitNode**>(set.data->storage);
+    auto** nodes = static_cast<SparseBitsetStorage*>(set.data)->nodes.data();
     const usize count = (usize(set.data->bits) + 16383) / 16384;
     for (usize n = 0; n < count; ++n) {
         BitNode* node = nodes[n];
@@ -3030,19 +3026,23 @@ static void visitBitsetWords(Bitset set, F visitor) {
 // allocatorLiveness creates all three sets with the same nv. The local
 // uses are already in in; add out & ~kill without a dense temporary.
 static bool bitsetPropagate(Bitset in, Bitset out, Bitset kill) {
+    if (in.data->bits <= 64) {
+        u64& word = *bitsetDenseWords(in.data);
+        const u64 before = word;
+        word |= *bitsetDenseWords(out.data) & ~*bitsetDenseWords(kill.data);
+        in.data->occupied = word != 0;
+        return before != word;
+    }
     if (in.data->bits <= denseBitsetLimit) {
-        auto* words = static_cast<u64*>(in.data->storage);
-        const auto* source = static_cast<const u64*>(out.data->storage);
-        const auto* mask = static_cast<const u64*>(kill.data->storage);
+        auto* words = bitsetDenseWords(in.data);
+        const auto* source = bitsetDenseWords(out.data);
+        const auto* mask = bitsetDenseWords(kill.data);
         bool changed = false;
         for (u32 occupied = out.data->occupied; occupied; occupied &= occupied - 1) {
             const usize index = usize(bitsTrailingZeros64(occupied));
-            const u64 bits = source[index] & ~(mask ? mask[index] : u64(0));
+            const u64 bits = source[index] & ~mask[index];
             if (!bits) {
                 continue;
-            }
-            if (!words) {
-                words = bitsetDenseWords(in.data);
             }
             const u64 before = words[index];
             words[index] |= bits;
@@ -26166,18 +26166,25 @@ static void bitsetSet(Bitset s, Int i) {
 
 // allocatorLiveness unions initialized sets of its one fixed nv.
 static bool bitsetUnion(Bitset s, Bitset o) {
+    if (s.data->bits <= 64) {
+        u64& word = *bitsetDenseWords(s.data);
+        const u64 before = word;
+        word |= *bitsetDenseWords(o.data);
+        s.data->occupied |= o.data->occupied;
+        return before != word;
+    }
     if (s.data->bits <= denseBitsetLimit) {
         if (!o.data->occupied) {
             return false;
         }
         if (!s.data->occupied) {
             auto* words = bitsetDenseWords(s.data);
-            memcpy(words, o.data->storage, ((usize(s.data->bits) + 63) / 64) * sizeof(u64));
+            memcpy(words, bitsetDenseWords(o.data), ((usize(s.data->bits) + 63) / 64) * sizeof(u64));
             s.data->occupied = o.data->occupied;
             return true;
         }
-        auto* words = static_cast<u64*>(s.data->storage);
-        const auto* source = static_cast<const u64*>(o.data->storage);
+        auto* words = bitsetDenseWords(s.data);
+        const auto* source = bitsetDenseWords(o.data);
         bool changed = false;
         for (u32 occupied = o.data->occupied; occupied; occupied &= occupied - 1) {
             const usize index = usize(bitsTrailingZeros64(occupied));
@@ -29004,21 +29011,25 @@ static void mergeRanges(InlineVec<Lrange, 1>& x, InlineVec<Lrange, 1>& y, Inline
 
 static Bitset newBitset(Int n) {
     require(n >= 0, "bitset size");
-    if (u32(n) <= denseBitsetLimit) {
-        auto* data = activePool->make<BitsetData>();
-        data->pool = activePool;
-        data->bits = u32(n);
+    if (n <= denseBitsetLimit) {
+        const usize words = n <= 64 ? 1 : (usize(n) + 63) / 64;
+        void* storage = activePool->allocate(sizeof(BitsetData) + words * sizeof(u64), alignof(BitsetData));
+        auto* data = new (storage) BitsetData{u32(n), 0};
+        if (words == 1) {
+            new (data + 1) u64(0);
+        } else {
+            new (data + 1) u64[words]{};
+        }
         return {data};
     }
     auto* backing = activePool->make<SparseBitsetStorage>();
-    backing->data.pool = activePool;
-    backing->data.bits = u32(n);
+    backing->pool = activePool;
+    backing->bits = u32(n);
     backing->nodes.resize((usize(n) + 16383) / 16384);
     backing->nodes.visit([](BitNode*& node) {
         node = nullptr;
     });
-    backing->data.storage = backing->nodes.data();
-    return {&backing->data};
+    return {backing};
 }
 
 static Layout* newLayout(Module* m) {

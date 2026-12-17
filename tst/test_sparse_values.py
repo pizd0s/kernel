@@ -76,7 +76,9 @@ def main():
     with tempfile.TemporaryDirectory(prefix="pizdos-sparse-values-") as directory:
         work = Path(directory)
         source, compiled, embedded = [work / name for name in ("input.wasm", "native.o", "embedded.o")]
-        for steps in (8193, 16385):
+        # Small and large calculations keep the same early arguments
+        # live through both dense and sparse register sets.
+        for steps in (0, 7, 127, 256, 511, 8193, 16385):
             data = program(steps)
             source.write_bytes(data)
             result = subprocess.run([wazero, "-interpreter", str(source)], capture_output=True, timeout=60)
