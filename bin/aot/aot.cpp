@@ -217,7 +217,9 @@ namespace {
     };
 }
 
-alignas(objectAlignment) static const Buffer::Header emptyBuffer{};
+// Include the header itself in the empty allocation, as grow does.
+// The same subtraction then gives every buffer its usable capacity.
+alignas(objectAlignment) static const Buffer::Header emptyBuffer{0, sizeof(Buffer::Header)};
 
 Buffer::Buffer()
     : storage(const_cast<Header*>(&emptyBuffer) + 1)
@@ -259,7 +261,7 @@ usize Buffer::size() const {
 }
 
 usize Buffer::capacity() const {
-    return header()->allocation == 0 ? 0 : header()->allocation - sizeof(Header);
+    return header()->allocation - sizeof(Header);
 }
 
 // The capacity test stays small enough to be inlined where buffers grow
@@ -1328,6 +1330,7 @@ namespace {
     // promote once to pages. Growth releases the previous small buffer.
     template <typename T>
     struct Vec {
+        static constexpr usize smallLimit = (pageBytes - sizeof(Buffer::Header)) / sizeof(T);
         SmallVec<T> small;
         // The page count also holds the size while storage is still small.
         PageVec<T> pages;
@@ -1379,7 +1382,7 @@ inline usize Vec<T>::size() const {
 
 template <typename T>
 inline void Vec<T>::reserve(usize count) {
-    if (!paged && count <= (pageBytes - sizeof(Buffer::Header)) / sizeof(T)) {
+    if (!paged && count <= smallLimit) {
         small.reserve(count);
         return;
     }
@@ -1395,13 +1398,12 @@ inline void Vec<T>::reserve(usize count) {
 
 template <typename T>
 inline void Vec<T>::resize(usize count) {
-    reserve(count);
-    if (paged) {
-        pages.resize(count);
-    } else {
+    if (!paged && count <= smallLimit) {
         small.resize(count);
-        pages.count = count;
+    } else {
+        reserve(count);
     }
+    pages.count = count;
 }
 
 template <typename T>
@@ -1441,15 +1443,17 @@ inline Vec<T>::operator Span<T>() {
 
 template <typename T>
 inline void Vec<T>::pushBack(T value) {
-    if (paged) {
-        pages.pushBack(value);
-    } else if (pages.count < (pageBytes - sizeof(Buffer::Header)) / sizeof(T)) {
-        small.pushBack(value);
-        ++pages.count;
-    } else {
-        reserve(pages.count + 1);
-        pages.pushBack(value);
+    if (!paged) {
+        const usize at = pages.count;
+        if (at < smallLimit) {
+            small.resize(at + 1);
+            small.data()[at] = value;
+            pages.count = at + 1;
+            return;
+        }
+        reserve(at + 1);
     }
+    pages.pushBack(value);
 }
 
 template <typename T>
@@ -1464,7 +1468,6 @@ inline T Vec<T>::popBack() {
 
 template <typename T>
 inline void Vec<T>::assign(Span<const T> source) {
-    reserve(source.count);
     resize(source.count);
     for (usize i = 0; i < source.count; ++i) {
         (*this)[i] = source[Int(i)];
@@ -1494,7 +1497,7 @@ template <typename T>
 inline void Vec<T>::append(Span<const T> source) {
     const usize before = size();
     const bool internal = source.contiguous && !paged && source.contiguous == small.data();
-    reserve(before + source.count);
+    resize(before + source.count);
     if (internal) {
         const u32 begin = source.offset;
         const u32 count = source.count;
@@ -1502,7 +1505,6 @@ inline void Vec<T>::append(Span<const T> source) {
         source.offset = begin;
         source.count = count;
     }
-    resize(before + source.count);
     for (usize i = 0; i < source.count; ++i) {
         (*this)[before + i] = source[Int(i)];
     }
