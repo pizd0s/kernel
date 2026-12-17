@@ -4017,7 +4017,6 @@ namespace {
         Vec<i32> blockFrom{};
         Vec<i32> blockTo{};
         Vec<Bitset> liveIn{};
-        Vec<Bitset> liveOut{};
         Vec<i32> copyIndex{};
         Vec<VReg> copyRegs{};
         Vec<Interval*> intervals{};
@@ -4058,6 +4057,7 @@ namespace {
         Vec<u32> first{};
         Vec<InstMask> masks{};
         bool hasSetcc{};
+        bool cyclic{};
         bool duplicatedDispatch{};
     };
 }
@@ -6554,8 +6554,6 @@ static void bitsetEachIntersection(Bitset s, Bitset filter, F cb);
 static bool bitsetHas(Bitset s, Int i);
 
 static void bitsetSet(Bitset s, Int i);
-
-static bool bitsetUnion(Bitset s, Bitset o);
 
 static bool memKindSigned(MemKind k);
 
@@ -9733,10 +9731,15 @@ static void allocatorBuildIntervals(Allocator* a) {
         const i32 from = a->blockFrom[b];
         const i32 to = a->blockTo[b];
         const i32 depth = i32(mf->blocks[b].depth);
-        bitsetEach(a->liveOut[b], [&](Int x) {
-            const VReg r = copiesOnly ? copyRegs[x] : firstVirtual + VReg(x);
-            intervalAddRange(interval(r), from, to);
-        });
+        // The live-out set is the union of the successors' live-in
+        // sets. A repeated range merges into the one just added.
+        const auto succs = mf->blocks[b].succs;
+        for (Int j = 0; j < length(succs); ++j) {
+            bitsetEach(a->liveIn[succs[j]], [&](Int x) {
+                const VReg r = copiesOnly ? copyRegs[x] : firstVirtual + VReg(x);
+                intervalAddRange(interval(r), from, to);
+            });
+        }
         auto instructions = mf->blocks[b].insts.view();
         for (Int j = length(instructions) - 1; j >= 0; --j) {
             MInst* in = &instructions[j];
@@ -10201,9 +10204,12 @@ static void allocatorLinearize(Allocator* a) {
             if (!visited[usize(successor)]) {
                 visited[usize(successor)] = 1;
                 stack.pushBack({successor, 0});
+            } else if (visited[usize(successor)] == 1) {
+                a->cyclic = true;
             }
             continue;
         }
+        visited[usize(top->b)] = 2;
         a->order.pushBack(top->b);
         stack.popBack();
     }
@@ -10234,7 +10240,7 @@ static void allocatorLinearize(Allocator* a) {
     }
 }
 
-// liveness finds the registers live into and out of each block, of the
+// liveness finds the registers live into each block, of the
 // copies' registers alone with copiesOnly. Both walks identify floating
 // constants. Only the final one needs their bits for spill slots and the
 // loop depth of a register's one definition for invariantDepth.
@@ -10246,13 +10252,10 @@ static void allocatorLiveness(Allocator* a, ObjPool* scratch, bool copiesOnly) {
     const bool depths = !copiesOnly;
     auto& defs = a->definitions;
     const bool trackConstants = mf->hasFloatConstants;
-    // A single terminal block needs only an empty live-out set
-    // when it has no floating constants to classify. No edge carries
-    // a register and no loop needs invariant depths.
+    // A single terminal block has no edges or loop invariants.
+    // Only floating constants might still need classification.
     if (!trackConstants && n == 1 && mf->blocks[0].depth == 0 && !length(mf->blocks[0].succs)) {
         scratch->reset();
-        a->liveOut.resize(1);
-        a->liveOut[0] = newBitset(nv);
         return;
     }
     if (trackConstants) {
@@ -10268,18 +10271,19 @@ static void allocatorLiveness(Allocator* a, ObjPool* scratch, bool copiesOnly) {
     }
     // Gen/kill sets and operand callbacks have no users after dataflow.
     scratch->reset();
+    const bool forward = !a->cyclic;
     Vec<Bitset> kill;
-    kill.resize(usize(n));
+    if (!forward) {
+        kill.resize(usize(n));
+    }
     a->liveIn.resize(usize(n));
-    a->liveOut.resize(usize(n));
-    // The walk below assigns all three sets of every reachable block.
+    // The walk below assigns both sets of every reachable block.
     if (a->order.size() != usize(n)) {
         kill.fill(Bitset{});
         a->liveIn.fill(Bitset{});
-        a->liveOut.fill(Bitset{});
     }
     for (Int index = 0; index < length(a->order); ++index) {
-        const i32 b = a->order[index];
+        const i32 b = a->order[length(a->order) - 1 - index];
         const i32 depth = i32(mf->blocks[b].depth);
         a->liveIn[b] = newBitset(nv);
         {
@@ -10332,9 +10336,22 @@ static void allocatorLiveness(Allocator* a, ObjPool* scratch, bool copiesOnly) {
                     }
                 });
             }
-            kill[b] = k;
+            if (forward) {
+                // In reverse topological order every successor's
+                // live-in set is final. Nothing needs this kill set
+                // after the current block.
+                const auto succs = mf->blocks[b].succs;
+                for (Int j = 0; j < length(succs); ++j) {
+                    bitsetPropagate(g, a->liveIn[succs[j]], k);
+                }
+                scratch->reset();
+            } else {
+                kill[b] = k;
+            }
         }
-        a->liveOut[b] = newBitset(nv);
+    }
+    if (forward) {
+        return;
     }
     // A block only needs another visit after a successor's live-in set
     // changes. States 0/1/2 mean unreachable / idle / queued.
@@ -10358,12 +10375,14 @@ static void allocatorLiveness(Allocator* a, ObjPool* scratch, bool copiesOnly) {
         }
         --pending;
         state[usize(b)] = 1;
-        Bitset out = a->liveOut[b];
+        // Subtracting local definitions distributes over union.
+        // Propagate each successor directly into the live-in set.
+        bool changed = false;
         const auto succs = mf->blocks[b].succs;
         for (Int j = 0; j < length(succs); ++j) {
-            bitsetUnion(out, a->liveIn[succs[j]]);
+            changed |= bitsetPropagate(a->liveIn[b], a->liveIn[succs[j]], kill[b]);
         }
-        if (bitsetPropagate(a->liveIn[b], out, kill[b])) {
+        if (changed) {
             auto preds = mf->blocks[b].preds;
             for (Int j = 0; j < length(preds); ++j) {
                 const i32 pred = preds[j];
@@ -10378,6 +10397,7 @@ static void allocatorLiveness(Allocator* a, ObjPool* scratch, bool copiesOnly) {
             }
         }
     }
+    scratch->reset();
 }
 
 static VReg allocatorLoc(Allocator* a, Interval* it) {
@@ -10983,14 +11003,12 @@ static bool allocatorDeadSpills(Allocator* a) {
     auto slot = [](VReg r) -> i32 {
         return isSlot(r) && slotOf(r) < constantSlot ? slotOf(r) : -1;
     };
-    // The sets are rows of words, one per block, the live-in ones, then
-    // the gen, then the kill, and last the live-out row of the block in
-    // hand: a Vec of many is paged, so a row is reached by index, never by
-    // a pointer into it.
+    // Live-in starts with the local uses. Each round can only add
+    // bits, so those rows also retain gen. Follow them with kill
+    // and a single temporary row for the current live-out set.
     const usize rows = n * words;
-    const usize gen = rows;
-    const usize kill = 2 * rows;
-    const usize out = 3 * rows;
+    const usize kill = rows;
+    const usize out = 2 * rows;
     Vec<u64> sets;
     sets.resize(out + words);
     sets.fill(0);
@@ -11028,20 +11046,17 @@ static bool allocatorDeadSpills(Allocator* a) {
             mInstForEachOperand(&instructions[i], [&](VReg* r, Int role) {
                 const i32 x = slot(*r);
                 if (x >= 0 && role == roleDef) {
-                    sets[gen + row + usize(x) / 64] &= ~bit(x);
+                    sets[row + usize(x) / 64] &= ~bit(x);
                     sets[kill + row + usize(x) / 64] |= bit(x);
                 }
             });
             mInstForEachOperand(&instructions[i], [&](VReg* r, Int role) {
                 const i32 x = slot(*r);
                 if (x >= 0 && role != roleDef) {
-                    sets[gen + row + usize(x) / 64] |= bit(x);
+                    sets[row + usize(x) / 64] |= bit(x);
                     sets[kill + row + usize(x) / 64] &= ~bit(x);
                 }
             });
-        }
-        for (usize w = 0; w < words; ++w) {
-            sets[row + w] = sets[gen + row + w];
         }
     }
     auto liveOut = [&](usize b) {
@@ -11063,7 +11078,7 @@ static bool allocatorDeadSpills(Allocator* a) {
             const usize row = b * words;
             liveOut(b);
             for (usize w = 0; w < words; ++w) {
-                const u64 x = sets[gen + row + w] | (sets[out + w] & ~sets[kill + row + w]);
+                const u64 x = sets[row + w] | (sets[out + w] & ~sets[kill + row + w]);
                 if (x != sets[row + w]) {
                     sets[row + w] = x;
                     changed = true;
@@ -26297,46 +26312,6 @@ static void bitsetSet(Bitset s, Int i) {
     bitsetAddWord(s, usize(i) / 64, u64(1) << (usize(i) % 64));
 }
 
-// allocatorLiveness unions initialized sets of its one fixed nv.
-static bool bitsetUnion(Bitset s, Bitset o) {
-    if (s.data->bits <= 64) {
-        u64& word = *bitsetDenseWords(s.data);
-        const u64 before = word;
-        word |= *bitsetDenseWords(o.data);
-        s.data->occupied |= o.data->occupied;
-        return before != word;
-    }
-    if (s.data->bits <= denseBitsetLimit) {
-        if (!o.data->occupied) {
-            return false;
-        }
-        if (!s.data->occupied) {
-            auto* words = bitsetDenseWords(s.data);
-            memcpy(words, bitsetDenseWords(o.data), ((usize(s.data->bits) + 63) / 64) * sizeof(u64));
-            s.data->occupied = o.data->occupied;
-            return true;
-        }
-        auto* words = bitsetDenseWords(s.data);
-        const auto* source = bitsetDenseWords(o.data);
-        bool changed = false;
-        for (u32 occupied = o.data->occupied; occupied; occupied &= occupied - 1) {
-            const usize index = usize(bitsTrailingZeros64(occupied));
-            const u64 before = words[index];
-            words[index] |= source[index];
-            changed |= before != words[index];
-        }
-        s.data->occupied |= o.data->occupied;
-        return changed;
-    }
-    bool changed = false;
-    visitBitsetWords(o, [&](usize index, u64 word) {
-        if (bitsetAddSparseWord(s.data, index, word)) {
-            changed = true;
-        }
-    });
-    return changed;
-}
-
 static bool memKindSigned(MemKind k) {
     return MemKind(k & memSigned) != MemKind(0LL);
 }
@@ -26477,6 +26452,7 @@ static Allocator* allocate(MFunc* mf, ObjPool* arena, ObjPool* scratch) {
         allocatorCoalesce(a);
         // Coalescing only rewrites operands and replaces copies with
         // no-ops; block order and instruction positions stay valid.
+        const bool cyclic = a->cyclic;
         Vec<i32> order(move(a->order));
         Vec<i32> blockFrom(move(a->blockFrom));
         Vec<i32> blockTo(move(a->blockTo));
@@ -26486,6 +26462,7 @@ static Allocator* allocate(MFunc* mf, ObjPool* arena, ObjPool* scratch) {
         arena->reset();
         a = arena->make<Allocator>();
         a->mf = mf;
+        a->cyclic = cyclic;
         a->order = move(order);
         a->blockFrom = move(blockFrom);
         a->blockTo = move(blockTo);
