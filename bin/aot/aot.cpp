@@ -3981,6 +3981,13 @@ namespace {
         Multiple
     };
 
+    // Register preference and the initial free positions for a
+    // register class. Only allocatable registers start at maxPos.
+    struct RegisterCandidates {
+        Slice<VReg> regs{};
+        Array<i32, 32> available{};
+    };
+
     struct Allocator {
         MFunc* mf{};
         Vec<i32> order{};
@@ -3996,6 +4003,9 @@ namespace {
         IntervalQueue unhandled{};
         Vec<Interval*> active{};
         Vec<Interval*> inactive{};
+        // Earliest possible start of an inactive range. Shortening
+        // or evicting an interval can only make this a lower bound.
+        i32 nextInactive = -1;
         Vec<i32> slots{};
         Vec<i32> slotVreg{};
         i32 nslots{};
@@ -5686,7 +5696,7 @@ static Slice<VReg> allocatorCalleeSavedUsed(Allocator* a);
 
 static bool allocatorCanEvict(Allocator* a, Interval* it, i32 pos);
 
-static Slice<VReg> allocatorCandidates(Allocator* a, u8 classValue);
+static const RegisterCandidates& allocatorCandidates(u8 classValue);
 
 static bool allocatorCoalesce(Allocator* a);
 
@@ -6855,9 +6865,17 @@ static void sortValuesStable(Slice<T> values, F less) {
     stable_func(data, length(values));
 }
 
-static Slice<VReg> allocGPRs{};
+static RegisterCandidates allocGPRs{};
 
-static Slice<VReg> allocXMMs{};
+static RegisterCandidates allocXMMs{};
+
+static RegisterCandidates registerCandidates(Slice<VReg> regs) {
+    RegisterCandidates set{regs};
+    for (Int i = 0; i < length(regs); ++i) {
+        set.available[regs[i]] = maxPos;
+    }
+    return set;
+}
 
 static AluOp aluOpcode(Op op) {
     switch (op) {
@@ -6979,9 +6997,9 @@ static void initializeCompilerTables() {
     // caller-saved registers, five callee-saved; R13 is the memory's
     // bound, R15 its base, with the instance instanceDistance below,
     // R14 g and RBP the frame pointer.
-    allocGPRs = sliceOf<VReg>({RAX, RCX, RDX, RSI, RDI, R8, RBX, R9, R10, R11, R12});
+    allocGPRs = registerCandidates(sliceOf<VReg>({RAX, RCX, RDX, RSI, RDI, R8, RBX, R9, R10, R11, R12}));
 
-    allocXMMs = xmmRange(15);
+    allocXMMs = registerCandidates(xmmRange(15));
 
     argGPRs = sliceOf<VReg>({RAX, RCX, RDX, RSI, RDI, R8});
 
@@ -9440,58 +9458,71 @@ static void allocatorAddUnhandled(Allocator* a, Interval* it) {
 }
 
 static i32 allocatorAdvance(Allocator* a, i32 pos) {
+    // A range leaving the active set may start again earlier than
+    // any of the old inactive ranges. Append those intervals after
+    // scanning the old set, which may not need visiting at all.
+    const bool scan = pos >= a->nextInactive;
+    i32 nextInactive = scan ? maxPos : a->nextInactive;
     i32 nextChange = maxPos;
-    Span<Interval*> active = subslice(a->active.view(), 0, 0);
     Interval* moved[32];
     usize movedCount = 0;
-    auto range374 = a->active.view();
-    for (Int index375 = 0, rangeEnd376 = length(range374); index375 < rangeEnd376; ++index375) {
-        Interval* it = range374[index375];
+    const auto active = a->active.view();
+    usize kept = 0;
+    for (Int i = 0; i < length(active); ++i) {
+        Interval* it = active[i];
         if (intervalEndsBefore(it, pos)) {
-        } else if (!intervalCoversAt(it, pos)) {
+            continue;
+        }
+        if (intervalCoversAt(it, pos)) {
+            active[kept++] = it;
+            nextChange = minimum(nextChange, it->ranges[it->cursor].to);
+        } else {
             require(movedCount < 32, "too many active register intervals");
             moved[movedCount++] = it;
-            nextChange = minimum(nextChange, it->ranges[it->cursor].from);
-        } else {
-            active[active.count++] = it;
-            nextChange = minimum(nextChange, it->ranges[it->cursor].to);
+            nextInactive = minimum(nextInactive, it->ranges[it->cursor].from);
         }
     }
-    a->active.resize(active.count);
-    Span<Interval*> inactive = subslice(a->inactive.view(), 0, 0);
-    auto range379 = a->inactive.view();
-    for (Int index380 = 0, rangeEnd381 = length(range379); index380 < rangeEnd381; ++index380) {
-        Interval* it = range379[index380];
-        if (intervalEndsBefore(it, pos)) {
-        } else if (intervalCoversAt(it, pos)) {
-            a->active.pushBack(it);
-            nextChange = minimum(nextChange, it->ranges[it->cursor].to);
-        } else {
-            inactive[inactive.count++] = it;
-            nextChange = minimum(nextChange, it->ranges[it->cursor].from);
+    a->active.resize(kept);
+    if (scan) {
+        const auto inactive = a->inactive.view();
+        kept = 0;
+        for (Int i = 0; i < length(inactive); ++i) {
+            Interval* it = inactive[i];
+            if (intervalEndsBefore(it, pos)) {
+                continue;
+            }
+            if (intervalCoversAt(it, pos)) {
+                a->active.pushBack(it);
+                nextChange = minimum(nextChange, it->ranges[it->cursor].to);
+            } else {
+                inactive[kept++] = it;
+                nextInactive = minimum(nextInactive, it->ranges[it->cursor].from);
+            }
         }
+        a->inactive.resize(kept);
     }
-    a->inactive.resize(inactive.count);
     a->inactive.append(Span<Interval* const>(moved, movedCount));
-    return nextChange;
+    a->nextInactive = nextInactive;
+    return minimum(nextChange, nextInactive);
+}
+
+// Ranges are half-open. An interval ending at or before the next
+// inactive start cannot overlap any of the inactive intervals.
+static Span<Interval*> allocatorInactive(Allocator* a, Interval* cur) {
+    return intervalEnd(cur) > a->nextInactive ? a->inactive.view() : Span<Interval*>{};
 }
 
 static void allocatorAllocateBlocked(Allocator* a, Interval* cur) {
     // Ordinary MIR's operands/temps fit within 11 GPRs and 15 XMMs.
     // ABI-wide fixed sets occur in moves/calls/returns: moves allow
     // slots, and scalar results release their physical source first.
-    Array<i32, 32> nextUse = {};
-    Array<i32, 32> blockPos = {};
+    const auto& candidates = allocatorCandidates(cur->classValue);
+    auto nextUse = candidates.available;
+    auto blockPos = candidates.available;
     // defined marks a register a value takes again at start + 1 with a
     // use there, as the instruction at start defines it: that value can
     // be neither evicted nor split around, nor cur split before it.
     Array<bool, 32> defined = {};
-    auto candidates = allocatorCandidates(a, cur->classValue);
-    for (Int i = 0; i < length(candidates); ++i) {
-        VReg r = candidates[i];
-        nextUse[r] = maxPos;
-        blockPos[r] = maxPos;
-    }
     i32 start = intervalStart(cur);
     auto range387 = a->active.view();
     for (Int index388 = 0, rangeEnd389 = length(range387); index388 < rangeEnd389; ++index388) {
@@ -9509,9 +9540,9 @@ static void allocatorAllocateBlocked(Allocator* a, Interval* cur) {
             nextUse[it->reg] = u;
         }
     }
-    auto range390 = a->inactive.view();
-    for (Int index391 = 0, rangeEnd392 = length(range390); index391 < rangeEnd392; ++index391) {
-        Interval* it = range390[index391];
+    const auto pending = allocatorInactive(a, cur);
+    for (Int i = 0; i < length(pending); ++i) {
+        Interval* it = pending[i];
         i32 x = intervalIntersection(it, cur);
         if (x == maxPos) {
             continue;
@@ -9534,9 +9565,8 @@ static void allocatorAllocateBlocked(Allocator* a, Interval* cur) {
         }
     }
     VReg reg = noReg;
-    auto range393 = allocatorCandidates(a, cur->classValue);
-    for (Int index394 = 0, rangeEnd395 = length(range393); index394 < rangeEnd395; ++index394) {
-        VReg r = range393[index394];
+    for (Int i = 0; i < length(candidates.regs); ++i) {
+        const VReg r = candidates.regs[i];
         if (reg == noReg || nextUse[r] > nextUse[reg]) {
             reg = r;
         }
@@ -9580,17 +9610,19 @@ static void allocatorAllocateBlocked(Allocator* a, Interval* cur) {
         allocatorEvict(a, it, start);
     }
     a->active.resize(active.count);
-    Span<Interval*> inactive = subslice(a->inactive.view(), 0, 0);
-    auto range399 = a->inactive.view();
-    for (Int index400 = 0, rangeEnd401 = length(range399); index400 < rangeEnd401; ++index400) {
-        Interval* it = range399[index400];
+    if (!length(pending)) {
+        return;
+    }
+    usize kept = 0;
+    for (Int i = 0; i < length(pending); ++i) {
+        Interval* it = pending[i];
         if (it->reg != reg || vRegIsPhys(it->vreg)) {
-            inactive[inactive.count++] = it;
+            pending[kept++] = it;
             continue;
         }
         i32 x = intervalIntersection(it, cur);
         if (x == maxPos) {
-            inactive[inactive.count++] = it;
+            pending[kept++] = it;
             continue;
         }
         i32 lo = intervalPrevUse(it, x) + 1;
@@ -9607,16 +9639,16 @@ static void allocatorAllocateBlocked(Allocator* a, Interval* cur) {
                 allocatorEvict(a, it, start);
                 continue;
             }
-            inactive[inactive.count++] = it;
+            pending[kept++] = it;
             continue;
         }
         // An unsplittable odd def at start+1 would have lost the
         // max-next-use choice to a candidate unneeded in either half.
         i32 cut = allocatorSplitPos(a, start + 1, x);
         allocatorAddUnhandled(a, intervalSplit(cur, cut));
-        inactive[inactive.count++] = it;
+        pending[kept++] = it;
     }
-    a->inactive.resize(inactive.count);
+    a->inactive.resize(kept);
 }
 
 // The coalescing pass only needs ranges of virtual copy operands. Liveness
@@ -9795,11 +9827,8 @@ static bool allocatorCanEvict(Allocator* a, Interval* it, i32 pos) {
     return at >= 0 && at > start;
 }
 
-static Slice<VReg> allocatorCandidates(Allocator* a, u8 classValue) {
-    if (classValue == classXMM) {
-        return allocXMMs;
-    }
-    return allocGPRs;
+static const RegisterCandidates& allocatorCandidates(u8 classValue) {
+    return classValue == classXMM ? allocXMMs : allocGPRs;
 }
 
 static bool allocatorSelectCopies(Allocator* a) {
@@ -11646,38 +11675,30 @@ static i32 allocatorSplitPos(Allocator* a, i32 min, i32 max) {
 }
 
 static bool allocatorTryFree(Allocator* a, Interval* cur) {
-    Array<i32, 32> freeUntil = {};
-    auto candidates = allocatorCandidates(a, cur->classValue);
-    for (Int i = 0; i < length(candidates); ++i) {
-        VReg r = candidates[i];
-        freeUntil[r] = maxPos;
+    const i32 start = intervalStart(cur);
+    const i32 end = intervalEnd(cur);
+    if (start >= maxPos) {
+        return false;
     }
+    const auto& candidates = allocatorCandidates(cur->classValue);
+    auto freeUntil = candidates.available;
     auto active = a->active.view();
     for (Int i = 0; i < length(active); ++i) {
         Interval* it = active[i];
         freeUntil[it->reg] = 0;
     }
-    auto inactive = a->inactive.view();
+    const auto inactive = allocatorInactive(a, cur);
     for (Int i = 0; i < length(inactive); ++i) {
         Interval* it = inactive[i];
         if (freeUntil[it->reg] == 0) {
             continue;
         }
-        i32 x = intervalIntersection(it, cur);
-        if (x < freeUntil[it->reg]) {
-            freeUntil[it->reg] = x;
-        }
-    }
-    i32 start = intervalStart(cur);
-    i32 end = intervalEnd(cur);
-    auto range567 = allocatorCandidates(a, cur->classValue);
-    for (Int index568 = 0, rangeEnd569 = length(range567); index568 < rangeEnd569; ++index568) {
-        VReg r = range567[index568];
-        if (freeUntil[r] < end) {
-            freeUntil[r] &= ~1;
-            if (freeUntil[r] <= start) {
-                freeUntil[r] = 0;
-            }
+        const i32 x = intervalIntersection(it, cur);
+        if (x < freeUntil[it->reg] && x < end) {
+            // A split must be at an instruction boundary after start.
+            // Rounding down preserves the minimum across intersections.
+            const i32 at = x & ~1;
+            freeUntil[it->reg] = at > start ? at : 0;
         }
     }
     VReg reg = noReg;
@@ -11699,9 +11720,8 @@ static bool allocatorTryFree(Allocator* a, Interval* cur) {
     }
     if (reg == noReg) {
         VReg best = noReg;
-        auto candidates = allocatorCandidates(a, cur->classValue);
-        for (Int i = 0; i < length(candidates); ++i) {
-            VReg r = candidates[i];
+        for (Int i = 0; i < length(candidates.regs); ++i) {
+            const VReg r = candidates.regs[i];
             if (freeUntil[r] >= end) {
                 reg = r;
                 break;
