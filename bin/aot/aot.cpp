@@ -1960,6 +1960,45 @@ static Slice<T> appendValues(Slice<T> s, A... values) {
     return s;
 }
 
+namespace {
+    // The short predecessor and successor lists in a function share
+    // storage. Each list has a disjoint capacity, so normal slice
+    // growth moves just that list and keeps its original pool.
+    template <typename T>
+    struct EdgeLists {
+        Slice<T> remaining{};
+        Int next = 8;
+
+        Slice<T> take(Int n);
+        void append(Slice<T>& row, T value);
+    };
+}
+
+template <typename T>
+inline Slice<T> EdgeLists<T>::take(Int n) {
+    if (remaining.space < u32(n)) {
+        remaining = makeSlice<T>(0, next);
+        if (next < 512) {
+            next *= 2;
+        }
+    }
+    const auto row = subslice(remaining, 0, 0, n);
+    remaining = subslice(remaining, n, n);
+    return row;
+}
+
+template <typename T>
+inline void EdgeLists<T>::append(Slice<T>& row, T value) {
+    if (row.count == row.space) {
+        if (row.space) {
+            growSlice(row, 1);
+        } else {
+            row = take(2);
+        }
+    }
+    row.unchecked(row.count++) = value;
+}
+
 template <typename T>
 static Slice<T> appendSlice(Slice<T> destination, Slice<T> source) {
     growSlice(destination, source.count);
@@ -3827,6 +3866,8 @@ namespace {
         Vec<Control> ctrls{};
         i32 cur{};
         Vec<FrontendBlock> states{};
+        EdgeLists<Edge> edges;
+        EdgeLists<PredRef> preds;
         Int denseBlocks = 0x7fffffff;
         Map<u64, LocalGroup*> groups{};
         ObjPool work;
@@ -7490,6 +7531,7 @@ static Span<i32> functionArgs(Function* f, i32 v) {
 // computePreds fills each block's predecessor list from the terminators, one
 // entry per edge.
 static void functionComputePreds(Function* f) {
+    EdgeLists<i32> lists;
     // Predecessors belong to the graph even when the caller is building
     // a short-lived analysis in another pool.
     PoolScope graphScope(*f->blocks.owner);
@@ -7503,7 +7545,7 @@ static void functionComputePreds(Function* f) {
         auto edges = f->blocks[i].term.edges;
         for (Int j = 0; j < length(edges); ++j) {
             Edge e = edges[j];
-            f->blocks[e.block].preds = appendValues(f->blocks[e.block].preds, convert<i32>(i));
+            lists.append(f->blocks[e.block].preds, convert<i32>(i));
         }
     }
 }
@@ -12887,12 +12929,11 @@ static void cfgInfoLoops(CfgInfo* ci, Function* f) {
 static void frontendAddEdge(Frontend* fe, i32 from, i32 to, Slice<i32> args) {
     Term* t = &fe->f->blocks[from].term;
     if (!t->edges.space) {
-        t->edges = makeSlice<Edge>(0, t->kind == TermJump ? 1 : 2);
+        t->edges = fe->edges.take(t->kind == TermJump ? 1 : 2);
     }
     t->edges = appendValues(t->edges, Edge{to, args});
     PoolScope scope(fe->work);
-    auto& preds = fe->states[to].preds;
-    preds = appendValues(preds, PredRef{from, convert<i32>(length(t->edges) - 1)});
+    fe->preds.append(fe->states[to].preds, PredRef{from, convert<i32>(length(t->edges) - 1)});
     // Control targets are sealed only after their final structured edge.
 }
 
@@ -17828,6 +17869,7 @@ static bool lowererLeaAdd(Lowerer* l, i32 v, i32 a, i32 b, u8 size) {
 // keeps linking a large branch table linear in its number of cases.
 static void lowererLinkBlocks(Lowerer* l) {
     MFunc* mf = l->mf;
+    EdgeLists<i32> lists;
     for (Int b = 0, end = length(mf->blocks); b < end; ++b) {
         MBlock& block = mf->blocks[b];
         auto link = [&](i32 target) {
@@ -17835,8 +17877,8 @@ static void lowererLinkBlocks(Lowerer* l) {
             if (length(preds) && preds[length(preds) - 1] == b) {
                 return;
             }
-            preds = appendValues(preds, convert<i32>(b));
-            block.succs = appendValues(block.succs, target);
+            lists.append(preds, convert<i32>(b));
+            lists.append(block.succs, target);
         };
         // A pair of comparisons can specify its successor order
         // independently of the order of its jumps.
