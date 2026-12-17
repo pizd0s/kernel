@@ -68,16 +68,20 @@ def program():
     count = 4097
     targets = bytes(0 if i % 7 == 2 else 1 for i in range(count)) + b"\0"
     code = b"\0\x02\x7f\x02\x7f\x20\1\x20\0\x0e" + leb(count) + targets
-    code += b"\x0b" + integer(1) + b"\x73\x0b\x2d\0\0\x0b"
+    code += b"\x0b" + integer(1) + b"\x73\x0b"
     index = len(functions)
-    functions.append(code)
+    functions.append(code + b"\x2d\0\0\x0b")
+    # Use the same join for a condition. The selector can reach
+    # either arm even though most table entries have the same target.
+    functions.append(code + b"\x04\x7f" + integer(37) + b"\x05" + integer(53) + b"\x0b\x0b")
     entry += integer(4096) + integer(0xd325) + b"\x36\2\0"
     for selector in (0, 1, 2, 9, count - 1, count, 0xffffffff):
         for byte in (0, 1):
             flip = selector >= count or selector % 7 == 2
             expected = (0x25, 0xd3)[byte ^ flip]
             entry += check(integer(selector) + integer(4096 + byte) + b"\x10" + leb(index), expected)
-            checks += 1
+            entry += check(integer(selector) + integer(byte) + b"\x10" + leb(index + 1), 37 if byte ^ flip else 53)
+            checks += 2
     # Two tables enter overlapping sets of result blocks. The first
     # two labels only forward their arguments. Different paths can
     # reach the same result block with different values.

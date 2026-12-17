@@ -25507,8 +25507,15 @@ static bool optimizerThread(Optimizer* o) {
         TermKind kind = f->blocks[h].term.kind;
         Slice<Edge> targets = slicesClone(f->blocks[h].term.edges);
         auto preds = f->blocks[h].preds;
+        i32 scanned = -1;
         for (Int j = 0; j < length(preds); ++j) {
-            i32 p = preds[j];
+            const i32 p = preds[j];
+            // A switch can have many edges to h. One scan examines
+            // all of their arguments, even if none is constant.
+            if (p == scanned) {
+                continue;
+            }
+            scanned = p;
             for (Int i = 0, end = length(f->blocks[p].term.edges); i < end; ++i) {
                 Edge e = f->blocks[p].term.edges[i];
                 if (e.block != h || length(e.args) <= k) {
@@ -25535,6 +25542,11 @@ static bool optimizerThread(Optimizer* o) {
                 changed = true;
                 if (local) {
                     f->blocks[p].term.edges[i] = Edge{target.block, args};
+                    // A self-edge can give this source new arguments
+                    // for h. Revisit it in the original order.
+                    if (target.block == h) {
+                        scanned = -1;
+                    }
                     continue;
                 }
                 i32 b = functionNewBlock(f);
