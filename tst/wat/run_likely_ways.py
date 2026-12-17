@@ -10,9 +10,10 @@ signed number is not negative, whatever tests for zero the condition is
 made of and whichever side the constant is on, of 32 bits and of 64, alone
 and as one of the two comparisons of a branch; where the shape says
 nothing, the lowest bit, several bits, two values compared, an unsigned
-comparison, the way whose code is first in the module. The fixture's
-functions branch on each such condition, their ways the two of an if, one
-that leaves the function, and two in a loop, among up to 24 live values
+comparison, the way whose code is first in the module. When a second
+test can leave a loop or reach the same body, the direct continuation
+takes precedence over module order. The fixture exercises an if, a
+return, a loop and a loop with two tests, among up to 24 live values
 that a call leaves in the function. Every one gives what a model of it
 gives and what wazero gives, the log's changes in their order, in the
 native and the kernel's compiler, optimized, plain and strict, and the
@@ -154,7 +155,21 @@ def loops(s, holds, x, y, w):
     return a
 
 
-SHAPES = {"ways": ways, "leaves": leaves, "loops": loops}
+def guard(s, holds, x, y, w):
+    s.note(y)
+    a = y
+    for i in range(4):
+        if not holds(x, y, w) and (x & 3) == i:
+            a ^= ELSE
+            s.other(a)
+            break
+        a = (rotl(a, 5) + THEN) & MASK
+        s.then(a)
+        x, y, w = (x + 38) & MASK, (y + 1) & MASK, (w + STEP) & WIDE
+    return a
+
+
+SHAPES = {"ways": ways, "leaves": leaves, "loops": loops, "guard": guard}
 
 
 def program(template):
@@ -175,8 +190,8 @@ def program(template):
         for shape, model in SHAPES.items():
             for condition, (text, holds, says) in CONDITIONS.items():
                 name = f"{shape}_{condition}_{width}"
-                # The functions follow the one they call; the then's code is
-                # the first unless the shape says the condition fails.
+                # In guard, THEN marks the loop body reached directly
+                # by the first test. ELSE marks the exit after both tests.
                 placed[f"f{1 + len(functions)}"] = (name, says is not False)
                 functions.append(sources[shape].replace("$" + shape + " ", "$" + name + " ").replace(";; PARAMETERS", parameters)
                                  .replace(";; CONDITION", text).replace(";; RESULT", result))
@@ -237,7 +252,7 @@ def main():
             assert results == [(0, b"", b"")], (mode, results)
     print(f"WAT likely ways: {count} calls of functions that branch on {len(CONDITIONS)} conditions, among up to 24 live values, give what "
           f"their model gives, with wazero and both AOTs in optimized/plain/strict modes; in {seen} functions the way the condition's shape "
-          f"favours, or the first in the module, is the first in the code")
+          f"favours, the direct loop continuation or the first in the module appears first")
 
 
 if __name__ == "__main__":

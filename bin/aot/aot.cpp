@@ -7456,17 +7456,37 @@ static Slice<i32> functionRpo(Function* f) {
     return post;
 }
 
+// Two tests can reach the same loop body through separate edge
+// blocks, with the other outcome of the second test leaving the loop.
+// Source order puts the extra test first even when it seldom runs.
+// Visiting the direct edge last keeps the exit path from splitting
+// live ranges between the first test and the loop body.
+static bool mFuncLoopContinuation(MFunc* mf, const MBlock& edge, const MBlock& test) {
+    if (edge.id >= 0 || length(edge.succs) != 1 || length(test.succs) != 2) {
+        return false;
+    }
+    const i32 join = edge.succs[0];
+    if (mf->blocks[join].depth != test.depth) {
+        return false;
+    }
+    for (Int i = 0; i < 2; ++i) {
+        const MBlock& via = mf->blocks[test.succs[i]];
+        if (via.id < 0 && length(via.succs) == 1 && via.succs[0] == join && mf->blocks[test.succs[1 - i]].depth < test.depth) {
+            return true;
+        }
+    }
+    return false;
+}
+
 // succAt is the i-th successor of block b a depth-first walk takes.
 // Reverse postorder places the last one right after its block, so of two
 // successors the one in the deeper loop is taken last: a loop's body
 // follows its header, and exits leave the loop's code. Of two in the
 // same loop the one the shape of the block's condition favours is taken
 // last (MBlock's likely): where the shape speaks, it is right more often
-// than the order of the producer's code. Where it says nothing, the one
-// whose code comes first in the wasm function is taken last: the
-// producer's own layout, which puts the likelier way next and the code
-// it expects not to run at the function's end, is kept where a branch
-// leaves for a block the other way does not reach.
+// than the order of the producer's code. Otherwise prefer the direct
+// continuation of a loop over another test for exit. In all other
+// cases follow the producer's layout and take the earlier code last.
 static i32 mFuncSuccAt(MFunc* mf, i32 b, Int i) {
     const MBlock& blk = mf->blocks[b];
     const Slice<i32> succs = blk.succs;
@@ -7477,7 +7497,15 @@ static i32 mFuncSuccAt(MFunc* mf, i32 b, Int i) {
         bool secondLast = first.depth < second.depth;
         if (first.depth == second.depth) {
             const bool told = blk.likely == succs[0] || blk.likely == succs[1];
-            secondLast = told ? blk.likely == succs[1] : (second.pos != 0 && second.pos < first.pos);
+            if (told) {
+                secondLast = blk.likely == succs[1];
+            } else if (blk.depth > 0 && first.depth == blk.depth && mFuncLoopContinuation(mf, first, second)) {
+                secondLast = false;
+            } else if (blk.depth > 0 && first.depth == blk.depth && mFuncLoopContinuation(mf, second, first)) {
+                secondLast = true;
+            } else {
+                secondLast = second.pos != 0 && second.pos < first.pos;
+            }
         }
         if (secondLast) {
             return succs[i];
