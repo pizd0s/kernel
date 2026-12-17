@@ -6701,7 +6701,7 @@ static Amem memOf(Mem m);
 
 static Int memX(Amem m);
 
-static void mergeRanges(InlineVec<Lrange, 1>& x, InlineVec<Lrange, 1>& y, InlineVec<Lrange, 1>& scratch);
+static bool mergeRanges(InlineVec<Lrange, 1>& x, InlineVec<Lrange, 1>& y, InlineVec<Lrange, 1>& scratch);
 
 static Bitset newBitset(Int n);
 
@@ -9961,16 +9961,13 @@ static bool allocatorCoalesce(Allocator* a) {
         }
         CopyInterval* left = a->copyIntervals[usize(x)];
         CopyInterval* right = a->copyIntervals[usize(y)];
-        if (!left || !right || !left->ranges.size() || !right->ranges.size() || overlap(left->ranges.view(), right->ranges.view())) {
+        if (!left || !right || !left->ranges.size() || !right->ranges.size() || !mergeRanges(left->ranges, right->ranges, scratch)) {
             return;
         }
         parent[usize(y)] = x;
         if (defs.size()) {
             defs[usize(x)] = defs[usize(y)] == RegDefinition::FloatConstant ? RegDefinition::FloatConstant : RegDefinition::Multiple;
         }
-        // Only root ranges are read from here. The whole allocator is
-        // discarded after a join, so merged buffers can be reused now.
-        mergeRanges(left->ranges, right->ranges, scratch);
         joined = true;
     };
     // Copies were stably sorted by their block's loop depth. Bucketing
@@ -29103,7 +29100,7 @@ static Int memX(Amem m) {
 
 // Merge two disjoint normalized sets. Their buffers are temporary coalescing
 // state: y is consumed, while x keeps the same canonical register ID.
-static void mergeRanges(InlineVec<Lrange, 1>& x, InlineVec<Lrange, 1>& y, InlineVec<Lrange, 1>& scratch) {
+static bool mergeRanges(InlineVec<Lrange, 1>& x, InlineVec<Lrange, 1>& y, InlineVec<Lrange, 1>& scratch) {
     // allocatorCoalesce rejects empty ranges before calling. At its copy
     // position p, the source y is live through p and destination x from
     // p + 1. Unions preserve those ranges, so x cannot precede all of y.
@@ -29117,7 +29114,25 @@ static void mergeRanges(InlineVec<Lrange, 1>& x, InlineVec<Lrange, 1>& y, Inline
         }
         y.append(subslice(x.view(), Int(first), Int(nx)));
         x = move(y);
-        return;
+        return true;
+    }
+    if (ny == 1 && nx >= 8) {
+        // The moves into a join often extend one of the destination's
+        // ranges to the left. Locate that range without copying all
+        // the others for every incoming edge.
+        const Lrange r = y[0];
+        const usize at = usize(sortSearch(Int(nx), [&](Int i) {
+            return x[i].to > r.from;
+        }));
+        if (at < nx && x[at].from < r.to) {
+            return false;
+        }
+        if (at < nx && x[at].from == r.to && (at == 0 || x[at - 1].to < r.from)) {
+            x[at].from = r.from;
+            return true;
+        }
+    } else if (overlap(x.view(), y.view())) {
+        return false;
     }
     scratch.clear();
     scratch.reserve(nx + ny);
@@ -29138,6 +29153,7 @@ static void mergeRanges(InlineVec<Lrange, 1>& x, InlineVec<Lrange, 1>& y, Inline
     x = move(scratch);
     scratch = move(previous);
     y = InlineVec<Lrange, 1>{};
+    return true;
 }
 
 static Bitset newBitset(Int n) {
