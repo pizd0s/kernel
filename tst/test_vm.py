@@ -2,7 +2,9 @@
 """The embedded compiler and the same compiler run in the system agree with
 C++."""
 import os
+import resource
 import shutil
+import signal
 import subprocess
 import sys
 import tempfile
@@ -56,6 +58,10 @@ def main():
         aligned.write_bytes(padded)
         subprocess.run([str(isolated), "-o", str(out), str(aligned)], cwd=work, env=env, check=True)
         assert out.read_bytes() == want, "embedded AOT: page-aligned stdin changed the module"
+        result = subprocess.run([str(isolated), "-v", "-o", str(out), "/dev/stdin"], input=padded, capture_output=True,
+                                cwd=work, env=env, check=True, pipesize=4096, timeout=60)
+        assert out.read_bytes() == want, "short pipe reads changed the embedded compiler's output"
+        assert f"{len(padded)} bytes -> {len(want)} bytes in ".encode() in result.stderr, result.stderr
         self_compiled.append(("page-aligned stdin", padded, want))
         program = Path(compiler).read_bytes()
         results = system.run(vm, rootfs, [("aot", program, [], data) for _, data, _ in self_compiled])
@@ -71,6 +77,19 @@ def main():
         assert result.returncode != 0 and b"aot exited" in result.stderr
         assert out.read_bytes() == b"previous output", "failed compilation replaced the output"
         assert not list(Path(work).glob(".vm-*")), "failed compilation retained temporary output"
+
+        # A small object first reaches the host on flush. A large object
+        # reaches it while the compiler is still writing the file.
+        def limit_output():
+            signal.signal(signal.SIGXFSZ, signal.SIG_IGN)
+            resource.setrlimit(resource.RLIMIT_FSIZE, (4096, 4096))
+
+        for source in (aligned, compiler):
+            result = subprocess.run([str(isolated), "-o", str(out), str(source)], cwd=work, env=env,
+                                    capture_output=True, preexec_fn=limit_output, timeout=60)
+            assert result.returncode == 1 and b"file too large" in result.stderr, result
+            assert out.read_bytes() == b"previous output", "short write replaced the output"
+            assert not list(Path(work).glob(".vm-*")), "short write retained temporary output"
 
 
 if __name__ == "__main__":

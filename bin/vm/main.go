@@ -1,6 +1,7 @@
 package main
 
 import (
+	"bufio"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -102,7 +103,10 @@ func compileCommand(args []string) {
 		usage()
 	}
 
-	source := throw2(os.ReadFile(input))
+	source := throw2(os.Open(input))
+
+	defer source.Close()
+
 	destination := throw2(os.CreateTemp(filepath.Dir(output), ".vm-*"))
 
 	defer destination.Close()
@@ -117,18 +121,26 @@ func compileCommand(args []string) {
 		defer pprof.StopCPUProfile()
 	}
 
+	writer := bufio.NewWriterSize(destination, 64<<10)
+	in := newCompilerStream(source, nil)
+	out := newCompilerStream(nil, writer)
 	options := programOptions(asan)
 	start := time.Now()
-	object := throw2(newKernel(Cred{}, defaultMemory).compileObject(source, options))
+	err := newKernel(Cred{}, defaultMemory).runAot(in, out, append(options.arguments(), "--libc")...)
+	read := throw2(in.result())
+	written := throw2(out.result())
+
+	throw(err)
+	throw(writer.Flush())
+
 	elapsed := time.Since(start)
 
-	throw2(destination.Write(object))
 	throw(destination.Chmod(0o644))
 	throw(destination.Close())
 	throw(os.Rename(destination.Name(), output))
 
 	if verbose {
-		fmt.Fprintf(os.Stderr, "vm: %d bytes -> %d bytes in %s\n", len(source), len(object), elapsed)
+		fmt.Fprintf(os.Stderr, "vm: %d bytes -> %d bytes in %s\n", read, written, elapsed)
 	}
 }
 

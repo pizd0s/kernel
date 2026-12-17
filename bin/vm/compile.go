@@ -82,11 +82,28 @@ func (k *Kernel) compileObject(module []byte, options CompileOptions) ([]byte, e
 }
 
 func (k *Kernel) aot(module []byte, size func(first []byte) int, arguments ...string) ([]byte, error) {
+	input := newMemfd(&LinearMemory{data: module}, 0, int64(len(module)))
+	out := newCapture(size)
+
+	if err := k.runAot(input, out, arguments...); err != nil {
+		return nil, err
+	}
+
+	b := out.bytes()
+
+	if len(b) != cap(b) {
+		b = bytes.Clone(b)
+	}
+
+	return b, nil
+}
+
+func (k *Kernel) runAot(input, out Object, arguments ...string) error {
 	code := k.compiler()
 	p := k.process(0, nil)
-	out, diagnostic := newCapture(size), newCapture(nil)
+	diagnostic := newCapture(nil)
 
-	p.files.put(0, opened(newMemfd(&LinearMemory{data: module}, 0, int64(len(module))), O_RDONLY), false)
+	p.files.put(0, opened(input, O_RDONLY), false)
 	p.files.put(1, opened(out, O_WRONLY), false)
 	p.files.put(2, opened(diagnostic, O_WRONLY), false)
 	p.files.put(3, opened(newMemfd(&LinearMemory{data: libcBlob}, 0, int64(len(libcBlob))), O_RDONLY), false)
@@ -103,20 +120,14 @@ func (k *Kernel) aot(module []byte, size func(first []byte) int, arguments ...st
 	}
 
 	if failed != "" && p.starved {
-		return nil, fmt.Errorf("%s: %w", failed, ENOMEM)
+		return fmt.Errorf("%s: %w", failed, ENOMEM)
 	}
 
 	if failed != "" {
-		return nil, errors.New(failed)
+		return errors.New(failed)
 	}
 
-	b := out.bytes()
-
-	if len(b) != cap(b) {
-		b = bytes.Clone(b)
-	}
-
-	return b, nil
+	return nil
 }
 
 func objectSize(header []byte) int {
