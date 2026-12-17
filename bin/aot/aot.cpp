@@ -6575,11 +6575,7 @@ static bool allocatable(VReg r);
 
 static Allocator* allocate(MFunc* mf, ObjPool* arena, ObjPool* scratch);
 
-static Slice<u8> appendLeb(Slice<u8> b, u64 v);
-
 static Slice<u8> appendSleb(Slice<u8> b, i64 v);
-
-static Slice<u8> appendUleb(Slice<u8> out, u64 x);
 
 static Slice<VReg> assigned(Slice<VReg> regs);
 
@@ -6619,7 +6615,7 @@ static String displayName(String s);
 
 static Span<Move> dropSelfMoves(Span<Move> moves);
 
-static Slice<u8> goTables(ObjCode* oc, Meta* meta, Slice<u32> nameAt);
+static void sinkLeb(PageVec<u8>* out, u64 v);
 
 static Slice<u8> encodeNote(Meta* m);
 
@@ -26496,17 +26492,6 @@ static Allocator* allocate(MFunc* mf, ObjPool* arena, ObjPool* scratch) {
     return a;
 }
 
-static Slice<u8> appendLeb(Slice<u8> b, u64 v) {
-    while (true) {
-        u8 c = convert<u8>(v & 127);
-        v = shiftRight(v, 7);
-        if (v == 0) {
-            return appendValues(b, c);
-        }
-        b = appendValues(b, u8(c | 128));
-    }
-}
-
 static Slice<u8> appendSleb(Slice<u8> b, i64 v) {
     while (true) {
         u8 c = convert<u8>(v & 127);
@@ -26516,10 +26501,6 @@ static Slice<u8> appendSleb(Slice<u8> b, i64 v) {
         }
         b = appendValues(b, u8(c | 128));
     }
-}
-
-static Slice<u8> appendUleb(Slice<u8> out, u64 x) {
-    return appendLeb(out, x);
 }
 
 static Slice<VReg> assigned(Slice<VReg> regs) {
@@ -27722,36 +27703,52 @@ static Span<Move> dropSelfMoves(Span<Move> moves) {
     return subslice(moves, 0, count);
 }
 
-// goTables writes the tables the Go runtime finds code by, in Go 1.25's
+namespace {
+    // Only the variable-length PC table must be encoded to determine
+    // the layout. The fixed-size records follow in region order.
+    struct GoTables {
+        PageVec<u8> pc{};
+        Vec<Array<u32, 4>> records{};
+        u32 end{};
+        u32 size{};
+        u32 names = 1;
+    };
+}
+
+// goTables lays out the tables the Go runtime finds code by, in Go 1.25's
 // layout, for the kernel to register the code with as they are: a header
 // of eight words (the functions, the end of the last, and where the tables
 // of values by pc, the functions' entries, their records and the buckets
 // that find a function by pc are, with sizes), then those tables. Every
 // offset is from the start of the text, wherever it lies. A function's name
-// is its symbol's in .strtab, at nameAt, which the runtime takes for its
+// is its symbol's in .strtab, which the runtime takes for its
 // table of names; its files and lines are the description's. A module of no
 // code has the tables of no functions.
-static Slice<u8> goTables(ObjCode* oc, Meta* meta, Slice<u32> nameAt) {
+static void goTables(ObjCode* oc, Meta* meta, GoTables* tables) {
     auto regions = oc->regions.view();
     const Int count = length(regions);
-    Slice<u8> pctab = sliceOf<u8>({u8(0LL)});
-    Slice<u8> ftab = {};
-    Slice<u8> pcln = {};
+    const u32 pcAt = 32;
+    auto& pc = tables->pc;
+    pc.resize(pcAt);
+    pc.pushBack(0);
+    require(count <= 0x7fffffff / 60, "Go tables too large");
+    tables->records.reserve(usize(count));
     // A table of values by pc, Go's pcvalue: of each value its change, then
     // the length of the pcs it holds for, ending with a zero.
     auto table = [&](Slice<SpEntry> values, u32 size) mutable -> u32 {
-        const u32 offset = convert<u32>(length(pctab));
+        const u32 offset = u32(pc.size()) - pcAt;
         i32 previous = -1;
         for (Int k = 0; k < length(values); ++k) {
             const SpEntry v = values[k];
             const i32 end = k + 1 < length(values) ? values[k + 1].pc : i32(size);
             require(end > v.pc && (k == 0 || v.delta != previous), "internal error: bad pc table");
             const i32 delta = v.delta - previous;
-            pctab = appendUleb(pctab, u64((u32(delta) << 1) ^ u32(delta >> 31)));
-            pctab = appendUleb(pctab, u64(end - v.pc));
+            sinkLeb(&pc, (u32(delta) << 1) ^ u32(delta >> 31));
+            sinkLeb(&pc, u32(end - v.pc));
             previous = v.delta;
         }
-        pctab = appendValues(pctab, u8(0LL));
+        pc.pushBack(0);
+        require(pc.size() <= 0x7fffffff, "PC table too large");
         return offset;
     };
     auto change = [](Slice<SpEntry> values, i32 pc, i32 value) -> Slice<SpEntry> {
@@ -27814,56 +27811,71 @@ static Slice<u8> goTables(ObjCode* oc, Meta* meta, Slice<u32> nameAt) {
         const u32 pcsp = table(sp, size);
         const u32 pcfile = table(files, size);
         const u32 pcline = table(rows, size);
-        ftab = littleAppendUint32(littleAppendUint32(ftab, r.start), convert<u32>(length(pcln)));
-        // The record (_func): the entry, the name, no arguments or
-        // deferreturn, the three tables, no pcdata, the unit, the first line,
-        // the funcID, flags and two funcdata, both of no pointers. A function
-        // that keeps no frame pointer has a funcID of its own.
-        const u32 funcID = r.frameless ? funcIDFrameless : 0;
-        const Array<u32, 13> words{{r.start, nameAt[index], 0, 0, pcsp, pcfile, pcline, 0, 0, u32(rows[0].delta), u32(2) << 24 | funcID, 0, 0}};
-        for (Int w = 0; w < 13; ++w) {
-            pcln = littleAppendUint32(pcln, words[w]);
-        }
+        tables->records.pushBack({{pcsp, pcfile, pcline, u32(rows[0].delta)}});
+        require(r.name.count < 0x7fffffff - tables->names, "string table too large");
+        tables->names += u32(r.name.count) + 1;
     }
-    const u32 end = count > 0 ? regions.at(count - 1).end : 0;
-    ftab = littleAppendUint32(littleAppendUint32(ftab, end), 0);
-    // A bucket of 4 KiB of the text: the first function it may hold, and no
-    // subbuckets, so that the runtime walks the entries from there.
-    Slice<u8> buckets = {};
+    tables->end = count > 0 ? regions.at(count - 1).end : 0;
+    const u32 pcSize = u32(pc.size()) - pcAt;
+    while (pc.size() & 7) {
+        pc.pushBack(0);
+    }
+    const u32 ftabAt = u32(pc.size());
+    const u64 pclnAt = ftabAt + (u64(count) + 1) * 8;
+    const u64 pclnSize = u64(count) * 52;
+    const u64 bucketsAt = (pclnAt + pclnSize + 7) & ~u64(7);
+    const u64 bytes = bucketsAt + ((u64(tables->end) + 4095) / 4096) * 20;
+    require(bytes <= 0x7fffffff, "Go tables too large");
+    tables->size = u32(bytes);
+    const Array<u32, 8> header{{u32(count), tables->end, pcAt, pcSize, ftabAt, u32(pclnAt), u32(pclnSize), u32(bucketsAt)}};
+    for (usize h = 0; h < 8; ++h) {
+        littlePutUint32(Span<u8>(pc, h * 4, h * 4 + 4), header[h]);
+    }
+}
+
+template <usize N>
+static void tableWords(PageVec<u8>& bytes, const Array<u32, N>& words) {
+    u8 encoded[4 * N];
+    for (usize i = 0; i < N; ++i) {
+        storeLittle(encoded + i * 4, words[i]);
+    }
+    bytes.append(encoded, sizeof(encoded));
+    if (bytes.size() >= pageBytes) {
+        writeBytes(1, bytes);
+        bytes.clear();
+    }
+}
+
+static void writeGoTables(GoTables* tables, Span<Region> regions) {
+    auto& bytes = tables->pc;
+    writeBytes(1, bytes);
+    bytes.truncate(0);
+    const Int count = length(regions);
+    for (Int i = 0; i < count; ++i) {
+        tableWords(bytes, Array<u32, 2>{{regions[i].start, u32(i) * 52}});
+    }
+    tableWords(bytes, Array<u32, 2>{{tables->end, 0}});
+    u32 name = 1;
+    for (Int i = 0; i < count; ++i) {
+        const Region& r = regions[i];
+        const auto& record = tables->records[usize(i)];
+        // The 13 words of Go's _func including its two funcdata slots.
+        const u32 id = r.frameless ? funcIDFrameless : 0;
+        tableWords(bytes, Array<u32, 13>{{r.start, name, 0, 0, record[0], record[1], record[2], 0, 0, record[3], u32(2) << 24 | id, 0, 0}});
+        name += u32(r.name.count) + 1;
+    }
+    if (count & 1) {
+        tableWords(bytes, Array<u32, 1>{{0}});
+    }
+    // One entry per 4 KiB of text, without subbuckets.
     Int function = 0;
-    for (u32 bucket = 0; bucket < (end + 4095) / 4096; ++bucket) {
-        while (function + 1 < count && regions.at(function + 1).start <= bucket * 4096) {
+    for (u32 bucket = 0; bucket < (tables->end + 4095) / 4096; ++bucket) {
+        while (function + 1 < count && regions[function + 1].start <= bucket * 4096) {
             ++function;
         }
-        buckets = littleAppendUint32(buckets, convert<u32>(function));
-        for (Int z = 0; z < 16; ++z) {
-            buckets = appendValues(buckets, u8(0LL));
-        }
+        tableWords(bytes, Array<u32, 5>{{u32(function), 0, 0, 0, 0}});
     }
-    auto aligned = [](Int n) -> Int {
-        return (n + 7) & ~Int(7);
-    };
-    const Int pctabAt = 32;
-    const Int ftabAt = aligned(pctabAt + length(pctab));
-    const Int pclnAt = aligned(ftabAt + length(ftab));
-    const Int bucketsAt = aligned(pclnAt + length(pcln));
-    const Array<Int, 8> header{{count, convert<Int>(end), pctabAt, length(pctab), ftabAt, pclnAt, length(pcln), bucketsAt}};
-    Slice<u8> out = {};
-    for (Int h = 0; h < 8; ++h) {
-        out = littleAppendUint32(out, convert<u32>(header[h]));
-    }
-    auto pad = [&](Int at) mutable {
-        while (length(out) < at) {
-            out = appendValues(out, u8(0LL));
-        }
-    };
-    out = appendSlice(out, pctab);
-    pad(ftabAt);
-    out = appendSlice(out, ftab);
-    pad(pclnAt);
-    out = appendSlice(out, pcln);
-    pad(bucketsAt);
-    return appendSlice(out, buckets);
+    writeBytes(1, bytes);
 }
 
 // encodeNote writes the descriptor: imports and exports of functions and the
@@ -30284,6 +30296,23 @@ static bool windowBase(Function* f, i32 addr, i64 end, i32* base, i64* c) {
     return *c >= -boundSlack && *c + end <= boundSlack;
 }
 
+// Names already live in the regions. Batch their bytes on output
+// so a second copy of the complete string table is never needed.
+static void writeRegionNames(Span<Region> regions) {
+    PageVec<u8> bytes;
+    bytes.pushBack(0);
+    for (Int i = 0; i < length(regions); ++i) {
+        const String name = regions[i].name;
+        bytes.append(name.data, name.count);
+        bytes.pushBack(0);
+        if (bytes.size() >= pageBytes) {
+            writeBytes(1, bytes);
+            bytes.clear();
+        }
+    }
+    writeBytes(1, bytes);
+}
+
 // writeObject writes the object, which begins with the image of the code as
 // the kernel lays it in memory: the header and the GOT, of zeros, its slots
 // last, in pages before the text; the text; the constants from the page
@@ -30298,18 +30327,14 @@ static bool windowBase(Function* f, i32 addr, i64 end, i32* base, i64* c) {
 // start and end, and the offset and the size of each of the five parts.
 static void writeObject(ObjCode* oc, Meta* meta, Slice<u8> description) {
     auto regions = oc->regions.view();
-    Slice<u8> names = sliceOf<u8>({u8(0LL)});
-    Slice<u32> nameAt = makeSlice<u32>(length(regions));
-    for (Int i = 0; i < length(regions); ++i) {
-        nameAt[i] = convert<u32>(length(names));
-        names = appendValues(appendSlice(names, regions.at(i).name), u8(0LL));
-    }
     Slice<u8> got = {};
     auto externs = oc->externs;
     for (Int i = 0; i < length(externs); ++i) {
         got = appendValues(appendSlice(got, externs[i]), u8(0LL));
     }
-    const Array<Slice<u8>, 4> parts{{goTables(oc, meta, nameAt), names, got, description}};
+    GoTables tables;
+    goTables(oc, meta, &tables);
+    const Array<u64, 4> sizes{{tables.size, tables.names, got.count, description.count}};
     auto datas = oc->m->datas;
     u64 data = 0;
     for (Int i = 0; i < length(datas); ++i) {
@@ -30323,7 +30348,7 @@ static void writeObject(ObjCode* oc, Meta* meta, Slice<u8> description) {
     for (Int k = 0; k < 4; ++k) {
         at = alignUp(usize(at), usize(8));
         partAt[k] = at;
-        at += convert<u64>(length(parts[k]));
+        at += sizes[k];
     }
     const u64 dataAt = alignUp(usize(at), usize(8));
     at = dataAt + data;
@@ -30337,7 +30362,7 @@ static void writeObject(ObjCode* oc, Meta* meta, Slice<u8> description) {
     storeLittle(header + 48, convert<u64>(oc->functionsEnd));
     for (Int k = 0; k < 4; ++k) {
         storeLittle(header + 56 + 16 * k, partAt[k]);
-        storeLittle(header + 64 + 16 * k, convert<u64>(length(parts[k])));
+        storeLittle(header + 64 + 16 * k, sizes[k]);
     }
     storeLittle(header + 120, dataAt);
     storeLittle(header + 128, data);
@@ -30353,11 +30378,18 @@ static void writeObject(ObjCode* oc, Meta* meta, Slice<u8> description) {
     }
     require(written == oc->rodataSize, "rodata layout mismatch");
     u64 position = textEnd + oc->rodataSize;
-    for (Int k = 0; k < 4; ++k) {
+    auto begin = [&](Int k) {
         writeZeros(1, partAt[k] - position);
-        writeBytes(1, parts[k]);
-        position = partAt[k] + convert<u64>(length(parts[k]));
-    }
+        position = partAt[k] + sizes[k];
+    };
+    begin(0);
+    writeGoTables(&tables, regions);
+    begin(1);
+    writeRegionNames(regions);
+    begin(2);
+    writeBytes(1, got);
+    begin(3);
+    writeBytes(1, description);
     writeZeros(1, dataAt - position);
     for (Int i = 0; i < length(datas); ++i) {
         writeBytes(1, datas[i].bytes);

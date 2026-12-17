@@ -10,6 +10,7 @@ import subprocess
 import sys
 import tempfile
 
+import objects
 import system
 
 
@@ -46,6 +47,19 @@ def program(payload, alias=None):
     return module + section(0, text("name") + payload)
 
 
+def many_functions(labels):
+    # The first body spans input pages. Both the Go records and names
+    # cross output pages, including the name of the last function.
+    count = len(labels)
+    module = b"\0asm\1\0\0\0" + section(1, b"\1\x60\0\0") + section(3, leb(count) + bytes(count))
+    module += section(7, b"\1" + text("_start") + b"\0" + leb(count - 1))
+    first = b"\0" + b"\1" * (2 * 65536) + b"\x0b"
+    code = leb(count) + leb(len(first)) + first + b"\2\0\x0b" * (count - 2)
+    code += b"\5\0\x10\0\0\x0b"
+
+    return module + section(10, code) + section(0, text("name") + names(list(enumerate(labels))))
+
+
 def main():
     vm, native, rootfs = sys.argv[1:]
     malformed = [("short-size", b"\1\x80"), ("overflow-size", b"\1\xff\xff\xff\xff\x10"),
@@ -64,6 +78,8 @@ def main():
               ("percent", program(names([(0, "percent%02X%%")])), "percent%02X%%")]
     long_name = "long-" + "n" * 40000
     cases.append(("cross-page-name", program(section(42, b"padding" * 5000) + names([(0, long_name)])), long_name))
+    labels = [f"entry-{index}-" + "n" * 50 for index in range(1301)]
+    cases.append(("many-functions", many_functions(labels), labels[-1]))
     env = dict(os.environ, VM_MEMORY_TAIL="strict", VM_TAIL_PROFILE="")
     with tempfile.TemporaryDirectory(prefix="pizdos-debug-names-") as directory:
         work = Path(directory)
@@ -73,6 +89,9 @@ def main():
             result = subprocess.run([native, "--strict"], input=data, capture_output=True, env=env, timeout=60)
             assert result.returncode == 0, (label, result.stderr)
             compiled.write_bytes(result.stdout)
+            if label == "many-functions":
+                actual = [name for name, _, _ in objects.read(compiled).functions if name.startswith("f") and ":entry-" in name]
+                assert actual == [f"f{i}:{value}" for i, value in enumerate(labels)]
             result = subprocess.run([vm, "-o", str(embedded), str(source)], capture_output=True, env=env, timeout=60)
             assert result.returncode == 0 and embedded.read_bytes() == compiled.read_bytes(), (label, result)
         # The modules run in one boot of the system.
