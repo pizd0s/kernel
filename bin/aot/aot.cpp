@@ -4242,14 +4242,14 @@ inline bool CseKey::operator==(const CseKey& other) const {
 }
 
 inline u64 CseKey::hash() const {
-    u64 result = 0;
-    result = combineHash(result, hashValue(op));
-    result = combineHash(result, hashValue(typ));
-    result = combineHash(result, hashValue(nargs));
-    result = combineHash(result, hashValue(aux));
-    result = combineHash(result, hashValue(aux2));
-    result = combineHash(result, hashValue(args));
-    return result;
+    // Pack the fields in pairs before mixing. A hit still compares
+    // every field, including all three operands.
+    const u64 shape = u64(op) | (u64(typ) << 16) | (u64(nargs) << 24);
+    const u64 inputs = u32(args[0]) | (u64(u32(args[1])) << 32);
+    const u64 extra = u32(args[2]) | (u64(u32(aux2)) << 32);
+    const u64 a = shape + u64(aux) * 0x9e3779b97f4a7c15ULL;
+    const u64 b = inputs * 0xbf58476d1ce4e5b9ULL + extra;
+    return hashValue(a ^ b);
 }
 
 static_assert(sizeof(MFunc) == (sizeof(void*) == 8 ? 112 : 68));
@@ -24076,7 +24076,12 @@ static bool optimizerCommonExpressions(Optimizer* o) {
                 }
             }
         }
-        stack.pushBack({visit.block, true, base, checkBase, memBase, 0});
+        // A sibling needs the parent's state. For the last child,
+        // the next ancestor's undo already covers this whole subtree.
+        // After the final subtree there is no state to restore.
+        if (stack.size() && !stack[stack.size() - 1].leave) {
+            stack.pushBack({visit.block, true, base, checkBase, memBase, 0});
+        }
         for (i32 child = children.first[usize(visit.block)]; child >= 0; child = children.next[usize(child)]) {
             const auto preds = f->blocks[child].preds;
             const bool inherit = childMemCount > 0 && length(preds) == 1 && preds[0] == visit.block;

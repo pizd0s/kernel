@@ -202,6 +202,27 @@ def program():
                 body = first + y + constant(keep, bits) + (b"\x71" if bits == 32 else b"\x83")
                 add([32, bits], bits, body, addresses, masked)
 
+    # Eight distinct leaves grow the expression table using the
+    # same prefix. A value from one leaf cannot supply a sibling,
+    # even when the arithmetic and destination address match.
+    def tree(bit, path):
+        if bit:
+            test = y + constant(bit) + b"\x71\x04\x7f"
+            return test + tree(bit >> 1, path | bit) + b"\x05" + tree(bit >> 1, path) + b"\x0b"
+        expression = x
+        for i in range(24):
+            expression += constant(16777619) + b"\x6c" + constant(37 * i + 1) + b"\x73"
+        address = b"\x20\2"
+        return address + expression + constant(path) + b"\x6a\x36\2\0" + address + b"\x28\2\0"
+
+    def leaf(value, path, address):
+        for i in range(24):
+            value = (value * 16777619 ^ (37 * i + 1)) & 0xffffffff
+        return value + path
+
+    paths = [(value, path, 2048 + path) for value in (0, 1, 0x80000000, 0xffffffff) for path in range(8)]
+    add([32, 32, 32], 32, tree(4, 0), paths, leaf)
+
     functions.append((signature([], None), b"\0" + bytes(entry) + b"\x0b"))
     module = b"\0asm\1\0\0\0" + section(1, leb(len(types)) + b"".join(types))
     module += section(3, leb(len(functions)) + b"".join(leb(typ) for typ, _ in functions))
