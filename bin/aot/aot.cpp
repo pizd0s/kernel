@@ -4574,7 +4574,6 @@ namespace {
         InlineVec<VReg, 2> uses;
         InlineVec<VReg, 2> defs;
         InlineVec<VReg, 2> temps;
-        InlineVec<Move, 4> moves;
         InlineVec<i32, 2> table;
     };
 
@@ -4587,6 +4586,8 @@ namespace {
         VReg dst{};
         VReg src{};
         VReg src2{};
+        // Wasm instruction offset, or zero for instructions added by lowering.
+        u32 pos{};
         i64 imm{};
         Mem mem{};
 
@@ -4597,9 +4598,8 @@ namespace {
         };
 
         MInstExtra* extra = nullptr;
-        // pos is the wasm instruction the instruction is of, in the module's
-        // line table, or 0 for one of the lowering's own (lowererEmit).
-        u32 pos{};
+        // A parallel move needs no use, def, temporary or target lists.
+        InlineVec<Move, 4>* moves = nullptr;
     };
 
     struct MBlock {
@@ -4681,8 +4681,15 @@ static Span<VReg> mInstTemps(MInst* in) {
     return in->extra ? in->extra->temps.view() : Span<VReg>{};
 }
 
+static InlineVec<Move, 4>& mInstMoveList(MInst* in) {
+    if (!in->moves) {
+        in->moves = activePool->make<InlineVec<Move, 4>>();
+    }
+    return *in->moves;
+}
+
 static Span<Move> mInstMoves(MInst* in) {
-    return in->extra ? in->extra->moves.view() : Span<Move>{};
+    return in->moves ? in->moves->view() : Span<Move>{};
 }
 
 static Span<i32> mInstTable(MInst* in) {
@@ -10159,7 +10166,7 @@ static bool allocatorCoalesce(Allocator* a) {
                 }
             });
             if (in->op == mParMove) {
-                mInstExtra(in)->moves.assign(dropSelfMoves(mInstMoves(in)));
+                mInstMoveList(in).assign(dropSelfMoves(mInstMoves(in)));
             } else if ((in->op == mMov || in->op == mFMov) && in->dst == in->src && in->aux == 0) {
                 *in = inst(mNop);
             }
@@ -10727,7 +10734,7 @@ static void allocatorResolve(Allocator* a) {
                     if (nextMove < inner.entries.size() && inner.entries[nextMove].position == key) {
                         prepareOutput(i);
                         MInst moves = inst(mParMove);
-                        auto& list = mInstExtra(&moves)->moves;
+                        auto& list = mInstMoveList(&moves);
                         do {
                             list.pushBack(inner.entries[nextMove++].move);
                         } while (nextMove < inner.entries.size() && inner.entries[nextMove].position == key);
@@ -10768,7 +10775,7 @@ static void allocatorResolve(Allocator* a) {
                 }
             });
             if (in->op == mParMove) {
-                mInstExtra(in)->moves.resize(usize(length(dropSelfMoves(mInstMoves(in)))));
+                mInstMoveList(in).resize(usize(length(dropSelfMoves(mInstMoves(in)))));
                 noteMoves(in);
             } else {
                 auto clobbers = mInstClobberSet(in, mf->registerClasses);
@@ -11073,7 +11080,7 @@ static void allocatorDeadMoves(Allocator* a) {
                 MInst* in = &instructions[i];
                 const Int before = dropped;
                 if (in->op == mParMove) {
-                    auto& moves = mInstExtra(in)->moves;
+                    auto& moves = mInstMoveList(in);
                     usize kept = 0;
                     for (usize k = 0; k < moves.size(); ++k) {
                         if (!vRegIsPhys(moves[k].dst) || (live & registerBit(moves[k].dst)) != 0) {
@@ -11216,7 +11223,7 @@ static bool allocatorDeadSpills(Allocator* a) {
             // Resolve permits stack destinations only in parallel moves;
             // the following passes add none to scalar moves.
             if (in->op == mParMove) {
-                auto& moves = mInstExtra(in)->moves;
+                auto& moves = mInstMoveList(in);
                 usize kept = 0;
                 for (usize m = 0; m < moves.size(); ++m) {
                     const i32 x = slot(moves[m].dst);
@@ -11313,7 +11320,7 @@ static void allocatorCopies(Allocator* a) {
             MInst* in = &insts[i];
             const usize at = usize(from + i);
             if (in->op == mParMove) {
-                auto& moves = mInstExtra(in)->moves;
+                auto& moves = mInstMoveList(in);
                 bool read = false;
                 if ((a->masks[at].reads & copied) != 0) {
                     for (usize k = 0; k < moves.size(); ++k) {
@@ -16834,7 +16841,7 @@ static void lowererGoCall(Lowerer* l, i32 v, Slice<VReg> regs, Slice<ValType> pa
     for (Int i = 0; i < length(params); ++i) {
         GoLoc loc = g.params[i];
         if (loc.reg != noReg) {
-            mInstExtra(&pm)->moves.pushBack(Move{loc.reg, regs[i]});
+            mInstMoveList(&pm).pushBack(Move{loc.reg, regs[i]});
             uses = appendValues(uses, loc.reg);
             continue;
         }
@@ -17569,7 +17576,7 @@ static void lowererEdgeMoves(Lowerer* l, Edge* e) {
         VReg src = lowererUse(l, a);
         VReg dst = l->vregs[params[i]];
         if (src != dst) {
-            mInstExtra(&in)->moves.pushBack(Move{dst, src});
+            mInstMoveList(&in).pushBack(Move{dst, src});
         }
     }
     if (length(mInstMoves(&in)) > 0) {
@@ -17616,12 +17623,12 @@ static void lowererEntry(Lowerer* l) {
         VReg r = l->vregs[p];
         if (isFloat(t)) {
             if (xi < length(argXMMs)) {
-                mInstExtra(&pm)->moves.pushBack(Move{r, argXMMs[xi]});
+                mInstMoveList(&pm).pushBack(Move{r, argXMMs[xi]});
                 xi++;
                 continue;
             }
         } else if (gi < length(argGPRs)) {
-            mInstExtra(&pm)->moves.pushBack(Move{r, argGPRs[gi]});
+            mInstMoveList(&pm).pushBack(Move{r, argGPRs[gi]});
             gi++;
             continue;
         }
@@ -18294,7 +18301,7 @@ static void lowererLowerValue(Lowerer* l, i32 v) {
             // The copy is a trampoline's, which makes the addresses host
             // ones (Trampoline).
             MInst pm = inst(mParMove);
-            mInstExtra(&pm)->moves.assign(Span<const Move>({Move{RDI, lowererUse(l, args[0])}, Move{RSI, lowererUse(l, args[1])}, Move{RCX, lowererUse(l, args[2])}}));
+            mInstMoveList(&pm).assign(Span<const Move>({Move{RDI, lowererUse(l, args[0])}, Move{RSI, lowererUse(l, args[1])}, Move{RCX, lowererUse(l, args[2])}}));
             lowererEmit(l, pm);
             MInst in = inst(mCopyForward);
             in.imm = convert<i64>(objCodeTrampoline(l->oc, String(""), 0, false));
@@ -18364,13 +18371,13 @@ static __attribute__((noinline)) void lowererException(Lowerer* l, i32 v) {
     if (l->f->values[v].op == OpLanding) {
         if (l->uses[v] > 0) {
             MInst pm = inst(mParMove);
-            mInstExtra(&pm)->moves.pushBack(Move{lowererDef(l, v), RAX});
+            mInstMoveList(&pm).pushBack(Move{lowererDef(l, v), RAX});
             lowererEmit(l, pm);
         }
         return;
     }
     MInst pm = inst(mParMove);
-    mInstExtra(&pm)->moves.pushBack(Move{RAX, lowererUse(l, functionArgs(l->f, v)[0])});
+    mInstMoveList(&pm).pushBack(Move{RAX, lowererUse(l, functionArgs(l->f, v)[0])});
     lowererEmit(l, pm);
     MInst in = inst(mCall);
     in.aux = calleeTrampoline;
@@ -19183,7 +19190,7 @@ static void lowererStrCall(Lowerer* l, String sym, Span<const VReg> args, u8 gue
         uses = appendValues(uses, regs[i]);
     }
     MInst pm = inst(mParMove);
-    mInstExtra(&pm)->moves.assign(Span<const Move>(moves));
+    mInstMoveList(&pm).assign(Span<const Move>(moves));
     lowererEmit(l, pm);
     MInst in = inst(mCall);
     if (guests == 0 && !pointer) {
@@ -20154,13 +20161,13 @@ static Tuple2<Slice<VReg>, Int> lowererPlaceRegs(Lowerer* l, Slice<VReg> regs, S
         ValType t = types[i];
         if (isFloat(t)) {
             if (xi < length(argXMMs)) {
-                mInstExtra(&pm)->moves.pushBack(Move{argXMMs[xi], r});
+                mInstMoveList(&pm).pushBack(Move{argXMMs[xi], r});
                 uses = appendValues(uses, argXMMs[xi]);
                 xi++;
                 continue;
             }
         } else if (gi < length(argGPRs)) {
-            mInstExtra(&pm)->moves.pushBack(Move{argGPRs[gi], r});
+            mInstMoveList(&pm).pushBack(Move{argGPRs[gi], r});
             uses = appendValues(uses, argGPRs[gi]);
             gi++;
             continue;
@@ -20535,7 +20542,7 @@ static void lowererTakeResults(Lowerer* l, i32 v, Slice<ValType> results, Slice<
     MInst pm = inst(mParMove);
     for (Int i = 0, end = length(dsts); i < end; ++i) {
         if (regs[i] != noReg && dsts[i] != noReg) {
-            mInstExtra(&pm)->moves.pushBack(Move{dsts[i], regs[i]});
+            mInstMoveList(&pm).pushBack(Move{dsts[i], regs[i]});
         }
     }
     // Release fixed result registers before loading results from the
@@ -20849,7 +20856,7 @@ static void lowererTerminator(Lowerer* l, i32 b) {
             for (Int i = 0; i < length(values); ++i) {
                 i32 v = values[i];
                 if (regs[i] != noReg) {
-                    mInstExtra(&pm)->moves.pushBack(Move{regs[i], lowererUse(l, v)});
+                    mInstMoveList(&pm).pushBack(Move{regs[i], lowererUse(l, v)});
                     continue;
                 }
                 MInst in = inst(mStoreRet);
@@ -27961,8 +27968,11 @@ static MInst copyMachineInst(MInst in) {
         copy->uses.assign(old->uses.view());
         copy->defs.assign(old->defs.view());
         copy->temps.assign(old->temps.view());
-        copy->moves.assign(old->moves.view());
         copy->table.assign(old->table.view());
+    }
+    if (auto* moves = in.moves) {
+        in.moves = nullptr;
+        mInstMoveList(&in).assign(moves->view());
     }
     return in;
 }
@@ -29142,7 +29152,7 @@ static void insertionSort_func(Data data, Int a, Int b) {
 }
 
 static MInst inst(MOp op) {
-    return MInst{op, {}, {}, {}, {}, noReg, noReg, noReg, {}, Mem{noReg, noReg, {}, {}, -1}, -1, nullptr};
+    return MInst{op, {}, {}, {}, {}, noReg, noReg, noReg, {}, {}, Mem{noReg, noReg, {}, {}, -1}, -1, nullptr};
 }
 
 // internalLocs gives the internal convention's places of values: a
@@ -29931,7 +29941,7 @@ static u8 packedPP(u8 size) {
 
 static MInst parMove(Slice<Move> moves) {
     MInst in = inst(mParMove);
-    mInstExtra(&in)->moves.assign(moves);
+    mInstMoveList(&in).assign(moves);
     return in;
 }
 
