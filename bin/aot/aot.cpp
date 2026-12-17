@@ -6449,11 +6449,11 @@ static void optimizerCountUses(Optimizer* o);
 
 static void optimizerDeadCode(Optimizer* o);
 
-static void optimizerDropParams(Optimizer* o, i32 b, Slice<bool> keep);
+static void optimizerDropParams(Optimizer* o, i32 b, Span<Edge*> in, Span<bool> keep);
 
 static bool optimizerIdentity(Optimizer* o, i32 v, Op op, i32 a, i32 b, ValType t);
 
-static Vec<Edge*> optimizerIncoming(Optimizer* o, i32 b);
+static InlineVec<Edge*, 2> optimizerIncoming(Optimizer* o, i32 b);
 
 static bool optimizerIsConst(Optimizer* o, i32 v);
 
@@ -7148,7 +7148,7 @@ static bool floatIntegerNarrowCan(FloatIntegerNarrow* n, i32 v, Int depth) {
             break;
         }
         case OpParam: {
-            Vec<Edge*> incoming = optimizerIncoming(n->o, val->block);
+            auto incoming = optimizerIncoming(n->o, val->block);
             ok = val->block != 0 && length(incoming) > 0;
             auto range11 = incoming.view();
             for (Int index12 = 0, rangeEnd13 = length(range11); index12 < rangeEnd13; ++index12) {
@@ -7186,7 +7186,7 @@ static i32 floatIntegerNarrowInteger(FloatIntegerNarrow* n, i32 v) {
     i32 p = functionNewValue(f, OpParam, I32, b, convert<i64>(index), Span<const i32>({}));
     f->blocks[b].params = appendValues(f->blocks[b].params, p);
     setMap(n->values, v, p);
-    Vec<Edge*> incoming = optimizerIncoming(n->o, b);
+    auto incoming = optimizerIncoming(n->o, b);
     auto range16 = incoming.view();
     for (Int index17 = 0, rangeEnd18 = length(range16); index17 < rangeEnd18; ++index17) {
         Edge* e = range16[index17];
@@ -24401,6 +24401,7 @@ static void optimizerCountUses(Optimizer* o) {
 // edges use.
 static void optimizerDeadCode(Optimizer* o) {
     Function* f = o->f;
+    InlineVec<bool, 8> keep;
     while (true) {
         optimizerCountUses(o);
         bool removed = false;
@@ -24423,31 +24424,36 @@ static void optimizerDeadCode(Optimizer* o) {
                     removed = true;
                     continue;
                 }
-                blk->instrs[--first] = v;
+                --first;
+                if (first != usize(i)) {
+                    blk->instrs[first] = v;
+                }
             }
-            if (first && first != count) {
-                copySlice(blk->instrs.view(), subslice(blk->instrs.view(), Int(first), Int(count)));
+            if (first) {
+                if (first != count) {
+                    copySlice(blk->instrs.view(), subslice(blk->instrs.view(), Int(first), Int(count)));
+                }
+                blk->instrs.resize(count - first);
             }
-            blk->instrs.resize(count - first);
         }
         for (Int b = 0, end = length(f->blocks); b < end; ++b) {
             Block* blk = &f->blocks[b];
             if (blk->dead || b == 0 || length(blk->params) == 0) {
                 continue;
             }
-            Slice<bool> keep = makeSlice<bool>(length(blk->params));
+            keep.resize(blk->params.count);
             bool drop = false;
-            Vec<Edge*> in = optimizerIncoming(o, convert<i32>(b));
+            auto in = optimizerIncoming(o, convert<i32>(b));
             auto params = blk->params;
             for (Int k = 0; k < length(params); ++k) {
                 i32 p = params[k];
-                keep[k] = o->uses[p] > selfUses(in, k, p);
+                keep[k] = o->uses[p] > selfUses(in.view(), k, p);
                 if (!keep[k]) {
                     drop = true;
                 }
             }
             if (drop) {
-                optimizerDropParams(o, convert<i32>(b), keep);
+                optimizerDropParams(o, convert<i32>(b), in.view(), keep.view());
                 removed = true;
             }
         }
@@ -24459,45 +24465,29 @@ static void optimizerDeadCode(Optimizer* o) {
 
 // dropParams removes the parameters of block b not kept, and their
 // arguments on every incoming edge.
-static void optimizerDropParams(Optimizer* o, i32 b, Slice<bool> keep) {
+static void optimizerDropParams(Optimizer* o, i32 b, Span<Edge*> in, Span<bool> keep) {
     Function* f = o->f;
     o->counted = false;
     Block* blk = &f->blocks[b];
     Slice<i32> params = {};
-    auto range1203 = blk->params;
-    for (Int index1204 = 0, rangeEnd1205 = length(range1203); index1204 < rangeEnd1205; ++index1204) {
-        Int i = index1204;
-        i32 p = range1203[index1204];
+    for (Int i = 0; i < length(blk->params); ++i) {
+        const i32 p = blk->params[i];
         if (keep[i]) {
             f->values[p].aux = convert<i64>(length(params));
             params = appendValues(params, p);
         }
     }
-    Map<i32, bool> seen = makeMap<i32, bool>();
-    auto preds = blk->preds;
-    for (Int k = 0; k < length(preds); ++k) {
-        i32 p = preds[k];
-        if (seen[p]) {
-            continue;
-        }
-        setMap(seen, p, true);
-        Term* pt = &f->blocks[p].term;
-        for (Int i = 0, end = length(pt->edges); i < end; ++i) {
-            Edge* e = &pt->edges[i];
-            if (e->block != b) {
-                continue;
+    // The caller already collected each incoming edge once,
+    // including distinct entries of a switch from the same block.
+    for (Int i = 0; i < length(in); ++i) {
+        Edge* e = in[i];
+        Slice<i32> args = {};
+        for (Int j = 0; j < length(e->args); ++j) {
+            if (keep[j]) {
+                args = appendValues(args, e->args[j]);
             }
-            Slice<i32> args = {};
-            auto range1212 = e->args;
-            for (Int index1213 = 0, rangeEnd1214 = length(range1212); index1213 < rangeEnd1214; ++index1213) {
-                Int j = index1213;
-                i32 a = range1212[index1213];
-                if (keep[j]) {
-                    args = appendValues(args, a);
-                }
-            }
-            e->args = args;
         }
+        e->args = args;
     }
     blk->params = params;
 }
@@ -24648,9 +24638,9 @@ static bool optimizerIdentity(Optimizer* o, i32 v, Op op, i32 a, i32 b, ValType 
 }
 
 // incoming lists the edges into block b, each once.
-static Vec<Edge*> optimizerIncoming(Optimizer* o, i32 b) {
+static InlineVec<Edge*, 2> optimizerIncoming(Optimizer* o, i32 b) {
     Function* f = o->f;
-    Vec<Edge*> out;
+    InlineVec<Edge*, 2> out;
     Slice<i32> preds = f->blocks[b].preds;
     // computePreds groups edges by source block. Cleanup recomputes
     // after merging, and versionedPreds preserves that order, so repeated
@@ -25344,15 +25334,16 @@ static bool optimizerThread(Optimizer* o) {
 // apart from itself, by that value.
 static bool optimizerTrivialParams(Optimizer* o) {
     Function* f = o->f;
+    InlineVec<bool, 8> keep;
     bool changed = false;
     for (Int b = 0, end = length(f->blocks); b < end; ++b) {
         Block* blk = &f->blocks[b];
         if (blk->dead || b == 0 || length(blk->params) == 0) {
             continue;
         }
-        Slice<bool> keep = {};
+        keep.resize(blk->params.count);
         bool removed = false;
-        Vec<Edge*> in = optimizerIncoming(o, convert<i32>(b));
+        auto in = optimizerIncoming(o, convert<i32>(b));
         auto params = blk->params;
         for (Int k = 0; k < length(params); ++k) {
             i32 param = params[k];
@@ -25371,9 +25362,6 @@ static bool optimizerTrivialParams(Optimizer* o) {
                 }
                 same = a;
             }
-            if (isNil(keep)) {
-                keep = makeSlice<bool>(length(blk->params));
-            }
             keep[k] = true;
             if (trivial) {
                 // Cleanup removed unreachable cycles; an entry value remains.
@@ -25385,7 +25373,7 @@ static bool optimizerTrivialParams(Optimizer* o) {
         if (!removed) {
             continue;
         }
-        optimizerDropParams(o, convert<i32>(b), keep);
+        optimizerDropParams(o, convert<i32>(b), in.view(), keep.view());
         changed = true;
     }
     if (changed) {

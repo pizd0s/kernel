@@ -88,8 +88,41 @@ def program():
                     expected ^= 0x5a5a5a5a
                 entry += check(integer(selector) + integer(seed) + b"\x10" + leb(index), expected)
                 checks += 1
+    # Two result blocks have thirteen parameters. On the outer
+    # block some are identical across the incoming edges, others
+    # are unused. Keep the remaining arguments in order when both
+    # kinds of parameter are removed from repeated table targets.
+    lanes = 13
+    targets = [i % 3 == 1 for i in range(41)] + [True]
+    code = b"\1" + leb(lanes) + b"\x7f\x02\2\x02\2"
+    for outer in (True, False):
+        for i in range(lanes):
+            code += b"\x20\1"
+            if i % 4:
+                code += integer(i * 31 + outer) + b"\x6a"
+        if outer:
+            code += b"\x20\0\x0e" + leb(len(targets) - 1) + bytes(targets) + b"\x0b" + b"\x1a" * lanes
+    code += b"\x0b"
+    for i in reversed(range(lanes)):
+        code += b"\x21" + leb(2 + i)
+    code += integer(0)
+    for i in range(lanes):
+        if i % 4 != 3:
+            code += integer(33) + b"\x6c\x20" + leb(2 + i) + b"\x73"
+    index = len(functions)
+    functions.append(code + b"\x0b")
+    for selector in (*range(len(targets) + 1), 0xffffffff):
+        outer = targets[min(selector, len(targets) - 1)]
+        for seed in (0, 0x7fffffff, 0xffffffff):
+            expected = 0
+            for i in range(lanes):
+                if i % 4 != 3:
+                    expected = ((expected * 33) ^ (seed + (i * 31 + outer if i % 4 else 0))) & 0xffffffff
+            entry += check(integer(selector) + integer(seed) + b"\x10" + leb(index), expected)
+            checks += 1
     functions.append(b"\0" + bytes(entry) + b"\x0b")
-    module = b"\0asm\1\0\0\0" + section(1, b"\2\x60\2\x7f\x7f\1\x7f\x60\0\0")
+    types = b"\3\x60\2\x7f\x7f\1\x7f\x60\0\0\x60\0" + leb(lanes) + b"\x7f" * lanes
+    module = b"\0asm\1\0\0\0" + section(1, types)
     module += section(3, leb(len(functions)) + b"\0" * (len(functions) - 1) + b"\1")
     module += section(5, b"\1\1\1\1") + section(7, b"\1\6_start\0" + leb(len(functions) - 1))
     return module + section(10, leb(len(functions)) + b"".join(leb(len(body)) + body for body in functions)), checks
