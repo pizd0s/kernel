@@ -22497,6 +22497,12 @@ static InlineFunc* objCodeRecordInline(ObjCode* oc, Int target, Function* cf, u8
             const Value& uv = cf->values[u];
             const Op op = uv.op;
             const bool pure = (op >= OpAdd && op <= OpMul) || (op >= OpAnd && op <= OpExtendU) || (op >= OpTruncSatS && op <= OpSelect);
+            // A memory access can trap. With source lines the trace
+            // needs both the access and its caller. Each frame has
+            // just one line, so keep the call in that case.
+            if (oc->a.keepLines && (op == OpLoad || op == OpStore)) {
+                return false;
+            }
             const bool mem = op == OpLoad || op == OpStore || op == OpMemSize;
             const bool glob = (op == OpGlobalGet || op == OpGlobalSet) && uv.aux != oc->stackPointer;
             if (!(pure || mem || glob)) {
