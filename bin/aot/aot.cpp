@@ -9482,7 +9482,12 @@ static ValueRange valueRangesOf(ValueRanges* r, i32 v, Int depth) {
             bool first = true;
             auto preds = r->f->blocks[val->block].preds;
             for (Int i = 0; i < length(preds); ++i) {
-                i32 p = preds[i];
+                const i32 p = preds[i];
+                // Predecessors are grouped by source. The first occurrence
+                // already visits every matching edge and its own argument.
+                if (i > 0 && p == preds[i - 1]) {
+                    continue;
+                }
                 auto edges = r->f->blocks[p].term.edges;
                 for (Int i = 0; i < length(edges); ++i) {
                     Edge e = edges[i];
