@@ -4363,13 +4363,11 @@ namespace {
         bool hasInvokes = false;
         bool hasInlineMem = false;
         bool hasStackAlloc = false;
-        // Conservative flags set when SSA values are created, including
-        // instructions copied from inlined callees. Dead values may leave
-        // a flag set, in which case lowering still runs the full analysis.
+        // Include instructions copied from inlined callees. Passes test
+        // only operations whose creation they track, including rewrites
+        // to OpOr. A dead operation may leave a flag set.
         bool hasFloatConstants = false;
-        bool hasSaturatingTruncation = false;
-        bool hasLoads = false;
-        bool hasStores = false;
+        bool seenOp[128]{};
         i64 stackPointer = -1;
         u32 memOps = 0;
         // An analysis of the current graph, with up-to-date predecessors, or
@@ -4719,6 +4717,8 @@ namespace {
         // of a loop with the accesses its guard proved (memoryLoopClone).
         u32 pos{};
         bool fast{};
+        // Set by lowererMarkDeferred for blocks that need bounded.
+        bool hasProvenAccess{};
     };
 
     // Loop versioning only appends instructions to bodies. Existing body
@@ -7587,15 +7587,8 @@ static i32 functionNewValue(Function* f, Op op, ValType typ, i32 block, i64 aux,
     if (op == OpConst && isFloat(typ) && aux != 0) {
         f->hasFloatConstants = true;
     }
-    if (op == OpTruncSatS || op == OpTruncSatU) {
-        f->hasSaturatingTruncation = true;
-    }
-    if (op == OpLoad) {
-        f->hasLoads = true;
-    }
-    if (op == OpStore) {
-        f->hasStores = true;
-    }
+    static_assert(opCount <= sizeof(f->seenOp) / sizeof(f->seenOp[0]));
+    f->seenOp[op] = true;
     f->positions.pushBack(0);
     return id;
 }
@@ -16491,7 +16484,7 @@ static Mem lowererAddress(Lowerer* l, i32 addr, i64 offset, Int width, bool prov
                 const bool baseChecked = effBase.v1 && effBase.v0 >= top;
                 // A proven access at a sum of a bounded base and a
                 // constant is the base's: the sum does not wrap.
-                const bool boundedBase = proven && l->bounded[usize(base)] == l->block && l->block >= 0;
+                const bool boundedBase = proven && l->bounded.size() && l->bounded[usize(base)] == l->block && l->block >= 0;
                 if (c >= -boundSlack && top <= boundSlack && (baseChecked || !provenAccess || boundedBase)) {
                     VReg rb = lowererUse(l, base);
                     // The sum reaches as far past itself as the base
@@ -18474,40 +18467,9 @@ static void lowererMarkDeferred(Lowerer* l, bool loads, bool stores) {
         l->rmwFlags.resize(f->values.size());
         l->rmwFlags.fill(false);
     }
-    l->bounded.resize(f->values.size());
-    l->bounded.fill(-1);
     auto order = l->ci->order;
-    // An i32 sum of a base and a constant that only loads and stores of
-    // its block address is lowered where one of them uses it, if any
-    // does: lowererAddress addresses from the base when the base's check
-    // covers the sum.
-    if (l->m->memoryTail && (loads || stores)) {
-        Slice<i32> addressUses = makeSlice<i32>(length(f->values));
-        for (Int j = 0; j < length(order); ++j) {
-            i32 b = order[j];
-            auto instrs = f->blocks[b].instrs.view();
-            for (Int i = 0; i < length(instrs); ++i) {
-                i32 v = instrs[i];
-                if (f->values[v].op != OpLoad && f->values[v].op != OpStore) {
-                    continue;
-                }
-                i32 a = functionArgs(f, v)[0];
-                Value* av = &f->values[a];
-                if (av->op != OpAdd || av->typ != I32 || av->block != b) {
-                    continue;
-                }
-                Span<i32> sum = functionArgs(f, a);
-                if (lowererIsConst(l, sum[0]) != lowererIsConst(l, sum[1])) {
-                    addressUses[a]++;
-                }
-            }
-        }
-        for (Int v = 0, end = length(f->values); v < end; ++v) {
-            if (addressUses[v] > 0 && addressUses[v] == l->uses[v]) {
-                l->deferred[v] = true;
-            }
-        }
-    }
+    const bool addresses = l->m->memoryTail && (loads || stores);
+    Slice<i32> addressUses{};
     for (Int j = 0; j < length(order); ++j) {
         i32 b = order[j];
         Block* blk = &f->blocks[b];
@@ -18528,6 +18490,39 @@ static void lowererMarkDeferred(Lowerer* l, bool loads, bool stores) {
         for (Int j = 0; j < length(instrs); ++j) {
             i32 v = instrs[j];
             Value* val = &f->values[v];
+            // A sum used only as an address in its own block can wait
+            // until the access. Count a shared sum only until all its
+            // uses have been seen. The common single use needs no table.
+            if (addresses && (val->op == OpLoad || val->op == OpStore)) {
+                if (MemKind(val->aux2) & memProven) {
+                    blk->hasProvenAccess = true;
+                    if (!l->bounded.size()) {
+                        l->bounded.resize(f->values.size());
+                        l->bounded.fill(-1);
+                    }
+                }
+                const i32 addr = functionArgs(f, v)[0];
+                const Value& av = f->values[addr];
+                if (av.op != OpAdd || av.typ != I32 || av.block != b) {
+                    continue;
+                }
+                const auto sum = functionArgs(f, addr);
+                if (lowererIsConst(l, sum[0]) == lowererIsConst(l, sum[1])) {
+                    continue;
+                }
+                const i32 uses = l->uses[addr];
+                if (uses == 1) {
+                    l->deferred[addr] = true;
+                } else {
+                    if (isNil(addressUses)) {
+                        addressUses = makeSlice<i32>(length(f->values));
+                    }
+                    if (++addressUses[addr] == uses) {
+                        l->deferred[addr] = true;
+                    }
+                }
+                continue;
+            }
             if (val->op == OpAdd) {
                 Span<i32> args = functionArgs(f, v);
                 Int i = length(args) - 1;
@@ -24280,6 +24275,7 @@ static bool optimizerCommonExpressions(Optimizer* o) {
                                 const i32 c32 = optimizerConstant(o, I64, 32);
                                 const i32 hiShl = findOrEmitPure(visit.block, i, OpShl, I64, Span<const i32>({hi64, c32}));
                                 val->op = OpOr;
+                                f->seenOp[OpOr] = true;
                                 val->aux = 0;
                                 val->aux2 = 0;
                                 optimizerSetArgs(o, v, Span<const i32>({lo64, hiShl}));
@@ -25160,6 +25156,9 @@ static Tuple2<i32, bool> optimizerLow32(Optimizer* o, i32 v) {
 // the original float values remain available to any other users.
 static bool optimizerNarrowFloatComparisons(Optimizer* o) {
     Function* f = o->f;
+    if (!f->seenOp[OpFEq] && !f->seenOp[OpFNe] && !f->seenOp[OpFLt] && !f->seenOp[OpFLe] && !f->seenOp[OpFGt] && !f->seenOp[OpFGe]) {
+        return false;
+    }
     FloatIntegerNarrow* n = nullptr;
     bool changed = false;
     for (Int v = 0, end = length(f->values); v < end; ++v) {
@@ -25518,6 +25517,7 @@ static i32 optimizerNonZeroI32(Optimizer* o, i32 u, bool* mutated = nullptr) {
             const i32 a0 = optimizerNonZeroI32(o, sa[0], mutated);
             const i32 a2 = optimizerNonZeroI32(o, sa[2], mutated);
             f->values[u].op = OpOr;
+            f->seenOp[OpOr] = true;
             optimizerSetArgs(o, u, Span<const i32>({a0, a2}));
             if (mutated) {
                 *mutated = true;
@@ -26255,6 +26255,9 @@ static bool optimizerUnrollLoops(Optimizer* o) {
 static bool optimizerDisjointOrs(Optimizer* o) {
     Function* f = o->f;
     optimizerApply(o);
+    if (!f->seenOp[OpOr]) {
+        return false;
+    }
     const Int n = length(f->values);
     auto width = [&](i32 v) -> Int {
         return f->values[v].typ == I64 ? 64 : 32;
@@ -29561,9 +29564,9 @@ static MFunc* lowerFunction(ObjCode* oc, Function* f, ObjPool* scratch) {
     l->vregs.fill(noReg);
     l->uses = move(f->uses);
     const bool floatConsts = f->hasFloatConstants;
-    const bool saturating = f->hasSaturatingTruncation;
-    const bool loads = f->hasLoads;
-    const bool stores = f->hasStores;
+    const bool saturating = f->seenOp[OpTruncSatS] || f->seenOp[OpTruncSatU];
+    const bool loads = f->seenOp[OpLoad];
+    const bool stores = f->seenOp[OpStore];
     lowererMarkDeferred(l, loads, stores);
     if (floatConsts) {
         lowererPlaceFloatConstants(l);
@@ -29639,10 +29642,12 @@ static MFunc* lowerFunction(ObjCode* oc, Function* f, ObjPool* scratch) {
         }
         auto instrs = f->blocks[b].instrs.view();
         l->block = b;
-        for (Int i = 0; i < length(instrs); ++i) {
-            const Value* val = &f->values[instrs[i]];
-            if ((val->op == OpLoad || val->op == OpStore) && MemKind(convert<MemKind>(val->aux2) & memProven) != MemKind(0LL)) {
-                l->bounded[usize(functionArgs(f, instrs[i])[0])] = b;
+        if (f->blocks[b].hasProvenAccess) {
+            for (Int i = 0; i < length(instrs); ++i) {
+                const Value* val = &f->values[instrs[i]];
+                if ((val->op == OpLoad || val->op == OpStore) && MemKind(convert<MemKind>(val->aux2) & memProven) != MemKind(0LL)) {
+                    l->bounded[usize(functionArgs(f, instrs[i])[0])] = b;
+                }
             }
         }
         for (Int i = 0; i < length(instrs); ++i) {
