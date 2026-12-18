@@ -294,6 +294,19 @@ def program():
                 add([bits, bits], bits, code, [(a, b) for a in edges for b in counts], expected_mask)
 
         add([bits], bits, constant(0, bits) + x + bytes([opcode + 1]), [(a,) for a in edges], lambda a: -a)
+
+        # A register mask may zero-extend a byte or word. Keep the
+        # input live as well, and test setting or clearing one mask bit.
+        for width, movzx in ((8, 0xb6), (16, 0xb7)):
+            low = (1 << width) - 1
+            samples = [(a,) for a in (*edges, low, low + 1, 1 << (width - 1), low * 3)]
+            for keep in (low, low ^ 1, low | (1 << (width + 1))):
+                part = x + constant(keep, bits) + bytes([opcode + 7])
+                add([bits], bits, part, samples, lambda a: a & keep)
+                if keep == low:
+                    required[f"f{len(functions)}"] = bytes([0x0f, movzx]) + rb"[\xc0-\xff]"
+                add([bits], bits, part + x + bytes([opcode]), samples, lambda a: (a & keep) + a)
+
         # A byte or halfword load cannot be widened into the multiply.
         for load, width in ((0x28 if bits == 32 else 0x29, bits // 8), (0x2d if bits == 32 else 0x31, 1)):
             for factor in (3, -17, 255, 0x7fffffff, 0x80000001):

@@ -5480,6 +5480,7 @@ static constexpr MOp mUnary = MOp(22LL);
 
 static constexpr MOp mBitCount = MOp(23LL);
 
+// Extend a register from size to dsize. aux is one for zero extension.
 static constexpr MOp mExt = MOp(24LL);
 
 static constexpr MOp mDiv = MOp(25LL);
@@ -5979,7 +5980,7 @@ static void asmCvtIF(Asm* a, u8 isize, u8 fsize, VReg dst, VReg src);
 
 static void asmDiv(Asm* a, bool signedValue, u8 size, VReg src);
 
-static void asmExt(Asm* a, u8 width, u8 dsize, VReg dst, VReg src);
+static void asmExt(Asm* a, u8 width, u8 dsize, VReg dst, VReg src, bool zeroExtend);
 
 static void asmFalu(Asm* a, FAluOp op, u8 size, VReg dst, VReg x, VReg y);
 
@@ -12030,17 +12031,13 @@ static void asmDiv(Asm* a, bool signedValue, u8 size, VReg src) {
     }
 }
 
-// All three mExt producers sign-extend. Zero extension uses mMov.
-static void asmExt(Asm* a, u8 width, u8 dsize, VReg dst, VReg src) {
-    Int d = convert<i64>(dst);
-    Int s = convert<i64>(src);
+static void asmExt(Asm* a, u8 width, u8 dsize, VReg dst, VReg src, bool zeroExtend) {
     if (width == 4) {
-        asmOpRR(a, true, Span<const u8>({u8(99LL)}), d, s, false);
-    } else if (width == 2) {
-        asmOpRR(a, dsize == 8, Span<const u8>({u8(15LL), u8(191LL)}), d, s, false);
-    } else {
-        asmOpRR(a, dsize == 8, Span<const u8>({u8(15LL), u8(190LL)}), d, s, true);
+        asmOpRR(a, true, Span<const u8>({0x63}), dst, src, false);
+        return;
     }
+    const u8 opcode = u8((zeroExtend ? 0xb6 : 0xbe) + (width == 2));
+    asmOpRR(a, !zeroExtend && dsize == 8, Span<const u8>({0x0f, opcode}), dst, src, width == 1);
 }
 
 static void asmFalu(Asm* a, FAluOp op, u8 size, VReg dst, VReg x, VReg y) {
@@ -15512,7 +15509,7 @@ static void funcEmitterInst(FuncEmitter* e, MInst* in) {
             break;
         }
         case mExt: {
-            asmExt(a, in->size, in->dsize, in->dst, in->src);
+            asmExt(a, in->size, in->dsize, in->dst, in->src, in->aux != 0);
             break;
         }
         case mBitMask: {
@@ -16665,14 +16662,22 @@ static void lowererAlu(Lowerer* l, i32 v, Op op, i32 a, i32 b, u8 size) {
         b = temporary742;
     }
     VReg d = lowererDef(l, v);
-    if (op == OpAnd && size == 8 && lowererIsConst(l, b) && convert<u64>(lowererConstBits(l, b)) == u64(4294967295LL)) {
-        MInst in = inst(mMov);
-        in.dst = d;
-        in.src = lowererUse(l, a);
-        in.size = 4;
-        in.aux = 1;
-        lowererEmit(l, in);
-        return;
+    if (op == OpAnd && lowererIsConst(l, b)) {
+        // If the input stays live, MOVZX reads its low byte or word
+        // into another register in one instruction. A single use can
+        // use an in-place AND or narrow the load in allocatorNarrowMasks.
+        const u64 c = u64(lowererConstBits(l, b));
+        const bool low32 = size == 8 && c == 0xffffffffu;
+        if (low32 || ((c == 255 || c == 65535) && l->uses[a] > 1)) {
+            MInst in = inst(low32 ? mMov : mExt);
+            in.dst = d;
+            in.src = lowererUse(l, a);
+            in.size = low32 ? 4 : c == 255 ? 1 : 2;
+            in.dsize = size;
+            in.aux = 1;
+            lowererEmit(l, in);
+            return;
+        }
     }
     auto temporary743 = lowererImm(l, b, size);
     i64 x = temporary743.v0;
