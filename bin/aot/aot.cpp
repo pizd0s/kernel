@@ -11594,6 +11594,10 @@ static void allocatorConstantDefinitions(Allocator* a) {
         Interval* root = a->intervals[x];
         if (a->definitions[x] == RegDefinition::FloatConstant && root && root->reg != noReg && useIndex(root->uses, root->end) == 1 && useIndex(root->memUses, root->end) == 0) {
             allocatorSpill(a, root);
+            // Join placement may have cached the register at a live
+            // edge. The definition now lives in a constant slot.
+            root->locationFrom = 0;
+            root->locationTo = 0;
         }
     }
 }
