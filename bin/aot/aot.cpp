@@ -11598,10 +11598,9 @@ static void allocatorNarrowMasks(Allocator* a) {
     }
 }
 
-// orderSlots colors non-overlapping spill slots (dropping slots deadSpills
-// left unused) and numbers the surviving slots by how often the code
-// reaches them, a block weighing eight times the loop around it and a cold
-// one one: the slots first in the frame take an 8-bit displacement.
+// Non-overlapping spill slots can share a color. Assign frame
+// offsets by the combined weight of each color so the most common
+// accesses use short displacements.
 static void allocatorOrderSlots(Allocator* a, bool droppedSpills) {
     if (a->nslots <= 0 || (a->nslots < 2 && !droppedSpills)) {
         return;
@@ -11611,10 +11610,8 @@ static void allocatorOrderSlots(Allocator* a, bool droppedSpills) {
     auto each = [&](auto&& f) {
         for (Int j = 0; j < length(a->order); ++j) {
             MBlock* blk = &mf->blocks[a->order[j]];
-            u64 w = 1;
-            for (Int d = 0; !blk->cold && d < blk->depth && d < 6; ++d) {
-                w *= 8;
-            }
+            const Int depth = blk->cold || blk->depth < 0 ? 0 : minimum(blk->depth, Int(6));
+            const u64 w = u64(1) << (3 * depth);
             const Int from = Int(a->first[usize(a->order[j])]);
             auto instructions = blk->insts.view();
             for (Int i = 0; i < length(instructions); ++i) {
@@ -11629,85 +11626,118 @@ static void allocatorOrderSlots(Allocator* a, bool droppedSpills) {
             }
         }
     };
-    Slice<u64> weight = makeSlice<u64>(a->nslots);
+    struct Slot {
+        u64 weight;
+        i32 start;
+        i32 end;
+        i32 color;
+    };
+    struct Color {
+        u64 weight;
+        i32 end;
+        i32 rank;
+    };
+    const i32 count = a->nslots;
+    auto slots = makeSlice<Slot>(count);
+    auto colors = makeSlice<Color>(count);
+    auto order = makeSlice<i32>(count);
     each([&](VReg* r, u64 w) {
-        weight[slotOf(*r)] += w;
+        slots[slotOf(*r)].weight += w;
     });
-    Slice<i32> renumber = makeSlice<i32>(a->nslots);
-    for (i32 k = 0; k < a->nslots; ++k) {
-        renumber[k] = -1;
-    }
-    Slice<i32> lo = makeSlice<i32>(a->nslots);
-    Slice<i32> hi = makeSlice<i32>(a->nslots);
-    Slice<i32> active = makeSlice<i32>(0, a->nslots);
-    auto intervals = a->intervals.view();
-    for (i32 k = 0; k < a->nslots; ++k) {
+    const auto intervals = a->intervals.view();
+    for (i32 k = 0; k < count; ++k) {
+        Slot& slot = slots[k];
         Interval* root = intervals[a->slotVreg[usize(k)]];
-        i32 start = intervalStart(root);
-        i32 end = intervalEnd(root);
-        for (Int c = 0; c < length(root->children); ++c) {
-            end = maximum(end, intervalEnd(root->children[c]));
-        }
-        lo[k] = start;
-        hi[k] = end;
-        active = appendValues(active, k);
+        slot.start = intervalStart(root);
+        // Split suffixes are kept in start order and never overlap.
+        const Int parts = length(root->children);
+        slot.end = intervalEnd(parts ? root->children[parts - 1] : root);
+        order[k] = k;
     }
-    sortValuesStable(active, [&](Int x, Int y) {
-        const i32 a0 = active[x];
-        const i32 b0 = active[y];
-        return lo[a0] != lo[b0] ? lo[a0] < lo[b0] : hi[a0] < hi[b0];
+    sortValuesStable(order, [&](Int x, Int y) {
+        const Slot& left = slots[order[x]];
+        const Slot& right = slots[order[y]];
+        return left.start != right.start ? left.start < right.start : left.end < right.end;
     });
-    Slice<i32> colorEnd = makeSlice<i32>(length(active));
-    Slice<u64> colorWeight = makeSlice<u64>(length(active));
-    i32 newSlots = 0;
-    Slice<i32> color = makeSlice<i32>(a->nslots);
-    for (Int i = 0; i < length(active); ++i) {
-        const i32 k = active[i];
-        i32 chosen = -1;
-        for (i32 c = 0; !mf->returnsTwice && c < newSlots; ++c) {
-            if (colorEnd[c] + 2 < lo[k]) {
-                chosen = c;
-                colorEnd[c] = hi[k];
-                colorWeight[c] += weight[k];
-                break;
+    i32 used = 0;
+    // The usual linear search is quadratic if many lifetimes
+    // overlap. For large frames store the minimum end of each
+    // range of colors in a binary tree. Unused leaves have maxPos.
+    // The local allocator handles functions with 262144 or more
+    // registers, so even twice the rounded-up count fits in i32.
+    i32 leaves = 0;
+    Vec<i32> ends;
+    if (count > 128 && !mf->returnsTwice) {
+        leaves = 1;
+        while (leaves < count) {
+            leaves *= 2;
+        }
+        ends.resize(usize(2 * leaves));
+        ends.fill(maxPos);
+    }
+    for (Int i = 0; i < count; ++i) {
+        Slot& slot = slots[order[i]];
+        i32 c = used;
+        if (leaves) {
+            // The first reusable color must leave room for the
+            // moves at the split. Prefer the left subtree whenever
+            // it has such a color, as in the linear search below.
+            if (ends[1] + 2 < slot.start) {
+                i32 p = 1;
+                while (p < leaves) {
+                    p *= 2;
+                    if (ends[p] + 2 >= slot.start) {
+                        ++p;
+                    }
+                }
+                c = p - leaves;
+            }
+            i32 k = leaves + c;
+            ends[k] = slot.end;
+            while (k > 1) {
+                k /= 2;
+                const i32 end = minimum(ends[k * 2], ends[k * 2 + 1]);
+                if (ends[k] == end) {
+                    break;
+                }
+                ends[k] = end;
+            }
+        } else if (!mf->returnsTwice) {
+            c = 0;
+            while (c < used && colors[c].end + 2 >= slot.start) {
+                ++c;
             }
         }
-        if (chosen < 0) {
-            chosen = newSlots++;
-            colorEnd[chosen] = hi[k];
-            colorWeight[chosen] = weight[k];
+        if (c == used) {
+            ++used;
         }
-        color[k] = chosen;
+        colors[c].end = slot.end;
+        colors[c].weight += slot.weight;
+        slot.color = c;
     }
-    Slice<i32> byWeight = makeSlice<i32>(newSlots);
-    for (i32 c = 0; c < newSlots; ++c) {
-        byWeight[c] = c;
+    // Reuse the slot order to sort the colors, then for the
+    // final mapping from old slot numbers to frame offsets.
+    for (i32 c = 0; c < used; ++c) {
+        order[c] = c;
     }
-    sortValuesStable(byWeight, [&](Int x, Int y) {
-        return colorWeight[byWeight[x]] > colorWeight[byWeight[y]];
+    sortValuesStable(subslice(order, 0, used), [&](Int x, Int y) {
+        return colors[order[x]].weight > colors[order[y]].weight;
     });
-    Slice<i32> rank = makeSlice<i32>(newSlots);
-    for (i32 r = 0; r < newSlots; ++r) {
-        rank[byWeight[r]] = r;
+    for (i32 r = 0; r < used; ++r) {
+        colors[order[r]].rank = r;
     }
+    a->nslots = used;
     bool changed = false;
-    for (Int i = 0; i < length(active); ++i) {
-        const i32 k = active[i];
-        const i32 mapped = rank[color[k]];
-        renumber[k] = mapped;
-        changed = changed || mapped != k;
+    for (i32 k = 0; k < count; ++k) {
+        const i32 color = slots[k].color;
+        const i32 rank = colors[color].rank;
+        order[k] = rank;
+        changed = changed || rank != k;
     }
-    a->nslots = newSlots;
-    if (!changed) {
-        return;
-    }
-    each([&](VReg* r, u64) {
-        *r = slotLoc(renumber[slotOf(*r)]);
-    });
-    for (usize x = 0; x < a->slots.size(); ++x) {
-        if (a->slots[x] >= 0 && a->slots[x] < constantSlot) {
-            a->slots[x] = renumber[a->slots[x]];
-        }
+    if (changed) {
+        each([&](VReg* r, u64) {
+            *r = slotLoc(order[slotOf(*r)]);
+        });
     }
 }
 
@@ -27426,6 +27456,10 @@ static Allocator* allocate(MFunc* mf, ObjPool* arena, ObjPool* scratch, bool pai
     allocatorDeadMoves(a, pairCopies);
     const bool droppedSpills = allocatorDeadSpills(a);
     allocatorOrderSlots(a, droppedSpills);
+    // All non-local operands are resolved. Only the local tier
+    // consults slots while emitting and it returns before this.
+    a->slots = Vec<i32>{};
+    a->slotVreg = Vec<i32>{};
     a->first = Vec<u32>{};
     a->masks = Vec<InstMask>{};
     allocatorDuplicateDispatch(a);

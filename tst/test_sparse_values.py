@@ -3,6 +3,7 @@
 
     test_sparse_values.py <vm> <native-aot> <wazero> <rootfs>
 """
+import itertools
 import os
 from pathlib import Path
 import subprocess
@@ -74,6 +75,33 @@ def program(steps, seeds, repeated=False):
     return module + section(10, b"\2" + b"".join(leb(len(body)) + body for body in bodies))
 
 
+def overlapping_values(count, seeds):
+    # Keep one group of products live, consume every other one and
+    # reuse its locals. The remaining half overlaps both generations.
+    # A wrong choice of stack slot corrupts the final checksum.
+    code = bytearray(b"\1" + leb(count) + b"\x7e")
+    expected = [91] * len(seeds)
+    code += constant(91)
+    for generation in range(2):
+        for i in range(0, count, 1 + generation):
+            factor = 13 + 2 * (i + generation * count)
+            code += get(0) + constant(factor) + b"\x7e\x21" + leb(i + 1)
+        for i in range(0, count, 2 - generation):
+            factor = 13 + 2 * (i + (count if generation and i % 2 == 0 else 0))
+            code += constant(5) + b"\x89" + get(i + 1) + b"\x85"
+            for j, seed in enumerate(seeds):
+                x = expected[j]
+                expected[j] = (((x << 5) | (x >> 59)) ^ (seed * factor)) & MASK
+    code += b"\x0b"
+    entry = bytearray(b"\0")
+    for seed, value in zip(seeds, expected):
+        entry += constant(seed) + b"\x10\0" + constant(value) + b"\x52\x04\x40\0\x0b"
+    entry += b"\x0b"
+    module = b"\0asm\1\0\0\0" + section(1, b"\2\x60\1\x7e\1\x7e\x60\0\0") + section(3, b"\2\0\1")
+    module += section(7, b"\1\x06_start\0\1")
+    return module + section(10, b"\2" + leb(len(code)) + code + leb(len(entry)) + entry)
+
+
 def main():
     vm, native, wazero, rootfs = sys.argv[1:]
     batches = {False: [], True: []}
@@ -90,8 +118,11 @@ def main():
         # multiplier forces a split. Its 16385 multiplies put the
         # remaining use positions across a 64 KiB page.
         cases.append((32 + 16385, (1, MASK), True))
-        for steps, seeds, repeated in cases:
-            data = program(steps, seeds, repeated)
+        # Exercise overlapping groups just below and above the
+        # threshold for large frames, then across several pages.
+        regular = ((n, repeated, program(n, seeds, repeated)) for n, seeds, repeated in cases)
+        overlapping = ((n, "overlap", overlapping_values(n, (1, 0x123456789abcdef0, MASK))) for n in (98, 99, 259, 2048, 8193))
+        for steps, repeated, data in itertools.chain(regular, overlapping):
             source.write_bytes(data)
             result = subprocess.run([wazero, "-interpreter", str(source)], capture_output=True, timeout=60)
             assert result.returncode == 0 and result.stdout == b"", (steps, result)
@@ -109,7 +140,7 @@ def main():
         results = system.run(vm, rootfs, [("input", data, [], b"") for _, data in runs], env=env)
         for label, result in zip((label for label, _ in runs), results):
             assert result == (0, b"", b""), (label, result)
-    print("sparse values: early arguments survive stateful calculations through 16417 steps and agree with a model, wazero and both AOTs")
+    print("sparse values: early arguments and overlapping lifetimes of up to 8193 products agree with a model, wazero and both AOTs")
 
 
 if __name__ == "__main__":
