@@ -7913,6 +7913,9 @@ static void mInstForEachOperand(MInst* in, F cb) {
             cb(&in->src2, roleUse);
             break;
         }
+        case mDiv:
+        case mMulPair:
+        case mGrowMem:
         case mCmpImm:
         case mTestImm:
         case mCheck:
@@ -7968,11 +7971,12 @@ static void mInstForEachOperand(MInst* in, F cb) {
             break;
         }
         case mParMove: {
-            for (Int i = 0, end = length(mInstMoves(in)); i < end; ++i) {
-                cb(&mInstMoves(in)[i].src, roleUse);
+            const auto moves = mInstMoves(in);
+            for (Int i = 0; i < length(moves); ++i) {
+                cb(&moves[i].src, roleUse);
             }
-            for (Int i = 0, end = length(mInstMoves(in)); i < end; ++i) {
-                cb(&mInstMoves(in)[i].dst, roleDef);
+            for (Int i = 0; i < length(moves); ++i) {
+                cb(&moves[i].dst, roleDef);
             }
             break;
         }
@@ -8000,8 +8004,9 @@ static void mInstForEachOperand(MInst* in, F cb) {
         case mFSelect: {
             cb(&in->src, roleUse);
             cb(&in->src2, roleUse);
-            for (Int i = 0, end = length(mInstUses(in)); i < end; ++i) {
-                cb(&mInstUses(in)[i], roleUse);
+            const auto uses = mInstUses(in);
+            for (Int i = 0; i < length(uses); ++i) {
+                cb(&uses[i], roleUse);
             }
             cb(&in->dst, roleDef);
             break;
@@ -8013,18 +8018,22 @@ static void mInstForEachOperand(MInst* in, F cb) {
             break;
         }
     }
-    for (Int i = 0, end = length(mInstTemps(in)); i < end; ++i) {
-        cb(&mInstTemps(in)[i], roleTemp);
+    // Most instructions have only the explicit operands above.
+    if (!in->extra) {
+        return;
+    }
+    const auto temps = mInstTemps(in);
+    for (Int i = 0; i < length(temps); ++i) {
+        cb(&temps[i], roleTemp);
     }
     if (in->op == mDiv || in->op == mMulPair || in->op == mCall || in->op == mCallInd || in->op == mRet || in->op == mSignExtAx || in->op == mZeroDx || in->op == mGrowMem || in->op == mCopyForward) {
-        if (in->op == mDiv || in->op == mMulPair || in->op == mGrowMem) {
-            cb(&in->src, roleUse);
+        const auto uses = mInstUses(in);
+        for (Int i = 0; i < length(uses); ++i) {
+            cb(&uses[i], roleUse);
         }
-        for (Int i = 0, end = length(mInstUses(in)); i < end; ++i) {
-            cb(&mInstUses(in)[i], roleUse);
-        }
-        for (Int i = 0, end = length(mInstDefs(in)); i < end; ++i) {
-            cb(&mInstDefs(in)[i], roleDef);
+        const auto defs = mInstDefs(in);
+        for (Int i = 0; i < length(defs); ++i) {
+            cb(&defs[i], roleDef);
         }
     }
 }
@@ -9946,10 +9955,11 @@ static void allocatorBuildIntervals(Allocator* a) {
             if constexpr (!copiesOnly) {
                 if (in->op == mMov || in->op == mFMov) {
                     allocatorHint(a, in->dst, in->src);
-                }
-                auto moves = mInstMoves(in);
-                for (Int k = 0; k < length(moves); ++k) {
-                    allocatorHint(a, moves[k].dst, moves[k].src);
+                } else if (in->op == mParMove) {
+                    auto moves = mInstMoves(in);
+                    for (Int k = 0; k < length(moves); ++k) {
+                        allocatorHint(a, moves[k].dst, moves[k].src);
+                    }
                 }
             }
         }
@@ -10175,9 +10185,10 @@ static bool allocatorCoalesce(Allocator* a) {
         renamed[usize(x)] = firstVirtual + canonical[usize(find(x))];
     }
     for (Int b = 0, end = length(mf->blocks); b < end; ++b) {
-        for (Int i = 0, end = length(mf->blocks[b].insts.view()); i < end; ++i) {
-            MInst* in = &mf->blocks[b].insts[i];
-            mInstForEachOperand(in, [&](VReg* r, Int role) mutable -> void {
+        const auto instructions = mf->blocks[b].insts.view();
+        for (Int i = 0; i < length(instructions); ++i) {
+            MInst* in = &instructions[i];
+            mInstForEachOperand(in, [&](VReg* r, Int) {
                 if (*r != noReg && !vRegIsPhys(*r)) {
                     *r = renamed[usize(allocatorVindex(a, *r))];
                 }
@@ -24760,18 +24771,31 @@ static void optimizerCountUses(Optimizer* o) {
     o->uses.resize(usize(length(f->values)));
     o->uses.fill(0);
     const Span<i32> uses = o->uses.view();
+    // Value and operand offsets are stable during this walk. When both
+    // arrays fit on their first page, index them without paging per use.
+    const bool direct = f->values.pages.size() == 1 && f->pool.pages.size() == 1 && !o->uses.paged;
+    const Value* records = direct ? f->values.pages[0] : nullptr;
+    const i32* operands = direct ? f->pool.pages[0] : nullptr;
+    i32* counts = direct ? o->uses.small.data() : nullptr;
     for (Int b = 0, end = length(f->blocks); b < end; ++b) {
         Block* blk = &f->blocks[b];
         if (blk->dead) {
             continue;
         }
         auto instrs = blk->instrs.view();
-        for (Int i = 0; i < length(instrs); ++i) {
-            i32 v = instrs[i];
-            auto args = functionArgs(f, v);
-            for (Int i = 0; i < length(args); ++i) {
-                i32 a = args[i];
-                uses[a]++;
+        if (direct) {
+            for (Int i = 0; i < length(instrs); ++i) {
+                const Value& v = records[instrs[i]];
+                for (u32 j = 0; j < v.nargs; ++j) {
+                    ++counts[operands[v.args + j]];
+                }
+            }
+        } else {
+            for (Int i = 0; i < length(instrs); ++i) {
+                const auto args = functionArgs(f, instrs[i]);
+                for (Int j = 0; j < length(args); ++j) {
+                    ++uses[args[j]];
+                }
             }
         }
         Term* t = &blk->term;
