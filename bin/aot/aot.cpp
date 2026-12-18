@@ -4072,7 +4072,7 @@ namespace {
         Slice<VReg> regs{};
         Array<i32, 32> available{};
         u32 mask{};
-        u32 preferred{};
+        u32 callerSaved{};
     };
 
     enum class AllocationTier : u8 {
@@ -5835,7 +5835,7 @@ static VReg mFuncNewReg(MFunc* mf, u8 classValue);
 
 static u8 mFuncRegClass(MFunc* mf, VReg r);
 
-static Slice<VReg> mInstClobberSet(MInst* in, u8 registerClasses);
+static u32 mInstClobberMask(MInst* in, u8 registerClasses);
 
 static bool mInstMemoryOperand(MInst* in, VReg* r);
 
@@ -7082,18 +7082,6 @@ static Slice<VReg> argXMMs{};
 
 static Slice<VReg> calleeSaved{};
 
-static Slice<VReg> callerSaved{};
-
-static Slice<VReg> callerSavedGprs{};
-
-static Slice<VReg> callerSavedXmms{};
-
-static Slice<VReg> goClobbers{};
-
-static Slice<VReg> goClobberGprs{};
-
-static Slice<VReg> goClobberXmms{};
-
 static u8 floatOpcode(FAluOp op) {
     switch (op) {
         case fAdd:
@@ -7189,18 +7177,11 @@ static void initializeCompilerTables() {
 
     calleeSaved = sliceOf<VReg>({RBX, R9, R10, R11, R12});
 
-    callerSavedGprs = sliceOf<VReg>({RAX, RCX, RDX, RSI, RDI, R8});
-    for (Int i = 0; i < length(callerSavedGprs); ++i) {
-        allocGPRs.preferred |= u32(1) << u32(callerSavedGprs[i]);
+    allocGPRs.callerSaved = allocGPRs.mask;
+    for (Int i = 0; i < length(calleeSaved); ++i) {
+        allocGPRs.callerSaved &= ~(u32(1) << u32(calleeSaved[i]));
     }
-    callerSavedXmms = xmmRange(15);
-    callerSaved = appendSlice(callerSavedGprs, callerSavedXmms);
-
-    // A call of Go writes every register the code allocates; R13 and R15
-    // come back from the instance, which g holds.
-    goClobberGprs = sliceOf<VReg>({RAX, RBX, RCX, RDX, RSI, RDI, R8, R9, R10, R11, R12});
-    goClobberXmms = xmmRange(15);
-    goClobbers = appendSlice(goClobberGprs, goClobberXmms);
+    allocXMMs.callerSaved = allocXMMs.mask;
 
     floatUnary = Array<Op, 7>{{OpFAbs, OpFNeg, OpFCeil, OpFFloor, OpFTrunc, OpFNearest, OpFSqrt}};
 
@@ -7817,26 +7798,16 @@ static u8 mFuncRegClass(MFunc* mf, VReg r) {
 // Fixed intervals constrain virtual allocation only in the same register
 // class. Calls need no XMM clobbers in an integer-only function, or GPR
 // clobbers in a function with only virtual XMM registers.
-static Slice<VReg> mInstClobberSet(MInst* in, u8 registerClasses) {
-    if (in->op == mCall && in->aux == calleeGo) {
-        if (registerClasses == (1u << classGPR)) {
-            return goClobberGprs;
-        }
-        if (registerClasses == (1u << classXMM)) {
-            return goClobberXmms;
-        }
-        return registerClasses ? goClobbers : Slice<VReg>{};
+static u32 mInstClobberMask(MInst* in, u8 registerClasses) {
+    if (in->op != mCall && in->op != mCallInd && in->op != mGrowMem) {
+        return 0;
     }
-    if (in->op == mCall || in->op == mCallInd || in->op == mGrowMem) {
-        if (registerClasses == (1u << classGPR)) {
-            return callerSavedGprs;
-        }
-        if (registerClasses == (1u << classXMM)) {
-            return callerSavedXmms;
-        }
-        return registerClasses ? callerSaved : Slice<VReg>{};
+    u32 mask = (registerClasses & (1u << classXMM)) ? allocXMMs.callerSaved : 0;
+    if (registerClasses & (1u << classGPR)) {
+        // A call into Go can overwrite all allocated GPRs.
+        mask |= in->op == mCall && in->aux == calleeGo ? allocGPRs.mask : allocGPRs.callerSaved;
     }
-    return {};
+    return mask;
 }
 
 // memoryOperand tells whether r is an operand of in that x86 reads from
@@ -9827,9 +9798,8 @@ static void allocatorBuildIntervals(Allocator* a) {
             MInst* in = &instructions[j];
             const i32 p = from + 2 + 2 * j;
             if constexpr (!copiesOnly) {
-                auto clobbers = mInstClobberSet(in, mf->registerClasses);
-                for (Int k = 0; k < length(clobbers); ++k) {
-                    intervalAddRange(interval(clobbers[k]), p + 1, p + 2);
+                for (u32 mask = mInstClobberMask(in, mf->registerClasses); mask; mask &= mask - 1) {
+                    intervalAddRange(interval(VReg(__builtin_ctz(mask))), p + 1, p + 2);
                 }
                 if (in->op == mCall || in->op == mCallInd) {
                     mf->blocks[b].calls = true;
@@ -10754,10 +10724,7 @@ static void allocatorResolve(Allocator* a) {
                 mInstMoveList(in).resize(usize(length(dropSelfMoves(mInstMoves(in)))));
                 noteMoves(in);
             } else {
-                auto clobbers = mInstClobberSet(in, mf->registerClasses);
-                for (Int c = 0; c < length(clobbers); ++c) {
-                    writes |= registerBit(clobbers[c]);
-                }
+                writes |= mInstClobberMask(in, mf->registerClasses);
                 if (in->op == mMov || in->op == mFMov || in->op == mMovImm || in->op == mFConst || in->op == mLea || in->op == mExt || in->op == mSetcc) {
                     kind |= maskMove;
                     if (in->op == mSetcc) {
@@ -11452,11 +11419,7 @@ static void allocatorNarrowMasks(Allocator* a) {
                     mInstForEachOperand(prior, [&](VReg* o, Int) {
                         touches = touches || *o == r;
                     });
-                    auto clobbers = mInstClobberSet(prior, mf->registerClasses);
-                    for (Int c = 0; c < length(clobbers); ++c) {
-                        touches = touches || clobbers[c] == r;
-                    }
-                    done = touches;
+                    done = touches || (mInstClobberMask(prior, mf->registerClasses) & registerBit(r));
                 }
                 const auto preds = mf->blocks[b].preds;
                 if (done || length(preds) != 1 || length(mf->blocks[preds[0]].succs) != 1) {
@@ -11950,7 +11913,7 @@ static bool allocatorTryFree(Allocator* a, Interval* cur) {
     if (reg == noReg && whole) {
         // Candidate order is increasing within the caller-saved GPRs,
         // the callee-saved GPRs and the XMMs.
-        const u32 preferred = whole & candidates.preferred;
+        const u32 preferred = whole & candidates.callerSaved;
         reg = VReg(__builtin_ctz(preferred ? preferred : whole));
     }
     if (reg == noReg) {
@@ -14299,36 +14262,41 @@ static i32 frontendResolve(Frontend* fe, i32 v) {
 // Alias state is consumed here: only the finished function escapes the frontend.
 static __attribute__((noinline)) void frontendCompactValues(Frontend* fe) {
     Function* f = fe->f;
-    // Reuse the frontend's alias table as an old-to-new map. Retained
-    // IDs are complemented so alias chains still end at a negative
-    // entry while the original IDs are being resolved.
-    while (length(fe->alias) < length(f->values)) {
-        fe->alias.pushBack(-1);
-    }
-    const Span<i32> aliases = fe->alias.view();
-    i32 count = 0;
-    for (u32 v = 0; v < aliases.count; ++v) {
-        i32 source = aliases[v];
-        if (source < 0) {
-            aliases[v] = ~count++;
-        } else {
-            while (aliases[source] >= 0) {
+    // Reuse the frontend alias array for the final numbering.
+    const u32 before = u32(fe->alias.size());
+    const u32 size = u32(f->values.size());
+    fe->alias.resize(size);
+    const auto aliases = fe->alias.view();
+    u32 count = 0;
+    // Earlier IDs already hold their new number. Resolve a chain
+    // only as far as the compacted prefix or a retained forward
+    // definition. A forward reference holds the complement of the
+    // retained ID until the second pass assigns its number.
+    u32 pending = size;
+    for (u32 v = 0; v < size; ++v) {
+        i32 source = v < before ? aliases[v] : -1;
+        if (source >= 0) {
+            while (u32(source) >= v && u32(source) < before && aliases[source] >= 0) {
                 source = aliases[source];
             }
-            aliases[v] = source;
+            if (u32(source) < v) {
+                aliases[v] = aliases[source];
+            } else {
+                aliases[v] = ~source;
+                pending = minimum(pending, v);
+            }
+            continue;
         }
-    }
-    for (u32 v = 0; v < aliases.count; ++v) {
-        if (aliases[v] >= 0) {
-            aliases[v] = ~aliases[aliases[v]];
+        aliases[v] = i32(count);
+        if (count != v) {
+            f->values[count] = f->values[v];
+            f->positions[count] = f->positions[v];
         }
+        ++count;
     }
-    for (u32 v = 0; v < aliases.count; ++v) {
-        const i32 entry = aliases[v];
-        if (entry < 0) {
-            aliases[v] = ~entry;
-            f->values[usize(~entry)] = f->values[v];
-            f->positions[usize(~entry)] = f->positions[v];
+    for (u32 v = pending; v < size; ++v) {
+        if (aliases[v] < 0) {
+            aliases[v] = aliases[~aliases[v]];
         }
     }
     // No edge or parameter slice shares storage with the pool,
@@ -15044,10 +15012,7 @@ static void localFixed(Allocator* a, Span<MInst> insts) {
                 temps |= registerBit(*r);
             }
         });
-        const auto clobbers = mInstClobberSet(in, a->mf->registerClasses);
-        for (Int k = 0; k < length(clobbers); ++k) {
-            writes |= registerBit(clobbers[k]);
-        }
+        writes |= mInstClobberMask(in, a->mf->registerClasses);
         const u32 after = live | writes | temps;
         live = reads | (live & ~(writes | temps));
         a->masks[usize(i)] = InstMask{live | temps, after, 0};
@@ -25493,7 +25458,7 @@ static void optimizerSelectTriangles(Optimizer* o) {
     Int round = 0;
     for (; round < 8; round++) {
         bool changed = false;
-        auto rpo = functionRpo(f);
+        auto rpo = f->cfg ? f->cfg->order : functionRpo(f);
         for (Int i = 0; i < length(rpo); ++i) {
             i32 b = rpo[i];
             Block* blk = &f->blocks[b];
@@ -25637,6 +25602,8 @@ static bool optimizerSimplify(Optimizer* o, Int from) {
             }
         }
         if (optimizerSimplifyTerm(o, convert<i32>(b))) {
+            // Even swapping the arms of a branch can change reverse postorder.
+            f->cfg = nullptr;
             o->reachabilityKnown = false;
             changed = true;
         }
@@ -26421,7 +26388,7 @@ static bool optimizerDisjointOrs(Optimizer* o) {
     for (Int v = 0; v < n; ++v) {
         zeros[v] = 64;
     }
-    Slice<i32> order = functionRpo(f);
+    Slice<i32> order = f->cfg ? f->cfg->order : functionRpo(f);
     Slice<Slice<Edge*>> incoming = makeSlice<Slice<Edge*>>(length(f->blocks));
     for (Int i = 0; i < length(order); ++i) {
         const i32 b = order[i];
@@ -27066,10 +27033,7 @@ static u32 localLifetimes(Allocator* a, Span<LocalLife> lives) {
             if (in->op == mCall || in->op == mCallInd) {
                 mf->blocks[b].calls = true;
             }
-            const auto clobbers = mInstClobberSet(in, mf->registerClasses);
-            for (Int k = 0; k < length(clobbers); ++k) {
-                fixed |= registerBit(clobbers[k]);
-            }
+            fixed |= mInstClobberMask(in, mf->registerClasses);
             const i32 at = a->blockFrom[b] / 2 + i + 1;
             // The entry move consumes all incoming arguments in
             // parallel, before any virtual value needs its register.
