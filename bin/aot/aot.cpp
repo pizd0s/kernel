@@ -3829,10 +3829,22 @@ namespace {
     struct Mem {
         VReg base{};
         VReg index{};
-        u8 scale{};
         i32 disp{};
+        // RIP-relative operands have a label and no index. Register
+        // addresses store the negative scale here, -1 for a plain base.
         i32 label{};
+
+        Mem() = default;
+        Mem(VReg b, VReg i, u8 scale, i32 offset, i32 symbol)
+            : base(b)
+            , index(i)
+            , disp(offset)
+            , label(symbol >= 0 ? symbol : scale ? -i32(scale) : -1)
+        {
+        }
     };
+
+    static_assert(sizeof(Mem) == 16);
 
     struct VisitMir346 {
         i32 block{};
@@ -4613,16 +4625,16 @@ namespace {
     struct MInst {
         MOp op{};
         u8 size{};
-        u8 dsize{};
-        u8 cc{};
+        // Destination widths are at most eight bytes. The x86
+        // condition code is the low nibble of a branch opcode.
+        u8 dsize : 4 = 0;
+        u8 cc : 4 = 0;
         u8 aux{};
         VReg dst = noReg;
         VReg src = noReg;
         VReg src2 = noReg;
         // Wasm instruction offset, or zero for instructions added by lowering.
         u32 pos{};
-        i64 imm{};
-        Mem mem{noReg, noReg, {}, {}, -1};
 
         union {
             i32 target = -1;
@@ -4633,7 +4645,11 @@ namespace {
         MInstExtra* extra = nullptr;
         // A parallel move needs no use, def, temporary or target lists.
         InlineVec<Move, 4>* moves = nullptr;
+        i64 imm{};
+        Mem mem{noReg, noReg, {}, {}, -1};
     };
+
+    static_assert(sizeof(MInst) == (sizeof(void*) == 8 ? 64 : 56));
 
     struct MBlock {
         Vec<MInst> insts{};
@@ -9987,13 +10003,11 @@ static bool allocatorSelectCopies(Allocator* a) {
 // the next walk over the machine operands.
 static void allocatorCoalesce(Allocator* a, Vec<VReg>& renamed) {
     MFunc* mf = a->mf;
-    // The projection map has no remaining users after range construction.
+    // A projection index is nonnegative, or -1 for a register
+    // without copies. Both denote roots initially. Encode a link
+    // to index x as -2 - x, leaving the initial entries in place.
     Vec<i32> parent(move(a->copyIndex));
     InlineVec<Lrange, 1> scratch;
-    parent.resize(usize(mf->nregs));
-    for (Int x = 0; x < mf->nregs; ++x) {
-        parent[usize(x)] = i32(x);
-    }
     // A constant joins only a register its copy alone defines, so that
     // what they become is still a constant: joined into a register
     // defined otherwise too it would be saved and reloaded as a value.
@@ -10001,9 +10015,14 @@ static void allocatorCoalesce(Allocator* a, Vec<VReg>& renamed) {
     // still marked Single must be the destination itself.
     auto& defs = a->definitions;
     auto find = [&](i32 x) {
-        while (parent[usize(x)] != x) {
-            parent[usize(x)] = parent[usize(parent[usize(x)])];
-            x = parent[usize(x)];
+        while (parent[usize(x)] < -1) {
+            const i32 p = -2 - parent[usize(x)];
+            const i32 next = parent[usize(p)];
+            if (next >= -1) {
+                return p;
+            }
+            parent[usize(x)] = next;
+            x = -2 - next;
         }
         return x;
     };
@@ -10030,7 +10049,7 @@ static void allocatorCoalesce(Allocator* a, Vec<VReg>& renamed) {
         if (!left || !right || !left->ranges.size() || !right->ranges.size() || !mergeRanges(left->ranges, right->ranges, scratch)) {
             return;
         }
-        parent[usize(y)] = x;
+        parent[usize(y)] = -2 - x;
         if (defs.size()) {
             defs[usize(x)] = defs[usize(y)] == RegDefinition::FloatConstant ? RegDefinition::FloatConstant : RegDefinition::Multiple;
         }
@@ -10058,22 +10077,22 @@ static void allocatorCoalesce(Allocator* a, Vec<VReg>& renamed) {
     // Close the gaps left by joined registers while preserving the
     // order of the canonical representatives. Liveness and allocation
     // then visit the same values with smaller index tables and sets.
-    renamed.resize(usize(mf->nregs));
     i32 count = 0;
     for (i32 x = 0; x < mf->nregs; ++x) {
-        if (parent[usize(x)] == x) {
-            renamed[usize(x)] = firstVirtual + count;
+        if (parent[usize(x)] >= -1) {
+            parent[usize(x)] = firstVirtual + count;
             mf->classValue[count++] = mf->classValue[x];
         }
     }
-    // A group can have members numbered before its root. With all
-    // roots numbered, only joined registers need a lookup.
+    // A member can precede its root. With all roots numbered,
+    // stop at the first entry that already holds a final name.
     for (i32 x = 0; x < mf->nregs; ++x) {
         const i32 p = parent[usize(x)];
-        if (p != x) {
-            renamed[usize(x)] = renamed[usize(find(p))];
+        if (p < -1) {
+            parent[usize(x)] = parent[usize(find(-2 - p))];
         }
     }
+    renamed = move(parent);
     mf->nregs = count;
     mf->classValue = subslice(mf->classValue, 0, count);
 }
@@ -29896,7 +29915,7 @@ static Mem memIndexed(VReg base, VReg index, i32 disp) {
 }
 
 static Amem memOf(Mem m) {
-    Amem am = Amem{-1, -1, m.scale, m.disp, -1, {}};
+    Amem am = Amem{-1, -1, 0, m.disp, -1, {}};
     if (m.label >= 0) {
         am.label = m.label;
         am.labelKind = labelModule;
@@ -29908,7 +29927,7 @@ static Amem memOf(Mem m) {
     if (m.index != noReg) {
         am.index = regNum(m.index);
     }
-    // Non-label memory operands have scale 1, 2, 4 or 8 at construction.
+    am.scale = u8(-m.label);
     return am;
 }
 
