@@ -4087,6 +4087,8 @@ namespace {
         Vec<Bitset> liveIn{};
         Vec<i32> copyIndex{};
         Vec<VReg> copyRegs{};
+        Vec<i32> copyHeads{};
+        Vec<i32> copyNext{};
         Vec<Interval*> intervals{};
         Vec<CopyInterval*> copyIntervals;
         Array<Interval*, 32> fixed{};
@@ -4100,6 +4102,7 @@ namespace {
         Vec<i32> slotVreg{};
         i32 nslots{};
         Vec<i32> posBlock{};
+        Vec<i32> shallower{};
         Array<bool, 32> used{};
         // invariantDepth is, for a virtual register defined once, the loop
         // depth of its definition's block, and for any other a depth no
@@ -9925,6 +9928,7 @@ static const RegisterCandidates& allocatorCandidates(u8 classValue) {
 
 static bool allocatorSelectCopies(Allocator* a) {
     MFunc* mf = a->mf;
+    bool candidate = false;
     auto select = [&](VReg dst, VReg src) {
         if (dst == noReg || src == noReg || dst == src || vRegIsPhys(dst) || vRegIsPhys(src)) {
             return;
@@ -9937,11 +9941,17 @@ static bool allocatorSelectCopies(Allocator* a) {
         if (!a->copyIndex.size()) {
             a->copyIndex.resize(usize(mf->nregs));
             a->copyIndex.fill(-1);
+            a->copyNext.resize(mf->blocks.size());
         }
+        candidate = true;
         a->copyIndex[x] = 0;
         a->copyIndex[y] = 0;
     };
-    for (Int b = 0; b < length(mf->blocks); ++b) {
+    // Only collect blocks with a copy the allocator might join.
+    // Prepending them in reverse order keeps their original order
+    // at each loop depth.
+    for (Int b = length(mf->blocks) - 1; b >= 0; --b) {
+        candidate = false;
         auto instructions = mf->blocks[b].insts.view();
         for (Int i = 0; i < length(instructions); ++i) {
             MInst* in = &instructions[i];
@@ -9953,6 +9963,15 @@ static bool allocatorSelectCopies(Allocator* a) {
             } else if (in->op == mMov || in->op == mFMov) {
                 select(in->dst, in->src);
             }
+        }
+        if (candidate) {
+            require(mf->blocks[b].depth >= 0, "negative loop depth");
+            const usize depth = usize(mf->blocks[b].depth);
+            while (a->copyHeads.size() <= depth) {
+                a->copyHeads.pushBack(-1);
+            }
+            a->copyNext[usize(b)] = a->copyHeads[depth];
+            a->copyHeads[depth] = i32(b);
         }
     }
     if (!a->copyIndex.size()) {
@@ -10021,35 +10040,8 @@ static bool allocatorCoalesce(Allocator* a) {
         }
         joined = true;
     };
-    // Copies were stably sorted by their block's loop depth. Bucketing
-    // blocks by that same integer key preserves the exact visitation
-    // order without collecting and sorting a second list of copies.
-    Int deepest = 0;
-    for (Int b = 0; b < length(mf->blocks); ++b) {
-        require(mf->blocks[b].depth >= 0, "negative loop depth");
-        deepest = maximum(deepest, mf->blocks[b].depth);
-    }
-    Vec<i32> heads;
-    Vec<i32> tails;
-    Vec<i32> next;
-    heads.resize(usize(deepest + 1));
-    tails.resize(usize(deepest + 1));
-    next.resize(mf->blocks.size());
-    heads.visit([](i32& head) {
-        head = -1;
-    });
-    for (Int b = 0; b < length(mf->blocks); ++b) {
-        const usize depth = usize(mf->blocks[b].depth);
-        next[usize(b)] = -1;
-        if (heads[depth] < 0) {
-            heads[depth] = i32(b);
-        } else {
-            next[usize(tails[depth])] = i32(b);
-        }
-        tails[depth] = i32(b);
-    }
-    for (Int depth = deepest; depth >= 0; --depth) {
-        for (i32 b = heads[usize(depth)]; b >= 0; b = next[usize(b)]) {
+    for (Int depth = length(a->copyHeads) - 1; depth >= 0; --depth) {
+        for (i32 b = a->copyHeads[usize(depth)]; b >= 0; b = a->copyNext[usize(b)]) {
             auto& instructions = mf->blocks[b].insts;
             for (usize i = 0; i < instructions.size(); ++i) {
                 MInst* in = &instructions[i];
@@ -10070,20 +10062,22 @@ static bool allocatorCoalesce(Allocator* a) {
     // Close the gaps left by joined registers while preserving the
     // order of the canonical representatives. Liveness and allocation
     // then visit the same values with smaller index tables and sets.
-    Vec<i32> canonical;
-    canonical.resize(usize(mf->nregs));
+    Vec<VReg> renamed;
+    renamed.resize(usize(mf->nregs));
     i32 count = 0;
     for (i32 x = 0; x < mf->nregs; ++x) {
-        if (find(x) == x) {
-            canonical[usize(x)] = count;
+        if (parent[usize(x)] == x) {
+            renamed[usize(x)] = firstVirtual + count;
             mf->classValue[count++] = mf->classValue[x];
         }
     }
-    // The register each becomes, its representative's, found once.
-    Vec<VReg> renamed;
-    renamed.resize(usize(mf->nregs));
+    // A group can have members numbered before its root. With all
+    // roots numbered, only joined registers need a lookup.
     for (i32 x = 0; x < mf->nregs; ++x) {
-        renamed[usize(x)] = firstVirtual + canonical[usize(find(x))];
+        const i32 p = parent[usize(x)];
+        if (p != x) {
+            renamed[usize(x)] = renamed[usize(find(p))];
+        }
     }
     for (Int b = 0, end = length(mf->blocks); b < end; ++b) {
         const auto instructions = mf->blocks[b].insts.view();
@@ -10269,9 +10263,11 @@ static void allocatorLinearize(Allocator* a) {
         a->order[count - 1 - i] = block;
     }
     a->blockFrom.resize(n);
-    a->blockFrom.fill(0);
     a->blockTo.resize(n);
-    a->blockTo.fill(0);
+    if (count < n) {
+        a->blockFrom.fill(0);
+        a->blockTo.fill(0);
+    }
     i32 pos = 0;
     for (usize i = 0; i < count; ++i) {
         const i32 block = a->order[i];
@@ -10279,7 +10275,20 @@ static void allocatorLinearize(Allocator* a) {
         pos += 2 + 2 * i32(mf->blocks[block].insts.size());
         a->blockTo[usize(block)] = pos;
     }
-    a->posBlock.resize(usize(pos / 2 + 1));
+}
+
+// Linearization assigns one pair of positions per instruction and
+// one per block. Include the sentinel after the last block.
+static usize allocatorPositions(Allocator* a) {
+    const i32 last = a->order[a->order.size() - 1];
+    return usize(a->blockTo[usize(last)] / 2 + 1);
+}
+
+// Coalescing needs only the block boundaries. Build the reverse
+// map on the first split that uses it, or for cyclic local allocation.
+static __attribute__((noinline)) void allocatorIndexBlocks(Allocator* a) {
+    const usize count = a->order.size();
+    a->posBlock.resize(allocatorPositions(a));
     a->posBlock[a->posBlock.size() - 1] = 0;
     for (usize i = 0; i < count; ++i) {
         const i32 block = a->order[i];
@@ -10535,16 +10544,23 @@ static void allocatorResolve(Allocator* a) {
     // Every virtual register retains an emitted origin through
     // coalescing, so BuildIntervals creates each of these roots.
     for (Int j = 0; j < length(intervals); ++j) {
-        Int x = j;
         Interval* it = intervals[j];
-        if (length(it->children)) {
-            if (!split.data) {
-                split = newBitset(mf->nregs);
-            }
-            bitsetSet(split, x);
+        if (!length(it->children)) {
+            // An unsplit value has the same location at every use.
+            // Fill the cache here instead of searching on first use.
+            it->locationFrom = 0;
+            it->locationTo = maxPos;
+            it->locationReg = allocatorLoc(a, it);
+            continue;
         }
-        Int i = 0;
-        for (; i < length(it->children); i++) {
+        if (!split.data) {
+            split = newBitset(mf->nregs);
+            if (!a->posBlock.size()) {
+                allocatorIndexBlocks(a);
+            }
+        }
+        bitsetSet(split, j);
+        for (Int i = 0; i < length(it->children); ++i) {
             Interval* prev = i ? it->children[i - 1] : it;
             Interval* c = it->children[i];
             i32 p = intervalStart(c);
@@ -10566,7 +10582,6 @@ static void allocatorResolve(Allocator* a) {
             if (src != dst && !(isSlot(dst) && slotOf(dst) >= constantSlot)) {
                 appendMove(inner, key, Move{dst, src});
             }
-            (void)x;
         }
     }
     Map<i32, Slice<Move>> atEnd = makeMap<i32, Slice<Move>>();
@@ -10611,19 +10626,19 @@ static void allocatorResolve(Allocator* a) {
             return left.position < right.position || (left.position == right.position && left.order < right.order);
         });
     }
-    // The masks of every instruction as it leaves here, in the order of
-    // the blocks and of their instructions: at most the instructions, the
-    // inner moves' and a block's two of its edges.
+    // One mask per instruction, plus at most one per inner move and
+    // two per block for edge moves. Positions already count one of
+    // the two per block.
     a->first.resize(mf->blocks.size());
-    usize most = inner.entries.size() + 2 * a->order.size();
-    for (usize index = 0; index < a->order.size(); ++index) {
-        most += mf->blocks[a->order[index]].insts.size();
-    }
-    a->masks.reserve(most);
+    a->masks.reserve(inner.entries.size() + allocatorPositions(a) - 1 + a->order.size());
     auto noteMoves = [&](MInst* in) {
         a->masks.pushBack(movesMasks(mInstMoves(in)));
     };
     usize nextMove = 0;
+    auto movePosition = [&]() {
+        return nextMove < inner.entries.size() ? inner.entries[nextMove].position / 2 : -1;
+    };
+    i32 nextPosition = movePosition();
     for (usize index = 0; index < a->order.size(); ++index) {
         const i32 b = a->order[index];
         MBlock* blk = &mf->blocks[b];
@@ -10652,26 +10667,23 @@ static void allocatorResolve(Allocator* a) {
         const auto endMoves = atEnd[b];
         emitMoves(atStart[b], 0);
         const Int branches = length(endMoves) ? firstBranch(blk->insts) : Int(count);
-        // Split moves name an instruction's before/after half; saves
-        // name the instruction after a definition. Sorted entries are
-        // consumed exactly at those keys, in linearization order.
-        const bool hasInner = count && nextMove < inner.entries.size() && inner.entries[nextMove].position < 2 * (a->blockTo[b] - 1);
+        const i32 from = a->blockFrom[b] + 2;
         for (usize i = 0; i < count; ++i) {
-            const i32 p = a->blockFrom[b] + 2 + 2 * i32(i);
-            if (hasInner) {
-                for (i32 half = 0; half < 2; ++half) {
-                    const i32 key = 2 * p + half;
-                    if (nextMove < inner.entries.size() && inner.entries[nextMove].position == key) {
-                        prepareOutput(i);
-                        MInst* moves = appendInstruction(out);
-                        *moves = inst(mParMove);
-                        auto& list = mInstMoveList(moves);
-                        do {
-                            list.pushBack(inner.entries[nextMove++].move);
-                        } while (nextMove < inner.entries.size() && inner.entries[nextMove].position == key);
-                        noteMoves(moves);
-                    }
-                }
+            const i32 p = from + 2 * i32(i);
+            // The low bit of the key orders two groups of parallel
+            // moves at one instruction. Consume them separately and
+            // carry the next position across block boundaries.
+            while (nextPosition == p) {
+                const i32 key = inner.entries[nextMove].position;
+                prepareOutput(i);
+                MInst* moves = appendInstruction(out);
+                *moves = inst(mParMove);
+                auto& list = mInstMoveList(moves);
+                do {
+                    list.pushBack(inner.entries[nextMove++].move);
+                } while (nextMove < inner.entries.size() && inner.entries[nextMove].position == key);
+                noteMoves(moves);
+                nextPosition = movePosition();
             }
             // The moves of the edge read locations at the end of the
             // block: after the moves inside it at the branch, a split
@@ -11774,6 +11786,23 @@ static void allocatorSpill(Allocator* a, Interval* it) {
     }
 }
 
+// The previous block at a strictly smaller depth. Walking this
+// chain pops each block at most once while building the index.
+static __attribute__((noinline)) void allocatorIndexDepths(Allocator* a) {
+    auto& previous = a->shallower;
+    previous.resize(a->mf->blocks.size());
+    i32 top = -1;
+    for (usize i = 0; i < a->order.size(); ++i) {
+        const i32 b = a->order[i];
+        const Int depth = a->mf->blocks[b].depth;
+        while (top >= 0 && a->mf->blocks[top].depth >= depth) {
+            top = previous[usize(top)];
+        }
+        previous[usize(b)] = top;
+        top = b;
+    }
+}
+
 // splitPos chooses an instruction boundary between min and max, both
 // included: the start of the block with the lowest loop depth in that
 // range, else the latest boundary. It returns -1 when there is none.
@@ -11782,24 +11811,34 @@ static i32 allocatorSplitPos(Allocator* a, i32 min, i32 max) {
     if ((min & 1) != 0) {
         min++;
     }
-    if (min > max) {
-        return -1;
+    if (min >= max) {
+        return min == max ? max : -1;
+    }
+    if (!a->posBlock.size()) {
+        allocatorIndexBlocks(a);
     }
     i32 best = max;
     Int bestDepth = a->mf->blocks[a->posBlock[max / 2]].depth;
-    i32 p = max;
-    while (p > min) {
-        i32 b = a->posBlock[(p - 1) / 2];
-        i32 from = a->blockFrom[b];
-        if (from < min) {
-            break;
+    if (bestDepth == 0) {
+        return best;
+    }
+    // Start just before max, which can itself be a block boundary.
+    // Once a block is visited, equal or deeper blocks to its left
+    // cannot improve the depth or win a tie at a later position.
+    i32 b = a->posBlock[(max - 1) / 2];
+    if (a->blockFrom[b] < min) {
+        return best;
+    }
+    if (!a->shallower.size()) {
+        allocatorIndexDepths(a);
+    }
+    while (b >= 0 && a->blockFrom[b] >= min) {
+        const Int depth = a->mf->blocks[b].depth;
+        if (depth < bestDepth) {
+            best = a->blockFrom[b];
+            bestDepth = depth;
         }
-        Int d = a->mf->blocks[b].depth;
-        if (d < bestDepth) {
-            best = from;
-            bestDepth = d;
-        }
-        p = from;
+        b = a->shallower[usize(b)];
     }
     return best;
 }
@@ -26869,7 +26908,7 @@ static bool allocatable(VReg r) {
 static AllocationTier allocationTier(Allocator* a) {
     const u64 blocks = a->mf->blocks.size();
     const u64 regs = u64(a->mf->nregs);
-    if (blocks * regs >= (u64(1) << 32) || regs >= 262144 || blocks >= 131072 || a->posBlock.size() > 1048576) {
+    if (blocks * regs >= (u64(1) << 32) || regs >= 262144 || blocks >= 131072 || allocatorPositions(a) > 1048576) {
         return AllocationTier::Local;
     }
     if (regs > denseBitsetLimit || blocks * regs >= (u64(1) << 24)) {
@@ -27019,12 +27058,15 @@ static void localRegisters(Allocator* a, Span<LocalLife> lives, u32 fixed) {
 // endpoints once the register's first and last positions are known.
 static void localSlots(Allocator* a, Span<LocalLife> lives) {
     const auto regions = localRegions(a);
+    if (a->cyclic) {
+        allocatorIndexBlocks(a);
+    }
     struct Events {
         i32 starts = -1;
         i32 ends = -1;
     };
     Vec<Events> events;
-    events.resize(a->posBlock.size());
+    events.resize(allocatorPositions(a));
     events.fill(Events{});
     for (i32 x = 0; x < length(lives); ++x) {
         auto& life = lives[x];
@@ -27105,7 +27147,6 @@ static Allocator* allocate(MFunc* mf, ObjPool* arena, ObjPool* scratch) {
         Vec<i32> order(move(a->order));
         Vec<i32> blockFrom(move(a->blockFrom));
         Vec<i32> blockTo(move(a->blockTo));
-        Vec<i32> posBlock(move(a->posBlock));
         // Coalescing stores register numbers and views of the original
         // move arrays in mf; none of this arena's objects escape to it.
         arena->reset();
@@ -27116,11 +27157,11 @@ static Allocator* allocate(MFunc* mf, ObjPool* arena, ObjPool* scratch) {
         a->order = move(order);
         a->blockFrom = move(blockFrom);
         a->blockTo = move(blockTo);
-        a->posBlock = move(posBlock);
     }
     allocatorLiveness(a, scratch);
     allocatorBuildIntervals(a);
     allocatorScan(a);
+    a->shallower = Vec<i32>{};
     allocatorSpillAtJoins(a);
     allocatorConstantDefinitions(a);
     allocatorResolve(a);
