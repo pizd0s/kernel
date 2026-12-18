@@ -4411,6 +4411,9 @@ namespace {
         String sym{};
         u8 guests{};
         bool pointer{};
+
+        bool operator==(const Trampoline& other) const;
+        u64 hash() const;
     };
 
     struct GoLoc {
@@ -4505,7 +4508,7 @@ namespace {
         Map<i32, i32> jumpAt{};
         Vec<CallFixup> jumpCalls{};
         Slice<Trampoline> trampolines{};
-        Map<String, i32> trampolineIx{};
+        Map<Trampoline, i32> trampolineIx{};
         Slice<i32> trampolineAt{};
         Vec<CallFixup> trampolineCalls{};
         Slice<CodeBlob> blobs{};
@@ -22169,16 +22172,13 @@ static void objCodeExportThunks(ObjCode* oc) {
 
 // extern returns the index of an external symbol.
 static i32 objCodeExtern(ObjCode* oc, String sym) {
+    const auto found = lookupMap(oc->externIx, sym);
+    if (found.v1) {
+        return found.v0;
+    }
+    // Callers can pass a temporary name. Retain one copy per symbol.
     PoolScope persistent(*oc->pool);
     sym = cloneString(sym);
-    {
-        auto temporary1023 = lookupMap(oc->externIx, sym);
-        i32 i = temporary1023.v0;
-        bool ok = temporary1023.v1;
-        if (ok) {
-            return i;
-        }
-    }
     i32 i = convert<i32>(length(oc->externs));
     oc->externs = appendValues(oc->externs, sym);
     setMap(oc->externIx, sym, i);
@@ -22391,7 +22391,16 @@ static Slice<bool> objCodeNamedFunctions(ObjCode* oc) {
     return named;
 }
 
-// trampolineName names a trampoline's region.
+inline bool Trampoline::operator==(const Trampoline& other) const {
+    return guests == other.guests && pointer == other.pointer && sym == other.sym;
+}
+
+inline u64 Trampoline::hash() const {
+    return combineHash(hashValue(sym), u64(guests) * 2 + u64(pointer));
+}
+
+// Only the emitted region needs a formatted name. Call sites look up
+// the symbol and argument convention directly.
 static String trampolineName(Trampoline t) {
     if (length(t.sym) == 0) {
         return String("vm.copy.forward");
@@ -22408,17 +22417,16 @@ static String trampolineName(Trampoline t) {
 // the forward copy. The trampolines follow the functions
 // (objCodeTrampolines).
 static i32 objCodeTrampoline(ObjCode* oc, String sym, u8 guests, bool pointer) {
-    PoolScope persistent(*oc->pool);
-    String key = trampolineName(Trampoline{sym, guests, pointer});
-    {
-        auto temporary = lookupMap(oc->trampolineIx, key);
-        if (temporary.v1) {
-            return temporary.v0;
-        }
+    Trampoline key{sym, guests, pointer};
+    const auto found = lookupMap(oc->trampolineIx, key);
+    if (found.v1) {
+        return found.v0;
     }
+    PoolScope persistent(*oc->pool);
+    key.sym = cloneString(sym);
     i32 i = convert<i32>(length(oc->trampolines));
-    oc->trampolines = appendValues(oc->trampolines, Trampoline{cloneString(sym), guests, pointer});
-    setMap(oc->trampolineIx, cloneString(key), i);
+    oc->trampolines = appendValues(oc->trampolines, key);
+    setMap(oc->trampolineIx, key, i);
     return i;
 }
 
@@ -33236,7 +33244,7 @@ static void compileWithOptions(CompileOptions options) {
     code->funcAt = makeSlice<i32>(0);
     code->jumpAt = makeMap<i32, i32>();
     code->trampolines = makeSlice<Trampoline>(0);
-    code->trampolineIx = makeMap<String, i32>();
+    code->trampolineIx = makeMap<Trampoline, i32>();
     code->trampolineAt = makeSlice<i32>(0);
     code->blobs = makeSlice<CodeBlob>(0);
     code->blobAt = makeSlice<i32>(0);
