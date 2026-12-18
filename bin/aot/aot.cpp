@@ -24807,9 +24807,13 @@ static bool optimizerCommonExpressions(Optimizer* o) {
                         ok = stackOf(functionArgs(f, v)[0]) != 0;
                     } else if (val.op == OpStore) {
                         const i32 a = functionArgs(f, v)[0];
-                        const i64 off = convert<i64>(stackOffVal[a]) + val.aux;
-                        const i64 w = convert<i64>(memKindWidth(convert<MemKind>(val.aux2)));
-                        ok = stackOf(a) != 0 || (off >= 0 && off + w <= s.size);
+                        // Load forwarding can introduce addresses after the
+                        // stack offsets were recorded for the original values.
+                        if (stackOf(a) == 0) {
+                            const i64 off = convert<i64>(stackOffVal[a]) + val.aux;
+                            const i64 w = convert<i64>(memKindWidth(convert<MemKind>(val.aux2)));
+                            ok = off >= 0 && off + w <= s.size;
+                        }
                     } else if (val.op == OpGlobalGet && val.aux == f->stackPointer) {
                         ok = v == s.top;
                     } else if (val.op == OpGlobalSet && val.aux == f->stackPointer) {

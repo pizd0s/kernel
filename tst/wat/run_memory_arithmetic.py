@@ -136,6 +136,10 @@ def program(template):
                     f"(i32.const {quotient})) (then unreachable))",
                     f"(if (i32.ne (i32.load (i32.const 4112)) (i32.const {signed(before + quotient)})) (then unreachable))"))
                 checks += 1
+    statements.extend(("(call $forwarded_address)",
+                       "(if (i32.ne (i32.load (i32.const 8231)) (i32.const 42)) (then unreachable))",
+                       "(if (i32.ne (global.get $sp) (i32.const 32768)) (then unreachable))"))
+    checks += 1
     pairs, copies = copy_pairs(statements)
     checks += copies
     # Discarding the old page count must retain growth and its limit.
@@ -166,7 +170,7 @@ def main():
             assert result.returncode == 0 and embedded.read_bytes() == compiled.read_bytes(), result
             (result,) = system.run(vm, rootfs, [("input", module.read_bytes(), [], b"")], env=env)
             assert result == (0, b"", b""), result
-    print(f"WAT memory arithmetic: {checks} signed/unsigned comparisons, floating load operands, pair copies and intervening signed divisions agree with numeric models, wazero and both AOTs")
+    print(f"WAT memory arithmetic: {checks} signed/unsigned comparisons, floating load operands, pair copies, forwarded addresses and intervening signed divisions agree with numeric models, wazero and both AOTs")
 
 
 if __name__ == "__main__":

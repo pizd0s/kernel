@@ -1,6 +1,6 @@
 (module
   (memory 1 2)
-  (global (export "__stack_pointer") (mut i32) (i32.const 32768))
+  (global $sp (export "__stack_pointer") (mut i32) (i32.const 32768))
 
   (func $add32 (param $address i32) (param $right f32) (result f32)
     (f32.add (f32.load (local.get $address)) (local.get $right)))
@@ -14,6 +14,15 @@
   ;; COMPARISONS
 
   ;; UNSIGNED_ROUNDTRIPS
+
+  ;; The i32 address comes from the low half of an i64 store. Folding
+  ;; the load creates a new constant while the frame is being optimized.
+  (func $forwarded_address (local $saved i32)
+    (local.set $saved (global.get $sp))
+    (global.set $sp (i32.sub (local.get $saved) (i32.const 16)))
+    (i64.store (i32.const 4096) (i64.const 8231))
+    (i32.store (i32.load (i32.const 4096)) (i32.const 42))
+    (global.set $sp (local.get $saved)))
 
   ;; The left operand has a constant range without being a literal. The
   ;; right operand's range crosses below zero before the bitwise mask.
