@@ -9002,8 +9002,11 @@ static i32 memoryLoopVersionOne(MemoryLoop* l) {
     auto constant = [&](ValType typ, u64 x) mutable -> i32 {
         return functionNewValue(f, OpConst, typ, -1, convert<i64>(x), Span<const i32>({}));
     };
-    i32 pages = emit(OpMemSize, I32, sliceOf<i32>({}));
-    i32 size = emit(OpShl, I64, sliceOf<i32>({emit(OpExtendU, I64, sliceOf<i32>({pages})), constant(I64, u64(16LL))}));
+    auto memoryBytes = [&]() {
+        const i32 pages = emit(OpMemSize, I32, sliceOf<i32>({}));
+        return emit(OpShl, I64, sliceOf<i32>({emit(OpExtendU, I64, sliceOf<i32>({pages})), constant(I64, u64(16LL))}));
+    };
+    i32 size = -1;
     i32 condition = constant(I32, u64(1LL));
     i32 countValue = l->count;
     if (l->count >= 0) {
@@ -9057,6 +9060,9 @@ static i32 memoryLoopVersionOne(MemoryLoop* l) {
             i32 addr = emit(OpExtendU, I64, sliceOf<i32>({args[0]}));
             i32 begin = emit(OpAdd, I64, sliceOf<i32>({addr, constant(I64, convert<u64>(val.aux))}));
             i32 end = emit(OpAdd, I64, sliceOf<i32>({begin, constant(I64, convert<u64>(memKindWidth(convert<MemKind>(val.aux2))))}));
+            if (size < 0) {
+                size = memoryBytes();
+            }
             i32 ok = emit(OpLeU, I32, sliceOf<i32>({end, size}));
             i32 next = functionNewBlock(f);
             f->blocks[current].term = Term{TermIf, ok, sliceOf<Edge>({Edge{next, {}}, l->entry}), {}, {}};
@@ -9074,7 +9080,28 @@ static i32 memoryLoopVersionOne(MemoryLoop* l) {
             setMap(available, key, n);
         }
     }
-    if (l->limit >= 0) {
+    i32 difference = -1;
+    if (l->limit >= 0 && l->startStride < 0 && !l->inclusive && (!l->exact || l->startStep == 1)) {
+        // With an exclusive limit and a fixed positive step, at least
+        // n trips require limit - start >= (n - 1) * step + 1. Compare
+        // the 64-bit difference as signed to reject reversed ranges.
+        // Leave the division for the path that meets the threshold.
+        const u64 step = u64(l->startStep);
+        const i32 limit = mapValue(l->limit);
+        const i32 end = emit(OpExtendU, I64, sliceOf<i32>({limit}));
+        const i32 start = emit(OpExtendU, I64, sliceOf<i32>({l->start}));
+        difference = emit(OpSub, I64, sliceOf<i32>({end, start}));
+        const i32 threshold = constant(I64, (minimum - 1) * step + 1);
+        condition = emit(OpGeS, I32, sliceOf<i32>({difference, threshold}));
+        if (l->signedLimit || step != 1) {
+            // The last increment must not wrap or change sign. Compare
+            // the limit with the bound minus step, in the original width.
+            const u64 bound = u64(1) << (l->signedLimit ? 31 : 32);
+            const i32 top = constant(I32, bound - step);
+            const i32 fits = emit(OpLeU, I32, sliceOf<i32>({limit, top}));
+            condition = emit(OpAnd, I32, sliceOf<i32>({condition, fits}));
+        }
+    } else if (l->limit >= 0) {
         i32 limit = mapValue(l->limit);
         auto both = [&](i32 a, i32 b) mutable -> i32 {
             return emit(OpAnd, I32, sliceOf<i32>({a, b}));
@@ -9127,6 +9154,19 @@ static i32 memoryLoopVersionOne(MemoryLoop* l) {
         f->blocks[current].term = Term{TermIf, condition, sliceOf<Edge>({Edge{next, {}}, l->entry}), {}, {}};
         current = next;
         condition = constant(I32, u64(1LL));
+    }
+    // A short loop can bypass the memory size load unless an
+    // earlier check of a loop invariant already needed it.
+    if (size < 0) {
+        size = memoryBytes();
+    }
+    if (difference >= 0) {
+        const u64 step = u64(l->startStep);
+        if (step > 1) {
+            const i32 rounded = emit(OpAdd, I64, sliceOf<i32>({difference, constant(I64, step - 1)}));
+            difference = emit(OpDivU, I64, sliceOf<i32>({rounded, constant(I64, step)}));
+        }
+        countValue = emit(OpWrap, I32, sliceOf<i32>({difference}));
     }
     i32 count = emit(OpExtendU, I64, sliceOf<i32>({countValue}));
     i32 iterations = emit(OpSub, I64, sliceOf<i32>({count, constant(I64, u64(1LL))}));
