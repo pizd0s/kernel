@@ -3954,6 +3954,13 @@ namespace {
     };
 
     struct IntervalQueue {
+        // Initial intervals arrive before all split intervals. Their
+        // tie order is just their position in the sorted stream.
+        struct Initial {
+            Interval* interval;
+            i32 start;
+        };
+
         struct Entry {
             Interval* interval;
             i32 start;
@@ -3967,7 +3974,7 @@ namespace {
 
         // Initial intervals keep their sorted order. Only splits need a
         // mutable heap; pop merges the two streams with stable ties.
-        PageVec<Entry> initial;
+        PageVec<Initial> initial;
         Vec<Entry> entries;
         usize nextInitial = 0;
         u32 nextOrder = 0;
@@ -3996,7 +4003,7 @@ void IntervalQueue::push(Interval* interval, i32 start) {
 
 Interval* IntervalQueue::pop() {
     require(!empty(), "empty interval queue");
-    if (nextInitial < initial.size() && (entries.size() == 0 || before(initial[nextInitial], entries[0]))) {
+    if (nextInitial < initial.size() && (entries.size() == 0 || initial[nextInitial].start <= entries[0].start)) {
         return initial[nextInitial++].interval;
     }
     Interval* result = entries[0].interval;
@@ -4680,6 +4687,15 @@ inline u64 RangeKeyLoop_version570::hash() const {
     result = combineHash(result, hashValue(mul2));
     result = combineHash(result, hashValue(factor));
     return result;
+}
+
+// Grow first, then write the instruction in place. Passing MInst
+// by value to a non-inlined push splits its fields into individual
+// arguments under the compiler's multivalue Wasm ABI.
+static __attribute__((noinline)) MInst* appendInstruction(Vec<MInst>& code) {
+    const usize at = code.size();
+    code.resize(at + 1);
+    return &code[at];
 }
 
 static MInstExtra* mInstExtra(MInst* in) {
@@ -10627,8 +10643,9 @@ static void allocatorResolve(Allocator* a) {
         auto emitMoves = [&](Slice<Move> moves, usize prefix) {
             if (length(moves)) {
                 prepareOutput(prefix);
-                out.pushBack(parMove(moves));
-                noteMoves(&out[out.size() - 1]);
+                MInst* in = appendInstruction(out);
+                *in = parMove(moves);
+                noteMoves(in);
             }
         };
         const auto endMoves = atEnd[b];
@@ -10645,13 +10662,13 @@ static void allocatorResolve(Allocator* a) {
                     const i32 key = 2 * p + half;
                     if (nextMove < inner.entries.size() && inner.entries[nextMove].position == key) {
                         prepareOutput(i);
-                        MInst moves = inst(mParMove);
-                        auto& list = mInstMoveList(&moves);
+                        MInst* moves = appendInstruction(out);
+                        *moves = inst(mParMove);
+                        auto& list = mInstMoveList(moves);
                         do {
                             list.pushBack(inner.entries[nextMove++].move);
                         } while (nextMove < inner.entries.size() && inner.entries[nextMove].position == key);
-                        noteMoves(&moves);
-                        out.pushBack(moves);
+                        noteMoves(moves);
                     }
                 }
             }
@@ -10703,7 +10720,7 @@ static void allocatorResolve(Allocator* a) {
                 a->masks.pushBack(InstMask{reads, writes, kind});
             }
             if (rebuilding) {
-                out.pushBack(*in);
+                *appendInstruction(out) = *in;
             }
         }
         if (branches == Int(count)) {
@@ -11693,18 +11710,28 @@ static void allocatorScan(Allocator* a) {
     for (Int index548 = 0, rangeEnd549 = length(range547); index548 < rangeEnd549; ++index548) {
         Interval* it = range547[index548];
         if (!isNil(it) && length(it->ranges) > 0) {
-            a->unhandled.initial.pushBack({it, intervalStart(it), 0});
+            a->unhandled.initial.pushBack({it, intervalStart(it)});
         }
     }
-    sortValues(Span<IntervalQueue::Entry>(a->unhandled.initial), [&](Int i, Int j) {
-        return a->unhandled.initial[usize(i)].start < a->unhandled.initial[usize(j)].start;
-    });
-    // Preserve the previous sort's ties. Future insertions used an upper
-    // bound, so they follow all existing entries with the same start.
-    for (usize i = 0; i < a->unhandled.initial.size(); ++i) {
-        a->unhandled.initial[i].order = u32(i);
+    // Use the same comparator and partitioning for both storage
+    // layouts. Register choices depend on the order of tied starts.
+    auto& initial = a->unhandled.initial;
+    if (initial.pages.size() == 1) {
+        auto* data = initial.pages[0];
+        const Int n = length(initial);
+        LessSwap order{[data](Int i, Int j) {
+            return data[i].start < data[j].start;
+        }, [data](Int i, Int j) {
+            const auto temp = data[i];
+            data[i] = data[j];
+            data[j] = temp;
+        }};
+        pdqsort_func(order, 0, n, 64 - bitsLeadingZeros64(n));
+    } else {
+        sortValues(Span<IntervalQueue::Initial>(initial), [&](Int i, Int j) {
+            return initial[usize(i)].start < initial[usize(j)].start;
+        });
     }
-    a->unhandled.nextOrder = u32(a->unhandled.initial.size());
     allocatorSplitAtJoins(a);
     for (Int r = 0, end = length(a->fixed); r < end; ++r) {
         if (!isNil(a->fixed[r]) && length(a->fixed[r]->ranges) > 0) {
@@ -17559,10 +17586,10 @@ static void lowererEdgeMoves(Lowerer* l, Edge* e) {
 // under it: its addresses stay in instructions (vmInterruptCall).
 static MInst* lowererEmit(Lowerer* l, MInst in) {
     require(in.src != memReg && in.src2 != memReg && (in.op != mLea || (in.mem.base != memReg && in.mem.index != memReg)), "a register of a function holds an address of the memory");
-    MBlock* blk = &l->mf->blocks[l->cur];
-    in.pos = l->pos;
-    blk->insts.pushBack(in);
-    return &blk->insts[length(blk->insts) - 1];
+    MInst* dest = appendInstruction(l->mf->blocks[l->cur].insts);
+    *dest = in;
+    dest->pos = l->pos;
+    return dest;
 }
 
 static void lowererEntry(Lowerer* l) {
