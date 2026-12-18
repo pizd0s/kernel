@@ -5166,7 +5166,9 @@ static constexpr Op OpThrow = Op(96LL);
 static constexpr Op OpByteSwap = Op(97);
 // XOR of the low and high halves of an unsigned 64 by 64 product.
 static constexpr Op OpMulFold = Op(98);
-static constexpr Op opCount = Op(99);
+// Replicate a single indexed bit across the whole word.
+static constexpr Op OpBitMask = Op(99);
+static constexpr Op opCount = Op(100);
 
 static constexpr ValType TNone = ValType(0LL);
 
@@ -5570,6 +5572,8 @@ static constexpr MOp mTestMemImm = MOp(72LL);
 
 // Unsigned RDX:RAX = RAX * src.
 static constexpr MOp mMulPair = MOp(73);
+
+static constexpr MOp mBitMask = MOp(74);
 
 // aluMemImm and aluMemReg update a memory operand with an immediate or a
 // register: mem op= imm, mem op= src.
@@ -15376,7 +15380,9 @@ static void funcEmitterInst(FuncEmitter* e, MInst* in) {
             break;
         }
         case mImul3: {
-            if (isSlot(in->src)) {
+            if (in->src == noReg) {
+                asmImul3M(a, in->size, in->dst, funcEmitterMem(e, in->mem), in->imm);
+            } else if (isSlot(in->src)) {
                 asmImul3M(a, in->size, in->dst, funcEmitterSlotMem(e, slotOf(in->src)), in->imm);
             } else {
                 asmImul3(a, in->size, in->dst, in->src, in->imm);
@@ -15480,6 +15486,13 @@ static void funcEmitterInst(FuncEmitter* e, MInst* in) {
         }
         case mExt: {
             asmExt(a, in->size, in->dsize, in->dst, in->src);
+            break;
+        }
+        case mBitMask: {
+            // BT puts the selected bit into CF. SBB of a register
+            // from itself turns CF into all ones or zero.
+            asmOpRR(a, in->size == 8, Span<const u8>({0x0f, 0xa3}), in->src2, in->src, false);
+            asmAluRR(a, aluSbb, in->size, in->dst, in->dst);
             break;
         }
         case mMulPair: {
@@ -16604,6 +16617,17 @@ static void lowererAlu(Lowerer* l, i32 v, Op op, i32 a, i32 b, u8 size) {
         lowererEmit(l, in);
         return;
     }
+    if (op == OpSub && lowererIsConst(l, a) && lowererConstBits(l, a) == 0) {
+        const VReg src = lowererUse(l, b);
+        const VReg dst = lowererDef(l, v);
+        lowererMov(l, dst, src, size);
+        MInst in = inst(mUnary);
+        in.dst = dst;
+        in.size = size;
+        in.aux = unaryNeg;
+        lowererEmit(l, in);
+        return;
+    }
     if (op == OpAdd && lowererLeaAdd(l, v, a, b, size)) {
         return;
     }
@@ -16646,7 +16670,11 @@ static void lowererAlu(Lowerer* l, i32 v, Op op, i32 a, i32 b, u8 size) {
             case OpMul: {
                 MInst in = inst(mImul3);
                 in.dst = d;
-                in.src = lowererUse(l, a);
+                if (lowererFoldsAs(l, a, size)) {
+                    in.mem = lowererFoldedLoad(l, a).v0;
+                } else {
+                    in.src = lowererUse(l, a);
+                }
                 in.imm = x;
                 in.size = size;
                 lowererEmit(l, in);
@@ -17955,6 +17983,15 @@ static void lowererLowerValue(Lowerer* l, i32 v) {
             lowererDivide(l, v, val->op, args[0], args[1], size);
             break;
         }
+        case OpBitMask: {
+            MInst in = inst(mBitMask);
+            in.src = lowererUse(l, args[0]);
+            in.src2 = lowererUse(l, args[1]);
+            in.dst = lowererDef(l, v);
+            in.size = size;
+            lowererEmit(l, in);
+            break;
+        }
         case OpByteSwap: {
             const VReg src = lowererUse(l, args[0]);
             const VReg dst = lowererDef(l, v);
@@ -18756,6 +18793,10 @@ static void lowererMarkFoldable(Lowerer* l) {
                 case OpOr:
                 case OpXor: {
                     ok = full && !isFloat(val->typ) && (first || second) && !lowererIsConst(l, other);
+                    break;
+                }
+                case OpMul: {
+                    ok = first && full && lowererImm(l, other, typeSize(val->typ)).v1;
                     break;
                 }
                 case OpSub: {
@@ -24848,6 +24889,21 @@ static Int valueBitWidth(Function* f, i32 v) {
 
 static bool optimizerIdentity(Optimizer* o, i32 v, Op op, i32 a, i32 b, ValType t) {
     Function* f = o->f;
+    // 0 - ((x >> k) & 1). The low bit agrees for both shifts,
+    // and a register bit index wraps just like a Wasm shift count.
+    if (op == OpSub && f->values[b].op == OpAnd && optimizerIsConst(o, a) && optimizerConstOf(o, a) == 0) {
+        const auto parts = functionArgs(f, b);
+        const i32 shift = parts[0];
+        const Op kind = f->values[shift].op;
+        if ((kind == OpShrU || kind == OpShrS) && optimizerIsConst(o, parts[1]) && optimizerConstOf(o, parts[1]) == 1) {
+            const auto args = functionArgs(f, shift);
+            if (!optimizerIsConst(o, args[1])) {
+                f->values[v].op = OpBitMask;
+                optimizerSetArgs(o, v, args);
+                return true;
+            }
+        }
+    }
     if (optimizerIsConst(o, a) && !optimizerIsConst(o, b) && (op == OpAdd || op == OpMul || op == OpAnd || op == OpOr || op == OpXor || op == OpEq || op == OpNe)) {
         auto temporary1215 = b;
         auto temporary1216 = a;

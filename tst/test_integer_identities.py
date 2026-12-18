@@ -274,6 +274,41 @@ def program():
             required[f"f{len(functions)}"] = rb"[\x48\x49]\xf7[\xe0-\xe7]"
         add([64, 64], 64, hi + lo + b"\x85", [(i, j) for i in edges for j in edges], expected_product)
 
+    # Replicating one indexed bit works for both shifts. A two-bit
+    # mask or subtraction from a nonzero value needs the original math.
+    for bits, opcode in ((32, 0x6a), (64, 0x7c)):
+        mask = (1 << bits) - 1
+        edges = (0, 1, 0xaa55aa55aa55aa55 & mask, mask >> 1, 1 << (bits - 1), mask)
+        counts = (0, 1, bits - 1, bits, bits + 3, 3 * bits + 1, mask)
+        for arithmetic in (False, True):
+            shift = x + y + bytes([opcode + (11 if arithmetic else 12)])
+            for keep, start in ((1, 0), (3, 0), (1, 7)):
+                code = constant(start, bits) + shift + constant(keep, bits) + bytes([opcode + 7, opcode + 1])
+                if keep == 1 and start == 0:
+                    required[f"f{len(functions)}"] = rb"\x0f\xa3[\xc0-\xff]"
+
+                def expected_mask(value, count):
+                    shifted = (signed(value, bits) if arithmetic else value) >> (count % bits)
+                    return start - (shifted & keep)
+
+                add([bits, bits], bits, code, [(a, b) for a in edges for b in counts], expected_mask)
+
+        add([bits], bits, constant(0, bits) + x + bytes([opcode + 1]), [(a,) for a in edges], lambda a: -a)
+        # A byte or halfword load cannot be widened into the multiply.
+        for load, width in ((0x28 if bits == 32 else 0x29, bits // 8), (0x2d if bits == 32 else 0x31, 1)):
+            for factor in (3, -17, 255, 0x7fffffff, 0x80000001):
+                code = x + bytes([load, 0, 0]) + constant(factor, bits) + bytes([opcode + 2])
+                if width * 8 == bits and factor == 255:
+                    required[f"f{len(functions)}"] = rb"\x69[\x00-\xbf][\x00-\xff]{0,5}\xff\x00\x00\x00"
+                add([32], bits, code, [(1024 + i,) for i in range(0, 64, 3)] + [(65536 - width,)],
+                    lambda address: int.from_bytes(image[address - 1024:address - 1024 + width], "little") * factor)
+
+        # A store between the load and multiply must not change its input.
+        load, store = (0x28, 0x36) if bits == 32 else (0x29, 0x37)
+        code = x + bytes([load, 0, 0]) + y + constant(7, bits) + bytes([store, 0, 0])
+        code += constant(255, bits) + bytes([opcode + 2])
+        address = 4096 + bits
+        add([32, 32], bits, code, [(address, address)], lambda p, q: 0)
 
     # Eight distinct leaves grow the expression table using the
     # same prefix. A value from one leaf cannot supply a sibling,
