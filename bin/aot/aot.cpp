@@ -24854,22 +24854,32 @@ static bool optimizerCommonExpressions(Optimizer* o) {
             bool ok = s.block == 0 && s.align <= 1 && topVal.op == OpGlobalGet && topVal.aux == f->stackPointer && topVal.block == 0;
             Int prologues = 0;
             i32 useDom = -1;
+            // Each path from a use to the common dominator is
+            // visited once. A marked block remains below useDom
+            // as it moves towards the root. Reuse the sibling
+            // links, which held block numbers or -1.
+            constexpr i32 visited = -2;
             auto meetDom = [&](i32 b) {
                 if (useDom < 0) {
                     useDom = b;
-                    return;
                 }
-                i32 x = useDom;
-                i32 y = b;
-                while (x != y) {
-                    while (ci->rpoIndex[x] > ci->rpoIndex[y]) {
-                        x = ci->idom[x];
-                    }
-                    while (ci->rpoIndex[y] > ci->rpoIndex[x]) {
-                        y = ci->idom[y];
+                while (b != useDom) {
+                    if (ci->rpoIndex[b] > ci->rpoIndex[useDom]) {
+                        auto& link = children.next[usize(b)];
+                        if (link == visited) {
+                            return;
+                        }
+                        link = visited;
+                        b = ci->idom[b];
+                    } else {
+                        useDom = ci->idom[useDom];
                     }
                 }
-                useDom = x;
+                // The frame cannot sink past a use at entry
+                // or uses whose only common dominator is entry.
+                if (useDom == 0) {
+                    ok = false;
+                }
             };
             for (Int oi = 0; oi < length(ci->order) && ok; ++oi) {
                 const i32 b = ci->order[oi];
@@ -24899,8 +24909,12 @@ static bool optimizerCommonExpressions(Optimizer* o) {
                     for (Int a = 0; a < length(vargs); ++a) {
                         if (vargs[a] == s.top || stackOf(vargs[a]) == 0) {
                             meetDom(b);
+                            break;
                         }
                     }
+                }
+                if (!ok) {
+                    break;
                 }
                 const Term& t = blk->term;
                 auto checkTerm = [&](i32 u) {

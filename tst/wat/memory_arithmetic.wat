@@ -24,6 +24,28 @@
     (i32.store (i32.load (i32.const 4096)) (i32.const 42))
     (global.set $sp (local.get $saved)))
 
+  ;; Each call uses the frame. The first two calls can share a path
+  ;; to a dominator. A call in the other arm needs an earlier one.
+  (func $touch (param $ptr i32) (param $value i32)
+    (if (i32.ne (global.get $sp) (local.get $ptr)) (then unreachable))
+    (i32.store (local.get $ptr) (local.get $value)))
+
+  (func $frame_paths (param $flags i32) (result i32)
+    (local $saved i32) (local $base i32) (local $result i32)
+    (local.set $saved (global.get $sp))
+    (global.set $sp (local.tee $base (i32.sub (local.get $saved) (i32.const 16))))
+    (if (i32.and (local.get $flags) (i32.const 1))
+      (then
+        (if (i32.and (local.get $flags) (i32.const 2))
+          (then
+            (call $touch (local.get $base) (i32.const 3))
+            (if (i32.and (local.get $flags) (i32.const 4))
+              (then (call $touch (local.get $base) (i32.const 7)))))
+          (else (call $touch (local.get $base) (i32.const 1))))
+        (local.set $result (i32.load (local.get $base)))))
+    (global.set $sp (local.get $saved))
+    (local.get $result))
+
   ;; The left operand has a constant range without being a literal. The
   ;; right operand's range crosses below zero before the bitwise mask.
   (func $left_mask (param $address i32) (param $value i32) (result i32)

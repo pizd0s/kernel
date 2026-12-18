@@ -140,6 +140,10 @@ def program(template):
                        "(if (i32.ne (i32.load (i32.const 8231)) (i32.const 42)) (then unreachable))",
                        "(if (i32.ne (global.get $sp) (i32.const 32768)) (then unreachable))"))
     checks += 1
+    for flags, result in enumerate((0, 1, 0, 3, 0, 1, 0, 7)):
+        statements.extend((f"(if (i32.ne (call $frame_paths (i32.const {flags})) (i32.const {result})) (then unreachable))",
+                           "(if (i32.ne (global.get $sp) (i32.const 32768)) (then unreachable))"))
+        checks += 1
     pairs, copies = copy_pairs(statements)
     checks += copies
     # Discarding the old page count must retain growth and its limit.
