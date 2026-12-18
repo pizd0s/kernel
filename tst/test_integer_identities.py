@@ -5,6 +5,7 @@
 """
 import os
 from pathlib import Path
+import re
 import subprocess
 import sys
 import tempfile
@@ -202,6 +203,78 @@ def program():
                 body = first + y + constant(keep, bits) + (b"\x71" if bits == 32 else b"\x83")
                 add([32, bits], bits, body, addresses, masked)
 
+    # Reuse a single unsigned comparison over an inversion between selects.
+    a, b = b"\x20\2", b"\x20\3"
+    choose = a + constant(1) + b"\x6a" + b + x + y + b"\x4b\x22\0\x1b"
+    choose += b + a + b + constant(-1) + b"\x73\x6a" + x + b"\x1b\x6a"
+    required = {f"f{len(functions)}": rb"\xf7[\xd0-\xd7]"}
+    add([32] * 4, 32, choose, [(i, j, 0x81234567, k) for i in (0, 7, 0xffffffff) for j in (0, 7, 8)
+                              for k in (0, 1, 0x7fffffff, 0xffffffff)],
+        lambda i, j, u, v: u + 1 + v if i > j else v + u + ~v)
+
+    # Move bytes with disjoint shifts and masks. One different input,
+    # an incomplete mask or a repeated destination invalidates the swap.
+    for bits in (32, 64):
+        base = 0x7c if bits == 64 else 0x6a
+        last = bits - 8
+        pairs = [(value, ~value) for value in (0, 0x0123456789abcdef, -1, 0x8081828384858687)]
+        for change in ("", "input", "mask", "repeat"):
+            leaves = []
+            for shift in range(0, bits, 8):
+                i = 0 if change == "repeat" and shift == 8 else shift
+                leaf = y if change == "input" and i == 8 else x
+                if i not in (0, last):
+                    keep = 0x7f if change == "mask" and i == 8 else 0xff
+                    leaf += constant(keep << i, bits) + bytes([base + 7])
+                leaf += constant(abs(last - 2 * i), bits) + bytes([base + (10 if 2 * i < last else 12)])
+                leaves.append(leaf)
+            while len(leaves) > 1:
+                op = bytes([base if len(leaves) > 2 else base + 8])
+                leaves = [l + r + op for l, r in zip(leaves[::2], leaves[1::2])]
+
+            def expected_swap(left, right):
+                data = bytearray((left >> i) & 255 for i in range(0, bits, 8))
+                if change == "input":
+                    data[1] = (right >> 8) & 255
+                if change == "mask":
+                    data[1] &= 127
+                if change == "repeat":
+                    data[0] = 2 * data[0] & 255
+                    data[1] = 0
+                return int.from_bytes(data, "big")
+
+            if not change:
+                required[f"f{len(functions)}"] = rb"\x0f[\xc8-\xcf]"
+            add([bits, bits], bits, leaves[0], pairs, expected_swap)
+
+    # The same four half-products as multiplyWide. Perturbing one carry
+    # or cross product must also perturb the result.
+    half, count = constant(0xffffffff, 64), constant(32, 64)
+    xl, yl = x + half + b"\x83", y + half + b"\x83"
+    xh, yh = x + count + b"\x88", y + count + b"\x88"
+    edges = [0, 1, 2**32 - 1, 2**32, 2**32 + 1, 2**63, 2**64 - 1, 0xfedcba9876543210]
+    for change in ("", "carry", "cross"):
+        p = xl + yl + b"\x7e"
+        t = p + count + b"\x88" + xl + yh + b"\x7e\x7c"
+        u = t + half + b"\x83" + xh + (xl if change == "cross" else yl) + b"\x7e\x7c"
+        hi = xh + yh + b"\x7e" + (p if change == "carry" else t) + count + b"\x88\x7c" + u + count + b"\x88\x7c"
+        lo = u + count + b"\x86" + p + half + b"\x83\x7c"
+
+        def expected_product(left, right):
+            product = left * right
+            if change == "cross":
+                product += ((left >> 32) * ((left & 0xffffffff) - (right & 0xffffffff))) << 32
+            if change == "carry":
+                partial = (left & 0xffffffff) * (right & 0xffffffff)
+                carry = (partial >> 32) + (left & 0xffffffff) * (right >> 32)
+                product += ((partial >> 32) - (carry >> 32)) << 64
+            return product ^ (product >> 64)
+
+        if not change:
+            required[f"f{len(functions)}"] = rb"[\x48\x49]\xf7[\xe0-\xe7]"
+        add([64, 64], 64, hi + lo + b"\x85", [(i, j) for i in edges for j in edges], expected_product)
+
+
     # Eight distinct leaves grow the expression table using the
     # same prefix. A value from one leaf cannot supply a sibling,
     # even when the arithmetic and destination address match.
@@ -230,12 +303,12 @@ def program():
     module += section(7, b"\1\6_start\0" + leb(len(functions) - 1))
     module += section(10, leb(len(functions)) + b"".join(leb(len(body)) + body for _, body in functions))
     module += section(11, b"\1\0" + constant(1024) + b"\x0b" + leb(len(image)) + image)
-    return module, checks, removed
+    return module, checks, removed, required
 
 
 def main():
     vm, native, wazero, rootfs = sys.argv[1:]
-    data, checks, removed = program()
+    data, checks, removed, required = program()
     with tempfile.TemporaryDirectory(prefix="pizdos-integer-identities-") as directory:
         work = Path(directory)
         source, compiled, embedded = [work / name for name in ("input.wasm", "native.o", "embedded.o")]
@@ -248,8 +321,10 @@ def main():
             assert result.returncode == 0, result.stderr
             compiled.write_bytes(result.stdout)
             obj = objects.read(compiled)
-            functions = {name: obj.text[a:b] for name, a, b in obj.functions if name in removed}
-            assert functions.keys() == removed.keys()
+            functions = {name: obj.text[a:b] for name, a, b in obj.functions if name in removed or name in required}
+            assert functions.keys() == removed.keys() | required.keys()
+            for name, pattern in required.items():
+                assert re.search(pattern, functions[name]), (strict, name, pattern, functions[name].hex())
             for name, marker in removed.items():
                 assert marker not in functions[name], (strict, name, marker.hex(), functions[name].hex())
             result = subprocess.run([vm, "-o", str(embedded), str(source)], capture_output=True, env=env, timeout=60)

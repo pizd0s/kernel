@@ -3559,6 +3559,9 @@ namespace {
         // counted reports that uses matches the function; changes to operands,
         // live blocks or instruction lists clear it.
         bool counted = false;
+        // A constant right shift in a possible byte swap or wide product.
+        bool maySwapBytes = false;
+        bool mayFoldProduct = false;
         // Replacements made and replacements applied to the operands.
         u32 replaced = 0;
         u32 applied = 0;
@@ -5141,7 +5144,11 @@ static constexpr Op OpLanding = Op(95LL);
 
 static constexpr Op OpThrow = Op(96LL);
 
-static constexpr Op opCount = Op(97LL);
+// Operations recovered from integer expressions after inlining.
+static constexpr Op OpByteSwap = Op(97);
+// XOR of the low and high halves of an unsigned 64 by 64 product.
+static constexpr Op OpMulFold = Op(98);
+static constexpr Op opCount = Op(99);
 
 static constexpr ValType TNone = ValType(0LL);
 
@@ -5545,6 +5552,9 @@ static constexpr MOp mStackAlloc = MOp(71LL);
 // a branch or a select on the zero flag alone (lowererTestBits).
 static constexpr MOp mTestMemImm = MOp(72LL);
 
+// Unsigned RDX:RAX = RAX * src.
+static constexpr MOp mMulPair = MOp(73);
+
 // aluMemImm and aluMemReg update a memory operand with an immediate or a
 // register: mem op= imm, mem op= src.
 static constexpr MOp mAluMemImm = MOp(67LL);
@@ -5582,6 +5592,10 @@ static constexpr Int shiftShl = 4;
 static constexpr Int shiftShr = 5;
 
 static constexpr Int shiftSar = 7;
+
+static constexpr u8 unaryNeg = 0;
+static constexpr u8 unaryNot = 1;
+static constexpr u8 unaryByteSwap = 2;
 
 static constexpr FAluOp fAdd = FAluOp(0LL);
 
@@ -8002,8 +8016,8 @@ static void mInstForEachOperand(MInst* in, F cb) {
     for (Int i = 0, end = length(mInstTemps(in)); i < end; ++i) {
         cb(&mInstTemps(in)[i], roleTemp);
     }
-    if (in->op == mDiv || in->op == mCall || in->op == mCallInd || in->op == mRet || in->op == mSignExtAx || in->op == mZeroDx || in->op == mGrowMem || in->op == mCopyForward) {
-        if (in->op == mDiv || in->op == mGrowMem) {
+    if (in->op == mDiv || in->op == mMulPair || in->op == mCall || in->op == mCallInd || in->op == mRet || in->op == mSignExtAx || in->op == mZeroDx || in->op == mGrowMem || in->op == mCopyForward) {
+        if (in->op == mDiv || in->op == mMulPair || in->op == mGrowMem) {
             cb(&in->src, roleUse);
         }
         for (Int i = 0, end = length(mInstUses(in)); i < end; ++i) {
@@ -12712,8 +12726,12 @@ static void asmUd2(Asm* a) {
 static void asmUnary(Asm* a, u8 kind, u8 size, VReg dst) {
     Int d = convert<i64>(dst);
     asmRex(a, size == 8, -1, -1, d, false);
-    asmBytes(a, {u8(u8(247LL))});
-    asmModrmReg(a, 3 - convert<i64>(kind), d);
+    if (kind == unaryByteSwap) {
+        asmBytes(a, {u8(0x0f), u8(0xc8 | (d & 7))});
+        return;
+    }
+    asmBytes(a, {u8(0xf7)});
+    asmModrmReg(a, kind == unaryNot ? 2 : 3, d);
 }
 
 // vex emits a VEX prefix: pp selects 66/F3/F2, mmmmm the opcode map,
@@ -14700,6 +14718,9 @@ static constexpr u8 tidyOther = 3;
 
 static u8 tidyFlags(const MInst* in) {
     switch (in->op) {
+        case mUnary: {
+            return in->aux == unaryNot || in->aux == unaryByteSwap ? tidyNeutral : tidyOther;
+        }
         case mNop:
         case mMov:
         case mLoad:
@@ -14881,6 +14902,14 @@ static void allocatorTidyFlags(Allocator* a) {
                     setAt = i;
                 }
                 continue;
+            }
+            // NOT, unlike XOR with all ones, preserves the comparison.
+            // Only change the instruction if its own flags have no users.
+            if (in->op == mAluImm && in->aux == u8(aluXor) && (in->size == 4 || in->size == 8) &&
+                (in->imm == -1 || (in->size == 4 && u32(in->imm) == 0xffffffffu)) &&
+                tidyReaders(mf, blk, i, 0, [](u8 x) { return x; })) {
+                in->op = mUnary;
+                in->aux = unaryNot;
             }
             if (in->op == mMovImm && in->imm == 0 && in->dst != flag) {
                 continue;
@@ -15560,6 +15589,10 @@ static void funcEmitterInst(FuncEmitter* e, MInst* in) {
         }
         case mExt: {
             asmExt(a, in->size, in->dsize, in->dst, in->src);
+            break;
+        }
+        case mMulPair: {
+            asmOpRR(a, true, Span<const u8>({0xf7}), 4, in->src, false);
             break;
         }
         case mDiv: {
@@ -17389,7 +17422,7 @@ static bool lowererDivideByConstant(Lowerer* l, i32 v, Op op, i32 a, i32 b, u8 s
             MInst neg = inst(mUnary);
             neg.dst = d;
             neg.size = size;
-            neg.aux = 0;
+            neg.aux = unaryNeg;
             lowererEmit(l, neg);
         }
         return true;
@@ -18029,6 +18062,32 @@ static void lowererLowerValue(Lowerer* l, i32 v) {
         case OpRemS:
         case OpRemU: {
             lowererDivide(l, v, val->op, args[0], args[1], size);
+            break;
+        }
+        case OpByteSwap: {
+            const VReg src = lowererUse(l, args[0]);
+            const VReg dst = lowererDef(l, v);
+            lowererMov(l, dst, src, size);
+            MInst reverse = inst(mUnary);
+            reverse.dst = dst;
+            reverse.size = size;
+            reverse.aux = unaryByteSwap;
+            lowererEmit(l, reverse);
+            break;
+        }
+        case OpMulFold: {
+            const VReg x = lowererUse(l, args[0]);
+            const VReg y = lowererUse(l, args[1]);
+            lowererMov(l, RAX, x, 8);
+            MInst wide = inst(mMulPair);
+            wide.src = y;
+            wide.size = 8;
+            mInstExtra(&wide)->uses.assign(Span<const VReg>({RAX}));
+            mInstExtra(&wide)->defs.assign(Span<const VReg>({RAX, RDX}));
+            lowererEmit(l, wide);
+            const VReg dst = lowererDef(l, v);
+            lowererMov(l, dst, RAX, 8);
+            lowererAluTo(l, dst, aluXor, RDX, 8);
             break;
         }
         case OpClz:
@@ -24881,6 +24940,10 @@ static bool optimizerIdentity(Optimizer* o, i32 v, Op op, i32 a, i32 b, ValType 
     }
     if (optimizerIsConst(o, b)) {
         u64 c = convert<u64>(optimizerConstOf(o, b)) & mask(t);
+        if (op == OpShrU) {
+            o->maySwapBytes |= c == (t == I64 ? 56u : 24u);
+            o->mayFoldProduct |= t == I64 && c == 32;
+        }
         if (c == 0 && (op == OpAdd || op == OpSub || op == OpOr || op == OpXor || op == OpShl || op == OpShrS || op == OpShrU || op == OpRotl || op == OpRotr)) {
             optimizerReplace(o, v, a);
             return true;
@@ -29794,6 +29857,154 @@ static Uint nextPowerOfTwo(Int lengthValue) {
     return convert<Uint>(shiftLeft(Uint(1LL), shift));
 }
 
+namespace {
+    struct IntegerPattern {
+        Function* f;
+        ValType typ;
+
+        bool binary(i32 v, Op op, i32& x, i32& y) const;
+        bool immediate(i32 v, Op op, u64 n, i32& x) const;
+        bool byteLanes(i32 v, i32& input, u64& seen, unsigned& joins) const;
+        bool foldedProduct(i32 high, i32 low, i32& x, i32& y) const;
+    };
+}
+
+inline bool IntegerPattern::binary(i32 v, Op op, i32& x, i32& y) const {
+    const Value& value = f->values[v];
+    if (value.op != op || value.typ != typ || value.nargs != 2) {
+        return false;
+    }
+    const auto args = functionArgs(f, v);
+    x = args[0];
+    y = args[1];
+    return true;
+}
+
+inline bool IntegerPattern::immediate(i32 v, Op op, u64 n, i32& x) const {
+    i32 k;
+    return binary(v, op, x, k) && f->values[k].op == OpConst && (u64(f->values[k].aux) & mask(typ)) == n;
+}
+
+// Prove that each leaf moves one byte of the same input to its mirror
+// position. Distinct destinations make addition equivalent to OR. The
+// join budget bounds the walk even on a DAG with shared subexpressions.
+bool IntegerPattern::byteLanes(i32 v, i32& input, u64& seen, unsigned& joins) const {
+    const Op op = f->values[v].op;
+    i32 x, y;
+    if (op == OpOr || op == OpAdd) {
+        if (!joins || !binary(v, op, x, y)) {
+            return false;
+        }
+        --joins;
+        return byteLanes(x, input, seen, joins) && byteLanes(y, input, seen, joins);
+    }
+    const unsigned last = typ == I64 ? 56 : 24;
+    i32 shift = v;
+    if (op == OpAnd && !binary(v, OpAnd, shift, y)) {
+        return false;
+    }
+    const Op direction = f->values[shift].op;
+    if ((direction != OpShl && direction != OpShrU) || !binary(shift, direction, x, y) || f->values[y].op != OpConst) {
+        return false;
+    }
+    const u64 distance = u64(f->values[y].aux);
+    if (distance > last || (distance & 15) != 8) {
+        return false;
+    }
+    // Destination and source offsets sum to last and differ by distance.
+    const unsigned offset = (last - unsigned(distance)) / 2;
+    const unsigned from = direction == OpShl ? offset : last - offset;
+    const u64 dest = u64(255) << (last - from);
+    if (op == OpAnd) {
+        if (!immediate(v, OpAnd, dest, shift)) {
+            return false;
+        }
+    } else if (distance != last) {
+        i32 source;
+        if (!immediate(x, OpAnd, u64(255) << from, source)) {
+            return false;
+        }
+        x = source;
+    }
+    if ((seen & dest) || (input >= 0 && input != x)) {
+        return false;
+    }
+    seen |= dest;
+    input = x;
+    return true;
+}
+
+// The unsigned 64 by 64 product in multiplyWide (lib/c/src/builtins.c)
+// after inlining and scalar replacement. Check both carries and every
+// shared operand before replacing the XOR of its halves.
+//   p = xl * yl
+//   t = (p >> 32) + xl * yh
+//   u = (t & m) + xh * yl
+//   high = xh * yh + (t >> 32) + (u >> 32)
+//   low = (u << 32) + (p & m)
+bool IntegerPattern::foldedProduct(i32 high, i32 low, i32& x, i32& y) const {
+    constexpr u64 m = 0xffffffffu;
+    auto isImmediate = [&](i32 v, Op op, u64 n, i32 expected) {
+        i32 a;
+        return immediate(v, op, n, a) && a == expected;
+    };
+    auto product = [&](i32 v, i32 a, i32 b) {
+        i32 l, r;
+        return binary(v, OpMul, l, r) && l == a && r == b;
+    };
+    i32 h, carryU, carryT, hh, upper, lower, p, t, u;
+    if (!binary(high, OpAdd, h, carryU) || !binary(low, OpAdd, upper, lower) ||
+        !immediate(carryU, OpShrU, 32, u) || !isImmediate(upper, OpShl, 32, u) ||
+        !immediate(lower, OpAnd, m, p) || !binary(h, OpAdd, hh, carryT) || !immediate(carryT, OpShrU, 32, t)) {
+        return false;
+    }
+    i32 xl, yl, xh, yh;
+    if (!binary(hh, OpMul, xh, yh) || !immediate(xh, OpShrU, 32, x) || !immediate(yh, OpShrU, 32, y) ||
+        !binary(p, OpMul, xl, yl) || !isImmediate(xl, OpAnd, m, x) || !isImmediate(yl, OpAnd, m, y)) {
+        return false;
+    }
+    i32 carryP, lh, lowT, hl;
+    return binary(t, OpAdd, carryP, lh) && isImmediate(carryP, OpShrU, 32, p) && product(lh, xl, yh) &&
+           binary(u, OpAdd, lowT, hl) && isImmediate(lowT, OpAnd, m, t) && product(hl, xh, yl);
+}
+
+// Run after common subexpressions and before the last dead-code pass.
+// Other users of a lane or a partial product keep that computation.
+static void optimizerIntegerPatterns(Optimizer* o) {
+    if (!o->maySwapBytes && !o->mayFoldProduct) {
+        return;
+    }
+    Function* f = o->f;
+    for (usize b = 0; b < f->blocks.size(); ++b) {
+        const Block& block = f->blocks[b];
+        if (block.dead) {
+            continue;
+        }
+        for (usize j = 0; j < block.instrs.size(); ++j) {
+            const i32 v = block.instrs[j];
+            Value& val = f->values[v];
+            if (o->maySwapBytes && (val.op == OpOr || val.op == OpAdd)) {
+                i32 input = -1;
+                u64 seen = 0;
+                unsigned joins = val.typ == I64 ? 7 : 3;
+                if (IntegerPattern{f, val.typ}.byteLanes(v, input, seen, joins) && seen == mask(val.typ)) {
+                    optimizerSetArgs(o, v, Span<const i32>({input}));
+                    val.op = OpByteSwap;
+                }
+            } else if (o->mayFoldProduct && val.op == OpXor && val.typ == I64) {
+                const auto args = functionArgs(f, v);
+                IntegerPattern pattern{f, I64};
+                i32 x, y;
+                if (pattern.foldedProduct(args[0], args[1], x, y) || pattern.foldedProduct(args[1], args[0], x, y)) {
+                    optimizerSetArgs(o, v, Span<const i32>({x, y}));
+                    val.op = OpMulFold;
+                }
+            }
+        }
+    }
+}
+
+
 static void optimize(ObjCode* oc, Function* f, Int inlineDepth) {
     Optimizer state{f};
     Optimizer* o = &state;
@@ -29891,6 +30102,7 @@ static void optimize(ObjCode* oc, Function* f, Int inlineDepth) {
             break;
         }
     }
+    optimizerIntegerPatterns(o);
     optimizerDeadCode(o);
     // Cleanup has marked all unreachable blocks dead. The last
     // dead-code pass counts the surviving uses, including edge arguments.
