@@ -5,10 +5,12 @@
 """
 import os
 from pathlib import Path
+import re
 import subprocess
 import sys
 import tempfile
 
+import objects
 import system
 
 MASK = (1 << 32) - 1
@@ -37,7 +39,7 @@ def get(index):
     return b"\x20" + leb(index)
 
 
-def program(count, bounded=False, constant_steps=False):
+def program(count, mask, constant_steps):
     # Each case independently tests its remaining iterations. Its back
     # edge carries the next key to the same dispatch, with no shared latch.
     code = get(1) + b"\x45\x04\x40\x23\0\x0f\x0b"
@@ -45,7 +47,7 @@ def program(count, bounded=False, constant_steps=False):
     if count == 2:
         code += get(0) + b"\x0d\1\x0c\0"
     else:
-        code += get(0) + (constant(count - 2) + b"\x71" if bounded else b"") + b"\x0e" + leb(count) + b"".join(leb(i) for i in range(count)) + leb(count - 1)
+        code += get(0) + (constant(mask) + b"\x71" if mask is not None else b"") + b"\x0e" + leb(count) + b"".join(leb(i) for i in range(count)) + leb(count - 1)
     for index in range(count):
         depth = count - index - 1
         code += b"\x0b\x23\0" + constant(index + 1) + b"\x6a\x24\0"
@@ -60,7 +62,7 @@ def program(count, bounded=False, constant_steps=False):
             for rounds in (0, 1, 2, 17, 65):
                 result, current = 0, key
                 for _ in range(rounds):
-                    index = (current & (count - 2)) if bounded else min(current, count - 1)
+                    index = min(current & mask if mask is not None else current, count - 1)
                     result = (result + index + 1) & MASK
                     current = (index + 1) % count if constant_steps else (((current + seed * (index + 3)) & MASK) ^ (count + 7)) & MASK
                 entry += constant(0) + b"\x24\0" + constant(key) + constant(rounds) + constant(seed) + b"\x10\0"
@@ -80,11 +82,13 @@ def main():
         work = Path(directory)
         source, compiled, embedded = [work / name for name in ("input.wasm", "native.o", "embedded.o")]
         batches = {False: [], True: []}
-        for count, bounded, constant_steps in ((count, bounded, constant_steps) for count in (2, 17, 33)
-                                               for bounded in (False, True) for constant_steps in (False, True)):
-            if count == 2 and bounded:
-                continue
-            data, checks = program(count, bounded, constant_steps)
+        cases = [(count, mask, steps) for count in (2, 17, 33)
+                 for mask in (None, count - 2) for steps in (False, True) if mask != 0]
+        # The unmasked key stays live after the dispatch. The first
+        # table covers an entire byte. Shorter ones need a default.
+        cases.extend([(257, 255, False), (33, 255, False), (17, 65535, False), (9, 255, False), (9, 65535, False)])
+        for count, mask, constant_steps in cases:
+            data, checks = program(count, mask, constant_steps)
             source.write_bytes(data)
             result = subprocess.run([wazero, "-interpreter", str(source)], capture_output=True, timeout=60)
             assert result.returncode == 0 and result.stdout == b"", result
@@ -93,6 +97,18 @@ def main():
                 result = subprocess.run([native, *(["--strict"] if strict else [])], input=data, capture_output=True, env=env, timeout=60)
                 assert result.returncode == 0, result.stderr
                 compiled.write_bytes(result.stdout)
+                if mask in (255, 65535):
+                    obj = objects.read(compiled)
+                    code = next(obj.text[a:b] for name, a, b in obj.functions if name == "f0")
+                    if count == 9:
+                        # Small dispatches can still copy the key with MOVZX.
+                        opcode = b"\xb6" if mask == 255 else b"\xb7"
+                        assert re.search(b"\x0f" + opcode + rb"[\xc0-\xff]", code), (count, mask, strict)
+                    else:
+                        # Each handler jumps through the same table with
+                        # ADD reg, [table + index*8] followed by JMP reg.
+                        jumps = re.findall(rb"[\x48-\x4f]\x03.[\xc0-\xff]\x41?\xff[\xe0-\xe7]", code, re.S)
+                        assert len(jumps) >= count, (count, mask, strict, len(jumps))
                 result = subprocess.run([vm, "-o", str(embedded), str(source)], capture_output=True, env=env, timeout=60)
                 assert result.returncode == 0 and embedded.read_bytes() == compiled.read_bytes(), result
                 batches[strict].append((count, data))

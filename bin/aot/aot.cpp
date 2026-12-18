@@ -5521,6 +5521,8 @@ static constexpr MOp mSwitch = MOp(42LL);
 static constexpr u8 switchBranchZero = 1;
 static constexpr u8 switchCovered = 2;
 
+static constexpr Int minDispatchPreds = 16;
+
 static constexpr MOp mCall = MOp(43LL);
 
 static constexpr MOp mCallInd = MOp(44LL);
@@ -11191,7 +11193,7 @@ static void allocatorDuplicateDispatch(Allocator* a) {
             plain = plain && (insts[i].op == mAluImm || insts[i].op == mMov || insts[i].op == mLea || insts[i].op == mNop);
         }
         const auto preds = mf->blocks[h].preds;
-        if (!plain || length(preds) < 16) {
+        if (!plain || length(preds) < minDispatchPreds) {
             continue;
         }
         // Lowering routes switch/conditional entries to joins through
@@ -16665,7 +16667,12 @@ static void lowererAlu(Lowerer* l, i32 v, Op op, i32 a, i32 b, u8 size) {
         // use an in-place AND or narrow the load in allocatorNarrowMasks.
         const u64 c = u64(lowererConstBits(l, b));
         const bool low32 = size == 8 && c == 0xffffffffu;
-        if (low32 || ((c == 255 || c == 65535) && l->uses[a] > 1)) {
+        // Keep the AND on a shared dispatch key. After the allocator
+        // copies the dispatch to incoming edges, allocatorNarrowMasks
+        // can fold each mask into the load of the next opcode.
+        const Block& block = l->f->blocks[l->block];
+        const bool dispatch = block.term.kind == TermSwitch && block.term.value == v && length(block.preds) >= minDispatchPreds;
+        if (low32 || ((c == 255 || c == 65535) && l->uses[a] > 1 && !dispatch)) {
             MInst in = inst(low32 ? mMov : mExt);
             in.dst = d;
             in.src = lowererUse(l, a);
