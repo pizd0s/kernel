@@ -10846,29 +10846,23 @@ static void allocatorSaveSpillsAtDefinitions(Allocator* a, PositionedMoves& inne
         }
         return w;
     };
-    Map<VReg, Int> owners = makeMap<VReg, Int>();
-    auto slots = a->slots.view();
-    for (Int x = 0; x < length(slots); ++x) {
-        if (slots[x] >= 0 && slots[x] < constantSlot) {
-            setMap(owners, slotLoc(slots[x]), x);
-        }
-    }
-    // allocatorSlot increments nslots only after assigning a nonconstant
-    // slot to a virtual register. The entry guard guarantees an owner.
-    Slice<u64> saves = makeSlice<u64>(a->mf->nregs);
+    // Each slot has a single owner until allocatorOrderSlots.
+    // Start with the cost of the existing saves at splits and
+    // edges. Charge the proposed saves against it below.
+    Vec<u64> savings;
+    savings.resize(usize(a->nslots));
+    savings.fill(0);
     auto consider = [&](Slice<Move> moves, i32 b) mutable -> void {
         for (Int i = 0; i < length(moves); ++i) {
-            auto owner = lookupMap(owners, moves[i].dst);
-            if (owner.v1) {
-                saves[owner.v0] += weight(b);
+            if (slotted(moves[i].dst)) {
+                savings[usize(slotOf(moves[i].dst))] += weight(b);
             }
         }
     };
     for (usize i = 0; i < inner.entries.size(); ++i) {
         const auto& entry = inner.entries[i];
-        auto owner = lookupMap(owners, entry.move.dst);
-        if (owner.v1) {
-            saves[owner.v0] += weight(a->posBlock[entry.position / 4]);
+        if (slotted(entry.move.dst)) {
+            savings[usize(slotOf(entry.move.dst))] += weight(a->posBlock[entry.position / 4]);
         }
     }
     for (Int k = 0; k < mapSlots(atEnd); ++k) {
@@ -10881,50 +10875,60 @@ static void allocatorSaveSpillsAtDefinitions(Allocator* a, PositionedMoves& inne
             consider(mapValue(atStart, k), mapKey(atStart, k));
         }
     }
-    // Every block ends in a jump, switch, return or trap. Those have
-    // no virtual definitions (switch scratch operands are roleTemp),
-    // so every definition leaves a position for its save.
-    Slice<u64> defined = makeSlice<u64>(a->mf->nregs);
-    auto eachDefinition = [&](auto&& f) {
-        auto order = a->order.view();
-        for (Int j = 0; j < length(order); ++j) {
-            const i32 b = order[j];
-            auto instructions = a->mf->blocks[b].insts.view();
-            for (Int i = 0; i < length(instructions); ++i) {
-                const i32 p = a->blockFrom[b] + 2 + 2 * i32(i);
-                mInstForEachOperand(&instructions[i], [&](VReg* r, Int role) {
-                    if (*r == noReg || vRegIsPhys(*r) || (role & roleDef) == 0 || role == roleTemp) {
-                        return;
-                    }
-                    const Int x = allocatorVindex(a, *r);
-                    if (saves[x] != 0) {
-                        f(x, *r, b, i, p);
-                    }
-                });
-            }
+    // Append proposals after the original moves in definition
+    // order. Once a slot has no saving left, its cost can only
+    // increase. A definition already in its slot costs nothing.
+    // Each block ends with a terminator with no virtual definitions,
+    // leaving a move position after every definition.
+    const usize before = inner.entries.size();
+    auto order = a->order.view();
+    for (Int j = 0; j < length(order); ++j) {
+        const i32 b = order[j];
+        auto instructions = a->mf->blocks[b].insts.view();
+        const i32 start = a->blockFrom[b] + 2;
+        for (Int i = 0; i < length(instructions); ++i) {
+            mInstForEachOperand(&instructions[i], [&](VReg* r, Int role) {
+                if (!(role & roleDef) || *r < firstVirtual) {
+                    return;
+                }
+                const i32 k = a->slots[usize(allocatorVindex(a, *r))];
+                if (u32(k) >= u32(a->nslots)) {
+                    return;
+                }
+                u64& left = savings[usize(k)];
+                if (!left) {
+                    return;
+                }
+                const i32 p = start + 2 * i32(i);
+                const VReg src = allocatorLocation(a, *r, p + 1);
+                if (isSlot(src)) {
+                    return;
+                }
+                const u64 charge = weight(b);
+                if (charge >= left) {
+                    left = 0;
+                } else {
+                    left -= charge;
+                    appendMove(inner, 2 * (p + 2), Move{slotLoc(k), src});
+                }
+            });
         }
-    };
-    eachDefinition([&](Int x, VReg r, i32 b, Int, i32 p) {
-        if (!isSlot(allocatorLocation(a, r, p + 1))) {
-            defined[x] += weight(b);
-        }
-    });
-    Slice<bool> save = makeSlice<bool>(a->mf->nregs);
+    }
     bool any = false;
-    for (Int x = 0; x < a->mf->nregs; ++x) {
-        if (saves[x] != 0 && defined[x] < saves[x]) {
-            save[x] = true;
+    for (usize k = 0; k < savings.size(); ++k) {
+        if (savings[k]) {
             any = true;
+            break;
         }
     }
     if (!any) {
+        inner.entries.resize(before);
         return;
     }
     auto filter = [&](Slice<Move> moves) mutable -> Slice<Move> {
         Slice<Move> out = subslice(moves, 0, 0);
         for (Int i = 0; i < length(moves); ++i) {
-            auto owner = lookupMap(owners, moves[i].dst);
-            if (!owner.v1 || !save[owner.v0]) {
+            if (!slotted(moves[i].dst) || !savings[usize(slotOf(moves[i].dst))]) {
                 out = appendValues(out, moves[i]);
             }
         }
@@ -10933,8 +10937,10 @@ static void allocatorSaveSpillsAtDefinitions(Allocator* a, PositionedMoves& inne
     usize kept = 0;
     for (usize i = 0; i < inner.entries.size(); ++i) {
         const auto entry = inner.entries[i];
-        auto owner = lookupMap(owners, entry.move.dst);
-        if (!owner.v1 || !save[owner.v0]) {
+        // Each slot either keeps the original saves or uses the
+        // new ones. Non-slot moves all precede the proposals.
+        const bool atDefinition = slotted(entry.move.dst) && savings[usize(slotOf(entry.move.dst))] != 0;
+        if ((i >= before) == atDefinition) {
             inner.entries[kept++] = entry;
         }
     }
@@ -10949,16 +10955,6 @@ static void allocatorSaveSpillsAtDefinitions(Allocator* a, PositionedMoves& inne
             setMap(atStart, mapKey(atStart, k), filter(mapValue(atStart, k)));
         }
     }
-    eachDefinition([&](Int x, VReg r, i32, Int, i32 p) {
-        if (!save[x]) {
-            return;
-        }
-        VReg src = allocatorLocation(a, r, p + 1);
-        VReg dst = slotLoc(a->slots[x]);
-        if (src != dst) {
-            appendMove(inner, 2 * (p + 2), Move{dst, src});
-        }
-    });
 }
 
 // partAt returns the part covering p, a known live point. Its callers
