@@ -3559,6 +3559,10 @@ namespace {
         // counted reports that uses matches the function; changes to operands,
         // live blocks or instruction lists clear it.
         bool counted = false;
+        // Every remaining block is reachable. Redirecting or dropping
+        // edges invalidates this fact. Joining a block to its only
+        // predecessor preserves it.
+        bool reachabilityKnown = false;
         // A constant right shift in a possible byte swap or wide product.
         bool maySwapBytes = false;
         bool mayFoldProduct = false;
@@ -4175,6 +4179,17 @@ namespace {
         Vec<i32> next;
     };
 
+    // The address and cold-path analyses number the same dominator
+    // tree. Build the order at most once while lowering this function.
+    struct LoweringDominators {
+        DominatorChildren children;
+        Slice<i32> enter{};
+        Slice<i32> through{};
+        Vec<i32> preorder;
+
+        void number(CfgInfo* ci);
+    };
+
     struct GlobalMeta {
         u32 offset{};
         ValType typ{};
@@ -4365,7 +4380,7 @@ namespace {
         bool hasStackAlloc = false;
         // Include instructions copied from inlined callees. Passes test
         // only operations whose creation they track, including rewrites
-        // to OpOr. A dead operation may leave a flag set.
+        // to OpOr and OpAdd. A dead operation may leave a flag set.
         bool hasFloatConstants = false;
         bool seenOp[128]{};
         i64 stackPointer = -1;
@@ -4719,6 +4734,8 @@ namespace {
         bool fast{};
         // Set by lowererMarkDeferred for blocks that need bounded.
         bool hasProvenAccess{};
+        // Calls and throws used by lowererSlowWays.
+        bool hasSlowCall{};
     };
 
     // Loop versioning only appends instructions to bodies. Existing body
@@ -6705,7 +6722,7 @@ static void breakPatterns_func(Data data, Int a, Int b);
 
 static Function* buildFunction(Module* m, Int index, ObjCode* oc = nullptr);
 
-static Slice<Slice<CheckedValue>> checkedValues(Function* f, CfgInfo* ci, ObjPool* scratch);
+static Slice<Slice<CheckedValue>> checkedValues(Function* f, CfgInfo* ci, LoweringDominators& tree, ObjPool* scratch);
 
 template <typename Data>
 static Tuple2<Int, SortedHint> choosePivot_func(Data data, Int a, Int b);
@@ -18490,6 +18507,10 @@ static void lowererMarkDeferred(Lowerer* l, bool loads, bool stores) {
         for (Int j = 0; j < length(instrs); ++j) {
             i32 v = instrs[j];
             Value* val = &f->values[v];
+            if (val->op == OpCall || val->op == OpCallIndirect || val->op == OpThrow) {
+                blk->hasSlowCall = true;
+                continue;
+            }
             // A sum used only as an address in its own block can wait
             // until the access. Count a shared sum only until all its
             // uses have been seen. The common single use needs no table.
@@ -23106,7 +23127,9 @@ static bool optimizerCleanup(Optimizer* o) {
     if (changed) {
         functionComputePreds(f);
     }
-    changed = optimizerUnreachable(o) || changed;
+    if (changed || !o->reachabilityKnown) {
+        changed = optimizerUnreachable(o) || changed;
+    }
     bool merged = false;
     for (Int b = 0, end = length(f->blocks); b < end; ++b) {
         Block* blk = &f->blocks[b];
@@ -23155,6 +23178,7 @@ static bool optimizerCleanup(Optimizer* o) {
         o->counted = false;
         f->cfg = nullptr;
     }
+    o->reachabilityKnown = true;
     return changed || merged;
 }
 
@@ -23361,6 +23385,9 @@ static InlineFunc* objCodeInlineFunc(ObjCode* oc, Int target, Int inlineDepth) {
 // module's immutable table and inlines small single-block leaf functions.
 static bool optimizerInlineCalls(Optimizer* o, ObjCode* oc, Int inlineDepth) {
     Function* f = o->f;
+    if (!f->seenOp[OpCall] && !f->seenOp[OpCallIndirect]) {
+        return false;
+    }
     if (!oc || oc->forwards[f->index] >= 0) {
         return false;
     }
@@ -25452,6 +25479,7 @@ static void optimizerSelectTriangles(Optimizer* o) {
                 blk->term = Term{TermJump, {}, sliceOf<Edge>({Edge{merge.block, args}}), {}, {}};
                 *body = Block{{}, {}, {}, {}, true};
                 functionComputePreds(f);
+                o->reachabilityKnown = false;
                 o->counted = false;
                 f->cfg = nullptr;
                 changed = true;
@@ -25497,6 +25525,7 @@ static bool optimizerSimplify(Optimizer* o, Int from) {
             }
         }
         if (optimizerSimplifyTerm(o, convert<i32>(b))) {
+            o->reachabilityKnown = false;
             changed = true;
         }
     }
@@ -25765,6 +25794,7 @@ static bool optimizerThread(Optimizer* o) {
     }
     if (changed) {
         functionComputePreds(f);
+        o->reachabilityKnown = false;
         o->counted = false;
         f->cfg = nullptr;
     }
@@ -26382,6 +26412,7 @@ static bool optimizerDisjointOrs(Optimizer* o) {
         auto args = functionArgs(f, i32(v));
         if (valueBitWidth(f, args[1]) <= known(args[0]) || valueBitWidth(f, args[0]) <= known(args[1])) {
             f->values[v].op = OpAdd;
+            f->seenOp[OpAdd] = true;
             rewritten = true;
         }
     }
@@ -26401,6 +26432,9 @@ static bool optimizerDisjointOrs(Optimizer* o) {
 static bool optimizerOuterConstants(Optimizer* o) {
     Function* f = o->f;
     optimizerApply(o);
+    if (!f->seenOp[OpAdd]) {
+        return false;
+    }
     optimizerCountUses(o);
     bool changed = false;
     auto constant = [&](i32 v, i64* c) {
@@ -27215,6 +27249,30 @@ static Function* buildFunction(Module* m, Int index, ObjCode* oc) {
     return f;
 }
 
+void LoweringDominators::number(CfgInfo* ci) {
+    if (preorder.size()) {
+        return;
+    }
+    const Int n = length(ci->idom);
+    enter = makeSlice<i32>(n);
+    through = makeSlice<i32>(n);
+    Vec<i32> work;
+    work.pushBack(ci->order[0]);
+    while (work.size()) {
+        const i32 b = work.popBack();
+        enter[b] = i32(preorder.size());
+        through[b] = enter[b];
+        preorder.pushBack(b);
+        for (i32 c = children.first[usize(b)]; c >= 0; c = children.next[usize(c)]) {
+            work.pushBack(c);
+        }
+    }
+    for (usize i = preorder.size(); i-- > 1;) {
+        const i32 b = preorder[i];
+        through[ci->idom[b]] = maximum(through[ci->idom[b]], through[b]);
+    }
+}
+
 // Carry successful memory checks through SSA edges and parameters. A
 // value is checked at a block's entry as far as it is at the end of
 // every predecessor, a parameter as far as every incoming argument is,
@@ -27225,7 +27283,7 @@ static Function* buildFunction(Module* m, Int index, ObjCode* oc) {
 // shrinks again after the first full round is dropped, so the rounds
 // end. A value's facts start at the block that defines it, and every
 // fact comes from an access done there or later.
-static Slice<Slice<CheckedValue>> checkedValues(Function* f, CfgInfo* ci, ObjPool* scratch) {
+static Slice<Slice<CheckedValue>> checkedValues(Function* f, CfgInfo* ci, LoweringDominators& tree, ObjPool* scratch) {
     if (f->memOps == 0 || length(f->blocks) <= 1 || f->module->asan) {
         return {};
     }
@@ -27236,11 +27294,12 @@ static Slice<Slice<CheckedValue>> checkedValues(Function* f, CfgInfo* ci, ObjPoo
     PoolScope scope(*scratch);
     Slice<Slice<CheckedEdge>> incoming = makeSlice<Slice<CheckedEdge>>(length(f->blocks));
     auto order = ci->order;
+    EdgeLists<CheckedEdge> incomingLists;
     for (Int i = 0; i < length(order); ++i) {
         i32 b = order[i];
         for (Int j = 0, end = length(f->blocks[b].term.edges); j < end; ++j) {
             Edge* e = &f->blocks[b].term.edges[j];
-            incoming[e->block] = appendValues(incoming[e->block], CheckedEdge{b, e});
+            incomingLists.append(incoming[e->block], CheckedEdge{b, e});
         }
     }
     // sum gives the value and the constant c >= 0 a sum adds to it.
@@ -27641,27 +27700,9 @@ static Slice<Slice<CheckedValue>> checkedValues(Function* f, CfgInfo* ci, ObjPoo
     }
     // A block dominates those numbered from its own place in the
     // dominator tree's preorder through its subtree.
-    DominatorChildren children = cfgInfoChildren(ci);
-    Slice<i32> enter = makeSlice<i32>(length(f->blocks));
-    Slice<i32> through = makeSlice<i32>(length(f->blocks));
-    Vec<i32> preorder;
-    Vec<i32> stack;
-    stack.pushBack(order[0]);
-    while (stack.size() > 0) {
-        const i32 b = stack.popBack();
-        enter[b] = convert<i32>(preorder.size());
-        preorder.pushBack(b);
-        for (i32 c = children.first[usize(b)]; c >= 0; c = children.next[usize(c)]) {
-            stack.pushBack(c);
-        }
-    }
-    for (usize i = 0; i < preorder.size(); ++i) {
-        through[preorder[i]] = enter[preorder[i]];
-    }
-    for (usize i = preorder.size(); i-- > 1;) {
-        const i32 b = preorder[i];
-        through[ci->idom[b]] = maximum(through[ci->idom[b]], through[b]);
-    }
+    tree.number(ci);
+    const auto enter = tree.enter;
+    const auto through = tree.through;
     // No further iteration needs the tracked indices. Filter and
     // translate the entry lists in place for the lowerer.
     for (Int i = 0; i < length(order); ++i) {
@@ -27854,6 +27895,9 @@ static FrameShape frameShape(Function* f, i32 v) {
 // function that computes an address below a stack pointer it took a frame
 // below otherwise, or writes a frame to it through a join, is rejected.
 static void functionStackAllocs(Function* f, i64 sp) {
+    if (!f->seenOp[OpGlobalSet]) {
+        return;
+    }
     const Int n = length(f->blocks);
     Map<i32, FrameShape> frames = makeMap<i32, FrameShape>();
     Slice<i32> order = {};
@@ -29342,46 +29386,29 @@ static __attribute__((noinline)) void lowererCold(Lowerer* l) {
 // is laid out after the function's (mFuncHotOrder), so the other way
 // runs on with no jump over it. The ways into and out of loops are left
 // alone, and a way too long to follow is taken to go on with no call.
-static void lowererSlowWays(Lowerer* l) {
+static void lowererSlowWays(Lowerer* l, LoweringDominators& tree) {
     Function* f = l->f;
     CfgInfo* ci = l->ci;
     const Int n = length(f->blocks);
     auto order = ci->order;
-    Slice<bool> calls = makeSlice<bool>(n);
     bool any = false;
     for (Int i = 0; i < length(order); ++i) {
-        const i32 b = order[i];
-        auto instrs = f->blocks[b].instrs.view();
-        for (Int k = 0; k < length(instrs) && !calls[b]; ++k) {
-            const Op op = f->values[instrs[k]].op;
-            calls[b] = op == OpCall || op == OpCallIndirect || op == OpThrow;
+        const Block& block = f->blocks[order[i]];
+        if (block.hasSlowCall || block.term.kind == TermTrap) {
+            any = true;
+            break;
         }
-        any = any || calls[b] || f->blocks[b].term.kind == TermTrap;
     }
     if (!any) {
         return;
     }
     // A block dominates those from its own place in the dominator
     // tree's preorder through its subtree's last.
-    DominatorChildren children = cfgInfoChildren(ci);
-    Slice<i32> enter = makeSlice<i32>(n);
-    Slice<i32> through = makeSlice<i32>(n);
-    Vec<i32> preorder;
+    tree.number(ci);
+    const auto enter = tree.enter;
+    const auto through = tree.through;
+    const auto& preorder = tree.preorder;
     Vec<i32> work;
-    work.pushBack(order[0]);
-    while (work.size() > 0) {
-        const i32 b = work.popBack();
-        enter[b] = convert<i32>(preorder.size());
-        through[b] = enter[b];
-        preorder.pushBack(b);
-        for (i32 c = children.first[usize(b)]; c >= 0; c = children.next[usize(c)]) {
-            work.pushBack(c);
-        }
-    }
-    for (usize i = preorder.size(); i-- > 1;) {
-        const i32 b = preorder[i];
-        through[ci->idom[b]] = maximum(through[ci->idom[b]], through[b]);
-    }
     Slice<u32> seen = makeSlice<u32>(n);
     u32 epoch = 0;
     // quiet tells whether a path from s returns or leaves the blocks s
@@ -29394,7 +29421,7 @@ static void lowererSlowWays(Lowerer* l) {
         bool found = false;
         while (work.size() > 0) {
             const i32 x = work.popBack();
-            if (found || calls[x]) {
+            if (found || f->blocks[x].hasSlowCall) {
                 continue;
             }
             const Term& t = f->blocks[x].term;
@@ -29574,7 +29601,9 @@ static MFunc* lowerFunction(ObjCode* oc, Function* f, ObjPool* scratch) {
     if (saturating) {
         lowererFindRawTruncations(l);
     }
-    Slice<Slice<CheckedValue>> proofs = checkedValues(f, l->ci, scratch);
+    LoweringDominators tree{cfgInfoChildren(l->ci)};
+    const auto& children = tree.children;
+    Slice<Slice<CheckedValue>> proofs = checkedValues(f, l->ci, tree, scratch);
     l->scratch = scratch;
     l->mblk.resize(f->blocks.size());
     l->mblk.fill(-1);
@@ -29589,7 +29618,7 @@ static MFunc* lowerFunction(ObjCode* oc, Function* f, ObjPool* scratch) {
         lowererCold(l);
     }
     if (l->m->memoryTail && !l->m->tailProfile) {
-        lowererSlowWays(l);
+        lowererSlowWays(l, tree);
     }
     auto range1556 = l->ci->order;
     for (Int index1557 = 0, rangeEnd1558 = length(range1556); index1557 < rangeEnd1558; ++index1557) {
@@ -29600,7 +29629,6 @@ static MFunc* lowerFunction(ObjCode* oc, Function* f, ObjPool* scratch) {
             lowererDef(l, p);
         }
     }
-    auto children = cfgInfoChildren(l->ci);
     Vec<LowerVisit> visits;
     visits.pushBack({l->ci->order[0], false, 0});
     while (length(visits) > Int(0LL)) {
@@ -30062,6 +30090,7 @@ static void optimize(ObjCode* oc, Function* f, Int inlineDepth) {
     if (inlineDepth == 0) {
         Int unrolled = 0;
         for (; unrolled < 16 && optimizerUnrollLoops(o); unrolled++) {
+            o->reachabilityKnown = false;
         }
         for (Int round = 0; unrolled > 0 && round < 8; round++) {
             bool changed = optimizerSimplify(o);
@@ -30118,6 +30147,7 @@ static void optimize(ObjCode* oc, Function* f, Int inlineDepth) {
     const Int unversioned = length(f->blocks);
     const bool versioned = versionMemoryLoops(f);
     if (versioned) {
+        o->reachabilityKnown = false;
         o->counted = false;
     }
     Int round = 0;
