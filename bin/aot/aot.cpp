@@ -4071,6 +4071,8 @@ namespace {
     struct RegisterCandidates {
         Slice<VReg> regs{};
         Array<i32, 32> available{};
+        u32 mask{};
+        u32 preferred{};
     };
 
     enum class AllocationTier : u8 {
@@ -4093,10 +4095,13 @@ namespace {
         Vec<CopyInterval*> copyIntervals;
         Array<Interval*, 32> fixed{};
         IntervalQueue unhandled{};
-        Vec<Interval*> active{};
+        // An active interval owns its register exclusively.
+        Interval* active[32]{};
+        Int activeCount{};
         Vec<Interval*> inactive{};
         // Earliest possible start of an inactive range. Shortening
         // or evicting an interval can only make this a lower bound.
+        u32 busy{};
         i32 nextInactive = -1;
         Vec<i32> slots{};
         Vec<i32> slotVreg{};
@@ -7049,6 +7054,7 @@ static RegisterCandidates registerCandidates(Slice<VReg> regs) {
     RegisterCandidates set{regs};
     for (Int i = 0; i < length(regs); ++i) {
         set.available[regs[i]] = maxPos;
+        set.mask |= u32(1) << u32(regs[i]);
     }
     return set;
 }
@@ -7184,6 +7190,9 @@ static void initializeCompilerTables() {
     calleeSaved = sliceOf<VReg>({RBX, R9, R10, R11, R12});
 
     callerSavedGprs = sliceOf<VReg>({RAX, RCX, RDX, RSI, RDI, R8});
+    for (Int i = 0; i < length(callerSavedGprs); ++i) {
+        allocGPRs.preferred |= u32(1) << u32(callerSavedGprs[i]);
+    }
     callerSavedXmms = xmmRange(15);
     callerSaved = appendSlice(callerSavedGprs, callerSavedXmms);
 
@@ -9558,17 +9567,18 @@ static i32 allocatorAdvance(Allocator* a, i32 pos) {
     const bool scan = pos >= a->nextInactive;
     i32 nextInactive = scan ? maxPos : a->nextInactive;
     i32 nextChange = maxPos;
+    u32 busy = 0;
     Interval* moved[32];
     usize movedCount = 0;
-    const auto active = a->active.view();
     usize kept = 0;
-    for (Int i = 0; i < length(active); ++i) {
-        Interval* it = active[i];
+    for (Int i = 0; i < a->activeCount; ++i) {
+        Interval* it = a->active[i];
         if (intervalEndsBefore(it, pos)) {
             continue;
         }
-        if (intervalCoversAt(it, pos)) {
-            active[kept++] = it;
+        if (pos < it->ranges[it->cursor].to || intervalCoversAt(it, pos)) {
+            a->active[kept++] = it;
+            busy |= u32(1) << u32(it->reg);
             nextChange = minimum(nextChange, it->ranges[it->cursor].to);
         } else {
             require(movedCount < 32, "too many active register intervals");
@@ -9576,7 +9586,7 @@ static i32 allocatorAdvance(Allocator* a, i32 pos) {
             nextInactive = minimum(nextInactive, it->ranges[it->cursor].from);
         }
     }
-    a->active.resize(kept);
+    a->activeCount = Int(kept);
     if (scan) {
         const auto inactive = a->inactive.view();
         kept = 0;
@@ -9586,7 +9596,9 @@ static i32 allocatorAdvance(Allocator* a, i32 pos) {
                 continue;
             }
             if (intervalCoversAt(it, pos)) {
-                a->active.pushBack(it);
+                require(a->activeCount < 32, "too many active register intervals");
+                a->active[a->activeCount++] = it;
+                busy |= u32(1) << u32(it->reg);
                 nextChange = minimum(nextChange, it->ranges[it->cursor].to);
             } else {
                 inactive[kept++] = it;
@@ -9595,7 +9607,10 @@ static i32 allocatorAdvance(Allocator* a, i32 pos) {
         }
         a->inactive.resize(kept);
     }
-    a->inactive.append(Span<Interval* const>(moved, movedCount));
+    if (movedCount) {
+        a->inactive.append(Span<Interval* const>(moved, movedCount));
+    }
+    a->busy = busy;
     a->nextInactive = nextInactive;
     return minimum(nextChange, nextInactive);
 }
@@ -9618,9 +9633,8 @@ static void allocatorAllocateBlocked(Allocator* a, Interval* cur) {
     // be neither evicted nor split around, nor cur split before it.
     Array<bool, 32> defined = {};
     i32 start = intervalStart(cur);
-    auto range387 = a->active.view();
-    for (Int index388 = 0, rangeEnd389 = length(range387); index388 < rangeEnd389; ++index388) {
-        Interval* it = range387[index388];
+    for (Int i = 0; i < a->activeCount; ++i) {
+        Interval* it = a->active[i];
         if (vRegIsPhys(it->vreg)) {
             nextUse[it->reg] = 0;
             blockPos[it->reg] = 0;
@@ -9693,17 +9707,16 @@ static void allocatorAllocateBlocked(Allocator* a, Interval* cur) {
         i32 at = allocatorSplitPos(a, start + 1, blockPos[reg]);
         allocatorAddUnhandled(a, intervalSplit(cur, at));
     }
-    Span<Interval*> active = subslice(a->active.view(), 0, 0);
-    auto range396 = a->active.view();
-    for (Int index397 = 0, rangeEnd398 = length(range396); index397 < rangeEnd398; ++index397) {
-        Interval* it = range396[index397];
+    Int retained = 0;
+    for (Int i = 0; i < a->activeCount; ++i) {
+        Interval* it = a->active[i];
         if (it->reg != reg || vRegIsPhys(it->vreg)) {
-            active[active.count++] = it;
+            a->active[retained++] = it;
             continue;
         }
         allocatorEvict(a, it, start);
     }
-    a->active.resize(active.count);
+    a->activeCount = retained;
     if (!length(pending)) {
         return;
     }
@@ -9786,14 +9799,28 @@ static void allocatorBuildIntervals(Allocator* a) {
         const i32 from = a->blockFrom[b];
         const i32 to = a->blockTo[b];
         const i32 depth = i32(mf->blocks[b].depth);
-        // The live-out set is the union of the successors' live-in
-        // sets. A repeated range merges into the one just added.
+        // Each live successor needs the same range in this block.
         const auto succs = mf->blocks[b].succs;
-        for (Int j = 0; j < length(succs); ++j) {
-            bitsetEach(a->liveIn[succs[j]], [&](Int x) {
-                const VReg r = copiesOnly ? copyRegs[x] : firstVirtual + VReg(x);
-                intervalAddRange(interval(r), from, to);
-            });
+        auto addLive = [&](Int x) {
+            const VReg r = copiesOnly ? copyRegs[x] : firstVirtual + VReg(x);
+            intervalAddRange(interval(r), from, to);
+        };
+        if (length(succs) == 2 && a->liveIn[succs[0]].data->bits <= denseBitsetLimit) {
+            // Both sets have the same size. Visit each register in
+            // their union once, without an extra row per block.
+            const auto left = a->liveIn[succs[0]].data;
+            const auto right = a->liveIn[succs[1]].data;
+            for (u32 occupied = left->occupied | right->occupied; occupied; occupied &= occupied - 1) {
+                const usize index = usize(__builtin_ctz(occupied));
+                u64 word = bitsetDenseWords(left)[index] | bitsetDenseWords(right)[index];
+                for (; word; word &= word - 1) {
+                    addLive(Int(index * 64 + bitsTrailingZeros64(word)));
+                }
+            }
+        } else {
+            for (Int j = 0; j < length(succs); ++j) {
+                bitsetEach(a->liveIn[succs[j]], addLive);
+            }
         }
         auto instructions = mf->blocks[b].insts.view();
         for (Int j = length(instructions) - 1; j >= 0; --j) {
@@ -11767,7 +11794,10 @@ static void allocatorScan(Allocator* a) {
             allocatorAllocateBlocked(a, cur);
         }
         if (cur->reg != noReg) {
-            a->active.pushBack(cur);
+            require(a->activeCount < 32, "too many active register intervals");
+            a->active[a->activeCount++] = cur;
+            // Eviction, if any, freed this same register.
+            a->busy |= u32(1) << u32(cur->reg);
             nextChange = minimum(nextChange, cur->ranges[0].to);
         }
     }
@@ -11850,65 +11880,74 @@ static bool allocatorTryFree(Allocator* a, Interval* cur) {
         return false;
     }
     const auto& candidates = allocatorCandidates(cur->classValue);
-    auto freeUntil = candidates.available;
-    auto active = a->active.view();
-    for (Int i = 0; i < length(active); ++i) {
-        Interval* it = active[i];
-        freeUntil[it->reg] = 0;
+    u32 available = candidates.mask & ~a->busy;
+    if (!available) {
+        return false;
     }
+    // whole is the subset available through the end of cur.
+    // Only available registers outside whole have a freeUntil.
+    u32 whole = available;
+    i32 freeUntil[32];
     const auto inactive = allocatorInactive(a, cur);
     for (Int i = 0; i < length(inactive); ++i) {
         Interval* it = inactive[i];
-        if (freeUntil[it->reg] == 0) {
+        const VReg r = it->reg;
+        const u32 bit = u32(1) << u32(r);
+        if (!(available & bit)) {
             continue;
         }
         const i32 x = intervalIntersection(it, cur);
-        if (x < freeUntil[it->reg] && x < end) {
-            // A split must be at an instruction boundary after start.
-            // Rounding down preserves the minimum across intersections.
+        if (x < end) {
+            // Splits must be on instruction boundaries after start.
             const i32 at = x & ~1;
-            freeUntil[it->reg] = at > start ? at : 0;
+            if (at <= start) {
+                available &= ~bit;
+            } else if ((whole & bit) || at < freeUntil[r]) {
+                freeUntil[r] = at;
+            }
+            whole &= ~bit;
         }
     }
+    if (!available) {
+        return false;
+    }
     VReg reg = noReg;
-    VReg h = allocatorHintReg(a, cur);
-    if (h != noReg && allocatable(h) && allocatorRegClass(a, h) == cur->classValue && freeUntil[h] >= end) {
+    const VReg h = allocatorHintReg(a, cur);
+    if (whole & registerBit(h)) {
         reg = h;
     }
     if (reg == noReg && a->home.size()) {
-        Interval* h = a->home[usize(allocatorVindex(a, cur->vreg))];
-        if (h && h != cur && h->reg != noReg && intervalStart(h) < start && freeUntil[h->reg] > start + 1) {
-            reg = h->reg;
+        Interval* home = a->home[usize(allocatorVindex(a, cur->vreg))];
+        if (home && home != cur && intervalStart(home) < start) {
+            const u32 bit = registerBit(home->reg);
+            if ((whole & bit) || ((available & bit) && freeUntil[home->reg] > start + 1)) {
+                reg = home->reg;
+            }
         }
     }
-    if (reg == noReg) {
-        VReg s = allocatorSiblingReg(a, cur);
-        if (s != noReg && allocatable(s) && allocatorRegClass(a, s) == cur->classValue && freeUntil[s] >= end) {
-            reg = s;
+    if (reg == noReg && whole) {
+        const VReg sibling = allocatorSiblingReg(a, cur);
+        if (whole & registerBit(sibling)) {
+            reg = sibling;
         }
     }
+    if (reg == noReg && whole) {
+        // Candidate order is increasing within the caller-saved GPRs,
+        // the callee-saved GPRs and the XMMs.
+        const u32 preferred = whole & candidates.preferred;
+        reg = VReg(__builtin_ctz(preferred ? preferred : whole));
+    }
     if (reg == noReg) {
-        VReg best = noReg;
         for (Int i = 0; i < length(candidates.regs); ++i) {
             const VReg r = candidates.regs[i];
-            if (freeUntil[r] >= end) {
+            if ((available & registerBit(r)) && (reg == noReg || freeUntil[r] > freeUntil[reg])) {
                 reg = r;
-                break;
-            }
-            if (best == noReg || freeUntil[r] > freeUntil[best]) {
-                best = r;
             }
         }
-        if (reg == noReg) {
-            reg = best;
-        }
-    }
-    if (freeUntil[reg] == 0) {
-        return false;
     }
     cur->reg = reg;
     a->used[reg] = true;
-    if (freeUntil[reg] < end) {
+    if (!(whole & registerBit(reg))) {
         i32 at = allocatorSplitPos(a, start + 1, freeUntil[reg]);
         allocatorAddUnhandled(a, intervalSplit(cur, at));
     }
@@ -23032,7 +23071,6 @@ static void optimizerApply(Optimizer* o) {
 static bool optimizerCleanup(Optimizer* o) {
     Function* f = o->f;
     bool changed = false;
-    optimizerCountUses(o);
     // A branch table can enter many empty blocks. Record their jumps
     // in block order and rewrite each table in a batch. Small tables
     // keep the direct scan without allocating an index.
@@ -23048,6 +23086,7 @@ static bool optimizerCleanup(Optimizer* o) {
         if (blk->dead || b == 0 || length(blk->instrs) != 0 || blk->term.kind != TermJump || blk->term.edges[0].block == convert<i32>(b)) {
             continue;
         }
+        optimizerCountUses(o);
         if (!optimizerLocalParams(o, convert<i32>(b))) {
             continue;
         }
@@ -24835,7 +24874,7 @@ static void optimizerDeadCode(Optimizer* o) {
     InlineVec<bool, 8> keep;
     while (true) {
         optimizerCountUses(o);
-        bool removed = false;
+        bool revisit = false;
         for (Int b = 0, end = length(f->blocks); b < end; ++b) {
             Block* blk = &f->blocks[b];
             if (blk->dead) {
@@ -24850,9 +24889,13 @@ static void optimizerDeadCode(Optimizer* o) {
                     auto args = functionArgs(f, v);
                     for (Int i = 0; i < length(args); ++i) {
                         i32 a = args[i];
-                        o->uses[a]--;
+                        // This walk still visits earlier instructions in
+                        // this block, later blocks and all parameters.
+                        // Constants outside the graph have no block.
+                        if (--o->uses[a] == 0 && f->values[a].block >= 0 && f->values[a].block < b) {
+                            revisit = true;
+                        }
                     }
-                    removed = true;
                     continue;
                 }
                 --first;
@@ -24885,10 +24928,10 @@ static void optimizerDeadCode(Optimizer* o) {
             }
             if (drop) {
                 optimizerDropParams(o, convert<i32>(b), in.view(), keep.view());
-                removed = true;
+                revisit = true;
             }
         }
-        if (!removed) {
+        if (!revisit) {
             return;
         }
     }
@@ -25735,7 +25778,6 @@ static bool optimizerThread(Optimizer* o) {
     Function* f = o->f;
     bool changed = false;
     optimizerApply(o);
-    optimizerCountUses(o);
     i32 h = 0;
     for (; h < convert<i32>(length(f->blocks)); h++) {
         Block* blk = &f->blocks[h];
@@ -25746,6 +25788,7 @@ static bool optimizerThread(Optimizer* o) {
         if (k < 0) {
             continue;
         }
+        optimizerCountUses(o);
         bool local = optimizerLocalParams(o, h);
         Map<i32, Bypass> bypasses = makeMap<i32, Bypass>();
         TermKind kind = f->blocks[h].term.kind;
@@ -25803,7 +25846,6 @@ static bool optimizerThread(Optimizer* o) {
             functionComputePreds(f);
             optimizerRepair(o, h, bypasses);
             o->counted = false;
-            optimizerCountUses(o);
         }
     }
     if (changed) {
