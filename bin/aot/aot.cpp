@@ -371,6 +371,7 @@ namespace {
         const T& at(usize index) const;
         T& back();
         const T& back() const;
+        __attribute__((noinline)) void growPages(usize count);
         void reserve(usize count);
         void resize(usize size);
 
@@ -604,6 +605,15 @@ inline const T& PageVec<T>::back() const {
 
 template <typename T>
 inline void PageVec<T>::reserve(usize count) {
+    // When the last element already has a page there is no need
+    // to multiply the page count by the capacity of a page.
+    if (__builtin_expect(count && (count - 1) / itemsPerPage >= pages.size(), false)) {
+        growPages(count);
+    }
+}
+
+template <typename T>
+__attribute__((noinline)) void PageVec<T>::growPages(usize count) {
     while (capacity() < count) {
         auto* page = static_cast<T*>(allocPage());
         pages.pushBack(page);
@@ -1141,6 +1151,9 @@ namespace {
 
 template <typename T>
 inline Slice<T> Slice<T>::of(ArrayData<T>* array, u32 first, u32 count, u32 space) {
+    // All lengths and capacities are representable as nonnegative
+    // Int values, including those of borrowed arrays.
+    require(count <= space && space <= 0x7fffffffu, "invalid slice size");
     Slice s;
     if (array && array->kind == ArrayData<T>::Kind::Paged) {
         s.tagged = reinterpret_cast<uptr>(array) | 1;
@@ -1175,7 +1188,8 @@ inline T& Slice<T>::unchecked(u32 i) const {
 
 template <typename T>
 inline T& Slice<T>::operator[](Int i) const {
-    require(i >= 0 && Uint(i) < count, "slice index");
+    // A negative index converts to more than the maximum length.
+    require(Uint(i) < count, "slice index");
     return unchecked(u32(i));
 }
 
@@ -1882,7 +1896,7 @@ static bool isNil(T* p) {
 
 template <typename T>
 static Slice<T> makeSlice(Int size, Int space) {
-    require(size >= 0 && space >= size && Uint(space) <= 0x7fffffff, "invalid slice size");
+    require(Uint(size) <= Uint(space) && Uint(space) <= 0x7fffffffu, "invalid slice size");
     auto* data = makeArrayData<T>(*activePool, space);
     return Slice<T>::of(data, 0, u32(size), u32(space));
 }
@@ -1902,7 +1916,9 @@ static Slice<T> borrowSlice(T* pointer, Int size) {
 
 template <typename T>
 static Slice<T> subslice(Slice<T> s, Int low, Int high, Int space) {
-    require(low >= 0 && high >= low && space >= high && Uint(space) <= s.space, "slice bounds");
+    // The upper bound is at most INT32_MAX. In unsigned order a
+    // negative endpoint is larger than every valid capacity.
+    require(Uint(low) <= Uint(high) && Uint(high) <= Uint(space) && Uint(space) <= s.space, "slice bounds");
     Slice<T> result = s;
     if (s.paged()) {
         result.offset = s.offset + u32(low);
@@ -1925,12 +1941,9 @@ static Slice<T> subslice(Array<T, N>& a, Int low, Int high) {
 }
 
 template <typename T>
-static void growSlice(Slice<T>& s, Int extra) {
-    require(extra >= 0 && Uint(extra) <= 0x7fffffff - s.count, "slice size overflow");
+static __attribute__((noinline)) void growSliceStorage(Slice<T>& s, Int extra) {
+    require(Uint(extra) <= 0x7fffffffu - s.count, "slice size overflow");
     const Int need = s.count + extra;
-    if (need <= s.space) {
-        return;
-    }
     ObjPool* owner = s.tagged ? s.array()->owner : activePool;
     PoolScope scope(*owner);
     Int space = s.space ? s.space * 2 : 4;
@@ -1941,6 +1954,15 @@ static void growSlice(Slice<T>& s, Int extra) {
     Slice<T> result = Slice<T>::of(data, 0, s.count, u32(space));
     copySlice(Span<T>(result), Span<const T>(s));
     s = result;
+}
+
+template <typename T>
+static void growSlice(Slice<T>& s, Int extra) {
+    // Only the slow path needs to check the sum for overflow.
+    // A negative increment also reaches that check.
+    if (Uint(extra) > s.space - s.count) {
+        growSliceStorage(s, extra);
+    }
 }
 
 template <typename T>
