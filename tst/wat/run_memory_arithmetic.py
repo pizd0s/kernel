@@ -20,6 +20,39 @@ def signed(value, bits=32):
     return value - (1 << bits) if value >= 1 << (bits - 1) else value
 
 
+def copy_pairs(statements):
+    # Both reads precede both writes. A swapped pair cannot be copied
+    # as a single word, nor may the copy clobber a live scalar.
+    functions, checks = [], 0
+    live = int.from_bytes(struct.pack("<d", 6.25), "little")
+    for high_first, reverse, swap, keep in ((0, 0, 0, 0), (1, 0, 0, 0), (0, 1, 0, 0),
+                                            (1, 1, 0, 0), (0, 1, 1, 0), (0, 0, 0, 1)):
+        name = f"copy{high_first}{reverse}{swap}{keep}"
+        functions.append(f"(func ${name} (param $dst i32) (param $src i32) (param $live f64) (result i64) "
+                         "(local $a0 i64) (local $a1 i64)")
+        for i in (high_first, 1 - high_first):
+            functions.append(f"(local.set $a{i} (i64.load offset={8 * i} align=1 (local.get $src)))")
+        for i in (reverse, 1 - reverse):
+            functions.append(f"(i64.store offset={8 * i} align=1 (local.get $dst) (local.get $a{i ^ swap}))")
+        result = "(local.get $a0)" if keep else "(i64.const 0)"
+        functions.append(f"(i64.xor (i64.reinterpret_f64 (local.get $live)) {result}))")
+        for dst, src in ((0, 16), (11, 6), (7, 16), (13, 13), (16, 0)):
+            image = bytearray((i * 73 + 19) % 256 for i in range(32))
+            for i in range(0, 32, 8):
+                value = int.from_bytes(image[i:i + 8], "little")
+                statements.append(f"(i64.store (i32.const {65504 + i}) (i64.const {value}))")
+            data = image[src:src + 16]
+            image[dst:dst + 16] = data[8:] + data[:8] if swap else data
+            expected = live ^ (int.from_bytes(data[:8], "little") if keep else 0)
+            call = f"(call ${name} (i32.const {65504 + dst}) (i32.const {65504 + src}) (f64.const 6.25))"
+            statements.append(f"(if (i64.ne {call} (i64.const {expected})) (then unreachable))")
+            for i in range(0, 32, 8):
+                value = int.from_bytes(image[i:i + 8], "little")
+                statements.append(f"(if (i64.ne (i64.load (i32.const {65504 + i})) (i64.const {value})) (then unreachable))")
+            checks += 1
+    return "\n".join(functions), checks
+
+
 def program(template):
     statements, checks = [], 0
     comparisons = []
@@ -103,12 +136,14 @@ def program(template):
                     f"(i32.const {quotient})) (then unreachable))",
                     f"(if (i32.ne (i32.load (i32.const 4112)) (i32.const {signed(before + quotient)})) (then unreachable))"))
                 checks += 1
+    pairs, copies = copy_pairs(statements)
+    checks += copies
     # Discarding the old page count must retain growth and its limit.
     for delta, size in ((1, 2), (1, 2), (0, 2)):
         statements.extend((f"(drop (memory.grow (i32.const {delta})))",
                            f"(if (i32.ne (memory.size) (i32.const {size})) (then unreachable))"))
         checks += 1
-    return template.rstrip()[:-1] + '\n(func (export "_start")\n' + "\n".join(statements) + "\n))\n", checks
+    return template.rstrip()[:-1] + "\n" + pairs + '\n(func (export "_start")\n' + "\n".join(statements) + "\n))\n", checks
 
 
 def main():
@@ -131,7 +166,7 @@ def main():
             assert result.returncode == 0 and embedded.read_bytes() == compiled.read_bytes(), result
             (result,) = system.run(vm, rootfs, [("input", module.read_bytes(), [], b"")], env=env)
             assert result == (0, b"", b""), result
-    print(f"WAT memory arithmetic: {checks} signed/unsigned comparisons, floating load operands and intervening signed divisions agree with numeric models, wazero and both AOTs")
+    print(f"WAT memory arithmetic: {checks} signed/unsigned comparisons, floating load operands, pair copies and intervening signed divisions agree with numeric models, wazero and both AOTs")
 
 
 if __name__ == "__main__":

@@ -4083,7 +4083,7 @@ namespace {
     // What the passes after resolve ask of an instruction: the registers it
     // reads, those it writes, its clobbers among them, and its kind,
     // maskSlot when it names a slot and maskMove when deadMoves may drop it
-    // or some of its moves.
+    // or combine stores into a wide copy.
     struct InstMask {
         u32 reads{};
         u32 writes{};
@@ -5961,7 +5961,7 @@ static void allocatorConstantDefinitions(Allocator* a);
 
 static void allocatorOrderSlots(Allocator* a, bool droppedSpills);
 
-static void allocatorDeadMoves(Allocator* a);
+static void allocatorDeadMoves(Allocator* a, bool pairCopies);
 
 static bool allocatorDeadSpills(Allocator* a);
 
@@ -6766,7 +6766,7 @@ static i32 alignTo(i32 x, i32 n);
 
 static bool allocatable(VReg r);
 
-static Allocator* allocate(MFunc* mf, ObjPool* arena, ObjPool* scratch);
+static Allocator* allocate(MFunc* mf, ObjPool* arena, ObjPool* scratch, bool pairCopies);
 
 static Slice<u8> appendSleb(Slice<u8> b, i64 v);
 
@@ -10802,7 +10802,7 @@ static void allocatorResolve(Allocator* a) {
                 noteMoves(in);
             } else {
                 writes |= mInstClobberMask(in, mf->registerClasses);
-                if (in->op == mMov || in->op == mFMov || in->op == mMovImm || in->op == mFConst || in->op == mLea || in->op == mExt || in->op == mSetcc) {
+                if (in->op == mMov || in->op == mFMov || in->op == mMovImm || in->op == mFConst || in->op == mLea || in->op == mExt || in->op == mSetcc || (in->op == mStore && in->size == 8)) {
                     kind |= maskMove;
                     if (in->op == mSetcc) {
                         a->hasSetcc = true;
@@ -10978,6 +10978,91 @@ static Interval* allocatorPartAt(Interval* root, i32 p) {
     return root->children[k - 1];
 }
 
+// Two adjacent loads followed by two adjacent stores of the
+// same bytes can share one unaligned vector move in each direction.
+// The entire source is read before the first store, as before.
+static __attribute__((noinline)) bool allocatorWideCopy(Allocator* a, Span<MInst> insts, usize from, Int i, u32 live) {
+    auto before = [&](Int at) {
+        --at;
+        while (at >= 0 && insts[at].op == mNop) {
+            --at;
+        }
+        return at;
+    };
+    const Int put = before(i);
+    if (put < 2 || insts[put].op != mStore || insts[put].size != 8) {
+        return false;
+    }
+    Int take = before(put);
+    // A check between the loads and stores stays in place. A check
+    // splitting either pair rules out the wider access.
+    const Int check = take;
+    if (take > 0 && insts[take].op == mCheck) {
+        take = before(take);
+    }
+    if (take < 1 || insts[take].op != mLoad || insts[take].size != 8) {
+        return false;
+    }
+    const Int first = before(take);
+    if (first < 0 || insts[first].op != mLoad || insts[first].size != 8) {
+        return false;
+    }
+    MInst* load0 = &insts[first];
+    MInst* load1 = &insts[take];
+    MInst* store0 = &insts[put];
+    MInst* store1 = &insts[i];
+    // Require one base and one unchanged index for each pair.
+    // The widened access covers exactly the two original ranges.
+    auto adjacent = [](const Mem& x, const Mem& y) {
+        const i64 d = i64(x.disp) - i64(y.disp);
+        return (d == 8 || d == -8) && x.base == memReg && y.base == memReg && x.index != noReg && x.index == y.index && x.label == -1 && y.label == -1;
+    };
+    if (!adjacent(load0->mem, load1->mem) || !adjacent(store0->mem, store1->mem)) {
+        return false;
+    }
+    const VReg x = load0->dst;
+    const VReg y = load1->dst;
+    const u32 used = registerBit(x) | registerBit(y);
+    // Both scalar results must die with the stores. Neither can
+    // supply a destination address or its check. The first load
+    // must also leave the address of the second intact.
+    if (x == y || !vRegIsPhys(x) || !vRegIsPhys(y) || (live & used) || (used & registerBit(store0->mem.index)) || x == load1->mem.index) {
+        return false;
+    }
+    if (check != take && (a->masks[from + usize(check)].reads & used)) {
+        return false;
+    }
+    // Low bytes must go to the low address, even for stores in
+    // reverse order and overlapping source and destination ranges.
+    const bool direct = (load0->mem.disp < load1->mem.disp) == (store0->mem.disp < store1->mem.disp);
+    if (store0->src != (direct ? x : y) || store1->src != (direct ? y : x)) {
+        return false;
+    }
+    // Only a bounds check and no-ops may intervene. Neither touches
+    // XMM registers, so one dead at the end needs no spill.
+    const u32 available = allocXMMs.mask & ~live;
+    if (!available) {
+        return false;
+    }
+    const VReg temp = VReg(__builtin_ctz(available));
+    load0->op = mFLoad;
+    load0->dst = temp;
+    load0->size = 16;
+    load0->dsize = 0;
+    load0->mem.disp = minimum(load0->mem.disp, load1->mem.disp);
+    store1->op = mFStore;
+    store1->src = temp;
+    store1->size = 16;
+    store1->mem.disp = minimum(store1->mem.disp, store0->mem.disp);
+    *load1 = inst(mNop);
+    *store0 = inst(mNop);
+    a->masks[from + usize(first)].writes = registerBit(temp);
+    a->masks[from + usize(take)] = InstMask{};
+    a->masks[from + usize(put)] = InstMask{};
+    a->masks[from + usize(i)] = InstMask{registerBit(temp) | registerBit(store1->mem.base) | registerBit(store1->mem.index), 0, 0};
+    return true;
+}
+
 // deadMoves drops the moves into registers that nothing reads before
 // they are written again: a reload at the start of a block that does
 // not use the value and leaves it in its slot, say. So go the leas and
@@ -10986,7 +11071,7 @@ static Interval* allocatorPartAt(Interval* root, i32 p) {
 // physical registers runs backward over the blocks to a fixed point;
 // every instruction names the registers it reads and writes, or its
 // clobbers do, as the allocation itself relies on.
-static void allocatorDeadMoves(Allocator* a) {
+static void allocatorDeadMoves(Allocator* a, bool pairCopies) {
     MFunc* mf = a->mf;
     const usize n = mf->blocks.size();
     auto order = a->order.view();
@@ -11063,7 +11148,7 @@ static void allocatorDeadMoves(Allocator* a) {
             const usize from = first[usize(b)];
             auto instructions = mf->blocks[b].insts.view();
             for (Int i = length(instructions) - 1; i >= 0; --i) {
-                // What is no move the pass looks at only for its masks,
+                // Apart from moves and paired stores only the masks matter,
                 // unless a preceding reload into a dying register folds
                 // straight into a memory operand of this instruction.
                 InstMask& mask = masks[from + usize(i)];
@@ -11104,6 +11189,13 @@ static void allocatorDeadMoves(Allocator* a) {
                 }
                 MInst* in = &instructions[i];
                 const Int before = dropped;
+                if (in->op == mStore) {
+                    if (i >= 3 && round == 0 && pairCopies && allocatorWideCopy(a, instructions, from, i, live)) {
+                        blocks[usize(b)].touched = true;
+                    }
+                    live |= mask.reads;
+                    continue;
+                }
                 if (in->op == mParMove) {
                     auto& moves = mInstMoveList(in);
                     usize kept = 0;
@@ -12204,8 +12296,10 @@ static void asmFcmpMask(Asm* a, u8 size, VReg dst, VReg x, VReg y, u8 predicate)
     asmBytes(a, {u8(predicate)});
 }
 
+// Without a scalar prefix the VEX.128 forms are VMOVUPS. They
+// move 16 unaligned bytes without converting any of the bits.
 static void asmFload(Asm* a, u8 size, VReg dst, Amem m) {
-    asmVexRM(a, scalarPP(size), 1, false, 16, regNum(dst), -1, m, 0);
+    asmVexRM(a, size == 16 ? ppNone : scalarPP(size), 1, false, 16, regNum(dst), -1, m, 0);
 }
 
 static void asmFmov(Asm* a, VReg dst, VReg src) {
@@ -12226,7 +12320,7 @@ static void asmFsqrt(Asm* a, u8 size, VReg dst, VReg src) {
 }
 
 static void asmFstore(Asm* a, u8 size, VReg src, Amem m) {
-    asmVexRM(a, scalarPP(size), 1, false, 17, regNum(src), -1, m, 0);
+    asmVexRM(a, size == 16 ? ppNone : scalarPP(size), 1, false, 17, regNum(src), -1, m, 0);
 }
 
 // Callers patch fixed local sequences of at most 40 bytes.
@@ -27271,7 +27365,7 @@ static void allocatorLocal(Allocator* a) {
     a->blockTo = Vec<i32>{};
 }
 
-static Allocator* allocate(MFunc* mf, ObjPool* arena, ObjPool* scratch) {
+static Allocator* allocate(MFunc* mf, ObjPool* arena, ObjPool* scratch, bool pairCopies) {
     // The first allocation is discarded after copy coalescing. Its
     // intervals and liveness facts must not overlap the second pass.
     arena->reset();
@@ -27333,7 +27427,7 @@ static Allocator* allocate(MFunc* mf, ObjPool* arena, ObjPool* scratch) {
     allocatorResolve(a);
     allocatorCopies(a);
     allocatorTidyFlags(a);
-    allocatorDeadMoves(a);
+    allocatorDeadMoves(a, pairCopies);
     const bool droppedSpills = allocatorDeadSpills(a);
     allocatorOrderSlots(a, droppedSpills);
     a->first = Vec<u32>{};
@@ -33772,6 +33866,9 @@ static void compileWithOptions(CompileOptions options) {
         code->inlineState = makeSlice<u8>(length(module->funcs));
         code->inlineFuncs = makeSlice<InlineFunc*>(length(module->funcs));
     }
+    // Preserve the individual accesses for shared memory and
+    // for the two modes that instrument memory operations.
+    const bool pairCopies = length(module->mems) == 1 && !module->mems[0].limits.shared && !module->asan && !module->tailProfile;
     // Only whole pages within the function bodies can go. The ones
     // at either end may also hold a data segment or a custom section.
     usize codePage = 0;
@@ -33806,7 +33903,7 @@ static void compileWithOptions(CompileOptions options) {
         PoolScope machineScope(machinePool);
         MFunc* machine = lowerFunction(code, function, &scratchPool);
         ssaPool.reset();
-        Allocator* allocation = allocate(machine, &raPool, &scratchPool);
+        Allocator* allocation = allocate(machine, &raPool, &scratchPool, pairCopies);
         objCodeEmitFunction(code, i, machine, allocation);
         raPool.reset();
         scratchPool.reset();
