@@ -2848,7 +2848,6 @@ namespace {
 
     struct FloatRanges;
 
-    struct FrameCfg34;
 
     struct FrameRegalloc324;
 
@@ -4273,11 +4272,6 @@ namespace {
         bool nan{};
     };
 
-    struct FrameCfg34 {
-        i32 b{};
-        Int i{};
-    };
-
     struct ImportMeta {
         u8 kind{};
         String module{};
@@ -4424,6 +4418,9 @@ namespace {
         // The frontend notes a call an exception may leave as well
         // (TermInvoke).
         bool hasInvokes = false;
+        // The optimizer normally rebuilds predecessors as it changes
+        // edges. Simplification can defer that work until analysis.
+        bool predsCurrent = false;
         bool hasInlineMem = false;
         bool hasStackAlloc = false;
         // Include instructions copied from inlined callees. Passes test
@@ -5863,7 +5860,7 @@ static i32 functionNewBlock(Function* f);
 
 static i32 functionNewValue(Function* f, Op op, ValType typ, i32 block, i64 aux, Span<const i32> args);
 
-static Slice<i32> functionRpo(Function* f);
+static Slice<i32> functionRpo(Function* f, Slice<i32> next = {});
 
 static Span<i32> mFuncHotOrder(MFunc* mf, Span<i32> order);
 
@@ -7592,18 +7589,17 @@ static FloatRange floatRangesOf(FloatRanges* r, i32 v, Int depth) {
 }
 
 static CfgInfo* functionAnalyze(Function* f) {
-    CfgInfo* ci = activePool->make<CfgInfo>(CfgInfo{functionRpo(f), {}, {}, {}, {}, {}, {}, {}, {}});
-    Int n = length(f->blocks);
-    ci->rpoIndex = makeSlice<i32>(n);
-    for (Int i = 0, end = length(ci->rpoIndex); i < end; ++i) {
-        ci->rpoIndex[i] = -1;
-    }
+    CfgInfo* ci = activePool->make<CfgInfo>();
+    ci->rpoIndex = makeSlice<i32>(length(f->blocks));
+    ci->order = functionRpo(f, ci->rpoIndex);
     auto order = ci->order;
     for (Int i = 0; i < length(order); ++i) {
         i32 b = order[i];
         ci->rpoIndex[b] = convert<i32>(i);
     }
-    functionComputePreds(f);
+    if (!f->predsCurrent) {
+        functionComputePreds(f);
+    }
     cfgInfoDominators(ci, f);
     cfgInfoLoops(ci, f);
     return ci;
@@ -7623,6 +7619,7 @@ static Span<i32> functionArgs(Function* f, i32 v) {
 // computePreds fills each block's predecessor list from the terminators, one
 // entry per edge.
 static void functionComputePreds(Function* f) {
+    f->predsCurrent = true;
     EdgeLists<i32> lists;
     // Predecessors belong to the graph even when the caller is building
     // a short-lived analysis in another pool.
@@ -7643,6 +7640,7 @@ static void functionComputePreds(Function* f) {
 }
 
 static i32 functionNewBlock(Function* f) {
+    f->predsCurrent = false;
     f->blocks.pushBack(Block{});
     return convert<i32>(length(f->blocks) - 1);
 }
@@ -7677,41 +7675,39 @@ static void functionRewriteOperands(Function* f, F resolve) {
     }
 }
 
-static Slice<i32> functionRpo(Function* f) {
-    Int n = length(f->blocks);
-    Slice<bool> visited = makeSlice<bool>(n);
-    Slice<i32> post = makeSlice<i32>(0, n);
-    Slice<FrameCfg34> stack = sliceOf<FrameCfg34>({FrameCfg34{0, 0}});
-    visited[0] = true;
-    while (length(stack) > Int(0LL)) {
-        FrameCfg34* top = &stack[length(stack) - 1];
-        Slice<Edge> edges = f->blocks[top->b].term.edges;
-        if (top->i < length(edges)) {
-            i32 s = edges[length(edges) - 1 - top->i].block;
-            top->i++;
-            if (!visited[s]) {
-                visited[s] = true;
-                stack = appendValues(stack, FrameCfg34{s, 0});
+// The DFS stack and the output share one array. Active blocks
+// occupy the prefix, finished blocks the suffix. Each block enters
+// once, so the two ends cannot cross even with repeated edges.
+static Slice<i32> functionRpo(Function* f, Slice<i32> next) {
+    const Int n = length(f->blocks);
+    // When building an analysis the reverse-postorder index can
+    // hold the next edge of each block until its rank is known.
+    if (!length(next)) {
+        next = makeSlice<i32>(n);
+    }
+    for (Int i = 0; i < n; ++i) {
+        next[i] = -1;
+    }
+    auto order = makeSlice<i32>(n);
+    Int depth = 1;
+    Int first = n;
+    order[0] = 0;
+    next[0] = length(f->blocks[0].term.edges);
+    while (depth) {
+        const i32 b = order[depth - 1];
+        i32& left = next[b];
+        if (left) {
+            const i32 child = f->blocks[b].term.edges[--left].block;
+            if (next[child] < 0) {
+                next[child] = length(f->blocks[child].term.edges);
+                order[depth++] = child;
             }
-            continue;
+        } else {
+            --depth;
+            order[--first] = b;
         }
-        post = appendValues(post, top->b);
-        stack = subslice(stack, 0, length(stack) - 1);
     }
-    Int i = 0;
-    Int j = length(post) - 1;
-    for (; i < j; [&]() {
-        auto temporary70 = i + 1;
-        auto temporary71 = j - 1;
-        i = temporary70;
-        j = temporary71;
-    }()) {
-        auto temporary72 = post[j];
-        auto temporary73 = post[i];
-        post[i] = temporary72;
-        post[j] = temporary73;
-    }
-    return post;
+    return subslice(order, first, n);
 }
 
 // Two tests can reach the same loop body through separate edge
@@ -12954,6 +12950,10 @@ static void cfgInfoDominators(CfgInfo* ci, Function* f) {
                 changed = true;
             }
         }
+        // Without a loop, reverse postorder is topological.
+        if (!f->hasLoops) {
+            break;
+        }
     }
 }
 
@@ -12973,6 +12973,9 @@ static void cfgInfoLoops(CfgInfo* ci, Function* f) {
     Int n = length(f->blocks);
     ci->depth = makeSlice<i32>(n);
     ci->header = makeSlice<bool>(n);
+    if (!f->hasLoops) {
+        return;
+    }
     Slice<i32> work = {};
     Slice<i32> inLoop = makeSlice<i32>(n);
     for (Int i = 0; i < length(inLoop); ++i) {
@@ -25685,6 +25688,7 @@ static bool optimizerSimplify(Optimizer* o, Int from) {
         if (optimizerSimplifyTerm(o, convert<i32>(b))) {
             // Even swapping the arms of a branch can change reverse postorder.
             f->cfg = nullptr;
+            f->predsCurrent = false;
             o->reachabilityKnown = false;
             changed = true;
         }
@@ -30305,27 +30309,22 @@ static void optimize(ObjCode* oc, Function* f, Int inlineDepth) {
                 break;
             }
         }
-        // The analysis of a pass that changed nothing serves the
-        // common expressions; the rounds may change edges.
+        // The last analysis remains current until a pass rewrites
+        // the edges or changes the set of blocks.
         bool moved = optimizerDisjointOrs(o);
         for (Int round = 0; round < 4 && optimizerOuterConstants(o); round++) {
             moved = true;
         }
         for (Int round = 0; moved && round < 4; round++) {
-            f->cfg = nullptr;
             bool changed = optimizerSimplify(o);
             changed = optimizerCleanup(o) || changed;
             if (!changed) {
                 break;
             }
         }
-        if (unrolled > 0) {
-            f->cfg = nullptr;
-        }
     }
     optimizerInlineMemory(o, oc);
     if (optimizerCommonExpressions(o) && optimizerSimplify(o)) {
-        f->cfg = nullptr;
         functionComputePreds(f);
         const bool merged = optimizerCleanup(o);
         optimizerTrivialParams(o);
@@ -31253,7 +31252,7 @@ static bool versionMemoryLoops(Function* f) {
     // No pass before this one adds a cycle. Without loops there is nothing
     // to version, and the analysis would only have refreshed preds.
     if (!f->hasLoops) {
-        if (!f->cfg) {
+        if (!f->predsCurrent) {
             functionComputePreds(f);
         }
         return false;
