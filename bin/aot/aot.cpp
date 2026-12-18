@@ -4544,7 +4544,7 @@ namespace {
         Slice<CodeBlob> blobs{};
         Slice<i32> blobAt{};
         u64 rodataSize{};
-        Map<Array<u64, 2>, i32> floatIx{};
+        Map<Array<u64, 2>, i32> scalarIx{};
         Slice<String> externs{};
         Map<String, i32> externIx{};
         Vec<TextAddress> addresses{};
@@ -6563,7 +6563,7 @@ static void objCodeExportThunks(ObjCode* oc);
 
 static i32 objCodeExtern(ObjCode* oc, String sym);
 
-static Amem objCodeFloatConst(ObjCode* oc, u64 bits, u8 size);
+static Amem objCodeScalarConst(ObjCode* oc, u64 bits, u8 size);
 
 static String objCodeFuncName(ObjCode* oc, Int i);
 
@@ -15640,7 +15640,7 @@ static void funcEmitterInst(FuncEmitter* e, MInst* in) {
             break;
         }
         case mFConst: {
-            asmFload(a, in->size, in->dst, objCodeFloatConst(e->oc, convert<u64>(in->imm), in->size));
+            asmFload(a, in->size, in->dst, objCodeScalarConst(e->oc, convert<u64>(in->imm), in->size));
             break;
         }
         case mFAlu: {
@@ -15975,7 +15975,7 @@ static void funcEmitterParMove(FuncEmitter* e, Span<Move> moves) {
 
 static Amem funcEmitterSlotMem(FuncEmitter* e, i32 slot) {
     if (slot >= constantSlot) {
-        return objCodeFloatConst(e->oc, e->al->constantSlots[usize(slot - constantSlot)], 8);
+        return objCodeScalarConst(e->oc, e->al->constantSlots[usize(slot - constantSlot)], 8);
     }
     return rspAt(convert<i32>(e->mf->stackArgs) + 8 * slot);
 }
@@ -16115,7 +16115,7 @@ static void funcEmitterTruncF(FuncEmitter* e, MInst* in) {
             asmFcmp(a, fsize, src, src);
             if (sat) {
                 i32 nan = asmJcc8(a, ccP);
-                asmFcmpM(a, fsize, src, objCodeFloatConst(e->oc, 0, fsize));
+                asmFcmpM(a, fsize, src, objCodeScalarConst(e->oc, 0, fsize));
                 asmPatch32(a, asmJccRel(a, ccBE), resume);
                 asmMovImm(a, isize, dst, maxSigned(isize));
                 asmPatch32(a, asmJmpRel(a), resume);
@@ -16128,13 +16128,13 @@ static void funcEmitterTruncF(FuncEmitter* e, MInst* in) {
             auto temporary727 = truncBounds(isize, fsize);
             u64 low = temporary727.v0;
             bool strict = temporary727.v2;
-            asmFcmpM(a, fsize, src, objCodeFloatConst(e->oc, low, fsize));
+            asmFcmpM(a, fsize, src, objCodeScalarConst(e->oc, low, fsize));
             if (strict) {
                 funcEmitterTrapJcc(e, ccBE, trapIntOverflow);
             } else {
                 funcEmitterTrapJcc(e, ccB, trapIntOverflow);
             }
-            asmFcmpM(a, fsize, src, objCodeFloatConst(e->oc, high, fsize));
+            asmFcmpM(a, fsize, src, objCodeScalarConst(e->oc, high, fsize));
             funcEmitterTrapJcc(e, ccAE, trapIntOverflow);
             asmPatch32(a, asmJmpRel(a), resume);
         });
@@ -16152,7 +16152,7 @@ static void funcEmitterTruncF(FuncEmitter* e, MInst* in) {
             asmFcmp(a, fsize, src, src);
             if (sat) {
                 i32 zero = asmJcc8(a, ccP);
-                asmFcmpM(a, fsize, src, objCodeFloatConst(e->oc, 0, fsize));
+                asmFcmpM(a, fsize, src, objCodeScalarConst(e->oc, 0, fsize));
                 i32 neg = asmJcc8(a, ccB);
                 asmMovImm(a, 4, dst, i64(4294967295LL));
                 asmPatch32(a, asmJmpRel(a), resume);
@@ -16169,14 +16169,14 @@ static void funcEmitterTruncF(FuncEmitter* e, MInst* in) {
     }
     VReg tx = mInstTemps(in)[0];
     VReg tg = mInstTemps(in)[1];
-    asmFcmpM(a, fsize, src, objCodeFloatConst(e->oc, high, fsize));
+    asmFcmpM(a, fsize, src, objCodeScalarConst(e->oc, high, fsize));
     i32 big = asmJcc8(a, ccAE);
     asmCvtFI(a, 8, fsize, dst, src);
     asmTest(a, 8, dst, dst);
     i32 slowLow = asmJccRel(a, ccS);
     i32 done = asmJmp8(a);
     asmHere8(a, big);
-    asmFaluM(a, fSub, fsize, tx, src, objCodeFloatConst(e->oc, high, fsize));
+    asmFaluM(a, fSub, fsize, tx, src, objCodeScalarConst(e->oc, high, fsize));
     asmCvtFI(a, 8, fsize, dst, tx);
     asmTest(a, 8, dst, dst);
     i32 slowHigh = asmJccRel(a, ccS);
@@ -17443,11 +17443,24 @@ static bool lowererDivideByConstant(Lowerer* l, i32 v, Op op, i32 a, i32 b, u8 s
     }
     if (power) {
         const i64 k = bitsTrailingZeros64(magnitude);
+        // Both remainder masks fit a sign-extended immediate for k <= 31.
+        auto applyMask = [&](VReg r, i64 value) {
+            MInst in = inst(mAluImm);
+            in.dst = r;
+            in.imm = value;
+            in.size = size;
+            in.aux = u8(aluAnd);
+            lowererEmit(l, in);
+        };
         if (!signedValue) {
             lowererMov(l, d, x, size);
             if (remainder) {
-                lowererShift(l, d, shiftShl, width - k, size);
-                lowererShift(l, d, shiftShr, width - k, size);
+                if (k <= 31) {
+                    applyMask(d, i64(magnitude - 1));
+                } else {
+                    lowererShift(l, d, shiftShl, width - k, size);
+                    lowererShift(l, d, shiftShr, width - k, size);
+                }
             } else {
                 lowererShift(l, d, shiftShr, k, size);
             }
@@ -17455,12 +17468,19 @@ static bool lowererDivideByConstant(Lowerer* l, i32 v, Op op, i32 a, i32 b, u8 s
         }
         // Rounding toward zero adds 2^k - 1 to a negative dividend.
         VReg t = lowererCopy(l, x, size);
-        lowererShift(l, t, shiftSar, width - 1, size);
+        // For k == 1 the logical shift already extracts the sign.
+        if (k != 1) {
+            lowererShift(l, t, shiftSar, width - 1, size);
+        }
         lowererShift(l, t, shiftShr, width - k, size);
         lowererAluTo(l, t, aluAdd, x, size);
         if (remainder) {
-            lowererShift(l, t, shiftSar, k, size);
-            lowererShift(l, t, shiftShl, k, size);
+            if (k <= 31) {
+                applyMask(t, -i64(magnitude));
+            } else {
+                lowererShift(l, t, shiftSar, k, size);
+                lowererShift(l, t, shiftShl, k, size);
+            }
             lowererMov(l, d, x, size);
             lowererAluTo(l, d, aluSub, t, size);
             return true;
@@ -17503,28 +17523,50 @@ static bool lowererDivideByConstant(Lowerer* l, i32 v, Op op, i32 a, i32 b, u8 s
         lowererShift(l, sign, shiftShr, 31, u8(4LL));
         lowererAluTo(l, q, aluAdd, sign, 4);
     } else {
-        // q = x * m >> (32 + s) with m = floor(2^(32+s) / d) + 1 of 33 bits:
-        // x * (m - 2^32) fits 64 bits, and adding x stands for the top bit.
-        const i64 s = 64 - bitsLeadingZeros64(magnitude - 1);
-        const u64 low = (u64(1) << (32 + s)) / magnitude + 1 - (u64(1) << 32);
-        if (low < (u64(1) << 31)) {
+        // For the non-power divisor d, 2^k < d < 2^(k+1).
+        // Rounding up gives the effective dividend x + x*(d-rem)/unit.
+        // Its integer quotient is exact if the added term stays below 1.
+        const Int k = 63 - bitsLeadingZeros64(magnitude);
+        const u64 unit = u64(1) << (32 + k);
+        const u64 floor = unit / magnitude;
+        const u64 rem = unit - floor * magnitude;
+        // Otherwise 0 < rem < 2^k. Rounding down and multiplying by
+        // x+1 gives x+1 - (x+1)*rem/unit, strictly between x and x+1.
+        // In both cases the product fits in 64 bits, even for UINT32_MAX.
+        const bool down = magnitude - rem > (u64(1) << k);
+        const u64 reciprocal = down ? floor : floor + 1;
+        VReg input = x;
+        if (down) {
+            input = mFuncNewReg(l->mf, classGPR);
+            MInst add = inst(mLea);
+            add.dst = input;
+            add.size = 8; // UINT32_MAX + 1 must not wrap.
+            add.mem = memAt(x, 1);
+            lowererEmit(l, add);
+        }
+        // Removing trailing zeros can make the multiplier fit
+        // the sign-extended immediate of IMUL.
+        const Int zeros = bitsTrailingZeros64(reciprocal);
+        const u64 m = reciprocal >> zeros;
+        if (m < (u64(1) << 31)) {
             MInst mul = inst(mImul3);
             mul.dst = q;
-            mul.src = x;
-            mul.imm = i64(low);
+            mul.src = input;
+            mul.imm = i64(m);
             mul.size = 8;
             lowererEmit(l, mul);
         } else {
-            MInst c = inst(mMovImm);
-            c.dst = q;
-            c.imm = i64(low);
-            c.size = 8;
-            lowererEmit(l, c);
-            lowererAluTo(l, q, aluImul, x, 8);
+            // IMUL sign extends its immediate. A larger multiplier
+            // can be read directly from the module's literal pool.
+            MInst mul = inst(mAluMem);
+            mul.dst = q;
+            mul.aux = u8(aluImul);
+            mul.size = 8;
+            mul.mem = Mem{noReg, noReg, 0, 0, objCodeScalarConst(l->oc, m, 8).label};
+            lowererMov(l, q, input, 8);
+            lowererEmit(l, mul);
         }
-        lowererShift(l, q, shiftShr, 32, u8(8LL));
-        lowererAluTo(l, q, aluAdd, x, 8);
-        lowererShift(l, q, shiftShr, s, u8(8LL));
+        lowererShift(l, q, shiftShr, 32 + k - zeros, 8);
     }
     if (!remainder) {
         lowererMov(l, d, q, 4);
@@ -22312,10 +22354,10 @@ static i32 objCodeExtern(ObjCode* oc, String sym) {
     return i;
 }
 
-// floatConst returns a RIP-relative operand for a float constant.
-static Amem objCodeFloatConst(ObjCode* oc, u64 bits, u8 size) {
+// scalarConst returns a RIP-relative operand for a scalar constant.
+static Amem objCodeScalarConst(ObjCode* oc, u64 bits, u8 size) {
     Array<u64, 2> key = Array<u64, 2>{{bits, convert<u64>(size)}};
-    auto temporary1024 = lookupMap(oc->floatIx, key);
+    auto temporary1024 = lookupMap(oc->scalarIx, key);
     i32 label = temporary1024.v0;
     bool ok = temporary1024.v1;
     if (!ok) {
@@ -22326,7 +22368,7 @@ static Amem objCodeFloatConst(ObjCode* oc, u64 bits, u8 size) {
             littlePutUint64(b, bits);
         }
         label = objCodeAddBlob(oc, b, convert<i64>(size));
-        setMap(oc->floatIx, key, label);
+        setMap(oc->scalarIx, key, label);
     }
     return Amem{-1, -1, {}, {}, label, labelModule};
 }
@@ -33636,7 +33678,7 @@ static void compileWithOptions(CompileOptions options) {
     code->trampolineAt = makeSlice<i32>(0);
     code->blobs = makeSlice<CodeBlob>(0);
     code->blobAt = makeSlice<i32>(0);
-    code->floatIx = makeMap<Array<u64, 2>, i32>();
+    code->scalarIx = makeMap<Array<u64, 2>, i32>();
     code->externs = makeSlice<String>(0);
     code->externIx = makeMap<String, i32>();
     code->globals = makeMap<String, bool>();

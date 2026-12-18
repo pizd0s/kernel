@@ -40,6 +40,7 @@ def constant(value, bits=32):
 def program():
     types, type_ids, functions, entry = [], {}, [], bytearray()
     checks = 0
+    required = {}
 
     def signature(params, result):
         key = tuple(params), result
@@ -66,11 +67,24 @@ def program():
         samples = [(value,) for value in values]
         for operation in range(4):
             is_signed, remainder = operation in (0, 2), operation >= 2
-            divisors = (1, 2, 3, 7, 10, -3, -7, -10, (1 << (bits - 1)) - 1, 1 << (bits - 1), mask)
+            divisors = (1, 2, 3, 7, 8, 10, -2, -3, -7, -8, -10, (1 << (bits - 1)) - 1, 1 << (bits - 1), mask)
+            if bits == 32:
+                divisors += (5, 6, 14, 641, 65537, (1 << 30) + 1, (1 << 31) - 39)
+            else:
+                divisors += (1 << 31, 1 << 32, -(1 << 31), -(1 << 32))
             for divisor in divisors:
                 divisor &= mask
                 denominator = signed(divisor, bits) if is_signed else divisor
-                valid = [(value,) for value in values
+                probes = list(values)
+                if bits == 32 and not is_signed:
+                    # Probe both sides of the first and last multiples.
+                    # For d = 7 the adjusted UINT32_MAX needs 33 bits.
+                    for multiple in (divisor, mask // divisor * divisor):
+                        probes.extend(v for v in (multiple - 1, multiple, multiple + 1) if v <= mask)
+                    if operation == 1 and divisor in (3, 7):
+                        # Each rounding direction ends with one 64-bit shift by 33.
+                        required[f"f{len(functions)}"] = rb"[\x48-\x4f]\xc1[\xe8-\xef]\x21"
+                valid = [(value,) for value in dict.fromkeys(probes)
                          if not (is_signed and not remainder and denominator == -1 and value == 1 << (bits - 1))]
 
                 def expected(value):
@@ -207,7 +221,7 @@ def program():
     a, b = b"\x20\2", b"\x20\3"
     choose = a + constant(1) + b"\x6a" + b + x + y + b"\x4b\x22\0\x1b"
     choose += b + a + b + constant(-1) + b"\x73\x6a" + x + b"\x1b\x6a"
-    required = {f"f{len(functions)}": rb"\xf7[\xd0-\xd7]"}
+    required[f"f{len(functions)}"] = rb"\xf7[\xd0-\xd7]"
     add([32] * 4, 32, choose, [(i, j, 0x81234567, k) for i in (0, 7, 0xffffffff) for j in (0, 7, 8)
                               for k in (0, 1, 0x7fffffff, 0xffffffff)],
         lambda i, j, u, v: u + 1 + v if i > j else v + u + ~v)
