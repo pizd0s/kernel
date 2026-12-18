@@ -14326,7 +14326,6 @@ static void frontendResolveAliases(Frontend* fe) {
         frontendCompactValues(fe);
         fe->alias = Vec<i32>{};
     }
-    functionComputePreds(f);
 }
 
 static void frontendRun(Frontend* fe) {
@@ -27897,16 +27896,19 @@ static void functionStackAllocs(Function* f, i64 sp) {
     if (length(order) == 0 && length(others) == 0) {
         return;
     }
-    Map<i32, Slice<i32>> incoming = makeMap<i32, Slice<i32>>();
+    // Store one pointer per incoming edge. Its arguments are
+    // already indexed by the destination parameter number.
+    Slice<Slice<Edge*>> incoming = makeSlice<Slice<Edge*>>(n);
+    EdgeLists<Edge*> rows;
     for (Int b = 0; b < n; ++b) {
         if (f->blocks[b].dead) {
             continue;
         }
         auto edges = f->blocks[b].term.edges;
         for (Int k = 0; k < length(edges); ++k) {
-            auto params = f->blocks[edges[k].block].params;
-            for (Int j = 0; j < length(params) && j < length(edges[k].args); ++j) {
-                setMap(incoming, params[j], appendValues(incoming[params[j]], edges[k].args[j]));
+            Edge& e = edges[k];
+            if (length(e.args)) {
+                rows.append(incoming[e.block], &e);
             }
         }
     }
@@ -27926,9 +27928,12 @@ static void functionStackAllocs(Function* f, i64 sp) {
                 compilerError(String("unsupported: a frame of the stack written to the stack pointer through a join"));
             }
             if (f->values[v].op == OpParam) {
-                auto from = incoming[v];
-                for (Int k = 0; k < length(from); ++k) {
-                    work = appendValues(work, from[k]);
+                const Value& p = f->values[v];
+                const auto edges = incoming[p.block];
+                for (Int k = 0; k < length(edges); ++k) {
+                    if (p.aux < length(edges[k]->args)) {
+                        work = appendValues(work, edges[k]->args[p.aux]);
+                    }
                 }
             }
         }
@@ -27938,53 +27943,63 @@ static void functionStackAllocs(Function* f, i64 sp) {
     }
     // The stack pointers read that frames are taken below, with the
     // parameters that carry one of them alone.
-    Map<i32, bool> tops = makeMap<i32, bool>();
-    Map<i32, bool> parts = makeMap<i32, bool>();
+    Bitset tops = newBitset(length(f->values));
+    Bitset parts = newBitset(length(f->values));
+    bool hasInner = false;
     for (Int i = 0; i < length(order); ++i) {
         FrameShape s = frames[order[i]];
         const Value top = f->values[s.top];
         if (top.op == OpGlobalGet && top.aux == sp) {
-            setMap(tops, s.top, true);
+            bitsetSet(tops, s.top);
         }
-        setMap(parts, order[i], true);
+        bitsetSet(parts, order[i]);
         if (s.inner >= 0) {
-            setMap(parts, s.inner, true);
+            bitsetSet(parts, s.inner);
+            hasInner = true;
         }
     }
     for (bool changed = true; changed;) {
         changed = false;
         for (Int b = 0; b < n; ++b) {
-            auto params = f->blocks[b].params;
+            const auto from = incoming[b];
+            if (!length(from)) {
+                continue;
+            }
+            const auto params = f->blocks[b].params;
             for (Int j = 0; j < length(params); ++j) {
                 const i32 p = params[j];
-                auto from = incoming[p];
-                bool carries = length(from) > 0 && !tops[p];
+                bool carries = !bitsetHas(tops, p);
+                bool any = false;
                 for (Int k = 0; carries && k < length(from); ++k) {
-                    carries = from[k] == p || tops[from[k]];
+                    const auto args = from[k]->args;
+                    if (j < length(args)) {
+                        carries = args[j] == p || bitsetHas(tops, args[j]);
+                        any = true;
+                    }
                 }
-                if (carries) {
-                    setMap(tops, p, true);
+                if (carries && any) {
+                    bitsetSet(tops, p);
                     changed = true;
                 }
             }
         }
     }
     auto below = [&](i32 u) mutable -> bool {
-        const Value val = f->values[u];
-        if (val.typ != I32 || val.nargs != 2 || parts[u]) {
+        const Value& val = f->values[u];
+        if ((val.op != OpSub && val.op != OpAnd && val.op != OpAdd) || val.typ != I32 || bitsetHas(parts, u)) {
             return false;
         }
         auto args = functionArgs(f, u);
         switch (val.op) {
             case OpSub: {
-                return tops[args[0]];
+                return bitsetHas(tops, args[0]);
             }
             case OpAnd: {
-                return tops[args[0]] || tops[args[1]];
+                return bitsetHas(tops, args[0]) || bitsetHas(tops, args[1]);
             }
             case OpAdd: {
                 for (Int k = 0; k < 2; ++k) {
-                    if (!tops[args[k]]) {
+                    if (!bitsetHas(tops, args[k])) {
                         continue;
                     }
                     const Value other = f->values[args[1 - k]];
@@ -27999,10 +28014,10 @@ static void functionStackAllocs(Function* f, i64 sp) {
     };
     // An unaligned frame is the operand of its frame alone.
     auto unaligned = [&](i32 u, i32 user) mutable -> bool {
-        if (!parts[u] || lookupMap(frames, u).v1) {
+        if (!bitsetHas(parts, u) || lookupMap(frames, u).v1) {
             return false;
         }
-        return user < 0 || frames[user].inner != u;
+        return user < 0 || !lookupMap(frames, user).v1 || frames[user].inner != u;
     };
     for (Int b = 0; b < n; ++b) {
         if (f->blocks[b].dead) {
@@ -28014,12 +28029,20 @@ static void functionStackAllocs(Function* f, i64 sp) {
             if (below(u)) {
                 compilerError(String("unsupported: an address below a stack pointer a frame is taken below, other than the frame"));
             }
+            // Without a separate unaligned value, every part is the
+            // frame itself and unaligned() is always false.
+            if (!hasInner) {
+                continue;
+            }
             auto args = functionArgs(f, u);
             for (Int k = 0; k < length(args); ++k) {
-                if (unaligned(args[k], lookupMap(frames, u).v1 ? u : -1)) {
+                if (unaligned(args[k], u)) {
                     compilerError(String("unsupported: an unaligned frame of the stack used"));
                 }
             }
+        }
+        if (!hasInner) {
+            continue;
         }
         const Term* t = &f->blocks[b].term;
         bool used = t->kind == TermIf || t->kind == TermSwitch ? unaligned(t->value, -1) : false;
@@ -30043,6 +30066,8 @@ static void optimize(ObjCode* oc, Function* f, Int inlineDepth) {
         }
     }
     optimizerInlineCalls(o, oc, inlineDepth);
+    // The frontend has its own predecessor references. The first
+    // consumer of the block lists needs the graph after inlining.
     functionComputePreds(f);
     {
         Int round = 0;

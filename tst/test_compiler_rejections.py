@@ -135,6 +135,14 @@ def main():
              # Either of two frames, written to the stack pointer after the join.
              ("stack-frame-through-join", program(b"\x23\0\x04\x7f\x23\0\x41\x20\x6b\x05\x23\0\x41\x30\x6b\x0b\x24\0", stack=True),
               "unsupported: a frame of the stack written to the stack pointer through a join"),
+             # Both incoming edges carry the original top. An address
+             # below the joined value is still below that top.
+             ("stack-address-below-join", program(b"\x23\0\x22\0\x41\x10\x6b\x24\0\x23\0\x04\x7f\x20\0\x05\x20\0\x0b\x41\6\x6b\x1a", stack=True, locals=1),
+              "unsupported: an address below a stack pointer a frame is taken below, other than the frame"),
+             # Even a dropped result uses the unaligned address on
+             # the edge that supplies it to the join.
+             ("stack-unaligned-edge", program(b"\x23\0\x41\x28\x6b\x22\0\x41\x70\x71\x24\0\x23\0\x04\x7f\x20\0\x05\x23\0\x0b\x1a", stack=True, locals=1),
+              "unsupported: an unaligned frame of the stack used"),
              # An aligned frame, its unaligned address stored to as well.
              ("stack-unaligned-frame", program(b"\x23\0\x41\x28\x6b\x22\0\x41\x70\x71\x24\0\x20\0\x41\0\x36\2\0", stack=True, locals=1),
               "unsupported: an unaligned frame of the stack used")]
