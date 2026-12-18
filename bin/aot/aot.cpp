@@ -3037,17 +3037,15 @@ static bool bitsetAddSparseWord(BitsetData* data, usize index, u64 bits) {
     return before != word;
 }
 
-static bool bitsetAddWord(Bitset set, usize index, u64 bits) {
-    // bitsetSet supplies one bit at an index reduced modulo 64.
-    require(set.data && index < (set.data->bits + 63) / 64, "bitset index");
+// The caller checks the bit index before splitting it into a word
+// index and a single-bit mask.
+static void bitsetInsert(Bitset set, usize index, u64 mask) {
     if (set.data->bits <= denseBitsetLimit) {
-        u64& word = bitsetDenseWords(set.data)[index];
-        const u64 before = word;
-        word |= bits;
+        bitsetDenseWords(set.data)[index] |= mask;
         set.data->occupied |= u32(1) << index;
-        return before != word;
+    } else {
+        bitsetAddSparseWord(set.data, index, mask);
     }
-    return bitsetAddSparseWord(set.data, index, bits);
 }
 
 template <typename F>
@@ -10343,7 +10341,7 @@ static void allocatorLiveness(Allocator* a, ObjPool* scratch, bool copiesOnly) {
             for (Int i = 0; i < length(instructions); ++i) {
                 MInst* in = &instructions[i];
                 mInstForEachOperand(in, [&](VReg* r, Int role) {
-                    if (vRegIsPhys(*r) || *r == noReg) {
+                    if (*r < firstVirtual) {
                         return;
                     }
                     Int x = allocatorVindex(a, *r);
@@ -10372,16 +10370,16 @@ static void allocatorLiveness(Allocator* a, ObjPool* scratch, bool copiesOnly) {
                             return;
                         }
                     }
-                    if ((role & roleUse) != 0 && role != roleTemp) {
-                        // A local use cannot add gen, and a use-def's
-                        // definition is already present in kill.
-                        if (bitsetHas(k, x)) {
-                            return;
-                        }
-                        bitsetSet(g, x);
+                    // Both bitsets cover nv registers. A use before
+                    // the first definition generates a live-in bit.
+                    require(usize(x) < usize(nv), "bitset index");
+                    const usize index = usize(x) / 64;
+                    const u64 mask = u64(1) << (usize(x) % 64);
+                    if ((role & roleUse) != 0 && !(bitsetWord(k, index) & mask)) {
+                        bitsetInsert(g, index, mask);
                     }
-                    if ((role & roleDef) != 0 || role == roleTemp) {
-                        bitsetSet(k, x);
+                    if (role != roleUse) {
+                        bitsetInsert(k, index, mask);
                     }
                 });
             }
@@ -22949,8 +22947,8 @@ static void objCodeTrapAtCall(ObjCode* oc, const TrapFixup& t) {
 // apply rewrites every operand through the aliases.
 static void optimizerApply(Optimizer* o) {
     Function* f = o->f;
-    // Every pass applies its replacements before it returns, and operands
-    // written since copy resolved ones.
+    // Only new replacements need a full walk. A cached expression can
+    // still reuse an old alias, resolved by optimizerSimplifyValue.
     if (o->applied == o->replaced) {
         return;
     }
@@ -25315,13 +25313,23 @@ static void optimizerRepair(Optimizer* o, i32 h, Map<i32, Bypass> bypasses) {
 }
 
 static void optimizerReplace(Optimizer* o, i32 v, i32 w) {
-    while (length(o->alias) < length(o->f->values)) {
-        o->alias.pushBack(-1);
+    if (v == w) {
+        return;
     }
-    if (v != w) {
-        o->alias[v] = w;
-        o->replaced++;
+    if (usize(v) >= o->alias.size()) {
+        const usize before = o->alias.size();
+        const usize size = o->f->values.size();
+        o->alias.resize(size);
+        if (before == 0) {
+            o->alias.fill(-1);
+        } else {
+            for (usize i = before; i < size; ++i) {
+                o->alias[i] = -1;
+            }
+        }
     }
+    o->alias[v] = w;
+    ++o->replaced;
 }
 
 static i32 optimizerResolve(Optimizer* o, i32 v) {
@@ -25600,9 +25608,12 @@ static bool optimizerSimplifyValue(Optimizer* o, i32 v) {
         return false;
     }
     Span<i32> args = functionArgs(f, v);
-    for (Int i = 0; i < length(args); ++i) {
-        i32 a = args[i];
-        args[i] = optimizerResolve(o, a);
+    // A cached expression can name an older alias, even after apply.
+    // Skip resolution only while there are no aliases at all.
+    if (o->alias.size()) {
+        for (Int i = 0; i < length(args); ++i) {
+            args[i] = optimizerResolve(o, args[i]);
+        }
     }
     ValType t = val->typ;
     if (val->nargs == 2 && isIntOp(val->op) && val->op != OpEqz && !isFloat(f->values[args[0]].typ)) {
@@ -26717,7 +26728,7 @@ static bool bitsetHas(Bitset s, Int i) {
 
 static void bitsetSet(Bitset s, Int i) {
     require(i >= 0 && s.data && usize(i) < s.data->bits, "bitset index");
-    bitsetAddWord(s, usize(i) / 64, u64(1) << (usize(i) % 64));
+    bitsetInsert(s, usize(i) / 64, u64(1) << (usize(i) % 64));
 }
 
 static bool memKindSigned(MemKind k) {
