@@ -5887,7 +5887,7 @@ static bool allocatorCanEvict(Allocator* a, Interval* it, i32 pos);
 
 static const RegisterCandidates& allocatorCandidates(u8 classValue);
 
-static bool allocatorCoalesce(Allocator* a);
+static void allocatorCoalesce(Allocator* a, Vec<VReg>& renamed);
 
 static bool allocatorSelectCopies(Allocator* a);
 
@@ -5903,7 +5903,7 @@ static Interval* allocatorInterval(Allocator* a, VReg r);
 
 static void allocatorLinearize(Allocator* a);
 
-static void allocatorLiveness(Allocator* a, ObjPool* scratch, bool copiesOnly = false);
+static void allocatorLiveness(Allocator* a, ObjPool* scratch, bool copiesOnly, Span<const VReg> renamed);
 
 static VReg allocatorLoc(Allocator* a, Interval* it);
 
@@ -10013,10 +10013,9 @@ static bool allocatorSelectCopies(Allocator* a) {
     return true;
 }
 
-// coalesce renames the operands of the copies whose registers it joins
-// and reports whether it joined any: the allocator then starts again on
-// the renamed code.
-static bool allocatorCoalesce(Allocator* a) {
+// Compute the dense numbering now. Liveness applies it during
+// the next walk over the machine operands.
+static void allocatorCoalesce(Allocator* a, Vec<VReg>& renamed) {
     MFunc* mf = a->mf;
     // The projection map has no remaining users after range construction.
     Vec<i32> parent(move(a->copyIndex));
@@ -10084,12 +10083,11 @@ static bool allocatorCoalesce(Allocator* a) {
         }
     }
     if (!joined) {
-        return false;
+        return;
     }
     // Close the gaps left by joined registers while preserving the
     // order of the canonical representatives. Liveness and allocation
     // then visit the same values with smaller index tables and sets.
-    Vec<VReg> renamed;
     renamed.resize(usize(mf->nregs));
     i32 count = 0;
     for (i32 x = 0; x < mf->nregs; ++x) {
@@ -10106,25 +10104,28 @@ static bool allocatorCoalesce(Allocator* a) {
             renamed[usize(x)] = renamed[usize(find(p))];
         }
     }
-    for (Int b = 0, end = length(mf->blocks); b < end; ++b) {
-        const auto instructions = mf->blocks[b].insts.view();
-        for (Int i = 0; i < length(instructions); ++i) {
-            MInst* in = &instructions[i];
-            mInstForEachOperand(in, [&](VReg* r, Int) {
-                if (*r != noReg && !vRegIsPhys(*r)) {
-                    *r = renamed[usize(allocatorVindex(a, *r))];
-                }
-            });
-            if (in->op == mParMove) {
-                mInstMoveList(in).assign(dropSelfMoves(mInstMoves(in)));
-            } else if ((in->op == mMov || in->op == mFMov) && in->dst == in->src && in->aux == 0) {
-                *in = inst(mNop);
-            }
-        }
-    }
     mf->nregs = count;
     mf->classValue = subslice(mf->classValue, 0, count);
-    return true;
+}
+
+// Discard coalesced copies before counting definitions or uses.
+// Retain the old operand IDs until the visitor sees them.
+static void allocatorTrimCopies(MInst* in, Span<const VReg> renamed) {
+    auto name = [&](VReg r) {
+        return r < firstVirtual ? r : renamed[r - firstVirtual];
+    };
+    if (in->op == mParMove && in->moves) {
+        const auto moves = mInstMoves(in);
+        usize kept = 0;
+        for (Int i = 0; i < length(moves); ++i) {
+            if (name(moves[i].src) != name(moves[i].dst)) {
+                moves[kept++] = moves[i];
+            }
+        }
+        in->moves->resize(kept);
+    } else if ((in->op == mMov || in->op == mFMov) && in->aux == 0 && name(in->src) == name(in->dst)) {
+        *in = inst(mNop);
+    }
 }
 
 // evict takes the register from it at pos, which it may cover: the part
@@ -10329,11 +10330,12 @@ static __attribute__((noinline)) void allocatorIndexBlocks(Allocator* a) {
 // copies' registers alone with copiesOnly. Both walks identify floating
 // constants. Only the final one needs their bits for spill slots and the
 // loop depth of a register's one definition for invariantDepth.
-static void allocatorLiveness(Allocator* a, ObjPool* scratch, bool copiesOnly) {
+static void allocatorLiveness(Allocator* a, ObjPool* scratch, bool copiesOnly, Span<const VReg> renamed) {
     MFunc* mf = a->mf;
     const Int n = length(mf->blocks);
     const Int nv = copiesOnly ? Int(a->copyRegs.size()) : mf->nregs;
     const auto copyIndex = a->copyIndex.view();
+    const bool rename = !copiesOnly && length(renamed);
     const bool depths = !copiesOnly;
     auto& defs = a->definitions;
     const bool trackConstants = mf->hasFloatConstants;
@@ -10378,9 +10380,15 @@ static void allocatorLiveness(Allocator* a, ObjPool* scratch, bool copiesOnly) {
             auto instructions = mf->blocks[b].insts.view();
             for (Int i = 0; i < length(instructions); ++i) {
                 MInst* in = &instructions[i];
+                if (rename) {
+                    allocatorTrimCopies(in, renamed);
+                }
                 mInstForEachOperand(in, [&](VReg* r, Int role) {
                     if (*r < firstVirtual) {
                         return;
+                    }
+                    if (rename) {
+                        *r = renamed[*r - firstVirtual];
                     }
                     Int x = allocatorVindex(a, *r);
                     if ((role & roleDef) != 0 && role != roleTemp) {
@@ -10492,31 +10500,21 @@ static VReg allocatorLoc(Allocator* a, Interval* it) {
     return slotLoc(a->slots[allocatorVindex(a, it->vreg)]);
 }
 
-// location of vreg r at position p, where r is live: a register, or a
-// stack slot encoded as a negative value below noReg. A part of a split
-// interval has one location over its whole extent, and parts do not
-// overlap; the root caches the extent it last found.
-static VReg allocatorLocation(Allocator* a, VReg r, i32 p) {
-    Interval* root = a->intervals[allocatorVindex(a, r)];
+// Locations are queried at live points. Each part owns a disjoint
+// extent and keeps the same location across any holes within it.
+static VReg allocatorLocation(Allocator* a, Interval* root, i32 p) {
     if (p >= root->locationFrom && p < root->locationTo) {
         return root->locationReg;
     }
     return allocatorLocate(a, root, p);
 }
 
+static VReg allocatorLocation(Allocator* a, VReg r, i32 p) {
+    return allocatorLocation(a, a->intervals[allocatorVindex(a, r)], p);
+}
+
 static __attribute__((noinline)) VReg allocatorLocate(Allocator* a, Interval* root, i32 p) {
-    Interval* part = root;
-    if (!intervalCovers(part, p)) {
-        // Splitting cuts an interval's suffix. Children therefore have
-        // disjoint extents and are sorted by start, including children
-        // made by splitting a previous child.
-        const Int end = sortSearch(length(root->children), [&](Int i) {
-            return intervalStart(root->children[i]) > p;
-        });
-        // Queries are live operand or CFG-edge points. Splits
-        // partition their coverage, so this child owns p.
-        part = root->children[end - 1];
-    }
+    Interval* part = allocatorPartAt(root, p);
     root->locationFrom = intervalStart(part);
     root->locationTo = intervalEnd(part);
     root->locationReg = allocatorLoc(a, part);
@@ -10624,10 +10622,19 @@ static void allocatorResolve(Allocator* a) {
             for (Int i = 0; i < length(succs); ++i) {
                 i32 s = succs[i];
                 Slice<Move> moves = {};
-                bitsetEachIntersection(a->liveIn[s], split, [&](Int x) mutable -> void {
-                    VReg r = convert<VReg>(x) + firstVirtual;
-                    VReg src = allocatorLocation(a, r, a->blockTo[b] - 1);
-                    VReg dst = allocatorLocation(a, r, a->blockFrom[s]);
+                const i32 from = a->blockTo[b] - 1;
+                const i32 to = a->blockFrom[s];
+                bitsetEachIntersection(a->liveIn[s], split, [&](Int x) {
+                    Interval* root = intervals[x];
+                    if (from < root->end && to < root->end) {
+                        return;
+                    }
+                    const VReg src = allocatorLocation(a, root, from);
+                    // The lookup at from cached its entire part.
+                    if (to >= root->locationFrom && to < root->locationTo) {
+                        return;
+                    }
+                    const VReg dst = allocatorLocate(a, root, to);
                     if (src != dst && !(isSlot(dst) && slotOf(dst) >= constantSlot)) {
                         moves = appendValues(moves, Move{dst, src});
                     }
@@ -10913,8 +10920,13 @@ static void allocatorSaveSpillsAtDefinitions(Allocator* a, PositionedMoves& inne
 // partAt returns the part covering p, a known live point. Its callers
 // visit liveIn; splitting partitions the original interval's coverage.
 static Interval* allocatorPartAt(Interval* root, i32 p) {
-    if (intervalCovers(root, p)) {
+    // All children are suffixes. A live point before the
+    // root's end is in the root, never in one of its holes.
+    if (p < intervalEnd(root)) {
         return root;
+    }
+    if (length(root->children) == 1) {
+        return root->children[0];
     }
     const Int k = sortSearch(length(root->children), [&](Int i) {
         return intervalStart(root->children[i]) > p;
@@ -27182,19 +27194,35 @@ static Allocator* allocate(MFunc* mf, ObjPool* arena, ObjPool* scratch) {
         allocatorLocal(a);
         return a;
     }
+    Vec<VReg> renamed;
     if (allocatorSelectCopies(a)) {
-        allocatorLiveness(a, scratch, true);
+        allocatorLiveness(a, scratch, true, {});
         allocatorBuildIntervals<true>(a);
-        allocatorCoalesce(a);
-        // Coalescing only rewrites operands and replaces copies with
-        // no-ops; block order and instruction positions stay valid.
+        allocatorCoalesce(a, renamed);
+        // Liveness may skip a terminal block and visits only reachable
+        // blocks. In either case apply the renaming separately.
+        if (renamed.size() && (mf->blocks.size() == 1 || a->order.size() != mf->blocks.size())) {
+            for (usize b = 0; b < mf->blocks.size(); ++b) {
+                const auto instructions = mf->blocks[b].insts.view();
+                for (Int i = 0; i < length(instructions); ++i) {
+                    MInst* in = &instructions[i];
+                    allocatorTrimCopies(in, renamed.view());
+                    mInstForEachOperand(in, [&](VReg* r, Int) {
+                        if (*r >= firstVirtual) {
+                            *r = renamed[usize(*r - firstVirtual)];
+                        }
+                    });
+                }
+            }
+            renamed = Vec<VReg>{};
+        }
+        // The new numbering changes neither order nor positions.
         const bool cyclic = a->cyclic;
         const auto tier = a->tier;
         Vec<i32> order(move(a->order));
         Vec<i32> blockFrom(move(a->blockFrom));
         Vec<i32> blockTo(move(a->blockTo));
-        // Coalescing stores register numbers and views of the original
-        // move arrays in mf; none of this arena's objects escape to it.
+        // Only integer IDs survive in renamed, never arena pointers.
         arena->reset();
         a = arena->make<Allocator>();
         a->mf = mf;
@@ -27204,7 +27232,8 @@ static Allocator* allocate(MFunc* mf, ObjPool* arena, ObjPool* scratch) {
         a->blockFrom = move(blockFrom);
         a->blockTo = move(blockTo);
     }
-    allocatorLiveness(a, scratch);
+    allocatorLiveness(a, scratch, false, renamed.view());
+    renamed = Vec<VReg>{};
     allocatorBuildIntervals(a);
     allocatorScan(a);
     a->shallower = Vec<i32>{};
