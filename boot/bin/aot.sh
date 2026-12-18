@@ -6,7 +6,8 @@
 . "$(dirname "$0")/../env.sh"
 
 mkdir -p "$B/bin/aot/exe"
-$CC -x c++ -std=c++20 -O2 -fno-exceptions -fno-rtti -fno-builtin -fwrapv -ffp-contract=off -Wno-parentheses-equality \
+$CC -x c++ -std=c++20 -O3 -fno-exceptions -fno-rtti -fno-builtin-strlen -fno-builtin-malloc -fno-builtin-free -fno-builtin-calloc \
+    -fwrapv -ffp-contract=off -Wno-parentheses-equality -fno-unroll-loops \
     --target=wasm32-unknown-unknown -Xclang -mlong-double-64 -mbulk-memory -nostdinc -nostdinc++ -nostdlib \
     -isystem "$S/lib/c/include" -ffunction-sections -fdata-sections -Xclang -target-abi -Xclang experimental-mv \
     -Wl,--stack-first -Wl,--max-memory=4294967296 -Wl,--export=__heap_base -Wl,--export=__stack_pointer -Wl,--gc-sections \

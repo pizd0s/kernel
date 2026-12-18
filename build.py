@@ -682,12 +682,20 @@ libc_wasm = command(
 # fd 0, the object goes to fd 1, the options are its arguments. Its wasm
 # build is a program of the system on lib/c/lite, the one the kernel runs as
 # its compiler; the native build is the same program on the host's libc.
-AOT_FLAGS = ["-x", "c++", "-std=c++20", "-O2", "-fno-exceptions", "-fno-rtti", "-fno-builtin", "-fwrapv", "-ffp-contract=off", "-Wno-parentheses-equality"]
+def aot_flags(level, *builtins):
+    return ["-x", "c++", "-std=c++20", level, "-fno-exceptions", "-fno-rtti", *builtins, "-fwrapv", "-ffp-contract=off", "-Wno-parentheses-equality"]
+
+
+AOT_FLAGS = aot_flags("-O2", "-fno-builtin")
 # A program's flags and link (dev/wasm.py, bin/tools/make.py). The
 # multivalue ABI passes and returns small structs, the compiler's slices and
 # views among them, as values instead of through the shadow stack; what it
 # calls of lib/c/lite takes and returns scalars only.
-AOT_WASM_FLAGS = [*AOT_FLAGS, "--target=wasm32-unknown-unknown", "-Xclang", "-mlong-double-64", "-mbulk-memory", "-nostdinc", "-nostdinc++",
+# Allow Clang to lower copies and fills to bulk memory operations. Keep
+# the kernel allocation calls explicit. The lite library has no strlen
+# or calloc. Disabling loop unrolling keeps the hot compiler walks small.
+AOT_WASM_FLAGS = [*aot_flags("-O3", "-fno-builtin-strlen", "-fno-builtin-malloc", "-fno-builtin-free", "-fno-builtin-calloc"),
+                  "-fno-unroll-loops", "--target=wasm32-unknown-unknown", "-Xclang", "-mlong-double-64", "-mbulk-memory", "-nostdinc", "-nostdinc++",
                   "-nostdlib", "-isystem", "$(S)/lib/c/include", "-ffunction-sections", "-fdata-sections",
                   "-Xclang", "-target-abi", "-Xclang", "experimental-mv", "-Wl,--stack-first", "-Wl,--max-memory=4294967296",
                   "-Wl,--export=__heap_base", "-Wl,--export=__stack_pointer", "-Wl,--gc-sections"]
