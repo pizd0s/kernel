@@ -3124,6 +3124,7 @@ namespace {
     using FAluOp = u8;
 
     using VReg = i32;
+    static constexpr VReg noReg = VReg(-1);
 
     using AluOp = u8;
 
@@ -4602,16 +4603,16 @@ namespace {
         u8 dsize{};
         u8 cc{};
         u8 aux{};
-        VReg dst{};
-        VReg src{};
-        VReg src2{};
+        VReg dst = noReg;
+        VReg src = noReg;
+        VReg src2 = noReg;
         // Wasm instruction offset, or zero for instructions added by lowering.
         u32 pos{};
         i64 imm{};
-        Mem mem{};
+        Mem mem{noReg, noReg, {}, {}, -1};
 
         union {
-            i32 target{};
+            i32 target = -1;
             // mCheck retains the logical address even if registers are reused.
             i32 addressValue;
         };
@@ -5399,8 +5400,6 @@ static constexpr VReg R15 = VReg(15LL);
 
 static constexpr VReg XMM0 = VReg(16LL);
 
-static constexpr VReg noReg = VReg(-1LL);
-
 static constexpr VReg firstVirtual = VReg(32LL);
 
 // boundReg holds the memory's bound, the Instance's word at handleBound,
@@ -5811,7 +5810,7 @@ static Slice<VReg> mInstClobberSet(MInst* in, u8 registerClasses);
 
 static bool mInstMemoryOperand(MInst* in, VReg* r);
 
-template <typename F>
+template <bool defsFirst = false, typename F>
 static void mInstForEachOperand(MInst* in, F cb);
 
 static i32 memoryLoopClone(MemoryLoop* l, Map<i32, bool> proven, Map<i32, i32> invariants, Map<i32, Int> cases);
@@ -7837,195 +7836,72 @@ static bool mInstMemoryOperand(MInst* in, VReg* r) {
 }
 
 // forEachOperand calls cb for every register operand of an instruction with
-// its role, uses before defs.
-template <typename F>
+// its role. Interval construction visits definitions before uses,
+// splitting a read-modify-write into two events. All other walks
+// see uses before definitions, with read-modify-write as one event.
+template <bool defsFirst, typename F>
 static void mInstForEachOperand(MInst* in, F cb) {
-    auto mem = [&]() mutable -> void {
-        if (in->mem.base != noReg) {
-            cb(&in->mem.base, roleUse);
-        }
-        if (in->mem.index != noReg) {
-            cb(&in->mem.index, roleUse);
-        }
-    };
-    switch (in->op) {
-        case mMov:
-        case mFMov:
-        case mExt:
-        case mBitCount:
-        case mCvtIF:
-        case mCvtFI:
-        case mCvtFF:
-        case mMovGX:
-        case mMovXG:
-        case mFUnary: {
-            cb(&in->src, roleUse);
-            cb(&in->dst, roleDef);
-            break;
-        }
-        case mMovImm:
-        case mSetcc:
-        case mFConst: {
-            cb(&in->dst, roleDef);
-            break;
-        }
-        case mLoad:
-        case mFLoad:
-        case mLea: {
-            mem();
-            cb(&in->dst, roleDef);
-            break;
-        }
-        case mStore:
-        case mFStore: {
-            mem();
-            cb(&in->src, roleUse);
-            break;
-        }
-        case mStoreImm:
-        case mCmpMemImm:
-        case mTestMemImm:
-        case mCounter:
-        case mAluMemImm: {
-            mem();
-            break;
-        }
-        case mAluMemReg: {
-            mem();
-            cb(&in->src, roleUse);
-            break;
-        }
-        case mAlu: {
-            cb(&in->src, roleUse);
-            cb(&in->dst, roleUseDef);
-            break;
-        }
-        case mAluImm:
-        case mShiftImm:
-        case mUnary: {
-            cb(&in->dst, roleUseDef);
-            break;
-        }
-        case mAluMem: {
-            mem();
-            cb(&in->dst, roleUseDef);
-            break;
-        }
-        case mImul3: {
-            cb(&in->src, roleUse);
-            cb(&in->dst, roleDef);
-            break;
-        }
-        case mCmp:
-        case mTest:
-        case mFCmp: {
-            cb(&in->src, roleUse);
-            cb(&in->src2, roleUse);
-            break;
-        }
-        case mDiv:
-        case mMulPair:
-        case mGrowMem:
-        case mCmpImm:
-        case mTestImm:
-        case mCheck:
-        case mTrapAt:
-        case mSwitch:
-        case mStackArg:
-        case mStoreRet: {
-            cb(&in->src, roleUse);
-            break;
-        }
-        case mShadow: {
-            if (in->src != noReg) {
-                cb(&in->src, roleUse);
-            }
-            break;
-        }
-        case mCallInd: {
-            if (in->src == noReg) {
-                mem();
-            } else {
-                cb(&in->src, roleUse);
-            }
-            break;
-        }
-        case mStackAlloc: {
-            cb(&in->src, roleUse);
-            if (in->src2 != noReg) {
-                cb(&in->src2, roleUse);
-            }
-            cb(&in->dst, roleDef);
-            break;
-        }
-        case mCmpMem: {
-            mem();
-            cb(&in->src, roleUse);
-            break;
-        }
-        case mCmov: {
-            cb(&in->src, roleUse);
-            cb(&in->dst, roleUseDef);
-            break;
-        }
-        case mShiftX:
-        case mFAlu: {
-            cb(&in->src, roleUse);
-            cb(&in->src2, roleUse);
-            cb(&in->dst, roleDef);
-            break;
-        }
-        case mRotCL: {
-            cb(&in->src, roleUse);
-            cb(&in->dst, roleUseDef);
-            break;
-        }
-        case mParMove: {
-            const auto moves = mInstMoves(in);
-            for (Int i = 0; i < length(moves); ++i) {
-                cb(&moves[i].src, roleUse);
-            }
+    if (in->op == mParMove) {
+        const auto moves = mInstMoves(in);
+        auto destinations = [&]() {
             for (Int i = 0; i < length(moves); ++i) {
                 cb(&moves[i].dst, roleDef);
             }
-            break;
+        };
+        if constexpr (defsFirst) {
+            destinations();
         }
-        case mLoadArg: {
+        for (Int i = 0; i < length(moves); ++i) {
+            cb(&moves[i].src, roleUse);
+        }
+        if constexpr (!defsFirst) {
+            destinations();
+        }
+        return;
+    }
+    auto definitions = [&]() {
+        const auto defs = mInstDefs(in);
+        for (Int i = 0; i < length(defs); ++i) {
+            cb(&defs[i], roleDef);
+        }
+    };
+    if constexpr (defsFirst) {
+        if (in->dst != noReg) {
             cb(&in->dst, roleDef);
-            break;
         }
-        case mDivOvf: {
-            cb(&in->src, roleUse);
-            cb(&in->src2, roleUse);
-            break;
+        if (in->extra) {
+            definitions();
         }
-        case mTruncF:
-        case mCvtU64F: {
-            cb(&in->src, roleUse);
-            cb(&in->dst, roleDef);
-            break;
+    }
+    // inst initializes every absent register field to noReg. A
+    // memory source comes before explicit register inputs.
+    if (in->mem.base != noReg) {
+        cb(&in->mem.base, roleUse);
+    }
+    if (in->mem.index != noReg) {
+        cb(&in->mem.index, roleUse);
+    }
+    if (in->src != noReg) {
+        cb(&in->src, roleUse);
+    }
+    if (in->src2 != noReg) {
+        cb(&in->src2, roleUse);
+    }
+    if (in->op == mFSelect) {
+        const auto uses = mInstUses(in);
+        for (Int i = 0; i < length(uses); ++i) {
+            cb(&uses[i], roleUse);
         }
-        case mFMinMax: {
-            cb(&in->src, roleUse);
-            cb(&in->src2, roleUse);
-            cb(&in->dst, roleDef);
-            break;
-        }
-        case mFSelect: {
-            cb(&in->src, roleUse);
-            cb(&in->src2, roleUse);
-            const auto uses = mInstUses(in);
-            for (Int i = 0; i < length(uses); ++i) {
-                cb(&uses[i], roleUse);
+    }
+    if (in->dst != noReg) {
+        const MOp op = in->op;
+        const bool update = op == mAlu || op == mCmov || op == mRotCL || op == mAluImm || op == mShiftImm || op == mUnary || op == mAluMem;
+        if constexpr (defsFirst) {
+            if (update) {
+                cb(&in->dst, roleUse);
             }
-            cb(&in->dst, roleDef);
-            break;
-        }
-        case mFAluMem: {
-            mem();
-            cb(&in->src, roleUse);
-            cb(&in->dst, roleDef);
-            break;
+        } else {
+            cb(&in->dst, update ? roleUseDef : roleDef);
         }
     }
     // Most instructions have only the explicit operands above.
@@ -8041,9 +7917,8 @@ static void mInstForEachOperand(MInst* in, F cb) {
         for (Int i = 0; i < length(uses); ++i) {
             cb(&uses[i], roleUse);
         }
-        const auto defs = mInstDefs(in);
-        for (Int i = 0; i < length(defs); ++i) {
-            cb(&defs[i], roleDef);
+        if constexpr (!defsFirst) {
+            definitions();
         }
     }
 }
@@ -9918,8 +9793,9 @@ static void allocatorBuildIntervals(Allocator* a) {
                 }
             }
             const bool needReg = in->op != mParMove;
-            mInstForEachOperand(in, [&](VReg* r, Int role) {
-                if ((!(role & roleDef) && role != roleTemp) || !accepts(*r)) {
+            VReg memOp = noReg;
+            mInstForEachOperand<true>(in, [&](VReg* r, Int role) {
+                if (!accepts(*r)) {
                     return;
                 }
                 auto* it = interval(*r);
@@ -9938,27 +9814,21 @@ static void allocatorBuildIntervals(Allocator* a) {
                             intervalRecordUse(it, p + 1);
                         }
                     }
-                }
-            });
-            VReg memOp = noReg;
-            mInstForEachOperand(in, [&](VReg* r, Int role) {
-                if (!(role & roleUse) || role == roleTemp || !accepts(*r)) {
-                    return;
-                }
-                auto* it = interval(*r);
-                intervalAddRange(it, from, p + 1);
-                if constexpr (!copiesOnly) {
-                    // A value invariant in the loop of its use is read from
-                    // memory there rather than reloaded, when that can be.
-                    const bool canMem = depth > 0 && !vRegIsPhys(*r) && needReg && (memOp == noReg || memOp == *r) && mInstMemoryOperand(in, r) &&
-                                        a->invariantDepth[usize(allocatorVindex(a, *r))] < depth;
-                    if (canMem) {
-                        memOp = *r;
-                        if (!it->memUses.size() || it->memUses[it->memUses.size() - 1] != p) {
-                            it->memUses.pushBack(p);
+                } else {
+                    intervalAddRange(it, from, p + 1);
+                    if constexpr (!copiesOnly) {
+                        // A value invariant in the loop of its use is read from
+                        // memory there rather than reloaded, when that can be.
+                        const bool canMem = depth > 0 && !vRegIsPhys(*r) && needReg && (memOp == noReg || memOp == *r) && mInstMemoryOperand(in, r) &&
+                                            a->invariantDepth[usize(allocatorVindex(a, *r))] < depth;
+                        if (canMem) {
+                            memOp = *r;
+                            if (!it->memUses.size() || it->memUses[it->memUses.size() - 1] != p) {
+                                it->memUses.pushBack(p);
+                            }
+                        } else if (vRegIsPhys(*r) || needReg) {
+                            intervalRecordUse(it, p);
                         }
-                    } else if (vRegIsPhys(*r) || needReg) {
-                        intervalRecordUse(it, p);
                     }
                 }
             });
@@ -14986,7 +14856,7 @@ static __attribute__((noinline)) bool funcEmitterTidy(FuncEmitter* e, MBlock* bl
         add.aux = convert<u8>(aluAdd);
         add.pos = in->pos;
         *in = add;
-        insts[j].op = mNop;
+        insts[j] = inst(mNop);
         return false;
     }
     if (isSlot(in->src) || (in->size != 4 && in->size != 8)) {
@@ -29294,7 +29164,7 @@ static void insertionSort_func(Data data, Int a, Int b) {
 }
 
 static MInst inst(MOp op) {
-    return MInst{op, {}, {}, {}, {}, noReg, noReg, noReg, {}, {}, Mem{noReg, noReg, {}, {}, -1}, -1, nullptr};
+    return MInst{op};
 }
 
 // internalLocs gives the internal convention's places of values: a
