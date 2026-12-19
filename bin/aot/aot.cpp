@@ -2849,8 +2849,6 @@ namespace {
     struct FloatRanges;
 
 
-    struct FrameRegalloc324;
-
     struct Frontend;
 
     struct Func;
@@ -2961,8 +2959,6 @@ namespace {
     struct ValueRanges;
 
     struct Value;
-
-    struct VisitMir346;
 
     using MemKind = i32;
 
@@ -3259,11 +3255,6 @@ namespace {
         Slice<Catch> catches{};
         i32 block{};
         i32 outer{};
-    };
-
-    struct FrameRegalloc324 {
-        i32 b{};
-        Int i{};
     };
 
     struct FloatRanges {
@@ -3866,11 +3857,6 @@ namespace {
     };
 
     static_assert(sizeof(Mem) == 16);
-
-    struct VisitMir346 {
-        i32 block{};
-        Int edge{};
-    };
 
     struct Reader {
         Slice<u8> data{};
@@ -5862,7 +5848,7 @@ static i32 functionNewValue(Function* f, Op op, ValType typ, i32 block, i64 aux,
 
 static Slice<i32> functionRpo(Function* f, Slice<i32> next = {});
 
-static Span<i32> mFuncHotOrder(MFunc* mf, Span<i32> order);
+static Span<i32> mFuncHotOrder(MFunc* mf, Span<i32> order, Slice<Int> positions);
 
 static i32 mFuncSuccAt(MFunc* mf, i32 b, Int i);
 
@@ -7768,52 +7754,67 @@ static i32 mFuncSuccAt(MFunc* mf, i32 b, Int i) {
     return succs[n - 1 - i];
 }
 
+// DFS uses a prefix of order for the stack and writes finished
+// blocks to the suffix in reverse postorder. Each block is in at
+// most one of the two, so the stack cannot overwrite a result.
+// A cursor is zero before the first edge, positive while a child
+// can reach back to the block, and negative once finished.
+template <bool hot, typename Order, typename Edges>
+static Int machineRpo(MFunc* mf, Order& order, Edges& edges, Int end, bool& cyclic) {
+    Int depth = 1;
+    order[0] = 0;
+    while (depth) {
+        const i32 b = order[depth - 1];
+        const auto succs = mf->blocks[b].succs;
+        Int& next = edges[b];
+        i32 successor;
+        if (length(succs) == 2 && next < 3) {
+            // Remember which edge remains. The choice can require
+            // inspecting both successors' loop continuations.
+            if (!next) {
+                successor = mFuncSuccAt(mf, b, 0);
+                next = successor == succs[0] ? 2 : 1;
+            } else {
+                successor = succs[next - 1];
+                next = 3;
+            }
+        } else if (next < length(succs)) {
+            successor = succs[length(succs) - 1 - next++];
+        } else {
+            next = -1;
+            --depth;
+            order[--end] = b;
+            continue;
+        }
+        const Int state = edges[successor];
+        if (!state && (!hot || !mf->blocks[successor].cold)) {
+            order[depth++] = successor;
+        } else if (!hot && state > 0) {
+            cyclic = true;
+        }
+    }
+    return end;
+}
+
 // Build hot reverse postorder without visiting fallback edges: cold paths
 // must not affect the placement of hot successors. A strict function keeps
 // the allocator's exact order.
-static Span<i32> mFuncHotOrder(MFunc* mf, Span<i32> order) {
-    Int first = -1;
-    for (Int j = 0; j < length(order); ++j) {
-        i32 b = order[j];
+static Span<i32> mFuncHotOrder(MFunc* mf, Span<i32> order, Slice<Int> positions) {
+    // The stack check has already consumed the allocation order.
+    // Keep cold blocks at the end in their original relative order.
+    Int end = length(order);
+    for (Int j = end; j-- > 0;) {
+        const i32 b = order[j];
         if (mf->blocks[b].cold) {
-            first = j;
-            break;
+            order[--end] = b;
         }
     }
-    if (first < 0) {
+    if (end == length(order)) {
         return order;
     }
-    Slice<bool> seen = makeSlice<bool>(length(mf->blocks));
-    seen[0] = true;
-    Slice<VisitMir346> stack = sliceOf<VisitMir346>({VisitMir346{0, {}}});
-    Slice<i32> post = {};
-    while (length(stack) > Int(0LL)) {
-        VisitMir346* top = &stack[length(stack) - 1];
-        Slice<i32> succs = mf->blocks[top->block].succs;
-        if (top->edge < length(succs)) {
-            i32 s = mFuncSuccAt(mf, top->block, top->edge);
-            top->edge++;
-            if (!seen[s] && !mf->blocks[s].cold) {
-                seen[s] = true;
-                stack = appendValues(stack, VisitMir346{s, {}});
-            }
-            continue;
-        }
-        post = appendValues(post, top->block);
-        stack = subslice(stack, 0, length(stack) - 1);
-    }
-    Slice<i32> out = makeSlice<i32>(0, length(order));
-    Int j = length(post) - 1;
-    for (; j >= 0; j--) {
-        out = appendValues(out, post[j]);
-    }
-    for (Int i = 0; i < length(order); ++i) {
-        i32 b = order[i];
-        if (mf->blocks[b].cold) {
-            out = appendValues(out, b);
-        }
-    }
-    return out;
+    bool unused = false;
+    const Int first = machineRpo<true>(mf, order, positions, end, unused);
+    return subslice(order, first, length(order));
 }
 
 static VReg mFuncNewReg(MFunc* mf, u8 classValue) {
@@ -10307,42 +10308,20 @@ static Interval* allocatorInterval(Allocator* a, VReg r) {
 static void allocatorLinearize(Allocator* a) {
     MFunc* mf = a->mf;
     const usize n = mf->blocks.size();
-    Vec<u8> visited;
-    visited.resize(n);
-    visited.fill(0);
-    Vec<FrameRegalloc324> stack;
-    stack.pushBack({0, 0});
-    visited[0] = 1;
-    a->order.reserve(n);
-    while (stack.size()) {
-        auto* top = &stack[stack.size() - 1];
-        auto succs = mf->blocks[top->b].succs;
-        if (top->i < length(succs)) {
-            const i32 successor = mFuncSuccAt(mf, top->b, top->i++);
-            if (!visited[usize(successor)]) {
-                visited[usize(successor)] = 1;
-                stack.pushBack({successor, 0});
-            } else if (visited[usize(successor)] == 1) {
-                a->cyclic = true;
-            }
-            continue;
-        }
-        visited[usize(top->b)] = 2;
-        a->order.pushBack(top->b);
-        stack.popBack();
-    }
-    const usize count = a->order.size();
-    for (usize i = 0; i < count / 2; ++i) {
-        const i32 block = a->order[i];
-        a->order[i] = a->order[count - 1 - i];
-        a->order[count - 1 - i] = block;
-    }
+    a->order.resize(n);
     a->blockFrom.resize(n);
+    a->blockFrom.fill(0);
+    const Int first = machineRpo<false>(mf, a->order, a->blockFrom, Int(n), a->cyclic);
+    const usize count = n - usize(first);
     a->blockTo.resize(n);
-    if (count < n) {
-        a->blockFrom.fill(0);
+    if (first) {
+        for (usize i = 0; i < count; ++i) {
+            a->order[i] = a->order[usize(first) + i];
+        }
+        a->order.resize(count);
         a->blockTo.fill(0);
     }
+    // Unvisited blocks still have a zero start position.
     i32 pos = 0;
     for (usize i = 0; i < count; ++i) {
         const i32 block = a->order[i];
@@ -10405,10 +10384,30 @@ static void allocatorLiveness(Allocator* a, ObjPool* scratch, bool copiesOnly, S
     }
     // Gen/kill sets and operand callbacks have no users after dataflow.
     scratch->reset();
-    const bool forward = !a->cyclic && a->tier == AllocationTier::Compact;
+    const bool forward = !a->cyclic;
+    // A queued block links to the next block in the work list.
+    // An idle block has an initial live-in set. An unseen block
+    // is either unreachable or still ahead in the reverse walk.
+    constexpr i32 unseen = -3;
+    constexpr i32 idle = -2;
+    constexpr i32 last = -1;
+    Vec<i32> state;
+    i32 head = last;
+    i32 tail = last;
+    auto enqueue = [&](i32 b) {
+        if (head == last) {
+            head = b;
+        } else {
+            state[usize(tail)] = b;
+        }
+        tail = b;
+        state[usize(b)] = last;
+    };
     Vec<Bitset> kill;
     if (!forward) {
         kill.resize(usize(n));
+        state.resize(usize(n));
+        state.fill(unseen);
     }
     a->liveIn.resize(usize(n));
     // The walk below assigns both sets of every reachable block.
@@ -10484,37 +10483,41 @@ static void allocatorLiveness(Allocator* a, ObjPool* scratch, bool copiesOnly, S
                 for (Int j = 0; j < length(succs); ++j) {
                     bitsetPropagate(g, a->liveIn[succs[j]], k);
                 }
-                scratch->reset();
+                if (a->tier == AllocationTier::Compact) {
+                    scratch->reset();
+                }
             } else {
+                // Fold in known successors now. Only edges to
+                // unfinished blocks require an initial revisit.
+                // A self-edge adds a subset of the block's own
+                // live-in set, so it never needs a revisit.
+                bool revisit = false;
+                const auto succs = mf->blocks[b].succs;
+                for (Int j = 0; j < length(succs); ++j) {
+                    const i32 s = succs[j];
+                    if (state[usize(s)] != unseen) {
+                        bitsetPropagate(g, a->liveIn[usize(s)], k);
+                    } else if (s != b) {
+                        revisit = true;
+                    }
+                }
                 kill[b] = k;
+                if (revisit) {
+                    enqueue(b);
+                } else {
+                    state[usize(b)] = idle;
+                }
             }
         }
     }
     if (forward) {
+        scratch->reset();
         return;
     }
-    // A block only needs another visit after a successor's live-in set
-    // changes. States 0/1/2 mean unreachable / idle / queued.
-    Vec<i32> work;
-    Vec<u8> state;
-    work.resize(usize(n));
-    state.resize(usize(n));
-    state.fill(0);
-    usize pending = usize(length(a->order));
-    usize head = 0;
-    usize tail = pending == usize(n) ? 0 : pending;
-    for (usize i = 0; i < pending; ++i) {
-        const i32 b = a->order[Int(pending - 1 - i)];
-        work[i] = b;
-        state[usize(b)] = 2;
-    }
-    while (pending) {
-        const i32 b = work[head];
-        if (++head == usize(n)) {
-            head = 0;
-        }
-        --pending;
-        state[usize(b)] = 1;
+    while (head != last) {
+        const i32 b = head;
+        head = state[usize(b)];
+        state[usize(b)] = idle;
         // Subtracting local definitions distributes over union.
         // Propagate each successor directly into the live-in set.
         bool changed = false;
@@ -10526,13 +10529,8 @@ static void allocatorLiveness(Allocator* a, ObjPool* scratch, bool copiesOnly, S
             auto preds = mf->blocks[b].preds;
             for (Int j = 0; j < length(preds); ++j) {
                 const i32 pred = preds[j];
-                if (state[usize(pred)] == 1) {
-                    work[tail] = pred;
-                    if (++tail == usize(n)) {
-                        tail = 0;
-                    }
-                    ++pending;
-                    state[usize(pred)] = 2;
+                if (pred != b && state[usize(pred)] == idle) {
+                    enqueue(pred);
                 }
             }
         }
@@ -22269,8 +22267,8 @@ static FuncEmitter* objCodeEmitBody(ObjCode* oc, MFunc* mf, Allocator* al) {
     for (Int i = 0, end = length(e->blockAt); i < end; ++i) {
         e->blockAt[i] = -1;
     }
-    Span<i32> order = mFuncHotOrder(mf, al->order.view());
     Slice<Int> positions = makeSlice<Int>(length(mf->blocks));
+    Span<i32> order = mFuncHotOrder(mf, al->order.view(), positions);
     for (Int j = 0; j < length(order); ++j) {
         i32 b = order[j];
         positions[b] = j;
