@@ -228,6 +228,41 @@ namespace sk {
     template <typename R, typename... A>
     using Fn = R (*)(A...);
 
+    // ---- what a function yields
+
+    // The body of a for, to the function that yields: it is given an item, and
+    // says whether the for is over.
+    template <typename T>
+    struct Yield {
+        bool (*call)(void* of, T item);
+        void* of;
+
+        bool operator()(T item) const {
+            return call(of, item);
+        }
+    };
+
+    template <typename T, typename F>
+    Yield<T> yieldTo(F& body) {
+        return {[](void* of, T item) { return (*static_cast<F*>(of))(item); }, &body};
+    }
+
+    // What a function returns from within a for: there once it is put there.
+    template <typename T>
+    union Kept {
+        T value;
+        char none;
+
+        Kept()
+            : none(0)
+        {
+        }
+
+        void put(T what) {
+            new (&value) T(what);
+        }
+    };
+
     // ---- owners. A struct of a program's has an end_ the compiler writes.
 
     template <typename T>

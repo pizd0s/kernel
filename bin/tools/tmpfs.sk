@@ -96,11 +96,8 @@ fn grow(t: *mut Table<T>):
 
     next.cells.resize(size)
 
-    for i in 0..t.cells.size():
-        cell = &t.cells[i]
-
-        if not cell.item.empty():
-            next.put(cell.hash, cell.item)
+    for cell in t.cells if not cell.item.empty():
+        next.put(cell.hash, cell.item)
 
     swap(t, &next)
 
@@ -252,8 +249,8 @@ fn name(e: *Entry) -> []u8:
 fn hash(key: NameKey) -> u32:
     h = 0xcbf2_9ce4_8422_2325u64 ^ key.dir.ino
 
-    for i in 0..key.name.count:
-        h = wrapMul(h ^ key.name[i], 0x100_0000_01b3u64)
+    for c in key.name:
+        h = wrapMul(h ^ c, 0x100_0000_01b3u64)
 
     return h.hash()
 
@@ -792,6 +789,13 @@ fn addEntry(
     return true
 
 
+// A directory's entries after a position, in order.
+fn entries(n: *Node, after: u64) -> *Entry:
+    for i in firstAfter(&n.order, after)..n.order.size():
+        if e = n.order[i].entry.get():
+            yield e
+
+
 // The entries after a position, in order, as many as one reply holds.
 fn onReaddir(n: *mut Node, c: *mut Call) throws:
     if n.kind != Dir:
@@ -807,11 +811,9 @@ fn onReaddir(n: *mut Node, c: *mut Call) throws:
     if after < 2:
         addEntry(&a, &room, n.up(), 2, bytesOf(".."))
 
-    block done:
-        for i in firstAfter(&n.order, after)..n.order.size():
-            if e = n.order[i].entry.get():
-                if not addEntry(&a, &room, e.node.must(), e.pos, e.name()):
-                    break done
+    block done for e in n.entries(after):
+        if not addEntry(&a, &room, e.node.must(), e.pos, e.name()):
+            break done
 
     okBytes(c.fd, out.part(0, a.size))
 

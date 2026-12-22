@@ -311,6 +311,178 @@ fn ends(v: *Vec<u32>) -> (u32, u32):
     return (v[0], v[v.size() - 1])
 
 
+// ---- what a function yields -------------------------------------------------
+
+
+fn upto(n: u32) -> u32:
+    c = Counted(1)
+
+    for i in 0..n:
+        yield i + c.by - 1
+
+
+fn numbered(s: []T) -> (usize, T):
+    for i in 0..s.count:
+        yield (i, s[i])
+
+
+// A function that yields may go through itself.
+fn chain(t: *mut Thing) -> *mut Thing:
+    yield t
+
+    if next = t.next.get():
+        for one in chain(next):
+            yield one
+
+
+fn halves(n: u32) throws -> u32:
+    left = n
+
+    loop:
+        yield left
+        left = half(left)
+
+
+fn texts(n: u32) -> Buffer:
+    for i in upto(n):
+        text: Buffer
+        text.resize(i)
+        yield take(&text)
+
+
+fn oddIn(s: []u32) -> bool:
+    for x in s if x % 2:
+        return true
+
+    return false
+
+
+fn sumTo(n: u32, most: u32) throws -> u32:
+    total: u32 = 0
+
+    for i in upto(n):
+        for j in upto(i):
+            if total > most:
+                throw 7
+
+            total += j
+
+    return total
+
+
+fn lastHalf(n: u32) throws -> u32:
+    last = n
+
+    for x in halves(n):
+        last = x
+
+        if x == 3:
+            return 100 + last
+
+    return last
+
+
+fn yields():
+    before = ended
+    total: u32 = 0
+
+    for i in upto(5) if i != 2:
+        total += i
+
+    need(total == 8 and ended == before + 1, 80)
+
+    block found for i in upto(9) for j in upto(9):
+        total = i * 10 + j
+
+        if total == 34:
+            break found
+
+    // The inner of them ended 4 times, and the outer.
+    need(total == 34 and ended == before + 6, 81)
+    row: [4]u32 = [2, 4, 5, 6]
+    need(row.oddIn() and not row.part(0, 2).oddIn(), 82)
+    at: usize = 0
+
+    for i, x in row.numbered() if x == 5:
+        at = i
+
+    need(at == 2, 83)
+    good = sumTo(5, 100) else:
+        fatal("it throws")
+
+    why: i32 = 0
+    ended = 0
+    sumTo(5, 3) else e:
+        why = e
+
+    // One of each upto that began: the outer, and those of 0..4.
+    need(good == 10 and why == 7 and ended == 6, 84)
+    three = lastHalf(12) else:
+        fatal("it throws")
+
+    lastHalf(20) else e:
+        why = e
+
+    need(three == 103 and why == 33, 85)
+    first = thing(1)
+    second = thing(2)
+    third = thing(3)
+    first.next = ref(second)
+    second.next = ref(third)
+    all: u64 = 0
+
+    for t in first.chain():
+        all = all * 10 + t.number
+
+    need(all == 123, 86)
+
+    for t in first.chain() if t.number == 2:
+        t.number = 5
+
+    need(second.number == 5, 87)
+    held: Vec<u8>
+
+    for text in texts(4) if text.size() == 3:
+        swap(&text, &held)
+
+    need(held.size() == 3, 88)
+
+
+fn lists():
+    row: [4]u32 = [2, 4, 5, 6]
+    twice = [x * 2 for x in row]
+    need(twice.size() == 4 and twice[3] == 12, 90)
+    some: Vec<u64> = [x for x in twice if x > 4 if x < 11]
+    need(some.size() == 2 and some[0] == 8 and some[1] == 10, 91)
+    pairs = [Pair(i, j) for i in 0..3u32 for j in 0..i]
+    need(pairs.size() == 3 and pairs[2].first == 2 and pairs[2].second == 1, 92)
+    a = thing(7)
+    kept: [2]Ref<Thing> = [ref(a), ref(thing(8))]
+    numbers_ = [t.number for r in kept if t = r.get()]
+    need(numbers_.size() == 2 and numbers_[1] == 8, 93)
+    why: i32 = 0
+    got = halved(&twice) else e:
+        fatal("it throws", e)
+
+    need(got.size() == 4 and got[0] == 2, 95)
+    halved(&got) else e:
+        why = e
+
+    need(why == 33 and got.size() == 4, 96)
+    total: u32 = 0
+
+    for x in got:
+        total += x
+        got.clear()
+        got.resize(4)
+
+    need(total == 2, 97)
+
+
+fn halved(v: *Vec<u32>) throws -> Vec<u32>:
+    return [half(x) for x in v]
+
+
 fn ended_by(n: u32, which: i32):
     three: [3]u32
     four: Vec<u8>
@@ -354,4 +526,6 @@ fn main(args: []cstr) -> i32:
     errors()
     numbers(5)
     loops()
+    yields()
+    lists()
     return 0

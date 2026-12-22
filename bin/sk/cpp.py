@@ -19,12 +19,21 @@ def own(name):
     return name + "_" if name in RESERVED else name
 
 
+class Loop:
+    """The body of a for of what a function yields, a function of its own in
+    C++: the name of how it was left, 1 by a return and the others by a break
+    of a block it is in, which are numbered here."""
+    def __init__(self, out, around):
+        self.out, self.around, self.breaks, self.left = out, around, {}, False
+
+
 class Writer:
     def __init__(self, program, name, includes):
         self.program, self.name, self.includes = program, name, includes
         self.structs, self.order, self.used, self.externs = set(), [], [], []
         self.seen, self.names, self.taken = set(), {}, set()
         self.count, self.lines, self.deep, self.throws, self.still, self.result = 0, [], 0, False, False, VOID
+        self.loop, self.kept, self.puts, self.now, self.calls = None, False, [], None, {}
 
     # ---- types
 
@@ -238,7 +247,16 @@ class Writer:
 
     def of_raise(self, v):
         last = "" if v.type in (VOID, NEVER) else " e__.ok;"
-        return "({ auto e__ = %s; if (e__.failed) [[unlikely]] return sk::Fail{e__.failed};%s })" % (self(v.of[0]), last)
+        return "({ auto e__ = %s; if (e__.failed) [[unlikely]] %s%s })" % (self(v.of[0]), self.leave("sk::Fail{e__.failed}"), last)
+
+    def of_gather(self, v):
+        """A list is a local of its own while it is made: a throw ends it."""
+        name, lines, self.lines = self.fresh("list"), self.lines, []
+        self.puts.append(name)
+        self.block(v.data)
+        self.puts.pop()
+        steps, self.lines = "\n".join(self.lines), lines
+        return "({ %s %s{}; sk::Ending ends__{%s};\n%s\nsk::take(&%s); })" % (self.type(v.type), name, name, steps, name)
 
     def of_got(self, v):
         return self.names[v]
@@ -252,6 +270,7 @@ class Writer:
     def function(self, instance):
         """The name of a function, which is to be written then."""
         fn = instance.fn
+        self.calls.setdefault(self.now, set()).add(instance)
 
         if fn.extern:
             if not fn.letters:
@@ -274,9 +293,27 @@ class Writer:
 
     def head(self, instance):
         fn = instance.fn
-        params = ", ".join("%s %s" % (self.type(t), own(name.text)) for (name, _), t in zip(fn.item.params, instance.params))
-        how = "[[noreturn]] " if instance.result == NEVER else "[[gnu::always_inline]] inline " if fn.item.inline else ""
-        return "%sstatic %s %s(%s)" % (how, self.result_of(instance.result, fn.throws), self.names[instance].rsplit("::", 1)[1], params)
+        params = ["%s %s" % (self.type(t), own(name.text)) for (name, _), t in zip(fn.item.params, instance.params)]
+        params += ["sk::Yield<%s> yield__" % self.type(instance.result)] if fn.yields else []
+        inline = fn.item.inline or fn.yields and not self.again(instance)
+        how = "[[noreturn]] " if instance.result == NEVER else "[[gnu::always_inline]] inline " if inline else ""
+        result = self.result_of(VOID if fn.yields else instance.result, fn.throws)
+        return "%sstatic %s %s(%s)" % (how, result, self.names[instance].rsplit("::", 1)[1], ", ".join(params))
+
+    def again(self, instance):
+        """Whether a function calls itself, by others or not."""
+        seen, todo = set(), [instance]
+
+        while todo:
+            for other in self.calls.get(todo.pop(), ()):
+                if other is instance:
+                    return True
+
+                if other not in seen:
+                    seen.add(other)
+                    todo.append(other)
+
+        return False
 
     # ---- steps
 
@@ -302,6 +339,27 @@ class Writer:
         path = os.path.relpath(token.path, ROOT) if os.path.isabs(token.path) else token.path
         self.lines.append('#line %d "%s"' % (token.line, path))
 
+    def leave(self, value=None):
+        """The end of the function, with what it returns: from within a for of
+        what another yields it is put where that for's end finds it."""
+        if not self.loop:
+            return "return %s;" % value if value else "return;"
+
+        self.loop.left = True
+
+        if not value:
+            return "{ %s = 1; return true; }" % self.loop.out
+
+        self.kept = True
+        return "{ ret__.put(%s); %s = 1; return true; }" % (value, self.loop.out)
+
+    def named(self, var, text):
+        """A local of what is there; an owner that has no name is ended."""
+        if var.name != "_":
+            self.local(var, text)
+        elif self.program.owner(var.type):
+            self.say("sk::end(%s);" % text)
+
     def local(self, var, text):
         """A local, and its end when it is an owner."""
         self.say("%s %s%s;" % (self.type(var.type), own(var.name), " = " + text if text else "{}"))
@@ -317,8 +375,7 @@ class Writer:
         self.say("auto %s = %s;" % (got, self(step.value)))
 
         for i, var in enumerate(step.vars):
-            if var.name != "_":
-                self.local(var, "%s._%d" % (got, i))
+            self.named(var, "%s._%d" % (got, i))
 
     def do_assign(self, step):
         to, value = step.to, step.value
@@ -349,10 +406,7 @@ class Writer:
             got = self.fresh("got")
             self.say("if (auto %s = %s; %s) {" % (got, self(step.test), got))
             self.deep += 1
-
-            if step.var.name != "_":
-                self.local(step.var, got)
-
+            self.named(step.var, got)
             self.deep -= 1
         else:
             self.say("if (%s) {" % self(step.test))
@@ -371,6 +425,69 @@ class Writer:
         self.block(step.body)
         self.say("}")
 
+    def do_each(self, step):
+        """The body is a function: it is given an item, and returns whether the
+        for is over; out__ is how, which is done after what yields is."""
+        call, out, body, item = step.value, self.fresh("out"), self.fresh("body"), self.fresh("item")
+        args = [self(x) for x in call.of]
+        self.say("{")
+        self.deep += 1
+        first = len(self.lines)
+        self.say("auto %s = [&](%s %s) -> bool {" % (body, self.type(call.type), item))
+        self.loop = Loop(out, self.loop)
+        self.deep += 1
+
+        for i, var in enumerate(step.vars):
+            self.named(var, item if len(step.vars) == 1 else "%s._%d" % (item, i))
+
+        self.deep -= 1
+        self.block(step.body)
+        self.say("    return false;")
+        self.say("};")
+        loop, self.loop = self.loop, self.loop.around
+
+        if loop.left or loop.breaks:
+            self.lines.insert(first, "    " * self.deep + "u32 %s = 0;" % out)
+
+        got = self.fresh("got")
+        text = "%s(%s)" % (self.function(call.data), ", ".join([*args, "sk::yieldTo<%s>(%s)" % (self.type(call.type), body)]))
+        self.say("auto %s = %s;" % (got, text) if call.throws else text + ";")
+
+        if loop.left:
+            self.say("if (%s == 1) %s" % (out, self.over()))
+
+        for name, number in loop.breaks.items():
+            self.say("if (%s == %d) %s" % (out, number, self.off(name)))
+
+        if call.throws:
+            self.say("if (%s.failed) [[unlikely]] %s" % (got, self.leave("sk::Fail{%s.failed}" % got)))
+
+        self.deep -= 1
+        self.say("}")
+
+    def over(self):
+        """The end of the function, after a for that was left by it."""
+        if self.loop:
+            self.loop.left = True
+            return "{ %s = 1; return true; }" % self.loop.out
+
+        return "return ret__.value;" if self.kept else "return;"
+
+    def off(self, name):
+        """A break of a block: a jump, or out of the for first."""
+        label, loop = self.names[name]
+
+        if loop is self.loop:
+            return "goto %s;" % label
+
+        return "{ %s = %d; return true; }" % (self.loop.out, self.loop.breaks.setdefault(name, len(self.loop.breaks) + 2))
+
+    def do_yield(self, step):
+        self.say("if (yield__(%s)) %s" % (self(step.value), self.leave("Ok{}" if self.throws else None)))
+
+    def do_put(self, step):
+        self.say("sk::pushBack(&%s, %s);" % (self.puts[-1], self(step.value)))
+
     def do_loop(self, step):
         steps = []
 
@@ -386,7 +503,7 @@ class Writer:
     def do_block(self, step):
         name = self.fresh(step.name)
         before = self.names.get(step.name)
-        self.names[step.name] = name
+        self.names[step.name] = name, self.loop
         self.say("{")
         self.block(step.body)
         self.say("}")
@@ -394,14 +511,14 @@ class Writer:
         self.names[step.name] = before
 
     def do_break(self, step):
-        self.say("goto %s;" % self.names[step.name])
+        self.say(self.off(step.name))
 
     def do_return(self, step):
         if step.value is None:
-            self.say("return Ok{};" if self.throws else "return;")
+            self.say(self.leave("Ok{}" if self.throws else None))
         else:
             text = self(step.value)
-            self.say("return %s(%s);" % (self.result_of(self.result, True), text) if self.throws else "return %s;" % text)
+            self.say(self.leave("%s(%s)" % (self.result_of(self.result, True), text) if self.throws else text))
 
     def do_tail(self, step):
         value = step.value
@@ -415,7 +532,7 @@ class Writer:
             self.say("return %s(%s);" % (self.result_of(self.result, True), self(value)))
 
     def do_throw(self, step):
-        self.say("return Fail{%s};" % self(step.value))
+        self.say(self.leave("Fail{%s}" % self(step.value)))
 
     def do_otherwise(self, step):
         value, got = step.value, self.fresh("got")
@@ -457,7 +574,7 @@ class Writer:
         bodies, i = [], 0
 
         while i < len(self.used):
-            bodies.append(self.body(self.used[i]))
+            bodies.append((self.used[i], self.body(self.used[i])))
             i += 1
             self.ends(i)
 
@@ -480,8 +597,8 @@ class Writer:
 
         text += ["", *self.asserts(), ""]
 
-        for lines in bodies:
-            text += [*lines, ""]
+        for instance, (at, *lines) in bodies:
+            text += [at, self.head(instance) + " {", *lines, ""]
 
         return "\n".join([*text, "}", "", *out]) + "\n"
 
@@ -514,10 +631,15 @@ class Writer:
         return heads + bodies
 
     def body(self, instance):
-        self.lines, self.throws, self.result = [], instance.fn.throws, instance.result
+        """The lines of a function, without its head: whether it calls itself
+        is known when all are written."""
+        self.now, self.kept = instance, False
+        self.lines, self.throws, self.result = [], instance.fn.throws, VOID if instance.fn.yields else instance.result
         self.at(instance.fn.item.token)
-        self.lines.append(self.head(instance) + " {")
         self.block(instance.body)
+
+        if self.kept:
+            self.lines.insert(1, "    sk::Kept<%s> ret__;" % self.result_of(self.result, self.throws))
 
         if self.throws and self.result == VOID:
             self.lines.append("    return Ok{};")

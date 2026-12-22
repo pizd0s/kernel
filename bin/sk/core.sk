@@ -62,6 +62,12 @@ fn is(s: []u8, text: cstr) -> bool:
     return s.same(bytesOf(text))
 
 
+// What a for goes through, in for x in s: the items there were at its start.
+fn each(s: []T) -> T:
+    for i in 0..s.count:
+        yield s[i]
+
+
 // ---- Vec --------------------------------------------------------------------
 
 
@@ -84,6 +90,11 @@ fn at(v: *Vec<T>, i: usize) -> *T:
 
 fn at(v: *mut Vec<T>, i: usize) -> *mut T:
     return &v.all()[i]
+
+
+fn each(v: *Vec<T>) -> T:
+    for i in 0..v.size():
+        yield v[i]
 
 
 fn part(v: *Vec<T>, off: usize, count: usize) -> []T:

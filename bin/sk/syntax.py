@@ -243,6 +243,9 @@ class Parser:
             while not self.take("]"):
                 items.append(self.expression())
 
+                if self.sees("for") and len(items) == 1:
+                    return self.gathered(token, items[0])
+
                 if not self.sees("]"):
                     self.need(",")
 
@@ -255,6 +258,29 @@ class Parser:
 
         self.name()
         return Node("name", token, {"name": token.text})
+
+    def gathered(self, token, item):
+        """[item for x in xs if test]: the headers of a statement, and under
+        the last of them what is put into the list."""
+        heads = []
+
+        while not self.take("]"):
+            head = self.token
+
+            if self.take("for"):
+                heads.append(Node("for", head, self.through()))
+            elif self.take("if"):
+                heads.append(Node("if", head, {**self.tested(), "otherwise": None}))
+            else:
+                head.error("a list goes on with a for or an if, or ends: ']' is needed here, not %s" % self.said(head))
+
+        body = Node("put", token, {"value": item, "first": token})
+
+        for head in reversed(heads):
+            head.at.update({"body": [body], "chains": body.kind != "put", "first": head.token})
+            body = head
+
+        return Node("gather", token, {"item": item, "heads": heads})
 
     def postfix(self, left):
         while True:
@@ -401,12 +427,7 @@ class Parser:
             return self.condition(token, chained)
 
         if self.take("for"):
-            name = self.name()
-            self.need("in")
-            low = self.expression()
-            self.need("..")
-            high = self.expression()
-            return Node("for", token, {"name": name, "low": low, "high": high, **self.under()})
+            return Node("for", token, {**self.through(), **self.under()})
 
         if self.take("while") or self.take("until"):
             test = self.expression()
@@ -425,6 +446,11 @@ class Parser:
             name = self.name()
             self.ends()
             return Node("break", token, {"name": name.text})
+
+        if self.take("yield"):
+            value = self.value()
+            self.ended(value)
+            return Node("yield", token, {"value": value})
 
         if self.take("return"):
             value = None
@@ -493,14 +519,37 @@ class Parser:
         self.ended(value)
         return node
 
-    def condition(self, token, chained):
+    def through(self):
+        """What a for goes through: numbers, low..high, or what is given one
+        after another."""
+        names = [self.name()]
+
+        while self.take(","):
+            names.append(self.name())
+
+        self.need("in")
+        of = self.expression()
+
+        if self.take(".."):
+            if len(names) > 1:
+                names[1].error("a range gives one number at a time")
+
+            return {"names": names, "of": None, "low": of, "high": self.expression()}
+
+        return {"names": names, "of": of}
+
+    def tested(self):
+        """What an if asks, and the name of what is there then."""
         name = None
 
         if self.token.kind == "ident" and self.sees("=", 1):
             name = self.name()
             self.need("=")
 
-        test = self.expression()
+        return {"name": name, "test": self.expression()}
+
+    def condition(self, token, chained):
+        test = self.tested()
         then = self.under()
         other, otherwise = self.token, None
 
@@ -514,7 +563,7 @@ class Parser:
             if otherwise["chains"] and otherwise["body"][0].kind != "if":
                 other.error("an else goes on with an if or with a block")
 
-        return Node("if", token, {"name": name, "test": test, **then, "other": other, "otherwise": otherwise})
+        return Node("if", token, {**test, **then, "other": other, "otherwise": otherwise})
 
     # ---- a file
 

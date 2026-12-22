@@ -58,6 +58,34 @@ fn open(dir: *Node, name: []u8) throws -> u64:
 - **`block name:`** and `break name` leave any number of loops; headers go on
   in a row, `for i in 0..n if a[i]:`, and then have no else.
 
+## What a for goes through
+
+```
+// A directory's entries after a position.
+fn entries(n: *Node, after: u64) -> *Entry:
+    for i in firstAfter(&n.order, after)..n.order.size():
+        if e = n.order[i].entry.get():
+            yield e
+
+for e in n.entries(0) if e.hash == hash:
+    return e
+
+sizes = [e.name().count for e in n.entries(0) if e.pos > 2]
+```
+
+- A function that has a `yield` is what a `for` goes through, and is called
+  nowhere else; `-> T` is of each thing it yields. It is no function apart as
+  it runs: the body of the `for` is where the `yield` is, and costs as much. A
+  `return`, a `throw` and a `break` in the body end it too, and what it owns.
+  It may go through itself. One that `throws` passes the error to who has the
+  `for`.
+- `for x in low..high` is of numbers. `for x in s` of anything else is of what
+  `s.each()` yields, as `s[i]` is `s.at(i)`: `core.sk` has one of a slice and
+  of a `Vec`, which give copies of as many items as there were at the start.
+  `for a, b in` takes a value of several apart.
+- `[f(x) for x in s if test]` is a `Vec` of what comes out, of any number of
+  headers; an error of `f` is passed on, and the list is no more then.
+
 ## Numbers
 
 A number goes where every number of its type has a place, and else is said:

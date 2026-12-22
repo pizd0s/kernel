@@ -72,6 +72,7 @@ class Fn:
     params: list
     result: Type
     throws: bool
+    yields: bool = False
     instances: dict = field(default_factory=dict)
 
     @property
@@ -204,7 +205,14 @@ class Program:
         letters = list(item.types)
         params = [self.type(t, {}, letters) for _, t in item.params]
         result = VOID if item.result is None else NEVER if item.result.kind == "named" and item.result.name == "never" else self.type(item.result, {}, letters)
-        fn = Fn(item.name, item, letters, params, result, item.throws)
+        gives = yielding(item.body or [])
+        fn = Fn(item.name, item, letters, params, result, item.throws, gives is not None)
+
+        if gives and result in (VOID, NEVER):
+            gives.token.error("%s says what it yields: fn %s(...) -> T" % (fn.name, fn.name))
+
+        if gives and (item.exported or fn.name == "destroy"):
+            gives.token.error("%s is called, and is in no for: it yields nothing" % fn.name)
 
         for token, _ in item.params:
             if self.shadows(token):
@@ -439,6 +447,21 @@ class Program:
         return all(relaxed(replaced(t, opaque), of, letters) for t, of in zip(g.params, f.params))
 
 
+def yielding(nodes):
+    """The first yield there is in a block, or in one under it."""
+    for node in nodes:
+        if node.kind == "yield":
+            return node
+
+        other = node.at.get("otherwise")
+        found = yielding([*(node.at.get("body") or []), *(other["body"] if other else [])])
+
+        if found:
+            return found
+
+    return None
+
+
 def bare(t):
     """The letters of a type that a ref is not only of."""
     return [t.name] if t.kind == "letter" else [] if t.name == "Ref" else [name for x in t.of for name in bare(x)]
@@ -500,6 +523,9 @@ class Body:
         self.fn = instance.fn if instance else None
         self.letters = instance.letters if instance else {}
         self.scopes, self.labels, self.checks, self.count = [], {}, [], 0
+        # What is put into each list that is being made; how many fors of what
+        # a function yields this is in.
+        self.puts, self.within = [], 0
 
     def run(self):
         fn, instance = self.fn, self.instance
@@ -517,7 +543,7 @@ class Body:
         instance.vars = list(self.scopes[0].values())
         instance.body, leaves = self.block(fn.item.body)
 
-        if not leaves and instance.result != VOID:
+        if not leaves and instance.result != VOID and not fn.yields:
             fn.item.token.error("%s ends without the %s it gives" % (fn.name, instance.result))
 
         for held, depth, token, what in self.checks:
@@ -591,16 +617,26 @@ class Body:
 
     def value(self, e, want=None, caught=False):
         """What an expression gives. A call that throws is raised here, unless
-        what is around it takes the error."""
-        v = getattr(self, "of_" + e.kind)(e, want) if e.kind in ("list", "whole", "new", "within") else getattr(self, "of_" + e.kind)(e)
+        what is around it takes the error; one that yields is a for's, which
+        says caught is "for"."""
+        v = getattr(self, "of_" + e.kind)(e, want) if e.kind in ("list", "whole", "new", "within", "gather") else getattr(self, "of_" + e.kind)(e)
 
-        if v.throws and not caught:
-            if not self.fn or not self.fn.throws:
-                v.token.error("%s throws, and %s does not say so: an else takes the error" % (v.data_name(), self.fn.name if self.fn else "nothing here"))
+        if yields(v):
+            if caught == "for":
+                return v
 
+            v.token.error("%s yields: it is what a for goes through" % v.data_name())
+
+        if v.throws and (not caught or caught == "for"):
+            self.passes(v)
             return Value("raise", v.type, v.token, [v], holds=v.holds)
 
         return v
+
+    def passes(self, v):
+        """An error of a call passed on, by a function that throws."""
+        if not self.fn or not self.fn.throws:
+            v.token.error("%s throws, and %s does not say so: an else takes the error" % (v.data_name(), self.fn.name if self.fn else "nothing here"))
 
     def some(self, v):
         """A value that is there: not what a function of no result gives."""
@@ -640,7 +676,7 @@ class Body:
 
         if s.kind == "name":
             to = t.to if t.kind == "maybe" else t
-            fns = [fn for fn in self.program.functions[v.data] if not fn.letters and to == Type("function", of=(fn.result, *fn.params), throws=fn.throws)]
+            fns = [fn for fn in self.program.functions[v.data] if not fn.letters and not fn.yields and to == Type("function", of=(fn.result, *fn.params), throws=fn.throws)]
             return Value("function", t, v.token, data=self.program.instance(fns[0], {})) if to.kind == "function" and fns else None
 
         if s.kind == t.kind == "int":
@@ -775,6 +811,22 @@ class Body:
         items = [self.value(item, to) for item in e.items]
         return Value("list", LIST, e.token, items, holds=held(items))
 
+    def of_gather(self, e, want):
+        """[item for x in xs if test]: a Vec of what is put into it."""
+        of = want.of[0] if want and want.kind == "struct" and want.name == "Vec" else None
+        self.puts.append(of)
+        steps, _ = self.block(e.heads[:1])
+        t = Type("struct", "Vec", (self.puts.pop(),))
+        self.program.sound(t, e.item.token)
+        return Value("gather", t, e.token, data=steps)
+
+    def do_put(self, node):
+        of = self.puts[-1]
+        v = self.value(node.value, of)
+        v = self.given(v, of, node.value.token) if of else self.concrete(self.taken(v))
+        self.puts[-1] = v.type
+        return Node("put", node.token, {"value": v}), False
+
     # ---- places
 
     def of_deref(self, e):
@@ -845,7 +897,12 @@ class Body:
         if index.type.kind in ("int", "number"):
             index = self.given(index, U32, e.index.token)
 
-        return self.behind(self.chosen("at", e.token, [index], on=v), e.token)
+        got = self.chosen("at", e.token, [index], on=v)
+
+        if yields(got) or got.throws:
+            e.token.error("an at() of an index gives a pointer: it yields nothing and throws nothing")
+
+        return self.behind(got, e.token)
 
     # ---- operators
 
@@ -1318,10 +1375,9 @@ class Body:
         self.leave()
         return steps, leaves
 
-    def bound(self, var, rule, *args):
-        """A block in which a new local is."""
-        self.scopes.append({})
-        self.scopes[-1].update({var.name: var} if var.name != "_" else {})
+    def bound(self, vars_, rule, *args):
+        """A block in which new locals are."""
+        self.scopes.append({var.name: var for var in vars_ if var.name != "_"})
         got = rule(*args)
         self.leave()
         return got
@@ -1342,7 +1398,7 @@ class Body:
 
             var = self.fresh(node.name, v.type.to)
             var.holds |= v.holds
-            then, leaves = self.bound(var, self.block, node.body)
+            then, leaves = self.bound([var], self.block, node.body)
         else:
             var, v = None, self.truth(self.value(node.test))
             then, leaves = self.block(node.body)
@@ -1351,6 +1407,9 @@ class Body:
         return Node("if", node.token, {"var": var, "test": v, "then": then, "other": other}), leaves and others
 
     def do_for(self, node):
+        if node.of:
+            return self.do_each(node), False
+
         low, high = self.peers(self.value(node.low), self.value(node.high), node.token)
 
         if low.type == NUMBER:
@@ -1358,9 +1417,58 @@ class Body:
             t = U32 if holds(U32, low.const) and holds(U32, high.const) else I32
             low, high = self.given(low, t, low.token), self.given(high, t, high.token)
 
-        var = self.fresh(node.name, low.type, fixed=True)
-        body, _ = self.bound(var, self.block, node.body)
+        var = self.fresh(node.names[0], low.type, fixed=True)
+        body, _ = self.bound([var], self.block, node.body)
         return Node("for", node.token, {"var": var, "low": low, "high": high, "body": body}), False
+
+    def do_each(self, node):
+        """A for of what a function yields; of anything else, of what its
+        each() does. A local of it is not to be changed, which would change
+        nothing, but an owner is, to be taken from there."""
+        of, names, token = self.some(self.value(node.of, caught="for")), node.names, node.of.token
+
+        if not yields(of):
+            t = of.type.to if of.type.kind == "pointer" else of.type
+
+            if t.kind not in ("struct", "array", "slice") or "each" not in self.program.functions:
+                token.error("a for goes through numbers, low..high, what a function yields, or what has an each(): not %s" % (
+                    "a " + str(of.type) if of.type.name or of.type.of else of.type))
+
+            of = self.chosen("each", token, [], on=of)
+
+            if not yields(of):
+                token.error("%s yields nothing" % of.data.fn)
+
+        if of.throws:
+            self.passes(of)
+
+        types = [of.type] if len(names) == 1 else of.type.of if of.type.kind == "tuple" else []
+
+        if len(types) != len(names):
+            names[0].error("%s yields a %s, not %d values" % (of.data_name(), of.type, len(names)))
+
+        for i, name in enumerate(names):
+            if name.text != "_" and name.text in [other.text for other in names[:i]]:
+                name.error("%s is there already" % name.text)
+
+        vars_ = [self.fresh(name, t, fixed=not self.program.owner(t)) for name, t in zip(names, types)]
+
+        for var in vars_:
+            var.holds |= of.holds
+
+        self.within += 1
+        body, _ = self.bound(vars_, self.block, node.body)
+        self.within -= 1
+        return Node("each", node.token, {"vars": vars_, "value": of, "body": body})
+
+    def do_yield(self, node):
+        result = self.instance.result
+        v = self.given(self.value(node.value, result), result, node.value.token)
+
+        if self.program.short(v.type):
+            self.checks.append((v.holds, 0, node.token, "a pointer yielded"))
+
+        return Node("yield", node.token, {"value": v}), False
 
     def do_loop(self, node):
         test = self.truth(self.value(node.test)) if node.test else None
@@ -1394,8 +1502,11 @@ class Body:
     def do_return(self, node):
         result = self.instance.result
 
+        if self.fn.yields and node.value is not None:
+            node.token.error("%s yields what it gives: its return has no value" % self.fn.name)
+
         if node.value is None:
-            if result != VOID:
+            if result != VOID and not self.fn.yields:
                 node.token.error("%s gives a %s" % (self.fn.name, result))
 
             return Node("return", node.token, {"value": None}), True
@@ -1413,6 +1524,9 @@ class Body:
 
     def do_tail(self, node):
         """The last call: nothing of this one's is there while it runs."""
+        if self.fn.yields or self.within:
+            node.token.error("%s: no call is the last" % ("%s yields" % self.fn.name if self.fn.yields else "what this for goes through is not at its end"))
+
         v = self.value(node.value, caught=True)
 
         if v.type != self.instance.result or v.throws and not self.fn.throws:
@@ -1520,6 +1634,9 @@ class Body:
     def function_of(self, v):
         fns = self.program.functions[v.data]
 
+        if any(fn.yields for fn in fns):
+            v.token.error("%s yields: it is what a for goes through" % v.data)
+
         if len(fns) != 1 or fns[0].letters:
             v.token.error("which %s is this? Name its type, f: fn(...) = %s" % (v.data, v.data))
 
@@ -1556,7 +1673,7 @@ class Body:
 
         t = v.type if v.throws else v.type.to
         error = self.fresh(node.error, I32) if node.error else None
-        body, leaves = self.bound(error, self.block, node.body) if error else self.block(node.body)
+        body, leaves = self.bound([error], self.block, node.body) if error else self.block(node.body)
         got = Value("got", t, v.token, holds=v.holds)
         then = None
 
@@ -1582,6 +1699,10 @@ class Body:
 
 def held(values):
     return frozenset().union(*(v.holds for v in values))
+
+
+def yields(v):
+    return v.kind == "call" and v.data.fn.yields
 
 
 def _data_name(v):

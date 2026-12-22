@@ -170,6 +170,14 @@ def expressed(e):
     if e.kind in ("items", "list"):
         return listed("([" [e.kind == "list"], [operand(item) for item in e.items], ")]"[e.kind == "list"])
 
+    if e.kind == "gather":
+        inside = [NOTHING, operand(e.item)]
+
+        for head in e.heads:
+            inside += [SPACE, header(head)]
+
+        return Group(["[", Deeper(inside), NOTHING, "]"])
+
     if e.kind == "field":
         return [expressed(e.of), "." + e.name]
 
@@ -203,6 +211,26 @@ def whole(e):
         return expressed(e)
 
     return Group([Mark("("), Deeper([NOTHING, operand(e)]), NOTHING, Mark(")")])
+
+
+def header(node):
+    """What a block's header says, up to its colon."""
+    if node.kind == "if":
+        return ["if ", node.name.text + " = " if node.name else "", whole(node.test)]
+
+    if node.kind == "for":
+        names = "for %s in " % ", ".join(name.text for name in node.names)
+        return [names, whole(node.of)] if node.of else [names, whole(node.low), "..", whole(node.high)]
+
+    if node.kind == "block":
+        return "block " + node.name
+
+    steps = []
+
+    for step in node.steps:
+        steps += [", " if steps else " step ", step.to.name, " %s " % step.op, whole(step.value)]
+
+    return [node.word, [" ", whole(node.test)] if node.test else "", steps]
 
 
 # ---- lines
@@ -392,8 +420,8 @@ class Styler:
             self.block(node.body, depth + STEP)
             return True
 
-        if kind == "return" and node.value:
-            return self.given(line, depth, "return ", node.value)
+        if kind == "yield" or kind == "return" and node.value:
+            return self.given(line, depth, kind + " ", node.value)
 
         if kind == "assign":
             return self.given(line, depth, [expressed(node.to), " %s " % node.op], node.value)
@@ -424,40 +452,23 @@ class Styler:
 
         return expressed(node.value)
 
-    def header(self, node):
-        if node.kind == "if":
-            return ["if ", node.name.text + " = " if node.name else "", whole(node.test)]
-
-        if node.kind == "for":
-            return ["for %s in " % node.name.text, whole(node.low), "..", whole(node.high)]
-
-        if node.kind == "block":
-            return "block " + node.name
-
-        steps = []
-
-        for step in node.steps:
-            steps += [", " if steps else " step ", step.to.name, " %s " % step.op, whole(step.value)]
-
-        return [node.word, [" ", whole(node.test)] if node.test else "", steps]
-
     def control(self, node, depth, before="", line=None):
         """A header, and those that go on from it as long as they are all on
         its line; what is under them; and what an if has else."""
         line, inside = line or node.first.line, bool(before)
-        headers, inner = [[before, self.header(node)]], node
+        headers, inner = [[before, header(node)]], node
 
         while inner.chains:
             inner = inner.body[0]
-            headers.append(self.header(inner))
+            headers.append(header(inner))
 
-        one = [[" ", header] if i else header for i, header in enumerate(headers)]
+        one = [[" ", head] if i else head for i, head in enumerate(headers)]
 
         if len(headers) == 1 or depth + len(flat(one)) < WIDTH:
             headers = [one]
 
-        for i, header in enumerate(headers):
-            self.rows.append(Row(depth, [header, ":"], comment=self.after(line) if i == 0 else "", inside=inside))
+        for i, head in enumerate(headers):
+            self.rows.append(Row(depth, [head, ":"], comment=self.after(line) if i == 0 else "", inside=inside))
             depth += STEP
 
         self.block(inner.body, depth)
