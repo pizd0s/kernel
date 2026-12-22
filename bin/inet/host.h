@@ -9,7 +9,10 @@
 // once the device is gone. A frame inetTaken takes, true, the stack does
 // not get: DHCP's answers, which the card's client has. inetCounts are
 // the card's frames and bytes in and out, and the frames dropped, the
-// stack's and before it.
+// stack's and before it. inetNow is the monotonic clock the stack runs
+// by, in nanoseconds, as stackClock last read it: the stack asks for the
+// time dozens of times for a packet, and its timecounter ticks hz a
+// second.
 #ifdef __cplusplus
 extern "C" {
 #endif
@@ -23,6 +26,7 @@ struct InetCounts {
 };
 
 extern struct InetCounts inetCounts;
+extern uint64_t inetNow;
 extern bool (*inetTaken)(const uint8_t* frame, size_t n);
 
 void inetCard(int fd);

@@ -32,13 +32,18 @@ namespace {
     char broadcast[INET_ADDRSTRLEN];
     char gateway[INET_ADDRSTRLEN];
     bool started;
+    bool clocked;    // the clock was read since stackTicks
     long long start; // ms the ticks are counted from
     long long ticked;
 
-    long long nowMs() {
+    void readClock() {
         timespec ts;
         clock_gettime(CLOCK_MONOTONIC, &ts);
-        return (long long)ts.tv_sec * 1000 + ts.tv_nsec / 1000000;
+        inetNow = uint64_t(ts.tv_sec) * 1000000000 + uint64_t(ts.tv_nsec);
+    }
+
+    long long nowMs() {
+        return (long long)(inetNow / 1000000);
     }
 
     void text(char* out, uint32_t a) {
@@ -47,6 +52,7 @@ namespace {
 }
 
 static void boot() {
+    readClock();
     ff_global_cfg.freebsd.hz = hz;
     ff_global_cfg.freebsd.physmem = 64ul << 20;
     if (ff_freebsd_init() != 0) {
@@ -57,6 +63,7 @@ static void boot() {
 
 void stackLoopback() {
     boot();
+    readClock();
     start = nowMs();
     started = true;
 }
@@ -81,6 +88,7 @@ void stackStart(int card, const char* named, const uint8_t* mac, const Lease& le
         fprintf(stderr, "inet: the card does not attach\n");
         exit(1);
     }
+    readClock();
     start = nowMs();
     started = true;
 }
@@ -97,12 +105,18 @@ void stackClock() {
     if (!started) {
         return;
     }
+    readClock();
+    clocked = true;
     const long long due = (nowMs() - start) / (1000 / hz);
     if (due > ticked) {
         ff_hardclock_ticks(int(due - ticked));
         ticked = due;
         ff_update_current_ts();
     }
+}
+
+long long stackNow() {
+    return (long long)(inetNow / 1000);
 }
 
 void stackFrames() {
@@ -116,7 +130,10 @@ void stackFrames() {
 }
 
 int stackTicks() {
-    stackClock();
+    if (!clocked) {
+        stackClock();
+    }
+    clocked = false;
     ff_tcp_hpts_softclock();
     ff_swi_net_excute();
     const int next = ff_callout_next();

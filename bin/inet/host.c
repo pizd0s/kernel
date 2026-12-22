@@ -30,6 +30,7 @@
 
 struct ff_config ff_global_cfg;
 struct InetCounts inetCounts;
+uint64_t inetNow;
 bool (*inetTaken)(const uint8_t* frame, size_t n);
 
 void panic(const char* format, ...) __attribute__((noreturn));
@@ -105,7 +106,7 @@ uint64_t ff_clock_gettime_ns(int id) {
 }
 
 uint64_t ff_get_tsc_ns(void) {
-    return ff_clock_gettime_ns(ff_CLOCK_MONOTONIC);
+    return inetNow;
 }
 
 void ff_update_current_ts(void) {

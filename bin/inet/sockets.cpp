@@ -131,12 +131,6 @@ namespace {
         return {seconds, micro};
     }
 
-    long long nowUs() {
-        timespec ts;
-        clock_gettime(CLOCK_MONOTONIC, &ts);
-        return (long long)ts.tv_sec * 1000000 + ts.tv_nsec / 1000;
-    }
-
     // When a call that waits from now has waited its socket's timeout:
     // SO_RCVTIMEO's of a receive, SO_SNDTIMEO's of a send, -1 of a timeout
     // of 0 and of a call that has none, a connect or an accept.
@@ -151,7 +145,7 @@ namespace {
             return -1;
         }
         const timeval tv = timeoutOf(value);
-        return tv.tv_sec == 0 && tv.tv_usec == 0 ? -1 : nowUs() + (long long)tv.tv_sec * 1000000 + tv.tv_usec;
+        return tv.tv_sec == 0 && tv.tv_usec == 0 ? -1 : stackNow() + (long long)tv.tv_sec * 1000000 + tv.tv_usec;
     }
 
     // Whether an address is a connected socket's peer's: its family, port
@@ -194,16 +188,19 @@ namespace {
     // A read that took what the socket had: POLLIN is told no more, before
     // the read is answered, else a poll after the read finds the socket
     // ready still, and a read after the poll waits for what may never
-    // come. What is left, or the end, a peek finds.
+    // come. What a read that waited took is not told at all. What is left,
+    // or the end, a peek finds.
     void drained(Socket& s) {
-        if ((s.told & POLLIN) == 0) {
+        if (((s.ready | s.told) & POLLIN) == 0) {
             return;
         }
         unsigned char next;
         if (ff_recvfrom(s.ff, &next, 1, MSG_PEEK, nullptr, nullptr) < 0 && errno == EAGAIN) {
             s.ready &= ~uint32_t(POLLIN);
-            s.told &= ~uint32_t(POLLIN);
-            tell(s.end->fd, s.told);
+            if ((s.told & POLLIN) != 0) {
+                s.told &= ~uint32_t(POLLIN);
+                tell(s.end->fd, s.told);
+            }
         }
     }
 
@@ -639,7 +636,7 @@ int socketsTurn() {
         }
         s->ready &= ~(readEnded | writeEnded);
     }
-    const long long now = nowUs();
+    const long long now = stackNow();
     long long due = -1;
     for (Socket* s = sockets, *next; s; s = next) {
         next = s->next;
