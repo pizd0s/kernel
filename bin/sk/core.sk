@@ -1,0 +1,99 @@
+// What every program has: what the language is short of without it. What is
+// extern is C++'s, bin/sk/rt.h.
+
+
+type Buffer = Vec<u8>
+
+// Why there is no value: what is thrown.
+type Errno = i32
+
+// The end of the program: its words, and status 1.
+extern fn fatal(text: cstr) -> never
+extern fn fatal(text: cstr, number: i32) -> never
+
+
+fn min(a: T, b: T) -> T:
+    return select(b < a, b, a)
+
+
+fn max(a: T, b: T) -> T:
+    return select(a < b, b, a)
+
+
+// ---- owners -----------------------------------------------------------------
+
+
+extern fn swap(a: *mut T, b: *mut T)
+
+// What is in a place, which is left with zeros.
+extern fn take(from: *mut T) -> T
+
+
+// ---- what new makes ---------------------------------------------------------
+
+
+// What is kept of a T that new made: get() gives it, and none once it was
+// deleted; an empty one is of none, and never was.
+extern struct Ref<T>
+extern fn ref(p: *mut T) -> Ref<T>
+extern fn get(r: Ref<T>) -> ?*mut T
+extern fn empty(r: Ref<T>) -> bool
+
+// A T that new made is no more: no ref gives it. Its memory is another's only
+// after what is being handled.
+extern fn delete(p: *mut T)
+
+
+// ---- slices -----------------------------------------------------------------
+
+
+extern fn part(s: []T, off: usize, count: usize) -> []T
+extern fn part(s: []mut T, off: usize, count: usize) -> []mut T
+
+// Puts items where others are: there is as much room, or the program ends.
+extern fn copy(to: []mut T, from: []T)
+extern fn same(a: []u8, b: []u8) -> bool
+
+// The bytes of a string, without the 0 after them.
+extern fn bytesOf(text: cstr) -> []u8
+
+
+fn is(s: []u8, text: cstr) -> bool:
+    return s.same(bytesOf(text))
+
+
+// ---- Vec --------------------------------------------------------------------
+
+
+// Items one after another, as many as are put there: an owner.
+extern struct Vec<T>
+extern fn destroy(v: *mut Vec<T>)
+extern fn size(v: *Vec<T>) -> usize
+extern fn all(v: *Vec<T>) -> []T
+extern fn all(v: *mut Vec<T>) -> []mut T
+
+// As many items as a count: those past what there was are zeros.
+extern fn resize(v: *mut Vec<T>, count: usize)
+extern fn pushBack(v: *mut Vec<T>, item: T)
+extern fn append(v: *mut Vec<T>, items: []T)
+
+
+fn at(v: *Vec<T>, i: usize) -> *T:
+    return &v.all()[i]
+
+
+fn at(v: *mut Vec<T>, i: usize) -> *mut T:
+    return &v.all()[i]
+
+
+fn part(v: *Vec<T>, off: usize, count: usize) -> []T:
+    return v.all().part(off, count)
+
+
+fn part(v: *mut Vec<T>, off: usize, count: usize) -> []mut T:
+    return v.all().part(off, count)
+
+
+// No items, and no memory.
+fn clear(v: *mut Vec<T>):
+    v.destroy()

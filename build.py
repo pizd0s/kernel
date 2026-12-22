@@ -893,15 +893,30 @@ vm_chaos_coverage = command(
 TOOLS = ["blk", "console", "devfs", "devices", "dns", "erofs", "gencat", "mount", "mqueue", "pty", "sockmgr", "spawn", "tmpfs", "umount", "xsi"]
 PROTOCOL_SOURCES = build.glob("$(S)/lib/protocol/*.cpp")
 PROTOCOL_HEADERS = build.glob("$(S)/lib/protocol/*.h")
+# A program of .sk: what bin/sk's compiler makes of its sources and core.sk,
+# C++ over bin/sk/rt.h and the headers that have what the sources call extern.
+def sk_program(name, sources, output, *headers):
+    return command(
+        name="%s_sk" % name,
+        inputs=[*sources, *build.glob("$(S)/bin/sk/*.py"), "$(S)/bin/sk/core.sk"],
+        outputs=[output],
+        cmd=["python3", "$(S)/bin/sk/sk.py", "--name", name, *(arg for header in headers for arg in ("--include", header)), "-o", output, *sources],
+        descr="SK",
+        color="cyan",
+    )
+
+
+SK_TOOLS = [sk_program(name, ["$(S)/bin/tools/lib.sk", "$(S)/bin/tools/%s.sk" % name], "$(B)/bin/tools/%s.cpp" % name, "bin/tools/sk.h")
+            for name in ("tmpfs",)]
 TOOL_SOURCES = [*build.glob("$(S)/bin/tools/*.cpp"), *PROTOCOL_SOURCES]
-TOOL_INPUTS = [*build.glob("$(S)/bin/tools/*.h"), *PROTOCOL_HEADERS, "$(S)/bin/tools/make.py", "$(S)/dev/wasm.py", *LIBC_HEADERS]
+TOOL_INPUTS = [*build.glob("$(S)/bin/tools/*.h"), "$(S)/bin/sk/rt.h", *PROTOCOL_HEADERS, "$(S)/bin/tools/make.py", "$(S)/dev/wasm.py", *LIBC_HEADERS]
 tools_module = command(
     name="tools_module",
     inputs=[*TOOL_SOURCES, *TOOL_INPUTS],
     outputs=["$(B)/bin/tools/tools.wasm"],
-    deps=[libc],
+    deps=[libc, *SK_TOOLS],
     cmd=["python3", "$(S)/bin/tools/make.py", CLANG, WASM_LD, "$(S)/lib/c/include", libc.outputs[0], "$(B)/bin/tools/tools.wasm",
-         *TOOL_SOURCES],
+         *TOOL_SOURCES, *(tool.outputs[0] for tool in SK_TOOLS)],
     descr="CC",
     color="cyan",
 )
@@ -978,6 +993,19 @@ inet_sockets = executable("inet_sockets_exe", command(
     descr="CC",
     color="cyan",
 ), "$(B)/tst/inet_sockets")
+
+# The program of tst/test_sk.py, of what a program of .sk does.
+sk_runtime_source = sk_program("runtime", ["$(S)/tst/sk/runtime.sk"], "$(B)/tst/sk/runtime.cpp")
+sk_runtime = executable("sk_runtime_exe", command(
+    name="sk_runtime_module",
+    inputs=[*TOOL_INPUTS],
+    outputs=["$(B)/tst/sk/runtime.wasm"],
+    deps=[libc, sk_runtime_source],
+    cmd=["python3", "$(S)/bin/tools/make.py", CLANG, WASM_LD, "$(S)/lib/c/include", libc.outputs[0], "$(B)/tst/sk/runtime.wasm",
+         sk_runtime_source.outputs[0]],
+    descr="CC",
+    color="cyan",
+), "$(B)/tst/sk/runtime")
 
 # The program of tst/test_watchdir.py, which hands it to the system.
 watch_dir = executable("watch_dir_exe", command(
@@ -1880,6 +1908,7 @@ APPLICATION_TESTED = {
     "net": [vm, net_probe, inet_exe, rootfs, inet_sockets],
     "quic": [vm, rootfs, quic_sockets, quic_certificates],
     "fetch": [vm, rootfs, fetch_certificates, h3_server, quic_certificates],
+    "sk": [vm, rootfs, sk_runtime],
     "watchdir": [vm, rootfs, watch_dir],
     "unix_sockets": [vm, rootfs, unix_sockets],
     "vfs": [vm, rootfs],

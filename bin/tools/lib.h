@@ -200,6 +200,7 @@ namespace tools {
         u64 pos;       // a File's position: READ's and WRITE's without ioAt, a directory's READDIR's
         bool append;   // a File's O_APPEND and O_NONBLOCK, the OPEN's, then SETFL's
         bool nonblock;
+        u32 time; // of a .sk tool's Ref of the node
     };
 
     // A file system's calls: rootfs's on its channel, by node, and those

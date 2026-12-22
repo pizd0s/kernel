@@ -1,0 +1,738 @@
+"""The style of a file: the one text its program has. Fields, members and the
+parts of a value stand in columns, as gofmt has them; a line is of WIDTH
+characters at most, and what does not fit goes on in brackets, an item a line;
+two empty lines are around a function, one is around a block in it."""
+import re
+from dataclasses import dataclass
+
+from source import Error, Token
+from syntax import BINARY, Node, Parser
+
+WIDTH = 80
+STEP = 4
+CONTROL = {"if", "for", "loop", "block"}
+RULER = re.compile(r"// ---- (.*?) -{4,}$")
+
+# ---- a text that is on one line, or goes on over several. A piece of it is a
+# string, a list of pieces, or one of these.
+
+
+@dataclass(frozen=True)
+class Gap:
+    """A space, or nothing, on one line; else the end of a line."""
+    flat: str
+
+
+@dataclass(frozen=True)
+class Mark:
+    """A bracket there is only when what is in it is on lines of its own."""
+    text: str
+
+
+@dataclass(frozen=True)
+class Deeper:
+    of: object
+
+
+@dataclass(frozen=True)
+class Group:
+    """What is on one line, or has the end of a line at each of its gaps."""
+    of: object
+
+
+SPACE, NOTHING = Gap(" "), Gap("")
+
+
+def listed(left, items, right):
+    if not items:
+        return [left, right]
+
+    inside = [NOTHING, items[0]]
+
+    for item in items[1:]:
+        inside += [",", SPACE, item]
+
+    return Group([left, Deeper(inside), NOTHING, right])
+
+
+def fits(room, group, rest):
+    """Whether a group fits on a line with what follows, up to where that may
+    end the line itself."""
+    todo = [(piece, False) for piece in rest] + [(group, True)]
+
+    while todo:
+        piece, flat = todo.pop()
+
+        if isinstance(piece, str):
+            room -= len(piece)
+        elif isinstance(piece, list):
+            todo += [(item, flat) for item in reversed(piece)]
+        elif isinstance(piece, Gap):
+            if not flat:
+                return True
+
+            room -= len(piece.flat)
+        elif isinstance(piece, Mark):
+            room -= 0 if flat else len(piece.text)
+        else:
+            todo.append((piece.of, flat))
+
+        if room < 0:
+            return False
+
+    return True
+
+
+def laid(piece, depth):
+    """The lines of a piece that begins at a depth."""
+    lines, line = [], " " * depth
+    todo = [(piece, depth, False)]
+
+    while todo:
+        piece, depth, flat = todo.pop()
+
+        if isinstance(piece, str):
+            line += piece
+        elif isinstance(piece, list):
+            todo += [(item, depth, flat) for item in reversed(piece)]
+        elif isinstance(piece, Deeper):
+            todo.append((piece.of, depth + STEP, flat))
+        elif isinstance(piece, Group):
+            todo.append((piece.of, depth, flat or fits(WIDTH - len(line), piece.of, [item for item, _, _ in todo])))
+        elif isinstance(piece, Mark):
+            line += "" if flat else piece.text
+        elif flat:
+            line += piece.flat
+        else:
+            lines.append(line)
+            line = " " * depth
+
+    return [*lines, line]
+
+
+# ---- what a program says, as pieces
+
+
+def typed(t):
+    """A type: it is never on two lines."""
+    if t.kind == "maybe":
+        return "?" + typed(t.of)
+
+    if t.kind == "pointer":
+        return "*" + "mut " * t.mut + typed(t.of)
+
+    if t.kind == "slice":
+        return "[]" + "mut " * t.mut + typed(t.of)
+
+    if t.kind == "array":
+        return "[%s]%s" % (flat(expressed(t.count)), typed(t.of))
+
+    if t.kind == "tuple":
+        return "(%s)" % ", ".join(typed(item) for item in t.items)
+
+    if t.kind == "function":
+        return "fn" + flat(signed(t))
+
+    return t.name + ("<%s>" % ", ".join(typed(arg) for arg in t.args) if t.args else "")
+
+
+def signed(f):
+    params = [("%s: " % name.text if name else "") + typed(of) for name, of in f.params]
+    return [listed("(", params, ")"), " throws" * f.throws, " -> " + typed(f.result) if f.result else ""]
+
+
+def flat(piece):
+    if isinstance(piece, str):
+        return piece
+
+    if isinstance(piece, list):
+        return "".join(flat(item) for item in piece)
+
+    return piece.flat if isinstance(piece, Gap) else "" if isinstance(piece, Mark) else flat(piece.of)
+
+
+def expressed(e):
+    """An expression, whose own gaps are what is around it to end a line at."""
+    if e.kind == "binary":
+        binds, left = BINARY[e.op], e.left
+        first = expressed(left) if left.kind == "binary" and BINARY[left.op] == binds else operand(left)
+        return [first, SPACE, e.op + " ", operand(e.right)]
+
+    if e.kind == "not":
+        return ["not ", operand(e.of)]
+
+    if e.kind in ("negate", "flip", "deref", "address"):
+        return [{"negate": "-", "flip": "~", "deref": "*", "address": "&"}[e.kind], expressed(e.of)]
+
+    if e.kind == "within":
+        return listed("(", [expressed(e.of)], ")")
+
+    if e.kind in ("items", "list"):
+        return listed("([" [e.kind == "list"], [operand(item) for item in e.items], ")]"[e.kind == "list"])
+
+    if e.kind == "field":
+        return [expressed(e.of), "." + e.name]
+
+    if e.kind == "index":
+        return [expressed(e.of), listed("[", [expressed(e.index)], "]")]
+
+    if e.kind == "call":
+        types = "<%s>" % ", ".join(typed(t) for t in e.types) if e.types else ""
+        return [[expressed(e.on), "."] if e.on else "", e.name + types, listed("(", [operand(arg) for arg in e.args], ")")]
+
+    if e.kind == "sizeof":
+        return "sizeof(%s)" % typed(e.of)
+
+    if e.kind == "new":
+        return "new " + typed(e.type)
+
+    return e.token.text
+
+
+def operand(e):
+    return Group(expressed(e)) if e.kind == "binary" else expressed(e)
+
+
+def whole(e):
+    """An expression no bracket is around: it gets a pair when it is too long
+    for its line, and has none it needs not."""
+    while e.kind == "within":
+        e = e.of
+
+    if e.kind != "binary" and not (e.kind == "not" and e.of.kind == "binary"):
+        return expressed(e)
+
+    return Group([Mark("("), Deeper([NOTHING, operand(e)]), NOTHING, Mark(")")])
+
+
+# ---- lines
+
+
+@dataclass
+class Row:
+    """A line: what stands in its first column, when it has two, and the rest;
+    the comment after it. A comment of its own is one too, an empty line None."""
+    depth: int
+    rest: object
+    key: str = ""
+    comment: str = ""
+    own: bool = False
+    inside: bool = False    # a comment too long for the line goes under it
+
+    def lines(self, width=0):
+        return laid([self.key.ljust(width) + " " if self.key else "", self.rest], self.depth)
+
+
+class Styler:
+    def __init__(self, path, text):
+        parser = Parser(path, text)
+        self.comments, self.rows = parser.comments, []
+        self.ends, self.full = {}, {comment.token.line for comment in self.comments}
+        first = None
+
+        for token in parser.tokens:
+            if token.kind == "newline":
+                self.ends[first] = token.line
+                self.full.update(range(first, token.line + 1))
+                first = None
+            elif first is None and token.kind not in ("indent", "dedent"):
+                first = token.line
+
+        self.items = parser.file()
+
+    # ---- comments
+
+    def after(self, line):
+        """The comment after what a line, or the lines it goes on over, says."""
+        end = self.ends[line]
+
+        if self.comments and not self.comments[0].own and self.comments[0].token.line == end:
+            return self.said(self.comments.pop(0))
+
+        return ""
+
+    @staticmethod
+    def said(comment):
+        text = comment.token.text
+        return text if text[2:3] in ("", " ") else "// " + text[2:]
+
+    def empty(self, line):
+        return line > 1 and line - 1 not in self.full
+
+    def before(self, line, depth, column):
+        """The comments on lines of their own before a line, those as deep as
+        what it is of: whether an empty line is before them and before it."""
+        group = []
+
+        while self.comments and self.comments[0].token.line < line and self.comments[0].token.column >= column:
+            group.append(self.comments.pop(0))
+
+        paragraph, first = [], group[0].token.line if group else line
+
+        for comment in group:
+            if paragraph and self.empty(comment.token.line):
+                self.paragraph(paragraph, depth)
+                self.rows.append(None)
+                paragraph = []
+
+            paragraph.append(self.said(comment))
+
+        self.paragraph(paragraph, depth)
+        return bool(group), self.empty(first), self.empty(line)
+
+    def paragraph(self, lines, depth):
+        self.rows += [Row(depth, line, own=True) for line in filled(lines, WIDTH - depth)]
+
+    def gap(self, count):
+        """As many empty lines, but for the first line of a block."""
+        while self.rows and self.rows[-1] is None:
+            self.rows.pop()
+
+        if self.rows:
+            self.rows += [None] * count
+
+    def lead(self, line, depth, column, wants, first):
+        """What is before a line of a block: its comments, and the empty line
+        that is wanted, or was there."""
+        at = len(self.rows)
+        self.gap(0)
+        base = len(self.rows)
+        some, above, below = self.before(line, depth, column)
+        new = self.rows[base:]
+        del self.rows[base:]
+
+        if not first and (wants or above):
+            self.gap(1)
+
+        self.rows += new
+
+        if some and below:
+            self.gap(1)
+
+        return at
+
+    def rest(self, line, depth, column):
+        """The comments a block ends with."""
+        end = min((first for first in self.ends if first > line), default=1 << 30)
+        above = bool(self.comments) and self.empty(self.comments[0].token.line)
+        base = len(self.rows)
+        self.before(end, depth, column)
+
+        if above and len(self.rows) > base:
+            self.rows.insert(base, None)
+
+    # ---- blocks
+
+    def block(self, nodes, depth):
+        """The rows of what is under a header."""
+        column, line = nodes[0].first.column, 0
+        deep = False
+
+        for i, node in enumerate(nodes):
+            line = node.first.line
+            self.lead(line, depth, column, deep or node.kind in CONTROL, i == 0)
+            deep = self.statement(node, depth)
+
+        self.rest(self.last(nodes[-1]), depth, column)
+
+    def last(self, node):
+        """The first line of the last line of a node."""
+        while True:
+            under = None
+
+            if node.kind == "if" and node.otherwise:
+                under = node.otherwise["body"]
+            elif "body" in node.at:
+                under = node.body
+            elif "value" in node.at and isinstance(node.value, Node) and node.value.kind in ("whole", "new") and node.value.parts:
+                under = node.value.parts
+
+            if not under:
+                return node.first.line
+
+            node = under[-1]
+
+    def row(self, line, depth, rest, key="", inside=False):
+        self.rows.append(Row(depth, rest, key, self.after(line), inside=inside))
+
+    def given(self, line, depth, left, value, key=""):
+        """A value with what is before it, and its parts under it."""
+        under = value.kind == "whole" or value.kind == "new" and value.parts
+
+        if not under:
+            self.row(line, depth, [left, whole(value)], key)
+            return False
+
+        self.row(line, depth, [left, "new " * (value.kind == "new"), typed(value.type), ":"], key)
+        self.parts(value.parts, depth + STEP)
+        return True
+
+    def parts(self, parts, depth):
+        deep = False
+
+        for i, part in enumerate(parts):
+            line = part.token.line
+            self.lead(line, depth, part.token.column, False, i == 0)
+            which = part.which if isinstance(part.which, str) else "[%s]" % flat(expressed(part.which))
+            deep = self.given(line, depth, "= ", part.value, which)
+
+        self.rest(self.last(parts[-1]), depth, parts[-1].token.column)
+        return deep
+
+    def statement(self, node, depth):
+        """The rows of a statement: whether a block is under it."""
+        line, kind = node.first.line, node.kind
+
+        if kind in CONTROL:
+            self.control(node, depth)
+            return True
+
+        if kind == "otherwise":
+            self.row(line, depth, [self.simple(node.of), " else", " " + node.error.text if node.error else "", ":"])
+            self.block(node.body, depth + STEP)
+            return True
+
+        if kind == "return" and node.value:
+            return self.given(line, depth, "return ", node.value)
+
+        if kind == "assign":
+            return self.given(line, depth, [expressed(node.to), " %s " % node.op], node.value)
+
+        self.row(line, depth, self.simple(node))
+        return False
+
+    def simple(self, node):
+        kind = node.kind
+
+        if kind == "return":
+            return "return"
+
+        if kind == "break":
+            return "break " + node.name
+
+        if kind in ("tail", "throw"):
+            return [kind + " ", whole(node.value)]
+
+        if kind == "local":
+            return ["%s: %s" % (node.name, typed(node.type)), [" = ", whole(node.value)] if node.value else ""]
+
+        if kind == "names":
+            return [", ".join(name.text for name in node.names), " = ", whole(node.value)]
+
+        if kind == "assign":
+            return [expressed(node.to), " %s " % node.op, whole(node.value)]
+
+        return expressed(node.value)
+
+    def header(self, node):
+        if node.kind == "if":
+            return ["if ", node.name.text + " = " if node.name else "", whole(node.test)]
+
+        if node.kind == "for":
+            return ["for %s in " % node.name.text, whole(node.low), "..", whole(node.high)]
+
+        if node.kind == "block":
+            return "block " + node.name
+
+        steps = []
+
+        for step in node.steps:
+            steps += [", " if steps else " step ", step.to.name, " %s " % step.op, whole(step.value)]
+
+        return [node.word, [" ", whole(node.test)] if node.test else "", steps]
+
+    def control(self, node, depth, before="", line=None):
+        """A header, and those that go on from it as long as they are all on
+        its line; what is under them; and what an if has else."""
+        line, inside = line or node.first.line, bool(before)
+        headers, inner = [[before, self.header(node)]], node
+
+        while inner.chains:
+            inner = inner.body[0]
+            headers.append(self.header(inner))
+
+        one = [[" ", header] if i else header for i, header in enumerate(headers)]
+
+        if len(headers) == 1 or depth + len(flat(one)) < WIDTH:
+            headers = [one]
+
+        for i, header in enumerate(headers):
+            self.rows.append(Row(depth, [header, ":"], comment=self.after(line) if i == 0 else "", inside=inside))
+            depth += STEP
+
+        self.block(inner.body, depth)
+        depth -= STEP * len(headers)
+
+        if node.kind == "if" and node.otherwise:
+            other = node.other.line
+
+            if node.otherwise["chains"]:
+                self.control(node.otherwise["body"][0], depth, "else ", other)
+            else:
+                self.row(other, depth, "else:", inside=True)
+                self.block(node.otherwise["body"], depth + STEP)
+
+    # ---- a file
+
+    def file(self):
+        """Two empty lines are around a function, a struct, an enum and what is
+        said on several lines, and a comment that is of nothing after it; the
+        others are as near as they were."""
+        large = None
+
+        for item in [*self.items, None]:
+            line = item.first.line if item else 1 << 30
+            groups = self.groups(line)
+            attached = groups.pop() if item and groups and not self.empty(line) else []
+
+            for group in groups:
+                self.gap(2)
+                self.paragraph([self.said(comment) for comment in group], 0)
+                large = True
+
+            if not item:
+                break
+
+            was, large = large, self.large(item)
+
+            if was is not None:
+                self.gap(2 if was or large else int(self.empty(attached[0].token.line if attached else line)))
+
+            self.paragraph([self.said(comment) for comment in attached], 0)
+            self.item(item)
+
+        return self.text()
+
+    def groups(self, line):
+        """The comments before a line, by the empty lines between them."""
+        groups = []
+
+        while self.comments and self.comments[0].own and self.comments[0].token.line < line:
+            comment = self.comments.pop(0)
+
+            if not groups or self.empty(comment.token.line):
+                groups.append([])
+
+            groups[-1].append(comment)
+
+        return groups
+
+    @staticmethod
+    def large(item):
+        value = item.at.get("value")
+        return item.kind == "enum" or bool(item.at.get("body") or item.at.get("fields")) or isinstance(value, Node) and value.kind == "whole"
+
+    def item(self, item):
+        line, kind = item.first.line, item.kind
+        extern = "extern " * bool(item.at.get("extern"))
+
+        if kind == "fn":
+            if item.exported:
+                self.row(line, 0, "@export_c(%s)" % item.exported)
+                line = min(first for first in self.ends if first > line)
+
+            word = "inline " if item.inline else "fn "
+            self.row(line, 0, [extern, word, item.name, lettered(item), signed(item), ":" if item.body else ""])
+
+            if item.body:
+                self.block(item.body, STEP)
+        elif kind == "struct":
+            self.row(line, 0, [extern, "struct ", item.name, lettered(item), ":" if item.fields else ""])
+            self.columns([(name, name.text + ":", typed(of)) for name, of in item.fields])
+        elif kind == "enum":
+            self.row(line, 0, [extern, "enum:"])
+            self.columns([(name, name.text if value else "", ["= ", whole(value)] if value else name.text) for name, value in item.members])
+        elif kind == "type":
+            self.row(line, 0, "type %s = %s" % (item.name, typed(item.of)))
+        else:
+            word = "const " if item.const else "var "
+            left = [extern, word, item.name, ": " + typed(item.type) if item.type else ""]
+
+            if item.value:
+                self.given(line, 0, [left, " = "], item.value)
+            else:
+                self.row(line, 0, left)
+
+    def columns(self, rows):
+        for i, (token, key, rest) in enumerate(rows):
+            self.lead(token.line, STEP, token.column, False, i == 0)
+            self.row(token.line, STEP, rest, key)
+
+        if rows:
+            self.rest(rows[-1][0].line, STEP, rows[-1][0].column)
+
+    # ---- columns, and what does not fit
+
+    def text(self):
+        if self.comments:
+            self.comments[0].token.error("a comment here is of nothing")
+
+        while True:
+            lines, long = self.spread()
+
+            if long is None:
+                return "\n".join(lines) + "\n" if lines else ""
+
+            # The comment goes above what it is of, or under an else.
+            row = self.rows[long]
+            at, depth = (long + 1, row.depth + STEP) if row.inside else (long, row.depth)
+            self.rows[at:at] = [Row(depth, line, own=True) for line in filled([row.comment], WIDTH - depth)]
+            row.comment = ""
+
+    def spread(self):
+        """The lines of the rows, or the row whose comment does not fit."""
+        texts, rows = {}, self.rows
+
+        for start, end in runs(rows, lambda row: row.key):
+            self.align(texts, start, end)
+
+        for i, row in enumerate(rows):
+            if row and i not in texts:
+                texts[i] = row.lines(len(row.key))
+
+        for start, end in runs(rows, lambda row: row.comment, lambda i: len(texts[i]) == 1):
+            column = max(len(texts[i][-1]) for i in range(start, end))
+
+            for i in range(start, end):
+                text = texts[i][-1].ljust(column) + " " + rows[i].comment
+
+                if len(text) > WIDTH:
+                    return None, i
+
+                texts[i][-1] = text
+
+        return [line for i, row in enumerate(rows) for line in (texts[i] if row else [""])], None
+
+    def align(self, texts, start, end):
+        """The rows of a run in two columns: one on several lines stands by
+        itself, and the runs before it and after it are two."""
+        rows = self.rows
+
+        while start < end:
+            stop = start
+
+            while stop < end:
+                width = max(len(rows[i].key) for i in range(start, stop + 1))
+
+                if any(len(rows[i].lines(width)) > 1 for i in range(start, stop + 1)):
+                    break
+
+                stop += 1
+
+            if stop == start:
+                texts[start] = rows[start].lines(len(rows[start].key))
+                start += 1
+                continue
+
+            width = max(len(rows[i].key) for i in range(start, stop))
+
+            for i in range(start, stop):
+                texts[i] = rows[i].lines(width)
+
+            start = stop
+
+
+def lettered(item):
+    return "<%s>" % ", ".join(item.types) if item.types else ""
+
+
+def runs(rows, has, alone=lambda i: True):
+    """Where rows of one depth that have a thing are one after another."""
+    found, start = [], None
+
+    for i, row in enumerate([*rows, None]):
+        goes = row is not None and not row.own and bool(has(row)) and alone(i)
+
+        if start is not None and not (goes and row.depth == rows[start].depth):
+            found.append((start, i))
+            start = None
+
+        if goes and start is None:
+            start = i
+
+    # What is on several lines is a run of its own.
+    return found + [(i, i + 1) for i, row in enumerate(rows) if row and not row.own and has(row) and not alone(i)]
+
+
+def filled(lines, width):
+    """A comment's lines, its prose filled again where a line is too long; what
+    is deeper than prose stays as it is, a ruler is as wide as a line."""
+    out, prose = [], []
+
+    def end():
+        if any(len(line) > width for line in prose):
+            words, line = " ".join(line[3:] for line in prose).split(), "//"
+
+            for word in words:
+                if len(line) + 1 + len(word) > width and line != "//":
+                    out.append(line)
+                    line = "//"
+
+                line += " " + word
+
+            out.append(line)
+        else:
+            out.extend(prose)
+
+        prose.clear()
+
+    for line in lines:
+        ruler = RULER.match(line)
+
+        if ruler or line == "//" or line.startswith("//  "):
+            end()
+            out.append(("// ---- %s " % ruler[1]).ljust(width, "-") if ruler else line)
+        else:
+            prose.append(line)
+
+    end()
+    return out
+
+
+# ---- what is asked of it
+
+
+def shape(node):
+    """What a tree says, and nothing of where or how."""
+    if isinstance(node, (list, tuple)):
+        return [shape(item) for item in node]
+
+    if isinstance(node, dict):
+        return {key: shape(value) for key, value in node.items() if key not in ("chains", "first", "other")}
+
+    if not isinstance(node, Node):
+        return getattr(node, "text", node)
+
+    if node.kind == "within":
+        return shape(node.of)
+
+    return [node.kind, node.token.text if node.kind in ("number", "char", "string") else "", shape(node.at)]
+
+
+def styled(path, text):
+    """The text a file has in the style: the same program."""
+    out = Styler(path, text).file()
+
+    if shape(Parser(path, out).file()) != shape(Parser(path, text).file()) or Styler(path, out).file() != out:
+        raise SystemExit("%s: the styler would change what it says: a bug of bin/sk/style.py's" % path)
+
+    return out
+
+
+def check(path, text):
+    """An error where a file is not in the style."""
+    want = Styler(path, text).file()
+
+    if want == text:
+        for number, line in enumerate(text.splitlines(), 1):
+            if len(line) > WIDTH:
+                Token("", "", path, number, WIDTH + 1).error("a line of more than %d characters, which has nowhere to be broken" % WIDTH)
+
+        return
+
+    for number, (is_, was) in enumerate(zip([*text.splitlines(), None], [*want.splitlines(), None]), 1):
+        if is_ != was:
+            Token("", "", path, number, 1).error("not in the style, which has here\n    %s\nsk.py --style writes it" % (
+                "nothing" if was is None else was or "an empty line"))
+
+    raise Error(Parser(path, text).tokens[-1], "a file ends with the end of a line, and no empty one")

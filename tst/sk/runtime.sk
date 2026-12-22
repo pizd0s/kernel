@@ -1,0 +1,357 @@
+// What a program of .sk does when it runs, for tst/test_sk.py: the case it is
+// given, 0 of all that a program may do and is to come out right, each other of
+// one thing the language ends a program for.
+
+
+struct Thing:
+    number: u64
+    text:   Buffer
+    next:   Ref<Thing>
+
+
+struct Pair<T>:
+    first:  T
+    second: T
+
+
+struct Line:
+    words: []u8
+    at:    usize
+
+
+// What is there of these: destroy() is called for each that ends.
+struct Counted:
+    by: u32
+
+
+var ended: u32
+
+// What was let go of is memory again: no pointer to it is used after.
+extern fn drain()
+
+
+const primes = [4]u32:
+    [0] = 2
+    [1] = 3
+    [3] = 7
+
+
+type Rule = fn(n: u32) throws -> u32
+
+
+const rules = [3]?Rule:
+    [0] = half
+    [2] = fails
+
+
+fn destroy(c: *mut Counted):
+    ended += c.by
+
+
+fn need(right: bool, number: i32):
+    if not right:
+        fatal("wrong, at", number)
+
+
+fn thing(number: u64) -> *mut Thing:
+    t = new Thing:
+        number = number
+
+    t.text.append(bytesOf("a thing"))
+    return t
+
+
+fn half(n: u32) throws -> u32:
+    if n % 2:
+        throw 33
+
+    return n / 2
+
+
+fn fails(n: u32) throws -> u32:
+    return half(half(n))
+
+
+// ---- the most specific of a name --------------------------------------------
+
+
+fn what(n: u32) -> u32:
+    return 1
+
+
+fn what(n: u64) -> u32:
+    return 2
+
+
+fn what(p: *T) -> u32:
+    return 3
+
+
+fn what(p: *mut Thing) -> u32:
+    return 4
+
+
+fn what(p: *Pair<T>) -> u32:
+    return 5
+
+
+fn what(x: T, y: T) -> u32:
+    return 6
+
+
+fn sum(p: *Pair<T>) -> T:
+    return p.first + p.second
+
+
+fn overloads():
+    small: u32 = 1
+    large: u64 = 1
+    t = thing(1)
+    pair = Pair(small, small + 1)
+    fixed: *Thing = t
+    need(small.what() == 1, 1)
+    need(large.what() == 2, 2)
+    need(what(&small) == 3 and fixed.what() == 3, 3)
+    need(t.what() == 4, 4)
+    need(pair.what() == 5, 5)
+    need(what(small, 7) == 6, 6)
+    need(pair.sum() == 3, 7)
+    delete(t)
+
+
+// ---- refs, and what is deleted ----------------------------------------------
+
+
+fn refs():
+    first = thing(1)
+    kept = ref(first)
+    copy = kept
+    first.next = kept
+    need(kept.get() == first and not kept.empty(), 10)
+    delete(first)
+    need(kept.get() == null and copy.get() == null and not kept.empty(), 11)
+    // It is not memory yet: what was there is.
+    need(first.number == 1 and first.text.size() == 0, 12)
+    drain()
+    second = thing(2)
+    need(second == first and kept.get() == null, 13)
+
+    if again = ref(second).get():
+        need(again.number == 2, 14)
+    else:
+        fatal("no ref")
+
+    none: Ref<Thing>
+    need(none.empty() and none.get() == null, 15)
+    delete(second)
+
+
+// ---- owners -----------------------------------------------------------------
+
+
+fn early(leaves: bool) -> u32:
+    a = Counted(1)
+    need(a.by == 1, 20)
+
+    if leaves:
+        b = Counted(10)
+        return b.by
+
+    return 0
+
+
+fn owners():
+    need(early(false) == 0 and ended == 1, 21)
+    need(early(true) == 10 and ended == 12, 22)
+
+    for i in 0..3:
+        c = Counted(100)
+        need(c.by + i >= 100, 23)
+
+    need(ended == 312, 24)
+    d = Counted(1000)
+    take(&d)
+    need(ended == 1312 and d.by == 0, 25)
+    d = Counted(5)
+    d = Counted(6)
+    need(ended == 1317, 26)
+    e = Counted(7)
+    swap(&d, &e)
+    need(d.by == 7 and e.by == 6 and ended == 1317, 27)
+
+    block out:
+        f = Counted(10000)
+
+        if f.by:
+            break out
+
+    need(ended == 11317, 28)
+    text: Buffer
+    text.append(bytesOf("abc"))
+    held = text.all()
+    text.append(bytesOf("defghijklmnopqrstuvwxyz"))
+    need(text.size() == 26 and held.is("abc"), 29)
+    text.resize(2)
+    text.resize(4)
+    need(text[1] == 'b' and text[2] == 0 and text[3] == 0, 30)
+
+
+// ---- errors -----------------------------------------------------------------
+
+
+fn passes(n: u32) throws -> u32:
+    got = fails(n) else e:
+        if e == 33:
+            throw 44
+
+        throw e
+
+    return got + fails(8)
+
+
+fn errors():
+    good = passes(4) else:
+        fatal("it throws")
+
+    need(good == 3, 40)
+    why: i32 = 0
+    passes(6) else e:
+        why = e
+
+    need(why == 44, 41)
+    rule = rules[2] else:
+        fatal("no rule")
+
+    got = rule(12) else:
+        fatal("it throws")
+
+    need(got == 3 and rules[1] == null, 42)
+
+
+// ---- numbers ----------------------------------------------------------------
+
+
+fn numbers(n: u32):
+    // n is 5: the compiler knows none of these.
+    top = 0xffff_ffffu32 - 5 + n
+    need(top == 0xffff_ffff and wrapAdd(top, n) == 4, 50)
+    need(wrapSub(n, 6) == top and wrapMul(top, 2) == top - 1, 51)
+    need(wrap<u8>(n + 251) == 0 and wrap<i8>(n + 123) == -128, 52)
+    need(i32(n) - 6 == -1 and u64(n) << 40 == 0x500_0000_0000, 53)
+    need(n & 4 == 4 and n | 2 == 7 and n ^ 1 == 4, 54)
+    need(not n == 4 and -7 / 2 == -3 and i32(n) - 12 < 0, 55)
+    need((i32(n) - 12) / 2 == -3 and (i32(n) - 12) % 2 == -1, 56)
+    need(select(n > 6, n - 6, 0) == 0 and max(n, 7) == 7, 57)
+    small: u8 = 250
+    small += 5
+    need(small == 255 and primes[n - 2] == 7 and primes[2] == 0, 58)
+    need(primes.count == 4 and sizeof(u64) == 8, 59)
+
+
+// ---- loops and slices -------------------------------------------------------
+
+
+fn word(line: *mut Line) -> []u8:
+    from = line.at
+    at = from
+
+    block done:
+        while at < line.words.count step at += 1:
+            if line.words[at] == ' ':
+                break done
+
+    line.at = at
+    return line.words.part(from, at - from)
+
+
+fn gcd(a: u32, b: u32) -> u32:
+    if not b:
+        return a
+
+    tail gcd(b, a % b)
+
+
+fn loops():
+    line = Line:
+        words = bytesOf("one three")
+
+    need(line.word().is("one") and line.at == 3, 60)
+    line.at += 1
+    need(line.word().count == 5 and line.word().is(""), 61)
+    need(gcd(48, 36) == 12, 62)
+    grid: [3][4]u32
+    n: u32 = 0
+
+    block found for i in 0..3 for j in 0..4:
+        grid[i][j] = n
+        n += 1
+
+        if n == 7:
+            break found
+
+    need(grid[1][2] == 6 and grid[1][3] == 0 and grid[2][0] == 0, 63)
+    many: Vec<u32>
+
+    for i in 0..100:
+        many.pushBack(u32(i) * 3)
+
+    total: u32 = 0
+
+    for i in 0..many.size() if many[i] % 2:
+        total += many[i]
+
+    need(total == 7500, 64)
+    low, high = ends(&many)
+    need(low == 0 and high == 297, 65)
+    row: [3]u32 = [1, 2, 3]
+    need(row[2] == 3, 66)
+
+
+fn ends(v: *Vec<u32>) -> (u32, u32):
+    return (v[0], v[v.size() - 1])
+
+
+fn ended_by(n: u32, which: i32):
+    three: [3]u32
+    four: Vec<u8>
+    four.resize(3)
+
+    if which == 1:
+        three[0] = 0xffff_fffbu32 + n
+    else if which == 2:
+        three[0] = 4 - n
+    else if which == 3:
+        three[0] = u32(i32(n) - 6)
+    else if which == 4:
+        three[n - 2] = 1
+    else if which == 5:
+        need(four.part(n - 4, 4).count == 4, 70)
+    else if which == 6:
+        three[0] = 1 / (n - 5)
+    else if which == 7:
+        three[0] = 1u32 << n + 27
+    else if which == 8:
+        t = thing(1)
+        delete(t)
+        delete(t)
+    else:
+        fatal("the words of it", 7)
+
+    need(three[0] == 1 and n == 0, 71)
+
+
+@export_c(main)
+fn main(args: []cstr) -> i32:
+    which = i32(args[1].bytesOf()[0]) - '0'
+
+    if which:
+        ended_by(5, which)
+        return 0
+
+    overloads()
+    refs()
+    owners()
+    errors()
+    numbers(5)
+    loops()
+    return 0

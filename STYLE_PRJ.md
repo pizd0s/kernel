@@ -6,6 +6,9 @@ Per-project settings that the shared [STYLE.md](STYLE.md) delegates here.
   `bin/kernel`, `bin/rootfs`) follows the monorepo Go style and carries its
   own `STYLE.md` next to its `go.mod`, as `trustme/bin/cargo` does. C++ for the system's own programs will follow
   STYLE.md as written once it appears.
+- **.sk.** The language of the system's services (`bin/sk/README.md`). Its
+  layout is the compiler's: a file not as `bin/sk/sk.py --style` writes it
+  does not compile. Names are as STYLE.md has them.
 - **Headers.** Every header except `assert.h` starts with `#pragma once`.
 - **Names.** Functions, types and macros of the libc ABI keep their external
   spelling (`__stdio_write`, `struct stat`, `O_CLOEXEC`). Our own helpers and
