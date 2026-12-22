@@ -178,6 +178,7 @@ type Process struct {
 	chasing atomic.Bool
 
 	events   EventQueue
+	alarm    Alarm
 	own      OwnEvents
 	spare    *Subscription
 	receives SpareWaiters[Received]
@@ -590,6 +591,7 @@ func (p *Process) terminate(status int) {
 
 	p.root.release()
 	p.cwd.release()
+	p.alarm.stop()
 	p.setSink(nil)
 	p.sig.mu.Lock()
 	p.sig.dead = true
@@ -3846,19 +3848,6 @@ func (p *Process) wait(end time.Time, done func(e *Event) (bool, error)) (timedO
 		return false, err
 	}
 
-	var deadline *Event
-
-	if !end.IsZero() {
-		deadline = &Event{kind: eventDeadline}
-
-		t := time.AfterFunc(time.Until(end), func() { p.post(deadline) })
-
-		defer func() {
-			t.Stop()
-			p.events.drop(deadline)
-		}()
-	}
-
 	rung := false
 
 	for {
@@ -3874,7 +3863,7 @@ func (p *Process) wait(end time.Time, done func(e *Event) (bool, error)) (timedO
 				}
 			}
 
-			if deadline != nil && !time.Now().Before(end) {
+			if !end.IsZero() && p.alarm.passed(p, end) {
 				return true, nil
 			}
 
@@ -3883,10 +3872,6 @@ func (p *Process) wait(end time.Time, done func(e *Event) (bool, error)) (timedO
 
 			continue
 		case e.kind == eventDeadline:
-			if e == deadline {
-				return true, nil
-			}
-
 			continue
 		case e.run != nil:
 			e.run(p)
@@ -3933,19 +3918,6 @@ func (p *Process) awaitPassSignalled(done *atomic.Bool, target *Process, end tim
 		return false, EINTR
 	}
 
-	var deadline *Event
-
-	if !end.IsZero() {
-		deadline = &Event{kind: eventDeadline}
-
-		t := time.AfterFunc(time.Until(end), func() { p.post(deadline) })
-
-		defer func() {
-			t.Stop()
-			p.events.drop(deadline)
-		}()
-	}
-
 	rung := false
 
 	for {
@@ -3965,7 +3937,7 @@ func (p *Process) awaitPassSignalled(done *atomic.Bool, target *Process, end tim
 				}
 			}
 
-			if deadline != nil && !time.Now().Before(end) {
+			if !end.IsZero() && p.alarm.passed(p, end) {
 				if target != nil {
 					target.ring()
 				}
@@ -3985,14 +3957,6 @@ func (p *Process) awaitPassSignalled(done *atomic.Bool, target *Process, end tim
 
 			continue
 		case e.kind == eventDeadline:
-			if e == deadline {
-				if target != nil {
-					target.ring()
-				}
-
-				return true, nil
-			}
-
 			continue
 		case e.run != nil:
 			if target != nil {
