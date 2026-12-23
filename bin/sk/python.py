@@ -7,7 +7,7 @@ import os
 import re
 from pathlib import Path
 
-from check import NEVER, Frame as Made, Value, numbered
+from check import NEVER, Frame as Made, Value, numbered, quiet
 from kinds import BOOL, CSTR, NUMBER, VOID, Type, bits, iterated, limits, signed
 from syntax import Node
 
@@ -16,10 +16,6 @@ ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)
 RUNTIME = (Path(__file__).resolve().parent / "rt.py").read_text()
 OF_C = set(re.findall(r"^def c__(\w+)\(", RUNTIME, re.M))
 BYTE = Type("int", "u8")
-# Values that are worked out with nothing changed by it: what is before one, or
-# after it, may be.
-QUIET = {"const", "null", "text", "function", "c_function", "sizeof", "local", "global", "field", "deref", "address", "index", "slice", "count", "items",
-         "binary", "wraps", "flip", "not", "logic", "truth", "compare", "widen", "as", "wrap", "to", "select", "make", "tuple", "list", "got"}
 # Those that have steps in them, which are lines before the one it is on.
 STEPS = {"lambda", "closure", "block"}
 # Those that are the same whenever they are looked at.
@@ -48,10 +44,6 @@ def inside(of):
 
 def has(v, kinds):
     return isinstance(v, Value) and v.kind in kinds or any(has(x, kinds) for x in inside(v))
-
-
-def quiet(v):
-    return v.kind in QUIET and all(quiet(x) for x in v.of)
 
 
 class Level:

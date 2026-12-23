@@ -1304,6 +1304,155 @@ fn places():
     need(right and n == 123, 280)
 
 
+// ---- one after another ------------------------------------------------------
+
+
+fn moved(p: *mut Pair<u32>, by: u32) -> u32:
+    p.first += by
+    return p.first
+
+
+fn three(a: u32, b: u32, d: u32) -> u32 return a * 100 + b * 10 + d
+
+
+fn filledTo(v: *mut Vec<u32>, count: u32) -> u32:
+    while v.size() < count:
+        v.pushBack(0)
+
+    return count
+
+
+fn below(n: u32, end: u32) throws -> u32:
+    if n >= end:
+        throw 44
+
+    return n
+
+
+// Those from a number, one less each time: what it is given is its own.
+fn down(n: u32) -> u32:
+    left = n
+
+    while left step left -= 1:
+        yield left
+
+
+fn downTo(n: u32, end: u32) throws -> u32:
+    for x in down(n):
+        if x == end:
+            throw 22
+
+        yield x
+
+
+// The sum of those there are, thrown when it is too great.
+fn summed(of: Iter<u32>, most: u32) throws -> u32:
+    all: u32 = 0
+
+    for x in of:
+        all += x
+
+        if all > most:
+            throw i32(all)
+
+    return all
+
+
+// Its else is for what summed() throws, and not for an error of what it is of.
+fn summedOr(of: Iter<u32>, most: u32) -> u32:
+    all = summed(of, most) else e:
+        return u32(e) * 100
+
+    return all
+
+
+fn twice(of: Iter<u32>) -> u32:
+    all: u32 = 0
+
+    for _ in 0..2 for x in of:
+        all += x
+
+    return all
+
+
+fn sums(which: u32) throws -> u32:
+    if which == 0:
+        return summedOr((below(x, 9) for x in down(3)), 100)
+
+    if which == 1:
+        return summedOr((below(x, 9) for x in down(3)), 4)
+
+    if which == 2:
+        return summedOr((below(x, 4) for x in down(5)), 100)
+
+    if which == 3:
+        return summedOr(downTo(3, 0), 4)
+
+    if which == 4:
+        return summedOr(downTo(3, 2), 100)
+
+    return summedOr(downTo(3, 2), 2)
+
+
+fn sumOf(which: u32) -> u32:
+    all = sums(which) else e:
+        return u32(e) + 1000
+
+    return all
+
+
+// Each of what it has ends, however it is left, and the last of them first.
+fn ends(n: u32) throws -> u32:
+    outer = Counted(1)
+
+    for x in down(n):
+        inner = Counted(10)
+
+        if x == 2:
+            throw i32(ended * 100 + outer.by)
+
+        if x == 7:
+            return ended * 100 + inner.by
+
+    return ended
+
+
+fn orders():
+    p = Pair(1u32, 0u32)
+    need(three(p.first, p.moved(1), p.first) == 122, 290)
+    need(p.first * 10 + p.moved(1) == 23, 291)
+    need(three(p.moved(1), p.first, p.moved(1)) == 445, 292)
+    row = (p.first, p.moved(1), p.first)
+    a, b, d = row
+    need(three(a, b, d) == 566, 293)
+    need(p.first == 6 and p.moved(1) == 7 and p.first == 7, 294)
+
+    // What a place is given is first, and then where that is.
+    v: Vec<u32>
+    v.pushBack(1)
+    v[0] = v.filledTo(9)
+    need(v[0] == 9 and v.size() == 9, 295)
+    v[v.size() - 1] += v.filledTo(40)
+    need(v[8] == 0 and v[39] == 40, 296)
+    v[p.moved(1)] = p.first
+    need(v[8] == 7, 297)
+    need(twice(down(3)) == 12 and twice(x * 2 for x in down(2)) == 12, 298)
+    need(sumOf(0) == 6 and sumOf(1) == 500 and sumOf(2) == 1044, 299)
+    need(sumOf(3) == 500 and sumOf(4) == 1022 and sumOf(5) == 300, 300)
+    was = ended
+    got = ends(7) else:
+        fatal("it throws")
+
+    need(got == was * 100 + 10 and ended == was + 11, 301)
+    why: i32 = 0
+    was = ended
+
+    ends(3) else e:
+        why = e
+
+    need(why == i32(was + 10) * 100 + 1 and ended == was + 21, 302)
+
+
 // What the language ends a program for: n is 5, and the compiler knows not.
 fn ended_by(n: u32, which: u32):
     three: [3]u32
@@ -1352,3 +1501,4 @@ fn common(which: u32):
     blocks()
     dos()
     places()
+    orders()

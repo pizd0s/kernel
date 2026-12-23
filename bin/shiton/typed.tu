@@ -54,8 +54,9 @@ union("Kind",
         "VCallOfC": ["name: *Text"],
         "VThrough": ["name: *Text"],
         "VBlock": ["of: *mut DoBlock"],
-        "VGot": [],
+        "VGot": ["text: ?*Text"],
     },
+    choose=["fn goOf(g: *mut Go, x: *Kind, v: *mut Value) throws -> *Text"],
 )
 
 union("Act",
@@ -80,4 +81,5 @@ union("Act",
         "DoSay": ["value: *mut Value"],
         "DoOtherwise": ["value: *mut Value", "error: ?*mut Var", "body: Vec<Act>", "then: ?Act", "got: *mut Value"],
     },
+    choose=["fn does(g: *mut Go, s: *Act) throws"],
 )

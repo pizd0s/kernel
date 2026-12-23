@@ -1,7 +1,7 @@
 """A checked program as one file of C++, over bin/sk/rt.h."""
 import os
 
-from check import NEVER, numbered
+from check import NEVER, numbered, quiet
 from kinds import BOOL, CSTR, NUMBER, VOID, Type, bits, iterated
 from syntax import Node
 
@@ -630,7 +630,16 @@ class Writer:
         op, value = step.op, step.value
 
         if op in ("+", "-", "*") or op in ("/", "%", "<<", ">>") and (value.const is None or value.const == -1):
-            self.say("sk::%sTo(%s, %s);" % (NAMES[op], self(step.to), self(value)))
+            if quiet(value):
+                self.say("sk::%sTo(%s, %s);" % (NAMES[op], self(step.to), self(value)))
+                return
+
+            # The place is what it is after that: it may be another then.
+            by = self.fresh("by")
+            self.say("{")
+            self.say("    %s %s = %s;" % (self.type(value.type), by, self(value)))
+            self.say("    sk::%sTo(%s, %s);" % (NAMES[op], self(step.to), by))
+            self.say("}")
         else:
             self.say("%s %s= %s;" % (self(step.to), op, self(value)))
 

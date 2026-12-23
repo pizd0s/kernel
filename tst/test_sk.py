@@ -1192,25 +1192,33 @@ def styles():
     return failed
 
 
-def here(program):
-    """What a program of Python does in each of its cases."""
-    of = [subprocess.Popen([sys.executable, "-B", program, str(case)], stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.PIPE) for case in RUNS_GC]
+def here(*program):
+    """What a program of this machine does in each of its cases."""
+    of = [subprocess.Popen([*program, str(case)], stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.PIPE) for case in RUNS_GC]
     ends = [one.communicate() for one in of]
     return [(one.returncode, *said) for one, said in zip(of, ends)]
+
+
+def unlike(name, status, says, got, out, err):
+    """Says that a case does what it is not to."""
+    first = err.decode().splitlines()[0] if err else ""
+
+    if (got, first) == (status, says) and not out:
+        return ""
+
+    said = "%s: status %d, not %d: %r, not %r\n%s" % (name, got, status, first, says, err.decode())
+    print(said)
+    return said
 
 
 def runs(vm, rootfs, program, gc, of_python):
     failed = 0
     module, with_gc = Path(program).read_bytes(), Path(gc).read_bytes()
     programs = [("runtime", module, [str(case)], b"") for case in RUNS] + [("gc", with_gc, [str(case)], b"") for case in RUNS_GC]
-    ends = [*system.run(vm, rootfs, programs), *here(of_python)]
+    ends = [*system.run(vm, rootfs, programs), *here(sys.executable, "-B", of_python)]
 
     for (name, status, says), (got, out, err) in zip([*RUNS.values(), *RUNS_GC.values(), *RUNS_GC.values()], ends, strict=True):
-        first = err.decode().splitlines()[0] if err else ""
-
-        if (got, first) != (status, says) or out:
-            failed += 1
-            print("%s: status %d, not %d: %r, not %r\n%s" % (name, got, status, first, says, err.decode()))
+        failed += bool(unlike(name, status, says, got, out, err))
 
     return failed
 

@@ -20,6 +20,10 @@ from syntax import Node
 NEVER = Type("never", "never")
 COMPARISONS = {"==", "!=", "<", ">", "<=", ">="}
 WRAPS = {"wrapAdd": "+", "wrapSub": "-", "wrapMul": "*"}
+# Values that are worked out with nothing changed by it: what is before one, or
+# after it, may be.
+QUIET = {"const", "null", "text", "function", "c_function", "sizeof", "local", "global", "field", "deref", "address", "index", "slice", "count", "items",
+         "binary", "wraps", "flip", "not", "logic", "truth", "compare", "widen", "as", "wrap", "to", "select", "make", "tuple", "list", "got"}
 # What the language has as functions.
 SAID = {"select": "say_select", "wrap": "say_wrap", "cast": "say_cast", "slice": "say_slice", **dict.fromkeys(WRAPS, "say_wraps")}
 # What the compiler makes itself for a program that says it, as extern: structs,
@@ -113,6 +117,10 @@ class Value:
     root: object = None
     holds: frozenset = frozenset()
     throws: bool = False
+
+
+def quiet(v):
+    return v.kind in QUIET and all(quiet(x) for x in v.of)
 
 
 @dataclass(eq=False)

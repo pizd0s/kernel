@@ -6,11 +6,19 @@ Python and stays as it is.
 
     shiton --style FILE.sk...
     shiton --check [--gc] [--c NAMES.json]... FILE.sk...
+    shiton --name NAME --gc [--c NAMES.json]... -o OUT.go FILE.sk...
 
-It has the front of a compiler. `--style` writes a file in the one form a file
-has; `--check` says what is wrong with a program, which is all of its files, and
-nothing when it is right. What is made of a program is to come, and `bin/sk` has
-that.
+`--style` writes a file in the one form a file has; `--check` says what is wrong
+with a program, which is all of its files, and nothing when it is right. `-o`
+makes a program with a GC a file of Go, which is compiled with `rt.go`; one that
+ends its memory by hand, and one for the system, are `bin/sk`'s to make, for now.
+
+It makes itself, and Python and Go are all that takes:
+
+    bin/sk, in Python      -> shiton.py
+    shiton.py, in Python   -> shiton.go
+    shiton.go and rt.go    -> shiton, by Go
+    shiton                 -> shiton.go, the same bytes
 
 - `source.sk` is the tokens of a file, and its errors.
 - `tree.tu` is what a program says, as unions; `parse.sk` makes these, and
@@ -25,12 +33,22 @@ that.
   types, its globals and its functions, one of each types they are called with.
   `check.sk` is the values a function has, `calls.sk` is which function a call is
   of, `steps.sk` is its statements.
+- `go.sk` is a checked program as Go, and `rt.go` is what that stands on: numbers
+  that end the program when they do not fit, places, and as much of C as a
+  compiler asks for. The GC is Go's. An error is a panic with the call it is for;
+  a function that yields, a `for` over it, and the end of an owner are functions
+  that Go's `range` goes through. It is simple, and slower than it might be: it
+  is for the programs of the machine a system is built on.
 - `host.json` is what the compiler has of C, as `bin/sk/c.py` writes such names:
-  no more than `bin/sk/rt.py` has. No clang is asked for it.
+  no more than `bin/sk/rt.py` and `rt.go` have. No clang is asked for it.
 
-`./build shiton` makes it Python, `shiton.py`, which `python3` runs.
+`./build shiton` goes all the way, to what the machine runs; `shiton_python` and
+`shiton_go` are the steps, and `shiton_again` is the Go of it that it makes
+itself.
+
 `tst/test_shiton.py` gives the same files to both compilers, all there are here
 and many whose layout is spoiled: what they make of one is the same. So with
 programs: all there are here, these with a word changed, and those of
 `tst/test_sk.py`, each wrong in its own way. What the two say is the same, word
-for word.
+for word. This one is run as Python and as Go, the Go it makes of itself is the
+same both ways, and `tst/sk/gc.sk` does by way of it what it does by way of C++.

@@ -948,20 +948,44 @@ SK_CORE = ["$(S)/lib/sk/core.sk", "$(S)/lib/sk/memory.sk"]
 SK_CORE_GC = ["$(S)/lib/sk/core.sk", *build.glob("$(S)/lib/sk/gc/*.sk")]
 SK_LIBRARY = [*build.glob("$(S)/lib/sk/*.sk"), *build.glob("$(S)/lib/protocol/sk/*.sk")]
 
-# The compiler that is written in the language, as the one in Python makes it:
-# what it has of C is what bin/sk/rt.py has, and no clang is asked for it.
+# The compiler that is written in the language. The one in Python makes it
+# Python; so it makes itself Go; and what that is compiled to is the compiler,
+# for the machine it is built on. What it has of C is what bin/sk/rt.py and
+# bin/shiton/rt.go have, and no clang is asked for it.
 SHITON = [*SK_CORE_GC, "$(S)/lib/sk/text.sk", *build.glob("$(S)/bin/shiton/*.sk")]
 SHITON_UNIONS = [sk_unions("shiton_%s" % name, "$(S)/bin/shiton/%s.tu" % name, "$(B)/bin/shiton/%s.sk" % name) for name in ("tree", "typed")]
-shiton = command(
-    name="shiton",
-    inputs=[*SHITON, "$(S)/bin/shiton/host.json", *build.glob("$(S)/bin/sk/*.py")],
-    outputs=["$(B)/bin/shiton/shiton.py"],
-    deps=SHITON_UNIONS,
-    cmd=["python3", "$(S)/bin/sk/sk.py", "--name", "shiton", "--gc", "--c", "$(S)/bin/shiton/host.json", "-o", "$(B)/bin/shiton/shiton.py", *SHITON,
-         *(node.outputs[0] for node in SHITON_UNIONS)],
-    descr="SK",
-    color="cyan",
-)
+
+
+def shiton_by(name, compiler, output, *made, inputs=()):
+    return command(
+        name=name,
+        inputs=[*SHITON, "$(S)/bin/shiton/host.json", *inputs],
+        outputs=[output],
+        deps=[*SHITON_UNIONS, *made],
+        cmd=[*compiler, "--name", "shiton", "--gc", "--c", "$(S)/bin/shiton/host.json", "-o", output, *SHITON, *(node.outputs[0] for node in SHITON_UNIONS)],
+        descr="SK",
+        color="cyan",
+    )
+
+
+# A program of Go's that shiton makes, for the machine it is built on.
+def shiton_program(name, source, output):
+    return command(
+        name=name,
+        inputs=["$(S)/dev/go.py", "$(S)/bin/shiton/go.mod", "$(S)/bin/shiton/rt.go"],
+        outputs=[output],
+        deps=[source],
+        cmd=["python3", "$(S)/dev/go.py", "build", GO, "$(S)/bin/shiton", output, "--embed", source.outputs[0]],
+        descr="GO",
+        color="light-blue",
+    )
+
+
+shiton_python = shiton_by("shiton_python", ["python3", "$(S)/bin/sk/sk.py"], "$(B)/bin/shiton/shiton.py", inputs=build.glob("$(S)/bin/sk/*.py"))
+shiton_go = shiton_by("shiton_go", ["python3", shiton_python.outputs[0]], "$(B)/bin/shiton/go/shiton.go", shiton_python)
+shiton = shiton_program("shiton", shiton_go, "$(B)/bin/shiton/shiton")
+# The same, as it makes itself.
+shiton_again = shiton_by("shiton_again", [shiton.outputs[0]], "$(B)/bin/shiton/again/shiton.go", shiton)
 
 SK_TOOLS = [sk_program(name, [*SK_LIBRARY, "$(S)/bin/tools/%s.sk" % name], "$(B)/bin/tools/%s.cpp" % name)
             for name in TOOLS]
@@ -1070,6 +1094,15 @@ sk_shapes = sk_unions("sk_shapes", "$(S)/tst/sk/shapes.tu", "$(B)/tst/sk/shapes.
 SK_GC = [*SK_CORE_GC, "$(S)/lib/sk/text.sk", "$(S)/tst/sk/common.sk", "$(S)/tst/sk/gc.sk"]
 sk_gc = sk_tested("gc", sk_program("gc", SK_GC, "$(B)/tst/sk/gc.cpp", gc=True, unions=sk_shapes))
 sk_gc_python = sk_program("gc_python", SK_GC, "$(B)/tst/sk/gc.py", gc=True, unions=sk_shapes)
+sk_gc_go = shiton_program("sk_gc_go", command(
+    name="gc_go",
+    inputs=SK_GC,
+    outputs=["$(B)/tst/sk/gc.go"],
+    deps=[shiton, libc_names, sk_shapes],
+    cmd=[shiton.outputs[0], "--name", "gc", "--gc", "--c", libc_names.outputs[0], "-o", "$(B)/tst/sk/gc.go", *SK_GC, sk_shapes.outputs[0]],
+    descr="SK",
+    color="cyan",
+), "$(B)/tst/sk/gc_go")
 # Its header of odd things, as bin/sk/c.py reads it.
 sk_names = command(
     name="sk_names",
@@ -1998,7 +2031,7 @@ APPLICATION_TESTED = {
     "quic": [vm, rootfs, quic_sockets, quic_certificates],
     "fetch": [vm, rootfs, fetch_certificates, h3_server, quic_certificates],
     "sk": [vm, rootfs, sk_runtime, sk_gc, sk_gc_python, libc_names, sk_names],
-    "shiton": [shiton, libc_names, sk_names],
+    "shiton": [shiton_python, shiton, shiton_go, shiton_again, sk_gc_go, libc_names, sk_names],
     "watchdir": [vm, rootfs, watch_dir],
     "unix_sockets": [vm, rootfs, unix_sockets],
     "vfs": [vm, rootfs],

@@ -618,6 +618,13 @@ fn target(k: *mut Checker, e: *Expr) throws -> *mut Value:
         throw e.at.error("this is no place to put a value in")
 
     if place.changes:
+        if of = place.root:
+            of.changed = true
+
+            // One made in this call changes what is another's.
+            for i in 1..k.frames.size() if here_ = k.frames[i].here:
+                of.shared = of.shared or of.depth <= here_.depth
+
         return place
 
     if field = place.is.asVField() if k.p.isClosed(place.of[0].t, e.at):

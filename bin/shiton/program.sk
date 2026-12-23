@@ -87,6 +87,11 @@ struct Var:
     throws_: bool
     maker:   ?*mut Var      // of the function of no name it is a parameter of
     turns:   ?*mut Instance // what yields it, of a turn of a for
+    // Whether it is given what it is again, or a pointer is to it; and whether
+    // that may be while something else is called.
+    changed: bool
+    shared:  bool
+    called:  ?*Text // in what is made of the program
 
 
 // A function whose steps are being checked: the program's one; one of no name;
@@ -112,6 +117,9 @@ struct Label:
     gives:  Vec<Gives>
     want:   ?*Type
     depth:  u32
+    called: ?*Text // in what is made of the program, and what it gives there
+    into:   ?*Text
+    t:      ?*Type
 
 
 struct Gives:
@@ -189,14 +197,15 @@ fn heldBy(all: []*mut Value) -> ?*Holds:
 
 
 struct Global_:
-    name:  *Text
-    at:    *Token
-    fixed: bool
-    said:  ?Shape
-    given: ?Expr
-    t:     ?*Type
-    value: ?*mut Value
-    open:  bool
+    name:   *Text
+    at:     *Token
+    fixed:  bool
+    said:   ?Shape
+    given:  ?Expr
+    t:      ?*Type
+    value:  ?*mut Value
+    open:   bool
+    called: ?*Text
 
 
 struct Aliased:
@@ -238,9 +247,10 @@ struct Instance:
     body:    Vec<Act>
     at:      ?*Token // where it is first called
     // It yields what is its own, and is there for a turn of the for.
-    near:  bool
-    after: Vec<*mut Instance> // the ones that yield what this does
-    id:    u32
+    near:   bool
+    after:  Vec<*mut Instance> // the ones that yield what this does
+    id:     u32
+    called: ?*Text // in what is made of the program
 
 
 fn said(f: *Fn) -> *Text:

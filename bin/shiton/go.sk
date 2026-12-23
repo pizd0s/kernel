@@ -1,0 +1,1784 @@
+// A checked program with a GC as a file of Go, over bin/shiton/rt.go: the
+// compiler itself is made so, where there is none yet. Go is the GC.
+//
+// A value is a piece of a line. What takes lines of its own, as a block that
+// gives one, has them before the line it is on; what is before it on the line
+// is then worked out before these. Go does not say when a place is looked at
+// among the calls of a line: where that is seen, it is looked at before.
+
+
+// What a line of Go is never to have for a name of a program's.
+const goWords: [8]cstr = [
+    "break case chan const continue default defer else for func go ",
+    "goto if import interface map package range return select ",
+    "struct switch type var any bool string true false nil iota len ",
+    "cap append copy make new min max clear close complex delete ",
+    "imag panic print println real recover int uint int8 int16 ",
+    "int32 int64 uint8 uint16 uint32 uint64 uintptr float32 float64 ",
+    "error byte rune comparable fallthrough bytes fmt os strings ",
+    "syscall unsafe main init"
+]
+// What rt.go has of C's.
+const goOfC: [2]cstr = [
+    "__errno_location dprintf snprintf exit abort strlen atoi abs ",
+    "strerror memchr open close read write"
+]
+
+
+// A function of Go's: one of the program's, or one made in another. mine is the
+// name of this call, which an error of one made in it is thrown by, to land
+// here; raises is of one that throws what its type does not say; and yields of
+// one that others go through.
+struct GoFrame:
+    around:  ?*mut GoFrame
+    throws_: bool
+    yields:  bool
+    mine:    *Text
+    lands:   bool
+    raises:  bool
+
+
+// What is to be written yet: a struct, the end of a value of a type, or a
+// function.
+struct Todo:
+    name:    *Text
+    struct_: ?*Type
+    end:     ?*Type
+    of:      ?*mut Instance
+
+
+struct Go:
+    p:     *mut Program
+    words: Map<*Text, bool>
+    cs:    Map<*Text, bool> // of C's
+    // How many there are of a name, and what a type is there.
+    counts: Map<*Text, u32>
+    types:  Map<*Type, *Text>
+    enders: Map<*Type, *Text>
+    todo:   Vec<Todo>
+    // The globals, and the lines of what is being written.
+    globals: Vec<*Text>
+    lines:   Vec<*Text>
+    deep:    u32
+    count:   u32
+    frame:   *mut GoFrame
+    // The locals the step that is being written makes, and where it is.
+    fresh: Vec<*mut Var>
+    at:    ?*Token
+
+
+// A value with the lines that are to be before it.
+struct GoPiece:
+    text:  *Text
+    lines: Vec<*Text>
+
+
+fn goFrame(around: ?*mut GoFrame, throws_: bool, mine: *Text) -> *mut GoFrame:
+    return new GoFrame:
+        around  = around
+        throws_ = throws_
+        mine    = mine
+
+
+fn no(at: *Token, what: cstr, of: *Text) -> Errno:
+    return at.error(filled("the Go has no %", filled(what, [of]).all()))
+
+
+fn say(g: *mut Go, what: *Text):
+    b: Buffer
+
+    for _ in 0..g.deep:
+        b.pushBack('\t')
+
+    b.append(what)
+    g.lines.pushBack(text(b.all()))
+
+
+fn say(g: *mut Go, what: cstr) g.say(text(what))
+fn say(g: *mut Go, what: cstr, of: *Text) g.say(filled(what, [of]))
+fn say(g: *mut Go, what: cstr, of: []*Text) g.say(filled(what, of))
+
+
+// A name nothing else has.
+fn named(g: *mut Go, name: cstr) -> *Text:
+    g.count += 1
+    return filled("%__%", [text(name), said(num(g.count))])
+
+
+// The name of what there is one of, of all that have this one.
+fn once(g: *mut Go, name: *Text) -> *Text:
+    count = g.counts.get(name).orElse(0) + 1
+    g.counts.put(name, count)
+    return filled("%__%", [name, said(num(count))])
+
+
+fn own(g: *Go, name: *Text) -> *Text:
+    if g.words.has(name):
+        return filled("%__", [name])
+
+    return name
+
+
+// ---- types ------------------------------------------------------------------
+
+
+fn goType(g: *mut Go, t: *Type) throws -> *Text:
+    if known_ = g.types.get(t):
+        return known_
+
+    made = g.typeAs(t)
+    g.types.put(t, made)
+    return made
+
+
+fn typeAs(g: *mut Go, t: *Type) throws -> *Text:
+    kind = t.kind
+
+    if kind == IS_INT:
+        return filled(
+            select(t.isSigned(), "int%", "uint%"),
+            [said(num(t.count))]
+        )
+
+    if kind == IS_FLOAT:
+        return filled("float%", t.name.all().rest(1))
+
+    if kind == IS_BOOL:
+        return text("bool")
+
+    if kind == IS_CSTR:
+        return text("string")
+
+    if kind == IS_VOID or kind == IS_NEVER:
+        return text("")
+
+    if kind == IS_POINTER:
+        if t.to() == nothing():
+            return text("unsafe.Pointer")
+
+        return filled("*%", [g.goType(t.to())])
+
+    if kind == IS_MAYBE:
+        of = g.goType(t.to())
+        return select(t.isNil(), of, filled("maybe__[%]", [of]))
+
+    if kind == IS_SLICE:
+        return filled("[]%", [g.goType(t.to())])
+
+    if kind == IS_ARRAY:
+        return filled("[%]%", [said(num(t.count)), g.goType(t.to())])
+
+    if kind == IS_TUPLE:
+        b: Buffer
+        b.append("struct{")
+
+        for i in 0..t.of.size():
+            b.append(select(i == 0, "a", "; a"))
+            b.append(i)
+            b.append(" ")
+            b.append(g.goType(t.of[i]))
+
+        b.append("}")
+        return text(b.all())
+
+    if kind == IS_FUNCTION:
+        b: Buffer
+        b.append("func(")
+        takes_ = t.takes()
+
+        for i in 0..takes_.count:
+            b.append(select(i == 0, "", ", "))
+            b.append(g.goType(takes_[i]))
+
+        b.append(") ")
+        b.append(g.goType(t.to()))
+        return text(text(b.all()).all().trimmed())
+
+    if kind == IS_STRUCT:
+        return g.structAs(t)
+
+    fatal("shiton: a type Go is not to come to")
+
+
+fn structAs(g: *mut Go, t: *Type) throws -> *Text:
+    if t.name.is("Any"):
+        return text("any")
+
+    if t.name.is("Array"):
+        return filled("[]%", [g.goType(t.to())])
+
+    if g.p.layout(t):
+        at = g.at else fatal("shiton: a struct of C's, nowhere")
+        throw at.no("%, a struct of C's", said(t))
+
+    name = g.once(t.name)
+    g.todo.pushBack(Todo(name, t, null, null))
+    // What it is of may have it: its name is there before that is written.
+    g.types.put(t, name)
+    return name
+
+
+// Whether none of a ?T is a pointer to nothing.
+fn isNil(t: *Type) -> bool:
+    return t.kind == IS_MAYBE and t.to().kind == IS_POINTER
+
+
+// What is called as a value of a type ends.
+fn ender(g: *mut Go, t: *Type) -> *Text:
+    if known_ = g.enders.get(t):
+        return known_
+
+    name = g.once(text("end"))
+    g.enders.put(t, name)
+    g.todo.pushBack(Todo(name, null, t, null))
+    return name
+
+
+// ---- when a value is looked at ----------------------------------------------
+
+
+// Whether nothing is changed by a value, nor is there an end or an error in it
+// of what it calls.
+fn isQuiet(v: *Value) -> bool:
+    is_ = &v.is
+
+    if (
+        is_.asVCall()
+        or is_.asVCallOfC()
+        or is_.asVThrough()
+        or is_.asVConstruct()
+        or is_.asVNewConstruct()
+        or is_.asVBlock()
+        or is_.asVRaise()
+        or is_.asVLater()
+    ):
+        return v.known != null
+
+    for x in v.of if not x.isQuiet():
+        return false
+
+    return true
+
+
+// Whether a value is the same whatever is done.
+fn isFixed(v: *Value) -> bool:
+    is_ = &v.is
+    return (
+        v.known != null
+        or is_.asVNull() != null
+        or is_.asVText() != null
+        or is_.asVFunction() != null
+        or is_.asVSize() != null
+        or is_.asVGot() != null
+        or is_.asVBlock() != null
+    )
+
+
+// Whether it is the same after what a call may do.
+fn isStill(v: *Value) -> bool:
+    is_ = &v.is
+
+    if v.isFixed() or is_.asVLambda() or is_.asVClosure():
+        return true
+
+    if x = is_.asVLocal():
+        return not x.of.shared
+
+    if is_.asVAddress() or is_.asVSlice():
+        return v.of[0].isStillThere()
+
+    if is_.asVGlobal() or is_.asVDeref() or not v.isQuiet():
+        return false
+
+    if is_.asVIndex() and v.of[0].t.kind == IS_SLICE:
+        return false
+
+    for x in v.of if not x.isStill():
+        return false
+
+    return true
+
+
+// Whether a place is the same one after what a call may do.
+fn isStillThere(v: *Value) -> bool:
+    is_ = &v.is
+
+    if is_.asVLocal() or is_.asVGlobal():
+        return true
+
+    if is_.asVField():
+        return v.of[0].isStillThere()
+
+    if is_.asVDeref():
+        return v.of[0].isStill()
+
+    if is_.asVIndex():
+        base = v.of[0]
+        there_ = select(
+            base.t.kind == IS_SLICE,
+            base.isStill(),
+            base.isStillThere()
+        )
+        return there_ and v.of[1].isStill()
+
+    return v.isStill()
+
+
+// Whether Go does all of a value where it is on the line: a call is made there.
+fn isCall(v: *Value) -> bool:
+    is_ = &v.is
+
+    if is_.asVRaise():
+        return v.of[0].isCall()
+
+    if call = is_.asVCall():
+        return not call.of.fn_.foreign or call.of.fn_.name.is("take")
+
+    return (
+        is_.asVCallOfC() != null
+        or is_.asVThrough() != null
+        or is_.asVConstruct() != null
+        or is_.asVNewConstruct() != null
+        or is_.asVLater() != null
+    )
+
+
+fn piece(g: *mut Go, v: *mut Value) throws -> *mut GoPiece:
+    made = new GoPiece:
+        text = text("")
+
+    swap(&made.lines, &g.lines)
+    made.text = g.go(v)
+    swap(&made.lines, &g.lines)
+    return made
+
+
+fn kept(g: *mut Go, what: *Text) -> *Text:
+    name = g.named("t")
+    g.say("% := %", [name, what])
+    return name
+
+
+struct Texts:
+    of: Vec<*Text>
+
+
+// Values one after another: where what is after one may change it, or has lines
+// of its own, it is worked out before.
+fn several(g: *mut Go, values: []*mut Value) throws -> *mut Texts:
+    made = new Texts
+
+    if values.count == 1:
+        made.of.pushBack(g.go(values[0]))
+        return made
+
+    pieces: Vec<*mut GoPiece>
+
+    for v in values:
+        pieces.pushBack(g.piece(v))
+
+    lined = values.count
+    acts = values.count
+
+    while lined and not pieces[lined - 1].lines.size():
+        lined -= 1
+
+    while acts and values[acts - 1].isQuiet():
+        acts -= 1
+
+    // One that is on a line before this one's has what was before it there too.
+    before: Vec<bool>
+    before.resize(values.count)
+    kept_ = false
+    left = values.count
+
+    while left:
+        left -= 1
+        i = left
+        v = values[i]
+        before[i] = (
+            i + 1 < lined and not v.isFixed()
+            or i + 1 < acts and not v.isStill() and not v.isCall()
+            or kept_ and not v.isQuiet()
+        )
+        kept_ = kept_ or before[i]
+
+    for i in 0..values.count:
+        g.lines.append(pieces[i].lines.all())
+
+        if before[i]:
+            made.of.pushBack(g.kept(pieces[i].text))
+        else:
+            made.of.pushBack(pieces[i].text)
+
+    return made
+
+
+fn listed(all: []*Text) -> *Text:
+    b: Buffer
+
+    for i in 0..all.count:
+        b.append(select(i == 0, "", ", "))
+        b.append(all[i])
+
+    return text(b.all())
+
+
+// ---- values -----------------------------------------------------------------
+
+
+fn go(g: *mut Go, v: *mut Value) throws -> *Text:
+    n = v.known else:
+        of = g.goOf(&v.is, v)
+
+        // A function is of its place's type, which may be a ?fn().
+        if v.isMade() if v.t.kind == IS_MAYBE:
+            return filled("some__[%](%)", [g.goType(v.t.to()), of])
+
+        return of
+
+    if v.t.kind == IS_BOOL:
+        return text(select(n.isZero(), "false", "true"))
+
+    if v.t.kind != IS_INT:
+        fatal("shiton: a number of no type, in Go")
+
+    return filled("%(%)", [g.goType(v.t), said(n)])
+
+
+fn isMade(v: *Value) -> bool:
+    is_ = &v.is
+    return (
+        is_.asVFunction() != null
+        or is_.asVLambda() != null
+        or is_.asVOfC() != null
+        or is_.asVClosure() != null
+        or is_.asVLater() != null
+    )
+
+
+// Before a '.' or a '[' and what is after it.
+fn within(s: *Text) -> *Text:
+    first = s.all()[0]
+
+    if first == '(' or first.isWord():
+        return s
+
+    return filled("(%)", [s])
+
+
+// What a pointer is to, before a '.' or a '[': Go goes there by itself.
+fn base(g: *mut Go, v: *mut Value) throws -> *Text:
+    if v.is.asVDeref():
+        of = v.of[0]
+
+        if of.is.asVAddress():
+            return g.base(of.of[0])
+
+        return g.go(of).within()
+
+    return g.go(v).within()
+
+
+// What is behind a pointer.
+fn behind(g: *mut Go, v: *mut Value) throws -> *Text:
+    if v.is.asVAddress():
+        return g.go(v.of[0])
+
+    return filled("(*%)", [g.go(v)])
+
+
+fn goOf(_: *mut Go, _: *VConst, _: *mut Value) throws -> *Text:
+    fatal("shiton: a number nobody knows, in Go")
+
+
+fn goOf(g: *mut Go, _: *VNull, v: *mut Value) throws -> *Text:
+    t = g.goType(v.t)
+
+    if v.t.isNil():
+        return filled("(%)(nil)", [t])
+
+    return filled("(%{})", [t])
+
+
+fn goOf(_: *mut Go, x: *VText, _: *mut Value) throws -> *Text:
+    return inGo(x.bytes.all())
+
+
+// A string as Go has it: a byte that is no letter of ASCII is \xNN there.
+fn inGo(s: []u8) -> *Text:
+    b: Buffer
+    b.append("\"")
+
+    for x in s:
+        if x == '"' or x == '\\':
+            b.pushBack('\\')
+            b.pushBack(x)
+        else if x >= ' ' and x < 127:
+            b.pushBack(x)
+        else:
+            b.append("\\x")
+            b.pushBack("0123456789abcdef".bytesOf()[x >> 4])
+            b.pushBack("0123456789abcdef".bytesOf()[x & 15])
+
+    b.append("\"")
+    return text(b.all())
+
+
+fn goOf(g: *mut Go, x: *VFunction, _: *mut Value) throws -> *Text:
+    return g.function(x.of)
+
+
+fn goOf(g: *mut Go, x: *VOfC, v: *mut Value) throws -> *Text:
+    return g.ofC(x.name, v.at)
+
+
+fn ofC(g: *Go, name: *Text, at: *Token) throws -> *Text:
+    if not g.cs.has(name):
+        throw at.no("c.%: bin/shiton/rt.go is where it would be", name)
+
+    return filled("c__%", [name])
+
+
+fn goOf(_: *mut Go, x: *VPlaceOfC, v: *mut Value) throws -> *Text:
+    throw v.at.no("c.%", x.name)
+
+
+fn goOf(g: *mut Go, x: *VSize, v: *mut Value) throws -> *Text:
+    if x.of.kind != IS_INT:
+        throw v.at.no("size of a %", said(x.of))
+
+    return filled("%(%)", [g.goType(v.t), said(num(x.of.count / 8))])
+
+
+fn goOf(g: *mut Go, x: *VLocal, _: *mut Value) throws -> *Text:
+    return g.local(x.of)
+
+
+fn local(g: *Go, x: *Var) -> *Text:
+    if name = x.called:
+        return name
+
+    return g.own(x.name)
+
+
+// A global, which is written when something has it.
+fn goOf(g: *mut Go, x: *VGlobal, _: *mut Value) throws -> *Text:
+    of = x.of
+
+    if name = of.called:
+        return name
+
+    name = filled("%__g", [of.name])
+    of.called = name
+    t = g.p.knownGlobal(of)
+    b: Buffer
+    b.append(filled("var % %", [name, g.goType(t)]))
+
+    if v = of.value:
+        b.append(" = ")
+        b.append(g.go(v))
+
+    g.globals.pushBack(text(b.all()))
+    return name
+
+
+fn goOf(_: *mut Go, _: *VNamed, _: *mut Value) throws -> *Text:
+    fatal("shiton: functions of a name, in Go")
+
+
+fn goOf(_: *mut Go, _: *VMade, _: *mut Value) throws -> *Text:
+    fatal("shiton: what is to be made, in Go")
+
+
+fn goOf(_: *mut Go, _: *VUntyped, _: *mut Value) throws -> *Text:
+    fatal("shiton: a function of no type, in Go")
+
+
+fn goOf(g: *mut Go, _: *VRaise, v: *mut Value) throws -> *Text:
+    g.raised()
+    return g.go(v.of[0])
+
+
+// An error goes out of this function: of one made in another whose type says
+// none, by way of who has it, to there.
+fn raised(g: *mut Go):
+    if not g.frame.throws_:
+        g.frame.raises = true
+
+
+// A ?T is a T that is there, or none.
+fn goOf(g: *mut Go, _: *VAs, v: *mut Value) throws -> *Text:
+    s = v.of[0].t
+    t = v.t
+    of = g.go(v.of[0])
+
+    if g.goType(s).same(g.goType(t)):
+        return of
+
+    if t.there().kind == IS_POINTER and t.there().to() == nothing():
+        return filled("unsafe.Pointer(%)", [of])
+
+    if t.kind == IS_MAYBE:
+        return filled("some__[%](%)", [g.goType(t.to()), of])
+
+    throw v.at.no("% of that", said(t))
+
+
+fn goOf(g: *mut Go, _: *VWiden, v: *mut Value) throws -> *Text:
+    return filled("%(%)", [g.goType(v.t), g.go(v.of[0])])
+
+
+fn goOf(g: *mut Go, _: *VWrap, v: *mut Value) throws -> *Text:
+    form = select(v.of[0].t == boolean(), "bit__[%](%)", "%(%)")
+    return filled(form, [g.goType(v.t), g.go(v.of[0])])
+
+
+fn goOf(g: *mut Go, _: *VTo, v: *mut Value) throws -> *Text:
+    form = select(v.of[0].t == boolean(), "bit__[%](%)", "to__[%](%)")
+    return filled(form, [g.goType(v.t), g.go(v.of[0])])
+
+
+fn goOf(g: *mut Go, _: *VCast, v: *mut Value) throws -> *Text:
+    s = v.of[0].t.there()
+    t = v.t.there()
+    of = g.go(v.of[0])
+
+    if g.goType(v.of[0].t).same(g.goType(v.t)):
+        return of
+
+    if s.kind == IS_POINTER and t.kind == IS_POINTER:
+        if t.to() == nothing():
+            return filled("unsafe.Pointer(%)", [of])
+
+        return filled("(%)(unsafe.Pointer(%))", [g.goType(t), of])
+
+    // Where a string of C's is, and what is there.
+    if v.t.kind == IS_CSTR and s.kind == IS_POINTER:
+        return filled("text__((*uint8)(unsafe.Pointer(%)))", [of])
+
+    if v.of[0].t.kind == IS_CSTR and t.kind == IS_POINTER:
+        return filled("(%)(unsafe.Pointer(ofText__(%)))", [g.goType(t), of])
+
+    throw v.at.no("cast of % so", article(v.of[0].t))
+
+
+fn goOf(g: *mut Go, _: *VTruth, v: *mut Value) throws -> *Text:
+    of = v.of[0]
+
+    if of.t.isNil():
+        return filled("(% != nil)", [g.go(of)])
+
+    if of.t.kind == IS_MAYBE:
+        return filled("%.ok", [g.go(of).within()])
+
+    return filled("(% != 0)", [g.go(of)])
+
+
+fn goOf(g: *mut Go, _: *VNot, v: *mut Value) throws -> *Text:
+    return filled("!%", [g.go(v.of[0])])
+
+
+// The second is worked out only when the first does not say.
+fn goOf(g: *mut Go, x: *VLogic, v: *mut Value) throws -> *Text:
+    both_ = x.op.is("and")
+    a = g.go(v.of[0])
+    b = g.piece(v.of[1])
+
+    if not b.lines.size():
+        return filled(select(both_, "(% && %)", "(% || %)"), [a, b.text])
+
+    got = g.kept(a)
+    g.say(select(both_, "if % {", "if !% {"), got)
+    g.lines.append(b.lines.all())
+    g.say("\t% = %", [got, b.text])
+    g.say("}")
+    return got
+
+
+fn goOf(g: *mut Go, x: *VCompare, v: *mut Value) throws -> *Text:
+    a = v.of[0]
+    b = v.of[1]
+
+    if a.is.asVNull() == null and b.is.asVNull() == null:
+        two = g.several(v.of.all())
+        return filled("(% % %)", [two.of[0], x.op, two.of[1]])
+
+    of = select(a.is.asVNull() == null, a, b)
+
+    if of.t.isNil():
+        return filled("(% % nil)", [g.go(of), x.op])
+
+    form = select(x.op.is("=="), "!%.ok", "%.ok")
+    return filled(form, [g.go(of).within()])
+
+
+fn goOf(g: *mut Go, x: *VBinary, v: *mut Value) throws -> *Text:
+    two = g.several(v.of.all())
+    return g.worked(x.op, v.t, two.of[0], two.of[1], v.of[1])
+
+
+// a op b, of a type, or the end of the program where it is none of that; by is
+// the value b is.
+fn worked(
+    g: *mut Go,
+    op: *Text,
+    t: *Type,
+    a: *Text,
+    b: *Text,
+    by: *Value
+) throws -> *Text:
+    if t == boolean():
+        if op.is("^"):
+            return filled("(% != %)", [a, b])
+
+        return filled(select(op.is("&"), "and__(%, %)", "or__(%, %)"), [a, b])
+
+    if op.is("<<") or op.is(">>"):
+        if n = by.known:
+            return filled("(% % %)", [a, op, said(n)])
+
+        width_ = said(num(t.count))
+        return filled("(% % by__(%, %))", [a, op, b, width_])
+
+    if op.is("&") or op.is("|") or op.is("^"):
+        return filled("(% % %)", [a, op, b])
+
+    name = block if op.is("+"):
+        break "add"
+    else if op.is("-"):
+        break "sub"
+    else if op.is("*"):
+        break "mul"
+    else if op.is("/"):
+        break "quotient"
+    else:
+        break "rest"
+
+    form = select(t.isSigned(), "%__(%, %)", "%U__(%, %)")
+    return filled(form, [text(name), a, b])
+
+
+fn goOf(g: *mut Go, x: *VWraps, v: *mut Value) throws -> *Text:
+    two = g.several(v.of.all())
+    return filled("(% % %)", [two.of[0], x.op, two.of[1]])
+
+
+fn goOf(g: *mut Go, _: *VFlip, v: *mut Value) throws -> *Text:
+    return filled("(^%)", [g.go(v.of[0])])
+
+
+// Whether a value may be worked out where it is not asked for: at no price, and
+// it never ends the program.
+fn isCheap(v: *Value) -> bool:
+    is_ = &v.is
+
+    if is_.asVAs() or is_.asVWiden() or is_.asVField():
+        return v.of[0].isCheap()
+
+    if is_.asVDeref():
+        return v.of[0].is.asVLocal() != null
+
+    return v.isFixed() and not is_.asVBlock() or is_.asVLocal() != null
+
+
+fn goOf(g: *mut Go, _: *VSelect, v: *mut Value) throws -> *Text:
+    test = g.go(v.of[0])
+    a = g.piece(v.of[1])
+    b = g.piece(v.of[2])
+    t = g.goType(v.t)
+
+    if v.of[1].isCheap() and v.of[2].isCheap():
+        if not v.of[0].isQuiet():
+            test = g.kept(test)
+
+        return filled("choose__[%](%, %, %)", [t, test, a.text, b.text])
+
+    got = g.named("t")
+    g.say("var % %", [got, t])
+    g.say("if % {", test)
+    g.lines.append(a.lines.all())
+    g.say("\t% = %", [got, a.text])
+    g.say("} else {")
+    g.lines.append(b.lines.all())
+    g.say("\t% = %", [got, b.text])
+    g.say("}")
+    return got
+
+
+fn goOf(g: *mut Go, x: *VField, v: *mut Value) throws -> *Text:
+    g.goType(v.of[0].t)
+    return filled("%.%", [g.base(v.of[0]), g.own(x.name)])
+
+
+fn goOf(_: *mut Go, x: *VBits, v: *mut Value) throws -> *Text:
+    throw v.at.no("%, which is some bits", x.name)
+
+
+fn goOf(g: *mut Go, _: *VIndex, v: *mut Value) throws -> *Text:
+    of = v.of[0]
+    at = v.of[1]
+
+    if of.t.kind == IS_SLICE:
+        two = g.several(v.of.all())
+        return filled("(*at__(%, %))", [two.of[0], two.of[1]])
+
+    // An array is where it is: only where that may be another is kept.
+    index = g.piece(at)
+    lined = index.lines.size() != 0
+    base_ = g.base(of)
+
+    if lined or not at.isQuiet():
+        if of.place and not of.isStillThere():
+            base_ = g.kept(filled("&%", [base_]))
+        else if not of.place and not of.isStill():
+            base_ = g.kept(base_)
+
+    g.lines.append(index.lines.all())
+
+    if n = at.known:
+        return filled("%[%]", [base_, said(n)])
+
+    count = said(num(of.t.count))
+    return filled("%[in__(%, %)]", [base_, index.text, count])
+
+
+fn goOf(g: *mut Go, _: *VDeref, v: *mut Value) throws -> *Text:
+    return g.behind(v.of[0])
+
+
+fn goOf(g: *mut Go, _: *VAddress, v: *mut Value) throws -> *Text:
+    of = v.of[0]
+
+    if of.is.asVDeref():
+        return g.go(of.of[0])
+
+    if of.is.asVIndex() and of.of[0].t.kind == IS_SLICE:
+        two = g.several(of.of.all())
+        return filled("at__(%, %)", [two.of[0], two.of[1]])
+
+    return filled("&%", [g.go(of)])
+
+
+fn goOf(g: *mut Go, _: *VItems, v: *mut Value) throws -> *Text:
+    of = v.of[0]
+
+    if of.t.kind == IS_SLICE:
+        return filled("items__(%)", [g.go(of)])
+
+    return filled("&%[0]", [g.base(of)])
+
+
+fn goOf(g: *mut Go, _: *VCount, v: *mut Value) throws -> *Text:
+    return filled("uint32(len(%))", [g.go(v.of[0])])
+
+
+fn goOf(g: *mut Go, _: *VSlice, v: *mut Value) throws -> *Text:
+    return filled("%[:]", [g.base(v.of[0])])
+
+
+fn goOf(g: *mut Go, _: *VSliced, v: *mut Value) throws -> *Text:
+    two = g.several(v.of.all())
+    return filled("unsafe.Slice(%, %)", [two.of[0], two.of[1]])
+
+
+// A list where a slice is wanted.
+fn goOf(g: *mut Go, _: *VListed, v: *mut Value) throws -> *Text:
+    all = g.several(v.of[0].of.all())
+    return filled("(%{%})", [g.goType(v.t), all.of.all().listed()])
+
+
+fn goOf(g: *mut Go, _: *VList, v: *mut Value) throws -> *Text:
+    all = g.several(v.of.all())
+    return filled("(%{%})", [g.goType(v.t), all.of.all().listed()])
+
+
+fn goOf(g: *mut Go, _: *VTuple, v: *mut Value) throws -> *Text:
+    all = g.several(v.of.all())
+    return filled("(%{%})", [g.goType(v.t), all.of.all().listed()])
+
+
+fn goOf(g: *mut Go, _: *VMake, v: *mut Value) throws -> *Text:
+    all = g.several(v.of.all())
+    return filled("(%{%})", [g.goType(v.t), all.of.all().listed()])
+
+
+// A value whose parts are said, those that are.
+fn whole(
+    g: *mut Go,
+    t: *Type,
+    which: *Vec<Which>,
+    v: *mut Value
+) throws -> *Text:
+    all = g.several(v.of.all())
+    b: Buffer
+    b.append(g.goType(t))
+    b.append("{")
+
+    for i in 0..which.size():
+        part_ = which[i]
+        b.append(select(i == 0, "", ", "))
+
+        if part_.isNamed():
+            b.append(g.own(part_.name))
+        else:
+            b.append(part_.index)
+
+        b.append(": ")
+        b.append(all.of[i])
+
+    b.append("}")
+    return text(b.all())
+
+
+fn goOf(g: *mut Go, x: *VWhole, v: *mut Value) throws -> *Text:
+    return filled("(%)", [g.whole(v.t, &x.which, v)])
+
+
+fn goOf(g: *mut Go, x: *VNew, v: *mut Value) throws -> *Text:
+    return filled("(&%)", [g.whole(v.t.to(), &x.which, v)])
+
+
+fn goOf(_: *mut Go, x: *VGot, _: *mut Value) throws -> *Text:
+    got = x.text else fatal("shiton: what an else is of, and nothing is there")
+    return got
+
+
+fn goOf(g: *mut Go, x: *VBlock, v: *mut Value) throws -> *Text:
+    label = x.of.label else fatal("shiton: a block that gives, and no label")
+    got = g.named("gives")
+    label.into = got
+    label.t = v.t
+    g.say("var % %", [got, g.goType(v.t)])
+    g.blockOf(x.of)
+    return got
+
+
+// ---- calls ------------------------------------------------------------------
+
+
+fn goOf(g: *mut Go, _: *VCall, v: *mut Value) throws -> *Text return g.call(v)
+
+
+fn goOf(g: *mut Go, _: *VCallOfC, v: *mut Value) throws -> *Text:
+    return g.call(v)
+
+
+fn goOf(g: *mut Go, _: *VThrough, v: *mut Value) throws -> *Text:
+    return g.call(v)
+
+
+fn goOf(g: *mut Go, _: *VConstruct, v: *mut Value) throws -> *Text:
+    return g.call(v)
+
+
+fn goOf(g: *mut Go, _: *VNewConstruct, v: *mut Value) throws -> *Text:
+    return g.call(v)
+
+
+fn call(g: *mut Go, v: *mut Value) throws -> *Text:
+    all = g.several(v.of.all())
+    return g.called(v, all.of.all())
+
+
+// A call of any kind, of what it is given.
+fn called(g: *mut Go, v: *mut Value, args: []*Text) throws -> *Text:
+    if v.is.asVThrough():
+        return filled("%(%)", [args[0].within(), args.rest(1).listed()])
+
+    if x = v.is.asVCallOfC():
+        return filled("%(%)", [g.ofC(x.name, v.at), args.listed()])
+
+    if x = v.is.asVCall():
+        if x.of.fn_.foreign:
+            return g.foreign(x.of, v, args)
+
+        return filled("%(%)", [g.function(x.of), args.listed()])
+
+    if x = v.is.asVConstruct():
+        return g.constructed(x.of, v.t, v, args, "made__(%)")
+
+    if x = v.is.asVNewConstruct():
+        return g.constructed(x.of, v.t.to(), v, args, "madeNew__(%)")
+
+    fatal("shiton: a call of nothing")
+
+
+// A T of zeros, and what a construct makes of it.
+fn constructed(
+    g: *mut Go,
+    of: *mut Instance,
+    t: *Type,
+    v: *mut Value,
+    args: []*Text,
+    form: cstr
+) throws -> *Text:
+    all: Vec<*Text>
+    all.pushBack(text("x__"))
+    all.append(args)
+    made = filled(
+        "func(x__ *%) { %(%) }",
+        [g.goType(t), g.function(of), all.all().listed()]
+    )
+
+    if v.throws_ and g.p.ends(t):
+        return filled("madeOrEnded__(%, %)", [made, g.ender(t)])
+
+    return filled(form, [made])
+
+
+// What the compiler makes itself.
+fn foreign(
+    g: *mut Go,
+    of: *mut Instance,
+    v: *mut Value,
+    args: []*Text
+) throws -> *Text:
+    name = of.fn_.name
+
+    if name.is("all"):
+        return g.behind(v.of[0])
+
+    if name.is("as"):
+        t = of.letters.types[0] else fatal("shiton: as<T>() of no T")
+        return filled("as__[%](%)", [g.goType(t), args[0]])
+
+    if name.is("any"):
+        return filled("any(%)", [args[0]])
+
+    return filled("%__(%)", [name, args.listed()])
+
+
+// ---- functions made in others -----------------------------------------------
+
+
+// The lines of a function with what is around all of them, known when they are
+// written: an error of one made here, which came by way of who was given it, is
+// this one's; and its own goes that way too, when nobody there knows that it
+// throws. was are the lines of what this one is in.
+fn framed(g: *mut Go, frame: *mut GoFrame, was: *mut Vec<*Text>):
+    lines: Vec<*Text>
+    swap(&lines, &g.lines)
+    swap(&g.lines, was)
+
+    if frame.lands or frame.raises:
+        around = text("nil")
+        mine = text("nil")
+        away = text("nil")
+
+        if of = frame.around if not frame.throws_:
+            around = of.mine
+            of.lands = true
+
+        if frame.lands:
+            mine = frame.mine
+            g.say("% := new(frame__)", mine)
+
+        if frame.yields:
+            away = text("&away__1")
+            g.say("away__1 := false")
+            g.say("yield__ = away__(&away__1, yield__)")
+
+        raises = text(select(frame.raises, "true", "false"))
+        g.say(
+            "defer func() { lands__(recover(), %, %, %, %) }()",
+            [mine, around, raises, away]
+        )
+
+    g.lines.append(lines.all())
+
+
+// A function made here: its lines are in the piece it is.
+fn made(
+    g: *mut Go,
+    head: *Text,
+    throws_: bool,
+    yields: bool,
+    steps: []Act,
+    t: *Type,
+    vars: []*mut Var
+) throws -> *Text:
+    frame = goFrame(g.frame, throws_, g.named("mine"))
+    frame.yields = yields
+    was: Vec<*Text>
+    fresh: Vec<*mut Var>
+    swap(&was, &g.lines)
+    swap(&fresh, &g.fresh)
+    g.frame = frame
+    g.deep += 1
+    g.ending(vars, steps)
+    g.lastly(t)
+    none: Vec<*Text>
+    g.framed(frame, &none)
+    g.deep -= 1
+    g.frame = frame.around else fatal("shiton: a function made in none")
+    swap(&fresh, &g.fresh)
+    swap(&was, &g.lines)
+    b: Buffer
+    b.append("(")
+    b.append(head)
+    b.append(" {\n")
+
+    for line in was:
+        b.append(line)
+        b.append("\n")
+
+    for _ in 0..g.deep:
+        b.append("\t")
+
+    b.append("})")
+    return text(b.all())
+
+
+// Go is told that the end of a function that gives something is never come to.
+fn lastly(g: *mut Go, t: *Type):
+    if t == nothing() or t.kind == IS_NEVER:
+        return
+
+    // A return in a block that has an end is not seen as the last.
+    if g.lines.size():
+        last = g.lines[g.lines.size() - 1].all()
+
+        if last.rest(min(g.deep, last.count)).begins("return "):
+            return
+
+    g.say("panic(\"nothing comes here\")")
+
+
+// The names and types of what a function is given: _ is of what nobody reads.
+fn heads(g: *mut Go, vars: []?*mut Var, types: []*Type) throws -> *Text:
+    b: Buffer
+
+    for i in 0..types.count:
+        b.append(select(i == 0, "", ", "))
+        name = text("_")
+
+        if x = vars[i]:
+            name = g.local(x)
+
+        b.append(name)
+        b.append(" ")
+        b.append(g.goType(types[i]))
+
+    return text(b.all())
+
+
+// A function's result, after what it is given.
+fn resulting(g: *mut Go, t: *Type) throws -> *Text:
+    if t == nothing() or t.kind == IS_NEVER:
+        return text("")
+
+    return filled(" %", [g.goType(t)])
+
+
+fn goOf(g: *mut Go, x: *VLambda, v: *mut Value) throws -> *Text:
+    t = v.t.there()
+    vars: Vec<?*mut Var>
+
+    for of in x.of.vars:
+        vars.pushBack(of)
+
+    head = filled(
+        "func(%)%",
+        [g.heads(vars.all(), t.takes()), g.resulting(t.to())]
+    )
+    steps = x.of.body.all()
+    return g.made(head, x.of.throws_, false, steps, t.to(), x.of.vars.all())
+
+
+fn goOf(g: *mut Go, x: *VClosure, v: *mut Value) throws -> *Text:
+    item = v.t.iterated() else fatal("shiton: a for that gives nothing")
+    head = filled("func(yield__ func(%) bool)", [g.goType(item)])
+    return g.made(head, false, true, x.steps.all(), nothing(), [])
+
+
+// The call of a function that yields, for later: what it is given is worked out
+// now.
+fn goOf(g: *mut Go, x: *VLater, _: *mut Value) throws -> *Text:
+    call_ = g.go(x.of)
+
+    if not x.of.throws_:
+        return call_
+
+    g.frame.lands = true
+    return filled("later__(%, %)", [g.frame.mine, call_])
+
+
+// ---- functions --------------------------------------------------------------
+
+
+fn function(g: *mut Go, of: *mut Instance) -> *Text:
+    if name = of.called:
+        return name
+
+    name = g.once(of.fn_.name)
+    of.called = name
+    g.todo.pushBack(Todo(name, null, null, of))
+    return name
+
+
+// A file's name with no directory: what is made is the same wherever it is
+// made.
+fn fileOf(path: *Text) -> *Text:
+    name: []u8
+
+    for part_ in path.all().split('/'):
+        name = part_
+
+    return text(name)
+
+
+fn body(g: *mut Go, of: *mut Instance, name: *Text) throws:
+    f = of.fn_
+    g.at = f.at
+    vars: Vec<?*mut Var>
+    named_: Vec<*mut Var>
+
+    for i in 0..of.params.size():
+        x: ?*mut Var
+
+        if not f.names.size():
+            x = of.vars[i]
+        else if at = f.names[i]:
+            for y in of.vars if y.name.same(at.text):
+                x = y
+
+        if y = x:
+            named_.pushBack(y)
+
+        vars.pushBack(x)
+
+    frame = goFrame(null, true, g.named("mine"))
+    frame.yields = f.yields
+    g.frame = frame
+    head = g.heads(vars.all(), of.params.all())
+    result = block if f.yields:
+        break filled(" func(func(%) bool)", [g.goType(of.result)])
+    else:
+        break g.resulting(of.result)
+
+    g.say("// %:%", [fileOf(f.at.path), said(num(f.at.line))])
+    g.say("func %(%)% {", [name, head, result])
+    g.deep += 1
+
+    // Each for begins it anew.
+    if f.yields:
+        g.say("return func(yield__ func(%) bool) {", g.goType(of.result))
+        g.deep += 1
+
+        for x in named_ if x.changed:
+            g.say("% := %", [g.local(x), g.local(x)])
+
+    was: Vec<*Text>
+    swap(&was, &g.lines)
+    g.ending(named_.all(), of.body.all())
+
+    if not f.yields:
+        g.lastly(of.result)
+
+    g.framed(frame, &was)
+
+    if f.yields:
+        g.deep -= 1
+        g.say("}")
+
+    g.deep -= 1
+    g.say("}")
+
+
+// ---- steps ------------------------------------------------------------------
+
+
+// The name a new local has where Go is given what it is: one nobody reads has a
+// name when something is to be done at its end.
+fn target(g: *mut Go, x: *mut Var) throws -> *Text:
+    if x.name.is("_"):
+        x.called = block if g.p.ends(x.t):
+            break g.named("unread")
+        else:
+            break text("_")
+
+    return g.local(x)
+
+
+// Steps under a header, and where there are new locals of that.
+fn under(g: *mut Go, steps: []Act, vars: []*mut Var) throws:
+    fresh: Vec<*mut Var>
+    swap(&fresh, &g.fresh)
+    g.deep += 1
+    g.ending(vars, steps)
+    g.deep -= 1
+    swap(&fresh, &g.fresh)
+
+
+fn steps(g: *mut Go, all: []Act) throws:
+    for i in 0..all.count:
+        around: Vec<*mut Var>
+        swap(&around, &g.fresh)
+        g.at = all[i].at
+        does(g, &all[i])
+        swap(&around, &g.fresh)
+
+        for x in around if g.p.ends(x.t):
+            g.ending(around.all(), all.rest(i + 1))
+            return
+
+
+// The steps there are once locals are, and the ends of these: the last first.
+fn ending(g: *mut Go, vars: []*mut Var, all: []Act) throws:
+    b: Buffer
+    i = vars.count
+
+    while i:
+        i -= 1
+
+        if g.p.ends(vars[i].t):
+            b.append(select(b.size() == 0, "", "; "))
+            name = g.local(vars[i])
+            b.append(filled("%(&%)", [g.ender(vars[i].t), name]))
+
+    if not b.size():
+        g.steps(all)
+        return
+
+    g.say("for range ending__(func() { % }) {", text(b.all()))
+    g.deep += 1
+    g.steps(all)
+    g.deep -= 1
+    g.say("}")
+
+
+fn does(g: *mut Go, s: *DoLocal) throws:
+    x = s.named
+    g.fresh.pushBack(x)
+
+    if v = s.value:
+        of = g.go(v)
+        name = g.target(x)
+        g.say(select(name.is("_"), "% = %", "% := %"), [name, of])
+    else:
+        g.say("var % %", [g.target(x), g.goType(x.t)])
+
+    // What is asked of an array may be what the compiler knows.
+    if x.t.kind == IS_ARRAY:
+        g.say("_ = %", g.local(x))
+
+
+fn does(g: *mut Go, s: *DoNames) throws:
+    got = g.kept(g.go(s.value))
+
+    for i in 0..s.named.size():
+        x = s.named[i]
+        name = g.target(x)
+
+        if not name.is("_"):
+            g.say("% := %.a%", [name, got, said(num(i))])
+
+        g.fresh.pushBack(x)
+
+
+// What a place is given is worked out first, and then which that is.
+fn does(g: *mut Go, s: *DoAssign) throws:
+    place = s.to
+    ends_ = g.p.ends(place.t)
+    v = g.go(s.value)
+    to_ = g.piece(place)
+
+    if (
+        ends_
+        or to_.lines.size() and not s.value.isFixed()
+        or not place.isQuiet() and not s.value.isStill()
+        or not s.value.isQuiet() and not place.isStillThere()
+    ):
+        v = g.kept(v)
+
+    g.lines.append(to_.lines.all())
+
+    if ends_:
+        g.say("%(&%)", [g.ender(place.t), to_.text])
+
+    g.say("% = %", [to_.text, v])
+
+
+fn does(g: *mut Go, s: *DoChange) throws:
+    place = s.to
+    by = g.go(s.value)
+
+    if not s.value.isQuiet():
+        by = g.kept(by)
+
+    to_ = g.piece(place)
+
+    if to_.lines.size() and not s.value.isFixed():
+        by = g.kept(by)
+
+    g.lines.append(to_.lines.all())
+    name = to_.text
+
+    if not place.isQuiet() or place.is.asVIndex():
+        name = filled("(*%)", [g.kept(filled("&%", [name]))])
+
+    g.say("% = %", [name, g.worked(s.op, place.t, name, by, s.value)])
+
+
+fn does(g: *mut Go, s: *DoSay) throws:
+    t = s.value.t
+    of = g.go(s.value)
+
+    if t == nothing() or t.kind == IS_NEVER:
+        g.say(of)
+    else if g.p.ends(t):
+        g.say("%(&%)", [g.ender(t), g.kept(of)])
+    else:
+        g.say("_ = %", of)
+
+
+fn does(g: *mut Go, s: *DoIf) throws:
+    x = s.named else:
+        g.say("if % {", g.go(s.test))
+        g.under(s.then.all(), [])
+        g.otherwise(s)
+        return
+
+    of = g.go(s.test)
+    name = g.target(x)
+
+    if s.test.t.isNil() and not name.is("_"):
+        g.say("if % := %; % != nil {", [name, of, name])
+    else:
+        got = g.named("got")
+        form = select(
+            s.test.t.isNil(),
+            "if % := %; % != nil {",
+            "if % := %; %.ok {"
+        )
+        g.say(form, [got, of, got])
+        form = select(name.is("_"), "\t% = %.v", "\t% := %.v")
+
+        if not s.test.t.isNil():
+            g.say(form, [name, got])
+
+    g.under(s.then.all(), [x])
+    g.otherwise(s)
+
+
+fn otherwise(g: *mut Go, s: *DoIf) throws:
+    if s.other.size():
+        g.say("} else {")
+        g.under(s.other.all(), [])
+
+    g.say("}")
+
+
+fn does(g: *mut Go, s: *DoFor) throws:
+    two = g.several([s.low, s.high])
+    name = g.target(s.named)
+
+    if name.is("_"):
+        name = g.named("i")
+
+    high = two.of[1]
+
+    if not s.high.isFixed():
+        end = g.named("end")
+        g.say(
+            "for %, % := %, %; % < %; %++ {",
+            [name, end, two.of[0], high, name, end, name]
+        )
+    else:
+        g.say("for % := %; % < %; %++ {", [name, two.of[0], name, high, name])
+
+    g.under(s.body.all(), [s.named])
+    g.say("}")
+
+
+fn does(g: *mut Go, s: *DoEach) throws:
+    of = g.go(s.of)
+
+    if s.of.throws_:
+        g.raised()
+
+    if s.named.size() == 1:
+        name = g.target(s.named[0])
+
+        if name.is("_"):
+            g.say("for range % {", of)
+        else:
+            g.say("for % := range % {", [name, of])
+    else:
+        got = g.named("got")
+        g.say("for % := range % {", [got, of])
+        g.say("\t_ = %", got)
+
+        for i in 0..s.named.size():
+            name = g.target(s.named[i])
+
+            if not name.is("_"):
+                g.say("\t% := %.a%", [name, got, said(num(i))])
+
+    g.under(s.body.all(), s.named.all())
+    g.say("}")
+
+
+fn does(g: *mut Go, s: *DoLoop) throws:
+    test = s.test else:
+        g.say("for {")
+        g.under(s.body.all(), [])
+        g.say("}")
+        return
+
+    g.deep += 1
+    of = g.piece(test)
+    g.deep -= 1
+    last = s.word.is("do")
+
+    if not last and not of.lines.size():
+        g.say("for % {", of.text)
+        g.under(s.body.all(), [])
+        g.say("}")
+        return
+
+    g.say("for {")
+
+    if last:
+        g.under(s.body.all(), [])
+
+    g.lines.append(of.lines.all())
+    g.say("\tif !% {", of.text)
+    g.say("\t\tbreak")
+    g.say("\t}")
+
+    if not last:
+        g.under(s.body.all(), [])
+
+    g.say("}")
+
+
+fn does(g: *mut Go, s: *DoStep) throws:
+    g.say("{")
+    g.under(s.body.all(), [])
+    g.say("}")
+    g.steps(s.steps.all())
+
+
+fn does(g: *mut Go, s: *DoBlock) throws g.blockOf(s)
+
+
+// A block that is left is a switch of one way, which Go's break is of.
+fn blockOf(g: *mut Go, s: *DoBlock) throws:
+    label = s.label else:
+        g.say("{")
+        g.under(s.body.all(), [])
+        g.say("}")
+        return
+
+    name = g.named("out")
+    label.called = name
+    g.say("%:", name)
+    g.say("switch {")
+    g.say("default:")
+    g.under(s.body.all(), [])
+    g.say("}")
+
+
+fn does(g: *mut Go, s: *DoBreak) throws:
+    label = s.label
+
+    if v = s.value if into = label.into if t = label.t:
+        of = block if v.isNumber():
+            break v.numbered(t)
+        else:
+            break v
+
+        g.say("% = %", [into, g.go(of)])
+
+    name = label.called else fatal("shiton: a break of no block")
+    g.say("break %", name)
+
+
+fn does(g: *mut Go, s: *DoYield) throws:
+    g.say("if !yield__(%) {", g.go(s.value))
+    g.say("\treturn")
+    g.say("}")
+
+
+fn does(g: *mut Go, s: *DoReturn) throws:
+    if v = s.value:
+        g.say("return %", g.go(v))
+    else:
+        g.say("return")
+
+
+fn does(g: *mut Go, s: *DoTail) throws:
+    if s.value.t == nothing() or s.value.t.kind == IS_NEVER:
+        g.say(g.go(s.value))
+        g.say("return")
+    else:
+        g.say("return %", g.go(s.value))
+
+
+fn does(g: *mut Go, s: *DoThrow) throws:
+    g.raised()
+    g.say("panic(thrown__{%})", g.go(s.value))
+
+
+// x = f() else e: what is done when f throws, or gives none.
+fn does(g: *mut Go, s: *DoOtherwise) throws:
+    v = s.value
+    got = g.named("got")
+    told = s.got.is.asVGot() else fatal("shiton: an else of nothing")
+    told.text = got
+    vars: Vec<*mut Var>
+
+    if not v.throws_:
+        g.say("% := %", [got, g.go(v)])
+        g.say(select(v.t.isNil(), "if % == nil {", "if !%.ok {"), got)
+
+        if not v.t.isNil():
+            told.text = filled("%.v", [got])
+    else:
+        // What it is given is worked out first: an error of that is not its.
+        all = g.several(v.of.all())
+
+        for i in 0..v.of.size() if not v.of[i].isQuiet():
+            all.of[i] = g.kept(all.of[i])
+
+        error = text("_")
+
+        if x = s.error:
+            error = g.target(x)
+            vars.pushBack(x)
+
+        call_ = g.called(v, all.of.all())
+        failed = g.named("failed")
+
+        if v.t == nothing() or v.t.kind == IS_NEVER:
+            g.say("%, % := tryNothing__(func() { % })", [error, failed, call_])
+        else:
+            unread = s.then.isNone() and not g.p.ends(v.t)
+            g.say(
+                "%, %, % := try__(func() % { return % })",
+                [
+                    select(unread, text("_"), got),
+                    error,
+                    failed,
+                    g.goType(v.t),
+                    call_
+                ]
+            )
+
+        g.say("if % {", failed)
+
+    g.under(s.body.all(), vars.all())
+    g.say("}")
+
+    if then = s.then:
+        does(g, &then)
+    else if g.p.ends(v.t):
+        g.say("%(&%)", [g.ender(v.t), got])
+
+
+fn isNone(x: ?Act) -> bool return x == null
+
+
+// ---- the file ---------------------------------------------------------------
+
+
+fn words(of: *mut Map<*Text, bool>, all: []cstr):
+    for line in all for word in line.bytesOf().split(' '):
+        of.put(text(word), true)
+
+
+// All that is come to from the way in, and from that: a library has more.
+fn asGo(p: *mut Program, name: *Text) throws -> *Text:
+    main_: ?*mut Instance
+
+    for _, fns in p.functions for f in fns.of if of = f.of:
+        if by = of.said.exported if by.is("main") if f.instances.size():
+            main_ = f.instances[0]
+
+    first = main_ else fatal("shiton: no way in: @export_c(main) of a function")
+    g = new Go:
+        p     = p
+        frame = goFrame(null, true, text("mine__"))
+
+    words(&g.words, goWords.all())
+    words(&g.cs, goOfC.all())
+    g.say("//go:build go1.23")
+    g.say("")
+    g.say("// % by bin/shiton/go.sk, over bin/shiton/rt.go.", name)
+    g.say("package main")
+    g.say("")
+    g.say("import \"unsafe\"")
+    g.say("")
+    g.say("var _ unsafe.Pointer")
+    g.say("")
+    g.say("func main() { run__(%) }", g.function(first))
+    i: usize = 0
+
+    while i < g.todo.size() step i += 1:
+        of = g.todo[i]
+        g.say("")
+
+        if x = of.of:
+            g.body(x, of.name)
+        else if t = of.struct_:
+            g.structOf(t, of.name)
+        else if t = of.end:
+            g.endOf(t, of.name)
+
+    b: Buffer
+
+    for line in g.lines:
+        b.append(line)
+        b.append("\n")
+
+    b.append("\n")
+
+    for line in g.globals:
+        b.append(line)
+        b.append("\n")
+
+    return text(b.all())
+
+
+fn structOf(g: *mut Go, t: *Type, name: *Text) throws:
+    fields = g.p.fieldsOf(t)
+    g.say("type % struct {", name)
+
+    for i in 0..fields.names.size():
+        of = g.goType(fields.types[i])
+        g.say("\t% %", [g.own(fields.names[i]), of])
+
+    g.say("}")
+
+
+// What is done as a value of a type ends.
+fn endOf(g: *mut Go, t: *Type, name: *Text) throws:
+    g.say("func %(x *%) {", [name, g.goType(t)])
+    g.deep += 1
+
+    if t.kind == IS_MAYBE:
+        g.say("if x.ok {")
+        g.say("\t%(&x.v)", g.ender(t.to()))
+        g.say("}")
+    else if t.kind == IS_ARRAY:
+        g.say("for i := range x {")
+        g.say("\t%(&x[i])", g.ender(t.to()))
+        g.say("}")
+    else if t.kind == IS_TUPLE:
+        for i in 0..t.of.size() if g.p.ends(t.of[i]):
+            g.say("%(&x.a%)", [g.ender(t.of[i]), said(num(i))])
+    else:
+        if f = g.p.destroyOf(t):
+            for x in f.instances if x.params[0].to() == t:
+                g.say("%(x)", g.function(x))
+
+        fields = g.p.fieldsOf(t)
+
+        for i in 0..fields.names.size() if g.p.ends(fields.types[i]):
+            of = g.ender(fields.types[i])
+            g.say("%(&x.%)", [of, g.own(fields.names[i])])
+
+    g.deep -= 1
+    g.say("}")

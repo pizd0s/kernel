@@ -1,8 +1,10 @@
 #!/usr/bin/env python3
 """The compiler written in Shiton, bin/shiton, against the one it begins from,
 bin/sk: what the two make of the same files is the same, and so are the errors.
+It is run as Python, and as what it is once it has made itself Go; and it makes
+the same Go of itself either way.
 
-    test_shiton.py <shiton.py> <names.json of libc> <names.json of tst/sk/c>
+    test_shiton.py <shiton.py> <shiton> <shiton.go> <shiton.go again> <tst/sk/gc.sk by way of Go> <names.json of libc> <names.json of tst/sk/c>
 """
 import difflib
 import os
@@ -83,6 +85,21 @@ def spoiled(text, seed):
     return "\n".join(out)
 
 
+# Programs that are right, and that the Go has nothing for, or that are not in the
+# style, which is an error of one that is to be made.
+WRONG_GO = {
+    "fn f():\n    n = node(1)\n    n.next = n": None,
+    "fn f():\n    c.fork()": "text 4:2:5: the Go has no c.fork: bin/shiton/rt.go is where it would be",
+    "fn f():\n    how = c.fork\n    need(how() == 0)": "text 4:2:11: the Go has no c.fork: bin/shiton/rt.go is where it would be",
+    "fn f():\n    n = node(1)\n    need(sizeof(Vec<u8>) > n.number)": "text 4:3:10: the Go has no size of a Vec<u8>",
+    "fn f():\n    need(cast<usize>(c.strerror(1)) > 0)": "text 4:2:10: the Go has no cast of a ?*mut u8 so",
+    "fn f():\n    s: c.stat\n    need(s.st_size == 0)": "text 4:2:5: the Go has no c.stat, a struct of C's",
+    "fn f():\n    need(1  == 1)": "text 4:2:1: not in the style, which has here\n        need(1 == 1)\nshiton --style writes it",
+    "fn f():\n    need(true)\nfn g() return": "text 4:3:1: not in the style, which has here\n    an empty line\nshiton --style writes it",
+    "fn f():\n    need(true)\n\n": "text 4:3:1: not in the style, which has here\n    nothing\nshiton --style writes it",
+}
+
+
 def right(path, text):
     """What is to be made of a file: its text then, and what is said."""
     try:
@@ -98,7 +115,7 @@ def ran(program, texts, where):
     for path, text in zip(paths, texts):
         path.write_text(text)
 
-    got = subprocess.run([sys.executable, "-B", program, "--style", *(path.name for path in paths)], cwd=where, stdin=subprocess.DEVNULL, capture_output=True, text=True)
+    got = subprocess.run([*program, "--style", *(path.name for path in paths)], cwd=where, stdin=subprocess.DEVNULL, capture_output=True, text=True)
     want = [right(path.name, text) for path, text in zip(paths, texts)]
     failed = []
 
@@ -118,13 +135,13 @@ def ran(program, texts, where):
 # ---- the types of a program ----
 
 
-names = shiton = None
+names = native = shiton = None
 
 
-def begin(program, paths):
+def begin(program, compiled, paths):
     """A process that has read the compiler once: each run is a fork of it."""
-    global names, shiton
-    names, shiton = Names(paths), {"__name__": "shiton", "paths": paths}
+    global names, native, shiton
+    names, native, shiton = Names(paths), compiled, {"__name__": "shiton", "paths": paths}
     exec(compile(Path(program).read_text(), program, "exec"), shiton)
 
 
@@ -137,13 +154,23 @@ def checked(gc, texts):
         return str(error) + "\n"
 
 
-def says(gc, texts, where):
-    """What the compiler says of it, and its status."""
+def written(texts, where):
+    """The files of a program, there."""
     files = ["text %d" % i for i in range(len(texts))]
 
     for path, text in zip(files, texts):
         Path(where, path).write_text(text)
 
+    return files
+
+
+def options(gc, paths):
+    return [*["--gc"] * gc, *(arg for path in paths for arg in ("--c", path))]
+
+
+def says(gc, texts, where):
+    """What the compiler says of it as Python, and its status."""
+    files = written(texts, where)
     pid = os.fork()
 
     if not pid:
@@ -151,7 +178,7 @@ def says(gc, texts, where):
         said = os.open("said", os.O_CREAT | os.O_WRONLY)
         os.dup2(said, 1)
         os.dup2(said, 2)
-        sys.argv = ["shiton", "--check", *["--gc"] * gc, *(arg for path in shiton["paths"] for arg in ("--c", path)), *files]
+        sys.argv = ["shiton", "--check", *options(gc, shiton["paths"]), *files]
         shiton["run__"](shiton["main__1"])
         os._exit(99)
 
@@ -164,12 +191,12 @@ def differs(program):
     want = checked(gc, texts)
 
     with tempfile.TemporaryDirectory() as where:
-        status, said = says(gc, texts, where)
+        ends = {"Python": says(gc, texts, where)}
+        ran_ = subprocess.run([native, "--check", *options(gc, shiton["paths"]), *written(texts, where)], cwd=where, stdin=subprocess.DEVNULL, capture_output=True, text=True)
+        ends["Go"] = ran_.returncode, ran_.stdout + ran_.stderr
 
-    if (status, said) == (bool(want), want):
-        return None
-
-    return "---\n%s\n  bin/sk says: %s\n  this says, with status %d: %s" % (name, want.strip(), status, said.strip()[-2000:])
+    return "\n".join("---\n%s\n  bin/sk says: %s\n  this says as %s, with status %d: %s" % (name, want.strip(), of, status, said.strip()[-2000:])
+                     for of, (status, said) in ends.items() if (status, said) != (bool(want), want))
 
 
 def another(texts, at, of):
@@ -244,19 +271,51 @@ def styles(program):
     return len(texts), failed
 
 
+# ---- what it makes ----
+
+
+def made(program, paths):
+    """How what the Go has is not what it is to have."""
+    others = [*(path.read_text() for path in test_sk.CORE_GC), style.styled("", test_sk.COMMON_GC[:test_sk.COMMON_GC.index("@export_c")] + test_sk.MAIN_PYTHON)]
+    failed = []
+
+    for text, want in WRONG_GO.items():
+        with tempfile.TemporaryDirectory() as where:
+            files = written([*others, text + "\n"], where)
+            got = subprocess.run([program, "--name", "it", *options(True, paths), "-o", "it.go", *files], cwd=where, stdin=subprocess.DEVNULL, capture_output=True, text=True)
+
+            if (got.returncode, got.stderr) != (bool(want), want + "\n" if want else "") or got.stdout or Path(where, "it.go").exists() == bool(want):
+                failed.append("---\n%s\n  want: %s\n  says, with status %d: %s" % (text, want, got.returncode, got.stderr))
+
+    return failed
+
+
+def itself(by_python, by_itself):
+    """How the Go of the compiler is another when it is made by itself."""
+    of, again = Path(by_python).read_text(), Path(by_itself).read_text()
+    return ["\n".join([*difflib.unified_diff(of.split("\n"), again.split("\n"), by_python, by_itself, lineterm="", n=0)][:40])] if of != again else []
+
+
 def main():
-    if len(sys.argv) < 3:
+    if len(sys.argv) != 8:
         raise SystemExit(__doc__)
 
+    python, compiled, by_python, by_itself, gc, *paths = sys.argv[1:]
     all_ = list(programs())
 
-    with ProcessPoolExecutor(PARTS, initializer=begin, initargs=(sys.argv[1], sys.argv[2:])) as pool:
+    with ProcessPoolExecutor(PARTS, initializer=begin, initargs=(python, compiled, paths)) as pool:
         ends = pool.map(differs, all_)
-        texts, failed = styles(sys.argv[1])
+        failed = [*itself(by_python, by_itself), *made(compiled, paths)]
+        failed += [said for case, end in zip(test_sk.RUNS_GC.values(), test_sk.here(gc)) if (said := test_sk.unlike(*case, *end))]
+
+        for program in [sys.executable, "-B", python], [compiled]:
+            texts, wrong = styles(program)
+            failed += wrong
+
         failed += [text for text in ends if text]
 
     print("\n".join(failed[:400]), end="\n" * bool(failed))
-    print("%d texts and %d programs, as bin/sk has them: %s" % (texts, len(all_), "%d failed" % len(failed) if failed else "OK"))
+    print("%d texts, %d programs and %d runs, as bin/sk has them: %s" % (texts, len(all_), len(test_sk.RUNS_GC), "%d failed" % len(failed) if failed else "OK"))
     sys.exit(bool(failed))
 
 

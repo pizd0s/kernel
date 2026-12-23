@@ -1721,3 +1721,52 @@ fn wordsOf(l: *Lexer) -> *Text:
             and not t.says(",")
         ):
             yield t.text
+
+
+// An error where a file is not in the style.
+fn inStyle(path: *Text, was: []u8) throws:
+    made = styled(path, was)
+    want = made.all()
+    number = 0u32
+    at: usize = 0
+
+    if want.same(was):
+        return
+
+    for line in was.split('\n') step at += line.count + 1:
+        number += 1
+        there_ = at < want.count
+
+        if not there_ or not line.same(want.rest(at).upTo('\n')):
+            throw notInStyle(path, number, want.rest(min(at, want.count)))
+
+    if at < want.count:
+        throw notInStyle(path, number + 1, want.rest(at))
+
+    throw placeOf(path, number + 1).error(
+        "a file ends with the end of a line, and no empty one"
+    )
+
+
+fn placeOf(path: *Text, line: u32) -> *Token:
+    return new Token:
+        text   = text("")
+        path   = path
+        line   = line
+        column = 1
+
+
+// want is what is to be there, from that line on.
+fn notInStyle(path: *Text, number: u32, want: []u8) -> Errno:
+    line = want.upTo('\n')
+    said_ = block if line.count:
+        break line
+    else if want.count:
+        break "an empty line".bytesOf()
+    else:
+        break "nothing".bytesOf()
+
+    return placeOf(path, number).error(
+        "not in the style, which has here\n    %\nshiton --style writes it",
+        said_
+    )

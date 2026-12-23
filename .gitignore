@@ -66,9 +66,14 @@ __pycache__/
 /python_exe
 /rootfs_module
 /tools_module
+/gc_go
 /shiton
+/shiton_again
+/shiton_go
+/shiton_python
 /shiton_tree
 /shiton_typed
+/sk_gc_go
 /tools_exe
 /fuse2fs
 /fuse2fs_exe

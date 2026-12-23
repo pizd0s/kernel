@@ -1697,6 +1697,11 @@ fn address(v: *mut Value, at: *Token) throws -> *mut Value:
         throw at.error("% is some bits: no pointer is to them", bits.name)
 
     made = asValue(new VAddress, pointer(v.t, v.changes), at).with(v)
+
+    if x = v.root:
+        x.changed = true
+        x.shared = true
+
     made.holds = block if root = v.root:
         break both(v.holds, holding(AT, root))
     else:

@@ -2,16 +2,19 @@
 //
 //     shiton --style FILE.sk...
 //     shiton --check [--gc] [--c NAMES.json]... FILE.sk...
+//     shiton --name NAME --gc [--c NAMES.json]... -o OUT.go FILE.sk...
 //
 // --style writes the files in the one form a file has. --check says what is
 // wrong with a program, which is all of its files; what bin/sk/c.py wrote of
 // the headers of a library is a --c. --gc is a program whose memory nobody ends
-// by hand.
+// by hand. What is made of one is Go, to be compiled with bin/shiton/rt.go; a
+// file that is not in the style is then an error too.
 
 
-const usage: [2]cstr = [
+const usage: [3]cstr = [
     "usage: shiton --style FILE.sk...",
-    "       shiton --check [--gc] [--c NAMES.json]... FILE.sk..."
+    "       shiton --check [--gc] [--c NAMES.json]... FILE.sk...",
+    "       shiton --name NAME --gc [--c NAMES.json]... -o OUT.go FILE.sk..."
 ]
 
 
@@ -71,10 +74,17 @@ struct Options:
     gc:    bool
     names: *mut NamesOfC
     items: Vec<Item>
+    // What is made, and of which name: none when a program is only looked at.
+    name: ?*Text
+    to:   ?*Text
 
 
 fn parsed(o: *mut Options, path: cstr) throws:
     all = readAll(path)
+
+    if o.to:
+        inStyle(text(path), all.all())
+
     p = Parser(text(path), all.all())
     items = p.file()
     o.items.append(items.all())
@@ -96,6 +106,12 @@ fn options(o: *mut Options, args: []cstr) throws:
                 throw e
 
             o.names.add(text(of.all()))
+        else if arg.is("--name") and i + 1 < args.count:
+            i += 1
+            o.name = text(args[i])
+        else if arg.is("-o") and i + 1 < args.count:
+            i += 1
+            o.to = text(args[i])
         else:
             o.parsed(args[i]) else e:
                 saidOf(args[i], e)
@@ -118,15 +134,31 @@ fn saidOf(path: cstr, e: Errno):
     wrong = null
 
 
-fn check(args: []cstr) throws:
+// Looks at a program, and makes what is to be made of it.
+fn program(args: []cstr) throws:
     knowTypes()
     o = Options:
         names = noNames()
 
     o.options(args)
 
-    checked(&o.items, o.names, o.gc) else e:
+    p = checked(&o.items, o.names, o.gc) else e:
         saidOf("shiton", e)
+        throw e
+
+    to_ = o.to else:
+        return
+
+    name = o.name.orElse(text("program"))
+    made = asGo(p, name) else e:
+        saidOf("shiton", e)
+        throw e
+
+    path: Buffer
+    path.append(to_.all())
+
+    writeAll(path.string(), made.all()) else e:
+        saidOf(path.string(), e)
         throw e
 
 
@@ -143,7 +175,13 @@ fn main(args: []cstr) -> i32:
         return status
 
     if args.count > 2 and args[1].bytesOf().is("--check"):
-        check(args.rest(2)) else:
+        program(args.rest(2)) else:
+            return 1
+
+        return 0
+
+    if args.count > 5 and args[1].bytesOf().is("--name"):
+        program(args.rest(1)) else:
             return 1
 
         return 0
