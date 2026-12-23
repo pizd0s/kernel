@@ -288,6 +288,11 @@ struct Func:
     slots:  Vec<Slot_>
     once:   Map<Val, u32>
     file:   *Text
+    state:  u32       // whether it is being made better, 1, or was, 2
+    cost:   u32       // how much of it there is
+    calls:  u32       // how many times it is called
+    round:  bool      // whether it is called by what it calls
+    keeps:  Vec<bool> // of what it is given, whether it may keep where that is
 
 
 // What a program has in memory from the start: some bytes, and zeros up to its
@@ -654,6 +659,11 @@ struct Placed:
     // Of those in no block, whether they are being placed.
     open: Vec<bool>
     free: Vec<Vec<u32>>
+    all:  Vec<u32> // of no block, each after those it is of
+    // Of one of those, the lowest block that is over all who ask for it, and 1;
+    // and its place before the first of them there.
+    low:   Vec<u32>
+    first: Vec<u32>
 
 
 fn placed(g: *mut Graph) throws -> *mut Placed:
@@ -691,10 +701,129 @@ fn placed(g: *mut Graph) throws -> *mut Placed:
         for e in b.to:
             p.asked(e.gives.all(), i)
 
+    p.sinks()
+
     for i in 0..g.order.size():
         p.line(i)
 
     return p
+
+
+// Of each block, how many loops it is in.
+fn loopsOf(g: *Graph) -> Vec<u32>:
+    count = g.order.size()
+    out: Vec<u32>
+    // By which loop a block was seen last, and 1.
+    seen: Vec<u32>
+    out.resize(count)
+    seen.resize(count)
+
+    for i in 0..count:
+        todo: Vec<u32>
+
+        for j in g.from[i] if j >= i:
+            todo.pushBack(j)
+
+        if todo.size():
+            seen[i] = i + 1
+            out[i] += 1
+
+        while todo.size():
+            j = todo[todo.size() - 1]
+            todo.pop()
+
+            if seen[j] != i + 1:
+                seen[j] = i + 1
+                out[j] += 1
+
+                for x in g.from[j]:
+                    todo.pushBack(x)
+
+    return take(&out)
+
+
+// Puts what is of no block as late as it may be, but in no more loops than it
+// has to be in.
+fn sinks(p: *mut Placed):
+    g = p.g
+    f = g.f
+    loops_ = g.loopsOf()
+    p.low.resize(f.vals.size())
+    p.first.resize(f.vals.size())
+
+    for i in 0..g.order.size():
+        b = g.order[i]
+
+        for j in 0..b.does.size() for v in f.argsOf(b.does[j]):
+            p.sinks(v, i, j)
+
+        end = b.does.size()
+
+        if b.end == BRANCHES:
+            p.sinks(b.test, i, end)
+
+        for v in b.gives:
+            p.sinks(v, i, end)
+
+        for e in b.to for v in e.gives:
+            p.sinks(v, i, end)
+
+        p.free[i].clear()
+
+    for n in 0..p.all.size():
+        v = p.all[p.all.size() - 1 - n]
+        at = p.low[v] - 1
+        top = p.home[v] - 1
+        spot = p.first[v]
+        i = at
+
+        while i != top:
+            i = g.over[i]
+
+            if loops_[i] < loops_[at]:
+                at = i
+                spot = g.order[i].does.size()
+
+        // What a call gives is there right after it.
+        if f.vals[v].op != OP_MORE:
+            p.home[v] = at + 1
+            p.spot[v] = spot
+
+        for a in f.argsOf(v):
+            p.sinks(a, p.home[v] - 1, p.spot[v])
+
+    for v in p.all:
+        p.free[p.home[v] - 1].pushBack(v)
+
+
+// Notes that a value is asked for in a block, after so many things it does.
+fn sinks(p: *mut Placed, v: u32, at: u32, spot: u32):
+    if p.g.f.vals[v].place != NOWHERE:
+        return
+
+    if not p.low[v]:
+        p.low[v] = at + 1
+        p.first[v] = spot
+        return
+
+    was = p.low[v] - 1
+    a = was
+    b = at
+
+    // Of two blocks, the one that is later by the order is over none.
+    while a != b:
+        if a > b:
+            a = p.g.over[a]
+        else:
+            b = p.g.over[b]
+
+    if a != was:
+        p.first[v] = p.g.order[a].does.size()
+
+    if a == at:
+        p.first[v] = min(p.first[v], spot)
+
+    p.low[v] = a + 1
 
 
 fn asked(p: *mut Placed, all: []u32, at: u32) throws:
@@ -734,7 +863,7 @@ fn asked(p: *mut Placed, v: u32) throws:
 
     p.home[v] = home
     p.spot[v] = spot
-    p.free[home - 1].pushBack(v)
+    p.all.pushBack(v)
 
 
 // What a block does, and those of no block between.
@@ -1306,11 +1435,15 @@ struct Lay:
     // All it is of, when these are few.
     few:    bool
     leaves: Vec<Leaf>
+    // And when they are not, but may be copied one by one.
+    split: bool
+    every: Vec<Leaf>
 
 
 // As many as a call has of a value: a slice is two, and one that may be none
 // is three.
 const MOST = 4
+const MANY = 16 // as are copied one by one
 
 
 fn kind(l: *Lay) -> u32:
@@ -1380,7 +1513,9 @@ fn ones(l: *mut Lay, of: u32):
     l.size = STORED[of].size
     l.align = l.size
     l.few = true
+    l.split = true
     l.leaves.pushBack(Leaf(0, of))
+    l.every.pushBack(Leaf(0, of))
 
 
 // What may be none and is null then is as what it may be.
@@ -1456,14 +1591,18 @@ fn leaves(w: *mut Low, l: *mut Lay) throws:
     for i in 0..l.types.size():
         of = w.lay(l.types[i])
 
-        if not of.few or l.leaves.size() + of.leaves.size() > MOST:
-            l.leaves.clear()
+        if not of.split or l.every.size() + of.every.size() > MANY:
+            l.every.clear()
             return
 
-        for leaf in of.leaves:
-            l.leaves.pushBack(Leaf(l.at[i] + leaf.at, leaf.of))
+        for leaf in of.every:
+            l.every.pushBack(Leaf(l.at[i] + leaf.at, leaf.of))
 
-    l.few = true
+    l.split = true
+
+    if l.every.size() <= MOST:
+        l.few = true
+        l.leaves.append(l.every.all())
 
 
 // Where a field is in its struct, and which it is.
@@ -1737,14 +1876,14 @@ fn zero(w: *mut Low, p: u32, size: u32):
 fn move(w: *mut Low, to_: u32, from: u32, t: *Type) throws:
     of = w.lay(t)
 
-    if of.few:
+    if of.split:
         got: Vec<u32>
 
-        for leaf in of.leaves:
+        for leaf in of.every:
             got.pushBack(w.load(from, leaf.at, leaf.of))
 
         for i in 0..got.size():
-            w.store(to_, of.leaves[i].at, of.leaves[i].of, got[i])
+            w.store(to_, of.every[i].at, of.every[i].of, got[i])
     else if of.size:
         w.op(OP_COPY, 0, NOTHING, [to_, from, w.number(of.size)], 0)
 
@@ -2674,15 +2813,10 @@ fn pointed(w: *mut Low, a: u32, with_: u32) -> u32:
 
 
 fn asPointer(w: *mut Low, a: u32) -> u32:
-    f = w.now.f
-
-    if f.vals[a].kind != REF:
+    if w.now.f.kindOf(a) != REF:
         return a
 
-    if f.vals[a].op == OP_CONST:
-        return f.const_(PTR, f.vals[a].n)
-
-    return f.pure(OP_AT, PTR, [a], 0)
+    return w.kindred(a, PTR)
 
 
 fn asNumber(w: *mut Low, a: u32) -> u32:
@@ -2920,26 +3054,8 @@ fn asInto(w: *mut Low, of: *mut Value, t: *Type, to_: u32) throws:
         w.low(&of.is, of, to_)
 
 
-// A pointer or a number as one of a kind.
 fn kindred(w: *mut Low, v: u32, kind: u32) -> u32:
-    f = w.now.f
-    its = u32(f.vals[v].kind)
-
-    if its == kind:
-        return v
-
-    if its == REF and kind == PTR:
-        return w.asPointer(v)
-
-    n = w.asNumber(v)
-
-    if kind == W32:
-        return n
-
-    if f.vals[n].op == OP_CONST:
-        return f.const_(kind, f.vals[n].n)
-
-    return f.pure(OP_POINTER, kind, [n], 0)
+    return w.now.f.kindred(v, kind)
 
 
 fn low(w: *mut Low, _: *VCast, v: *mut Value, _: u32) throws -> u32:
@@ -4713,6 +4829,2358 @@ fn itemed(w: *mut Low, s: *DoEach, k: *mut Made, t: *Type) throws:
     w.keeps(&s.named, t, held)
 
 
+// ==== what is made better ====================================================
+
+
+// Each function is made anew of what it was, until that changes nothing: small
+// ones are put where they are called, what of the frame is only read and
+// written is no memory but values, and what is known is worked out. Those a
+// function calls are made better before it.
+
+
+// ---- values that are known, and others as less ------------------------------
+
+
+// The bits of a kind of number.
+fn bitsOf(kind: u32) -> u64:
+    return select(kind == W64, 0xffff_ffff_ffff_ffffu64, 0xffff_ffff)
+
+
+// A number with a sign, of its bits.
+fn signedOf(kind: u32, n: u64) -> i64:
+    if kind == W64:
+        return wrap<i64>(n)
+
+    return i64(wrap<i32>(n))
+
+
+fn constOf(f: *Func, v: u32) -> ?u64:
+    x = f.vals[v]
+
+    if x.op == OP_CONST:
+        return x.n
+
+    return null
+
+
+fn isConst(f: *Func, v: u32, n: u64) -> bool:
+    x = f.vals[v]
+    return x.op == OP_CONST and x.n == n
+
+
+// The most a number is, as one with no sign.
+fn most(f: *Func, v: u32, deep: u32) -> u64:
+    x = f.vals[v]
+    op = u32(x.op)
+    kind = u32(x.kind)
+    all = bitsOf(kind)
+
+    if op == OP_CONST:
+        return x.n
+
+    if op >= OP_EQ and op <= OP_LES:
+        return 1
+
+    if not deep:
+        return all
+
+    if op == OP_LOAD or op >= OP_SUM and op <= OP_FIT:
+        if x.of >= IN_U8 and x.of <= IN_U64:
+            return min(mostIn(u32(x.of)), all)
+    else if op == OP_LONG:
+        return f.most(x.args[0], deep - 1)
+    else if op == OP_AND:
+        return min(f.most(x.args[0], deep - 1), f.most(x.args[1], deep - 1))
+    else if op == OP_SELECT:
+        return max(f.most(x.args[1], deep - 1), f.most(x.args[2], deep - 1))
+    else if op == OP_SHL:
+        if n = f.constOf(x.args[1]) if n < bitsMask(kind):
+            top = f.most(x.args[0], deep - 1)
+
+            if top <= all >> n:
+                return top << n
+    else if op == OP_ADD or op == OP_OR or op == OP_XOR:
+        p = f.most(x.args[0], deep - 1)
+        q = f.most(x.args[1], deep - 1)
+
+        // As many bits have room for either.
+        if op != OP_ADD:
+            top = max(p, q)
+            bits = 0u64
+
+            while bits < 64 and top >> bits block _ bits += 1
+
+            return select(bits == 64, all, (1u64 << (bits & 63)) - 1)
+
+        if p <= all - q:
+            return p + q
+    else if op == OP_SHR:
+        if n = f.constOf(x.args[1]):
+            return f.most(x.args[0], deep - 1) >> (n & bitsMask(kind))
+    else if op == OP_DIV:
+        if n = f.constOf(x.args[1]) if n:
+            return f.most(x.args[0], deep - 1) / n
+    else if op == OP_REM:
+        if n = f.constOf(x.args[1]) if n:
+            return min(f.most(x.args[0], deep - 1), n - 1)
+
+    return all
+
+
+fn bitsMask(kind: u32) -> u64 return select(kind == W64, 63u64, 31)
+
+// Whether a value is 0 or 1.
+fn isTruth(f: *Func, v: u32) -> bool return f.most(v, 3) <= 1
+
+
+// Whether something is so, of two numbers that are known.
+fn isSo(op: u32, kind: u32, a: u64, b: u64) -> bool:
+    if op == OP_EQ:
+        return a == b
+
+    if op == OP_NE:
+        return a != b
+
+    if op == OP_LT:
+        return a < b
+
+    if op == OP_LE:
+        return a <= b
+
+    if op == OP_LTS:
+        return signedOf(kind, a) < signedOf(kind, b)
+
+    return signedOf(kind, a) <= signedOf(kind, b)
+
+
+// What an op makes of two numbers that are known; op is one of ADD to SAR.
+fn workedOut(op: u32, kind: u32, a: u64, b: u64) -> u64:
+    by = b & bitsMask(kind)
+    n = block if op == OP_ADD:
+        break wrapAdd(a, b)
+    else if op == OP_SUB:
+        break wrapSub(a, b)
+    else if op == OP_MUL:
+        break wrapMul(a, b)
+    else if op == OP_AND:
+        break a & b
+    else if op == OP_OR:
+        break a | b
+    else if op == OP_XOR:
+        break a ^ b
+    else if op == OP_SHL:
+        break wrapMul(a, 1u64 << by)
+    else if op == OP_SHR:
+        break a >> by
+    else:
+        break wrap<u64>(signedOf(kind, a) >> by)
+
+    return n & bitsOf(kind)
+
+
+fn isTurned(op: u32) -> bool:
+    return (
+        op == OP_ADD
+        or op == OP_MUL
+        or op == OP_AND
+        or op == OP_OR
+        or op == OP_XOR
+        or op == OP_EQ
+        or op == OP_NE
+    )
+
+
+// Whether where something is is of what there is always, and so no null.
+fn isPlace(f: *Func, v: u32) -> bool:
+    x = f.vals[v]
+
+    if x.op == OP_AT:
+        return f.isPlace(x.args[0])
+
+    return x.op == OP_SLOT or x.op == OP_DATA
+
+
+// A value of no block, or one that is the same and is less to do.
+fn less(f: *mut Func, op: u32, kind: u32, args: []u32, n: u64) -> u32:
+    if op == OP_SELECT:
+        if test = f.constOf(args[0]):
+            return select(test != 0, args[1], args[2])
+
+        if args[1] == args[2]:
+            return args[1]
+
+        if f.isConst(args[1], 1) and f.isConst(args[2], 0) and kind == W32:
+            if f.isTruth(args[0]):
+                return args[0]
+
+        return f.lessOfChoice(kind, args[0], args[1], args[2])
+
+    if args.count == 2:
+        a = args[0]
+        b = args[1]
+
+        if op == OP_ITEM:
+            if i = f.constOf(b):
+                return f.past(a, wrap<u32>(i * n))
+
+            return f.pure(op, kind, args, n)
+
+        if isTurned(op) and f.constOf(a) != null:
+            return f.lessOfTwo(op, kind, b, a)
+
+        return f.lessOfTwo(op, kind, a, b)
+
+    if args.count == 1:
+        return f.lessOfOne(op, kind, args[0], n)
+
+    return f.pure(op, kind, args, n)
+
+
+// One of two, by whether something is so.
+fn lessOfChoice(f: *mut Func, kind: u32, test: u32, a: u32, b: u32) -> u32:
+    x = f.vals[test]
+
+    if (x.op == OP_EQ or x.op == OP_NE) and f.isConst(x.args[1], 0):
+        if f.kindOf(x.args[0]) == W32:
+            if x.op == OP_NE:
+                return f.less(OP_SELECT, kind, [x.args[0], a, b], 0)
+
+            if not f.isTruth(x.args[0]) or not f.isConst(a, 1):
+                return f.less(OP_SELECT, kind, [x.args[0], b, a], 0)
+
+    if kind == W32 and f.isTruth(test):
+        if f.isConst(a, 1) and f.isTruth(b):
+            return f.less(OP_OR, W32, [test, b], 0)
+
+        if f.isConst(b, 0) and f.isTruth(a):
+            return f.less(OP_AND, W32, [test, a], 0)
+
+        if f.isConst(a, 0) and f.isConst(b, 1):
+            return f.less(OP_EQ, W32, [test, f.const_(W32, 0)], 0)
+
+    return f.pure(OP_SELECT, kind, [test, a, b], 0)
+
+
+fn lessOfOne(f: *mut Func, op: u32, kind: u32, a: u32, n: u64) -> u32:
+    x = f.vals[a]
+    its = u32(x.kind)
+
+    if op == OP_AT:
+        return f.past(a, u32(n))
+
+    if op == OP_NUMBER:
+        if x.op == OP_POINTER:
+            return x.args[0]
+
+        if x.op == OP_CONST:
+            return f.const_(W32, x.n)
+    else if op == OP_POINTER:
+        if x.op == OP_CONST:
+            return f.const_(kind, x.n)
+
+        if x.op == OP_NUMBER:
+            from = x.args[0]
+
+            if f.kindOf(from) == kind:
+                return from
+
+            if kind == PTR:
+                return f.past(from, 0)
+    else if op == OP_LONG or op == OP_LONGS:
+        if x.op == OP_CONST:
+            if op == OP_LONG:
+                return f.const_(W64, x.n)
+
+            return f.const_(W64, wrap<u64>(signedOf(W32, x.n)))
+    else if op == OP_LOW:
+        if x.op == OP_CONST:
+            return f.const_(W32, x.n & 0xffff_ffff)
+
+        if x.op == OP_LONG or x.op == OP_LONGS:
+            return x.args[0]
+    else if op == OP_SIGN8 or op == OP_SIGN16:
+        bits = select(op == OP_SIGN8, 8u64, 16)
+
+        if x.op == OP_CONST:
+            up = 64 - bits
+            all = wrap<i64>(wrapMul(x.n, 1u64 << up)) >> up
+            return f.const_(its, wrap<u64>(all) & bitsOf(its))
+
+        if f.most(a, 3) < 1u64 << bits - 1 or x.op == op:
+            return a
+
+    return f.pure(op, kind, [a], n)
+
+
+fn lessOfTwo(f: *mut Func, op: u32, kind: u32, a: u32, b: u32) -> u32:
+    its = f.kindOf(a)
+    x = f.vals[a]
+
+    if op >= OP_EQ and op <= OP_LES:
+        return f.lessOfAsked(op, a, b)
+
+    n = f.constOf(b) else:
+        if a == b:
+            if op == OP_SUB or op == OP_XOR:
+                return f.const_(kind, 0)
+
+            if op == OP_AND or op == OP_OR:
+                return a
+
+        return f.pure(op, kind, [a, b], 0)
+
+    if m = f.constOf(a):
+        return f.const_(kind, workedOut(op, its, m, n))
+
+    if n == 0:
+        if op == OP_MUL or op == OP_AND:
+            return b
+
+        return a
+
+    if op == OP_MUL and n & n - 1 == 0:
+        power = f.const_(kind, powerOf(n))
+        return f.less(OP_SHL, kind, [a, power], 0)
+
+    if op == OP_AND:
+        // So many low bits of what has no others.
+        if n & n + 1 == 0 and f.most(a, 3) <= n or n == bitsOf(kind):
+            return a
+
+    // By one known number after another.
+    if x.op == op and x.count == 2 if m = f.constOf(x.args[1]):
+        if op == OP_ADD or op == OP_MUL or op == OP_AND or op == OP_OR:
+            both = f.const_(kind, workedOut(op, kind, m, n))
+            return f.less(op, kind, [x.args[0], both], 0)
+
+    if op == OP_SUB:
+        by = f.const_(kind, wrapSub(0u64, n) & bitsOf(kind))
+        return f.less(OP_ADD, kind, [a, by], 0)
+
+    return f.pure(op, kind, [a, b], 0)
+
+
+// Which power of 2 a number is.
+fn powerOf(n: u64) -> u64:
+    power = 0u64
+
+    while 1u64 << power < n block _ power += 1
+
+    return power
+
+
+// Whether something is so.
+fn lessOfAsked(f: *mut Func, op: u32, a: u32, b: u32) -> u32:
+    kind = f.kindOf(a)
+    x = f.vals[a]
+
+    if kind == F32 or kind == F64:
+        return f.pure(op, W32, [a, b], 0)
+
+    if a == b:
+        return f.const_(
+            W32,
+            select(op == OP_EQ or op == OP_LE or op == OP_LES, 1, 0)
+        )
+
+    n = f.constOf(b) else:
+        if m = f.constOf(a):
+            // None is less than 0, and any is as much.
+            if m == 0 and op == OP_LE:
+                return f.const_(W32, 1)
+
+            if m == 0 and op == OP_LT:
+                return f.lessOfAsked(OP_NE, b, a)
+
+        return f.pure(op, W32, [a, b], 0)
+
+    if m = f.constOf(a):
+        return f.const_(W32, select(isSo(op, kind, m, n), 1u64, 0))
+
+    is_ = op == OP_EQ
+
+    if n == 0:
+        if (is_ or op == OP_NE) and f.isPlace(a):
+            return f.const_(W32, select(is_, 0u64, 1))
+
+        if op == OP_NE and kind == W32 and f.isTruth(a):
+            return a
+
+        // It is not so that it is so.
+        if is_ and x.op >= OP_EQ and x.op <= OP_LES:
+            p = x.args[0]
+            q = x.args[1]
+            its = f.kindOf(p)
+
+            if x.op == OP_EQ or x.op == OP_NE:
+                return f.less(
+                    either(x.op == OP_EQ, OP_NE, OP_EQ),
+                    W32,
+                    [p, q],
+                    0
+                )
+
+            if its != F32 and its != F64:
+                turned_ = block if x.op == OP_LT:
+                    break OP_LE
+                else if x.op == OP_LE:
+                    break OP_LT
+                else:
+                    break either(x.op == OP_LTS, OP_LES, OP_LTS)
+
+                return f.less(turned_, W32, [q, p], 0)
+
+        if op == OP_LT:
+            return f.const_(W32, 0)
+
+        if op == OP_LE:
+            return f.lessOfAsked(OP_EQ, a, b)
+
+        // What was made longer is 0 when it was.
+        if (is_ or op == OP_NE) and (x.op == OP_LONG or x.op == OP_LONGS):
+            return f.less(op, W32, [x.args[0], f.const_(W32, 0)], 0)
+
+    if n == 1 and kind == W32 and (is_ or op == OP_NE) and f.isTruth(a):
+        if is_:
+            return a
+
+        return f.lessOfAsked(OP_EQ, a, f.const_(W32, 0))
+
+    top = f.most(a, 3)
+
+    if op == OP_LT and top < n or op == OP_LE and top <= n:
+        return f.const_(W32, 1)
+
+    if is_ and top < n:
+        return f.const_(W32, 0)
+
+    return f.pure(op, W32, [a, b], 0)
+
+
+// ---- a function that is made anew -------------------------------------------
+
+
+// Something of the frame that is values, and no memory: what there is of a slot
+// from so many bytes on.
+struct Reg:
+    slot: u32
+    at:   u32
+    of:   u32
+
+
+// Zeros put in a slot.
+struct Zeros:
+    slot: u32
+    at:   u32
+    size: u32
+
+
+// A function that is copied, and what of the new one its values and its slots
+// are.
+struct Old:
+    f:     *mut Func
+    map:   Vec<u32>
+    slots: Vec<u32>                // and 1
+    gives: Map<u32, *mut Several_> // of a call that is no more
+
+
+struct Maker:
+    m:    *mut Module
+    old:  *mut Old
+    g:    *mut Graph
+    f:    *mut Func
+    b:    *mut Basic
+    live: Vec<bool>
+    // What a param is always, or 0.
+    same:  Vec<u32>
+    regs:  Vec<Reg>
+    bad:   Vec<bool>     // of a slot, whether it is memory
+    parts: Vec<Vec<u32>> // of a slot, its regs
+    zeros: Vec<Zeros>
+    // By the place of a block in the order: the regs that are its params, and
+    // what each reg is at its end.
+    given: Vec<Vec<u32>>
+    now:   Vec<Map<u32, u32>>
+    to:    Vec<?*mut Basic>
+    done:  Vec<bool>
+    at:    u32
+    more:  u32       // how much was changed
+    own:   Vec<bool> // of a slot, whether nobody else may have where it is
+    // What is in memory now, and at the end of each block; what is so in each,
+    // and how much its numbers are at most.
+    cells:   Vec<Cell>
+    cellsAt: Vec<Vec<Cell>>
+    facts:   Vec<Map<u64, bool>>
+    tops:    Vec<Map<u32, u64>>
+
+
+fn anew(of: *Func) -> *mut Func:
+    f = new Func:
+        name   = of.name
+        id     = of.id
+        shape  = of.shape
+        known  = of.known
+        given  = of.given
+        cold   = of.cold
+        inline = of.inline
+        file   = of.file
+        state  = of.state
+        cost   = of.cost
+        calls  = of.calls
+        round  = of.round
+
+    f.vals.added()
+    return f
+
+
+fn old(f: *mut Func) -> *mut Old:
+    o = new Old:
+        f = f
+
+    o.map.resize(f.vals.size())
+    o.slots.resize(f.slots.size())
+    return o
+
+
+// One turn: whether anything changed that may let more be changed.
+fn remade(m: *mut Module, f: *mut Func) throws -> bool:
+    out = anew(f)
+    g = graph(f)
+    k = new Maker:
+        m   = m
+        old = old(f)
+        g   = g
+        f   = out
+        b   = out.newBlock()
+
+    k.lives()
+    k.sames()
+    k.asked()
+    k.places()
+    k.owns()
+    k.all()
+    m.funcs[f.id] = out
+    return k.more != 0
+
+
+// ---- what of it is there ----------------------------------------------------
+
+
+// The edges that go to a block.
+fn waysTo(g: *Graph, i: u32) -> *Edge:
+    was = NOWHERE
+
+    // One that goes there both its ways is there twice, one after another.
+    for j in g.from[i] if j != was:
+        was = j
+
+        for e in g.order[j].to if g.at(e.to) == i:
+            yield e
+
+
+// What is asked for by something that is done, or by where to go.
+fn lives(k: *mut Maker):
+    f = k.old.f
+    todo: Vec<u32>
+    k.live.resize(f.vals.size())
+
+    for b in k.g.order:
+        for v in b.does if DOES[f.vals[v].op].how != READS:
+            k.lives(&todo, v)
+
+        if b.end == BRANCHES:
+            k.lives(&todo, b.test)
+
+        for v in b.gives:
+            k.lives(&todo, v)
+
+    while todo.size():
+        v = todo[todo.size() - 1]
+        todo.pop()
+        x = f.vals[v]
+
+        if x.op == OP_PARAM:
+            i = k.g.at(f.blocks[x.place])
+
+            if i:
+                for e in k.g.waysTo(i):
+                    k.lives(&todo, e.gives[u32(x.n)])
+        else:
+            for a in f.argsOf(v):
+                k.lives(&todo, a)
+
+
+fn lives(k: *mut Maker, todo: *mut Vec<u32>, v: u32):
+    if not k.live[v]:
+        k.live[v] = true
+        todo.pushBack(v)
+
+
+// The params that are one value, wherever one comes from.
+fn sames(k: *mut Maker):
+    k.same.resize(k.old.f.vals.size())
+    more = true
+
+    while more:
+        more = false
+
+        for i in 1..k.g.order.size():
+            b = k.g.order[i]
+
+            for n in 0..b.params.size() if not k.same[b.params[n]]:
+                p = b.params[n]
+                one = 0u32
+                several_ = false
+
+                for e in k.g.waysTo(i):
+                    v = k.sameAs(e.gives[n])
+
+                    if v != p:
+                        several_ = several_ or one and one != v
+                        one = v
+
+                if one and not several_:
+                    k.same[p] = one
+                    more = true
+
+
+fn sameAs(k: *Maker, v: u32) -> u32:
+    a = v
+
+    while k.same[a] block _ a = k.same[a]
+
+    return a
+
+
+// Whether a block is given a param, of those there were.
+fn isGiven(k: *Maker, p: u32) -> bool return k.live[p] and not k.same[p]
+
+
+// ---- what of the frame is no memory -----------------------------------------
+
+
+// Which slot a pointer is to, and 1, or 0; and how far in it.
+fn slotAt(k: *Maker, v: u32) -> (u32, u32):
+    x = k.old.f.vals[k.sameAs(v)]
+
+    if x.op == OP_SLOT:
+        return (u32(x.n) + 1, 0u32)
+
+    if x.op == OP_AT:
+        slot, at = k.slotAt(x.args[0])
+        return (slot, wrapAdd(at, wrap<u32>(x.n)))
+
+    return (0u32, 0u32)
+
+
+// Looks at what is done with each part of the frame: what is only read and
+// written, each piece as it is, is no memory.
+fn asked(k: *mut Maker):
+    f = k.old.f
+    k.bad.resize(f.slots.size())
+
+    for _ in f.slots:
+        _ = k.parts.added()
+
+    for b in k.g.order:
+        for v in b.does if k.live[v]:
+            k.asks(v)
+
+        if b.end == BRANCHES:
+            k.takes(b.test)
+
+        for v in b.gives:
+            k.takes(v)
+
+        for e in b.to for n in 0..e.gives.size():
+            if k.isGiven(e.to.params[n]):
+                k.takes(e.gives[n])
+
+    for v in 1..f.vals.size() if k.live[v] and f.vals[v].place == NOWHERE:
+        k.asks(v)
+
+    for z in k.zeros for r in k.parts[z.slot]:
+        reg = k.regs[r]
+        end = reg.at + STORED[reg.of].size
+        out = end <= z.at or reg.at >= z.at + z.size
+
+        if not out and (reg.at < z.at or end > z.at + z.size):
+            k.bad[z.slot] = true
+
+
+// The place of a slot is a value of something.
+fn takes(k: *mut Maker, v: u32):
+    slot, _ = k.slotAt(v)
+
+    if slot:
+        k.bad[slot - 1] = true
+
+
+fn asks(k: *mut Maker, v: u32):
+    f = k.old.f
+    x = f.vals[v]
+    args = f.argsOf(v)
+
+    if x.op == OP_AT:
+        return
+
+    for i in 0..args.count:
+        slot, at = k.slotAt(args[i])
+
+        if slot:
+            its = slot - 1
+
+            if i == 0 and (x.op == OP_LOAD or x.op == OP_STORE):
+                k.piece(its, wrapAdd(at, u32(x.n)), u32(x.of))
+            else if i == 0 and x.op == OP_FILL and f.isConst(args[1], 0):
+                size = f.constOf(args[2]) else:
+                    k.bad[its] = true
+                    return
+
+                k.zeros.pushBack(Zeros(its, at, u32(size)))
+            else:
+                k.bad[its] = true
+
+
+fn isPlain(kind: u32) -> bool return kind == W32 or isPointer(kind)
+
+
+// A piece of a slot is read or written: it is a reg, unless it is a part of
+// another.
+fn piece(k: *mut Maker, slot: u32, at: u32, of: u32):
+    size = STORED[of].size
+    kind = STORED[of].kind
+
+    for r in k.parts[slot]:
+        reg = k.regs[r]
+        its = STORED[reg.of]
+
+        if reg.at == at and its.size == size:
+            if its.kind != kind and not (isPlain(its.kind) and isPlain(kind)):
+                k.bad[slot] = true
+
+            return
+
+        if reg.at < at + size and at < reg.at + its.size:
+            k.bad[slot] = true
+            return
+
+    k.regs.pushBack(Reg(slot, at, of))
+    k.parts[slot].pushBack(k.regs.size() - 1)
+
+
+// Which reg a pointer is to, and 1; or 0, when it is memory.
+fn regAt(k: *Maker, v: u32, more: u64) -> u32:
+    slot, at = k.slotAt(v)
+
+    if slot and not k.bad[slot - 1]:
+        for r in k.parts[slot - 1]:
+            if k.regs[r].at == wrapAdd(at, u32(more)):
+                return r + 1
+
+    return 0
+
+
+// Which blocks are given a reg: those two ways meet at with one put on one of
+// them, if it is read after that.
+fn places(k: *mut Maker):
+    g = k.g
+    count = g.order.size()
+    puts_: Vec<Vec<u32>>
+    needs: Vec<Vec<u32>>
+    // By which block it was put last, and 1.
+    last: Vec<u32>
+    last.resize(k.regs.size())
+
+    for _ in k.regs:
+        _ = puts_.added()
+        _ = needs.added()
+
+    for _ in g.order:
+        _ = k.given.added()
+        _ = k.now.added()
+
+    k.to.resize(count)
+    k.done.resize(count)
+
+    for i in 0..count for v in g.order[i].does:
+        x = k.old.f.vals[v]
+
+        if x.op == OP_LOAD and k.live[v]:
+            r = k.regAt(x.args[0], x.n)
+
+            if r and last[r - 1] != i + 1:
+                needs[r - 1].pushBack(i)
+        else if x.op == OP_STORE:
+            r = k.regAt(x.args[0], x.n)
+
+            if r and last[r - 1] != i + 1:
+                last[r - 1] = i + 1
+                puts_[r - 1].pushBack(i)
+        else if x.op == OP_FILL:
+            for r in k.zeroed(v) if last[r] != i + 1:
+                last[r] = i + 1
+                puts_[r].pushBack(i)
+
+    edges_ = g.edges()
+    // Of a block, which reg it was seen for last, and 1.
+    puts_in: Vec<u32>
+    read: Vec<u32>
+    is_: Vec<u32>
+    puts_in.resize(count)
+    read.resize(count)
+    is_.resize(count)
+
+    for r in 0..k.regs.size() if needs[r].size():
+        todo: Vec<u32>
+
+        for i in puts_[r]:
+            puts_in[i] = r + 1
+
+        for i in needs[r]:
+            read[i] = r + 1
+            todo.pushBack(i)
+
+        while todo.size():
+            i = todo[todo.size() - 1]
+            todo.pop()
+
+            for j in g.from[i] if puts_in[j] != r + 1 and read[j] != r + 1:
+                read[j] = r + 1
+                todo.pushBack(j)
+
+        todo.append(puts_[r].all())
+
+        while todo.size():
+            i = todo[todo.size() - 1]
+            todo.pop()
+
+            for j in edges_[i] if read[j] == r + 1 and is_[j] != r + 1:
+                is_[j] = r + 1
+                k.given[j].pushBack(r)
+                todo.pushBack(j)
+
+
+// The regs that some zeros are put in.
+fn zeroed(k: *Maker, v: u32) -> u32:
+    f = k.old.f
+    args = f.argsOf(v)
+    slot, at = k.slotAt(args[0])
+
+    if slot and not k.bad[slot - 1]:
+        size = u32(f.constOf(args[2]).orElse(0))
+
+        for r in k.parts[slot - 1]:
+            if k.regs[r].at >= at and k.regs[r].at < at + size:
+                yield r
+
+
+// Of each block, those that others come to as well, right after it or after
+// those it is over.
+fn edges(g: *Graph) -> Vec<Vec<u32>>:
+    out: Vec<Vec<u32>>
+
+    for _ in g.order:
+        _ = out.added()
+
+    for j in 1..g.order.size() if g.from[j].size() > 1:
+        for p in g.from[j]:
+            x = p
+
+            while x != g.over[j] step x = g.over[x]:
+                its = &out[x]
+
+                if not its.size() or (*its)[its.size() - 1] != j:
+                    its.pushBack(j)
+
+    return take(&out)
+
+
+// What a reg is at the end of what there is of a block.
+fn held(k: *mut Maker, r: u32, i: u32) -> u32:
+    x = i
+
+    loop:
+        if v = k.now[x].get(r):
+            k.now[i].put(r, v)
+            return v
+
+        // Nobody wrote it: it is whatever.
+        if not x:
+            return k.f.const_(STORED[k.regs[r].of].kind, 0)
+
+        x = k.g.over[x]
+
+
+// ---- whose the frame is -----------------------------------------------------
+
+
+// Which value a pointer was made of, by going past it.
+fn rootOf(f: *Func, v: u32) -> u32:
+    a = v
+
+    while f.vals[a].op == OP_AT or f.vals[a].op == OP_ITEM block _:
+        a = f.vals[a].args[0]
+
+    return a
+
+
+// Functions of C's that keep none of the pointers they are given.
+const KEEP_NONE: [27]cstr = [
+    "memcpy",
+    "memmove",
+    "memset",
+    "memcmp",
+    "memchr",
+    "strlen",
+    "strcmp",
+    "strncmp",
+    "strcpy",
+    "strcat",
+    "strchr",
+    "strrchr",
+    "clock_gettime",
+    "read",
+    "write",
+    "pread",
+    "pwrite",
+    "printf",
+    "dprintf",
+    "snprintf",
+    "fprintf",
+    "stat",
+    "fstat",
+    "lstat",
+    "fstatat",
+    "open",
+    "openat"
+]
+
+
+// Those values that something may still have the address of after it is done,
+// or may give to another: a part of the frame that is none of these is changed
+// by nobody who is not given it.
+fn leaks(m: *Module, f: *Func, g: *Graph) -> Vec<bool>:
+    out: Vec<bool>
+    out.resize(f.vals.size())
+
+    for v in 1..f.vals.size():
+        x = f.vals[v]
+        op = u32(x.op)
+
+        if x.place == NOWHERE and not (op >= OP_EQ and op <= OP_LES):
+            args = f.argsOf(v)
+
+            for i in 0..args.count:
+                if i or op != OP_AT and op != OP_ITEM:
+                    out[f.rootOf(args[i])] = true
+
+    for b in g.order:
+        for v in b.does:
+            m.leaks(f, v, &out)
+
+        for v in b.gives:
+            out[f.rootOf(v)] = true
+
+        for e in b.to for v in e.gives:
+            out[f.rootOf(v)] = true
+
+    return take(&out)
+
+
+fn leaks(m: *Module, f: *Func, v: u32, out: *mut Vec<bool>):
+    x = f.vals[v]
+    op = u32(x.op)
+    args = f.argsOf(v)
+
+    for i in 0..args.count:
+        is_ = block if op == OP_CALL:
+            to_ = m.funcs[u32(x.n)]
+            break i >= to_.keeps.size() or to_.keeps[i]
+        else if op == OP_STORE:
+            break i == 1
+        else:
+            break op == OP_THROUGH
+
+        if is_:
+            (*out)[f.rootOf(args[i])] = true
+
+
+// Notes which of what a function is given it keeps.
+fn keeping(m: *mut Module, f: *mut Func):
+    g = graph(f)
+    out = m.leaks(f, g)
+    f.keeps.clear()
+
+    for p in g.order[0].params:
+        f.keeps.pushBack(out[p])
+
+
+fn owns(k: *mut Maker):
+    f = k.old.f
+    out = k.m.leaks(f, k.g)
+
+    for _ in f.slots:
+        k.own.pushBack(true)
+
+    for v in 1..f.vals.size() if f.vals[v].op == OP_SLOT and out[v]:
+        k.own[u32(f.vals[v].n)] = false
+
+
+// ---- what is known of memory ------------------------------------------------
+
+
+// Where something is: in a slot of the old function, by its number and 1, or
+// past a value of the new one; or in a slot too, but past what is not known.
+struct Where_:
+    slot: u32
+    base: u32 // or NOWHERE, when there is no such value yet
+    at:   u32
+
+
+// What is in memory there: a number of a type, or so many zeros, of none.
+struct Cell:
+    where: Where_
+    size:  u32
+    of:    u32
+    value: u32 // or 0, of zeros
+
+
+const CELLS = 48   // so many are known at once
+const IN_NONE = 99 // of a cell that is zeros
+
+
+fn whereOf(k: *mut Maker, v: u32, more: u64) -> Where_:
+    f = k.old.f
+    a = k.sameAs(v)
+    at = wrap<u32>(more)
+
+    while f.vals[a].op == OP_AT:
+        at = wrapAdd(at, wrap<u32>(f.vals[a].n))
+        a = k.sameAs(f.vals[a].args[0])
+
+    if f.vals[a].op == OP_SLOT:
+        return Where_(u32(f.vals[a].n) + 1, 0, at)
+
+    root_ = a
+
+    while f.vals[root_].op == OP_AT or f.vals[root_].op == OP_ITEM block _:
+        root_ = k.sameAs(f.vals[root_].args[0])
+
+    slot = 0u32
+
+    if f.vals[root_].op == OP_SLOT:
+        slot = u32(f.vals[root_].n) + 1
+
+    base = k.old.map[a]
+
+    if not base:
+        base = NOWHERE
+
+    return Where_(slot, base, at)
+
+
+fn isOwn(k: *Maker, slot: u32) -> bool return slot != 0 and k.own[slot - 1]
+
+
+// Whether what is written somewhere may be of a cell.
+fn isMet(k: *Maker, its_: *Cell, w: Where_, size: u32) -> bool:
+    a = its_.where
+    end = u64(w.at) + size
+    isApart = w.at >= u64(a.at) + its_.size or end <= a.at
+
+    if a.slot != w.slot:
+        // One of a slot's nobody else has, or two of two.
+        if a.slot and w.slot or k.isOwn(a.slot) or k.isOwn(w.slot):
+            return false
+    else if a.slot and not a.base and not w.base:
+        return not isApart
+
+    if a.base and w.base and w.base != NOWHERE:
+        if a.base == w.base:
+            return not isApart
+
+        if k.f.vals[a.base].op == OP_DATA and k.f.vals[w.base].op == OP_DATA:
+            return false
+
+    return not k.isFixed(a.base)
+
+
+// Whether it is of what the program has and never changes.
+fn isFixed(k: *Maker, base: u32) -> bool:
+    x = k.f.vals[base]
+
+    if x.op != OP_DATA:
+        return false
+
+    of = k.m.data[u32(x.n)]
+    return not of.changes and not of.foreign
+
+
+// Forgets what is changed by something of the old function.
+fn forgets(k: *mut Maker, all: *mut Vec<Cell>, v: u32):
+    f = k.old.f
+    x = f.vals[v]
+    op = u32(x.op)
+    args = f.argsOf(v)
+
+    if op == OP_STORE:
+        if not k.regAt(args[0], x.n):
+            k.forgets(all, k.whereOf(args[0], x.n), STORED[x.of].size)
+    else if op == OP_FILL or op == OP_COPY:
+        size = f.constOf(args[2]).orElse(0xffff_ffff)
+        k.forgets(all, k.whereOf(args[0], 0), u32(size))
+    else if op == OP_CALL or op == OP_THROUGH:
+        n = 0u32
+
+        for i in 0..all.size():
+            its_ = (*all)[i]
+
+            if k.stays(&its_, args):
+                (*all)[n] = its_
+                n += 1
+
+        all.resize(n)
+
+
+// Whether a cell is as it was after a call.
+fn stays(k: *mut Maker, its_: *Cell, args: []u32) -> bool:
+    if not k.isOwn(its_.where.slot):
+        return k.isFixed(its_.where.base)
+
+    for a in args:
+        if k.whereOf(a, 0).slot == its_.where.slot:
+            return false
+
+    return true
+
+
+fn forgets(k: *mut Maker, all: *mut Vec<Cell>, w: Where_, size: u32):
+    n = 0u32
+
+    for i in 0..all.size():
+        its_ = (*all)[i]
+
+        if not k.isMet(&its_, w, size):
+            (*all)[n] = its_
+            n += 1
+
+    all.resize(n)
+
+
+// What there is somewhere, if it is known.
+fn cellAt(k: *mut Maker, w: Where_, of: u32) -> ?u32:
+    size = STORED[of].size
+
+    if w.base == NOWHERE:
+        return null
+
+    for its_ in k.cells:
+        if its_.where.slot == w.slot and its_.where.base == w.base:
+            if its_.of == IN_NONE:
+                if (
+                    w.at >= its_.where.at
+                    and w.at + size <= its_.where.at + its_.size
+                ):
+                    return k.f.const_(STORED[of].kind, 0)
+            else if its_.where.at == w.at and its_.size == size:
+                its = STORED[its_.of].kind
+                kind = STORED[of].kind
+
+                if its == kind or isPlain(its) and isPlain(kind):
+                    return k.f.asOf(its_.value, its_.of, of)
+
+    return null
+
+
+fn knows(k: *mut Maker, w: Where_, size: u32, of: u32, value: u32):
+    if w.base != NOWHERE:
+        if k.cells.size() >= CELLS:
+            for i in 1..k.cells.size():
+                k.cells[i - 1] = k.cells[i]
+
+            k.cells.pop()
+
+        k.cells.pushBack(Cell(w, size, of, value))
+
+
+// The blocks there may be on the way to one from the one that is over it.
+fn between(k: *mut Maker, i: u32) -> Vec<u32>:
+    out: Vec<u32>
+    seen: Vec<bool>
+    seen.resize(k.g.order.size())
+    over = k.g.over[i]
+
+    for j in k.g.from[i] if j != over and not seen[j]:
+        seen[j] = true
+        out.pushBack(j)
+
+    n = 0u32
+
+    while n < out.size() step n += 1:
+        for j in k.g.from[out[n]] if j != over and not seen[j]:
+            seen[j] = true
+            out.pushBack(j)
+
+    return take(&out)
+
+
+// What is known where a block starts.
+fn recalls(k: *mut Maker, i: u32):
+    k.cells.clear()
+
+    if not i:
+        return
+
+    k.cells.append(k.cellsAt[k.g.over[i]].all())
+
+    if k.g.from[i].size() > 1:
+        way = k.between(i)
+
+        for j in way for v in k.g.order[j].does if k.cells.size():
+            k.forgets(&k.cells, v)
+
+
+// Reads before a loop what is the same in all of it.
+fn readsFirst(k: *mut Maker, i: u32) throws:
+    f = k.old.f
+    all = k.between(i)
+    writing: Vec<u32>
+    many = 0u32
+
+    for j in all for v in k.g.order[j].does if writes(u32(f.vals[v].op)):
+        writing.pushBack(v)
+
+    if writing.size() > 200:
+        return
+
+    for j in all if not k.g.order[j].cold:
+        // Whether it is read whenever the loop is come to.
+        always = j == i
+
+        for v in k.g.order[j].does:
+            x = f.vals[v]
+
+            if x.op != OP_LOAD:
+                always = false
+            else if k.live[v] and many < 8 and not k.regAt(x.args[0], x.n):
+                if k.readsFirst(v, always, &writing):
+                    many += 1
+
+
+fn readsFirst(
+    k: *mut Maker,
+    v: u32,
+    always: bool,
+    by: *Vec<u32>
+) throws -> bool:
+    x = k.old.f.vals[v]
+    of = u32(x.of)
+    w = k.whereOf(x.args[0], x.n)
+
+    if w.base == NOWHERE or k.cellAt(w, of) != null:
+        return false
+
+    // Nothing may be there, when it is not asked for.
+    isThere = w.slot and not w.base or k.f.vals[w.base].op == OP_DATA
+    isThere = isThere or always
+
+    for its_ in k.cells:
+        isThere = isThere or w.base != 0 and its_.where.base == w.base
+
+    if not isThere:
+        return false
+
+    one: Vec<Cell>
+    one.pushBack(Cell(w, STORED[of].size, of, 0))
+
+    for u in *by:
+        k.forgets(&one, u)
+
+        if not one.size():
+            return false
+
+    k.reads(k.old, v)
+    k.old.map[v] = 0
+    k.more += 1
+    return true
+
+
+// ---- what is so where something is ------------------------------------------
+
+
+// Whether a number is one with a point.
+fn isPointed(kind: u32) -> bool return kind == F32 or kind == F64
+
+
+// A fact is an op and two values it is so of.
+fn fact(op: u32, a: u32, b: u32) -> u64:
+    return u64(op) << 56 | u64(a) << 28 | b
+
+
+fn notes(k: *mut Maker, op: u32, a: u32, b: u32):
+    k.facts[k.at].put(fact(op, a, b), true)
+
+
+fn isFact(k: *Maker, op: u32, a: u32, b: u32) -> bool:
+    key = fact(op, a, b)
+    i = k.at
+
+    for _ in 0..64:
+        if k.facts[i].has(key):
+            return true
+
+        if not i:
+            return false
+
+        i = k.g.over[i]
+
+    return false
+
+
+// Notes that a value is one that is so, or is not.
+fn learns(k: *mut Maker, v: u32, is_: bool):
+    x = k.f.vals[v]
+    op = u32(x.op)
+    a = x.args[0]
+    b = x.args[1]
+
+    if isPointed(k.f.kindOf(a)):
+        k.notes(either(is_, OP_NE, OP_EQ), v, 0)
+        return
+
+    if op == OP_EQ or op == OP_NE:
+        if k.f.isConst(b, 0):
+            k.learns(a, is_ == (op == OP_NE))
+            return
+
+        if is_ == (op == OP_EQ):
+            k.notes(OP_EQ, a, b)
+            k.lowers(a, k.top(b))
+        else:
+            k.notes(OP_NE, a, b)
+    else if op == OP_LT or op == OP_LE:
+        if not is_:
+            x.op = u8(either(op == OP_LT, OP_LE, OP_LT))
+            a = x.args[1]
+            b = x.args[0]
+
+        k.notes(u32(x.op), a, b)
+        most_ = k.top(b)
+
+        if x.op == OP_LT and most_:
+            most_ -= 1
+
+        k.lowers(a, most_)
+    else if op == OP_AND and is_ and k.f.isTruth(a) and k.f.isTruth(b):
+        k.learns(a, true)
+        k.learns(b, true)
+
+    k.notes(either(is_, OP_NE, OP_EQ), v, 0)
+
+
+// A number is so much at most, from here on.
+fn lowers(k: *mut Maker, v: u32, to_: u64):
+    if to_ < k.top(v):
+        k.tops[k.at].put(v, to_)
+
+
+fn top(k: *Maker, v: u32) -> u64:
+    x = k.f.vals[v]
+    most_ = k.f.most(v, 3)
+    i = k.at
+
+    if x.op == OP_CONST:
+        return x.n
+
+    if x.op == OP_LONG:
+        return k.top(x.args[0])
+
+    for _ in 0..64:
+        if n = k.tops[i].get(v):
+            most_ = min(most_, n)
+
+        if not i:
+            return most_
+
+        i = k.g.over[i]
+
+    return most_
+
+
+// Whether a value is so, if that is known.
+fn tells(k: *Maker, v: u32) -> ?bool:
+    x = k.f.vals[v]
+    op = u32(x.op)
+    a = x.args[0]
+    b = x.args[1]
+
+    if op == OP_CONST:
+        return x.n != 0
+
+    if isPointed(k.f.kindOf(a)):
+        op = OP_NONE
+
+    if op == OP_EQ or op == OP_NE:
+        isEq = op == OP_EQ
+
+        if k.f.isConst(b, 0):
+            if is_ = k.tells(a):
+                return is_ != isEq
+        else if k.isFact(OP_EQ, a, b):
+            return isEq
+        else if k.isFact(OP_NE, a, b) or k.isLess(a, b) or k.isLess(b, a):
+            return not isEq
+    else if op == OP_LT:
+        if k.isLess(a, b):
+            return true
+
+        if k.isLess(b, a) or k.isFact(OP_LE, b, a):
+            return false
+    else if op == OP_LE:
+        if k.isLess(a, b) or k.isFact(OP_LE, a, b):
+            return true
+
+        if k.isLess(b, a):
+            return false
+
+    if k.isFact(OP_NE, v, 0) or k.f.isPlace(v):
+        return true
+
+    if k.isFact(OP_EQ, v, 0):
+        return false
+
+    return null
+
+
+fn isLess(k: *Maker, a: u32, b: u32) -> bool:
+    if n = k.f.constOf(b) if k.top(a) < n:
+        return true
+
+    return k.isFact(OP_LT, a, b)
+
+
+// ---- the new one ------------------------------------------------------------
+
+
+fn all(k: *mut Maker) throws:
+    for _ in k.g.order:
+        _ = k.cellsAt.added()
+        _ = k.facts.added()
+        _ = k.tops.added()
+
+    for p in k.g.order[0].params:
+        k.old.map[p] = k.f.param(k.b, k.old.f.kindOf(p))
+
+    for i in 0..k.g.order.size() if not k.done[i]:
+        if i:
+            k.b = k.blockOf(i)
+
+        k.line(i)
+
+
+// The new block of one that more than one goes to, or that is one of two ways.
+fn blockOf(k: *mut Maker, i: u32) -> *mut Basic:
+    if known_ = k.to[i]:
+        return known_
+
+    was = k.g.order[i]
+    b = k.f.newBlock()
+    b.cold = was.cold
+    k.to[i] = b
+
+    for p in was.params if k.isGiven(p):
+        k.old.map[p] = k.f.param(b, k.old.f.kindOf(p))
+
+    for r in k.given[i]:
+        k.now[i].put(r, k.f.param(b, STORED[k.regs[r].of].kind))
+
+    return b
+
+
+// A block, and those only it goes to.
+fn line(k: *mut Maker, from: u32) throws:
+    i = from
+
+    loop:
+        b = k.g.order[i]
+        k.done[i] = true
+        k.at = i
+        k.starts(i)
+
+        for v in b.does:
+            k.does(k.old, v)
+
+        next = k.ends(b)
+        k.cellsAt[i].append(k.cells.all())
+
+        i = next else:
+            return
+
+
+// What is known where a block starts: of memory, and of what was asked for it
+// to be gone to.
+fn starts(k: *mut Maker, i: u32) throws:
+    k.recalls(i)
+
+    if k.g.from[i].size() == 1:
+        b = k.g.order[k.g.from[i][0]]
+
+        if b.end == BRANCHES:
+            k.learns(k.value(k.old, b.test), k.g.at(b.to[0].to) == i)
+
+
+// Where a block goes: to another as this one goes on, or none.
+fn ends(k: *mut Maker, b: *Basic) throws -> ?u32:
+    k.b.end = b.end
+
+    if b.end == JUMPS:
+        j = k.g.at(b.to[0].to)
+
+        if k.g.from[j].size() == 1 and not k.done[j]:
+            k.b.end = OPEN
+            return j
+
+        if k.isBefore(j):
+            k.readsFirst(j)
+
+        k.goes(b.to[0])
+    else if b.end == BRANCHES:
+        test = k.value(k.old, b.test)
+
+        if is_ = k.tells(test):
+            k.b.end = JUMPS
+            k.goes(b.to[either(is_, 0, 1)])
+            k.more += 1
+        else if not k.chooses(test, k.farther(b.to[0]), k.farther(b.to[1])):
+            k.b.test = test
+            k.goes(b.to[0])
+            k.goes(b.to[1])
+    else if b.end == RETURNS:
+        for v in b.gives:
+            k.b.gives.pushBack(k.value(k.old, v))
+
+    return null
+
+
+// Whether a block is a loop that is come to from what is written now only.
+fn isBefore(k: *Maker, j: u32) -> bool:
+    if k.at >= j or k.g.from[j].size() < 2:
+        return false
+
+    for i in k.g.from[j]:
+        if i < j and i != k.at:
+            return false
+
+    return true
+
+
+// A way to a block that does nothing but go on is one to where that goes.
+fn farther(k: *Maker, e: *Edge) -> *Edge:
+    at = e
+
+    for _ in 0..8:
+        i = k.g.at(at.to)
+        b = at.to
+
+        if b.end != JUMPS or k.given[i].size():
+            return at
+
+        for v in b.does if k.live[v] or DOES[k.old.f.vals[v].op].how != READS:
+            return at
+
+        for p in b.params if k.isGiven(p):
+            return at
+
+        // To no loop: what is read before it is to be on the way to it.
+        j = k.g.at(b.to[0].to)
+
+        if k.g.from[j].size() < 2 or j <= i:
+            return at
+
+        for x in k.g.from[j] if x >= j:
+            return at
+
+        at = b.to[0]
+
+    return at
+
+
+const FEW_MADE = 4 // so much may be made that is not asked for then
+
+
+// Two ways to one place, that only give it what is made of what there is: one
+// of each two, and no ways.
+fn chooses(k: *mut Maker, test: u32, a: *Edge, b: *Edge) throws -> bool:
+    if a.to != b.to:
+        return false
+
+    cost = 0u32
+    many = 0u32
+
+    for n in 0..a.gives.size() if k.isGiven(a.to.params[n]):
+        if k.sameAs(a.gives[n]) != k.sameAs(b.gives[n]):
+            many += 1
+            cost += k.costOf(a.gives[n], 6) + k.costOf(b.gives[n], 6)
+
+    if cost > FEW_MADE or many > 2:
+        return false
+
+    i = k.g.at(a.to)
+    out = edge(k.blockOf(i), [])
+
+    for n in 0..a.gives.size() if k.isGiven(a.to.params[n]):
+        p = k.value(k.old, a.gives[n])
+        q = k.value(k.old, b.gives[n])
+        kind = k.f.kindOf(p)
+        out.gives.pushBack(k.f.less(OP_SELECT, kind, [test, p, q], 0))
+
+    for r in k.given[i]:
+        out.gives.pushBack(k.held(r, k.at))
+
+    k.b.end = JUMPS
+    k.b.to.pushBack(out)
+    k.more += 1
+    return true
+
+
+// How much is to be made for a value that is not there yet.
+fn costOf(k: *mut Maker, v: u32, deep: u32) -> u32:
+    f = k.old.f
+    a = k.sameAs(v)
+    x = f.vals[a]
+
+    if k.old.map[a] or x.place != NOWHERE or x.op == OP_CONST:
+        return 0
+
+    if not deep:
+        return FEW_MADE + 1
+
+    all = either(isFree(u32(x.op)), 0, 1)
+
+    for y in f.argsOf(a):
+        all += k.costOf(y, deep - 1)
+
+    return all
+
+
+fn goes(k: *mut Maker, to_: *Edge) throws:
+    e = k.farther(to_)
+    i = k.g.at(e.to)
+    out = edge(k.blockOf(i), [])
+
+    for n in 0..e.gives.size() if k.isGiven(e.to.params[n]):
+        out.gives.pushBack(k.value(k.old, e.gives[n]))
+
+    for r in k.given[i]:
+        out.gives.pushBack(k.held(r, k.at))
+
+    k.b.to.pushBack(out)
+
+
+// The new value of an old one.
+fn value(k: *mut Maker, o: *mut Old, v: u32) throws -> u32:
+    a = v
+
+    if o == k.old:
+        a = k.sameAs(v)
+
+    if o.map[a]:
+        return o.map[a]
+
+    x = o.f.vals[a]
+
+    if x.place != NOWHERE:
+        fatal("shiton: a value that is not made yet")
+
+    n = x.n
+    args: Vec<u32>
+
+    if x.op == OP_MORE:
+        if all = o.gives.get(x.args[0]):
+            return all.of[u32(n)]
+
+    for y in o.f.argsOf(a):
+        args.pushBack(k.value(o, y))
+
+    if x.op == OP_SLOT:
+        n = k.slotOf(o, u32(n))
+
+    got = k.f.less(u32(x.op), u32(x.kind), args.all(), n)
+    o.map[a] = got
+    return got
+
+
+// The new number of a slot, which is there when it is asked for.
+fn slotOf(k: *mut Maker, o: *mut Old, n: u32) -> u32:
+    if not o.slots[n]:
+        k.f.slots.pushBack(o.f.slots[n])
+        o.slots[n] = k.f.slots.size()
+
+    return o.slots[n] - 1
+
+
+// What was put in memory as one number, read as another.
+fn asOf(f: *mut Func, v: u32, was: u32, of: u32) -> u32:
+    if was == of:
+        return v
+
+    n = f.kindred(v, STORED[of].kind)
+
+    if STORED[of].size >= 4:
+        return n
+
+    if of == IN_U8 or of == IN_U16:
+        mask = f.const_(W32, mostIn(of))
+        return f.less(OP_AND, W32, [n, mask], 0)
+
+    return f.less(either(of == IN_I8, OP_SIGN8, OP_SIGN16), W32, [n], 0)
+
+
+// A pointer or a number as one of a kind.
+fn kindred(f: *mut Func, v: u32, kind: u32) -> u32:
+    its = f.kindOf(v)
+
+    if its == kind:
+        return v
+
+    if its == REF and kind == PTR:
+        if f.vals[v].op == OP_CONST:
+            return f.const_(PTR, f.vals[v].n)
+
+        return f.pure(OP_AT, PTR, [v], 0)
+
+    n = v
+
+    if isPointer(its):
+        n = f.less(OP_NUMBER, W32, [v], 0)
+
+    if kind == W32:
+        return n
+
+    return f.less(OP_POINTER, kind, [n], 0)
+
+
+fn does(k: *mut Maker, o: *mut Old, v: u32) throws:
+    x = o.f.vals[v]
+    op = u32(x.op)
+    of = u32(x.of)
+    kind = u32(x.kind)
+    own = o == k.old
+    args: Vec<u32>
+
+    if op == OP_LOAD and own:
+        if not k.live[v]:
+            return
+
+        r = k.regAt(x.args[0], x.n)
+
+        if r:
+            its = k.regs[r - 1].of
+            o.map[v] = k.f.asOf(k.held(r - 1, k.at), its, of)
+            k.more += 1
+            return
+
+    if op == OP_STORE and own:
+        r = k.regAt(x.args[0], x.n)
+
+        if r:
+            its = k.regs[r - 1].of
+            what = k.value(o, x.args[1])
+            k.now[k.at].put(r - 1, k.f.asOf(what, of, its))
+            k.more += 1
+            return
+
+    if op == OP_FILL and own:
+        slot, _ = k.slotAt(x.args[0])
+
+        if slot and not k.bad[slot - 1]:
+            for r in k.zeroed(v):
+                its = STORED[k.regs[r].of].kind
+                k.now[k.at].put(r, k.f.const_(its, 0))
+
+            return
+
+    if op == OP_LOAD:
+        k.reads(o, v)
+        return
+
+    for a in o.f.argsOf(v):
+        args.pushBack(k.value(o, a))
+
+    if own and op == OP_STORE:
+        w = k.whereOf(x.args[0], x.n)
+
+        if k.cellAt(w, of).orElse(0) == args[1]:
+            k.more += 1
+            return
+
+        k.forgets(&k.cells, v)
+        k.knows(w, STORED[of].size, of, args[1])
+    else if own and writes(op):
+        k.forgets(&k.cells, v)
+
+        if op == OP_FILL and k.f.isConst(args[1], 0):
+            if size = k.f.constOf(args[2]):
+                k.knows(k.whereOf(x.args[0], 0), u32(size), IN_NONE, 0)
+
+    if op == OP_CALL:
+        to_ = k.m.funcs[u32(x.n)]
+
+        if k.isWithin(to_, args.all()):
+            k.within(o, v, args.all(), to_)
+            return
+
+        to_.calls += u32(not own)
+
+        // A few bytes are read and written here.
+        if not to_.known and k.few(o, v, to_, args.all(), x.line):
+            return
+    else if op == OP_THROUGH:
+        // One that is known is called by its name.
+        its = k.f.vals[args[0]]
+
+        if its.op == OP_CODE:
+            to_ = k.m.funcs[u32(its.n)]
+            form = k.m.shapes[u32(x.n)]
+
+            if to_.shape.isAs(form):
+                rest_ = args.all().rest(1)
+                k.more += 1
+
+                if k.isWithin(to_, rest_):
+                    k.within(o, v, rest_, to_)
+                else:
+                    to_.calls += 1
+                    got = k.puts(OP_CALL, of, kind, rest_, its.n, x.line)
+                    o.map[v] = got
+
+                return
+
+    if DOES[op].how == CHECKS:
+        o.map[v] = k.checked(x, args.all())
+
+        if own:
+            k.learnt(op, of, args.all(), o.map[v])
+
+        return
+
+    if op == OP_STORE:
+        p, at = k.f.passed(args[0], x.n)
+        args[0] = p
+        o.map[v] = k.puts(op, of, kind, args.all(), at, x.line)
+        return
+
+    o.map[v] = k.puts(op, of, kind, args.all(), x.n, x.line)
+
+
+// A memcpy or a memset of a few bytes, or a strlen of what is known, with no
+// call.
+fn few(
+    k: *mut Maker,
+    o: *mut Old,
+    v: u32,
+    of: *Func,
+    args: []u32,
+    line: u32
+) -> bool:
+    if args.count == 1 and of.name.is("strlen"):
+        if n = k.lengthAt(args[0]):
+            o.map[v] = k.f.const_(W32, u64(n))
+            k.more += 1
+            return true
+
+    if args.count != 3:
+        return false
+
+    size = k.f.constOf(args[2]) else:
+        return false
+
+    if size > FEW_BYTES:
+        return false
+
+    if of.name.is("memcpy"):
+        _ = k.puts(OP_COPY, 0, NOTHING, args, 0, line)
+    else if of.name.is("memset") and k.f.isConst(args[1], 0):
+        _ = k.puts(OP_FILL, 0, NOTHING, args, 0, line)
+    else:
+        return false
+
+    o.map[v] = args[0]
+    k.more += 1
+    return true
+
+
+// Where something so far past a pointer is, as so far past what is no such.
+fn passed(f: *Func, p: u32, n: u64) -> (u32, u64):
+    x = f.vals[p]
+
+    if x.op == OP_AT:
+        return (x.args[0], n + x.n)
+
+    return (p, n)
+
+
+// What is read, unless it is known.
+fn reads(k: *mut Maker, o: *mut Old, v: u32) throws:
+    x = o.f.vals[v]
+    of = u32(x.of)
+    p, at = k.f.passed(k.value(o, x.args[0]), x.n)
+
+    if o != k.old:
+        o.map[v] = k.puts(OP_LOAD, of, u32(x.kind), [p], at, x.line)
+        return
+
+    w = k.whereOf(x.args[0], x.n)
+
+    if known_ = k.cellAt(w, of):
+        o.map[v] = known_
+        k.more += 1
+        return
+
+    if n = k.written(p, at, of):
+        o.map[v] = n
+        return
+
+    o.map[v] = k.puts(OP_LOAD, of, u32(x.kind), [p], at, x.line)
+    k.knows(w, STORED[of].size, of, o.map[v])
+
+
+// A byte of what the program has from the start.
+fn byteAt(d: *Datum, at: u32) -> u64:
+    if at < d.bytes.size():
+        return d.bytes[at]
+
+    return 0
+
+
+// A number that the program has and never changes.
+fn written(k: *mut Maker, p: u32, at: u64, of: u32) -> ?u32:
+    size = STORED[of].size
+
+    if not k.isFixed(p) or isPointer(STORED[of].kind):
+        return null
+
+    d = k.m.data[u32(k.f.vals[p].n)]
+
+    if at + size > d.size:
+        return null
+
+    for x in d.links if u64(x.at) + 4 > at and x.at < at + size:
+        return null
+
+    n = 0u64
+
+    for i in 0..size:
+        n = n | d.byteAt(u32(at) + i) << 8 * i
+
+    kind = STORED[of].kind
+
+    if isSignedIn(of) and size < 4:
+        up = 64 - 8 * size
+        n = wrap<u64>(wrap<i64>(n << up) >> up) & bitsOf(kind)
+
+    return k.f.const_(kind, n)
+
+
+// How long some words are that the program has and never changes.
+fn lengthAt(k: *Maker, v: u32) -> ?u32:
+    p, at = k.f.passed(v, 0)
+
+    if not k.isFixed(p):
+        return null
+
+    d = k.m.data[u32(k.f.vals[p].n)]
+
+    for i in u32(at)..d.size:
+        for x in d.links if x.at <= i and i < x.at + 4:
+            return null
+
+        if not d.byteAt(i):
+            return i - u32(at)
+
+    return null
+
+
+// What is so after something that would have ended the program.
+fn learnt(k: *mut Maker, op: u32, of: u32, args: []u32, v: u32):
+    a = args[0]
+
+    if op == OP_SURE:
+        k.learns(a, true)
+        return
+
+    b = args[args.count - 1]
+
+    if op == OP_BOUND:
+        k.notes(OP_LT, a, b)
+        k.lowers(a, max(k.top(b), 1) - 1)
+    else if isSignedIn(of):
+        return
+    else if op == OP_LESS:
+        k.notes(OP_LE, b, a)
+        k.notes(OP_LE, v, a)
+        k.lowers(v, k.top(a))
+    else if op == OP_SUM:
+        k.notes(OP_LE, a, v)
+        k.notes(OP_LE, b, v)
+
+
+fn puts(
+    k: *mut Maker,
+    op: u32,
+    of: u32,
+    kind: u32,
+    args: []u32,
+    n: u64,
+    line: u32
+) -> u32:
+    return k.f.put(k.b, op, of, kind, args, n, line)
+
+
+fn isAs(a: *Shape_, b: *Shape_) -> bool:
+    if not a.takes.all().same(b.takes.all()):
+        return false
+
+    return a.gives.all().same(b.gives.all())
+
+
+// ---- what is to fit ---------------------------------------------------------
+
+
+// The value of what may end the program: without that, when it never does.
+fn checked(k: *mut Maker, x: Val, args: []u32) -> u32:
+    f = k.f
+    op = u32(x.op)
+    of = u32(x.of)
+    kind = u32(x.kind)
+
+    if op == OP_SURE:
+        if k.tells(args[0]).orElse(false):
+            return 0
+    else if op == OP_BOUND:
+        if k.isLess(args[0], args[1]):
+            return 0
+    else if op == OP_FIT:
+        if got = k.fitted(args[0], u32(x.n), of):
+            return got
+    else if op >= OP_DIV and op <= OP_REMS:
+        if got = f.divided(op, kind, args[0], args[1]):
+            return got
+    else:
+        a = args[0]
+        b = args[1]
+
+        if op != OP_LESS and f.constOf(a) != null:
+            a = args[1]
+            b = args[0]
+
+        if got = k.fitting(op, of, kind, a, b):
+            return got
+
+        return k.puts(op, of, kind, [a, b], x.n, x.line)
+
+    return k.puts(op, of, kind, args, x.n, x.line)
+
+
+// A number of one type as one of another, when it is known to be one.
+fn fitted(k: *mut Maker, a: u32, from: u32, of: u32) -> ?u32:
+    f = k.f
+    kind = STORED[from].kind
+    to_ = STORED[of].kind
+    signed_ = isSignedIn(from)
+    top = k.top(a)
+
+    if n = f.constOf(a) if signed_:
+        its = signedOf(kind, n)
+
+        if its < 0:
+            if not isSignedIn(of) or its < -1 - wrap<i64>(mostIn(of)):
+                return null
+
+            return f.const_(to_, wrap<u64>(its) & bitsOf(to_))
+
+    below = signed_ and top > mostIn(from)
+
+    if below:
+        if not isSignedIn(of) or bitsIn(of) < bitsIn(from):
+            return null
+    else if top > mostIn(of):
+        return null
+
+    if kind == to_:
+        return a
+
+    if to_ == W32:
+        return f.less(OP_LOW, W32, [a], 0)
+
+    return f.less(either(below, OP_LONGS, OP_LONG), W64, [a], 0)
+
+
+// By a number that is known, and has no sign.
+fn divided(f: *mut Func, op: u32, kind: u32, a: u32, b: u32) -> ?u32:
+    n = f.constOf(b) else:
+        return null
+
+    if n == 0 or op == OP_DIVS or op == OP_REMS:
+        return null
+
+    if m = f.constOf(a):
+        return f.const_(kind, select(op == OP_DIV, m / n, m % n))
+
+    if n & n - 1:
+        return null
+
+    if op == OP_REM:
+        return f.less(OP_AND, kind, [a, f.const_(kind, n - 1)], 0)
+
+    return f.less(OP_SHR, kind, [a, f.const_(kind, powerOf(n))], 0)
+
+
+// A sum, a difference or a product, when it is known to fit.
+fn fitting(k: *mut Maker, op: u32, of: u32, kind: u32, a: u32, b: u32) -> ?u32:
+    f = k.f
+    n = f.constOf(b)
+
+    if n.orElse(1) == 0:
+        return select(op == OP_TIMES, b, a)
+
+    if op == OP_TIMES and n.orElse(0) == 1:
+        return a
+
+    if bitsIn(of) == 64 and (op == OP_TIMES or isSignedIn(of)):
+        return null
+
+    if isSignedIn(of):
+        p = f.constOf(a) else:
+            return null
+
+        q = n else:
+            return null
+
+        x = signedOf(kind, p)
+        y = signedOf(kind, q)
+        got = block if op == OP_SUM:
+            break x + y
+        else if op == OP_LESS:
+            break x - y
+        else:
+            break x * y
+
+        top = wrap<i64>(mostIn(of))
+
+        if got > top or got < -1 - top:
+            return null
+
+        return f.const_(kind, wrap<u64>(got) & bitsOf(kind))
+
+    x = k.top(a)
+    y = k.top(b)
+
+    if op == OP_LESS:
+        isUnder = k.isFact(OP_LE, b, a) or k.isLess(b, a)
+
+        if not isUnder and f.constOf(a).orElse(0) < y:
+            return null
+
+        return f.less(OP_SUB, kind, [a, b], 0)
+
+    if op == OP_SUM:
+        if x > mostIn(of) - min(y, mostIn(of)):
+            return null
+
+        return f.less(OP_ADD, kind, [a, b], 0)
+
+    if x * y > mostIn(of):
+        return null
+
+    return f.less(OP_MUL, kind, [a, b], 0)
+
+
+// ---- functions where they are called ----------------------------------------
+
+
+const LITTLE = 12 // so much of a function is put wherever it is called
+const MUCH = 400  // and so much where it is called only once
+// values a function may have, for more to be put in it
+const MOST_OF_ALL = 6000
+
+
+fn isWithin(k: *mut Maker, f: *mut Func, args: []u32) throws -> bool:
+    if not f.known or f.cold or k.b.cold or k.f.vals.size() > MOST_OF_ALL:
+        return false
+
+    if not f.state:
+        k.m.better(f.id)
+
+    its = k.m.funcs[f.id]
+
+    if its.state == 1:
+        its.round = true
+
+    if its.round:
+        return false
+
+    if its.inline:
+        return true
+
+    frame = 0u32
+
+    for s in its.slots:
+        frame += s.size
+
+    if its.calls == 1:
+        return its.cost <= MUCH
+
+    // One that is given what to call is less when that is known.
+    most_: u32 = LITTLE
+
+    for a in args if k.f.vals[a].op == OP_CODE:
+        most_ = 5 * LITTLE
+
+    return its.cost <= most_ and frame <= 256
+
+
+// What a function does, here: a call of it is no more.
+fn within(
+    k: *mut Maker,
+    o: *mut Old,
+    v: u32,
+    args: []u32,
+    of: *mut Func
+) throws:
+    f = k.m.funcs[of.id]
+    in_ = old(f)
+    g = graph(f)
+    k.more += 1
+
+    for n in 0..args.count:
+        in_.map[g.order[0].params[n]] = args[n]
+
+    to_: Vec<*mut Basic>
+    after = k.f.newBlock()
+    after.cold = k.b.cold
+    all: Vec<u32>
+
+    for kind in f.shape.gives:
+        all.pushBack(k.f.param(after, u32(kind)))
+
+    to_.pushBack(k.b)
+
+    for i in 1..g.order.size():
+        was = g.order[i]
+        b = k.f.newBlock()
+        b.cold = was.cold
+        to_.pushBack(b)
+
+        for p in was.params:
+            in_.map[p] = k.f.param(b, f.kindOf(p))
+
+    for i in 0..g.order.size():
+        was = g.order[i]
+        k.b = to_[i]
+
+        for x in was.does:
+            k.does(in_, x)
+
+        k.b.end = was.end
+
+        if was.end == BRANCHES:
+            k.b.test = k.value(in_, was.test)
+
+        for e in was.to:
+            out = edge(to_[g.at(e.to)], [])
+
+            for x in e.gives:
+                out.gives.pushBack(k.value(in_, x))
+
+            k.b.to.pushBack(out)
+
+        if was.end == RETURNS:
+            k.b.end = JUMPS
+            out = edge(after, [])
+
+            for x in was.gives:
+                out.gives.pushBack(k.value(in_, x))
+
+            k.b.to.pushBack(out)
+
+    k.b = after
+
+    if all.size():
+        o.map[v] = all[0]
+
+    k.cells.clear()
+    several_ = new Several_
+    several_.of.append(all.all())
+    o.gives.put(v, several_)
+
+
+// ---- all of them ------------------------------------------------------------
+
+
+fn better(m: *mut Module) throws:
+    // How many times each is called, or asked for by its number.
+    for f in m.funcs if f.known for x in f.vals:
+        if x.op == OP_CALL:
+            m.funcs[u32(x.n)].calls += 1
+        else if x.op == OP_CODE:
+            m.funcs[u32(x.n)].calls += 2
+
+    for d in m.data for x in d.links if x.code:
+        m.funcs[x.of].calls += 2
+
+    for f in m.funcs if not f.known for name in KEEP_NONE:
+        if f.name.is(name):
+            f.keeps.resize(16)
+
+    for i in 0..m.funcs.size() if m.funcs[i].known and not m.funcs[i].state:
+        m.better(i)
+
+
+fn better(m: *mut Module, id: u32) throws:
+    m.funcs[id].state = 1
+
+    for x in m.funcs[id].vals if x.op == OP_CALL:
+        of = m.funcs[u32(x.n)]
+
+        if of.state == 1:
+            of.round = true
+        else if of.known and not of.state:
+            m.better(of.id)
+
+    m.settle(id)
+    m.keeping(m.funcs[id])
+    m.funcs[id].cost = costOf(m.funcs[id])
+    m.funcs[id].state = 2
+
+
+// Makes a function anew while that changes something.
+fn settle(m: *mut Module, id: u32) throws:
+    for _ in 0..12:
+        if not m.remade(m.funcs[id]):
+            return
+
+
+// How much a function is.
+fn costOf(f: *mut Func) throws -> u32:
+    g = graph(f)
+    p = placed(g)
+    all = 0u32
+
+    for i in 0..g.order.size() for v in p.of[i]:
+        op = u32(f.vals[v].op)
+
+        if op == OP_CALL or op == OP_THROUGH:
+            all += 3 + f.argsOf(v).count
+        else if DOES[op].how == CHECKS:
+            all += 3
+        else if not isFree(op) and op != OP_MORE:
+            all += 1
+
+    return all
+
+
 // ==== the file ===============================================================
 
 
@@ -4817,6 +7285,7 @@ enum:
     WASM_BLOCK      = 0x02
     WASM_LOOP       = 0x03
     WASM_IF         = 0x04
+    WASM_ELSE       = 0x05
     WASM_END        = 0x0b
     WASM_BR         = 0x0c
     WASM_BR_IF      = 0x0d
@@ -4958,6 +7427,20 @@ struct Writer:
     frame:  u32
     base:   u32
     slots:  Vec<u32>
+    // Of a value that is worked out where it is asked for, as no other is
+    // written before that.
+    late: Vec<bool>
+    // The local that was set last, where that is written, and where it ends.
+    put_: u32
+    from: u32
+    to:   u32
+    // Where to go from what is written now, and 1: one of those around.
+    way: u32
+    // Of a loop whose first block only asks whether to go on: which way of it
+    // that is, and 1.
+    turned: Vec<u32>
+    // Why the program ends, for those that all go to one place for it.
+    whys: Vec<u32>
 
 
 fn byte(w: *mut Writer, n: u32) w.b.pushBack(u8(n))
@@ -5038,7 +7521,7 @@ fn counted(w: *mut Writer):
 fn isInline(w: *Writer, v: u32) -> bool:
     op = u32(w.f.vals[v].op)
 
-    if isFree(op):
+    if isFree(op) or w.late[v]:
         return true
 
     return (
@@ -5048,6 +7531,78 @@ fn isInline(w: *Writer, v: u32) -> bool:
         and w.uses[v] == 1
         and not w.far[v]
         and not w.whole[v]
+    )
+
+
+// Finds what a block reads for one that is before it writes anything.
+fn delays(w: *mut Writer, i: u32):
+    f = w.f
+    all = &w.p.of[i]
+    // The number of what was read last, by what was written before it.
+    open: Vec<u32>
+
+    for j in 0..all.size() + 1:
+        ends_ = j == all.size()
+        v = block if ends_:
+            break 0u32
+        else:
+            break (*all)[j]
+
+        op = u32(f.vals[v].op)
+
+        if ends_ or not w.isInline(v) and op != OP_MORE:
+            w.delays(v, i, ends_, &open)
+
+        if not ends_ and op == OP_LOAD:
+            if w.uses[v] == 1 and not w.far[v] and not w.whole[v]:
+                open.pushBack(v)
+        else if writes(op):
+            open.clear()
+
+
+// Those of the open ones that something asks for.
+fn delays(w: *mut Writer, v: u32, i: u32, ends_: bool, open: *Vec<u32>):
+    if not open.size():
+        return
+
+    if not ends_:
+        for a in w.f.argsOf(v):
+            w.delayed(a, open)
+
+        return
+
+    b = w.g.order[i]
+
+    if b.end == BRANCHES:
+        w.delayed(b.test, open)
+
+    for x in b.gives:
+        w.delayed(x, open)
+
+    for e in b.to for x in e.gives:
+        w.delayed(x, open)
+
+
+fn delayed(w: *mut Writer, v: u32, open: *Vec<u32>):
+    if w.f.vals[v].op == OP_LOAD:
+        for x in *open if x == v:
+            w.late[v] = true
+
+        if not w.late[v]:
+            return
+
+    if w.isInline(v):
+        for a in w.f.argsOf(v):
+            w.delayed(a, open)
+
+
+fn writes(op: u32) -> bool:
+    return (
+        op == OP_STORE
+        or op == OP_COPY
+        or op == OP_FILL
+        or op == OP_CALL
+        or op == OP_THROUGH
     )
 
 
@@ -5154,9 +7709,14 @@ fn number(w: *mut Writer, kind: u32, n: u64):
 // A value on the stack of wasm.
 fn arg(w: *mut Writer, v: u32):
     if not w.isInline(v):
-        w.byte(WASM_GET, w.localOf(v))
+        if w.far[v]:
+            w.get(w.localOf(v))
+            return
 
-        if not w.far[v] and w.last[v] == w.now:
+        ends_ = w.last[v] == w.now
+        w.get(w.localOf(v), ends_ and w.uses[v] == 1 and not w.whole[v])
+
+        if ends_:
             w.done_.pushBack(v)
 
         return
@@ -5184,8 +7744,17 @@ fn arg(w: *mut Writer, v: u32):
         w.at(v, 0)
     else if op == OP_AT:
         w.at(x.args[0], u32(x.n))
+    else if op == OP_LOAD:
+        w.loads(v)
     else:
         w.made(v)
+
+
+// What is read, on the stack.
+fn loads(w: *mut Writer, v: u32):
+    x = w.f.vals[v]
+    count, of = w.reached(x.args[0], u32(x.n))
+    w.memory(LOADS[x.of], STORED[x.of].size, count, of)
 
 
 // So many bytes past a pointer.
@@ -5265,9 +7834,12 @@ fn made(w: *mut Writer, v: u32):
         w.arg(args[0])
         w.arg(args[1])
 
-        if x.n != 1:
+        if x.n & x.n - 1:
             w.number(u32(x.n))
             w.coded(2, W32)
+        else if x.n != 1:
+            w.number(u32(powerOf(x.n)))
+            w.coded(whichCode(OP_SHL), W32)
 
         w.coded(0, W32)
         return
@@ -5356,11 +7928,14 @@ fn ask(w: *mut Writer, v: u32, not_: bool):
 
 // The end of a program, when what is on the stack is so.
 fn stops(w: *mut Writer, why: u32):
-    w.byte(WASM_IF)
-    w.byte(WASM_NONE)
-    w.call(w.o.m.helps[why])
-    w.byte(WASM_STOP)
-    w.byte(WASM_END)
+    i = 0u32
+
+    while i < w.whys.size() and w.whys[i] != why block _ i += 1
+
+    if i == w.whys.size():
+        w.whys.pushBack(why)
+
+    w.byte(WASM_BR_IF, w.around.size() + i)
 
 
 fn call(w: *mut Writer, f: u32):
@@ -5371,7 +7946,7 @@ fn call(w: *mut Writer, f: u32):
 // What a value was made is put in its local, if anyone asks for it.
 fn kept(w: *mut Writer, v: u32):
     if w.uses[v]:
-        w.byte(WASM_SET, w.localOf(v))
+        w.set(w.localOf(v))
     else:
         w.byte(WASM_DROP)
 
@@ -5388,8 +7963,7 @@ fn does(w: *mut Writer, v: u32):
         w.kept(v)
     else if op == OP_LOAD:
         if w.uses[v]:
-            count, of = w.reached(args[0], u32(x.n))
-            w.memory(LOADS[x.of], STORED[x.of].size, count, of)
+            w.loads(v)
             w.released()
             w.kept(v)
     else if op == OP_STORE:
@@ -5554,8 +8128,32 @@ fn knownOf(w: *Writer, v: u32) -> ?i64:
 
 // What is on the stack put in a local, and there still.
 fn tee(w: *mut Writer, local: u32) w.byte(WASM_TEE, local)
-fn get(w: *mut Writer, local: u32) w.byte(WASM_GET, local)
-fn set(w: *mut Writer, local: u32) w.byte(WASM_SET, local)
+
+
+fn set(w: *mut Writer, local: u32):
+    w.put_ = local
+    w.from = w.b.size()
+    w.byte(WASM_SET, local)
+    w.to = w.b.size()
+
+
+fn get(w: *mut Writer, local: u32) w.get(local, false)
+
+
+// What is in a local. What was put there right before is on the stack still,
+// and in no local, when nobody else asks for it.
+fn get(w: *mut Writer, local: u32, only: bool):
+    if w.to == w.b.size() and w.to and w.put_ == local:
+        w.to = 0
+
+        if only:
+            w.b.resize(w.from)
+        else:
+            w.b[w.from] = WASM_TEE
+
+        return
+
+    w.byte(WASM_GET, local)
 
 
 fn checks(w: *mut Writer, v: u32):
@@ -5881,6 +8479,15 @@ fn tree(w: *mut Writer, i: u32):
             in_.pushBack(j)
 
     w.opens(&out)
+    stays = block if head:
+        break w.whichStays(i)
+    else:
+        break NOWHERE
+
+    // What a loop asks is asked before it, and then at each end of it.
+    if stays != NOWHERE:
+        w.turned[i] = stays + 1
+        w.asksOut(i, stays)
 
     if head:
         w.byte(WASM_LOOP)
@@ -5888,14 +8495,88 @@ fn tree(w: *mut Writer, i: u32):
         w.around.pushBack(Frame_(i, true))
 
     w.opens(&in_)
-    w.block_(i)
+
+    if stays != NOWHERE:
+        w.goes(w.g.order[i].to[stays], i)
+    else:
+        w.block_(i)
+
     w.closes(&in_)
 
     if head:
+        // A way to what is after it is on from its end.
+        if w.way == w.around.size():
+            w.gone(false)
+
         w.byte(WASM_END)
         w.around.pop()
 
     w.closes(&out)
+
+
+// So much of what a loop asks may be there twice.
+const TWICE = 8
+
+
+// Which way of the first block of a loop is in it, when that only asks whether
+// to go on.
+fn whichStays(w: *mut Writer, i: u32) -> u32:
+    b = w.g.order[i]
+
+    if b.end != BRANCHES or w.p.of[i].size() > TWICE:
+        return NOWHERE
+
+    for v in w.p.of[i]:
+        if DOES[w.f.vals[v].op].how != PURE:
+            return NOWHERE
+
+    first_ = w.isWithin(w.g.at(b.to[0].to), i)
+    second = w.isWithin(w.g.at(b.to[1].to), i)
+
+    if first_ == second:
+        return NOWHERE
+
+    stays = either(first_, 0, 1)
+    // The one that stays is another block, and the other is after the loop.
+    isNext = not w.isFar(b.to[stays], i)
+
+    if isNext and w.isFar(b.to[1 - stays], i):
+        return stays
+
+    return NOWHERE
+
+
+// What the first block of a loop makes and asks, and the way out of it.
+fn asksOut(w: *mut Writer, i: u32, stays: u32):
+    w.makes(i)
+    b = w.g.order[i]
+    out = b.to[1 - stays]
+
+    if not out.gives.size():
+        w.ask(b.test, stays == 0)
+        w.byte(WASM_BR_IF, w.depth(out, i))
+        return
+
+    w.ask(b.test, stays == 0)
+    w.byte(WASM_IF)
+    w.byte(WASM_NONE)
+    w.around.pushBack(Frame_(NOWHERE, false))
+    w.goes(out, i)
+    w.gone(false)
+    w.byte(WASM_END)
+    w.around.pop()
+
+
+// The same at an end of the loop: to its start, or on to the way out.
+fn asksBack(w: *mut Writer, i: u32, depth_: u32):
+    now = w.now
+    w.makes(i)
+    b = w.g.order[i]
+    stays = w.turned[i] - 1
+    w.ask(b.test, stays == 1)
+    w.byte(WASM_BR_IF, depth_)
+    w.goes(b.to[1 - stays], i)
+    w.now = now
 
 
 // What is before each of some blocks, the last around all.
@@ -5908,13 +8589,24 @@ fn opens(w: *mut Writer, all: *Vec<u32>):
 
 fn closes(w: *mut Writer, all: *Vec<u32>):
     for i in *all:
+        w.gone(true)
         w.byte(WASM_END)
         w.around.pop()
         w.tree(i)
 
 
-fn block_(w: *mut Writer, i: u32):
-    b = w.g.order[i]
+// The way from here, before the end of what is around: none is needed to what
+// is right after that.
+fn gone(w: *mut Writer, isNext: bool):
+    top = w.around.size()
+
+    if w.way and not (isNext and w.way == top):
+        w.byte(WASM_BR, top - w.way)
+
+    w.way = 0
+
+
+fn makes(w: *mut Writer, i: u32):
     w.lasts(i)
     all = &w.p.of[i]
 
@@ -5926,6 +8618,11 @@ fn block_(w: *mut Writer, i: u32):
             w.does(v)
 
     w.now = all.size()
+
+
+fn block_(w: *mut Writer, i: u32):
+    b = w.g.order[i]
+    w.makes(i)
 
     if b.end == JUMPS:
         w.goes(b.to[0], i)
@@ -5983,10 +8680,15 @@ fn goes(w: *mut Writer, e: *Edge, from: u32):
 
     for i in 0..count:
         v = e.to.params[count - 1 - i]
-        w.byte(WASM_SET, w.localOf(v))
+        w.set(w.localOf(v))
 
     if w.isFar(e, from):
-        w.byte(WASM_BR, w.depth(e, from))
+        to_ = w.g.at(e.to)
+
+        if to_ <= from and w.turned[to_]:
+            w.asksBack(to_, w.depth(e, from))
+        else:
+            w.way = w.around.size() - w.depth(e, from)
     else:
         w.tree(w.g.at(e.to))
 
@@ -5995,10 +8697,17 @@ fn forks(w: *mut Writer, b: *Basic, i: u32):
     then = b.to[0]
     other = b.to[1]
 
+    // What both ways are given is asked for twice: nothing is free before that.
+    if then.gives.size() or other.gives.size():
+        w.now = NOWHERE
+
     for j in 0..2:
         e = select(j == 0, then, other)
 
-        if w.isFar(e, i) and not e.gives.size():
+        to_ = w.g.at(e.to)
+        isPlain_ = to_ > i or not w.turned[to_]
+
+        if w.isFar(e, i) and not e.gives.size() and isPlain_:
             w.ask(b.test, j == 1)
             w.byte(WASM_BR_IF, w.depth(e, i))
             w.goes(select(j == 0, other, then), i)
@@ -6011,9 +8720,44 @@ fn forks(w: *mut Writer, b: *Basic, i: u32):
     w.byte(WASM_NONE)
     w.around.pushBack(Frame_(NOWHERE, false))
     w.goes(select(turned_, other, then), i)
+    way = w.way
+
+    // Both go on after the end, if that is where the first goes.
+    if w.isAfter(way):
+        w.way = 0
+        w.byte(WASM_ELSE)
+        from = w.b.size()
+        w.goes(select(turned_, then, other), i)
+
+        if w.way == way:
+            w.way = 0
+
+        w.gone(false)
+
+        if w.b.size() == from:
+            w.b.pop()
+
+        w.byte(WASM_END)
+        w.around.pop()
+        w.way = way
+        return
+
+    w.gone(false)
     w.byte(WASM_END)
     w.around.pop()
     w.goes(select(turned_, then, other), i)
+
+
+// Whether there is nothing but ends from here to one of those around.
+fn isAfter(w: *Writer, way: u32) -> bool:
+    if not way or w.around[way - 1].loop_:
+        return false
+
+    for i in way..w.around.size():
+        if w.around[i].to != NOWHERE and not w.around[i].loop_:
+            return false
+
+    return true
 
 
 fn sizeOf(w: *Writer, e: *Edge, from: u32) -> u32:
@@ -6040,6 +8784,8 @@ fn written(o: *mut Object, f: *mut Func) throws:
     w.whole.resize(count)
     w.last.resize(count)
     w.local.resize(count)
+    w.late.resize(count)
+    w.turned.resize(g.order.size())
     first_ = f.blocks[0]
 
     for v in first_.params:
@@ -6047,6 +8793,9 @@ fn written(o: *mut Object, f: *mut Func) throws:
 
     w.counted()
     w.shaped()
+
+    for i in 0..g.order.size():
+        w.delays(i)
 
     for s in f.slots:
         w.frame = rounded(w.frame, s.align)
@@ -6067,8 +8816,16 @@ fn written(o: *mut Object, f: *mut Func) throws:
         o.fixed(&w.b, FIX_GLOBAL, 0, 0)
 
     w.tree(0)
+
+    for why in w.whys:
+        w.byte(WASM_END)
+        w.call(o.m.helps[why])
+        w.byte(WASM_STOP)
+
     // Nobody comes here, and the end of a function is to give something.
-    w.byte(WASM_STOP)
+    if not w.whys.size():
+        w.byte(WASM_STOP)
+
     w.byte(WASM_END)
 
     // The locals: so many of a type, one after another.
@@ -6090,6 +8847,11 @@ fn written(o: *mut Object, f: *mut Func) throws:
     head: Buffer
     head.leb(many)
     head.append(kinds.all())
+
+    for _ in w.whys:
+        head.pushBack(WASM_BLOCK)
+        head.pushBack(WASM_NONE)
+
     o.b.leb(head.size() + w.b.size())
     o.b.append(head.all())
 
@@ -6374,6 +9136,7 @@ fn object(m: *mut Module) throws -> *Text:
 // A program as a file for the linker, or as text for who looks at it.
 fn asWasm(p: *mut Program, name: *Text, said_: bool) throws -> *Text:
     m = lowered(p, name)
+    m.better()
 
     if said_:
         b: Buffer

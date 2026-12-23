@@ -16,8 +16,7 @@ makes one file of it, all there is to compile or to run:
 
 - of C++, which clang compiles for wasm32: what the system has is made so;
 - of wasm, an object as clang makes one of a file of C: `wasm-ld` links it with
-  libc and with any others. Nothing is made better in it yet: every local is in
-  memory, and it is twice as large as clang's;
+  libc and with any others. It is a little less than clang's, and as fast;
 - of Go, `go build OUT.go`, of a program with a GC: what a machine that builds
   the system has;
 - of Python, of a program with a GC: what there is where nothing is made yet.
@@ -81,6 +80,10 @@ One that has a single output is made so too, by `SHITON_SEEDS` in `build.py`.
   function is blocks of what is done one after another, a value is made once, a
   pointer is no number, and what may end the program is one op. That is looked at
   (`verify`), and then written as wasm, with what the linker is to put in it.
+  Before that each function is made anew while anything comes of it (`better`):
+  small ones are put where they are called, what of the frame nobody else has is
+  values and no memory, what is read again or is known is not read, and a check
+  of what is so already is no more.
   What it calls by name, for the end of a program and for `new`, is
   `lib/sk/wasm.sk`.
 - `go.sk` is one as Go, over `rt.go`. The GC is Go's. An error is a panic with
