@@ -194,7 +194,7 @@ why = tried fn(n):
 - An error in it is its own when its type `throws`. Else it is thrown where it
   is made, as one in `f(x) for x in s` is.
 - It has no `yield`, no `tail`, and no `break` out of it. In brackets it has no
-  block under it. C++ is given no such function but one that may be kept.
+  block under it. C is given no such function but one that may be kept.
 - `_ = Defer fn() ...` is done as its block ends, however it does.
 
 ## What a for goes through
@@ -265,7 +265,7 @@ fn put(to: *mut Buffer, x: T):
         to.append(digits(x).all())
 
 fn now() -> u64:
-    when sk.cpp:
+    when sk.wasm:
         return monotonic()
 
     return 0
@@ -285,15 +285,15 @@ fn now() -> u64:
   it says, and not by who left what unread.
 - What is after a `when` that leaves is its other way.
 
-`// sk:build gc and not cpp`, the first line of a file, says of which programs it
+`// sk:build gc and not wasm`, the first line of a file, says of which programs it
 is: of `and`, `or`, `not`, brackets and flags, which have no `sk.` there. The
 others are made as if it was not given; it is to be in the language and in the
 style all the same. Around a function there is no `when`: two that are of
 different programs are in two files, or it is one, with a `when` in it.
 
-A flag is there or not. The compiler raises `gc`, by `--gc`; `cpp`, `go`,
-`python` or `wasm`, by what it makes, and `--check` makes nothing, so none of the
-four is there; and `host`, when no `--c` says what C has, and it is the little that a
+A flag is there or not. The compiler raises `gc`, by `--gc`; `go`, `python` or
+`wasm`, by what it makes, and `--check` makes nothing, so none of the three is
+there; and `host`, when no `--c` says what C has, and it is the little that a
 compiler asks for. The others are raised by who calls it, `--flag NAME`, and are to be asked
 for by some file. One that is asked for and not raised is not there: that is no
 error.
@@ -411,8 +411,8 @@ var first: ?*Node
 that have a `hash(key)` and are `same(key, another)`; one goes through a map in
 the order its keys came.
 
-The C++ and the wasm this is made into have no collector yet: nothing is let go
-of. A program sees that by no more than how much it takes.
+The wasm this is made into has no collector yet: nothing is let go of. A program
+sees that by no more than how much it takes.
 
 An `Any` is a pointer to what `new` made, of any type: `x.any()` is one, and
 `a.as<Loop>()` is a `?*mut Loop`, there when it is of a `Loop`.
@@ -454,9 +454,9 @@ one of a `*Step` is written by `unions.py`, and calls that of what it is.
 
 A program with a GC is one file of Go too, and one of Python, whose GC is theirs.
 It is how the compiler is run, by the machine a system is built on and where
-there is none yet, and does what the C++ does: a number that does not fit and an
+there is none yet, and does what the wasm does: a number that does not fit and an
 index past the end are the end of a program there too, in the same words.
-`tst/sk/common.sk` and `gc.sk` are looked at all these ways, and as wasm.
+`tst/sk/common.sk` and `gc.sk` are looked at all three ways.
 
 They have of C what `rt.go` and `rt.py` say, `c__open` for `c.open`, and no
 struct of C's. A call of another, the size of anything but a number, and a cast
@@ -570,9 +570,6 @@ bytes = slice(cast<*mut u8>(p), 16)
 Another program is C's to one that calls it: `--exports` writes what a program
 exports as such names, `{"functions": {"dnsMain": ...}}`, and `bin/tools/tools.sk`
 is given those of all it runs, `c.dnsMain(argc, argv)`.
-
-The C++ has no header of these libraries: it declares what a program uses, and
-asserts that a struct is as large, and its fields where they are.
 
 ## Style
 

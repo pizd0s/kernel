@@ -124,7 +124,7 @@ struct Label:
     called: ?*Text // in what is made of the program, and what it gives there
     into:   ?*Text
     t:      ?*Type
-    home:   Any // as C++, where a break of it is a jump
+    home:   Any // as wasm, where a break of it goes
 
 
 struct Gives:
@@ -256,9 +256,6 @@ struct Instance:
     after:  Vec<*mut Instance> // the ones that yield what this does
     id:     u32
     called: ?*Text // in what is made of the program
-    // As C++: the ones it calls, and whether a pointer is to it.
-    calls:   Vec<*mut Instance>
-    pointed: bool
 
 
 fn said(f: *Fn) -> *Text:

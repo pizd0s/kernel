@@ -38,7 +38,7 @@ func some__[T any](x T) maybe__[T] { return maybe__[T]{x, true} }
 
 // ---- the end of a program ---------------------------------------------------
 
-// Of what the language does not let be, as rt.h has it: status 134 is an
+// Of what the language does not let be, as a wasm has it: status 134 is an
 // abort's.
 func stop__(text string) {
 	os.Stderr.WriteString("sk: " + text + "\n")

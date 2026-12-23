@@ -3,8 +3,8 @@
 Go it says the same of the same files, and makes the same of them; it makes the
 same Go of itself once more; it is a program with less of it, by its flags, and
 the seed there would be now makes the first of these; and what the Go, the
-Python, the C++ and the wasm have nothing for is an error, that says where. What the errors and the style are to be is
-test_sk.py's.
+Python and the wasm have nothing for is an error, that says where. What the
+errors and the style are to be is test_sk.py's.
 
     test_shiton.py <shiton.py> <seed's shiton.py> <shiton> <shiton.go> <shiton.go again> <tst/sk/gc.sk by way of Go> <names.json of libc> <names.json of tst/sk/c>
 """
@@ -73,30 +73,31 @@ WRONG_GO = {
     "fn f():\n    need(true)\nfn g() return": "text:3:1: not in the style, which has here\n    an empty line\nshiton --style writes it",
     "fn f():\n    need(true)\n\n": "text:3:1: not in the style, which has here\n    nothing\nshiton --style writes it",
     # A file that is of another program is to be in it too.
-    "// sk:build cpp or host\n\n\nfn f() return": "common:36:5: no function is named f",
-    "// sk:build cpp\n\nfn f() return": "text:3:1: not in the style, which has here\n    an empty line\nshiton --style writes it",
+    "// sk:build wasm or host\n\n\nfn f() return": "common:36:5: no function is named f",
+    "// sk:build wasm\n\nfn f() return": "text:3:1: not in the style, which has here\n    an empty line\nshiton --style writes it",
     # What it is made as, it may ask.
     "fn f():\n    when sk.go and sk.gc:\n        c.fork()": "text:3:9: the Go has no c.fork: bin/shiton/rt.go is where it would be",
-    "fn f():\n    when not sk.go or sk.python or sk.cpp:\n        c.fork()": None,
+    "fn f():\n    when not sk.go or sk.python or sk.wasm:\n        c.fork()": None,
 }
 WRONG_PYTHON = {
     "fn f():\n    n = node(1)\n    n.next = n": None,
     "fn f():\n    c.fork()": "text:2:5: the Python has no c.fork: bin/shiton/rt.py is where it would be",
     "fn f():\n    when sk.python and sk.gc:\n        c.fork()": "text:3:9: the Python has no c.fork: bin/shiton/rt.py is where it would be",
-    "fn f():\n    when not sk.python or sk.go or sk.cpp:\n        c.fork()": None,
+    "fn f():\n    when not sk.python or sk.go or sk.wasm:\n        c.fork()": None,
     "fn f():\n    n = node(1)\n    need(sizeof(Vec<u8>) > n.number)": "text:3:10: the Python does not know how large a Vec<u8> is",
     "fn f():\n    need(cast<usize>(c.strerror(1)) > 0)": "text:2:10: the Python has no cast of a ?*mut u8 to a u32",
     "fn f():\n    s: c.stat\n    need(s.st_size == 0)": "text:2:5: the Python has no c.stat, a struct of C's",
     "struct Two:\n    a: u32\n\n\nfn f():\n    row: [2]Two\n    need(row.items.a == 0)": "text:7:14: the Python has no pointer to several Two",
 }
-WRONG_CPP = {
+WRONG_WASM = {
     "@export_c(main)\nfn main() -> i32 return 0": "text:2:4: @export_c is of a main(args: []cstr) -> i32",
     "fn f() return": "it:1:1: no way in: a program has an @export_c(main) before its main",
-    "@export_c(main)\nfn main(args: []cstr) -> i32 return i32(args.count)": None,
-    "@export_c(main)\nfn main(args: []cstr) -> i32:\n    when sk.cpp and not sk.go and not sk.python:\n        nobody()\n\n    return i32(args.count)": "text:4:9: no function is named nobody",
+    "@export_c(main)\nfn main(args: []cstr) -> i32 return i32(args.count)": "<none>:1:1: a wasm is made with a notFits, which is of lib/sk",
+    "@export_c(main)\nfn main(args: []cstr) -> i32 return 0": None,
+    "@export_c(main)\nfn main(args: []cstr) -> i32:\n    when sk.wasm and not sk.go and not sk.python:\n        nobody()\n\n    return i32(args.count)": "text:4:9: no function is named nobody",
 }
-WRONG_WASM = {
-    "fn f():\n    when sk.wasm and not sk.cpp:\n        c.fork()": None,
+WRONG_WASM_IN = {
+    "fn f():\n    when sk.wasm and not sk.go:\n        c.fork()": None,
     "fn f():\n    when not sk.wasm or sk.go or sk.python:\n        nobody()": None,
     "fn f():\n    a: c.in_addr\n    c.inet_ntoa(a)": "text:3:5: the wasm gives C no c.in_addr itself, only where it is",
 }
@@ -148,12 +149,12 @@ def styles(shiton, compiled):
 
 
 native = shiton = None
-CAN = "to_go", "to_python", "to_cpp", "to_wasm", "style"
+CAN = "to_go", "to_python", "to_wasm", "style"
 FLAGS = [arg for flag in CAN for arg in ("--flag", flag)]
 
 
 # What some of the programs have in them, which is by the files of these.
-EMBEDDED = [ROOT / "bin" / "shiton" / "rt.go", ROOT / "bin" / "shiton" / "rt.h", ROOT / "bin" / "shiton" / "rt.py", ROOT / "bin" / "shiton" / "host.json", ROOT / "tst" / "sk" / "told.bin"]
+EMBEDDED = [ROOT / "bin" / "shiton" / "rt.go", ROOT / "bin" / "shiton" / "rt.py", ROOT / "bin" / "shiton" / "host.json", ROOT / "tst" / "sk" / "told.bin"]
 
 
 def begin(program, compiled, paths):
@@ -279,14 +280,14 @@ def of_c():
 
 
 def made(program, paths):
-    """How what the Go, the Python and the C++ have not is not what they are to
-    have not. A f() is called by the main of these, and the C++ is of its own."""
+    """How what the Go, the Python and the wasm have not is not what they are to
+    have not. A f() is called by the main of these, or a wasm is of its own."""
     common = test_sk.COMMON_GC[:test_sk.COMMON_GC.index("@export_c")]
     ((common, _),) = test_sk.styled([program], [common + MAIN])
     others = [*test_sk.CORE, ("common", common)]
     failed = []
 
-    for of, first, output in (WRONG_GO, others, "it.go"), (WRONG_PYTHON, others, "it.py"), (WRONG_CPP, [], "it.cpp"), (WRONG_WASM, others, "it.o"):
+    for of, first, output in (WRONG_GO, others, "it.go"), (WRONG_PYTHON, others, "it.py"), (WRONG_WASM, [], "it.o"), (WRONG_WASM_IN, others, "it.o"):
         for text, want in of.items():
             with tempfile.TemporaryDirectory() as where:
                 files = written([*first, ("text", text + "\n")], where)
@@ -300,7 +301,7 @@ def made(program, paths):
 
 def fewer(compiled, seed):
     """How the compiler is no program when it is to do less; and how the seed,
-    which looks at no style and has no C++, does not make of it what the compiler
+    which looks at no style and has no wasm, does not make of it what the compiler
     does."""
     ((_, _, paths, texts),) = [of for of in ours(compiled) if of[0] == "shiton"]
     failed = []
@@ -325,15 +326,14 @@ def fewer(compiled, seed):
 
         failed += ["a shiton.go, status %d: %s" % end for end in ends if end != (0, "")] or differ(Path(where, "seed.go").read_text(), Path(where, "it.go").read_text(), "by the seed", "by the compiler")
         Path(where, "loose").write_text("@export_c(main)\nfn main(args:[]cstr)->i32 return 0\n")
-        want = {"it.go": (0, ""), "it.py": (0, ""), "it.cpp": (1, "it.cpp: this compiler has no such output\n")}
+        want = {"it.go": (0, ""), "it.py": (0, ""), "it.o": (1, "it.o: this compiler has no such output\n")}
         failed += ["the seed, -o %s: %d, %s" % (output, *got) for output, end in want.items() if (got := run(where, sys.executable, "-B", seed, "--name", "it", "--gc", "-o", output, "loose")) != end]
 
     return failed
 
 
 def alike(of_python, compiled, paths):
-    """How the C++ and the wasm the Python makes of a program are not those the
-    Go does."""
+    """How the wasm the Python makes of a program is not that the Go does."""
     ((_, _, files, _),) = [of for of in ours(compiled) if of[0] == "runtime.sk"]
 
     with tempfile.TemporaryDirectory() as where:
@@ -341,13 +341,13 @@ def alike(of_python, compiled, paths):
 
         def make(output, *program):
             got = subprocess.run([*program, "--name", "it", *options(False, paths), "-o", output, *files], cwd=where, stdin=subprocess.DEVNULL, capture_output=True, text=True)
-            return got.returncode, got.stdout + got.stderr
+            return ["%s of runtime.sk: status %d: %s" % (output, got.returncode, got.stdout + got.stderr)] if got.returncode or got.stdout + got.stderr else []
 
         with ThreadPoolExecutor(PARTS) as pool:
-            ends = {output: pool.submit(make, output, *program) for of, program in (("python", [sys.executable, "-B", of_python]), ("go", [compiled])) for output in (of + ".cpp", of + ".o")}
+            ends = pool.submit(make, "python.o", sys.executable, "-B", of_python), pool.submit(make, "go.o", compiled)
+            wrong = [said for end in ends for said in end.result()]
 
-        wrong = ["%s of runtime.sk: status %d: %s" % (output, *end.result()) for output, end in ends.items() if end.result() != (0, "")]
-        return wrong or ["the %s of runtime.sk as Python and as Go are two" % end for end in (".cpp", ".o") if Path(where, "python" + end).read_bytes() != Path(where, "go" + end).read_bytes()]
+        return wrong or ["the wasm of runtime.sk as Python and as Go are two"] * (Path(where, "python.o").read_bytes() != Path(where, "go.o").read_bytes())
 
 
 def itself(before, after):

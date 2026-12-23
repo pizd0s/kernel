@@ -326,12 +326,6 @@ fn lasts(
     k.checks.pushBack(made)
 
 
-fn holdsOf(x: *Var) -> *Holds:
-    all = new Holds
-    all.of.append(x.holds.all())
-    return all
-
-
 // An error when a value of a type goes where it is longer than what it is of.
 // What is given to a function of no name is so for its call, as within that is
 // seen.

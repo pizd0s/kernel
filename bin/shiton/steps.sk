@@ -129,7 +129,7 @@ fn pass(k: *mut Checker, step_: *Step, to_: *mut Vec<Act>) throws:
 
 
 // Whether what a when asks is so. What decides it alone is all that is looked
-// at: sk.cpp and sizeof(T) == 4.
+// at: sk.wasm and sizeof(T) == 4.
 fn knows(k: *mut Checker, e: *Expr) throws -> bool:
     if of = e.asWithin():
         return k.knows(&of.of)

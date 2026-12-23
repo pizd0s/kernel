@@ -1508,9 +1508,6 @@ fn whens():
     made: u32 = 0
     there_ = 0u32
 
-    when sk.cpp:
-        made += 1
-
     when sk.go:
         made += 1
 
@@ -1534,7 +1531,7 @@ fn whens():
     block _:
         held = Counted(5)
 
-        when sk.go and sk.cpp:
+        when sk.go and sk.wasm:
             need(held.by == 5, 100)
 
     need(gone == was + 5, 100)

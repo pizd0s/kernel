@@ -22,7 +22,7 @@ def ended__(status):
 
 
 def stop__(text):
-    """Of what the language does not let be, as rt.h has it: status 134 is an
+    """Of what the language does not let be, as a wasm has it: status 134 is an
     abort's."""
     os.write(2, b"sk: " + text.encode() + b"\n")
     ended__(134)

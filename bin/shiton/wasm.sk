@@ -2147,14 +2147,55 @@ fn ofLibrary(w: *mut Low, name: cstr) throws -> *mut Func:
 
 // The one of a name that is so many.
 fn ofLibrary(w: *mut Low, name: cstr, which_: usize) throws -> *mut Func:
+    if f = w.maybeOf(name, which_):
+        return f
+
+    throw name.noneOf()
+
+
+fn noneOf(name: cstr) -> Errno:
+    return nowhere(text(name)).error(
+        "a wasm is made with a %, which is of lib/sk",
+        name
+    )
+
+
+fn maybeOf(w: *mut Low, name: cstr, which_: usize) throws -> ?*mut Func:
     if fns = w.p.functions.get(text(name)) if which_ < fns.of.size():
         for x in fns.of[which_].instances:
             return w.function(x)
 
-    throw nowhere(text(name)).error(
-        "a wasm is made with a %, which is of lib/sk",
-        name
-    )
+    return null
+
+
+// The number of one that a program may do with none of.
+fn helpOf(w: *mut Low, name: cstr, which_: usize) throws -> u32:
+    f = w.maybeOf(name, which_)
+
+    if of = f:
+        return of.id
+
+    return NOWHERE
+
+
+// An error when a program does what is made with a function that it has not.
+fn needs(m: *Module) throws:
+    for f in m.funcs if f.known for x in f.vals if DOES[x.op].how == CHECKS:
+        op = u32(x.op)
+        isTimes = op == OP_TIMES and x.kind == W64
+        why = block if op == OP_SURE:
+            break u32(x.n)
+        else:
+            break either(op == OP_BOUND, HELP_OUTSIDE, WHY_FITS)
+
+        if m.helps[why] == NOWHERE:
+            throw noneOf(HELPS[why])
+
+        if op >= OP_DIV and op <= OP_REMS and m.helps[WHY_ZERO] == NOWHERE:
+            throw noneOf(HELPS[WHY_ZERO])
+
+        if isTimes and m.times[either(isSignedIn(u32(x.of)), 1, 0)] == NOWHERE:
+            throw noneOf("times64")
 
 
 // What a function takes, put where its names are: from the param that is so
@@ -2320,10 +2361,10 @@ fn lowered(p: *mut Program, name: *Text) throws -> *mut Module:
     some = false
 
     for name_ in HELPS:
-        m.helps.pushBack(w.ofLibrary(name_).id)
+        m.helps.pushBack(w.helpOf(name_, 0))
 
     for i in 0..2:
-        m.times.pushBack(w.ofLibrary("times64", i).id)
+        m.times.pushBack(w.helpOf("times64", i))
 
     for by, f in p.exported() for of in f.instances:
         w.way(by, of)
@@ -9150,4 +9191,5 @@ fn asWasm(p: *mut Program, name: *Text, said_: bool) throws -> *Text:
         return text(b.all())
 
     verify(m)
+    m.needs()
     return object(m, name)

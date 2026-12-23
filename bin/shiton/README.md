@@ -8,7 +8,7 @@ The compiler of Shiton, written in it: a program with a GC. The language is in
     shiton --name NAME --gc [--flag NAME]... [--c NAMES.json]...
         -o OUT.go|OUT.py FILE.sk...
     shiton --name NAME [--gc] [--flag NAME]... [--c NAMES.json]...
-        [--exports NAMES.json] -o OUT.cpp|OUT.o FILE.sk...
+        [--exports NAMES.json] -o OUT.o FILE.sk...
 
 `--style` writes a file in the one form a file has; `--check` says what is wrong
 with a program, which is all of its files, and nothing when it is right. `-o`
@@ -16,15 +16,14 @@ makes one file of it, all there is to compile or to run:
 
 - of wasm, an object as clang makes one of a file of C: `wasm-ld` links it with
   libc and with any others. What the system has is made so;
-- of C++, which clang compiles for wasm32;
 - of Go, `go build OUT.go`, of a program with a GC: what a machine that builds
   the system has;
 - of Python, of a program with a GC: what there is where nothing is made yet.
 
-What a program of C++ or of wasm exports, `--exports` writes as what C has is
-written, for a program that calls it. `-o OUT.ir` is what the wasm is made of, as
-text, for who looks at it. `--flag` raises a flag, which a `when` asks for and the
-first line of a file, `// sk:build`.
+What a program of wasm exports, `--exports` writes as what C has is written, for a
+program that calls it. `-o OUT.ir` is what the wasm is made of, as text, for who
+looks at it. `--flag` raises a flag, which a `when` asks for and the first line of
+a file, `// sk:build`.
 
 It makes itself, and Python and Go are all that takes:
 
@@ -34,9 +33,9 @@ It makes itself, and Python and Go are all that takes:
     shiton.go                    -> shiton, by Go
     shiton                       -> shiton.go, the same bytes
 
-What a compiler can do is of its own flags, as it is made: `to_go`, `to_python`,
-`to_cpp` and `to_wasm` are the outputs it has, `style` is whether it looks at the
-style. The compiler has all five, and nobody who has it can tell it to look at less. The
+What a compiler can do is of its own flags, as it is made: `to_go`, `to_python` and
+`to_wasm` are the outputs it has, `style` is whether it looks at the style. The
+compiler has all four, and nobody who has it can tell it to look at less. The
 others are steps to it, and have what the next one takes:
 
 - the one in `bin/sk` has `to_go` and `to_python`: Go where there is Go, and where
@@ -73,10 +72,7 @@ One that has a single output is made so too, by `SHITON_SEEDS` in `build.py`.
 - `out.sk` is what the outputs have in common. Each is a file that nothing else
   names but `main.sk`, in a `when`: what makes a piece of any of them of a value is
   one function of `typed.tu`, for whichever output it is given.
-- `cpp.sk` is a checked program as C++, over `rt.h`. It declares by itself what a
-  program has of C, and looks at where the fields of C's structs are. A function
-  made in a call is a lambda; an error of one goes by way of who calls it.
-- `wasm.sk` is one as wasm, with no other compiler. The tree is made IR first: a
+- `wasm.sk` is a checked program as wasm. The tree is made IR first: a
   function is blocks of what is done one after another, a value is made once, a
   pointer is no number, and what may end the program is one op. That is looked at
   (`verify`), and then written as wasm, with what the linker is to put in it.
@@ -92,11 +88,11 @@ One that has a single output is made so too, by `SHITON_SEEDS` in `build.py`.
   than it might be.
 - `python.sk` is one as Python, over `rt.py`. Python has no pointer to what is no
   thing, so a local one is to is in a box, and has none to several things.
-- `rt.h`, `rt.go` and `rt.py` are the first part of each file that is made:
-  numbers that end the program when they do not fit, places, and, of the last
-  two, as much of C as a compiler asks for. `host.json` is that, as `c.py` writes
+- `rt.go` and `rt.py` are the first part of each file that is made: numbers that
+  end the program when they do not fit, places, and as much of C as a compiler
+  asks for. `host.json` is that, as `c.py` writes
   such names: it is what C is where no `--c` says other, and no clang is asked
-  for it. All four are in the compiler, by `embed`.
+  for it. All three are in the compiler, by `embed`.
 
 What stands beside it is Python: `c.py` has clang read the headers of a library,
 and `unions.py` writes the unions of a `.tu` as `.sk`.
@@ -108,5 +104,5 @@ what there would be in `bin/sk` now.
 `tst/test_sk.py` is what the language is: programs that are wrong, where and why,
 the style, and what programs do. `tst/test_shiton.py` is that the compiler is one
 as Python and as Go: they say the same, word for word, of all programs there are
-here, of these with a word changed, and of files whose layout is spoiled; and they make
-the same C++ and the same wasm.
+here, of these with a word changed, and of files whose layout is spoiled; and they
+make the same wasm.
