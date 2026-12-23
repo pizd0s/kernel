@@ -225,7 +225,7 @@ fn wayUp(n: Node) throws -> []u8:
 
     at = n
 
-    while at.row().entry != noEntry:
+    until at.row().entry == noEntry:
         yield image.entries[at.row().entry].text()
         at = at.up()
 
@@ -264,97 +264,6 @@ fn open(n: Node, call: *mut Call<bool>, made: bool) throws:
     call.handed(&file)
 
 
-// ---- what would change it ---------------------------------------------------
-
-
-fn creates(dir: Node, name: []u8, h: *Header) throws:
-    dir.changes(name, h)
-
-    if dir.child(name):
-        throw c.EEXIST // mkdir -p asks for each directory
-
-    throw c.EROFS
-
-
-// A name of a directory is to be made or to go.
-fn changes(dir: Node, name: []u8, h: *Header) throws:
-    check(name)
-
-    if not dir.mode().isDir():
-        throw c.ENOTDIR
-
-    if not dir.may(h, Search):
-        throw c.EACCES
-
-
-fn create(
-    n: Node,
-    name: []u8,
-    _: u32,
-    flags: u32,
-    h: *Header
-) throws -> (Node, bool):
-    if n.mode().isDir() if found = n.child(name):
-        if flags & c.O_EXCL:
-            throw c.EEXIST
-
-        return (found, false)
-
-    n.creates(name, h)
-    throw c.EROFS
-
-
-fn mkdir(n: Node, name: []u8, _: u32, h: *Header) throws n.creates(name, h)
-fn mknod(n: Node, name: []u8, _: u32, h: *Header) throws n.creates(name, h)
-fn symlink(n: Node, name: []u8, _: []u8, h: *Header) throws n.creates(name, h)
-
-
-fn link(_: Node, to: Node, name: []u8, h: *Header) throws:
-    if not to.mode().isDir():
-        throw c.ENOENT
-
-    to.creates(name, h)
-
-
-fn unlink(n: Node, name: []u8, _: bool, h: *Header) throws -> u64:
-    n.changes(name, h)
-    throw c.EROFS
-
-
-fn rename(
-    n: Node,
-    name: []u8,
-    to: Node,
-    newName: []u8,
-    h: *Header
-) throws -> [2]u64:
-    check(name)
-    check(newName)
-
-    if not to.mode().isDir():
-        throw c.ENOENT
-
-    n.changes(name, h)
-    to.changes(newName, h)
-    throw c.EROFS
-
-
-fn chmod(_: Node, _: u32, _: *Header) throws:
-    throw c.EROFS
-
-
-fn chown(_: Node, _: u32, _: u32, _: *Header) throws:
-    throw c.EROFS
-
-
-fn utimes(_: Node, _: u64, _: u64, _: u32, _: *Header) throws:
-    throw c.EROFS
-
-
-fn truncate(_: Node, _: u64, _: *Header) throws:
-    throw c.EROFS
-
-
 // ---- as it starts -----------------------------------------------------------
 
 
@@ -384,16 +293,15 @@ fn load(i: *Image, table: *mut Vec<T>, at: u32, count: u32, end: u32):
 fn load(i: *mut Image):
     st: c.stat
     h: Head
-    head = slice(cast<*mut u8>(&h), sizeof(Head))
 
     if c.fstat(i.file.get(), &st):
         fatal("erofs: no image: errno", c.errno)
 
-    i.read(head, 0) else:
+    i.read(bytesIn(&h), 0) else:
         fatal("erofs: no image: errno", c.errno)
 
     if (
-        not slice(h.magic.items, 4).is("PZIM")
+        not h.magic.is("PZIM")
         or h.version != 3
         or not h.nodes
         or i64(h.size) != st.st_size

@@ -1,0 +1,26 @@
+// Times, in nanoseconds.
+
+
+fn at(clock: i32) -> u64:
+    ts: c.timespec
+    c.clock_gettime(clock, &ts)
+    return u64(ts.tv_sec) * 1_000_000_000 + u64(ts.tv_nsec)
+
+
+// The time of day, since 1970.
+fn now() -> u64 return at(c.CLOCK_REALTIME)
+
+// The time since the system began: nobody sets it.
+fn uptime() -> u64 return at(c.CLOCK_MONOTONIC)
+
+
+// A time as C says it: what is before 0 is 0, and what is past any end 292
+// years.
+fn nanoseconds(sec: i64, nsec: i64) throws -> u64:
+    if nsec < 0 or nsec >= 1_000_000_000:
+        throw c.EINVAL
+
+    if sec < 0:
+        return 0
+
+    return min(u64(sec), 9_223_372_036u64) * 1_000_000_000 + u64(nsec)

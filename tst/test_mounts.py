@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Mounts: mount <where> <what> (bin/tools/mount.cpp, mount(2)) mounts a
+"""Mounts: mount <where> <what> (bin/tools/mount.sk, mount(2)) mounts a
 server's directory on a directory of rootfs's: a walk into it, and a call
 on its name, go on to that server, which answers the kernel itself.
 

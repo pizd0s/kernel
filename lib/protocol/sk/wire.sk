@@ -81,6 +81,17 @@ enum:
 // A uid or a gid a change of owner keeps.
 const noId: u32 = 0xffff_ffff
 
+// What a file system says of itself: it changes by itself, and rootfs is to
+// keep nothing of what it answers.
+const fsNocache: u32 = 1
+
+// What a NOTICE tells of a directory: a name came or went, of a directory with
+// noticeDirectory, or it is gone itself.
+const watchAdded: u32 = 3
+const watchRemoved: u32 = 4
+const noticeGone: u32 = 5
+const noticeDirectory: u32 = 0x80
+
 // What a change of times says of each: it is now, or stays.
 const whenAtimeNow: u32 = 2
 const whenMtimeNow: u32 = 4
@@ -200,10 +211,13 @@ struct Rights:
 // The bytes something is, as a packet has them.
 fn bytesOf(x: *T) -> []u8 return slice(cast<*u8>(x), sizeof(T))
 
+// The same, to be filled: nothing in it is a pointer or an owner.
+fn bytesIn(x: *mut T) -> []mut u8 return slice(cast<*mut u8>(x), sizeof(T))
 
-// Sends a packet: a header, what is under it, and descriptors. Who does not
-// take it any more is told no other way.
-fn send(to: i32, h: *Header, body: []u8, fds: []i32):
+
+// Sends a packet: a header, what is under it, and descriptors. how: sendmsg's
+// flags.
+fn post(to: i32, h: *Header, body: []u8, fds: []i32, how: i32) throws:
     parts: [2]c.iovec
     parts[0].iov_base = cast<*mut void>(h)
     parts[0].iov_len = sizeof(Header)
@@ -212,21 +226,37 @@ fn send(to: i32, h: *Header, body: []u8, fds: []i32):
 
     m = c.msghdr:
         msg_iov    = parts.items
-        msg_iovlen = select(body.count == 0, 1, 2)
-
-    if not fds.count:
-        c.sendmsg(to, &m, c.MSG_NOSIGNAL)
-        return
+        msg_iovlen = select(body.count != 0, 2, 1)
 
     rights: Rights
-    size = sizeof(c.cmsghdr) + fds.count * sizeof(i32)
-    rights.head.cmsg_len = size
-    rights.head.cmsg_level = c.SOL_SOCKET
-    rights.head.cmsg_type = c.SCM_RIGHTS
-    slice(rights.fds.items, rightsMax).copy(fds)
-    m.msg_control = &rights
-    m.msg_controllen = size
-    c.sendmsg(to, &m, c.MSG_NOSIGNAL)
+
+    if fds.count:
+        rights.head = c.cmsghdr:
+            cmsg_len   = sizeof(c.cmsghdr) + fds.count * sizeof(i32)
+            cmsg_level = c.SOL_SOCKET
+            cmsg_type  = c.SCM_RIGHTS
+
+        rights.fds.copy(fds)
+        m.msg_control = &rights
+        m.msg_controllen = rights.head.cmsg_len
+
+    if c.sendmsg(to, &m, how | c.MSG_NOSIGNAL) < 0:
+        throw c.errno
+
+
+// Sends one to who, when it does not take it any more, is told no other way.
+fn send(to: i32, h: *Header, body: []u8, fds: []i32):
+    to.post(h, body, fds, 0) else:
+        return
+
+
+// The same, of one that says no more than what it is: nobody asks.
+fn send(to: i32, op: u32, arg: u32, body: []u8, fds: []i32):
+    h = Header:
+        op  = op
+        arg = arg
+
+    to.send(&h, body, fds)
 
 
 // What came: how many bytes, and how many descriptors.
@@ -252,80 +282,40 @@ fn receive(from: i32, to: []mut u8, rights: *mut Rights) throws -> Came:
     if n < 0:
         throw c.errno
 
-    came = Came(u32(n), 0)
-
-    if (
+    brings = (
         m.msg_controllen >= sizeof(c.cmsghdr)
         and rights.head.cmsg_level == c.SOL_SOCKET
         and rights.head.cmsg_type == c.SCM_RIGHTS
-    ):
-        came.fds = (rights.head.cmsg_len - sizeof(c.cmsghdr)) / sizeof(i32)
+    )
 
-    return came
+    return Came:
+        bytes = u32(n)
+        fds = select(
+            brings,
+            (rights.head.cmsg_len - sizeof(c.cmsghdr)) / sizeof(i32),
+            0
+        )
 
 
 // ---- answers ----------------------------------------------------------------
 
 
-fn ok(to: i32):
-    h = Header:
-        op = opOk
-
-    nothing: []u8
-    none: []i32
-    to.send(&h, nothing, none)
-
-
-fn ok(to: i32, body: []u8):
-    h = Header:
-        op = opOk
-
-    none: []i32
-    to.send(&h, body, none)
-
-
-fn ok(to: i32, what: *T):
-    to.ok(bytesOf(what))
-
-
-fn fail(to: i32, e: Errno):
-    h = Header:
-        op  = opErr
-        arg = u32(e)
-
-    nothing: []u8
-    none: []i32
-    to.send(&h, nothing, none)
-
+fn ok(to: i32) to.send(opOk, 0, [], [])
+fn ok(to: i32, body: []u8) to.send(opOk, 0, body, [])
+fn ok(to: i32, what: *T) to.ok(bytesOf(what))
+fn fail(to: i32, e: Errno) to.send(opErr, u32(e), [], [])
 
 // What was opened, with no file of the server's: a FIFO.
-fn opened(to: i32, what: *Opened):
-    h = Header:
-        op  = opOk
-        arg = 1
-
-    none: []i32
-    to.send(&h, bytesOf(what), none)
+fn opened(to: i32, what: *Opened) to.send(opOk, 1, bytesOf(what), [])
 
 
 // What was opened, and its end.
 fn opened(to: i32, what: *Opened, end: *Fd):
-    h = Header:
-        op  = opOk
-        arg = 1
-
-    fds: [1]i32 = [end.get()]
-    to.send(&h, bytesOf(what), slice(fds.items, 1))
+    to.send(opOk, 1, bytesOf(what), [end.get()])
 
 
 // A file of the kernel's, which answers what is asked of it itself.
-fn handed(to: i32, file: *Fd):
-    h = Header:
-        op = opOk
-
-    nothing: []u8
-    fds: [1]i32 = [file.get()]
-    to.send(&h, nothing, slice(fds.items, 1))
+fn handed(to: i32, file: *Fd) to.send(opOk, 0, [], [file.get()])
 
 
 // Why a call is none of what it is made on, by what POSIX has it fail with.

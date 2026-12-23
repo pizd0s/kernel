@@ -1,0 +1,731 @@
+// xsi: XSI's message queues and semaphore sets of the system, a service of
+// rootfs's /dev/init/ctl, its calls ctls. An open of ipc/xsi takes a call of
+// XSI's, answered once it is done, which waits as long as the call does, a
+// deadline's EAGAIN or a CANCEL's EINTR ending it, and EIDRM the removal of
+// what it waits for. Who calls is the header's ids, and the pid the call says.
+// A process makes its calls on an open of its own, which its lib/c keeps: a
+// semop's adjustments of SEM_UNDO are that open's, and come back to the
+// semaphores when it closes.
+//
+//     xsi [-r fd]
+//
+// -r: a descriptor to close once the device is there; rootfs starts the shell
+// when it has been.
+
+
+const objectsMax = 32000 // of a kind
+
+
+// ---- queues and sets --------------------------------------------------------
+
+
+// Whose an object is, and what for whom, as a stat of it says that.
+struct Perm:
+    key:  i32
+    uid:  u32
+    gid:  u32
+    cuid: u32 // who made it
+    cgid: u32
+    mode: u32
+    seq:  i32
+
+
+struct Text:
+    kind:  i32
+    bytes: Buffer
+
+
+struct Queue:
+    id:       i32
+    perm:     Perm
+    texts:    Refs<Text>
+    count:    u32
+    used:     u32 // bytes, of so many
+    room:     u32
+    sender:   u32 // the pids of the last who sent and received, and when
+    receiver: u32
+    sent:     i64
+    received: i64
+    changed:  i64
+
+
+struct Sem:
+    value: i32
+    pid:   u32 // who changed it last
+
+
+struct Set:
+    id:       i32
+    perm:     Perm
+    sems:     Vec<Sem>
+    operated: i64
+    changed:  i64
+
+
+// What a process's semops with SEM_UNDO did to a set, to be taken back.
+struct Undo:
+    set: Ref<Set>
+    by:  Vec<i64>
+
+
+// What a call waits for: a change of a queue, or of a semaphore of a set, to
+// grow or to be 0. And until when, 0 for no end.
+struct Wait:
+    sem:  bool
+    id:   i32
+    num:  u32
+    zero: bool
+    due:  u64
+
+
+// What an endpoint is of: a process, or a call that waits.
+struct Of:
+    undos: Refs<Undo> // a process's
+    pid:   u32
+    by:    Ref<Endpoint<Of>> // the process a call is of
+    h:     Header
+    body:  Buffer
+    wait:  Wait
+
+
+var queues: Refs<Queue>
+var queueIds: i32
+var sets: Refs<Set>
+var setIds: i32
+var processes: Refs<Endpoint<Of>>
+var waiting: Refs<Endpoint<Of>>
+var service: Service<Of>
+
+fn seconds() -> i64 return c.time(null)
+fn mayCreate(flags: u32) -> bool return (flags & c.IPC_CREAT) != 0
+
+
+fn put(out: *mut Buffer, x: T):
+    out.append(bytesOf(&x))
+
+
+fn destroy(q: *mut Queue):
+    for m in q.texts.each():
+        delete(m)
+
+
+fn owned(p: *Perm, h: *Header) -> bool:
+    return not h.uid or h.uid == p.uid or h.uid == p.cuid
+
+
+fn may(p: *Perm, h: *Header, want: u32) -> bool:
+    if not h.uid:
+        return true
+
+    bits = p.mode >> block if h.uid == p.uid or h.uid == p.cuid:
+        break 6
+    else if h.gid == p.gid or h.gid == p.cgid:
+        break 3
+    else:
+        break 0
+
+    return (bits & want) == want
+
+
+fn of(all: *Refs<T>, id: i32) throws -> *mut T:
+    for x in all.each() if x.id == id:
+        return x
+
+    throw c.EINVAL
+
+
+// The object of a key, or null when one is to be made.
+fn find(all: *Refs<T>, h: *Header, key: i32, flags: u32) throws -> ?*mut T:
+    if key != c.IPC_PRIVATE:
+        for x in all.each() if x.perm.key == key:
+            if flags.mayCreate() and (flags & c.IPC_EXCL) != 0:
+                throw c.EEXIST
+
+            if not x.perm.may(h, (flags >> 6 | flags >> 3 | flags) & 7):
+                throw c.EACCES
+
+            return x
+
+        if not flags.mayCreate():
+            throw c.ENOENT
+
+    if all.count() >= objectsMax:
+        throw c.ENOSPC
+
+    return null
+
+
+// The permissions of one that who asks makes now.
+fn permOf(h: *Header, key: i32, flags: u32) -> Perm:
+    return Perm:
+        key  = key
+        uid  = h.uid
+        gid  = h.gid
+        cuid = h.uid
+        cgid = h.gid
+        mode = flags & 0x1ff // 0777
+
+
+// Changes whose it is: uid, gid and mode, as the call has them.
+fn change(p: *mut Perm, call: *mut Call<Of>) throws:
+    p.uid = call.take<u32>()
+    p.gid = call.take<u32>()
+    p.mode = call.take<u32>() & 0x1ff // 0777
+
+
+// An object is removed: what waits for it ends.
+fn removed(sem: bool, id: i32):
+    for w in waiting.each() if w.of.wait.sem == sem and w.of.wait.id == id:
+        w.fd.get().fail(c.EIDRM)
+        service.close(w)
+
+
+// ---- message queues ---------------------------------------------------------
+//
+// Each call says whether it was done, or is to wait. What it answers is in out.
+
+
+fn msgget(call: *mut Call<Of>, key: i32, out: *mut Buffer) throws:
+    flags = call.take<u32>()
+    call.end()
+
+    if q = queues.find(&call.h, key, flags):
+        out.put(q.id)
+        return
+
+    q = new Queue:
+        id      = queueIds
+        perm    = permOf(&call.h, key, flags)
+        room    = c.MSGMNB
+        changed = seconds()
+
+    queueIds += 1
+    queues.add(q)
+    out.put(q.id)
+
+
+fn msgsnd(call: *mut Call<Of>, id: i32) throws -> bool:
+    flags = call.take<u32>()
+    pid = call.take<u32>()
+    kind = call.take<i32>()
+    bytes = call.rest()
+    q = queues.of(id)
+
+    if bytes.count > c.MSGMAX or kind < 1:
+        throw c.EINVAL
+
+    if not q.perm.may(&call.h, Write):
+        throw c.EACCES
+
+    if q.used + bytes.count > q.room or q.count >= q.room:
+        if flags & c.IPC_NOWAIT:
+            throw c.EAGAIN
+
+        return false
+
+    m = new Text:
+        kind = kind
+
+    m.bytes.append(bytes)
+    q.texts.add(m)
+    q.count += 1
+    q.used += bytes.count
+    q.sender = pid
+    q.sent = seconds()
+    return true
+
+
+// The first message of a kind, of any for 0, or, for one below 0, of the least
+// kind that is no greater than its opposite.
+fn first(q: *Queue, kind: i32) -> ?*mut Text:
+    least: ?*mut Text
+
+    for m in q.texts.each():
+        if not kind or m.kind == kind:
+            return m
+
+        if i64(m.kind) <= -i64(kind):
+            least = block:
+                if l = least if l.kind <= m.kind:
+                    break l
+
+                break m
+
+    return least
+
+
+fn msgrcv(call: *mut Call<Of>, id: i32, out: *mut Buffer) throws -> bool:
+    room = call.take<i32>()
+    kind = call.take<i32>()
+    flags = call.take<u32>()
+    pid = call.take<u32>()
+    call.end()
+    q = queues.of(id)
+
+    if room < 0:
+        throw c.EINVAL
+
+    if not q.perm.may(&call.h, Read):
+        throw c.EACCES
+
+    m = q.first(kind) else:
+        if flags & c.IPC_NOWAIT:
+            throw c.ENOMSG
+
+        return false
+
+    size = m.bytes.size()
+
+    if size > u32(room) and (flags & c.MSG_NOERROR) == 0:
+        throw c.E2BIG
+
+    out.put(m.kind)
+    out.append(m.bytes.part(0, min(size, u32(room))))
+    q.count -= 1
+    q.used -= size
+    q.receiver = pid
+    q.received = seconds()
+    delete(m)
+    return true
+
+
+fn msgctl(call: *mut Call<Of>, id: i32, out: *mut Buffer) throws:
+    h = &call.h
+    command = call.take<u32>()
+    set = call.rest()
+
+    if set.count != 4 * sizeof(u32):
+        throw c.EINVAL
+
+    call.at -= set.count
+    q = queues.of(id)
+
+    if command == c.IPC_STAT:
+        if not q.perm.may(h, Read):
+            throw c.EACCES
+
+        out.put(q.perm)
+        out.put(q.sent)
+        out.put(q.received)
+        out.put(q.changed)
+        out.put(q.count)
+        out.put(q.room)
+        out.put(q.sender)
+        out.put(q.receiver)
+        out.put(q.used)
+    else if command == c.IPC_SET:
+        asked = q.perm
+        asked.change(call)
+        room = call.take<u32>()
+
+        if not q.perm.owned(h):
+            throw c.EPERM
+
+        if room > q.room and room > c.MSGMNB and h.uid:
+            throw c.EPERM
+
+        q.perm = asked
+        q.room = room
+        q.changed = seconds()
+    else if command == c.IPC_RMID:
+        if not q.perm.owned(h):
+            throw c.EPERM
+
+        delete(q)
+        removed(false, id)
+    else:
+        throw c.EINVAL
+
+
+// ---- semaphores -------------------------------------------------------------
+
+
+struct Op:
+    num:   u16
+    by:    i16
+    flags: i16
+
+
+var ops: Vec<Op>    // the semop's that is being done
+var trial: Vec<i32> // the values it gives the set
+
+
+fn semget(call: *mut Call<Of>, key: i32, out: *mut Buffer) throws:
+    count = call.take<i32>()
+    flags = call.take<u32>()
+    call.end()
+
+    if count < 0 or count > c.SEMMSL:
+        throw c.EINVAL
+
+    if s = sets.find(&call.h, key, flags):
+        if u32(count) > s.sems.size():
+            throw c.EINVAL
+
+        out.put(s.id)
+        return
+
+    if not count:
+        throw c.EINVAL
+
+    s = new Set:
+        id      = setIds
+        perm    = permOf(&call.h, key, flags)
+        changed = seconds()
+
+    s.sems.resize(u32(count))
+    setIds += 1
+    sets.add(s)
+    out.put(s.id)
+
+
+// The process a call is of: one that waited may be of none any more.
+fn process(call: *Call<Of>) -> ?*mut Endpoint<Of>:
+    if call.on.kept:
+        return call.on.of.by.get()
+
+    return call.on
+
+
+fn undo(p: *mut Of, s: *mut Set) -> *mut Undo:
+    for u in p.undos.each() if u.set.get() == s:
+        return u
+
+    u = new Undo:
+        set = ref(s)
+
+    u.by.resize(s.sems.size())
+    p.undos.add(u)
+    return u
+
+
+// All of its operations, or, when one cannot be done, none, and it waits for
+// that one's semaphore but of IPC_NOWAIT.
+fn semop(call: *mut Call<Of>, id: i32, w: *mut Wait) throws -> bool:
+    count = call.take<u32>()
+    timed = call.take<u32>()
+    sec = call.take<i64>()
+    nsec = call.take<i64>()
+    pid = call.take<u32>()
+    s = sets.of(id)
+    want: u32 = Read
+
+    if not count:
+        throw c.EINVAL
+
+    if count > c.SEMOPM:
+        throw c.E2BIG
+
+    ops.resize(count)
+
+    for i in 0..count:
+        ops[i] = call.take<Op>()
+
+    call.end()
+
+    for o in ops:
+        if o.num >= s.sems.size():
+            throw c.EFBIG
+
+        if o.by:
+            want = Write
+
+    if not s.perm.may(&call.h, want):
+        throw c.EACCES
+
+    trial.resize(s.sems.size())
+
+    for i in 0..s.sems.size():
+        trial[i] = s.sems[i].value
+
+    for o in ops:
+        value = trial[o.num] + o.by
+
+        if o.by > 0 and value > c.SEMVMX:
+            throw c.ERANGE
+
+        if value < 0 or not o.by and value:
+            if o.flags & c.IPC_NOWAIT:
+                throw c.EAGAIN
+
+            if timed:
+                if sec < 0:
+                    throw c.EINVAL
+
+                w.due = uptime() + nanoseconds(sec, nsec)
+
+            w.num = o.num
+            w.zero = not o.by
+            return false
+
+        trial[o.num] = value
+
+    for o in ops:
+        s.sems[o.num] = Sem(trial[o.num], pid)
+
+        if (o.flags & c.SEM_UNDO) != 0 and o.by if p = call.process():
+            p.of.undo(s).by[o.num] -= o.by
+            p.of.pid = pid
+
+    s.operated = seconds()
+    return true
+
+
+// Gives a semaphore a value, which no process takes back.
+fn give(s: *mut Set, num: u32, value: i32, pid: u32):
+    s.sems[num] = Sem(value, pid)
+    s.changed = seconds()
+
+    for p in processes.each() for u in p.of.undos.each() if u.set.get() == s:
+        u.by[num] = 0
+
+
+fn waitingFor(s: *Set, num: u32, zero: bool) -> i32:
+    count: i32 = 0
+
+    for e in waiting.each():
+        w = &e.of.wait
+
+        if w.sem and w.id == s.id and w.num == num and w.zero == zero:
+            count += 1
+
+    return count
+
+
+fn semctl(call: *mut Call<Of>, id: i32, out: *mut Buffer) throws:
+    h = &call.h
+    num = call.take<i32>()
+    command = call.take<u32>()
+    pid = call.take<u32>()
+    value = call.take<i32>()
+    s = sets.of(id)
+    asked = s.perm
+    asked.change(call)
+
+    if (
+        command == c.GETVAL
+        or command == c.GETPID
+        or command == c.GETNCNT
+        or command == c.GETZCNT
+        or command == c.SETVAL
+    ):
+        if num < 0 or u32(num) >= s.sems.size():
+            throw c.EINVAL
+
+    if command == c.SETVAL:
+        if value < 0 or value > c.SEMVMX:
+            throw c.ERANGE
+
+        if not s.perm.may(h, Write):
+            throw c.EACCES
+
+        s.give(u32(num), value, pid)
+        return
+
+    if command == c.SETALL:
+        s.giveAll(call, pid)
+        return
+
+    if command == c.IPC_SET or command == c.IPC_RMID:
+        if not s.perm.owned(h):
+            throw c.EPERM
+
+        if command == c.IPC_SET:
+            s.perm = asked
+            s.changed = seconds()
+        else:
+            s.remove()
+
+        return
+
+    if (
+        command != c.GETVAL
+        and command != c.GETPID
+        and command != c.GETNCNT
+        and command != c.GETZCNT
+        and command != c.GETALL
+        and command != c.IPC_STAT
+    ):
+        throw c.EINVAL
+
+    if not s.perm.may(h, Read):
+        throw c.EACCES
+
+    if command == c.GETVAL:
+        out.put(s.sems[u32(num)].value)
+    else if command == c.GETPID:
+        out.put(s.sems[u32(num)].pid)
+    else if command == c.GETNCNT:
+        out.put(s.waitingFor(u32(num), false))
+    else if command == c.GETZCNT:
+        out.put(s.waitingFor(u32(num), true))
+    else if command == c.GETALL:
+        for sem in s.sems:
+            out.put(u16(sem.value))
+    else:
+        out.put(s.perm)
+        out.put(s.operated)
+        out.put(s.changed)
+        out.put(s.sems.size())
+
+
+fn giveAll(s: *mut Set, call: *mut Call<Of>, pid: u32) throws:
+    trial.resize(s.sems.size())
+
+    for i in 0..s.sems.size():
+        trial[i] = call.take<u16>()
+
+    call.end()
+
+    for value in trial if value > c.SEMVMX:
+        throw c.ERANGE
+
+    if not s.perm.may(&call.h, Write):
+        throw c.EACCES
+
+    for i in 0..s.sems.size():
+        s.give(i, trial[i], pid)
+
+
+fn remove(s: *mut Set):
+    for p in processes.each() for u in p.of.undos.each() if u.set.get() == s:
+        delete(u)
+
+    delete(s)
+    removed(true, s.id)
+
+
+// ---- the calls --------------------------------------------------------------
+
+
+// Does a call: false for one that is to wait. What it answers is in the
+// service's out.
+fn done(call: *mut Call<Of>, w: *mut Wait) throws -> bool:
+    ctl = call.take<u32>()
+    id = call.take<i32>() // or a key
+    out = &service.out
+    out.resize(0)
+    w.id = id
+    w.sem = ctl == ctlSemop
+
+    if ctl == ctlMsgsnd:
+        return call.msgsnd(id)
+
+    if ctl == ctlMsgrcv:
+        return call.msgrcv(id, out)
+
+    if ctl == ctlSemop:
+        return call.semop(id, w)
+
+    if ctl == ctlMsgget:
+        call.msgget(id, out)
+    else if ctl == ctlMsgctl:
+        call.msgctl(id, out)
+    else if ctl == ctlSemget:
+        call.semget(id, out)
+    else if ctl == ctlSemctl:
+        call.semctl(id, out)
+    else:
+        throw c.EINVAL
+
+    return true
+
+
+fn answered(call: *mut Call<Of>) throws:
+    if call.h.op == opDue:
+        throw c.EAGAIN
+
+    if not call.on.isFile():
+        processes.add(call.openReady())
+        return
+
+    if call.h.op != opCtl:
+        throw unserved(call.h.op)
+
+    wait: Wait
+
+    if call.done(&wait):
+        call.ok(service.out.all())
+        retry()
+        return
+
+    by = ref(call.on)
+    e = call.keep()
+    e.of.by = by
+    e.of.h = call.h
+    e.of.body.append(call.body)
+    e.of.wait = wait
+    waiting.add(e)
+    service.wake(e, wait.due)
+
+
+// Something changed: the calls that wait are tried in their order, until none
+// goes on.
+fn retry():
+    more: bool
+
+    do:
+        more = false
+
+        for e in waiting.each() if e.goesOn():
+            more = true
+    while more
+
+
+fn goesOn(e: *mut Endpoint<Of>) -> bool:
+    call = Call<Of>:
+        h       = e.of.h
+        on      = e
+        service = &service
+        body    = e.of.body.all()
+
+    done = call.done(&e.of.wait) else why:
+        call.fail(why)
+        service.close(e)
+        return true
+
+    if done:
+        call.ok(service.out.all())
+        service.close(e)
+
+    return done
+
+
+// A process closed its open: what its semops did comes back to the semaphores,
+// as far as 0 and SEMVMX.
+fn destroy(o: *mut Of):
+    changed = false
+
+    for u in o.undos.each():
+        if s = u.set.get() for i in 0..u.by.size() if u.by[i]:
+            value = min(max(s.sems[i].value + u.by[i], 0), c.SEMVMX)
+            s.sems[i] = Sem(i32(value), o.pid)
+            changed = true
+
+        delete(u)
+
+    if changed:
+        retry()
+
+
+@export_c(xsiMain)
+fn main(args: []cstr) -> i32:
+    up, first = ready(args)
+
+    if first != args.count:
+        c.dprintf(c.STDERR_FILENO, "usage: xsi [-r fd]\n")
+        return 2
+
+    // 0666
+    service.enroll("ipc/xsi", c.S_IFCHR | 0x1b6) else e:
+        fatal("xsi: no ipc/xsi: errno", e)
+
+    c.signal(c.SIGPIPE, c.SIG_IGN)
+
+    if up >= 0:
+        c.close(up)
+
+    for call in service.calls():
+        call.answered() else e call.fail(e)
+
+    return 0

@@ -1,0 +1,349 @@
+// console: runs a program on a new pseudoterminal joined to the console, as a
+// terminal emulator does: what comes from the console goes to the terminal's
+// master, what the master reads goes to the console, and the console's window,
+// where it has one, is the terminal's, again as SIGWINCH says it changed. The
+// program leads a session the terminal controls. The console is the descriptors
+// console has, 0, 1 and 2, a terminal of the host's or pipes, which console
+// reads and writes as they are. console ends with the program, once it wrote
+// out what the program left, its status the program's: an exit's, or 128 and
+// the signal that ended it. rootfs runs the shell so.
+//
+// The kernel gives the console's foreground group, console's, what the host's
+// signals of a terminal's keys are, SIGINT, SIGQUIT and SIGTSTP: console types
+// the terminal's character of each, VINTR, VQUIT and VSUSP, where it has one,
+// as the host's terminal would have.
+//
+// console registers /dev/console, the system's console, before the program
+// starts: a second pseudoterminal, whose slave each open of /dev/console is
+// another open of, handed on as it is, and what its master reads goes to
+// descriptor 2.
+//
+//     console <path> <arg0> [arg...]
+
+
+// ---- signals ----------------------------------------------------------------
+
+
+var resized: bool
+var childEnded: bool
+var keyed: [3]bool // SIGINT's, SIGQUIT's and SIGTSTP's
+
+
+fn onResize(_: i32):
+    resized = true
+
+
+fn onEnd(_: i32):
+    childEnded = true
+
+
+fn onKey(signal: i32):
+    which: u32 = block if signal == c.SIGINT:
+        break 0
+    else if signal == c.SIGQUIT:
+        break 1
+    else:
+        break 2
+
+    keyed[which] = true
+
+
+fn catch():
+    action: c.sigaction
+    action.__sa_handler.sa_handler = onResize
+    c.sigaction(c.SIGWINCH, &action, null)
+    action.__sa_handler.sa_handler = onEnd
+    c.sigaction(c.SIGCHLD, &action, null)
+    action.__sa_handler.sa_handler = onKey
+    c.sigaction(c.SIGINT, &action, null)
+    c.sigaction(c.SIGQUIT, &action, null)
+    c.sigaction(c.SIGTSTP, &action, null)
+
+
+// ---- the terminals ----------------------------------------------------------
+
+
+const heldMax = 4096
+
+
+// A pseudoterminal's master, and what it is still to be given.
+struct Terminal:
+    master: Fd
+    held:   [heldMax]u8
+    count:  u32
+
+
+fn hold(t: *mut Terminal, b: u8):
+    if t.count < heldMax:
+        t.held[t.count] = b
+        t.count += 1
+
+
+// The characters of the keys the host's signals were, after what the console
+// gave before them.
+fn typeKeys(t: *mut Terminal):
+    if not keyed[0] and not keyed[1] and not keyed[2]:
+        return
+
+    mode: c.termios
+    which: [3]u32 = [c.VINTR, c.VQUIT, c.VSUSP]
+
+    if c.tcgetattr(t.master.get(), &mode):
+        return
+
+    for i in 0..3 if keyed[i]:
+        keyed[i] = false
+        b = mode.c_cc[which[i]]
+
+        if b != c._POSIX_VDISABLE:
+            t.hold(b)
+
+
+// What the signals that came ask for.
+fn signalled(t: *mut Terminal):
+    size: c.winsize
+
+    if resized:
+        resized = false
+
+        if c.ioctl(c.STDIN_FILENO, c.TIOCGWINSZ, &size) == 0:
+            c.ioctl(t.master.get(), c.TIOCSWINSZ, &size)
+
+    t.typeKeys()
+
+
+// The console's input ended: a terminal in canonical mode gets VEOF twice after
+// what it has, the end of a line it holds and then its end of file; one in raw
+// mode has no end of file, and gets nothing.
+fn inputEnded(t: *mut Terminal):
+    mode: c.termios
+
+    if c.tcgetattr(t.master.get(), &mode):
+        return
+
+    if mode.c_lflag & c.ICANON:
+        t.hold(mode.c_cc[c.VEOF])
+        t.hold(mode.c_cc[c.VEOF])
+
+
+// Takes what the console has, as much as there is room for: false once it has
+// no more to give.
+fn fill(t: *mut Terminal) -> bool:
+    room = t.held.rest(t.count)
+    n = c.read(c.STDIN_FILENO, room.items, room.count)
+
+    if n > 0:
+        t.count += u32(n)
+        return true
+
+    return n < 0 and c.errno == c.EINTR
+
+
+// Gives the master what it takes of what is held.
+fn drainHeld(t: *mut Terminal):
+    n = c.write(t.master.get(), t.held.items, t.count)
+
+    if n > 0:
+        t.count -= u32(n)
+        t.held.copy(t.held.part(u32(n), t.count))
+
+
+// Moves what a master has to a descriptor of the console's: false once it has
+// no more to give, its slave closed.
+fn show(t: *Terminal, to: i32) -> bool:
+    bytes: [4096]u8
+    n = c.read(t.master.get(), bytes.items, 4096)
+
+    if n > 0:
+        writeAll(to, bytes.part(0, u32(n))) else:
+            return false
+
+        return true
+
+    return n < 0 and (c.errno == c.EAGAIN or c.errno == c.EINTR)
+
+
+// All it has, without waiting for more.
+fn showRest(t: *Terminal, to: i32):
+    more = c.pollfd:
+        fd     = t.master.get()
+        events = c.POLLIN
+
+    while t.show(to):
+        if c.poll(&more, 1, 0) <= 0:
+            return
+
+
+// ---- /dev/console -----------------------------------------------------------
+
+
+struct System:
+    terminal: Terminal
+    slave:    Fd // open, so that what is written there waits to be read
+    path:     [64]u8
+    name:     Ref<Endpoint<bool>>
+
+
+var system: System
+var service: Service<bool>
+
+
+// A new pseudoterminal: its slave.
+fn open(t: *mut Terminal, path: ?*mut u8, size: ?*c.winsize) throws -> Fd:
+    master: i32
+    slave: i32
+
+    if c.openpty(&master, &slave, path, null, size):
+        throw c.errno
+
+    t.master = Fd(master)
+    c.fcntl(master, c.F_SETFD, c.FD_CLOEXEC)
+    c.fcntl(master, c.F_SETFL, c.O_NONBLOCK)
+    return Fd(slave)
+
+
+fn register(s: *mut System) throws:
+    s.slave = s.terminal.open(s.path.items, null)
+    c.fcntl(s.slave.get(), c.F_SETFD, c.FD_CLOEXEC)
+    at, _ = service.enroll("console", c.S_IFCHR | 0x192) // 0622
+    s.name = ref(at)
+
+
+// An open of /dev/console: another open of its slave, of the open's flags,
+// which goes as it is.
+fn answered(call: *mut Call<bool>) throws:
+    if call.h.op != opOpen:
+        throw c.EINVAL
+
+    flags = call.h.arg & (c.O_ACCMODE | c.O_NONBLOCK | c.O_APPEND)
+    how = i32(flags | c.O_NOCTTY | c.O_CLOEXEC)
+    file = Fd(c.open(cast<cstr>(system.path.items), how))
+
+    if file.none():
+        throw c.errno
+
+    call.handed(&file)
+
+
+// ---- the program ------------------------------------------------------------
+
+
+// Runs a program on a terminal, whose slave this is, in a session of its own.
+fn start(slave: i32, args: []cstr) -> never:
+    if (
+        c.setsid() < 0
+        or c.ioctl(slave, c.TIOCSCTTY, 0)
+        or c.dup2(slave, c.STDIN_FILENO) < 0
+        or c.dup2(slave, c.STDOUT_FILENO) < 0
+        or c.dup2(slave, c.STDERR_FILENO) < 0
+    ):
+        why = c.errno.words()
+        c.dprintf(c.STDERR_FILENO, "console: the terminal: %s\n", why)
+        c._exit(127)
+
+    if slave > c.STDERR_FILENO:
+        c.close(slave)
+
+    e = exec(args[1], &args[2])
+    c.dprintf(c.STDERR_FILENO, "console: %s: %s\n", args[1], e.words())
+    c._exit(127)
+
+
+// What poll is asked of a descriptor, of none for -1.
+fn asked(fd: i32, events: i16) -> c.pollfd:
+    return c.pollfd:
+        fd     = fd
+        events = events
+
+
+// Moves what there is to move, once there is some: false once the terminal has
+// no more to give. input: whether the console has.
+fn turn(t: *mut Terminal, input: *mut bool) -> bool:
+    // Once the input ended its descriptor is out of the poll, whose POLLHUP for
+    // it would end every poll at once.
+    from = select(*input and t.count < heldMax, c.STDIN_FILENO, -1)
+
+    calls = block if name = system.name.get():
+        break name.fd.get()
+    else:
+        break -1
+
+    fds: [4]c.pollfd = [
+        asked(from, c.POLLIN),
+        asked(t.master.get(), c.POLLIN | select(t.count != 0, c.POLLOUT, 0)),
+        asked(system.terminal.master.get(), c.POLLIN),
+        asked(calls, c.POLLIN)
+    ]
+
+    if c.poll(fds.items, 4, -1) < 0:
+        return c.errno == c.EINTR
+
+    if fds[0].revents and not t.fill():
+        *input = false
+        t.inputEnded()
+
+    if t.count and fds[1].revents & c.POLLOUT:
+        t.drainHeld()
+
+    if fds[1].revents & (c.POLLIN | c.POLLHUP | c.POLLERR):
+        if not t.show(c.STDOUT_FILENO):
+            return false
+
+    if fds[2].revents & c.POLLIN:
+        system.terminal.show(c.STDERR_FILENO)
+
+    if fds[3].revents for call in service.came():
+        call.answered() else e call.fail(e)
+
+    return true
+
+
+@export_c(consoleMain)
+fn main(args: []cstr) -> i32:
+    if args.count < 3:
+        usage = "usage: console <path> <arg0> [arg...]\n"
+        c.dprintf(c.STDERR_FILENO, usage)
+        return 2
+
+    size: c.winsize
+
+    window = block if c.ioctl(c.STDIN_FILENO, c.TIOCGWINSZ, &size) == 0:
+        break &size
+    else:
+        break null
+
+    t: Terminal
+
+    slave = t.open(null, window) else e:
+        fatal("console: openpty: errno", e)
+
+    system.register() else e:
+        why = e.words()
+        c.dprintf(c.STDERR_FILENO, "console: /dev/console: %s\n", why)
+
+    child = c.fork()
+
+    if child < 0:
+        fatal("console: fork: errno", c.errno)
+
+    if not child:
+        start(slave.give(), args)
+
+    c.close(slave.give())
+    catch()
+    t.signalled()
+    input = true
+
+    while not childEnded and t.turn(&input):
+        t.signalled()
+
+    // What the program left on the terminals goes out first.
+    t.showRest(c.STDOUT_FILENO)
+
+    if not system.terminal.master.none():
+        system.terminal.showRest(c.STDERR_FILENO)
+
+    status = ended(child) else:
+        return 0
+
+    return status

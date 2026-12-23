@@ -1,0 +1,270 @@
+// blk: a disk as a block device, a service of rootfs's /dev/init/ctl. The disk
+// is a file of the host vm gives the system (vm run --disk), descriptor fd
+// here, and /dev/blk/<name>/data its bytes: the host copies a READ's straight
+// into the memory of who reads, through the memfd the READ brings, and a
+// WRITE's straight from the writer's, one copy (copy_file_range). Each
+// partition of the disk's GUID partition table, 512-byte blocks, is a block
+// device of blk's too, /dev/blk/<name>/<n>/data: the disk's bytes [first, first
+// + length), served the same, cut at the partition's end. A partition with an
+// ext2, ext3 or ext4 file system gets /bin/fuse2fs for it, which binds
+// /dev/blk/<name>/<n>/fs.
+//
+//     blk [-r fd] <name> <fd>
+//
+// -r: a descriptor to close once the disk and its partitions are there, which
+// the services of the file systems get too.
+
+
+const sector: u64 = 512
+const pathMax = 128
+
+
+// A block device, by its name and as it is open: the disk's bytes from the
+// first on.
+struct Area:
+    first:  u64
+    length: u64
+    st:     Stat
+
+
+var disk: Fd
+var service: Service<Area>
+
+
+// Copies bytes of a file to another's: how many it did, an error when none.
+fn copy(from: i32, at: u64, to: i32, there: u64, count: u64) throws -> u64:
+    done: u64 = 0
+
+    while done < count:
+        off = i64(at + done)
+        off2 = i64(there + done)
+        n = c.copy_file_range(from, &off, to, &off2, u32(count - done), 0)
+
+        if n < 0 and not done:
+            throw c.errno
+
+        if n <= 0:
+            return done
+
+        done += u64(n)
+
+    return done
+
+
+// As many bytes as asked, up to its end.
+fn read(a: *Area, call: *mut Call<Area>) throws:
+    on = call.on
+
+    if not on.reads:
+        throw c.EBADF
+
+    io = call.io()
+    to = call.memory()
+    off = min(select(io.there, io.off, on.pos), a.length)
+    count = min(u64(call.h.arg), a.length - off)
+    done = copy(disk.get(), a.first + off, to, 0, count)
+
+    if not io.there:
+        on.pos += done
+
+    call.ok(u32(done))
+
+
+// As many as fit before its end, or ENOSPC. It has no end to append at: one
+// that appends writes at its position.
+fn write(a: *Area, call: *mut Call<Area>) throws:
+    on = call.on
+
+    if not on.writes:
+        throw c.EBADF
+
+    io = call.io()
+    from = call.memory()
+    off = select(io.there, io.off, on.pos)
+
+    if call.h.arg and off >= a.length:
+        throw c.ENOSPC
+
+    count = min(u64(call.h.arg), a.length - min(off, a.length))
+    done = copy(from, 0, disk.get(), a.first + off, count)
+
+    if not io.there:
+        on.pos += done
+
+    call.ok(u32(done))
+
+
+fn answered(call: *mut Call<Area>) throws:
+    a = &call.on.of
+    op = call.h.op
+
+    if call.opens():
+        return
+
+    if op == opRead:
+        a.read(call)
+    else if op == opWrite:
+        a.write(call)
+    else if op == opFstat:
+        call.ok(a.st)
+    else if op == opFsync:
+        fd = disk.get()
+
+        if select(call.h.arg != 0, c.fdatasync(fd), c.fsync(fd)):
+            throw c.errno
+
+        call.ok()
+    else if op == opFchmod or op == opFchown or op == opFutimes:
+        throw c.EPERM
+    else if op == opSeek:
+        call.ok(call.seek(a.length))
+    else:
+        throw unserved(op)
+
+
+// An area as a device of a name.
+fn register(name: cstr, first: u64, length: u64) throws:
+    at, st = service.enroll(name, c.S_IFBLK | 0x1b0) // 0660
+    st.size = length
+    at.of = Area(first, length, st)
+
+
+// The same, and whether it is there: what is not is told.
+fn registered(name: cstr, first: u64, length: u64) -> bool:
+    register(name, first, length) else e:
+        c.dprintf(c.STDERR_FILENO, "blk: /dev/%s: %s\n", name, e.words())
+        return false
+
+    return true
+
+
+// Starts /bin/fuse2fs for the file system of a partition, with the descriptor
+// ready, which it closes once it is up.
+fn fileSystem(name: cstr, number: u32, ready: i32):
+    path: [pathMax]u8
+    fsName: [pathMax]u8
+    options: [32]u8
+    c.snprintf(path.items, pathMax, "/dev/blk/%s/%u/data", name, number)
+    c.snprintf(fsName.items, pathMax, "blk/%s/%u/fs", name, number)
+    c.snprintf(options.items, 32, "ready=%d", ready)
+    args: [6]?cstr
+    args[0] = "fuse2fs"
+    args[1] = cast<cstr>(path.items)
+    args[2] = cast<cstr>(fsName.items)
+
+    if ready >= 0:
+        args[3] = "-o"
+        args[4] = cast<cstr>(options.items)
+
+    pid = c.fork()
+
+    if not pid:
+        e = exec("/bin/fuse2fs", args.items)
+        c.dprintf(c.STDERR_FILENO, "blk: /bin/fuse2fs: %s\n", e.words())
+        c._exit(127)
+
+    if pid < 0:
+        c.dprintf(c.STDERR_FILENO, "blk: fork: %s\n", c.errno.words())
+
+
+// Bytes of the disk from a place on: whether there are as many.
+fn load(to: []mut u8, at: u64) -> bool:
+    n = c.pread(disk.get(), to.items, to.count, i64(at))
+    return n == i32(to.count)
+
+
+// The table's header, in the second block of the disk.
+struct Table:
+    magic:     [8]u8
+    unused:    [16]u32
+    entries:   u64 // the block they begin at
+    count:     u32
+    entrySize: u32
+
+
+struct Entry:
+    kind:  [16]u8 // zeros: none
+    id:    [16]u8
+    first: u64 // blocks
+    last:  u64
+
+
+// The partitions of the disk's table: one past the disk is left out. Each is
+// registered, and one with an ext2, ext3 or ext4 file system, its superblock's
+// magic at 1024 + 56, gets its service.
+fn partitions(name: cstr, size: u64, ready: i32):
+    table: Table
+
+    if not load(bytesIn(&table), sector):
+        return
+
+    if not table.magic.is("EFI PART"):
+        return
+
+    if table.entrySize < 128 or table.entrySize > 4096 or table.count > 1024:
+        return
+
+    for i in 0..table.count:
+        e: Entry
+        none: [16]u8
+
+        if not load(bytesIn(&e), table.entries * sector + i * table.entrySize):
+            return
+
+        if (
+            not e.kind.same(none.all())
+            and e.last >= e.first
+            and e.last < size / sector
+        ):
+            partition(name, i + 1, &e, ready)
+
+
+fn partition(name: cstr, number: u32, e: *Entry, ready: i32):
+    first = e.first * sector
+    path: [pathMax]u8
+    magic: [2]u8
+    c.snprintf(path.items, pathMax, "blk/%s/%u/data", name, number)
+
+    if not registered(
+        cast<cstr>(path.items),
+        first,
+        (e.last - e.first + 1) * sector
+    ):
+        return
+
+    if load(magic.all(), first + 1024 + 56):
+        if magic[0] == 0x53 and magic[1] == 0xef:
+            fileSystem(name, number, ready)
+
+
+@export_c(blkMain)
+fn main(args: []cstr) -> i32:
+    up, at = ready(args)
+
+    if args.count - at != 2:
+        c.dprintf(c.STDERR_FILENO, "usage: blk [-r fd] <name> <fd>\n")
+        return 2
+
+    name = args[at]
+    disk = Fd(c.atoi(args[at + 1]))
+    size = c.lseek(disk.get(), 0, c.SEEK_END)
+
+    if size < 0 or c.fcntl(disk.get(), c.F_SETFD, c.FD_CLOEXEC):
+        fatal("blk: the disk: errno", c.errno)
+
+    c.signal(c.SIGCHLD, c.SIG_IGN)
+    path: [pathMax]u8
+    c.snprintf(path.items, pathMax, "blk/%s/data", name)
+
+    if not registered(cast<cstr>(path.items), 0, u64(size)):
+        return 1
+
+    partitions(name, u64(size), up)
+
+    if up >= 0:
+        c.close(up)
+
+    for call in service.calls():
+        call.answered() else e call.fail(e)
+
+    return 0

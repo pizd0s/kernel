@@ -1,0 +1,36 @@
+// The bytes of a file, all of them.
+
+
+const readSize = 65536
+
+
+// What is read until its end.
+fn readAll(fd: i32) throws -> Buffer:
+    got: Buffer
+
+    loop:
+        at = got.size()
+        got.resize(at + readSize)
+        n = c.read(fd, got.at(at), readSize)
+        got.resize(at + u32(max(n, 0)))
+
+        if not n:
+            return take(&got)
+
+        if n < 0 and c.errno != c.EINTR:
+            throw c.errno
+
+
+fn writeAll(fd: i32, bytes: []u8) throws:
+    left = bytes
+
+    while left.count:
+        n = c.write(fd, left.items, left.count)
+
+        if not n:
+            throw c.EIO
+
+        if n < 0 and c.errno != c.EINTR:
+            throw c.errno
+
+        left = left.rest(u32(max(n, 0)))

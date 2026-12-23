@@ -9,7 +9,7 @@ and awk's pipes are vforks; a loop without system calls is interrupted for
 its signals. The applets of archives, an editor, passwords, mail and
 runit's services run, and the network's servers and clients, TCP's and
 UDP's, on the loopback. On a host's terminal the shell's jobs are the
-system's pseudoterminal's (bin/tools/console.cpp): ^Z stops one, a read
+system's pseudoterminal's (bin/tools/console.sk): ^Z stops one, a read
 out of the foreground stops another, fg continues them and ^C ends them.
 
     test_busybox.py <vm> <rootfs> <tests.img>

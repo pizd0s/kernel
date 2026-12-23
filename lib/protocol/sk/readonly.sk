@@ -1,0 +1,82 @@
+// A file system who asks changes nothing of: what a node of one that says no
+// better answers to what would. It has
+//
+//     n.child(name) -> ?n                           a directory's
+//
+// beside what files.sk is given.
+
+
+fn creates(dir: N, name: []u8, h: *Header) throws:
+    dir.changes(name, h)
+
+    if dir.child(name):
+        throw c.EEXIST // mkdir -p asks for each directory
+
+    throw c.EROFS
+
+
+// A name of a directory is to be made or to go.
+fn changes(dir: N, name: []u8, h: *Header) throws:
+    check(name)
+
+    if not dir.mode().isDir():
+        throw c.ENOTDIR
+
+    if not dir.may(h, Search):
+        throw c.EACCES
+
+
+fn create(n: N, name: []u8, _: u32, flags: u32, h: *Header) throws -> (N, bool):
+    if n.mode().isDir() if found = n.child(name):
+        if flags & c.O_EXCL:
+            throw c.EEXIST
+
+        return (found, false)
+
+    n.creates(name, h)
+    throw c.EROFS
+
+
+fn mkdir(n: N, name: []u8, _: u32, h: *Header) throws n.creates(name, h)
+fn mknod(n: N, name: []u8, _: u32, h: *Header) throws n.creates(name, h)
+fn symlink(n: N, name: []u8, _: []u8, h: *Header) throws n.creates(name, h)
+
+
+fn link(_: N, to: N, name: []u8, h: *Header) throws:
+    if not to.mode().isDir():
+        throw c.ENOENT
+
+    to.creates(name, h)
+
+
+fn unlink(n: N, name: []u8, _: bool, h: *Header) throws -> u64:
+    n.changes(name, h)
+    throw c.EROFS
+
+
+fn rename(n: N, name: []u8, to: N, newName: []u8, h: *Header) throws -> [2]u64:
+    check(name)
+    check(newName)
+
+    if not to.mode().isDir():
+        throw c.ENOENT
+
+    n.changes(name, h)
+    to.changes(newName, h)
+    throw c.EROFS
+
+
+fn chmod(_: N, _: u32, _: *Header) throws:
+    throw c.EROFS
+
+
+fn chown(_: N, _: u32, _: u32, _: *Header) throws:
+    throw c.EROFS
+
+
+fn utimes(_: N, _: u64, _: u64, _: u32, _: *Header) throws:
+    throw c.EROFS
+
+
+fn truncate(_: N, _: u64, _: *Header) throws:
+    throw c.EROFS

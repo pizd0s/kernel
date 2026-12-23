@@ -5502,7 +5502,7 @@ static int commandCount;
 
 // The services are up: the shell starts, with the command vm gave us, the
 // leader of a session of its own, on a pseudoterminal joined to the
-// console (bin/tools/console.cpp), whose discipline is the system's,
+// console (bin/tools/console.sk), whose discipline is the system's,
 // whatever the console is, a host's terminal or pipes.
 static void booted() {
     epoll_ctl(watcher, EPOLL_CTL_DEL, bootEnd, nullptr);

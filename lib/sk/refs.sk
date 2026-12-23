@@ -1,0 +1,53 @@
+// What new made, in the order it came here, for as long as it is there: who
+// deletes one need not take it out.
+struct Refs<T>:
+    items: Vec<Ref<T>>
+    first: usize // those before it are gone
+    room:  usize // how many there may be before those that are gone leave
+
+
+fn add(l: *mut Refs<T>, p: *mut T):
+    if l.items.size() >= l.room:
+        l.items.only fn(at) return bool(at.get())
+        l.first = 0
+        l.room = 2 * l.items.size() + 8
+
+    l.items.pushBack(ref(p))
+
+
+// Puts one before those that are to be after it, which are all at the end.
+fn add(l: *mut Refs<T>, p: *mut T, after: fn(x: *T) -> bool):
+    l.add(p)
+    i = l.items.size() - 1
+
+    while i > l.first step i -= 1:
+        if x = l.items[i - 1].get() if not after(x):
+            return
+
+        swap(l.items.at(i), l.items.at(i - 1))
+
+
+// What a for goes through. One may be deleted meanwhile, and none added.
+fn each(l: *Refs<T>) -> *mut T:
+    for i in l.first..l.items.size() if x = l.items[i].get():
+        yield x
+
+
+// The one that is there longest.
+fn oldest(l: *mut Refs<T>) -> ?*mut T:
+    while l.first < l.items.size():
+        if x = l.items[l.first].get():
+            return x
+
+        l.first += 1
+
+    return null
+
+
+fn count(l: *Refs<T>) -> usize:
+    count: usize = 0
+
+    for _ in l.each():
+        count += 1
+
+    return count

@@ -3,7 +3,7 @@
 the kernel's monotonic time. Headless it plays the shareware demo from the
 wad, which doom finds in its package (bin/doom), and hashes each second of
 frames, which are the same in two runs. On a host's terminal it runs on
-the system's pseudoterminal joined to the console (bin/tools/console.cpp),
+the system's pseudoterminal joined to the console (bin/tools/console.sk),
 its keys the terminal's in raw mode: it takes the alternate screen, draws
 truecolor cells, and ^C, which the raw terminal no longer turns into a
 signal, still ends it, the alternate screen given back.

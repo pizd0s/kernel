@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """spawn, the system's command that runs a command in a mode of the
-kernel's (bin/tools/spawn.cpp, lib/c's sys/execmode.h), from the shell of a
+kernel's (bin/tools/spawn.sk, lib/c's sys/execmode.h), from the shell of a
 system started plainly: a traced command's lines on spawn's standard
 error and in a file, the command's own status spawn's, its children
 traced with it; a command under the address sanitizer, its report with

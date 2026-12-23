@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """The console on a terminal of the host's: vm makes the terminal raw
 while it runs, and rootfs runs the shell on a pseudoterminal of the
-system's joined to the console (bin/tools/console.cpp), so the shell is
+system's joined to the console (bin/tools/console.sk), so the shell is
 interactive and edits its lines; the terminal's type (TERM) and its
 window are the host's, the window again as it changes; ^C interrupts the
 command in the foreground, not

@@ -1,0 +1,50 @@
+// Bytes that are words.
+
+
+// The bytes before the first of a kind, or all of them.
+fn upTo(s: []u8, b: u8) -> []u8:
+    for i in 0..s.count if s[i] == b:
+        return s.part(0, i)
+
+    return s
+
+
+// What is between the bytes of a kind, and after the last of them when anything
+// is.
+fn split(s: []u8, by: u8) -> []u8:
+    at: usize = 0
+
+    while at < s.count:
+        item = s.rest(at).upTo(by)
+        yield item
+        at += item.count + 1
+
+
+fn begins(s: []u8, with: cstr) -> bool:
+    head = bytesOf(with)
+    return s.count >= head.count and s.part(0, head.count).same(head)
+
+
+// The bytes as a string of C's: the 0 after them is none of theirs. It is there
+// until something is put after them.
+fn string(b: *mut Buffer) -> cstr:
+    count = b.size()
+    b.pushBack(0)
+    b.resize(count)
+    at = b.part(0, 0).items else fatal("sk: a string of no bytes")
+    return cast<cstr>(at)
+
+
+// What an error is, in words.
+fn words(e: Errno) -> cstr:
+    text = c.strerror(e) else fatal("sk: an error of no words")
+    return cast<cstr>(text)
+
+
+// What of a string is after as many bytes.
+fn past(s: cstr, count: usize) -> cstr:
+    return cast<cstr>(past<u8>(cast<usize>(s), count))
+
+
+fn has(s: []u8, b: u8) -> bool:
+    return s.count != 0 and c.memchr(s.items, b, s.count) != null

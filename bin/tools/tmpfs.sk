@@ -72,17 +72,13 @@ fn insert(t: *mut Table<T>, hash: u32, item: *mut T):
 fn put(t: *mut Table<T>, hash: u32, item: Ref<T>):
     i = hash & t.mask
 
-    while not t.cells[i & t.mask].item.empty():
-        i += 1
-
-    t.cells[i & t.mask] = Cell(hash, item)
+    loop step i += 1 if t.cells[i & t.mask].item.empty():
+        t.cells[i & t.mask] = Cell(hash, item)
+        return
 
 
 fn grow(t: *mut Table<T>):
-    size: u32 = 16
-
-    if t.count:
-        size = (t.mask + 1) * 2
+    size = select(t.count != 0, (t.mask + 1) * 2, 16)
 
     next = Table<T>:
         mask  = size - 1
@@ -109,22 +105,19 @@ fn erase(t: *mut Table<T>, hash: u32, item: *T):
 
     i = hash & t.mask
 
-    while t.cells[i & t.mask].item.get() != item step i += 1:
+    until t.cells[i & t.mask].item.get() == item step i += 1:
         if t.cells[i & t.mask].item.empty():
             fatal("tmpfs: no such item in a table")
 
     hole = i & t.mask
     i = hole + 1
 
-    while not t.cells[i & t.mask].item.empty() step i += 1:
-        if not stays(
-            hole,
-            t.cells[i & t.mask].hash & t.mask,
-            i & t.mask,
-            t.mask
-        ):
-            t.cells[hole] = t.cells[i & t.mask]
-            hole = i & t.mask
+    until t.cells[i & t.mask].item.empty() step i += 1:
+        at = i & t.mask
+
+        if not stays(hole, t.cells[at].hash & t.mask, at, t.mask):
+            t.cells[hole] = t.cells[at]
+            hole = at
 
     take(&t.cells[hole])
     t.count -= 1
@@ -241,12 +234,6 @@ fn hash(key: NameKey) -> u32:
 
 fn lookup(dir: *Node, name: []u8) -> ?*mut Entry:
     return tree.byName.find(NameKey(dir, name))
-
-
-fn now() -> u64:
-    ts: c.timespec
-    c.clock_gettime(c.CLOCK_REALTIME, &ts)
-    return u64(ts.tv_sec) * 1_000_000_000 + u64(ts.tv_nsec)
 
 
 fn touch(n: *mut Node):
@@ -401,13 +388,7 @@ fn unplace(dir: *mut Node, e: *mut Entry, t: u64) -> *mut Node:
     delete(e)
 
     if usize(dir.holes) * 2 > dir.order.size():
-        kept: usize = 0
-
-        for i in 0..dir.order.size() if not dir.order[i].entry.empty():
-            dir.order[kept] = dir.order[i]
-            kept += 1
-
-        dir.order.resize(kept)
+        dir.order.only fn(s) return not s.entry.empty()
         dir.holes = 0
 
     if n.kind == Dir:
@@ -610,13 +591,14 @@ fn rename(
     n = entry.node.must()
     isDir = n.kind == Dir
     replaced = dst.lookup(newName)
-    oldIno: u64 = 0
 
-    if r = replaced:
-        oldIno = r.node.must().ino
+    oldIno = block if r = replaced:
+        break r.node.must().ino
+    else:
+        break 0
 
-        if r.node.get() == n:
-            return [n.ino, oldIno]
+    if oldIno == n.ino:
+        return [n.ino, oldIno]
 
     if isDir and dst.within(n):
         throw c.EINVAL
@@ -736,7 +718,7 @@ fn entries(n: *mut Node, after: u64) throws -> Named:
 fn wayUp(n: *Node) throws -> []u8:
     at = n
 
-    while not at.isRoot():
+    until at.isRoot():
         entry = at.entry.get() else:
             throw c.ENOENT
 
@@ -872,17 +854,17 @@ var service: Service<Open>
 fn open(n: *mut Node, call: *mut Call<Open>, made: bool) throws:
     n.admit(call, made)
 
+    fifo = n.kind == Fifo
+
     what = Opened:
-        kind   = openedFile
+        kind   = select(fifo, openedFifo, openedFile)
         access = call.h.arg & c.O_ACCMODE
         dev    = tree.dev
         ino    = n.ino
-        events = c.POLLIN | c.POLLOUT
+        events = select(fifo, n.mode(), c.POLLIN | c.POLLOUT)
         made   = u32(made)
 
-    if n.kind == Fifo:
-        what.kind = openedFifo
-        what.events = n.mode()
+    if fifo:
         call.opened(&what)
         return
 

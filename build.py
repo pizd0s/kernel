@@ -926,9 +926,9 @@ def sk_program(name, sources, output):
     )
 
 
-PROTOCOL_SK = build.glob("$(S)/lib/protocol/sk/*.sk")
-SK_TOOLS = [sk_program(name, [*PROTOCOL_SK, "$(S)/bin/tools/%s.sk" % name], "$(B)/bin/tools/%s.cpp" % name)
-            for name in ("devices", "erofs", "tmpfs")]
+SK_LIBRARY = [*build.glob("$(S)/lib/sk/*.sk"), *build.glob("$(S)/lib/protocol/sk/*.sk")]
+SK_TOOLS = [sk_program(name, [*SK_LIBRARY, "$(S)/bin/tools/%s.sk" % name], "$(B)/bin/tools/%s.cpp" % name)
+            for name in ("blk", "console", "devfs", "devices", "erofs", "gencat", "mount", "mqueue", "spawn", "tmpfs", "umount", "xsi")]
 TOOL_SOURCES = [*build.glob("$(S)/bin/tools/*.cpp"), *PROTOCOL_SOURCES]
 TOOL_INPUTS = [*build.glob("$(S)/bin/tools/*.h"), "$(S)/bin/sk/rt.h", *PROTOCOL_HEADERS, "$(S)/bin/tools/make.py", "$(S)/dev/wasm.py", *LIBC_HEADERS]
 tools_module = command(

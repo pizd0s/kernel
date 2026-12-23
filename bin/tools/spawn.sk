@@ -1,0 +1,151 @@
+// spawn: runs a command in a mode of the kernel's (execmode, sys/execmode.h):
+// compiled with the checks of the address sanitizer, or traced, what it does
+// written to spawn's standard error or to a file. The command's children run so
+// too. spawn becomes the command, or with --wait runs it as a child and ends as
+// it ends.
+//
+//     spawn [--asan] [--strace[=class,...]] [--out file] [--exec | --wait]
+//           -- command [arg...]
+//
+// The classes of a trace are system, the calls of the system; library, the
+// calls of libc's own functions; process, children, execs and the end; signals;
+// faults. --strace alone is all of them but library.
+
+
+struct Class:
+    name: cstr
+    bit:  u32
+
+
+const classes: [5]Class = [
+    Class("system", c.TRACE_SYSTEM),
+    Class("library", c.TRACE_LIBRARY),
+    Class("process", c.TRACE_PROCESS),
+    Class("signals", c.TRACE_SIGNALS),
+    Class("faults", c.TRACE_FAULTS)
+]
+
+
+fn usage() -> i32:
+    c.dprintf(
+        c.STDERR_FILENO,
+        "usage: spawn %s %s\nclasses:",
+        "[--asan] [--strace[=class,...]] [--out file] [--exec | --wait]",
+        "-- command [arg...]"
+    )
+
+    for class in classes:
+        c.dprintf(c.STDERR_FILENO, " %s", class.name)
+
+    c.dprintf(c.STDERR_FILENO, "\n")
+    return 2
+
+
+// The classes a list names, 0 for one that names what is none.
+fn classesOf(list: []u8) -> u32:
+    all: u32 = 0
+
+    for name in list.split(','):
+        all |= block:
+            for class in classes if name.is(class.name):
+                break class.bit
+
+            return 0
+
+    return all
+
+
+// What spawn was asked for.
+struct Asked:
+    modes:   u32
+    traced:  u32
+    out:     ?cstr
+    waits:   bool
+    command: usize // which of the arguments it is
+
+
+fn asked(args: []cstr) -> ?Asked:
+    a: Asked
+    at: usize = 1
+
+    until at >= args.count or bytesOf(args[at]).is("--"):
+        said = bytesOf(args[at])
+
+        if said.is("--asan"):
+            a.modes |= c.EXEC_ASAN
+        else if said.is("--strace"):
+            a.traced = (
+                c.TRACE_SYSTEM
+                | c.TRACE_PROCESS
+                | c.TRACE_SIGNALS
+                | c.TRACE_FAULTS
+            )
+        else if said.begins("--strace="):
+            a.traced = classesOf(said.rest(9))
+
+            if not a.traced:
+                return null
+        else if said.is("--out") and at + 1 < args.count:
+            at += 1
+            a.out = args[at]
+        else if said.is("--exec"):
+            a.waits = false
+        else if said.is("--wait"):
+            a.waits = true
+        else:
+            return null
+
+        at += 1
+
+    a.command = at + 1
+
+    if a.command >= args.count or a.out != null and not a.traced:
+        return null
+
+    return a
+
+
+// The end of who could not do what it was to.
+fn failed(what: cstr, e: Errno, status: i32) -> never:
+    c.dprintf(c.STDERR_FILENO, "spawn: %s: %s\n", what, e.words())
+    c._exit(status)
+
+
+@export_c(spawnMain)
+fn main(args: []cstr) -> i32:
+    a = asked(args) else:
+        return usage()
+
+    sink = block if out = a.out:
+        how = c.O_WRONLY | c.O_CREAT | c.O_APPEND | c.O_CLOEXEC
+        fd = c.open(out, how, 0x1a4) // 0644
+
+        if fd < 0:
+            failed(out, c.errno, 1)
+
+        break fd
+    else:
+        break select(a.traced != 0, c.STDERR_FILENO, -1)
+
+    child = block if a.waits:
+        break c.fork()
+    else:
+        break 0
+
+    if child < 0:
+        failed("fork", c.errno, 1)
+
+    if not child:
+        modes = a.modes | select(a.traced != 0, c.EXEC_TRACE, 0)
+
+        if c.execmode(modes, a.traced, sink):
+            failed("execmode", c.errno, 126)
+
+        command = args[a.command]
+        e = exec(command, &args[a.command])
+        failed(command, e, select(e == c.ENOENT, 127, 126))
+
+    status = ended(child) else:
+        return 1
+
+    return status

@@ -1,0 +1,437 @@
+// devfs: /dev, a file system of the VFS's, which rootfs starts and mounts on
+// /dev with the channel it gives it. It holds init/ctl, where the services of
+// the system register their files (REGISTER): devices, each a service's, an
+// open of one going on to its service, where it is answered with it, and the
+// service serving the open file from then on; the files of text the services
+// serve so; and sockets, which a service binds its socket to as it registered
+// them, rootfs keeping what is bound. Only REGISTER makes a name in /dev. devfs
+// keeps a file's name, its mode and its owner, and lets the name go when the
+// service's end of the pair closes, whatever the file is. A name may be in a
+// directory of /dev, pts/0: the directory comes with the first name in it and
+// goes with the last. rootfs sees none of it, so devfs tells it every name that
+// comes or goes and every directory that goes, for its watchers (NOTICE).
+// devfs starts the services of the system's devices, /bin/devices, /bin/pty,
+// /bin/sockmgr, /bin/dns, /bin/quic, /bin/mqueue, /bin/xsi, /bin/inet of the
+// loopback, lo, /bin/blk for each disk vm gave the system and /bin/inet for
+// each card of its network, named net/<name>, and ends when rootfs lets go of
+// its channel.
+//
+//     devfs [-r fd] <channel> [<disk> <fd>]... [net/<name> <fd>]...
+//
+// -r: a descriptor to close once the devices are there, which the services get
+// too: rootfs starts the shell when the last holder has.
+
+
+// ---- the tree ---------------------------------------------------------------
+
+
+// A directory, init/ctl, or a service's file.
+struct Node:
+    ino:     u64 // and its place among its directory's names: both only grow
+    bits:    u32 // its mode
+    uid:     u32
+    gid:     u32
+    made:    u64
+    changed: u64
+    name:    Buffer
+    parent:  Ref<Node>          // the directory it is in; the root's is itself
+    to:      Ref<Endpoint<End>> // a file's: where its opens go on
+
+
+struct Tree:
+    nodes: Refs<Node> // the root first
+    given: u64        // the numbers given out
+    dev:   u64
+
+
+// What an endpoint is of: rootfs's channel, an open of init/ctl, or a file,
+// whose name goes when that is closed.
+enum:
+    Channel = 1
+    Registry
+    File
+
+
+struct End:
+    kind: u32
+    node: Ref<Node>
+
+
+var tree: Tree
+var channel: Ref<Endpoint<End>>
+var service: Service<End>
+
+
+// The names of a directory.
+fn names(dir: *mut Node) -> *mut Node:
+    for n in tree.nodes.each() if n.parent.get() == dir and n != dir:
+        yield n
+
+
+fn child(dir: *mut Node, name: []u8) -> ?*mut Node:
+    for n in dir.names() if n.name.all().same(name):
+        return n
+
+    return null
+
+
+fn isRoot(n: *Node) -> bool return n.ino == 1
+
+
+// A new node, in a directory after all that is there, or the root.
+fn add(dir: ?*mut Node, name: []u8, mode: u32, uid: u32, gid: u32) -> *mut Node:
+    tree.given += 1
+
+    n = new Node:
+        ino     = tree.given
+        bits    = mode
+        uid     = uid
+        gid     = gid
+        made    = now()
+        changed = now()
+
+    n.name.append(name)
+    n.parent = ref(n)
+
+    if d = dir:
+        n.parent = ref(d)
+        d.changed = n.made
+
+    tree.nodes.add(n)
+    return n
+
+
+// Tells rootfs a change of a directory's names, which it does not see.
+fn notice(dir: *Node, kind: u32, name: []u8):
+    to = channel.get() else:
+        return
+
+    body: Buffer
+    body.append(bytesOf(&dir.ino))
+    body.append(name)
+    to.fd.get().send(fsNotice, kind, body.all(), [])
+
+
+// Takes a name out of its directory, and the directory with its last.
+fn remove(n: *mut Node):
+    dir = n.parent.must()
+    isDir = n.bits.isDir()
+
+    if isDir:
+        n.notice(noticeGone, [])
+
+    dir.notice(watchRemoved | select(isDir, noticeDirectory, 0), n.name.all())
+    dir.changed = now()
+    delete(n)
+
+    if dir.isRoot():
+        return
+
+    for _ in dir.names():
+        return
+
+    tail dir.remove()
+
+
+// Its other end closed.
+fn destroy(e: *mut End):
+    if e.kind == Channel:
+        service.stop()
+
+    if n = e.node.get():
+        n.remove()
+
+
+// ---- what it is asked, as lib/protocol/sk/files.sk has it -------------------
+
+
+fn top(t: *mut Tree) -> *mut Node:
+    root = t.nodes.oldest() else:
+        fatal("devfs: no root")
+
+    return root
+
+
+fn changes(_: *mut Tree) -> bool return true
+
+
+fn node(t: *mut Tree, ino: u64) -> ?*mut Node:
+    for n in t.nodes.each() if n.ino == ino:
+        return n
+
+    return null
+
+
+fn mode(n: *Node) -> u32 return n.bits
+
+
+fn may(n: *Node, h: *Header, want: u32) -> bool:
+    return h.may(want, n.bits, n.uid, n.gid)
+
+
+fn stat(n: *Node) -> Stat:
+    return Stat:
+        ino   = n.ino
+        mode  = n.bits
+        nlink = 1 + u32(n.bits.isDir())
+        uid   = n.uid
+        gid   = n.gid
+        atime = n.made
+        mtime = n.changed
+        ctime = n.changed
+        dev   = tree.dev
+
+
+fn statfs(_: *Node) -> Statfs:
+    return Statfs:
+        files   = tree.nodes.count()
+        dev     = tree.dev
+        bsize   = u32(blockSize)
+        namemax = c.NAME_MAX
+        flags   = c.ST_RDONLY
+
+
+fn find(n: *mut Node, name: []u8, h: *Header) throws -> *mut Node:
+    if not n.bits.isDir():
+        throw c.ENOTDIR
+
+    if not n.may(h, Search):
+        throw c.EACCES
+
+    if name.is(".."):
+        return n.parent.must()
+
+    found = n.child(name) else:
+        throw c.ENOENT
+
+    return found
+
+
+fn target(_: *Node) throws -> []u8:
+    throw c.EINVAL
+
+
+fn entries(n: *mut Node, after: u64) throws -> Named:
+    if not n.bits.isDir():
+        throw c.ENOTDIR
+
+    for at in n.names() if at.ino > after:
+        yield Named(at.ino, at.ino, at.bits, at.name.all())
+
+
+fn wayUp(n: *mut Node) throws -> []u8:
+    at = n
+
+    until at.isRoot():
+        yield at.name.all()
+        at = at.parent.must()
+
+
+// An open of init/ctl is a socket, on which who has it asks for a name. That of
+// a file goes on to its service, with where it is answered.
+fn open(n: *mut Node, call: *mut Call<End>, made: bool) throws:
+    n.admit(call, made)
+
+    to = n.to.get() else:
+        ends = pair()
+        e = call.service.watch(&ends.ours)
+        e.of.kind = Registry
+        e.answers = true
+        e.writes = (call.h.arg & c.O_ACCMODE) != c.O_RDONLY
+        call.handed(&ends.theirs)
+        return
+
+    h = call.h
+    h.op = opOpen
+    perm: u32
+    at = to.fd.get()
+
+    at.post(&h, bytesOf(&perm), [call.where()], c.MSG_DONTWAIT) else e:
+        throw select(e == c.EAGAIN, c.EAGAIN, c.ENXIO)
+
+
+// A name goes with its service, and with nothing else.
+fn unlink(n: *mut Node, name: []u8, _: bool, _: *Header) throws -> u64:
+    if not n.child(name):
+        throw c.ENOENT
+
+    throw c.EROFS
+
+
+// ---- what a service asks ----------------------------------------------------
+
+
+// A directory of a directory, there or made.
+fn directory(dir: *mut Node, name: []u8) throws -> *mut Node:
+    if n = dir.child(name):
+        if not n.bits.isDir():
+            throw c.ENOTDIR
+
+        return n
+
+    n = dir.add(name, c.S_IFDIR | 0x1ed, 0, 0) // 0755
+    dir.notice(watchAdded | noticeDirectory, name)
+    return n
+
+
+// A name of the mode asked for, whose opens go on to the end of a pair that
+// comes with it, the service's the other; a socket's none, as rootfs connects
+// to what is bound to it. Its stat is the answer.
+fn register(call: *mut Call<End>) throws:
+    if not call.on.writes:
+        throw c.EBADF
+
+    kind = call.h.arg & c.S_IFMT
+
+    if (
+        kind != c.S_IFCHR
+        and kind != c.S_IFBLK
+        and kind != c.S_IFSOCK
+        and kind != c.S_IFREG
+    ):
+        throw c.EINVAL
+
+    end = call.file()
+    path = call.text()
+
+    if not path.count or path[path.count - 1] == '/':
+        throw c.EINVAL
+
+    for part in path.split('/'):
+        check(part)
+
+        if not part.count:
+            throw c.EINVAL
+
+    dir = tree.top()
+    name: []u8
+
+    for part in path.split('/'):
+        if name.count:
+            dir = dir.directory(name)
+
+        name = part
+
+    if dir.child(name):
+        throw c.EEXIST
+
+    mode = call.h.arg & (c.S_IFMT | 0xfff) // 07777
+    n = dir.add(name, mode, call.h.uid, call.h.gid)
+    e = call.service.watch(&end)
+    e.of = End(File, ref(n))
+    n.to = ref(e)
+    dir.notice(watchAdded, name)
+    call.ok(n.stat())
+
+
+fn answered(call: *mut Call<End>) throws:
+    kind = call.on.of.kind
+
+    if kind == Channel:
+        answer(&tree, call)
+    else if kind == Registry and call.h.op == opRegister:
+        call.register()
+    else:
+        throw c.EINVAL
+
+
+// ---- as it starts -----------------------------------------------------------
+
+
+// Starts a service of the system's: with what every one is given, -r, and with
+// what is its own, the second of which is a descriptor for it alone.
+fn start(name: cstr, every: []cstr, own: []cstr):
+    child = c.fork()
+
+    if child < 0:
+        why = c.errno.words()
+        c.dprintf(c.STDERR_FILENO, "devfs: fork: %s\n", why)
+
+    if child:
+        return
+
+    path: Buffer
+    path.append(bytesOf("/bin/"))
+    path.append(bytesOf(name))
+    args: [6]?cstr
+    args[0] = name
+
+    for i in 0..every.count:
+        args[1 + i] = every[i]
+
+    for i in 0..own.count:
+        args[1 + every.count + i] = own[i]
+
+    if own.count > 1:
+        c.fcntl(c.atoi(own[1]), c.F_SETFD, 0)
+
+    e = exec(path.string(), &args[0])
+    c.dprintf(c.STDERR_FILENO, "devfs: %s: %s\n", path.string(), e.words())
+    c._exit(127)
+
+
+const services: [7]cstr = [
+    "devices",
+    "pty",
+    "sockmgr",
+    "dns",
+    "quic",
+    "mqueue",
+    "xsi"
+]
+
+
+@export_c(devfsMain)
+fn main(args: []cstr) -> i32:
+    up, first = ready(args)
+
+    if args.count <= first or (args.count - first) % 2 == 0:
+        c.dprintf(c.STDERR_FILENO, "usage: devfs [-r fd] <channel> ")
+        c.dprintf(c.STDERR_FILENO, "[<disk> <fd>]... [net/<name> <fd>]...\n")
+        return 2
+
+    uid = c.geteuid()
+    gid = c.getegid()
+    tree.dev = device()
+    root = add(null, [], c.S_IFDIR | 0x1ed, uid, gid)             // 0755
+    init = root.add(bytesOf("init"), c.S_IFDIR | 0x1ed, uid, gid) // 0755
+    init.add(bytesOf("ctl"), c.S_IFCHR | 0x180, uid, gid)         // 0600
+
+    asked = Fd(c.atoi(args[first]))
+
+    if c.fcntl(asked.get(), c.F_SETFD, c.FD_CLOEXEC):
+        fatal("devfs: errno", c.errno)
+
+    at = service.watch(&asked)
+    at.of.kind = Channel
+    channel = ref(at)
+    c.signal(c.SIGCHLD, c.SIG_IGN)
+    given = args.rest(first + 1)
+
+    for i in 0..given.count / 2:
+        c.fcntl(c.atoi(given[2 * i + 1]), c.F_SETFD, c.FD_CLOEXEC)
+
+    every = args.part(1, first - 1)
+
+    for name in services:
+        start(name, every, [])
+
+    start("inet", every, ["lo"])
+
+    for i in 0..given.count / 2:
+        own = given.part(2 * i, 2)
+
+        if bytesOf(own[0]).begins("net/"):
+            start("inet", every, [own[0].past(4), own[1]])
+        else:
+            start("blk", every, own)
+
+        c.close(c.atoi(own[1]))
+
+    if up >= 0:
+        c.close(up)
+
+    for call in service.calls():
+        call.answered() else e call.fail(e)
+
+    return 0

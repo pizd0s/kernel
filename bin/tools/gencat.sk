@@ -1,0 +1,480 @@
+// gencat: makes a message catalog, of the BSDs' format, which catopen and
+// catgets read (lib/c's nl_types.h), from message files, POSIX's: a catalog
+// there is takes what the files say on top of its messages.
+//
+// A message file is lines: "$set n", the set of the messages after it, NL_SETD
+// before any; "$delset n", the set deleted; "$quote c", the character a message
+// may be between, so that its spaces at the end show, none without c; "$" and a
+// blank, a comment; "n text", message n of the set, the text after one blank,
+// empty where there is none; "n" alone, message n deleted; an empty line. In a
+// text \n, \t, \v, \b, \r, \f, \\, \ and up to three octal digits are what C
+// makes of them, and a backslash at a line's end goes on to the next line.
+//
+//     gencat <catfile> <msgfile>...
+//
+// catfile or msgfile "-" is the standard output or input. catfile is written to
+// catfile.tmp and renamed over it.
+
+
+const magic: u32 = 0xff88ff89
+const headSize = 20 // of a catalog, and of each set and message in it
+const rowSize = 12
+
+
+// ---- the messages -----------------------------------------------------------
+
+
+struct Message:
+    set:    u32
+    number: u32
+    at:     u32 // where its text is in the texts
+    length: u32
+
+
+// In the order of their sets and numbers. A text no message has any more stays.
+var messages: Vec<Message>
+var texts: Buffer
+
+
+// Where a message is, or would be.
+fn place(set: u32, number: u32) -> usize:
+    for i in 0..messages.size():
+        m = messages[i]
+
+        if m.set > set or m.set == set and m.number >= number:
+            return i
+
+    return messages.size()
+
+
+fn put(set: u32, number: u32, text: []u8):
+    m = Message(set, number, texts.size(), text.count)
+    at = place(set, number)
+    texts.append(text)
+
+    if at < messages.size():
+        if messages[at].set == set and messages[at].number == number:
+            messages[at] = m
+            return
+
+    messages.pushBack(m)
+    i = messages.size() - 1
+
+    while i > at step i -= 1:
+        swap(messages.at(i), messages.at(i - 1))
+
+
+// Deletes a message of a set, or every one of it.
+fn drop(set: u32, number: ?u32):
+    messages.only fn(m):
+        if n = number:
+            return m.set != set or m.number != n
+
+        return m.set != set
+
+
+// ---- a catalog --------------------------------------------------------------
+
+
+fn wordAt(s: []u8, at: usize) throws -> u32:
+    if at > s.count or s.count - at < 4:
+        throw c.EINVAL
+
+    return (
+        u32(s[at]) << 24
+        | u32(s[at + 1]) << 16
+        | u32(s[at + 2]) << 8
+        | s[at + 3]
+    )
+
+
+fn putWord(b: *mut Buffer, n: u32):
+    b.pushBack(u8(n >> 24))
+    b.pushBack(u8(n >> 16 & 0xff))
+    b.pushBack(u8(n >> 8 & 0xff))
+    b.pushBack(u8(n & 0xff))
+
+
+// Puts what a catalog has, or throws for one that is none.
+fn load(s: []u8) throws:
+    sets = s.wordAt(4)
+    rows = u64(headSize) + s.wordAt(12)
+    text = u64(headSize) + s.wordAt(16)
+
+    if (
+        s.wordAt(0) != magic
+        or u64(headSize) + s.wordAt(8) != s.count
+        or u64(headSize) + u64(sets) * rowSize > rows
+        or rows > text
+        or text > s.count
+    ):
+        throw c.EINVAL
+
+    for i in 0..sets:
+        set = headSize + i * rowSize
+        first = s.wordAt(set + 8)
+
+        for k in 0..s.wordAt(set + 4):
+            row = rows + (u64(first) + k) * rowSize
+
+            if row + rowSize > text:
+                throw c.EINVAL
+
+            at = text + s.wordAt(u32(row) + 8)
+
+            if at >= s.count:
+                throw c.EINVAL
+
+            words = s.rest(u32(at)).upTo(0)
+
+            if at + words.count == s.count:
+                throw c.EINVAL
+
+            put(s.wordAt(set), s.wordAt(u32(row)), words)
+
+
+// The catalog's bytes: the header, the sets, the messages' rows and their
+// texts, each with a 0 after it.
+fn catalog() -> Buffer:
+    sets: Vec<u32> // where the messages of each begin
+
+    for i in 0..messages.size():
+        if not i or messages[i].set != messages[i - 1].set:
+            sets.pushBack(i)
+
+    rows = sets.size() * rowSize
+    all = rows + messages.size() * rowSize
+    size = all
+
+    for m in messages:
+        size += m.length + 1
+
+    out: Buffer
+    out.putWord(magic)
+    out.putWord(sets.size())
+    out.putWord(size)
+    out.putWord(rows)
+    out.putWord(all)
+
+    for i in 0..sets.size():
+        end = block if i + 1 < sets.size():
+            break sets[i + 1]
+        else:
+            break messages.size()
+
+        out.putWord(messages[sets[i]].set)
+        out.putWord(end - sets[i])
+        out.putWord(sets[i])
+
+    at: u32 = 0
+
+    for m in messages step at += m.length + 1:
+        out.putWord(m.number)
+        out.putWord(m.length + 1)
+        out.putWord(at)
+
+    for m in messages:
+        out.append(texts.part(m.at, m.length))
+        out.pushBack(0)
+
+    return take(&out)
+
+
+// ---- a message file ---------------------------------------------------------
+
+
+// Where its reading is.
+struct Source:
+    text: []u8
+    at:   usize
+
+
+fn isBlank(b: u8) -> bool return b == ' ' or b == '\t'
+fn isEnd(b: u8) -> bool return b == 0 or b == '\n'
+
+// The byte that is next, or some after it: 0 past the end.
+fn see(s: *Source) -> u8 return s.see(0)
+
+
+fn see(s: *Source, past: usize) -> u8:
+    if s.at + past >= s.text.count:
+        return 0
+
+    return s.text[s.at + past]
+
+
+fn blanks(s: *mut Source):
+    while s.see().isBlank():
+        s.at += 1
+
+
+fn toEnd(s: *mut Source):
+    until s.see().isEnd():
+        s.at += 1
+
+
+// A word of a line that begins with $, and the blanks after it. alone: whether
+// it may have none.
+fn word(s: *mut Source, name: cstr, alone: bool) -> bool:
+    if not s.text.rest(s.at).begins(name):
+        return false
+
+    after = s.see(bytesOf(name).count)
+
+    if not after.isBlank() and not (alone and after.isEnd()):
+        return false
+
+    s.at += bytesOf(name).count
+    s.blanks()
+    return true
+
+
+// A number of 1 to the most.
+fn number(s: *mut Source, most: u32) throws -> u32:
+    n: u32 = 0
+
+    while s.see() >= '0' and s.see() <= '9':
+        n = n * 10 + (s.see() - '0')
+
+        if n > most:
+            throw c.EINVAL
+
+        s.at += 1
+
+    if not n:
+        throw c.EINVAL
+
+    return n
+
+
+// The text of a message to the end of its line, its escapes and quotes taken
+// off.
+fn message(s: *mut Source, quote: u8, out: *mut Buffer):
+    quoted = quote != 0 and s.see() == quote
+    out.resize(0)
+
+    if quoted:
+        s.at += 1
+
+    until s.see().isEnd():
+        b = s.see()
+
+        if quoted and b == quote:
+            s.toEnd()
+        else:
+            s.at += 1
+
+            if b == '\\':
+                s.escape(out)
+            else:
+                out.pushBack(b)
+
+
+// What a backslash and the byte after it are: \n of C's, or itself.
+fn escaped(b: u8) -> u8:
+    if b == 'n':
+        return '\n'
+
+    if b == 't':
+        return '\t'
+
+    if b == 'v':
+        return 0xb
+
+    if b == 'b':
+        return 8
+
+    if b == 'r':
+        return '\r'
+
+    if b == 'f':
+        return 0xc
+
+    return b
+
+
+fn isOctal(b: u8) -> bool return b >= '0' and b <= '7'
+
+
+fn escape(s: *mut Source, out: *mut Buffer):
+    b = s.see()
+
+    if b.isOctal():
+        n: u32 = 0
+
+        for _ in 0..3 if s.see().isOctal():
+            n = n * 8 + (s.see() - '0')
+            s.at += 1
+
+        out.pushBack(u8(n & 0xff))
+        return
+
+    if not b:
+        return
+
+    s.at += 1
+
+    if b != '\n':
+        out.pushBack(b.escaped())
+
+
+// What the lines of a file are read with.
+struct Reading:
+    set:   u32
+    quote: u8 // 0 for none
+    text:  Buffer
+
+
+fn line(s: *mut Source, r: *mut Reading) throws:
+    s.blanks()
+
+    if s.see() == '$':
+        s.at += 1
+
+        if s.word("set", false):
+            r.set = s.number(c.NL_SETMAX)
+        else if s.word("delset", false):
+            drop(s.number(c.NL_SETMAX), null)
+        else if s.word("quote", true):
+            r.quote = select(s.see().isEnd(), 0, s.see())
+
+        s.toEnd()
+        return
+
+    if s.see().isEnd():
+        return
+
+    n = s.number(c.NL_MSGMAX)
+
+    if s.see().isEnd():
+        drop(r.set, n)
+        return
+
+    if not s.see().isBlank():
+        throw c.EINVAL
+
+    s.at += 1
+    s.message(r.quote, &r.text)
+    put(r.set, n, r.text.all())
+
+
+// Takes what a message file says; false for one that is none, which is told.
+fn parse(name: cstr, text: []u8) -> bool:
+    s = Source(text, 0)
+
+    r = Reading:
+        set = c.NL_SETD
+
+    while s.at < text.count:
+        start = s.at
+
+        s.line(&r) else:
+            tell(name, text, start)
+            return false
+
+        s.at += 1 // the end of the line
+
+    return true
+
+
+fn tell(name: cstr, text: []u8, start: usize):
+    number: i32 = 1
+
+    for b in text.part(0, start) if b == '\n':
+        number += 1
+
+    s = Source(text, start)
+    s.toEnd()
+    bad = text.part(start, s.at - start)
+
+    c.dprintf(
+        c.STDERR_FILENO,
+        "gencat: %s:%d: %.*s: not a line of a message file\n",
+        name,
+        number,
+        i32(bad.count),
+        bad.items
+    )
+
+
+// ---- the program ------------------------------------------------------------
+
+
+fn contents(path: cstr) throws -> Buffer:
+    if bytesOf(path).is("-"):
+        return readAll(c.STDIN_FILENO)
+
+    fd = Fd(c.open(path, c.O_RDONLY | c.O_CLOEXEC))
+
+    if fd.none():
+        throw c.errno
+
+    return readAll(fd.get())
+
+
+// The catalog in place of what its path has.
+fn save(path: cstr, bytes: []u8) throws:
+    if bytesOf(path).is("-"):
+        writeAll(c.STDOUT_FILENO, bytes)
+        return
+
+    name: Buffer
+    name.append(bytesOf(path))
+    name.append(bytesOf(".tmp"))
+    beside = name.string()
+
+    how = c.O_WRONLY | c.O_CREAT | c.O_TRUNC | c.O_CLOEXEC
+    fd = Fd(c.open(beside, how, 0x1b6)) // 0666
+
+    if fd.none():
+        throw c.errno
+
+    replace(&fd, beside, path, bytes) else e:
+        c.unlink(beside)
+        throw e
+
+
+fn replace(fd: *mut Fd, beside: cstr, path: cstr, bytes: []u8) throws:
+    writeAll(fd.get(), bytes)
+
+    if c.close(fd.give()) or c.rename(beside, path):
+        throw c.errno
+
+
+// The end of who could not do what it was to do with a file.
+fn failed(path: cstr, why: cstr) -> i32:
+    c.dprintf(c.STDERR_FILENO, "gencat: %s: %s\n", path, why)
+    return 1
+
+
+@export_c(gencatMain)
+fn main(args: []cstr) -> i32:
+    if args.count < 3:
+        c.dprintf(c.STDERR_FILENO, "usage: gencat <catfile> <msgfile>...\n")
+        return 2
+
+    out = args[1]
+
+    if not bytesOf(out).is("-"):
+        merge(out) else e if e != c.ENOENT:
+            return failed(out, "not a message catalog")
+
+    for i in 2..args.count:
+        text = contents(args[i]) else e:
+            return failed(args[i], e.words())
+
+        if not parse(args[i], text.all().upTo(0)):
+            return 1
+
+    made = catalog()
+
+    save(out, made.all()) else e:
+        return failed(out, e.words())
+
+    return 0
+
+
+// Takes the messages of a catalog there is.
+fn merge(path: cstr) throws:
+    was = contents(path)
+    load(was.all())

@@ -27,8 +27,7 @@ fn enroll(
         gid = c.getegid()
 
     ends = pair()
-    fds: [1]i32 = [ends.theirs.get()]
-    registry.get().send(&h, bytesOf(name), slice(fds.items, 1))
+    registry.get().send(&h, bytesOf(name), [ends.theirs.get()])
 
     got: Enrolled
     n = c.recv(registry.get(), &got, sizeof(Enrolled), 0)
@@ -40,6 +39,30 @@ fn enroll(
         throw c.EIO
 
     return (s.watch(&ends.ours), got.st)
+
+
+// An open file that is always ready is the answer to the call of a name, which
+// is an open: there is no other.
+fn openReady(call: *mut Call<T>) throws -> *mut Endpoint<T>:
+    if call.h.op != opOpen:
+        throw c.EINVAL
+
+    what = Opened:
+        kind   = openedFile
+        access = call.h.arg & c.O_ACCMODE
+        events = c.POLLIN | c.POLLOUT
+
+    return call.open(&what)
+
+
+// Whether a call is of a name, and then that: what is opened is of what the
+// name is.
+fn opens(call: *mut Call<T>) throws -> bool:
+    if call.on.isFile():
+        return false
+
+    call.openReady().of = call.on.of
+    return true
 
 
 // -r fd, before what else a service is given: what it closes once it is up. And

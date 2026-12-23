@@ -1,0 +1,56 @@
+// The calls of CTL, the first u32 of a request, as lib/protocol/calls.h has
+// them for lib/c.
+
+
+// A terminal's, and ctlInq an events file's too.
+enum:
+    ctlInq = 1
+    ctlOutq
+    ctlTcgetattr
+    ctlTcsetattr
+    ctlTcflush
+    ctlTcflow
+    ctlTcdrain
+    ctlTcsbrk
+    ctlGetWinsize
+    ctlSetWinsize
+    ctlName
+    ctlGetPgrp
+    ctlSetPgrp
+
+
+// A socket's: ctlSocket of an open of sockmgr's socket, the others of a socket.
+enum:
+    ctlSocket = 48
+    ctlBind
+    ctlConnect
+    ctlSendto
+    ctlListen
+    ctlAccept
+    ctlSockname
+    ctlGetsockopt
+    ctlSetsockopt
+    ctlShutdown
+    ctlHandshake // of a socket of quic's
+
+
+// mqueue's: the first two of an open of ipc/mq, the others of a queue.
+enum:
+    ctlMqOpen = 64
+    ctlMqUnlink
+    ctlMqSend
+    ctlMqReceive
+    ctlMqAttributes
+    ctlMqNotify
+    ctlMqUnnotify
+
+
+// xsi's, of an open of ipc/xsi.
+enum:
+    ctlMsgget = 96
+    ctlMsgsnd
+    ctlMsgrcv
+    ctlMsgctl
+    ctlSemget
+    ctlSemop
+    ctlSemctl

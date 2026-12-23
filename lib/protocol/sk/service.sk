@@ -19,7 +19,14 @@ struct Endpoint<T>:
     writes:   bool
     append:   bool
     nonblock: bool
-    pos:      u64 // where it reads and writes
+    // What comes is answered on it, and brings nothing of where: a socket who
+    // asks speaks the protocol on.
+    answers: bool
+    pos:     u64  // where it reads and writes
+    kept:    bool // a call's, which is answered on it later
+    listed:  bool // among the service's timed
+    late:    bool // its time came
+    due:     u64  // when that is, of uptime(); 0 for never
 
 
 // An epoll_event of an endpoint.
@@ -32,6 +39,8 @@ struct Event<T>:
 struct Service<T>:
     epoll:  Fd
     count:  usize // of its endpoints
+    timed:  Refs<Endpoint<T>>
+    ended:  bool
     events: [64]Event<T>
     packet: [packetMax]u8
     rights: Rights
@@ -43,9 +52,10 @@ struct Call<T>:
     h:       Header
     on:      *mut Endpoint<T>
     service: *mut Service<T>
-    body:    []u8
+    body:    []u8  // what is after the header
     at:      usize // how much of it was taken
     brought: usize // descriptors, the service's rights
+    given:   usize // how many of them were taken
     to:      Fd    // where it is answered; none is where it came
 
 
@@ -81,6 +91,43 @@ fn close(s: *mut Service<T>, e: *mut Endpoint<T>):
     delete(e)
 
 
+// ---- calls that wait, and times ---------------------------------------------
+
+
+// No packet's: the time of the endpoint it is on came.
+const opDue: u32 = 0
+
+
+// Keeps a call to answer it later, on the endpoint this gives, which is closed
+// then: that is the end of the answer. An asker who takes the call back has
+// EINTR, and one who is gone nothing: the endpoint is closed, and whose of it
+// is hears of it so.
+fn keep(call: *mut Call<T>) -> *mut Endpoint<T>:
+    e = call.service.watch(&call.to)
+    e.kept = true
+    return e
+
+
+// The time of an endpoint, once: a call of opDue comes on it then. 0 is never.
+// A kept call ends with that one, answered or not, unless it was given another
+// time.
+fn wake(s: *mut Service<T>, e: *mut Endpoint<T>, at: u64):
+    e.due = at
+
+    if at and not e.listed:
+        e.listed = true
+        s.timed.add(e)
+
+
+// How long to wait for what comes, until the first of the times: epoll's.
+fn patience(s: *Service<T>) -> i32:
+    first = least(e.due for e in s.timed.each() if e.due) else:
+        return -1
+
+    left = first - min(uptime(), first)
+    return i32(min((left + 999_999) / 1_000_000, u64(c.INT_MAX)))
+
+
 // ---- the calls --------------------------------------------------------------
 
 
@@ -90,9 +137,9 @@ fn ended(e: *Event<T>) -> bool:
 
 // The endpoints something came on, those that ended first: what else came was
 // sent by who saw them end.
-fn wait(s: *mut Service<T>, last: *mut Fd) -> *mut Endpoint<T>:
+fn wait(s: *mut Service<T>, last: *mut Fd, time: i32) -> *mut Endpoint<T>:
     events = cast<*mut c.epoll_event>(s.events.items)
-    n = c.epoll_reply_wait(s.epoll.get(), last.give(), events, 64, -1, null)
+    n = c.epoll_reply_wait(s.epoll.get(), last.give(), events, 64, time, null)
 
     if n < 0 and c.errno != c.EINTR:
         fatal("service: epoll_reply_wait: errno", c.errno)
@@ -105,14 +152,27 @@ fn wait(s: *mut Service<T>, last: *mut Fd) -> *mut Endpoint<T>:
     for i in 0..count if not s.events[i].ended() if e = s.events[i].of.get():
         yield e
 
+    if not s.timed.items.size():
+        return
+
+    now = uptime()
+
+    for e in s.timed.each() if e.due and e.due <= now:
+        e.due = 0
+        e.late = true
+        yield e
+
 
 // The call that came on an endpoint, or none, when that was the end of it or is
 // seen to here.
 fn next(s: *mut Service<T>, e: *mut Endpoint<T>) -> *mut Call<T>:
-    came = e.fd.get().receive(
-        slice(s.packet.items, packetMax),
-        &s.rights
-    ) else why:
+    if e.late:
+        for call in s.ofTime(e):
+            yield call
+
+        return
+
+    came = e.fd.get().receive(s.packet.all(), &s.rights) else why:
         if why != c.EAGAIN and why != c.EINTR:
             s.close(e)
 
@@ -125,20 +185,30 @@ fn next(s: *mut Service<T>, e: *mut Endpoint<T>) -> *mut Call<T>:
     call = Call<T>:
         on      = e
         service = s
-        body    = slice(s.packet.items, came.bytes)
+        body    = s.packet.part(0, came.bytes)
+        brought = came.fds
 
-    if came.fds:
-        call.to = Fd(s.rights.fds[came.fds - 1])
-        call.brought = came.fds - 1
+    if came.fds and not e.answers:
+        call.brought -= 1
+        call.to = Fd(s.rights.fds[call.brought])
 
     call.h = call.take<Header>() else:
         return
 
+    call.body = call.rest()
+    call.at = 0
+
     if call.h.op >= opOk and call.h.op <= opMove:
         return
 
-    // Of an open file, which is there to be read or written.
-    if e.reads or e.writes:
+    if e.kept:
+        if call.h.op == opCancel:
+            call.fail(c.EINTR)
+            s.close(e)
+
+        return
+
+    if e.isFile():
         if call.h.op == opGetfl:
             call.ok(e.flags())
             return
@@ -152,21 +222,48 @@ fn next(s: *mut Service<T>, e: *mut Endpoint<T>) -> *mut Call<T>:
     yield &call
 
 
+fn ofTime(s: *mut Service<T>, e: *mut Endpoint<T>) -> *mut Call<T>:
+    e.late = false
+    at = ref(e)
+
+    call = Call<T>:
+        on      = e
+        service = s
+
+    yield &call
+
+    if there = at.get() if there.kept and not there.due:
+        s.close(there)
+
+
 // The calls of a service, as long as there is what one may come on. Each is
 // answered before the next, or kept by who takes its to.
 fn calls(s: *mut Service<T>) -> *mut Call<T>:
     last: Fd // where the call before was answered, which the wait closes
 
-    while s.count:
-        for e in s.wait(&last) for call in s.next(e):
+    while s.count and not s.ended:
+        for e in s.wait(&last, s.patience()) for call in s.next(e):
             yield call
             last = take(&call.to)
             drain()
 
 
+// There are no more calls after those that came by now.
+fn stop(s: *mut Service<T>):
+    s.ended = true
+
+
+// Those that came by now, for who waits for them with what else it waits for.
+fn came(s: *mut Service<T>) -> *mut Call<T>:
+    none: Fd
+
+    if s.count for e in s.wait(&none, 0) for call in s.next(e):
+        yield call
+
+
 // What the call brought but where it is answered is closed with it.
 fn destroy(call: *mut Call<T>):
-    for i in 0..call.brought:
+    for i in call.given..call.brought:
         c.close(call.service.rights.fds[i])
 
 
@@ -186,32 +283,42 @@ fn take<T>(call: *mut Call<U>) throws -> T:
     return x
 
 
+// There is no more of it.
+fn end(call: *Call<T>) throws:
+    if call.at != call.body.count:
+        throw c.EINVAL
+
+
 // All that is left of it.
 fn rest(call: *mut Call<T>) -> []u8:
-    left = call.body.part(call.at, call.body.count - call.at)
+    left = call.body.rest(call.at)
     call.at = call.body.count
     return left
 
 
 // The bytes up to a 0, or to the end.
 fn text(call: *mut Call<T>) -> []u8:
-    from = call.at
-
-    while call.at < call.body.count and call.body[call.at]:
-        call.at += 1
-
-    text = call.body.part(from, call.at - from)
-    call.at = min(call.at + 1, call.body.count)
+    text = call.body.rest(call.at).upTo(0)
+    call.at = min(call.at + text.count + 1, call.body.count)
     return text
 
 
 // An error for a name no directory takes.
 fn check(name: []u8) throws:
-    if name.is(".") or name.is("..") or c.memchr(name.items, '/', name.count):
+    if name.is(".") or name.is("..") or name.has('/'):
         throw c.EINVAL
 
     if name.count > c.NAME_MAX:
         throw c.ENAMETOOLONG
+
+
+// The next of the descriptors it brought, no more its own.
+fn file(call: *mut Call<T>) throws -> Fd:
+    if call.given == call.brought:
+        throw c.EINVAL
+
+    call.given += 1
+    return Fd(call.service.rights.fds[call.given - 1])
 
 
 // The memory of who asks, which a read fills and a write is of.
@@ -227,10 +334,9 @@ fn give(call: *Call<T>, bytes: []u8, past: u64) throws:
     to = call.memory()
 
     if bytes.count:
-        if (
-            c.pwrite(to, bytes.items, bytes.count, i64(past))
-            != i32(bytes.count)
-        ):
+        n = c.pwrite(to, bytes.items, bytes.count, i64(past))
+
+        if n != i32(bytes.count):
             throw c.EIO
 
 
@@ -268,8 +374,12 @@ fn fail(call: *Call<T>, e: Errno):
 // A new open file is the answer: what is asked of it comes on the endpoint this
 // gives, to read and write as the call says. Who opens it says what it is of.
 fn open(call: *Call<T>, what: *Opened) throws -> *mut Endpoint<T>:
+    return call.open(what, call.h.arg)
+
+
+// The same, to read and write as an open's flags say.
+fn open(call: *Call<T>, what: *Opened, flags: u32) throws -> *mut Endpoint<T>:
     ends = pair()
-    flags = call.h.arg
     access = flags & c.O_ACCMODE
 
     e = call.service.watch(&ends.ours)
@@ -285,21 +395,29 @@ fn open(call: *Call<T>, what: *Opened) throws -> *mut Endpoint<T>:
 // ---- an open file -----------------------------------------------------------
 
 
+// Whether it is an open file, which is there to be read or written: a channel
+// of rootfs's and the name of a device are neither.
+fn isFile(e: *Endpoint<T>) -> bool return e.reads or e.writes
+
+
+// What poll finds of it from now on.
+fn tell(e: *Endpoint<T>, events: u32):
+    e.fd.get().send(opReady, events, [], [])
+
+
 fn flags(e: *Endpoint<T>) -> u32:
-    flags: u32 = c.O_RDONLY
+    access: u32 = block if not e.writes:
+        break c.O_RDONLY
+    else if e.reads:
+        break c.O_RDWR
+    else:
+        break c.O_WRONLY
 
-    if e.reads and e.writes:
-        flags = c.O_RDWR
-    else if e.writes:
-        flags = c.O_WRONLY
-
-    if e.append:
-        flags |= c.O_APPEND
-
-    if e.nonblock:
-        flags |= c.O_NONBLOCK
-
-    return flags
+    return (
+        access
+        | select(e.append, c.O_APPEND, 0)
+        | select(e.nonblock, c.O_NONBLOCK, 0)
+    )
 
 
 // Where a read or a write is: where it says, or where the open file is.
@@ -312,7 +430,9 @@ fn io(call: *mut Call<T>) throws -> Io:
     off = call.take<u64>()
     flags = call.take<u32>()
 
-    if call.at != call.body.count or flags & ~4u32 or off > c.INT64_MAX:
+    call.end()
+
+    if flags & ~4u32 or off > c.INT64_MAX:
         throw c.EINVAL
 
     return Io(off, flags != 0)
@@ -321,16 +441,15 @@ fn io(call: *mut Call<T>) throws -> Io:
 // A seek of an open file of a size: where it is then.
 fn seek(call: *mut Call<T>, size: u64) throws -> u64:
     off = call.take<i64>()
-    from: i64 = 0
+    call.end()
 
-    if call.at != call.body.count:
-        throw c.EINVAL
-
-    if call.h.arg == c.SEEK_CUR:
-        from = i64(call.on.pos)
+    from: i64 = block if call.h.arg == c.SEEK_SET:
+        break 0
+    else if call.h.arg == c.SEEK_CUR:
+        break i64(call.on.pos)
     else if call.h.arg == c.SEEK_END:
-        from = i64(size)
-    else if call.h.arg != c.SEEK_SET:
+        break i64(size)
+    else:
         throw c.EINVAL
 
     if off > 0 and from > c.INT64_MAX - off:

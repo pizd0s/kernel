@@ -3,6 +3,8 @@
 //
 //     fs.top() -> n
 //     fs.node(ino) -> ?n
+//     fs.changes() -> bool                          by itself: rootfs is told
+//                                                   and keeps nothing of it
 //
 //     n.stat() -> Stat
 //     n.mode() -> u32
@@ -32,7 +34,9 @@
 //     n.write(off, count) throws -> []mut u8        where it goes, all or less
 //     n.resize(size) throws
 //
-// h is who asks. The error of any of them is the answer.
+// h is who asks. The error of any of them is the answer. One that never changes
+// need not say so, and one who asks changes nothing of has what is from create
+// on of readonly.sk.
 
 
 const blockSize: u64 = 4096
@@ -67,12 +71,12 @@ fn may(h: *Header, want: u32, mode: u32, uid: u32, gid: u32) -> bool:
         // 0111
         return (want & Search) == 0 or mode.isDir() or (mode & 0x49) != 0
 
-    bits = mode
-
-    if h.uid == uid:
-        bits = mode >> 6
+    bits = mode >> block if h.uid == uid:
+        break 6
     else if h.gid == gid:
-        bits = mode >> 3
+        break 3
+    else:
+        break 0
 
     return (bits & want) == want
 
@@ -84,7 +88,6 @@ fn admit(n: N, call: *Call<T>, made: bool) throws:
     flags = call.h.arg
     access = flags & c.O_ACCMODE
     mode = n.mode()
-    want: u32 = 0
 
     if (flags & c.O_DIRECTORY) != 0 and not mode.isDir():
         throw c.ENOTDIR
@@ -92,11 +95,10 @@ fn admit(n: N, call: *Call<T>, made: bool) throws:
     if mode.isLink():
         throw c.ELOOP
 
-    if access != c.O_WRONLY:
-        want |= Read
-
-    if access != c.O_RDONLY or flags & c.O_TRUNC:
-        want |= Write
+    changes = access != c.O_RDONLY or (flags & c.O_TRUNC) != 0
+    want: u32 = (
+        select(access != c.O_WRONLY, Read, 0) | select(changes, Write, 0)
+    )
 
     if not made and not n.may(&call.h, want):
         throw c.EACCES
@@ -108,13 +110,23 @@ fn admit(n: N, call: *Call<T>, made: bool) throws:
 // ---- the calls --------------------------------------------------------------
 
 
+fn changes(_: F) -> bool return false
+
+
+// What rootfs has of a file system: its root's stat, and what it is like.
+struct Root:
+    st:    Stat
+    flags: u32
+
+
 // Answers rootfs, which asks by node.
 fn answer(fs: *mut F, call: *mut Call<T>) throws:
     op = call.h.op
     h = &call.h
 
     if op == fsRoot:
-        call.ok(fs.top().stat())
+        root = Root(fs.top().stat(), select(fs.changes(), fsNocache, 0))
+        call.ok(bytesOf(&root).part(0, sizeof(Stat) + sizeof(u32)))
         return
 
     n = fs.node(call.take<u64>()) else:
@@ -302,7 +314,9 @@ fn writes(n: N, call: *mut Call<T>) throws:
     bytes = n.write(to, call.h.arg)
 
     if bytes.count:
-        if c.pread(memory, bytes.items, bytes.count, 0) != i32(bytes.count):
+        got = c.pread(memory, bytes.items, bytes.count, 0)
+
+        if got != i32(bytes.count):
             throw c.EIO
 
     if not io.there:
