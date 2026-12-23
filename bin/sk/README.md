@@ -4,8 +4,9 @@ The language of the system's services, in files `.sk`, and the compiler that all
 of it begins from. The language comes of pg83/str's `.sk`, without what that has
 for string kernels: no vectors, masks or instruction sets. This compiler is
 Python, and needs nothing but Python; the one that is written in the language is
-to be `bin/shiton`. What this one makes is C++ over `rt.h`, which clang compiles
-for wasm32, and Python (Python, below).
+`bin/shiton`, and has no more than the front of a compiler yet. What this one
+makes is C++ over `rt.h`, which clang compiles for wasm32, and Python (Python,
+below).
 
     sk.py --name NAME [--gc] [--c NAMES.json]... [--exports NAMES.json] -o OUT.cpp FILE.sk...
     sk.py --name NAME --gc [--c NAMES.json]... -o OUT.py FILE.sk...

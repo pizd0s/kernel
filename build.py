@@ -930,11 +930,39 @@ def sk_program(name, sources, output, programs=(), gc=False, unions=None):
     )
 
 
+# Unions as .sk, of a .tu.
+def sk_unions(name, source, output):
+    return command(
+        name=name,
+        inputs=[source, *build.glob("$(S)/bin/sk/*.py")],
+        outputs=[output],
+        cmd=["python3", "$(S)/bin/sk/unions.py", source, output],
+        descr="SK",
+        color="cyan",
+    )
+
+
 # The least of the library, for a program that ends its memory by hand, and for
 # one with a GC.
 SK_CORE = ["$(S)/lib/sk/core.sk", "$(S)/lib/sk/memory.sk"]
 SK_CORE_GC = ["$(S)/lib/sk/core.sk", *build.glob("$(S)/lib/sk/gc/*.sk")]
 SK_LIBRARY = [*build.glob("$(S)/lib/sk/*.sk"), *build.glob("$(S)/lib/protocol/sk/*.sk")]
+
+# The compiler that is written in the language, as the one in Python makes it:
+# what it has of C is what bin/sk/rt.py has, and no clang is asked for it.
+SHITON = [*SK_CORE_GC, "$(S)/lib/sk/text.sk", *build.glob("$(S)/bin/shiton/*.sk")]
+shiton_tree = sk_unions("shiton_tree", "$(S)/bin/shiton/tree.tu", "$(B)/bin/shiton/tree.sk")
+shiton = command(
+    name="shiton",
+    inputs=[*SHITON, "$(S)/bin/shiton/host.json", *build.glob("$(S)/bin/sk/*.py")],
+    outputs=["$(B)/bin/shiton/shiton.py"],
+    deps=[shiton_tree],
+    cmd=["python3", "$(S)/bin/sk/sk.py", "--name", "shiton", "--gc", "--c", "$(S)/bin/shiton/host.json", "-o", "$(B)/bin/shiton/shiton.py", *SHITON,
+         *shiton_tree.outputs],
+    descr="SK",
+    color="cyan",
+)
+
 SK_TOOLS = [sk_program(name, [*SK_LIBRARY, "$(S)/bin/tools/%s.sk" % name], "$(B)/bin/tools/%s.cpp" % name)
             for name in TOOLS]
 SK_TOOLS.append(sk_program("tools", [*SK_CORE, "$(S)/lib/sk/text.sk", "$(S)/bin/tools/tools.sk"], "$(B)/bin/tools/tools.cpp", SK_TOOLS))
@@ -1038,14 +1066,7 @@ def sk_tested(name, source):
 
 
 sk_runtime = sk_tested("runtime", sk_program("runtime", [*SK_CORE, "$(S)/tst/sk/common.sk", "$(S)/tst/sk/runtime.sk"], "$(B)/tst/sk/runtime.cpp"))
-sk_shapes = command(
-    name="sk_shapes",
-    inputs=["$(S)/tst/sk/shapes.tu", *build.glob("$(S)/bin/sk/*.py")],
-    outputs=["$(B)/tst/sk/shapes.sk"],
-    cmd=["python3", "$(S)/bin/sk/unions.py", "$(S)/tst/sk/shapes.tu", "$(B)/tst/sk/shapes.sk"],
-    descr="SK",
-    color="cyan",
-)
+sk_shapes = sk_unions("sk_shapes", "$(S)/tst/sk/shapes.tu", "$(B)/tst/sk/shapes.sk")
 SK_GC = [*SK_CORE_GC, "$(S)/lib/sk/text.sk", "$(S)/tst/sk/common.sk", "$(S)/tst/sk/gc.sk"]
 sk_gc = sk_tested("gc", sk_program("gc", SK_GC, "$(B)/tst/sk/gc.cpp", gc=True, unions=sk_shapes))
 sk_gc_python = sk_program("gc_python", SK_GC, "$(B)/tst/sk/gc.py", gc=True, unions=sk_shapes)
@@ -1977,6 +1998,7 @@ APPLICATION_TESTED = {
     "quic": [vm, rootfs, quic_sockets, quic_certificates],
     "fetch": [vm, rootfs, fetch_certificates, h3_server, quic_certificates],
     "sk": [vm, rootfs, sk_runtime, sk_gc, sk_gc_python, libc_names, sk_names],
+    "shiton": [shiton],
     "watchdir": [vm, rootfs, watch_dir],
     "unix_sockets": [vm, rootfs, unix_sockets],
     "vfs": [vm, rootfs],
@@ -1993,6 +2015,8 @@ APPLICATION_TESTED = {
     "terminfo": [ncurses_tarball, terminfo],
 }
 TESTED = {**E2E_TESTED, **APPLICATION_TESTED}
+# What a test reads beside what is made for it.
+READ = {"shiton": ["$(S)/tst/test_sk.py", *build.glob("$(S)/bin/**/*.sk"), *build.glob("$(S)/lib/**/*.sk"), *build.glob("$(S)/tst/**/*.sk")]}
 tests = []
 e2e_tests = []
 # Tests of groups of their own, run when asked, not of test's: test_boot's,
@@ -2027,7 +2051,7 @@ for test in build.glob("$(S)/tst/test_*.py"):
     tested = TESTED[name]
     case_test = command(
         name=f"test_{name}",
-        inputs=[test, "$(S)/dev/wasm_info.py", "$(S)/dev/exe.py", "$(S)/tst/system.py", "$(S)/tst/objects.py"],
+        inputs=[test, "$(S)/dev/wasm_info.py", "$(S)/dev/exe.py", "$(S)/tst/system.py", "$(S)/tst/objects.py", *READ.get(name, [])],
         outputs=[stamp],
         deps=tested,
         cmd=[

@@ -1,0 +1,90 @@
+// The compiler of Shiton, written in it.
+//
+//     shiton --style FILE.sk...
+//
+// writes the files in the one form a file has.
+
+
+const usage: cstr = "usage: shiton --style FILE.sk...\n"
+
+
+fn readAll(path: cstr) throws -> Buffer:
+    fd = c.open(path, c.O_RDONLY | c.O_CLOEXEC)
+
+    if fd < 0:
+        throw c.errno
+
+    _ = Defer fn() c.close(fd)
+    all: Buffer
+    room: Buffer
+    room.resize(1 << 16)
+
+    loop:
+        got = c.read(fd, room.all().items, room.size())
+
+        if got < 0:
+            throw c.errno
+
+        if got == 0:
+            return take(&all)
+
+        all.append(room.part(0, u32(got)))
+
+
+fn writeAll(path: cstr, of: []u8) throws:
+    flags = c.O_WRONLY | c.O_CREAT | c.O_TRUNC | c.O_CLOEXEC
+    fd = c.open(path, flags, 0x1b6)
+
+    if fd < 0:
+        throw c.errno
+
+    _ = Defer fn() c.close(fd)
+    at: usize = 0
+
+    while at < of.count:
+        s = of.rest(at)
+        put = c.write(fd, s.items, s.count)
+
+        if put < 0:
+            throw c.errno
+
+        at += u32(put)
+
+
+fn style(path: cstr) throws:
+    was = readAll(path)
+    now = styled(text(path), was.all())
+
+    if not now.all().same(was.all()):
+        writeAll(path, now.all())
+
+
+@export_c(main)
+fn main(args: []cstr) -> i32:
+    if args.count < 3:
+        c.dprintf(c.STDERR_FILENO, usage)
+        return 2
+
+    if not args[1].bytesOf().is("--style"):
+        c.dprintf(c.STDERR_FILENO, usage)
+        return 2
+
+    status = 0
+
+    for path in args.rest(2):
+        style(path) else e:
+            said: Buffer
+
+            if error = wrong:
+                said.append(error)
+            else:
+                said.append(path)
+                said.append(": ")
+                said.append(words(e))
+
+            said.append("\n")
+            c.write(c.STDERR_FILENO, said.all().items, said.size())
+            wrong = null
+            status = 1
+
+    return status

@@ -1,0 +1,1723 @@
+// The style of a file: the one text its program has. Fields, members and the
+// parts of a value stand in columns, as gofmt has them; a line is of WIDTH
+// characters at most, and what does not fit goes on in brackets, an item a
+// line; two empty lines are around a function, one is around a block in it.
+// What goes on from a header on its line does as long as all of it fits there;
+// else the last of it goes under what it is of, and the one before that. What
+// leaves has a line of its own, but for the return of a function that is all on
+// one.
+
+
+const WIDTH = 80
+const STEP = 4
+
+
+// ---- a text that is on one line, or goes on over several --------------------
+
+
+// What a text is of, one after another. What is from a GROUP to its CLOSE is on
+// one line, or has the end of a line at each GAP of its own.
+enum:
+    WORDS
+    GAP    // these words, or none, on one line; else the end of a line
+    MARK   // a bracket there is only when what is in it is on lines of its own
+    DEEPER // to its LESS, each line begins deeper
+    LESS
+    GROUP
+    CLOSE
+
+
+struct Piece:
+    kind: u32
+    text: *Text
+
+
+type Pieces = Vec<Piece>
+
+
+fn add(o: *mut Pieces, kind: u32, of: *Text):
+    o.pushBack(Piece(kind, of))
+
+
+fn mark(o: *mut Pieces, kind: u32) o.add(kind, text(""))
+fn add(o: *mut Pieces, of: *Text) o.add(WORDS, of)
+fn add(o: *mut Pieces, of: cstr) o.add(WORDS, text(of))
+fn space(o: *mut Pieces) o.add(GAP, text(" "))
+
+
+// What brackets have in them, an item after another.
+fn listed(
+    o: *mut Pieces,
+    left: cstr,
+    count: usize,
+    right: cstr,
+    one: fn(i: usize)
+):
+    if not count:
+        o.add(left)
+        o.add(right)
+        return
+
+    o.mark(GROUP)
+    o.add(left)
+    o.mark(DEEPER)
+    o.mark(GAP)
+
+    for i in 0..count:
+        if i:
+            o.add(",")
+            o.space()
+
+        one(i)
+
+    o.mark(LESS)
+    o.mark(GAP)
+    o.add(right)
+    o.mark(CLOSE)
+
+
+// Whether what a group is of fits on a line with what follows, up to where that
+// may end the line itself.
+fn fits(o: *Pieces, from: usize, most: usize) -> bool:
+    room = most
+    deep = 0
+    flat = true
+
+    for i in from..o.size():
+        p = o[i]
+
+        if p.kind == GROUP:
+            deep += 1
+        else if p.kind == CLOSE:
+            deep -= select(flat, 1, 0)
+            flat = flat and deep > 0
+        else if p.kind == GAP and not flat:
+            return true
+        else if not flat or p.kind != MARK:
+            count = p.text.all().width()
+
+            if count > room:
+                return false
+
+            room -= count
+
+    return true
+
+
+fn spaces(b: *mut Buffer, count: usize):
+    for _ in 0..count:
+        b.pushBack(' ')
+
+
+// The lines of a text that begins at a depth, after what its first line begins
+// with.
+fn laid(o: *Pieces, from: usize, before: []u8) -> Vec<*Text>:
+    lines: Vec<*Text>
+    line: Buffer
+    depth = from
+    line.spaces(depth)
+    line.append(before)
+    deep = 0
+
+    // How deep the group is that is all on one line, 0 where none is.
+    flat = 0
+
+    for i in 0..o.size():
+        p = o[i]
+
+        if p.kind == WORDS or p.kind == GAP and flat:
+            line.append(p.text.all())
+        else if p.kind == MARK and not flat:
+            line.append(p.text.all())
+        else if p.kind == DEEPER:
+            depth += STEP
+        else if p.kind == LESS:
+            depth -= STEP
+        else if p.kind == GAP:
+            lines.pushBack(text(line.all()))
+            line.clear()
+            line.spaces(depth)
+        else if p.kind == GROUP:
+            deep += 1
+            used = line.all().width()
+
+            if not flat and used <= WIDTH and o.fits(i, WIDTH - used):
+                flat = deep
+        else if p.kind == CLOSE:
+            flat = select(flat == deep, 0, flat)
+            deep -= 1
+
+    lines.pushBack(text(line.all()))
+    return take(&lines)
+
+
+// All of it on one line.
+fn flat(o: *Pieces) -> *Text:
+    line: Buffer
+
+    for i in 0..o.size() if o[i].kind == WORDS or o[i].kind == GAP:
+        line.append(o[i].text.all())
+
+    return text(line.all())
+
+
+// ---- what a program says, as pieces -----------------------------------------
+
+
+// A type: it is never on two lines.
+fn typed(t: *Shape) -> *Text:
+    o: Pieces
+    o.shape(t)
+    return o.flat()
+
+
+fn shape(o: *mut Pieces, t: *MaybeOf):
+    o.add("?")
+    o.shape(&t.of)
+
+
+fn shape(o: *mut Pieces, t: *PointerTo):
+    o.add(select(t.changes, "*mut ", "*"))
+    o.shape(&t.of)
+
+
+fn shape(o: *mut Pieces, t: *SliceOf):
+    o.add(select(t.changes, "[]mut ", "[]"))
+    o.shape(&t.of)
+
+
+fn shape(o: *mut Pieces, t: *ArrayOf):
+    o.add("[")
+    o.express(&t.count)
+    o.add("]")
+    o.shape(&t.of)
+
+
+fn shape(o: *mut Pieces, t: *TupleOf):
+    o.listed("(", t.items.size(), ")") fn(i) o.shape(&t.items[i])
+
+
+fn shape(o: *mut Pieces, t: *FnOf):
+    o.add("fn")
+    o.signed(t.head)
+
+
+fn shape(o: *mut Pieces, t: *Named):
+    o.add(t.name)
+    o.typesOf(&t.args)
+
+
+fn typesOf(o: *mut Pieces, types: *Vec<Shape>):
+    if types.size():
+        o.listed("<", types.size(), ">") fn(i) o.add(typed(&types[i]))
+
+
+fn signed(o: *mut Pieces, h: *Head):
+    o.listed("(", h.params.size(), ")") fn(i):
+        param = h.params[i]
+
+        if name = param.name:
+            o.add(name.text)
+
+        if of = param.of:
+            o.add(select(param.name == null, "", ": "))
+            o.add(typed(&of))
+
+    if h.throws_:
+        o.add(" throws")
+
+    if result = h.result:
+        o.add(" -> ")
+        o.add(typed(&result))
+
+
+// An expression, whose own gaps are what is around it to end a line at.
+fn express(o: *mut Pieces, e: *Binary):
+    alike = block if left = e.left.asBinary():
+        break bindsOf(left.op) == bindsOf(e.op)
+    else:
+        break false
+
+    if alike:
+        o.express(&e.left)
+    else:
+        o.operand(&e.left)
+
+    o.space()
+    o.add(e.op)
+    o.add(" ")
+    o.operand(&e.right)
+
+
+fn bindsOf(op: *Text) -> u32:
+    binds = known.get(op) else:
+        return 0
+
+    return binds
+
+
+fn express(o: *mut Pieces, e: *Unary):
+    o.add(e.op)
+
+    if e.op.is("not"):
+        o.add(" ")
+        o.operand(&e.of)
+    else:
+        o.express(&e.of)
+
+
+fn express(o: *mut Pieces, e: *Within):
+    o.listed("(", 1, ")") fn(_) o.express(&e.of)
+
+
+fn express(o: *mut Pieces, e: *Several):
+    o.listed("(", e.items.size(), ")") fn(i) o.operand(&e.items[i])
+
+
+fn express(o: *mut Pieces, e: *Listed):
+    o.listed("[", e.items.size(), "]") fn(i) o.operand(&e.items[i])
+
+
+fn express(o: *mut Pieces, e: *Gather):
+    o.listed("(", 1, ")") fn(_):
+        o.operand(&e.item)
+
+        for i in 0..e.heads.size():
+            o.space()
+            o.header(&e.heads[i])
+
+
+fn express(o: *mut Pieces, e: *Field):
+    o.express(&e.of)
+    o.add(".")
+    o.add(e.name)
+
+
+fn express(o: *mut Pieces, e: *Index):
+    o.express(&e.of)
+    o.listed("[", 1, "]") fn(_) o.express(&e.index)
+
+
+fn express(o: *mut Pieces, e: *Call) o.called(e, e.args.of.size())
+
+
+// A call with as many of what it is given.
+fn called(o: *mut Pieces, e: *Call, count: usize):
+    if on = e.on:
+        o.express(&on)
+        o.add(".")
+
+    o.add(e.name)
+    o.typesOf(&e.types)
+    o.given(e.args.of.part(0, count))
+
+
+// What a call is given: brackets of its own are not around what a for gives
+// when that is all.
+fn given(o: *mut Pieces, args: []Expr):
+    if args.count == 1:
+        if args[0].asGather():
+            o.express(&args[0])
+            return
+
+    o.listed("(", args.count, ")") fn(i) o.operand(&args[i])
+
+
+fn express(o: *mut Pieces, e: *Lambda):
+    all: Links
+    o_: Pieces
+    o_.add("fn")
+    o_.signed(e.head)
+    all.goes(&o_, e.body, true, null, true)
+    o.joined(&all, all.size())
+
+
+fn express(o: *mut Pieces, e: *SizeOf):
+    o.add("sizeof(")
+    o.add(typed(&e.of))
+    o.add(")")
+
+
+fn express(o: *mut Pieces, e: *New):
+    o.add("new ")
+    o.add(typed(&e.of))
+
+    if args = e.args:
+        o.given(args.of.all())
+
+
+fn express(_: *mut Pieces, _: *Whole):
+    fatal("sk: a value with its parts, in an expression")
+
+
+fn express(o: *mut Pieces, e: *Name) o.add(e.name)
+fn express(o: *mut Pieces, e: *Literal) o.add(e.text)
+fn express(o: *mut Pieces, e: *Giving) o.block_(e.name)
+
+
+fn block_(o: *mut Pieces, name: *Text):
+    o.add("block")
+
+    if name.all().count:
+        o.add(" ")
+        o.add(name)
+
+
+fn operand(o: *mut Pieces, e: *Expr):
+    if not e.asBinary():
+        o.express(e)
+        return
+
+    o.mark(GROUP)
+    o.express(e)
+    o.mark(CLOSE)
+
+
+// An operand that gets brackets when it is too long for its line.
+fn bracketed(o: *mut Pieces, e: *Expr):
+    o.mark(GROUP)
+    o.add(MARK, text("("))
+    o.mark(DEEPER)
+    o.mark(GAP)
+    o.operand(e)
+    o.mark(LESS)
+    o.mark(GAP)
+    o.add(MARK, text(")"))
+    o.mark(CLOSE)
+
+
+// An expression no bracket is around: it gets a pair when it is too long for
+// its line, and has none it needs not.
+fn whole(o: *mut Pieces, e: *Expr):
+    if inner = e.asWithin():
+        o.whole(&inner.of)
+        return
+
+    long = e.asBinary() != null
+
+    if unary = e.asUnary() if unary.op.is("not"):
+        long = unary.of.asBinary() != null
+
+    if long:
+        o.bracketed(e)
+    else:
+        o.express(e)
+
+
+// What a block's header says, up to its colon.
+fn header(o: *mut Pieces, s: *Step):
+    if if_ = s.asIf():
+        o.add("if ")
+
+        if name = if_.name:
+            o.add(name.text)
+            o.add(" = ")
+
+        o.whole(&if_.test)
+    else if for_ = s.asFor():
+        o.add("for ")
+        o.names(&for_.names)
+        o.add(" in ")
+        o.whole(&for_.of)
+
+        if high = for_.high:
+            o.add("..")
+            o.whole(&high)
+    else if block_ = s.asBlock():
+        o.block_(block_.name)
+    else if stepping = s.asStepping():
+        for i in 0..stepping.steps.size():
+            o.add(select(i == 0, "step ", ", "))
+            o.stepped(&stepping.steps[i])
+    else if loop_ = s.asLoop():
+        o.add(loop_.word)
+
+        if test = loop_.test if not loop_.word.is("do"):
+            o.add(" ")
+            o.whole(&test)
+
+
+fn stepped(o: *mut Pieces, s: *Step):
+    o.simple(s)
+
+    if value = valueOf(s):
+        o.whole(&value)
+
+
+fn names(o: *mut Pieces, names: *Vec<*Token>):
+    for i in 0..names.size():
+        o.add(select(i == 0, "", ", "))
+        o.add(names[i].text)
+
+
+// ---- what goes on from what, on one line or each under the one before -------
+
+
+// A header, and what is under it, as a block, as the parts of a value or as
+// what a call is given; or, with nothing under it, what a line ends with. And
+// whether it is what leaves; and the if whose else, or the do whose while,
+// comes after what is under it.
+struct Link:
+    text:   Pieces
+    body:   ?*Body
+    parts:  ?*Parts
+    args:   ?*Args
+    leaves: bool
+    open:   ?Step
+
+
+type Links = Vec<*mut Link>
+
+
+fn isUnder(l: *Link) -> bool:
+    return l.body != null or l.parts != null or l.args != null
+
+
+fn last(all: *Links) -> *mut Link return all[all.size() - 1]
+
+
+fn link(all: *mut Links, o: *mut Pieces) -> *mut Link:
+    l = new Link
+    swap(&l.text, o)
+    all.pushBack(l)
+    return l
+
+
+// So many of them, on one line.
+fn joined(o: *mut Pieces, all: *Links, count: usize):
+    for i in 0..count:
+        o.add(select(i == 0, "", " "))
+        o.append(all[i].text.all())
+
+
+// Puts what is before the first of some.
+fn begin(all: *Links, from: usize, o: *mut Pieces):
+    o.append(all[from].text.all())
+    swap(&all[from].text, o)
+
+
+// Whether a statement is what leaves: the return of a function that is all on a
+// line is no such thing.
+fn leaves(s: *Step, function: bool) -> bool:
+    if s.asReturn() != null or s.asYield() != null or s.asTail() != null:
+        return not function
+
+    return s.asBreak() != null or s.asThrow() != null
+
+
+// A header with its block, and what goes on from it: all, in brackets.
+fn goes(
+    all: *mut Links,
+    o: *mut Pieces,
+    body: *Body,
+    function: bool,
+    open: ?Step,
+    inside: bool
+):
+    l = all.link(o)
+    l.body = body
+    l.open = open
+
+    if body.chains and (inside or not leaves(&body.steps[0], function)):
+        all.links(&body.steps[0], inside)
+
+
+// An expression up to the block it ends with, on one line: what is before that
+// gets brackets when it is too long for it.
+fn before(o: *mut Pieces, e: *Expr):
+    if binary = e.asBinary():
+        if binary.left.asBinary():
+            o.bracketed(&binary.left)
+        else:
+            o.operand(&binary.left)
+
+        o.add(" ")
+        o.add(binary.op)
+        o.add(" ")
+        o.before(&binary.right)
+    else if unary = e.asUnary():
+        o.add(unary.op)
+        o.add(select(unary.op.is("not"), " ", ""))
+        o.before(&unary.of)
+    else:
+        o.express(e)
+
+
+// What a statement says before its value, or all of it.
+fn simple(o: *mut Pieces, s: *Return):
+    o.add(select(s.value == null, "return", "return "))
+
+
+fn simple(o: *mut Pieces, _: *Yield) o.add("yield ")
+
+
+fn simple(o: *mut Pieces, s: *Break):
+    o.add("break")
+
+    if s.name.all().count:
+        o.add(" ")
+        o.add(s.name)
+
+    if s.value:
+        o.add(" ")
+
+
+fn simple(o: *mut Pieces, s: *Tail):
+    o.add("tail ")
+    o.whole(&s.value)
+
+
+fn simple(o: *mut Pieces, s: *Throw):
+    o.add("throw ")
+    o.whole(&s.value)
+
+
+fn simple(o: *mut Pieces, s: *Local):
+    o.add(s.name.text)
+    o.add(": ")
+    o.add(typed(&s.of))
+
+    if s.value:
+        o.add(" = ")
+
+
+fn simple(o: *mut Pieces, s: *Names):
+    o.names(&s.names)
+    o.add(" = ")
+
+
+fn simple(o: *mut Pieces, s: *Assign):
+    o.express(&s.to)
+    o.add(" ")
+    o.add(s.op)
+    o.add(" ")
+
+
+fn simple(_: *mut Pieces, _: *Say) return
+fn simple(_: *mut Pieces, _: *Put) return
+fn simple(_: *mut Pieces, _: *If) return
+fn simple(_: *mut Pieces, _: *For) return
+fn simple(_: *mut Pieces, _: *Loop) return
+fn simple(_: *mut Pieces, _: *Stepping) return
+fn simple(_: *mut Pieces, _: *Block) return
+fn simple(_: *mut Pieces, _: *Otherwise) return
+
+
+// The value that a statement ends with, but for a tail's and a throw's, which
+// have no block and are said with their word.
+fn valueOf(s: *Step) -> ?Expr:
+    if return_ = s.asReturn():
+        return return_.value
+
+    if break_ = s.asBreak():
+        return break_.value
+
+    if local = s.asLocal():
+        return local.value
+
+    if yield_ = s.asYield():
+        return yield_.value
+
+    if names = s.asNames():
+        return names.value
+
+    if assign = s.asAssign():
+        return assign.value
+
+    if say = s.asSay():
+        return say.value
+
+    return null
+
+
+// The block a header is of.
+fn bodyOf(s: *Step) -> ?*Body:
+    if if_ = s.asIf():
+        return if_.body
+
+    if for_ = s.asFor():
+        return for_.body
+
+    if loop_ = s.asLoop():
+        return loop_.body
+
+    if stepping = s.asStepping():
+        return stepping.body
+
+    if block_ = s.asBlock():
+        return block_.body
+
+    return null
+
+
+// Whether something of a header comes after all that is under it.
+fn isOpen(s: *Step) -> bool:
+    if if_ = s.asIf():
+        return if_.otherwise != null
+
+    if loop_ = s.asLoop():
+        return loop_.close != null
+
+    return false
+
+
+// What a statement says, link after link, in brackets or not.
+fn links(all: *mut Links, s: *Step, inside: bool):
+    o: Pieces
+
+    if body = bodyOf(s):
+        o.header(s)
+        open: ?Step
+
+        if isOpen(s):
+            open = *s
+
+        all.goes(&o, body, false, open, inside)
+    else if other = s.asOtherwise():
+        o.simple(&other.of)
+
+        if value = valueOf(&other.of):
+            if other.of.asSay():
+                o.express(&value)
+            else:
+                o.whole(&value)
+
+        o.add(" else")
+
+        if error = other.error:
+            o.add(" ")
+            o.add(error.text)
+
+        all.goes(&o, other.body, false, null, inside)
+    else:
+        o.simple(s)
+
+        if value = valueOf(s):
+            from = all.size()
+            all.links(&value, inside)
+
+            // What is said alone keeps the brackets it has.
+            if s.asSay() != null and not all[from].isUnder():
+                all[from].text.clear()
+                all[from].text.express(&value)
+
+            all.begin(from, &o)
+            all[from].leaves = leaves(s, false)
+        else:
+            all.link(&o).leaves = leaves(s, false)
+
+
+// And a value.
+fn links(all: *mut Links, e: *Expr, inside: bool):
+    o: Pieces
+
+    if lambda = e.asLambda():
+        o.add("fn")
+        o.signed(lambda.head)
+        all.goes(&o, lambda.body, true, null, inside)
+        return
+
+    if giving = ending(e):
+        o.before(e)
+        all.goes(&o, giving.body, false, null, inside)
+        return
+
+    if value = e.asWhole():
+        o.add(typed(&value.of))
+        all.link(&o).parts = value.parts
+        return
+
+    args: ?*Args
+
+    if made = e.asNew():
+        if parts = made.parts:
+            o.add("new ")
+            o.add(typed(&made.of))
+            all.link(&o).parts = parts
+            return
+
+        if some = made.args if some.under:
+            args = some
+            o.add("new ")
+            o.add(typed(&made.of))
+
+            if some.of.size() > some.under:
+                o.given(some.of.part(0, some.of.size() - some.under))
+
+    if call = e.asCall() if call.args.under:
+        args = call.args
+        first = call.args.of.size() - call.args.under
+
+        if first:
+            o.called(call, first)
+        else:
+            if on = call.on:
+                o.express(&on)
+                o.add(".")
+
+            o.add(call.name)
+            o.typesOf(&call.types)
+
+    if some = args:
+        all.link(&o).args = some
+
+        if some.chains:
+            all.links(&some.of[some.of.size() - 1], inside)
+
+        return
+
+    o.whole(e)
+    all.link(&o)
+
+
+// ---- lines ------------------------------------------------------------------
+
+
+// A line: what stands in its first column, when it has two, and the rest; the
+// comment after it. A comment of its own is one too.
+struct Row:
+    depth:   usize
+    rest:    Pieces
+    key:     *Text
+    comment: *Text
+    own:     bool
+    inside:  bool // a comment too long for the line goes under it
+    closes:  bool // or above it, as deep as the block this is the end of
+
+
+fn lines(r: *Row, width_: usize) -> Vec<*Text>:
+    before: Buffer
+    key = r.key.all()
+
+    if key.count:
+        before.append(key)
+        before.spaces(max(width_, key.width()) - key.width() + 1)
+
+    return r.rest.laid(r.depth, before.all())
+
+
+struct Range:
+    from: usize
+    to:   usize
+
+
+struct Styler:
+    comments: Vec<Comment>
+    next:     usize // the first of those that are not said yet
+    items:    Vec<Item>
+    rows:     Vec<?*mut Row> // an empty line is none
+
+    // Of each line: where one that begins there ends, where the one it is of
+    // begins, and whether anything is on it.
+    ends:   Vec<u32>
+    begins: Vec<u32>
+    full:   Vec<bool>
+
+
+const FAR = 0x7fff_ffff
+
+
+fn construct(y: *mut Styler, path: *Text, of: []u8) throws:
+    p = Parser(path, of)
+    count = p.tokens[p.tokens.size() - 1].line + 1
+    y.ends.resize(count)
+    y.begins.resize(count)
+    y.full.resize(count)
+    first = 0u32
+
+    for t in p.tokens:
+        if t.kind == NEWLINE:
+            y.ends[first] = t.line
+
+            for line in first..t.line + 1:
+                y.full[line] = true
+                y.begins[line] = first
+
+            first = 0
+        else if first == 0 and t.kind != INDENT and t.kind != DEDENT:
+            first = t.line
+
+    for comment in p.comments:
+        y.full[comment.token.line] = true
+
+    y.items = p.file()
+    swap(&y.comments, &p.comments)
+
+
+// ---- comments ---------------------------------------------------------------
+
+
+fn comment(y: *Styler) -> ?Comment:
+    if y.next == y.comments.size():
+        return null
+
+    return y.comments[y.next]
+
+
+// The first line after another that begins there.
+fn after(y: *Styler, line: u32) -> u32:
+    for i in line + 1..y.ends.size() if y.ends[i]:
+        return i
+
+    return FAR
+
+
+// The comment after what a line, or the lines it goes on over, says.
+fn beside(y: *mut Styler, line: u32) -> *Text:
+    if comment = y.comment():
+        if not comment.own and comment.token.line == y.ends[y.begins[line]]:
+            y.next += 1
+            return saidBy(comment.token)
+
+    return text("")
+
+
+fn saidBy(t: *Token) -> *Text:
+    s = t.text.all()
+
+    if s.count == 2 or s[2] == ' ':
+        return t.text
+
+    return filled("// %", s.rest(2))
+
+
+fn isEmpty(y: *Styler, line: u32) -> bool:
+    return line > 1 and not y.full[line - 1]
+
+
+fn row(depth: usize) -> *mut Row:
+    return new Row:
+        depth   = depth
+        key     = text("")
+        comment = text("")
+
+
+// Rows of a comment's lines.
+fn addLines(rows: *mut Vec<?*mut Row>, lines: *Vec<*Text>, depth: usize):
+    filling = filledLines(lines, WIDTH - depth)
+
+    for line in filling:
+        r = row(depth)
+        r.own = true
+        r.rest.add(line)
+        rows.pushBack(r)
+
+
+// Puts as many rows where one is.
+fn insert(y: *mut Styler, at: usize, rows: *Vec<?*mut Row>):
+    old = Vec(y.rows.part(at, y.rows.size() - at))
+    y.rows.cut(at)
+    y.rows.append(rows.all())
+    y.rows.append(old.all())
+
+
+// The comments that are not said yet, before a line and as deep as what it is
+// of: each is said once the body ends.
+fn waiting(y: *mut Styler, line: u32, column: u32) -> Comment:
+    loop:
+        comment = y.comment() else:
+            return
+
+        if comment.token.line >= line or comment.token.column < column:
+            return
+
+        yield comment
+        y.next += 1
+
+
+// The comments on lines of their own before a line, those as deep as what it is
+// of; with an empty line where one is among them.
+fn above(y: *mut Styler, line: u32, depth: usize, column: u32):
+    lines: Vec<*Text>
+
+    for comment in y.waiting(line, column):
+        if lines.size() and y.isEmpty(comment.token.line):
+            y.rows.addLines(&lines, depth)
+            y.rows.pushBack(null)
+            lines.clear()
+
+        lines.pushBack(saidBy(comment.token))
+
+    y.rows.addLines(&lines, depth)
+
+
+// As many empty lines, but for the first line of a block.
+fn gap(y: *mut Styler, count: usize):
+    while y.rows.size() and y.rows[y.rows.size() - 1] == null:
+        y.rows.cut(y.rows.size() - 1)
+
+    if y.rows.size():
+        for _ in 0..count:
+            y.rows.pushBack(null)
+
+
+// What is before a line of a block: its comments, and the empty line that is
+// wanted, or was there.
+fn lead(
+    y: *mut Styler,
+    line: u32,
+    depth: usize,
+    column: u32,
+    wants: bool,
+    first: bool
+):
+    y.gap(0)
+    base = y.rows.size()
+    from = line
+
+    if comment = y.comment():
+        if comment.token.line < line and comment.token.column >= column:
+            from = comment.token.line
+
+    y.above(line, depth, column)
+
+    if not first and (wants or y.isEmpty(from)) and base:
+        empty: Vec<?*mut Row>
+        empty.pushBack(null)
+        y.insert(base, &empty)
+
+    if from != line and y.isEmpty(line):
+        y.gap(1)
+
+
+// The comments a block ends with.
+fn rest(y: *mut Styler, line: u32, depth: usize, column: u32):
+    base = y.rows.size()
+    apart = block if comment = y.comment():
+        break y.isEmpty(comment.token.line)
+    else:
+        break false
+
+    y.above(y.after(line), depth, column)
+
+    if apart and y.rows.size() > base:
+        empty: Vec<?*mut Row>
+        empty.pushBack(null)
+        y.insert(base, &empty)
+
+
+// ---- blocks -----------------------------------------------------------------
+
+
+// The rows of what is under a header.
+fn blockOf(y: *mut Styler, b: *Body, depth: usize):
+    column = b.steps[0].first.column
+    deep = false
+
+    for i in 0..b.steps.size():
+        s = b.steps[i]
+        line = s.first.line
+        y.lead(line, depth, column, deep or isTall(&s, depth), i == 0)
+        all: Links
+        all.links(&s, false)
+        deep = y.linked(&all, depth, line)
+
+    y.rest(lastLine(b), depth, column)
+
+
+// The first line of the last line of a block, and of what else is under
+// something.
+fn lastLine(b: *Body) -> u32:
+    s = b.steps[b.steps.size() - 1]
+    all: Links
+    all.links(&s, false)
+    return lastLine(&all, s.first.line)
+
+
+fn lastLine(p: *Parts) -> u32:
+    part = p.of[p.of.size() - 1]
+    all: Links
+    all.links(&part.value, false)
+    return lastLine(&all, part.first.line)
+
+
+fn lastLine(a: *Args) -> u32:
+    e = a.of[a.of.size() - 1]
+    all: Links
+    all.links(&e, false)
+    return lastLine(&all, first(&e).line)
+
+
+fn lastLine(all: *Links, line: u32) -> u32:
+    for l in *all:
+        if open = l.open:
+            if loop_ = open.asLoop():
+                if close = loop_.close:
+                    return close.line
+
+            if if_ = open.asIf():
+                if otherwise = if_.otherwise:
+                    return lastLine(otherwise)
+
+    l = all.last()
+
+    if body = l.body:
+        return lastLine(body)
+
+    if parts = l.parts:
+        return lastLine(parts)
+
+    if args = l.args:
+        return lastLine(args)
+
+    return line
+
+
+fn partsOf(y: *mut Styler, p: *Parts, depth: usize):
+    keys: Vec<*Text>
+    room: usize = 0
+
+    for part in p.of:
+        o: Pieces
+
+        if index = part.index:
+            o.add("[")
+            o.express(&index)
+            o.add("]")
+        else:
+            o.add(part.name)
+
+        keys.pushBack(o.flat())
+        room = max(room, keys[keys.size() - 1].all().width() + 1)
+
+    for i in 0..p.of.size():
+        part = p.of[i]
+        line = part.first.line
+        y.lead(line, depth, part.first.column, false, i == 0)
+        all: Links
+        all.links(&part.value, false)
+        o: Pieces
+        o.add("= ")
+        all.begin(0, &o)
+        y.linked(&all, depth, line, keys[i], room, false)
+
+    y.rest(lastLine(p), depth, p.of[p.of.size() - 1].first.column)
+
+
+fn argsOf(y: *mut Styler, a: *Args, depth: usize):
+    deep = false
+    from = a.of.size() - a.under
+
+    for i in from..a.of.size():
+        e = a.of[i]
+        t = first(&e)
+        y.lead(t.line, depth, t.column, deep, i == from)
+        all: Links
+        all.links(&e, false)
+        deep = y.linked(&all, depth, t.line)
+
+    y.rest(lastLine(a), depth, first(&a.of[a.of.size() - 1]).column)
+
+
+// How many of the links there are fit on the first line: none that leaves, when
+// something is under that.
+fn fit(all: *Links, depth: usize) -> usize:
+    count: usize = 1
+    used = depth
+
+    for i in 0..all.size():
+        used += all[i].text.flat().all().width() + select(i == 0, 0, 1)
+
+        if i and used + select(all[i].isUnder(), 1, 0) <= WIDTH:
+            count = i + 1
+
+    if all[count - 1].isUnder():
+        for i in 1..count if all[i].leaves:
+            return i
+
+    return count
+
+
+// Whether an if, a for, a loop or a block is of more than its line.
+fn isTall(s: *Step, depth: usize) -> bool:
+    if bodyOf(s) == null:
+        return false
+
+    all: Links
+    all.links(s, false)
+    return all[0].open != null or all[all.fit(depth) - 1].isUnder()
+
+
+// The rows of a statement or a value, whose links are on one line as far as
+// they fit: whether something is under that.
+fn linked(y: *mut Styler, all: *Links, depth: usize, line: u32) -> bool:
+    return y.linked(all, depth, line, text(""), 0, false)
+
+
+fn linked(
+    y: *mut Styler,
+    all: *Links,
+    depth: usize,
+    line: u32,
+    key: *Text,
+    room: usize,
+    inside: bool
+) -> bool:
+    count = all.fit(depth + room)
+    last = all[count - 1]
+    r = row(depth)
+    r.rest.joined(all, count)
+    r.rest.add(select(last.isUnder(), ":", ""))
+    r.key = key
+    r.inside = inside
+    r.comment = y.beside(line)
+    y.rows.pushBack(r)
+
+    if body = last.body:
+        y.blockOf(body, depth + STEP)
+
+    if parts = last.parts:
+        y.partsOf(parts, depth + STEP)
+
+    if args = last.args:
+        y.argsOf(args, depth + STEP)
+
+    opened = false
+    i = count
+
+    while i > 0:
+        i -= 1
+
+        if open = all[i].open:
+            y.closed(&open, depth)
+            opened = true
+
+    return last.isUnder() or opened
+
+
+// What comes after all that is under a header, as deep as it is: the else of an
+// if, the while of a do. A comment before that is of what is above it.
+fn closed(y: *mut Styler, s: *Step, depth: usize):
+    if loop_ = s.asLoop():
+        close = loop_.close else:
+            return
+
+        test = loop_.test else:
+            return
+
+        y.above(close.line, depth + STEP, 0)
+        r = row(depth)
+        r.rest.add("while ")
+        r.rest.whole(&test)
+        r.closes = true
+        r.comment = y.beside(close.line)
+        y.rows.pushBack(r)
+
+    if if_ = s.asIf():
+        other = if_.other else:
+            return
+
+        body = if_.otherwise else:
+            return
+
+        y.above(other.line, depth + STEP, 0)
+        all: Links
+        o: Pieces
+
+        if body.chains and body.steps[0].asIf() != null:
+            all.links(&body.steps[0], false)
+            o.add("else ")
+            all.begin(0, &o)
+        else:
+            o.add("else")
+            all.goes(&o, body, false, null, false)
+
+        y.linked(&all, depth, other.line, text(""), 0, true)
+
+
+// ---- a file -----------------------------------------------------------------
+
+
+// Two empty lines are around a function, a struct, an enum and what is said on
+// several lines, and a comment that is of nothing after it; the others are as
+// near as they were.
+fn file(y: *mut Styler) throws -> *Text:
+    // Whether what was before was large, when there was anything.
+    large: ?bool
+
+    for i in 0..y.items.size():
+        item = y.items[i]
+        line = item.first.line
+        group = y.groups(line, &large, not y.isEmpty(line))
+        at = block if group.from < group.to:
+            break y.comments[group.from].token.line
+        else:
+            break line
+
+        was = large
+        now = item.isLarge()
+
+        if before = was:
+            y.gap(select(before or now, 2, select(y.isEmpty(at), 1, 0)))
+
+        large = now
+        y.said(group)
+        y.item(&item)
+
+    y.groups(FAR, &large, false)
+    return y.styled()
+
+
+// The comments before a line, by the empty lines between them: those of nothing
+// have two of these around them, and the last, when it is of the line, is not
+// said yet.
+fn groups(y: *mut Styler, line: u32, large: *mut ?bool, of: bool) -> Range:
+    group = Range(y.next, y.next)
+
+    for comment in y.waiting(line, 0):
+        if not comment.own:
+            return group
+
+        if group.from < group.to and y.isEmpty(comment.token.line):
+            y.gap(2)
+            y.said(group)
+            *large = true
+            group.from = group.to
+
+        group.to = y.next + 1
+
+    if group.from < group.to and not of:
+        y.gap(2)
+        y.said(group)
+        *large = true
+        group.from = group.to
+
+    return group
+
+
+fn said(y: *mut Styler, group: Range):
+    of = y.comments.part(group.from, group.to - group.from)
+    lines = Vec(saidBy(comment.token) for comment in of)
+    y.rows.addLines(&lines, 0)
+
+
+fn isLarge(item: *Item) -> bool:
+    if fn_ = item.asFunction():
+        if body = fn_.body:
+            for _ in attributes(fn_):
+                return true
+
+            all: Links
+            o: Pieces
+            o.named(item, fn_)
+            all.goes(&o, body, true, null, false)
+            return all[all.fit(0) - 1].isUnder()
+
+        return false
+
+    if struct_ = item.asStruct():
+        return struct_.fields.size() > 0
+
+    if global = item.asGlobal():
+        if value = global.value:
+            return value.asWhole() != null
+
+    return item.asEnum() != null
+
+
+// What is said of a function above it, a line each.
+fn attributes(f: *Function) -> *Text:
+    if name = f.said.exported:
+        yield filled("@export_c(%)", name.all())
+
+    if f.said.cold:
+        yield text("@cold")
+
+    if f.said.inline:
+        yield text("@inline")
+
+
+// What a function's first line says of it.
+fn named(o: *mut Pieces, item: *Item, f: *Function):
+    o.add(select(f.foreign, "extern fn ", "fn "))
+    o.add(item.at.text)
+    o.lettered(&f.types)
+    o.signed(f.head)
+
+
+fn lettered(o: *mut Pieces, types: *Vec<*Text>):
+    if types.size():
+        o.listed("<", types.size(), ">") fn(i) o.add(types[i])
+
+
+// A line that says no more than one thing.
+fn line(y: *mut Styler, line: u32, o: *mut Pieces):
+    r = row(0)
+    swap(&r.rest, o)
+    r.comment = y.beside(line)
+    y.rows.pushBack(r)
+
+
+fn item(y: *mut Styler, item: *Item):
+    line = item.first.line
+    o: Pieces
+
+    if f = item.asFunction():
+        for attribute in attributes(f):
+            o.add(attribute)
+            y.line(line, &o)
+            line = y.after(line)
+
+        o.named(item, f)
+
+        if body = f.body:
+            all: Links
+            all.goes(&o, body, true, null, false)
+            y.linked(&all, 0, line)
+        else:
+            y.line(line, &o)
+
+    if s = item.asStruct():
+        o.add(select(s.foreign, "extern struct ", "struct "))
+        o.add(item.at.text)
+        o.lettered(&s.types)
+        o.add(select(s.fields.size() > 0, ":", ""))
+        y.line(line, &o)
+
+        for i in 0..s.fields.size():
+            slot = s.fields[i]
+            o.add(typed(&slot.of))
+            y.column(slot.name, filled("%:", slot.name.text.all()), &o, i == 0)
+
+        if s.fields.size():
+            y.columned(s.fields[s.fields.size() - 1].name)
+
+    if e = item.asEnum():
+        o.add("enum:")
+        y.line(line, &o)
+
+        for i in 0..e.members.size():
+            member = e.members[i]
+            key = text("")
+
+            if value = member.value:
+                key = member.name.text
+                o.add("= ")
+                o.whole(&value)
+            else:
+                o.add(member.name.text)
+
+            y.column(member.name, key, &o, i == 0)
+
+        if e.members.size():
+            y.columned(e.members[e.members.size() - 1].name)
+
+    if alias = item.asAlias():
+        o.add("type ")
+        o.add(item.at.text)
+        o.lettered(&alias.types)
+        o.add(" = ")
+        o.add(typed(&alias.of))
+        y.line(line, &o)
+
+    if global = item.asGlobal():
+        o.add(select(global.constant, "const ", "var "))
+        o.add(item.at.text)
+
+        if of = global.of:
+            o.add(": ")
+            o.add(typed(&of))
+
+        if value = global.value:
+            o.add(" = ")
+            all: Links
+            all.links(&value, false)
+            all.begin(0, &o)
+            y.linked(&all, 0, line)
+        else:
+            y.line(line, &o)
+
+
+// A line in columns, and the comments after the last.
+fn column(y: *mut Styler, t: *Token, key: *Text, o: *mut Pieces, first: bool):
+    y.lead(t.line, STEP, t.column, false, first)
+    r = row(STEP)
+    swap(&r.rest, o)
+    r.key = key
+    r.comment = y.beside(t.line)
+    y.rows.pushBack(r)
+
+
+fn columned(y: *mut Styler, t: *Token) y.rest(t.line, STEP, t.column)
+
+
+// ---- columns, and what does not fit -----------------------------------------
+
+
+// The text of the rows there are.
+fn styled(y: *mut Styler) throws -> *Text:
+    if comment = y.comment():
+        throw comment.token.error("a comment here is of nothing")
+
+    made: Buffer
+
+    loop:
+        long = y.spread(&made) else:
+            return text(made.all())
+
+        r = y.rows[long] else:
+            return text("")
+
+        // The comment goes above what it is of, or under an else.
+        lines: Vec<*Text>
+        lines.pushBack(r.comment)
+        r.comment = text("")
+
+        rows: Vec<?*mut Row>
+        rows.addLines(&lines, r.depth + select(r.inside or r.closes, STEP, 0))
+        y.insert(long + select(r.inside, 1, 0), &rows)
+
+
+// Puts the lines of the rows, but for a row whose comment does not fit, which
+// is what it gives.
+fn spread(y: *mut Styler, made: *mut Buffer) -> ?usize:
+    texts: Vec<Vec<*Text>>
+    texts.resize(y.rows.size())
+
+    for run in y.runs(fn(r, _) return r.key.all().count > 0):
+        y.align(&texts, run)
+
+    for i in 0..y.rows.size():
+        if r = y.rows[i] if not texts[i].size():
+            texts[i] = r.lines(0)
+
+    // What is on several lines is a run of its own.
+    for i in 0..y.rows.size():
+        if r = y.rows[i] if r.comment.all().count and texts[i].size() > 1:
+            if not beside(&texts[i], r.comment, 0):
+                return i
+
+    alone = y.runs fn(r, i):
+        return r.comment.all().count > 0 and texts[i].size() == 1
+
+    for run in alone:
+        column = most(texts[i][0].all().width() for i in run.from..run.to)
+
+        for i in run.from..run.to:
+            if r = y.rows[i]:
+                if not beside(&texts[i], r.comment, column):
+                    return i
+
+    for i in 0..texts.size():
+        lines = &texts[i]
+
+        for line in *lines:
+            made.append(line.all())
+            made.pushBack('\n')
+
+        if not lines.size():
+            made.pushBack('\n')
+
+    return null
+
+
+fn most(all: Iter<usize>) -> usize:
+    found: usize = 0
+
+    for x in all block _ found = max(found, x)
+
+    return found
+
+
+// Puts a comment after the last of some lines, in a column: whether it fits.
+fn beside(lines: *mut Vec<*Text>, comment: *Text, column: usize) -> bool:
+    at = lines.size() - 1
+    line: Buffer
+    line.append(lines[at].all())
+    used = line.all().width()
+    line.spaces(max(used, column) - used + 1)
+    line.append(comment.all())
+
+    if line.all().width() > WIDTH:
+        return false
+
+    lines[at] = text(line.all())
+    return true
+
+
+// Where rows of one depth that have a thing are one after another.
+fn runs(y: *Styler, has_: fn(r: *Row, i: usize) -> bool) -> Range:
+    start: ?usize
+    depth: usize = 0
+
+    for i in 0..y.rows.size() + 1:
+        goes = false
+
+        if i < y.rows.size():
+            if r = y.rows[i]:
+                goes = not r.own and has_(r, i)
+
+                if from = start if not goes or r.depth != depth:
+                    yield Range(from, i)
+                    start = null
+
+                if goes and start == null:
+                    start = i
+                    depth = r.depth
+
+        if from = start if not goes:
+            yield Range(from, i)
+            start = null
+
+
+// The rows of a run in two columns: one on several lines stands by itself, and
+// the runs before it and after it are two.
+fn align(y: *Styler, texts: *mut Vec<Vec<*Text>>, run: Range):
+    start = run.from
+
+    while start < run.to:
+        width_: usize = 0
+        stop = start
+
+        block done while stop < run.to step stop += 1:
+            r = y.rows[stop] else:
+                return
+
+            wide = max(width_, r.key.all().width())
+
+            for i in start..stop + 1:
+                if one = y.rows[i]:
+                    lines = one.lines(wide)
+
+                    if lines.size() > 1:
+                        break done
+
+            width_ = wide
+
+        stop = max(stop, start + 1)
+
+        for i in start..stop:
+            if r = y.rows[i]:
+                texts[i] = r.lines(width_)
+
+        start = stop
+
+
+// ---- a comment's lines ------------------------------------------------------
+
+
+// Its prose filled again where a line is too long; what is deeper than prose
+// stays as it is, a ruler is as wide as a line.
+fn filledLines(lines: *Vec<*Text>, most: usize) -> Vec<*Text>:
+    out: Vec<*Text>
+    prose: Vec<*Text>
+
+    for line in *lines:
+        s = line.all()
+
+        if title = titleOf(s):
+            out.prosed(&prose, most)
+            ruler: Buffer
+            ruler.append("// ---- ")
+            ruler.append(title)
+            ruler.append(" ")
+
+            while ruler.all().width() < most:
+                ruler.pushBack('-')
+
+            out.pushBack(text(ruler.all()))
+        else if s.count == 2 or s.begins("//  "):
+            out.prosed(&prose, most)
+            out.pushBack(line)
+        else:
+            prose.pushBack(line)
+
+    out.prosed(&prose, most)
+    return take(&out)
+
+
+// What a ruler is of: "// ---- a title ------".
+fn titleOf(s: []u8) -> ?[]u8:
+    start = "// ---- ".bytesOf()
+    count = s.count
+
+    while count and s[count - 1] == '-' block _ count -= 1
+
+    if not s.begins(start) or count <= start.count or s.count < count + 4:
+        return null
+
+    if s[count - 1] != ' ':
+        return null
+
+    return s.part(start.count, count - 1 - start.count)
+
+
+fn prosed(out: *mut Vec<*Text>, prose: *mut Vec<*Text>, most: usize):
+    long = false
+
+    for line in *prose:
+        long = long or line.all().width() > most
+
+    if not long:
+        out.append(prose.all())
+        prose.clear()
+        return
+
+    filling: Buffer
+    filling.append("//")
+
+    for line in *prose:
+        for word in line.all().rest(3).split(' ') if word.count:
+            used = filling.all().width()
+
+            if used + 1 + word.width() > most and used > 2:
+                out.pushBack(text(filling.all()))
+                filling.clear()
+                filling.append("//")
+
+            filling.append(" ")
+            filling.append(word)
+
+    out.pushBack(text(filling.all()))
+    prose.clear()
+
+
+// ---- what is asked of it ----------------------------------------------------
+
+
+// The text a file has in the style: the same program.
+fn styled(path: *Text, of: []u8) throws -> *Text:
+    first = Styler(path, of)
+    out = first.file()
+    second = Styler(path, out.all())
+    again = second.file()
+
+    if not again.all().same(out.all()) or not sameWords(path, of, out.all()):
+        fatal(
+            "sk: a style that is not one, or of another program: a bug of ours"
+        )
+
+    return out
+
+
+// Whether two texts are of the same words.
+fn sameWords(path: *Text, a: []u8, b: []u8) throws -> bool:
+    one = Vec(t for t in lex(path, a).wordsOf())
+    other = Vec(t for t in lex(path, b).wordsOf())
+
+    if one.size() != other.size():
+        return false
+
+    for i in 0..one.size() if not one[i].same(other[i]):
+        return false
+
+    return true
+
+
+// What a text says, but for brackets, where lines end, and what is said of a
+// function above it, whose order is one of ours.
+fn wordsOf(l: *Lexer) -> *Text:
+    said = false
+
+    for t in l.tokens if t.kind <= PUNCT or t.kind == NEWLINE:
+        said = (said or t.says("@")) and t.kind != NEWLINE
+
+        if (
+            not said
+            and t.kind != NEWLINE
+            and not t.says("(")
+            and not t.says(")")
+            and not t.says(":")
+            and not t.says(",")
+        ):
+            yield t.text

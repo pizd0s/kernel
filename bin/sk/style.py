@@ -363,6 +363,7 @@ class Row:
     comment: str = ""
     own: bool = False
     inside: bool = False    # a comment too long for the line goes under it
+    closes: bool = False    # or above it, as deep as the block this is the end of
 
     def lines(self, width=0):
         return laid([self.key.ljust(width) + " " if self.key else "", self.rest], self.depth)
@@ -499,8 +500,8 @@ class Styler:
 
             node = under[-1]
 
-    def row(self, line, depth, rest, key="", inside=False):
-        self.rows.append(Row(depth, rest, key, self.after(line), inside=inside))
+    def row(self, line, depth, rest, key="", inside=False, closes=False):
+        self.rows.append(Row(depth, rest, key, self.after(line), inside=inside, closes=closes))
 
     def parts(self, parts, depth):
         said = [part.which if isinstance(part.which, str) else "[%s]" % flat(expressed(part.which)) for part in parts]
@@ -572,7 +573,7 @@ class Styler:
         self.before(node.close.line if node.kind == "loop" else node.other.line, depth + STEP, 0)
 
         if node.kind == "loop":
-            self.row(node.close.line, depth, ["while ", whole(node.test)], inside=True)
+            self.row(node.close.line, depth, ["while ", whole(node.test)], closes=True)
             return
 
         of = Node("else", node.other, node.otherwise)
@@ -692,7 +693,7 @@ class Styler:
 
             # The comment goes above what it is of, or under an else.
             row = self.rows[long]
-            at, depth = (long + 1, row.depth + STEP) if row.inside else (long, row.depth)
+            at, depth = long + row.inside, row.depth + STEP * (row.inside or row.closes)
             self.rows[at:at] = [Row(depth, line, own=True) for line in filled([row.comment], WIDTH - depth)]
             row.comment = ""
 

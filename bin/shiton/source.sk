@@ -1,0 +1,420 @@
+// What a program is read from: its tokens, by lines and by how deep a line
+// begins, and the error a place of it has.
+
+
+enum:
+    NONE // what begins no token
+    IDENT
+    NUMBER
+    STRING
+    CHAR
+    PUNCT
+    SPACE
+    COMMENT
+    INDENT // before the first of a line that is deeper than the one before
+    DEDENT // one for each depth a line is less deep by
+    NEWLINE
+    END
+
+
+struct Token:
+    kind:   u32
+    text:   *Text
+    path:   *Text
+    line:   u32
+    column: u32
+    binds:  u32  // how an operator does, 0 of what is none
+    word:   bool // whether it is one of the language's
+
+
+// A comment: on a line of its own, or after what a line says.
+struct Comment:
+    token: *Token
+    own:   bool
+
+
+// ---- errors -----------------------------------------------------------------
+
+
+// Why a text is no program: where, and in which words.
+struct Wrong:
+    at:   *Token
+    what: *Text
+
+
+var wrong: ?*Wrong
+
+
+// The error of a place, which who finds it throws.
+fn error(at: *Token, what: *Text) -> Errno:
+    wrong = new Wrong(at, what)
+    return c.EINVAL
+
+
+fn error(at: *Token, what: cstr) -> Errno return at.error(text(what))
+
+
+// Words that go on: more is in the place of the %.
+fn error(at: *Token, what: cstr, more: cstr) -> Errno:
+    return at.error(what, more.bytesOf())
+
+
+fn error(at: *Token, what: cstr, more: cstr, a: []u8) -> Errno:
+    return at.error(what, more.bytesOf(), a)
+
+
+fn error(at: *Token, what: cstr, a: []u8) -> Errno:
+    return at.error(filled(what, a, a, a))
+
+
+fn error(at: *Token, what: cstr, a: []u8, b: []u8) -> Errno:
+    return at.error(filled(what, a, b, b))
+
+
+fn error(at: *Token, what: cstr, a: []u8, b: []u8, d: []u8) -> Errno:
+    return at.error(filled(what, a, b, d))
+
+
+fn filled(what: cstr, a: []u8) -> *Text return filled(what, a, a, a)
+
+
+fn filled(what: cstr, a: []u8, b: []u8) -> *Text:
+    return filled(what, a, b, b)
+
+
+// Words with others in the place of each %.
+fn filled(what: cstr, a: []u8, b: []u8, d: []u8) -> *Text:
+    made: Buffer
+    at = 0
+
+    for letter in what.bytesOf():
+        if letter != '%':
+            made.pushBack(letter)
+        else:
+            made.append(select(at == 0, a, select(at == 1, b, d)))
+            at += 1
+
+    return text(made.all())
+
+
+fn quoted(s: []u8) -> *Text:
+    by = select(s.has('\'') and not s.has('"'), "\"", "'")
+    made: Buffer
+    made.append(by)
+    made.append(s)
+    made.append(by)
+    return text(made.all())
+
+
+// What is said of an error. A type's name is put after an article without a
+// look at it: one that is said with a vowel has an "an".
+fn append(b: *mut Buffer, w: *Wrong):
+    b.append(w.at.path.all())
+    b.append(":")
+    b.append(w.at.line)
+    b.append(":")
+    b.append(w.at.column)
+    b.append(": ")
+    s = w.what.all()
+
+    for i in 0..s.count:
+        b.pushBack(s[i])
+
+        if (
+            s[i] == 'a'
+            and (i == 0 or not isWord(s[i - 1]))
+            and i + 3 < s.count
+            and s[i + 1] == ' '
+            and isVowel(s[i + 2], s[i + 3])
+        ):
+            b.pushBack('n')
+
+
+fn isVowel(first: u8, second: u8) -> bool:
+    if first == 'i':
+        return isDigit(second)
+
+    return "AEIO".bytesOf().has(first) and isWord(second)
+
+
+// ---- letters ----------------------------------------------------------------
+
+
+fn isDigit(b: u8) -> bool return b >= '0' and b <= '9'
+
+
+fn isWord(b: u8) -> bool:
+    return (
+        b >= 'a' and b <= 'z' or b >= 'A' and b <= 'Z' or b == '_' or isDigit(b)
+    )
+
+
+fn isSpace(b: u8) -> bool return b == ' ' or b >= '\t' and b <= '\r'
+
+
+// How many characters some bytes are: those that go on with one are none.
+fn width(s: []u8) -> usize:
+    count: usize = 0
+
+    for b in s if b & 0xc0 != 0x80 block _ count += 1
+
+    return count
+
+
+fn trimmed(s: []u8) -> []u8:
+    count = s.count
+
+    while count and isSpace(s[count - 1]) block _ count -= 1
+
+    return s.part(0, count)
+
+
+fn begins(s: []u8, with: []u8) -> bool:
+    return s.count >= with.count and s.part(0, with.count).same(with)
+
+
+// ---- words of the language --------------------------------------------------
+
+
+// How each binds that is an operator, as in Python: of bits before a
+// comparison; 0 of any other.
+var known: Map<*Text, u32>
+
+const NOT = 3
+const COMPARES = 4
+const SHIFTS = 8
+
+
+fn know(all: cstr, binds: u32):
+    for word in all.bytesOf().split(' '):
+        known.put(text(word), binds)
+
+
+fn knowAll():
+    know("fn extern struct enum type const var new if else for in while", 0)
+    know("until loop do step block break return tail throw throws yield", 0)
+    know("not mut true false null sizeof c", 0)
+    know("or", 1)
+    know("and", 2)
+    know("== != < > <= >=", COMPARES)
+    know("|", 5)
+    know("^", 6)
+    know("&", 7)
+    know("<< >>", SHIFTS)
+    know("+ -", 9)
+    know("* / %", 10)
+
+
+// ---- tokens -----------------------------------------------------------------
+
+
+struct Lexer:
+    path:     *Text
+    tokens:   Vec<*Token>
+    comments: Vec<Comment>
+    depths:   Vec<usize>
+    brackets: Vec<*Token>
+    line:     u32
+
+
+struct Span:
+    kind:  u32
+    count: usize
+
+
+// What a line goes on with: its kind, and how long it is. A >> is two of >: it
+// ends two types too.
+fn tokenOf(s: []u8) -> Span:
+    b = s[0]
+
+    if isSpace(b):
+        return Span(SPACE, s.while_(isSpace))
+
+    if isDigit(b):
+        return Span(NUMBER, s.while_(isWord))
+
+    if isWord(b):
+        return Span(IDENT, s.while_(isWord))
+
+    if b == '"' or b == '\'':
+        count = quotedIn(s) else:
+            return Span(NONE, 1)
+
+        return Span(select(b == '"', STRING, CHAR), count)
+
+    if s.begins("//"):
+        return Span(COMMENT, s.count)
+
+    if s.count > 1 and "=<>.".bytesOf().has(s[1]):
+        for mark in marks.bytesOf().split(' ') if s.begins(mark):
+            return Span(PUNCT, mark.count)
+
+    if "{}[]();,:?~!+*/%&|^<>=.@-".bytesOf().has(b):
+        return Span(PUNCT, 1)
+
+    return Span(NONE, 1)
+
+
+const marks: cstr = "<<= >>= .. -> <= >= == != << += -= *= /= %= &= |= ^="
+
+
+// How many of the first bytes are right.
+fn while_(s: []u8, right: fn(b: u8) -> bool) -> usize:
+    for i in 0..s.count if not right(s[i]):
+        return i
+
+    return s.count
+
+
+// How long a string or a character is that begins here, if it ends.
+fn quotedIn(s: []u8) -> ?usize:
+    i: usize = 1
+
+    while i < s.count step i += select(s[i] == '\\', 2, 1):
+        if s[i] == s[0]:
+            return i + 1
+
+    return null
+
+
+fn token(l: *Lexer, kind: u32, of: []u8, column: usize) -> *Token:
+    t = new Token:
+        kind   = kind
+        text   = text(of)
+        path   = l.path
+        line   = l.line
+        column = column
+
+    if kind == IDENT or kind == PUNCT:
+        if binds = known.get(of):
+            t.binds = binds
+            t.word = kind == IDENT
+
+    return t
+
+
+fn put(l: *mut Lexer, kind: u32, column: usize):
+    l.tokens.pushBack(l.token(kind, "".bytesOf(), column))
+
+
+fn wrongAt(l: *Lexer, column: usize, what: cstr) -> Errno:
+    return l.wrongAt(column, what, "".bytesOf())
+
+
+fn wrongAt(l: *Lexer, column: usize, what: cstr, s: []u8) -> Errno:
+    return l.token(NONE, s, column).error(what, quoted(s).all())
+
+
+fn comment(l: *mut Lexer, t: *Token, own: bool) throws:
+    l.comments.pushBack(Comment(t, own))
+
+    if l.brackets.size():
+        throw t.error(
+            "a comment within brackets: it goes above the line, or %",
+            "after its end"
+        )
+
+
+// The tokens of a line, and its comment. What is in brackets goes on over
+// lines.
+fn read(l: *mut Lexer, line: []u8) throws:
+    at = line.while_(fn(b) return b == ' ')
+
+    if at == line.count:
+        return
+
+    if line.rest(at).begins("//"):
+        l.comment(l.token(COMMENT, line.rest(at).trimmed(), at + 1), true)
+        return
+
+    if line[at] == '\t':
+        throw l.wrongAt(at + 1, "a tab: a line is indented by spaces")
+
+    if not l.brackets.size():
+        l.indented(at)
+
+    // How many bytes of what was before are no characters of their own.
+    more: usize = 0
+
+    while at < line.count:
+        s = line.rest(at)
+        column = at + 1 - more
+        of = tokenOf(s)
+        kind, count = (of.kind, of.count)
+
+        if s[0] == '#':
+            throw l.wrongAt(column, "a comment begins with //")
+
+        if kind == NONE:
+            throw l.wrongAt(column, "no token begins with %", s.part(0, count))
+
+        at += count
+        t = l.token(kind, s.part(0, count).trimmed(), column)
+
+        if kind == COMMENT:
+            l.comment(t, false)
+        else if kind != SPACE:
+            l.bracket(t)
+            l.tokens.pushBack(t)
+
+        if kind == STRING or kind == CHAR:
+            more += count - s.part(0, count).width()
+
+    if not l.brackets.size():
+        l.put(NEWLINE, line.count + 1)
+
+
+fn indented(l: *mut Lexer, at: usize) throws:
+    if at > l.depths[l.depths.size() - 1]:
+        l.depths.pushBack(at)
+        l.put(INDENT, 1)
+
+    while at < l.depths[l.depths.size() - 1]:
+        l.depths.cut(l.depths.size() - 1)
+        l.put(DEDENT, 1)
+
+    if at != l.depths[l.depths.size() - 1]:
+        throw l.wrongAt(at + 1, "a line as deep as none before it")
+
+
+fn bracket(l: *mut Lexer, t: *Token) throws:
+    if t.kind != PUNCT or t.text.all().count != 1:
+        return
+
+    b = t.text.all()[0]
+
+    if b == '(' or b == '[' or b == '{':
+        l.brackets.pushBack(t)
+    else if b == ')' or b == ']' or b == '}':
+        opens = select(b == ')', "(", select(b == ']', "[", "{"))
+
+        if open = l.brackets.pop():
+            if open.text.is(opens):
+                return
+
+        throw t.error("% closes nothing", quoted(t.text.all()).all())
+
+
+fn lex(path: *Text, of: []u8) throws -> *mut Lexer:
+    if not known.size():
+        knowAll()
+
+    l = new Lexer:
+        path = path
+
+    l.depths.pushBack(0)
+
+    for line in of.split('\n'):
+        l.line += 1
+        l.read(line)
+
+    if open = l.brackets.pop():
+        throw open.error("% is not closed", quoted(open.text.all()).all())
+
+    l.line += 1
+
+    for _ in 1..l.depths.size():
+        l.put(DEDENT, 1)
+
+    l.put(END, 1)
+    return l

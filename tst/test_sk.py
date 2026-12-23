@@ -894,6 +894,17 @@ fn o(a: u32) -> u32 yield a
 
     g()
 """),
+    # A comment that has no place after the while of a do is above it.
+    ("""fn f():
+    do:
+        g()
+    while %s or b // more
+""" % ("n" * 60), """fn f():
+    do:
+        g()
+        // more
+    while %s or b
+""" % ("n" * 60)),
 ]
 
 # The cases of tst/sk/common.sk: the number of one, how it ends, and what it

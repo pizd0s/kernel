@@ -1,0 +1,1335 @@
+// The syntax of a program: what its files say, as trees no type is known in
+// (tree.tu).
+
+
+// What a function takes and gives: its params have no name in a type, and no
+// type in a function of no name.
+struct Head:
+    params:  Vec<Param>
+    throws_: bool
+    result:  ?Shape
+
+
+struct Param:
+    name: ?*Token
+    of:   ?Shape
+
+
+struct Slot:
+    name: *Token
+    of:   Shape
+
+
+struct Member:
+    name:  *Token
+    value: ?Expr
+
+
+// What is under a header, or goes on from it on its line.
+struct Body:
+    steps:  Vec<Step>
+    chains: bool
+
+
+// The parts of a value, that are under what it is of.
+struct Parts:
+    of: Vec<Part>
+
+
+// name = value, or [index] = value.
+struct Part:
+    first: *Token
+    name:  *Text
+    index: ?Expr
+    value: Expr
+
+
+// What a call is given: so many of the last are under it, or go on from it.
+struct Args:
+    of:     Vec<Expr>
+    under:  usize
+    chains: bool
+
+
+// What is said of a function above it: the name C has it by; that it is seldom
+// called, and is not in who calls it; that it is in all who do.
+struct Said:
+    exported: ?*Text
+    cold:     bool
+    inline:   bool
+
+
+// A block around what is read, and whether it gives a value: one that does need
+// have no name.
+struct Around:
+    name:  *Text
+    gives: bool
+
+
+struct Parser:
+    tokens:   Vec<*Token>
+    comments: Vec<Comment>
+    i:        usize
+    // How many brackets a function said in them is in: no line ends there.
+    inside: u32
+    blocks: Vec<Around>
+    // How many of the blocks are of who has the function that is read.
+    others: usize
+
+
+fn construct(p: *mut Parser, path: *Text, of: []u8) throws:
+    l = lex(path, of)
+    swap(&p.tokens, &l.tokens)
+    swap(&p.comments, &l.comments)
+
+
+// ---- tokens -----------------------------------------------------------------
+
+
+fn now(p: *Parser) -> *Token return p.tokens[p.i]
+
+
+fn ahead(p: *Parser, count: usize) -> *Token:
+    return p.tokens[min(p.i + count, p.tokens.size() - 1)]
+
+
+fn says(t: *Token, what: cstr) -> bool:
+    return (t.kind == IDENT or t.kind == PUNCT) and t.text.is(what)
+
+
+fn sees(p: *Parser, what: cstr) -> bool return p.now().says(what)
+
+
+fn takes(p: *mut Parser, what: cstr) -> bool:
+    if not p.sees(what):
+        return false
+
+    p.i += 1
+    return true
+
+
+fn takes(p: *mut Parser, kind: u32) -> bool:
+    if p.now().kind != kind:
+        return false
+
+    p.i += 1
+    return true
+
+
+fn need(p: *mut Parser, what: cstr) throws -> *Token:
+    t = p.now()
+
+    if not p.takes(what):
+        throw t.error(
+            "% is needed here, not %",
+            quoted(what.bytesOf()).all(),
+            said(t).all()
+        )
+
+    return t
+
+
+// A block's first line: it is deeper than what it is of.
+fn begins(p: *mut Parser) throws:
+    if p.inside:
+        throw p.now().error(
+            "no block is in brackets: what a function does there goes on %",
+            "from it, fn(x) return x, or it is under the call, f fn(x):"
+        )
+
+    if not p.takes(NEWLINE):
+        throw p.now().error("a block begins on the next line")
+
+    if not p.takes(INDENT):
+        throw p.now().error("a block is needed here, deeper than what it is of")
+
+
+// Whether a line says nothing more.
+fn over(p: *Parser) -> bool:
+    if p.now().kind == NEWLINE:
+        return true
+
+    return p.inside > 0 and (p.sees(")") or p.sees("]") or p.sees(","))
+
+
+fn ends(p: *mut Parser) throws:
+    if not p.over():
+        what = select(
+            p.inside > 0,
+            "what a function in brackets does",
+            "a line"
+        )
+        throw p.now().error(
+            "% ends here, not with %",
+            what.bytesOf(),
+            said(p.now()).all()
+        )
+
+    p.takes(NEWLINE)
+
+
+// Whether what was read last has ended its line, with what is under it or gone
+// on from it.
+fn ended(p: *Parser) -> bool:
+    kind = p.tokens[p.i - 1].kind
+    return kind == NEWLINE or kind == DEDENT
+
+
+fn said(t: *Token) -> *Text:
+    if t.kind == NEWLINE:
+        return text("the end of a line")
+
+    if t.kind == INDENT:
+        return text("a deeper line")
+
+    if t.kind == DEDENT:
+        return text("the end of a block")
+
+    if t.kind == END:
+        return text("the end")
+
+    return quoted(t.text.all())
+
+
+fn name(p: *mut Parser) throws -> *Token:
+    t = p.now()
+
+    if t.says("c"):
+        throw t.error(
+            "c is what all of C's is said by, c.open: another name is %",
+            "needed here"
+        )
+
+    if t.kind != IDENT or t.word:
+        throw t.error("a name is needed here, not %", said(t).all())
+
+    p.i += 1
+    return t
+
+
+// What is after a dot: a word of the language's may be a name there, as C's
+// are.
+fn member(p: *mut Parser) throws -> *Token:
+    if p.now().kind != IDENT:
+        return p.name()
+
+    p.i += 1
+    return p.tokens[p.i - 1]
+
+
+// c.NAME, one of C's.
+fn ofC(p: *mut Parser) throws -> *Text:
+    if not p.ahead(1).says("."):
+        p.name()
+
+    p.i += 2
+    return filled("c.%", p.member().text.all())
+
+
+// ---- types ------------------------------------------------------------------
+
+
+fn shape(p: *mut Parser) throws -> Shape:
+    at = p.now()
+
+    if p.takes("?"):
+        return asShape(new MaybeOf(p.shape()), at)
+
+    if p.takes("*"):
+        changes = p.takes("mut")
+        return asShape(new PointerTo(changes, p.shape()), at)
+
+    if p.takes("("):
+        items: Vec<Shape>
+        items.pushBack(p.shape())
+
+        while p.takes(","):
+            items.pushBack(p.shape())
+
+        p.need(")")
+
+        if items.size() == 1:
+            return items[0]
+
+        return asShape(new TupleOf(take(&items)), at)
+
+    if p.takes("["):
+        if p.takes("]"):
+            changes = p.takes("mut")
+            return asShape(new SliceOf(changes, p.shape()), at)
+
+        count = p.expression()
+        p.need("]")
+        return asShape(new ArrayOf(count, p.shape()), at)
+
+    if p.takes("fn"):
+        return asShape(new FnOf(p.head(false, true)), at)
+
+    args: Vec<Shape>
+
+    if p.sees("c"):
+        name = p.ofC()
+
+        // The type of a member that has none of its own.
+        while p.takes("."):
+            name = filled("%.%", name.all(), p.member().text.all())
+
+        return asShape(new Named(name, take(&args)), at)
+
+    name = p.name()
+
+    if p.takes("<"):
+        args = p.shapes()
+
+    return asShape(new Named(name.text, take(&args)), at)
+
+
+// The types of a type or of a call, to the > after them.
+fn shapes(p: *mut Parser) throws -> Vec<Shape>:
+    all: Vec<Shape>
+    all.pushBack(p.shape())
+
+    while p.takes(","):
+        all.pushBack(p.shape())
+
+    p.need(">")
+    return take(&all)
+
+
+// What a rule reads when that is what is there, or none and nothing read.
+fn tried(p: *mut Parser, rule: fn() throws -> bool) -> bool:
+    i = p.i
+    inside = p.inside
+
+    right = rule() else:
+        wrong = null
+        p.i = i
+        p.inside = inside
+        return false
+
+    if not right:
+        p.i = i
+
+    return right
+
+
+// The parameters of a function, whether it throws, and its result.
+fn head(p: *mut Parser, named: bool, typed: bool) throws -> *Head:
+    head = new Head
+    p.need("(")
+
+    while not p.takes(")"):
+        param: Param
+
+        if named or p.ahead(1).says(":"):
+            param.name = p.name()
+
+            if typed:
+                p.need(":")
+
+        if typed or p.takes(":"):
+            param.of = p.shape()
+
+        head.params.pushBack(param)
+
+        if not p.sees(")"):
+            p.need(",")
+
+    head.throws_ = p.takes("throws")
+
+    if p.takes("->"):
+        head.result = p.shape()
+
+    return head
+
+
+// ---- expressions ------------------------------------------------------------
+
+
+fn expression(p: *mut Parser) throws -> Expr return p.expression(1, false)
+
+
+// An expression of what binds so much at least; gives is whether a block may be
+// the last of it, with what is under that.
+fn expression(p: *mut Parser, least: u32, gives: bool) throws -> Expr:
+    at = p.now()
+
+    left = block if p.takes("not"):
+        break asExpr(new Unary(at.text, p.expression(NOT, gives)), at)
+    else:
+        break p.unary(gives)
+
+    loop:
+        // A block has had the end of its line, and of all under it.
+        if gives and p.ended():
+            return left
+
+        op = p.now()
+        shifts = op.says(">") and p.ahead(1).says(">") and touch(op, p.ahead(1))
+        binds = select(shifts, SHIFTS, op.binds)
+
+        if binds < least:
+            return left
+
+        p.i += select(shifts, 2, 1)
+        word = select(shifts, text(">>"), op.text)
+        left = asExpr(
+            new Binary(word, left, p.expression(binds + 1, gives)),
+            op
+        )
+
+        if binds == COMPARES and p.now().binds == COMPARES:
+            throw p.now().error(
+                "a comparison of a comparison: say which with and"
+            )
+
+
+fn touch(a: *Token, b: *Token) -> bool:
+    return a.line == b.line and a.column + 1 == b.column
+
+
+fn unary(p: *mut Parser, gives: bool) throws -> Expr:
+    at = p.now()
+
+    if p.takes("-") or p.takes("~") or p.takes("*") or p.takes("&"):
+        return asExpr(new Unary(at.text, p.unary(gives)), at)
+
+    if p.takes("block"):
+        if not gives:
+            throw at.error(
+                "no block is here: one that gives a value is the last %",
+                "of what something is given, x = a + block:"
+            )
+
+        return p.giving(at)
+
+    return p.postfix(p.primary())
+
+
+fn primary(p: *mut Parser) throws -> Expr:
+    at = p.now()
+
+    if (
+        at.kind == NUMBER
+        or at.kind == CHAR
+        or at.kind == STRING
+        or at.says("true")
+        or at.says("false")
+        or at.says("null")
+    ):
+        p.i += 1
+        return asExpr(new Literal(at.text), at)
+
+    if p.takes("sizeof"):
+        p.need("(")
+        of = p.shape()
+        p.need(")")
+        return asExpr(new SizeOf(of), at)
+
+    if p.takes("new"):
+        made = new New(p.shape(), null, null)
+
+        if p.sees("("):
+            made.args = p.args()
+
+        return asExpr(made, at)
+
+    if p.takes("("):
+        first = p.argument()
+
+        if p.sees("for"):
+            gathered = p.gathered(first, at)
+            p.need(")")
+            return gathered
+
+        if p.takes(")"):
+            return asExpr(new Within(first), at)
+
+        several = new Several
+        several.items.pushBack(first)
+
+        while p.takes(","):
+            several.items.pushBack(p.argument())
+
+        p.need(")")
+        return asExpr(several, at)
+
+    if p.takes("["):
+        list = new Listed
+
+        while not p.takes("]"):
+            list.items.pushBack(p.argument())
+
+            if p.sees("for"):
+                throw p.now().error(
+                    "[a, b] is an array of so many: what comes of a for %",
+                    "is made a list of by its type, Vec(x for x in y)"
+                )
+
+            if not p.sees("]"):
+                p.need(",")
+
+        return asExpr(list, at)
+
+    if p.sees("c"):
+        return asExpr(new Name(p.ofC()), at)
+
+    if p.sees("{"):
+        throw at.error(
+            "a value has no braces: T(a, b), or T: and its fields under it"
+        )
+
+    return asExpr(new Name(p.name().text), at)
+
+
+// item for x in xs if test: the headers of a statement, and under the last of
+// them what comes of it.
+fn gathered(p: *mut Parser, item: Expr, at: *Token) throws -> Expr:
+    all = new Gather:
+        item = item
+
+    token = p.now()
+    under: ?*mut Body
+
+    while not p.sees(")"):
+        head = p.now()
+        body = new Body
+        head_ = block if p.takes("for"):
+            break p.through(body)
+        else if p.takes("if"):
+            break p.tested(body)
+        else:
+            throw head.error(
+                "what a for gives goes on with a for or an if, or ends: % %",
+                "')' is needed here, not",
+                said(head).all()
+            )
+
+        all.heads.pushBack(head_)
+
+        if around = under:
+            around.steps.pushBack(head_)
+            around.chains = true
+
+        under = body
+
+    if last = under:
+        last.steps.pushBack(asStep(new Put(item), token, token))
+
+    return asExpr(all, at)
+
+
+fn postfix(p: *mut Parser, first: Expr) throws -> Expr:
+    left = first
+
+    loop:
+        at = p.now()
+
+        if p.takes("."):
+            name = p.member()
+            types: Vec<Shape>
+
+            if p.explicit(&types) or p.sees("("):
+                left = p.called(left, name.text, &types, name)
+            else:
+                left = asExpr(new Field(left, name.text), name)
+        else if p.takes("["):
+            index = p.expression()
+            p.need("]")
+            left = asExpr(new Index(left, index), at)
+        else if name = left.asName():
+            types: Vec<Shape>
+
+            if not p.explicit(&types) and not p.sees("("):
+                return left
+
+            left = p.called(null, name.name, &types, left.at)
+        else:
+            return left
+
+
+fn called(
+    p: *mut Parser,
+    on: ?Expr,
+    name: *Text,
+    types: *mut Vec<Shape>,
+    at: *Token
+) throws -> Expr:
+    args = block if p.sees("("):
+        break p.args()
+    else:
+        break new Args
+
+    return asExpr(new Call(on, name, take(types), args), at)
+
+
+// The types a call says, f<T>(...): whether it says some.
+fn explicit(p: *mut Parser, types: *mut Vec<Shape>) -> bool:
+    if not p.sees("<"):
+        return false
+
+    return p.tried fn():
+        p.need("<")
+        all = p.shapes()
+        swap(types, &all)
+        return p.sees("(") or p.sees(":") or p.sees("fn") or p.sees("new")
+
+
+fn args(p: *mut Parser) throws -> *mut Args:
+    args = new Args
+    p.need("(")
+
+    while not p.takes(")"):
+        first = p.now()
+        args.of.pushBack(p.argument())
+
+        if p.sees("for"):
+            if args.of.size() > 1:
+                throw p.now().error(
+                    "what a for gives is in brackets of its own when it %",
+                    "is not all that is given: f(a, (x for x in y))"
+                )
+
+            args.of[0] = p.gathered(args.of[0], first)
+            p.need(")")
+            return args
+
+        if not p.sees(")"):
+            p.need(",")
+
+    return args
+
+
+// A value in brackets, a function among those.
+fn argument(p: *mut Parser) throws -> Expr:
+    if not p.sees("fn"):
+        return p.expression()
+
+    p.inside += 1
+    made = p.made()
+    p.inside -= 1
+    return made
+
+
+// A function of no name. What its place says of its types it need not.
+fn made(p: *mut Parser) throws -> Expr:
+    at = p.need("fn")
+    head = p.head(true, false)
+    others = p.others
+    p.others = p.blocks.size()
+    body = p.under(true, false)
+    p.others = others
+    return asExpr(new Lambda(head, body), at)
+
+
+// The token an expression begins with.
+fn first(e: *Expr) -> *Token:
+    if binary = e.asBinary():
+        return first(&binary.left)
+
+    if field = e.asField():
+        return first(&field.of)
+
+    if index = e.asIndex():
+        return first(&index.of)
+
+    if call = e.asCall():
+        if on = call.on:
+            return first(&on)
+
+    return e.at
+
+
+// ---- values that may have what they are of under them -----------------------
+
+
+// What a name is given: T: and its parts under it, new T: and those, a
+// function, a call and what it is given under it, or an expression.
+fn value(p: *mut Parser) throws -> Expr:
+    if p.sees("fn"):
+        return p.made()
+
+    at = p.now()
+    i = p.i
+    heap = p.takes("new")
+    of: ?Shape
+
+    right = p.tried fn():
+        of = p.shape()
+        return p.sees(":") and p.fields()
+
+    if shape = of if right:
+        p.need(":")
+        p.begins()
+        parts = p.parts()
+
+        if heap:
+            return asExpr(new New(shape, null, parts), at)
+
+        return asExpr(new Whole(shape, parts), at)
+
+    p.i = i
+    return p.given(p.expression(1, true))
+
+
+// Whether under a ':' are parts of a value, name = ... or [i] = ..., and not
+// what a call is given.
+fn fields(p: *Parser) -> bool:
+    if p.ahead(1).kind != NEWLINE or p.ahead(2).kind != INDENT:
+        return true
+
+    i: usize = 3
+    deep = 0
+
+    if p.ahead(i).says("["):
+        block done while p.ahead(i).kind != NEWLINE step i += 1:
+            deep += select(p.ahead(i).says("["), 1, 0)
+            deep -= select(p.ahead(i).says("]"), 1, 0)
+
+            if deep == 0:
+                break done
+
+    return p.ahead(i + 1).says("=")
+
+
+// A call with what is under it, or goes on from it: the last it is given, one a
+// line.
+fn given(p: *mut Parser, call: Expr) throws -> Expr:
+    chains = p.sees("fn") or p.sees("new")
+
+    if not chains and not p.sees(":"):
+        return call
+
+    made = call
+    types: Vec<Shape>
+    args = block if name = call.asName():
+        args = new Args
+        made = asExpr(new Call(null, name.name, take(&types), args), call.at)
+        break args
+    else if field = call.asField():
+        args = new Args
+        on = field.of
+        made = asExpr(new Call(on, field.name, take(&types), args), call.at)
+        break args
+    else if other = call.asCall():
+        break other.args
+    else if heap = call.asNew():
+        args = block if some = heap.args:
+            break some
+        else:
+            break new Args
+
+        heap.args = args
+        break args
+    else:
+        return call
+
+    was = args.of.size()
+
+    if chains:
+        args.of.pushBack(p.value())
+    else:
+        p.need(":")
+        p.begins()
+
+        while not p.takes(DEDENT):
+            args.of.pushBack(p.value())
+            p.end()
+
+    args.under = args.of.size() - was
+    args.chains = chains
+    return made
+
+
+// A block that is a value: what a break gives, in each of its ways. One that
+// goes on with an if may have the else of that.
+fn giving(p: *mut Parser, at: *Token) throws -> Expr:
+    name = block if p.sees(":") or p.now().isHeader():
+        break text("")
+    else:
+        break p.name().text
+
+    return asExpr(new Giving(at, name, p.within(name, true)), at)
+
+
+// What is under a block, whose name is said by the breaks there.
+fn within(p: *mut Parser, name: *Text, gives: bool) throws -> *Body:
+    p.blocks.pushBack(Around(name, gives))
+    body = p.under(true, gives)
+    p.blocks.pop()
+    return body
+
+
+// What an expression ends with: a block, when one is in it.
+fn ending(e: *Expr) -> ?*Giving:
+    if binary = e.asBinary():
+        return ending(&binary.right)
+
+    if unary = e.asUnary():
+        return ending(&unary.of)
+
+    return e.asGiving()
+
+
+// The value of what leaves: with a block for it, each way of that would leave
+// by itself.
+fn apart(p: *mut Parser, at: *Token) throws -> Expr:
+    of = p.value()
+
+    if last = ending(&of):
+        throw last.word.error(
+            "each way of a block may % by itself: there is no value %",
+            at.text.all(),
+            "for it to give".bytesOf()
+        )
+
+    p.end()
+    return of
+
+
+// A line's end after a value, which one with a block has had.
+fn end(p: *mut Parser) throws:
+    if not p.ended():
+        p.ends()
+
+
+fn parts(p: *mut Parser) throws -> *Parts:
+    parts = new Parts
+
+    while not p.takes(DEDENT):
+        first = p.now()
+        name = text("")
+        index: ?Expr
+
+        if p.takes("["):
+            index = p.expression()
+            p.need("]")
+        else:
+            name = p.member().text
+
+        p.need("=")
+        parts.of.pushBack(Part(first, name, index, p.value()))
+        p.end()
+
+    return parts
+
+
+// ---- statements -------------------------------------------------------------
+
+
+// Whether a word goes on from any header on its line: where it begins is plain.
+fn isHeader(t: *Token) -> bool:
+    if t.kind != IDENT or not t.word:
+        return false
+
+    for word in headers.bytesOf().split(' ') if t.text.same(word):
+        return true
+
+    return t.text.is("return") or t.text.is("yield") or t.text.is("tail")
+
+
+const headers: cstr = "if for while until loop do step block throw break"
+
+
+// What is under a header; or, when that is one thing, what goes on from it on
+// its line. After a header that is over by itself, as an else and fn(...) are,
+// it is any; after another it begins with a word. other is whether the else of
+// an if there is this one's.
+fn fill(p: *mut Parser, body: *mut Body, over: bool, other: bool) throws:
+    if p.takes(":"):
+        p.begins()
+
+        while not p.takes(DEDENT):
+            body.steps.pushBack(p.statement(false))
+
+        return
+
+    if p.over() or not over and not p.now().isHeader():
+        throw p.now().error(
+            "':' is needed here, not %%",
+            said(p.now()).all(),
+            select(
+                p.over(),
+                "",
+                ": what goes on from this begins with a word, as block _ is"
+            ).bytesOf()
+        )
+
+    body.chains = true
+    body.steps.pushBack(p.statement(not (other and p.sees("if"))))
+
+
+fn under(p: *mut Parser, over: bool, other: bool) throws -> *Body:
+    body = new Body
+    p.fill(body, over, other)
+    return body
+
+
+fn isAssign(t: *Token) -> bool:
+    if t.kind != PUNCT:
+        return false
+
+    for op in assigns.bytesOf().split(' ') if t.text.same(op):
+        return true
+
+    return false
+
+
+const assigns: cstr = "= += -= *= /= %= <<= >>= &= |= ^="
+
+
+// What a step says: what is given a value, or a call, one after another.
+fn stepping(p: *mut Parser) throws -> Vec<Step>:
+    steps: Vec<Step>
+
+    while not steps.size() or p.takes(","):
+        first = p.now()
+        of = p.expression()
+        op = p.now()
+
+        if op.isAssign():
+            p.i += 1
+            given = new Assign(op.text, of, p.expression())
+            steps.pushBack(asStep(given, op, first))
+        else:
+            steps.pushBack(asStep(new Say(of), first, first))
+
+    return take(&steps)
+
+
+// A statement; one that goes on from a header has no else of its own.
+fn statement(p: *mut Parser, chained: bool) throws -> Step:
+    at = p.now()
+
+    if p.takes("if"):
+        return p.condition(at, chained)
+
+    if p.takes("for"):
+        body = new Body
+        head_ = p.through(body)
+        p.fill(body, false, false)
+        return head_
+
+    if p.takes("while") or p.takes("until"):
+        test = p.expression()
+        loop_ = new Loop(at.text, test, p.under(false, false), null)
+        return asStep(loop_, at, at)
+
+    if p.takes("loop"):
+        body = p.under(true, false)
+        return asStep(new Loop(at.text, null, body, null), at, at)
+
+    if p.takes("do"):
+        body = p.under(true, false)
+        close = p.need("while")
+        test = p.expression()
+        p.ends()
+        return asStep(new Loop(at.text, test, body, close), at, at)
+
+    if p.takes("step"):
+        steps = p.stepping()
+        body = p.under(false, false)
+        return asStep(new Stepping(take(&steps), body), at, at)
+
+    if p.takes("block"):
+        name = p.name().text
+        return asStep(new Block(name, p.within(name, false)), at, at)
+
+    if p.takes("break"):
+        return p.leaving(at)
+
+    if p.takes("yield"):
+        return asStep(new Yield(p.apart(at)), at, at)
+
+    if p.takes("return"):
+        of: ?Expr
+
+        if p.over():
+            p.ends()
+        else:
+            of = p.apart(at)
+
+        return asStep(new Return(of), at, at)
+
+    if p.takes("tail"):
+        of = p.expression()
+        p.ends()
+
+        if not of.asCall():
+            throw at.error("tail is of a call")
+
+        return asStep(new Tail(of), at, at)
+
+    if p.takes("throw"):
+        of = p.expression()
+        p.ends()
+        return asStep(new Throw(of), at, at)
+
+    if at.kind == IDENT and p.ahead(1).says(":") and p.ahead(2).kind != NEWLINE:
+        name = p.name()
+        p.need(":")
+        of = p.shape()
+        value: ?Expr
+
+        if p.takes("="):
+            value = p.value()
+
+        return p.otherwise(
+            asStep(new Local(name, of, value), name, at),
+            value != null
+        )
+
+    left = p.given(p.expression())
+
+    if p.sees(",") and not p.inside:
+        return p.names(left, at)
+
+    op = p.now()
+
+    if p.ended() or not op.isAssign():
+        return p.otherwise(asStep(new Say(left), at, at), true)
+
+    p.i += 1
+    of = block if op.text.is("="):
+        break p.value()
+    else:
+        break p.expression(1, true)
+
+    return p.otherwise(asStep(new Assign(op.text, left, of), op, at), true)
+
+
+// a, b = value
+fn names(p: *mut Parser, left: Expr, at: *Token) throws -> Step:
+    all: Vec<Expr>
+    all.pushBack(left)
+
+    while p.takes(","):
+        all.pushBack(p.expression())
+
+    names: Vec<*Token>
+
+    for e in all:
+        if not e.asName():
+            throw e.at.error("a value of several is given to names")
+
+        names.pushBack(e.at)
+
+    p.need("=")
+    return p.otherwise(asStep(new Names(take(&names), p.value()), at, at), true)
+
+
+// The nearest block of a name around what is read.
+fn around(p: *Parser, name: []u8) -> ?Around:
+    i = p.blocks.size()
+
+    while i > p.others:
+        i -= 1
+
+        if p.blocks[i].name.same(name):
+            return p.blocks[i]
+
+    return null
+
+
+fn leaving(p: *mut Parser, at: *Token) throws -> Step:
+    named = p.now().kind == IDENT and p.around(p.now().text.all()) != null
+    nameless = p.around("".bytesOf()) != null
+    i = p.blocks.size()
+
+    while i > p.others and not named and not nameless:
+        i -= 1
+
+        if p.blocks[i].gives:
+            throw at.error(
+                "this block has a name, and its break says it: break %, %",
+                p.blocks[i].name.all(),
+                "and what it gives".bytesOf()
+            )
+
+    name = block if named or not nameless:
+        break p.name().text
+    else:
+        break text("")
+
+    gives = block if of = p.around(name.all()):
+        break of.gives
+    else:
+        break false
+
+    if not gives:
+        p.ends()
+        return asStep(new Break(name, null), at, at)
+
+    if p.over():
+        throw at.error("this break gives no value, and its block is one")
+
+    return asStep(new Break(name, p.apart(at)), at, at)
+
+
+// The end of what says a value, or what is done when there is none.
+fn otherwise(p: *mut Parser, of: Step, says: bool) throws -> Step:
+    if not says or p.ended() or not p.takes("else"):
+        p.end()
+        return of
+
+    error: ?*Token
+    then = p.ahead(1)
+
+    if (
+        p.now().kind == IDENT
+        and not p.now().word
+        and (then.says(":") or then.kind == IDENT and not then.binds)
+    ):
+        error = p.name()
+
+    body = p.under(true, false)
+    return asStep(new Otherwise(of, error, body), of.first, of.first)
+
+
+// What a for goes through: numbers, low..high, or what is given one after
+// another.
+fn through(p: *mut Parser, body: *Body) throws -> Step:
+    at = p.tokens[p.i - 1]
+    names: Vec<*Token>
+    names.pushBack(p.name())
+
+    while p.takes(","):
+        names.pushBack(p.name())
+
+    p.need("in")
+    of = p.expression()
+    high: ?Expr
+
+    if p.takes(".."):
+        if names.size() > 1:
+            throw names[1].error("a range gives one number at a time")
+
+        high = p.expression()
+
+    return asStep(new For(take(&names), of, high, body), at, at)
+
+
+// What an if asks, and the name of what is there then.
+fn tested(p: *mut Parser, body: *Body) throws -> Step:
+    at = p.tokens[p.i - 1]
+    name: ?*Token
+
+    if p.now().kind == IDENT and p.ahead(1).says("="):
+        name = p.name()
+        p.need("=")
+
+    return asStep(new If(name, p.expression(), body, null, null), at, at)
+
+
+fn condition(p: *mut Parser, at: *Token, chained: bool) throws -> Step:
+    body = new Body
+    head_ = p.tested(body)
+    p.fill(body, false, false)
+    other = p.now()
+
+    if not other.says("else"):
+        return head_
+
+    if chained or body.chains and body.steps[0].hasBody():
+        throw other.error(
+            "an else after headers in a row: of which? Give the if a %",
+            "block of its own"
+        )
+
+    p.i += 1
+
+    if if_ = head_.asIf():
+        if_.other = other
+        if_.otherwise = p.under(true, true)
+
+    return head_
+
+
+fn hasBody(s: *Step) -> bool:
+    return (
+        s.asIf() != null
+        or s.asFor() != null
+        or s.asLoop() != null
+        or s.asStepping() != null
+        or s.asBlock() != null
+        or s.asOtherwise() != null
+    )
+
+
+// ---- a file -----------------------------------------------------------------
+
+
+fn file(p: *mut Parser) throws -> Vec<Item>:
+    items: Vec<Item>
+
+    while p.now().kind != END:
+        items.pushBack(p.item())
+
+    return take(&items)
+
+
+// What is said of a function on lines above it.
+fn attributes(p: *mut Parser, last: *mut ?*Text) throws -> Said:
+    noted: Said
+
+    while p.takes("@"):
+        what = p.name()
+        name = what.text
+
+        if (
+            name.is("export_c") and noted.exported != null
+            or name.is("cold") and noted.cold
+            or name.is("inline") and noted.inline
+        ):
+            throw what.error("@% is said twice", name.all())
+
+        if name.is("export_c"):
+            p.need("(")
+            noted.exported = p.name().text
+            p.need(")")
+        else if name.is("cold"):
+            noted.cold = true
+        else if name.is("inline"):
+            noted.inline = true
+        else:
+            throw what.error("no attribute %", name.all())
+
+        if not *last:
+            *last = name
+
+        p.ends()
+
+    return noted
+
+
+fn item(p: *mut Parser) throws -> Item:
+    first = p.now()
+    attribute: ?*Text
+    noted = p.attributes(&attribute)
+    at = p.now()
+    foreign = p.takes("extern")
+
+    if p.takes("fn"):
+        name = p.name()
+        types = p.letters()
+        head = p.head(true, true)
+
+        if word = attribute:
+            if foreign:
+                throw at.error(
+                    "@% is of a function that is written here",
+                    word.all()
+                )
+
+        if noted.cold and noted.inline:
+            throw at.error(
+                "@cold keeps a function out of who calls it, and %",
+                "@inline puts it there"
+            )
+
+        body: ?*Body
+
+        if foreign:
+            p.ends()
+        else:
+            body = p.under(true, false)
+
+        made = new Function(take(&types), head, body, foreign, noted)
+        return asItem(made, name, first)
+
+    if word = attribute:
+        throw at.error("@% is of a function", word.all())
+
+    if p.takes("struct"):
+        return p.struct_(first, foreign)
+
+    if foreign:
+        throw at.error("extern is a function or a struct")
+
+    if p.takes("enum"):
+        members: Vec<Member>
+        p.need(":")
+        p.begins()
+
+        while not p.takes(DEDENT):
+            name = p.name()
+            value: ?Expr
+
+            if p.takes("="):
+                value = p.expression()
+
+            members.pushBack(Member(name, value))
+            p.ends()
+
+        return asItem(new Enum(take(&members)), at, first)
+
+    if p.takes("type"):
+        name = p.name()
+        types = p.letters()
+        p.need("=")
+        of = p.shape()
+        p.ends()
+        return asItem(new Alias(take(&types), of), name, first)
+
+    if p.takes("const") or p.takes("var"):
+        name = p.name()
+        global = new Global(at.says("const"), null, null)
+
+        if p.takes(":"):
+            global.of = p.shape()
+
+        if p.takes("="):
+            global.value = p.value()
+            p.end()
+        else:
+            p.ends()
+
+        return asItem(global, name, first)
+
+    throw at.error(
+        "a file is of functions, structs, enums, types, consts and vars, not %",
+        said(at).all()
+    )
+
+
+fn struct_(p: *mut Parser, first: *Token, foreign: bool) throws -> Item:
+    name = p.name()
+    types = p.letters()
+    fields: Vec<Slot>
+
+    if foreign:
+        p.ends()
+    else:
+        p.need(":")
+        p.begins()
+
+        while not p.takes(DEDENT):
+            part = p.name()
+            p.need(":")
+            fields.pushBack(Slot(part, p.shape()))
+            p.ends()
+
+    return asItem(new Struct(take(&types), take(&fields), foreign), name, first)
+
+
+// The types a function or a struct is of: a letter each.
+fn letters(p: *mut Parser) throws -> Vec<*Text>:
+    types: Vec<*Text>
+
+    if not p.takes("<"):
+        return take(&types)
+
+    do:
+        name = p.name()
+        letter = name.text.all()
+
+        if letter.count != 1 or letter[0] < 'A' or letter[0] > 'Z':
+            throw name.error(
+                "a type that something is of is one capital letter"
+            )
+
+        types.pushBack(name.text)
+    while p.takes(",")
+
+    p.need(">")
+    return take(&types)
