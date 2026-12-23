@@ -464,7 +464,7 @@ def run__(main):
 # ---- shiton ----
 
 
-# main.sk:199
+# main.sk:205
 def main__1(args):
     status = 0
     if ((args.n > 2) and is__1(bytesOf__(args.a[args.o + (n__ if (n__ := 1) < args.n else outside__(n__, args.n))]), b'--style')):
@@ -511,7 +511,7 @@ def each__1(s):
         yield s.a[s.o + (n__ if (n__ := i) < s.n else outside__(n__, s.n))]
 
 
-# main.sk:74
+# main.sk:76
 def style__1(path):
     was = readAll__1(path)
     now = styled__1(text__1(path), all__1(was))
@@ -519,7 +519,7 @@ def style__1(path):
         writeAll__1(path, all__2(now))
 
 
-# main.sk:138
+# main.sk:144
 def saidOf__1(path, e):
     said_ = Vec__1()
     if (error := G__.wrong) is not None:
@@ -533,7 +533,7 @@ def saidOf__1(path, e):
     G__.wrong = None
 
 
-# main.sk:163
+# main.sk:169
 def program__1(args):
     knowTypes__1()
     o = Options__1(names=noNames__1())
@@ -586,7 +586,7 @@ def same__1(a, b):
     return True
 
 
-# main.sk:31
+# main.sk:33
 def readAll__1(path):
     fd = c__open(path, 524288)
     if (fd < 0):
@@ -635,7 +635,7 @@ def all__2(t):
     return all__3(t.bytes_)
 
 
-# main.sk:54
+# main.sk:56
 def writeAll__1(path, of):
     flags = 524865
     fd = c__open(path, flags, 438)
@@ -732,11 +732,12 @@ def noNames__1():
 
 
 class Options__1(Thing__):
-    __slots__ = ('gc', 'names', 'given', 'items', 'name', 'to', 'exports',)
+    __slots__ = ('gc', 'unstyled', 'names', 'given', 'items', 'name', 'to', 'exports',)
     things__ = {'items': 0}
 
-    def __init__(self, gc=False, names=None, given=False, items=None, name=None, to=None, exports=None):
+    def __init__(self, gc=False, unstyled=False, names=None, given=False, items=None, name=None, to=None, exports=None):
         self.gc = gc
+        self.unstyled = unstyled
         self.names = names
         self.given = given
         self.items = Vec__3() if items is None else items
@@ -745,10 +746,11 @@ class Options__1(Thing__):
         self.exports = exports
 
     def copy__(self):
-        return Options__1(self.gc, self.names, self.given, self.items.copy__(), self.name, self.to, self.exports)
+        return Options__1(self.gc, self.unstyled, self.names, self.given, self.items.copy__(), self.name, self.to, self.exports)
 
     def set__(self, x):
         self.gc = x.gc
+        self.unstyled = x.unstyled
         self.names = x.names
         self.given = x.given
         self.items.set__(x.items)
@@ -757,13 +759,15 @@ class Options__1(Thing__):
         self.exports = x.exports
 
 
-# main.sk:106
+# main.sk:110
 def options__1(o, args):
     i = 0
     while (i < args.n):
         arg = bytesOf__(args.a[args.o + (n__ if (n__ := i) < args.n else outside__(n__, args.n))])
         if is__1(arg, b'--gc'):
             o.gc = True
+        elif is__1(arg, b'--unstyled'):
+            o.unstyled = True
         elif (is__1(arg, b'--c') and ((n__ if (n__ := i + 1) <= 4294967295 else over__()) < args.n)):
             i = (n__ if (n__ := i + 1) <= 4294967295 else over__())
             try:
@@ -1029,7 +1033,7 @@ def asGo__1(p, name):
     return text__2(all__1(b))
 
 
-# main.sk:153
+# main.sk:159
 def writeAs__1(path, of):
     b = Vec__1()
     append__6(b, path)
@@ -1484,10 +1488,10 @@ class Vec__3(Thing__):
         self.count = x.count
 
 
-# main.sk:94
+# main.sk:98
 def parsed__1(o, path):
     all_ = readAll__1(path)
-    if (o.to is not None):
+    if ((o.to is not None) and (not o.unstyled)):
         inStyle__1(text__1(path), all__1(all_))
     p = made__(construct__2, Parser__1(), text__1(path), all__1(all_))
     items = file__2(p)

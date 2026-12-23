@@ -2,9 +2,10 @@
 """Tagged unions, which the language has none of: a description of some as .sk,
 for a program with a GC.
 
-    unions.py IN.tu OUT.sk SHITON...
+    unions.py IN.tu OUT.sk [SHITON]
 
-SHITON is the compiler, or what runs it: what is made is written in the style.
+SHITON is the compiler, which writes what is made in the style: with none it is
+in no style, and is for a compiler that is told so.
 A .tu is Python, with one name in it:
 
     union("Step",
@@ -135,10 +136,12 @@ def write(path, text):
 
 
 if __name__ == "__main__":
-    if len(sys.argv) < 4:
+    if len(sys.argv) not in (3, 4):
         raise SystemExit(__doc__)
 
     source, output, *shiton = sys.argv[1:]
     Path(output).parent.mkdir(parents=True, exist_ok=True)
     Path(output).write_text(write(source, Path(source).read_text()))
-    sys.exit(subprocess.run([*shiton, "--style", output], check=False).returncode)
+
+    if shiton:
+        sys.exit(subprocess.run([*shiton, "--style", output], check=False).returncode)

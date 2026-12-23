@@ -930,14 +930,15 @@ def sk_program(name, sources, output, programs=(), gc=False, unions=None, embedd
     )
 
 
-# Unions as .sk, of a .tu, in the style of a compiler.
-def sk_unions(name, source, output, compiler, *made, inputs=()):
+# Unions as .sk, of a .tu; in the style, which a compiler puts them in, when one
+# is given.
+def sk_unions(name, source, output, *compiler):
     return command(
         name=name,
-        inputs=[source, "$(S)/bin/shiton/unions.py", *inputs],
+        inputs=[source, "$(S)/bin/shiton/unions.py"],
         outputs=[output],
-        deps=[*made],
-        cmd=["python3", "$(S)/bin/shiton/unions.py", source, output, *compiler],
+        deps=[*compiler],
+        cmd=["python3", "$(S)/bin/shiton/unions.py", source, output, *(node.outputs[0] for node in compiler)],
         descr="SK",
         color="cyan",
     )
@@ -952,22 +953,26 @@ SK_LIBRARY = [*build.glob("$(S)/lib/sk/*.sk"), *build.glob("$(S)/lib/protocol/sk
 # The compiler, which is written in its language. bin/sk/shiton.py is what it
 # once made of itself: that makes the one there is now Go, which is the first
 # compiler; and what the first makes of the same is the compiler, for the machine
-# it is built on. What it has of C is what the runtimes have, bin/shiton/rt.*,
+# it is built on. As Python it is slow, and most of that would be the style, which
+# is for the first one to look at. What it has of C is what the runtimes have, bin/shiton/rt.*,
 # and no clang is asked for it. These are in it: one file is made of a program,
 # and is all there is to compile.
 SHITON_SEED = "$(S)/bin/sk/shiton.py"
 SHITON_EMBEDDED = ["$(S)/bin/shiton/host.json", *("$(S)/bin/shiton/rt.%s" % name for name in ("go", "h", "py"))]
 SHITON = [*SK_CORE_GC, "$(S)/lib/sk/text.sk", *build.glob("$(S)/bin/shiton/*.sk")]
-SHITON_UNIONS = [sk_unions("shiton_%s" % name, "$(S)/bin/shiton/%s.tu" % name, "$(B)/bin/shiton/%s.sk" % name, ["python3", SHITON_SEED], inputs=[SHITON_SEED]) for name in ("tree", "typed")]
 
 
-def shiton_by(name, compiler, output, *made, inputs=()):
+def shiton_unions(name, where, *compiler):
+    return [sk_unions("%s_%s" % (name, of), "$(S)/bin/shiton/%s.tu" % of, "$(B)/bin/shiton/%s%s.sk" % (where, of), *compiler) for of in ("tree", "typed")]
+
+
+def shiton_by(name, compiler, output, unions, *made, inputs=(), flags=()):
     return command(
         name=name,
         inputs=[*SHITON, *SHITON_EMBEDDED, *inputs],
         outputs=[output],
-        deps=[*SHITON_UNIONS, *made],
-        cmd=[*compiler, "--name", "shiton", "--gc", "-o", output, *SHITON, *(node.outputs[0] for node in SHITON_UNIONS)],
+        deps=[*unions, *made],
+        cmd=[*compiler, "--name", "shiton", "--gc", *flags, "-o", output, *SHITON, *(node.outputs[0] for node in unions)],
         descr="SK",
         color="cyan",
     )
@@ -986,14 +991,16 @@ def shiton_program(name, source, output):
     )
 
 
-shiton_first_go = shiton_by("shiton_first_go", ["python3", SHITON_SEED], "$(B)/bin/shiton/first/shiton.go", inputs=[SHITON_SEED])
+shiton_first_go = shiton_by("shiton_first_go", ["python3", SHITON_SEED], "$(B)/bin/shiton/first/shiton.go", shiton_unions("shiton_first", "first/"),
+                            inputs=[SHITON_SEED], flags=["--unstyled"])
 shiton_first = shiton_program("shiton_first", shiton_first_go, "$(B)/bin/shiton/first/shiton")
-shiton_go = shiton_by("shiton_go", [shiton_first.outputs[0]], "$(B)/bin/shiton/go/shiton.go", shiton_first)
+SHITON_UNIONS = shiton_unions("shiton", "", shiton_first)
+shiton_go = shiton_by("shiton_go", [shiton_first.outputs[0]], "$(B)/bin/shiton/go/shiton.go", SHITON_UNIONS, shiton_first)
 shiton = shiton_program("shiton", shiton_go, "$(B)/bin/shiton/shiton")
 # What it makes of itself: the same Go, or it was not made right; and Python,
 # which the one in bin/sk was.
-shiton_again = shiton_by("shiton_again", [shiton.outputs[0]], "$(B)/bin/shiton/again/shiton.go", shiton)
-shiton_python = shiton_by("shiton_python", [shiton.outputs[0]], "$(B)/bin/shiton/shiton.py", shiton)
+shiton_again = shiton_by("shiton_again", [shiton.outputs[0]], "$(B)/bin/shiton/again/shiton.go", SHITON_UNIONS, shiton)
+shiton_python = shiton_by("shiton_python", [shiton.outputs[0]], "$(B)/bin/shiton/shiton.py", SHITON_UNIONS, shiton)
 
 SK_TOOLS = [sk_program(name, [*SK_LIBRARY, "$(S)/bin/tools/%s.sk" % name], "$(B)/bin/tools/%s.cpp" % name)
             for name in TOOLS]
@@ -1100,7 +1107,7 @@ def sk_tested(name, source):
 # What tst/sk/common.sk has in it.
 SK_EMBEDDED = "$(S)/tst/sk/told.bin"
 sk_runtime = sk_tested("runtime", sk_program("runtime", [*SK_CORE, "$(S)/tst/sk/common.sk", "$(S)/tst/sk/runtime.sk"], "$(B)/tst/sk/runtime.cpp", embedded=[SK_EMBEDDED]))
-sk_shapes = sk_unions("sk_shapes", "$(S)/tst/sk/shapes.tu", "$(B)/tst/sk/shapes.sk", [shiton.outputs[0]], shiton)
+sk_shapes = sk_unions("sk_shapes", "$(S)/tst/sk/shapes.tu", "$(B)/tst/sk/shapes.sk", shiton)
 SK_GC = [*SK_CORE_GC, "$(S)/lib/sk/text.sk", "$(S)/tst/sk/common.sk", "$(S)/tst/sk/gc.sk"]
 sk_gc = sk_tested("gc", sk_program("gc", SK_GC, "$(B)/tst/sk/gc.cpp", gc=True, unions=sk_shapes, embedded=[SK_EMBEDDED]))
 sk_gc_python = sk_program("gc_python", SK_GC, "$(B)/tst/sk/gc.py", gc=True, unions=sk_shapes, embedded=[SK_EMBEDDED])

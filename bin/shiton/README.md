@@ -30,6 +30,10 @@ It makes itself, and Python and Go are all that takes:
     shiton.go                    -> shiton, by Go
     shiton                       -> shiton.go, the same bytes
 
+The first step is told `--unstyled`: its files may be in no style, which would be
+most of the time it takes, and the first shiton looks at that. Of memory it looks
+at everything, as they all do: that takes next to nothing.
+
 `bin/sk/shiton.py` is this compiler as it once made itself Python. It is to
 compile what is here and nothing else, so it may be older than that; when the
 compiler is to be written in what an older one does not know, that is put in the

@@ -14,7 +14,9 @@
 // What is made of one is a file of Go or of C++, all there is to compile, or of
 // Python, all there is to run; a file that is not in the style is then an error
 // too. What a program of C++ exports, --exports writes as what C has is
-// written, for a program that calls it.
+// written, for a program that calls it. --unstyled is for the first of the
+// steps the compiler makes itself in: the one that comes of it looks at the
+// style.
 
 
 const hostNames = embed("host.json")
@@ -81,10 +83,12 @@ fn style(path: cstr) throws:
 
 // What a command says of a program.
 struct Options:
-    gc:    bool
-    names: *mut NamesOfC
-    given: bool // whether these are of a --c
-    items: Vec<Item>
+    gc: bool
+    // Whether its files may be in no style, which another looks at then.
+    unstyled: bool
+    names:    *mut NamesOfC
+    given:    bool // whether these are of a --c
+    items:    Vec<Item>
     // What is made, and of which name: none when a program is only looked at.
     name:    ?*Text
     to:      ?*Text
@@ -94,7 +98,7 @@ struct Options:
 fn parsed(o: *mut Options, path: cstr) throws:
     all = readAll(path)
 
-    if o.to:
+    if o.to and not o.unstyled:
         inStyle(text(path), all.all())
 
     p = Parser(text(path), all.all())
@@ -111,6 +115,8 @@ fn options(o: *mut Options, args: []cstr) throws:
 
         if arg.is("--gc"):
             o.gc = true
+        else if arg.is("--unstyled"):
+            o.unstyled = true
         else if arg.is("--c") and i + 1 < args.count:
             i += 1
             of = readAll(args[i]) else e:
