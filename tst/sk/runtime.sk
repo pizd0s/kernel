@@ -855,13 +855,15 @@ fn mapped(items: Iter<T>, f: fn(x: T) -> R) -> R:
 
 
 fn find(s: []T, right: fn(x: T) -> bool) -> ?T:
-    for x in s if right(x) return x
+    for x in s if right(x):
+        return x
 
     return null
 
 
 fn orElse(x: ?T, other: fn() -> T) -> T:
-    if got = x return got
+    if got = x:
+        return got
 
     return other()
 
@@ -872,12 +874,15 @@ fn times(n: u32, what: fn()):
 
 
 fn tried(what: fn(n: u32) throws -> u32) -> i32:
-    what(5) else e return e
+    what(5) else e:
+        return e
+
     return 0
 
 
 fn seconds(n: u32) -> fn(a: u32, b: u32) -> u32:
-    if n return fn(_, b) return b
+    if n:
+        return fn(_, b) return b
 
     return fn(a, _) return a
 
@@ -885,7 +890,8 @@ fn seconds(n: u32) -> fn(a: u32, b: u32) -> u32:
 const ops = [3]?fn(a: u32, b: u32) -> u32:
     [0] = fn(a, b) return a + b
     [2] = fn(a, b):
-        if a > b return a - b
+        if a > b:
+            return a - b
 
         return b - a
 
@@ -895,7 +901,8 @@ fn deferred(log: *mut Vec<u32>, leaves: bool):
     _ = Defer fn():
         log.pushBack(2)
 
-    if leaves return
+    if leaves:
+        return
 
     block _:
         _ = Defer:
@@ -916,7 +923,8 @@ fn thrower(row: []u32, n: u32) throws -> u32:
     sum: u32 = 0
     times(3, fn() sum += half(n))
     row.sort2 fn(a, b):
-        if a == 6 throw 44
+        if a == 6:
+            throw 44
 
         return a > b
 
@@ -937,7 +945,8 @@ fn unnamed():
     row.sort fn(a, b) return a < b
     need(row[0] == 1 and row[2] == 4 and row[4] == 9, 160)
     row.sort fn(a, b):
-        if a % 2 != b % 2 return a % 2 < b % 2
+        if a % 2 != b % 2:
+            return a % 2 < b % 2
 
         return a > b
 
@@ -962,7 +971,8 @@ fn unnamed():
     need(tried(half) == 33 and tried(fn(n) return n) == 0, 168)
     need(tried(fn(n) return half(n * 2) + half(n)) == 33, 169)
     why = tried fn(n):
-        if n > 4 throw 12
+        if n > 4:
+            throw 12
 
         return n
 
@@ -970,8 +980,12 @@ fn unnamed():
     one = seconds(0)
     two = seconds(1)
     need(one(1, 2) == 1 and two(1, 2) == 2, 171)
-    add = ops[0] else return
-    apart = ops[2] else return
+    add = ops[0] else:
+        return
+
+    apart = ops[2] else:
+        return
+
     need(add(4, 3) == 7 and apart(3, 5) == 2 and ops[1] == null, 172)
     log: Vec<u32>
     deferred(&log, false)

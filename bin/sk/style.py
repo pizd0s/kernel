@@ -3,7 +3,8 @@ parts of a value stand in columns, as gofmt has them; a line is of WIDTH
 characters at most, and what does not fit goes on in brackets, an item a line;
 two empty lines are around a function, one is around a block in it. What goes on
 from a header on its line does as long as all of it fits there; else the last of
-it goes under what it is of, and the one before that."""
+it goes under what it is of, and the one before that. What leaves has a line of
+its own, but for the return of a function that is all on one."""
 import re
 from dataclasses import dataclass
 
@@ -14,6 +15,7 @@ WIDTH = 80
 STEP = 4
 CONTROL = {"if", "for", "loop", "block"}
 STATEMENTS = {"return", "yield", "break", "tail", "throw", "local"}
+LEAVES = {"return", "break", "tail", "throw"}
 RULER = re.compile(r"// ---- (.*?) -{4,}$")
 
 # ---- a text that is on one line, or goes on over several. A piece of it is a
@@ -192,7 +194,7 @@ def expressed(e):
         return [[expressed(e.on), "."] if e.on else "", e.name + types, given(e.args)]
 
     if e.kind == "lambda":
-        return joined(links(e))
+        return joined(links(e, True))
 
     if e.kind == "sizeof":
         return "sizeof(%s)" % typed(e.of)
@@ -252,20 +254,23 @@ def header(node):
 class Link:
     """A header, what is under it, as a block, as the parts of a value or as
     what a call is given, and whether that goes on from it; or, with nothing
-    under it, what a line ends with."""
+    under it, what a line ends with. And whether it is what leaves."""
     text: object
     under: object = None
     how: str = ""
     chains: bool = False
+    leaves: bool = False
 
 
 def joined(links_):
     return [[" ", link.text] if i else link.text for i, link in enumerate(links_)]
 
 
-def goes(text, node):
-    """A header with its block, and what goes on from it."""
-    return [Link(text, node.body, "block", node.chains), *(links(node.body[0]) if node.chains else [])]
+def goes(text, node, inside=False):
+    """A header with its block, and what goes on from it: all, in brackets."""
+    leaves = LEAVES - {"return", "tail"} if node.kind in ("fn", "lambda") else LEAVES
+    chains = node.chains and (inside or node.body[0].kind not in leaves)
+    return [Link(text, node.body, "block", chains), *(links(node.body[0], inside) if chains else [])]
 
 
 def simple(node):
@@ -290,27 +295,27 @@ def simple(node):
     return [expressed(node.to), " %s " % node.op] if kind == "assign" else ""
 
 
-def links(node):
-    """What a statement or a value says, link after link."""
+def links(node, inside=False):
+    """What a statement or a value says, link after link, in brackets or not."""
     kind = node.kind
 
     if kind in CONTROL:
-        return goes(header(node), node)
+        return goes(header(node), node, inside)
 
     if kind == "lambda":
-        return goes(["fn", signed(node)], node)
+        return goes(["fn", signed(node)], node, inside)
 
     if kind == "otherwise":
         of = node.of
-        return goes([simple(of), whole(of.value) if of.kind == "assign" else expressed(of.value), " else", " " + node.error.text if node.error else ""], node)
+        return goes([simple(of), whole(of.value) if of.kind == "assign" else expressed(of.value), " else", " " + node.error.text if node.error else ""], node, inside)
 
     if kind in ("return", "yield", "assign", "local", "names", "say") and node.value:
-        first, *rest = links(node.value)
+        first, *rest = links(node.value, inside)
         text = expressed(node.value) if kind == "say" and not first.under else first.text
-        return [Link([simple(node), text], first.under, first.how, first.chains), *rest]
+        return [Link([simple(node), text], first.under, first.how, first.chains, kind in LEAVES), *rest]
 
     if kind in STATEMENTS:
-        return [Link(simple(node))]
+        return [Link(simple(node), leaves=kind in LEAVES)]
 
     if kind == "whole" or kind == "new" and node.parts:
         return [Link(["new " * (kind == "new"), typed(node.type)], node.parts, "parts")]
@@ -323,7 +328,7 @@ def links(node):
         if not args:
             call = [call[0], call[1]] if kind == "call" else call[0]
 
-        return [Link(call, node.args[-count:], "args", node.chains), *(links(node.args[-1]) if node.chains else [])]
+        return [Link(call, node.args[-count:], "args", node.chains), *(links(node.args[-1], inside) if node.chains else [])]
 
     return [Link(whole(node))]
 
@@ -501,14 +506,15 @@ class Styler:
 
     @staticmethod
     def fit(all_, depth):
-        """How many of the links there are fit on the first line."""
+        """How many of the links there are fit on the first line: none that
+        leaves, when something is under that."""
         count = 1
 
         for n in range(2, len(all_) + 1):
             if depth + len(flat(joined(all_[:n]))) + bool(all_[n - 1].under) <= WIDTH:
                 count = n
 
-        return count
+        return next((n for n in range(1, count) if all_[n].leaves), count) if all_[count - 1].under else count
 
     def tall(self, node, depth):
         """Whether an if, a for, a loop or a block is of more than its line."""

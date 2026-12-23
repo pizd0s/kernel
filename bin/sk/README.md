@@ -80,9 +80,11 @@ _ = Defer fn() unlock(m)
 And so with every header:
 
 ```
-for x in s if x > low return x
-entry = dir.lookup(name) else throw ENOENT
-fn isRoot(n: *Node) -> bool return n.ino == 1
+for x in s if x > low yield x
+for i in 0..n if entry = slots[i].get():
+    entry.drop()
+
+size = given() else size = 16
 if count block _ size = count * 2
 ```
 
@@ -96,7 +98,18 @@ if count block _ size = count * 2
   do not.
 - An `else` on a line of its own is of what stands in its column: there is none
   after an `if` that went on from something else, but an `else if`.
-- `--style` leaves all that as it is written while it fits on the line; what
+- What leaves, `return`, `throw`, `break` and `tail`, has a line of its own,
+  where it is seen, and `--style` puts it there:
+
+  ```
+  entry = dir.lookup(name) else:
+      throw ENOENT
+  ```
+
+  There are two reasons for another: a function that is all on one line, `fn
+  isRoot(n: *Node) -> bool return n.ino == 1` or `fn(a, b) return a < b`; and
+  brackets, where no block can be.
+- `--style` leaves all the rest as it is written while it fits on the line; what
   does not goes back under its header, the last of the line first.
 
 ## A function of no name
@@ -105,7 +118,8 @@ if count block _ size = count * 2
 v.sort fn(a, b) return a.hash < b.hash
 
 why = tried fn(n):
-    if n > 4 throw EINVAL
+    if n > 4:
+        throw EINVAL
 
     return n
 ```

@@ -407,10 +407,27 @@ fn f(a: u32) -> u32:
         g()
     loop f(a)
     return Defer fn(a) *a = 1
+fn g(a: u32) -> Pair return Pair:
+    first = a
+    second = 2
+fn h(a: u32) tail g(a)
+fn k(a: u32):
+    x = tried(fn(n) if n > 4 throw 12)
+    run(fn() if a return)
+    block b for e in a if not e break b
+    y = f(a) else tail k(2)
+    if a: // of a
+        return b // of b
+    v.sort fn(a, b) return Pair:
+        first = a
+    x = tried fn(n) throw 12
 """, """fn isRoot(n: *Node) -> bool return n.ino == 1
 fn mode(n: *Node) -> u32 return formats[n.kind] | n.perm
+
+
 // what onNoDir is of
-fn onNoDir(n: *mut Node, c: *mut Call) throws throw ENOTDIR
+fn onNoDir(n: *mut Node, c: *mut Call) throws:
+    throw ENOTDIR
 
 
 fn long(aaaaaaaaaaaaaaaaaaa: *mut Node, bbbbbbbbbbbbbbbbbb: *mut Call) throws:
@@ -418,17 +435,27 @@ fn long(aaaaaaaaaaaaaaaaaaa: *mut Node, bbbbbbbbbbbbbbbbbb: *mut Call) throws:
 
 
 fn f(a: u32) -> u32:
-    entry = dir.lookup(name) else throw ENOENT // why
-    entry = dir.lookup(name) else e return e
-    if not t.count return null
+    entry = dir.lookup(name) else: // why
+        throw ENOENT
+
+    entry = dir.lookup(name) else e:
+        return e
+
+    if not t.count:
+        return null
+
     if a block _ *p = 1
     if t.count block _ size = (t.mask + 1) * 2
 
-    if a return 1
-    else return 2
+    if a:
+        return 1
+    else:
+        return 2
 
-    if a return 1
-    else if b return 3
+    if a:
+        return 1
+    else if b:
+        return 3
     else:
         x()
 
@@ -464,7 +491,8 @@ fn f(a: u32) -> u32:
 
     p = f new Node:
         a  = 1
-        bb = fn() if x return 1
+        bb = fn() if x:
+            return 1
 
     q = Defer fn() if aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa:
         return bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb
@@ -476,6 +504,36 @@ fn f(a: u32) -> u32:
 
     loop f(a)
     return Defer fn(a) *a = 1
+
+
+fn g(a: u32) -> Pair:
+    return Pair:
+        first  = a
+        second = 2
+
+
+fn h(a: u32) tail g(a)
+
+
+fn k(a: u32):
+    x = tried(fn(n) if n > 4 throw 12)
+    run(fn() if a return)
+
+    block b for e in a if not e:
+        break b
+
+    y = f(a) else:
+        tail k(2)
+
+    if a: // of a
+        return b // of b
+
+    v.sort fn(a, b):
+        return Pair:
+            first = a
+
+    x = tried fn(n):
+        throw 12
 """),
 ]
 
