@@ -134,3 +134,16 @@ fn construct(v: *mut Vec<T>, items: Iter<T>):
 // No items, and no memory.
 fn clear(v: *mut Vec<T>):
     v.destroy()
+
+
+// ---- at the end of a block --------------------------------------------------
+
+
+// What is done when its block ends: _ = Defer fn() close(fd)
+struct Defer:
+    what: ?fn()
+
+
+fn destroy(d: *mut Defer):
+    if what = d.what:
+        what()

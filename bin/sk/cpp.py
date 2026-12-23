@@ -19,22 +19,18 @@ def own(name):
     return name + "_" if name in RESERVED else name
 
 
-def made(t):
-    """Whether a function of a type may be one that is made in a call: what a
-    for goes through, and what that is given."""
-    return iterated(t) is not None or iterated(Type("function", of=(VOID, t))) is not None
-
-
 class Frame:
-    """A function of C++'s: one of the program's; the body of a for of what a
-    function gives, a loop; or what a function made in a call does, a closure.
+    """A function of C++'s, with its result and whether it throws: one of the
+    program's; the body of a for of what a function gives, a loop; or one made
+    in a call, a closure.
     out is how a loop was left, 1 by a return and the others by a break of a
     block it is in, numbered in breaks. put is who is given what a yield gives.
     mine is the error of what this function made and gave to another, which
     went through it: it is thrown here."""
-    def __init__(self, kind, around=None, out="", put="put__", mine="mine__"):
+    def __init__(self, kind, around=None, out="", put="put__", mine="mine__", result=VOID, throws=False):
         self.kind, self.around, self.out, self.put, self.mine = kind, around, out, put, mine
-        self.breaks, self.left, self.kept, self.throws = {}, False, False, False
+        self.breaks, self.left, self.kept, self.lands = {}, False, False, False
+        self.result, self.throws = result, throws
         self.base = around.base if kind == "loop" else self
 
 
@@ -43,8 +39,16 @@ class Writer:
         self.program, self.name, self.includes = program, name, includes
         self.structs, self.order, self.used, self.externs = set(), [], [], []
         self.seen, self.names, self.taken = set(), {}, set()
-        self.count, self.lines, self.deep, self.throws, self.still, self.result = 0, [], 0, False, False, VOID
+        self.count, self.lines, self.deep, self.still, self.bare = 0, [], 0, False, False
         self.frame, self.now, self.calls, self.pointed = Frame("function"), None, {}, set()
+
+    @property
+    def result(self):
+        return self.frame.base.result
+
+    @property
+    def throws(self):
+        return self.frame.base.throws
 
     # ---- types
 
@@ -68,7 +72,7 @@ class Writer:
             return "Array<%s, %d>" % (self.type(t.to), t.count)
 
         if t.kind == "function":
-            return "%s<%s>" % ("Fn" if made(t) else "Bare", ", ".join([self.result_of(t.to, t.throws), *(self.type(x) for x in t.of[1:])]))
+            return "%s<%s>" % ("Fn" if self.program.closes(t) and not self.bare else "Bare", ", ".join([self.result_of(t.to, t.throws), *(self.type(x) for x in t.of[1:])]))
 
         self.need(t)
 
@@ -151,7 +155,7 @@ class Writer:
         result, name = self.result_of(t.to, t.throws), self.function(v.data)
         self.pointed.add(v.data)
 
-        if not made(t):
+        if self.bare or not self.program.closes(t):
             return self.cast(v.type, "&" + name)
 
         text = "static_cast<%s (*)(%s)>(&%s)" % (result, ", ".join(self.type(x) for x in t.of[1:]), name)
@@ -263,12 +267,19 @@ class Writer:
         return "({ %s auto* p__ = sk::new_<%s>(); %s p__; })" % (first, t, sets)
 
     def of_call(self, v):
-        text = "%s(%s)" % (self.function(v.data), ", ".join(self(x) for x in v.of))
+        text = "%s(%s)" % (self.function(v.data), ", ".join(self.outside(x) if v.data.fn.extern else self(x) for x in v.of))
         return self.flown(text, v.type) if self.flies(v.of) else text
+
+    def outside(self, v):
+        """What C++ is given: a function is a pointer to one there."""
+        self.bare = v.kind == "function"
+        text = self(v)
+        self.bare = False
+        return text
 
     def of_through(self, v):
         text = "%s(%s)" % (self(v.of[0]), ", ".join(self(x) for x in v.of[1:]))
-        return self.flown(text, v.type) if any(self.program.functional(t) for t in v.of[0].type.of) else text
+        return self.flown(text, v.type) if self.program.closes(v.of[0].type) or self.flies(v.of[1:]) else text
 
     # An error of what a function made here does, as it is gone through by
     # another that was given it, is in mine__ here, and thrown__ is how many
@@ -290,9 +301,9 @@ class Writer:
     def flight(self, was):
         """The end of this function in such a case, or a throw."""
         base = self.frame.base
-        end = self.leave(None if base.kind == "closure" or self.result == VOID and not self.throws else "sk::Fail{1}" if self.throws else self.type(self.result) + "{}")
+        end = self.leave("sk::Fail{1}" if self.throws else self.zeros())
 
-        if not base.throws:
+        if not base.lands:
             return end
 
         thrown = self.raised("e__")
@@ -303,23 +314,36 @@ class Writer:
         way of who goes through it."""
         base = self.frame.base
 
-        if base.kind == "function":
+        if base.throws:
             return self.leave("sk::Fail{%s}" % error)
 
         maker = base.around.base
-        maker.throws = True
-        return "{ %s = %s; ++thrown__; %s }" % (maker.mine, error, self.leave())
+        maker.lands = True
+        return "{ %s = %s; ++thrown__; %s }" % (maker.mine, error, self.leave(self.zeros()))
+
+    def zeros(self):
+        """What a function that has nothing to return ends with."""
+        return None if self.result == VOID else self.type(self.result) + "{}"
 
     def inner(self, frame, head, rule, *args):
         """A function made here, on lines before the step it is made in."""
         self.say(head)
         first, self.frame = len(self.lines), frame
         rule(*args)
+        self.framed(frame, first)
         self.frame = frame.around
         self.say("};")
 
-        if frame.throws:
+    def framed(self, frame, first):
+        """What a function begins with and ends with, known after the rest."""
+        if frame.lands:
             self.lines.insert(first, "    i32 %s = 0;" % frame.mine)
+
+        if frame.kept:
+            self.lines.insert(first, "    sk::Kept<%s> ret__;" % self.result_of(frame.result, frame.throws))
+
+        if frame.throws and frame.result == VOID:
+            self.lines.append("    return Ok{};")
 
     def closure(self, item, rule, *args):
         """A function that gives what a for goes through."""
@@ -327,6 +351,14 @@ class Writer:
         frame = Frame("closure", self.frame, put=self.fresh("put"), mine=self.fresh("mine"))
         self.inner(frame, "auto %s = [&](Fn<bool, %s> %s) -> void {" % (name, item, frame.put), rule, *args)
         return "Fn<void, Fn<bool, %s>>::of(%s)" % (item, name)
+
+    def of_lambda(self, v):
+        of, t = v.data, v.type
+        name, result = self.fresh("make"), self.result_of(of.result, of.throws)
+        frame = Frame("closure", self.frame, mine=self.fresh("mine"), result=of.result, throws=of.throws)
+        params = ", ".join("%s %s" % (self.type(var.type), own(var.name) if var.name != "_" else self.fresh("unread")) for var in of.vars)
+        self.inner(frame, "auto %s = [&](%s) -> %s {" % (name, params, result), self.block, of.body)
+        return "%s::of(%s)" % (self.type(t), name)
 
     def of_closure(self, v):
         return self.closure(self.type(v.data["puts"].value.type), self.block, v.data["steps"])
@@ -480,10 +512,8 @@ class Writer:
 
     def leave(self, value=None):
         """The end of the function, with what it returns: from within a loop
-        that is put where the end of that finds it. What is made for a for has
-        nothing to return."""
+        that is put where the end of that finds it."""
         base = self.frame.base
-        value = None if base.kind == "closure" else value
 
         if self.frame is base:
             return "return %s;" % value if value else "return;"
@@ -649,6 +679,12 @@ class Writer:
         self.say("}")
 
     def do_block(self, step):
+        if step.name == "_":
+            self.say("{")
+            self.block(step.body)
+            self.say("}")
+            return
+
         name = self.fresh(step.name)
         before = self.names.get(step.name)
         self.names[step.name] = name, self.frame
@@ -680,7 +716,8 @@ class Writer:
             self.say("return %s(%s);" % (self.result_of(self.result, True), self(value)))
 
     def do_throw(self, step):
-        self.say(self.leave("Fail{%s}" % self(step.value)))
+        text = self(step.value)
+        self.say(self.leave("Fail{%s}" % text) if self.throws else self.raised(text))
 
     def do_otherwise(self, step):
         value, got = step.value, self.fresh("got")
@@ -781,20 +818,12 @@ class Writer:
     def body(self, instance):
         """The lines of a function, without its head: whether it calls itself
         is known when all are written."""
-        self.now, self.frame = instance, Frame("function")
-        self.lines, self.throws, self.result = [], instance.fn.throws, VOID if instance.fn.yields else instance.result
+        self.now, self.lines = instance, []
+        self.frame = Frame("function", result=VOID if instance.fn.yields else instance.result, throws=instance.fn.throws)
         self.at(instance.fn.item.token)
         self.block(instance.body)
 
-        if self.frame.throws:
-            self.lines.insert(1, "    i32 mine__ = 0;")
-
-        if self.frame.kept:
-            self.lines.insert(1, "    sk::Kept<%s> ret__;" % self.result_of(self.result, self.throws))
-
-        if self.throws and self.result == VOID:
-            self.lines.append("    return Ok{};")
-
+        self.framed(self.frame, 1)
         return [*self.lines, "}"]
 
     def way(self, instance):
@@ -810,7 +839,7 @@ class Writer:
 
     def asserts(self):
         """That what is said to be C++'s is so."""
-        out = []
+        out, self.bare = [], True
 
         for g in self.program.globals.values():
             if g.extern and g.const and g.value.const is not None:
@@ -828,6 +857,7 @@ class Writer:
             fn, params = what.fn, ", ".join(self.type(t) for t in what.params)
             out.append("static_assert(sk::is<%s (*)(%s)>(&sk::%s));" % (self.result_of(what.result, fn.throws), params, own(fn.name)))
 
+        self.bare = False
         return out
 
 

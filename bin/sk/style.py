@@ -1,7 +1,9 @@
 """The style of a file: the one text its program has. Fields, members and the
 parts of a value stand in columns, as gofmt has them; a line is of WIDTH
 characters at most, and what does not fit goes on in brackets, an item a line;
-two empty lines are around a function, one is around a block in it."""
+two empty lines are around a function, one is around a block in it. What goes on
+from a header on its line does as long as all of it fits there; else the last of
+it goes under what it is of, and the one before that."""
 import re
 from dataclasses import dataclass
 
@@ -11,6 +13,7 @@ from syntax import BINARY, Node, Parser
 WIDTH = 80
 STEP = 4
 CONTROL = {"if", "for", "loop", "block"}
+STATEMENTS = {"return", "yield", "break", "tail", "throw", "local"}
 RULER = re.compile(r"// ---- (.*?) -{4,}$")
 
 # ---- a text that is on one line, or goes on over several. A piece of it is a
@@ -137,7 +140,7 @@ def typed(t):
 
 
 def signed(f):
-    params = [("%s: " % name.text if name else "") + typed(of) for name, of in f.params]
+    params = [": ".join(([name.text] if name else []) + ([typed(of)] if of else [])) for name, of in f.params]
     return [listed("(", params, ")"), " throws" * f.throws, " -> " + typed(f.result) if f.result else ""]
 
 
@@ -187,6 +190,9 @@ def expressed(e):
     if e.kind == "call":
         types = "<%s>" % ", ".join(typed(t) for t in e.types) if e.types else ""
         return [[expressed(e.on), "."] if e.on else "", e.name + types, given(e.args)]
+
+    if e.kind == "lambda":
+        return joined(links(e))
 
     if e.kind == "sizeof":
         return "sizeof(%s)" % typed(e.of)
@@ -239,6 +245,89 @@ def header(node):
     return [node.word, [" ", whole(node.test)] if node.test else "", steps]
 
 
+# ---- what goes on from what, on one line or each under the one before
+
+
+@dataclass
+class Link:
+    """A header, what is under it, as a block, as the parts of a value or as
+    what a call is given, and whether that goes on from it; or, with nothing
+    under it, what a line ends with."""
+    text: object
+    under: object = None
+    how: str = ""
+    chains: bool = False
+
+
+def joined(links_):
+    return [[" ", link.text] if i else link.text for i, link in enumerate(links_)]
+
+
+def goes(text, node):
+    """A header with its block, and what goes on from it."""
+    return [Link(text, node.body, "block", node.chains), *(links(node.body[0]) if node.chains else [])]
+
+
+def simple(node):
+    """What a statement says before its value, or all of it."""
+    kind = node.kind
+
+    if kind in ("return", "yield"):
+        return kind + " " * bool(node.value)
+
+    if kind == "break":
+        return "break " + node.name
+
+    if kind in ("tail", "throw"):
+        return [kind + " ", whole(node.value)]
+
+    if kind == "local":
+        return "%s: %s%s" % (node.name, typed(node.type), " = " if node.value else "")
+
+    if kind == "names":
+        return ", ".join(name.text for name in node.names) + " = "
+
+    return [expressed(node.to), " %s " % node.op] if kind == "assign" else ""
+
+
+def links(node):
+    """What a statement or a value says, link after link."""
+    kind = node.kind
+
+    if kind in CONTROL:
+        return goes(header(node), node)
+
+    if kind == "lambda":
+        return goes(["fn", signed(node)], node)
+
+    if kind == "otherwise":
+        of = node.of
+        return goes([simple(of), whole(of.value) if of.kind == "assign" else expressed(of.value), " else", " " + node.error.text if node.error else ""], node)
+
+    if kind in ("return", "yield", "assign", "local", "names", "say") and node.value:
+        first, *rest = links(node.value)
+        text = expressed(node.value) if kind == "say" and not first.under else first.text
+        return [Link([simple(node), text], first.under, first.how, first.chains), *rest]
+
+    if kind in STATEMENTS:
+        return [Link(simple(node))]
+
+    if kind == "whole" or kind == "new" and node.parts:
+        return [Link(["new " * (kind == "new"), typed(node.type)], node.parts, "parts")]
+
+    if kind in ("call", "new") and node.at.get("under"):
+        count = node.under
+        args = node.args[:-count]
+        call = expressed(Node(kind, node.token, {**node.at, "args": args, "under": 0}))
+
+        if not args:
+            call = [call[0], call[1]] if kind == "call" else call[0]
+
+        return [Link(call, node.args[-count:], "args", node.chains), *(links(node.args[-1]) if node.chains else [])]
+
+    return [Link(whole(node))]
+
+
 # ---- lines
 
 
@@ -261,13 +350,16 @@ class Styler:
     def __init__(self, path, text):
         parser = Parser(path, text)
         self.comments, self.rows = parser.comments, []
-        self.ends, self.full = {}, {comment.token.line for comment in self.comments}
+        # Where a line that begins on one ends, and where each of its begins.
+        self.ends, self.begins = {}, {}
+        self.full = {comment.token.line for comment in self.comments}
         first = None
 
         for token in parser.tokens:
             if token.kind == "newline":
                 self.ends[first] = token.line
                 self.full.update(range(first, token.line + 1))
+                self.begins.update((line, first) for line in range(first, token.line + 1))
                 first = None
             elif first is None and token.kind not in ("indent", "dedent"):
                 first = token.line
@@ -278,7 +370,7 @@ class Styler:
 
     def after(self, line):
         """The comment after what a line, or the lines it goes on over, says."""
-        end = self.ends[line]
+        end = self.ends[self.begins[line]]
 
         if self.comments and not self.comments[0].own and self.comments[0].token.line == end:
             return self.said(self.comments.pop(0))
@@ -364,7 +456,7 @@ class Styler:
 
         for i, node in enumerate(nodes):
             line = node.first.line
-            self.lead(line, depth, column, deep or node.kind in CONTROL, i == 0)
+            self.lead(line, depth, column, deep or self.tall(node, depth), i == 0)
             deep = self.statement(node, depth)
 
         self.rest(self.last(nodes[-1]), depth, column)
@@ -372,14 +464,11 @@ class Styler:
     def last(self, node):
         """The first line of the last line of a node."""
         while True:
-            under = None
-
             if node.kind == "if" and node.otherwise:
-                under = node.otherwise["body"]
-            elif "body" in node.at:
-                under = node.body
-            elif "value" in node.at and isinstance(node.value, Node) and node.value.kind in ("whole", "new") and node.value.parts:
-                under = node.value.parts
+                node = node.otherwise["body"][-1]
+                continue
+
+            under = links(node.value if node.kind == "part" else node)[-1].under
 
             if not under:
                 return node.first.line
@@ -389,105 +478,78 @@ class Styler:
     def row(self, line, depth, rest, key="", inside=False):
         self.rows.append(Row(depth, rest, key, self.after(line), inside=inside))
 
-    def given(self, line, depth, left, value, key=""):
-        """A value with what is before it, and its parts under it."""
-        under = value.kind == "whole" or value.kind == "new" and value.parts
-
-        if not under:
-            self.row(line, depth, [left, whole(value)], key)
-            return False
-
-        self.row(line, depth, [left, "new " * (value.kind == "new"), typed(value.type), ":"], key)
-        self.parts(value.parts, depth + STEP)
-        return True
-
     def parts(self, parts, depth):
-        deep = False
+        said = [part.which if isinstance(part.which, str) else "[%s]" % flat(expressed(part.which)) for part in parts]
+        room = max(len(which) for which in said) + 1
 
-        for i, part in enumerate(parts):
+        for i, (part, which) in enumerate(zip(parts, said)):
             line = part.token.line
             self.lead(line, depth, part.token.column, False, i == 0)
-            which = part.which if isinstance(part.which, str) else "[%s]" % flat(expressed(part.which))
-            deep = self.given(line, depth, "= ", part.value, which)
+            self.chain(part.value, depth, line, "= ", which, room)
 
         self.rest(self.last(parts[-1]), depth, parts[-1].token.column)
-        return deep
+
+    def args(self, args, depth):
+        deep = False
+
+        for i, arg in enumerate(args):
+            line = arg.first.line
+            self.lead(line, depth, arg.first.column, deep, i == 0)
+            deep = self.chain(arg, depth, line)
+
+        self.rest(self.last(args[-1]), depth, args[-1].first.column)
+
+    @staticmethod
+    def fit(all_, depth):
+        """How many of the links there are fit on the first line."""
+        count = 1
+
+        for n in range(2, len(all_) + 1):
+            if depth + len(flat(joined(all_[:n]))) + bool(all_[n - 1].under) <= WIDTH:
+                count = n
+
+        return count
+
+    def tall(self, node, depth):
+        """Whether an if, a for, a loop or a block is of more than its line."""
+        if node.kind not in CONTROL:
+            return False
+
+        all_ = links(node)
+        return bool(node.kind == "if" and node.otherwise or all_[self.fit(all_, depth) - 1].under)
+
+    def chain(self, node, depth, line, before="", key="", room=0, inside=False):
+        """The rows of a statement or a value, whose links are on one line as
+        far as they fit: whether something is under that."""
+        first, *rest = links(node)
+        all_ = [Link([before, first.text], first.under, first.how, first.chains), *rest]
+        return self.linked(all_, depth, line, key, room, inside)
+
+    def linked(self, all_, depth, line, key="", room=0, inside=False):
+        count = self.fit(all_, depth + room)
+        last = all_[count - 1]
+        self.row(line, depth, [joined(all_[:count]), ":" * bool(last.under)], key, inside)
+
+        if last.under:
+            getattr(self, last.how)(last.under, depth + STEP)
+
+        return bool(last.under)
 
     def statement(self, node, depth):
-        """The rows of a statement: whether a block is under it."""
-        line, kind = node.first.line, node.kind
+        """The rows of a statement: whether something is under it."""
+        deep = self.chain(node, depth, node.first.line)
 
-        if kind in CONTROL:
-            self.control(node, depth)
-            return True
+        while node.kind == "if" and node.otherwise:
+            of, line, deep = Node("else", node.other, node.otherwise), node.other.line, True
+            node = of.body[0]
 
-        if kind == "otherwise":
-            self.row(line, depth, [self.simple(node.of), " else", " " + node.error.text if node.error else "", ":"])
-            self.block(node.body, depth + STEP)
-            return True
+            if not of.chains or node.kind != "if":
+                self.linked(goes("else", of), depth, line, inside=True)
+                break
 
-        if kind == "yield" or kind == "return" and node.value:
-            return self.given(line, depth, kind + " ", node.value)
+            self.chain(node, depth, line, "else ", inside=True)
 
-        if kind == "assign":
-            return self.given(line, depth, [expressed(node.to), " %s " % node.op], node.value)
-
-        self.row(line, depth, self.simple(node))
-        return False
-
-    def simple(self, node):
-        kind = node.kind
-
-        if kind == "return":
-            return "return"
-
-        if kind == "break":
-            return "break " + node.name
-
-        if kind in ("tail", "throw"):
-            return [kind + " ", whole(node.value)]
-
-        if kind == "local":
-            return ["%s: %s" % (node.name, typed(node.type)), [" = ", whole(node.value)] if node.value else ""]
-
-        if kind == "names":
-            return [", ".join(name.text for name in node.names), " = ", whole(node.value)]
-
-        if kind == "assign":
-            return [expressed(node.to), " %s " % node.op, whole(node.value)]
-
-        return expressed(node.value)
-
-    def control(self, node, depth, before="", line=None):
-        """A header, and those that go on from it as long as they are all on
-        its line; what is under them; and what an if has else."""
-        line, inside = line or node.first.line, bool(before)
-        headers, inner = [[before, header(node)]], node
-
-        while inner.chains:
-            inner = inner.body[0]
-            headers.append(header(inner))
-
-        one = [[" ", head] if i else head for i, head in enumerate(headers)]
-
-        if len(headers) == 1 or depth + len(flat(one)) < WIDTH:
-            headers = [one]
-
-        for i, head in enumerate(headers):
-            self.rows.append(Row(depth, [head, ":"], comment=self.after(line) if i == 0 else "", inside=inside))
-            depth += STEP
-
-        self.block(inner.body, depth)
-        depth -= STEP * len(headers)
-
-        if node.kind == "if" and node.otherwise:
-            other = node.other.line
-
-            if node.otherwise["chains"]:
-                self.control(node.otherwise["body"][0], depth, "else ", other)
-            else:
-                self.row(other, depth, "else:", inside=True)
-                self.block(node.otherwise["body"], depth + STEP)
+        return deep
 
     # ---- a file
 
@@ -536,8 +598,12 @@ class Styler:
 
     @staticmethod
     def large(item):
+        if item.kind == "fn" and item.body:
+            all_ = goes(named(item), item)
+            return bool(item.exported or all_[Styler.fit(all_, 0) - 1].under)
+
         value = item.at.get("value")
-        return item.kind == "enum" or bool(item.at.get("body") or item.at.get("fields")) or isinstance(value, Node) and value.kind == "whole"
+        return item.kind == "enum" or bool(item.at.get("fields")) or isinstance(value, Node) and value.kind == "whole"
 
     def item(self, item):
         line, kind = item.first.line, item.kind
@@ -548,11 +614,10 @@ class Styler:
                 self.row(line, 0, "@export_c(%s)" % item.exported)
                 line = min(first for first in self.ends if first > line)
 
-            word = "inline " if item.inline else "fn "
-            self.row(line, 0, [extern, word, item.name, lettered(item), signed(item), ":" if item.body else ""])
-
             if item.body:
-                self.block(item.body, STEP)
+                self.linked(goes(named(item), item), 0, line)
+            else:
+                self.row(line, 0, named(item))
         elif kind == "struct":
             self.row(line, 0, [extern, "struct ", item.name, lettered(item), ":" if item.fields else ""])
             self.columns([(name, name.text + ":", typed(of)) for name, of in item.fields])
@@ -566,7 +631,7 @@ class Styler:
             left = [extern, word, item.name, ": " + typed(item.type) if item.type else ""]
 
             if item.value:
-                self.given(line, 0, [left, " = "], item.value)
+                self.chain(item.value, 0, line, [left, " = "])
             else:
                 self.row(line, 0, left)
 
@@ -649,6 +714,11 @@ class Styler:
             start = stop
 
 
+def named(fn):
+    """What a function's first line says of it."""
+    return ["extern " * fn.extern, "inline " if fn.inline else "fn ", fn.name, lettered(fn), signed(fn)]
+
+
 def lettered(item):
     return "<%s>" % ", ".join(item.types) if item.types else ""
 
@@ -715,7 +785,7 @@ def shape(node):
         return [shape(item) for item in node]
 
     if isinstance(node, dict):
-        return {key: shape(value) for key, value in node.items() if key not in ("chains", "first", "other")}
+        return {key: shape(value) for key, value in node.items() if key not in ("chains", "under", "first", "other")}
 
     if not isinstance(node, Node):
         return getattr(node, "text", node)

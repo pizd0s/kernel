@@ -839,6 +839,165 @@ fn functions():
         fatal("no word")
 
 
+// ---- functions of no name ---------------------------------------------------
+fn sort(s: []mut T, less: fn(a: T, b: T) -> bool):
+    for i in 1..s.count:
+        for j in 0..i if less(s[i], s[j]):
+            swap(&s[i], &s[j])
+
+
+fn where(s: []T, keep: fn(x: T) -> bool) -> T:
+    for x in s if keep(x) yield x
+
+
+fn mapped(items: Iter<T>, f: fn(x: T) -> R) -> R:
+    for x in items yield f(x)
+
+
+fn find(s: []T, right: fn(x: T) -> bool) -> ?T:
+    for x in s if right(x) return x
+
+    return null
+
+
+fn orElse(x: ?T, other: fn() -> T) -> T:
+    if got = x return got
+
+    return other()
+
+
+fn times(n: u32, what: fn()):
+    for _ in 0..n:
+        what()
+
+
+fn tried(what: fn(n: u32) throws -> u32) -> i32:
+    what(5) else e return e
+    return 0
+
+
+fn seconds(n: u32) -> fn(a: u32, b: u32) -> u32:
+    if n return fn(_, b) return b
+
+    return fn(a, _) return a
+
+
+const ops = [3]?fn(a: u32, b: u32) -> u32:
+    [0] = fn(a, b) return a + b
+    [2] = fn(a, b):
+        if a > b return a - b
+
+        return b - a
+
+
+fn deferred(log: *mut Vec<u32>, leaves: bool):
+    _ = Defer fn() log.pushBack(1)
+    _ = Defer fn():
+        log.pushBack(2)
+
+    if leaves return
+
+    block _:
+        _ = Defer:
+            fn() log.pushBack(3)
+
+        log.pushBack(4)
+
+    log.pushBack(5)
+
+
+fn firstBad(row: []u32) throws -> u32:
+    c = Counted(1)
+    return row.where(fn(x) return half(x) > 1).total() + c.by
+
+
+fn thrower(row: []u32, n: u32) throws -> u32:
+    c = Counted(1)
+    sum: u32 = 0
+    times(3, fn() sum += half(n))
+    row.sort2 fn(a, b):
+        if a == 6 throw 44
+
+        return a > b
+
+    return sum + c.by
+
+
+fn sort2(s: []u32, less: fn(a: u32, b: u32) -> bool) -> u32:
+    c = Counted(1)
+    n = c.by
+
+    for x in s if less(x, 3) block _ n += 1
+
+    return n
+
+
+fn unnamed():
+    row: [5]u32 = [5, 2, 9, 4, 1]
+    row.sort fn(a, b) return a < b
+    need(row[0] == 1 and row[2] == 4 and row[4] == 9, 160)
+    row.sort fn(a, b):
+        if a % 2 != b % 2 return a % 2 < b % 2
+
+        return a > b
+
+    need(row[0] == 4 and row[1] == 2 and row[2] == 9 and row[4] == 1, 161)
+    low: u32 = 3
+    big = Vec(row.where(fn(x) return x > low))
+    low = 100
+    need(big.size() == 3, 162)
+    tens = Vec(row.each().mapped(fn(x) return u64(x) * 10))
+    need(tens.size() == 5 and tens[2] == 90u64, 163)
+    pairs = Vec(row.each().mapped(fn(x) return Pair(x, low)))
+    need(pairs[1].first == 2 and pairs[1].second == 100, 164)
+    need(row.find(fn(x) return x > 8).orElse(fn() return 7) == 9, 165)
+    need(row.find(fn(x) return x > 9).orElse(fn() return low) == 100, 166)
+    all: u32 = 0
+    times(5) fn() all += 2
+    times:
+        3
+        fn() if all >= 10 block _ all += 1
+
+    need(all == 13, 167)
+    need(tried(half) == 33 and tried(fn(n) return n) == 0, 168)
+    need(tried(fn(n) return half(n * 2) + half(n)) == 33, 169)
+    why = tried fn(n):
+        if n > 4 throw 12
+
+        return n
+
+    need(why == 12, 170)
+    one = seconds(0)
+    two = seconds(1)
+    need(one(1, 2) == 1 and two(1, 2) == 2, 171)
+    add = ops[0] else return
+    apart = ops[2] else return
+    need(add(4, 3) == 7 and apart(3, 5) == 2 and ops[1] == null, 172)
+    log: Vec<u32>
+    deferred(&log, false)
+    deferred(&log, true)
+    said: u32 = 0
+
+    for x in log block _ said = said * 10 + x
+
+    need(said == 4352121, 173)
+    ended = 0
+    evens: [3]u32 = [2, 4, 8]
+    odds: [3]u32 = [2, 3, 6]
+    six = evens.thrower(4) else fatal("it throws")
+    need(six == 7 and ended == 2, 174)
+    evens.thrower(3) else e block _ why = e
+    need(why == 33 and ended == 3, 175)
+    odds.firstBad() else e block _ why = e + 1
+    need(why == 34 and ended == 4, 176)
+    ten = evens.firstBad() else fatal("it throws")
+    need(ten == 13 and ended == 5, 177)
+    evens[1] = 60
+    evens[2] = 6
+    evens.thrower(2) else e block _ why = e
+    need(why == 44 and ended == 7, 178)
+
+
 fn ended_by(n: u32, which: i32):
     three: [3]u32
     four: Vec<u8>
@@ -886,4 +1045,5 @@ fn main(args: []cstr) -> i32:
     lists()
     makes()
     functions()
+    unnamed()
     return 0

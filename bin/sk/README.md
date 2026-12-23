@@ -59,8 +59,69 @@ fn open(dir: *Node, name: []u8) throws -> u64:
   value is needed. In a function that does not throw it must have one.
 - **`tail f(x)`** is the last call, which may have no pointer to a local. It is
   not promised to be a jump yet: bin/aot has no instruction for that.
-- **`block name:`** and `break name` leave any number of loops; headers go on
-  in a row, `for i in 0..n if a[i]:`, and then have no else.
+- **`block name:`** and `break name` leave any number of loops.
+
+## A block of one thing
+
+What is alone under a header may go on from it, on its line and with no `:`
+between them. These are the same three times:
+
+```
+_ = Defer:
+    fn():
+        unlock(m)
+
+_ = Defer fn():
+    unlock(m)
+
+_ = Defer fn() unlock(m)
+```
+
+And so with every header:
+
+```
+for x in s if x > low return x
+entry = dir.lookup(name) else throw ENOENT
+fn isRoot(n: *Node) -> bool return n.ino == 1
+if count block _ size = count * 2
+```
+
+- After a header that is over by itself, `else`, `else e`, `loop`, `block name`,
+  `fn(...)` and `fn(...) -> T`, any thing goes on; after another, one that
+  begins with a word of its own: `if`, `for`, `while`, `until`, `loop`,
+  `block`, `return`, `throw`, `break`, `yield`, `tail`. For all the others there
+  is `block _`, a block nobody leaves by its name.
+- What is under a call is the last it is given, one a line; a `fn` or a `new`
+  that is alone there goes on from it: `run(a) fn(): ...`. The fields of a value
+  do not.
+- An `else` on a line of its own is of what stands in its column: there is none
+  after an `if` that went on from something else, but an `else if`.
+- `--style` leaves all that as it is written while it fits on the line; what
+  does not goes back under its header, the last of the line first.
+
+## A function of no name
+
+```
+v.sort fn(a, b) return a.hash < b.hash
+
+why = tried fn(n):
+    if n > 4 throw EINVAL
+
+    return n
+```
+
+- Its place says its types; where that does not, it does: `fn(a: u32) -> u32`.
+  A result nobody says is that of its first `return`.
+- `return` is its own. It goes through the locals of where it is made, as they
+  are when it runs, and may change them.
+- One that does go through something of a call is as short as a pointer to
+  that; one that does not is as good as one of a name, and is kept anywhere.
+  What it is given is there for its call.
+- An error in it is its own when its type `throws`. Else it is thrown where it
+  is made, as one in `f(x) for x in s` is.
+- It has no `yield`, no `tail`, and no `break` out of it. In brackets it has no
+  block under it. C++ is given no such function but one that may be kept.
+- `_ = Defer fn() ...` is done as its block ends, however it does.
 
 ## What a for goes through
 

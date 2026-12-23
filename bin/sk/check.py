@@ -7,9 +7,9 @@ given to a call or returned, and kept nowhere else. Of what a place of this
 call's frame is, no pointer leaves it. What is kept is an owner, or a Ref. A
 function is a value with what it goes through: one that is made in a call, of
 what a for gives, is as short as a pointer to what is there."""
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 
-from kinds import BOOL, CSTR, I32, INTS, LIST, NAMED, NULL, NUMBER, U32, VOID, Type, bits, holds, iter_of, iterated, letters_of, limits, maybe, pointer, \
+from kinds import BOOL, CSTR, I32, INTS, LAMBDA, LIST, NAMED, NULL, NUMBER, U32, VOID, Type, bits, holds, iter_of, iterated, letters_of, limits, maybe, pointer, \
     replaced, signed, slice_of, widens
 from source import literal, number
 from syntax import Node
@@ -36,6 +36,22 @@ class Var:
     holds: set = field(default_factory=set)
     number: int = 0
     throws: bool = False
+    of: object = None       # the function of no name it is a parameter of
+
+
+@dataclass(eq=False)
+class Frame:
+    """A function whose steps are being checked: the program's one; one of no
+    name; or what gives a for's items, which says no result. here is what one
+    made in a call goes through, and near whether that is of this call."""
+    name: str
+    result: Type
+    throws: bool
+    here: Var = None
+    near: bool = False
+    named: bool = False
+    vars: list = None
+    body: list = None
 
 
 @dataclass(eq=False)
@@ -114,6 +130,9 @@ class Program:
         # Types new makes, those there is a value of, and those a ref is of: where.
         self.heap, self.values, self.refs = {}, {}, {}
         self.makes, self.calls, self.reached, self.open = {}, {}, {}, []
+        # The types there are functions made in a call of; what C++ is given
+        # that is not a function of a name.
+        self.closures, self.outside = {}, []
         self.todo, self.done = [], []
         items = [item for file in files for item in file]
 
@@ -168,6 +187,15 @@ class Program:
         for t, token in self.values.items():
             if t in self.heap:
                 token.error("a %s is made by new, and a ref may be of it: there is no value of it, only a *%s" % (t, t))
+
+        for t, token in self.outside:
+            if self.closes(t):
+                token.error("C++ is given a function of a name: this is a %s, and may be one made in a call" % t)
+
+        for t, token in self.closures.items():
+            for name, item in self.structs.items():
+                if item.extern and not item.types and t in self.fields(Type("struct", name)).values():
+                    token.error("a function made here may be in no %s, which is C++'s" % name)
 
         for t, token in self.refs.items():
             if t not in self.heap:
@@ -360,15 +388,19 @@ class Program:
 
         return self.calls[t]
 
+    def closes(self, t):
+        """Whether a function of a type may be one made in a call."""
+        return t.kind == "function" and (t in self.closures or iterated(t) is not None or iterated(Type("function", of=(VOID, t))) is not None)
+
     def reaches(self, t):
-        """Whether there is a function in what a value of a type is or points
-        to, as far as one made in a call may be."""
+        """Whether one made in a call may be in what a value of a type is or
+        points to."""
         if t not in self.reached:
             seen, todo = {t}, [t]
 
-            while todo and todo[-1].kind != "function":
+            while todo and not self.closes(todo[-1]):
                 of = todo.pop()
-                more = [x for x in (self.fields(of).values() if of.kind == "struct" else of.of) if x not in seen]
+                more = [x for x in (self.fields(of).values() if of.kind == "struct" else () if of.kind == "function" else of.of) if x not in seen]
                 seen.update(more)
                 todo += more
 
@@ -606,9 +638,13 @@ class Body:
         self.fn = instance.fn if instance else None
         self.letters = instance.letters if instance else {}
         self.scopes, self.labels, self.checks, self.calls, self.count = [], {}, [], [], 0
-        # What is put into each list that is being made; how many fors of what
-        # a function yields this is in.
-        self.puts, self.within = [], 0
+        # The functions this is in, the one of a name first; how many fors of
+        # what a function yields.
+        self.frames, self.within = [Frame(self.fn.name, instance.result, self.fn.throws, named=True) if instance else Frame("nothing here", VOID, False, named=True)], 0
+
+    @property
+    def frame(self):
+        return self.frames[-1]
 
     def run(self):
         fn, instance = self.fn, self.instance
@@ -678,10 +714,17 @@ class Body:
             if not var.read and not var.param:
                 var.token.error("%s is never read" % var.name)
 
-    def outlives(self, held, depth, token, what, t):
+    def lasts(self, held, depth, token, what, t, given=False):
+        """What outlives() is to look at when all of a function is known. given
+        is of what one of no name returns, which may be what it was given."""
+        frames = self.frames[1:-1] if given else self.frames[1:]
+        self.checks.append((held, depth, token, what, t, [frame.here for frame in frames]))
+
+    def outlives(self, held, depth, token, what, t, within):
         """An error when a value of a type goes where it is longer than what it
         is of: depth is how deep the block of where it goes is, 0 for the
-        caller, -1 for where not even a parameter's is kept."""
+        caller, -1 for where not even a parameter's is kept. What is given to a
+        function of no name is so for its call, as within that is seen."""
         seen, todo, calls = set(), list(held), self.program.functional(t)
         what = ("a function " if calls and not self.program.short(t) else "a pointer ") + what
 
@@ -703,7 +746,7 @@ class Body:
                 todo += var.holds
 
             if how == "in":
-                if var.param and depth < 0:
+                if var.param and (depth < 0 or var.of in within and depth < var.depth):
                     token.error("%s: it is one that %s was given with, and is not kept past the call" % (what, var.name))
 
                 todo += var.holds
@@ -760,11 +803,21 @@ class Body:
 
     def passes(self, v):
         """An error of a call passed on, by a function that throws."""
-        if not self.fn or not self.fn.throws:
-            v.token.error("%s throws, and %s does not say so: an else takes the error" % (v.data_name(), self.fn.name if self.fn else "nothing here"))
+        if not self.flies():
+            v.token.error("%s throws, and %s does not say so: an else takes the error" % (v.data_name(), self.frames[0].name))
 
-        for here in self.puts:
-            here.throws = True
+    def flies(self):
+        """An error leaves the function this is in: of one that does not say it
+        throws, and is made here, it is thrown where that was. False when
+        nobody says so."""
+        for frame in reversed(self.frames):
+            if frame.throws:
+                return True
+
+            if frame.here:
+                frame.here.throws = True
+
+        return False
 
     def some(self, v):
         """A value that is there: not what a function of no result gives."""
@@ -823,8 +876,22 @@ class Body:
             items = [self.fitted(item, t.to, widen) for item in v.of]
             return Value("list", t, v.token, items, holds=v.holds) if None not in items else None
 
+        if s == LAMBDA:
+            to = t.to if t.kind == "maybe" else t
+
+            if letters_of(to) or not self.takes(v, to, {}):
+                return None
+
+            self.lasting(to, v.token)
+            got = self.lambda_(v, to.of[1:], to.to, to.throws)
+            return Value("as", t, v.token, [got], holds=got.holds) if got.kind == "lambda" and t != to else replace(got, type=t)
+
         if s.kind == "name":
             to = t.to if t.kind == "maybe" else t
+
+            if to.kind == "function":
+                self.lasting(to, v.token)
+
             fns = [fn for fn in self.program.functions[v.data] if not fn.letters and not fn.yields and to == fn.type]
             return Value("function", t, v.token, data=self.program.instance(fns[0], {})) if to.kind == "function" and fns else None
 
@@ -838,6 +905,14 @@ class Body:
             return Value("as", t, v.token, [v], holds=v.holds)
 
         return None
+
+    def lasting(self, t, token):
+        """What a for goes through gives what is there after that: only one
+        that yields is known to."""
+        item = iterated(t)
+
+        if item and self.program.short(item):
+            token.error("a for keeps no %s of this: only what yields, or x for x in y, gives what is there after it" % item)
 
     def given(self, v, t, token, widen=True):
         """A value given to a place of a type, or an error."""
@@ -863,6 +938,11 @@ class Body:
 
         if relaxed(t, s, {}) and s.kind == t.kind:
             return "this is a %s, and a %s is needed" % (s, t)
+
+        if s == LAMBDA:
+            said, result = self.said(v.data)
+            names = ", ".join(name.text + (": %s" % x if x else "") for (name, _), x in zip(v.data.params, said))
+            return "this is fn(%s)%s%s, and a %s is needed" % (names, " throws" * v.data.throws, " -> %s" % result if result else "", t)
 
         return "this is %s, and a %s is needed" % ("a " + str(s) if s.kind not in ("null", "number", "list", "name") else s, t)
 
@@ -926,6 +1006,14 @@ class Body:
 
         if var:
             var.read = True
+
+            for frame in self.frames[1:]:
+                if var.depth <= frame.here.depth:
+                    frame.near = True
+
+                    if self.program.functional(var.type):
+                        frame.here.holds.add(("in", var))
+
             return Value("local", var.type, e.token, data=var, place=True, mut=not var.fixed, root=var, holds=frozenset([("in", var)]))
 
         if name in self.program.globals:
@@ -953,10 +1041,106 @@ class Body:
         if iterated(v.type) == NUMBER:
             return self.given(v, iter_of(I32), v.token)
 
+        if v.type == LAMBDA:
+            return self.unplaced(v)
+
         if v.type.kind in ("null", "list", "name"):
             v.token.error("which type is this of? Name it, x: T = ..., before it is given")
 
         return v
+
+    # ---- a function of no name
+
+    def of_lambda(self, e):
+        return Value("lambda", LAMBDA, e.token, data=e)
+
+    def said(self, e):
+        """The types one says of itself: of what it is given, and its result,
+        which is none when it says none."""
+        return [self.program.type(t, self.letters) if t else None for _, t in e.params], self.program.type(e.result, self.letters) if e.result else None
+
+    def unplaced(self, v):
+        """One whose place says nothing of its type."""
+        params, result = self.said(v.data)
+
+        for (name, _), t in zip(v.data.params, params):
+            if t is None:
+                name.error("what is %s? Nothing says it here: fn(%s: T)" % (name.text, name.text))
+
+        return self.lambda_(v, params, result or self.lambda_(v, params, None, v.data.throws).type.to, v.data.throws)
+
+    def lambda_(self, v, params, result, throws):
+        """One of these types: its result is what it returns when that is none.
+        It is one of the program's, as one of a name is, when it goes through
+        nothing of the call it is made in."""
+        e, here = v.data, self.through_here(v.token)
+        self.frames.append(Frame("this function", result, throws, here))
+        labels, within, self.labels, self.within = self.labels, self.within, {}, 0
+        self.scopes.append({})
+        vars_ = []
+
+        for (name, _), t in zip(e.params, params):
+            self.program.sound(t, name)
+
+            if self.program.owner(t):
+                name.error("a %s is not copied: a parameter is a pointer to it" % t)
+
+            vars_.append(self.declare(name, t, param=True, of=here))
+
+        body, leaves = self.block(e.body)
+        self.leave()
+        self.labels, self.within = labels, within
+        frame = self.frames.pop()
+        result = frame.result or VOID
+
+        if not leaves and result != VOID:
+            v.token.error("this function ends without the %s it gives" % result)
+
+        self.program.sound(result, v.token)
+        t = Type("function", of=(result, *params), throws=throws)
+
+        if frame.near or here.throws:
+            frame.vars, frame.body, frame.result = vars_, body, result
+            self.program.closures.setdefault(t, v.token)
+            return Value("lambda", t, v.token, data=frame, holds=frozenset([("fn", here)]))
+
+        item = Node("fn", v.token, {"name": "unnamed", "types": [], "params": e.params, "inline": False, "extern": False, "exported": None})
+        return Value("function", t, v.token, data=Instance(Fn("unnamed", item, [], list(params), result, throws), {}, list(params), result, vars_, body))
+
+    def takes(self, v, of, letters):
+        """Whether one goes where a function takes one of a type: by how many
+        it takes, and by the types it says."""
+        of = of.to if of.kind == "maybe" else of
+        params, result = self.said(v.data)
+
+        if of.kind == "letter" and letters.get(of.name) not in (None, NUMBER):
+            return self.takes(v, letters[of.name], letters)
+
+        if of.kind == "letter" and None not in (*params, result):
+            return self.matches(Value("as", Type("function", of=(result, *params), throws=v.data.throws), v.token), of, letters)
+
+        return of.kind == "function" and len(params) == len(of.of) - 1 and of.throws >= v.data.throws \
+            and all(t is None or unified(t, x, letters) for t, x in zip([result, *params], of.of))
+
+    def inferred(self, fn, values, letters):
+        """The letters that only what functions of no name return says."""
+        for v, of in zip(values, fn.params):
+            of = of.to if of.kind == "maybe" else of
+
+            if v.type != LAMBDA or of.kind != "function":
+                continue
+
+            params = [replaced(t, letters) for t in of.of[1:]]
+
+            for (name, _), t in zip(v.data.params, params):
+                if letters_of(t):
+                    name.error("what is %s? Nothing that is given here says it: fn(%s: T)" % (name.text, name.text))
+
+            if letters_of(replaced(of.to, letters)):
+                result = self.lambda_(v, params, None, of.throws).type.to
+
+                if not relaxed(result, of.to, letters):
+                    v.token.error("this function gives a %s, and a %s is needed, by %s" % (result, replaced(of.to, letters), fn))
 
     def of_list(self, e, want):
         to = want.to if want and want.kind == "array" else None
@@ -965,18 +1149,19 @@ class Body:
 
     def of_gather(self, e):
         """item for x in xs if test: a function that gives what comes of it."""
-        self.puts.append(self.through_here(e.token))
+        here = self.through_here(e.token)
+        self.frames.append(Frame("what a for gives", VOID, False, here))
         steps, _ = self.block(e.heads[:1])
-        here, put = self.puts.pop(), self.puts.pop()
+        put = self.frames.pop().body
         return Value("closure", iter_of(put.value.type), e.token, data={"steps": steps, "puts": put}, holds=frozenset([("fn", here)]))
 
     def do_put(self, node):
-        v, here = self.taken(self.value(node.value)), self.puts[-1]
+        v, here = self.taken(self.value(node.value)), self.frame.here
         v = v if v.type == NUMBER else self.concrete(v)
         here.holds |= v.holds
-        self.checks.append((v.holds, here.depth, node.token, "given by a for", v.type))
+        self.lasts(v.holds, here.depth, node.token, "given by a for", v.type)
         put = Node("yield", node.token, {"value": v})
-        self.puts.insert(-1, put)
+        self.frame.body = put
         return put, False
 
     # ---- places
@@ -1214,7 +1399,7 @@ class Body:
 
         for which, v in parts:
             if self.program.functional(v.type):
-                self.checks.append((v.holds, -1, v.token, "kept in what new makes", v.type))
+                self.lasts(v.holds, -1, v.token, "kept in what new makes", v.type)
 
         return Value("new", pointer(t, True), token, [v for _, v in parts], data=[which for which, _ in parts])
 
@@ -1352,6 +1537,9 @@ class Body:
         if v.kind == "made":
             return v.data is None or unified(v.data, of.to, letters)
 
+        if t == LAMBDA:
+            return self.takes(v, of, letters)
+
         if iterated(t) == NUMBER:
             to = iterated(of)
             return to is not None and self.matches(v.data["puts"].value, to, letters)
@@ -1450,6 +1638,7 @@ class Body:
             self.unchosen(name, token, args, on, types, fit, fns)
 
         fn, values, letters = best[0]
+        self.inferred(fn, values, letters)
         params = [replaced(t, letters) for t in fn.params]
         return fn, letters, [self.given(v, t, v.token, widen=fn.fields) for v, t in zip(values, params)]
 
@@ -1462,7 +1651,8 @@ class Body:
             letters = dict(zip(fn.letters, types))
 
             if len(values) == len(fn.params) and len(types) <= len(fn.letters) and None not in values \
-                    and all(self.matches(v, of, letters) for v, of in zip(values, fn.params)) and None not in letters.values() and len(letters) == len(fn.letters):
+                    and all(self.matches(v, of, letters) for v, of in zip(values, fn.params)) and None not in letters.values() \
+                    and all(name in letters or any(v.type == LAMBDA and name in letters_of(of) for v, of in zip(values, fn.params)) for name in fn.letters):
                 fit.append((fn, values, {name: I32 if t == NUMBER else t for name, t in letters.items()}))
 
         return fit
@@ -1472,13 +1662,17 @@ class Body:
         if not fn.extern:
             return
 
+        for v, x in zip(values, fn.params):
+            if v.type.kind == "function" and v.kind != "function":
+                self.program.outside.append((v.type, v.token))
+
         for name, t in letters.items():
             into = [v for v, x in zip(values, fn.params) if x.kind in ("pointer", "slice") and x.mut and name in letters_of(x)]
 
             if self.program.functional(t) and into:
                 for v, x in zip(values, fn.params):
                     if name in letters_of(x) and (v not in into or len(into) > 1):
-                        self.checks.append((v.holds, -1, token, "kept by %s" % fn.name, t))
+                        self.lasts(v.holds, -1, token, "kept by %s" % fn.name, t)
 
             writes = any(x.kind in ("pointer", "slice") and x.mut and name in letters_of(x) for x in fn.params)
 
@@ -1697,11 +1891,14 @@ class Body:
         return Node("each", node.token, {"vars": vars_, "value": of, "body": body})
 
     def do_yield(self, node):
+        if not self.frame.named:
+            node.token.error("what yields has a name: fn f(...) -> T")
+
         result = self.instance.result
         v = self.given(self.value(node.value, result), result, node.value.token)
 
         if self.program.holding(v.type):
-            self.checks.append((v.holds, 0, node.token, "yielded", v.type))
+            self.lasts(v.holds, 0, node.token, "yielded", v.type)
 
         return Node("yield", node.token, {"value": v}), False
 
@@ -1716,6 +1913,11 @@ class Body:
         return Node("loop", node.token, {"test": test, "steps": steps, "body": body}), test is None
 
     def do_block(self, node):
+        # One of no name is left by nothing: it is what says where it begins.
+        if node.name == "_":
+            body, leaves = self.block(node.body)
+            return Node("block", node.token, {"name": node.name, "body": body}), leaves
+
         if node.name in self.labels:
             node.token.error("a block %s is around this one" % node.name)
 
@@ -1735,32 +1937,43 @@ class Body:
         return Node("break", node.token, {"name": node.name}), True
 
     def do_return(self, node):
-        result = self.instance.result
+        frame = self.frame
+        result = frame.result
 
-        if self.fn.yields and node.value is not None:
-            node.token.error("%s yields what it gives: its return has no value" % self.fn.name)
+        if frame.named and self.fn.yields and node.value is not None:
+            node.token.error("%s yields what it gives: its return has no value" % frame.name)
 
         if node.value is None:
-            if result != VOID and not self.fn.yields:
-                node.token.error("%s gives a %s" % (self.fn.name, result))
+            if result not in (VOID, None) and not (frame.named and self.fn.yields):
+                node.token.error("%s gives a %s" % (frame.name, result))
 
+            frame.result = result or VOID
             return Node("return", node.token, {"value": None}), True
 
         if result in (VOID, NEVER):
-            node.token.error("%s gives nothing" % self.fn.name)
+            node.token.error("%s gives nothing" % frame.name)
 
-        v = self.given(self.value(node.value, result), result, node.value.token)
+        v = self.value(node.value, result)
+        v = self.given(v, result, node.value.token) if result else self.concrete(self.taken(v))
+        frame.result = v.type
         self.returned(v, node.token)
         return Node("return", node.token, {"value": v}), True
 
     def returned(self, v, token):
-        if self.program.holding(v.type):
-            self.checks.append((v.holds, 0, token, "returned", v.type))
+        if not self.program.holding(v.type):
+            return
+
+        here = self.frame.here
+        self.lasts(v.holds, here.depth if here else 0, token, "returned", v.type, given=bool(here))
+
+        if here:
+            here.holds |= v.holds
 
     def do_tail(self, node):
         """The last call: nothing of this one's is there while it runs."""
-        if self.fn.yields or self.within:
-            node.token.error("%s: no call is the last" % ("%s yields" % self.fn.name if self.fn.yields else "what this for goes through is not at its end"))
+        if not self.frame.named or self.fn.yields or self.within:
+            node.token.error("%s: no call is the last" % (
+                "this function has no name" if not self.frame.named else "%s yields" % self.fn.name if self.fn.yields else "what this for goes through is not at its end"))
 
         v = self.value(node.value, caught=True)
 
@@ -1769,7 +1982,7 @@ class Body:
 
         for arg in v.of:
             if self.program.holding(arg.type):
-                self.checks.append((arg.holds, 0, node.token, "given to a tail call", arg.type))
+                self.lasts(arg.holds, 0, node.token, "given to a tail call", arg.type)
 
         for scope in self.scopes:
             for var in scope.values():
@@ -1779,8 +1992,8 @@ class Body:
         return Node("tail", node.token, {"value": v}), True
 
     def do_throw(self, node):
-        if not self.fn.throws:
-            node.token.error("%s does not say it throws" % self.fn.name)
+        if not self.flies():
+            node.token.error("%s does not say it throws" % self.frames[0].name)
 
         return Node("throw", node.token, {"value": self.given(self.value(node.value), I32, node.value.token)}), True
 
@@ -1795,7 +2008,7 @@ class Body:
 
         if v is not None and self.program.holding(var.type):
             var.holds |= v.holds
-            self.checks.append((v.holds, var.depth, token, "in %s" % var.name, var.type))
+            self.lasts(v.holds, var.depth, token, "in %s" % var.name, var.type)
 
         return Node("local", token, {"var": var, "value": v})
 
@@ -1890,11 +2103,11 @@ class Body:
 
         if place.root:
             place.root.holds |= v.holds
-            self.checks.append((v.holds, place.root.depth, token, "in %s" % place.root.name, place.type))
+            self.lasts(v.holds, place.root.depth, token, "in %s" % place.root.name, place.type)
         elif self.making(place):
-            self.checks.append((v.holds, 0, token, "in what construct makes", place.type))
+            self.lasts(v.holds, 0, token, "in what construct makes", place.type)
         else:
-            self.checks.append((v.holds, -1, token, "kept behind a pointer", place.type))
+            self.lasts(v.holds, -1, token, "kept behind a pointer", place.type)
 
     def making(self, place):
         """Whether a place is in what a construct makes, which is its

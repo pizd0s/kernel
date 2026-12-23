@@ -6,7 +6,7 @@ from dataclasses import dataclass
 class Type:
     """kind: int, bool, void, cstr, struct, pointer, maybe, slice, array, tuple,
     function, letter (one of a generic's), and what a value of no type yet
-    is: number, null, list, name (of functions)."""
+    is: number, null, list, name (of functions), lambda (a function of none)."""
     kind: str
     name: str = ""
     of: tuple = ()
@@ -45,7 +45,7 @@ class Type:
         if self.kind == "struct" and of:
             return "%s<%s>" % (self.name, ", ".join(of))
 
-        return self.name or {"number": "a number", "null": "null", "list": "a list", "name": "a function"}[self.kind]
+        return self.name or {"number": "a number", "null": "null", "list": "a list", "name": "a function", "lambda": "a function"}[self.kind]
 
 
 VOID, BOOL, CSTR = Type("void", "void"), Type("bool", "bool"), Type("cstr", "cstr")
@@ -53,7 +53,7 @@ INTS = {name: Type("int", name) for name in ("i8", "i16", "i32", "i64", "u8", "u
 I32, U32 = INTS["i32"], INTS["u32"]
 # One target, wasm32: a size is a u32, by another name.
 NAMED = {**INTS, "usize": U32, "isize": I32, "bool": BOOL, "void": VOID, "cstr": CSTR}
-NUMBER, NULL, LIST = Type("number"), Type("null"), Type("list")
+NUMBER, NULL, LIST, LAMBDA = Type("number"), Type("null"), Type("list"), Type("lambda")
 
 
 def bits(t):

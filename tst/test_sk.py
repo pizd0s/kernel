@@ -224,6 +224,51 @@ WRONG = {
     "var _: u32": "_ is a local or a parameter nobody reads",
     "struct Pad:\n    _: u32": "_ is a local or a parameter nobody reads",
     "fn _():\n    node(1)": "_ is a local or a parameter nobody reads",
+    "fn f(a: u32) -> u32:\n    if a return 1\n    else return 2": None,
+    "fn f(a: u32) -> u32:\n    for i in 0..a if i > 3 return i\n    return 0": None,
+    "fn f(a: u32, p: *mut u32):\n    if a block _ *p = 1": None,
+    "fn f(a: u32) -> u32:\n    x = fails(a) else return 0\n    fails(a) else e return u32(e)\n    fails(a) else node(1)\n    return x": None,
+    "fn f(a: u32) -> u32 return a": None,
+    "fn f(a: u32):\n    if a node(1)": "':' is needed here, not 'node': what goes on from this begins with a word, as block _ is",
+    "fn f(a: u32, p: *mut u32):\n    if a *p = 1": "':' is needed here, not '='",
+    "fn f(a: u32) -> u32:\n    for i in 0..3 if i return i\n    else return a": "an else after headers in a row: of which?",
+    "fn f() -> *mut Node:\n    return new Node number = 1": "a line ends here, not with 'number'",
+    "fn f():\n    block _:\n        break _": "no block _ is around this",
+    "fn call(f: fn(x: *u32) -> u32) -> u32:\n    y: u32 = 1\n    return f(&y)\n\nfn f(n: u32) -> u32 return call(fn(x) return *x + n)": None,
+    "fn call(f: fn(x: *u32) -> u32) -> u32:\n    y: u32 = 1\n    return f(&y)\n\nfn f(n: u32) -> u32:\n    return call fn(x):\n        return *x + n": None,
+    "fn call(f: fn(x: *u32) -> u32) -> u32:\n    y: u32 = 1\n    return f(&y)\n\nfn f(n: u32) -> u32:\n    return call:\n        fn(x) return *x + n": None,
+    "fn call(f: fn(x: *u32) -> u32) -> u32:\n    y: u32 = 1\n    return f(&y)\n\nfn f() -> u32 return call(fn(a, b) return 1)": "this is fn(a, b), and a fn(*u32) -> u32 is needed",
+    "fn call(f: fn(x: *u32) -> u32) -> u32:\n    y: u32 = 1\n    return f(&y)\n\nfn f() -> u32 return call(fn(a: u32) return 1)": "this is fn(a: u32), and a fn(*u32) -> u32 is needed",
+    "fn call(f: fn(x: *u32) -> u32) -> u32:\n    y: u32 = 1\n    return f(&y)\n\nfn f() -> u32 return call(fn(a) return true)": "this is a bool, and a u32 is needed",
+    "fn call(f: fn(x: *u32) -> u32) -> u32:\n    y: u32 = 1\n    return f(&y)\n\nfn f() -> u32 return call(fn(a) if *a return 1)": "this function ends without the u32 it gives",
+    "fn call(f: fn(x: *u32) -> u32) -> u32:\n    y: u32 = 1\n    return f(&y)\n\nfn f() -> u32 return call(fn(a) return fails(*a))": "fails throws, and f does not say so",
+    "fn call(f: fn(x: *u32) -> u32) -> u32:\n    y: u32 = 1\n    return f(&y)\n\nfn f() throws -> u32 return call(fn(a) return fails(*a))": None,
+    "fn call(f: fn(x: *u32) -> u32) -> u32:\n    y: u32 = 1\n    return f(&y)\n\nfn f() -> u32 return call(fn(a) throw 1)": "f does not say it throws",
+    "fn call(f: fn(x: *u32) -> u32) -> u32:\n    y: u32 = 1\n    return f(&y)\n\nfn f() throws -> u32 return call(fn(a) throws return fails(*a))": "this is fn(a) throws, and a fn(*u32) -> u32 is needed",
+    "fn call(f: fn(x: *u32) -> u32) -> u32:\n    y: u32 = 1\n    return f(&y)\n\nfn f(p: *u32) -> *u32:\n    q = p\n    n = call fn(x):\n        z = x\n        q = z\n        return 1\n\n    node(u64(n))\n    return q": "a pointer in q: it is one that x was given with, and is not kept past the call",
+    "fn get(f: fn() -> *u32) -> *u32 return f()\n\nfn f() -> *u32:\n    y: u32 = 1\n    return get(fn() return &y)": "a pointer returned: it may be to y",
+    "fn get(f: fn() -> *u32) -> *u32 return f()\n\nfn f() -> u32:\n    p = get fn():\n        y: u32 = 1\n        return &y\n\n    return *p": "a pointer returned: it may be to y",
+    "fn get(f: fn() -> *u32) -> *u32 return f()\n\nfn f(q: *u32) -> *u32 return get(fn() return q)": None,
+    "fn f(n: u32) -> fn() -> u32 return fn() return n": "a function returned: it goes through what is of this block",
+    "fn f() -> fn(a: u32) -> u32 return fn(a) return a + 1": None,
+    "var kept: ?fn() -> u32\n\nfn f(n: u32):\n    kept = fn() return n": "a function kept behind a pointer",
+    "var kept: ?fn() -> u32\n\nfn f():\n    kept = fn() return 1": None,
+    "fn f(n: u32):\n    v: Vec<fn() -> u32>\n    v.pushBack(fn() return n)": "a function kept by pushBack",
+    "fn f():\n    v: Vec<fn() -> u32>\n    v.pushBack(fn() return 1)": None,
+    "fn f(q: *u32) -> *u32:\n    it: Iter<*u32> = fn(put):\n        y: u32 = 1\n        put(&y)\n\n    for x in it return x\n    return q": "a for keeps no *u32 of this",
+    "fn g(put: fn(x: *u32) -> bool):\n    y: u32 = 1\n    put(&y)\n\nfn f(q: *u32) -> *u32:\n    it: Iter<*u32> = g\n    for x in it return x\n    return q": "a for keeps no *u32 of this",
+    "fn f() -> u32:\n    g = fn(a) return a\n    return g(1)": "what is a? Nothing says it here: fn(a: T)",
+    "fn f() -> i32:\n    g = fn(a: i32) return a\n    return g(1)": None,
+    "fn m(f: fn(x: T) -> u32) -> u32 return 1\n\nfn f() -> u32 return m(fn(x) return 1)": "what is x? Nothing that is given here says it",
+    "fn map(x: T, f: fn(x: T) -> R) -> R return f(x)\n\nfn f(a: u32) -> u64 return map(a, fn(x) return u64(x)) + map(a, fn(x) return node(1).number)": None,
+    "fn run(f: fn()) f()\n\nfn f():\n    block b:\n        run(fn() break b)\n        break b": "no block b is around this",
+    "fn run(f: fn()) f()\n\nfn f() -> u32:\n    run(fn() yield 1)\n    yield 2": "what yields has a name",
+    "fn run(f: fn()) f()\n\nfn f() run(fn() tail f())": "this function has no name: no call is the last",
+    "fn run(f: fn()) f()\n\nfn f():\n    run(fn():\n        node(1)\n    )": "no block is in brackets",
+    "fn map(x: T, f: fn(x: T) -> R) -> R return f(x)\n\nfn f(a: u32) -> u32 return map(a, fn(a) return a)": "a is there already",
+    "fn f() throws:\n    _ = Defer fn():\n        if fails(1):\n            node(1)": "a Defer may call this as it ends, and it may throw",
+    "extern fn give(f: fn(a: i32))\n\nfn f(n: i32) give(fn(a) node(u64(a + n)))": "C++ is given a function of a name",
+    "extern fn give(f: fn(a: i32))\n\nfn f(n: i32):\n    g: fn(a: i32) = fn(a) node(u64(a + n))\n    g(1)\n    give(fn(a) node(u64(a)))": None,
     # A value and its parts.
     "const a = [2]u32:\n    [2] = 1": "which of the 2 is this?",
     "const a = [2]u32:\n    [1] = 1\n    [1] = 2": "[1] is said twice",
@@ -298,23 +343,139 @@ fn g(
     fourth: u32
 ) throws -> (u64, u64):
     while g(first, second, third, fourth) step i += 1:
-        if first.what(second, third) == null:
-            if a:
-                first.second(third, fourth).fifth(
-                    first.second,
-                    third.fourth,
-                    fifth,
-                    sixth
-                )
-                x = (
-                    first
-                    and (second or third)
-                    and fourthOfTheNames(first, second)
-                    and b
-                )
-                // a comment that is so long that it does not fit after what it
-                // is of, and not on one line
-                return x
+        if first.what(second, third) == null if a:
+            first.second(third, fourth).fifth(
+                first.second,
+                third.fourth,
+                fifth,
+                sixth
+            )
+            x = (
+                first
+                and (second or third)
+                and fourthOfTheNames(first, second)
+                and b
+            )
+            // a comment that is so long that it does not fit after what it is
+            // of, and not on one line
+            return x
+"""),
+    ("""fn isRoot(n: *Node) -> bool return n.ino == 1
+fn mode(n: *Node) -> u32 return formats[n.kind] | n.perm
+// what onNoDir is of
+fn onNoDir(n: *mut Node, c: *mut Call) throws throw ENOTDIR
+fn long(aaaaaaaaaaaaaaaaaaa: *mut Node, bbbbbbbbbbbbbbbbbb: *mut Call) throws return aaaaaaaaaaaaaaaa
+fn f(a: u32) -> u32:
+    entry = dir.lookup(name) else throw ENOENT // why
+    entry = dir.lookup(name) else e return e
+    if not t.count return null
+    if a block _ *p = 1
+    if t.count block _ size = (t.mask + 1) * 2
+    if a return 1
+    else return 2
+    if a return 1
+    else if b return 3
+    else:
+        x()
+    x = g() else hi = mid
+    for x in s if x > 1 if aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa > 1 return bbbbbbbbbbbbbbbbbbbbbbbbbbbb
+    _ = Defer fn() unlock(m)
+    _ = Defer fn():
+        unlock(m)
+    _ = Defer:
+        fn():
+            unlock(m)
+    _ = Defer:
+        fn() unlock(m)
+    v.sort fn(a, b) return a.hash < b.hash
+    v.sort(fn(a, b) return a.hash < b.hash)
+    run(a) fn(x: u32) throws -> u32:
+        return x // c
+    run:
+        // of a
+        a // aaa
+
+        fn(x) return x
+    p = new Node(1):
+        2
+    p = f new Node:
+        a = 1
+        bb = fn() if x return 1
+    q = Defer fn() if aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa return bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb
+    less: Less = fn(a, b) return a < b
+    loop if a:
+        g()
+    loop f(a)
+    return Defer fn(a) *a = 1
+""", """fn isRoot(n: *Node) -> bool return n.ino == 1
+fn mode(n: *Node) -> u32 return formats[n.kind] | n.perm
+// what onNoDir is of
+fn onNoDir(n: *mut Node, c: *mut Call) throws throw ENOTDIR
+
+
+fn long(aaaaaaaaaaaaaaaaaaa: *mut Node, bbbbbbbbbbbbbbbbbb: *mut Call) throws:
+    return aaaaaaaaaaaaaaaa
+
+
+fn f(a: u32) -> u32:
+    entry = dir.lookup(name) else throw ENOENT // why
+    entry = dir.lookup(name) else e return e
+    if not t.count return null
+    if a block _ *p = 1
+    if t.count block _ size = (t.mask + 1) * 2
+
+    if a return 1
+    else return 2
+
+    if a return 1
+    else if b return 3
+    else:
+        x()
+
+    x = g() else hi = mid
+
+    for x in s if x > 1 if aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa > 1:
+        return bbbbbbbbbbbbbbbbbbbbbbbbbbbb
+
+    _ = Defer fn() unlock(m)
+    _ = Defer fn():
+        unlock(m)
+
+    _ = Defer:
+        fn():
+            unlock(m)
+
+    _ = Defer:
+        fn() unlock(m)
+
+    v.sort fn(a, b) return a.hash < b.hash
+    v.sort(fn(a, b) return a.hash < b.hash)
+    run(a) fn(x: u32) throws -> u32:
+        return x // c
+
+    run:
+        // of a
+        a // aaa
+
+        fn(x) return x
+
+    p = new Node(1):
+        2
+
+    p = f new Node:
+        a  = 1
+        bb = fn() if x return 1
+
+    q = Defer fn() if aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa:
+        return bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb
+
+    less: Less = fn(a, b) return a < b
+
+    loop if a:
+        g()
+
+    loop f(a)
+    return Defer fn(a) *a = 1
 """),
 ]
 

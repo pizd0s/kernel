@@ -8,6 +8,8 @@ ASSIGNS = {"=", "+=", "-=", "*=", "/=", "%=", "<<=", ">>=", "&=", "|=", "^="}
 BINARY = {"or": 1, "and": 2, "==": 4, "!=": 4, "<": 4, ">": 4, "<=": 4, ">=": 4,
           "|": 5, "^": 6, "&": 7, "<<": 8, ">>": 8, "+": 9, "-": 9, "*": 10, "/": 10, "%": 10}
 NOT, COMPARES, UNARY = 3, 4, 11
+# What goes on from any header on its line: where it begins is plain.
+WORDS = {"if", "for", "while", "until", "loop", "block", "return", "throw", "break", "yield", "tail"}
 
 
 @dataclass
@@ -27,7 +29,8 @@ class Node:
 class Parser:
     def __init__(self, path, text):
         self.tokens, self.comments = lex(text, path)
-        self.i = 0
+        # How many brackets a function said in them is in: no line ends there.
+        self.i, self.inside = 0, 0
 
     # ---- tokens
 
@@ -63,15 +66,30 @@ class Parser:
 
     def begins(self):
         """A block's first line: it is deeper than what it is of."""
+        if self.inside:
+            self.token.error("no block is in brackets: what a function does there goes on from it, fn(x) return x, or it is under the call, f fn(x):")
+
         if not self.takes("newline"):
             self.token.error("a block begins on the next line")
 
         if not self.takes("indent"):
             self.token.error("a block is needed here, deeper than what it is of")
 
+    def over(self):
+        """Whether a line says nothing more."""
+        return self.token.kind == "newline" or self.inside and any(self.sees(text) for text in (")", "]", ","))
+
     def ends(self):
-        if not self.takes("newline"):
-            self.token.error("a line ends here, not with %s" % self.said(self.token))
+        if not self.over():
+            self.token.error("%s ends here, not with %s" % ("what a function in brackets does" if self.inside else "a line", self.said(self.token)))
+
+        self.takes("newline")
+
+    @property
+    def ended(self):
+        """Whether what was read last has ended its line, with what is under
+        it or gone on from it."""
+        return self.tokens[self.i - 1].kind in ("newline", "dedent")
 
     @staticmethod
     def said(token):
@@ -157,7 +175,7 @@ class Parser:
         self.i, self.tokens = start, tokens
         return None
 
-    def signature(self, named=True):
+    def signature(self, named=True, typed=True):
         """The parameters of a function, whether it throws, and its result."""
         self.need("(")
         params = []
@@ -167,9 +185,11 @@ class Parser:
 
             if named or self.sees(":", 1):
                 name = self.name()
-                self.need(":")
 
-            params.append((name, self.type()))
+                if typed:
+                    self.need(":")
+
+            params.append((name, self.type() if typed or self.take(":") else None))
 
             if not self.sees(")"):
                 self.need(",")
@@ -229,7 +249,7 @@ class Parser:
             return Node("new", token, {"type": self.type(), "parts": [], "args": self.arguments() if self.sees("(") else None})
 
         if token.text == "(":
-            items = [self.expression()]
+            items = [self.argument()]
 
             if self.sees("for"):
                 gathered = self.gathered(items[0])
@@ -237,7 +257,7 @@ class Parser:
                 return gathered
 
             while self.take(","):
-                items.append(self.expression())
+                items.append(self.argument())
 
             self.need(")")
             return Node("items", token, {"items": items}) if len(items) > 1 else Node("within", token, {"of": items[0]})
@@ -246,7 +266,7 @@ class Parser:
             items = []
 
             while not self.take("]"):
-                items.append(self.expression())
+                items.append(self.argument())
 
                 if self.sees("for"):
                     self.token.error("[a, b] is an array of so many: what comes of a for is made a list of by its type, Vec(x for x in y)")
@@ -296,7 +316,7 @@ class Parser:
                 types = self.explicit()
 
                 if types is not None or self.sees("("):
-                    left = Node("call", name, {"on": left, "name": name.text, "types": types or [], "args": self.arguments()})
+                    left = Node("call", name, {"on": left, "name": name.text, "types": types or [], "args": self.arguments() if self.sees("(") else []})
                 else:
                     left = Node("field", name, {"of": left, "name": name.text})
             elif self.take("["):
@@ -309,7 +329,7 @@ class Parser:
                 if types is None and not self.sees("("):
                     return left
 
-                left = Node("call", left.token, {"on": None, "name": left.name, "types": types or [], "args": self.arguments()})
+                left = Node("call", left.token, {"on": None, "name": left.name, "types": types or [], "args": self.arguments() if self.sees("(") else []})
             else:
                 return left
 
@@ -322,14 +342,14 @@ class Parser:
             self.need("<")
             return self.types()
 
-        return self.tried(types, ("(",))
+        return self.tried(types, ("(", ":", "fn", "new"))
 
     def arguments(self):
         self.need("(")
         args = []
 
         while not self.take(")"):
-            args.append(self.expression())
+            args.append(self.argument())
 
             if self.sees("for"):
                 if len(args) > 1:
@@ -344,22 +364,102 @@ class Parser:
 
         return args
 
-    # ---- values said under their type
+    def argument(self):
+        """A value in brackets, a function among those."""
+        if not self.sees("fn"):
+            return self.expression()
+
+        self.inside += 1
+        fn = self.made()
+        self.inside -= 1
+        return fn
+
+    def made(self):
+        """A function of no name. What its place says of its types it need not."""
+        token = self.need("fn")
+        params, throws, result = self.signature(typed=False)
+        return Node("lambda", token, {"params": params, "throws": throws, "result": result, **self.under(over=True)})
+
+    # ---- values that may have what they are of under them
 
     def value(self):
         """What a name is given: T: and its parts under it, new T: and those,
-        or an expression."""
+        a function, a call and what it is given under it, or an expression."""
         start, token = self.i, self.token
+
+        if self.sees("fn"):
+            return self.made()
+
         heap = self.take("new")
         of = self.tried(self.type, (":",))
 
-        if of is None:
+        if of is None or not self.fields():
             self.i = start
-            return self.expression()
+            return self.given(self.expression())
 
         self.need(":")
         self.begins()
         return Node("new" if heap else "whole", token, {"type": of, "parts": self.parts(), "args": None})
+
+    def fields(self):
+        """Whether under a ':' are parts of a value, name = ... or [i] = ...,
+        and not what a call is given."""
+        at = self.i + 1
+
+        if [token.kind for token in self.tokens[at:at + 2]] != ["newline", "indent"]:
+            return True
+
+        at, deep = at + 2, 0
+
+        if self.tokens[at].text == "[":
+            while self.tokens[at].kind != "newline":
+                deep += {"[": 1, "]": -1}.get(self.tokens[at].text, 0)
+
+                if not deep:
+                    break
+
+                at += 1
+
+        return self.tokens[at + 1].text == "="
+
+    def given(self, call):
+        """A call with what is under it, or goes on from it: the last it is
+        given, one a line."""
+        chains = self.sees("fn") or self.sees("new")
+
+        if call.kind not in ("name", "field", "call", "new") or not chains and not self.sees(":"):
+            return call
+
+        args = []
+
+        if chains:
+            args.append(self.valued())
+        else:
+            self.need(":")
+            self.begins()
+
+            while not self.takes("dedent"):
+                args.append(self.valued())
+                self.end()
+
+        if call.kind == "name":
+            call = Node("call", call.token, {"on": None, "name": call.name, "types": [], "args": []})
+        elif call.kind == "field":
+            call = Node("call", call.token, {"on": call.of, "name": call.name, "types": [], "args": []})
+
+        call.at.update({"args": [*(call.args or []), *args], "under": len(args), "chains": chains})
+        return call
+
+    def valued(self):
+        first = self.token
+        value = self.value()
+        value.at["first"] = first
+        return value
+
+    def end(self):
+        """A line's end after a value, which one with a block has had."""
+        if not self.ended:
+            self.ends()
 
     def parts(self):
         parts = []
@@ -375,20 +475,17 @@ class Parser:
 
             self.need("=")
             value = self.value()
-            self.ended(value)
+            self.end()
             parts.append(Node("part", token, {"first": token, "which": which, "value": value}))
 
         return parts
 
-    def ended(self, value):
-        """A line's end after a value, which one said under its type has had."""
-        if value.kind != "whole" and not (value.kind == "new" and value.parts):
-            self.ends()
-
     # ---- statements
 
-    def block(self, alone=False):
-        """What is under a header, or the one header that goes on from it."""
+    def block(self, over=False, other=False):
+        """What is under a header; or, when that is one thing, what goes on
+        from it on its line. After a header that is over by itself, as an else
+        and fn(...) are, it is any; after another it begins with a word."""
         if self.take(":"):
             self.begins()
             body = []
@@ -398,14 +495,14 @@ class Parser:
 
             return body
 
-        if not alone and any(self.sees(word) for word in ("if", "for", "while", "until", "loop", "block")):
-            return [self.statement(chained=self.tokens[self.i - 1].text != "else")]
+        if not self.over() and (over or self.token.kind == "ident" and self.token.text in WORDS):
+            return [self.statement(chained=not (other and self.sees("if")))]
 
-        self.token.error("':' is needed here, not %s" % self.said(self.token))
+        self.token.error("':' is needed here, not %s%s" % (self.said(self.token), "" if self.over() else ": what goes on from this begins with a word, as block _ is"))
 
-    def under(self):
-        """The body of a header, and whether it is a header on its line."""
-        return {"chains": not self.sees(":"), "body": self.block()}
+    def under(self, over=False, other=False):
+        """The body of a header, and whether it goes on from it on its line."""
+        return {"chains": not self.sees(":"), "body": self.block(over, other)}
 
     def steps(self):
         steps = []
@@ -449,11 +546,11 @@ class Parser:
 
         if self.take("loop"):
             steps = self.steps()
-            return Node("loop", token, {"word": "loop", "test": None, "steps": steps, **self.under()})
+            return Node("loop", token, {"word": "loop", "test": None, "steps": steps, **self.under(over=not steps)})
 
         if self.take("block"):
             name = self.name()
-            return Node("block", token, {"name": name.text, **self.under()})
+            return Node("block", token, {"name": name.text, **self.under(over=True)})
 
         if self.take("break"):
             name = self.name()
@@ -462,17 +559,17 @@ class Parser:
 
         if self.take("yield"):
             value = self.value()
-            self.ended(value)
+            self.end()
             return Node("yield", token, {"value": value})
 
         if self.take("return"):
             value = None
 
-            if self.token.kind == "newline":
+            if self.over():
                 self.ends()
             else:
                 value = self.value()
-                self.ended(value)
+                self.end()
 
             return Node("return", token, {"value": value})
 
@@ -490,17 +587,17 @@ class Parser:
             self.ends()
             return Node("throw", token, {"value": value})
 
-        if token.kind == "ident" and self.sees(":", 1):
+        if token.kind == "ident" and self.sees(":", 1) and self.tokens[self.i + 2].kind != "newline":
             name = self.name()
             self.need(":")
             of = self.type()
-            value = self.expression() if self.take("=") else None
-            self.ends()
+            value = self.value() if self.take("=") else None
+            self.end()
             return Node("local", name, {"name": name.text, "type": of, "value": value})
 
-        left = self.expression()
+        left = self.given(self.expression())
 
-        if self.sees(","):
+        if self.sees(",") and not self.inside:
             names = [left]
 
             while self.take(","):
@@ -511,25 +608,25 @@ class Parser:
                     name.token.error("a value of several is given to names")
 
             self.need("=")
-            value = self.expression()
-            self.ends()
+            value = self.value()
+            self.end()
             return Node("names", token, {"names": [name.token for name in names], "value": value})
 
         op = self.token
 
-        if op.kind == "punct" and op.text in ASSIGNS:
+        if not self.ended and op.kind == "punct" and op.text in ASSIGNS:
             self.i += 1
             value = self.value() if op.text == "=" else self.expression()
             node = Node("assign", op, {"op": op.text, "to": left, "value": value})
         else:
-            value = left
             node = Node("say", token, {"value": left})
 
-        if self.take("else"):
-            error = None if self.sees(":") else self.name()
-            return Node("otherwise", token, {"of": node, "error": error, "body": self.block(alone=True)})
+        if not self.ended and self.take("else"):
+            then = self.tokens[self.i + 1]
+            names = self.token.kind == "ident" and self.token.text not in KEYWORDS and (then.text == ":" or then.kind == "ident" and then.text not in BINARY)
+            return Node("otherwise", token, {"of": node, "error": self.name() if names else None, **self.under(over=True)})
 
-        self.ended(value)
+        self.end()
         return node
 
     def through(self):
@@ -567,14 +664,11 @@ class Parser:
         other, otherwise = self.token, None
 
         if self.sees("else"):
-            if then["chains"] or chained:
+            if chained or then["chains"] and "body" in then["body"][0].at:
                 other.error("an else after headers in a row: of which? Give the if a block of its own")
 
             self.i += 1
-            otherwise = self.under()
-
-            if otherwise["chains"] and otherwise["body"][0].kind != "if":
-                other.error("an else goes on with an if or with a block")
+            otherwise = self.under(over=True, other=True)
 
         return Node("if", token, {**test, **then, "other": other, "otherwise": otherwise})
 
@@ -616,15 +710,14 @@ class Parser:
             name = self.name()
             types = self.letters()
             params, throws, result = self.signature()
-            body = None
+            under = {"chains": False, "body": None}
 
             if extern:
                 self.ends()
             else:
-                body = self.block(alone=True)
+                under = self.under(over=True)
 
-            return Node("fn", name, {"name": name.text, "types": types, "params": params, "throws": throws, "result": result, "body": body,
-                                     "extern": extern, "inline": inline, "exported": exported})
+            return Node("fn", name, {"name": name.text, "types": types, "params": params, "throws": throws, "result": result, **under, "extern": extern, "inline": inline, "exported": exported})
 
         if exported:
             token.error("@export_c is of a function")
@@ -674,8 +767,8 @@ class Parser:
             value = None
 
             if self.take("="):
-                value = self.expression() if of else self.value()
-                self.ended(value)
+                value = self.value()
+                self.end()
             else:
                 self.ends()
 
