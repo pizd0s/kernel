@@ -7580,7 +7580,7 @@ func (p *Process) libcEpoll_pwait(epfd, at, max, timeout, mask uint32) uint32 {
 	return p.result(n, err)
 }
 
-func (p *Process) libc__kernel_reply_wait(epfd, replyFd, at, max, timeout, mask uint32) uint32 {
+func (p *Process) libcEpoll_reply_wait(epfd, replyFd, at, max, timeout, mask uint32) uint32 {
 	var handoff *Process
 
 	if int32(replyFd) >= 0 {

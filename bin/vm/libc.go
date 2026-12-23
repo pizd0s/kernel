@@ -972,16 +972,12 @@ func libcEpoll_pwait(epfd, at, atSize, max, timeout, mask, maskSize uint32) uint
 	return p.libcEpoll_pwait(epfd, at, max, timeout, mask)
 }
 
-func libc__kernel_reply_wait(epfd, replyFd, at, atSize, max, timeout, mask, maskSize uint32) uint32 {
+func libcEpoll_reply_wait(epfd, replyFd, at, atSize, max, timeout, mask, maskSize uint32) uint32 {
 	p := proc()
 
-	if mask != 0 {
-		p.sized("__kernel_reply_wait", atSize, sizeofEpollEvent, maskSize, sizeofSigset)
-	} else {
-		p.sized("__kernel_reply_wait", atSize, sizeofEpollEvent)
-	}
+	p.sized("epoll_reply_wait", atSize, sizeofEpollEvent, maskSize, sizeofSigset)
 
-	return p.libc__kernel_reply_wait(epfd, replyFd, at, max, timeout, mask)
+	return p.libcEpoll_reply_wait(epfd, replyFd, at, max, timeout, mask)
 }
 
 func libcMemmem(h, hn, n, nn uint32) uint32 {

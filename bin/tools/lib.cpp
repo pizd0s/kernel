@@ -386,10 +386,6 @@ static void flagsCall(Endpoint* ep, const Header& h, int fd) {
     ok(fd, &flags, sizeof flags);
 }
 
-extern "C" int __kernel_reply_wait(int epfd, int replyFd, struct epoll_event* events, size_t eventSize, int maxevents, int timeout,
-                                   const void* sigmask, size_t sigsetSize)
-    __attribute__((__import_module__("kernel"), __import_name__("__kernel_reply_wait")));
-
 static int handle(Endpoint* ep, FsCall fsCall, FileCall fileCall, Closing closing, bool deferReply) {
     if (ep->dead) {
         return -1;
@@ -449,7 +445,7 @@ void tools::serve(FsCall fsCall, FileCall fileCall, Closing closing) {
     while (endpointCount > 0) {
         const int rfd = replyFd;
         replyFd = -1;
-        const int n = __kernel_reply_wait(watcher, rfd, events, sizeof events[0], 64, -1, nullptr, 0);
+        const int n = epoll_reply_wait(watcher, rfd, events, 64, -1, nullptr);
         if (n < 0 && errno != EINTR) {
             fatal("%s: epoll_wait: errno %d", toolName, errno);
         }

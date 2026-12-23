@@ -46,5 +46,13 @@ int epoll_create1(int);
 int epoll_ctl(int, int, int, struct epoll_event*);
 int epoll_wait(int, struct epoll_event*, int, int);
 int epoll_pwait(int, struct epoll_event*, int, int, const sigset_t*);
+/*
+ * epoll_reply_wait closes the descriptor of its second argument, which is
+ * where a server answered a request (lib/protocol), -1 for none, and waits
+ * as epoll_pwait does: one call where a server has two, and who waited for
+ * the answer runs at once in its place. The descriptor is closed whatever
+ * the wait comes to.
+ */
+int epoll_reply_wait(int, int, struct epoll_event*, int, int, const sigset_t*);
 
 __END_DECLS

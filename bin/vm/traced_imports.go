@@ -26,7 +26,6 @@ var libraryCalls = func() map[string]bool {
 var untracedCalls = map[string]bool{
 	"setjmp": true, "_setjmp": true, "sigsetjmp": true, "longjmp": true, "_longjmp": true, "siglongjmp": true,
 	"vfork": true, "_Fork": true, "__kernel_begin": true, "__errno_location": true, "__kernel_program": true, "__kernel_name": true, "__assert_fail": true,
-	"__kernel_reply_wait": true,
 }
 
 var callFormats = func() map[string]string {
@@ -39,7 +38,7 @@ var callFormats = func() map[string]string {
 		bzero:vpd calloc:pdd clock_getcpuclockid:ddp clock_getres:ddpd clock_gettime:ddpd clock_nanosleep:dddpdpd clock_settime:ddpd
 		close:dd cnd_broadcast:dpd cnd_destroy:vpd cnd_init:dpd cnd_signal:dpd cnd_timedwait:dpdpdpd cnd_wait:dpdpd
 		copy_file_range:ddpdpdd ctl:ddcdd div:ddd dup:dd dup2:ddd dup3:dddd epoll_create:dd epoll_create1:dd epoll_ctl:ddddpd
-		epoll_pwait:ddpdddpd epoll_wait:ddpddd eventfd:ddd eventfd_read:ddp eventfd_write:ddd execmode:dddd explicit_bzero:vpd fchdir:dd
+		epoll_pwait:ddpdddpd epoll_reply_wait:dddpdddpd epoll_wait:ddpddd eventfd:ddd eventfd_read:ddp eventfd_write:ddd execmode:dddd explicit_bzero:vpd fchdir:dd
 		fchmod:ddo fchown:dddd fchroot:dd fcntl:dddpd fdatasync:dd fdid:ddp ffs:dd ffsl:dd ffsll:dd flock:ddd fpathconf:ddd free:vp
 		fstat:ddpd fstatfs:ddpd fstatvfs:ddpd fsync:dd ftruncate:ddd funiqid:ddpd futimens:ddpd get_avphys_pages:d get_nprocs:d get_nprocs_conf:d
 		get_phys_pages:d getdtablesize:d getegid:d geteuid:d getgid:d getgroups:ddp gethostid:d getitimer:ddpd getloadavg:dpd

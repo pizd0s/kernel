@@ -5102,10 +5102,6 @@ static Endpoint bootMarker; // what the events of bootEnd carry
 
 static void booted();
 
-extern "C" int __kernel_reply_wait(int epfd, int replyFd, struct epoll_event* events, size_t eventSize, int maxevents, int timeout,
-                                   const sigset_t* sigmask, size_t sigsetSize)
-    __attribute__((__import_module__("kernel"), __import_name__("__kernel_reply_wait")));
-
 // A turn of the loop: the next packet of an endpoint comes into packet,
 // its descriptors into packetFds, the endpoint's event into event. The
 // packet's length, 0 for an endpoint that ended; -1 when none came, for a
@@ -5115,7 +5111,7 @@ static ssize_t turn(epoll_event& event, int timeout) {
     packetFdCount = 0;
     const int replyFd = pendingReplyFd;
     pendingReplyFd = -1;
-    if (__kernel_reply_wait(watcher, replyFd, &event, sizeof event, 1, timeout, waitMasked ? &waitMask : nullptr, sizeof waitMask) <= 0) {
+    if (epoll_reply_wait(watcher, replyFd, &event, 1, timeout, waitMasked ? &waitMask : nullptr) <= 0) {
         return -1;
     }
     const Endpoint* ep = static_cast<const Endpoint*>(event.data.ptr);

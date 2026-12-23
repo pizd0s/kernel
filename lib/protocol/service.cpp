@@ -272,10 +272,6 @@ void stopServing() {
     stopping = true;
 }
 
-extern "C" int __kernel_reply_wait(int epfd, int replyFd, struct epoll_event* events, size_t eventSize, int maxevents, int timeout,
-                                   const void* sigmask, size_t sigsetSize)
-    __attribute__((__import_module__("kernel"), __import_name__("__kernel_reply_wait")));
-
 // Serves one event of the loop's: a connection to accept, a request to
 // handle, or the end of an endpoint. When deferReply is set, returns the
 // reply descriptor to hand off inside the next wait instead of closing it.
@@ -352,7 +348,7 @@ void serve(int epoll, Handle handle, Gone gone, Accepted accepted, Expire expire
         const int timeout = expire ? expire() : -1;
         const int rfd = replyFd;
         replyFd = -1;
-        const int n = __kernel_reply_wait(epoll, rfd, events, sizeof events[0], 16, timeout, nullptr, 0);
+        const int n = epoll_reply_wait(epoll, rfd, events, 16, timeout, nullptr);
         if (n < 0 && errno != EINTR) {
             fatal("service: epoll_wait: errno %d", errno);
         }

@@ -776,6 +776,7 @@ KERNEL(int, epoll_create1, (int a), (a))
 KERNEL_SIZED(int, epoll_ctl, (int a, int b, int c, struct epoll_event* d), (int a, int b, int c, struct epoll_event* d, size_t d_size), (a, b, c, d, sizeof(struct epoll_event)))
 KERNEL_SIZED(int, epoll_wait, (int a, struct epoll_event* b, int c, int d), (int a, struct epoll_event* b, size_t b_size, int c, int d), (a, b, sizeof(struct epoll_event), c, d))
 KERNEL_SIZED(int, epoll_pwait, (int a, struct epoll_event* b, int c, int d, const sigset_t* e), (int a, struct epoll_event* b, size_t b_size, int c, int d, const sigset_t* e, size_t e_size), (a, b, sizeof(struct epoll_event), c, d, e, sizeof(sigset_t)))
+KERNEL_SIZED(int, epoll_reply_wait, (int a, int b, struct epoll_event* c, int d, int e, const sigset_t* f), (int a, int b, struct epoll_event* c, size_t c_size, int d, int e, const sigset_t* f, size_t f_size), (a, b, c, sizeof(struct epoll_event), d, e, f, sizeof(sigset_t)))
 
 /* sys/eventfd.h */
 KERNEL(int, eventfd, (unsigned int a, int b), (a, b))
