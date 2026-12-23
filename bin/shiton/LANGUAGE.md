@@ -6,14 +6,15 @@ masks or instruction sets. What makes a program of it is in `README.md`.
 
 A program is its files, compiled together: there are no modules and no
 libraries, a library is files too, and a name is of one thing in all of them,
-but for functions. The compiler adds none: `lib/sk`, with `core.sk` and the `Vec`
-of `memory.sk`, is given to it like the others, and a program may have its own in
-its place (below, what the compiler asks of it). `bin/tools/tmpfs.sk`, `erofs.sk`
+but for functions. The compiler adds none: `lib/sk`, all of its files, is given to
+it like the others, and a program may have its own in its place (below, what the
+compiler asks of it). `bin/tools/tmpfs.sk`, `erofs.sk`
 and `devices.sk` are programs of it, `lib/protocol/sk` is what a service is made
 of.
 
-A program ends its memory by hand, as below; or, with `--gc`, nobody does, and it
-has `lib/sk/gc` in place of `memory.sk` (With a GC).
+A program ends its memory by hand, as below; or, with `--gc`, nobody does (With a
+GC). The library is the same: of `memory.sk` and `gc.sk` one is in the program,
+and its `Vec` and its `Map` are over either.
 
 ## What there is
 
@@ -360,20 +361,21 @@ This ends at four things, which are as right as who says them:
 - `drain()`: a pointer to what `new` made, taken before a `for` over `calls()`
   and used in it, may be to another's memory by then. A `Ref` is none then.
 
-What has things by where they are keeps that as a number, `Vec<T>` in `lib/sk`:
+What has things by where they are keeps that as a number, the `Array<T>` of
+`memory.sk` that a `Vec<T>` is over:
 
 ```
-struct Vec<T>:
+struct Array<T>:
     memory: usize // where they are
     count:  usize
-    room:   usize
 
-fn all(v: *Vec<T>) -> []T return slice(cast<?*T>(v.memory), v.count)
+fn all(a: *Array<T>) -> []T return slice(cast<?*T>(a.memory), a.count)
 ```
 
 A `T` that no field says is one it has so. It is then no pointer and no owner:
 nobody would see that the one is kept and the other never destroyed. What such a
-struct knows is read by all and changed only by the functions of its file.
+struct knows, and one that has an `Array` in it, is read by all and changed only
+by the functions of its file.
 
 ## With a GC
 
@@ -405,8 +407,8 @@ var first: ?*Node
   its call.
 - There is no `delete`, no `drain` and no `Ref`.
 
-`lib/sk/gc` has `Vec`, `Text`, whose `*Text` is a string, and `Map<K, V>`, of keys
-that have a `hash(key)` and are `same(key, another)`. One goes through a map in
+`lib/sk` has a `Text` then, whose `*Text` is a string. Its `Map<K, V>` is of keys
+that have a `hash(key)` and are `same(key, another)`; one goes through a map in
 the order its keys came.
 
 The C++ this is made into has no collector yet: nothing is let go of. A program

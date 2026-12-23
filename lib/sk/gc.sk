@@ -1,0 +1,56 @@
+// sk:build gc
+
+
+// The memory of a program with a GC, compiled with --gc: a pointer to what new
+// made is kept anywhere, and what no one has is no more. With none it is
+// memory.sk.
+
+
+// ---- what the compiler makes ------------------------------------------------
+
+
+// Items one after another, a zero of it none. It is not copied: take(&x).
+extern struct Array<T>
+extern fn all(a: *Array<T>) -> []T
+extern fn all(a: *mut Array<T>) -> []mut T
+
+// As many as a count: those there were, and zeros. A slice of it that was
+// taken before is of what was there.
+extern fn resize(a: *mut Array<T>, count: usize)
+
+// What new made, of any type: a zero of it is of none. x.as<T>() is there when
+// it is a T.
+extern struct Any
+extern fn any(p: *mut T) -> Any
+extern fn as<T>(x: Any) -> ?*mut T
+
+extern fn part(s: []T, off: usize, count: usize) -> []T
+extern fn part(s: []mut T, off: usize, count: usize) -> []mut T
+
+// Puts items where others are: there is as much room, or the program ends.
+extern fn copy(to: []mut T, from: []T)
+
+// The bytes of a string, without the 0 after them.
+extern fn bytesOf(text: cstr) -> []u8
+
+
+// ---- Text -------------------------------------------------------------------
+
+
+// Bytes nobody changes: a *Text is a string, and is kept as a number is.
+struct Text:
+    bytes: Buffer
+
+
+fn text(bytes: []u8) -> *Text:
+    made = new Text
+    made.bytes.append(bytes)
+    return made
+
+
+fn text(of: cstr) -> *Text return text(bytesOf(of))
+fn all(t: *Text) -> []u8 return t.bytes.all()
+fn is(t: *Text, of: cstr) -> bool return t.all().is(of)
+fn hash(t: *Text) -> u32 return hash(t.all())
+fn same(a: *Text, b: *Text) -> bool return a == b or a.all().same(b.all())
+fn same(a: *Text, b: []u8) -> bool return a.all().same(b)

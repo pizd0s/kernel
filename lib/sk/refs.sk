@@ -1,3 +1,6 @@
+// sk:build not gc
+
+
 // What new made, in the order it came here, for as long as it is there: who
 // deletes one need not take it out.
 struct Refs<T>:

@@ -1,0 +1,152 @@
+// Items one after another, as many as are put there, with a GC or with none.
+struct Vec<T>:
+    items: Array<T> // and room for more, where what was there may be yet
+    count: usize
+
+
+fn size(v: *Vec<T>) -> usize return v.count
+
+
+// No more than there is room for: with no GC nobody looks at that again.
+fn all(v: *Vec<T>) -> []T:
+    when sk.gc:
+        return v.items.all().part(0, v.count)
+
+    return slice(cast<?*T>(v.items.memory), v.count)
+
+
+fn all(v: *mut Vec<T>) -> []mut T:
+    when sk.gc:
+        return v.items.all().part(0, v.count)
+
+    return slice(cast<?*mut T>(v.items.memory), v.count)
+
+
+// How many there is room for.
+fn room(v: *Vec<T>) -> usize:
+    when sk.gc:
+        return v.items.all().count
+
+    return v.items.count
+
+
+// Room for a count, and for more to come.
+@cold
+fn grow(v: *mut Vec<T>, count: usize):
+    room_ = block when sk.gc:
+        break max(v.room(), 4)
+    else:
+        break max(v.room(), max(16 / sizeof(T), 1))
+
+    while room_ < count block _ room_ *= 2
+
+    v.items.resize(room_)
+
+
+// As many items as a count: those past what there was are zeros.
+fn resize(v: *mut Vec<T>, count: usize):
+    if count > v.room():
+        v.grow(count)
+
+    when sk.gc:
+        for i in v.count..count:
+            zero: T
+            v.items.all()[i] = take(&zero)
+    else if count > v.count:
+        more = cast<*mut void>(past<T>(v.items.memory, v.count))
+        c.memset(more, 0, (count - v.count) * sizeof(T))
+
+    v.count = count
+
+
+// The first of them, no more than there are.
+fn cut(v: *mut Vec<T>, count: usize):
+    v.count = v.all().part(0, count).count
+
+
+fn pushBack(v: *mut Vec<T>, item: T):
+    if v.count == v.room():
+        v.grow(v.count + 1)
+
+    when sk.gc:
+        v.items.all()[v.count] = item
+    else:
+        *cast<*mut T>(past<T>(v.items.memory, v.count)) = item
+
+    v.count = wrapAdd(v.count, 1) // no more than the room
+
+
+// One more, of zeros: where it is.
+fn added(v: *mut Vec<T>) -> *mut T:
+    v.resize(v.count + 1)
+    return v.at(v.count - 1)
+
+
+// The last of them, taken from there.
+fn pop(v: *mut Vec<T>) -> ?T:
+    if not v.count:
+        return null
+
+    v.count -= 1
+
+    when sk.gc:
+        return v.items.all()[v.count]
+
+    return take(&v.items.all()[v.count])
+
+
+fn append(v: *mut Vec<T>, items: []T):
+    count = v.count + items.count
+
+    if count > v.room():
+        v.grow(count)
+
+    when sk.gc:
+        v.items.all().part(v.count, items.count).copy(items)
+    else:
+        to = cast<*mut void>(past<T>(v.items.memory, v.count))
+        c.memcpy(to, items.items, items.count * sizeof(T))
+
+    v.count = count
+
+
+fn at(v: *Vec<T>, i: usize) -> *T return &v.all()[i]
+fn at(v: *mut Vec<T>, i: usize) -> *mut T return &v.all()[i]
+
+
+fn each(v: *Vec<T>) -> T:
+    for i in 0..v.size():
+        yield v[i]
+
+
+fn part(v: *Vec<T>, off: usize, count: usize) -> []T:
+    return v.all().part(off, count)
+
+
+fn part(v: *mut Vec<T>, off: usize, count: usize) -> []mut T:
+    return v.all().part(off, count)
+
+
+fn construct(v: *mut Vec<T>, items: []T):
+    v.append(items)
+
+
+fn construct(v: *mut Vec<T>, items: Iter<T>):
+    for x in items:
+        v.pushBack(x)
+
+
+// Leaves those that are right, in the order they are in.
+fn only(v: *mut Vec<T>, right: fn(x: *T) -> bool):
+    count: usize = 0
+
+    for i in 0..v.size() if right(v.at(i)) step count += 1:
+        v[count] = v[i]
+
+    v.cut(count)
+
+
+// No items, and no memory.
+fn clear(v: *mut Vec<T>):
+    v.items.resize(0)
+    v.count = 0

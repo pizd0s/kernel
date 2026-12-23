@@ -19,7 +19,7 @@ for of in tree typed; do
     python3 "$S/bin/shiton/unions.py" "$S/bin/shiton/$of.tu" "$B/bin/shiton/$of.sk"
 done
 
-python3 "$S/bin/sk/shiton.py" --name shiton --gc --flag to_cpp -o "$B/bin/shiton/shiton.py" "$S/lib/sk/core.sk" "$S"/lib/sk/gc/*.sk "$S/lib/sk/text.sk" "$S"/bin/shiton/*.sk "$B"/bin/shiton/*.sk
+python3 "$S/bin/sk/shiton.py" --name shiton --gc --flag to_cpp -o "$B/bin/shiton/shiton.py" "$S"/lib/sk/*.sk "$S"/bin/shiton/*.sk "$B"/bin/shiton/*.sk
 python3 "$S/bin/shiton/c.py" $CC "$B/lib/c/names.json" "$S/lib/c/include" $(cd "$S/lib/c/include" && find . -name '*.h' | sed 's|^\./||' | sort)
 links=
 names=
@@ -31,7 +31,7 @@ for tool in blk console devfs devices dns erofs gencat mount mqueue pty sockmgr 
     links="$links --link bin/$tool tools"
 done
 
-sk tools $names "$S/lib/sk/core.sk" "$S/lib/sk/memory.sk" "$S/lib/sk/text.sk" "$S/bin/tools/tools.sk"
+sk tools $names "$S"/lib/sk/*.sk "$S/bin/tools/tools.sk"
 python3 "$S/bin/tools/make.py" $CC $LD "$S/lib/c/include" "$B/lib/c/libc.a" "$B/bin/tools/tools.wasm" "$B"/bin/tools/*.cpp
 python3 "$S/dev/exe.py" "$B/bin/tools/tools.wasm" "$B/bin/tools/tools"
 

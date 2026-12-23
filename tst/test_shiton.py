@@ -63,37 +63,37 @@ def spoiled(text, seed):
 # style, which is an error of one that is to be made.
 WRONG_GO = {
     "fn f():\n    n = node(1)\n    n.next = n": None,
-    "fn f():\n    c.fork()": "text 4:2:5: the Go has no c.fork: bin/shiton/rt.go is where it would be",
-    "fn f():\n    how = c.fork\n    need(how() == 0)": "text 4:2:11: the Go has no c.fork: bin/shiton/rt.go is where it would be",
-    "fn f():\n    n = node(1)\n    need(sizeof(Vec<u8>) > n.number)": "text 4:3:10: the Go has no size of a Vec<u8>",
-    "fn f():\n    need(cast<usize>(c.strerror(1)) > 0)": "text 4:2:10: the Go has no cast of a ?*mut u8 so",
-    "fn f():\n    s: c.stat\n    need(s.st_size == 0)": "text 4:2:5: the Go has no c.stat, a struct of C's",
+    "fn f():\n    c.fork()": "text:2:5: the Go has no c.fork: bin/shiton/rt.go is where it would be",
+    "fn f():\n    how = c.fork\n    need(how() == 0)": "text:2:11: the Go has no c.fork: bin/shiton/rt.go is where it would be",
+    "fn f():\n    n = node(1)\n    need(sizeof(Vec<u8>) > n.number)": "text:3:10: the Go has no size of a Vec<u8>",
+    "fn f():\n    need(cast<usize>(c.strerror(1)) > 0)": "text:2:10: the Go has no cast of a ?*mut u8 so",
+    "fn f():\n    s: c.stat\n    need(s.st_size == 0)": "text:2:5: the Go has no c.stat, a struct of C's",
     "fn f():\n    need(embed(\"told.bin\").count == 8)": None,
-    "fn f():\n    need(1  == 1)": "text 4:2:1: not in the style, which has here\n        need(1 == 1)\nshiton --style writes it",
-    "fn f():\n    need(true)\nfn g() return": "text 4:3:1: not in the style, which has here\n    an empty line\nshiton --style writes it",
-    "fn f():\n    need(true)\n\n": "text 4:3:1: not in the style, which has here\n    nothing\nshiton --style writes it",
+    "fn f():\n    need(1  == 1)": "text:2:1: not in the style, which has here\n        need(1 == 1)\nshiton --style writes it",
+    "fn f():\n    need(true)\nfn g() return": "text:3:1: not in the style, which has here\n    an empty line\nshiton --style writes it",
+    "fn f():\n    need(true)\n\n": "text:3:1: not in the style, which has here\n    nothing\nshiton --style writes it",
     # A file that is of another program is to be in it too.
-    "// sk:build cpp or host\n\n\nfn f() return": "text 3:36:5: no function is named f",
-    "// sk:build cpp\n\nfn f() return": "text 4:3:1: not in the style, which has here\n    an empty line\nshiton --style writes it",
+    "// sk:build cpp or host\n\n\nfn f() return": "common:36:5: no function is named f",
+    "// sk:build cpp\n\nfn f() return": "text:3:1: not in the style, which has here\n    an empty line\nshiton --style writes it",
     # What it is made as, it may ask.
-    "fn f():\n    when sk.go and sk.gc:\n        c.fork()": "text 4:3:9: the Go has no c.fork: bin/shiton/rt.go is where it would be",
+    "fn f():\n    when sk.go and sk.gc:\n        c.fork()": "text:3:9: the Go has no c.fork: bin/shiton/rt.go is where it would be",
     "fn f():\n    when not sk.go or sk.python or sk.cpp:\n        c.fork()": None,
 }
 WRONG_PYTHON = {
     "fn f():\n    n = node(1)\n    n.next = n": None,
-    "fn f():\n    c.fork()": "text 4:2:5: the Python has no c.fork: bin/shiton/rt.py is where it would be",
-    "fn f():\n    when sk.python and sk.gc:\n        c.fork()": "text 4:3:9: the Python has no c.fork: bin/shiton/rt.py is where it would be",
+    "fn f():\n    c.fork()": "text:2:5: the Python has no c.fork: bin/shiton/rt.py is where it would be",
+    "fn f():\n    when sk.python and sk.gc:\n        c.fork()": "text:3:9: the Python has no c.fork: bin/shiton/rt.py is where it would be",
     "fn f():\n    when not sk.python or sk.go or sk.cpp:\n        c.fork()": None,
-    "fn f():\n    n = node(1)\n    need(sizeof(Vec<u8>) > n.number)": "text 4:3:10: the Python does not know how large a Vec<u8> is",
-    "fn f():\n    need(cast<usize>(c.strerror(1)) > 0)": "text 4:2:10: the Python has no cast of a ?*mut u8 to a u32",
-    "fn f():\n    s: c.stat\n    need(s.st_size == 0)": "text 4:2:5: the Python has no c.stat, a struct of C's",
-    "struct Two:\n    a: u32\n\n\nfn f():\n    row: [2]Two\n    need(row.items.a == 0)": "text 4:7:14: the Python has no pointer to several Two",
+    "fn f():\n    n = node(1)\n    need(sizeof(Vec<u8>) > n.number)": "text:3:10: the Python does not know how large a Vec<u8> is",
+    "fn f():\n    need(cast<usize>(c.strerror(1)) > 0)": "text:2:10: the Python has no cast of a ?*mut u8 to a u32",
+    "fn f():\n    s: c.stat\n    need(s.st_size == 0)": "text:2:5: the Python has no c.stat, a struct of C's",
+    "struct Two:\n    a: u32\n\n\nfn f():\n    row: [2]Two\n    need(row.items.a == 0)": "text:7:14: the Python has no pointer to several Two",
 }
 WRONG_CPP = {
-    "@export_c(main)\nfn main() -> i32 return 0": "text 0:2:4: @export_c is of a main(args: []cstr) -> i32",
+    "@export_c(main)\nfn main() -> i32 return 0": "text:2:4: @export_c is of a main(args: []cstr) -> i32",
     "fn f() return": "it:1:1: no way in: a program has an @export_c(main) before its main",
     "@export_c(main)\nfn main(args: []cstr) -> i32 return i32(args.count)": None,
-    "@export_c(main)\nfn main(args: []cstr) -> i32:\n    when sk.cpp and not sk.go and not sk.python:\n        nobody()\n\n    return i32(args.count)": "text 0:4:9: no function is named nobody",
+    "@export_c(main)\nfn main(args: []cstr) -> i32:\n    when sk.cpp and not sk.go and not sk.python:\n        nobody()\n\n    return i32(args.count)": "text:4:9: no function is named nobody",
 }
 MAIN = """
 fn need(right: bool):
@@ -159,8 +159,9 @@ def begin(program, compiled, paths):
 
 
 def written(texts, where):
-    """The files of a program, there."""
-    files = ["text %d" % i for i in range(len(texts))]
+    """The files of a program, there: each a text, or a name and a text."""
+    files = [of[0] if isinstance(of, tuple) else "text %d" % i for i, of in enumerate(texts)]
+    texts = [of[1] if isinstance(of, tuple) else of for of in texts]
 
     for path in EMBEDDED:
         shutil.copyfile(path, Path(where, path.name))
@@ -202,7 +203,7 @@ def differs(program):
         ran = subprocess.run([native, "--check", *options(gc, shiton["paths"]), *files], cwd=where, stdin=subprocess.DEVNULL, capture_output=True, text=True)
         of_go = ran.returncode, ran.stdout + ran.stderr
 
-    good = of_go == (0, "") if right or not of_go[1] else of_go[0] == 1 and re.match(r"text \d+:\d+:\d+: ", of_go[1])
+    good = of_go == (0, "") if right or not of_go[1] else of_go[0] == 1 and re.match(r"[\w. ]+:\d+:\d+: ", of_go[1])
     return "" if good and of_go == of_python else "---\n%s\n  as Go, with status %d: %s\n  as Python, with status %d: %s" % (name, *of_go, *of_python)
 
 
@@ -230,18 +231,18 @@ def unions_of(compiled, path):
 
 def ours(compiled):
     """The programs there are here, and the file of each that is its own."""
-    library = sorted([*(ROOT / "lib" / "sk").glob("*.sk"), *(ROOT / "lib" / "protocol" / "sk").glob("*.sk")])
-    text, tests = ROOT / "lib" / "sk" / "text.sk", ROOT / "tst" / "sk"
+    core, protocol = (sorted((ROOT / "lib" / of).glob("*.sk")) for of in ("sk", "protocol/sk"))
+    tests = ROOT / "tst" / "sk"
 
     for path in sorted((ROOT / "bin" / "tools").glob("*.sk")):
         # That one has the others for its C.
         if path.name != "tools.sk":
-            yield path.name, False, [*library, path], []
+            yield path.name, False, [*core, *protocol, path], []
 
-    yield "runtime.sk", False, [*test_sk.CORE, tests / "common.sk", tests / "runtime.sk"], []
-    yield "gc.sk", True, [*test_sk.CORE_GC, text, tests / "common.sk", tests / "gc.sk"], [unions_of(compiled, tests / "shapes.tu")]
+    yield "runtime.sk", False, [*core, tests / "common.sk", tests / "runtime.sk"], []
+    yield "gc.sk", True, [*core, tests / "common.sk", tests / "gc.sk"], [unions_of(compiled, tests / "shapes.tu")]
     here = ROOT / "bin" / "shiton"
-    yield "shiton", FLAGS, [*test_sk.CORE_GC, text, *sorted(here.glob("*.sk"))], [unions_of(compiled, path) for path in sorted(here.glob("*.tu"))]
+    yield "shiton", FLAGS, [*core, *sorted(here.glob("*.sk"))], [unions_of(compiled, path) for path in sorted(here.glob("*.tu"))]
 
 
 def programs(compiled):
@@ -255,11 +256,11 @@ def programs(compiled):
             wrong, what = another(texts, of.choice(own), of)
             yield gc, wrong, "%s, %s" % (name, what), False
 
-    for wrong, gc, paths, common in ((test_sk.WRONG, False, test_sk.CORE, test_sk.COMMON), (test_sk.ALONE, False, [], test_sk.MAIN), (test_sk.WRONG_GC, True, test_sk.CORE_GC, test_sk.COMMON_GC)):
-        others = [*(path.read_text() for path in paths), common]
+    for wrong, gc, library, common in ((test_sk.WRONG, False, test_sk.CORE, test_sk.COMMON), (test_sk.ALONE, False, [], test_sk.MAIN), (test_sk.WRONG_GC, True, test_sk.CORE, test_sk.COMMON_GC)):
+        others = [*library, ("common", common)]
 
         for text in wrong:
-            yield gc, [*others, text + "\n"], text, False
+            yield gc, [*others, ("text", text + "\n")], text, False
 
 
 # ---- what it makes ----
@@ -277,13 +278,13 @@ def made(program, paths):
     have not. A f() is called by the main of these, and the C++ is of its own."""
     common = test_sk.COMMON_GC[:test_sk.COMMON_GC.index("@export_c")]
     ((common, _),) = test_sk.styled([program], [common + MAIN])
-    others = [*(path.read_text() for path in test_sk.CORE_GC), common]
+    others = [*test_sk.CORE, ("common", common)]
     failed = []
 
     for of, first, output in (WRONG_GO, others, "it.go"), (WRONG_PYTHON, others, "it.py"), (WRONG_CPP, [], "it.cpp"):
         for text, want in of.items():
             with tempfile.TemporaryDirectory() as where:
-                files = written([*first, text + "\n"], where)
+                files = written([*first, ("text", text + "\n")], where)
                 got = subprocess.run([program, "--name", "it", *options(True, paths), "-o", output, *files], cwd=where, stdin=subprocess.DEVNULL, capture_output=True, text=True)
 
                 if (got.returncode, got.stderr) != (bool(want), want + "\n" if want else "") or got.stdout or Path(where, output).exists() == bool(want):

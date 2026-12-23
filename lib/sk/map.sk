@@ -1,25 +1,6 @@
-// What is found by a key, and strings, which are keys. A key of any type has a
-// hash(key) and is same(key, another): what asks for one may be of another type
-// that has these with it, as the bytes of a Text.
-
-
-// ---- Text -------------------------------------------------------------------
-
-
-// Bytes nobody changes: a *Text is a string, and is kept as a number is.
-struct Text:
-    bytes: Buffer
-
-
-fn text(bytes: []u8) -> *Text:
-    made = new Text
-    made.bytes.append(bytes)
-    return made
-
-
-fn text(of: cstr) -> *Text return text(bytesOf(of))
-fn all(t: *Text) -> []u8 return t.bytes.all()
-fn is(t: *Text, of: cstr) -> bool return t.all().is(of)
+// What is found by a key. A key of any type has a hash(key) and is same(key,
+// another): what asks for one may be of another type that has these with it, as
+// the bytes of a Text.
 
 
 // ---- keys -------------------------------------------------------------------
@@ -34,21 +15,24 @@ fn hash(bytes: []u8) -> u32:
     return h
 
 
-fn hash(t: *Text) -> u32 return hash(t.all())
-
-
 fn hash(n: u32) -> u32:
     h = wrapMul(n ^ n >> 16, 0x9e37_79b1)
     return h ^ h >> 15
 
 
-fn hash(n: u64) -> u32:
-    return hash(wrap<u32>(n) ^ hash(wrap<u32>(n >> 32)))
+// The bits of a 64-bit number folded to 32, each output bit depending on all
+// (murmur3's finalizer).
+fn hash(x: u64) -> u32:
+    h = x
+    h ^= h >> 33
+    h = wrapMul(h, 0xff51_afd7_ed55_8ccdu64)
+    h ^= h >> 33
+    h = wrapMul(h, 0xc4ce_b9fe_1a85_ec53u64)
+    h ^= h >> 33
+    return wrap<u32>(h)
 
 
 fn same(a: T, b: T) -> bool return a == b
-fn same(a: *Text, b: *Text) -> bool return a == b or a.all().same(b.all())
-fn same(a: *Text, b: []u8) -> bool return a.all().same(b)
 
 
 // ---- Map --------------------------------------------------------------------

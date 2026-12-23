@@ -1,3 +1,6 @@
+// sk:build not host
+
+
 // The network's numbers, their highest byte first, and its addresses, which are
 // such numbers.
 
@@ -30,10 +33,8 @@ fn addressOf(text: []u8) -> u32:
 
 
 fn appendAddress(b: *mut Buffer, address: u32):
-    bytes = bytesOf(&address)
-
     for i in 0..4:
         if i:
             b.append(".")
 
-        b.append(u32(bytes[i]))
+        b.append(address >> 8 * i & 0xff)

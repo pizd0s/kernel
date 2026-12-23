@@ -26,8 +26,8 @@ ROOT = Path(__file__).resolve().parent.parent
 LIBRARY = ROOT / "lib" / "sk"
 CXXFLAGS = ["--target=wasm32", "-fsyntax-only", "-std=c++23", "-fno-exceptions", "-fno-rtti", "-nostdinc++", "-Wall", "-Wextra", "-Werror",
             "-isystem", str(ROOT / "lib" / "c" / "include")]
-CORE = [LIBRARY / "core.sk", LIBRARY / "memory.sk"]
-CORE_GC = [LIBRARY / "core.sk", LIBRARY / "gc" / "memory.sk", LIBRARY / "gc" / "map.sk"]
+# The library, by the names an error says of its files.
+CORE = [(path.name, path.read_text()) for path in sorted(LIBRARY.glob("*.sk"))]
 
 COMMON = """
 struct Node:
@@ -135,7 +135,8 @@ WRONG = {
     "fn f(a: *mut ?*u32, b: *mut ?*u32):\n    swap(a, b)": "2:5: swap would keep a ?*u32: a pointer is a parameter's or a local's, and *u32 is one",
     # What is not to be changed.
     "fn f(n: *Node):\n    n.number = 1": "2:7: what is behind a *T, with no mut, is not to be changed",
-    "fn f(n: *Node):\n    n.text.clear()": "2:12: clear changes what it is of, and this is not to be changed: clear(v: *mut Vec<T>)",
+    "fn wipe(b: *mut Buffer) b.clear()\n\nfn f(n: *Node):\n    n.text.wipe()": "4:12: wipe changes what it is of, and this is not to be changed: wipe(b: *mut Vec<u8>)",
+    "fn f(n: *Node):\n    n.text.clear()": "2:12: none of these takes (Vec<u8>)\n    clear(r: *mut Ring<T>)\n    clear(v: *mut Vec<T>)",
     "fn f():\n    for i in 0..3:\n        i = 2": "3:9: i is not to be changed",
     "const three = [3]u32:\n    [0] = 1\n\nfn f():\n    three[0] = 2": "5:10: three is not to be changed",
     "fn f():\n    find(node(1)) = null": "2:5: this is no place to put a value in",
@@ -150,10 +151,10 @@ WRONG = {
     "struct Tree:\n    left: Tree": "2:5: a Tree has a Tree in it, which has no end: a Ref is of another",
     "struct A:\n    b: B\n\nstruct B:\n    a: [2]A": "2:5: a B has a B in it, which has no end: a Ref is of another",
     "struct Other:\n    a: u32\n\nfn destroy(o: *mut Other) throws:\n    throw i32(o.a)": "4:4: destroy gives nothing and throws nothing: nobody is there to take it",
-    "fn g() -> Buffer:\n    b: Buffer\n    return take(&b)\n\nfn f() -> usize:\n    return g().all().count": "6:16: none of these takes (Vec<u8>)\n    all(s: []T) -> []T\n    all(s: []mut T) -> []mut T\n    all(v: *Vec<T>) -> []T\n    all(v: *mut Vec<T>) -> []mut T",
+    "fn g() -> Buffer:\n    b: Buffer\n    return take(&b)\n\nfn f() -> usize:\n    return g().all().count": "6:16: none of these takes (Vec<u8>)\n    all(s: []T) -> []T\n    all(s: []mut T) -> []mut T\n    all(a: *Array<T>) -> []T\n    all(a: *mut Array<T>) -> []mut T\n    all(v: *Vec<T>) -> []T\n    all(v: *mut Vec<T>) -> []mut T",
     # Calls.
     "fn f(a: u32):\n    return\n\nfn f(a: u64):\n    return\n\nfn g():\n    f(0)": "8:5: each of these takes (a number), and none is of less than the others\n    f(a: u32)\n    f(a: u64)",
-    "fn f(a: u32):\n    return\n\nfn f(b: u32):\n    return": "4:4: f(b: u32) is there already, at text 3:1",
+    "fn f(a: u32):\n    return\n\nfn f(b: u32):\n    return": "4:4: f(b: u32) is there already, at text:1",
     "fn f(a: u64):\n    return\n\nfn g(a: u32):\n    f(a)": "5:7: this is a u32, and a u64 is needed: say u64(...), by f(a: u64)",
     "fn f(a: *T, b: T):\n    return\n\nfn f(a: T, b: *T):\n    return\n\nfn g(a: *u32):\n    f(a, a)": "8:5: none of these takes (*u32, *u32)\n    f(a: *T, b: T)\n    f(a: T, b: *T)",
     "fn f():\n    node(1, 2)": "2:5: node takes 1, not 2: node(number: u64) -> *mut Node",
@@ -190,7 +191,7 @@ WRONG = {
     "fn g(n: u32) -> u32:\n    yield n\n\nfn f():\n    for a, b in g(1):\n        node(a + b)": "5:9: a for is given a u32 here, not 2 values",
     "fn f():\n    for a, b in 0..3:\n        node(1)": "2:12: a range gives one number at a time",
     "fn f():\n    for a in 7:\n        node(1)": "2:14: a for goes through numbers, low..high, what a function yields, or what has an each(): not a number",
-    "fn f(n: *Node):\n    for a in n:\n        node(1)": "2:14: none of these takes (*Node)\n    each(s: []T) -> T\n    each(v: *Vec<T>) -> T",
+    "fn f(n: *Node):\n    for a in n:\n        node(1)": "2:14: none of these takes (*Node)\n    each(s: []T) -> T\n    each(m: *Map<K, V>) -> (K, V)\n    each(l: *Refs<T>) -> *mut T\n    each(r: *Ring<T>) -> T\n    each(v: *Vec<T>) -> T",
     "fn f(v: *Vec<u32>):\n    for x in v:\n        x += 1": "3:9: x is not to be changed",
     "fn f(v: *Vec<u32>):\n    for x in v:\n        node(1)": "2:9: x is never read",
     "fn f(n: *Node):\n    for b in [n.text]:\n        node(b.size())": "2:17: a Vec<u8> is not copied: say where it is, &x, or take it from there, take(&x)",
@@ -450,13 +451,13 @@ WRONG = {
     "fn f(s: []u8) -> *u8:\n    return s.items": "2:14: this is a ?*u8, which may be none, and a *u8 is needed: if x = ..., or an else",
 
     # What a struct has by where it is.
-    "fn f(a: []mut *Node, b: []*Node):\n    a.copy(b)": "2:7: a *void of a *Node is what keeps it: a pointer is a parameter's or a local's, and *Node is one; cast<*mut void>(...) says it does not\n    in copy of T = *Node, text 1:62:18",
-    "fn f(a: []mut Buffer, b: []Buffer):\n    a.copy(b)": "2:7: a *void of a Vec<u8> is what makes two of it, and it is an owner: cast<*mut void>(...) says it does not\n    in copy of T = Vec<u8>, text 1:62:18",
+    "fn f(a: []mut *Node, b: []*Node):\n    a.copy(b)": "2:7: a *void of a *Node is what keeps it: a pointer is a parameter's or a local's, and *Node is one; cast<*mut void>(...) says it does not\n    in copy of T = *Node, memory.sk:65:18",
+    "fn f(a: []mut Buffer, b: []Buffer):\n    a.copy(b)": "2:7: a *void of a Vec<u8> is what makes two of it, and it is an owner: cast<*mut void>(...) says it does not\n    in copy of T = Vec<u8>, memory.sk:65:18",
     "struct Box<T>:\n    at: usize\n\nfn f(b: *mut Box<*Node>):\n    return": "4:6: a Box keeps no *Node: a pointer is a parameter's or a local's, and *Node is one",
     "struct Box<T>:\n    at: usize\n\nfn f(b: *mut Box<Buffer>):\n    return": "4:6: a Box destroys none of what is in it: no Box of Vec<u8>, which is an owner",
     "struct Box<T>:\n    at: usize\n\nfn put(b: *mut Box<T>, x: T):\n    *cast<*mut T>(b.at) = x\n\nfn f(b: *mut Box<fn() -> u32>, n: u32):\n    b.put(fn() return n)": "8:7: a function kept by put: it goes through what is of this block, which ends before that",
     "struct Box<T>:\n    at: usize\n\nfn put(b: *mut Box<T>, x: T):\n    *cast<*mut T>(b.at) = x\n\nfn f(b: *mut Box<fn() -> u32>):\n    b.put(fn() return 1)": None,
-    "struct On:\n    f: fn()\n\nfn keep(v: *mut Vec<T>, x: T, o: *mut On, g: fn()):\n    v.pushBack(x)\n    o.f = g\n\nfn f(v: *mut Vec<u32>, o: *mut On):\n    v.keep(1u32, o, fn() return)": "6:9: a function kept behind a pointer: it is one that g was given with, and is not kept past the call\n    in keep of T = u32, text 3:9:7",
+    "struct On:\n    f: fn()\n\nfn keep(v: *mut Vec<T>, x: T, o: *mut On, g: fn()):\n    v.pushBack(x)\n    o.f = g\n\nfn f(v: *mut Vec<u32>, o: *mut On):\n    v.keep(1u32, o, fn() return)": "6:9: a function kept behind a pointer: it is one that g was given with, and is not kept past the call\n    in keep of T = u32, text:9:7",
     "fn f(v: *Buffer) -> usize:\n    return v.count": None,
     "fn f(v: *mut Buffer):\n    v.count = 3": "2:7: count is what a Vec<u8> knows of its memory: only its file changes it",
     "fn f(v: *mut Buffer) -> *mut usize:\n    return &v.count": "2:12: this is a *u32, and a *mut u32 is needed",
@@ -488,9 +489,9 @@ WRONG = {
     # What C made, and its owner.
     "fn free(f: *mut c.FILE):\n    c.fclose(f)\n\nfn f() -> CPtr<c.FILE>:\n    return CPtr(c.fopen(\"x\", \"r\"))": None,
     "fn free(f: *mut c.FILE):\n    c.fclose(f)\n\nvar log: CPtr<c.FILE>\n\nstruct Log:\n    file: CPtr<c.FILE>\n\nfn f():\n    l = new Log:\n        file = take(&log)\n    delete(l)": None,
-    "fn f():\n    x = CPtr(c.fopen(\"x\", \"r\"))\n    x.get()": "2:9: no function is named free\n    in destroy of T = c.__sFILE, text 1:208:9",
-    "struct Log:\n    file: CPtr<c.FILE>\n\nfn f(l: *Log):\n    l.file.get()": "2:5: no function is named free\n    in destroy of T = c.__sFILE, text 1:208:9",
-    "fn free(f: *mut c.FILE) throws:\n    throw 1\n\nfn f():\n    x = CPtr(c.fopen(\"x\", \"r\"))\n    x.get()": "5:9: free throws, and destroy does not say so: an else takes the error\n    in destroy of T = c.__sFILE, text 1:208:9",
+    "fn f():\n    x = CPtr(c.fopen(\"x\", \"r\"))\n    x.get()": "2:9: this is a *mut c.__sFILE, and a *mut c.__dirstream is needed, by free(dir: *mut c.__dirstream)\n    in destroy of T = c.__sFILE, cptr.sk:14:14",
+    "struct Log:\n    file: CPtr<c.FILE>\n\nfn f(l: *Log):\n    l.file.get()": "2:5: this is a *mut c.__sFILE, and a *mut c.__dirstream is needed, by free(dir: *mut c.__dirstream)\n    in destroy of T = c.__sFILE, cptr.sk:14:14",
+    "fn free(f: *mut c.FILE) throws:\n    throw 1\n\nfn f():\n    x = CPtr(c.fopen(\"x\", \"r\"))\n    x.get()": "5:9: free throws, and destroy does not say so: an else takes the error\n    in destroy of T = c.__sFILE, cptr.sk:14:9",
     "fn free(f: *mut c.FILE):\n    c.fclose(f)\n\nfn f(a: *CPtr<c.FILE>):\n    b = *a\n    b.get()": "5:9: a CPtr<c.__sFILE> is not copied: say where it is, &x, or take it from there, take(&x)",
     "fn free(f: *mut c.FILE):\n    c.fclose(f)\n\nfn f(a: *mut CPtr<c.FILE>):\n    a.at = 3": "5:7: at is what a CPtr<c.__sFILE> knows of its memory: only its file changes it",
     "fn free(f: *mut c.FILE):\n    c.fclose(f)\n\nfn f() -> ?*mut c.FILE:\n    x = CPtr(c.fopen(\"x\", \"r\"))\n    return x.get()": "6:5: a pointer returned: it may be to x, which ends before that",
@@ -502,7 +503,7 @@ WRONG = {
     "enum:\n    A = sizeof(Node)": "2:9: a member of an enum is a number the compiler knows",
     "enum:\n    A = sizeof(u32)\n\nvar n: u32\n\nenum:\n    B = n": "7:9: a member of an enum is a number the compiler knows",
     "fn all(n: u32) -> u32:\n    yield n\n\nfn f(n: u32) -> u32:\n    all(n)\n    return n": "5:5: this says nothing by itself",
-    "var n: u32\n\nfn f() -> u32:\n    a: [n]u32\n    return a[0]": "4:8: an array is of a number the compiler knows",
+    "var most: u32\n\nfn f() -> u32:\n    a: [most]u32\n    return a[0]": "4:8: an array is of a number the compiler knows",
     "struct Twice:\n    a: u32\n    a: u32\n\nfn f(t: *Twice) -> u32:\n    return t.a": "3:5: Twice has a a already",
     "const none: u32": "1:7: a const is given its value",
     "const none = 1\n\nfn f() -> u8:\n    return none": None,
@@ -516,7 +517,7 @@ WRONG = {
     "fn f(n: u32) -> u32:\n    a = n\n    a <<= 32\n    return a": "3:7: <<= 32 of a u32",
     "fn f(n: u32) -> u32:\n    a = n\n    a /= 0\n    return a": "3:7: /= 0 of a u32",
     "fn f(n: u32) -> u32:\n    return 1 << n": "2:12: which type is shifted? Say it, u32(...)",
-    "var count: u32\n\nfn f():\n    for count in 0..3:\n        c.abort()": "4:9: count is a global's name",
+    "var most: u32\n\nfn f():\n    for most in 0..3:\n        c.abort()": "4:9: most is a global's name",
     "fn f():\n    n = null\n    n = null": "2:9: which type is this of? Name it, x: T = ..., before it is given",
     "fn f():\n    n = [1, 2]": "2:9: which type is this of? Name it, x: T = ..., before it is given",
     "fn no():\n    return\n\nfn f():\n    n = no()": "5:9: this gives nothing",
@@ -1218,22 +1219,22 @@ WRONG_GC = {
     "fn f(v: *mut Vec<*Node>, n: *mut Node):\n    v.pushBack(n)": None,
     "fn f(v: *mut Vec<*mut Node>, n: *Node):\n    v.pushBack(n)": "2:16: this is a *Node, and a *mut Node is needed, by pushBack(v: *mut Vec<T>, item: T)",
     "fn f() -> *u64:\n    n = node(1)\n    return &n.number": None,
-    "struct Kept:\n    at: *u64\n\nvar kept: Vec<Kept>": "4:5: an Array keeps no Kept: a pointer is a parameter's or a local's, and Kept.at is *u64",
+    "struct Kept:\n    at: *u64\n\nvar kept: Vec<Kept>": "4:5: a Vec keeps no Kept: a pointer is a parameter's or a local's, and Kept.at is *u64",
     "struct Kept:\n    at: *u64\n\nfn f(n: *Node) -> *Kept:\n    return new Kept(&n.number)": "5:12: new makes no Kept, which would be kept: Kept.at is *u64",
     "struct Kept:\n    name: []u8\n\nvar kept: Kept": "4:5: a global keeps no pointer: Kept.name is []u8",
     "struct Other:\n    a: u32\n\nvar kept: ?*Other": "4:5: a global keeps no pointer: *Other is one",
     "fn f() -> *u32:\n    x: u32 = 1\n    return &x": "3:5: a pointer returned: it may be to x, which ends before that",
     "fn f(n: *Node) -> View:\n    a: [4]u8\n    return View(n, a.part(0, 2))": "3:5: a pointer returned: it may be to a, which ends before that",
     "fn f() -> u64:\n    n: Node\n    return n.number": "2:5: a Node is made by new, and a ref may be of it: there is no value of it, only a *Node",
-    "fn make(x: T) -> *T:\n    return new T(x)\n\nstruct Other:\n    a: u32\n\nfn f() -> *Other:\n    return make(Other(1))": "2:12: new makes a struct by its name with a GC: which is an Other here is known too late\n    in make of T = Other, text 4:8:12",
+    "fn make(x: T) -> *T:\n    return new T(x)\n\nstruct Other:\n    a: u32\n\nfn f() -> *Other:\n    return make(Other(1))": "2:12: new makes a struct by its name with a GC: which is an Other here is known too late\n    in make of T = Other, text:8:12",
     # Nobody ends what it keeps.
     "fn f() -> *Held:\n    return new Held(1)": "2:12: new makes no Held: a GC ends nothing it keeps, and a destroy is called for that",
-    "fn f():\n    v: Vec<Held>\n    v.clear()": "2:5: an Array destroys none of what is in it: no Array of Held, which is an owner",
+    "fn f():\n    v: Vec<Held>\n    v.clear()": "2:5: a Vec destroys none of what is in it: no Vec of Held, which is an owner",
     "fn f():\n    v: Vec<Vec<u8>>\n    v.added().pushBack(1)": None,
     "fn f(v: *Vec<u8>):\n    w = *v\n    w.clear()": "2:9: a Vec<u8> is not copied: say where it is, &x, or take it from there, take(&x)",
     "fn f(n: *Node):\n    v = n.of\n    v.clear()": "2:11: a Vec<*Node> is not copied: say where it is, &x, or take it from there, take(&x)",
     "fn f(a: []mut Vec<u8>, b: []Vec<u8>):\n    a.copy(b)": "2:7: a Vec<u8> is not copied: say where it is, &x, or take it from there, take(&x)",
-    "fn f(v: *mut Vec<*Node>):\n    v.resize(4)": "2:7: zero is given no value: there is no *Node of zeros, *Node is one\n    in resize of T = *Node, text 1:75:9",
+    "fn f(v: *mut Vec<*Node>):\n    v.resize(4)": "2:7: zero is given no value: there is no *Node of zeros, *Node is one\n    in resize of T = *Node, vec.sk:53:13",
     "fn f(v: *mut Vec<u8>):\n    v.count = 1": "2:7: count is what a Vec<u8> knows of its memory: only its file changes it",
     "extern fn delete(p: *mut T)": "1:11: the compiler makes no delete with a GC, which is what extern says: what C has is said by c.",
     "extern struct Ref<T>": "1:15: the compiler makes no Ref with a GC: an extern struct is Array<T> or Any",
@@ -1280,8 +1281,8 @@ FLAGS = [
     ("", "fn f(n: u32):\n    when sk.no and n > 2:\n        return", None),
     ("", "fn f(n: u32):\n    when not sk.no or n > 2:\n        return", None),
     ("", "fn f(n: T) -> cstr:\n    when T == u8:\n        return n.byte\n    else when sizeof(T) == 8:\n        return n.wide\n    return \"other\"\n\nfn g():\n    c.puts(f(1u32))", None),
-    ("", "fn f(n: T) -> cstr:\n    when T == u8:\n        return n.byte\n    return \"other\"\n\nfn g():\n    c.puts(f(1u8))", "3:18: a u8 has no byte\n    in f of T = u8, text 3:7:12"),
-    ("", "fn f(n: T) -> cstr:\n    when T != u8 and sizeof(T) == 8:\n        return n.wide\n    return \"other\"\n\nfn g():\n    c.puts(f(1u64))", "3:18: a u64 has no wide\n    in f of T = u64, text 3:7:12"),
+    ("", "fn f(n: T) -> cstr:\n    when T == u8:\n        return n.byte\n    return \"other\"\n\nfn g():\n    c.puts(f(1u8))", "3:18: a u8 has no byte\n    in f of T = u8, text:7:12"),
+    ("", "fn f(n: T) -> cstr:\n    when T != u8 and sizeof(T) == 8:\n        return n.wide\n    return \"other\"\n\nfn g():\n    c.puts(f(1u64))", "3:18: a u64 has no wide\n    in f of T = u64, text:7:12"),
     ("", "type Word = u32\n\nfn f():\n    when Word == u32 and Node != View:\n        nobody()", "5:9: no function is named nobody"),
     ("", "fn f():\n    when u8 < u16:\n        return", "2:13: of two types a when asks == or !="),
     ("", "fn f():\n    when u8 == 8:\n        return", "2:16: a when asks of a type that has a name"),
@@ -1323,14 +1324,12 @@ fn main(args: []cstr) -> i32:
 """
 
 
-def program(gc, texts, where):
+def program(gc, files, where):
     """The files of a program, there, and what the compiler is told of it."""
-    files = ["text %d" % i for i in range(len(texts))]
-
-    for path, text in zip(files, texts):
+    for path, text in files:
         Path(where, path).write_text(text)
 
-    return ["--gc"] * gc, files
+    return ["--gc"] * gc, [path for path, _ in files]
 
 
 def of_names(paths):
@@ -1347,10 +1346,10 @@ def rejects(shiton, clang, paths, case):
         return got.returncode, got.stdout + got.stderr
 
     with tempfile.TemporaryDirectory() as where:
-        flags, files = program(gc, [*others, text + "\n"], where)
+        flags, files = program(gc, [*others, ("text", text + "\n")], where)
         flags += [arg for flag in raised for arg in ("--flag", flag)]
         ended, said = run(shiton, "--check", *flags, *of_names(paths), *files)
-        says = "%s\n" % (want if want.startswith("--") else "text %d:%s" % (len(others), want)) if want else ""
+        says = "%s\n" % (want if want.startswith("--") else "text:%s" % want) if want else ""
 
         if not (said or ended or want):
             ended, said = run(shiton, "--style", *files)
@@ -1363,8 +1362,8 @@ def rejects(shiton, clang, paths, case):
 def rejections(shiton, clang, paths):
     cases = []
 
-    for of, gc, library, common in (WRONG, False, CORE, COMMON), (ALONE, False, [], MAIN), (WRONG_GC, True, CORE_GC, COMMON_GC):
-        others = [*(path.read_text() for path in library), common]
+    for of, gc, library, common in (WRONG, False, CORE, COMMON), (ALONE, False, [], MAIN), (WRONG_GC, True, CORE, COMMON_GC):
+        others = [*library, ("common", common)]
         cases += [(gc, others, text, want) for text, want in of.items()]
 
         if of is WRONG:

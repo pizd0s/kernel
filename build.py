@@ -944,11 +944,10 @@ def sk_unions(name, source, output, *compiler):
     )
 
 
-# The least of the library, for a program that ends its memory by hand, and for
-# one with a GC.
-SK_CORE = ["$(S)/lib/sk/core.sk", "$(S)/lib/sk/memory.sk"]
-SK_CORE_GC = ["$(S)/lib/sk/core.sk", *build.glob("$(S)/lib/sk/gc/*.sk")]
-SK_LIBRARY = [*build.glob("$(S)/lib/sk/*.sk"), *build.glob("$(S)/lib/protocol/sk/*.sk")]
+# The library, which every program is given: what of it is of one with a GC, or of
+# one that has all of C, its files say. A service has the protocol too.
+SK_CORE = build.glob("$(S)/lib/sk/*.sk")
+SK_LIBRARY = [*SK_CORE, *build.glob("$(S)/lib/protocol/sk/*.sk")]
 
 # The compiler, which is written in its language. bin/sk/shiton.py is what it
 # once made of itself: that makes the one there is now Go, which is the first
@@ -966,7 +965,7 @@ SHITON_EMBEDDED = ["$(S)/bin/shiton/host.json", *("$(S)/bin/shiton/rt.%s" % name
 SHITON_ALL = ["to_go", "to_python", "to_cpp", "style"]
 SHITON_FIRST = ["to_go", "style"]
 SHITON_SEEDS = ["to_go", "to_python"]
-SHITON = [*SK_CORE_GC, "$(S)/lib/sk/text.sk", *build.glob("$(S)/bin/shiton/*.sk")]
+SHITON = [*SK_CORE, *build.glob("$(S)/bin/shiton/*.sk")]
 
 
 def shiton_unions(name, where, *compiler):
@@ -1012,7 +1011,7 @@ shiton_seed = shiton_by("shiton_seed", [shiton.outputs[0]], "$(B)/bin/shiton/see
 
 SK_TOOLS = [sk_program(name, [*SK_LIBRARY, "$(S)/bin/tools/%s.sk" % name], "$(B)/bin/tools/%s.cpp" % name)
             for name in TOOLS]
-SK_TOOLS.append(sk_program("tools", [*SK_CORE, "$(S)/lib/sk/text.sk", "$(S)/bin/tools/tools.sk"], "$(B)/bin/tools/tools.cpp", SK_TOOLS))
+SK_TOOLS.append(sk_program("tools", [*SK_CORE, "$(S)/bin/tools/tools.sk"], "$(B)/bin/tools/tools.cpp", SK_TOOLS))
 TOOL_INPUTS = [*PROTOCOL_HEADERS, "$(S)/bin/tools/make.py", "$(S)/dev/wasm.py", *LIBC_HEADERS]
 tools_module = command(
     name="tools_module",
@@ -1116,7 +1115,7 @@ def sk_tested(name, source):
 SK_EMBEDDED = "$(S)/tst/sk/told.bin"
 sk_runtime = sk_tested("runtime", sk_program("runtime", [*SK_CORE, "$(S)/tst/sk/common.sk", "$(S)/tst/sk/runtime.sk"], "$(B)/tst/sk/runtime.cpp", embedded=[SK_EMBEDDED]))
 sk_shapes = sk_unions("sk_shapes", "$(S)/tst/sk/shapes.tu", "$(B)/tst/sk/shapes.sk", shiton)
-SK_GC = [*SK_CORE_GC, "$(S)/lib/sk/text.sk", "$(S)/tst/sk/common.sk", "$(S)/tst/sk/gc.sk"]
+SK_GC = [*SK_CORE, "$(S)/tst/sk/common.sk", "$(S)/tst/sk/gc.sk"]
 sk_gc = sk_tested("gc", sk_program("gc", SK_GC, "$(B)/tst/sk/gc.cpp", gc=True, unions=sk_shapes, embedded=[SK_EMBEDDED]))
 sk_gc_python = sk_program("gc_python", SK_GC, "$(B)/tst/sk/gc.py", gc=True, unions=sk_shapes, embedded=[SK_EMBEDDED])
 sk_gc_go = shiton_program("sk_gc_go", command(
@@ -2074,7 +2073,7 @@ APPLICATION_TESTED = {
 }
 TESTED = {**E2E_TESTED, **APPLICATION_TESTED}
 # What a test reads beside what is made for it.
-READ = {"sk": [*SK_CORE, *SK_CORE_GC, "$(S)/tst/sk/c/names.json", *LIBC_HEADERS],
+READ = {"sk": [*SK_CORE, "$(S)/tst/sk/c/names.json", *LIBC_HEADERS],
         "shiton": ["$(S)/tst/test_sk.py", "$(S)/bin/shiton/unions.py", *SHITON_EMBEDDED, SK_EMBEDDED, *build.glob("$(S)/bin/**/*.sk"), *build.glob("$(S)/lib/**/*.sk"), *build.glob("$(S)/tst/**/*.sk"),
                    *build.glob("$(S)/**/*.tu")]}
 # What it is told after that: the tools it runs.

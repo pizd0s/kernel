@@ -115,19 +115,19 @@ fn construct(t: *mut Thing, number: u64, text: []u8):
 
 fn news():
     why: i32 = 0
-    ended = 0
+    gone = 0
 
     // What is half made ends too.
     p = new Kept(6) else:
         fatal("it throws")
 
-    need(p.n == 3 and ended == 0, 104)
+    need(p.n == 3 and gone == 0, 104)
     new Kept(5) else e:
         why = e + 1
 
-    need(why == 34 and ended == 1, 105)
+    need(why == 34 and gone == 1, 105)
     delete(p)
-    need(ended == 2, 106)
+    need(gone == 2, 106)
     t = new Thing(5, "five".bytesOf())
     need(t.number == 5 and t.text.size() == 4, 107)
 

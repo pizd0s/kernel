@@ -1,3 +1,6 @@
+// sk:build not host
+
+
 // The bytes of a file, all of them, and the names of a directory.
 
 

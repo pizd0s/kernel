@@ -1571,6 +1571,27 @@ fn sound(p: *mut Program, t: *Type, at: *Token, behind: bool) throws:
         p.instance(f, letters, at)
 
 
+// The name a program has for what keeps one of a type: that of the Vec it says,
+// and not of the Array which that has in it.
+fn keeperOf(p: *Program, t: *Type, of: *Type) -> *Text:
+    name = t.name
+    i = p.within.size()
+
+    block out while i step i -= 1:
+        around = p.within[i - 1]
+        has_ = false
+
+        for x in around.of:
+            has_ = has_ or x == of
+
+        if not has_:
+            break out
+
+        name = around.name
+
+    return name
+
+
 // What a struct keeps by where it is.
 fn keepsSound(p: *mut Program, t: *Type, at: *Token) throws:
     record = p.record(t.name)
@@ -1585,7 +1606,7 @@ fn keepsSound(p: *mut Program, t: *Type, at: *Token) throws:
                     "a % keeps no %: a pointer is a parameter's or a local's, ",
                     "and %"
                 ],
-                [t.name, said(of), p.why(of)]
+                [p.keeperOf(t, of), said(of), p.why(of)]
             )
 
         ends_ = block if p.gc:
@@ -1594,12 +1615,13 @@ fn keepsSound(p: *mut Program, t: *Type, at: *Token) throws:
             break p.isOwner(of)
 
         if ends_ and not t.name.is("Ref"):
+            name = p.keeperOf(t, of)
             throw at.error(
                 [
                     "a % destroys none of what is in it: no % of %, which is ",
                     "an owner"
                 ],
-                [t.name, t.name, said(of)]
+                [name, name, said(of)]
             )
 
         p.sound(of, at, isBehind(t.name))
@@ -1641,10 +1663,10 @@ fn isClosed(p: *mut Program, t: *Type, at: *Token) throws -> bool:
     if p.keptBy(record).names.size():
         return true
 
-    if p.gc:
-        for i in 0..record.fields.size() if shape = record.fields[i].said:
-            if named_ = shape.asNamed() if named_.name.is("Array"):
-                return true
+    // How much of an Array is of something, who has it knows.
+    for i in 0..record.fields.size() if shape = record.fields[i].said:
+        if named_ = shape.asNamed() if named_.name.is("Array"):
+            return true
 
     return false
 

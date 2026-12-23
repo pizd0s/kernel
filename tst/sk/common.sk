@@ -17,7 +17,7 @@ struct Counted:
     by: u32
 
 
-var ended: u32
+var gone: u32
 
 
 const primes = [4]u32:
@@ -35,7 +35,7 @@ const rules = [3]?Rule:
 
 
 fn destroy(held: *mut Counted):
-    ended += held.by
+    gone += held.by
 
 
 fn need(right: bool, number: i32):
@@ -119,23 +119,23 @@ fn early(leaves: bool) -> u32:
 
 
 fn owners():
-    need(early(false) == 0 and ended == 1, 21)
-    need(early(true) == 10 and ended == 12, 22)
+    need(early(false) == 0 and gone == 1, 21)
+    need(early(true) == 10 and gone == 12, 22)
 
     for i in 0..3:
         held = Counted(100)
         need(held.by + i >= 100, 23)
 
-    need(ended == 312, 24)
+    need(gone == 312, 24)
     d = Counted(1000)
     take(&d)
-    need(ended == 1312 and d.by == 0, 25)
+    need(gone == 1312 and d.by == 0, 25)
     d = Counted(5)
     d = Counted(6)
-    need(ended == 1317, 26)
+    need(gone == 1317, 26)
     e = Counted(7)
     swap(&d, &e)
-    need(d.by == 7 and e.by == 6 and ended == 1317, 27)
+    need(d.by == 7 and e.by == 6 and gone == 1317, 27)
 
     block out:
         f = Counted(10000)
@@ -143,7 +143,7 @@ fn owners():
         if f.by:
             break out
 
-    need(ended == 11317, 28)
+    need(gone == 11317, 28)
     text: Buffer
     text.append(bytesOf("abc"))
     held = text.all()
@@ -285,11 +285,11 @@ fn numbered(s: []T) -> (usize, T):
 
 
 fn halves(n: u32) throws -> u32:
-    left = n
+    still = n
 
     loop:
-        yield left
-        left = half(left)
+        yield still
+        still = half(still)
 
 
 fn texts(n: u32) -> Buffer:
@@ -332,13 +332,13 @@ fn lastHalf(n: u32) throws -> u32:
 
 
 fn yields():
-    before = ended
+    before = gone
     total: u32 = 0
 
     for i in upto(5) if i != 2:
         total += i
 
-    need(total == 8 and ended == before + 1, 80)
+    need(total == 8 and gone == before + 1, 80)
 
     block found for i in upto(9) for j in upto(9):
         total = i * 10 + j
@@ -347,7 +347,7 @@ fn yields():
             break found
 
     // The inner of them ended 4 times, and the outer.
-    need(total == 34 and ended == before + 6, 81)
+    need(total == 34 and gone == before + 6, 81)
     row: [4]u32 = [2, 4, 5, 6]
     need(row.oddIn() and not row.part(0, 2).oddIn(), 82)
     at: usize = 0
@@ -360,12 +360,12 @@ fn yields():
         fatal("it throws")
 
     why: i32 = 0
-    ended = 0
+    gone = 0
     sumTo(5, 3) else e:
         why = e
 
     // One of each upto that began: the outer, and those of 0..4.
-    need(good == 10 and why == 7 and ended == 6, 84)
+    need(good == 10 and why == 7 and gone == 6, 84)
     three = lastHalf(12) else:
         fatal("it throws")
 
@@ -453,20 +453,20 @@ fn makes():
     r = Range(4)
     s = Range(2, 4)
     need(r.low == 0 and r.high == 4 and s.low == 2, 100)
-    ended = 0
+    gone = 0
 
     if r.high == 4:
         b = Bag(r)
-        need(b.items.size() == 4 and b.items[3] == 3 and ended == 0, 101)
+        need(b.items.size() == 4 and b.items[3] == 3 and gone == 0, 101)
 
-    need(ended == 1, 102)
+    need(gone == 1, 102)
     why: i32 = 0
 
     // What is half made ends too.
     Bag(7) else e:
         why = e
 
-    need(why == 33 and ended == 2, 103)
+    need(why == 33 and gone == 2, 103)
     three = Vec([1, 2, 3])
     text = Vec("abc".bytesOf())
     need(three.size() == 3 and three[2] == 3 and text[1] == 'b', 108)
@@ -560,10 +560,10 @@ struct Loud:
 fn destroy(l: *mut Loud):
     row: [2]u32 = [2, 5]
     n = row.works() else e:
-        ended += l.by * u32(e)
+        gone += l.by * u32(e)
         return
 
-    ended += n
+    gone += n
 
 
 fn loudly(items: Iter<u32>) -> u32:
@@ -575,15 +575,15 @@ fn louder(row: []u32) throws -> u32:
     return loudly(half(x) for x in row)
 
 
-var left: u32
+var still: u32
 
 
 fn oneLess() -> ?u32:
-    if left == 0:
+    if still == 0:
         return null
 
-    left -= 1
-    return left
+    still -= 1
+    return still
 
 
 fn counted(n: u32) -> ?Counted:
@@ -608,10 +608,10 @@ fn unread(leaves: bool) -> u32:
 
     if leaves:
         _ = Counted(100)
-        need(ended == 0, 150)
-        return ended
+        need(gone == 0, 150)
+        return gone
 
-    need(ended == 0, 151)
+    need(gone == 0, 151)
     n, _ = twoOf(1000)
     _ = countedOr(20000) else:
         fatal("it throws")
@@ -620,10 +620,10 @@ fn unread(leaves: bool) -> u32:
         fatal("it is there")
 
     if _ = counted(n):
-        need(ended == 0, 152)
+        need(gone == 0, 152)
 
-    need(ended == 1000, 153)
-    return ended
+    need(gone == 1000, 153)
+    return gone
 
 
 fn wordOf(n: u32) -> ?Buffer:
@@ -663,56 +663,56 @@ fn functions():
 
     // An error of what a for gives is of where that is written: who goes
     // through it knows nothing of it, and ends.
-    ended = 0
+    gone = 0
     why: i32 = 0
     good = row.throwsBy() else:
         fatal("it throws")
 
-    need(good == 20 and ended == 11, 127)
+    need(good == 20 and gone == 11, 127)
     odd.throwsBy() else e:
         why = e
 
-    need(why == 33 and ended == 22, 128)
+    need(why == 33 and gone == 22, 128)
     kept = Vec([1u32])
     odd.keeps(&kept) else e:
         why = e + 1
 
-    need(why == 34 and kept.size() == 1 and ended == 122, 129)
+    need(why == 34 and kept.size() == 1 and gone == 122, 129)
     row.keeps(&kept) else:
         fatal("it throws")
 
-    need(kept.size() == 4 and kept[3] == 4 and ended == 123, 130)
+    need(kept.size() == 4 and kept[3] == 4 and gone == 123, 130)
 
     // Its own error is not one of what it goes through.
     totalOrThrow(upto(9), 5) else e:
         why = e
 
     need(why == 7, 131)
-    ended = 0
+    gone = 0
     six = row.works() else:
         fatal("it throws")
 
-    need(six == 11 and ended == 1, 134)
+    need(six == 11 and gone == 1, 134)
     odd.works() else e:
         why = e + 2
 
-    need(why == 35 and ended == 2, 135)
+    need(why == 35 and gone == 2, 135)
 
     // Loud's own error, 33 and its Counted's end, is not the one on its way.
-    ended = 0
+    gone = 0
     odd.louder() else e:
         why = e + 3
 
-    need(why == 36 and ended == 34, 136)
-    ended = 0
-    left = 5
-    need(total(iter(oneLess)) == 10 and left == 0, 137)
+    need(why == 36 and gone == 34, 136)
+    gone = 0
+    still = 5
+    need(total(iter(oneLess)) == 10 and still == 0, 137)
 
     // What may be there is owned when it is.
     if held = counted(5):
-        need(held.by == 5 and ended == 0, 138)
+        need(held.by == 5 and gone == 0, 138)
 
-    need(ended == 5, 139)
+    need(gone == 5, 139)
 
     if counted(0):
         fatal("nothing is there")
@@ -720,11 +720,11 @@ fn functions():
     counted(3) else:
         fatal("it is there")
 
-    need(ended == 8, 140)
-    ended = 0
-    need(unread(true) == 0 and ended == 111, 154)
-    ended = 0
-    need(unread(false) == 1000 and ended == 112011, 155)
+    need(gone == 8, 140)
+    gone = 0
+    need(unread(true) == 0 and gone == 111, 154)
+    gone = 0
+    need(unread(false) == 1000 and gone == 112011, 155)
     text = wordOf(3) else:
         fatal("no word")
 
@@ -920,21 +920,21 @@ fn unnamed():
     for x in log block _ said = said * 10 + x
 
     need(said == 4352121, 173)
-    ended = 0
+    gone = 0
     evens: [3]u32 = [2, 4, 8]
     odds: [3]u32 = [2, 3, 6]
     six = evens.thrower(4) else fatal("it throws")
-    need(six == 7 and ended == 2, 174)
+    need(six == 7 and gone == 2, 174)
     evens.thrower(3) else e block _ why = e
-    need(why == 33 and ended == 3, 175)
+    need(why == 33 and gone == 3, 175)
     odds.firstBad() else e block _ why = e + 1
-    need(why == 34 and ended == 4, 176)
+    need(why == 34 and gone == 4, 176)
     ten = evens.firstBad() else fatal("it throws")
-    need(ten == 13 and ended == 5, 177)
+    need(ten == 13 and gone == 5, 177)
     evens[1] = 60
     evens[2] = 6
     evens.thrower(2) else e block _ why = e
-    need(why == 44 and ended == 7, 178)
+    need(why == 44 and gone == 7, 178)
 
 
 // ---- what a block gives -----------------------------------------------------
@@ -1006,17 +1006,17 @@ fn named(n: u32) throws -> Buffer:
 
 
 fn halving(n: u32) -> u32:
-    left = n
+    still = n
 
     loop:
-        next: ?u32 = block if left > 1:
-            yield left
-            break left / 2
+        next: ?u32 = block if still > 1:
+            yield still
+            break still / 2
         else:
             break null
 
         if to = next:
-            left = to
+            still = to
         else:
             return
 
@@ -1048,31 +1048,31 @@ fn blocks():
     need(all.size() == 4 and all[3] == 2, 230)
 
     // What is made in a block ends in it, and what it gives does not.
-    was = ended
+    was = gone
 
     held = block:
         _ = Counted(10)
         second = Counted(100)
         break take(&second)
 
-    need(ended == was + 10 and held.by == 100, 231)
+    need(gone == was + 10 and held.by == 100, 231)
 
     pair = Pair<u32>:
-        first = block if ended:
+        first = block if gone:
             break three[0]
         else:
             break 0
 
         second = 2
 
-    pair.second += block if ended:
+    pair.second += block if gone:
         break 5
     else:
         break 6
 
     need(pair.first == 1 and pair.second == 7, 232)
 
-    big = u64(pair.first) << 40 | block if ended:
+    big = u64(pair.first) << 40 | block if gone:
         break 3
     else:
         break 4
@@ -1147,7 +1147,7 @@ fn dos():
     pair = Pair<u32>:
         first = 1
 
-    was = ended
+    was = gone
 
     while pair.first < 100 step pair.first *= 3, endOf(pair.first) block next:
         if pair.first == 9:
@@ -1156,7 +1156,7 @@ fn dos():
         pair.second += pair.first
 
     need(pair.first == 243 and pair.second == 1 + 3 + 27 + 81, 245)
-    need(ended == was + 3 + 9 + 27 + 81 + 243, 246)
+    need(gone == was + 3 + 9 + 27 + 81 + 243, 246)
 
     // It is a block as any: done where it stands, and by what comes to its end.
     odds: u32 = 0
@@ -1331,10 +1331,10 @@ fn below(n: u32, end: u32) throws -> u32:
 
 // Those from a number, one less each time: what it is given is its own.
 fn down(n: u32) -> u32:
-    left = n
+    still = n
 
-    while left step left -= 1:
-        yield left
+    while still step still -= 1:
+        yield still
 
 
 fn downTo(n: u32, end: u32) throws -> u32:
@@ -1409,12 +1409,12 @@ fn ends(n: u32) throws -> u32:
         inner = Counted(10)
 
         if x == 2:
-            throw i32(ended * 100 + outer.by)
+            throw i32(gone * 100 + outer.by)
 
         if x == 7:
-            return ended * 100 + inner.by
+            return gone * 100 + inner.by
 
-    return ended
+    return gone
 
 
 fn orders():
@@ -1439,18 +1439,18 @@ fn orders():
     need(twice(down(3)) == 12 and twice(x * 2 for x in down(2)) == 12, 298)
     need(sumOf(0) == 6 and sumOf(1) == 500 and sumOf(2) == 1044, 299)
     need(sumOf(3) == 500 and sumOf(4) == 1022 and sumOf(5) == 300, 300)
-    was = ended
+    was = gone
     got = ends(7) else:
         fatal("it throws")
 
-    need(got == was * 100 + 10 and ended == was + 11, 301)
+    need(got == was * 100 + 10 and gone == was + 11, 301)
     why: i32 = 0
-    was = ended
+    was = gone
 
     ends(3) else e:
         why = e
 
-    need(why == i32(was + 10) * 100 + 1 and ended == was + 21, 302)
+    need(why == i32(was + 10) * 100 + 1 and gone == was + 21, 302)
 
 
 // ---- a file in the program --------------------------------------------------
@@ -1506,7 +1506,7 @@ fn whens():
 
     need(made == 1 and there_ == 6, 99)
     // An owner whose name is read in no way that is taken ends all the same.
-    was = ended
+    was = gone
 
     block _:
         held = Counted(5)
@@ -1514,7 +1514,7 @@ fn whens():
         when sk.go and sk.cpp:
             need(held.by == 5, 100)
 
-    need(ended == was + 5, 100)
+    need(gone == was + 5, 100)
 
 
 // What the language ends a program for: n is 5, and the compiler knows not.

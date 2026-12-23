@@ -1,6 +1,6 @@
 // What the language is short of without it, for a program that has none of its
-// own: of any memory, which memory.sk is of, or gc/memory.sk. What is extern
-// the compiler makes itself (bin/shiton/LANGUAGE.md).
+// own: of any memory, which memory.sk is of, or gc.sk. What is extern the
+// compiler makes itself (bin/shiton/LANGUAGE.md).
 
 
 type Buffer = Vec<u8>
@@ -86,6 +86,19 @@ fn rest(s: []T, off: usize) -> []T return s.part(off, s.count - off)
 
 fn rest(s: []mut T, off: usize) -> []mut T:
     return s.part(off, s.count - off)
+
+
+fn same(a: []u8, b: []u8) -> bool:
+    if a.count != b.count:
+        return false
+
+    when sk.cpp:
+        return c.memcmp(a.items, b.items, a.count) == 0
+
+    for i in 0..a.count if a[i] != b[i]:
+        return false
+
+    return true
 
 
 fn is(s: []u8, text: cstr) -> bool:
