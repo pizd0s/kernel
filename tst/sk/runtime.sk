@@ -1039,6 +1039,60 @@ struct Handled:
     by: c.sighandler_t
 
 
+struct Log:
+    file: CPtr<c.FILE>
+    of:   CPtr<c.iovec>
+
+
+// How many of C's were given back to it.
+var freed: u32
+
+
+fn free(f: *mut c.FILE):
+    freed += 1
+    c.fclose(f)
+
+
+fn free(v: *mut c.iovec):
+    freed += 10
+    c.free(v.iov_base)
+    c.free(v)
+
+
+fn vector(size: usize) -> CPtr<c.iovec>:
+    v = CPtr(cast<?*mut c.iovec>(c.calloc(1, sizeof(c.iovec))))
+    v.must().iov_base = c.malloc(size)
+    v.must().iov_len = size
+    return take(&v)
+
+
+fn newLog(path: cstr) throws -> *mut Log:
+    file = CPtr(c.fopen(path, "r+"))
+
+    if not file.get():
+        throw c.errno
+
+    return new Log:
+        file = take(&file)
+        of   = vector(7)
+
+
+fn ofCPtr():
+    newLog("/no/such") else e need(e == c.ENOENT and freed == 0, 198)
+    l = newLog("/dev/null") else fatal("no /dev/null")
+    need(c.fprintf(l.file.get(), "%d", 512) == 3 and freed == 0, 199)
+    l.of = vector(9)
+    need(l.of.must().iov_len == 9 and freed == 10, 200)
+    other: CPtr<c.iovec>
+    need(other.get() == null, 201)
+    swap(&other, &l.of)
+    need(l.of.get() == null and other.must().iov_len == 9, 202)
+    delete(l)
+    need(freed == 11, 203)
+    other = vector(1)
+    need(freed == 21, 204)
+
+
 fn ofC():
     why = 0
     opened("/no/such") else e block _ why = e
@@ -1148,4 +1202,5 @@ fn main(args: []cstr) -> i32:
     functions()
     unnamed()
     ofC()
+    ofCPtr()
     return 0

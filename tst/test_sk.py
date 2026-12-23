@@ -362,6 +362,20 @@ WRONG = {
     "@cold\nextern fn f(a: u32)": "@cold is of a function that is written here",
     "@cold\n@cold\nfn f():\n    return": "@cold is said twice",
     "@warm\nfn f():\n    return": "no attribute warm",
+
+    # What C made, and its owner.
+    "fn free(f: *mut c.FILE):\n    c.fclose(f)\n\nfn f() -> CPtr<c.FILE>:\n    return CPtr(c.fopen(\"x\", \"r\"))": None,
+    "fn free(f: *mut c.FILE):\n    c.fclose(f)\n\nvar log: CPtr<c.FILE>\n\nstruct Log:\n    file: CPtr<c.FILE>\n\nfn f():\n    l = new Log:\n        file = take(&log)\n    delete(l)": None,
+    "fn f():\n    x = CPtr(c.fopen(\"x\", \"r\"))\n    x.get()": "no function is named free",
+    "struct Log:\n    file: CPtr<c.FILE>\n\nfn f(l: *Log):\n    l.file.get()": "in destroy of T = c.__sFILE, ",
+    "fn free(f: *mut c.FILE) throws:\n    throw 1\n\nfn f():\n    x = CPtr(c.fopen(\"x\", \"r\"))\n    x.get()": "free throws, and destroy does not say so",
+    "fn free(f: *mut c.FILE):\n    c.fclose(f)\n\nfn f(a: *CPtr<c.FILE>):\n    b = *a\n    b.get()": "a CPtr<c.__sFILE> is not copied",
+    "fn free(f: *mut c.FILE):\n    c.fclose(f)\n\nfn f(a: *mut CPtr<c.FILE>):\n    a.at = 3": "only its file changes it",
+    "fn free(f: *mut c.FILE):\n    c.fclose(f)\n\nfn f() -> ?*mut c.FILE:\n    x = CPtr(c.fopen(\"x\", \"r\"))\n    return x.get()": "a pointer returned: it may be to x, which ends before that",
+    "fn free(f: *mut c.FILE):\n    c.fclose(f)\n\nfn f(a: *CPtr<c.FILE>):\n    c.fflush(a.get())": "a ?*mut c.__sFILE is needed",
+    "fn f(a: *CPtr<View>):\n    a.get()": "a CPtr keeps no View",
+    "fn f(a: *CPtr<Buffer>):\n    a.get()": "a CPtr destroys none of what is in it",
+    "fn f(a: *Vec<c.iovec>):\n    a.size()": "a Vec keeps no c.iovec",
 }
 
 # What a file has, and what the style makes of it.

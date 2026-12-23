@@ -23,6 +23,8 @@ WRAPS = {"wrapAdd": "+", "wrapSub": "-", "wrapMul": "*"}
 SAID = {"select": "say_select", "wrap": "say_wrap", "cast": "say_cast", "slice": "say_slice", **dict.fromkeys(WRAPS, "say_wraps")}
 # What may be done to an owner that is not known: none of these makes two of it.
 OF_OWNERS = {"swap", "take", "delete", "ref"}
+# Structs of core.sk whose T is behind a pointer, and is in none of them.
+BEHIND = {"Ref", "CPtr"}
 
 
 @dataclass(eq=False)
@@ -530,13 +532,13 @@ class Program:
             kept = self.kept(self.structs[t.name])
 
             for of in (of for name, of in zip(self.structs[t.name].types, t.of) if name in kept):
-                if self.short(of):
+                if self.short(of) and not (t.name == "CPtr" and self.layout(of)):
                     token.error("a %s keeps no %s: a pointer is a parameter's or a local's, and %s" % (t.name, of, self.why(of)))
 
                 if t.name != "Ref" and self.owner(of):
                     token.error("a %s destroys none of what is in it: no %s of %s, which is an owner" % (t.name, t.name, of))
 
-                self.sound(of, token, t.name == "Ref")
+                self.sound(of, token, t.name in BEHIND)
 
         if t.kind == "struct":
             self.within.append(t)
@@ -550,7 +552,7 @@ class Program:
             if fn and not letters_of(t):
                 letters = {}
                 relaxed(pointer(t, True), fn.params[0], letters)
-                self.instance(fn, letters)
+                self.instance(fn, letters, token)
         else:
             for of in t.of:
                 self.sound(of, token, t.kind in ("pointer", "function"))

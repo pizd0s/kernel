@@ -234,6 +234,40 @@ fn clear(v: *mut Vec<T>):
     v.destroy()
 
 
+// ---- CPtr -------------------------------------------------------------------
+
+
+// What C made, and is given back to C when its owner ends: CPtr(p) of a p that
+// has no other. How, is what a fn free(x: *mut T) says.
+struct CPtr<T>:
+    at: usize
+
+
+fn construct(p: *mut CPtr<T>, made: ?*mut T):
+    p.at = cast<usize>(made)
+
+
+fn destroy(p: *mut CPtr<T>):
+    if made = p.get():
+        p.at = 0
+        free(made)
+
+
+fn get(p: *CPtr<T>) -> ?*T return cast<?*T>(p.at)
+fn get(p: *mut CPtr<T>) -> ?*mut T return cast<?*mut T>(p.at)
+
+
+// One that is there, or the program ends.
+fn must(p: *CPtr<T>) -> *T:
+    made = p.get() else fatal("sk: a CPtr of none")
+    return made
+
+
+fn must(p: *mut CPtr<T>) -> *mut T:
+    made = p.get() else fatal("sk: a CPtr of none")
+    return made
+
+
 // ---- at the end of a block --------------------------------------------------
 
 

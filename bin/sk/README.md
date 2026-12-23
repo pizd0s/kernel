@@ -300,6 +300,21 @@ bytes = slice(cast<*mut u8>(p), 16)
 - C is given a function of a name, which is a `c.fn(...)` there.
 - Fields of a union are all in one place, some bits are read and given by `=`,
   and a member of any length, `char name[]`, is a pointer to its first.
+- What C made and wants back is kept by a `CPtr<T>`, an owner: in a global, in
+  what `new` makes, anywhere. `CPtr(p)` is of a `p` from C that has no other
+  `CPtr`, which nobody checks; `get()` is a `?*T`, and `must()` a `*T` or the
+  end of the program. How C has it back is said once, for all of a type:
+
+  ```
+  fn free(db: *mut c.sqlite3):
+      c.sqlite3_close_v2(db)
+
+  struct Store:
+      db: CPtr<c.sqlite3>
+  ```
+
+  It is C's again when its owner ends, at once: what `get()` gave before is no
+  more.
 - There is no call of what is only in a header, `htons`, of what comes back
   twice, `setjmp`, and nothing is done to a `f64` but to give it on.
 
