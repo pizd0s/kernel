@@ -257,6 +257,10 @@ fn opened(call: *Call<T>, what: *Opened):
     call.where().opened(what)
 
 
+fn handed(call: *Call<T>, file: *Fd):
+    call.where().handed(file)
+
+
 fn fail(call: *Call<T>, e: Errno):
     call.where().fail(e)
 

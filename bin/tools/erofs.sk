@@ -1,0 +1,464 @@
+// erofs: the image of the system, read-only: a file system of the VFS's, which
+// rootfs starts first, from the image itself, and mounts on the root, with the
+// disk of the image and the channel it gives it. rootfs walks the VFS's paths
+// and asks it by node, its root node 1, one name at a time; an open file is the
+// kernel's, a part of the image's disk (subfile, unistd.h), which answers its
+// calls itself: erofs keeps no open file. It ends when rootfs has let go of its
+// channel.
+//
+//     erofs <image> <channel>
+//
+// The image is bin/rootfs/image.py's layout: a header, a node table, a table of
+// the nodes' digests, a file's the md5 of its bytes, a table of the
+// directories' entries, sorted by name in each, their names, then the bytes of
+// the files and links. A node's inode is its place in the table plus one, a
+// name is found by a binary search, and an entry's position, which a READDIR
+// gives the entries after, is its place among its directory's. erofs reads the
+// tables into its memory as it starts, checked to be of one another, and
+// nothing else of the image: the kernel reads a file's bytes from the disk, and
+// a link's target is read when it is asked for. dev is the image's: the number
+// of a pair erofs makes as it starts, which no other pair in the kernel has. An
+// open file gets the file's stat and its digest, the file's id (lib/protocol),
+// by which with dev the kernel keeps a program's code, and the image's statfs.
+//
+// The image lets who asks do what its modes let them. Nothing of it changes: a
+// call that would is EROFS, after what Linux finds first. The locks of flock
+// and fcntl are the kernel's, kept by the dev and ino an open file is made
+// with.
+
+
+const noEntry: u32 = 0xffffffff
+
+
+// ---- the image --------------------------------------------------------------
+
+
+struct Head:
+    magic:      [4]u8
+    version:    u32
+    nodes:      u32 // how many
+    entries:    u32
+    nodesAt:    u32 // where their table is
+    entriesAt:  u32
+    namesAt:    u32
+    bytesAt:    u32 // where the bytes of files and links are, after all tables
+    size:       u32
+    server:     u32 // erofs itself
+    serverSize: u32
+    digestsAt:  u32
+
+
+struct Inode:
+    mode:   u32
+    nlink:  u32
+    uid:    u32
+    gid:    u32
+    size:   u32 // a file's bytes, a link's target's, a directory's entries
+    data:   u32 // where those bytes are, a directory's first entry
+    parent: u32 // a directory's, the root's itself
+    entry:  u32 // a directory's in its parent's, the root's none
+
+
+struct Digest:
+    md5: [16]u8
+
+
+// An entry of a directory: where its name is in the names, and its node.
+struct Entry:
+    name:   u32
+    length: u32
+    node:   u32
+
+
+struct Image:
+    file:    Fd
+    nodes:   Vec<Inode>
+    digests: Vec<Digest>
+    entries: Vec<Entry>
+    names:   Vec<u8>
+    dev:     u64
+    used:    u64 // the bytes of its files
+
+
+// A node is its number.
+struct Node:
+    at: u32
+
+
+var image: Image
+
+fn row(n: Node) -> *Inode return &image.nodes[n.at]
+fn mode(n: Node) -> u32 return n.row().mode
+fn up(n: Node) -> Node return Node(n.row().parent)
+
+
+fn may(n: Node, h: *Header, want: u32) -> bool:
+    row = n.row()
+    return h.may(want, row.mode, row.uid, row.gid)
+
+
+fn text(e: *Entry) -> []u8 return image.names.part(e.name, e.length)
+
+
+fn compare(a: []u8, b: []u8) -> i32:
+    order = c.memcmp(a.items, b.items, min(a.count, b.count))
+
+    if order:
+        return order
+
+    return select(a.count < b.count, -1, i32(a.count > b.count))
+
+
+// The node a name of a directory is of.
+fn child(dir: Node, name: []u8) -> ?Node:
+    low = dir.row().data
+    high = low + dir.row().size
+
+    while low < high:
+        mid = low + (high - low) / 2
+        e = &image.entries[mid]
+        order = compare(e.text(), name)
+
+        if not order:
+            return Node(e.node)
+
+        if order < 0:
+            low = mid + 1
+        else:
+            high = mid
+
+    return null
+
+
+// ---- its calls, as lib/protocol/sk/files.sk has them ------------------------
+
+
+fn top(_: *Image) -> Node return Node(0)
+
+
+fn node(i: *Image, ino: u64) -> ?Node:
+    if ino < 1 or ino > i.nodes.size():
+        return null
+
+    return Node(u32(ino - 1))
+
+
+fn stat(n: Node) -> Stat:
+    row = n.row()
+
+    return Stat:
+        ino   = n.at + 1
+        size  = select(row.mode.isDir(), 0, row.size)
+        mode  = row.mode
+        nlink = row.nlink
+        uid   = row.uid
+        gid   = row.gid
+        dev   = image.dev
+
+
+// What the image holds, nothing left.
+fn statfs(_: Node) -> Statfs:
+    return Statfs:
+        blocks  = (image.used + blockSize - 1) / blockSize
+        files   = image.nodes.size()
+        dev     = image.dev
+        bsize   = u32(blockSize)
+        namemax = c.NAME_MAX
+        flags   = c.ST_RDONLY
+
+
+fn find(n: Node, name: []u8, h: *Header) throws -> Node:
+    if not n.mode().isDir():
+        throw c.ENOTDIR
+
+    if not n.may(h, Search):
+        throw c.EACCES
+
+    if name.is(".."):
+        return n.up()
+
+    found = n.child(name) else:
+        throw c.ENOENT
+
+    return found
+
+
+var pointed: Vec<u8> // the target of the link asked for last
+
+
+fn target(n: Node) throws -> []u8:
+    row = n.row()
+
+    if not row.mode.isLink():
+        throw c.EINVAL
+
+    if row.size > bodyMax:
+        throw c.EIO
+
+    pointed.resize(row.size)
+    image.read(pointed.all(), row.data) else:
+        throw c.EIO
+
+    return pointed.all()
+
+
+fn entries(n: Node, after: u64) throws -> Named:
+    row = n.row()
+
+    if not row.mode.isDir():
+        throw c.ENOTDIR
+
+    if after < 1:
+        yield Named(n.at + 1, 1, row.mode, bytesOf("."))
+
+    if after < 2:
+        yield Named(n.up().at + 1, 2, n.up().mode(), bytesOf(".."))
+
+    for i in u32(min(max(after, 2) - 2, u64(row.size)))..row.size:
+        e = &image.entries[row.data + i]
+        yield Named(e.node + 1, u64(i) + 3, Node(e.node).mode(), e.text())
+
+
+fn wayUp(n: Node) throws -> []u8:
+    if not n.mode().isDir():
+        throw c.ENOENT
+
+    at = n
+
+    while at.row().entry != noEntry:
+        yield image.entries[at.row().entry].text()
+        at = at.up()
+
+
+// What the kernel says of an open file: its stat and its id.
+struct Said:
+    st: Stat
+    id: Digest
+
+
+fn open(n: Node, call: *mut Call<bool>, made: bool) throws:
+    n.admit(call, made)
+
+    if (call.h.arg & (c.O_ACCMODE | c.O_TRUNC)) != c.O_RDONLY:
+        throw c.EROFS
+
+    row = n.row()
+    said = Said(n.stat(), image.digests[n.at])
+    space = n.statfs()
+
+    file = Fd(
+        c.subfile(
+            image.file.get(),
+            row.data,
+            row.size,
+            &said,
+            sizeof(Said),
+            &space,
+            statfsSize
+        )
+    )
+
+    if file.none():
+        throw c.errno
+
+    call.handed(&file)
+
+
+// ---- what would change it ---------------------------------------------------
+
+
+fn creates(dir: Node, name: []u8, h: *Header) throws:
+    dir.changes(name, h)
+
+    if dir.child(name):
+        throw c.EEXIST // mkdir -p asks for each directory
+
+    throw c.EROFS
+
+
+// A name of a directory is to be made or to go.
+fn changes(dir: Node, name: []u8, h: *Header) throws:
+    check(name)
+
+    if not dir.mode().isDir():
+        throw c.ENOTDIR
+
+    if not dir.may(h, Search):
+        throw c.EACCES
+
+
+fn create(
+    n: Node,
+    name: []u8,
+    _: u32,
+    flags: u32,
+    h: *Header
+) throws -> (Node, bool):
+    if n.mode().isDir() if found = n.child(name):
+        if flags & c.O_EXCL:
+            throw c.EEXIST
+
+        return (found, false)
+
+    n.creates(name, h)
+    throw c.EROFS
+
+
+fn mkdir(n: Node, name: []u8, _: u32, h: *Header) throws n.creates(name, h)
+fn mknod(n: Node, name: []u8, _: u32, h: *Header) throws n.creates(name, h)
+fn symlink(n: Node, name: []u8, _: []u8, h: *Header) throws n.creates(name, h)
+
+
+fn link(_: Node, to: Node, name: []u8, h: *Header) throws:
+    if not to.mode().isDir():
+        throw c.ENOENT
+
+    to.creates(name, h)
+
+
+fn unlink(n: Node, name: []u8, _: bool, h: *Header) throws -> u64:
+    n.changes(name, h)
+    throw c.EROFS
+
+
+fn rename(
+    n: Node,
+    name: []u8,
+    to: Node,
+    newName: []u8,
+    h: *Header
+) throws -> [2]u64:
+    check(name)
+    check(newName)
+
+    if not to.mode().isDir():
+        throw c.ENOENT
+
+    n.changes(name, h)
+    to.changes(newName, h)
+    throw c.EROFS
+
+
+fn chmod(_: Node, _: u32, _: *Header) throws:
+    throw c.EROFS
+
+
+fn chown(_: Node, _: u32, _: u32, _: *Header) throws:
+    throw c.EROFS
+
+
+fn utimes(_: Node, _: u64, _: u64, _: u32, _: *Header) throws:
+    throw c.EROFS
+
+
+fn truncate(_: Node, _: u64, _: *Header) throws:
+    throw c.EROFS
+
+
+// ---- as it starts -----------------------------------------------------------
+
+
+// Bytes of the image from a place, all there is room for.
+fn read(i: *Image, to: []mut u8, at: u32) throws:
+    if c.pread(i.file.get(), to.items, to.count, i64(at)) != i32(to.count):
+        throw c.EIO
+
+
+// A table of the image, which is before its end.
+fn load(i: *Image, table: *mut Vec<T>, at: u32, count: u32, end: u32):
+    size = u64(count) * sizeof(T)
+
+    if at + size > end:
+        fatal("erofs: the image is none of image.py's")
+
+    table.resize(count)
+    rows = table.all()
+
+    i.read(slice(cast<?*mut u8>(rows.items), u32(size)), at) else:
+        fatal("erofs: the image's tables: errno", c.errno)
+
+
+// The tables of the image, checked to be of one another: a node's entries and
+// parent, an entry's name and node; a file's and a link's bytes, inside the
+// image.
+fn load(i: *mut Image):
+    st: c.stat
+    h: Head
+    head = slice(cast<*mut u8>(&h), sizeof(Head))
+
+    if c.fstat(i.file.get(), &st):
+        fatal("erofs: no image: errno", c.errno)
+
+    i.read(head, 0) else:
+        fatal("erofs: no image: errno", c.errno)
+
+    if (
+        not slice(h.magic.items, 4).is("PZIM")
+        or h.version != 3
+        or not h.nodes
+        or i64(h.size) != st.st_size
+        or h.bytesAt > h.size
+        or h.namesAt > h.bytesAt
+    ):
+        fatal("erofs: the image is none of image.py's")
+
+    i.load(&i.nodes, h.nodesAt, h.nodes, h.bytesAt)
+    i.load(&i.digests, h.digestsAt, h.nodes, h.bytesAt)
+    i.load(&i.entries, h.entriesAt, h.entries, h.bytesAt)
+    i.load(&i.names, h.namesAt, h.bytesAt - h.namesAt, h.bytesAt)
+
+    if not i.nodes[0].mode.isDir():
+        fatal("erofs: the image's root is no directory")
+
+    for at in 0..h.nodes:
+        n = &i.nodes[at]
+        dir = n.mode.isDir()
+        end = u64(n.data) + n.size
+
+        if (
+            end > select(dir, h.entries, h.size)
+            or dir and n.parent >= h.nodes
+            or dir and n.entry != noEntry and n.entry >= h.entries
+        ):
+            fatal("erofs: out of the image is its node", i32(at))
+
+        if (n.mode & c.S_IFMT) == c.S_IFREG:
+            i.used += n.size
+
+    for at in 0..h.entries:
+        e = &i.entries[at]
+
+        if e.node >= h.nodes or u64(e.name) + e.length > i.names.size():
+            fatal("erofs: out of the image is its entry", i32(at))
+
+    i.dev = device()
+
+
+// ---- the program ------------------------------------------------------------
+
+
+var service: Service<bool> // of rootfs's channel alone
+
+
+@export_c(erofsMain)
+fn main(args: []cstr) -> i32:
+    if args.count != 3:
+        c.dprintf(c.STDERR_FILENO, "usage: erofs <image> <channel>\n")
+        return 2
+
+    image.file = Fd(c.atoi(args[1]))
+    channel = Fd(c.atoi(args[2]))
+
+    if (
+        c.fcntl(image.file.get(), c.F_SETFD, c.FD_CLOEXEC)
+        or c.fcntl(channel.get(), c.F_SETFD, c.FD_CLOEXEC)
+    ):
+        fatal("erofs: errno", c.errno)
+
+    image.load()
+    service.watch(&channel)
+
+    for call in service.calls():
+        answer(&image, call) else e call.fail(e)
+
+    return 0

@@ -522,7 +522,7 @@ class Writer:
 
     def head(self, instance):
         fn = instance.fn
-        params = ["%s %s" % (self.type(t), own(name.text)) for (name, _), t in zip(fn.item.params, instance.params)]
+        params = ["%s %s" % (self.type(t), own(name.text)) if name.text != "_" else self.type(t) for (name, _), t in zip(fn.item.params, instance.params)]
         params += ["Fn<bool, %s> put__" % self.type(instance.result)] if fn.yields else []
         gone = fn.yields or instance not in self.pointed and any(self.program.functional(t) for t in instance.params)
         inline = fn.item.inline or gone and not self.again(instance)

@@ -132,6 +132,7 @@ struct Statfs:
     flags:   u32
 
 
+const statfsSize = 52 // of a Statfs as it is sent, to the end of its fields
 const packetMax = 65536
 const bodyMax = packetMax - 24
 const rightsMax = 32
@@ -315,6 +316,16 @@ fn opened(to: i32, what: *Opened, end: *Fd):
 
     fds: [1]i32 = [end.get()]
     to.send(&h, bytesOf(what), slice(fds.items, 1))
+
+
+// A file of the kernel's, which answers what is asked of it itself.
+fn handed(to: i32, file: *Fd):
+    h = Header:
+        op = opOk
+
+    nothing: []u8
+    fds: [1]i32 = [file.get()]
+    to.send(&h, nothing, slice(fds.items, 1))
 
 
 // Why a call is none of what it is made on, by what POSIX has it fail with.

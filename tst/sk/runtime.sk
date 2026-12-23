@@ -100,6 +100,9 @@ fn sum(p: *Pair<T>) -> T:
     return p.first + p.second
 
 
+fn last(_: u32, _: u32, x: u32) -> u32 return x
+
+
 fn overloads():
     small: u32 = 1
     large: u64 = 1
@@ -113,6 +116,7 @@ fn overloads():
     need(pair.what() == 5, 5)
     need(what(small, 7) == 6, 6)
     need(pair.sum() == 3, 7)
+    need(small.last(2, 3) == 3, 8)
     delete(t)
 
 

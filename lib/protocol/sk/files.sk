@@ -5,12 +5,14 @@
 //     fs.node(ino) -> ?n
 //
 //     n.stat() -> Stat
+//     n.mode() -> u32
+//     n.may(h, want) -> bool
 //     n.statfs() -> Statfs
 //     n.find(name, h) throws -> n
 //     n.target() throws -> []u8                     a link's
 //     n.entries(after) throws -> Named              yields them, in order
 //     n.wayUp() throws -> []u8                      yields the names up
-//     n.open(call, made) throws                     answers the call
+//     n.open(call, made) throws                     answers, after n.admit()
 //     n.create(name, perm, flags, h) throws -> (n, bool)     and whether it did
 //     n.mkdir(name, perm, h) throws
 //     n.mknod(name, mode, h) throws
@@ -33,12 +35,77 @@
 // h is who asks. The error of any of them is the answer.
 
 
+const blockSize: u64 = 4096
+
+
+// What who asks may want of a node.
+enum:
+    Search = 1 // or execute
+    Write  = 2
+    Read   = 4
+
+
 // A name of a directory: the next is after its pos.
 struct Named:
     ino:  u64
     pos:  u64
     mode: u32
     name: []u8
+
+
+// ---- what who asks may do ---------------------------------------------------
+
+
+fn isDir(mode: u32) -> bool return (mode & c.S_IFMT) == c.S_IFDIR
+fn isLink(mode: u32) -> bool return (mode & c.S_IFMT) == c.S_IFLNK
+
+
+// Root everything but executing what nobody may, the owner what the owner's
+// bits say, the group of gid the group's, everyone else the others'.
+fn may(h: *Header, want: u32, mode: u32, uid: u32, gid: u32) -> bool:
+    if not h.uid:
+        // 0111
+        return (want & Search) == 0 or mode.isDir() or (mode & 0x49) != 0
+
+    bits = mode
+
+    if h.uid == uid:
+        bits = mode >> 6
+    else if h.gid == gid:
+        bits = mode >> 3
+
+    return (bits & want) == want
+
+
+// Throws for a node that is not to be opened as the call says. A link is ELOOP,
+// ENOTDIR with O_DIRECTORY; a directory is rootfs's to open, EISDIR here. made:
+// who asks made it now.
+fn admit(n: N, call: *Call<T>, made: bool) throws:
+    flags = call.h.arg
+    access = flags & c.O_ACCMODE
+    mode = n.mode()
+    want: u32 = 0
+
+    if (flags & c.O_DIRECTORY) != 0 and not mode.isDir():
+        throw c.ENOTDIR
+
+    if mode.isLink():
+        throw c.ELOOP
+
+    if access != c.O_WRONLY:
+        want |= Read
+
+    if access != c.O_RDONLY or flags & c.O_TRUNC:
+        want |= Write
+
+    if not made and not n.may(&call.h, want):
+        throw c.EACCES
+
+    if mode.isDir():
+        throw c.EISDIR
+
+
+// ---- the calls --------------------------------------------------------------
 
 
 // Answers rootfs, which asks by node.
@@ -157,7 +224,7 @@ fn times(n: N, call: *mut Call<T>) throws:
 
 fn space(n: N, call: *mut Call<T>) throws:
     s = n.statfs()
-    call.ok(bytesOf(&s).part(0, 52)) // its last four are of no field
+    call.ok(bytesOf(&s).part(0, statfsSize))
 
 
 // The entries after a position, as many as who asks has room for: each takes
@@ -177,7 +244,7 @@ fn list(n: N, call: *mut Call<T>) throws:
         room -= need
         out.append(bytesOf(&e.ino))
         out.append(bytesOf(&e.pos))
-        out.pushBack(u8(e.mode >> 12)) // DT_* are S_IF*'s bits
+        out.pushBack(u8(e.mode >> 12 & 0xf)) // DT_* are S_IF*'s bits
         out.append(e.name)
         out.pushBack(0)
 
@@ -191,8 +258,8 @@ fn path(n: N, call: *mut Call<T>) throws:
     for name in n.wayUp():
         size += name.count + 1
 
-    if size > bodyMax:
-        throw c.ENAMETOOLONG
+        if size > bodyMax:
+            throw c.ENAMETOOLONG
 
     out = &call.service.out
     out.resize(max(size, 1))

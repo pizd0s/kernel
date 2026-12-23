@@ -10,7 +10,7 @@ which clang compiles for wasm32.
 
 A program is its files and `core.sk`, compiled together: there are no modules
 and no libraries, a library is files too, and a name is of one thing in all of
-them, but for functions. `bin/tools/tmpfs.sk` and `bin/tools/devices.sk` are
+them, but for functions. `bin/tools/tmpfs.sk`, `erofs.sk` and `devices.sk` are
 programs of it, `lib/protocol/sk` is what a service is made of.
 
 ## What there is

@@ -24,14 +24,7 @@
 
 
 const capacity: u64 = 1 << 30
-const blockSize: u64 = 4096
 const nodesMax: u64 = capacity / blockSize
-
-
-enum:
-    Search = 1
-    Write  = 2
-    Read   = 4
 
 
 // ---- a table ----------------------------------------------------------------
@@ -440,21 +433,8 @@ fn unplace(dir: *mut Node, e: *mut Entry, t: u64) -> *mut Node:
 // ---- who may what -----------------------------------------------------------
 
 
-// Root everything but executing what nobody may, the owner what the owner's
-// bits say, the group of gid the group's, everyone else the others'.
 fn may(n: *Node, h: *Header, want: u32) -> bool:
-    if not h.uid:
-        // 0111
-        return (want & Search) == 0 or n.kind == Dir or (n.perm & 0x49) != 0
-
-    bits = n.perm
-
-    if h.uid == n.uid:
-        bits = n.perm >> 6
-    else if h.gid == n.gid:
-        bits = n.perm >> 3
-
-    return (bits & want) == want
+    return h.may(want, n.mode(), n.uid, n.gid)
 
 
 fn owned(n: *Node, h: *Header) -> bool return h.uid == 0 or h.uid == n.uid
@@ -895,37 +875,14 @@ fn destroy(o: *mut Open):
 var service: Service<Open>
 
 
-// Read or written as the access mode says and who asks may, emptied when
-// O_TRUNC asks. A link is ELOOP, ENOTDIR with O_DIRECTORY; a directory is
-// rootfs's to open, EISDIR here; a FIFO is said to be one: the kernel makes its
-// pipe. made: who asks made it now.
+// Read and written as the call says, emptied when O_TRUNC asks. A FIFO is said
+// to be one: the kernel makes its pipe.
 fn open(n: *mut Node, call: *mut Call<Open>, made: bool) throws:
-    flags = call.h.arg
-    access = flags & c.O_ACCMODE
-    truncates = (flags & c.O_TRUNC) != 0
-    want: u32 = 0
-
-    if (flags & c.O_DIRECTORY) != 0 and n.kind != Dir:
-        throw c.ENOTDIR
-
-    if n.kind == Link:
-        throw c.ELOOP
-
-    if access != c.O_WRONLY:
-        want |= Read
-
-    if access != c.O_RDONLY or truncates:
-        want |= Write
-
-    if not made and not n.may(&call.h, want):
-        throw c.EACCES
-
-    if n.kind == Dir:
-        throw c.EISDIR
+    n.admit(call, made)
 
     what = Opened:
         kind   = openedFile
-        access = access
+        access = call.h.arg & c.O_ACCMODE
         dev    = tree.dev
         ino    = n.ino
         events = c.POLLIN | c.POLLOUT
@@ -937,7 +894,7 @@ fn open(n: *mut Node, call: *mut Call<Open>, made: bool) throws:
         call.opened(&what)
         return
 
-    if truncates:
+    if call.h.arg & c.O_TRUNC:
         n.setSize(0)
         n.touch()
 
