@@ -14,9 +14,9 @@ The compiler of Shiton, written in it: a program with a GC. The language is in
 with a program, which is all of its files, and nothing when it is right. `-o`
 makes one file of it, all there is to compile or to run:
 
-- of C++, which clang compiles for wasm32: what the system has is made so;
 - of wasm, an object as clang makes one of a file of C: `wasm-ld` links it with
-  libc and with any others. It is a little less than clang's, and as fast;
+  libc and with any others. What the system has is made so;
+- of C++, which clang compiles for wasm32;
 - of Go, `go build OUT.go`, of a program with a GC: what a machine that builds
   the system has;
 - of Python, of a program with a GC: what there is where nothing is made yet.
@@ -41,7 +41,7 @@ others are steps to it, and have what the next one takes:
 
 - the one in `bin/sk` has `to_go` and `to_python`: Go where there is Go, and where
   there is nothing but Python, as in the system itself, a compiler as Python that
-  has `to_cpp` (`boot/bin/tools.sh`). It has no style, which would be most of the
+  has `to_wasm` (`boot/bin/tools.sh`). It has no style, which would be most of the
   time it takes: that is for the first shiton to look at;
 - the first shiton has `to_go` and `style`.
 

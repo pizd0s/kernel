@@ -7210,6 +7210,7 @@ struct Fix:
 
 
 struct Object:
+    name:  *Text // of the program, before that of each function no other calls
     m:     *mut Module
     b:     Buffer
     fixes: Vec<Fix>
@@ -8974,7 +8975,11 @@ fn namesTo(o: *Object) -> Buffer:
         if f.known:
             b.leb(either(f.given, 0, LOCAL))
             b.leb(o.which[f.id])
-            b.named(f.name.all())
+
+            if f.given:
+                b.named(f.name.all())
+            else:
+                b.named(filled("%.%", [o.name, f.name]).all())
         else:
             b.pushBack(ELSEWHERE)
             b.leb(o.which[f.id])
@@ -9026,9 +9031,10 @@ fn placesTo(o: *Object) -> Buffer:
 
 
 // The file of a program.
-fn object(m: *mut Module) throws -> *Text:
+fn object(m: *mut Module, name: *Text) throws -> *Text:
     o = new Object:
-        m = m
+        m    = m
+        name = name
 
     o.asked.resize(m.funcs.size())
     o.which.resize(m.funcs.size())
@@ -9144,4 +9150,4 @@ fn asWasm(p: *mut Program, name: *Text, said_: bool) throws -> *Text:
         return text(b.all())
 
     verify(m)
-    return object(m)
+    return object(m, name)

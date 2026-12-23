@@ -4,13 +4,13 @@
 # tools and tools_pkg. After lib/c.sh.
 . "$(dirname "$0")/../env.sh"
 
-# What makes C++ of a program of .sk is the compiler, as Python: the machine
-# outside has it as Go. The one in bin/sk makes no C++, but makes the one that
+# What makes wasm of a program of .sk is the compiler, as Python: the machine
+# outside has it as Go. The one in bin/sk makes no wasm, but makes the one that
 # does, as build.py's shiton_by.
 sk() {
     name=$1
     shift
-    python3 "$B/bin/shiton/shiton.py" --name "$name" --c "$B/lib/c/names.json" -o "$B/bin/tools/$name.cpp" "$@"
+    python3 "$B/bin/shiton/shiton.py" --name "$name" --c "$B/lib/c/names.json" -o "$B/bin/tools/$name.o" "$@"
 }
 
 mkdir -p "$B/bin/tools" "$B/bin/shiton"
@@ -19,7 +19,7 @@ for of in tree typed; do
     python3 "$S/bin/shiton/unions.py" "$S/bin/shiton/$of.tu" "$B/bin/shiton/$of.sk"
 done
 
-python3 "$S/bin/sk/shiton.py" --name shiton --gc --flag to_cpp -o "$B/bin/shiton/shiton.py" "$S"/lib/sk/*.sk "$S"/bin/shiton/*.sk "$B"/bin/shiton/*.sk
+python3 "$S/bin/sk/shiton.py" --name shiton --gc --flag to_wasm -o "$B/bin/shiton/shiton.py" "$S"/lib/sk/*.sk "$S"/bin/shiton/*.sk "$B"/bin/shiton/*.sk
 python3 "$S/bin/shiton/c.py" $CC "$B/lib/c/names.json" "$S/lib/c/include" $(cd "$S/lib/c/include" && find . -name '*.h' | sed 's|^\./||' | sort)
 links=
 names=
@@ -32,7 +32,7 @@ for tool in blk console devfs devices dns erofs gencat mount mqueue pty sockmgr 
 done
 
 sk tools $names "$S"/lib/sk/*.sk "$S/bin/tools/tools.sk"
-python3 "$S/bin/tools/make.py" $CC $LD "$S/lib/c/include" "$B/lib/c/libc.a" "$B/bin/tools/tools.wasm" "$B"/bin/tools/*.cpp
+python3 "$S/bin/tools/make.py" $CC $LD "$S/lib/c/include" "$B/lib/c/libc.a" "$B/bin/tools/tools.wasm" "$B"/bin/tools/*.o
 python3 "$S/dev/exe.py" "$B/bin/tools/tools.wasm" "$B/bin/tools/tools"
 
 python3 "$S/dev/pkg.py" pack "$B/pkg/bin-tools.tar.zst" "$(stored bin-tools)" --file bin/tools "$B/bin/tools/tools" $links

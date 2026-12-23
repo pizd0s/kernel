@@ -913,8 +913,9 @@ TOOLS = ["blk", "console", "devfs", "devices", "dns", "erofs", "gencat", "mount"
 PROTOCOL_SOURCES = build.glob("$(S)/lib/protocol/*.cpp")
 PROTOCOL_HEADERS = build.glob("$(S)/lib/protocol/*.h")
 # A program of .sk: what the compiler makes of its sources, with C's names of
-# libc and of other programs, a file of C++ or of Python, or an object of wasm;
-# and what one of C++ or of wasm exports, as such names. embedded are files the sources say they have in them.
+# libc and of other programs, an object of wasm, or a file of C++ or of Python;
+# and what one of wasm or of C++ exports, as such names. embedded are files the
+# sources say they have in them.
 def sk_program(name, sources, output, programs=(), gc=False, unions=None, embedded=()):
     exports = [output.rpartition(".")[0] + ".json"] if output.endswith((".cpp", ".o")) else []
     return command(
@@ -1009,9 +1010,9 @@ shiton_again = shiton_by("shiton_again", [shiton.outputs[0]], "$(B)/bin/shiton/a
 shiton_python = shiton_by("shiton_python", [shiton.outputs[0]], "$(B)/bin/shiton/shiton.py", SHITON_UNIONS, shiton)
 shiton_seed = shiton_by("shiton_seed", [shiton.outputs[0]], "$(B)/bin/shiton/seed/shiton.py", SHITON_UNIONS, shiton, flags=SHITON_SEEDS)
 
-SK_TOOLS = [sk_program(name, [*SK_LIBRARY, "$(S)/bin/tools/%s.sk" % name], "$(B)/bin/tools/%s.cpp" % name)
+SK_TOOLS = [sk_program(name, [*SK_LIBRARY, "$(S)/bin/tools/%s.sk" % name], "$(B)/bin/tools/%s.o" % name)
             for name in TOOLS]
-SK_TOOLS.append(sk_program("tools", [*SK_CORE, "$(S)/bin/tools/tools.sk"], "$(B)/bin/tools/tools.cpp", SK_TOOLS))
+SK_TOOLS.append(sk_program("tools", [*SK_CORE, "$(S)/bin/tools/tools.sk"], "$(B)/bin/tools/tools.o", SK_TOOLS))
 TOOL_INPUTS = [*PROTOCOL_HEADERS, "$(S)/bin/tools/make.py", "$(S)/dev/wasm.py", *LIBC_HEADERS]
 tools_module = command(
     name="tools_module",
