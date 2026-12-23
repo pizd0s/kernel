@@ -1,10 +1,11 @@
 #!/usr/bin/env python3
 """The compiler of .sk, bin/sk: what it does not let a program say, and in
 which words; the style it wants a file in; and what a program of tst/sk does
-when it runs, the ends of it the language has among that; and what bin/sk/c.py
-says of a header of C's.
+when it runs, the ends of it the language has among that; so too of a program
+with a GC, and of the unions bin/sk/unions.py writes for one; and what
+bin/sk/c.py says of a header of C's.
 
-    test_sk.py <vm> <rootfs> <runtime> <names.json of libc> <names.json of tst/sk/c>
+    test_sk.py <vm> <rootfs> <runtime> <gc> <names.json of libc> <names.json of tst/sk/c>
 """
 import difflib
 import sys
@@ -21,7 +22,9 @@ from names import Names  # noqa: E402
 from source import Error  # noqa: E402
 from syntax import Parser  # noqa: E402
 
-CORE = Path(__file__).resolve().parent.parent / "lib" / "sk" / "core.sk"
+LIBRARY = Path(__file__).resolve().parent.parent / "lib" / "sk"
+CORE = [LIBRARY / "core.sk", LIBRARY / "memory.sk"]
+CORE_GC = [LIBRARY / "core.sk", LIBRARY / "gc" / "memory.sk", LIBRARY / "gc" / "map.sk"]
 
 COMMON = """
 struct Node:
@@ -94,6 +97,19 @@ WRONG = {
     "fn f():\n    throw 1": "f does not say it throws",
     "fn f(n: *Node):\n    m = n.find() else e:\n        return\n    node(m.number + u64(e))": "null says nothing of why it is",
     "fn f():\n    node(1) else:\n        return": "this neither throws nor may be none: there is no else",
+    # Zeros are no *T.
+    "fn f() -> u32:\n    p: *u32\n    return *p": "p is given no value: there is no *u32 of zeros, *u32 is one",
+    "fn f() -> usize:\n    v: View\n    return v.name.count": "v is given no value: there is no View of zeros, View.of is *Node",
+    "fn f() -> usize:\n    v = View:\n        name = \"a\".bytesOf()\n    return v.name.count": "of is not said: there is no *Node of zeros, *Node is one",
+    "fn f(n: *Node) -> usize:\n    v = View:\n        of = n\n    return v.name.count": None,
+    "fn f(n: *Node) -> u64:\n    all = [2]*Node:\n        [1] = n\n    return all[0].number": "[0] is not said: there is no *Node of zeros",
+    "fn f():\n    call: fn()\n    call()": "call is given no value: there is no fn() of zeros, fn() is one",
+    "struct Two:\n    a: *u32\n    b: *u32\n\nfn construct(t: *mut Two, x: *u32):\n    t.a = x\n    t.b = x\n\nfn f(x: *u32) -> u32:\n    return *Two(x).a": None,
+    "struct Two:\n    a: *u32\n    b: *u32\n\nfn construct(t: *mut Two, x: *u32):\n    t.a = x\n\nfn f(x: *u32) -> u32:\n    return *Two(x).a": "this construct never says t.b, which there are no zeros of: Two.a is *u32",
+    "struct Two:\n    a: *u32\n    b: *u32\n\nfn construct(t: *mut Two, x: *u32):\n    t.a = x\n    t.b = t.a\n\nfn f(x: *u32) -> u32:\n    return *Two(x).a": "t.b is said before this: it is of zeros",
+    "struct One:\n    a: *u32\n\nfn construct(o: *mut One, x: *u32):\n    if *x:\n        o.a = x\n    else:\n        return\n\nfn f(x: *u32) -> u32:\n    return *One(x).a": "o.a is said before this: it is of zeros",
+    "struct One:\n    a: *u32\n\nfn construct(o: *mut One, x: *u32):\n    if *x:\n        return\n    o.a = x\n\nfn f(x: *u32) -> u32:\n    return *One(x).a": "o.a is said before this: it is of zeros",
+    "struct One:\n    a: *u32\n\nfn destroy(o: *mut One):\n    node(u64(*o.a))\n\nfn construct(o: *mut One, x: *u32) throws:\n    o.a = x\n\nfn f(x: *u32) throws -> u32:\n    one = One(x)\n    return *one.a": "a construct of an One throws nothing: what is half made would end, and a is none yet",
     # Pointers are not kept.
     "struct Kept:\n    at: *Node\n\nvar kept: Kept": "a global keeps no pointer: Kept.at is *Node",
     "var kept: ?*Node": "a global keeps no pointer: *Node is one",
@@ -190,7 +206,7 @@ WRONG = {
     "fn total(items: Iter<u32>) -> u32:\n    n: u32 = 0\n    for x in items:\n        n += x\n    return n\n\nfn g(n: u32) -> u32:\n    yield n\n\nfn f() -> u32:\n    return total(g(1))": None,
     "fn f() -> Iter<u32>:\n    return (i for i in 0..3u32)": "a function returned: it goes through what is of this block, which ends before that",
     "fn g(n: u32) -> u32:\n    yield n\n\nfn f() -> Iter<u32>:\n    return g(1)": "a function returned: it goes through what is of this block, which ends before that",
-    "fn f(n: u32) -> u32:\n    it: Iter<u32>\n    if n:\n        it = (i for i in 0..n)\n    for x in it:\n        return x\n    return 0": "a function in it: it goes through what is of this block, which ends before that",
+    "fn f(n: u32) -> u32:\n    it: ?Iter<u32>\n    if n:\n        it = (i for i in 0..n)\n    if of = it:\n        for x in of:\n            return x\n    return 0": "a function in it: it goes through what is of this block, which ends before that",
     "struct Kept:\n    it: Iter<u32>\n\nfn f(k: *mut Kept):\n    k.it = (i for i in 0..3u32)": "a function kept behind a pointer",
     "struct Kept:\n    it: Iter<u32>\n\nfn f() -> *mut Kept:\n    return new Kept(i for i in 0..3u32)": "a function kept in what new makes",
     "fn f(it: Iter<u32>) -> Iter<u32>:\n    return it": None,
@@ -226,12 +242,12 @@ WRONG = {
     "fn f(v: *mut Vec<Iter<u32>>):\n    v.pushBack((i for i in 0..3u32))": "a function kept by pushBack: it goes through what is of this block",
     "fn f(v: *mut Vec<Iter<u32>>, it: Iter<u32>):\n    v.pushBack(it)": "a function kept by pushBack: it is one that it was given with",
     "fn f(a: *mut Iter<u32>):\n    b = (i for i in 0..3u32)\n    swap(a, &b)": "a function kept by swap",
-    "var g: Iter<u32>\n\nfn f(it: Iter<u32>):\n    g = it": "is not kept past the call",
+    "var g: ?Iter<u32>\n\nfn f(it: Iter<u32>):\n    g = it": "is not kept past the call",
     "fn f(n: u32) -> Iter<u32>:\n    yield (i for i in 0..n)": "a function yielded: it goes through what is of this block",
     "fn total(items: Iter<u32>) -> u32:\n    n: u32 = 0\n    for x in items:\n        n += x\n    return n\n\nfn f(n: u32) -> u32:\n    if n == 0:\n        return 0\n    tail total(i for i in 0..n)": "a function given to a tail call",
     "struct Late:\n    it: Iter<u32>\n    n: u32\n\nfn destroy(d: *mut Late):\n    for x in d.it:\n        d.n += x\n\nfn f() -> u32:\n    d = Late((i for i in 0..9u32), 1)\n    return d.n": None,
     "struct Late:\n    it: Iter<u32>\n    n: u32\n\nfn destroy(d: *mut Late):\n    for x in d.it:\n        d.n += x\n\nfn f() throws -> u32:\n    d = Late((fails(i) for i in 0..9), 1)\n    return d.n": "a Late may call this as it ends, and it may throw",
-    "struct Late:\n    it: Iter<u32>\n    n: u32\n\nfn destroy(d: *mut Late):\n    for x in d.it:\n        d.n += x\n\nfn f() throws -> u32:\n    d: Late\n    d.it = (fails(i) for i in 0..9)\n    return d.n": "a Late may call this as it ends, and it may throw",
+    "struct Late:\n    it: Iter<u32>\n    n: u32\n\nfn destroy(d: *mut Late):\n    for x in d.it:\n        d.n += x\n\nfn f() throws -> u32:\n    d = Late((i for i in 0..9u32), 1)\n    d.it = (fails(i) for i in 0..9)\n    return d.n": "a Late may call this as it ends, and it may throw",
     "struct Late:\n    it: Iter<u32>\n    n: u32\n\nfn destroy(d: *mut Late):\n    for x in d.it:\n        d.n += x\n\nfn f(it: Iter<u32>) -> u32:\n    d = Late(it, 1)\n    return d.n": "a Late may call this as it ends, and it may throw",
     "fn one() -> ?u32:\n    return null\n\nfn f() -> usize:\n    v = Vec(iter(one))\n    return v.size()": None,
     "fn one(n: u32) -> ?u32:\n    return n\n\nfn f() -> usize:\n    v = Vec(iter(one))\n    return v.size()": "this is one, and a fn() -> ?T is needed",
@@ -894,6 +910,13 @@ RUNS = [
 ]
 
 
+# And those of tst/sk/gc.sk.
+RUNS_GC = [
+    ("all that one with a GC may do", 0, ""),
+    ("a choice of a union of none", 1, "sk: a Tree of none"),
+]
+
+
 # Programs of what they say alone, with nothing of lib/sk: a Vec, an each and a
 # take of one's own, and what is an error where there is none.
 ALONE = {
@@ -934,6 +957,73 @@ fn sum(n: u32) -> u32:
     "fn f(a: *mut u32) -> u32:\n    return take(a)": "no function is named take",
     "fn f(a: Vec<u32>):\n    return": "no type is named Vec",
 }
+# With a GC, and its library.
+COMMON_GC = """
+struct Node:
+    number: u64
+    next: ?*Node
+    of: Vec<*Node>
+
+struct Tree:
+    is: Any
+
+struct View:
+    of: *Node
+    name: []u8
+
+struct Held:
+    fd: i32
+
+fn destroy(h: *mut Held):
+    c.close(h.fd)
+
+fn node(number: u64) -> *mut Node:
+    return new Node:
+        number = number
+
+@export_c(main)
+fn main(args: []cstr) -> i32:
+    return i32(args.count)
+"""
+WRONG_GC = {
+    # What new makes is kept, and nothing else a pointer is to.
+    "var kept: ?*Node\n\nfn f(n: *Node):\n    kept = n": None,
+    "var kept: *Node": "kept is given no value: there is no *Node of zeros, *Node is one",
+    "type Other = List<u32>\n\nstruct List<T>:\n    of: T\n    next: ?*List<T>\n\nvar kept: ?*Other\n\nfn f():\n    kept = new Other(1, kept)": None,
+    "fn f(v: *mut Vec<*Node>, n: *mut Node):\n    v.pushBack(n)": None,
+    "fn f(v: *mut Vec<*mut Node>, n: *Node):\n    v.pushBack(n)": "this is a *Node, and a *mut Node is needed, by pushBack(v: *mut Vec<T>, item: T)",
+    "fn f() -> *u64:\n    n = node(1)\n    return &n.number": None,
+    "struct Kept:\n    at: *u64\n\nvar kept: Vec<Kept>": "an Array keeps no Kept: a pointer is a parameter's or a local's, and Kept.at is *u64",
+    "struct Kept:\n    at: *u64\n\nfn f(n: *Node) -> *Kept:\n    return new Kept(&n.number)": "new makes no Kept, which would be kept: Kept.at is *u64",
+    "struct Kept:\n    name: []u8\n\nvar kept: Kept": "a global keeps no pointer: Kept.name is []u8",
+    "struct Other:\n    a: u32\n\nvar kept: ?*Other": "a global keeps no pointer: *Other is one",
+    "fn f() -> *u32:\n    x: u32 = 1\n    return &x": "a pointer returned: it may be to x, which ends before that",
+    "fn f(n: *Node) -> View:\n    a: [4]u8\n    return View(n, a.part(0, 2))": "a pointer returned: it may be to a",
+    "fn f() -> u64:\n    n: Node\n    return n.number": "a Node is made by new, and a ref may be of it: there is no value of it, only a *Node",
+    "fn make(x: T) -> *T:\n    return new T(x)\n\nstruct Other:\n    a: u32\n\nfn f() -> *Other:\n    return make(Other(1))": "new makes a struct by its name with a GC",
+    # Nobody ends what it keeps.
+    "fn f() -> *Held:\n    return new Held(1)": "new makes no Held: a GC ends nothing it keeps, and a destroy is called for that",
+    "fn f():\n    v: Vec<Held>\n    v.clear()": "an Array destroys none of what is in it: no Array of Held, which is an owner",
+    "fn f():\n    v: Vec<Vec<u8>>\n    v.added().pushBack(1)": None,
+    "fn f(v: *Vec<u8>):\n    w = *v\n    w.clear()": "a Vec<u8> is not copied: say where it is, &x, or take it from there, take(&x)",
+    "fn f(n: *Node):\n    v = n.of\n    v.clear()": "a Vec<*Node> is not copied",
+    "fn f(a: []mut Vec<u8>, b: []Vec<u8>):\n    a.copy(b)": "a Vec<u8> is not copied",
+    "fn f(v: *mut Vec<*Node>):\n    v.resize(4)": "zero is given no value: there is no *Node of zeros",
+    "fn f(v: *mut Vec<u8>):\n    v.count = 1": "count is what a Vec<u8> knows of its memory: only its file changes it",
+    "extern fn delete(p: *mut T)": "the compiler makes no delete with a GC",
+    "extern struct Ref<T>": "the compiler makes no Ref with a GC: an extern struct is Array<T> or Any",
+    # It moves what it has.
+    "fn f(n: *Node) -> usize:\n    return cast<usize>(n)": "no cast is of a *Node: a GC has it, and moves it",
+    "fn f(n: usize) -> ?*Node:\n    return cast<?*Node>(n)": "no cast is of a *Node: a GC has it, and moves it",
+    "fn f(n: *mut Node):\n    c.free(n)": "C is given no *mut Node as a *mut void: a GC has it, and moves it",
+    "fn f(b: *mut Vec<u8>):\n    c.read(0, b.all().items, b.size())": None,
+    # An Any.
+    "fn f(n: *mut Node) -> bool:\n    t = Tree(n.any())\n    return t.is.as<Node>() == n": None,
+    "fn f(x: *mut u32) -> Any:\n    return x.any()": "an Any is of what new makes, and nothing makes a u32 so",
+    "fn f(x: Any) -> ?*View:\n    return x.as<View>()": "an Any is of what new makes, and nothing makes a View so",
+    "fn f(n: *Node) -> Any:\n    return n.any()": "this is a *Node, and a *mut T is needed, by any(p: *mut T) -> Any",
+}
+
 MAIN = """
 @export_c(main)
 fn main(args: []cstr) -> i32:
@@ -941,20 +1031,23 @@ fn main(args: []cstr) -> i32:
 """
 
 
-def compiled(names, *texts):
+def compiled(names, gc, *texts):
     trees = [Parser("text %d" % i, text + "\n").file() for i, text in enumerate(texts)]
 
-    return cpp.write(check.Program(trees, names), "wrong")
+    return cpp.write(check.Program(trees, names, gc), "wrong")
 
 
 def rejections(names):
     failed = 0
-    core = CORE.read_text()
-    programs = [(text, want, (core, COMMON)) for text, want in WRONG.items()] + [(text, want, (MAIN,)) for text, want in ALONE.items()]
+    programs = []
 
-    for text, want, others in programs:
+    for of, gc, paths, common in ((WRONG, False, CORE, COMMON), (ALONE, False, [], MAIN), (WRONG_GC, True, CORE_GC, COMMON_GC)):
+        others = [*(path.read_text() for path in paths), common]
+        programs += [(text, want, gc, others) for text, want in of.items()]
+
+    for text, want, gc, others in programs:
         try:
-            compiled(names, *others, text)
+            compiled(names, gc, *others, text)
             said = None
         except Error as error:
             said = str(error)
@@ -982,12 +1075,12 @@ def styles():
     return failed
 
 
-def runs(vm, rootfs, program):
+def runs(vm, rootfs, program, gc):
     failed = 0
-    module = Path(program).read_bytes()
-    results = system.run(vm, rootfs, [("runtime", module, [str(i)], b"") for i in range(len(RUNS))])
+    module, with_gc = Path(program).read_bytes(), Path(gc).read_bytes()
+    programs = [("runtime", module, [str(i)], b"") for i in range(len(RUNS))] + [("gc", with_gc, args, b"") for args in ([], ["none"])]
 
-    for (name, status, says), (got, out, err) in zip(RUNS, results):
+    for (name, status, says), (got, out, err) in zip([*RUNS, *RUNS_GC], system.run(vm, rootfs, programs)):
         first = err.decode().splitlines()[0] if err else ""
 
         if (got, first) != (status, says) or out:
@@ -1006,11 +1099,12 @@ def header(got):
 
 
 def main():
-    if len(sys.argv) != 6:
+    if len(sys.argv) != 7:
         raise SystemExit(__doc__)
 
-    failed = rejections(Names(sys.argv[4:])) + styles() + runs(*sys.argv[1:4]) + header(sys.argv[5])
-    print("%d wrong programs, %d styles, %d runs: %s" % (len(WRONG) + len(ALONE), len(STYLE), len(RUNS), "%d failed" % failed if failed else "OK"))
+    failed = rejections(Names(sys.argv[5:])) + styles() + runs(*sys.argv[1:5]) + header(sys.argv[6])
+    wrong, ran = len(WRONG) + len(ALONE) + len(WRONG_GC), len(RUNS) + len(RUNS_GC)
+    print("%d wrong programs, %d styles, %d runs: %s" % (wrong, len(STYLE), ran, "%d failed" % failed if failed else "OK"))
     sys.exit(bool(failed))
 
 

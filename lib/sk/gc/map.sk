@@ -1,0 +1,156 @@
+// What is found by a key, and strings, which are keys. A key of any type has a
+// hash(key) and is same(key, another): what asks for one may be of another type
+// that has these with it, as the bytes of a Text.
+
+
+// ---- Text -------------------------------------------------------------------
+
+
+// Bytes nobody changes: a *Text is a string, and is kept as a number is.
+struct Text:
+    bytes: Buffer
+
+
+fn text(bytes: []u8) -> *Text:
+    made = new Text
+    made.bytes.append(bytes)
+    return made
+
+
+fn text(of: cstr) -> *Text return text(bytesOf(of))
+fn all(t: *Text) -> []u8 return t.bytes.all()
+fn is(t: *Text, of: cstr) -> bool return t.all().is(of)
+
+
+// ---- keys -------------------------------------------------------------------
+
+
+fn hash(bytes: []u8) -> u32:
+    h = 0x811c_9dc5u32
+
+    for b in bytes:
+        h = wrapMul(h ^ b, 0x100_0193)
+
+    return h
+
+
+fn hash(t: *Text) -> u32 return hash(t.all())
+
+
+fn hash(n: u32) -> u32:
+    h = wrapMul(n ^ n >> 16, 0x9e37_79b1)
+    return h ^ h >> 15
+
+
+fn hash(n: u64) -> u32:
+    return hash(wrap<u32>(n) ^ hash(wrap<u32>(n >> 32)))
+
+
+fn same(a: T, b: T) -> bool return a == b
+fn same(a: *Text, b: *Text) -> bool return a == b or a.all().same(b.all())
+fn same(a: *Text, b: []u8) -> bool return a.all().same(b)
+
+
+// ---- Map --------------------------------------------------------------------
+
+
+struct Keyed<K, V>:
+    key:   K
+    value: V
+    hash:  u32
+
+
+// Values by their keys. A for goes through them in the order they came.
+struct Map<K, V>:
+    entries: Vec<Keyed<K, V>>
+    slots:   Vec<u32> // by hash: which entry it is, and 1; 0 is none
+
+
+fn size(m: *Map<K, V>) -> usize return m.entries.size()
+
+
+// Which entry is of a key.
+fn which(m: *Map<K, V>, key: Q) -> ?usize:
+    if not m.slots.size():
+        return null
+
+    h = hash(key)
+    mask = m.slots.size() - 1
+    at = h & mask
+
+    while m.slots[at] step at = at + 1 & mask:
+        i = m.slots[at] - 1
+        e = m.entries.at(i)
+
+        if e.hash == h and same(e.key, key):
+            return i
+
+    return null
+
+
+fn has(m: *Map<K, V>, key: Q) -> bool:
+    return m.which(key) != null
+
+
+fn get(m: *Map<K, V>, key: Q) -> ?V:
+    i = m.which(key) else:
+        return null
+
+    return m.entries[i].value
+
+
+// Where the value of a key is, until another key has one.
+fn find(m: *Map<K, V>, key: Q) -> ?*V:
+    i = m.which(key) else:
+        return null
+
+    return &m.entries[i].value
+
+
+fn find(m: *mut Map<K, V>, key: Q) -> ?*mut V:
+    i = m.which(key) else:
+        return null
+
+    return &m.entries[i].value
+
+
+// Twice the slots, and each entry where it is to be.
+fn grow(m: *mut Map<K, V>):
+    count = max(m.slots.size() * 2, 8)
+    m.slots.clear()
+    m.slots.resize(count)
+
+    for i in 0..m.entries.size():
+        m.slot(m.entries[i].hash, i)
+
+
+// Puts an entry in the first slot there is of its hash.
+fn slot(m: *mut Map<K, V>, hash: u32, i: usize):
+    mask = m.slots.size() - 1
+    at = hash & mask
+
+    while m.slots[at]:
+        at = at + 1 & mask
+
+    m.slots[at] = i + 1
+
+
+// One more: there is none of its key.
+fn add(m: *mut Map<K, V>, e: Keyed<K, V>):
+    if (m.entries.size() + 1) * 4 > m.slots.size() * 3:
+        m.grow()
+
+    m.slot(e.hash, m.entries.size())
+    m.entries.pushBack(e)
+
+
+fn put(m: *mut Map<K, V>, key: K, value: V):
+    if at = m.find(key):
+        *at = value
+    else:
+        m.add(Keyed(key, value, hash(key)))
+
+
+fn each(m: *Map<K, V>) -> (K, V):
+    for i in 0..m.size():
+        yield (m.entries[i].key, m.entries[i].value)

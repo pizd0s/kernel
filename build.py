@@ -915,23 +915,28 @@ PROTOCOL_HEADERS = build.glob("$(S)/lib/protocol/*.h")
 # A program of .sk: what bin/sk's compiler makes of its sources, with C's
 # names of libc and of other programs, C++ over bin/sk/rt.h; and what it
 # exports, as such names.
-def sk_program(name, sources, output, programs=()):
+def sk_program(name, sources, output, programs=(), gc=False, unions=None):
     return command(
         name="%s_sk" % name,
         inputs=[*sources, *build.glob("$(S)/bin/sk/*.py")],
         outputs=[output, output.removesuffix("cpp") + "json"],
-        deps=[libc_names, *programs],
-        cmd=["python3", "$(S)/bin/sk/sk.py", "--name", name, "--c", libc_names.outputs[0], *(arg for program in programs for arg in ("--c", program.outputs[1])),
-             "--exports", output.removesuffix("cpp") + "json", "-o", output, *sources],
+        deps=[libc_names, *programs, *([unions] if unions else [])],
+        cmd=["python3", "$(S)/bin/sk/sk.py", "--name", name, *["--gc"] * gc, "--c", libc_names.outputs[0],
+             *(arg for program in programs for arg in ("--c", program.outputs[1])), "--exports", output.removesuffix("cpp") + "json", "-o", output, *sources,
+             *(unions.outputs if unions else [])],
         descr="SK",
         color="cyan",
     )
 
 
+# The least of the library, for a program that ends its memory by hand, and for
+# one with a GC.
+SK_CORE = ["$(S)/lib/sk/core.sk", "$(S)/lib/sk/memory.sk"]
+SK_CORE_GC = ["$(S)/lib/sk/core.sk", *build.glob("$(S)/lib/sk/gc/*.sk")]
 SK_LIBRARY = [*build.glob("$(S)/lib/sk/*.sk"), *build.glob("$(S)/lib/protocol/sk/*.sk")]
 SK_TOOLS = [sk_program(name, [*SK_LIBRARY, "$(S)/bin/tools/%s.sk" % name], "$(B)/bin/tools/%s.cpp" % name)
             for name in TOOLS]
-SK_TOOLS.append(sk_program("tools", ["$(S)/lib/sk/core.sk", "$(S)/lib/sk/text.sk", "$(S)/bin/tools/tools.sk"], "$(B)/bin/tools/tools.cpp", SK_TOOLS))
+SK_TOOLS.append(sk_program("tools", [*SK_CORE, "$(S)/lib/sk/text.sk", "$(S)/bin/tools/tools.sk"], "$(B)/bin/tools/tools.cpp", SK_TOOLS))
 TOOL_INPUTS = ["$(S)/bin/sk/rt.h", *PROTOCOL_HEADERS, "$(S)/bin/tools/make.py", "$(S)/dev/wasm.py", *LIBC_HEADERS]
 tools_module = command(
     name="tools_module",
@@ -1017,18 +1022,29 @@ inet_sockets = executable("inet_sockets_exe", command(
     color="cyan",
 ), "$(B)/tst/inet_sockets")
 
-# The program of tst/test_sk.py, of what a program of .sk does.
-sk_runtime_source = sk_program("runtime", ["$(S)/lib/sk/core.sk", "$(S)/tst/sk/runtime.sk"], "$(B)/tst/sk/runtime.cpp")
-sk_runtime = executable("sk_runtime_exe", command(
-    name="sk_runtime_module",
-    inputs=[*TOOL_INPUTS],
-    outputs=["$(B)/tst/sk/runtime.wasm"],
-    deps=[libc, sk_runtime_source],
-    cmd=["python3", "$(S)/bin/tools/make.py", CLANG, WASM_LD, "$(S)/lib/c/include", libc.outputs[0], "$(B)/tst/sk/runtime.wasm",
-         sk_runtime_source.outputs[0]],
-    descr="CC",
+# The programs of tst/test_sk.py, of what one of .sk does, and one with a GC.
+def sk_tested(name, source):
+    return executable("sk_%s_exe" % name, command(
+        name="sk_%s_module" % name,
+        inputs=[*TOOL_INPUTS],
+        outputs=["$(B)/tst/sk/%s.wasm" % name],
+        deps=[libc, source],
+        cmd=["python3", "$(S)/bin/tools/make.py", CLANG, WASM_LD, "$(S)/lib/c/include", libc.outputs[0], "$(B)/tst/sk/%s.wasm" % name, source.outputs[0]],
+        descr="CC",
+        color="cyan",
+    ), "$(B)/tst/sk/%s" % name)
+
+
+sk_runtime = sk_tested("runtime", sk_program("runtime", [*SK_CORE, "$(S)/tst/sk/runtime.sk"], "$(B)/tst/sk/runtime.cpp"))
+sk_shapes = command(
+    name="sk_shapes",
+    inputs=["$(S)/tst/sk/shapes.tu", *build.glob("$(S)/bin/sk/*.py")],
+    outputs=["$(B)/tst/sk/shapes.sk"],
+    cmd=["python3", "$(S)/bin/sk/unions.py", "$(S)/tst/sk/shapes.tu", "$(B)/tst/sk/shapes.sk"],
+    descr="SK",
     color="cyan",
-), "$(B)/tst/sk/runtime")
+)
+sk_gc = sk_tested("gc", sk_program("gc", [*SK_CORE_GC, "$(S)/lib/sk/text.sk", "$(S)/tst/sk/gc.sk"], "$(B)/tst/sk/gc.cpp", gc=True, unions=sk_shapes))
 # Its header of odd things, as bin/sk/c.py reads it.
 sk_names = command(
     name="sk_names",
@@ -1956,7 +1972,7 @@ APPLICATION_TESTED = {
     "net": [vm, net_probe, inet_exe, rootfs, inet_sockets],
     "quic": [vm, rootfs, quic_sockets, quic_certificates],
     "fetch": [vm, rootfs, fetch_certificates, h3_server, quic_certificates],
-    "sk": [vm, rootfs, sk_runtime, libc_names, sk_names],
+    "sk": [vm, rootfs, sk_runtime, sk_gc, libc_names, sk_names],
     "watchdir": [vm, rootfs, watch_dir],
     "unix_sockets": [vm, rootfs, unix_sockets],
     "vfs": [vm, rootfs],

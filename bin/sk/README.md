@@ -5,15 +5,20 @@ The language of the system's services, and its compiler. It comes of pg83/str's
 instruction sets. The compiler is Python; what it makes is C++ over `rt.h`,
 which clang compiles for wasm32.
 
-    sk.py --name NAME [--c NAMES.json]... [--exports NAMES.json] -o OUT.cpp FILE.sk...
+    sk.py --name NAME [--gc] [--c NAMES.json]... [--exports NAMES.json] -o OUT.cpp FILE.sk...
     sk.py --style FILE.sk...
+    unions.py IN.tu OUT.sk
 
 A program is its files, compiled together: there are no modules and no
 libraries, a library is files too, and a name is of one thing in all of them,
-but for functions. The compiler adds none: `lib/sk`, with `Vec` and the rest of
-`core.sk`, is given to it like the others, and a program may have its own in its
-place (below, what the compiler asks of it). `bin/tools/tmpfs.sk`, `erofs.sk` and
-`devices.sk` are programs of it, `lib/protocol/sk` is what a service is made of.
+but for functions. The compiler adds none: `lib/sk`, with `core.sk` and the `Vec`
+of `memory.sk`, is given to it like the others, and a program may have its own in
+its place (below, what the compiler asks of it). `bin/tools/tmpfs.sk`, `erofs.sk`
+and `devices.sk` are programs of it, `lib/protocol/sk` is what a service is made
+of.
+
+A program ends its memory by hand, as below; or, with `--gc`, nobody does, and it
+has `lib/sk/gc` in place of `memory.sk` (With a GC).
 
 ## What there is
 
@@ -50,7 +55,9 @@ fn open(dir: *Node, name: []u8) throws -> u64:
   says its letters, `struct Table<T>`, and so does a name of a type,
   `type Iter<T> = ...`.
 - **Values.** Everything begins as zeros. `x = T:` and `return T:` say some
-  parts of a value under it. `T(a, b)` makes one, see below.
+  parts of a value under it. `T(a, b)` makes one, see below. There are no zeros
+  of a `*T`, a `cstr`, a function and what has one in it: a place of these is
+  given its value, or is a `?*T`.
 - **What may be none** is a `?T`, of any `T`, which is a `T` only after
   `if p = x:` or `p = x else:`.
 - **What nobody reads** is an error, but for `_`: `_ = Guard(x)` is there to
@@ -266,6 +273,8 @@ n = new Node(Dir, header)       // on the heap, and construct(n, ...)
   the same is in its place.
 - One that `throws` makes nothing: what was half made is destroyed, as zeros
   are whole.
+- One of a `T` that has a `*T` says it first, `x.at = p`, before there is
+  anything else done with `x`.
 - `x: T` calls nothing, and nothing is made of another type unsaid.
 
 ## Numbers
@@ -324,11 +333,84 @@ A `T` that no field says is one it has so. It is then no pointer and no owner:
 nobody would see that the one is kept and the other never destroyed. What such a
 struct knows is read by all and changed only by the functions of its file.
 
+## With a GC
+
+`--gc` is a program for which one rule of these is another: a pointer to what
+`new` makes is not short. It is to all of a thing, as there are no values of such
+a type, and is a value as a number is: in a field, in a `Vec`, in a global,
+returned. What nobody has is no more.
+
+```
+struct Node:
+    name: *Text
+    next: ?*Node
+    of:   Vec<*Node>
+    all:  Map<*Text, *Node>
+
+var first: ?*Node
+```
+
+- All other pointers are as they were: a `*u32` to a field, a `[]T`, a `&v[i]`
+  are a parameter's or a local's. So there is none into the middle of anything
+  but from a call that runs, and what is kept may be moved.
+- `new` says a struct by its name, anywhere in the program: of those is the rule.
+- Nothing is called as a thing is no more. What has a `destroy` is a local's, and
+  ends with its block as ever; it is in nothing `new` makes and in no `Vec`.
+- A `Vec` is not copied here either: `take(&v)`, `swap(&a, &b)`. There may be one
+  of `Vec`s, `v.added()` is where one more is.
+- There is no `cast` of such a pointer, to a number or to another, and C is given
+  none as a `*void`: it is elsewhere later. C may be given `v.all().items`, for
+  its call.
+- There is no `delete`, no `drain` and no `Ref`.
+
+`lib/sk/gc` has `Vec`, `Text`, whose `*Text` is a string, and `Map<K, V>`, of keys
+that have a `hash(key)` and are `same(key, another)`. One goes through a map in
+the order its keys came.
+
+The C++ this is made into has no collector yet: nothing is let go of. A program
+sees that by no more than how much it takes.
+
+An `Any` is a pointer to what `new` made, of any type: `x.any()` is one, and
+`a.as<Loop>()` is a `?*mut Loop`, there when it is of a `Loop`.
+
+## Unions
+
+The language has none, and no choice of what one is. `unions.py` writes them, for
+a program with a GC, of a `.tu`, which is Python:
+
+```
+union("Step",
+    fields=["line: u32"],
+    variants={
+        "Assign": ["to: *Value", "value: *Value"],
+        "Loop": ["body: Vec<Step>"],
+        "Stop": [],
+    },
+    choose=["fn write(w: *mut Writer, s: *Step)"],
+)
+```
+
+Each variant is a struct that `new` makes, and a `Step` is a value, of an `Any`
+and of its own fields. The functions there are:
+
+```
+s = asStep(new Loop, line)      // a Step of one
+if loop = s.asLoop():           // ?*mut Loop
+    ...
+
+w.write(&s)                     // the one of a *Loop, of a *Stop, ...
+```
+
+A function under `choose` is to be there for each variant, `fn write(w: *mut
+Writer, l: *Loop)`, and a variant that has none is an error of the compiler. The
+one of a `*Step` is written by `unions.py`, and calls that of what it is.
+`tst/sk/shapes.tu` is an example.
+
 ## What the compiler and a library ask of each other
 
 What the compiler makes itself is `extern`, for a program that says it, and of
 these types: another name or another type is an error. All else a program calls is
-of its files, or C's.
+of its files, or C's. For one that ends its memory by hand:
 
 ```
 extern struct Ref<T>
@@ -340,6 +422,23 @@ extern fn swap(a: *mut T, b: *mut T)
 extern fn take(from: *mut T) -> T
 extern fn letGo(memory: usize)
 extern fn drain()
+```
+
+And for one with a GC, where an `Array` of what has no zeros is as right as who
+has it: what `resize` adds is zeros all the same.
+
+```
+extern struct Array<T>
+extern struct Any
+extern fn all(a: *Array<T>) -> []T              // and of a *mut one
+extern fn resize(a: *mut Array<T>, count: usize)
+extern fn part(s: []T, off: usize, count: usize) -> []T     // and of a []mut T
+extern fn copy(to: []mut T, from: []T)
+extern fn bytesOf(text: cstr) -> []u8
+extern fn any(p: *mut T) -> Any
+extern fn as<T>(x: Any) -> ?*mut T
+extern fn swap(a: *mut T, b: *mut T)
+extern fn take(from: *mut T) -> T
 ```
 
 What it looks for in a program is, where the form that needs it is said:

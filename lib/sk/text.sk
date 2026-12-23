@@ -78,7 +78,7 @@ fn words(e: Errno) -> cstr:
 
 // What of a string is after as many bytes.
 fn past(s: cstr, count: usize) -> cstr:
-    return cast<cstr>(past<u8>(cast<usize>(s), count))
+    return cast<cstr>(wrapAdd(cast<usize>(s), count))
 
 
 fn has(s: []u8, b: u8) -> bool:

@@ -264,7 +264,7 @@ namespace sk {
 
     // One of C's, of these and any other arguments.
     template <typename R, typename... A>
-    using Any = R (*)(A..., ...);
+    using Variadic = R (*)(A..., ...);
 
     // One that may be made in a call: its code, and what that goes through.
     template <typename R, typename... A>
@@ -493,6 +493,94 @@ namespace sk {
         return s.items[within(at, s.count)];
     }
 
+#ifdef SK_GC
+    // ---- what new makes with a GC. There is none here yet: nothing it makes is
+    // ever let go of, which a program does not see but by how much it takes.
+
+    template <typename T>
+    T* kept(u32 count) {
+        return static_cast<T*>(allocated(calloc(count, sizeof(T))));
+    }
+
+    template <typename T>
+    T* new_() {
+        return new (kept<T>(1)) T{};
+    }
+
+    template <typename T>
+    struct Making {
+        T* p;
+
+        T* done() {
+            return p;
+        }
+    };
+
+    template <typename T>
+    Making(T*) -> Making<T>;
+
+    // Of an Array: so many items one after another.
+    template <typename T>
+    struct Items {
+        T* at;
+        u32 count;
+    };
+
+    template <typename T>
+    void resize(Items<T>* of, u32 count) {
+        T* more = count ? kept<T>(count) : nullptr;
+        for (u32 i = 0; i < count && i < of->count; ++i) {
+            more[i] = of->at[i];
+        }
+        *of = {more, count};
+    }
+
+    template <typename T>
+    Slice<const T> all(const Items<T>* of) {
+        return {of->at, of->count};
+    }
+
+    template <typename T>
+    Slice<T> all(Items<T>* of) {
+        return {of->at, of->count};
+    }
+
+    template <typename T>
+    Slice<T> part(Slice<T> s, u32 off, u32 count) {
+        inside(off, count, s.count);
+        return {s.items + off, count};
+    }
+
+    // Any of the items may be of both.
+    template <typename T>
+    void copy(Slice<T> to, Slice<const T> from) {
+        inside(0, from.count, to.count);
+        memmove(static_cast<void*>(to.items), from.items, from.count * sizeof(T));
+    }
+
+    inline Slice<const u8> bytesOf(cstr text) {
+        return {reinterpret_cast<const u8*>(text), strlen(text)};
+    }
+
+    // A pointer to what new made, of any type, and which that is.
+    struct Any {
+        void* p;
+        const void* type;
+    };
+
+    template <typename T>
+    inline char typeOf;
+
+    template <typename T>
+    Any any(T* p) {
+        return {p, &typeOf<T>};
+    }
+
+    template <typename T>
+    T* as(Any a) {
+        return a.type == &typeOf<T> ? static_cast<T*>(a.p) : nullptr;
+    }
+#else
     // ---- what new makes, and a ref of it. The place of a T is one of a T for
     // good; its time is odd while there is one in it, and is another for the
     // next.
@@ -595,4 +683,5 @@ namespace sk {
     bool empty(Ref<T> r) {
         return !r.p;
     }
+#endif
 }

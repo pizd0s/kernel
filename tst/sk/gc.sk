@@ -1,0 +1,285 @@
+// What a program of .sk with a GC does when it runs, for tst/test_sk.py: 0 when
+// all of it comes out right. Its unions are of shapes.tu.
+
+
+// Kept by who finds it, and of others of its type.
+struct Node:
+    name:  *Text
+    next:  ?*Node
+    of:    Vec<*Node>
+    marks: Map<*Text, Mark>
+
+
+// A value of pointers to what new makes, which is kept as they are.
+struct Edge:
+    from: *Node
+    to:   ?*Node
+
+
+struct List<T>:
+    item: T
+    next: ?*List<T>
+
+
+struct Counting:
+    leaves: u32
+
+
+var first: ?*Node
+
+var byName: Map<*Text, *Node>
+
+
+fn need(right: bool, number: i32):
+    if not right:
+        c.exit(number)
+
+
+fn node(name: cstr) -> *mut Node:
+    n = new Node:
+        name = text(name)
+        next = first
+
+    first = n
+    byName.put(n.name, n)
+    return n
+
+
+fn each(l: ?*List<T>) -> *List<T>:
+    at = l
+
+    loop:
+        one = at else:
+            return
+
+        yield one
+        at = one.next
+
+
+fn listed(count: u32) -> ?*List<u32>:
+    all: ?*List<u32>
+
+    for i in 0..count:
+        all = new List<u32>(i, all)
+
+    return all
+
+
+// ---- pointers that are kept -------------------------------------------------
+
+
+fn pointers():
+    need(first == null and byName.size() == 0, 1)
+    one = node("one")
+    two = node("two")
+    one.of.pushBack(two)
+    two.of.pushBack(one)
+    need(one.of[0].of[0] == one and two.next == one, 2)
+    need(first == two, 3)
+
+    edges = Vec(Edge(n, n.next) for _, n in byName)
+    need(edges.size() == 2 and edges[0].from == one, 4)
+    edges.only fn(e) return e.to != null
+    need(edges.size() == 1 and edges[0].from == two, 5)
+
+    // What a slice is of is there while the slice is.
+    of = one.of.all()
+    one.of = Vec(n for _, n in byName)
+    need(of.count == 1 and of[0] == two and one.of.size() == 2, 6)
+
+    sum = 0u32
+
+    for l in listed(5).each():
+        sum = sum * 10 + l.item
+
+    need(sum == 43210, 7)
+
+
+// ---- Vec --------------------------------------------------------------------
+
+
+fn vectors():
+    v: Vec<u32>
+
+    for i in 0..1000:
+        v.pushBack(i * i)
+
+    need(v.size() == 1000 and v[999] == 998001 and v[31] == 961, 11)
+    v.cut(3)
+    v.resize(6)
+    need(v.size() == 6 and v[2] == 4 and v[3] + v[4] + v[5] == 0, 12)
+    v.append([7u32, 8])
+    last = v.pop() else fatal("no last")
+    need(last == 8 and v.size() == 7 and v[6] == 7, 13)
+    v.all().copy(v.part(1, 6))
+    need(v[0] == 1 and v[1] == 4 and v[5] == 7 and v[6] == 7, 14)
+    v.clear()
+    need(v.pop() == null and v.size() == 0, 15)
+
+    // Of what is not copied.
+    rows: Vec<Buffer>
+
+    for i in 0..20:
+        rows.added().append("some words".bytesOf().part(0, i % 10))
+
+    was = take(&rows[13])
+    need(was.size() == 3 and rows[13].size() == 0 and rows[14].size() == 4, 16)
+    swap(&rows[1], &rows[19])
+    need(rows[1].size() == 9 and rows[19].size() == 1, 17)
+
+
+// ---- Map --------------------------------------------------------------------
+
+
+// The same number for the same turn: what is put, and what is there then.
+fn turned(n: u32) -> u32 return hash(n) % 700
+
+
+fn maps():
+    m: Map<u32, u32>
+    flat: Vec<u32>
+    flat.resize(700)
+
+    for i in 0..3000:
+        m.put(turned(i), i)
+        flat[turned(i)] = i + 1
+
+    count = 0u32
+
+    for i in 0..700:
+        if x = m.get(i):
+            need(x + 1 == flat[i], 21)
+            count += 1
+        else:
+            need(flat[i] == 0, 22)
+
+    need(count == m.size() and count > 600, 23)
+
+    // In the order they came: what is put again stays where it was.
+    seen: Vec<bool>
+    seen.resize(700)
+    at = 0u32
+
+    for key, _ in m:
+        while seen[turned(at)] step at += 1:
+            need(at < 3000, 24)
+
+        need(turned(at) == key, 25)
+        seen[key] = true
+
+    words: Map<*Text, u32>
+
+    for word in "a bb a ccc bb a".bytesOf().split(' '):
+        if n = words.find(word):
+            *n += 1
+        else:
+            words.put(text(word), 1)
+
+    a = words.get("a".bytesOf()) else fatal("no a")
+    bb = words.get(text("bb")) else fatal("no bb")
+    need(a == 3 and bb == 2 and words.size() == 3, 26)
+    need(words.has("ccc".bytesOf()) and not words.has("cc".bytesOf()), 27)
+
+    wide: Map<u64, u64>
+    wide.put(1u64 << 32, 1)
+    wide.put(2u64 << 32, 2)
+    wide.put(0, 3)
+    x = wide.get(2u64 << 32) else fatal("no wide")
+    need(x == 2 and wide.size() == 3, 28)
+
+
+// ---- unions -----------------------------------------------------------------
+
+
+fn count(all: *mut Counting, x: *Leaf, by: u32) -> u32:
+    all.leaves += 1
+    return x.number * by
+
+
+fn count(all: *mut Counting, x: *Sum, by: u32) -> u32:
+    sum = 0u32
+
+    for i in 0..x.of.size():
+        sum += all.count(&x.of[i], by)
+
+    return sum
+
+
+fn count(all: *mut Counting, x: *Twice, by: u32) -> u32:
+    return all.count(&x.of, by * 2)
+
+
+fn count(_: *mut Counting, _: *Nothing, _: u32) -> u32 return 0
+
+
+fn say(x: *Begin, to: *mut Buffer) throws:
+    if x.deep > 9:
+        throw c.EINVAL
+
+    to.pushBack(wrap<u8>('0' + x.deep))
+
+
+fn say(_: *End, to: *mut Buffer):
+    to.pushBack('.')
+
+
+fn unions() throws:
+    sum = new Sum
+
+    for i in 0..4:
+        sum.of.pushBack(asTree(new Leaf(i)))
+
+    sum.of.pushBack(asTree(new Twice(asTree(new Leaf(10)))))
+    sum.of.pushBack(asTree(new Nothing))
+    tree = asTree(new Twice(asTree(sum)))
+    all: Counting
+    need(all.count(&tree, 1) == 52 and all.leaves == 5, 31)
+    need(tree.asLeaf() == null and tree.asSum() == null, 32)
+
+    twice = tree.asTwice() else fatal("no Twice")
+    same = twice.of.asSum() else fatal("no Sum")
+    need(same == sum, 33)
+
+    // It is one of the thing: what is changed there is so for all.
+    leaf = sum.of[3].asLeaf() else fatal("no Leaf")
+    leaf.number = 100
+    need(all.count(&tree, 1) == 246, 34)
+
+    none: Tree
+    need(none.asLeaf() == null and none.asNothing() == null, 35)
+
+    marks: Vec<Mark>
+    marks.pushBack(asMark(new Begin(4), 1, text("four")))
+    marks.pushBack(asMark(new End, 2, text("end")))
+    to: Buffer
+
+    for i in 0..2:
+        marks[i].say(&to)
+
+    need(to.all().is("4.") and marks[1].line == 2, 36)
+    n = node("marked")
+    n.marks.put(marks[0].name, marks[0])
+    four = n.marks.get("four".bytesOf()) else fatal("no four")
+    need(four.line == 1 and four.asBegin() == marks[0].asBegin(), 37)
+    more = asMark(new Begin(10), 3, text("ten"))
+    more.say(&to) else e:
+        need(e == c.EINVAL, 38)
+        return
+
+    need(false, 39)
+
+
+@export_c(main)
+fn main(args: []cstr) -> i32:
+    if args.count > 1:
+        none: Tree
+        all: Counting
+        return i32(all.count(&none, 1))
+
+    pointers()
+    vectors()
+    maps()
+    unions() else e:
+        return e
+
+    return 0

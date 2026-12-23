@@ -3,13 +3,13 @@
 modules, and a library is files too, lib/sk or what a program has in its place.
 What it makes is C++.
 
-    sk.py --name NAME [--c NAMES.json]... [--exports NAMES.json] -o OUT.cpp FILE.sk...
+    sk.py --name NAME [--gc] [--c NAMES.json]... [--exports NAMES.json] -o OUT.cpp FILE.sk...
     sk.py --style FILE.sk...
 
 What bin/sk/c.py wrote of the headers of a library is a --c: all of these are
 the c. of a program. What a program exports, --exports writes so for another,
 which it is C's to. A file that is not in the style is an error; --style writes
-it in it.
+it in it. --gc is a program whose memory nobody ends by hand.
 """
 import json
 import sys
@@ -25,7 +25,7 @@ from source import Error  # noqa: E402
 from syntax import Parser  # noqa: E402
 
 
-def checked(files, libraries=()):
+def checked(files, libraries=(), gc=False):
     trees = []
 
     for path in files:
@@ -33,7 +33,7 @@ def checked(files, libraries=()):
         style.check(str(path), text)
         trees.append(Parser(str(path), text).file())
 
-    return check.Program(trees, Names(libraries))
+    return check.Program(trees, Names(libraries), gc)
 
 
 def main(args):
@@ -47,7 +47,7 @@ def main(args):
 
         return
 
-    name, output, exports, libraries, files = None, None, None, [], []
+    name, output, exports, gc, libraries, files = None, None, None, False, [], []
 
     while args:
         arg = args.pop(0)
@@ -63,6 +63,8 @@ def main(args):
                 exports = value
             else:
                 output = value
+        elif arg == "--gc":
+            gc = True
         elif arg.startswith("-"):
             raise SystemExit(__doc__)
         else:
@@ -71,7 +73,7 @@ def main(args):
     if not name or not output or not files:
         raise SystemExit(__doc__)
 
-    program = checked(files, libraries)
+    program = checked(files, libraries, gc)
     text = cpp.write(program, name)
     Path(output).parent.mkdir(parents=True, exist_ok=True)
     Path(output).write_text(text)

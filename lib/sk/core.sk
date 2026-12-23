@@ -1,5 +1,6 @@
 // What the language is short of without it, for a program that has none of its
-// own. What is extern the compiler makes itself (bin/sk/README.md).
+// own: of any memory, which memory.sk is of, or gc/memory.sk. What is extern
+// the compiler makes itself (bin/sk/README.md).
 
 
 type Buffer = Vec<u8>
@@ -72,51 +73,7 @@ extern fn swap(a: *mut T, b: *mut T)
 extern fn take(from: *mut T) -> T
 
 
-// ---- what new makes ---------------------------------------------------------
-
-
-// What is kept of a T that new made: get() gives it, and none once it was
-// deleted; an empty one is of none, and never was.
-extern struct Ref<T>
-extern fn ref(p: *mut T) -> Ref<T>
-extern fn get(r: Ref<T>) -> ?*mut T
-extern fn empty(r: Ref<T>) -> bool
-
-
-// What it is of, that is there.
-fn must(r: Ref<T>) -> *mut T:
-    p = r.get() else:
-        fatal("sk: a ref of what is no more")
-
-    return p
-
-
-// A T that new made is no more: no ref gives it. Its memory is another's only
-// after what is being handled.
-extern fn delete(p: *mut T)
-
-// So is the memory of what is ended here, of what c.malloc gave.
-extern fn letGo(memory: usize)
-
-// All of that is memory again: there is no pointer to any of it.
-extern fn drain()
-
-
 // ---- slices -----------------------------------------------------------------
-
-
-fn part(s: []T, off: usize, count: usize) -> []T:
-    if off > s.count or count > s.count - off:
-        outside(off + count, s.count)
-
-    return slice(cast<?*T>(past<T>(cast<usize>(s.items), off)), count)
-
-
-fn part(s: []mut T, off: usize, count: usize) -> []mut T:
-    if off > s.count or count > s.count - off:
-        outside(off + count, s.count)
-
-    return slice(cast<?*mut T>(past<T>(cast<usize>(s.items), off)), count)
 
 
 // All of them: an array is a slice so.
@@ -131,27 +88,6 @@ fn rest(s: []mut T, off: usize) -> []mut T:
     return s.part(off, s.count - off)
 
 
-// Where the item i of a T is, of those that begin at a place.
-fn past<T>(at: usize, i: usize) -> usize:
-    return wrapAdd(at, wrapMul(i, sizeof(T)))
-
-
-// Puts items where others are: there is as much room, or the program ends.
-fn copy(to: []mut T, from: []T):
-    if from.count > to.count:
-        outside(from.count, to.count)
-
-    c.memmove(to.items, from.items, from.count * sizeof(T))
-
-
-fn same(a: []u8, b: []u8) -> bool:
-    return a.count == b.count and c.memcmp(a.items, b.items, a.count) == 0
-
-
-// The bytes of a string, without the 0 after them.
-fn bytesOf(text: cstr) -> []u8 return slice(cast<*u8>(text), c.strlen(text))
-
-
 fn is(s: []u8, text: cstr) -> bool:
     return s.same(bytesOf(text))
 
@@ -160,159 +96,6 @@ fn is(s: []u8, text: cstr) -> bool:
 fn each(s: []T) -> T:
     for i in 0..s.count:
         yield s[i]
-
-
-// ---- Vec --------------------------------------------------------------------
-
-
-// Items one after another, as many as are put there: an owner.
-struct Vec<T>:
-    memory: usize // where they are
-    count:  usize
-    room:   usize
-
-
-fn destroy(v: *mut Vec<T>):
-    letGo(v.memory)
-    v.memory = 0
-    v.count = 0
-    v.room = 0
-
-
-fn size(v: *Vec<T>) -> usize return v.count
-fn all(v: *Vec<T>) -> []T return slice(cast<?*T>(v.memory), v.count)
-
-
-fn all(v: *mut Vec<T>) -> []mut T:
-    return slice(cast<?*mut T>(v.memory), v.count)
-
-
-// Room for a count: what was there is copied, and there until what is handled
-// is, for who has a pointer into it.
-@cold
-fn grow(v: *mut Vec<T>, count: usize):
-    room = max(v.room, max(16 / sizeof(T), 1))
-
-    while room < count:
-        room *= 2
-
-    p = c.malloc(room * sizeof(T)) else fatal("out of memory")
-    was = v.all()
-    c.memcpy(p, was.items, was.count * sizeof(T))
-    v.destroy()
-    v.memory = cast<usize>(p)
-    v.count = was.count
-    v.room = room
-
-
-// As many items as a count: those past what there was are zeros.
-fn resize(v: *mut Vec<T>, count: usize):
-    if count > v.room:
-        v.grow(count)
-
-    if count > v.count:
-        more = cast<*mut void>(past<T>(v.memory, v.count))
-        c.memset(more, 0, (count - v.count) * sizeof(T))
-
-    v.count = count
-
-
-fn pushBack(v: *mut Vec<T>, item: T):
-    if v.count == v.room:
-        v.grow(v.count + 1)
-
-    *cast<*mut T>(past<T>(v.memory, v.count)) = item
-    v.count = wrapAdd(v.count, 1) // no more than the room
-
-
-fn append(v: *mut Vec<T>, items: []T):
-    count = v.count + items.count
-
-    if count > v.room:
-        v.grow(count)
-
-    to = cast<*mut void>(past<T>(v.memory, v.count))
-    c.memcpy(to, items.items, items.count * sizeof(T))
-    v.count = count
-
-
-fn at(v: *Vec<T>, i: usize) -> *T:
-    return &v.all()[i]
-
-
-fn at(v: *mut Vec<T>, i: usize) -> *mut T:
-    return &v.all()[i]
-
-
-fn each(v: *Vec<T>) -> T:
-    for i in 0..v.size():
-        yield v[i]
-
-
-fn part(v: *Vec<T>, off: usize, count: usize) -> []T:
-    return v.all().part(off, count)
-
-
-fn part(v: *mut Vec<T>, off: usize, count: usize) -> []mut T:
-    return v.all().part(off, count)
-
-
-fn construct(v: *mut Vec<T>, items: []T):
-    v.append(items)
-
-
-fn construct(v: *mut Vec<T>, items: Iter<T>):
-    for x in items:
-        v.pushBack(x)
-
-
-// Leaves those that are right, in the order they are in.
-fn only(v: *mut Vec<T>, right: fn(x: *T) -> bool):
-    count: usize = 0
-
-    for i in 0..v.size() if right(v.at(i)) step count += 1:
-        v[count] = v[i]
-
-    v.resize(count)
-
-
-// No items, and no memory.
-fn clear(v: *mut Vec<T>):
-    v.destroy()
-
-
-// ---- CPtr -------------------------------------------------------------------
-
-
-// What C made, and is given back to C when its owner ends: CPtr(p) of a p that
-// has no other. How, is what a fn free(x: *mut T) says.
-struct CPtr<T>:
-    at: usize
-
-
-fn construct(p: *mut CPtr<T>, made: ?*mut T):
-    p.at = cast<usize>(made)
-
-
-fn destroy(p: *mut CPtr<T>):
-    if made = p.get():
-        p.at = 0
-        free(made)
-
-
-fn get(p: *CPtr<T>) -> ?*T return cast<?*T>(p.at)
-fn get(p: *mut CPtr<T>) -> ?*mut T return cast<?*mut T>(p.at)
-
-
-// One that is there, or the program ends.
-fn must(p: *CPtr<T>) -> *T:
-    made = p.get() else fatal("sk: a CPtr of none")
-    return made
-
-
-fn must(p: *mut CPtr<T>) -> *mut T:
-    made = p.get() else fatal("sk: a CPtr of none")
-    return made
 
 
 // ---- at the end of a block --------------------------------------------------

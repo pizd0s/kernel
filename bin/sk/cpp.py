@@ -13,6 +13,8 @@ errno stdin stdout stderr environ assert NULL EOF sk tools""".split())
 ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 # What may be none of these is null then.
 NULLS = {"pointer", "function", "cstr"}
+# What the compiler makes, where C++ has another thing of that name.
+EXTERN = {"Array": "Items"}
 NAMES = {"+": "add", "-": "sub", "*": "mul", "/": "div", "%": "mod", "<<": "shl", ">>": "shr"}
 
 
@@ -83,7 +85,7 @@ class Writer:
             return "Array<%s, %d>" % (self.type(t.to), t.count)
 
         if t.kind == "function":
-            return "%s<%s>" % ("Any" if t.count else "Fn" if self.program.closes(t) else "Bare", ", ".join([self.result_of(t.to, t.throws), *(self.type(x) for x in t.of[1:])]))
+            return "%s<%s>" % ("Variadic" if t.count else "Fn" if self.program.closes(t) else "Bare", ", ".join([self.result_of(t.to, t.throws), *(self.type(x) for x in t.of[1:])]))
 
         self.need(t)
 
@@ -91,7 +93,7 @@ class Writer:
             return "Tuple_" + "_".join(self.word(x) for x in t.of)
 
         if self.program.structs[t.name].extern:
-            return t.name + ("<%s>" % ", ".join(self.type(x) for x in t.of) if t.of else "")
+            return EXTERN.get(t.name, t.name) + ("<%s>" % ", ".join(self.type(x) for x in t.of) if t.of else "")
 
         return self.word(t)
 
@@ -854,7 +856,7 @@ class Writer:
                 bodies.append((self.used[len(bodies)], self.body(self.used[len(bodies)])))
                 self.ends(len(bodies))
 
-        text = ["// Of %s.sk, by bin/sk/sk.py: not to be edited." % self.name, "#include <bin/sk/rt.h>", "",
+        text = ["// Of %s.sk, by bin/sk/sk.py: not to be edited." % self.name, *["#define SK_GC"] * program.gc, "#include <bin/sk/rt.h>", "",
                 *('#pragma clang diagnostic ignored "-W%s"' % name for name in ("parentheses-equality", "unused-parameter")), ""]
         heads = [self.head(instance) + ";" for instance in self.used]
         ends = self.enders()

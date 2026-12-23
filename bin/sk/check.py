@@ -4,7 +4,8 @@ which cpp.py writes; what a program may not say is an error here.
 
 Memory. A *T, and what holds one, is short: it is a parameter's or a local's,
 given to a call or returned, and kept nowhere else. Of what a place of this
-call's frame is, no pointer leaves it. What is kept is an owner, or a Ref. A
+call's frame is, no pointer leaves it. What is kept is an owner, or a Ref; with
+a GC it is a *T of what new makes too, which is then as a number is. A
 function is a value with what it goes through: one that is made in a call, of
 what a for gives, is as short as a pointer to what is there. All this ends where
 C is called, and at cast and slice."""
@@ -21,17 +22,30 @@ COMPARISONS = {"==", "!=", "<", ">", "<=", ">="}
 WRAPS = {"wrapAdd": "+", "wrapSub": "-", "wrapMul": "*"}
 # What the language has as functions.
 SAID = {"select": "say_select", "wrap": "say_wrap", "cast": "say_cast", "slice": "say_slice", **dict.fromkeys(WRAPS, "say_wraps")}
-# What the compiler makes itself for a program that says it, as extern: a Ref,
-# and these. None of them makes two of an owner.
+# What the compiler makes itself for a program that says it, as extern: structs,
+# of so many types, and functions. None of them makes two of an owner.
 MADE = {
-    "swap": "fn(*mut T, *mut T)",
-    "take": "fn(*mut T) -> T",
-    "ref": "fn(*mut T) -> Ref<T>",
-    "get": "fn(Ref<T>) -> ?*mut T",
-    "empty": "fn(Ref<T>) -> bool",
-    "delete": "fn(*mut T)",
-    "letGo": "fn(u32)",
-    "drain": "fn()",
+    "swap": ["fn(*mut T, *mut T)"],
+    "take": ["fn(*mut T) -> T"],
+}
+BY_HAND = {"Ref": 1}, {
+    **MADE,
+    "ref": ["fn(*mut T) -> Ref<T>"],
+    "get": ["fn(Ref<T>) -> ?*mut T"],
+    "empty": ["fn(Ref<T>) -> bool"],
+    "delete": ["fn(*mut T)"],
+    "letGo": ["fn(u32)"],
+    "drain": ["fn()"],
+}
+WITH_GC = {"Array": 1, "Any": 0}, {
+    **MADE,
+    "resize": ["fn(*mut Array<T>, u32)"],
+    "all": ["fn(*Array<T>) -> []T", "fn(*mut Array<T>) -> []mut T"],
+    "part": ["fn([]T, u32, u32) -> []T", "fn([]mut T, u32, u32) -> []mut T"],
+    "copy": ["fn([]mut T, []T)"],
+    "bytesOf": ["fn(cstr) -> []u8"],
+    "any": ["fn(*mut T) -> Any"],
+    "as": ["fn(Any) -> ?*mut T"],
 }
 # Structs whose T is behind a pointer, and is in none of them: a program's CPtr
 # is of what C made.
@@ -164,10 +178,12 @@ class Structs(dict):
 
 
 class Program:
-    def __init__(self, files, names=None):
-        self.names = names or Names()
+    def __init__(self, files, names=None, gc=False):
+        self.names, self.gc = names or Names(), gc
+        self.extern_structs, self.extern_functions = WITH_GC if gc else BY_HAND
         self.structs, self.aliases, self.globals, self.functions = Structs(self.names), {}, {}, {}
         self.fields_of, self.shorts, self.owners, self.known, self.within = {}, {}, {}, set(), []
+        self.zeros, self.ending = {}, {}
         # Types new makes, those there is a value of, and those a ref is of: where.
         self.heap, self.values, self.refs = {}, {}, {}
         self.makes, self.calls, self.reached, self.open = {}, {}, {}, []
@@ -189,6 +205,9 @@ class Program:
                 self.enum(item)
             elif item.kind != "fn":
                 self.named(item)
+
+        # The structs that new makes, by name: a program says it anywhere.
+        self.news = {name for item in items for name in self.newly(item)} if gc else set()
 
         for item in items:
             if item.kind == "fn":
@@ -297,14 +316,37 @@ class Program:
         self.free(item.token, item.name)
 
         if item.kind == "struct":
-            if item.extern and (item.name, len(item.types)) != ("Ref", 1):
-                item.token.error("the compiler makes no %s: an extern struct is Ref<T>" % item.name)
+            if item.extern and self.extern_structs.get(item.name) != len(item.types):
+                made = " or ".join(name + "<T>" * of for name, of in self.extern_structs.items())
+                item.token.error("the compiler makes no %s%s: an extern struct is %s" % (item.name, " with a GC" * self.gc, made))
 
             self.structs[item.name] = item
         elif item.kind == "type":
             self.aliases[item.name] = item
         else:
             self.globals[item.name] = Global(item.name, item, item.const)
+
+    def newly(self, of):
+        """The names of the structs that new makes in a part of a program."""
+        if isinstance(of, Node):
+            if of.kind == "new":
+                t = of.type
+
+                while t.kind == "named" and t.name in self.aliases:
+                    t = self.aliases[t.name].of
+
+                if t.kind == "named" and t.name in self.structs:
+                    yield t.name
+
+            of = of.at
+
+        for part in of.values() if isinstance(of, dict) else of if isinstance(of, (list, tuple)) else ():
+            yield from self.newly(part)
+
+    def lives(self, t):
+        """Whether a type is of what new makes and a GC keeps: a pointer to it
+        is to all of one, and may be anywhere."""
+        return t.kind == "struct" and t.name in self.news
 
     def enum(self, item):
         after = 0
@@ -335,11 +377,12 @@ class Program:
         fn = Fn(item.name, item, letters, params, result, item.throws, gives is not None)
 
         if fn.extern:
-            made = MADE.get(fn.name) or item.token.error("the compiler makes no %s, which is what extern says: what C has is said by c." % fn.name)
+            made = self.extern_functions.get(fn.name) or item.token.error(
+                "the compiler makes no %s%s, which is what extern says: what C has is said by c." % (fn.name, " with a GC" * self.gc))
             said = str(replaced(fn.type, {x: Type("letter", "T") for x in letters}))
 
-            if said != made:
-                item.token.error("%s is %s, as the compiler makes it, not %s" % (fn.name, made, said))
+            if said not in made:
+                item.token.error("%s is %s, as the compiler makes it, not %s" % (fn.name, " or ".join(made), said))
 
         if gives and result in (VOID, NEVER):
             gives.token.error("%s says what it yields: fn %s(...) -> T" % (fn.name, fn.name))
@@ -459,13 +502,37 @@ class Program:
         return self.fields_of[t]
 
     def short(self, t):
-        """Whether a type is a pointer, or holds one."""
+        """Whether a type is a pointer, or holds one, that is kept nowhere."""
         if t not in self.shorts:
             self.shorts[t] = False
-            self.shorts[t] = t.kind in ("pointer", "slice", "cstr") or t.kind in ("maybe", "array", "tuple") and any(self.short(x) for x in t.of) \
+            self.shorts[t] = t.kind in ("slice", "cstr") or t.kind == "pointer" and not self.lives(t.to) \
+                or t.kind in ("maybe", "array", "tuple") and any(self.short(x) for x in t.of) \
                 or t.kind == "struct" and any(self.short(x) for x in self.fields(t).values())
 
         return self.shorts[t]
+
+    def lacks(self, t):
+        """What keeps a T of zeros from being a T, a *T that is to nothing or a
+        function that is none; None when it is one."""
+        if t not in self.zeros:
+            self.zeros[t] = None
+
+            if t.kind in ("pointer", "function", "cstr"):
+                self.zeros[t] = "%s is one" % t
+            elif t.kind in ("array", "tuple"):
+                self.zeros[t] = next((why for x in t.of if (why := self.lacks(x))), None)
+            elif t.kind == "struct":
+                for name, of in self.fields(t).items():
+                    if self.lacks(of):
+                        self.zeros[t] = self.lacks(of) if of.kind == "struct" else "%s.%s is %s" % (t.name, name, of)
+                        break
+
+        return self.zeros[t]
+
+    def zeroed(self, t, token, what):
+        """An error where a T is of zeros, and there is none of these."""
+        if self.lacks(t):
+            token.error("%s: there is no %s of zeros, %s" % (what, t, self.lacks(t)))
 
     def functional(self, t):
         """Whether a value of a type is a function, or has one in it."""
@@ -543,13 +610,22 @@ class Program:
         return "%s is one" % t
 
     def owner(self, t):
-        """Whether a type is to be destroyed: it, or what is in it."""
-        if t not in self.owners:
-            self.owners[t] = False
-            self.owners[t] = t.kind == "struct" and (self.destroy(t) is not None or any(self.owner(x) for x in self.fields(t).values())) \
-                or t.kind in ("array", "tuple", "maybe") and any(self.owner(x) for x in t.of)
+        """Whether there is one of a value, which is not copied: it ends, or
+        something in it does, or is the items of an Array."""
+        return self.has(t, self.owners, lambda t: self.destroy(t) is not None or self.gc and t.name == "Array")
 
-        return self.owners[t]
+    def ends(self, t):
+        """Whether something is called as a value of a type ends."""
+        return self.has(t, self.ending, lambda t: self.destroy(t) is not None)
+
+    def has(self, t, known, right):
+        """Whether a type is a struct that is right, or has one in it."""
+        if t not in known:
+            known[t] = False
+            known[t] = t.kind == "struct" and (right(t) or any(self.has(x, known, right) for x in self.fields(t).values())) \
+                or t.kind in ("array", "tuple", "maybe") and any(self.has(x, known, right) for x in t.of)
+
+        return known[t]
 
     def destroy(self, t):
         for fn in self.functions.get("destroy", []):
@@ -588,7 +664,7 @@ class Program:
                 if self.short(of) and not (t.name == "CPtr" and self.layout(of)):
                     token.error("a %s keeps no %s: a pointer is a parameter's or a local's, and %s" % (t.name, of, self.why(of)))
 
-                if t.name != "Ref" and self.owner(of):
+                if t.name != "Ref" and (self.ends(of) if self.gc else self.owner(of)):
                     token.error("a %s destroys none of what is in it: no %s of %s, which is an owner" % (t.name, t.name, of))
 
                 self.sound(of, token, t.name in BEHIND)
@@ -623,7 +699,11 @@ class Program:
     def closed(self, t, token):
         """Whether a struct has things by where they are, and is another file's:
         what it knows of them is changed there and nowhere else."""
-        return t.kind == "struct" and self.kept(self.structs[t.name]) and self.structs[t.name].token.path != token.path
+        if t.kind != "struct" or self.structs[t.name].token.path == token.path:
+            return False
+
+        item = self.structs[t.name]
+        return self.kept(item) or self.gc and any(of.kind == "named" and of.name == "Array" for _, of in item.fields)
 
     def layout(self, t):
         """Where the fields of a struct of C's are; None of another type."""
@@ -663,6 +743,9 @@ class Program:
         # A const is of what the compiler knows: of the strings of the program.
         if self.short(g.type) and g.type != CSTR and not g.const:
             item.token.error("a global keeps no pointer: %s" % self.why(g.type))
+
+        if not item.value:
+            self.zeroed(g.type, item.token, "%s is given no value" % g.name)
 
         self.sound(g.type, item.token)
         g.open = False
@@ -708,6 +791,17 @@ def yielding(of):
 
     parts = of.values() if isinstance(of, dict) else of if isinstance(of, (list, tuple)) else []
     return next((found for part in parts if (found := yielding(part))), None)
+
+
+def mentions(of, name):
+    """Whether a part of a function says a name, or, of none, a return."""
+    if isinstance(of, Node):
+        if of.kind == "return" and name is None or of.kind == "name" and of.name == name:
+            return True
+
+        of = of.at
+
+    return any(mentions(part, name) for part in (of.values() if isinstance(of, dict) else of if isinstance(of, (list, tuple)) else ()))
 
 
 def constant(v):
@@ -816,6 +910,9 @@ class Body:
             # Where a construct makes what it does is not to be changed.
             self.declare(name, t, param=True, fixed=fn.name == "construct" and not self.scopes[0])
 
+        if fn.name == "construct":
+            self.whole(instance.params[0].to)
+
         self.program.sound(instance.result, fn.item.token)
         instance.vars = list(self.scopes[0].values())
         instance.body, leaves = self.block(fn.item.body)
@@ -828,6 +925,30 @@ class Body:
 
         for call in self.calls:
             self.called(*call)
+
+    def whole(self, t):
+        """What a construct is given is zeros. Where there are none of a type,
+        its fields that have none are said first, one after another, and it is
+        a T from there on."""
+        fn, name = self.fn, self.fn.item.params[0][0].text
+        left = [field for field, of in self.program.fields(t).items() if self.program.lacks(of)]
+
+        if left and fn.throws and self.program.ends(t):
+            fn.item.token.error("a construct of a %s throws nothing: what is half made would end, and %s is none yet" % (t, left[0]))
+
+        for node in fn.item.body:
+            to = node.to if node.kind == "assign" and node.op == "=" else None
+
+            if not left:
+                return
+
+            if to and to.kind == "field" and to.of.kind == "name" and to.of.name == name and not mentions(node.value, name):
+                left = [field for field in left if field != to.name]
+            elif mentions(node, name) or mentions(node, None):
+                node.first.error("%s.%s is said before this: it is of zeros, and %s has none" % (name, left[0], self.program.lacks(t)))
+
+        if left:
+            fn.item.token.error("this construct never says %s.%s, which there are no zeros of: %s" % (name, left[0], self.program.lacks(t)))
 
     # ---- locals
 
@@ -1322,6 +1443,9 @@ class Body:
         if t.kind == "pointer" and t.to == VOID and s.kind == "pointer" and s.to != VOID:
             of = s.to.to if s.to.kind == "array" else s.to
 
+            if self.program.lives(of):
+                v.token.error("C is given no %s as a %s: a GC has it, and moves it" % (s, t))
+
             if self.program.owner(of):
                 v.token.error("a *void of a %s is what makes two of it, and it is an owner: cast<%s>(...) says it does not" % (of, t))
 
@@ -1714,6 +1838,12 @@ class Body:
         if self.program.short(t):
             token.error("new makes no %s, which would be kept: %s" % (t, self.program.why(t)))
 
+        if self.program.gc and not self.program.lives(t):
+            token.error("new makes a struct by its name with a GC: which is a %s here is known too late" % t)
+
+        if self.program.gc and self.program.ends(t):
+            token.error("new makes no %s: a GC ends nothing it keeps, and a destroy is called for that" % t)
+
         self.program.sound(t, token, behind=True)
 
         for of in self.program.fields(t).values():
@@ -1771,6 +1901,11 @@ class Body:
 
             said.add(which)
             parts.append((which, self.given(self.value(part.value, to), to, part.value.token)))
+
+        of = self.program.fields(t) if t.kind == "struct" else dict.fromkeys(range(t.count), t.to)
+
+        for which in (which for which in of if which not in said):
+            self.program.zeroed(of[which], e.token, "%s is not said" % (which if isinstance(which, str) else "[%d]" % which))
 
         return parts
 
@@ -1895,8 +2030,10 @@ class Body:
         args = [self.given(self.value(arg), t, arg.token, widen=False) for arg, t in zip(e.args, takes)]
         return Value("through", v.type.to, e.token, [v, *args], data=e.name, holds=self.held([v, *args]), throws=v.type.throws)
 
-    def matches(self, v, of, letters):
-        """Whether a value goes where a function takes one of a type."""
+    def matches(self, v, of, letters, said=()):
+        """Whether a value goes where a function takes one of a type: said are
+        the letters that something else says, as the v of v.pushBack(x) does of
+        what x is to be."""
         t = v.type
 
         if v.kind == "made":
@@ -1923,6 +2060,9 @@ class Body:
         if of.kind == "letter" and letters.get(of.name, t) in (None, NUMBER):
             letters[of.name] = t
             return True
+
+        if of.kind == "letter" and of.name in said and of.name in letters:
+            return relaxed(t, letters[of.name], {})
 
         if t == NUMBER:
             return suits(v, of)
@@ -2014,9 +2154,10 @@ class Body:
         for fn in fns:
             values = args if on is None else [self.received(on, fn.params[0]) if fn.params else None, *args]
             letters = dict(zip(fn.letters, types))
+            said = {*letters, *(name for v, of in zip(values, fn.params) if of.kind in ("pointer", "slice") and v and v.kind != "made" for name in letters_of(of))}
 
             if len(values) == len(fn.params) and len(types) <= len(fn.letters) and None not in values \
-                    and all(self.matches(v, of, letters) for v, of in zip(values, fn.params)) and None not in letters.values() \
+                    and all(self.matches(v, of, letters, said) for v, of in zip(values, fn.params)) and None not in letters.values() \
                     and all(name in letters or any(v.type == LAMBDA and name in letters_of(of) for v, of in zip(values, fn.params)) for name in fn.letters):
                 fit.append((fn, values, {name: I32 if t == NUMBER else t for name, t in letters.items()}))
 
@@ -2044,6 +2185,15 @@ class Body:
 
             if fn.name in ("ref", "delete"):
                 self.program.refs.setdefault(t, token)
+
+            if fn.name in ("any", "as") and not self.program.lives(t):
+                token.error("an Any is of what new makes, and nothing makes %s so" % ("a " + str(t)))
+
+            if fn.name == "copy" and self.program.owner(t):
+                token.error("a %s is not copied: say where it is, &x, or take it from there, take(&x)" % t)
+
+            if fn.name == "take":
+                self.program.zeroed(t, token, "take leaves zeros")
 
     def unchosen(self, name, token, args, on, types, fit, fns):
         given = [on, *args] if on is not None else args
@@ -2127,6 +2277,10 @@ class Body:
 
         if v.type.kind == "maybe" and t.kind != "maybe" and t != U32:
             v.token.error("this is a %s, which may be none: if x = ..., or an else" % v.type)
+
+        for of in (x.to if x.kind == "maybe" else x for x in (t, v.type)):
+            if of.kind == "pointer" and self.program.lives(of.to):
+                e.token.error("no cast is of a %s: a GC has it, and moves it" % of)
 
         self.program.sound(t, e.token)
         return Value("cast", t, e.token, [v], holds=v.holds if t != U32 else frozenset())
@@ -2492,6 +2646,10 @@ class Body:
     def do_local(self, node):
         t = self.program.type(node.type, self.letters)
         v = self.given(self.value(node.value, t), t, node.value.token) if node.value else None
+
+        if v is None:
+            self.program.zeroed(t, node.token, "%s is given no value" % node.token.text)
+
         return self.new(node.token, t, v), False
 
     def new(self, token, t, v):
