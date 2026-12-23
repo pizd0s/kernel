@@ -1,5 +1,5 @@
 // What every program has: what the language is short of without it. What is
-// extern is C++'s, bin/sk/rt.h.
+// extern is of what the compiler makes, bin/sk/rt.h.
 
 
 type Buffer = Vec<u8>
@@ -7,9 +7,22 @@ type Buffer = Vec<u8>
 // Why there is no value: what is thrown.
 type Errno = i32
 
+
 // The end of the program: its words, and status 1.
-extern fn fatal(text: cstr) -> never
-extern fn fatal(text: cstr, number: i32) -> never
+fn fatal(text: cstr) -> never:
+    c.dprintf(c.STDERR_FILENO, "%s\n", text)
+    c.exit(1)
+
+
+fn fatal(text: cstr, number: i32) -> never:
+    c.dprintf(c.STDERR_FILENO, "%s %d\n", text, number)
+    c.exit(1)
+
+
+// The end of one that is to be past what there is.
+fn outside(at: usize, count: usize) -> never:
+    c.dprintf(c.STDERR_FILENO, "sk: %u of %u\n", at, count)
+    c.abort()
 
 
 fn min(a: T, b: T) -> T:
@@ -60,19 +73,46 @@ extern fn empty(r: Ref<T>) -> bool
 // after what is being handled.
 extern fn delete(p: *mut T)
 
+// So is the memory of what is ended here, of what c.malloc gave.
+extern fn letGo(memory: usize)
+
 
 // ---- slices -----------------------------------------------------------------
 
 
-extern fn part(s: []T, off: usize, count: usize) -> []T
-extern fn part(s: []mut T, off: usize, count: usize) -> []mut T
+fn part(s: []T, off: usize, count: usize) -> []T:
+    if off > s.count or count > s.count - off:
+        outside(off + count, s.count)
+
+    return slice(cast<?*T>(past<T>(cast<usize>(s.items), off)), count)
+
+
+fn part(s: []mut T, off: usize, count: usize) -> []mut T:
+    if off > s.count or count > s.count - off:
+        outside(off + count, s.count)
+
+    return slice(cast<?*mut T>(past<T>(cast<usize>(s.items), off)), count)
+
+
+// Where the item i of a T is, of those that begin at a place.
+fn past<T>(at: usize, i: usize) -> usize:
+    return wrapAdd(at, wrapMul(i, sizeof(T)))
+
 
 // Puts items where others are: there is as much room, or the program ends.
-extern fn copy(to: []mut T, from: []T)
-extern fn same(a: []u8, b: []u8) -> bool
+fn copy(to: []mut T, from: []T):
+    if from.count > to.count:
+        outside(from.count, to.count)
+
+    c.memmove(to.items, from.items, from.count * sizeof(T))
+
+
+fn same(a: []u8, b: []u8) -> bool:
+    return a.count == b.count and c.memcmp(a.items, b.items, a.count) == 0
+
 
 // The bytes of a string, without the 0 after them.
-extern fn bytesOf(text: cstr) -> []u8
+fn bytesOf(text: cstr) -> []u8 return slice(cast<*u8>(text), c.strlen(text))
 
 
 fn is(s: []u8, text: cstr) -> bool:
@@ -89,16 +129,73 @@ fn each(s: []T) -> T:
 
 
 // Items one after another, as many as are put there: an owner.
-extern struct Vec<T>
-extern fn destroy(v: *mut Vec<T>)
-extern fn size(v: *Vec<T>) -> usize
-extern fn all(v: *Vec<T>) -> []T
-extern fn all(v: *mut Vec<T>) -> []mut T
+struct Vec<T>:
+    memory: usize // where they are
+    count:  usize
+    room:   usize
+
+
+fn destroy(v: *mut Vec<T>):
+    letGo(v.memory)
+    v.memory = 0
+    v.count = 0
+    v.room = 0
+
+
+fn size(v: *Vec<T>) -> usize return v.count
+fn all(v: *Vec<T>) -> []T return slice(cast<?*T>(v.memory), v.count)
+
+
+fn all(v: *mut Vec<T>) -> []mut T:
+    return slice(cast<?*mut T>(v.memory), v.count)
+
+
+// Room for a count: what was there is copied, and there until what is handled
+// is, for who has a pointer into it.
+fn grow(v: *mut Vec<T>, count: usize):
+    room = max(v.room, max(16 / sizeof(T), 1))
+
+    while room < count:
+        room *= 2
+
+    p = c.malloc(room * sizeof(T)) else fatal("out of memory")
+    was = v.all()
+    c.memcpy(p, was.items, was.count * sizeof(T))
+    v.destroy()
+    v.memory = cast<usize>(p)
+    v.count = was.count
+    v.room = room
+
 
 // As many items as a count: those past what there was are zeros.
-extern fn resize(v: *mut Vec<T>, count: usize)
-extern fn pushBack(v: *mut Vec<T>, item: T)
-extern fn append(v: *mut Vec<T>, items: []T)
+fn resize(v: *mut Vec<T>, count: usize):
+    if count > v.room:
+        v.grow(count)
+
+    if count > v.count:
+        more = cast<*mut void>(past<T>(v.memory, v.count))
+        c.memset(more, 0, (count - v.count) * sizeof(T))
+
+    v.count = count
+
+
+fn pushBack(v: *mut Vec<T>, item: T):
+    if v.count == v.room:
+        v.grow(v.count + 1)
+
+    *cast<*mut T>(past<T>(v.memory, v.count)) = item
+    v.count = wrapAdd(v.count, 1) // no more than the room
+
+
+fn append(v: *mut Vec<T>, items: []T):
+    count = v.count + items.count
+
+    if count > v.room:
+        v.grow(count)
+
+    to = cast<*mut void>(past<T>(v.memory, v.count))
+    c.memcpy(to, items.items, items.count * sizeof(T))
+    v.count = count
 
 
 fn at(v: *Vec<T>, i: usize) -> *T:

@@ -2,10 +2,12 @@
 """The compiler of .sk. A program is its files and core.sk, compiled together:
 there are no modules, and a library is files too. What it makes is C++.
 
-    sk.py --name NAME [--include HEADER]... -o OUT.cpp FILE.sk...
+    sk.py --name NAME [--c NAMES.json]... [--include HEADER]... -o OUT.cpp FILE.sk...
     sk.py --style FILE.sk...
 
-A file that is not in the style is an error; --style writes it in it.
+What bin/sk/c.py wrote of the headers of a library is a --c: all of these are
+the c. of a program. A file that is not in the style is an error; --style writes
+it in it.
 """
 import sys
 from pathlib import Path
@@ -15,13 +17,14 @@ sys.dont_write_bytecode = True
 import check  # noqa: E402
 import cpp  # noqa: E402
 import style  # noqa: E402
+from names import Names  # noqa: E402
 from source import Error  # noqa: E402
 from syntax import Parser  # noqa: E402
 
 CORE = Path(__file__).resolve().parent / "core.sk"
 
 
-def compiled(name, includes, files):
+def compiled(name, includes, files, libraries=()):
     trees = []
 
     for path in [CORE, *files]:
@@ -29,7 +32,7 @@ def compiled(name, includes, files):
         style.check(str(path), text)
         trees.append(Parser(str(path), text).file())
 
-    return cpp.write(check.Program(trees), name, includes)
+    return cpp.write(check.Program(trees, Names(libraries)), name, includes)
 
 
 def main(args):
@@ -43,16 +46,18 @@ def main(args):
 
         return
 
-    name, output, includes, files = None, None, [], []
+    name, output, includes, libraries, files = None, None, [], [], []
 
     while args:
         arg = args.pop(0)
 
-        if arg in ("--name", "--include", "-o") and args:
+        if arg in ("--name", "--c", "--include", "-o") and args:
             value = args.pop(0)
 
             if arg == "--include":
                 includes.append(value)
+            elif arg == "--c":
+                libraries.append(value)
             elif arg == "--name":
                 name = value
             else:
@@ -65,7 +70,7 @@ def main(args):
     if not name or not output or not files:
         raise SystemExit(__doc__)
 
-    text = compiled(name, includes, files)
+    text = compiled(name, includes, files, libraries)
     Path(output).parent.mkdir(parents=True, exist_ok=True)
     Path(output).write_text(text)
 

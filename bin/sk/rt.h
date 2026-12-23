@@ -1,7 +1,7 @@
 #pragma once
 
 // What a program of .sk stands on, as C++: the numbers that end it when they
-// do not fit, slices, Vec, what new makes and a Ref of it, and errors. What
+// do not fit, slices, what new makes and a Ref of it, and errors. What
 // bin/sk/core.sk calls extern is here.
 
 #include <stddef.h>
@@ -27,17 +27,6 @@ namespace sk {
     using cstr = const char*;
 
     // ---- the end of a program
-
-    // Of what the program says is wrong: its words, and status 1.
-    [[noreturn, gnu::cold, gnu::noinline]] inline void fatal(cstr text) {
-        dprintf(STDERR_FILENO, "%s\n", text);
-        exit(1);
-    }
-
-    [[noreturn, gnu::cold, gnu::noinline]] inline void fatal(cstr text, i32 number) {
-        dprintf(STDERR_FILENO, "%s %d\n", text, number);
-        exit(1);
-    }
 
     // Of what the language does not let be: a word of it, and an abort, of
     // which the kernel says where it was.
@@ -188,6 +177,49 @@ namespace sk {
         return r;
     }
 
+    // ---- some bits of a struct of C's: Width of them from From, of the number
+    // of a T's size that is At bytes in
+
+    template <u32 Size>
+    struct Bits;
+
+    template <>
+    struct Bits<1> {
+        using T = u8;
+    };
+
+    template <>
+    struct Bits<2> {
+        using T = u16;
+    };
+
+    template <>
+    struct Bits<4> {
+        using T = u32;
+    };
+
+    template <>
+    struct Bits<8> {
+        using T = u64;
+    };
+
+    template <typename T, u32 At, u32 From, u32 Width>
+    T bits(const void* of) {
+        const u64 all = *reinterpret_cast<const typename Bits<sizeof(T)>::T*>(static_cast<const u8*>(of) + At);
+        const u64 high = all << (64 - From - Width);
+        return T(-1) < T(0) ? T(i64(high) >> (64 - Width)) : T(high >> (64 - Width));
+    }
+
+    template <typename T, u32 At, u32 From, u32 Width>
+    void setBits(void* of, T x) {
+        auto* to = reinterpret_cast<typename Bits<sizeof(T)>::T*>(static_cast<u8*>(of) + At);
+        const u64 mask = (~u64(0) >> (64 - Width)) << From;
+        *to = (*to & ~mask) | ((u64(x) << From) & mask);
+        if (bits<T, At, From, Width>(of) != x) [[unlikely]] {
+            overflowed();
+        }
+    }
+
     // ---- a value, or the errno there is none for
 
     struct Ok {};
@@ -229,6 +261,10 @@ namespace sk {
 
     template <typename R, typename... A>
     using Bare = R (*)(A...);
+
+    // One of C's, of these and any other arguments.
+    template <typename R, typename... A>
+    using Any = R (*)(A..., ...);
 
     // One that may be made in a call: its code, and what that goes through.
     template <typename R, typename... A>
@@ -323,25 +359,10 @@ namespace sk {
 
     // ---- owners. A struct of a program's has an end_ the compiler writes.
 
-    template <typename T>
-    struct Vec {
-        T* items;
-        u32 count;
-        u32 room;
-    };
-
     template <typename T, u32 N>
     struct Array {
         T v[N];
     };
-
-    template <typename T>
-    void destroy(Vec<T>* v);
-
-    template <typename T>
-    void end_(Vec<T>* v) {
-        destroy(v);
-    }
 
     template <typename T, u32 N>
     void end_(Array<T, N>* a) {
@@ -412,7 +433,7 @@ namespace sk {
 
     inline void* allocated(void* p) {
         if (!p) {
-            fatal("out of memory");
+            stop("out of memory");
         }
         return p;
     }
@@ -427,6 +448,12 @@ namespace sk {
             moreLater();
         }
         later[laterCount++] = {what, give};
+    }
+
+    inline void letGo(u32 memory) {
+        if (memory) {
+            afterwards(reinterpret_cast<void*>(memory), free);
+        }
     }
 
     inline void drain() {
@@ -464,99 +491,6 @@ namespace sk {
     template <typename T>
     T& item(Slice<T> s, u32 at) {
         return s.items[within(at, s.count)];
-    }
-
-    template <typename T>
-    Slice<T> part(Slice<T> s, u32 off, u32 count) {
-        inside(off, count, s.count);
-        return {s.items + off, count};
-    }
-
-    template <typename T>
-    void copy(Slice<T> to, Slice<const T> from) {
-        inside(0, from.count, to.count);
-        memmove(to.items, from.items, from.count * sizeof(T));
-    }
-
-    inline bool same(Slice<const u8> a, Slice<const u8> b) {
-        return a.count == b.count && memcmp(a.items, b.items, a.count) == 0;
-    }
-
-    inline Slice<const u8> bytesOf(cstr text) {
-        return {reinterpret_cast<const u8*>(text), u32(strlen(text))};
-    }
-
-    // ---- Vec
-
-    template <typename T>
-    void destroy(Vec<T>* v) {
-        if (v->items) {
-            afterwards(v->items, [](void* p) { free(p); });
-        }
-        *v = {};
-    }
-
-    template <typename T>
-    u32 size(const Vec<T>* v) {
-        return v->count;
-    }
-
-    template <typename T>
-    Slice<T> all(Vec<T>* v) {
-        return {v->items, v->count};
-    }
-
-    template <typename T>
-    Slice<const T> all(const Vec<T>* v) {
-        return {v->items, v->count};
-    }
-
-    // Room for a count: what was there is copied, and there until a drain, for
-    // who has a pointer into it.
-    template <typename T>
-    [[gnu::noinline]] void roomFor(Vec<T>* v, u32 count) {
-        u32 room = v->room ? v->room : 16 / sizeof(T) ? 16 / sizeof(T) : 1;
-        while (room < count) {
-            room = mul<u32>(room, 2);
-        }
-        auto* items = static_cast<T*>(allocated(malloc(mul<u32>(room, sizeof(T)))));
-        if (v->count) {
-            memcpy(items, v->items, v->count * sizeof(T));
-        }
-        const u32 was = v->count;
-        destroy(v);
-        *v = {items, was, room};
-    }
-
-    template <typename T>
-    void resize(Vec<T>* v, u32 count) {
-        if (count > v->room) {
-            roomFor(v, count);
-        }
-        if (count > v->count) {
-            memset(v->items + v->count, 0, (count - v->count) * sizeof(T));
-        }
-        v->count = count;
-    }
-
-    template <typename T>
-    void pushBack(Vec<T>* v, T item) {
-        if (v->count == v->room) {
-            roomFor(v, add<u32>(v->count, 1));
-        }
-        v->items[v->count++] = item;
-    }
-
-    template <typename T>
-    void append(Vec<T>* v, Slice<const T> items) {
-        const u32 count = add<u32>(v->count, items.count);
-        if (count > v->room) {
-            roomFor(v, count);
-        }
-        if (items.count) {
-            memcpy(v->items + v->count, items.items, items.count * sizeof(T));
-        }
-        v->count = count;
     }
 
     // ---- what new makes, and a ref of it. The place of a T is one of a T for

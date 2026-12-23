@@ -167,11 +167,11 @@ enum:
 
 
 const formats = [5]u32:
-    [Dir]    = S_IFDIR
-    [File]   = S_IFREG
-    [Link]   = S_IFLNK
-    [Fifo]   = S_IFIFO
-    [Socket] = S_IFSOCK
+    [Dir]    = c.S_IFDIR
+    [File]   = c.S_IFREG
+    [Link]   = c.S_IFLNK
+    [Fifo]   = c.S_IFIFO
+    [Socket] = c.S_IFSOCK
 
 
 // All zeros but its number, kind and owner, as it is made.
@@ -246,8 +246,8 @@ fn name(e: *Entry) -> []u8 return e.text.all()
 fn hash(key: NameKey) -> u32:
     h = 0xcbf2_9ce4_8422_2325u64 ^ key.dir.ino
 
-    for c in key.name:
-        h = wrapMul(h ^ c, 0x100_0000_01b3u64)
+    for byte in key.name:
+        h = wrapMul(h ^ byte, 0x100_0000_01b3u64)
 
     return h.hash()
 
@@ -257,8 +257,8 @@ fn lookup(dir: *Node, name: []u8) -> ?*mut Entry:
 
 
 fn now() -> u64:
-    ts: timespec
-    clock_gettime(CLOCK_REALTIME, &ts)
+    ts: c.timespec
+    c.clock_gettime(c.CLOCK_REALTIME, &ts)
     return u64(ts.tv_sec) * 1_000_000_000 + u64(ts.tv_nsec)
 
 
@@ -461,7 +461,7 @@ fn owned(n: *Node, h: *Header) -> bool return h.uid == 0 or h.uid == n.uid
 // Whether a sticky directory keeps a name from who asks: neither the node it
 // names nor the directory is theirs.
 fn keeps(dir: *Node, n: *Node, h: *Header) -> bool:
-    return (dir.perm & S_ISVTX) != 0 and not n.owned(h) and h.uid != dir.uid
+    return (dir.perm & c.S_ISVTX) != 0 and not n.owned(h) and h.uid != dir.uid
 
 
 // Throws when a name cannot be made in a directory. A name that is there is
@@ -470,22 +470,22 @@ fn creates(dir: *Node, name: []u8, h: *Header) throws:
     checkName(name)
 
     if dir.kind != Dir:
-        throw ENOTDIR
+        throw c.ENOTDIR
 
     if not dir.may(h, Search):
-        throw EACCES
+        throw c.EACCES
 
     if dir.lookup(name):
-        throw EEXIST
+        throw c.EEXIST
 
     if dir.gone():
-        throw ENOENT
+        throw c.ENOENT
 
     if not dir.may(h, Write | Search):
-        throw EACCES
+        throw c.EACCES
 
     if tree.nodes >= nodesMax:
-        throw ENOSPC
+        throw c.ENOSPC
 
 
 // ---- what a node is, said ---------------------------------------------------
@@ -514,7 +514,7 @@ fn stat(n: *Node) -> Stat:
 fn statfs() -> Statfs:
     return Statfs:
         bsize   = u32(blockSize)
-        namemax = NAME_MAX
+        namemax = c.NAME_MAX
         dev     = tree.dev
         blocks  = nodesMax
         files   = nodesMax
@@ -542,16 +542,16 @@ fn make(
 
 // What mknod makes: FIFOs, sockets and regular files; a device is EPERM.
 fn kindOf(mode: u32) throws -> u32:
-    format = mode & S_IFMT
+    format = mode & c.S_IFMT
 
-    if format == S_IFIFO:
+    if format == c.S_IFIFO:
         return Fifo
 
-    if format == S_IFSOCK:
+    if format == c.S_IFSOCK:
         return Socket
 
-    if format and format != S_IFREG:
-        throw EPERM
+    if format and format != c.S_IFREG:
+        throw c.EPERM
 
     return File
 
@@ -566,30 +566,30 @@ fn unlink(
     checkName(name)
 
     if dir.kind != Dir:
-        throw ENOTDIR
+        throw c.ENOTDIR
 
     if not dir.may(h, Search):
-        throw EACCES
+        throw c.EACCES
 
     entry = dir.lookup(name) else:
-        throw ENOENT
+        throw c.ENOENT
 
     n = entry.node.must()
 
     if removeDir and n.kind != Dir:
-        throw ENOTDIR
+        throw c.ENOTDIR
 
     if not removeDir and n.kind == Dir:
-        throw EISDIR
+        throw c.EISDIR
 
     if not dir.may(h, Write | Search):
-        throw EACCES
+        throw c.EACCES
 
     if dir.keeps(n, h):
-        throw EPERM
+        throw c.EPERM
 
     if removeDir and n.names:
-        throw ENOTEMPTY
+        throw c.ENOTEMPTY
 
     dir.unplace(entry, now()).release()
     return n.ino
@@ -622,16 +622,16 @@ fn rename(
     checkName(newName)
 
     if dst.kind != Dir or dst.gone():
-        throw ENOENT
+        throw c.ENOENT
 
     if src.kind != Dir:
-        throw ENOTDIR
+        throw c.ENOTDIR
 
     if not src.may(h, Search) or not dst.may(h, Search):
-        throw EACCES
+        throw c.EACCES
 
     entry = src.lookup(oldName) else:
-        throw ENOENT
+        throw c.ENOENT
 
     n = entry.node.must()
     isDir = n.kind == Dir
@@ -645,31 +645,31 @@ fn rename(
             return (n.ino, oldIno)
 
     if isDir and dst.within(n):
-        throw EINVAL
+        throw c.EINVAL
 
     if not src.may(h, Write | Search) or not dst.may(h, Write | Search):
-        throw EACCES
+        throw c.EACCES
 
     if src.keeps(n, h):
-        throw EPERM
+        throw c.EPERM
 
     if r = replaced if dst.keeps(r.node.must(), h):
-        throw EPERM
+        throw c.EPERM
 
     if isDir and src != dst and not n.may(h, Write):
-        throw EACCES
+        throw c.EACCES
 
     if r = replaced:
         old = r.node.must()
 
         if isDir and old.kind != Dir:
-            throw ENOTDIR
+            throw c.ENOTDIR
 
         if not isDir and old.kind == Dir:
-            throw EISDIR
+            throw c.EISDIR
 
         if old.names:
-            throw ENOTEMPTY
+            throw c.ENOTEMPTY
 
     t = now()
     src.unplace(entry, t)
@@ -684,12 +684,12 @@ fn rename(
 // A new name for a node, which is no directory.
 fn link(n: *mut Node, dst: *mut Node, name: []u8, h: *Header) throws:
     if dst.kind != Dir or dst.gone():
-        throw ENOENT
+        throw c.ENOENT
 
     dst.creates(name, h)
 
     if n.kind == Dir:
-        throw EPERM
+        throw c.EPERM
 
     dst.place(name, n, now())
 
@@ -700,7 +700,7 @@ fn setSize(n: *mut Node, size: u64) throws:
     old = u64(n.bytes.size())
 
     if size > old and tree.used + (size - old) > capacity:
-        throw ENOSPC
+        throw c.ENOSPC
 
     if size:
         n.bytes.resize(usize(size))
@@ -721,45 +721,45 @@ struct Call:
     ep:   ?*mut Endpoint // the open file, null of a call by number
 
 
-type Handler = fn(n: *mut Node, c: *mut Call) throws
+type Handler = fn(n: *mut Node, call: *mut Call) throws
 
 
-fn onLookup(n: *mut Node, c: *mut Call) throws:
-    name = c.body.rest()
+fn onLookup(n: *mut Node, call: *mut Call) throws:
+    name = call.body.rest()
 
     if n.kind != Dir:
-        throw ENOTDIR
+        throw c.ENOTDIR
 
-    if not n.may(c.h, Search):
-        throw EACCES
+    if not n.may(call.h, Search):
+        throw c.EACCES
 
     found: *mut Node = n.up()
 
     if not name.is(".."):
         entry = n.lookup(name) else:
-            throw ENOENT
+            throw c.ENOENT
 
         found = entry.node.must()
 
     st = found.stat()
-    ok(c.fd, &st)
+    ok(call.fd, &st)
 
 
-fn onStat(n: *mut Node, c: *mut Call) throws:
+fn onStat(n: *mut Node, call: *mut Call) throws:
     st = n.stat()
-    ok(c.fd, &st)
+    ok(call.fd, &st)
 
 
-fn onStatfs(n: *mut Node, c: *mut Call) throws:
+fn onStatfs(n: *mut Node, call: *mut Call) throws:
     st = statfs()
-    ok(c.fd, &st)
+    ok(call.fd, &st)
 
 
-fn onReadlink(n: *mut Node, c: *mut Call) throws:
+fn onReadlink(n: *mut Node, call: *mut Call) throws:
     if n.kind != Link:
-        throw EINVAL
+        throw c.EINVAL
 
-    okBytes(c.fd, n.bytes.all())
+    okBytes(call.fd, n.bytes.all())
 
 
 fn addEntry(
@@ -791,12 +791,12 @@ fn entries(n: *Node, after: u64) -> *Entry:
 
 
 // The entries after a position, in order, as many as one reply holds.
-fn onReaddir(n: *mut Node, c: *mut Call) throws:
+fn onReaddir(n: *mut Node, call: *mut Call) throws:
     if n.kind != Dir:
-        throw ENOTDIR
+        throw c.ENOTDIR
 
-    after = c.body.take<u64>()
-    room = u64(c.h.arg)
+    after = call.body.take<u64>()
+    room = u64(call.h.arg)
     a: Assembly
 
     if after < 1:
@@ -809,24 +809,24 @@ fn onReaddir(n: *mut Node, c: *mut Call) throws:
         if not addEntry(&a, &room, e.node.must(), e.pos, e.name()):
             break done
 
-    okBytes(c.fd, out.part(0, a.size))
+    okBytes(call.fd, out.part(0, a.size))
 
 
 // The path of a directory from the tree's root, made from its end, at the end
 // of out: none for a removed one, or for what is no directory.
-fn onPath(n: *mut Node, c: *mut Call) throws:
+fn onPath(n: *mut Node, call: *mut Call) throws:
     start = out.count
     at = n
 
     while not at.isRoot():
         // a directory with a name, nothing else, has one
         entry = at.entry.get() else:
-            throw ENOENT
+            throw c.ENOENT
 
         name = entry.name()
 
         if start < name.count + 1:
-            throw ENAMETOOLONG
+            throw c.ENAMETOOLONG
 
         start -= name.count + 1
         out[start] = '/'
@@ -837,7 +837,7 @@ fn onPath(n: *mut Node, c: *mut Call) throws:
         start -= 1
         out[start] = '/'
 
-    okBytes(c.fd, out.part(start, out.count - start))
+    okBytes(call.fd, out.part(start, out.count - start))
 
 
 // An open of a node, answered with a new open file: read or written as its
@@ -845,18 +845,18 @@ fn onPath(n: *mut Node, c: *mut Call) throws:
 // ELOOP, ENOTDIR with O_DIRECTORY; a directory is rootfs's to open, EISDIR
 // here; a FIFO is said to be one: the kernel makes its pipe. made: who asks
 // made it now.
-fn open(n: *mut Node, c: *mut Call, made: bool) throws:
-    flags = c.h.arg
-    access = flags & O_ACCMODE
-    reads = access != O_WRONLY
-    writes = access != O_RDONLY
-    truncates = (flags & O_TRUNC) != 0
+fn open(n: *mut Node, call: *mut Call, made: bool) throws:
+    flags = call.h.arg
+    access = flags & c.O_ACCMODE
+    reads = access != c.O_WRONLY
+    writes = access != c.O_RDONLY
+    truncates = (flags & c.O_TRUNC) != 0
 
-    if (flags & O_DIRECTORY) != 0 and n.kind != Dir:
-        throw ENOTDIR
+    if (flags & c.O_DIRECTORY) != 0 and n.kind != Dir:
+        throw c.ENOTDIR
 
     if n.kind == Link:
-        throw ELOOP
+        throw c.ELOOP
 
     want: u32 = 0
 
@@ -866,11 +866,11 @@ fn open(n: *mut Node, c: *mut Call, made: bool) throws:
     if writes or truncates:
         want |= Write
 
-    if not made and not n.may(c.h, want):
-        throw EACCES
+    if not made and not n.may(call.h, want):
+        throw c.EACCES
 
     if n.kind == Dir:
-        throw EISDIR
+        throw c.EISDIR
 
     if n.kind == Fifo:
         fifo = Opened:
@@ -880,100 +880,104 @@ fn open(n: *mut Node, c: *mut Call, made: bool) throws:
             ino    = n.ino
             events = n.mode()
 
-        okOpened(c.fd, &fifo)
+        okOpened(call.fd, &fifo)
         return
 
     if truncates:
         n.setSize(0)
         n.touch()
 
-    if openFile(c.fd, flags, ref(n), tree.dev, n.ino, reads, writes, made):
+    if openFile(call.fd, flags, ref(n), tree.dev, n.ino, reads, writes, made):
         n.opens += 1
 
 
-fn onOpen(n: *mut Node, c: *mut Call) throws n.open(c, false)
+fn onOpen(n: *mut Node, call: *mut Call) throws n.open(call, false)
 
 
-fn onCreate(n: *mut Node, c: *mut Call) throws:
-    perm = c.body.take<u32>()
-    name = c.body.rest()
+fn onCreate(n: *mut Node, call: *mut Call) throws:
+    perm = call.body.take<u32>()
+    name = call.body.rest()
 
     if e = n.lookup(name):
-        if c.h.arg & O_EXCL:
-            throw EEXIST
+        if call.h.arg & c.O_EXCL:
+            throw c.EEXIST
 
-        e.node.must().open(c, false)
+        e.node.must().open(call, false)
         return
 
-    n.creates(name, c.h)
-    n.make(File, name, perm, c.h).open(c, true)
+    n.creates(name, call.h)
+    n.make(File, name, perm, call.h).open(call, true)
 
 
-fn onMkdir(n: *mut Node, c: *mut Call) throws:
-    name = c.body.rest()
-    n.creates(name, c.h)
-    n.make(Dir, name, c.h.arg, c.h)
-    ok(c.fd)
+fn onMkdir(n: *mut Node, call: *mut Call) throws:
+    name = call.body.rest()
+    n.creates(name, call.h)
+    n.make(Dir, name, call.h.arg, call.h)
+    ok(call.fd)
 
 
-fn onMknod(n: *mut Node, c: *mut Call) throws:
-    name = c.body.rest()
-    n.creates(name, c.h)
-    n.make(kindOf(c.h.arg), name, c.h.arg, c.h)
-    ok(c.fd)
+fn onMknod(n: *mut Node, call: *mut Call) throws:
+    name = call.body.rest()
+    n.creates(name, call.h)
+    n.make(kindOf(call.h.arg), name, call.h.arg, call.h)
+    ok(call.fd)
 
 
-fn onSymlink(n: *mut Node, c: *mut Call) throws:
-    target = c.body.string()
-    name = c.body.rest()
-    n.creates(name, c.h)
-    made = n.make(Link, name, 0x1ff, c.h) // 0777
+fn onSymlink(n: *mut Node, call: *mut Call) throws:
+    target = call.body.string()
+    name = call.body.rest()
+    n.creates(name, call.h)
+    made = n.make(Link, name, 0x1ff, call.h) // 0777
     made.bytes.append(target)
-    ok(c.fd)
+    ok(call.fd)
 
 
 // The other node of a link or a rename.
-fn other(c: *mut Call) throws -> *mut Node:
-    n = tree.byIno.find(c.body.take<u64>()) else:
-        throw ENOENT
+fn other(call: *mut Call) throws -> *mut Node:
+    n = tree.byIno.find(call.body.take<u64>()) else:
+        throw c.ENOENT
 
     return n
 
 
-fn onLink(n: *mut Node, c: *mut Call) throws:
-    dst = c.other()
-    n.link(dst, c.body.rest(), c.h)
-    ok(c.fd)
+fn onLink(n: *mut Node, call: *mut Call) throws:
+    dst = call.other()
+    n.link(dst, call.body.rest(), call.h)
+    ok(call.fd)
 
 
-fn onRename(n: *mut Node, c: *mut Call) throws:
-    dst = c.other()
-    old = c.body.string()
-    moved, replaced = n.rename(old, dst, c.body.rest(), c.h)
+fn onRename(n: *mut Node, call: *mut Call) throws:
+    dst = call.other()
+    old = call.body.string()
+    moved, replaced = n.rename(old, dst, call.body.rest(), call.h)
     nodes: [2]u64 = [moved, replaced] // for rootfs's watchers
-    ok(c.fd, &nodes)
+    ok(call.fd, &nodes)
 
 
-fn onUnlink(n: *mut Node, c: *mut Call) throws:
-    removed = n.unlink(c.body.rest(), (c.h.arg & AT_REMOVEDIR) != 0, c.h)
-    ok(c.fd, &removed)
+fn onUnlink(n: *mut Node, call: *mut Call) throws:
+    removed = n.unlink(
+        call.body.rest(),
+        (call.h.arg & c.AT_REMOVEDIR) != 0,
+        call.h
+    )
+    ok(call.fd, &removed)
 
 
 // chmod, chown, utimes and truncate, by number or on an open file: by the
 // node's owner or root, a group given away by the owner only to its own, the
 // times set to now by who may write it too, a size by who may write it.
-fn onChmod(n: *mut Node, c: *mut Call) throws:
-    if not n.owned(c.h):
-        throw EPERM
+fn onChmod(n: *mut Node, call: *mut Call) throws:
+    if not n.owned(call.h):
+        throw c.EPERM
 
-    n.perm = c.h.arg & 0xfff
+    n.perm = call.h.arg & 0xfff
     n.ctime = now()
-    ok(c.fd)
+    ok(call.fd)
 
 
-fn onChown(n: *mut Node, c: *mut Call) throws:
-    uid = c.body.take<u32>()
-    gid = c.body.take<u32>()
+fn onChown(n: *mut Node, call: *mut Call) throws:
+    uid = call.body.take<u32>()
+    gid = call.body.take<u32>()
 
     if uid == noId:
         uid = n.uid
@@ -982,33 +986,33 @@ fn onChown(n: *mut Node, c: *mut Call) throws:
         gid = n.gid
 
     if (
-        c.h.uid
+        call.h.uid
         and (
-            c.h.uid != n.uid
+            call.h.uid != n.uid
             or uid != n.uid
-            or (gid != n.gid and gid != c.h.gid)
+            or (gid != n.gid and gid != call.h.gid)
         )
     ):
-        throw EPERM
+        throw c.EPERM
 
     n.uid = uid
     n.gid = gid
     n.ctime = now()
-    ok(c.fd)
+    ok(call.fd)
 
 
-fn onUtimes(n: *mut Node, c: *mut Call) throws:
-    atime = c.body.take<u64>()
-    mtime = c.body.take<u64>()
-    how = c.h.arg
+fn onUtimes(n: *mut Node, call: *mut Call) throws:
+    atime = call.body.take<u64>()
+    mtime = call.body.take<u64>()
+    how = call.h.arg
     bothNow = (how & whenAtimeNow) != 0 and (how & whenMtimeNow) != 0
 
-    if not n.owned(c.h):
+    if not n.owned(call.h):
         if not bothNow:
-            throw EPERM
+            throw c.EPERM
 
-        if not n.may(c.h, Write):
-            throw EACCES
+        if not n.may(call.h, Write):
+            throw c.EACCES
 
     t = now()
 
@@ -1019,91 +1023,91 @@ fn onUtimes(n: *mut Node, c: *mut Call) throws:
         n.mtime = select((how & whenMtimeNow) != 0, t, mtime)
 
     n.ctime = t
-    ok(c.fd)
+    ok(call.fd)
 
 
-fn onTruncate(n: *mut Node, c: *mut Call) throws:
-    size = c.body.take<u64>()
+fn onTruncate(n: *mut Node, call: *mut Call) throws:
+    size = call.body.take<u64>()
 
-    if ep = c.ep:
+    if ep = call.ep:
         if not ep.writes or n.kind == Dir:
-            throw EINVAL
+            throw c.EINVAL
     else if n.kind == Dir:
-        throw EISDIR
+        throw c.EISDIR
 
-    if n.kind != File or size > u64(INT32_MAX) * 1024:
-        throw EINVAL
+    if n.kind != File or size > u64(c.INT32_MAX) * 1024:
+        throw c.EINVAL
 
-    if not c.ep and not n.may(c.h, Write):
-        throw EACCES
+    if not call.ep and not n.may(call.h, Write):
+        throw c.EACCES
 
     n.setSize(size)
     n.touch()
-    ok(c.fd)
+    ok(call.fd)
 
 
 // ---- calls on an open file only ---------------------------------------------
 
 
-fn onRead(n: *mut Node, c: *mut Call) throws:
-    ep = c.ep else:
-        throw EBADF
+fn onRead(n: *mut Node, call: *mut Call) throws:
+    ep = call.ep else:
+        throw c.EBADF
 
-    io = ioFrom(c.body)
+    io = ioFrom(call.body)
 
     if not ep.reads:
-        throw EBADF
+        throw c.EBADF
 
     if n.kind != File:
-        throw EINVAL
+        throw c.EINVAL
 
     w = memfd()
 
     if w < 0:
-        throw EINVAL
+        throw c.EINVAL
 
     size = u64(n.bytes.size())
     at = ioOffset(ep, &io, false, 0)
     off = min(at, size)
-    count = min(u64(c.h.arg), size - off)
+    count = min(u64(call.h.arg), size - off)
     pwriteAll(w, n.bytes.part(usize(off), usize(count)))
 
     if not (io.flags & ioAt):
         ep.pos = at + count
 
-    readCount(c.fd, usize(count))
+    readCount(call.fd, usize(count))
 
 
 // The data at the open file's position or the offset, or at the end when it
 // appends, as much as the capacity takes: the count.
-fn onWrite(n: *mut Node, c: *mut Call) throws:
-    ep = c.ep else:
-        throw EBADF
+fn onWrite(n: *mut Node, call: *mut Call) throws:
+    ep = call.ep else:
+        throw c.EBADF
 
-    io = ioFrom(c.body)
+    io = ioFrom(call.body)
 
     if not ep.writes:
-        throw EBADF
+        throw c.EBADF
 
     if n.kind != File:
-        throw EINVAL
+        throw c.EINVAL
 
     w = memfd()
 
     if w < 0:
-        throw EINVAL
+        throw c.EINVAL
 
     size = u64(n.bytes.size())
     off = ioOffset(ep, &io, true, size)
-    count = u64(c.h.arg)
+    count = u64(call.h.arg)
     room = capacity - tree.used
 
     if off + count > size and off + count - size > room:
         over = off + count - size - room
         count = select(count > over, count - over, 0)
 
-    if not count and c.h.arg:
-        throw ENOSPC
+    if not count and call.h.arg:
+        throw c.ENOSPC
 
     if off + count > size:
         n.setSize(off + count)
@@ -1117,27 +1121,27 @@ fn onWrite(n: *mut Node, c: *mut Call) throws:
         ep.pos = off + count
 
     wrote = u32(count)
-    ok(c.fd, &wrote)
+    ok(call.fd, &wrote)
 
 
-fn onSeek(n: *mut Node, c: *mut Call) throws:
+fn onSeek(n: *mut Node, call: *mut Call) throws:
     size: u64 = 0
 
     if n.kind == File:
         size = n.bytes.size()
 
-    ep = c.ep else:
-        throw EBADF
+    ep = call.ep else:
+        throw c.EBADF
 
-    pos = ep.seek(c.h, c.body, size)
-    ok(c.fd, &pos)
-
-
-fn onFsync(n: *mut Node, c: *mut Call) throws ok(c.fd)
+    pos = ep.seek(call.h, call.body, size)
+    ok(call.fd, &pos)
 
 
-fn onNoDir(n: *mut Node, c: *mut Call) throws:
-    throw ENOTDIR
+fn onFsync(n: *mut Node, call: *mut Call) throws ok(call.fd)
+
+
+fn onNoDir(n: *mut Node, call: *mut Call) throws:
+    throw c.ENOTDIR
 
 
 // ---- the loop ---------------------------------------------------------------
@@ -1179,54 +1183,54 @@ const onOpened = [opOpen]?Handler:
     [opSeek]      = onSeek
 
 
-fn nodeCall(c: *mut Call) throws:
-    if c.h.op == fsRoot:
-        tree.root.must().onStat(c)
+fn nodeCall(call: *mut Call) throws:
+    if call.h.op == fsRoot:
+        tree.root.must().onStat(call)
         return
 
-    if c.body.size() < 8:
-        throw EINVAL
+    if call.body.size() < 8:
+        throw c.EINVAL
 
-    n = tree.byIno.find(c.body.take<u64>()) else:
-        throw ENOENT
+    n = tree.byIno.find(call.body.take<u64>()) else:
+        throw c.ENOENT
 
-    if c.h.op >= fsRoot:
-        throw ENOSYS
+    if call.h.op >= fsRoot:
+        throw c.ENOSYS
 
-    call = byNumber[c.h.op] else:
-        throw ENOSYS
+    handler = byNumber[call.h.op] else:
+        throw c.ENOSYS
 
-    call(n, c)
+    handler(n, call)
 
 
-fn fileCall(ep: *mut Endpoint, c: *mut Call) throws:
-    if c.h.op >= opOpen:
-        throw unserved(c.h.op)
+fn fileCall(ep: *mut Endpoint, call: *mut Call) throws:
+    if call.h.op >= opOpen:
+        throw unserved(call.h.op)
 
-    call = onOpened[c.h.op] else:
-        throw unserved(c.h.op)
+    handler = onOpened[call.h.op] else:
+        throw unserved(call.h.op)
 
-    call(ep.nodeOf<Node>().must(), c)
+    handler(ep.nodeOf<Node>().must(), call)
 
 
 // Every errno of the calls above leaves here, and nowhere else.
 fn onNode(h: *Header, body: Body, fd: i32):
-    c = Call:
+    call = Call:
         h    = h
         body = body
         fd   = fd
 
-    nodeCall(&c) else e error(fd, e)
+    nodeCall(&call) else e error(fd, e)
 
 
 fn onFile(ep: *mut Endpoint, h: *Header, body: Body, fd: i32):
-    c = Call:
+    call = Call:
         h    = h
         body = body
         fd   = fd
         ep   = ep
 
-    ep.fileCall(&c) else e error(fd, e)
+    ep.fileCall(&call) else e error(fd, e)
 
 
 // An endpoint that closes: its node goes with it when no name is left of it.
@@ -1239,14 +1243,14 @@ fn onClose(ep: *mut Endpoint):
 @export_c(tmpfsMain)
 fn main(args: []cstr) -> i32:
     if args.count != 2:
-        complain("usage: tmpfs <channel>")
+        c.dprintf(c.STDERR_FILENO, "usage: tmpfs <channel>\n")
         return 2
 
-    channel = atoi(args[1])
+    channel = c.atoi(args[1])
     tree.root = ref(newNode(Dir, 0x3ff, 0, 0)) // 01777
 
-    if fcntl(channel, F_SETFD, FD_CLOEXEC) != 0:
-        fatal("tmpfs: errno", lastErrno())
+    if c.fcntl(channel, c.F_SETFD, c.FD_CLOEXEC) != 0:
+        fatal("tmpfs: errno", c.errno)
 
     listenChannel(channel)
     serve(onNode, onFile, onClose)

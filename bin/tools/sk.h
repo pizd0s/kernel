@@ -10,10 +10,6 @@
 #include <lib/protocol/protocol.h>
 
 #include <errno.h>
-#include <fcntl.h>
-#include <limits.h>
-#include <sys/stat.h>
-#include <time.h>
 
 namespace sk {
     using tools::Assembly;
@@ -23,29 +19,10 @@ namespace sk {
     using tools::Endpoint;
     using tools::error;
     using tools::memfd;
-    using ::atoi;
     using ::unserved;
 
     inline Slice<const u8> bytesOf(tools::Name name) {
         return {reinterpret_cast<const u8*>(name.at), name.length};
-    }
-
-    // ---- files
-
-    inline i32 clock_gettime(i32 clock, timespec* now) {
-        return ::clock_gettime(clock, now);
-    }
-
-    inline i32 fcntl(i32 fd, i32 op, i32 arg) {
-        return ::fcntl(fd, op, arg);
-    }
-
-    inline void complain(cstr text) {
-        dprintf(STDERR_FILENO, "%s\n", text);
-    }
-
-    inline i32 lastErrno() {
-        return errno;
     }
 
     inline u32 direntRoom(u32 length) {

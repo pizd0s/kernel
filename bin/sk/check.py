@@ -6,17 +6,21 @@ Memory. A *T, and what holds one, is short: it is a parameter's or a local's,
 given to a call or returned, and kept nowhere else. Of what a place of this
 call's frame is, no pointer leaves it. What is kept is an owner, or a Ref. A
 function is a value with what it goes through: one that is made in a call, of
-what a for gives, is as short as a pointer to what is there."""
+what a for gives, is as short as a pointer to what is there. All this ends where
+C is called, and at cast and slice."""
 from dataclasses import dataclass, field, replace
 
 from kinds import BOOL, CSTR, I32, INTS, LAMBDA, LIST, NAMED, NULL, NUMBER, U32, VOID, Type, bits, holds, iter_of, iterated, letters_of, limits, maybe, pointer, \
     replaced, signed, slice_of, widens
-from source import literal, number
+from names import TYPES, VALUES, Names
+from source import Error, literal, number
 from syntax import Node
 
 NEVER = Type("never", "never")
 COMPARISONS = {"==", "!=", "<", ">", "<=", ">="}
 WRAPS = {"wrapAdd": "+", "wrapSub": "-", "wrapMul": "*"}
+# What the language has as functions.
+SAID = {"select": "say_select", "wrap": "say_wrap", "cast": "say_cast", "slice": "say_slice", **dict.fromkeys(WRAPS, "say_wraps")}
 # What may be done to an owner that is not known: none of these makes two of it.
 OF_OWNERS = {"swap", "take", "delete", "ref"}
 
@@ -121,20 +125,35 @@ class Instance:
     result: Type
     vars: list = None
     body: list = None
+    token: object = None    # where it is first called
+
+
+class Structs(dict):
+    """The structs of a program by name, and those of C's it says."""
+    def __init__(self, names):
+        super().__init__()
+        self.names = names
+
+    def __missing__(self, name):
+        self[name] = self.names.struct(name)
+        return self[name]
 
 
 class Program:
-    def __init__(self, files):
-        self.structs, self.aliases, self.globals, self.functions = {}, {}, {}, {}
+    def __init__(self, files, names=None):
+        self.names = names or Names()
+        self.structs, self.aliases, self.globals, self.functions = Structs(self.names), {}, {}, {}
         self.fields_of, self.shorts, self.owners, self.known, self.within = {}, {}, {}, set(), []
         # Types new makes, those there is a value of, and those a ref is of: where.
         self.heap, self.values, self.refs = {}, {}, {}
         self.makes, self.calls, self.reached, self.open = {}, {}, {}, []
         # The types there are functions made in a call of; what C++ is given
         # that is not a function of a name.
-        self.closures, self.outside = {}, []
+        self.closures, self.outside, self.keeps = {}, [], {}
         self.todo, self.done = [], []
         items = [item for file in files for item in file]
+        # The first of the files is core.sk.
+        self.core = items[0].token.path
 
         for item in items:
             for name in [name for name, _ in item.fields] if item.kind == "struct" else [item.token] if item.kind == "fn" else []:
@@ -174,14 +193,14 @@ class Program:
                 if not fn.letters and not fn.extern:
                     self.instance(fn, {})
 
-        for name, item in self.structs.items():
+        for name, item in list(self.structs.items()):
             if not item.types:
                 for part, of in item.fields:
                     self.sound(self.type(of, {}), part)
 
         while self.todo:
             instance = self.todo.pop(0)
-            Body(self, instance).run()
+            self.checked(instance)
             self.done.append(instance)
 
         for t, token in self.values.items():
@@ -193,13 +212,33 @@ class Program:
                 token.error("C++ is given a function of a name: this is a %s, and may be one made in a call" % t)
 
         for t, token in self.closures.items():
-            for name, item in self.structs.items():
+            for name, item in list(self.structs.items()):
                 if item.extern and not item.types and t in self.fields(Type("struct", name)).values():
                     token.error("a function made here may be in no %s, which is C++'s" % name)
 
         for t, token in self.refs.items():
             if t not in self.heap:
                 token.error("a ref is of what new makes, and nothing makes a %s so" % t)
+
+    def checked(self, instance):
+        """The steps of a function; an error in one of letters says of which
+        types it is, and who called it so."""
+        try:
+            Body(self, instance).run()
+        except Error as error:
+            at = instance.token
+
+            if not instance.letters or not at:
+                raise
+
+            of = "%s of %s" % (instance.fn.name, ", ".join("%s = %s" % pair for pair in instance.letters.items()))
+            token = error.token
+
+            # Who called what another file has is to look at the call.
+            if token.path != at.path:
+                token, at = at, token
+
+            raise Error(token, "%s\n    in %s, %s:%d:%d" % (error.message, of, at.path, at.line, at.column)) from None
 
     # ---- names
 
@@ -251,7 +290,7 @@ class Program:
             after += 1
 
     def function(self, item):
-        if item.name in NAMED or item.name in self.structs or item.name in self.aliases or item.name in self.globals:
+        if item.name in NAMED or item.name in SAID or item.name in self.structs or item.name in self.aliases or item.name in self.globals:
             item.token.error("%s is there already" % item.name)
 
         letters = list(item.types)
@@ -297,8 +336,15 @@ class Program:
     def type(self, node, letters, auto=None):
         """The type a node says: letters are what a generic's are, auto is
         where a new letter is put down."""
+        if node.kind == "known":
+            return node.type
+
         if node.kind == "named":
             name, token = node.name, node.token
+
+            if name.startswith("c."):
+                group, t = self.names.find(name, TYPES, token) or self.names.none(name, token)
+                return self.names.type(t if group == "types" else ["struct", name.removeprefix("c.")])
 
             if name in letters:
                 return letters[name]
@@ -390,7 +436,7 @@ class Program:
 
     def closes(self, t):
         """Whether a function of a type may be one made in a call."""
-        return t.kind == "function" and (t in self.closures or iterated(t) is not None or iterated(Type("function", of=(VOID, t))) is not None)
+        return t.kind == "function" and not t.name and (t in self.closures or iterated(t) is not None or iterated(Type("function", of=(VOID, t))) is not None)
 
     def reaches(self, t):
         """Whether one made in a call may be in what a value of a type is or
@@ -421,8 +467,9 @@ class Program:
             t = Type("struct", name, tuple(Type("letter", x) for x in item.types))
             params = [pointer(t, True), *(self.type(x, {}, list(item.types)) for _, x in item.fields)]
             fields = Fn(name, item, list(item.types), params, VOID, False, fields=True)
+            layout = item.at.get("layout")
 
-            if not item.extern and not any(self.takes_all(fields, fn) and self.takes_all(fn, fields) for fn in of):
+            if not item.extern and (not layout or layout.plain) and not any(self.takes_all(fields, fn) and self.takes_all(fn, fields) for fn in of):
                 of = [*of, fields]
 
             self.makes[name] = of
@@ -473,9 +520,18 @@ class Program:
             return
 
         self.known.add((t, behind))
+        layout = self.layout(t)
 
-        if t.kind == "struct" and self.structs[t.name].extern and t.of:
-            for of in t.of:
+        if layout:
+            if layout.opaque and not behind:
+                token.error("C does not say what is in a %s: it is only behind a pointer" % t)
+
+            return
+
+        if t.kind == "struct" and t.of:
+            kept = self.kept(self.structs[t.name])
+
+            for of in (of for name, of in zip(self.structs[t.name].types, t.of) if name in kept):
                 if self.short(of):
                     token.error("a %s keeps no %s: a pointer is a parameter's or a local's, and %s" % (t.name, of, self.why(of)))
 
@@ -483,7 +539,8 @@ class Program:
                     token.error("a %s destroys none of what is in it: no %s of %s, which is an owner" % (t.name, t.name, of))
 
                 self.sound(of, token, t.name == "Ref")
-        elif t.kind == "struct":
+
+        if t.kind == "struct":
             self.within.append(t)
 
             for of in self.fields(t).values():
@@ -499,6 +556,24 @@ class Program:
         else:
             for of in t.of:
                 self.sound(of, token, t.kind in ("pointer", "function"))
+
+    def kept(self, item):
+        """The letters of a struct that none of its fields says: what is of
+        those it has by where it is, and nobody ends it."""
+        if item.name not in self.keeps:
+            said = [name for _, of in item.fields for name in letters_of(self.type(of, {}, list(item.types)))]
+            self.keeps[item.name] = set(item.types) - set(said)
+
+        return self.keeps[item.name]
+
+    def closed(self, t, token):
+        """Whether a struct has things by where they are, and is another file's:
+        what it knows of them is changed there and nowhere else."""
+        return t.kind == "struct" and self.kept(self.structs[t.name]) and self.structs[t.name].token.path != token.path
+
+    def layout(self, t):
+        """Where the fields of a struct of C's are; None of another type."""
+        return self.structs[t.name].at.get("layout") if t.kind == "struct" else None
 
     # ---- globals
 
@@ -540,11 +615,11 @@ class Program:
 
     # ---- which function a call is of
 
-    def instance(self, fn, letters):
+    def instance(self, fn, letters, token=None):
         key = tuple(letters[name] for name in fn.letters)
 
         if key not in fn.instances:
-            made = Instance(fn, letters, [replaced(t, letters) for t in fn.params], replaced(fn.result, letters))
+            made = Instance(fn, letters, [replaced(t, letters) for t in fn.params], replaced(fn.result, letters), token=token)
             fn.instances[key] = made
 
             if not fn.extern:
@@ -560,6 +635,11 @@ class Program:
         opaque = {name: Type("struct", "%s of another" % name) for name in g.letters}
         letters = {}
         return all(relaxed(replaced(t, opaque), of, letters) for t, of in zip(g.params, f.params))
+
+
+def changes(t):
+    """The letters of what a function may change behind a parameter of a type."""
+    return letters_of(t) if t.kind in ("pointer", "slice") and t.mut else []
 
 
 def yielding(nodes):
@@ -588,9 +668,12 @@ def constant(v):
 
 def relaxed(t, of, letters):
     """Whether a value of a type goes where one of another, with letters, is
-    taken: a *mut T where a *T is, a *T where a ?*T is."""
+    taken: a *mut T where a *T is, a *T where a ?*T is, any where a *void is."""
     if of.kind == "maybe" and t.kind != "maybe":
         return relaxed(t, of.to, letters)
+
+    if of.kind == "pointer" and of.to == VOID and t.kind in ("pointer", "cstr"):
+        return t.mut or not of.mut
 
     if of.kind == t.kind and t.kind in ("maybe", "pointer", "slice"):
         if of.mut and not t.mut:
@@ -746,10 +829,16 @@ class Body:
                 todo += var.holds
 
             if how == "in":
-                if var.param and (depth < 0 or var.of in within and depth < var.depth):
+                if var.param and (depth < 0 and not self.trusted(var) or var.of in within and depth < var.depth):
                     token.error("%s: it is one that %s was given with, and is not kept past the call" % (what, var.name))
 
                 todo += var.holds
+
+    def trusted(self, var):
+        """Whether a parameter's type is of a letter of what this function may
+        change: sure() has seen to what it is given, where it is called."""
+        changed = {name for of in self.fn.params for name in changes(of)}
+        return not var.of and any(name.text == var.name and changed & set(letters_of(of)) for (name, _), of in zip(self.fn.item.params, self.fn.params))
 
     def ended(self, t, v, token):
         """A value given to one of a type that calls it as it ends, maybe."""
@@ -879,6 +968,9 @@ class Body:
         if s == LAMBDA:
             to = t.to if t.kind == "maybe" else t
 
+            if to.name == "c.fn":
+                v.token.error("C is given a function of a name")
+
             if letters_of(to) or not self.takes(v, to, {}):
                 return None
 
@@ -892,7 +984,7 @@ class Body:
             if to.kind == "function":
                 self.lasting(to, v.token)
 
-            fns = [fn for fn in self.program.functions[v.data] if not fn.letters and not fn.yields and to == fn.type]
+            fns = [fn for fn in self.program.functions[v.data] if not fn.letters and not fn.yields and replace(to, name="") == fn.type]
             return Value("function", t, v.token, data=self.program.instance(fns[0], {})) if to.kind == "function" and fns else None
 
         if s.kind == t.kind == "int":
@@ -902,6 +994,7 @@ class Body:
             return Value("const", t, v.token, const=v.const) if v.const is not None else Value("widen", t, v.token, [v])
 
         if relaxed(s, t, {}):
+            self.lost(v, t)
             return Value("as", t, v.token, [v], holds=v.holds)
 
         return None
@@ -999,9 +1092,18 @@ class Body:
         return Value("null", NULL, e.token)
 
     def of_sizeof(self, e):
-        return Value("sizeof", U32, e.token, data=self.program.type(e.of, self.letters))
+        t = self.program.type(e.of, self.letters)
+        self.program.sound(t, e.token, behind=True)
+
+        if t == VOID or self.program.layout(t) and self.program.layout(t).opaque:
+            e.token.error("nobody says how large a %s is" % t)
+
+        return Value("sizeof", U32, e.token, data=t)
 
     def of_name(self, e):
+        if e.name.startswith("c."):
+            return self.of_c(e.name, e.token)
+
         name, var = e.name, self.find(e.name)
 
         if var:
@@ -1028,6 +1130,101 @@ class Body:
             return Value("name", Type("name", name), e.token, data=name)
 
         e.token.error("nothing is named %s" % name)
+
+    # ---- what is C's
+
+    def of_c(self, name, token):
+        """The value a c.NAME is, or the place of one."""
+        names = self.program.names
+        group, what = names.find(name, VALUES, token) or names.none(name, token)
+
+        if group == "functions":
+            self.callable(name, what, token)
+            of = [names.type(t) for _, t in what["params"]]
+            return Value("c_function", Type("function", "c.fn", (names.type(what["result"]), *of), count="variadic" in what), token, data=what.get("symbol", name[2:]))
+
+        if group == "vars":
+            return Value("c_var", names.type(what), token, data=name[2:], place=True, mut=True)
+
+        if group == "values":
+            (how, of), = what.items()
+
+            if how == "is":
+                return self.of_c("c." + of, token)
+
+            v = self.c_call("c." + of, [], token)
+            return v if how == "call" else self.behind(Value("as", v.type.to, token, [v]), token)
+
+        t, value = names.type(what[0]), what[1]
+
+        if t.kind == "float":
+            token.error("%s is a %s, and there are none in the language" % (name, t))
+
+        if t == BOOL:
+            return Value("const", BOOL, token, const=bool(value))
+
+        if t.kind == "int":
+            return Value("const", NUMBER, token, const=value)
+
+        return Value("text", CSTR, token, data=value.encode("latin-1")) if isinstance(value, str) else Value("cast", t, token, [Value("const", U32, token, const=value)])
+
+    def callable(self, name, what, token):
+        """An error for a function of C's the language has no call of."""
+        if "twice" in what:
+            token.error("%s comes back twice: no function here does" % name)
+
+        if "inline" in what:
+            token.error("%s is in a header of C's, and in no library" % name)
+
+    def c_call(self, name, args, token):
+        """The call of a function of C's: a number goes where a wider one is
+        taken, a pointer where one that may be null is."""
+        names = self.program.names
+        _, what = names.find(name, ("functions",), token) or names.none(name, token)
+        self.callable(name, what, token)
+        params = [names.type(t) for _, t in what["params"]]
+
+        if len(args) != len(params) and ("variadic" not in what or len(args) < len(params)):
+            token.error("%s takes %s%d, not %d" % (name, "at least " * ("variadic" in what), len(params), len(args)))
+
+        given = [self.given(v, t, v.token) for v, t in zip(args, params)] + [self.anything(name, v) for v in args[len(params):]]
+        t = NEVER if "never" in what else names.type(what["result"])
+        self.program.sound(t, token)
+        return Value("c_call", t, token, given, data=what.get("symbol", name[2:]), holds=self.held(given) if self.program.holding(t) else frozenset())
+
+    def anything(self, name, v):
+        """What a function of any arguments is given as one of those."""
+        self.some(v)
+        t = v.type.to if v.type.kind == "maybe" else v.type
+
+        if t == NUMBER:
+            return self.given(v, next((INTS[x] for x in ("i32", "u32", "i64") if holds(INTS[x], v.const)), INTS["u64"]), v.token)
+
+        if t == NULL:
+            return self.given(v, maybe(pointer(VOID)), v.token)
+
+        if t.kind == "pointer":
+            return self.given(v, maybe(pointer(VOID)), v.token)
+
+        if t.kind not in ("int", "bool", "float", "cstr") and not (t.kind == "function" and t.name):
+            v.token.error("%s is given numbers and pointers, not %s" % (name, "a " + str(t) if t.name or t.of else t))
+
+        return v
+
+    def lost(self, v, to):
+        """An error when C is given, as a *void, what it would make two of or
+        keep: nobody knows then that it did."""
+        s, t = (x.to if x.kind == "maybe" else x for x in (v.type, to))
+
+        if t.kind == "pointer" and t.to == VOID and s.kind == "pointer" and s.to != VOID:
+            of = s.to.to if s.to.kind == "array" else s.to
+
+            if self.program.owner(of):
+                v.token.error("a *void of a %s is what makes two of it, and it is an owner: cast<%s>(...) says it does not" % (of, t))
+
+            if self.program.short(of) and not self.program.layout(of):
+                v.token.error("a *void of a %s is what keeps it: a pointer is a parameter's or a local's, and %s; cast<%s>(...) says it does not"
+                              % (of, self.program.why(of), t))
 
     def of_items(self, e):
         items = [self.concrete(self.taken(self.value(item))) for item in e.items]
@@ -1177,6 +1374,9 @@ class Body:
         if v.type.kind != "pointer":
             token.error("a * is of a pointer, not of a %s" % v.type)
 
+        if v.type.to == VOID:
+            token.error("a %s is to nobody knows what: say cast<*T>(...)" % v.type)
+
         return Value("deref", v.type.to, token, [v], place=True, mut=v.type.mut, holds=v.holds)
 
     def of_address(self, e):
@@ -1185,6 +1385,9 @@ class Body:
     def address(self, v, token):
         if not v.place:
             token.error("this is nowhere: name it, and then say where it is")
+
+        if v.kind == "bits":
+            token.error("%s is some bits: no pointer is to them" % v.data)
 
         held_ = v.holds | {("at", v.root)} if v.root else v.holds
         return Value("address", pointer(v.type, v.mut), token, [v], holds=held_)
@@ -1203,13 +1406,29 @@ class Body:
         if e.name == "count" and t.kind == "array":
             return Value("const", U32, e.token, const=t.count)
 
+        if e.name == "items" and (t.kind == "slice" or t.kind == "array" and v.place):
+            return self.items(v, e.token)
+
         if t.kind != "struct" or e.name not in self.program.fields(t):
             e.token.error("a %s has no %s" % (t, e.name))
 
         if not v.place and self.program.owner(t):
             e.token.error("a %s is named before it is looked into: it is to be destroyed" % t)
 
-        return Value("field", self.program.fields(t)[e.name], e.token, [v], data=e.name, place=v.place, mut=v.mut, root=v.root, holds=v.holds)
+        of, layout = self.program.fields(t)[e.name], self.program.layout(t)
+        got = Value("bits" if layout and e.name in layout.bits else "field", of, e.token, [v], data=e.name, place=v.place, root=v.root, holds=v.holds,
+                    mut=v.mut and not self.program.closed(t, e.token))
+
+        # C's char name[], of as many as only who has it knows.
+        return self.items(got, e.token) if of.kind == "array" and not of.count and v.place else got
+
+    def items(self, v, token):
+        """Where the first is of what is in a slice, which may be nowhere, or in
+        an array."""
+        if v.type.kind == "slice":
+            return Value("items", maybe(pointer(v.type.to, v.type.mut)), token, [v], holds=v.holds)
+
+        return Value("items", pointer(v.type.to, v.mut), token, [v], holds=self.address(v, token).holds)
 
     def of_index(self, e):
         v, index = self.some(self.value(e.of)), self.value(e.index)
@@ -1353,7 +1572,7 @@ class Body:
 
         if op in ("==", "!="):
             s, t = to(a.type), to(b.type)
-            pointers = s.kind == t.kind == "pointer" and s.to == t.to or NULL in (s, t) and {a.type.kind, b.type.kind} <= {"maybe", "null"}
+            pointers = s.kind == t.kind == "pointer" and s.to == t.to or s == t and s.name == "c.fn" or NULL in (s, t) and {a.type.kind, b.type.kind} <= {"maybe", "null"}
 
             if a.type == b.type == BOOL or pointers and not s == t == NULL:
                 return Value("compare", BOOL, token, [a, b], data=op)
@@ -1410,6 +1629,9 @@ class Body:
         if t.kind not in ("struct", "array"):
             e.token.error("a %s has no parts" % t)
 
+        if self.program.closed(t, e.token):
+            e.token.error("a %s is what its file makes: nobody else knows of its memory" % t)
+
         for part in e.parts:
             which, token = part.which, part.token
 
@@ -1441,7 +1663,8 @@ class Body:
         """T(a, b): a T of zeros, and what construct(&x, a, b) makes of it; or
         a value of all its fields, which is a construct no one has to write. t
         is none when the types T is of are not said."""
-        token, fns = e.token, self.program.makers(name)
+        token = e.token
+        fns = [fn for fn in self.program.makers(name) if not fn.fields or not self.program.closed(Type("struct", name), token)]
         args = [self.some(self.value(arg)) for arg in e.args]
 
         if not fns:
@@ -1470,7 +1693,7 @@ class Body:
         if fn.fields:
             return Value("make", made, token, values[1:], holds=held(values[1:]))
 
-        return Value("construct", made, token, values[1:], data=self.program.instance(fn, letters), throws=fn.throws, holds=self.held(values[1:]))
+        return Value("construct", made, token, values[1:], data=self.program.instance(fn, letters, token), throws=fn.throws, holds=self.held(values[1:]))
 
     def held(self, values):
         return held(v for v in values if self.program.holding(v.type))
@@ -1487,12 +1710,14 @@ class Body:
             if t.kind == "struct" and name in self.program.fields(t):
                 field_ = self.of_field(Node("field", token, {"of": e.on, "name": name}))
                 return self.through(field_, e)
+        elif name.startswith("c."):
+            return self.call_of_c(e)
         else:
             if self.find(name) or name in self.program.globals:
                 return self.through(self.value(Node("name", token, {"name": name})), e)
 
-            if name == "select" or name == "wrap" or name in WRAPS:
-                return getattr(self, "say_" + name, self.say_wraps)(e)
+            if name in SAID:
+                return getattr(self, SAID[name])(e)
 
             if name in NAMED:
                 return self.cast(e, NAMED[name])
@@ -1514,6 +1739,28 @@ class Body:
         types = [self.program.type(t, self.letters) for t in e.types]
         return self.chosen(name, token, [self.some(self.value(arg)) for arg in e.args], on, types)
 
+    def call_of_c(self, e):
+        """c.NAME(...): of a function, of a value that is one, or a struct."""
+        name, token, names = e.name, e.token, self.program.names
+
+        if e.types:
+            token.error("what is C's is of no types")
+
+        if names.find(name, VALUES, token):
+            v = self.of_c(name, token)
+
+            if v.kind == "c_function":
+                return self.c_call(name, [self.some(self.value(arg)) for arg in e.args], token)
+
+            return self.through(v, e)
+
+        t = self.program.type(Node("named", token, {"name": name, "args": []}), {})
+
+        if t.kind != "struct":
+            token.error("no %s is made so" % t)
+
+        return self.made(e, t.name, t)
+
     def through(self, v, e):
         """A call of a value that is a function."""
         if v.type.kind == "maybe":
@@ -1523,6 +1770,9 @@ class Body:
             e.token.error("a %s is not called" % v.type)
 
         takes = v.type.of[1:]
+
+        if v.type.count:
+            e.token.error("%s takes any arguments: only a function of C's by its name is called so" % e.name)
 
         if len(takes) != len(e.args):
             e.token.error("%s takes %d, not %d" % (e.name, len(takes), len(e.args)))
@@ -1619,7 +1869,7 @@ class Body:
         does, it is where it is, or what it points to."""
         fn, letters, values = self.choice(name, token, self.program.functions[name], args, on, types)
         self.sure(fn, letters, values, token)
-        instance = self.program.instance(fn, letters)
+        instance = self.program.instance(fn, letters, token)
         self.program.sound(instance.result, token)
 
         if name == "construct":
@@ -1658,7 +1908,16 @@ class Body:
         return fit
 
     def sure(self, fn, letters, values, token):
-        """What a function that is not ours is not to be given."""
+        """What a function that is not ours is not to be given, and what one of
+        any types may keep of what it is: a function."""
+        for name, t in letters.items():
+            into = [v for v, x in zip(values, fn.params) if name in changes(x)]
+
+            if self.program.functional(t) and into:
+                for v, x in zip(values, fn.params):
+                    if name in letters_of(x) and (v not in into or len(into) > 1):
+                        self.lasts(v.holds, -1, token, "kept by %s" % fn.name, t)
+
         if not fn.extern:
             return
 
@@ -1667,13 +1926,6 @@ class Body:
                 self.program.outside.append((v.type, v.token))
 
         for name, t in letters.items():
-            into = [v for v, x in zip(values, fn.params) if x.kind in ("pointer", "slice") and x.mut and name in letters_of(x)]
-
-            if self.program.functional(t) and into:
-                for v, x in zip(values, fn.params):
-                    if name in letters_of(x) and (v not in into or len(into) > 1):
-                        self.lasts(v.holds, -1, token, "kept by %s" % fn.name, t)
-
             writes = any(x.kind in ("pointer", "slice") and x.mut and name in letters_of(x) for x in fn.params)
 
             if self.program.short(t) and writes:
@@ -1748,6 +2000,46 @@ class Body:
         v = self.numeric(self.value(e.args[0]), e.token)
         return Value("const", t, e.token, const=wrapped(t, v.const)) if v.const is not None else Value("wrap", t, e.token, [v])
 
+    def say_cast(self, e):
+        """cast<*mut T>(p): a pointer as one to a T, a number as where one is,
+        or cast<usize>(p) that number. That it is so is on who says it."""
+        t = self.program.type(e.types[0], self.letters) if len(e.types) == 1 else VOID
+
+        def address(t):
+            t = t.to if t.kind == "maybe" else t
+            return t.kind in ("pointer", "cstr") or t.kind == "function" and t.name
+
+        if not address(t) and t != U32 or len(e.args) != 1:
+            e.token.error("cast<*T>(p) is of a pointer, and cast<usize>(p) is where it is to")
+
+        v = self.some(self.value(e.args[0]))
+
+        if v.type == NUMBER:
+            v = self.given(v, U32, v.token)
+
+        if not address(v.type) and (v.type != U32 or t == U32):
+            v.token.error("no %s is made of %s so" % (t, "a " + str(v.type) if v.type.name or v.type.of else v.type))
+
+        if v.type.kind == "maybe" and t.kind != "maybe" and t != U32:
+            v.token.error("this is a %s, which may be none: if x = ..., or an else" % v.type)
+
+        self.program.sound(t, e.token)
+        return Value("cast", t, e.token, [v], holds=v.holds if t != U32 else frozenset())
+
+    def say_slice(self, e):
+        """slice(p, count): the items there are from where a pointer is to, as
+        many as who says it knows."""
+        if len(e.args) != 2 or e.types:
+            e.token.error("slice takes a pointer and a count")
+
+        v, count = self.some(self.value(e.args[0])), self.given(self.value(e.args[1]), U32, e.args[1].token)
+        t = v.type.to if v.type.kind == "maybe" else v.type
+
+        if t.kind != "pointer" or t.to == VOID:
+            v.token.error("a slice is of what a *T is to, not of a %s" % v.type)
+
+        return Value("sliced", slice_of(t.to, t.mut), e.token, [v, count], holds=v.holds)
+
     def say_wraps(self, e):
         if len(e.args) != 2 or e.types:
             e.token.error("%s takes two numbers" % e.name)
@@ -1778,7 +2070,7 @@ class Body:
         if v.const is not None:
             return self.known(e.token, t, v.const)
 
-        return Value("widen" if widens(v.type, t) else "cast", t, e.token, [v])
+        return Value("widen" if widens(v.type, t) else "to", t, e.token, [v])
 
     # ---- statements
 
@@ -2045,6 +2337,9 @@ class Body:
         if not place.place:
             e.token.error("this is no place to put a value in")
 
+        if not place.mut and place.kind == "field" and self.program.closed(place.of[0].type, e.token):
+            e.token.error("%s is what a %s knows of its memory: only its file changes it" % (place.data, place.of[0].type))
+
         if not place.mut:
             held_ = root.name if root.kind == "name" and (not var or place.root is var) else "what is behind a *T, with no mut,"
             e.token.error("%s is not to be changed" % held_)
@@ -2054,7 +2349,7 @@ class Body:
     def do_assign(self, node):
         to, op, token = node.to, node.op, node.token
 
-        if op == "=" and to.kind == "name" and to.name != "_" and not self.find(to.name) and not self.program.variable(to.name):
+        if op == "=" and to.kind == "name" and self.names(to.name):
             v = self.taken(self.value(node.value))
             v = self.concrete(v) if v.type.kind != "name" else self.function_of(v)
             return self.new(to.token, v.type, v), False
@@ -2071,6 +2366,9 @@ class Body:
             self.put(place, v, token)
             return Node("assign", token, {"to": place, "value": v}), False
 
+        if place.kind == "bits":
+            token.error("%s is some bits: it is given what it is by =" % place.data)
+
         self.numeric(place, token)
         v = self.numeric(self.value(node.value), token)
         v = self.concrete(v) if op in ("<<=", ">>=") else self.given(v, t, node.value.token)
@@ -2079,6 +2377,10 @@ class Body:
             token.error("%s %d of a %s" % (op, v.const, t))
 
         return Node("change", token, {"to": place, "value": v, "op": op[:-1]}), False
+
+    def names(self, name):
+        """Whether what is given a value is a new local."""
+        return name != "_" and not name.startswith("c.") and not self.find(name) and not self.program.variable(name)
 
     def function_of(self, v):
         fns = self.program.functions[v.data]
@@ -2121,7 +2423,7 @@ class Body:
     def do_say(self, node):
         v = self.value(node.value)
 
-        if v.kind not in ("call", "through", "raise"):
+        if v.kind not in ("call", "c_call", "through", "raise"):
             node.token.error("this says nothing by itself")
 
         return Node("say", node.token, {"value": v}), v.type == NEVER
@@ -2156,7 +2458,7 @@ class Body:
             name = of.to.name if of.to.kind == "name" else None
             self.some(got)
 
-            if name and not self.find(name) and not self.program.variable(name):
+            if name == "_" or name and self.names(name):
                 then = self.new(of.to.token, t, got)
             else:
                 place = self.target(of.to)

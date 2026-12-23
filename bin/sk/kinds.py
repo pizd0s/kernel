@@ -4,9 +4,11 @@ from dataclasses import dataclass
 
 @dataclass(frozen=True)
 class Type:
-    """kind: int, bool, void, cstr, struct, pointer, maybe, slice, array, tuple,
-    function, letter (one of a generic's), and what a value of no type yet
-    is: number, null, list, name (of functions), lambda (a function of none)."""
+    """kind: int, float (C's: nothing is done to one), bool, void, cstr, struct,
+    pointer, maybe, slice, array, tuple, function (one C is given is named c.fn,
+    and is of a count when it takes any arguments), letter (one of a generic's),
+    and what a value of no type yet is: number, null, list, name (of functions),
+    lambda (a function of none)."""
     kind: str
     name: str = ""
     of: tuple = ()
@@ -40,7 +42,7 @@ class Type:
             return "Iter<%s>" % iterated(self)
 
         if self.kind == "function":
-            return "fn(%s)%s%s" % (", ".join(of[1:]), " throws" if self.throws else "", "" if self.of[0] == VOID else " -> " + of[0])
+            return "%s(%s)%s%s" % (self.name or "fn", ", ".join(of[1:] + ["..."] * self.count), " throws" if self.throws else "", "" if self.of[0] == VOID else " -> " + of[0])
 
         if self.kind == "struct" and of:
             return "%s<%s>" % (self.name, ", ".join(of))
@@ -100,11 +102,11 @@ def iter_of(item):
 
 def iterated(t):
     """What an Iter<T> gives; None of another type."""
-    if t.kind != "function" or t.throws or t.to != VOID or len(t.of) != 2:
+    if t.kind != "function" or t.name or t.throws or t.to != VOID or len(t.of) != 2:
         return None
 
     put = t.of[1]
-    return put.of[1] if put.kind == "function" and not put.throws and put.to == BOOL and len(put.of) == 2 else None
+    return put.of[1] if put.kind == "function" and not put.name and not put.throws and put.to == BOOL and len(put.of) == 2 else None
 
 
 def replaced(t, letters):

@@ -98,11 +98,31 @@ class Parser:
     def name(self):
         token = self.token
 
+        if self.sees("c"):
+            token.error("c is what all of C's is said by, c.open: another name is needed here")
+
         if token.kind != "ident" or token.text in KEYWORDS:
             token.error("a name is needed here, not %s" % self.said(token))
 
         self.i += 1
         return token
+
+    def member(self):
+        """What is after a dot: a word of the language's may be a name there,
+        as C's are."""
+        if self.token.kind != "ident":
+            return self.name()
+
+        self.i += 1
+        return self.tokens[self.i - 1]
+
+    def c(self):
+        """c.NAME, one of C's."""
+        if not self.sees(".", 1):
+            self.name()
+
+        self.i += 2
+        return "c." + self.member().text
 
     def close(self):
         """A '>' of a type, the first of a '>>' where two types end."""
@@ -144,6 +164,15 @@ class Parser:
         if self.take("fn"):
             params, throws, result = self.signature(named=False)
             return Node("function", token, {"params": params, "throws": throws, "result": result})
+
+        if self.sees("c"):
+            name = self.c()
+
+            # The type of a member that has none of its own.
+            while self.take("."):
+                name += "." + self.member().text
+
+            return Node("named", token, {"name": name, "args": []})
 
         name = self.name()
         return Node("named", name, {"name": name.text, "args": self.types() if self.take("<") else []})
@@ -278,6 +307,9 @@ class Parser:
 
         self.i -= 1
 
+        if self.sees("c"):
+            return Node("name", token, {"name": self.c()})
+
         if self.sees("{"):
             token.error("a value has no braces: T(a, b), or T: and its fields under it")
 
@@ -312,7 +344,7 @@ class Parser:
             token = self.token
 
             if self.take("."):
-                name = self.name()
+                name = self.member()
                 types = self.explicit()
 
                 if types is not None or self.sees("("):
@@ -471,7 +503,7 @@ class Parser:
                 which = self.expression()
                 self.need("]")
             else:
-                which = self.name().text
+                which = self.member().text
 
             self.need("=")
             value = self.value()

@@ -11,6 +11,10 @@ namespace new noexcept nullptr operator private protected public register reinte
 static_cast struct switch template this thread_local throw true try typedef typeid typename union unsigned using virtual void volatile wchar_t while
 errno stdin stdout stderr environ assert NULL EOF sk tools""".split())
 ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+# What core.sk does seldom, and is not to be in who calls it.
+SELDOM = {"grow"}
+# What may be none of these is null then.
+NULLS = {"pointer", "function", "cstr"}
 NAMES = {"+": "add", "-": "sub", "*": "mul", "/": "div", "%": "mod", "<<": "shl", ">>": "shr"}
 
 
@@ -41,6 +45,8 @@ class Writer:
         self.seen, self.names, self.taken = set(), {}, set()
         self.count, self.lines, self.deep, self.still, self.bare = 0, [], 0, False, False
         self.frame, self.now, self.calls, self.pointed = Frame("function"), None, {}, set()
+        # C's structs a pointer is to, and its functions and variables: how each is declared.
+        self.behind, self.of_c = {}, {}
 
     @property
     def result(self):
@@ -59,11 +65,18 @@ class Writer:
         if t == NEVER:
             return "void"
 
+        if t.kind == "float":
+            return {"f32": "float", "f64": "double"}[t.name]
+
+        if t.kind == "pointer" and self.program.layout(t.to):
+            self.behind.setdefault(t.to)
+            return "%s%s*" % ("" if t.mut else "const ", self.word(t.to))
+
         if t.kind == "pointer":
             return ("" if t.mut else "const ") + self.type(t.to) + "*" if t.to.kind not in ("pointer", "cstr", "maybe") else self.type(t.to) + ("*" if t.mut else " const*")
 
         if t.kind == "maybe":
-            return self.type(t.to) if t.to.kind in ("pointer", "function") else "Maybe<%s>" % self.type(t.to)
+            return self.type(t.to) if t.to.kind in NULLS else "Maybe<%s>" % self.type(t.to)
 
         if t.kind == "slice":
             return "Slice<%s>" % (self.type(t.to) if t.mut else self.type(t.to) + " const" if t.to.kind in ("pointer", "cstr", "maybe") else "const " + self.type(t.to))
@@ -72,7 +85,7 @@ class Writer:
             return "Array<%s, %d>" % (self.type(t.to), t.count)
 
         if t.kind == "function":
-            return "%s<%s>" % ("Fn" if self.program.closes(t) and not self.bare else "Bare", ", ".join([self.result_of(t.to, t.throws), *(self.type(x) for x in t.of[1:])]))
+            return "%s<%s>" % ("Any" if t.count else "Fn" if self.program.closes(t) and not self.bare else "Bare", ", ".join([self.result_of(t.to, t.throws), *(self.type(x) for x in t.of[1:])]))
 
         self.need(t)
 
@@ -98,13 +111,17 @@ class Writer:
         if t.kind in ("function", "maybe"):
             return t.kind + "_" + "_".join(self.word(x) for x in t.of)
 
-        return "_".join([own(t.name) if t.name else "tuple", *(self.word(x) for x in t.of)])
+        return "_".join(["C" + t.name[1:].replace(".", "__") if t.name[:2] == "c." else own(t.name) if t.name else "tuple", *(self.word(x) for x in t.of)])
 
     def result_of(self, t, throws):
         return "Error<%s>" % self.type(t) if throws else self.type(t)
 
     def parts(self, t):
-        return [("_%d" % i, x) for i, x in enumerate(t.of)] if t.kind == "tuple" else [(own(name), x) for name, x in self.program.fields(t).items()]
+        return [("_%d" % i, x) for i, x in enumerate(t.of)] if t.kind == "tuple" else [(self.field(t, name), x) for name, x in self.program.fields(t).items()]
+
+    def field(self, t, name):
+        """A field of a struct: what C's are named is a macro too, some."""
+        return name + "__" if self.program.layout(t) else own(name)
 
     def need(self, t):
         """A struct before those that have a value of it."""
@@ -163,7 +180,7 @@ class Writer:
 
     def there(self, t, text):
         """What is there of what may be."""
-        return text if t.to.kind in ("pointer", "function") else text + ".value"
+        return text if t.to.kind in NULLS else text + ".value"
 
     def of_sizeof(self, v):
         return "u32(sizeof(%s))" % self.type(v.data)
@@ -180,9 +197,24 @@ class Writer:
 
     def of_field(self, v):
         of = v.of[0]
-        return "%s->%s" % (self(of.of[0]), own(v.data)) if of.kind == "deref" else "%s.%s" % (self(of), own(v.data))
+        self.type(of.type)
+        name = self.field(of.type, v.data)
+        return "%s->%s" % (self(of.of[0]), name) if of.kind == "deref" else "%s.%s" % (self(of), name)
+
+    def of_bits(self, v):
+        of = v.of[0]
+        return "sk::bits%s(&%s)" % (self.some(of.type, v.data), self(of))
+
+    def some(self, t, name):
+        """Which bits a field is, for sk::bits and sk::setBits: a number of so
+        many of its struct, from which bit of it, and how many."""
+        self.type(t)
+        of, (at, width) = self.program.fields(t)[name], self.program.layout(t).bits[name]
+        size = 8 if of == BOOL else bits(of)
+        return "<%s, %du, %du, %du>" % (self.type(of), at // size * size // 8, at % size, width)
 
     def of_deref(self, v):
+        self.type(v.type)
         return "(*%s)" % self(v.of[0])
 
     def of_address(self, v):
@@ -200,8 +232,16 @@ class Writer:
     def of_slice(self, v):
         return "%s{%s.v, %du}" % (self.type(v.type), self(v.of[0]), v.of[0].type.count)
 
+    def of_sliced(self, v):
+        self.type(v.type.to)
+        return "%s{%s, %s}" % (self.type(v.type), self(v.of[0]), self(v.of[1]))
+
     def of_count(self, v):
         return "%s.count" % self(v.of[0])
+
+    def of_items(self, v):
+        of = v.of[0]
+        return self(of) + ("" if of.type.kind == "array" and not of.type.count else ".v" if of.type.kind == "array" else ".items")
 
     def of_binary(self, v):
         (a, b), op, t = v.of, v.data, v.type
@@ -238,6 +278,10 @@ class Writer:
     of_as = of_wrap = of_widen
 
     def of_cast(self, v):
+        text = "(%s)(%s)" % (self.type(v.type), self(v.of[0]))
+        return "u32(reinterpret_cast<uintptr_t>(%s))" % self(v.of[0]) if v.type.kind == "int" else "(%s)" % text
+
+    def of_to(self, v):
         return "sk::to<%s>(%s)" % (self.type(v.type), self(v.of[0]))
 
     def of_select(self, v):
@@ -251,24 +295,56 @@ class Writer:
     def of_list(self, v):
         return "%s{{%s}}" % (self.type(v.type), ", ".join(self(x) for x in v.of))
 
-    def part(self, to, which):
-        return "%s.v[%du]" % (to, which) if isinstance(which, int) else "%s.%s" % (to, own(which))
+    def set(self, to, t, which, text):
+        """A part of a value of a type given what it is."""
+        layout = self.program.layout(t)
+
+        if layout and which in layout.bits:
+            return "sk::setBits%s(&%s, %s);" % (self.some(t, which), to, text)
+
+        return "%s.v[%du] = %s;" % (to, which, text) if isinstance(which, int) else "%s.%s = %s;" % (to, self.field(t, which), text)
 
     def of_whole(self, v):
         t = self.type(v.type)
-        sets = " ".join("%s = %s;" % (self.part("r__", which), self(x)) for which, x in zip(v.data, v.of))
+        sets = " ".join(self.set("r__", v.type, which, self(x)) for which, x in zip(v.data, v.of))
         return "[] { %s r__{}; %s return r__; }()" % (t, sets) if self.still else "({ %s r__{}; %s r__; })" % (t, sets)
 
     def of_new(self, v):
         """What is said of it first: one that throws makes nothing."""
         t = self.type(v.type.to)
         first = " ".join("auto a%d__ = %s;" % (i, self(x)) for i, x in enumerate(v.of))
-        sets = " ".join("p__->%s = a%d__;" % (own(which), i) for i, which in enumerate(v.data))
+        sets = " ".join(self.set("(*p__)", v.type.to, which, "a%d__" % i) for i, which in enumerate(v.data))
         return "({ %s auto* p__ = sk::new_<%s>(); %s p__; })" % (first, t, sets)
 
     def of_call(self, v):
         text = "%s(%s)" % (self.function(v.data), ", ".join(self.outside(x) if v.data.fn.extern else self(x) for x in v.of))
         return self.flown(text, v.type) if self.flies(v.of) else text
+
+    def of_c_call(self, v):
+        return "%s(%s)" % (self.c(v.data, "functions"), ", ".join(self(x) for x in v.of))
+
+    def of_c_function(self, v):
+        return "&" + self.c(v.data, "functions")
+
+    def of_c_var(self, v):
+        return self.c(v.data, "vars")
+
+    def c(self, name, group):
+        """One of C's, declared here: its headers are not included, and what
+        they say of it was looked at."""
+        names, own_ = self.program.names, "c__" + name
+
+        if name not in self.of_c:
+            what = names.of[group][name]
+
+            if group == "vars":
+                self.of_c[name] = 'extern %s %s __asm__("%s");' % (self.type(names.type(what)), own_, name)
+            else:
+                params = [self.type(names.type(t)) for _, t in what["params"]] + ["..."] * ("variadic" in what)
+                result = "[[noreturn]] void" if "never" in what else self.type(names.type(what["result"]))
+                self.of_c[name] = '%s %s(%s) __asm__("%s");' % (result, own_, ", ".join(params), name)
+
+        return own_
 
     def outside(self, v):
         """What C++ is given: a function is a pointer to one there."""
@@ -467,7 +543,7 @@ class Writer:
         params += ["Fn<bool, %s> put__" % self.type(instance.result)] if fn.yields else []
         gone = fn.yields or instance not in self.pointed and any(self.program.functional(t) for t in instance.params)
         inline = fn.item.inline or gone and not self.again(instance)
-        how = "[[noreturn]] " if instance.result == NEVER else "[[gnu::always_inline]] inline " if inline else ""
+        how = "[[noreturn, gnu::cold, gnu::noinline]] " if instance.result == NEVER else "[[gnu::always_inline]] inline " if inline else "[[gnu::cold, gnu::noinline]] " if fn.name in SELDOM and fn.item.token.path == self.program.core else ""
         result = self.result_of(VOID if fn.yields else instance.result, fn.throws)
         return "%sstatic %s %s(%s)" % (how, result, self.names[instance].rsplit("::", 1)[1], ", ".join(params))
 
@@ -552,7 +628,9 @@ class Writer:
     def do_assign(self, step):
         to, value = step.to, step.value
 
-        if self.program.owner(to.type):
+        if to.kind == "bits":
+            self.say("sk::setBits%s(&%s, %s);" % (self.some(to.of[0].type, to.data), self(to.of[0]), self(value)))
+        elif self.program.owner(to.type):
             self.say("sk::give(%s, &%s);" % (self(value), self(to)))
         else:
             self.say("%s = %s;" % (self(to), self(value)))
@@ -768,13 +846,15 @@ class Writer:
         heads = [self.head(instance) + ";" for instance in self.used]
         ends = self.enders()
         text += ["namespace sk::%s {" % self.name, "", "[[maybe_unused]] static u32 thrown__;", ""]
-        text += ["struct %s;" % self.type(t) for t in self.order if not self.is_extern(t)]
+        text += ["struct %s;" % self.word(t) for t in dict.fromkeys([*self.order, *self.behind]) if not self.is_extern(t)]
 
-        for t in self.order:
-            if not self.is_extern(t):
+        for t in self.laid():
+            if self.program.layout(t):
+                text += ["", *self.struct_of_c(t)]
+            elif not self.is_extern(t):
                 text += ["", "struct %s {" % self.type(t), *("    %s %s;" % (self.type(x), name) for name, x in self.parts(t)), "};"]
 
-        text += ["", *heads, *ends, ""]
+        text += ["", *self.of_c.values(), "", *heads, *ends, ""]
 
         for g in globals_:
             how = "static constexpr " if g.const else "static "
@@ -786,6 +866,60 @@ class Writer:
             text += [at, self.head(instance) + " {", *lines, ""]
 
         return "\n".join([*text, "}", "", *out]) + "\n"
+
+    def laid(self):
+        """The structs, each after those it has a value of."""
+        done, out = set(), []
+
+        def put(t):
+            if t in done:
+                return
+
+            if t.kind in ("struct", "tuple"):
+                done.add(t)
+
+            if t.kind in ("struct", "tuple") and not self.is_extern(t):
+                for _, x in self.parts(t):
+                    put(x)
+            elif t.kind in ("array", "maybe") or t.kind == "struct":
+                for x in t.of:
+                    put(x)
+
+            if t in self.structs:
+                out.append(t)
+
+        for t in self.order:
+            put(t)
+
+        return out
+
+    def struct_of_c(self, t):
+        """A struct of C's: its fields one after another when they are so there,
+        or each where it is; and that they are is looked at."""
+        layout, name = self.program.layout(t), self.word(t)
+        fields = [(what, x, layout.at[what]) for what, x in self.program.fields(t).items() if what in layout.at]
+        said = ["%s %s__%s;" % (self.type(x.to if x.kind == "array" and not x.count else x), what, "[]" * (x.kind == "array" and not x.count)) for what, x, _ in fields]
+
+        if layout.plain:
+            lines = ["    " + one for one in said]
+        else:
+            lines = ["    union {", "        u8 all__[%d];" % layout.size]
+            lines += ["        struct { %s%s };" % ("u8 to_%s__[%d]; " % (what, at) if at else "", one) for (what, _, at), one in zip(fields, said)] + ["    };"]
+
+        packed = any(at % self.align(x) for _, x, at in fields) or any(self.align(x) > layout.align for _, x, _ in fields)
+        head = "struct %s%s {" % ("[[gnu::packed]] " * packed + "alignas(%d) " % layout.align, name)
+        places = ["sizeof(%s) == %d" % (name, layout.size), *("__builtin_offsetof(%s, %s__) == %d" % (name, what, at) for what, _, at in fields)]
+        return [head, *lines, "};", *("static_assert(%s);" % place for place in places)]
+
+    def align(self, t):
+        """What a value of a type C has is aligned to, as wasm32 has it."""
+        if t.kind == "struct":
+            return self.program.layout(t).align
+
+        if t.kind == "array":
+            return self.align(t.to)
+
+        return bits(t) // 8 if t.kind == "int" else 1 if t == BOOL else 8 if t.name == "f64" else 4
 
     def is_extern(self, t):
         return t.kind == "struct" and self.program.structs[t.name].extern

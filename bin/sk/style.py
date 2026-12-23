@@ -202,7 +202,7 @@ def expressed(e):
     if e.kind == "new":
         return ["new " + typed(e.type), given(e.args) if e.args is not None else ""]
 
-    return e.token.text
+    return e.name if e.kind == "name" else e.token.text
 
 
 def given(args):

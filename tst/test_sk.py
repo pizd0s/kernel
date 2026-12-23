@@ -4,7 +4,7 @@ which words; the style it wants a file in; and what a program of tst/sk does
 when it runs, the ends of it the language has among that; and what bin/sk/c.py
 says of a header of C's.
 
-    test_sk.py <vm> <rootfs> <runtime> <names.json of tst/sk/c>
+    test_sk.py <vm> <rootfs> <runtime> <names.json of libc> <names.json of tst/sk/c>
 """
 import difflib
 import sys
@@ -18,6 +18,7 @@ import cpp  # noqa: E402
 import sk  # noqa: E402
 import style  # noqa: E402
 import system  # noqa: E402
+from names import Names  # noqa: E402
 from source import Error  # noqa: E402
 from syntax import Parser  # noqa: E402
 
@@ -180,7 +181,7 @@ WRONG = {
     "fn f(p: *u32) -> *u32:\n    y: u32 = 1\n    for x in (q for i in 0..3 if i if q = find2(&y)):\n        return x\n    return p\n\nfn find2(p: *u32) -> ?*u32:\n    return p": "a pointer returned: it may be to y",
     "struct Box:\n    n: u32\n    m: u32\n\nfn f() -> Box:\n    return Box(1, 2)": None,
     "struct Box:\n    n: u32\n    m: u32\n\nfn f() -> Box:\n    return Box(1)": "Box has 2 fields, not 1",
-    "struct Box:\n    n: u32\n    m: u32\n\nfn construct(b: *mut Box, n: u32):\n    b.n = n\n    b.m = n\n\nfn f() -> u32:\n    b = Box(1)\n    c = Box(1, 2)\n    return b.n + c.m": None,
+    "struct Box:\n    n: u32\n    m: u32\n\nfn construct(b: *mut Box, n: u32):\n    b.n = n\n    b.m = n\n\nfn f() -> u32:\n    b = Box(1)\n    d = Box(1, 2)\n    return b.n + d.m": None,
     "struct Box:\n    n: u32\n    m: u32\n\nfn construct(b: *mut Box, n: u32):\n    b.n = n\n    b.m = n\n\nfn f() -> u32:\n    b = Box(1, 2, 3)\n    return b.n": "none of these takes (a number, a number, a number)\n    construct(b: *mut Box, n: u32)\n    Box(n: u32, m: u32)",
     "struct Box:\n    n: u32\n    m: u32\n\nfn construct(b: *mut Box, n: u32):\n    b.n = n\n\nfn f() -> u32:\n    b: Box = 1\n    return b.n": "a Box is needed",
     "struct Box:\n    n: u32\n    m: u32\n\nfn construct(b: *mut Box, n: u32) -> u32:\n    return n": "construct makes what is behind its first parameter",
@@ -218,10 +219,10 @@ WRONG = {
     "type Aa<T> = (T, U)": "no type is named U",
     "fn f(x: *?Buffer) -> ?Buffer:\n    return *x": "a ?Vec<u8> is not copied",
     "fn f(b: *mut Node) -> *mut Node:\n    return new Node(1)": "Node has 3 fields, not 1",
-    "struct Held:\n    by: u32\n\nfn destroy(c: *mut Held):\n    c.by = 0\n\nfn f():\n    c = Held(1)": "c is never read",
-    "struct Held:\n    by: u32\n\nfn destroy(c: *mut Held):\n    c.by = 0\n\nfn f():\n    _ = Held(1)\n    _ = Held(2)": None,
-    "struct Held:\n    by: u32\n\nfn destroy(c: *mut Held):\n    c.by = 0\n\nfn f() -> u32:\n    _ = Held(1)\n    return _.by": "nothing is named _",
-    "struct Held:\n    by: u32\n\nfn destroy(c: *mut Held):\n    c.by = 0\n\nfn f():\n    Held(1)": "this says nothing by itself",
+    "struct Held:\n    by: u32\n\nfn destroy(h: *mut Held):\n    h.by = 0\n\nfn f():\n    h = Held(1)": "h is never read",
+    "struct Held:\n    by: u32\n\nfn destroy(h: *mut Held):\n    h.by = 0\n\nfn f():\n    _ = Held(1)\n    _ = Held(2)": None,
+    "struct Held:\n    by: u32\n\nfn destroy(h: *mut Held):\n    h.by = 0\n\nfn f() -> u32:\n    _ = Held(1)\n    return _.by": "nothing is named _",
+    "struct Held:\n    by: u32\n\nfn destroy(h: *mut Held):\n    h.by = 0\n\nfn f():\n    Held(1)": "this says nothing by itself",
     "fn f(b: *mut Node):\n    _ = b.text": "a Vec<u8> is not copied",
     "var _: u32": "_ is a local or a parameter nobody reads",
     "struct Pad:\n    _: u32": "_ is a local or a parameter nobody reads",
@@ -281,6 +282,74 @@ WRONG = {
     "# old": "a comment begins with //",
     "fn f():\n\treturn": "a tab: a line is indented by spaces",
     "fn f(\n    a: u32, // one\n    b: u32\n):\n    return": "a comment within brackets",
+
+    # What is C's.
+    "fn f():\n    c = 1": "c is what all of C's is said by, c.open: another name is needed here",
+    "struct Sum:\n    c: u32": "c is what all of C's is said by",
+    "fn f() -> i32:\n    return c.nowhere": "C has no c.nowhere",
+    "fn f(x: *c.nowhere):\n    return": "C has no c.nowhere",
+    "fn f(m: u32) -> bool:\n    return c.S_ISDIR(m)": "c.S_ISDIR is a macro of arguments",
+    "fn f() -> i32:\n    return c.vfork()": "c.vfork comes back twice: no function here does",
+    "fn f() -> u16:\n    return c.htons(1)": "c.htons is in a header of C's, and in no library",
+    "fn f():\n    c.close()": "c.close takes 1, not 0",
+    "fn f():\n    c.open(\"x\")": "c.open takes at least 2, not 1",
+    "fn f(fd: u32):\n    c.close(fd)": "this is a u32, and an i32 is needed: say i32(...)",
+    "fn f(fd: u16) -> i32:\n    return c.close(fd)": None,
+    "fn f() -> u8:\n    return c.O_TRUNC": "512 is no u8",
+    "fn f() throws:\n    if c.errno:\n        throw c.ENOENT\n    c.errno = 0": None,
+    "fn f():\n    x = c.M_PI": "c.M_PI is a f64, and there are none in the language",
+    "fn f() -> *mut void:\n    return c.malloc(4)": "this is a ?*mut void, which may be none, and a *mut void is needed",
+    "fn f():\n    p = c.malloc(4) else return\n    x = *p": "a *mut void is to nobody knows what: say cast<*T>(...)",
+    "fn f(s: *u8) -> usize:\n    return c.strlen(s)": "this is a *u8, and a ?cstr is needed",
+    "fn f(s: cstr) -> usize:\n    return c.strlen(s)": None,
+    "fn f(b: *mut Buffer):\n    c.memset(b, 0, 4)": "a *void of a Vec<u8> is what makes two of it, and it is an owner: cast<*mut void>(...) says it does not",
+    "fn f(v: *mut View):\n    c.memset(v, 0, 4)": "a *void of a View is what keeps it: a pointer is a parameter's or a local's, and View.of is *Node",
+    "fn f(n: *mut Node):\n    c.memset(cast<*mut void>(n), 0, 4)": None,
+    "fn f(n: *Node):\n    c.memset(n, 0, 4)": "this is a *Node, and a ?*mut void is needed",
+    "fn f():\n    c.printf(\"%d\", [1, 2])": "c.printf is given numbers and pointers, not a list",
+    "fn f(v: View):\n    c.printf(\"%d\", v)": "c.printf is given numbers and pointers, not a View",
+    "fn f():\n    c.qsort(null, 0, 4, fn(a, b) return 0)": "C is given a function of a name",
+    "fn by(a: u32, b: u32) -> i32:\n    return 0\n\nfn f():\n    c.qsort(null, 0, 4, by)": "a ?c.fn(?*void, ?*void) -> i32 is needed",
+    "fn by(a: ?*void, b: ?*void) -> i32:\n    return 0\n\nfn f():\n    c.qsort(null, 0, 4, by)": None,
+    "fn f(x: c.FILE):\n    return": "C does not say what is in a c.__sFILE: it is only behind a pointer",
+    "fn f() -> usize:\n    return sizeof(c.FILE)": "nobody says how large a c.__sFILE is",
+    "fn f(h: *mut c.HEADER) -> *u32:\n    return &h.qr": "qr is some bits: no pointer is to them",
+    "fn f(h: *mut c.HEADER):\n    h.qr += 1": "qr is some bits: it is given what it is by =",
+    "fn f(h: *c.HEADER):\n    h.qr = 1": "is not to be changed",
+    "fn f():\n    x = c.epoll_data(1, 2)": "c.epoll_data(...) is of a construct(x: *mut c.epoll_data, ...), and there is none",
+    "fn f() -> c.timespec:\n    return c.timespec(1, 2)": None,
+    "fn construct(x: *mut c.timespec, ms: u32):\n    x.tv_sec = ms / 1000\n    x.tv_nsec = i32(ms % 1000) * 1000000\n\nfn f() -> c.timespec:\n    return c.timespec(1500u32)": None,
+    "var a: c.iovec": "a global keeps no pointer: c.iovec.iov_base is ?*mut void",
+    "fn f(e: *mut c.inotify_event) -> *mut u8:\n    return e.name": None,
+    "fn f() -> ?*mut void:\n    a: [4]u8\n    return c.memchr(&a, 0, 4)": "a pointer returned: it may be to a, which ends before that",
+    "fn slice(a: u32):\n    return": "slice is there already",
+
+    # Where the safety of memory ends.
+    "fn f(p: ?*void) -> *u8:\n    return cast<*u8>(p)": "this is a ?*void, which may be none: if x = ..., or an else",
+    "fn f(p: ?*void) -> ?*u8:\n    return cast<?*u8>(p)": None,
+    "fn f(n: u64) -> *u8:\n    return cast<*u8>(n)": "no *u8 is made of a u64 so",
+    "fn f(p: *u8) -> i32:\n    return cast<i32>(p)": "cast<*T>(p) is of a pointer, and cast<usize>(p) is where it is to",
+    "fn f(p: *u8) -> *u32:\n    return cast<*u32>(cast<usize>(p) + 4)": None,
+    "fn f() -> *u8:\n    a: u32 = 0\n    return cast<*u8>(&a)": "a pointer returned: it may be to a, which ends before that",
+    "fn f(p: *void) -> []u8:\n    return slice(p, 4)": "a slice is of what a *T is to, not of a *void",
+    "fn f(p: *u8) -> []mut u8:\n    return slice(p, 4)": "this is a []u8, and a []mut u8 is needed",
+    "fn f() -> []u32:\n    a: u32 = 0\n    return slice(&a, 1)": "a pointer returned: it may be to a, which ends before that",
+    "fn f() -> *u8:\n    a: [4]u8\n    return a.items": "a pointer returned: it may be to a, which ends before that",
+    "fn f(s: []u8) -> *u8:\n    return s.items": "this is a ?*u8, which may be none, and a *u8 is needed",
+
+    # What a struct has by where it is.
+    "fn f(a: []mut *Node, b: []*Node):\n    a.copy(b)": "a *void of a *Node is what keeps it",
+    "fn f(a: []mut Buffer, b: []Buffer):\n    a.copy(b)": "a *void of a Vec<u8> is what makes two of it",
+    "struct Box<T>:\n    at: usize\n\nfn f(b: *mut Box<*Node>):\n    return": "a Box keeps no *Node",
+    "struct Box<T>:\n    at: usize\n\nfn f(b: *mut Box<Buffer>):\n    return": "a Box destroys none of what is in it",
+    "struct Box<T>:\n    at: usize\n\nfn put(b: *mut Box<T>, x: T):\n    *cast<*mut T>(b.at) = x\n\nfn f(b: *mut Box<fn() -> u32>, n: u32):\n    b.put(fn() return n)": "a function kept by put",
+    "struct Box<T>:\n    at: usize\n\nfn put(b: *mut Box<T>, x: T):\n    *cast<*mut T>(b.at) = x\n\nfn f(b: *mut Box<fn() -> u32>):\n    b.put(fn() return 1)": None,
+    "struct On:\n    f: fn()\n\nfn keep(v: *mut Vec<T>, x: T, o: *mut On, g: fn()):\n    v.pushBack(x)\n    o.f = g\n\nfn f(v: *mut Vec<u32>, o: *mut On):\n    v.keep(1u32, o, fn() return)": "a function kept behind a pointer: it is one that g was given with",
+    "fn f(v: *Buffer) -> usize:\n    return v.count": None,
+    "fn f(v: *mut Buffer):\n    v.count = 3": "count is what a Vec<u8> knows of its memory: only its file changes it",
+    "fn f(v: *mut Buffer) -> *mut usize:\n    return &v.count": "this is a *u32, and a *mut u32 is needed",
+    "fn f(n: *mut Node):\n    n.text = Buffer(0, 0, 0)": "none of these takes (a number, a number, a number)",
+    "fn f() -> Buffer:\n    v = Buffer:\n        count = 3\n    return v": "a Vec<u8> is what its file makes: nobody else knows of its memory",
 }
 
 # What a file has, and what the style makes of it.
@@ -290,7 +359,7 @@ STYLE = [
     bb: Buffer
     // between
     longName: []u8 // two
-    c: u32
+    d: u32
 
     after: u64 // three
     x: bool
@@ -300,7 +369,7 @@ STYLE = [
     bb: Buffer
     // between
     longName: []u8 // two
-    c:        u32
+    d:        u32
 
     after: u64 // three
     x:     bool
@@ -365,7 +434,7 @@ fn g(
     ("""fn isRoot(n: *Node) -> bool return n.ino == 1
 fn mode(n: *Node) -> u32 return formats[n.kind] | n.perm
 // what onNoDir is of
-fn onNoDir(n: *mut Node, c: *mut Call) throws throw ENOTDIR
+fn onNoDir(n: *mut Node, k: *mut Call) throws throw ENOTDIR
 fn long(aaaaaaaaaaaaaaaaaaa: *mut Node, bbbbbbbbbbbbbbbbbb: *mut Call) throws return aaaaaaaaaaaaaaaa
 fn f(a: u32) -> u32:
     entry = dir.lookup(name) else throw ENOENT // why
@@ -430,7 +499,7 @@ fn mode(n: *Node) -> u32 return formats[n.kind] | n.perm
 
 
 // what onNoDir is of
-fn onNoDir(n: *mut Node, c: *mut Call) throws:
+fn onNoDir(n: *mut Node, k: *mut Call) throws:
     throw ENOTDIR
 
 
@@ -559,25 +628,26 @@ RUNS = [
     ("a division by 0", 134, "sk: a division by 0"),
     ("a shift past the width", 134, "sk: a shift by more than there is"),
     ("a second delete", 134, "sk: deleted twice"),
+    ("some bits of a number that is more", 134, "sk: a number does not fit"),
     ("fatal", 1, "the words of it 7"),
 ]
 
 
-def compiled(text):
+def compiled(text, names):
     trees = []
 
     for path, source in ((sk.CORE, sk.CORE.read_text()), ("common", COMMON), ("wrong", text + "\n")):
         trees.append(Parser(str(path), source).file())
 
-    return cpp.write(check.Program(trees), "wrong", [])
+    return cpp.write(check.Program(trees, names), "wrong", [])
 
 
-def rejections():
+def rejections(names):
     failed = 0
 
     for text, want in WRONG.items():
         try:
-            compiled(text)
+            compiled(text, names)
             said = None
         except Error as error:
             said = str(error)
@@ -629,12 +699,11 @@ def header(got):
 
 
 def main():
-    failed = rejections() + styles()
+    if len(sys.argv) != 6:
+        raise SystemExit(__doc__)
 
-    if len(sys.argv) > 1:
-        failed += runs(*sys.argv[1:4]) + header(sys.argv[4])
-
-    print("%d wrong programs, %d styles, %d runs: %s" % (len(WRONG), len(STYLE), len(RUNS) if len(sys.argv) > 1 else 0, "%d failed" % failed if failed else "OK"))
+    failed = rejections(Names(sys.argv[4:])) + styles() + runs(*sys.argv[1:4]) + header(sys.argv[5])
+    print("%d wrong programs, %d styles, %d runs: %s" % (len(WRONG), len(STYLE), len(RUNS), "%d failed" % failed if failed else "OK"))
     sys.exit(bool(failed))
 
 

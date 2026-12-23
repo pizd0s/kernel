@@ -6,6 +6,7 @@ from dataclasses import dataclass
 
 class Error(Exception):
     def __init__(self, token, message):
+        self.token, self.message = token, message
         # A type's name is put after an article without a look at it.
         message = re.sub(r"\ba (?=i\d|[AEIO]\w)", "an ", message)
         super().__init__("%s:%d:%d: %s" % (token.path, token.line, token.column, message))
@@ -26,7 +27,7 @@ class Token:
 KEYWORDS = {
     "fn", "inline", "extern", "struct", "enum", "type", "const", "var", "new",
     "if", "else", "for", "in", "while", "until", "loop", "step", "block", "break", "return", "tail", "throw", "throws", "yield",
-    "and", "or", "not", "mut", "true", "false", "null", "sizeof",
+    "and", "or", "not", "mut", "true", "false", "null", "sizeof", "c",
 }
 
 TOKEN = re.compile(

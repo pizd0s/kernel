@@ -44,8 +44,8 @@ const rules = [3]?Rule:
     [2] = fails
 
 
-fn destroy(c: *mut Counted):
-    ended += c.by
+fn destroy(held: *mut Counted):
+    ended += held.by
 
 
 fn need(right: bool, number: i32):
@@ -165,8 +165,8 @@ fn owners():
     need(early(true) == 10 and ended == 12, 22)
 
     for i in 0..3:
-        c = Counted(100)
-        need(c.by + i >= 100, 23)
+        held = Counted(100)
+        need(held.by + i >= 100, 23)
 
     need(ended == 312, 24)
     d = Counted(1000)
@@ -315,10 +315,10 @@ fn ends(v: *Vec<u32>) -> (u32, u32):
 
 
 fn upto(n: u32) -> u32:
-    c = Counted(1)
+    held = Counted(1)
 
     for i in 0..n:
-        yield i + c.by - 1
+        yield i + held.by - 1
 
 
 fn numbered(s: []T) -> (usize, T):
@@ -612,7 +612,7 @@ fn within(items: Iter<u32>, deep: u32) -> u32:
 
 
 fn totalOrThrow(items: Iter<u32>, most: u32) throws -> u32:
-    c = Counted(1)
+    held = Counted(1)
     n: u32 = 0
 
     for x in items:
@@ -621,19 +621,19 @@ fn totalOrThrow(items: Iter<u32>, most: u32) throws -> u32:
         if n > most:
             throw 7
 
-    return n * c.by
+    return n * held.by
 
 
 fn throwsBy(row: []u32) throws -> u32:
-    c = Counted(10)
-    return totalOrThrow((half(x) for x in row), 100) + c.by
+    held = Counted(10)
+    return totalOrThrow((half(x) for x in row), 100) + held.by
 
 
 fn keeps(row: []u32, kept: *mut Vec<u32>) throws:
-    c = Counted(100)
+    held = Counted(100)
     v = Vec(half(x) for x in row)
     swap(&v, kept)
-    c.by = c.by - 99
+    held.by = held.by - 99
 
 
 // Who is given it may have it in something else, and by a pointer.
@@ -642,8 +642,8 @@ struct Work:
 
 
 fn done(w: *Work) -> u32:
-    c = Counted(1)
-    return total(w.items) * c.by
+    held = Counted(1)
+    return total(w.items) * held.by
 
 
 fn works(row: []u32) throws -> u32:
@@ -808,8 +808,8 @@ fn functions():
     need(total(iter(oneLess)) == 10 and left == 0, 137)
 
     // What may be there is owned when it is.
-    if c = counted(5):
-        need(c.by == 5 and ended == 0, 138)
+    if held = counted(5):
+        need(held.by == 5 and ended == 0, 138)
 
     need(ended == 5, 139)
 
@@ -916,12 +916,12 @@ fn deferred(log: *mut Vec<u32>, leaves: bool):
 
 
 fn firstBad(row: []u32) throws -> u32:
-    c = Counted(1)
-    return row.where(fn(x) return half(x) > 1).total() + c.by
+    held = Counted(1)
+    return row.where(fn(x) return half(x) > 1).total() + held.by
 
 
 fn thrower(row: []u32, n: u32) throws -> u32:
-    c = Counted(1)
+    held = Counted(1)
     sum: u32 = 0
     times(3, fn() sum += half(n))
     row.sort2 fn(a, b):
@@ -930,12 +930,12 @@ fn thrower(row: []u32, n: u32) throws -> u32:
 
         return a > b
 
-    return sum + c.by
+    return sum + held.by
 
 
 fn sort2(s: []u32, less: fn(a: u32, b: u32) -> bool) -> u32:
-    c = Counted(1)
-    n = c.by
+    held = Counted(1)
+    n = held.by
 
     for x in s if less(x, 3) block _ n += 1
 
@@ -1014,6 +1014,87 @@ fn unnamed():
     need(why == 44 and ended == 7, 178)
 
 
+// What is C's: its functions by their names, and what a pointer is to.
+fn upwards(a: ?*void, b: ?*void) -> i32:
+    x = a else:
+        return 0
+
+    y = b else:
+        return 0
+
+    p, q = (*cast<*u16>(x), *cast<*u16>(y))
+    return select(p < q, -1, i32(p > q))
+
+
+fn opened(path: cstr) throws -> i32:
+    fd = c.open(path, c.O_RDONLY | c.O_CLOEXEC)
+
+    if fd < 0:
+        throw c.errno
+
+    return fd
+
+
+struct Handled:
+    by: c.sighandler_t
+
+
+fn ofC():
+    why = 0
+    opened("/no/such") else e block _ why = e
+    need(why == c.ENOENT, 180)
+    c.errno = 0
+    null_ = opened("/dev/null") else:
+        return
+
+    need(c.errno == 0 and c.close(null_) == 0, 181)
+    text: [32]u8
+    many = 1u64 << 40
+    n = c.snprintf(&text[0], text.count, "%s %d %llu", "ab", 'c', many)
+    need(n == 19, 182)
+    need(slice(text.items, 19).is("ab 99 1099511627776"), 183)
+    need(c.strlen(cast<cstr>(&text)) == 19, 184)
+    numbers: [4]u16 = [9, 2, 7, 1]
+    c.qsort(&numbers, numbers.count, sizeof(u16), upwards)
+    need(numbers[0] == 1 and numbers[1] == 2 and numbers[3] == 9, 185)
+    space = c.memchr(&text, ' ', text.count) else fatal("no space")
+    need(cast<usize>(space) - cast<usize>(&text) == 2, 186)
+    p = c.calloc(4, sizeof(u32)) else fatal("no memory")
+    these = slice(cast<*mut u32>(p), 4)
+    these[3] = 5
+    need(these[0] == 0 and *cast<*u32>(cast<usize>(p) + 12) == 5, 187)
+    c.free(p)
+
+    // Its structs: fields after one another, in one place, and of some bits.
+    then = c.timespec(5, 6)
+    then.tv_nsec += 1
+    need(then.tv_sec == 5 and then.tv_nsec == 7, 188)
+
+    ev = c.epoll_event:
+        events = c.EPOLLIN | c.EPOLLOUT
+
+    need(ev.data.u64 == 0, 189)
+    ev.data.fd = -1
+    need(ev.data.u32 == 0xffff_ffff and ev.data.ptr != null, 190)
+
+    head = c.HEADER:
+        id     = 0xabcd
+        opcode = 5
+
+    head.qr = 1
+    head.ancount = 0xffff
+    need(head.id == 0xabcd and head.opcode == 5 and head.qr == 1, 191)
+    need(head.rcode == 0 and head.qdcount == 0, 192)
+    need(head.ancount == 0xffff and head.nscount == 0, 193)
+    head.opcode = 0
+    need(head.opcode == 0 and head.qr == 1 and head.rd == 0, 194)
+    at = c.environ else fatal("no environ")
+    need(at == c.environ, 195)
+    h = Handled(c.signal(c.SIGUSR1, c.SIG_IGN))
+    need(h.by == c.SIG_DFL, 196)
+    need(c.signal(c.SIGUSR1, h.by) == c.SIG_IGN, 197)
+
+
 fn ended_by(n: u32, which: i32):
     three: [3]u32
     four: Vec<u8>
@@ -1037,6 +1118,10 @@ fn ended_by(n: u32, which: i32):
         t = thing(1)
         delete(t)
         delete(t)
+    else if which == 9:
+        head: c.HEADER
+        head.opcode = n + 11
+        need(head.opcode == 0, 72)
     else:
         fatal("the words of it", 7)
 
@@ -1045,7 +1130,7 @@ fn ended_by(n: u32, which: i32):
 
 @export_c(main)
 fn main(args: []cstr) -> i32:
-    which = i32(args[1].bytesOf()[0]) - '0'
+    which = c.atoi(args[1])
 
     if which:
         ended_by(5, which)
@@ -1062,4 +1147,5 @@ fn main(args: []cstr) -> i32:
     makes()
     functions()
     unnamed()
+    ofC()
     return 0

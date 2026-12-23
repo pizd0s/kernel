@@ -5,7 +5,7 @@ The language of the system's services, and its compiler. It comes of pg83/str's
 instruction sets. The compiler is Python; what it makes is C++ over `rt.h`,
 which clang compiles for wasm32.
 
-    sk.py --name NAME [--include HEADER]... -o OUT.cpp FILE.sk...
+    sk.py --name NAME [--c NAMES.json]... [--include HEADER]... -o OUT.cpp FILE.sk...
     sk.py --style FILE.sk...
 
 A program is its files and `core.sk`, compiled together: there are no modules
@@ -32,7 +32,7 @@ fn open(dir: *Node, name: []u8) throws -> u64:
     checkName(name)             // throws, and so does this then
 
     entry = dir.lookup(name) else:
-        throw ENOENT
+        throw c.ENOENT
 
     if parent = entry.node.get():
         return parent.ino
@@ -102,7 +102,7 @@ if count block _ size = count * 2
 
   ```
   entry = dir.lookup(name) else:
-      throw ENOENT
+      throw c.ENOENT
   ```
 
   There are two reasons for another: a function that is all on one line, `fn
@@ -232,8 +232,31 @@ do not meet in one operator. `usize` is `u32`. Operators bind as in Python:
   loop of `serve` drains: until then a pointer to it reads what was there.
 - An index and a part of a slice are checked.
 
-`extern` is where this ends: what C++ says it is, is so. The types of what is
-extern are compared with C++'s in the build, and no more than the types.
+This ends at three things, which are as right as who says them:
+
+- `cast<*mut T>(p)` is a pointer as one to a `T`, or a number as where one is;
+  `cast<usize>(p)` is that number.
+- `slice(p, count)` is the items from where a pointer is to; `s.items` is that
+  pointer of a slice, `?*T`, and of an array, `*T`.
+- A call of C's, below.
+
+What has things by where they are keeps that as a number, `Vec<T>` in `core.sk`:
+
+```
+struct Vec<T>:
+    memory: usize // where they are
+    count:  usize
+    room:   usize
+
+fn all(v: *Vec<T>) -> []T return slice(cast<?*T>(v.memory), v.count)
+```
+
+A `T` that no field says is one it has so. It is then no pointer and no owner:
+nobody would see that the one is kept and the other never destroyed. What such a
+struct knows is read by all and changed only by the functions of its file.
+
+`extern` is what is not of the language yet, C++'s of `bin/tools/sk.h` and what
+the compiler makes itself: its types are compared with C++'s in the build.
 
 ## C's libraries
 
@@ -242,7 +265,42 @@ its functions, structs with the place of every field, constants, what macros are
 among them, and types. What it has no word for, a macro of arguments or a
 complex number, is in `absent` with the reason. `build.py` makes `names.json` of
 each library in a node of its own, `names("z", ["zlib.h"], libz)`, and
-`./build names` all of them. The compiler does not take them yet.
+`./build names` all of them; a program is given libc's.
+
+```
+fn opened(path: cstr) throws -> i32:
+    fd = c.open(path, c.O_RDONLY | c.O_CLOEXEC)
+
+    if fd < 0:
+        throw c.errno
+
+    return fd
+
+event = c.epoll_event:          // a struct of C's, by its fields
+    events = c.EPOLLIN
+
+event.data.fd = fd
+
+p = c.malloc(16) else return    // ?*mut void
+bytes = slice(cast<*mut u8>(p), 16)
+```
+
+- All of C's is said by `c.`, a function, a constant, `errno`, a type, and
+  nothing else is: `c` is no other name. C has a `stat` that is a struct and one
+  that is a function: a call is of the function.
+- A pointer of C's may be null, `?*T`: it is given a `*T`, and what it gives is
+  looked at. A `const char*` is a `?cstr`, a `void*` takes every pointer but one
+  to an owner or to what holds a pointer: C would make two of it, or keep it.
+- A number goes where C takes a wider one. A constant is a number of no type,
+  and is of any it fits.
+- C is given a function of a name, which is a `c.fn(...)` there.
+- Fields of a union are all in one place, some bits are read and given by `=`,
+  and a member of any length, `char name[]`, is a pointer to its first.
+- There is no call of what is only in a header, `htons`, of what comes back
+  twice, `setjmp`, and nothing is done to a `f64` but to give it on.
+
+The C++ has no header of these libraries: it declares what a program uses, and
+asserts that a struct is as large, and its fields where they are.
 
 ## Style
 

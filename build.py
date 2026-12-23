@@ -913,13 +913,15 @@ TOOLS = ["blk", "console", "devfs", "devices", "dns", "erofs", "gencat", "mount"
 PROTOCOL_SOURCES = build.glob("$(S)/lib/protocol/*.cpp")
 PROTOCOL_HEADERS = build.glob("$(S)/lib/protocol/*.h")
 # A program of .sk: what bin/sk's compiler makes of its sources and core.sk,
-# C++ over bin/sk/rt.h and the headers that have what the sources call extern.
+# with C's names of libc, C++ over bin/sk/rt.h and the headers that have what
+# the sources call extern.
 def sk_program(name, sources, output, *headers):
     return command(
         name="%s_sk" % name,
         inputs=[*sources, *build.glob("$(S)/bin/sk/*.py"), "$(S)/bin/sk/core.sk"],
         outputs=[output],
-        cmd=["python3", "$(S)/bin/sk/sk.py", "--name", name, *(arg for header in headers for arg in ("--include", header)), "-o", output, *sources],
+        deps=[libc_names],
+        cmd=["python3", "$(S)/bin/sk/sk.py", "--name", name, "--c", libc_names.outputs[0], *(arg for header in headers for arg in ("--include", header)), "-o", output, *sources],
         descr="SK",
         color="cyan",
     )
@@ -1952,7 +1954,7 @@ APPLICATION_TESTED = {
     "net": [vm, net_probe, inet_exe, rootfs, inet_sockets],
     "quic": [vm, rootfs, quic_sockets, quic_certificates],
     "fetch": [vm, rootfs, fetch_certificates, h3_server, quic_certificates],
-    "sk": [vm, rootfs, sk_runtime, sk_names],
+    "sk": [vm, rootfs, sk_runtime, libc_names, sk_names],
     "watchdir": [vm, rootfs, watch_dir],
     "unix_sockets": [vm, rootfs, unix_sockets],
     "vfs": [vm, rootfs],
