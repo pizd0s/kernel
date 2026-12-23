@@ -1,5 +1,5 @@
-// What every program has: what the language is short of without it. What is
-// extern is of what the compiler makes, bin/sk/rt.h.
+// What the language is short of without it, for a program that has none of its
+// own. What is extern the compiler makes itself (bin/sk/README.md).
 
 
 type Buffer = Vec<u8>

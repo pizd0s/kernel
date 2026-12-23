@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
-"""The compiler of .sk. A program is its files and core.sk, compiled together:
-there are no modules, and a library is files too. What it makes is C++.
+"""The compiler of .sk. A program is its files, compiled together: there are no
+modules, and a library is files too, lib/sk or what a program has in its place.
+What it makes is C++.
 
     sk.py --name NAME [--c NAMES.json]... -o OUT.cpp FILE.sk...
     sk.py --style FILE.sk...
@@ -21,13 +22,11 @@ from names import Names  # noqa: E402
 from source import Error  # noqa: E402
 from syntax import Parser  # noqa: E402
 
-CORE = Path(__file__).resolve().parent / "core.sk"
-
 
 def compiled(name, files, libraries=()):
     trees = []
 
-    for path in [CORE, *files]:
+    for path in files:
         text = Path(path).read_text()
         style.check(str(path), text)
         trees.append(Parser(str(path), text).file())

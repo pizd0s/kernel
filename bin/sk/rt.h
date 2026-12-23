@@ -1,8 +1,8 @@
 #pragma once
 
 // What a program of .sk stands on, as C++: the numbers that end it when they
-// do not fit, slices, what new makes and a Ref of it, and errors. What
-// bin/sk/core.sk calls extern is here.
+// do not fit, slices, what new makes and a Ref of it, and errors: what a
+// program calls extern is here.
 
 #include <stddef.h>
 #include <stdint.h>
@@ -594,12 +594,5 @@ namespace sk {
     template <typename T>
     bool empty(Ref<T> r) {
         return !r.p;
-    }
-
-    // ---- whether what core.sk says is here is so
-
-    template <typename F>
-    constexpr bool is(F) {
-        return true;
     }
 }

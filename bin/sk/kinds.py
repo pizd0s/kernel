@@ -95,7 +95,7 @@ def maybe(to):
 
 
 def iter_of(item):
-    """core.sk's Iter<T>: a function that gives another one thing after another,
+    """What Iter<T> is: a function that gives another one thing after another,
     until that says it is enough."""
     return Type("function", of=(VOID, Type("function", of=(BOOL, item))))
 

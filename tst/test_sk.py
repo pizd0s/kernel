@@ -15,12 +15,13 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "bin" / "sk"))
 
 import check  # noqa: E402
 import cpp  # noqa: E402
-import sk  # noqa: E402
 import style  # noqa: E402
 import system  # noqa: E402
 from names import Names  # noqa: E402
 from source import Error  # noqa: E402
 from syntax import Parser  # noqa: E402
+
+CORE = Path(__file__).resolve().parent.parent / "lib" / "sk" / "core.sk"
 
 COMMON = """
 struct Node:
@@ -447,9 +448,11 @@ WRONG = {
     "@cold\nstruct A:\n    n: u32": "@cold is of a function",
     "@inline\nfn f(a: u32) -> u32:\n    return a": None,
     "@inline\n@cold\nfn f(a: u32) -> u32:\n    return a": "@cold keeps a function out of who calls it, and @inline puts it there",
-    # What the compiler makes itself is core.sk's.
-    "extern fn f(a: u32)": "extern is core.sk's, of what the compiler makes itself: what C has is said by c.",
-    "extern struct Pool<T>": "extern is core.sk's",
+    # What the compiler makes itself is what it says it does.
+    "extern fn f(a: u32)": "the compiler makes no f, which is what extern says: what C has is said by c.",
+    "extern fn drain(a: u32)": "drain is fn(), as the compiler makes it, not fn(u32)",
+    "extern fn take(from: *X) -> X": "take is fn(*mut T) -> T, as the compiler makes it, not fn(*T) -> T",
+    "extern struct Pool<T>": "the compiler makes no Pool: an extern struct is Ref<T>",
     "extern const Big: u32 = 1": "extern is a function or a struct",
     "@inline\nextern fn f(a: u32)": "@inline is of a function that is written here",
     "inline f(a: u32) -> u32:\n    return a": "a file is of functions",
@@ -887,21 +890,67 @@ RUNS = [
 ]
 
 
-def compiled(text, names):
-    trees = []
+# Programs of what they say alone, with nothing of lib/sk: a Vec, an each and a
+# take of one's own, and what is an error where there is none.
+ALONE = {
+    "": None,
+    """
+extern fn take(what: *mut A) -> A
 
-    for path, source in ((sk.CORE, sk.CORE.read_text()), ("common", COMMON), ("wrong", text + "\n")):
-        trees.append(Parser(str(path), source).file())
+type Each<A> = fn(give: fn(x: A) -> bool)
+
+struct Vec<A>:
+    at: usize
+    n:  usize
+
+fn destroy(v: *mut Vec<A>):
+    c.free(cast<?*mut void>(v.at))
+
+fn construct(v: *mut Vec<A>, items: Each<A>):
+    for x in items:
+        v.at = cast<usize>(c.realloc(cast<?*mut void>(v.at), (v.n + 1) * sizeof(A)))
+        v.n += 1
+        slice(cast<?*mut A>(v.at), v.n)[v.n - 1] = x
+
+fn each(v: *Vec<A>) -> A:
+    for i in 0..v.n:
+        yield slice(cast<?*A>(v.at), v.n)[i]
+
+fn sum(n: u32) -> u32:
+    v = Vec(x * x for x in 0..n)
+    w = take(&v)
+    all: u32 = 0
+
+    for x in w:
+        all += x
+
+    return all
+""": None,
+    "fn f(a: []u8) -> u32:\n    n: u32 = 0\n    for x in a:\n        n += x\n    return n": "a for goes through numbers, low..high, what a function yields, or what has an each()",
+    "fn f(a: *mut u32) -> u32:\n    return take(a)": "no function is named take",
+    "fn f(a: Vec<u32>):\n    return": "no type is named Vec",
+}
+MAIN = """
+@export_c(main)
+fn main(args: []cstr) -> i32:
+    return i32(args.count)
+"""
+
+
+def compiled(names, *texts):
+    trees = [Parser("text %d" % i, text + "\n").file() for i, text in enumerate(texts)]
 
     return cpp.write(check.Program(trees, names), "wrong")
 
 
 def rejections(names):
     failed = 0
+    core = CORE.read_text()
+    programs = [(text, want, (core, COMMON)) for text, want in WRONG.items()] + [(text, want, (MAIN,)) for text, want in ALONE.items()]
 
-    for text, want in WRONG.items():
+    for text, want, others in programs:
         try:
-            compiled(text, names)
+            compiled(names, *others, text)
             said = None
         except Error as error:
             said = str(error)
@@ -957,7 +1006,7 @@ def main():
         raise SystemExit(__doc__)
 
     failed = rejections(Names(sys.argv[4:])) + styles() + runs(*sys.argv[1:4]) + header(sys.argv[5])
-    print("%d wrong programs, %d styles, %d runs: %s" % (len(WRONG), len(STYLE), len(RUNS), "%d failed" % failed if failed else "OK"))
+    print("%d wrong programs, %d styles, %d runs: %s" % (len(WRONG) + len(ALONE), len(STYLE), len(RUNS), "%d failed" % failed if failed else "OK"))
     sys.exit(bool(failed))
 
 

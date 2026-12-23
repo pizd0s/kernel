@@ -8,10 +8,12 @@ which clang compiles for wasm32.
     sk.py --name NAME [--c NAMES.json]... -o OUT.cpp FILE.sk...
     sk.py --style FILE.sk...
 
-A program is its files and `core.sk`, compiled together: there are no modules
-and no libraries, a library is files too, and a name is of one thing in all of
-them, but for functions. `bin/tools/tmpfs.sk`, `erofs.sk` and `devices.sk` are
-programs of it, `lib/protocol/sk` is what a service is made of.
+A program is its files, compiled together: there are no modules and no
+libraries, a library is files too, and a name is of one thing in all of them,
+but for functions. The compiler adds none: `lib/sk`, with `Vec` and the rest of
+`core.sk`, is given to it like the others, and a program may have its own in its
+place (below, what the compiler asks of it). `bin/tools/tmpfs.sk`, `erofs.sk` and
+`devices.sk` are programs of it, `lib/protocol/sk` is what a service is made of.
 
 ## What there is
 
@@ -220,13 +222,13 @@ total = sum(e.name().count for e in n.entries(0))
       call.answered() else e call.fail(e)
   ```
 - `for x in low..high` is of numbers. `for x in s` of anything else is of what
-  `s.each()` yields, as `s[i]` is `s.at(i)`: `core.sk` has one of a slice and
+  `s.each()` yields, as `s[i]` is `s.at(i)`: `lib/sk` has one of a slice and
   of a `Vec`, which give copies of as many items as there were at the start.
   `for a, b in` takes a value of several apart.
 - `f(x) for x in s if test`, of any number of headers, is a value: in brackets,
   or as all that a call is given. So is the call of a function that yields.
   Nothing runs until a `for` goes through it, and each `for` begins anew.
-- Its type is `core.sk`'s `Iter<T>`, a function that gives what it is given one
+- Its type is `Iter<T>`, a function that gives what it is given one
   thing after another, until that says it is enough:
 
 ```
@@ -307,7 +309,7 @@ This ends at four things, which are as right as who says them:
 - `drain()`: a pointer to what `new` made, taken before a `for` over `calls()`
   and used in it, may be to another's memory by then. A `Ref` is none then.
 
-What has things by where they are keeps that as a number, `Vec<T>` in `core.sk`:
+What has things by where they are keeps that as a number, `Vec<T>` in `lib/sk`:
 
 ```
 struct Vec<T>:
@@ -322,8 +324,34 @@ A `T` that no field says is one it has so. It is then no pointer and no owner:
 nobody would see that the one is kept and the other never destroyed. What such a
 struct knows is read by all and changed only by the functions of its file.
 
-`extern` is what the compiler makes itself, `rt.h`'s, and only `core.sk` says
-it. All else a program calls is of its files, or C's.
+## What the compiler and a library ask of each other
+
+What the compiler makes itself is `extern`, for a program that says it, and of
+these types: another name or another type is an error. All else a program calls is
+of its files, or C's.
+
+```
+extern struct Ref<T>
+extern fn ref(p: *mut T) -> Ref<T>
+extern fn get(r: Ref<T>) -> ?*mut T
+extern fn empty(r: Ref<T>) -> bool
+extern fn delete(p: *mut T)
+extern fn swap(a: *mut T, b: *mut T)
+extern fn take(from: *mut T) -> T
+extern fn letGo(memory: usize)
+extern fn drain()
+```
+
+What it looks for in a program is, where the form that needs it is said:
+
+- `fn destroy(x: *mut T)`, at the end of a `T`; without one it is no owner, but
+  for what is in it.
+- `fn construct(x: *mut T, ...)`, for `T(...)` and `new T(...)`.
+- `fn at(x: *T, i: ...)`, for `x[i]`, and `fn each(x: *T) -> ...`, which yields,
+  for `for y in x`. An array and a slice have the first, not the second.
+- `fn(put: fn(x: T) -> bool)`, a type of any name: what a function that yields
+  is, and `f(x) for x in y`. `lib/sk` calls it `Iter<T>`.
+- `CPtr<T>`, when there is one: its `T` is C's, behind a pointer.
 
 ## C's libraries
 

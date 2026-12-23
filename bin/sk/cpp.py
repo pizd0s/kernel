@@ -39,7 +39,7 @@ class Frame:
 class Writer:
     def __init__(self, program, name):
         self.program, self.name = program, name
-        self.structs, self.order, self.used, self.externs = set(), [], [], []
+        self.structs, self.order, self.used = set(), [], []
         self.seen, self.names, self.taken = set(), {}, set()
         self.count, self.lines, self.deep, self.still = 0, [], 0, False
         self.frame, self.now, self.calls, self.pointed = Frame("function"), None, {}, set()
@@ -506,9 +506,6 @@ class Writer:
         self.calls.setdefault(self.now, set()).add(instance)
 
         if fn.extern:
-            if not fn.letters and instance not in self.externs:
-                self.externs.append(instance)
-
             types = "<%s>" % ", ".join(self.type(instance.letters[x]) for x in fn.item.types) if fn.item.types else ""
             return "sk::" + own(fn.name) + types
 
@@ -868,7 +865,7 @@ class Writer:
             how = "static constexpr " if g.const else "static "
             text.append("%s%s %s%s;" % (how, kinds[g.name], own(g.name), " = " + values[g.name] if g.value else "{}"))
 
-        text += ["", *self.asserts(), ""]
+        text.append("")
 
         for instance, (at, *lines) in bodies:
             text += [at, self.head(instance) + " {", *lines, ""]
@@ -978,16 +975,6 @@ class Writer:
             return "int %s(int argc, char** argv) {\n    return %s({argv, sk::u32(argc)});\n}" % (name, call)
 
         fn.item.token.error("@export_c is of a main(args: []cstr) -> i32")
-
-    def asserts(self):
-        """That what core.sk says rt.h has is there so."""
-        out = []
-
-        for what in self.externs:
-            fn, params = what.fn, ", ".join(self.type(t) for t in what.params)
-            out.append("static_assert(sk::is<%s (*)(%s)>(&sk::%s));" % (self.result_of(what.result, fn.throws), params, own(fn.name)))
-
-        return out
 
 
 def write(program, name):

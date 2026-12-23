@@ -912,12 +912,12 @@ vm_chaos_coverage = command(
 TOOLS = ["blk", "console", "devfs", "devices", "dns", "erofs", "gencat", "mount", "mqueue", "pty", "sockmgr", "spawn", "tmpfs", "umount", "xsi"]
 PROTOCOL_SOURCES = build.glob("$(S)/lib/protocol/*.cpp")
 PROTOCOL_HEADERS = build.glob("$(S)/lib/protocol/*.h")
-# A program of .sk: what bin/sk's compiler makes of its sources and core.sk,
-# with C's names of libc, C++ over bin/sk/rt.h.
+# A program of .sk: what bin/sk's compiler makes of its sources, with C's
+# names of libc, C++ over bin/sk/rt.h.
 def sk_program(name, sources, output):
     return command(
         name="%s_sk" % name,
-        inputs=[*sources, *build.glob("$(S)/bin/sk/*.py"), "$(S)/bin/sk/core.sk"],
+        inputs=[*sources, *build.glob("$(S)/bin/sk/*.py")],
         outputs=[output],
         deps=[libc_names],
         cmd=["python3", "$(S)/bin/sk/sk.py", "--name", name, "--c", libc_names.outputs[0], "-o", output, *sources],
@@ -1016,7 +1016,7 @@ inet_sockets = executable("inet_sockets_exe", command(
 ), "$(B)/tst/inet_sockets")
 
 # The program of tst/test_sk.py, of what a program of .sk does.
-sk_runtime_source = sk_program("runtime", ["$(S)/tst/sk/runtime.sk"], "$(B)/tst/sk/runtime.cpp")
+sk_runtime_source = sk_program("runtime", ["$(S)/lib/sk/core.sk", "$(S)/tst/sk/runtime.sk"], "$(B)/tst/sk/runtime.cpp")
 sk_runtime = executable("sk_runtime_exe", command(
     name="sk_runtime_module",
     inputs=[*TOOL_INPUTS],

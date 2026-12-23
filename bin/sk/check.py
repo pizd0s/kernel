@@ -21,9 +21,20 @@ COMPARISONS = {"==", "!=", "<", ">", "<=", ">="}
 WRAPS = {"wrapAdd": "+", "wrapSub": "-", "wrapMul": "*"}
 # What the language has as functions.
 SAID = {"select": "say_select", "wrap": "say_wrap", "cast": "say_cast", "slice": "say_slice", **dict.fromkeys(WRAPS, "say_wraps")}
-# What may be done to an owner that is not known: none of these makes two of it.
-OF_OWNERS = {"swap", "take", "delete", "ref"}
-# Structs of core.sk whose T is behind a pointer, and is in none of them.
+# What the compiler makes itself for a program that says it, as extern: a Ref,
+# and these. None of them makes two of an owner.
+MADE = {
+    "swap": "fn(*mut T, *mut T)",
+    "take": "fn(*mut T) -> T",
+    "ref": "fn(*mut T) -> Ref<T>",
+    "get": "fn(Ref<T>) -> ?*mut T",
+    "empty": "fn(Ref<T>) -> bool",
+    "delete": "fn(*mut T)",
+    "letGo": "fn(u32)",
+    "drain": "fn()",
+}
+# Structs whose T is behind a pointer, and is in none of them: a program's CPtr
+# is of what C made.
 BEHIND = {"Ref", "CPtr"}
 
 
@@ -168,10 +179,6 @@ class Program:
         self.late = []
         items = [item for file in files for item in file]
 
-        for item in (item for file in files[1:] for item in file):
-            if item.at.get("extern"):
-                item.token.error("extern is core.sk's, of what the compiler makes itself: what C has is said by c.")
-
         for item in items:
             for name in [name for name, _ in item.fields] if item.kind == "struct" else [item.token] if item.kind == "fn" else []:
                 if name.text == "_":
@@ -290,6 +297,9 @@ class Program:
         self.free(item.token, item.name)
 
         if item.kind == "struct":
+            if item.extern and (item.name, len(item.types)) != ("Ref", 1):
+                item.token.error("the compiler makes no %s: an extern struct is Ref<T>" % item.name)
+
             self.structs[item.name] = item
         elif item.kind == "type":
             self.aliases[item.name] = item
@@ -323,6 +333,13 @@ class Program:
         result = VOID if item.result is None else NEVER if item.result.kind == "named" and item.result.name == "never" else self.type(item.result, {}, letters)
         gives = yielding(item.body or [])
         fn = Fn(item.name, item, letters, params, result, item.throws, gives is not None)
+
+        if fn.extern:
+            made = MADE.get(fn.name) or item.token.error("the compiler makes no %s, which is what extern says: what C has is said by c." % fn.name)
+            said = str(replaced(fn.type, {x: Type("letter", "T") for x in letters}))
+
+            if said != made:
+                item.token.error("%s is %s, as the compiler makes it, not %s" % (fn.name, made, said))
 
         if gives and result in (VOID, NEVER):
             gives.token.error("%s says what it yields: fn %s(...) -> T" % (fn.name, fn.name))
@@ -691,11 +708,6 @@ def yielding(of):
 
     parts = of.values() if isinstance(of, dict) else of if isinstance(of, (list, tuple)) else []
     return next((found for part in parts if (found := yielding(part))), None)
-
-
-def bare(t):
-    """The letters of a type that a ref is not only of."""
-    return [t.name] if t.kind == "letter" else [] if t.name == "Ref" else [name for x in t.of for name in bare(x)]
 
 
 def constant(v):
@@ -2026,9 +2038,6 @@ class Body:
 
             if self.program.short(t) and writes:
                 token.error("%s would keep a %s: a pointer is a parameter's or a local's, and %s" % (fn.name, t, self.program.why(t)))
-
-            if self.program.owner(t) and fn.name not in OF_OWNERS and (fn.result.name == name or any(name in bare(x) for x in fn.params)):
-                token.error("%s would copy a %s, which is an owner" % (fn.name, t))
 
             if fn.name in ("ref", "delete"):
                 self.program.refs.setdefault(t, token)
