@@ -2,12 +2,13 @@
 """The compiler of .sk, bin/sk: what it does not let a program say, and in
 which words; the style it wants a file in; and what a program of tst/sk does
 when it runs, the ends of it the language has among that; so too of a program
-with a GC, and of the unions bin/sk/unions.py writes for one; and what
-bin/sk/c.py says of a header of C's.
+with a GC, in the system and as Python here, and of the unions bin/sk/unions.py
+writes for one; and what bin/sk/c.py says of a header of C's.
 
-    test_sk.py <vm> <rootfs> <runtime> <gc> <names.json of libc> <names.json of tst/sk/c>
+    test_sk.py <vm> <rootfs> <runtime> <gc> <gc.py> <names.json of libc> <names.json of tst/sk/c>
 """
 import difflib
+import subprocess
 import sys
 from pathlib import Path
 
@@ -16,6 +17,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "bin" / "sk"))
 
 import check  # noqa: E402
 import cpp  # noqa: E402
+import python  # noqa: E402
 import style  # noqa: E402
 import system  # noqa: E402
 from names import Names  # noqa: E402
@@ -894,27 +896,31 @@ fn o(a: u32) -> u32 yield a
 """),
 ]
 
-# The cases of tst/sk/runtime.sk: how it ends, and what it says then.
-RUNS = [
-    ("all that a program may do", 0, ""),
-    ("a sum that does not fit", 134, "sk: a number does not fit"),
-    ("a difference below 0", 134, "sk: a number does not fit"),
-    ("a u32 of what is none", 134, "sk: a number does not fit"),
-    ("an index past the end", 134, "sk: 3 of 3"),
-    ("a part past the end", 134, "sk: 5 of 3"),
-    ("a division by 0", 134, "sk: a division by 0"),
-    ("a shift past the width", 134, "sk: a shift by more than there is"),
-    ("a second delete", 134, "sk: deleted twice"),
-    ("some bits of a number that is more", 134, "sk: a number does not fit"),
-    ("fatal", 1, "the words of it 7"),
-]
-
-
-# And those of tst/sk/gc.sk.
-RUNS_GC = [
-    ("all that one with a GC may do", 0, ""),
-    ("a choice of a union of none", 1, "sk: a Tree of none"),
-]
+# The cases of tst/sk/common.sk: the number of one, how it ends, and what it
+# says then.
+RUNS_ALL = {
+    0: ("all that a program may do", 0, ""),
+    1: ("a sum that does not fit", 134, "sk: a number does not fit"),
+    2: ("a difference below 0", 134, "sk: a number does not fit"),
+    3: ("a u32 of what is none", 134, "sk: a number does not fit"),
+    4: ("an index past the end", 134, "sk: 3 of 3"),
+    5: ("a part past the end", 134, "sk: 5 of 3"),
+    6: ("a division by 0", 134, "sk: a division by 0"),
+    7: ("a shift past the width", 134, "sk: a shift by more than there is"),
+    8: ("a quotient that does not fit", 134, "sk: a number does not fit"),
+    9: ("an index past what a Vec has", 134, "sk: 5 of 3"),
+    10: ("fatal", 1, "the words of it 7"),
+}
+# With those of tst/sk/runtime.sk, and with those of tst/sk/gc.sk.
+RUNS = {
+    **RUNS_ALL,
+    20: ("a second delete", 134, "sk: deleted twice"),
+    21: ("some bits of a number that is more", 134, "sk: a number does not fit"),
+}
+RUNS_GC = {
+    **RUNS_ALL,
+    20: ("a choice of a union of none", 1, "sk: a Tree of none"),
+}
 
 
 # Programs of what they say alone, with nothing of lib/sk: a Vec, an each and a
@@ -1024,6 +1030,24 @@ WRONG_GC = {
     "fn f(n: *Node) -> Any:\n    return n.any()": "this is a *Node, and a *mut T is needed, by any(p: *mut T) -> Any",
 }
 
+# What only the Python has not: main calls f().
+WRONG_PYTHON = {
+    "fn f():\n    n = node(1)\n    n.next = n": None,
+    "fn f():\n    c.fork()": "the Python has no c.fork: bin/sk/rt.py is where it would be",
+    "fn f():\n    n = node(1)\n    need(sizeof(Vec<u8>) > n.number)": "the Python does not know how large a Vec<u8> is",
+    "fn f():\n    need(cast<usize>(c.strerror(1)) > 0)": "the Python has no cast of a ?*mut u8 to a u32",
+}
+MAIN_PYTHON = """
+fn need(right: bool):
+    if not right:
+        c.abort()
+
+@export_c(main)
+fn main(args: []cstr) -> i32:
+    f()
+    return 0
+"""
+
 MAIN = """
 @export_c(main)
 fn main(args: []cstr) -> i32:
@@ -1031,23 +1055,26 @@ fn main(args: []cstr) -> i32:
 """
 
 
-def compiled(names, gc, *texts):
+def compiled(names, gc, *texts, to=cpp):
     trees = [Parser("text %d" % i, text + "\n").file() for i, text in enumerate(texts)]
 
-    return cpp.write(check.Program(trees, names, gc), "wrong")
+    return to.write(check.Program(trees, names, gc), "wrong")
 
 
 def rejections(names):
     failed = 0
     programs = []
 
-    for of, gc, paths, common in ((WRONG, False, CORE, COMMON), (ALONE, False, [], MAIN), (WRONG_GC, True, CORE_GC, COMMON_GC)):
+    for of, gc, paths, common, to in (
+        (WRONG, False, CORE, COMMON, cpp), (ALONE, False, [], MAIN, cpp), (WRONG_GC, True, CORE_GC, COMMON_GC, cpp),
+        (WRONG_PYTHON, True, CORE_GC, COMMON_GC[:COMMON_GC.index("@export_c")] + MAIN_PYTHON, python),
+    ):
         others = [*(path.read_text() for path in paths), common]
-        programs += [(text, want, gc, others) for text, want in of.items()]
+        programs += [(text, want, gc, others, to) for text, want in of.items()]
 
-    for text, want, gc, others in programs:
+    for text, want, gc, others, to in programs:
         try:
-            compiled(names, gc, *others, text)
+            compiled(names, gc, *others, text, to=to)
             said = None
         except Error as error:
             said = str(error)
@@ -1075,12 +1102,20 @@ def styles():
     return failed
 
 
-def runs(vm, rootfs, program, gc):
+def here(program):
+    """What a program of Python does in each of its cases."""
+    of = [subprocess.Popen([sys.executable, "-B", program, str(case)], stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.PIPE) for case in RUNS_GC]
+    ends = [one.communicate() for one in of]
+    return [(one.returncode, *said) for one, said in zip(of, ends)]
+
+
+def runs(vm, rootfs, program, gc, of_python):
     failed = 0
     module, with_gc = Path(program).read_bytes(), Path(gc).read_bytes()
-    programs = [("runtime", module, [str(i)], b"") for i in range(len(RUNS))] + [("gc", with_gc, args, b"") for args in ([], ["none"])]
+    programs = [("runtime", module, [str(case)], b"") for case in RUNS] + [("gc", with_gc, [str(case)], b"") for case in RUNS_GC]
+    ends = [*system.run(vm, rootfs, programs), *here(of_python)]
 
-    for (name, status, says), (got, out, err) in zip([*RUNS, *RUNS_GC], system.run(vm, rootfs, programs)):
+    for (name, status, says), (got, out, err) in zip([*RUNS.values(), *RUNS_GC.values(), *RUNS_GC.values()], ends, strict=True):
         first = err.decode().splitlines()[0] if err else ""
 
         if (got, first) != (status, says) or out:
@@ -1099,11 +1134,11 @@ def header(got):
 
 
 def main():
-    if len(sys.argv) != 7:
+    if len(sys.argv) != 8:
         raise SystemExit(__doc__)
 
-    failed = rejections(Names(sys.argv[5:])) + styles() + runs(*sys.argv[1:5]) + header(sys.argv[6])
-    wrong, ran = len(WRONG) + len(ALONE) + len(WRONG_GC), len(RUNS) + len(RUNS_GC)
+    failed = rejections(Names(sys.argv[6:])) + styles() + runs(*sys.argv[1:6]) + header(sys.argv[7])
+    wrong, ran = len(WRONG) + len(ALONE) + len(WRONG_GC) + len(WRONG_PYTHON), len(RUNS) + 2 * len(RUNS_GC)
     print("%d wrong programs, %d styles, %d runs: %s" % (wrong, len(STYLE), ran, "%d failed" % failed if failed else "OK"))
     sys.exit(bool(failed))
 

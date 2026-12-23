@@ -1,11 +1,15 @@
-# .sk
+# Shiton
 
-The language of the system's services, and its compiler. It comes of pg83/str's
-`.sk`, without what that has for string kernels: no vectors, masks or
-instruction sets. The compiler is Python; what it makes is C++ over `rt.h`,
-which clang compiles for wasm32.
+The language of the system's services, in files `.sk`, and the compiler that all
+of it begins from. The language comes of pg83/str's `.sk`, without what that has
+for string kernels: no vectors, masks or instruction sets. This compiler is
+Python, and needs nothing but Python; the one that is written in the language is
+to be `bin/shiton`. What this one makes is C++ over `rt.h`, which clang compiles
+for wasm32, and Python (Python, below).
 
     sk.py --name NAME [--gc] [--c NAMES.json]... [--exports NAMES.json] -o OUT.cpp FILE.sk...
+    sk.py --name NAME --gc [--c NAMES.json]... -o OUT.py FILE.sk...
+    sk.py --name NAME --gc [--c NAMES.json]... --run FILE.sk... [-- ARG...]
     sk.py --style FILE.sk...
     unions.py IN.tu OUT.sk
 
@@ -405,6 +409,20 @@ A function under `choose` is to be there for each variant, `fn write(w: *mut
 Writer, l: *Loop)`, and a variant that has none is an error of the compiler. The
 one of a `*Step` is written by `unions.py`, and calls that of what it is.
 `tst/sk/shapes.tu` is an example.
+
+## Python
+
+A program with a GC is one file of Python too, over `rt.py`, whose GC is
+Python's; `--run` does it at once. It is how a compiler written in the language
+is run where there is none yet, and does what the C++ does: a number that does
+not fit and an index past the end are the end of a program there too, in the same
+words. `tst/sk/common.sk` and `gc.sk` are looked at both ways.
+
+It has of C what `rt.py` says, `c__open` for `c.open`, and no struct of C's. A
+call of another, a pointer to several things one after another, the size of
+anything but a number, and a cast but between a string and its bytes, are errors
+of the compiler. So is a function that is given `put` by hand where an `Iter<T>`
+is wanted: one goes through what yields, and through `x for x in y`.
 
 ## What the compiler and a library ask of each other
 

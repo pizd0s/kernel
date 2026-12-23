@@ -25,22 +25,17 @@ struct Counting:
     leaves: u32
 
 
-var first: ?*Node
+var newest: ?*Node
 
 var byName: Map<*Text, *Node>
-
-
-fn need(right: bool, number: i32):
-    if not right:
-        c.exit(number)
 
 
 fn node(name: cstr) -> *mut Node:
     n = new Node:
         name = text(name)
-        next = first
+        next = newest
 
-    first = n
+    newest = n
     byName.put(n.name, n)
     return n
 
@@ -69,13 +64,13 @@ fn listed(count: u32) -> ?*List<u32>:
 
 
 fn pointers():
-    need(first == null and byName.size() == 0, 1)
+    need(newest == null and byName.size() == 0, 1)
     one = node("one")
     two = node("two")
     one.of.pushBack(two)
     two.of.pushBack(one)
     need(one.of[0].of[0] == one and two.next == one, 2)
-    need(first == two, 3)
+    need(newest == two, 3)
 
     edges = Vec(Edge(n, n.next) for _, n in byName)
     need(edges.size() == 2 and edges[0].from == one, 4)
@@ -271,11 +266,14 @@ fn unions() throws:
 
 @export_c(main)
 fn main(args: []cstr) -> i32:
-    if args.count > 1:
+    which = u32(c.atoi(args[1]))
+
+    if which == 20:
         none: Tree
         all: Counting
         return i32(all.count(&none, 1))
 
+    common(which)
     pointers()
     vectors()
     maps()

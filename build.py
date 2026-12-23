@@ -913,16 +913,17 @@ TOOLS = ["blk", "console", "devfs", "devices", "dns", "erofs", "gencat", "mount"
 PROTOCOL_SOURCES = build.glob("$(S)/lib/protocol/*.cpp")
 PROTOCOL_HEADERS = build.glob("$(S)/lib/protocol/*.h")
 # A program of .sk: what bin/sk's compiler makes of its sources, with C's
-# names of libc and of other programs, C++ over bin/sk/rt.h; and what it
-# exports, as such names.
+# names of libc and of other programs, C++ over bin/sk/rt.h, or Python over
+# bin/sk/rt.py; and what one of C++ exports, as such names.
 def sk_program(name, sources, output, programs=(), gc=False, unions=None):
+    exports = [output.removesuffix("cpp") + "json"] if output.endswith(".cpp") else []
     return command(
         name="%s_sk" % name,
         inputs=[*sources, *build.glob("$(S)/bin/sk/*.py")],
-        outputs=[output, output.removesuffix("cpp") + "json"],
+        outputs=[output, *exports],
         deps=[libc_names, *programs, *([unions] if unions else [])],
         cmd=["python3", "$(S)/bin/sk/sk.py", "--name", name, *["--gc"] * gc, "--c", libc_names.outputs[0],
-             *(arg for program in programs for arg in ("--c", program.outputs[1])), "--exports", output.removesuffix("cpp") + "json", "-o", output, *sources,
+             *(arg for program in programs for arg in ("--c", program.outputs[1])), *(arg for path in exports for arg in ("--exports", path)), "-o", output, *sources,
              *(unions.outputs if unions else [])],
         descr="SK",
         color="cyan",
@@ -1022,7 +1023,8 @@ inet_sockets = executable("inet_sockets_exe", command(
     color="cyan",
 ), "$(B)/tst/inet_sockets")
 
-# The programs of tst/test_sk.py, of what one of .sk does, and one with a GC.
+# The programs of tst/test_sk.py, of what one of .sk does, and one with a GC,
+# which is made Python too.
 def sk_tested(name, source):
     return executable("sk_%s_exe" % name, command(
         name="sk_%s_module" % name,
@@ -1035,7 +1037,7 @@ def sk_tested(name, source):
     ), "$(B)/tst/sk/%s" % name)
 
 
-sk_runtime = sk_tested("runtime", sk_program("runtime", [*SK_CORE, "$(S)/tst/sk/runtime.sk"], "$(B)/tst/sk/runtime.cpp"))
+sk_runtime = sk_tested("runtime", sk_program("runtime", [*SK_CORE, "$(S)/tst/sk/common.sk", "$(S)/tst/sk/runtime.sk"], "$(B)/tst/sk/runtime.cpp"))
 sk_shapes = command(
     name="sk_shapes",
     inputs=["$(S)/tst/sk/shapes.tu", *build.glob("$(S)/bin/sk/*.py")],
@@ -1044,7 +1046,9 @@ sk_shapes = command(
     descr="SK",
     color="cyan",
 )
-sk_gc = sk_tested("gc", sk_program("gc", [*SK_CORE_GC, "$(S)/lib/sk/text.sk", "$(S)/tst/sk/gc.sk"], "$(B)/tst/sk/gc.cpp", gc=True, unions=sk_shapes))
+SK_GC = [*SK_CORE_GC, "$(S)/lib/sk/text.sk", "$(S)/tst/sk/common.sk", "$(S)/tst/sk/gc.sk"]
+sk_gc = sk_tested("gc", sk_program("gc", SK_GC, "$(B)/tst/sk/gc.cpp", gc=True, unions=sk_shapes))
+sk_gc_python = sk_program("gc_python", SK_GC, "$(B)/tst/sk/gc.py", gc=True, unions=sk_shapes)
 # Its header of odd things, as bin/sk/c.py reads it.
 sk_names = command(
     name="sk_names",
@@ -1972,7 +1976,7 @@ APPLICATION_TESTED = {
     "net": [vm, net_probe, inet_exe, rootfs, inet_sockets],
     "quic": [vm, rootfs, quic_sockets, quic_certificates],
     "fetch": [vm, rootfs, fetch_certificates, h3_server, quic_certificates],
-    "sk": [vm, rootfs, sk_runtime, sk_gc, libc_names, sk_names],
+    "sk": [vm, rootfs, sk_runtime, sk_gc, sk_gc_python, libc_names, sk_names],
     "watchdir": [vm, rootfs, watch_dir],
     "unix_sockets": [vm, rootfs, unix_sockets],
     "vfs": [vm, rootfs],

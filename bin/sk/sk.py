@@ -1,9 +1,12 @@
 #!/usr/bin/env python3
-"""The compiler of .sk. A program is its files, compiled together: there are no
-modules, and a library is files too, lib/sk or what a program has in its place.
-What it makes is C++.
+"""The compiler of Shiton a compiler written in it begins from. A program is its
+files, compiled together: there are no modules, and a library is files too,
+lib/sk or what a program has in its place. What it makes is C++; of a program
+with a GC it is Python too, which --run runs at once, with what is after a --.
 
     sk.py --name NAME [--gc] [--c NAMES.json]... [--exports NAMES.json] -o OUT.cpp FILE.sk...
+    sk.py --name NAME --gc [--c NAMES.json]... -o OUT.py FILE.sk...
+    sk.py --name NAME --gc [--c NAMES.json]... --run FILE.sk... [-- ARG...]
     sk.py --style FILE.sk...
 
 What bin/sk/c.py wrote of the headers of a library is a --c: all of these are
@@ -19,6 +22,7 @@ sys.dont_write_bytecode = True
 
 import check  # noqa: E402
 import cpp  # noqa: E402
+import python  # noqa: E402
 import style  # noqa: E402
 from names import Names, exported  # noqa: E402
 from source import Error  # noqa: E402
@@ -47,9 +51,9 @@ def main(args):
 
         return
 
-    name, output, exports, gc, libraries, files = None, None, None, False, [], []
+    name, output, exports, gc, run, libraries, files = None, None, None, False, False, [], []
 
-    while args:
+    while args and args[0] != "--":
         arg = args.pop(0)
 
         if arg in ("--name", "--c", "--exports", "-o") and args:
@@ -65,16 +69,25 @@ def main(args):
                 output = value
         elif arg == "--gc":
             gc = True
+        elif arg == "--run":
+            run = True
         elif arg.startswith("-"):
             raise SystemExit(__doc__)
         else:
             files.append(arg)
 
-    if not name or not output or not files:
+    of_python = run or output and output.endswith(".py")
+
+    if not name or bool(output) == run or not files or args and not run or of_python and (not gc or exports):
         raise SystemExit(__doc__)
 
     program = checked(files, libraries, gc)
-    text = cpp.write(program, name)
+    text = (python if of_python else cpp).write(program, name)
+
+    if run:
+        sys.argv = [name, *args[1:]]
+        exec(compile(text, name + ".py", "exec"), {"__name__": "__main__"})
+
     Path(output).parent.mkdir(parents=True, exist_ok=True)
     Path(output).write_text(text)
 
