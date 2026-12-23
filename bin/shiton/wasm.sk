@@ -2761,8 +2761,7 @@ fn isZero(w: *Low, v: u32) -> bool:
 
 
 fn homeOf(x: *Var) -> *Spot:
-    s = x.home.as<Spot>() else fatal("shiton: a local that is nowhere")
-    return s
+    return x.home.as<Spot>() else fatal("shiton: a local that is nowhere")
 
 
 fn place(w: *mut Low, v: *mut Value) throws -> u32:
@@ -7176,10 +7175,8 @@ fn checked(k: *mut Maker, x: Val, args: []u32) -> u32:
             a = args[1]
             b = args[0]
 
-        if got = k.fitting(op, of, kind, a, b):
-            return got
-
-        return k.puts(op, of, kind, [a, b], x.n, x.line)
+        return k.fitting(op, of, kind, a, b) else:
+            return k.puts(op, of, kind, [a, b], x.n, x.line)
 
     return k.puts(op, of, kind, args, x.n, x.line)
 

@@ -52,10 +52,8 @@ fn both(a: ?*Holds, b: ?*Holds) -> ?*Holds:
         made.of.add(y)
         return made
 
-    if x = a:
-        return x
-
-    return b
+    return a else:
+        return b
 
 
 fn add(to_: *mut Vec<Hold>, of: ?*Holds):

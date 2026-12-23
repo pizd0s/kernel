@@ -106,10 +106,8 @@ fn wrapped(t: *Type, n: Num) -> Num:
 fn folded(op: *Text, a: Num, b: Num, at: *Token, t: ?*Type) throws -> Num:
     got_ = foldedIn(op, a, b, at, t)
 
-    got = got_ else:
+    return got_ else:
         throw at.error("a number too large for the compiler")
-
-    return got
 
 
 fn foldedIn(op: *Text, a: Num, b: Num, at: *Token, t: ?*Type) throws -> ?Num:

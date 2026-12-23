@@ -189,10 +189,8 @@ fn isVowel(first: u8, second: u8) -> bool:
 
 // What there is, or another when that is nothing.
 fn orElse(x: ?T, other: T) -> T:
-    if there_ = x:
-        return there_
-
-    return other
+    return x else:
+        return other
 
 
 // ---- letters ----------------------------------------------------------------
@@ -244,10 +242,8 @@ const SHIFTS = 8
 
 
 fn bindsOf(op: *Text) -> u32:
-    binds = known.get(op) else:
+    return known.get(op) else:
         return 0
-
-    return binds
 
 
 fn know(all: cstr, binds: u32):

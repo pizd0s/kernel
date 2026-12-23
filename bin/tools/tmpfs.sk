@@ -231,10 +231,8 @@ fn touch(n: *mut Node):
 
 // Where ".." goes: the root's is its own.
 fn up(n: *mut Node) -> *mut Node:
-    parent = n.parent.get() else:
+    return n.parent.get() else:
         return n
-
-    return parent
 
 
 fn isRoot(n: *Node) -> bool return n.ino == 1

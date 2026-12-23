@@ -98,10 +98,8 @@ type Iter<T> = fn(put: fn(x: T) -> bool)
 // What a function gives one at a time, until it gives none.
 fn iter(next: fn() -> ?T) -> T:
     loop:
-        x = next() else:
+        yield next() else:
             return
-
-        yield x
 
 
 // The least of what there is.

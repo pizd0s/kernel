@@ -20,10 +20,8 @@ fn get(p: *mut CPtr<T>) -> ?*mut T return cast<?*mut T>(p.at)
 
 // One that is there, or the program ends.
 fn must(p: *CPtr<T>) -> *T:
-    made = p.get() else fatal("sk: a CPtr of none")
-    return made
+    return p.get() else fatal("sk: a CPtr of none")
 
 
 fn must(p: *mut CPtr<T>) -> *mut T:
-    made = p.get() else fatal("sk: a CPtr of none")
-    return made
+    return p.get() else fatal("sk: a CPtr of none")

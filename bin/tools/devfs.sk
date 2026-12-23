@@ -146,10 +146,8 @@ fn destroy(e: *mut End):
 
 
 fn top(t: *mut Tree) -> *mut Node:
-    root = t.nodes.oldest() else:
+    return t.nodes.oldest() else:
         fatal("devfs: no root")
-
-    return root
 
 
 fn changes(_: *mut Tree) -> bool return true
@@ -201,10 +199,8 @@ fn find(n: *mut Node, name: []u8, h: *Header) throws -> *mut Node:
     if name.is(".."):
         return n.parent.must()
 
-    found = n.child(name) else:
+    return n.child(name) else:
         throw c.ENOENT
-
-    return found
 
 
 fn target(_: *Node) throws -> []u8:

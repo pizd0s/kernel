@@ -18,10 +18,8 @@ extern fn empty(r: Ref<T>) -> bool
 
 // What it is of, that is there.
 fn must(r: Ref<T>) -> *mut T:
-    p = r.get() else:
+    return r.get() else:
         fatal("sk: a ref of what is no more")
-
-    return p
 
 
 // A T that new made is no more: no ref gives it. Its memory is another's only

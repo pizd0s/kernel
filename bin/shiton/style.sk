@@ -494,8 +494,11 @@ fn begin(all: *Links, from: usize, o: *mut Pieces):
 
 
 // Whether a statement is what leaves: the return of a function that is all on a
-// line is no such thing.
+// line is no such thing, and one with an else is no line.
 fn leaves(s: *Step, function: bool) -> bool:
+    if other = s.asOtherwise():
+        return leaves(&other.of, false)
+
     if s.asReturn() != null or s.asYield() != null or s.asTail() != null:
         return not function
 
@@ -564,9 +567,7 @@ fn simple(o: *mut Pieces, s: *Tail):
     o.whole(&s.value)
 
 
-fn simple(o: *mut Pieces, s: *Throw):
-    o.add("throw ")
-    o.whole(&s.value)
+fn simple(o: *mut Pieces, _: *Throw) o.add("throw ")
 
 
 fn simple(o: *mut Pieces, s: *Local):

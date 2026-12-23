@@ -191,8 +191,8 @@ fn mentions(of: *Expr, name: ?*Text) -> bool:
     return of.walk fn(s, e) return isMention(s, e, name)
 
 
-// The value that a statement ends with, but for a tail's and a throw's, which
-// have no block and are said with their word.
+// The value that a statement ends with, but for a tail's, which is a call and
+// is said with its word.
 fn valueOf(s: *Step) -> ?Expr:
     if return_ = s.asReturn():
         return return_.value
@@ -205,6 +205,9 @@ fn valueOf(s: *Step) -> ?Expr:
 
     if yield_ = s.asYield():
         return yield_.value
+
+    if throw_ = s.asThrow():
+        return throw_.value
 
     if names = s.asNames():
         return names.value

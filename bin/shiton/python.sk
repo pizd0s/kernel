@@ -984,8 +984,7 @@ fn whole(y: *mut Py, t: *Type, which: *Vec<Which>, of: []*Text) throws -> *Text:
 
 
 fn written(_: *mut Py, x: *VGot, _: *mut Value) throws -> *Text:
-    got = x.text else fatal("shiton: what an else is of, and nothing is there")
-    return got
+    return x.text else fatal("shiton: what an else is of, and nothing is there")
 
 
 fn written(y: *mut Py, x: *VBlock, v: *mut Value) throws -> *Text:

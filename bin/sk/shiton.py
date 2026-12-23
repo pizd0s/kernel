@@ -488,12 +488,12 @@ def main__1(args):
     return 2
 
 
-# core.sk:157
+# core.sk:155
 def is__1(s, text):
     return same__1(s, bytesOf__(text))
 
 
-# core.sk:137
+# core.sk:135
 def rest__1(s, off):
     return part__(s, off, (n__ if 0 <= (n__ := s.n - off) else over__()))
 
@@ -542,7 +542,7 @@ def program__1(args):
     writeAs__1(to_, made)
 
 
-# core.sk:162
+# core.sk:160
 def each__1(s):
     for i in range(s.n):
         yield s.a[s.o + (n__ if (n__ := i) < s.n else outside__(n__, s.n))]
@@ -553,7 +553,7 @@ def said__1(what, text):
     c__dprintf(2, b'%s%s\n', what, text)
 
 
-# core.sk:144
+# core.sk:142
 def same__1(a, b):
     if (a.n != b.n):
         return False
@@ -580,7 +580,7 @@ def knowTypes__1():
     put__1(G__.plain, text__2(b'cstr'), basic__1(4))
 
 
-# names.sk:214
+# names.sk:210
 def noNames__1():
     n = NamesOfC__1()
     for unread__19 in range(8):
@@ -722,7 +722,7 @@ def text__1(bytes_):
     return made
 
 
-# names.sk:224
+# names.sk:220
 def add__1(n, file):
     group = None
     at = 0
@@ -743,7 +743,7 @@ def add__1(n, file):
         at = (n__ if (n__ := at + (n__ if (n__ := line.n + 1) <= 4294967295 else over__())) <= 4294967295 else over__())
 
 
-# program.sk:351
+# program.sk:349
 def checked__1(items, names, gc):
     p = Program__1(gc=gc, names=names)
     for item in each__4(items):
@@ -791,9 +791,10 @@ def text__2(of):
 
 # source.sk:191
 def orElse__1(x, other):
-    if (there_ := x) is not None:
-        return there_
-    return other
+    got__26 = x
+    if got__26 is None:
+        return other
+    return got__26
 
 
 # main.sk:252
@@ -809,12 +810,12 @@ def madeAs__1(p, name, to_):
 def writeAs__1(path, of):
     b = Vec__5()
     append__5(b, path)
-    t__27 = string__1(b)
-    t__28 = all__2(of)
+    t__28 = string__1(b)
+    t__29 = all__2(of)
     try:
-        got__26 = writeFile__1(t__27, t__28)
-    except Error__ as e__29:
-        e = e__29.error
+        got__27 = writeFile__1(t__28, t__29)
+    except Error__ as e__30:
+        e = e__30.error
         saidOf__1(string__1(b), e)
         raise Error__(e)
 
@@ -854,11 +855,11 @@ def named__1(kind, name):
 def pushBack__1(v, item):
     if (v.count == room__1(v)):
         grow__1(v, (n__ if (n__ := v.count + 1) <= 4294967295 else over__()))
-    (s__30 := array__(v.items.a)).a[s__30.o + (n__ if (n__ := v.count) < s__30.n else outside__(n__, s__30.n))] = item
+    (s__31 := array__(v.items.a)).a[s__31.o + (n__ if (n__ := v.count) < s__31.n else outside__(n__, s__31.n))] = item
     v.count = ((v.count + 1) & 4294967295)
 
 
-# core.sk:137
+# core.sk:135
 def rest__2(s, off):
     return part__(s, off, (n__ if 0 <= (n__ := s.n - off) else over__()))
 
@@ -877,9 +878,10 @@ def number__1(s):
 
 # source.sk:191
 def orElse__2(x, other):
-    if (there_ := x) is not None:
-        return there_
-    return other
+    got__32 = x
+    if got__32 is None:
+        return other
+    return got__32
 
 
 class Type__1(Thing__):
@@ -1037,21 +1039,21 @@ class Vec__4(Thing__):
 def pushBack__2(v, item):
     if (v.count == room__2(v)):
         grow__2(v, (n__ if (n__ := v.count + 1) <= 4294967295 else over__()))
-    (s__31 := array__(v.items.a)).a[s__31.o + (n__ if (n__ := v.count) < s__31.n else outside__(n__, s__31.n))] = item
+    (s__33 := array__(v.items.a)).a[s__33.o + (n__ if (n__ := v.count) < s__33.n else outside__(n__, s__33.n))] = item
     v.count = ((v.count + 1) & 4294967295)
 
 
 # main.sk:39
 def readFile__1(path):
     fd = openFile__1(path, 524288, 0)
-    def make__32():
+    def make__34():
         c__close(fd)
-    unread__34 = Defer__1(make__32)
+    unread__36 = Defer__1(make__34)
     try:
         all_ = readAll__1(fd)
         return taken__(all_, Vec__5(), 0)
     finally:
-        end__1(unread__34)
+        end__1(unread__36)
 
 
 # vec.sk:18
@@ -1063,7 +1065,7 @@ def all__1(v):
 def pushBack__3(v, item):
     if (v.count == room__3(v)):
         grow__3(v, (n__ if (n__ := v.count + 1) <= 4294967295 else over__()))
-    (s__35 := array__(v.items.a)).a[s__35.o + (n__ if (n__ := v.count) < s__35.n else outside__(n__, s__35.n))] = item
+    (s__37 := array__(v.items.a)).a[s__37.o + (n__ if (n__ := v.count) < s__37.n else outside__(n__, s__37.n))] = item
     v.count = ((v.count + 1) & 4294967295)
 
 
@@ -1088,7 +1090,7 @@ def size__1(m):
     return size__8(m.entries)
 
 
-# source.sk:258
+# source.sk:254
 def knowAll__1():
     know__1(b'fn extern struct enum type const var new if when else for in while', 0)
     know__1(b'until loop do step block break return tail throw throws yield', 0)
@@ -1114,7 +1116,7 @@ def all__2(t):
     return all__5(t.bytes_)
 
 
-# numbers.sk:241
+# numbers.sk:239
 def ends__1(s, with_):
     return ((s.n >= with_.n) and same__1(rest__2(s, (n__ if 0 <= (n__ := s.n - with_.n) else over__())), with_))
 
@@ -1198,10 +1200,10 @@ def append__2(b, text):
 
 # text.sk:73
 def words__1(e):
-    got__36 = c__strerror(e)
-    if got__36 is None:
+    got__38 = c__strerror(e)
+    if got__38 is None:
         fatal__1(b'sk: an error of no words')
-    text = got__36
+    text = got__38
     return text__(text)
 
 
@@ -1227,7 +1229,7 @@ def isBuilt__1(path, of):
     if (not begins__1(line, bytesOf__(G__.building))):
         return True
     asks = Vec__5()
-    for unread__37 in range(count):
+    for unread__39 in range(count):
         pushBack__4(asks, 32)
     append__4(asks, rest__2(line, count))
     l = lexer__1(path, while___1(all__1(asks), unnamed__1))
@@ -1275,7 +1277,7 @@ class Parser__1(Thing__):
         self.others = x.others
 
 
-# parse.sk:1197
+# parse.sk:1192
 def file__1(p):
     items = Vec__4()
     while (now__1(p).kind != 11):
@@ -1320,7 +1322,7 @@ def append__4(v, items):
     v.count = count
 
 
-# source.sk:222
+# source.sk:220
 def trimmed__1(s):
     count = s.n
     while ((count != 0) and isSpace__1(s.a[s.o + (n__ if (n__ := (n__ if 0 <= (n__ := count - 1) else over__())) < s.n else outside__(n__, s.n))])):
@@ -1336,7 +1338,7 @@ def upTo__1(s, b):
     return s
 
 
-# names.sk:246
+# names.sk:242
 def groupOf__1(name):
     i = 0
     for word in split__1(bytesOf__(G__.cGroups), 32):
@@ -1346,7 +1348,7 @@ def groupOf__1(name):
     return None
 
 
-# names.sk:256
+# names.sk:252
 def put__2(n, group, name, file, from_, count):
     e = Entry__1(of=file, from_=from_, count=count, read=None)
     of = at__5(n.of, group)
@@ -1449,7 +1451,7 @@ class Item__1(Thing__):
         self.first = x.first
 
 
-# program.sk:506
+# program.sk:504
 def isNamed__1(at):
     if is__2(at.text, b'_'):
         raise Error__(error__3(at, b'_ is a local or a parameter nobody reads: it names nothing here'))
@@ -1501,7 +1503,7 @@ class Slot__1(Thing__):
 
 # vec.sk:114
 def at__2(v, i):
-    return (s__38 := all__7(v)).a[s__38.o + (n__ if (n__ := i) < s__38.n else outside__(n__, s__38.n))]
+    return (s__40 := all__7(v)).a[s__40.o + (n__ if (n__ := i) < s__40.n else outside__(n__, s__40.n))]
 
 
 # tree.sk:999
@@ -1509,7 +1511,7 @@ def asEnum__1(u):
     return as__(u.is_, Enum__1)
 
 
-# program.sk:641
+# program.sk:639
 def enumerated__1(p, of):
     after = num__1(0)
     for i in range(size__10(of.members)):
@@ -1520,17 +1522,17 @@ def enumerated__1(p, of):
             while True:
                 if (n := copy__2(got.known)) is not None:
                     if isNumeric__1(got.t):
-                        gives__39 = n.copy__()
+                        gives__41 = n.copy__()
                         break
                 raise Error__(error__3(value.at, b'a member of an enum is a number the compiler knows'))
                 break
-            after.set__(gives__39)
+            after.set__(gives__41)
         g = Global___1(name=member.name.text, at=member.name, fixed=True, t=basic__1(13), value=constant__1(after.copy__(), basic__1(13), member.name))
         put__7(p.globals_, g.name, g)
         after.set__(orElse__3(plus__1(after.copy__(), num__1(1)), num__1(0)))
 
 
-# program.sk:549
+# program.sk:547
 def named__2(p, item):
     at = item.at
     free__1(p, at)
@@ -1552,14 +1554,14 @@ def named__2(p, item):
         put__7(p.globals_, at.text, g)
 
 
-# program.sk:611
+# program.sk:609
 def newIn__1(p, item):
-    def make__40(s, e):
+    def make__42(s, e):
         if (of := e) is not None:
             if (new_ := asNew__1(of)) is not None:
                 newOf__1(p, new_.of)
         return 0
-    look = make__40
+    look = make__42
     if (f := asFunction__1(item)) is not None:
         if (body := f.body) is not None:
             walk__1(body, look)
@@ -1568,7 +1570,7 @@ def newIn__1(p, item):
             walk__2(value, look)
 
 
-# program.sk:781
+# program.sk:779
 def function__1(p, at, of):
     name = at.text
     if (isThere__1(p, name) or isOfLanguage__1(name)):
@@ -1586,22 +1588,22 @@ def function__1(p, at, of):
         while True:
             if (named_ := asNamed__1(shape)) is not None:
                 if is__2(named_.name, b'never'):
-                    gives__42 = basic__1(18)
+                    gives__44 = basic__1(18)
                     break
-            gives__42 = typeOf__2(p, shape, letters, auto)
+            gives__44 = typeOf__2(p, shape, letters, auto)
             break
             break
-        f.result = gives__42
+        f.result = gives__44
     append__7(f.letters, all__8(auto))
     while True:
         if (body := of.body) is not None:
-            gives__43 = yielding__1(body)
+            gives__45 = yielding__1(body)
             break
         else:
-            gives__43 = None
+            gives__45 = None
             break
         break
-    gives = gives__43
+    gives = gives__45
     f.yields = (gives is not None)
     if f.foreign:
         isMade__2(p, f)
@@ -1615,12 +1617,12 @@ def function__1(p, at, of):
             if (size__11(f.params) != 0):
                 if (at__4(f.params, 0).v.kind == 6):
                     to_ = at__4(f.params, 0).v
-                    gives__44 = (((to_.changes and (to__1(to_).kind == 5)) and (f.result is nothing__1())) and (gives is None))
+                    gives__46 = (((to_.changes and (to__1(to_).kind == 5)) and (f.result is nothing__1())) and (gives is None))
                     break
-            gives__44 = False
+            gives__46 = False
             break
             break
-        right = gives__44
+        right = gives__46
         if (not right):
             raise Error__(error__2(at, array__([b'construct makes what is behind its first parameter: fn ', b'construct(x: *mut T, ...), and gives nothing'])))
     for each in each__13(f.names):
@@ -1635,7 +1637,7 @@ def function__1(p, at, of):
     put__10(p.functions, name, all_)
 
 
-# program.sk:918
+# program.sk:916
 def apart__1(p):
     for name, record in each__9(p.records):
         for i in range(size__6(record.fields)):
@@ -1676,7 +1678,7 @@ class Aliased__1(Thing__):
         self.open_ = x.open_
 
 
-# program.sk:669
+# program.sk:667
 def asLetters__1(types):
     l = Letters__1()
     for name in each__3(types):
@@ -1705,7 +1707,7 @@ def all__4(v):
     return part__(array__(v.items.a), 0, v.count)
 
 
-# program.sk:1158
+# program.sk:1156
 def aliased__1(p, of, args, at):
     l = Letters__1()
     for i in range(args.n):
@@ -1724,7 +1726,7 @@ def each__6(m):
         yield (at__12(m.entries, i).key, at__12(m.entries, i).value)
 
 
-# program.sk:1675
+# program.sk:1673
 def knownGlobal__1(p, g):
     if (t := g.t) is not None:
         if ((g.value is not None) or (not (g.given is not None))):
@@ -1829,7 +1831,7 @@ def size__5(v):
     return v.count
 
 
-# program.sk:935
+# program.sk:933
 def instance__1(p, f, letters, at):
     own = Letters__1()
     for name in each__3(f.letters):
@@ -1884,17 +1886,17 @@ def size__6(v):
 
 # vec.sk:114
 def at__3(v, i):
-    return (s__45 := all__9(v)).a[s__45.o + (n__ if (n__ := i) < s__45.n else outside__(n__, s__45.n))]
+    return (s__47 := all__9(v)).a[s__47.o + (n__ if (n__ := i) < s__47.n else outside__(n__, s__47.n))]
 
 
-# program.sk:995
+# program.sk:993
 def typeOf__1(p, field, letters):
     if (t := field.of) is not None:
         return t
-    got__46 = copy__3(field.said)
-    if got__46 is None:
+    got__48 = copy__3(field.said)
+    if got__48 is None:
         fatal__1(b'shiton: a field of no type')
-    shape = got__46
+    shape = got__48
     return typeOf__3(p, shape, letters)
 
 
@@ -1916,19 +1918,19 @@ class Column__1(Thing__):
         self.of = x.of
 
 
-# program.sk:1504
+# program.sk:1502
 def sound__1(p, t, at):
     sound__2(p, t, at, False)
 
 
-# program.sk:413
+# program.sk:411
 def checkAll__1(p):
     i = 0
     while (i < size__17(p.all_)):
         instance = at__16(p.all_, i).v
         try:
-            got__47 = run__1(p, instance)
-        except Error__ as e__48:
+            got__49 = run__1(p, instance)
+        except Error__ as e__50:
             raise Error__(blamed__1(instance))
         i = (n__ if (n__ := i + 1) <= 4294967295 else over__())
     lately__1(p)
@@ -1940,7 +1942,7 @@ def checkAll__1(p):
             raise Error__(error__5(at, b'a ref is of what new makes, and nothing makes a % so', said__5(t)))
 
 
-# go.sk:1632
+# go.sk:1629
 def asGo__1(p, name):
     g = Go__1(p=p, frame=goFrame__1(None, True, text__2(b'mine__')))
     words__2(g.words, all__10(array__(G__.goWords)))
@@ -1974,7 +1976,7 @@ def asGo__1(p, name):
     return text__1(all__1(b))
 
 
-# python.sk:1742
+# python.sk:1741
 def asPython__1(p, name):
     y = Py__1(p=p, frame=pyFrame__1(None, True, text__2(b'mine__')))
     words__2(y.words, all__10(array__(G__.pyWords)))
@@ -2019,10 +2021,10 @@ def string__1(b):
     count = size__2(b)
     pushBack__4(b, 0)
     resize__2(b, count)
-    got__49 = items__(part__2(b, 0, 0))
-    if got__49 is None:
+    got__51 = items__(part__2(b, 0, 0))
+    if got__51 is None:
         fatal__1(b'sk: a string of no bytes')
-    at = got__49
+    at = got__51
     return text__(at)
 
 
@@ -2030,13 +2032,13 @@ def string__1(b):
 def writeFile__1(path, of):
     flags = 524865
     fd = openFile__1(path, flags, 438)
-    def make__50():
+    def make__52():
         c__close(fd)
-    unread__52 = Defer__1(make__50)
+    unread__54 = Defer__1(make__52)
     try:
         writeAll__1(fd, of)
     finally:
-        end__1(unread__52)
+        end__1(unread__54)
 
 
 # vec.sk:26
@@ -2047,16 +2049,16 @@ def room__1(v):
 # vec.sk:35
 def grow__1(v, count):
     while True:
-        gives__53 = max__1(room__1(v), 4)
+        gives__55 = max__1(room__1(v), 4)
         break
         break
-    room_ = gives__53
+    room_ = gives__55
     while (room_ < count):
         room_ = (n__ if (n__ := room_ * 2) <= 4294967295 else over__())
     resize__(v.items, room_, None)
 
 
-# core.sk:162
+# core.sk:160
 def each__10(s):
     for i in range(s.n):
         yield s.a[s.o + (n__ if (n__ := i) < s.n else outside__(n__, s.n))]
@@ -2094,10 +2096,10 @@ class Form__1(Thing__):
 
 # map.sk:79
 def get__1(m, key):
-    got__54 = which__1(m, key.copy__())
-    if got__54 is None:
+    got__56 = which__1(m, key.copy__())
+    if got__56 is None:
         return None
-    i = got__54
+    i = got__56
     return at__19(m.entries, i).value
 
 
@@ -2132,10 +2134,10 @@ class Vec__6(Thing__):
 
 # map.sk:94
 def find__1(m, key):
-    got__55 = which__2(m, key)
-    if got__55 is None:
+    got__57 = which__2(m, key)
+    if got__57 is None:
         return None
-    i = got__55
+    i = got__57
     return Field__(at__20(m.entries, i), 'value')
 
 
@@ -2213,14 +2215,14 @@ def resize__1(v, count):
         grow__7(v, count)
     for i in range(v.count, count):
         zero = Map__15()
-        t__56 = taken__(zero, Map__15(), 0)
-        (s__57 := array__(v.items.a)).a[s__57.o + (n__ if (n__ := i) < s__57.n else outside__(n__, s__57.n))].set__(t__56)
+        t__58 = taken__(zero, Map__15(), 0)
+        (s__59 := array__(v.items.a)).a[s__59.o + (n__ if (n__ := i) < s__59.n else outside__(n__, s__59.n))].set__(t__58)
     v.count = count
 
 
 # vec.sk:114
 def at__5(v, i):
-    return (s__58 := all__12(v)).a[s__58.o + (n__ if (n__ := i) < s__58.n else outside__(n__, s__58.n))]
+    return (s__60 := all__12(v)).a[s__60.o + (n__ if (n__ := i) < s__60.n else outside__(n__, s__60.n))]
 
 
 # vec.sk:26
@@ -2231,10 +2233,10 @@ def room__2(v):
 # vec.sk:35
 def grow__2(v, count):
     while True:
-        gives__59 = max__1(room__2(v), 4)
+        gives__61 = max__1(room__2(v), 4)
         break
         break
-    room_ = gives__59
+    room_ = gives__61
     while (room_ < count):
         room_ = (n__ if (n__ := room_ * 2) <= 4294967295 else over__())
     resize__(v.items, room_, None)
@@ -2288,10 +2290,10 @@ def room__3(v):
 # vec.sk:35
 def grow__3(v, count):
     while True:
-        gives__60 = max__1(room__3(v), 4)
+        gives__62 = max__1(room__3(v), 4)
         break
         break
-    room_ = gives__60
+    room_ = gives__62
     while (room_ < count):
         room_ = (n__ if (n__ := room_ * 2) <= 4294967295 else over__())
     resize__(v.items, room_, 0)
@@ -2318,7 +2320,7 @@ def size__8(v):
     return v.count
 
 
-# source.sk:253
+# source.sk:249
 def know__1(all_, binds):
     for word in split__1(bytesOf__(all_), 32):
         put__12(G__.known, text__1(word), binds)
@@ -2383,12 +2385,12 @@ def filled__1(what, a):
     return filled__3(what, a, a, a)
 
 
-# source.sk:204
+# source.sk:202
 def isWord__1(b):
     return (((((b >= 97) and (b <= 122)) or ((b >= 65) and (b <= 90))) or (b == 95)) or isDigit__1(b))
 
 
-# source.sk:201
+# source.sk:199
 def isDigit__1(b):
     return ((b >= 48) and (b <= 57))
 
@@ -2424,7 +2426,7 @@ def append__6(b, n):
 def pushBack__4(v, item):
     if (v.count == room__5(v)):
         grow__5(v, (n__ if (n__ := v.count + 1) <= 4294967295 else over__()))
-    (s__61 := array__(v.items.a)).a[s__61.o + (n__ if (n__ := v.count) < s__61.n else outside__(n__, s__61.n))] = item
+    (s__63 := array__(v.items.a)).a[s__63.o + (n__ if (n__ := v.count) < s__63.n else outside__(n__, s__63.n))] = item
     v.count = ((v.count + 1) & 4294967295)
 
 
@@ -2446,7 +2448,7 @@ def all__6(v):
     return part__(array__(v.items.a), 0, v.count)
 
 
-# source.sk:230
+# source.sk:228
 def begins__1(s, with_):
     return ((s.n >= with_.n) and same__1(part__(s, 0, with_.n), with_))
 
@@ -2456,7 +2458,7 @@ def unnamed__1(b):
     return (b == 32)
 
 
-# source.sk:330
+# source.sk:326
 def while___1(s, right):
     for i in range(s.n):
         if (not right(s.a[s.o + (n__ if (n__ := i) < s.n else outside__(n__, s.n))])):
@@ -2464,7 +2466,7 @@ def while___1(s, right):
     return s.n
 
 
-# source.sk:467
+# source.sk:463
 def lexer__1(path, depth):
     if (not (size__1(G__.known) != 0)):
         knowAll__1()
@@ -2502,12 +2504,12 @@ def at__7(v, i):
     return item__(all__1(v), i)
 
 
-# source.sk:368
+# source.sk:364
 def wrongAt__1(l, column, what):
     return wrongAt__2(l, column, what, bytesOf__(b''))
 
 
-# source.sk:388
+# source.sk:384
 def read__1(l, line):
     at = while___1(line, unnamed__2)
     if (at == line.n):
@@ -2537,13 +2539,13 @@ def read__1(l, line):
             bracket__1(l, t)
             pushBack__11(l.tokens, t)
         if ((kind == 3) or (kind == 4)):
-            t__62 = (n__ if 0 <= (n__ := count - width__1(part__(s, 0, count))) else over__())
-            more = (n__ if (n__ := more + t__62) <= 4294967295 else over__())
+            t__64 = (n__ if 0 <= (n__ := count - width__1(part__(s, 0, count))) else over__())
+            more = (n__ if (n__ := more + t__64) <= 4294967295 else over__())
     if (not (size__22(l.brackets) != 0)):
         put__5(l, 10, (n__ if (n__ := line.n + 1) <= 4294967295 else over__()))
 
 
-# source.sk:364
+# source.sk:360
 def put__5(l, kind, column):
     pushBack__11(l.tokens, token__1(l, kind, bytesOf__(b''), column))
 
@@ -2585,7 +2587,7 @@ def isOf__1(e):
     raise Error__(error__3(e.at, b'what a file is of are flags, with and, or, not and brackets'))
 
 
-# source.sk:478
+# source.sk:474
 def lex__1(path, of):
     l = lexer__1(path, 0)
     for line in split__1(of, 10):
@@ -2594,7 +2596,7 @@ def lex__1(path, of):
     if (open_ := pop__1(l.brackets)) is not None:
         raise Error__(error__4(open_, b'% is not closed', all__2(quoted__1(all__2(open_.text)))))
     l.line = (n__ if (n__ := l.line + 1) <= 4294967295 else over__())
-    for unread__63 in range(1, size__3(l.depths)):
+    for unread__65 in range(1, size__3(l.depths)):
         put__5(l, 9, 1)
     put__5(l, 11, 1)
     return l
@@ -2681,7 +2683,7 @@ def now__1(p):
     return at__22(p.tokens, p.i).v
 
 
-# parse.sk:1240
+# parse.sk:1235
 def item__1(p):
     first = now__1(p)
     attribute = Box__(None)
@@ -2749,8 +2751,8 @@ def item__1(p):
 def pushBack__5(v, item):
     if (v.count == room__4(v)):
         grow__4(v, (n__ if (n__ := v.count + 1) <= 4294967295 else over__()))
-    t__64 = item.copy__()
-    (s__65 := array__(v.items.a)).a[s__65.o + (n__ if (n__ := v.count) < s__65.n else outside__(n__, s__65.n))].set__(t__64)
+    t__66 = item.copy__()
+    (s__67 := array__(v.items.a)).a[s__67.o + (n__ if (n__ := v.count) < s__67.n else outside__(n__, s__67.n))].set__(t__66)
     v.count = ((v.count + 1) & 4294967295)
 
 
@@ -2762,10 +2764,10 @@ def room__4(v):
 # vec.sk:35
 def grow__4(v, count):
     while True:
-        gives__66 = max__1(room__4(v), 4)
+        gives__68 = max__1(room__4(v), 4)
         break
         break
-    room_ = gives__66
+    room_ = gives__68
     while (room_ < count):
         room_ = (n__ if (n__ := room_ * 2) <= 4294967295 else over__())
     resizeThings__(v.items, room_, lambda: Item__1(), Item__1.copy__)
@@ -2779,16 +2781,16 @@ def room__5(v):
 # vec.sk:35
 def grow__5(v, count):
     while True:
-        gives__67 = max__1(room__5(v), 4)
+        gives__69 = max__1(room__5(v), 4)
         break
         break
-    room_ = gives__67
+    room_ = gives__69
     while (room_ < count):
         room_ = (n__ if (n__ := room_ * 2) <= 4294967295 else over__())
     resize__(v.items, room_, 0)
 
 
-# source.sk:210
+# source.sk:208
 def isSpace__1(b):
     return ((b == 32) or ((b >= 9) and (b <= 13)))
 
@@ -2815,14 +2817,14 @@ class Entry__1(Thing__):
 
 # map.sk:79
 def get__2(m, key):
-    got__68 = which__5(m, key)
-    if got__68 is None:
+    got__70 = which__5(m, key)
+    if got__70 is None:
         return None
-    i = got__68
+    i = got__70
     return at__23(m.entries, i).value
 
 
-# names.sk:274
+# names.sk:270
 def said__2(e):
     return part__3(e.of, e.from_, e.count)
 
@@ -3034,7 +3036,7 @@ def size__9(v):
 
 # vec.sk:113
 def at__8(v, i):
-    return (s__69 := all__15(v)).a[s__69.o + (n__ if (n__ := i) < s__69.n else outside__(n__, s__69.n))]
+    return (s__71 := all__15(v)).a[s__71.o + (n__ if (n__ := i) < s__71.n else outside__(n__, s__71.n))]
 
 
 class Function__1(Thing__):
@@ -3122,7 +3124,7 @@ def size__10(v):
 
 # vec.sk:113
 def at__9(v, i):
-    return (s__70 := all__16(v)).a[s__70.o + (n__ if (n__ := i) < s__70.n else outside__(n__, s__70.n))]
+    return (s__72 := all__16(v)).a[s__72.o + (n__ if (n__ := i) < s__72.n else outside__(n__, s__72.n))]
 
 
 class Member__1(Thing__):
@@ -3141,7 +3143,7 @@ class Member__1(Thing__):
         self.value = x.value
 
 
-# program.sk:513
+# program.sk:511
 def free__1(p, at):
     isNamed__1(at)
     if (isThere__1(p, at.text) or has__5(p.functions, at.text)):
@@ -3223,7 +3225,7 @@ class Expr__1(Thing__):
         self.at = x.at
 
 
-# program.sk:173
+# program.sk:171
 def constant__1(n, t, at):
     v = asValue__1(VConst__1(), t, at)
     v.known = n.copy__()
@@ -3282,22 +3284,23 @@ def plus__1(a, b):
 
 # source.sk:191
 def orElse__3(x, other):
-    if (there_ := copy__2(x)) is not None:
-        return there_.copy__()
-    return other.copy__()
+    got__73 = copy__2(x)
+    if got__73 is None:
+        return other.copy__()
+    return got__73
 
 
-# program.sk:590
+# program.sk:588
 def isMade__1(p, at, of):
     while True:
         if p.gc:
-            gives__71 = ((is__2(at.text, b'Array') and (size__5(of.types) == 1)) or (is__2(at.text, b'Any') and (not (size__5(of.types) != 0))))
+            gives__74 = ((is__2(at.text, b'Array') and (size__5(of.types) == 1)) or (is__2(at.text, b'Any') and (not (size__5(of.types) != 0))))
             break
         else:
-            gives__71 = (is__2(at.text, b'Ref') and (size__5(of.types) == 1))
+            gives__74 = (is__2(at.text, b'Ref') and (size__5(of.types) == 1))
             break
         break
-    right = gives__71
+    right = gives__74
     if (not right):
         raise Error__(error__6(at, b'the compiler makes no %%: an extern struct is %', array__([at.text, text__2((b' with a GC' if p.gc else b'')), text__2((b'Array<T> or Any' if p.gc else b'Ref<T>'))])))
 
@@ -3320,8 +3323,8 @@ def append__7(v, items):
 def pushBack__6(v, item):
     if (v.count == room__7(v)):
         grow__8(v, (n__ if (n__ := v.count + 1) <= 4294967295 else over__()))
-    t__72 = item.copy__()
-    (s__73 := array__(v.items.a)).a[s__73.o + (n__ if (n__ := v.count) < s__73.n else outside__(n__, s__73.n))].set__(t__72)
+    t__75 = item.copy__()
+    (s__76 := array__(v.items.a)).a[s__76.o + (n__ if (n__ := v.count) < s__76.n else outside__(n__, s__76.n))].set__(t__75)
     v.count = ((v.count + 1) & 4294967295)
 
 
@@ -3412,7 +3415,7 @@ class New__1(Thing__):
         self.parts = x.parts
 
 
-# program.sk:627
+# program.sk:625
 def newOf__1(p, s):
     if (named_ := asNamed__1(s)) is not None:
         if (alias := get__5(p.aliases, named_.name)) is not None:
@@ -3435,12 +3438,12 @@ def walk__2(e, look):
     return ((what == 2) or ((what == 0) and inner__1(e, look)))
 
 
-# program.sk:520
+# program.sk:518
 def isThere__1(p, name):
     return (((has__7(G__.plain, name) or has__6(p.records, name)) or has__8(p.aliases, name)) or has__9(p.globals_, name))
 
 
-# program.sk:756
+# program.sk:754
 def isOfLanguage__1(name):
     return (((((is__2(name, b'select') or is__2(name, b'wrap')) or is__2(name, b'cast')) or is__2(name, b'slice')) or is__2(name, b'embed')) or (wrapping__1(name) is not None))
 
@@ -3494,11 +3497,11 @@ class Param__1(Thing__):
 def pushBack__7(v, item):
     if (v.count == room__8(v)):
         grow__9(v, (n__ if (n__ := v.count + 1) <= 4294967295 else over__()))
-    (s__74 := array__(v.items.a)).a[s__74.o + (n__ if (n__ := v.count) < s__74.n else outside__(n__, s__74.n))] = item
+    (s__77 := array__(v.items.a)).a[s__77.o + (n__ if (n__ := v.count) < s__77.n else outside__(n__, s__77.n))] = item
     v.count = ((v.count + 1) & 4294967295)
 
 
-# program.sk:981
+# program.sk:979
 def typeOf__2(p, s, letters, auto):
     return typeOf__4(p, s, s.at, letters, auto)
 
@@ -3527,8 +3530,8 @@ class Named__1(Thing__):
 # walk.sk:158
 def yielding__1(b):
     found = None
-    t__77 = b
-    def make__75(s, e):
+    t__80 = b
+    def make__78(s, e):
         nonlocal found
         if (step_ := s) is not None:
             if (asYield__1(step_) is not None):
@@ -3538,16 +3541,16 @@ def yielding__1(b):
             if (asLambda__1(of) is not None):
                 return 1
         return 0
-    walk__1(t__77, make__75)
+    walk__1(t__80, make__78)
     return found
 
 
-# program.sk:874
+# program.sk:872
 def isMade__2(p, f):
-    got__78 = madeAs__2(p, f.name)
-    if got__78 is None:
+    got__81 = madeAs__2(p, f.name)
+    if got__81 is None:
         raise Error__(error__8(f.at, array__([b'the compiler makes no %%, which is what extern says: what C ', b'has is said by c.']), array__([f.name, text__2((b' with a GC' if p.gc else b''))])))
-    made = got__78
+    made = got__81
     l = Letters__1()
     for name in each__3(f.letters):
         put__11(l, name, named__1(12, text__2(b'T')))
@@ -3595,7 +3598,7 @@ def each__13(v):
         yield at__27(v, i).v
 
 
-# program.sk:542
+# program.sk:540
 def shadows__1(p, at):
     if (g := get__6(p.globals_, at.text)) is not None:
         return ((not g.fixed) and same__2(g.at.path, at.path))
@@ -3604,21 +3607,22 @@ def shadows__1(p, at):
 
 # map.sk:79
 def get__3(m, key):
-    got__79 = which__6(m, key)
-    if got__79 is None:
+    got__82 = which__6(m, key)
+    if got__82 is None:
         return None
-    i = got__79
+    i = got__82
     return at__13(m.entries, i).value
 
 
 # source.sk:191
 def orElse__4(x, other):
-    if (there_ := x) is not None:
-        return there_
-    return other
+    got__83 = x
+    if got__83 is None:
+        return other
+    return got__83
 
 
-# program.sk:899
+# program.sk:897
 def takesAll__1(p, f, g):
     if (size__11(f.params) != size__11(g.params)):
         return False
@@ -3632,7 +3636,7 @@ def takesAll__1(p, f, g):
     return True
 
 
-# program.sk:261
+# program.sk:259
 def said__3(f):
     b = Vec__5()
     append__5(b, f.name)
@@ -3669,7 +3673,7 @@ def said__4(n):
 def pushBack__8(v, item):
     if (v.count == room__9(v)):
         grow__10(v, (n__ if (n__ := v.count + 1) <= 4294967295 else over__()))
-    (s__80 := array__(v.items.a)).a[s__80.o + (n__ if (n__ := v.count) < s__80.n else outside__(n__, s__80.n))] = item
+    (s__84 := array__(v.items.a)).a[s__84.o + (n__ if (n__ := v.count) < s__84.n else outside__(n__, s__84.n))] = item
     v.count = ((v.count + 1) & 4294967295)
 
 
@@ -3718,7 +3722,7 @@ class Keyed__2(Thing__):
 
 # vec.sk:113
 def at__10(v, i):
-    return (s__81 := all__18(v)).a[s__81.o + (n__ if (n__ := i) < s__81.n else outside__(n__, s__81.n))]
+    return (s__85 := all__18(v)).a[s__85.o + (n__ if (n__ := i) < s__85.n else outside__(n__, s__85.n))]
 
 
 # types.sk:414
@@ -3751,7 +3755,7 @@ def at__11(v, i):
     return item__(all__8(v), i)
 
 
-# program.sk:990
+# program.sk:988
 def typeOf__3(p, s, letters):
     return typeOf__4(p, s, s.at, letters, None)
 
@@ -3781,7 +3785,7 @@ class Keyed__3(Thing__):
 
 # vec.sk:113
 def at__12(v, i):
-    return (s__82 := all__19(v)).a[s__82.o + (n__ if (n__ := i) < s__82.n else outside__(n__, s__82.n))]
+    return (s__86 := all__19(v)).a[s__86.o + (n__ if (n__ := i) < s__86.n else outside__(n__, s__86.n))]
 
 
 # check.sk:515
@@ -3791,9 +3795,10 @@ def value__2(k, e, want):
 
 # source.sk:191
 def orElse__5(x, other):
-    if (there_ := x) is not None:
-        return there_
-    return other
+    got__87 = x
+    if got__87 is None:
+        return other
+    return got__87
 
 
 # check.sk:820
@@ -3801,7 +3806,7 @@ def given__1(k, v, t, at):
     return given__2(k, v, t, at, True)
 
 
-# program.sk:1717
+# program.sk:1715
 def isConstant__1(v):
     is_ = v.is_
     if ((((((v.known is not None) or (asVNull__1(is_) is not None)) or (asVText__1(is_) is not None)) or (asVEmbed__1(is_) is not None)) or (asVFunction__1(is_) is not None)) or (asVOfC__1(is_) is not None)):
@@ -3814,31 +3819,31 @@ def isConstant__1(v):
     return True
 
 
-# program.sk:1262
+# program.sk:1260
 def isShort__1(p, t):
     if ((t.kind == 8) or (t.kind == 4)):
         return True
     if (t.kind == 6):
         return (not lives__1(p, to__1(t)))
     if isAround__1(t):
-        t__85 = t.of
-        def make__83(x):
+        t__90 = t.of
+        def make__88(x):
             return isShort__1(p, x)
-        return anyOf__1(t__85, make__83)
+        return anyOf__1(t__90, make__88)
     if (t.kind != 5):
         return False
     if (known_ := get__7(p.shorts, t)) is not None:
         return known_
     put__13(p.shorts, t, False)
-    t__88 = fieldsOf__1(p, t).types
-    def make__86(x):
+    t__93 = fieldsOf__1(p, t).types
+    def make__91(x):
         return isShort__1(p, x)
-    is_ = anyOf__1(t__88, make__86)
+    is_ = anyOf__1(t__93, make__91)
     put__13(p.shorts, t, is_)
     return is_
 
 
-# program.sk:1418
+# program.sk:1416
 def why__1(p, t):
     if (t.kind == 5):
         fields = fieldsOf__1(p, t)
@@ -3855,7 +3860,7 @@ def why__1(p, t):
     return filled__1(b'% is one', all__2(said__5(t)))
 
 
-# program.sk:1319
+# program.sk:1317
 def zeroed__1(p, t, at, what):
     if (why := lacks__1(p, t)) is not None:
         raise Error__(error__6(at, b'%: there is no % of zeros, %', array__([what, said__5(t), why])))
@@ -3886,7 +3891,7 @@ class Keyed__4(Thing__):
 
 # vec.sk:113
 def at__13(v, i):
-    return (s__89 := all__20(v)).a[s__89.o + (n__ if (n__ := i) < s__89.n else outside__(n__, s__89.n))]
+    return (s__94 := all__20(v)).a[s__94.o + (n__ if (n__ := i) < s__94.n else outside__(n__, s__94.n))]
 
 
 class Vec__16(Thing__):
@@ -3938,10 +3943,10 @@ def error__7(at, what, of):
 
 # types.sk:407
 def get__4(l, name):
-    got__90 = which__7(l, name)
-    if got__90 is None:
+    got__95 = which__7(l, name)
+    if got__95 is None:
         return None
-    i = got__90
+    i = got__95
     return at__29(l.types, i).v
 
 
@@ -3985,7 +3990,7 @@ class Instance__1(Thing__):
         self.called = x.called
 
 
-# program.sk:968
+# program.sk:966
 def isSame__1(a, b):
     for i in range(size__30(a.types)):
         if (x := at__29(a.types, i).v) is not None:
@@ -3998,9 +4003,10 @@ def isSame__1(a, b):
 # types.sk:430
 def replaced__1(t, l):
     if (t.kind == 12):
-        if (of := get__4(l, t.name)) is not None:
-            return of
-        return t
+        got__96 = get__4(l, t.name)
+        if got__96 is None:
+            return t
+        return got__96
     if (not isOpen__1(t)):
         return t
     made = Type__1(kind=t.kind, name=t.name, changes=t.changes, throws_=t.throws_, count=t.count)
@@ -4019,7 +4025,7 @@ def each__15(v):
 def pushBack__9(v, item):
     if (v.count == room__10(v)):
         grow__11(v, (n__ if (n__ := v.count + 1) <= 4294967295 else over__()))
-    (s__91 := array__(v.items.a)).a[s__91.o + (n__ if (n__ := v.count) < s__91.n else outside__(n__, s__91.n))] = item
+    (s__97 := array__(v.items.a)).a[s__97.o + (n__ if (n__ := v.count) < s__97.n else outside__(n__, s__97.n))] = item
     v.count = ((v.count + 1) & 4294967295)
 
 
@@ -4048,7 +4054,7 @@ class Keyed__5(Thing__):
 
 # vec.sk:113
 def at__15(v, i):
-    return (s__92 := all__22(v)).a[s__92.o + (n__ if (n__ := i) < s__92.n else outside__(n__, s__92.n))]
+    return (s__98 := all__22(v)).a[s__98.o + (n__ if (n__ := i) < s__98.n else outside__(n__, s__98.n))]
 
 
 class Vec__18(Thing__):
@@ -4072,7 +4078,7 @@ def all__9(v):
     return part__(array__(v.items.a), 0, v.count)
 
 
-# program.sk:1509
+# program.sk:1507
 def sound__2(p, t, at, behind):
     if (((t.kind == 5) and (not behind)) and (not has__3(p.values, t))):
         put__14(p.values, t, at)
@@ -4082,13 +4088,13 @@ def sound__2(p, t, at, behind):
                 raise Error__(error__6(at, b'a % has a % in it, which has no end: a Ref is of another', array__([said__5(t), said__5(t)])))
     while True:
         if behind:
-            gives__93 = p.behind
+            gives__99 = p.behind
             break
         else:
-            gives__93 = p.known
+            gives__99 = p.known
             break
         break
-    known_ = gives__93
+    known_ = gives__99
     if has__10(known_, t):
         return
     put__13(known_, t, True)
@@ -4138,14 +4144,14 @@ def run__1(p, x):
     pushBack__13(k.frames, first)
     scope = Scope__1()
     pushBack__15(k.scopes, scope)
-    got__94 = f.of
-    if got__94 is None:
+    got__100 = f.of
+    if got__100 is None:
         return
-    of = got__94
-    got__95 = of.body
-    if got__95 is None:
+    of = got__100
+    got__101 = of.body
+    if got__101 is None:
         return
-    body = got__95
+    body = got__101
     constructs = is__2(f.name, b'construct')
     for i in range(size__11(x.params)):
         if (name := at__31(f.names, i).v) is not None:
@@ -4168,7 +4174,7 @@ def run__1(p, x):
         called__1(k, call)
 
 
-# program.sk:472
+# program.sk:470
 def blamed__1(x):
     if (at := x.at) is not None:
         if (error := G__.wrong) is not None:
@@ -4190,17 +4196,17 @@ def blamed__1(x):
     return 22
 
 
-# program.sk:441
+# program.sk:439
 def lately__1(p):
     todo = Vec__12()
     for x in each__14(p.all_):
         if x.near:
             pushBack__9(todo, x)
     while (size__17(todo) != 0):
-        got__96 = pop__2(todo)
-        if got__96 is None:
+        got__102 = pop__2(todo)
+        if got__102 is None:
             return
-        x = got__96
+        x = got__102
         for after in each__14(x.after):
             if (not after.near):
                 after.near = True
@@ -4208,13 +4214,13 @@ def lately__1(p):
     for l in each__20(p.late):
         while True:
             if (of := l.turns) is not None:
-                gives__97 = of.near
+                gives__103 = of.near
                 break
             else:
-                gives__97 = True
+                gives__103 = True
                 break
             break
-        near = gives__97
+        near = gives__103
         if (near and (not nobodys__1(p, l.t))):
             e = error__9(l.at, l.what)
             if (of := l.of) is not None:
@@ -4292,7 +4298,7 @@ class Go__1(Thing__):
         self.at = x.at
 
 
-# core.sk:133
+# core.sk:131
 def all__10(s):
     return s
 
@@ -4323,7 +4329,7 @@ def say__2(g, what):
 
 # out.sk:105
 def wayIn__1(p, name):
-    for unread__98, fns in each__7(p.functions):
+    for unread__104, fns in each__7(p.functions):
         for f in each__8(fns.of):
             if (of := f.of) is not None:
                 if (by := of.said.exported) is not None:
@@ -4333,7 +4339,7 @@ def wayIn__1(p, name):
     raise Error__(noWayIn__1(name))
 
 
-# go.sk:1165
+# go.sk:1162
 def function__2(g, of):
     if (name := of.called) is not None:
         return name
@@ -4350,7 +4356,7 @@ def size__18(v):
 
 # vec.sk:114
 def at__17(v, i):
-    return (s__99 := all__25(v)).a[s__99.o + (n__ if (n__ := i) < s__99.n else outside__(n__, s__99.n))]
+    return (s__105 := all__25(v)).a[s__105.o + (n__ if (n__ := i) < s__105.n else outside__(n__, s__105.n))]
 
 
 class Todo__1(Thing__):
@@ -4373,7 +4379,7 @@ class Todo__1(Thing__):
         self.of = x.of
 
 
-# go.sk:1175
+# go.sk:1172
 def body__1(g, of, name):
     f = of.fn_
     g.at = f.at
@@ -4396,13 +4402,13 @@ def body__1(g, of, name):
     head = heads__1(g, all__26(vars_), all__11(of.params))
     while True:
         if f.yields:
-            gives__100 = filled__2(b' func(func(%) bool)', array__([goType__1(g, of.result)]))
+            gives__106 = filled__2(b' func(func(%) bool)', array__([goType__1(g, of.result)]))
             break
         else:
-            gives__100 = resulting__1(g, of.result)
+            gives__106 = resulting__1(g, of.result)
             break
         break
-    result = gives__100
+    result = gives__106
     say__4(g, b'// %:%', array__([fileOf__1(f.at.path), said__4(num__2(f.at.line))]))
     say__4(g, b'func %(%)% {', array__([name, head, result]))
     g.deep = (n__ if (n__ := g.deep + 1) <= 4294967295 else over__())
@@ -4425,7 +4431,7 @@ def body__1(g, of, name):
     say__2(g, b'}')
 
 
-# go.sk:1675
+# go.sk:1672
 def structOf__1(g, t, name):
     fields = fieldsOf__1(g.p, t)
     say__1(g, b'type % struct {', name)
@@ -4435,7 +4441,7 @@ def structOf__1(g, t, name):
     say__2(g, b'}')
 
 
-# go.sk:1687
+# go.sk:1684
 def endOf__1(g, t, name):
     say__4(g, b'func %(x *%) {', array__([name, goType__1(g, t)]))
     g.deep = (n__ if (n__ := g.deep + 1) <= 4294967295 else over__())
@@ -4517,7 +4523,7 @@ def filled__2(what, of):
     return filled__4(array__([what]), of)
 
 
-# python.sk:1730
+# python.sk:1729
 def part__1(b, lines):
     if (not (lines.n != 0)):
         return
@@ -4527,7 +4533,7 @@ def part__1(b, lines):
         append__2(b, b'\n')
 
 
-# python.sk:1271
+# python.sk:1270
 def function__3(y, of):
     if (name := of.called) is not None:
         return name
@@ -4544,7 +4550,7 @@ def size__19(v):
 
 # vec.sk:114
 def at__18(v, i):
-    return (s__101 := all__28(v)).a[s__101.o + (n__ if (n__ := i) < s__101.n else outside__(n__, s__101.n))]
+    return (s__107 := all__28(v)).a[s__107.o + (n__ if (n__ := i) < s__107.n else outside__(n__, s__107.n))]
 
 
 # vec.sk:150
@@ -4575,7 +4581,7 @@ class PyTodo__1(Thing__):
         self.of = x.of
 
 
-# python.sk:1281
+# python.sk:1280
 def body__2(y, of, name):
     f = of.fn_
     y.at = f.at
@@ -4596,7 +4602,7 @@ def body__2(y, of, name):
     append__7(y.lines, all__8(lines))
 
 
-# python.sk:1832
+# python.sk:1831
 def classOf__1(y, t, name):
     fields = fieldsOf__1(y.p, t)
     count = size__5(fields.names)
@@ -4648,30 +4654,30 @@ def classOf__1(y, t, name):
             say__5(y, b'        put__(self.%, x.%, %)', array__([field, field, said__4(num__2(depth__1(of)))]))
 
 
-# python.sk:1808
+# python.sk:1807
 def copyOf__1(y, t, name):
     while True:
         if (t.kind == 9):
-            gives__102 = filled__2(b'[% for y in x]', array__([another__1(y, to__1(t), text__2(b'y'))]))
+            gives__108 = filled__2(b'[% for y in x]', array__([another__1(y, to__1(t), text__2(b'y'))]))
             break
         elif (t.kind == 10):
             all_ = Vec__2()
             for i in range(size__11(t.of)):
                 pushBack__2(all_, another__1(y, at__26(t.of, i).v, filled__2(b'x[%]', array__([said__4(num__2(i))]))))
-            gives__102 = filled__2(b'(%)', array__([listed__1(all__8(all_))]))
+            gives__108 = filled__2(b'(%)', array__([listed__1(all__8(all_))]))
             break
         else:
             form = (b'None if x is None else (%,)' if isDouble__1(t) else b'None if x is None else %')
-            gives__102 = filled__2(form, array__([another__1(y, to__1(t), whatIs__1(t, text__2(b'x')))]))
+            gives__108 = filled__2(form, array__([another__1(y, to__1(t), whatIs__1(t, text__2(b'x')))]))
             break
         break
-    of = gives__102
+    of = gives__108
     y.deep = 0
     say__6(y, b'def %(x):', name)
     say__6(y, b'    return %', of)
 
 
-# python.sk:1781
+# python.sk:1780
 def endOf__2(y, t, name):
     y.deep = 0
     say__6(y, b'def %(x):', name)
@@ -4710,7 +4716,7 @@ def resize__2(v, count):
         grow__5(v, count)
     for i in range(v.count, count):
         zero = Box__(0)
-        (s__103 := array__(v.items.a)).a[s__103.o + (n__ if (n__ := i) < s__103.n else outside__(n__, s__103.n))] = takenValue__(zero, 0)
+        (s__109 := array__(v.items.a)).a[s__109.o + (n__ if (n__ := i) < s__109.n else outside__(n__, s__109.n))] = takenValue__(zero, 0)
     v.count = count
 
 
@@ -4787,7 +4793,7 @@ class Keyed__6(Thing__):
 
 # vec.sk:113
 def at__19(v, i):
-    return (s__104 := all__29(v)).a[s__104.o + (n__ if (n__ := i) < s__104.n else outside__(n__, s__104.n))]
+    return (s__110 := all__29(v)).a[s__110.o + (n__ if (n__ := i) < s__110.n else outside__(n__, s__110.n))]
 
 
 # vec.sk:7
@@ -4797,10 +4803,10 @@ def size__20(v):
 
 # map.sk:94
 def find__2(m, key):
-    got__105 = which__1(m, key.copy__())
-    if got__105 is None:
+    got__111 = which__1(m, key.copy__())
+    if got__111 is None:
         return None
-    i = got__105
+    i = got__111
     return Field__(at__34(m.entries, i), 'value')
 
 
@@ -4839,7 +4845,7 @@ def which__2(m, key):
 
 # vec.sk:114
 def at__20(v, i):
-    return (s__106 := all__30(v)).a[s__106.o + (n__ if (n__ := i) < s__106.n else outside__(n__, s__106.n))]
+    return (s__112 := all__30(v)).a[s__112.o + (n__ if (n__ := i) < s__112.n else outside__(n__, s__112.n))]
 
 
 # map.sk:9
@@ -4877,8 +4883,8 @@ def slot__1(m, hash_, i):
 def pushBack__10(v, item):
     if (v.count == room__11(v)):
         grow__13(v, (n__ if (n__ := v.count + 1) <= 4294967295 else over__()))
-    t__107 = item.copy__()
-    (s__108 := array__(v.items.a)).a[s__108.o + (n__ if (n__ := v.count) < s__108.n else outside__(n__, s__108.n))].set__(t__107)
+    t__113 = item.copy__()
+    (s__114 := array__(v.items.a)).a[s__114.o + (n__ if (n__ := v.count) < s__114.n else outside__(n__, s__114.n))].set__(t__113)
     v.count = ((v.count + 1) & 4294967295)
 
 
@@ -4911,10 +4917,10 @@ def room__6(v):
 # vec.sk:35
 def grow__7(v, count):
     while True:
-        gives__109 = max__1(room__6(v), 4)
+        gives__115 = max__1(room__6(v), 4)
         break
         break
-    room_ = gives__109
+    room_ = gives__115
     while (room_ < count):
         room_ = (n__ if (n__ := room_ * 2) <= 4294967295 else over__())
     resizeThings__(v.items, room_, lambda: Map__15(), Map__15.copy__)
@@ -4941,7 +4947,7 @@ def all__12(v):
     return part__(array__(v.items.a), 0, v.count)
 
 
-# core.sk:175
+# core.sk:173
 def destroy__1(d):
     if (what := d.what) is not None:
         what()
@@ -4967,10 +4973,10 @@ def put__12(m, key, value):
 
 # map.sk:94
 def find__3(m, key):
-    got__110 = which__9(m, key)
-    if got__110 is None:
+    got__116 = which__9(m, key)
+    if got__116 is None:
         return None
-    i = got__110
+    i = got__116
     return Field__(at__37(m.entries, i), 'value')
 
 
@@ -5050,7 +5056,7 @@ def which__4(m, key):
     return None
 
 
-# core.sk:134
+# core.sk:132
 def all__14(s):
     return s
 
@@ -5077,12 +5083,12 @@ def leave__1(status):
     c__exit(status)
 
 
-# source.sk:372
+# source.sk:368
 def wrongAt__2(l, column, what, s):
     return error__4(token__1(l, 0, s, column), what, all__2(quoted__1(s)))
 
 
-# source.sk:389
+# source.sk:385
 def unnamed__2(b):
     return (b == 32)
 
@@ -5093,7 +5099,7 @@ def begins__2(s, with_):
     return ((s.n >= head.n) and same__1(part__(s, 0, head.n), head))
 
 
-# source.sk:348
+# source.sk:344
 def token__1(l, kind, of, column):
     t = Token__1(kind=kind, text=text__1(of), path=l.path, line=l.line, column=column)
     if ((kind == 1) or (kind == 5)):
@@ -5103,7 +5109,7 @@ def token__1(l, kind, of, column):
     return t
 
 
-# source.sk:376
+# source.sk:372
 def comment__1(l, t, own):
     pushBack__22(l.comments, Comment__1(t, own))
     if (size__22(l.brackets) != 0):
@@ -5115,7 +5121,7 @@ def size__22(v):
     return v.count
 
 
-# source.sk:435
+# source.sk:431
 def indented__1(l, at):
     if (at > at__36(l.depths, (n__ if 0 <= (n__ := size__3(l.depths) - 1) else over__())).v):
         pushBack__3(l.depths, at)
@@ -5127,7 +5133,7 @@ def indented__1(l, at):
         raise Error__(wrongAt__1(l, (n__ if (n__ := at + 1) <= 4294967295 else over__()), b'a line as deep as none before it'))
 
 
-# source.sk:295
+# source.sk:291
 def tokenOf__1(s):
     b = s.a[s.o + (n__ if (n__ := 0) < s.n else outside__(n__, s.n))]
     if isSpace__1(b):
@@ -5137,10 +5143,10 @@ def tokenOf__1(s):
     if isWord__1(b):
         return Span__1(1, while___1(s, isWord__1))
     if ((b == 34) or (b == 39)):
-        got__111 = quotedIn__1(s)
-        if got__111 is None:
+        got__117 = quotedIn__1(s)
+        if got__117 is None:
             return Span__1(0, 1)
-        count = got__111
+        count = got__117
         return Span__1((3 if (b == 34) else 4), count)
     if begins__2(s, b'//'):
         return Span__1(7, s.n)
@@ -5169,11 +5175,11 @@ class Span__1(Thing__):
         self.count = x.count
 
 
-# source.sk:448
+# source.sk:444
 def bracket__1(l, t):
     if ((t.kind != 5) or (all__2(t.text).n != 1)):
         return
-    b = (s__112 := all__2(t.text)).a[s__112.o + (n__ if (n__ := 0) < s__112.n else outside__(n__, s__112.n))]
+    b = (s__118 := all__2(t.text)).a[s__118.o + (n__ if (n__ := 0) < s__118.n else outside__(n__, s__118.n))]
     if (((b == 40) or (b == 91)) or (b == 123)):
         pushBack__11(l.brackets, t)
     elif (((b == 41) or (b == 93)) or (b == 125)):
@@ -5188,11 +5194,11 @@ def bracket__1(l, t):
 def pushBack__11(v, item):
     if (v.count == room__12(v)):
         grow__15(v, (n__ if (n__ := v.count + 1) <= 4294967295 else over__()))
-    (s__113 := array__(v.items.a)).a[s__113.o + (n__ if (n__ := v.count) < s__113.n else outside__(n__, s__113.n))] = item
+    (s__119 := array__(v.items.a)).a[s__119.o + (n__ if (n__ := v.count) < s__119.n else outside__(n__, s__119.n))] = item
     v.count = ((v.count + 1) & 4294967295)
 
 
-# source.sk:214
+# source.sk:212
 def width__1(s):
     count = 0
     for b in each__10(s):
@@ -5206,13 +5212,13 @@ def expression__2(p, least, gives):
     at = now__1(p)
     while True:
         if takes__2(p, b'not'):
-            gives__114 = asExpr__1(Unary__1(op=at.text, of=expression__2(p, 3, gives)), at)
+            gives__120 = asExpr__1(Unary__1(op=at.text, of=expression__2(p, 3, gives)), at)
             break
         else:
-            gives__114 = unary__1(p, gives)
+            gives__120 = unary__1(p, gives)
             break
         break
-    left = gives__114
+    left = gives__120
     while True:
         if (gives and ended__2(p)):
             return left.copy__()
@@ -5348,7 +5354,7 @@ def pop__1(v):
     if (not (v.count != 0)):
         return None
     v.count = (n__ if 0 <= (n__ := v.count - 1) else over__())
-    return (s__115 := array__(v.items.a)).a[s__115.o + (n__ if (n__ := v.count) < s__115.n else outside__(n__, s__115.n))]
+    return (s__121 := array__(v.items.a)).a[s__121.o + (n__ if (n__ := v.count) < s__121.n else outside__(n__, s__121.n))]
 
 
 # source.sk:146
@@ -5368,7 +5374,7 @@ def size__23(v):
 
 # vec.sk:113
 def at__21(v, i):
-    return (s__116 := all__31(v)).a[s__116.o + (n__ if (n__ := i) < s__116.n else outside__(n__, s__116.n))]
+    return (s__122 := all__31(v)).a[s__122.o + (n__ if (n__ := i) < s__122.n else outside__(n__, s__122.n))]
 
 
 # vec.sk:113
@@ -5376,7 +5382,7 @@ def at__22(v, i):
     return item__(all__32(v), i)
 
 
-# parse.sk:1207
+# parse.sk:1202
 def attributes__1(p, last):
     noted = Said__1()
     while takes__2(p, b'@'):
@@ -5419,7 +5425,7 @@ def name__1(p):
     return t
 
 
-# parse.sk:1357
+# parse.sk:1352
 def letters__1(p):
     types = Vec__2()
     if (not takes__2(p, b'<')):
@@ -5457,7 +5463,7 @@ def head__1(p, named, typed):
     return head
 
 
-# parse.sk:888
+# parse.sk:887
 def under__1(p, over, other):
     body = Body__1()
     fill__1(p, body, over, other)
@@ -5469,7 +5475,7 @@ def asItem__1(is_, at, first):
     return Item__1(is_, at, first)
 
 
-# parse.sk:1336
+# parse.sk:1331
 def struct___1(p, first, foreign):
     name = name__1(p)
     types = letters__1(p)
@@ -5525,8 +5531,8 @@ def begins__3(p):
 def pushBack__12(v, item):
     if (v.count == room__13(v)):
         grow__16(v, (n__ if (n__ := v.count + 1) <= 4294967295 else over__()))
-    t__117 = item.copy__()
-    (s__118 := array__(v.items.a)).a[s__118.o + (n__ if (n__ := v.count) < s__118.n else outside__(n__, s__118.n))].set__(t__117)
+    t__123 = item.copy__()
+    (s__124 := array__(v.items.a)).a[s__124.o + (n__ if (n__ := v.count) < s__124.n else outside__(n__, s__124.n))].set__(t__123)
     v.count = ((v.count + 1) & 4294967295)
 
 
@@ -5591,12 +5597,12 @@ def value__3(p):
     i = p.i
     heap = takes__2(p, b'new')
     of = None
-    t__121 = p
-    def make__119():
+    t__127 = p
+    def make__125():
         nonlocal of
         of = shape__1(p)
         return (sees__1(p, b':') and fields__1(p))
-    right = tried__1(t__121, make__119)
+    right = tried__1(t__127, make__125)
     if (shape := copy__3(of)) is not None:
         if right:
             need__1(p, b':')
@@ -5609,7 +5615,7 @@ def value__3(p):
     return given__4(p, expression__2(p, 1, True))
 
 
-# parse.sk:816
+# parse.sk:815
 def end__2(p):
     if (not ended__2(p)):
         ends__2(p)
@@ -5656,20 +5662,20 @@ class Keyed__8(Thing__):
 
 # vec.sk:113
 def at__23(v, i):
-    return (s__122 := all__33(v)).a[s__122.o + (n__ if (n__ := i) < s__122.n else outside__(n__, s__122.n))]
+    return (s__128 := all__33(v)).a[s__128.o + (n__ if (n__ := i) < s__128.n else outside__(n__, s__128.n))]
 
 
-# names.sk:277
+# names.sk:273
 def part__3(t, off, count):
     return part__(all__2(t), off, count)
 
 
 # map.sk:94
 def find__4(m, key):
-    got__123 = which__10(m, key)
-    if got__123 is None:
+    got__129 = which__10(m, key)
+    if got__129 is None:
         return None
-    i = got__123
+    i = got__129
     return Field__(at__41(m.entries, i), 'value')
 
 
@@ -5943,7 +5949,7 @@ class Frame__1(Thing__):
 def pushBack__13(v, item):
     if (v.count == room__14(v)):
         grow__18(v, (n__ if (n__ := v.count + 1) <= 4294967295 else over__()))
-    (s__124 := array__(v.items.a)).a[s__124.o + (n__ if (n__ := v.count) < s__124.n else outside__(n__, s__124.n))] = item
+    (s__130 := array__(v.items.a)).a[s__130.o + (n__ if (n__ := v.count) < s__130.n else outside__(n__, s__130.n))] = item
     v.count = ((v.count + 1) & 4294967295)
 
 
@@ -6004,17 +6010,17 @@ class VConst__1(Thing__):
         self.nothing = x.nothing
 
 
-# program.sk:156
+# program.sk:154
 def asValue__1(is_, t, at):
     return Value__1(is_=Kind__1(is_), t=t, at=at)
 
 
 # map.sk:94
 def find__5(m, key):
-    got__125 = which__11(m, key)
-    if got__125 is None:
+    got__131 = which__11(m, key)
+    if got__131 is None:
         return None
-    i = got__125
+    i = got__131
     return Field__(at__42(m.entries, i), 'value')
 
 
@@ -6039,10 +6045,10 @@ def room__7(v):
 # vec.sk:35
 def grow__8(v, count):
     while True:
-        gives__126 = max__1(room__7(v), 4)
+        gives__132 = max__1(room__7(v), 4)
         break
         break
-    room_ = gives__126
+    room_ = gives__132
     while (room_ < count):
         room_ = (n__ if (n__ := room_ * 2) <= 4294967295 else over__())
     resizeThings__(v.items, room_, lambda: Column__1(), Column__1.copy__)
@@ -6050,10 +6056,10 @@ def grow__8(v, count):
 
 # map.sk:94
 def find__6(m, key):
-    got__127 = which__12(m, key)
-    if got__127 is None:
+    got__133 = which__12(m, key)
+    if got__133 is None:
         return None
-    i = got__127
+    i = got__133
     return Field__(at__43(m.entries, i), 'value')
 
 
@@ -6067,10 +6073,10 @@ def add__7(m, e):
 
 # map.sk:94
 def find__7(m, key):
-    got__128 = which__13(m, key)
-    if got__128 is None:
+    got__134 = which__13(m, key)
+    if got__134 is None:
         return None
-    i = got__128
+    i = got__134
     return Field__(at__44(m.entries, i), 'value')
 
 
@@ -6084,10 +6090,10 @@ def add__8(m, e):
 
 # map.sk:79
 def get__5(m, key):
-    got__129 = which__13(m, key)
-    if got__129 is None:
+    got__135 = which__13(m, key)
+    if got__135 is None:
         return None
-    i = got__129
+    i = got__135
     return at__10(m.entries, i).value
 
 
@@ -6119,7 +6125,7 @@ def size__24(v):
 
 # vec.sk:113
 def at__24(v, i):
-    return (s__130 := all__34(v)).a[s__130.o + (n__ if (n__ := i) < s__130.n else outside__(n__, s__130.n))]
+    return (s__136 := all__34(v)).a[s__136.o + (n__ if (n__ := i) < s__136.n else outside__(n__, s__136.n))]
 
 
 # walk.sk:22
@@ -6180,7 +6186,7 @@ def has__9(m, key):
     return (which__11(m, key) is not None)
 
 
-# program.sk:768
+# program.sk:766
 def wrapping__1(name):
     if is__2(name, b'wrapAdd'):
         return text__2(b'+')
@@ -6228,7 +6234,7 @@ def size__25(v):
 
 # vec.sk:113
 def at__25(v, i):
-    return (s__131 := all__35(v)).a[s__131.o + (n__ if (n__ := i) < s__131.n else outside__(n__, s__131.n))]
+    return (s__137 := all__35(v)).a[s__137.o + (n__ if (n__ := i) < s__137.n else outside__(n__, s__137.n))]
 
 
 # vec.sk:26
@@ -6239,10 +6245,10 @@ def room__8(v):
 # vec.sk:35
 def grow__9(v, count):
     while True:
-        gives__132 = max__1(room__8(v), 4)
+        gives__138 = max__1(room__8(v), 4)
         break
         break
-    room_ = gives__132
+    room_ = gives__138
     while (room_ < count):
         room_ = (n__ if (n__ := room_ * 2) <= 4294967295 else over__())
     resize__(v.items, room_, None)
@@ -6311,7 +6317,7 @@ def asLambda__1(u):
     return as__(u.is_, Lambda__1)
 
 
-# program.sk:683
+# program.sk:681
 def madeAs__2(p, name):
     if is__2(name, b'swap'):
         return b'fn(*mut T, *mut T)'
@@ -6347,7 +6353,7 @@ def function__4(result, takes, throws_):
     return theOne__1(t)
 
 
-# program.sk:740
+# program.sk:738
 def isOneOf__1(words_, all_):
     if same__1(all_, words_):
         return True
@@ -6374,10 +6380,10 @@ def at__27(v, i):
 
 # map.sk:79
 def get__6(m, key):
-    got__133 = which__11(m, key)
-    if got__133 is None:
+    got__139 = which__11(m, key)
+    if got__139 is None:
         return None
-    i = got__133
+    i = got__139
     return at__12(m.entries, i).value
 
 
@@ -6397,7 +6403,7 @@ def which__6(m, key):
     return None
 
 
-# types.sk:455
+# types.sk:453
 def relaxed__1(t, of, l):
     if ((of.kind == 7) and (t.kind != 7)):
         return relaxed__1(t, to__1(of), l)
@@ -6471,10 +6477,10 @@ def room__9(v):
 # vec.sk:35
 def grow__10(v, count):
     while True:
-        gives__134 = max__1(room__9(v), 4)
+        gives__140 = max__1(room__9(v), 4)
         break
         break
-    room_ = gives__134
+    room_ = gives__140
     while (room_ < count):
         room_ = (n__ if (n__ := room_ * 2) <= 4294967295 else over__())
     resize__(v.items, room_, None)
@@ -6482,10 +6488,10 @@ def grow__10(v, count):
 
 # map.sk:94
 def find__8(m, key):
-    got__135 = which__6(m, key)
-    if got__135 is None:
+    got__141 = which__6(m, key)
+    if got__141 is None:
         return None
-    i = got__135
+    i = got__141
     return Field__(at__45(m.entries, i), 'value')
 
 
@@ -6524,7 +6530,7 @@ def at__28(v, i):
 def pushBack__14(v, item):
     if (v.count == room__15(v)):
         grow__23(v, (n__ if (n__ := v.count + 1) <= 4294967295 else over__()))
-    (s__136 := array__(v.items.a)).a[s__136.o + (n__ if (n__ := v.count) < s__136.n else outside__(n__, s__136.n))] = item
+    (s__142 := array__(v.items.a)).a[s__142.o + (n__ if (n__ := v.count) < s__142.n else outside__(n__, s__142.n))] = item
     v.count = ((v.count + 1) & 4294967295)
 
 
@@ -6542,11 +6548,10 @@ def all__19(v):
 def given__2(k, v, t, at, widen):
     some__1(v)
     got_ = fitted__1(k, v, t, widen)
-    got__137 = got_
-    if got__137 is None:
+    got__143 = got_
+    if got__143 is None:
         raise Error__(error__9(at, misfit__1(k, v, t)))
-    got = got__137
-    return got
+    return got__143
 
 
 # typed.sk:234
@@ -6600,17 +6605,17 @@ def each__17(v):
         yield at__46(v, i).v
 
 
-# program.sk:637
+# program.sk:635
 def lives__1(p, t):
     return ((t.kind == 5) and has__11(p.news, t.name))
 
 
-# program.sk:1257
+# program.sk:1255
 def isAround__1(t):
     return (((t.kind == 7) or (t.kind == 9)) or (t.kind == 10))
 
 
-# program.sk:1249
+# program.sk:1247
 def anyOf__1(all_, right):
     for t in each__15(all_):
         if right(t):
@@ -6620,10 +6625,10 @@ def anyOf__1(all_, right):
 
 # map.sk:79
 def get__7(m, key):
-    got__138 = which__14(m, key)
-    if got__138 is None:
+    got__144 = which__14(m, key)
+    if got__144 is None:
         return None
-    i = got__138
+    i = got__144
     return at__47(m.entries, i).value
 
 
@@ -6651,7 +6656,7 @@ class Fields__1(Thing__):
         self.types.set__(x.types)
 
 
-# program.sk:1221
+# program.sk:1219
 def fieldsOf__1(p, t):
     if (known_ := get__9(p.fielded, t)) is not None:
         return known_
@@ -6673,7 +6678,7 @@ def fieldsOf__1(p, t):
     return found
 
 
-# program.sk:1286
+# program.sk:1284
 def lacks__1(p, t):
     if (((t.kind == 6) or (t.kind == 11)) or (t.kind == 4)):
         return filled__1(b'% is one', all__2(said__5(t)))
@@ -6683,9 +6688,9 @@ def lacks__1(p, t):
                 return why
     if (t.kind != 5):
         return None
-    got__139 = get__11(p.zeros, t)
-    if got__139 is not None:
-        known_ = got__139[0]
+    got__145 = get__11(p.zeros, t)
+    if got__145 is not None:
+        known_ = got__145[0]
         return known_
     put__16(p.zeros, t, None)
     fields = fieldsOf__1(p, t)
@@ -6694,13 +6699,13 @@ def lacks__1(p, t):
         if (why := lacks__1(p, of)) is not None:
             while True:
                 if (of.kind == 5):
-                    gives__140 = why
+                    gives__146 = why
                     break
                 else:
-                    gives__140 = filled__2(b'%.% is %', array__([t.name, at__6(fields.names, i).v, said__5(of)]))
+                    gives__146 = filled__2(b'%.% is %', array__([t.name, at__6(fields.names, i).v, said__5(of)]))
                     break
                 break
-            all_ = gives__140
+            all_ = gives__146
             put__16(p.zeros, t, all_)
             return all_
     return None
@@ -6786,10 +6791,10 @@ def room__10(v):
 # vec.sk:35
 def grow__11(v, count):
     while True:
-        gives__141 = max__1(room__10(v), 4)
+        gives__147 = max__1(room__10(v), 4)
         break
         break
-    room_ = gives__141
+    room_ = gives__147
     while (room_ < count):
         room_ = (n__ if (n__ := room_ * 2) <= 4294967295 else over__())
     resize__(v.items, room_, None)
@@ -6818,7 +6823,7 @@ def has__10(m, key):
     return (which__14(m, key) is not None)
 
 
-# program.sk:1206
+# program.sk:1204
 def layout__1(p, t):
     if (t.kind != 5):
         return None
@@ -6851,7 +6856,7 @@ class Layout__1(Thing__):
         self.opaque = x.opaque
 
 
-# program.sk:1593
+# program.sk:1591
 def keepsSound__1(p, t, at):
     record = record__1(p, t.name)
     kept = keptBy__1(p, record)
@@ -6862,13 +6867,13 @@ def keepsSound__1(p, t, at):
                 raise Error__(error__8(at, array__([b"a % keeps no %: a pointer is a parameter's or a local's, ", b'and %']), array__([keeperOf__1(p, t, of), said__5(of), why__1(p, of)])))
             while True:
                 if p.gc:
-                    gives__142 = ends__3(p, of)
+                    gives__148 = ends__3(p, of)
                     break
                 else:
-                    gives__142 = isOwner__1(p, of)
+                    gives__148 = isOwner__1(p, of)
                     break
                 break
-            ends_ = gives__142
+            ends_ = gives__148
             if (ends_ and (not is__2(t.name, b'Ref'))):
                 name = keeperOf__1(p, t, of)
                 raise Error__(error__8(at, array__([b'a % destroys none of what is in it: no % of %, which is ', b'an owner']), array__([name, name, said__5(of)])))
@@ -6884,12 +6889,12 @@ def append__10(v, items):
     v.count = count
 
 
-# program.sk:1482
+# program.sk:1480
 def destroyOf__1(p, t):
-    got__143 = get__3(p.functions, text__2(b'destroy'))
-    if got__143 is None:
+    got__149 = get__3(p.functions, text__2(b'destroy'))
+    if got__149 is None:
         return None
-    fns = got__143
+    fns = got__149
     for f in each__8(fns.of):
         if (size__11(f.params) == 1):
             to_ = at__4(f.params, 0).v
@@ -6927,7 +6932,7 @@ class Scope__1(Thing__):
 def pushBack__15(v, item):
     if (v.count == room__16(v)):
         grow__24(v, (n__ if (n__ := v.count + 1) <= 4294967295 else over__()))
-    (s__144 := array__(v.items.a)).a[s__144.o + (n__ if (n__ := v.count) < s__144.n else outside__(n__, s__144.n))] = item
+    (s__150 := array__(v.items.a)).a[s__150.o + (n__ if (n__ := v.count) < s__150.n else outside__(n__, s__150.n))] = item
     v.count = ((v.count + 1) & 4294967295)
 
 
@@ -7017,15 +7022,15 @@ class Var__1(Thing__):
 
 # check.sk:128
 def wholeOf__1(k, t, body):
-    got__145 = k.of
-    if got__145 is None:
+    got__151 = k.of
+    if got__151 is None:
         return
-    x = got__145
+    x = got__151
     f = x.fn_
-    got__146 = at__31(f.names, 0).v
-    if got__146 is None:
+    got__152 = at__31(f.names, 0).v
+    if got__152 is None:
         return
-    first = got__146
+    first = got__152
     name = first.text
     fields = fieldsOf__1(k.p, t)
     left = Vec__2()
@@ -7047,10 +7052,10 @@ def wholeOf__1(k, t, body):
                             if (to_ := asName__1(field.of)) is not None:
                                 if same__2(to_.name, name):
                                     if (not mentions__1(of.value, name)):
-                                        t__149 = left
-                                        def make__147(y):
+                                        t__155 = left
+                                        def make__153(y):
                                             return (not same__2(y.v, field.name))
-                                        only__1(t__149, make__147)
+                                        only__1(t__155, make__153)
                                         break
                 if (mentions__2(s, name) or mentions__2(s, None)):
                     raise Error__(error__8(s.first, array__([b'%.% is said before this: it is of zeros, and % has ', b'none']), array__([name, at__11(left, 0).v, lacks_])))
@@ -7105,17 +7110,17 @@ def outlives__1(k, x):
     seen = Vec__47()
     todo = Vec__47()
     add__13(todo, x.held)
-    got__150 = k.of
-    if got__150 is None:
+    got__156 = k.of
+    if got__156 is None:
         return
-    of = got__150
+    of = got__156
     yielded = ((x.depth == 0) and is__2(x.what, b'yielded'))
     what = filled__1((b'a function %' if (calls and (not isShort__1(k.p, x.t))) else b'a pointer %'), all__2(x.what))
     while (size__39(todo) != 0):
-        got__151 = pop__3(todo)
-        if got__151 is None:
+        got__157 = pop__3(todo)
+        if got__157 is None:
             return
-        h = got__151
+        h = got__157
         deep = h.of.depth
         while True:
             if contains__1(seen, h.copy__()):
@@ -7156,10 +7161,10 @@ def called__1(k, x):
     todo = Vec__47()
     add__13(todo, x.held)
     while (size__39(todo) != 0):
-        got__152 = pop__3(todo)
-        if got__152 is None:
+        got__158 = pop__3(todo)
+        if got__158 is None:
             return
-        h = got__152
+        h = got__158
         of = Hold__1(0, h.of)
         if (not contains__1(seen, of.copy__())):
             pushBack__32(seen, of.copy__())
@@ -7173,7 +7178,7 @@ def pop__2(v):
     if (not (v.count != 0)):
         return None
     v.count = (n__ if 0 <= (n__ := v.count - 1) else over__())
-    return (s__153 := array__(v.items.a)).a[s__153.o + (n__ if (n__ := v.count) < s__153.n else outside__(n__, s__153.n))]
+    return (s__159 := array__(v.items.a)).a[s__159.o + (n__ if (n__ := v.count) < s__159.n else outside__(n__, s__159.n))]
 
 
 # vec.sk:117
@@ -7204,7 +7209,7 @@ class Late__1(Thing__):
         self.what = x.what
 
 
-# program.sk:1351
+# program.sk:1349
 def nobodys__1(p, t):
     if (t.kind == 6):
         return has__3(p.heap, to__1(t))
@@ -7212,17 +7217,17 @@ def nobodys__1(p, t):
         return False
     while True:
         if (t.kind == 5):
-            gives__154 = fieldsOf__1(p, t).types
+            gives__160 = fieldsOf__1(p, t).types
             break
         else:
-            gives__154 = t.of
+            gives__160 = t.of
             break
         break
-    all_ = gives__154
-    t__157 = all_
-    def make__155(x):
+    all_ = gives__160
+    t__163 = all_
+    def make__161(x):
         return (not nobodys__1(p, x))
-    return (not anyOf__1(t__157, make__155))
+    return (not anyOf__1(t__163, make__161))
 
 
 # map.sk:53
@@ -7250,7 +7255,7 @@ class Keyed__9(Thing__):
 
 # vec.sk:113
 def at__32(v, i):
-    return (s__158 := all__41(v)).a[s__158.o + (n__ if (n__ := i) < s__158.n else outside__(n__, s__158.n))]
+    return (s__164 := all__41(v)).a[s__164.o + (n__ if (n__ := i) < s__164.n else outside__(n__, s__164.n))]
 
 
 # map.sk:57
@@ -7328,7 +7333,7 @@ class Vec__37(Thing__):
 # go.sk:88
 def say__3(g, what):
     b = Vec__5()
-    for unread__159 in range(g.deep):
+    for unread__165 in range(g.deep):
         pushBack__4(b, 9)
     append__5(b, what)
     pushBack__2(g.lines, text__1(all__1(b)))
@@ -7350,8 +7355,8 @@ def once__1(g, name):
 def pushBack__16(v, item):
     if (v.count == room__18(v)):
         grow__26(v, (n__ if (n__ := v.count + 1) <= 4294967295 else over__()))
-    t__160 = item.copy__()
-    (s__161 := array__(v.items.a)).a[s__161.o + (n__ if (n__ := v.count) < s__161.n else outside__(n__, s__161.n))].set__(t__160)
+    t__166 = item.copy__()
+    (s__167 := array__(v.items.a)).a[s__167.o + (n__ if (n__ := v.count) < s__167.n else outside__(n__, s__167.n))].set__(t__166)
     v.count = ((v.count + 1) & 4294967295)
 
 
@@ -7391,7 +7396,7 @@ def each__21(v):
 def pushBack__17(v, item):
     if (v.count == room__17(v)):
         grow__25(v, (n__ if (n__ := v.count + 1) <= 4294967295 else over__()))
-    (s__162 := array__(v.items.a)).a[s__162.o + (n__ if (n__ := v.count) < s__162.n else outside__(n__, s__162.n))] = item
+    (s__168 := array__(v.items.a)).a[s__168.o + (n__ if (n__ := v.count) < s__168.n else outside__(n__, s__168.n))] = item
     v.count = ((v.count + 1) & 4294967295)
 
 
@@ -7399,7 +7404,7 @@ def pushBack__17(v, item):
 def pushBack__18(v, item):
     if (v.count == room__19(v)):
         grow__27(v, (n__ if (n__ := v.count + 1) <= 4294967295 else over__()))
-    (s__163 := array__(v.items.a)).a[s__163.o + (n__ if (n__ := v.count) < s__163.n else outside__(n__, s__163.n))] = item
+    (s__169 := array__(v.items.a)).a[s__169.o + (n__ if (n__ := v.count) < s__169.n else outside__(n__, s__169.n))] = item
     v.count = ((v.count + 1) & 4294967295)
 
 
@@ -7414,7 +7419,7 @@ def all__26(v):
     return part__(array__(v.items.a), 0, v.count)
 
 
-# go.sk:1104
+# go.sk:1101
 def heads__1(g, vars_, types):
     b = Vec__5()
     for i in range(types.n):
@@ -7437,7 +7442,7 @@ def goType__1(g, t):
     return made
 
 
-# go.sk:1122
+# go.sk:1119
 def resulting__1(g, t):
     if ((t is nothing__1()) or (t.kind == 18)):
         return text__2(b'')
@@ -7459,9 +7464,10 @@ def say__4(g, what, of):
 
 # go.sk:512
 def local__1(g, x):
-    if (name := x.called) is not None:
-        return name
-    return own__1(g, x.name)
+    got__170 = x.called
+    if got__170 is None:
+        return own__1(g, x.name)
+    return got__170
 
 
 # vec.sk:18
@@ -7469,7 +7475,7 @@ def all__27(v):
     return part__(array__(v.items.a), 0, v.count)
 
 
-# go.sk:1272
+# go.sk:1269
 def ending__1(g, vars_, all_):
     b = Vec__5()
     i = vars_.n
@@ -7489,7 +7495,7 @@ def ending__1(g, vars_, all_):
     say__2(g, b'}')
 
 
-# go.sk:1089
+# go.sk:1086
 def lastly__1(g, t):
     if ((t is nothing__1()) or (t.kind == 18)):
         return
@@ -7500,7 +7506,7 @@ def lastly__1(g, t):
     say__2(g, b'panic("nothing comes here")')
 
 
-# go.sk:1014
+# go.sk:1011
 def framed__1(g, frame, was):
     lines = Vec__2()
     swap__(lines, g.lines, 0)
@@ -7542,25 +7548,25 @@ def ender__1(g, t):
     return name
 
 
-# program.sk:1463
+# program.sk:1461
 def ends__3(p, t):
     if isAround__1(t):
-        t__166 = t.of
-        def make__164(x):
+        t__173 = t.of
+        def make__171(x):
             return ends__3(p, x)
-        return anyOf__1(t__166, make__164)
+        return anyOf__1(t__173, make__171)
     if (t.kind != 5):
         return False
     if (known_ := get__7(p.ending, t)) is not None:
         return known_
     put__13(p.ending, t, False)
-    t__167 = (destroyOf__1(p, t) is not None)
-    if not t__167:
-        t__170 = fieldsOf__1(p, t).types
-        def make__168(x):
+    t__174 = (destroyOf__1(p, t) is not None)
+    if not t__174:
+        t__177 = fieldsOf__1(p, t).types
+        def make__175(x):
             return ends__3(p, x)
-        t__167 = anyOf__1(t__170, make__168)
-    is_ = t__167
+        t__174 = anyOf__1(t__177, make__175)
+    is_ = t__174
     put__13(p.ending, t, is_)
     return is_
 
@@ -7607,7 +7613,7 @@ class Vec__39(Thing__):
         self.count = x.count
 
 
-# core.sk:162
+# core.sk:160
 def each__22(s):
     for i in range(s.n):
         yield s.a[s.o + (n__ if (n__ := i) < s.n else outside__(n__, s.n))]
@@ -7624,8 +7630,8 @@ def once__2(y, name):
 def pushBack__19(v, item):
     if (v.count == room__20(v)):
         grow__28(v, (n__ if (n__ := v.count + 1) <= 4294967295 else over__()))
-    t__171 = item.copy__()
-    (s__172 := array__(v.items.a)).a[s__172.o + (n__ if (n__ := v.count) < s__172.n else outside__(n__, s__172.n))].set__(t__171)
+    t__178 = item.copy__()
+    (s__179 := array__(v.items.a)).a[s__179.o + (n__ if (n__ := v.count) < s__179.n else outside__(n__, s__179.n))].set__(t__178)
     v.count = ((v.count + 1) & 4294967295)
 
 
@@ -7640,7 +7646,7 @@ def box__1(y, steps):
         box__2(y, steps.a[steps.o + (n__ if (n__ := i) < steps.n else outside__(n__, steps.n))])
 
 
-# python.sk:1304
+# python.sk:1303
 def given__3(of, i):
     names = of.fn_.names
     if (not (size__26(names) != 0)):
@@ -7653,7 +7659,7 @@ def given__3(of, i):
     return got
 
 
-# python.sk:1174
+# python.sk:1173
 def heads__2(y, vars_):
     names = Vec__2()
     for i in range(vars_.n):
@@ -7667,7 +7673,7 @@ def heads__2(y, vars_):
     return listed__1(all__8(names))
 
 
-# python.sk:1360
+# python.sk:1359
 def steps__1(y, all_):
     for i in range(all_.n):
         around = Vec__35()
@@ -7681,7 +7687,7 @@ def steps__1(y, all_):
                 return
 
 
-# python.sk:1193
+# python.sk:1192
 def framed__2(y):
     frame = y.frame
     lines = Vec__2()
@@ -7823,7 +7829,7 @@ def ended__1(y, t, of):
 # python.sk:117
 def say__8(y, what):
     b = Vec__5()
-    for unread__173 in range((y.deep if (all__2(what).n != 0) else 0)):
+    for unread__180 in range((y.deep if (all__2(what).n != 0) else 0)):
         append__2(b, b'    ')
     append__5(b, what)
     pushBack__2(y.lines, text__1(all__1(b)))
@@ -7848,7 +7854,7 @@ def all__29(v):
 
 # vec.sk:114
 def at__34(v, i):
-    return (s__174 := all__42(v)).a[s__174.o + (n__ if (n__ := i) < s__174.n else outside__(n__, s__174.n))]
+    return (s__181 := all__42(v)).a[s__181.o + (n__ if (n__ := i) < s__181.n else outside__(n__, s__181.n))]
 
 
 # map.sk:102
@@ -7873,14 +7879,14 @@ def slot__2(m, hash_, i):
 def pushBack__20(v, item):
     if (v.count == room__21(v)):
         grow__29(v, (n__ if (n__ := v.count + 1) <= 4294967295 else over__()))
-    t__175 = item.copy__()
-    (s__176 := array__(v.items.a)).a[s__176.o + (n__ if (n__ := v.count) < s__176.n else outside__(n__, s__176.n))].set__(t__175)
+    t__182 = item.copy__()
+    (s__183 := array__(v.items.a)).a[s__183.o + (n__ if (n__ := v.count) < s__183.n else outside__(n__, s__183.n))].set__(t__182)
     v.count = ((v.count + 1) & 4294967295)
 
 
 # vec.sk:113
 def at__35(v, i):
-    return (s__177 := all__43(v)).a[s__177.o + (n__ if (n__ := i) < s__177.n else outside__(n__, s__177.n))]
+    return (s__184 := all__43(v)).a[s__184.o + (n__ if (n__ := i) < s__184.n else outside__(n__, s__184.n))]
 
 
 # vec.sk:18
@@ -7900,7 +7906,7 @@ def resize__3(v, count):
         grow__3(v, count)
     for i in range(v.count, count):
         zero = Box__(0)
-        (s__178 := array__(v.items.a)).a[s__178.o + (n__ if (n__ := i) < s__178.n else outside__(n__, s__178.n))] = takenValue__(zero, 0)
+        (s__185 := array__(v.items.a)).a[s__185.o + (n__ if (n__ := i) < s__185.n else outside__(n__, s__185.n))] = takenValue__(zero, 0)
     v.count = count
 
 
@@ -7917,10 +7923,10 @@ def room__11(v):
 # vec.sk:35
 def grow__13(v, count):
     while True:
-        gives__179 = max__1(room__11(v), 4)
+        gives__186 = max__1(room__11(v), 4)
         break
         break
-    room_ = gives__179
+    room_ = gives__186
     while (room_ < count):
         room_ = (n__ if (n__ := room_ * 2) <= 4294967295 else over__())
     resizeThings__(v.items, room_, lambda: Keyed__1(), Keyed__1.copy__)
@@ -7944,10 +7950,10 @@ class Vec__40(Thing__):
 
 # map.sk:94
 def find__9(m, key):
-    got__180 = which__4(m, key)
-    if got__180 is None:
+    got__187 = which__4(m, key)
+    if got__187 is None:
         return None
-    i = got__180
+    i = got__187
     return Field__(at__53(m.entries, i), 'value')
 
 
@@ -7995,7 +8001,7 @@ def which__9(m, key):
 
 # vec.sk:114
 def at__37(v, i):
-    return (s__181 := all__45(v)).a[s__181.o + (n__ if (n__ := i) < s__181.n else outside__(n__, s__181.n))]
+    return (s__188 := all__45(v)).a[s__188.o + (n__ if (n__ := i) < s__188.n else outside__(n__, s__188.n))]
 
 
 # vec.sk:7
@@ -8025,14 +8031,14 @@ def slot__3(m, hash_, i):
 def pushBack__21(v, item):
     if (v.count == room__22(v)):
         grow__31(v, (n__ if (n__ := v.count + 1) <= 4294967295 else over__()))
-    t__182 = item.copy__()
-    (s__183 := array__(v.items.a)).a[s__183.o + (n__ if (n__ := v.count) < s__183.n else outside__(n__, s__183.n))].set__(t__182)
+    t__189 = item.copy__()
+    (s__190 := array__(v.items.a)).a[s__190.o + (n__ if (n__ := v.count) < s__190.n else outside__(n__, s__190.n))].set__(t__189)
     v.count = ((v.count + 1) & 4294967295)
 
 
 # vec.sk:113
 def at__38(v, i):
-    return (s__184 := all__46(v)).a[s__184.o + (n__ if (n__ := i) < s__184.n else outside__(n__, s__184.n))]
+    return (s__191 := all__46(v)).a[s__191.o + (n__ if (n__ := i) < s__191.n else outside__(n__, s__191.n))]
 
 
 # gc.sk:56
@@ -8042,20 +8048,20 @@ def same__4(a, b):
 
 # vec.sk:113
 def at__39(v, i):
-    return (s__185 := all__47(v)).a[s__185.o + (n__ if (n__ := i) < s__185.n else outside__(n__, s__185.n))]
+    return (s__192 := all__47(v)).a[s__192.o + (n__ if (n__ := i) < s__192.n else outside__(n__, s__192.n))]
 
 
-# core.sk:140
+# core.sk:138
 def rest__3(s, off):
     return part__(s, off, (n__ if 0 <= (n__ := s.n - off) else over__()))
 
 
 # map.sk:79
 def get__8(m, key):
-    got__186 = which__15(m, key)
-    if got__186 is None:
+    got__193 = which__15(m, key)
+    if got__193 is None:
         return None
-    i = got__186
+    i = got__193
     return at__39(m.entries, i).value
 
 
@@ -8063,8 +8069,8 @@ def get__8(m, key):
 def pushBack__22(v, item):
     if (v.count == room__23(v)):
         grow__32(v, (n__ if (n__ := v.count + 1) <= 4294967295 else over__()))
-    t__187 = item.copy__()
-    (s__188 := array__(v.items.a)).a[s__188.o + (n__ if (n__ := v.count) < s__188.n else outside__(n__, s__188.n))].set__(t__187)
+    t__194 = item.copy__()
+    (s__195 := array__(v.items.a)).a[s__195.o + (n__ if (n__ := v.count) < s__195.n else outside__(n__, s__195.n))].set__(t__194)
     v.count = ((v.count + 1) & 4294967295)
 
 
@@ -8073,7 +8079,7 @@ def cut__1(v, count):
     v.count = part__(all__44(v), 0, count).n
 
 
-# source.sk:338
+# source.sk:334
 def quotedIn__1(s):
     i = 1
     while (i < s.n):
@@ -8091,10 +8097,10 @@ def room__12(v):
 # vec.sk:35
 def grow__15(v, count):
     while True:
-        gives__189 = max__1(room__12(v), 4)
+        gives__196 = max__1(room__12(v), 4)
         break
         break
-    room_ = gives__189
+    room_ = gives__196
     while (room_ < count):
         room_ = (n__ if (n__ := room_ * 2) <= 4294967295 else over__())
     resize__(v.items, room_, None)
@@ -8157,12 +8163,12 @@ def all__32(v):
 def pushBack__23(v, item):
     if (v.count == room__24(v)):
         grow__33(v, (n__ if (n__ := v.count + 1) <= 4294967295 else over__()))
-    t__190 = item.copy__()
-    (s__191 := array__(v.items.a)).a[s__191.o + (n__ if (n__ := v.count) < s__191.n else outside__(n__, s__191.n))].set__(t__190)
+    t__197 = item.copy__()
+    (s__198 := array__(v.items.a)).a[s__198.o + (n__ if (n__ := v.count) < s__198.n else outside__(n__, s__198.n))].set__(t__197)
     v.count = ((v.count + 1) & 4294967295)
 
 
-# parse.sk:863
+# parse.sk:862
 def fill__1(p, body, over, other):
     if takes__2(p, b':'):
         begins__3(p)
@@ -8180,8 +8186,8 @@ def fill__1(p, body, over, other):
 def pushBack__24(v, item):
     if (v.count == room__25(v)):
         grow__34(v, (n__ if (n__ := v.count + 1) <= 4294967295 else over__()))
-    t__192 = item.copy__()
-    (s__193 := array__(v.items.a)).a[s__193.o + (n__ if (n__ := v.count) < s__193.n else outside__(n__, s__193.n))].set__(t__192)
+    t__199 = item.copy__()
+    (s__200 := array__(v.items.a)).a[s__200.o + (n__ if (n__ := v.count) < s__200.n else outside__(n__, s__200.n))].set__(t__199)
     v.count = ((v.count + 1) & 4294967295)
 
 
@@ -8198,10 +8204,10 @@ def room__13(v):
 # vec.sk:35
 def grow__16(v, count):
     while True:
-        gives__194 = max__1(room__13(v), 4)
+        gives__201 = max__1(room__13(v), 4)
         break
         break
-    room_ = gives__194
+    room_ = gives__201
     while (room_ < count):
         room_ = (n__ if (n__ := room_ * 2) <= 4294967295 else over__())
     resizeThings__(v.items, room_, lambda: Member__1(), Member__1.copy__)
@@ -8251,8 +8257,8 @@ def asShape__2(is_, at):
 def pushBack__25(v, item):
     if (v.count == room__26(v)):
         grow__35(v, (n__ if (n__ := v.count + 1) <= 4294967295 else over__()))
-    t__195 = item.copy__()
-    (s__196 := array__(v.items.a)).a[s__196.o + (n__ if (n__ := v.count) < s__196.n else outside__(n__, s__196.n))].set__(t__195)
+    t__202 = item.copy__()
+    (s__203 := array__(v.items.a)).a[s__203.o + (n__ if (n__ := v.count) < s__203.n else outside__(n__, s__203.n))].set__(t__202)
     v.count = ((v.count + 1) & 4294967295)
 
 
@@ -8263,7 +8269,7 @@ def size__34(v):
 
 # vec.sk:114
 def at__40(v, i):
-    return (s__197 := all__48(v)).a[s__197.o + (n__ if (n__ := i) < s__197.n else outside__(n__, s__197.n))]
+    return (s__204 := all__48(v)).a[s__204.o + (n__ if (n__ := i) < s__204.n else outside__(n__, s__204.n))]
 
 
 class TupleOf__1(Thing__):
@@ -8400,18 +8406,18 @@ def fields__1(p):
     i = 3
     deep = 0
     if says__1(ahead__1(p, i), b'['):
-        out__200 = False
+        out__207 = False
         while True:
             while (ahead__1(p, i).kind != 10):
-                t__198 = (1 if says__1(ahead__1(p, i), b'[') else 0)
-                deep = (n__ if -2147483648 <= (n__ := deep + t__198) <= 2147483647 else over__())
-                t__199 = (1 if says__1(ahead__1(p, i), b']') else 0)
-                deep = (n__ if -2147483648 <= (n__ := deep - t__199) <= 2147483647 else over__())
+                t__205 = (1 if says__1(ahead__1(p, i), b'[') else 0)
+                deep = (n__ if -2147483648 <= (n__ := deep + t__205) <= 2147483647 else over__())
+                t__206 = (1 if says__1(ahead__1(p, i), b']') else 0)
+                deep = (n__ if -2147483648 <= (n__ := deep - t__206) <= 2147483647 else over__())
                 if (deep == 0):
-                    out__200 = True
+                    out__207 = True
                     break
                 i = (n__ if (n__ := i + 1) <= 4294967295 else over__())
-            if out__200:
+            if out__207:
                 break
             break
     return says__1(ahead__1(p, (n__ if (n__ := i + 1) <= 4294967295 else over__())), b'=')
@@ -8422,19 +8428,19 @@ def tried__1(p, rule):
     i = p.i
     inside = p.inside
     try:
-        got__201 = rule()
-    except Error__ as e__202:
+        got__208 = rule()
+    except Error__ as e__209:
         G__.wrong = None
         p.i = i
         p.inside = inside
         return False
-    right = got__201
+    right = got__208
     if (not right):
         p.i = i
     return right
 
 
-# parse.sk:821
+# parse.sk:820
 def parts__1(p):
     parts = Parts__1()
     while (not takes__1(p, 9)):
@@ -8489,34 +8495,34 @@ def given__4(p, call):
         if (name := asName__1(call)) is not None:
             args = Args__1()
             made.set__(asExpr__6(Call__1(on=None, name=name.name, types=taken__(types, Vec__34(), 0), args=args), call.at))
-            gives__203 = args
+            gives__210 = args
             break
         elif (field := asField__1(call)) is not None:
             args = Args__1()
             on = field.of.copy__()
             made.set__(asExpr__6(Call__1(on=on.copy__(), name=field.name, types=taken__(types, Vec__34(), 0), args=args), call.at))
-            gives__203 = args
+            gives__210 = args
             break
         elif (other := asCall__1(call)) is not None:
-            gives__203 = other.args
+            gives__210 = other.args
             break
         elif (heap := asNew__1(call)) is not None:
             while True:
                 if (some := heap.args) is not None:
-                    gives__204 = some
+                    gives__211 = some
                     break
                 else:
-                    gives__204 = Args__1()
+                    gives__211 = Args__1()
                     break
                 break
-            args = gives__204
+            args = gives__211
             heap.args = args
-            gives__203 = args
+            gives__210 = args
             break
         else:
             return call.copy__()
         break
-    args = gives__203
+    args = gives__210
     was = size__45(args.of)
     if chains:
         pushBack__37(args.of, value__3(p))
@@ -8554,7 +8560,7 @@ def which__10(m, key):
 
 # vec.sk:114
 def at__41(v, i):
-    return (s__205 := all__49(v)).a[s__205.o + (n__ if (n__ := i) < s__205.n else outside__(n__, s__205.n))]
+    return (s__212 := all__49(v)).a[s__212.o + (n__ if (n__ := i) < s__212.n else outside__(n__, s__212.n))]
 
 
 # vec.sk:7
@@ -8584,8 +8590,8 @@ def slot__4(m, hash_, i):
 def pushBack__26(v, item):
     if (v.count == room__27(v)):
         grow__36(v, (n__ if (n__ := v.count + 1) <= 4294967295 else over__()))
-    t__206 = item.copy__()
-    (s__207 := array__(v.items.a)).a[s__207.o + (n__ if (n__ := v.count) < s__207.n else outside__(n__, s__207.n))].set__(t__206)
+    t__213 = item.copy__()
+    (s__214 := array__(v.items.a)).a[s__214.o + (n__ if (n__ := v.count) < s__214.n else outside__(n__, s__214.n))].set__(t__213)
     v.count = ((v.count + 1) & 4294967295)
 
 
@@ -8677,10 +8683,10 @@ def room__14(v):
 # vec.sk:35
 def grow__18(v, count):
     while True:
-        gives__208 = max__1(room__14(v), 4)
+        gives__215 = max__1(room__14(v), 4)
         break
         break
-    room_ = gives__208
+    room_ = gives__215
     while (room_ < count):
         room_ = (n__ if (n__ := room_ * 2) <= 4294967295 else over__())
     resize__(v.items, room_, None)
@@ -8764,18 +8770,18 @@ class VRaise__1(Thing__):
         self.nothing = x.nothing
 
 
-# program.sk:156
+# program.sk:154
 def asValue__2(is_, t, at):
     return Value__1(is_=Kind__1(is_), t=t, at=at)
 
 
-# program.sk:163
+# program.sk:161
 def with__1(v, part):
     pushBack__38(v.of, part)
     return v
 
 
-# program.sk:168
+# program.sk:166
 def holding__1(v, holds):
     v.holds = holds
     return v
@@ -8799,7 +8805,7 @@ def which__11(m, key):
 
 # vec.sk:114
 def at__42(v, i):
-    return (s__209 := all__50(v)).a[s__209.o + (n__ if (n__ := i) < s__209.n else outside__(n__, s__209.n))]
+    return (s__216 := all__50(v)).a[s__216.o + (n__ if (n__ := i) < s__216.n else outside__(n__, s__216.n))]
 
 
 # map.sk:102
@@ -8824,8 +8830,8 @@ def slot__5(m, hash_, i):
 def pushBack__27(v, item):
     if (v.count == room__28(v)):
         grow__37(v, (n__ if (n__ := v.count + 1) <= 4294967295 else over__()))
-    t__210 = item.copy__()
-    (s__211 := array__(v.items.a)).a[s__211.o + (n__ if (n__ := v.count) < s__211.n else outside__(n__, s__211.n))].set__(t__210)
+    t__217 = item.copy__()
+    (s__218 := array__(v.items.a)).a[s__218.o + (n__ if (n__ := v.count) < s__218.n else outside__(n__, s__218.n))].set__(t__217)
     v.count = ((v.count + 1) & 4294967295)
 
 
@@ -8847,7 +8853,7 @@ def which__12(m, key):
 
 # vec.sk:114
 def at__43(v, i):
-    return (s__212 := all__51(v)).a[s__212.o + (n__ if (n__ := i) < s__212.n else outside__(n__, s__212.n))]
+    return (s__219 := all__51(v)).a[s__219.o + (n__ if (n__ := i) < s__219.n else outside__(n__, s__219.n))]
 
 
 # map.sk:102
@@ -8872,8 +8878,8 @@ def slot__6(m, hash_, i):
 def pushBack__28(v, item):
     if (v.count == room__29(v)):
         grow__38(v, (n__ if (n__ := v.count + 1) <= 4294967295 else over__()))
-    t__213 = item.copy__()
-    (s__214 := array__(v.items.a)).a[s__214.o + (n__ if (n__ := v.count) < s__214.n else outside__(n__, s__214.n))].set__(t__213)
+    t__220 = item.copy__()
+    (s__221 := array__(v.items.a)).a[s__221.o + (n__ if (n__ := v.count) < s__221.n else outside__(n__, s__221.n))].set__(t__220)
     v.count = ((v.count + 1) & 4294967295)
 
 
@@ -8895,7 +8901,7 @@ def which__13(m, key):
 
 # vec.sk:114
 def at__44(v, i):
-    return (s__215 := all__52(v)).a[s__215.o + (n__ if (n__ := i) < s__215.n else outside__(n__, s__215.n))]
+    return (s__222 := all__52(v)).a[s__222.o + (n__ if (n__ := i) < s__222.n else outside__(n__, s__222.n))]
 
 
 # map.sk:102
@@ -8920,8 +8926,8 @@ def slot__7(m, hash_, i):
 def pushBack__29(v, item):
     if (v.count == room__30(v)):
         grow__39(v, (n__ if (n__ := v.count + 1) <= 4294967295 else over__()))
-    t__216 = item.copy__()
-    (s__217 := array__(v.items.a)).a[s__217.o + (n__ if (n__ := v.count) < s__217.n else outside__(n__, s__217.n))].set__(t__216)
+    t__223 = item.copy__()
+    (s__224 := array__(v.items.a)).a[s__224.o + (n__ if (n__ := v.count) < s__224.n else outside__(n__, s__224.n))].set__(t__223)
     v.count = ((v.count + 1) & 4294967295)
 
 
@@ -9071,7 +9077,7 @@ def asSizeOf__1(u):
 
 
 # walk.sk:85
-def inner__13(unread__218, unread__219):
+def inner__13(unread__225, unread__226):
     return False
 
 
@@ -9095,7 +9101,7 @@ def inner__15(e, look):
 
 
 # walk.sk:99
-def inner__16(unread__220, unread__221):
+def inner__16(unread__227, unread__228):
     return False
 
 
@@ -9105,7 +9111,7 @@ def asLiteral__1(u):
 
 
 # walk.sk:100
-def inner__17(unread__222, unread__223):
+def inner__17(unread__229, unread__230):
     return False
 
 
@@ -9129,7 +9135,7 @@ def asMaybeOf__1(u):
     return as__(u.is_, MaybeOf__1)
 
 
-# program.sk:1003
+# program.sk:1001
 def typeOf__5(p, s, at, letters, auto):
     of = typeOf__2(p, s.of, letters, auto)
     if (of is nothing__1()):
@@ -9142,8 +9148,8 @@ def asPointerTo__1(u):
     return as__(u.is_, PointerTo__1)
 
 
-# program.sk:1018
-def typeOf__6(p, s, unread__224, letters, auto):
+# program.sk:1016
+def typeOf__6(p, s, unread__231, letters, auto):
     return pointer__1(typeOf__2(p, s.of, letters, auto), s.changes)
 
 
@@ -9152,8 +9158,8 @@ def asSliceOf__1(u):
     return as__(u.is_, SliceOf__1)
 
 
-# program.sk:1028
-def typeOf__7(p, s, unread__225, letters, auto):
+# program.sk:1026
+def typeOf__7(p, s, unread__232, letters, auto):
     return slice___1(typeOf__2(p, s.of, letters, auto), s.changes)
 
 
@@ -9162,7 +9168,7 @@ def asArrayOf__1(u):
     return as__(u.is_, ArrayOf__1)
 
 
-# program.sk:1038
+# program.sk:1036
 def typeOf__8(p, s, at, letters, auto):
     of = typeOf__2(p, s.of, letters, auto)
     count = value__1(nobody__1(p), s.count)
@@ -9178,8 +9184,8 @@ def asTupleOf__1(u):
     return as__(u.is_, TupleOf__1)
 
 
-# program.sk:1055
-def typeOf__9(p, s, unread__226, letters, auto):
+# program.sk:1053
+def typeOf__9(p, s, unread__233, letters, auto):
     of = Vec__1()
     for x in each__23(s.items):
         pushBack__1(of, typeOf__2(p, x, letters, auto))
@@ -9191,17 +9197,17 @@ def asFnOf__1(u):
     return as__(u.is_, FnOf__1)
 
 
-# program.sk:1070
-def typeOf__10(p, s, unread__227, letters, auto):
+# program.sk:1068
+def typeOf__10(p, s, unread__234, letters, auto):
     while True:
         if (shape := copy__3(s.head.result)) is not None:
-            gives__228 = typeOf__2(p, shape, letters, auto)
+            gives__235 = typeOf__2(p, shape, letters, auto)
             break
         else:
-            gives__228 = nothing__1()
+            gives__235 = nothing__1()
             break
         break
-    result = gives__228
+    result = gives__235
     takes_ = Vec__1()
     for param in each__12(s.head.params):
         if (shape := copy__3(param.of)) is not None:
@@ -9209,7 +9215,7 @@ def typeOf__10(p, s, unread__227, letters, auto):
     return function__4(result, all__11(takes_), s.head.throws_)
 
 
-# program.sk:1090
+# program.sk:1088
 def typeOf__11(p, s, at, letters, auto):
     name = s.name
     if begins__2(all__2(name), b'c.'):
@@ -9266,7 +9272,7 @@ class Lambda__1(Thing__):
         self.body = x.body
 
 
-# program.sk:714
+# program.sk:712
 def madeWithGC__1(name):
     if is__2(name, b'resize'):
         return b'fn(*mut Array<T>, u32)'
@@ -9290,7 +9296,7 @@ def all__36(v):
     return part__(array__(v.items.a), 0, v.count)
 
 
-# types.sk:475
+# types.sk:473
 def unified__1(t, of, l):
     if (of.kind == 12):
         if (was := get__4(l, of.name)) is not None:
@@ -9337,7 +9343,7 @@ def takes__3(t):
 
 # vec.sk:114
 def at__45(v, i):
-    return (s__229 := all__53(v)).a[s__229.o + (n__ if (n__ := i) < s__229.n else outside__(n__, s__229.n))]
+    return (s__236 := all__53(v)).a[s__236.o + (n__ if (n__ := i) < s__236.n else outside__(n__, s__236.n))]
 
 
 # map.sk:102
@@ -9362,8 +9368,8 @@ def slot__8(m, hash_, i):
 def pushBack__30(v, item):
     if (v.count == room__31(v)):
         grow__40(v, (n__ if (n__ := v.count + 1) <= 4294967295 else over__()))
-    t__230 = item.copy__()
-    (s__231 := array__(v.items.a)).a[s__231.o + (n__ if (n__ := v.count) < s__231.n else outside__(n__, s__231.n))].set__(t__230)
+    t__237 = item.copy__()
+    (s__238 := array__(v.items.a)).a[s__238.o + (n__ if (n__ := v.count) < s__238.n else outside__(n__, s__238.n))].set__(t__237)
     v.count = ((v.count + 1) & 4294967295)
 
 
@@ -9375,10 +9381,10 @@ def room__15(v):
 # vec.sk:35
 def grow__23(v, count):
     while True:
-        gives__232 = max__1(room__15(v), 4)
+        gives__239 = max__1(room__15(v), 4)
         break
         break
-    room_ = gives__232
+    room_ = gives__239
     while (room_ < count):
         room_ = (n__ if (n__ := room_ * 2) <= 4294967295 else over__())
     resize__(v.items, room_, None)
@@ -9400,18 +9406,18 @@ def fitted__1(k, v, t, widen):
         return v
     if ((((t.kind == 7) and (s.kind != 7)) and (s.kind != 14)) and (s.kind != 16)):
         got_ = fitted__1(k, v, to__1(t), widen)
-        got__233 = got_
-        if got__233 is None:
+        got__240 = got_
+        if got__240 is None:
             return None
-        got = got__233
+        got = got__240
         return as___1(got, t)
     if (of := asVClosure__1(v.is_)) is not None:
         if (item := iterated__1(t)) is not None:
             got_ = fitted__1(k, of.puts.value, item, widen)
-            got__234 = got_
-            if got__234 is None:
+            got__241 = got_
+            if got__241 is None:
                 return None
-            got = got__234
+            got = got__241
             of.puts.value = got
             made = copied__1(v)
             made.t = t
@@ -9459,7 +9465,7 @@ def fitted__1(k, v, t, widen):
     return None
 
 
-# check.sk:846
+# check.sk:844
 def misfit__1(k, v, t):
     s = v.t
     if ((s.kind == 13) and (t.kind == 0)):
@@ -9652,15 +9658,15 @@ class Keyed__11(Thing__):
 
 # vec.sk:113
 def at__47(v, i):
-    return (s__235 := all__55(v)).a[s__235.o + (n__ if (n__ := i) < s__235.n else outside__(n__, s__235.n))]
+    return (s__242 := all__55(v)).a[s__242.o + (n__ if (n__ := i) < s__242.n else outside__(n__, s__242.n))]
 
 
 # map.sk:94
 def find__10(m, key):
-    got__236 = which__14(m, key)
-    if got__236 is None:
+    got__243 = which__14(m, key)
+    if got__243 is None:
         return None
-    i = got__236
+    i = got__243
     return Field__(at__56(m.entries, i), 'value')
 
 
@@ -9679,14 +9685,14 @@ def add__11(m, e):
 
 # map.sk:79
 def get__9(m, key):
-    got__237 = which__16(m, key)
-    if got__237 is None:
+    got__244 = which__16(m, key)
+    if got__244 is None:
         return None
-    i = got__237
+    i = got__244
     return at__57(m.entries, i).value
 
 
-# program.sk:1196
+# program.sk:1194
 def record__1(p, name):
     if (record := get__15(p.records, name)) is not None:
         return record
@@ -9703,21 +9709,21 @@ def put__15(m, key, value):
         add__14(m, Keyed__12(key, value, hash__4(key)))
 
 
-# program.sk:311
+# program.sk:309
 def get__10(f, name):
-    got__238 = which__17(f, name)
-    if got__238 is None:
+    got__245 = which__17(f, name)
+    if got__245 is None:
         return None
-    i = got__238
+    i = got__245
     return at__26(f.types, i).v
 
 
 # map.sk:79
 def get__11(m, key):
-    got__239 = which__18(m, key)
-    if got__239 is None:
+    got__246 = which__18(m, key)
+    if got__246 is None:
         return None
-    i = got__239
+    i = got__246
     return (at__58(m.entries, i).value,)
 
 
@@ -9741,10 +9747,10 @@ def all__38(v):
 
 # map.sk:94
 def find__11(m, key):
-    got__240 = which__8(m, key)
-    if got__240 is None:
+    got__247 = which__8(m, key)
+    if got__247 is None:
         return None
-    i = got__240
+    i = got__247
     return Field__(at__59(m.entries, i), 'value')
 
 
@@ -9756,7 +9762,7 @@ def add__12(m, e):
     pushBack__40(m.entries, e.copy__())
 
 
-# program.sk:1629
+# program.sk:1627
 def keptBy__1(p, of):
     if (known_ := get__16(p.keeps, of.name)) is not None:
         return known_
@@ -9777,11 +9783,11 @@ def has__12(l, name):
     return (which__7(l, name) is not None)
 
 
-# program.sk:1573
+# program.sk:1571
 def keeperOf__1(p, t, of):
     name = t.name
     i = size__11(p.within)
-    out__241 = False
+    out__248 = False
     while True:
         while (i != 0):
             around = at__26(p.within, (n__ if 0 <= (n__ := i - 1) else over__())).v
@@ -9789,40 +9795,40 @@ def keeperOf__1(p, t, of):
             for x in each__15(around.of):
                 has_ = (has_ or (x is of))
             if (not has_):
-                out__241 = True
+                out__248 = True
                 break
             name = around.name
             i = (n__ if 0 <= (n__ := i - 1) else over__())
-        if out__241:
+        if out__248:
             break
         break
     return name
 
 
-# program.sk:1442
+# program.sk:1440
 def isOwner__1(p, t):
     if isAround__1(t):
-        t__244 = t.of
-        def make__242(x):
+        t__251 = t.of
+        def make__249(x):
             return isOwner__1(p, x)
-        return anyOf__1(t__244, make__242)
+        return anyOf__1(t__251, make__249)
     if (t.kind != 5):
         return False
     if (known_ := get__7(p.owners, t)) is not None:
         return known_
     put__13(p.owners, t, False)
-    t__245 = ((destroyOf__1(p, t) is not None) or (p.gc and is__2(t.name, b'Array')))
-    if not t__245:
-        t__248 = fieldsOf__1(p, t).types
-        def make__246(x):
+    t__252 = ((destroyOf__1(p, t) is not None) or (p.gc and is__2(t.name, b'Array')))
+    if not t__252:
+        t__255 = fieldsOf__1(p, t).types
+        def make__253(x):
             return isOwner__1(p, x)
-        t__245 = anyOf__1(t__248, make__246)
-    is_ = t__245
+        t__252 = anyOf__1(t__255, make__253)
+    is_ = t__252
     put__13(p.owners, t, is_)
     return is_
 
 
-# program.sk:1502
+# program.sk:1500
 def isBehind__1(name):
     return (is__2(name, b'Ref') or is__2(name, b'CPtr'))
 
@@ -9842,10 +9848,10 @@ def room__16(v):
 # vec.sk:35
 def grow__24(v, count):
     while True:
-        gives__249 = max__1(room__16(v), 4)
+        gives__256 = max__1(room__16(v), 4)
         break
         break
-    room_ = gives__249
+    room_ = gives__256
     while (room_ < count):
         room_ = (n__ if (n__ := room_ * 2) <= 4294967295 else over__())
     resize__(v.items, room_, None)
@@ -9954,10 +9960,10 @@ class Field__1(Thing__):
 
 # walk.sk:190
 def mentions__1(of, name):
-    t__252 = of
-    def make__250(s, e):
+    t__259 = of
+    def make__257(s, e):
         return isMention__1(s, e, name)
-    return walk__2(t__252, make__250)
+    return walk__2(t__259, make__257)
 
 
 # vec.sk:140
@@ -9972,10 +9978,10 @@ def only__1(v, right):
 
 # walk.sk:186
 def mentions__2(of, name):
-    t__255 = of
-    def make__253(s, e):
+    t__262 = of
+    def make__260(s, e):
         return isMention__1(s, e, name)
-    return walk__3(t__255, make__253)
+    return walk__3(t__262, make__260)
 
 
 # vec.sk:26
@@ -9986,10 +9992,10 @@ def room__17(v):
 # vec.sk:35
 def grow__25(v, count):
     while True:
-        gives__256 = max__1(room__17(v), 4)
+        gives__263 = max__1(room__17(v), 4)
         break
         break
-    room_ = gives__256
+    room_ = gives__263
     while (room_ < count):
         room_ = (n__ if (n__ := room_ * 2) <= 4294967295 else over__())
     resize__(v.items, room_, None)
@@ -10003,8 +10009,8 @@ def enter__1(k):
 # steps.sk:110
 def pass__1(k, step_, to_):
     unread = Vec__35()
-    t__259 = step_
-    def make__257(s, e):
+    t__266 = step_
+    def make__264(s, e):
         if (of := e) is not None:
             if (name := asName__1(of)) is not None:
                 if (x := find__12(k, name.name)) is not None:
@@ -10016,7 +10022,7 @@ def pass__1(k, step_, to_):
                 if (label := labelOf__1(k, left.name)) is not None:
                     label.passed = True
         return 0
-    walk__3(t__259, make__257)
+    walk__3(t__266, make__264)
     at = step_.at
     for x in each__21(unread):
         if ((not x.param) and (not isOwner__1(k.p, x.t))):
@@ -10080,8 +10086,8 @@ class Done__1(Thing__):
 def pushBack__31(v, item):
     if (v.count == room__32(v)):
         grow__43(v, (n__ if (n__ := v.count + 1) <= 4294967295 else over__()))
-    t__260 = item.copy__()
-    (s__261 := array__(v.items.a)).a[s__261.o + (n__ if (n__ := v.count) < s__261.n else outside__(n__, s__261.n))].set__(t__260)
+    t__267 = item.copy__()
+    (s__268 := array__(v.items.a)).a[s__268.o + (n__ if (n__ := v.count) < s__268.n else outside__(n__, s__268.n))].set__(t__267)
     v.count = ((v.count + 1) & 4294967295)
 
 
@@ -10094,10 +10100,10 @@ def isWhen__1(s):
 
 # check.sk:246
 def leave__2(k):
-    got__262 = pop__4(k.scopes)
-    if got__262 is None:
+    got__269 = pop__4(k.scopes)
+    if got__269 is None:
         return
-    scope = got__262
+    scope = got__269
     for x in each__21(scope.of):
         if ((not x.read) and (not x.param)):
             raise Error__(error__5(x.at, b'% is never read', x.name))
@@ -10137,29 +10143,29 @@ class Lasting__1(Thing__):
         self.within.set__(x.within)
 
 
-# program.sk:1325
+# program.sk:1323
 def isFunctional__1(p, t):
     if (t.kind == 11):
         return True
     if isAround__1(t):
-        t__265 = t.of
-        def make__263(x):
+        t__272 = t.of
+        def make__270(x):
             return isFunctional__1(p, x)
-        return anyOf__1(t__265, make__263)
+        return anyOf__1(t__272, make__270)
     if (t.kind != 5):
         return False
     if (known_ := get__7(p.calls, t)) is not None:
         return known_
     put__13(p.calls, t, False)
-    t__268 = fieldsOf__1(p, t).types
-    def make__266(x):
+    t__275 = fieldsOf__1(p, t).types
+    def make__273(x):
         return isFunctional__1(p, x)
-    is_ = anyOf__1(t__268, make__266)
+    is_ = anyOf__1(t__275, make__273)
     put__13(p.calls, t, is_)
     return is_
 
 
-# program.sk:61
+# program.sk:59
 def add__13(to_, of):
     if (all_ := of) is not None:
         for h in each__24(all_.of):
@@ -10177,7 +10183,7 @@ def pop__3(v):
     if (not (v.count != 0)):
         return None
     v.count = (n__ if 0 <= (n__ := v.count - 1) else over__())
-    return (s__269 := array__(v.items.a)).a[s__269.o + (n__ if (n__ := v.count) < s__269.n else outside__(n__, s__269.n))].copy__()
+    return (s__276 := array__(v.items.a)).a[s__276.o + (n__ if (n__ := v.count) < s__276.n else outside__(n__, s__276.n))].copy__()
 
 
 class Hold__1(Thing__):
@@ -10196,7 +10202,7 @@ class Hold__1(Thing__):
         self.of = x.of
 
 
-# program.sk:67
+# program.sk:65
 def contains__1(all_, h):
     for x in each__24(all_):
         if ((x.how == h.how) and (x.of is h.of)):
@@ -10208,8 +10214,8 @@ def contains__1(all_, h):
 def pushBack__32(v, item):
     if (v.count == room__33(v)):
         grow__44(v, (n__ if (n__ := v.count + 1) <= 4294967295 else over__()))
-    t__270 = item.copy__()
-    (s__271 := array__(v.items.a)).a[s__271.o + (n__ if (n__ := v.count) < s__271.n else outside__(n__, s__271.n))].set__(t__270)
+    t__277 = item.copy__()
+    (s__278 := array__(v.items.a)).a[s__278.o + (n__ if (n__ := v.count) < s__278.n else outside__(n__, s__278.n))].set__(t__277)
     v.count = ((v.count + 1) & 4294967295)
 
 
@@ -10217,8 +10223,8 @@ def pushBack__32(v, item):
 def pushBack__33(v, item):
     if (v.count == room__34(v)):
         grow__45(v, (n__ if (n__ := v.count + 1) <= 4294967295 else over__()))
-    t__272 = item.copy__()
-    (s__273 := array__(v.items.a)).a[s__273.o + (n__ if (n__ := v.count) < s__273.n else outside__(n__, s__273.n))].set__(t__272)
+    t__279 = item.copy__()
+    (s__280 := array__(v.items.a)).a[s__280.o + (n__ if (n__ := v.count) < s__280.n else outside__(n__, s__280.n))].set__(t__279)
     v.count = ((v.count + 1) & 4294967295)
 
 
@@ -10243,10 +10249,10 @@ def append__12(v, items):
 
 # check.sk:451
 def isTrusted__1(k, x):
-    got__274 = k.of
-    if got__274 is None:
+    got__281 = k.of
+    if got__281 is None:
         return False
-    of = got__274
+    of = got__281
     f = of.fn_
     if (x.maker is not None):
         return False
@@ -10276,7 +10282,7 @@ def size__40(v):
 
 # vec.sk:113
 def at__50(v, i):
-    return (s__275 := all__58(v)).a[s__275.o + (n__ if (n__ := i) < s__275.n else outside__(n__, s__275.n))]
+    return (s__282 := all__58(v)).a[s__282.o + (n__ if (n__ := i) < s__282.n else outside__(n__, s__282.n))]
 
 
 class Ending__1(Thing__):
@@ -10304,7 +10310,7 @@ def size__41(v):
 
 # vec.sk:113
 def at__51(v, i):
-    return (s__276 := all__59(v)).a[s__276.o + (n__ if (n__ := i) < s__276.n else outside__(n__, s__276.n))]
+    return (s__283 := all__59(v)).a[s__283.o + (n__ if (n__ := i) < s__283.n else outside__(n__, s__283.n))]
 
 
 # vec.sk:7
@@ -10340,10 +10346,10 @@ class Vec__48(Thing__):
 
 # map.sk:79
 def get__12(m, key):
-    got__277 = which__4(m, key)
-    if got__277 is None:
+    got__284 = which__4(m, key)
+    if got__284 is None:
         return None
-    i = got__277
+    i = got__284
     return at__39(m.entries, i).value
 
 
@@ -10355,10 +10361,10 @@ def room__18(v):
 # vec.sk:35
 def grow__26(v, count):
     while True:
-        gives__278 = max__1(room__18(v), 4)
+        gives__285 = max__1(room__18(v), 4)
         break
         break
-    room_ = gives__278
+    room_ = gives__285
     while (room_ < count):
         room_ = (n__ if (n__ := room_ * 2) <= 4294967295 else over__())
     resizeThings__(v.items, room_, lambda: Todo__1(), Todo__1.copy__)
@@ -10382,10 +10388,10 @@ def room__19(v):
 # vec.sk:35
 def grow__27(v, count):
     while True:
-        gives__279 = max__1(room__19(v), 4)
+        gives__286 = max__1(room__19(v), 4)
         break
         break
-    room_ = gives__279
+    room_ = gives__286
     while (room_ < count):
         room_ = (n__ if (n__ := room_ * 2) <= 4294967295 else over__())
     resize__(v.items, room_, None)
@@ -10393,10 +10399,10 @@ def grow__27(v, count):
 
 # map.sk:79
 def get__13(m, key):
-    got__280 = which__19(m, key)
-    if got__280 is None:
+    got__287 = which__19(m, key)
+    if got__287 is None:
         return None
-    i = got__280
+    i = got__287
     return at__62(m.entries, i).value
 
 
@@ -10457,7 +10463,7 @@ def put__17(m, key, value):
         add__16(m, Keyed__14(key, value, hash__4(key)))
 
 
-# go.sk:1258
+# go.sk:1255
 def steps__2(g, all_):
     for i in range(all_.n):
         around = Vec__35()
@@ -10500,10 +10506,10 @@ def room__20(v):
 # vec.sk:35
 def grow__28(v, count):
     while True:
-        gives__281 = max__1(room__20(v), 4)
+        gives__288 = max__1(room__20(v), 4)
         break
         break
-    room_ = gives__281
+    room_ = gives__288
     while (room_ < count):
         room_ = (n__ if (n__ := room_ * 2) <= 4294967295 else over__())
     resizeThings__(v.items, room_, lambda: PyTodo__1(), PyTodo__1.copy__)
@@ -10565,7 +10571,7 @@ def box__2(o, s):
     fatal__1(b'sk: a Act of none')
 
 
-# python.sk:1323
+# python.sk:1322
 def target__1(y, x):
     if (not is__2(x.name, b'_')):
         return own__2(y, x.name)
@@ -10580,7 +10586,7 @@ def named__4(y, name):
     return filled__2(b'%__%', array__([text__2(name), said__4(num__2(y.count))]))
 
 
-# python.sk:1333
+# python.sk:1332
 def boxes__1(y, x):
     x.home = y.frame
     if x.boxed:
@@ -10660,12 +10666,12 @@ def does__1(o, s):
     fatal__1(b'sk: a Act of none')
 
 
-# core.sk:137
+# core.sk:135
 def rest__4(s, off):
     return part__(s, off, (n__ if 0 <= (n__ := s.n - off) else over__()))
 
 
-# python.sk:1374
+# python.sk:1373
 def ending__2(y, vars_, all_):
     ends_ = Vec__2()
     for x in each__25(vars_):
@@ -10698,10 +10704,10 @@ def class__1(y, t):
     if is__2(t.name, b'Array'):
         return text__2(b'Array__')
     if (layout__1(y.p, t) is not None):
-        got__282 = y.at
-        if got__282 is None:
+        got__289 = y.at
+        if got__289 is None:
             fatal__1(b"shiton: a struct of C's, nowhere")
-        at = got__282
+        at = got__289
         raise Error__(noPython__1(at, b"has no %, a struct of C's", array__([said__5(t)])))
     if (known_ := get__13(y.classes, t)) is not None:
         return known_
@@ -10748,10 +10754,10 @@ def room__21(v):
 # vec.sk:35
 def grow__29(v, count):
     while True:
-        gives__283 = max__1(room__21(v), 4)
+        gives__290 = max__1(room__21(v), 4)
         break
         break
-    room_ = gives__283
+    room_ = gives__290
     while (room_ < count):
         room_ = (n__ if (n__ := room_ * 2) <= 4294967295 else over__())
     resizeThings__(v.items, room_, lambda: Keyed__6(), Keyed__6.copy__)
@@ -10769,7 +10775,7 @@ def all__44(v):
 
 # vec.sk:114
 def at__53(v, i):
-    return (s__284 := all__61(v)).a[s__284.o + (n__ if (n__ := i) < s__284.n else outside__(n__, s__284.n))]
+    return (s__291 := all__61(v)).a[s__291.o + (n__ if (n__ := i) < s__291.n else outside__(n__, s__291.n))]
 
 
 # map.sk:102
@@ -10794,8 +10800,8 @@ def slot__9(m, hash_, i):
 def pushBack__34(v, item):
     if (v.count == room__35(v)):
         grow__46(v, (n__ if (n__ := v.count + 1) <= 4294967295 else over__()))
-    t__285 = item.copy__()
-    (s__286 := array__(v.items.a)).a[s__286.o + (n__ if (n__ := v.count) < s__286.n else outside__(n__, s__286.n))].set__(t__285)
+    t__292 = item.copy__()
+    (s__293 := array__(v.items.a)).a[s__293.o + (n__ if (n__ := v.count) < s__293.n else outside__(n__, s__293.n))].set__(t__292)
     v.count = ((v.count + 1) & 4294967295)
 
 
@@ -10812,10 +10818,10 @@ def room__22(v):
 # vec.sk:35
 def grow__31(v, count):
     while True:
-        gives__287 = max__1(room__22(v), 4)
+        gives__294 = max__1(room__22(v), 4)
         break
         break
-    room_ = gives__287
+    room_ = gives__294
     while (room_ < count):
         room_ = (n__ if (n__ := room_ * 2) <= 4294967295 else over__())
     resizeThings__(v.items, room_, lambda: Keyed__7(), Keyed__7.copy__)
@@ -10855,10 +10861,10 @@ def room__23(v):
 # vec.sk:35
 def grow__32(v, count):
     while True:
-        gives__288 = max__1(room__23(v), 4)
+        gives__295 = max__1(room__23(v), 4)
         break
         break
-    room_ = gives__288
+    room_ = gives__295
     while (room_ < count):
         room_ = (n__ if (n__ := room_ * 2) <= 4294967295 else over__())
     resizeThings__(v.items, room_, lambda: Comment__1(), Comment__1.copy__)
@@ -10868,13 +10874,13 @@ def grow__32(v, count):
 def giving__1(p, at):
     while True:
         if (sees__1(p, b':') or isHeader__1(now__1(p))):
-            gives__289 = text__2(b'')
+            gives__296 = text__2(b'')
             break
         else:
-            gives__289 = name__1(p).text
+            gives__296 = name__1(p).text
             break
         break
-    name = gives__289
+    name = gives__296
     return asExpr__7(Giving__1(word=at, name=name, body=within__1(p, name, True)), at)
 
 
@@ -10959,16 +10965,16 @@ def room__24(v):
 # vec.sk:35
 def grow__33(v, count):
     while True:
-        gives__290 = max__1(room__24(v), 4)
+        gives__297 = max__1(room__24(v), 4)
         break
         break
-    room_ = gives__290
+    room_ = gives__297
     while (room_ < count):
         room_ = (n__ if (n__ := room_ * 2) <= 4294967295 else over__())
     resizeThings__(v.items, room_, lambda: Param__1(), Param__1.copy__)
 
 
-# parse.sk:927
+# parse.sk:926
 def statement__1(p, chained):
     at = now__1(p)
     if (takes__2(p, b'if') or takes__2(p, b'when')):
@@ -11001,14 +11007,12 @@ def statement__1(p, chained):
     if takes__2(p, b'break'):
         return leaving__1(p, at)
     if takes__2(p, b'yield'):
-        return asStep__4(Yield__1(value=apart__2(p, at)), at, at)
+        return otherwise__1(p, asStep__4(Yield__1(value=apart__2(p, at)), at, at), True)
     if takes__2(p, b'return'):
         of = None
-        if over__1(p):
-            ends__2(p)
-        else:
+        if (not over__1(p)):
             of = apart__2(p, at)
-        return asStep__5(Return__1(value=copy__1(of)), at, at)
+        return otherwise__1(p, asStep__5(Return__1(value=copy__1(of)), at, at), (of is not None))
     if takes__2(p, b'tail'):
         of = expression__1(p)
         ends__2(p)
@@ -11016,9 +11020,7 @@ def statement__1(p, chained):
             raise Error__(error__3(at, b'tail is of a call'))
         return asStep__6(Tail__1(value=of.copy__()), at, at)
     if takes__2(p, b'throw'):
-        of = expression__1(p)
-        ends__2(p)
-        return asStep__7(Throw__1(value=of.copy__()), at, at)
+        return otherwise__1(p, asStep__7(Throw__1(value=apart__2(p, at)), at, at), True)
     if (((at.kind == 1) and says__1(ahead__1(p, 1), b':')) and (ahead__1(p, 2).kind != 10)):
         name = name__1(p)
         need__1(p, b':')
@@ -11036,13 +11038,13 @@ def statement__1(p, chained):
     p.i = (n__ if (n__ := p.i + 1) <= 4294967295 else over__())
     while True:
         if is__2(op.text, b'='):
-            gives__291 = value__3(p)
+            gives__298 = value__3(p)
             break
         else:
-            gives__291 = expression__2(p, 1, True)
+            gives__298 = expression__2(p, 1, True)
             break
         break
-    of = gives__291
+    of = gives__298
     return otherwise__1(p, asStep__10(Assign__1(op=op.text, to=left.copy__(), value=of.copy__()), op, at), True)
 
 
@@ -11050,12 +11052,12 @@ def statement__1(p, chained):
 def pushBack__35(v, item):
     if (v.count == room__36(v)):
         grow__47(v, (n__ if (n__ := v.count + 1) <= 4294967295 else over__()))
-    t__292 = item.copy__()
-    (s__293 := array__(v.items.a)).a[s__293.o + (n__ if (n__ := v.count) < s__293.n else outside__(n__, s__293.n))].set__(t__292)
+    t__299 = item.copy__()
+    (s__300 := array__(v.items.a)).a[s__300.o + (n__ if (n__ := v.count) < s__300.n else outside__(n__, s__300.n))].set__(t__299)
     v.count = ((v.count + 1) & 4294967295)
 
 
-# parse.sk:846
+# parse.sk:845
 def isHeader__1(t):
     if ((t.kind != 1) or (not t.word)):
         return False
@@ -11073,10 +11075,10 @@ def room__25(v):
 # vec.sk:35
 def grow__34(v, count):
     while True:
-        gives__294 = max__1(room__25(v), 4)
+        gives__301 = max__1(room__25(v), 4)
         break
         break
-    room_ = gives__294
+    room_ = gives__301
     while (room_ < count):
         room_ = (n__ if (n__ := room_ * 2) <= 4294967295 else over__())
     resizeThings__(v.items, room_, lambda: Slot__1(), Slot__1.copy__)
@@ -11090,10 +11092,10 @@ def room__26(v):
 # vec.sk:35
 def grow__35(v, count):
     while True:
-        gives__295 = max__1(room__26(v), 4)
+        gives__302 = max__1(room__26(v), 4)
         break
         break
-    room_ = gives__295
+    room_ = gives__302
     while (room_ < count):
         room_ = (n__ if (n__ := room_ * 2) <= 4294967295 else over__())
     resizeThings__(v.items, room_, lambda: Shape__1(), Shape__1.copy__)
@@ -11157,8 +11159,8 @@ class Part__1(Thing__):
 def pushBack__36(v, item):
     if (v.count == room__37(v)):
         grow__48(v, (n__ if (n__ := v.count + 1) <= 4294967295 else over__()))
-    t__296 = item.copy__()
-    (s__297 := array__(v.items.a)).a[s__297.o + (n__ if (n__ := v.count) < s__297.n else outside__(n__, s__297.n))].set__(t__296)
+    t__303 = item.copy__()
+    (s__304 := array__(v.items.a)).a[s__304.o + (n__ if (n__ := v.count) < s__304.n else outside__(n__, s__304.n))].set__(t__303)
     v.count = ((v.count + 1) & 4294967295)
 
 
@@ -11214,8 +11216,8 @@ def size__45(v):
 def pushBack__37(v, item):
     if (v.count == room__38(v)):
         grow__49(v, (n__ if (n__ := v.count + 1) <= 4294967295 else over__()))
-    t__298 = item.copy__()
-    (s__299 := array__(v.items.a)).a[s__299.o + (n__ if (n__ := v.count) < s__299.n else outside__(n__, s__299.n))].set__(t__298)
+    t__305 = item.copy__()
+    (s__306 := array__(v.items.a)).a[s__306.o + (n__ if (n__ := v.count) < s__306.n else outside__(n__, s__306.n))].set__(t__305)
     v.count = ((v.count + 1) & 4294967295)
 
 
@@ -11232,17 +11234,17 @@ def room__27(v):
 # vec.sk:35
 def grow__36(v, count):
     while True:
-        gives__300 = max__1(room__27(v), 4)
+        gives__307 = max__1(room__27(v), 4)
         break
         break
-    room_ = gives__300
+    room_ = gives__307
     while (room_ < count):
         room_ = (n__ if (n__ := room_ * 2) <= 4294967295 else over__())
     resizeThings__(v.items, room_, lambda: Keyed__8(), Keyed__8.copy__)
 
 
-# check.sk:1987
-def valued__2(k, e, at, unread__301):
+# check.sk:1985
+def valued__2(k, e, at, unread__308):
     op = e.op
     if (is__2(op, b'and') or is__2(op, b'or')):
         a = truth__1(value__1(k, e.left))
@@ -11269,8 +11271,8 @@ def valued__2(k, e, at, unread__301):
     return with__1(with__1(asValue__8(VBinary__1(op=op), two.a.t, at), two.a), two.b)
 
 
-# check.sk:1868
-def valued__3(k, e, at, unread__302):
+# check.sk:1866
+def valued__3(k, e, at, unread__309):
     if is__2(e.op, b'*'):
         return behind__2(some__1(value__1(k, e.of)), at)
     if is__2(e.op, b'&'):
@@ -11297,13 +11299,13 @@ def valued__3(k, e, at, unread__302):
     return with__1(asValue__10(VFlip__1(), v.t, at), v)
 
 
-# check.sk:1034
-def valued__4(k, e, unread__303, want):
+# check.sk:1032
+def valued__4(k, e, unread__310, want):
     return value__4(k, e.of, want, 1)
 
 
-# check.sk:1374
-def valued__5(k, e, at, unread__304):
+# check.sk:1372
+def valued__5(k, e, at, unread__311):
     types = Vec__1()
     items = Vec__32()
     for i in range(size__45(e.items)):
@@ -11316,7 +11318,7 @@ def valued__5(k, e, at, unread__304):
     return made
 
 
-# check.sk:1413
+# check.sk:1411
 def valued__6(k, e, at, want):
     item = None
     if (t := want) is not None:
@@ -11329,8 +11331,8 @@ def valued__6(k, e, at, want):
     return made
 
 
-# check.sk:1434
-def valued__7(k, e, at, unread__305):
+# check.sk:1432
+def valued__7(k, e, at, unread__312):
     here_ = here__1(k, at)
     frame = frameOf__1(text__2(b'what a for gives'), nothing__1(), False)
     frame.here = here_
@@ -11340,22 +11342,22 @@ def valued__7(k, e, at, unread__305):
     pushBack__35(body.steps, at__24(e.heads, 0).copy__())
     block___1(k, body, steps)
     pop__5(k.frames)
-    got__306 = frame.puts
-    if got__306 is None:
+    got__313 = frame.puts
+    if got__313 is None:
         fatal__1(b'shiton: a for that gives nothing')
-    puts = got__306
+    puts = got__313
     t = iterOf__1(puts.value.t)
     of = VClosure__1(steps=taken__(steps, Vec__36(), 0), puts=puts)
     return holding__1(asValue__13(of, t, at), holding__2(2, here_))
 
 
-# check.sk:1719
-def valued__8(k, e, at, unread__307):
+# check.sk:1717
+def valued__8(k, e, at, unread__314):
     return fieldOf__1(k, value__1(k, e.of), e.name, at)
 
 
-# check.sk:1802
-def valued__9(k, e, at, unread__308):
+# check.sk:1800
+def valued__9(k, e, at, unread__315):
     v = some__1(value__1(k, e.of))
     index = value__1(k, e.index)
     t = v.t
@@ -11392,8 +11394,8 @@ def valued__9(k, e, at, unread__308):
     return behind__2(got, at)
 
 
-# calls.sk:283
-def valued__10(k, e, at, unread__309):
+# calls.sk:281
+def valued__10(k, e, at, unread__316):
     name = e.name
     p = k.p
     on = None
@@ -11402,13 +11404,13 @@ def valued__10(k, e, at, unread__309):
         on = v
         while True:
             if ((v.t.kind == 6) or (v.t.kind == 7)):
-                gives__310 = to__1(v.t)
+                gives__317 = to__1(v.t)
                 break
             else:
-                gives__310 = v.t
+                gives__317 = v.t
                 break
             break
-        t = gives__310
+        t = gives__317
         if (t.kind == 5):
             if (get__10(fieldsOf__1(p, t), name) is not None):
                 return through__2(k, fieldOf__1(k, v, name, at), e, at)
@@ -11440,13 +11442,13 @@ def valued__10(k, e, at, unread__309):
     return chosen__1(k, name, at, all__63(args), on, all__11(types))
 
 
-# check.sk:1458
-def valued__11(unread__311, e, at, unread__312):
+# check.sk:1456
+def valued__11(unread__318, e, at, unread__319):
     return asValue__15(VUntyped__1(of=e), basic__1(17), at)
 
 
-# check.sk:1077
-def valued__12(k, e, at, unread__313):
+# check.sk:1075
+def valued__12(k, e, at, unread__320):
     t = typeOf__3(k.p, e.of, k.letters)
     sound__2(k.p, t, at, True)
     if ((t is nothing__1()) or isOpaque__1(k.p, t)):
@@ -11458,7 +11460,7 @@ def valued__12(k, e, at, unread__313):
 
 
 # calls.sk:28
-def valued__13(k, e, at, unread__314):
+def valued__13(k, e, at, unread__321):
     p = k.p
     t = typeOf__3(p, e.of, k.letters)
     if (t.kind != 5):
@@ -11490,13 +11492,13 @@ def valued__13(k, e, at, unread__314):
     else:
         while True:
             if (under := e.parts) is not None:
-                gives__315 = under
+                gives__322 = under
                 break
             else:
-                gives__315 = Parts__1()
+                gives__322 = Parts__1()
                 break
             break
-        said_ = gives__315
+        said_ = gives__322
         partsOf__1(k, said_, t, at, of.which, parts)
     for v in each__17(parts):
         if isFunctional__1(p, v.t):
@@ -11507,7 +11509,7 @@ def valued__13(k, e, at, unread__314):
 
 
 # calls.sk:8
-def valued__14(k, e, at, unread__316):
+def valued__14(k, e, at, unread__323):
     t = typeOf__3(k.p, e.of, k.letters)
     of = VWhole__1()
     parts = Vec__32()
@@ -11520,13 +11522,13 @@ def valued__14(k, e, at, unread__316):
     return made
 
 
-# check.sk:1097
-def valued__15(k, e, at, unread__317):
+# check.sk:1095
+def valued__15(k, e, at, unread__324):
     return nameOf__1(k, e.name, at)
 
 
-# check.sk:1043
-def valued__16(unread__318, unread__319, at, unread__320):
+# check.sk:1041
+def valued__16(unread__325, unread__326, at, unread__327):
     if (at.kind == 2):
         n = number__2(at)
         if (t := n.of) is not None:
@@ -11538,7 +11540,7 @@ def valued__16(unread__318, unread__319, at, unread__320):
         s = literal__1(at)
         if (all__2(s).n != 1):
             raise Error__(error__3(at, b'a character is one byte'))
-        return constant__1(num__4((s__321 := all__2(s)).a[s__321.o + (n__ if (n__ := 0) < s__321.n else outside__(n__, s__321.n))]), basic__1(13), at)
+        return constant__1(num__4((s__328 := all__2(s)).a[s__328.o + (n__ if (n__ := 0) < s__328.n else outside__(n__, s__328.n))]), basic__1(13), at)
     if (at.kind == 3):
         return asValue__20(VText__1(bytes_=string__2(at)), basic__1(4), at)
     if is__2(at.text, b'null'):
@@ -11546,8 +11548,8 @@ def valued__16(unread__318, unread__319, at, unread__320):
     return constant__1(num__3(is__2(at.text, b'true')), boolean__1(), at)
 
 
-# steps.sk:413
-def valued__17(k, e, unread__322, want):
+# steps.sk:418
+def valued__17(k, e, unread__329, want):
     at = e.word
     if is__2(e.name, b'_'):
         raise Error__(error__2(at, array__([b'a block that gives a value is left by a break: it is of no ', b'name, or of one'])))
@@ -11560,25 +11562,25 @@ def valued__17(k, e, unread__322, want):
         raise Error__(error__1(at, b'this block has a way with no value: each ends with a break, or %', b'leaves'))
     while True:
         if (of := want) is not None:
-            gives__323 = of
+            gives__330 = of
             break
         else:
-            gives__323 = agreed__1(k, at, label)
+            gives__330 = agreed__1(k, at, label)
             break
         break
-    t = gives__323
+    t = gives__330
     held = None
     for x in each__26(label.gives):
         if (v := x.by.value) is not None:
             while True:
                 if (t.kind == 13):
-                    gives__324 = v
+                    gives__331 = v
                     break
                 else:
-                    gives__324 = given__1(k, v, t, v.at)
+                    gives__331 = given__1(k, v, t, v.at)
                     break
                 break
-            got = gives__324
+            got = gives__331
             x.by.value = got
             held = both__1(held, got.holds)
             if isHolding__1(k.p, t):
@@ -11607,7 +11609,7 @@ def iterOf__1(item):
     return function__4(nothing__1(), array__([put]), False)
 
 
-# program.sk:1345
+# program.sk:1343
 def isHolding__1(p, t):
     return (isShort__1(p, t) or isFunctional__1(p, t))
 
@@ -11626,7 +11628,7 @@ class VLater__1(Thing__):
         self.of = x.of
 
 
-# program.sk:156
+# program.sk:154
 def asValue__3(is_, t, at):
     return Value__1(is_=Kind__1(is_), t=t, at=at)
 
@@ -11675,7 +11677,7 @@ def at__55(v, i):
 def pushBack__38(v, item):
     if (v.count == room__39(v)):
         grow__50(v, (n__ if (n__ := v.count + 1) <= 4294967295 else over__()))
-    (s__325 := array__(v.items.a)).a[s__325.o + (n__ if (n__ := v.count) < s__325.n else outside__(n__, s__325.n))] = item
+    (s__332 := array__(v.items.a)).a[s__332.o + (n__ if (n__ := v.count) < s__332.n else outside__(n__, s__332.n))] = item
     v.count = ((v.count + 1) & 4294967295)
 
 
@@ -11692,10 +11694,10 @@ def room__28(v):
 # vec.sk:35
 def grow__37(v, count):
     while True:
-        gives__326 = max__1(room__28(v), 4)
+        gives__333 = max__1(room__28(v), 4)
         break
         break
-    room_ = gives__326
+    room_ = gives__333
     while (room_ < count):
         room_ = (n__ if (n__ := room_ * 2) <= 4294967295 else over__())
     resizeThings__(v.items, room_, lambda: Keyed__3(), Keyed__3.copy__)
@@ -11714,10 +11716,10 @@ def room__29(v):
 # vec.sk:35
 def grow__38(v, count):
     while True:
-        gives__327 = max__1(room__29(v), 4)
+        gives__334 = max__1(room__29(v), 4)
         break
         break
-    room_ = gives__327
+    room_ = gives__334
     while (room_ < count):
         room_ = (n__ if (n__ := room_ * 2) <= 4294967295 else over__())
     resizeThings__(v.items, room_, lambda: Keyed__5(), Keyed__5.copy__)
@@ -11736,10 +11738,10 @@ def room__30(v):
 # vec.sk:35
 def grow__39(v, count):
     while True:
-        gives__328 = max__1(room__30(v), 4)
+        gives__335 = max__1(room__30(v), 4)
         break
         break
-    room_ = gives__328
+    room_ = gives__335
     while (room_ < count):
         room_ = (n__ if (n__ := room_ * 2) <= 4294967295 else over__())
     resizeThings__(v.items, room_, lambda: Keyed__2(), Keyed__2.copy__)
@@ -12061,19 +12063,19 @@ def compound__1(kind, name, of):
     return theOne__1(t)
 
 
-# names.sk:344
+# names.sk:338
 def typeNamed__1(n, name, at):
     got_ = find__16(n, name, 4, 7, at)
-    got__329 = copy__4(got_)
-    if got__329 is None:
+    got__336 = copy__4(got_)
+    if got__336 is None:
         return typeOfC__1(none__1(n, name, at).of)
-    got = got__329
+    got = got__336
     if (got.group == 4):
         return typeOfC__1(got.of)
     return structOfC__1(text__1(rest__2(all__2(name), 2)))
 
 
-# program.sk:1139
+# program.sk:1137
 def says__2(all_, name):
     for x in each__3(all_):
         if same__2(x, name):
@@ -12081,7 +12083,7 @@ def says__2(all_, name):
     return False
 
 
-# program.sk:1146
+# program.sk:1144
 def isLetter__1(p, name):
     s = all__2(name)
     return (((((s.n == 1) and (s.a[s.o + (n__ if (n__ := 0) < s.n else outside__(n__, s.n))] >= 65)) and (s.a[s.o + (n__ if (n__ := 0) < s.n else outside__(n__, s.n))] <= 90)) and (not has__6(p.records, name))) and (not has__8(p.aliases, name)))
@@ -12089,29 +12091,29 @@ def isLetter__1(p, name):
 
 # map.sk:79
 def get__14(m, key):
-    got__330 = which__2(m, key)
-    if got__330 is None:
+    got__337 = which__2(m, key)
+    if got__337 is None:
         return None
-    i = got__330
+    i = got__337
     return at__35(m.entries, i).value
 
 
 # map.sk:79
 def get__15(m, key):
-    got__331 = which__12(m, key)
-    if got__331 is None:
+    got__338 = which__12(m, key)
+    if got__338 is None:
         return None
-    i = got__331
+    i = got__338
     return at__15(m.entries, i).value
 
 
-# program.sk:1131
+# program.sk:1129
 def areAll__1(at, name, count, given_):
     if (count != given_):
         raise Error__(error__6(at, b'% is of % types, not of %', array__([name, said__4(num__2(count)), said__4(num__2(given_))])))
 
 
-# program.sk:1178
+# program.sk:1176
 def aliased__2(p, of, args, at):
     all_ = Vec__15()
     for t in each__27(args):
@@ -12119,7 +12121,7 @@ def aliased__2(p, of, args, at):
     return aliased__1(p, of, all__4(all_), at)
 
 
-# core.sk:137
+# core.sk:135
 def rest__5(s, off):
     return part__(s, off, (n__ if 0 <= (n__ := s.n - off) else over__()))
 
@@ -12137,10 +12139,10 @@ def room__31(v):
 # vec.sk:35
 def grow__40(v, count):
     while True:
-        gives__332 = max__1(room__31(v), 4)
+        gives__339 = max__1(room__31(v), 4)
         break
         break
-    room_ = gives__332
+    room_ = gives__339
     while (room_ < count):
         room_ = (n__ if (n__ := room_ * 2) <= 4294967295 else over__())
     resizeThings__(v.items, room_, lambda: Keyed__4(), Keyed__4.copy__)
@@ -12199,14 +12201,14 @@ class VClosure__1(Thing__):
         self.puts = x.puts
 
 
-# program.sk:179
+# program.sk:177
 def copied__1(v):
     made = Value__1(is_=v.is_.copy__(), t=v.t, at=v.at, known=copy__2(v.known), place=v.place, changes=v.changes, root=v.root, holds=v.holds, throws_=v.throws_)
     append__13(made.of, all__54(v.of))
     return made
 
 
-# check.sk:989
+# check.sk:987
 def suits__1(v, t):
     if (t.kind != 0):
         return False
@@ -12220,7 +12222,7 @@ def suits__1(v, t):
     return True
 
 
-# check.sk:1006
+# check.sk:1004
 def numbered__1(v, t):
     if (n := copy__2(v.known)) is not None:
         return constant__1(n.copy__(), t, v.at)
@@ -12232,7 +12234,7 @@ def numbered__1(v, t):
     return made
 
 
-# program.sk:156
+# program.sk:154
 def asValue__4(is_, t, at):
     return Value__1(is_=Kind__1(is_), t=t, at=at)
 
@@ -12241,20 +12243,20 @@ def asValue__4(is_, t, at):
 def listFitted__1(k, v, t, widen):
     if ((t.kind == 8) and (not t.changes)):
         of_ = fitted__1(k, v, array__1(to__1(t), size__36(v.of)), widen)
-        got__333 = of_
-        if got__333 is None:
+        got__340 = of_
+        if got__340 is None:
             return None
-        of = got__333
+        of = got__340
         return holding__1(with__1(asValue__23(VListed__1(), t, v.at), of), both__1(v.holds, holding__2(0, here__1(k, v.at))))
     if ((t.kind != 9) or (t.count != size__36(v.of))):
         return None
     made = holding__1(asValue__12(VList__1(), t, v.at), v.holds)
     for item in each__17(v.of):
         got_ = fitted__1(k, item, to__1(t), widen)
-        got__334 = got_
-        if got__334 is None:
+        got__341 = got_
+        if got__341 is None:
             return None
-        got = got__334
+        got = got__341
         pushBack__38(made.of, got)
     return made
 
@@ -12285,7 +12287,7 @@ class VUntyped__1(Thing__):
         self.of = x.of
 
 
-# check.sk:1587
+# check.sk:1585
 def takes__4(k, v, e, to_, letters):
     of = there__1(to_)
     says_ = saysOf__1(k, e)
@@ -12319,7 +12321,7 @@ def lasting__1(k, t, at):
             raise Error__(error__7(at, array__([b'a for keeps no % of this: only what yields, or x for x in y, ', b'gives what is there after it']), said__5(item)))
 
 
-# check.sk:1515
+# check.sk:1513
 def lambda__1(k, v, e, params, says_, throws_):
     here_ = here__1(k, v.at)
     frame = frameOf__1(text__2(b'this function'), says_, throws_)
@@ -12394,10 +12396,10 @@ def nameFitted__1(k, v, name, t):
         return None
     lasting__1(k, to_, v.at)
     as__ = function__4(to__1(to_), takes__3(to_), to_.throws_)
-    got__335 = get__3(k.p.functions, name)
-    if got__335 is None:
+    got__342 = get__3(k.p.functions, name)
+    if got__342 is None:
         return None
-    fns = got__335
+    fns = got__342
     for f in each__8(fns.of):
         if ((not (size__5(f.letters) != 0)) and (not f.yields)):
             if (function__4(f.result, all__11(f.params), f.throws_) is as__):
@@ -12427,12 +12429,12 @@ class VWiden__1(Thing__):
         self.nothing = x.nothing
 
 
-# program.sk:156
+# program.sk:154
 def asValue__5(is_, t, at):
     return Value__1(is_=Kind__1(is_), t=t, at=at)
 
 
-# check.sk:1329
+# check.sk:1327
 def lost__1(k, v, to_):
     s = there__1(v.t)
     t = there__1(to_)
@@ -12440,13 +12442,13 @@ def lost__1(k, v, to_):
         return
     while True:
         if (to__1(s).kind == 9):
-            gives__336 = to__1(to__1(s))
+            gives__343 = to__1(to__1(s))
             break
         else:
-            gives__336 = to__1(s)
+            gives__343 = to__1(s)
             break
         break
-    of = gives__336
+    of = gives__343
     if lives__1(k.p, of):
         raise Error__(error__6(v.at, b'C is given no % as a %: a GC has it, and moves it', array__([said__5(s), said__5(t)])))
     if isOwner__1(k.p, of):
@@ -12455,7 +12457,7 @@ def lost__1(k, v, to_):
         raise Error__(error__8(v.at, array__([b"a *void of a % is what keeps it: a pointer is a parameter's ", b"or a local's, and %; cast<%>(...) says it does not"]), array__([said__5(of), why__1(k.p, of), said__5(t)])))
 
 
-# check.sk:930
+# check.sk:928
 def numbers__1(v):
     all_ = Vec___1()
     if (n := copy__2(v.known)) is not None:
@@ -12474,7 +12476,7 @@ def numbers__1(v):
     return all_
 
 
-# check.sk:968
+# check.sk:966
 def leastOut__1(all_, t):
     found = None
     any_ = None
@@ -12485,7 +12487,7 @@ def leastOut__1(all_, t):
     return orElse__3(copy__2(found), orElse__3(copy__2(any_), num__1(0)))
 
 
-# check.sk:881
+# check.sk:879
 def saidOf__2(k, of):
     b = Vec__5()
     append__2(b, b'fn(')
@@ -12504,8 +12506,8 @@ def saidOf__2(k, of):
     return text__1(all__1(b))
 
 
-# check.sk:877
-def article__1(unread__337, s):
+# check.sk:875
+def article__1(unread__344, s):
     return article__2(s)
 
 
@@ -12537,7 +12539,7 @@ def all__55(v):
 
 # vec.sk:114
 def at__56(v, i):
-    return (s__338 := all__66(v)).a[s__338.o + (n__ if (n__ := i) < s__338.n else outside__(n__, s__338.n))]
+    return (s__345 := all__66(v)).a[s__345.o + (n__ if (n__ := i) < s__345.n else outside__(n__, s__345.n))]
 
 
 # map.sk:18
@@ -12573,8 +12575,8 @@ def slot__10(m, hash_, i):
 def pushBack__39(v, item):
     if (v.count == room__40(v)):
         grow__51(v, (n__ if (n__ := v.count + 1) <= 4294967295 else over__()))
-    t__339 = item.copy__()
-    (s__340 := array__(v.items.a)).a[s__340.o + (n__ if (n__ := v.count) < s__340.n else outside__(n__, s__340.n))].set__(t__339)
+    t__346 = item.copy__()
+    (s__347 := array__(v.items.a)).a[s__347.o + (n__ if (n__ := v.count) < s__347.n else outside__(n__, s__347.n))].set__(t__346)
     v.count = ((v.count + 1) & 4294967295)
 
 
@@ -12614,18 +12616,18 @@ class Keyed__12(Thing__):
 
 # vec.sk:113
 def at__57(v, i):
-    return (s__341 := all__67(v)).a[s__341.o + (n__ if (n__ := i) < s__341.n else outside__(n__, s__341.n))]
+    return (s__348 := all__67(v)).a[s__348.o + (n__ if (n__ := i) < s__348.n else outside__(n__, s__348.n))]
 
 
-# names.sk:475
+# names.sk:468
 def record__2(n, name):
     made = Record__1(name=name, at=nowhere__1(name))
     layout = Layout__1(align=1, opaque=True)
     made.layout = layout
-    got__342 = get__2(at__68(n.of, 5), rest__2(all__2(name), 2))
-    if got__342 is None:
+    got__349 = get__2(at__68(n.of, 5), rest__2(all__2(name), 2))
+    if got__349 is None:
         return made
-    e = got__342
+    e = got__349
     of = json__1(e)
     fields = must__1(of, b'fields')
     for field in each__30(fields.of):
@@ -12635,22 +12637,22 @@ def record__2(n, name):
     end = 0
     most = 1
     for field in each__30(fields.of):
-        got__343 = room__41(n, at__69(field.of, 1).v)
-        if got__343 is None:
+        got__350 = room__41(n, at__69(field.of, 1).v)
+        if got__350 is None:
             return made
-        room = got__343
+        room = got__350
         pushBack__6(made.fields, Column__1(nowhere__1(at__69(field.of, 0).v.text), None, typeOfC__1(at__69(field.of, 1).v)))
         some = (size__51(field.of) == 4)
         pushBack__3(layout.at, count__1(at__69(field.of, 2).v))
         while True:
             if some:
-                gives__344 = count__1(at__69(field.of, 3).v)
+                gives__351 = count__1(at__69(field.of, 3).v)
                 break
             else:
-                gives__344 = 0
+                gives__351 = 0
                 break
             break
-        wide = gives__344
+        wide = gives__351
         pushBack__3(layout.wide, wide)
         if some:
             pushBack__2(layout.bits, at__69(field.of, 0).v.text)
@@ -12667,10 +12669,10 @@ def record__2(n, name):
 
 # map.sk:94
 def find__13(m, key):
-    got__345 = which__16(m, key)
-    if got__345 is None:
+    got__352 = which__16(m, key)
+    if got__352 is None:
         return None
-    i = got__345
+    i = got__352
     return Field__(at__70(m.entries, i), 'value')
 
 
@@ -12682,7 +12684,7 @@ def add__14(m, e):
     pushBack__43(m.entries, e.copy__())
 
 
-# program.sk:304
+# program.sk:302
 def which__17(f, name):
     for i in range(size__5(f.names)):
         if same__2(at__6(f.names, i).v, name):
@@ -12726,15 +12728,15 @@ class Keyed__13(Thing__):
 
 # vec.sk:113
 def at__58(v, i):
-    return (s__346 := all__68(v)).a[s__346.o + (n__ if (n__ := i) < s__346.n else outside__(n__, s__346.n))]
+    return (s__353 := all__68(v)).a[s__353.o + (n__ if (n__ := i) < s__353.n else outside__(n__, s__353.n))]
 
 
 # map.sk:94
 def find__14(m, key):
-    got__347 = which__18(m, key)
-    if got__347 is None:
+    got__354 = which__18(m, key)
+    if got__354 is None:
         return None
-    i = got__347
+    i = got__354
     return Field__(at__71(m.entries, i), 'value')
 
 
@@ -12748,7 +12750,7 @@ def add__15(m, e):
 
 # vec.sk:114
 def at__59(v, i):
-    return (s__348 := all__69(v)).a[s__348.o + (n__ if (n__ := i) < s__348.n else outside__(n__, s__348.n))]
+    return (s__355 := all__69(v)).a[s__355.o + (n__ if (n__ := i) < s__355.n else outside__(n__, s__355.n))]
 
 
 # map.sk:102
@@ -12773,17 +12775,17 @@ def slot__11(m, hash_, i):
 def pushBack__40(v, item):
     if (v.count == room__42(v)):
         grow__54(v, (n__ if (n__ := v.count + 1) <= 4294967295 else over__()))
-    t__349 = item.copy__()
-    (s__350 := array__(v.items.a)).a[s__350.o + (n__ if (n__ := v.count) < s__350.n else outside__(n__, s__350.n))].set__(t__349)
+    t__356 = item.copy__()
+    (s__357 := array__(v.items.a)).a[s__357.o + (n__ if (n__ := v.count) < s__357.n else outside__(n__, s__357.n))].set__(t__356)
     v.count = ((v.count + 1) & 4294967295)
 
 
 # map.sk:79
 def get__16(m, key):
-    got__351 = which__20(m, key)
-    if got__351 is None:
+    got__358 = which__20(m, key)
+    if got__358 is None:
         return None
-    i = got__351
+    i = got__358
     return at__72(m.entries, i).value
 
 
@@ -12833,7 +12835,7 @@ class Labelled__1(Thing__):
 
 # vec.sk:113
 def at__61(v, i):
-    return (s__352 := all__71(v)).a[s__352.o + (n__ if (n__ := i) < s__352.n else outside__(n__, s__352.n))]
+    return (s__359 := all__71(v)).a[s__359.o + (n__ if (n__ := i) < s__359.n else outside__(n__, s__359.n))]
 
 
 # vec.sk:18
@@ -12921,7 +12923,7 @@ class VLocal__1(Thing__):
         self.of = x.of
 
 
-# program.sk:156
+# program.sk:154
 def asValue__6(is_, t, at):
     return Value__1(is_=Kind__1(is_), t=t, at=at)
 
@@ -12961,33 +12963,33 @@ def step___2(k, s, at):
             x = fresh__1(k, name, to__1(v.t))
             add__13(x.holds, v.holds)
             named_ = x
-            gives__353 = bound__1(k, array__([x]), s.body, then)
+            gives__360 = bound__1(k, array__([x]), s.body, then)
             break
         else:
             test = truth__1(test)
-            gives__353 = block___1(k, s.body, then)
+            gives__360 = block___1(k, s.body, then)
             break
         break
-    leaves = gives__353
+    leaves = gives__360
     while True:
         if (body := s.otherwise) is not None:
-            gives__354 = block___1(k, body, other)
+            gives__361 = block___1(k, body, other)
             break
         else:
-            gives__354 = False
+            gives__361 = False
             break
         break
-    others = gives__354
+    others = gives__361
     made = DoIf__1(named=named_, test=test, then=taken__(then, Vec__36(), 0), other=taken__(other, Vec__36(), 0))
     return Done__1(asAct__2(made, at), (leaves and others))
 
 
 # steps.sk:191
 def step___3(k, s, at):
-    got__355 = copy__1(s.high)
-    if got__355 is None:
+    got__362 = copy__1(s.high)
+    if got__362 is None:
         return done__1(each__31(k, s, at))
-    end = got__355
+    end = got__362
     two = peers__1(k, value__1(k, s.of), value__1(k, end), at)
     if (x := copy__2(two.a.known)) is not None:
         if (y := copy__2(two.b.known)) is not None:
@@ -13002,7 +13004,7 @@ def step___3(k, s, at):
     return done__1(asAct__3(DoFor__1(named=x, low=two.a, high=two.b, body=taken__(body, Vec__36(), 0)), at))
 
 
-# steps.sk:350
+# steps.sk:355
 def step___4(k, s, at):
     test = None
     if (e := copy__1(s.test)) is not None:
@@ -13031,7 +13033,7 @@ def step___5(k, s, at):
     return done__1(asAct__5(DoStep__1(body=taken__(body, Vec__36(), 0), steps=taken__(steps, Vec__36(), 0)), at))
 
 
-# steps.sk:367
+# steps.sk:372
 def step___6(k, s, at):
     body = Vec__36()
     if is__2(s.name, b'_'):
@@ -13047,88 +13049,46 @@ def step___6(k, s, at):
     return Done__1(asAct__6(made, at), leaves)
 
 
-# steps.sk:546
+# steps.sk:557
 def step___7(k, s, at):
-    got__356 = labelOf__1(k, s.name)
-    if got__356 is None:
-        raise Error__(error__5(at, b'no block % is around this', s.name))
-    label = got__356
-    label.used = True
-    made = DoBreak__1(label=label, value=None)
+    label = left__1(k, s, at)
     if (e := copy__1(s.value)) is not None:
-        v = taken__1(k, value__2(k, e, label.want))
-        if (t := label.want) is not None:
-            v = given__1(k, v, t, e.at)
-        elif (v.t.kind == 16):
-            v = functionOf__1(k, v)
-        elif ((v.t.kind != 13) and (v.t.kind != 14)):
-            v = concrete__1(k, v)
-        made.value = v
-        pushBack__45(label.gives, Gives__1(at, made))
-    return Done__1(asAct__7(made, at), True)
+        return give__1(k, label, value__2(k, e, label.want), at)
+    label.used = True
+    return Done__1(asAct__7(DoBreak__1(label=label, value=None), at), True)
 
 
 # steps.sk:336
 def step___8(k, s, at):
-    got__357 = k.of
-    if got__357 is None:
+    got__363 = k.of
+    if got__363 is None:
         fatal__1(b'shiton: a yield of nobody')
-    x = got__357
-    if (not frame__1(k).named):
-        raise Error__(error__3(at, b'what yields has a name: fn f(...) -> T'))
-    v = given__1(k, value__2(k, s.value, x.result), x.result, s.value.at)
-    if isHolding__1(k.p, v.t):
-        lasts__1(k, v.holds, 0, at, text__2(b'yielded'), v.t)
-    return done__1(asAct__8(DoYield__1(value=v), at))
+    x = got__363
+    return yields__1(k, value__2(k, s.value, x.result), at)
 
 
-# steps.sk:569
+# steps.sk:588
 def step___9(k, s, at):
     frame = frame__1(k)
-    while True:
-        if (x := k.of) is not None:
-            gives__358 = (frame.named and x.fn_.yields)
-            break
-        else:
-            gives__358 = False
-            break
-        break
-    yields_ = gives__358
-    got__359 = copy__1(s.value)
-    if got__359 is None:
+    got__364 = copy__1(s.value)
+    if got__364 is None:
         if (t := frame.result) is not None:
-            if ((t is not nothing__1()) and (not yields_)):
+            if ((t is not nothing__1()) and (not isYielding__2(k))):
                 raise Error__(error__6(at, b'% gives a %', array__([frame.name, said__5(t)])))
         if (not (frame.result is not None)):
             frame.result = nothing__1()
-        return Done__1(asAct__9(DoReturn__1(value=None), at), True)
-    e = got__359
-    if yields_:
-        raise Error__(error__5(at, b'% yields what it gives: its return has no value', frame.name))
-    if (t := frame.result) is not None:
-        if ((t is nothing__1()) or (t.kind == 18)):
-            raise Error__(error__5(at, b'% gives nothing', frame.name))
-    v = value__2(k, e, frame.result)
-    while True:
-        if (t := frame.result) is not None:
-            gives__360 = given__1(k, v, t, e.at)
-            break
-        else:
-            gives__360 = concrete__1(k, taken__1(k, v))
-            break
-        break
-    got = gives__360
-    frame.result = got.t
-    returned__1(k, got, at)
-    return Done__1(asAct__9(DoReturn__1(value=got), at), True)
+        return Done__1(asAct__8(DoReturn__1(value=None), at), True)
+    e = got__364
+    gives__1(k, at)
+    return returns__1(k, value__2(k, e, frame.result), at)
 
 
-# steps.sk:619
+# steps.sk:652
 def step___10(k, s, at):
-    got__361 = k.of
-    if got__361 is None:
+    got__365 = k.of
+    if got__365 is None:
         fatal__1(b'shiton: a tail of nobody')
-    x = got__361
+    x = got__365
     f = x.fn_
     if (not frame__1(k).named):
         raise Error__(error__3(at, b'this function has no name: no call is the last'))
@@ -13146,18 +13106,15 @@ def step___10(k, s, at):
         for y in each__21(scope.of):
             if isOwner__1(k.p, y.t):
                 raise Error__(error__5(at, b'% is destroyed after this call: it is not the last', y.name))
-    return Done__1(asAct__10(DoTail__1(value=v), at), True)
+    return Done__1(asAct__9(DoTail__1(value=v), at), True)
 
 
-# steps.sk:657
+# steps.sk:690
 def step___11(k, s, at):
-    if (not flies__1(k)):
-        raise Error__(error__5(at, b'% does not say it throws', at__55(k.frames, 0).v.name))
-    v = given__1(k, value__1(k, s.value), int__1(2), s.value.at)
-    return Done__1(asAct__11(DoThrow__1(value=v), at), True)
+    return throws___1(k, value__1(k, s.value), at)
 
 
-# steps.sk:665
+# steps.sk:702
 def step___12(k, s, at):
     t = typeOf__3(k.p, s.of, k.letters)
     if (e := copy__1(s.value)) is not None:
@@ -13166,12 +13123,12 @@ def step___12(k, s, at):
     return done__1(new___1(k, at, t, None))
 
 
-# steps.sk:692
+# steps.sk:729
 def step___13(k, s, at):
     return done__1(apart__3(k, s, at, some__1(value__1(k, s.value))))
 
 
-# steps.sk:794
+# steps.sk:831
 def step___14(k, s, at):
     e = s.value
     if is__2(s.op, b'='):
@@ -13180,13 +13137,13 @@ def step___14(k, s, at):
                 v = taken__1(k, value__1(k, e))
                 while True:
                     if (v.t.kind == 16):
-                        gives__362 = functionOf__1(k, v)
+                        gives__366 = functionOf__1(k, v)
                         break
                     else:
-                        gives__362 = concrete__1(k, v)
+                        gives__366 = concrete__1(k, v)
                         break
                     break
-                v = gives__362
+                v = gives__366
                 return done__1(new___1(k, s.to.at, v.t, v))
             if is__2(name.name, b'_'):
                 v = concrete__1(k, taken__1(k, some__1(value__1(k, e))))
@@ -13196,33 +13153,14 @@ def step___14(k, s, at):
     if is__2(s.op, b'='):
         v = given__1(k, value__2(k, e, t), t, e.at)
         put__19(k, place, v, at)
-        return done__1(asAct__12(DoAssign__1(to=place, value=v), at))
-    if (bits := asVBits__1(place.is_)) is not None:
-        raise Error__(error__5(at, b'% is some bits: it is given what it is by =', bits.name))
-    numeric__1(place, at)
-    op = text__1(part__(all__2(s.op), 0, (n__ if 0 <= (n__ := all__2(s.op).n - 1) else over__())))
-    shifts = (is__2(op, b'<<') or is__2(op, b'>>'))
+        return done__1(asAct__10(DoAssign__1(to=place, value=v), at))
     want = None
-    if (not shifts):
+    if ((not is__2(s.op, b'<<=')) and (not is__2(s.op, b'>>='))):
         want = t
-    v = numeric__1(value__2(k, e, want), at)
-    while True:
-        if shifts:
-            gives__363 = concrete__1(k, v)
-            break
-        else:
-            gives__363 = given__1(k, v, t, e.at)
-            break
-        break
-    v = gives__363
-    if (n := copy__2(v.known)) is not None:
-        wrong_ = ((n.below or (n.size >= t.count)) if shifts else (isZero__1(n.copy__()) and (is__2(op, b'/') or is__2(op, b'%'))))
-        if wrong_:
-            raise Error__(error__6(at, b'% % of a %', array__([s.op, said__4(n.copy__()), said__5(t)])))
-    return done__1(asAct__13(DoChange__1(to=place, value=v, op=op), at))
+    return done__1(change__1(k, place, s.op, value__2(k, e, want), at))
 
 
-# steps.sk:917
+# steps.sk:966
 def step___15(k, s, at):
     v = value__1(k, s.value)
     if ((((not (asVCall__1(v.is_) is not None)) and (not (asVCallOfC__1(v.is_) is not None))) and (not (asVThrough__1(v.is_) is not None))) and (not (asVRaise__1(v.is_) is not None))):
@@ -13230,12 +13168,12 @@ def step___15(k, s, at):
     return Done__1(asAct__1(DoSay__1(value=v), at), (v.t.kind == 18))
 
 
-# steps.sk:932
-def step___16(k, s, unread__364):
-    got__365 = valueOf__1(s.of)
-    if got__365 is None:
+# steps.sk:981
+def step___16(k, s, unread__367):
+    got__368 = valueOf__1(s.of)
+    if got__368 is None:
         fatal__1(b'shiton: an else of nothing')
-    e = got__365
+    e = got__368
     at = s.of.at
     v = value__4(k, e, None, 1)
     if ((not v.throws_) and (v.t.kind == 7)):
@@ -13247,19 +13185,25 @@ def step___16(k, s, unread__364):
             raise Error__(error__3(name, b'null says nothing of why it is'))
     t = (v.t if v.throws_ else there__1(v.t))
     made = DoOtherwise__1(value=v, got=holding__1(asValue__26(VGot__1(), t, v.at), v.holds))
+    then = leaving__2(k, s.of, made.got, at)
     while True:
         if (name := s.error) is not None:
             x = fresh__1(k, name, int__1(2))
             made.error = x
-            gives__366 = bound__1(k, array__([x]), s.body, made.body)
+            gives__369 = bound__1(k, array__([x]), s.body, made.body)
             break
         else:
-            gives__366 = block___1(k, s.body, made.body)
+            gives__369 = block___1(k, s.body, made.body)
             break
         break
-    leaves = gives__366
-    afterElse__1(k, s, made, leaves)
-    return done__1(asAct__14(made, at))
+    leaves = gives__369
+    if ((not leaves) and (not (asSay__1(s.of) is not None))):
+        raise Error__(error__7(s.of.first, array__([b'this else goes on, and there is no % then: it returns, ', b'throws or breaks']), nameIn__1(s.of)))
+    if (of := copy__5(then)) is not None:
+        made.then = of.act.copy__()
+        return Done__1(asAct__11(made, at), of.leaves)
+    afterElse__1(k, s, made)
+    return done__1(asAct__11(made, at))
 
 
 # steps.sk:318
@@ -13274,7 +13218,7 @@ def step___17(k, s, at):
             lasts__1(k, v.holds, (n__ if -2147483648 <= (n__ := here_.depth) <= 2147483647 else over__()), at, text__2(b'given by a for'), v.t)
     made = DoYield__1(value=v)
     frame.puts = made
-    return done__1(asAct__8(made, at))
+    return done__1(asAct__12(made, at))
 
 
 # vec.sk:26
@@ -13285,10 +13229,10 @@ def room__32(v):
 # vec.sk:35
 def grow__43(v, count):
     while True:
-        gives__367 = max__1(room__32(v), 4)
+        gives__370 = max__1(room__32(v), 4)
         break
         break
-    room_ = gives__367
+    room_ = gives__370
     while (room_ < count):
         room_ = (n__ if (n__ := room_ * 2) <= 4294967295 else over__())
     resizeThings__(v.items, room_, lambda: Act__1(), Act__1.copy__)
@@ -13323,7 +13267,7 @@ def pop__4(v):
     if (not (v.count != 0)):
         return None
     v.count = (n__ if 0 <= (n__ := v.count - 1) else over__())
-    return (s__368 := array__(v.items.a)).a[s__368.o + (n__ if (n__ := v.count) < s__368.n else outside__(n__, s__368.n))]
+    return (s__371 := array__(v.items.a)).a[s__371.o + (n__ if (n__ := v.count) < s__371.n else outside__(n__, s__371.n))]
 
 
 # vec.sk:11
@@ -13359,10 +13303,10 @@ def room__33(v):
 # vec.sk:35
 def grow__44(v, count):
     while True:
-        gives__369 = max__1(room__33(v), 4)
+        gives__372 = max__1(room__33(v), 4)
         break
         break
-    room_ = gives__369
+    room_ = gives__372
     while (room_ < count):
         room_ = (n__ if (n__ := room_ * 2) <= 4294967295 else over__())
     resizeThings__(v.items, room_, lambda: Hold__1(), Hold__1.copy__)
@@ -13376,10 +13320,10 @@ def room__34(v):
 # vec.sk:35
 def grow__45(v, count):
     while True:
-        gives__370 = max__1(room__34(v), 4)
+        gives__373 = max__1(room__34(v), 4)
         break
         break
-    room_ = gives__370
+    room_ = gives__373
     while (room_ < count):
         room_ = (n__ if (n__ := room_ * 2) <= 4294967295 else over__())
     resizeThings__(v.items, room_, lambda: Late__1(), Late__1.copy__)
@@ -13452,12 +13396,12 @@ class Keyed__14(Thing__):
 
 # vec.sk:113
 def at__62(v, i):
-    return (s__371 := all__72(v)).a[s__371.o + (n__ if (n__ := i) < s__371.n else outside__(n__, s__371.n))]
+    return (s__374 := all__72(v)).a[s__374.o + (n__ if (n__ := i) < s__374.n else outside__(n__, s__374.n))]
 
 
 # types.sk:248
 def isSigned__1(t):
-    return ((s__372 := all__2(t.name)).a[s__372.o + (n__ if (n__ := 0) < s__372.n else outside__(n__, s__372.n))] == 105)
+    return ((s__375 := all__2(t.name)).a[s__375.o + (n__ if (n__ := 0) < s__375.n else outside__(n__, s__375.n))] == 105)
 
 
 # go.sk:223
@@ -13472,10 +13416,10 @@ def structAs__1(g, t):
     if is__2(t.name, b'Array'):
         return filled__2(b'[]%', array__([goType__1(g, to__1(t))]))
     if (layout__1(g.p, t) is not None):
-        got__373 = g.at
-        if got__373 is None:
+        got__376 = g.at
+        if got__376 is None:
             fatal__1(b"shiton: a struct of C's, nowhere")
-        at = got__373
+        at = got__376
         raise Error__(no__1(at, b"%, a struct of C's", said__5(t)))
     name = once__1(g, t.name)
     pushBack__16(g.todo, Todo__1(name, t, None, None))
@@ -13485,10 +13429,10 @@ def structAs__1(g, t):
 
 # map.sk:94
 def find__15(m, key):
-    got__374 = which__19(m, key)
-    if got__374 is None:
+    got__377 = which__19(m, key)
+    if got__377 is None:
         return None
-    i = got__374
+    i = got__377
     return Field__(at__74(m.entries, i), 'value')
 
 
@@ -13497,7 +13441,7 @@ def add__16(m, e):
     if ((n__ if (n__ := (n__ if (n__ := size__54(m.entries) + 1) <= 4294967295 else over__()) * 4) <= 4294967295 else over__()) > (n__ if (n__ := size__3(m.slots) * 3) <= 4294967295 else over__())):
         grow__55(m)
     slot__14(m, e.hash_, size__54(m.entries))
-    pushBack__46(m.entries, e.copy__())
+    pushBack__45(m.entries, e.copy__())
 
 
 # typed.sk:1191
@@ -13734,16 +13678,16 @@ def asDoOtherwise__1(u):
 def box__19(y, s):
     box__20(y, s.value)
     box__1(y, all__73(s.body))
-    if (then := copy__5(s.then)) is not None:
+    if (then := copy__6(s.then)) is not None:
         box__2(y, then)
 
 
-# python.sk:1489
+# python.sk:1488
 def does__3(y, s):
     conditional__1(y, s, b'if')
 
 
-# python.sk:1579
+# python.sk:1578
 def does__4(y, s):
     two = several__1(y, array__([s.low, s.high]))
     from_ = filled__2(b'%, ', array__([at__11(two.of, 0).v]))
@@ -13753,7 +13697,7 @@ def does__4(y, s):
     level__1(y, head, None, all__73(s.body), array__([s.named]), None, None)
 
 
-# python.sk:1590
+# python.sk:1589
 def does__5(y, s):
     of = py__1(y, s.of)
     if s.of.throws_:
@@ -13765,7 +13709,7 @@ def does__5(y, s):
     level__1(y, head, None, all__73(s.body), all__60(s.named), None, None)
 
 
-# python.sk:1605
+# python.sk:1604
 def does__6(y, s):
     always = text__2(b'while True:')
     if is__2(s.word, b'do'):
@@ -13781,13 +13725,13 @@ def does__6(y, s):
     level__1(y, head, None, all__73(s.body), array__([]), first, None)
 
 
-# python.sk:1624
+# python.sk:1623
 def does__7(y, s):
     steps__1(y, all__73(s.body))
     steps__1(y, all__73(s.steps))
 
 
-# python.sk:1629
+# python.sk:1628
 def does__8(y, s):
     if (s.label is None):
         steps__1(y, all__73(s.body))
@@ -13795,7 +13739,7 @@ def does__8(y, s):
     level__1(y, text__2(b'while True:'), s.label, all__73(s.body), array__([]), None, None)
 
 
-# python.sk:1637
+# python.sk:1636
 def does__9(y, s):
     label = s.label
     if (v := s.value) is not None:
@@ -13803,13 +13747,13 @@ def does__9(y, s):
             if (t := label.t) is not None:
                 while True:
                     if isNumber__1(v):
-                        gives__375 = numbered__1(v, t)
+                        gives__378 = numbered__1(v, t)
                         break
                     else:
-                        gives__375 = v
+                        gives__378 = v
                         break
                     break
-                of = gives__375
+                of = gives__378
                 say__5(y, b'% = %', array__([into, given__5(y, of)]))
     levels = y.frame.levels
     last = (n__ if 0 <= (n__ := size__55(levels) - 1) else over__())
@@ -13820,22 +13764,22 @@ def does__9(y, s):
         to_ = at__75(levels, at).v
         if (to_.out is None):
             to_.out = named__4(y, b'out')
-        got__376 = to_.out
-        if got__376 is None:
+        got__379 = to_.out
+        if got__379 is None:
             fatal__1(b'shiton: a loop that is left, and no name')
-        out = got__376
+        out = got__379
         say__6(y, b'% = True', out)
         for i in range((n__ if (n__ := at + 1) <= 4294967295 else over__()), size__55(levels)):
             put__20(at__75(levels, i).v.through, out)
     say__7(y, b'break')
 
 
-# python.sk:1670
+# python.sk:1669
 def does__10(y, s):
     say__6(y, b'yield %', given__5(y, s.value))
 
 
-# python.sk:1673
+# python.sk:1672
 def does__11(y, s):
     if (v := s.value) is not None:
         say__6(y, b'return %', given__5(y, v))
@@ -13843,36 +13787,36 @@ def does__11(y, s):
         say__7(y, b'return')
 
 
-# python.sk:1680
+# python.sk:1679
 def does__12(y, s):
     say__6(y, b'return %', given__5(y, s.value))
 
 
-# python.sk:1683
+# python.sk:1682
 def does__13(y, s):
     raised__1(y)
     say__6(y, b'raise Error__(%)', py__1(y, s.value))
 
 
-# python.sk:1401
+# python.sk:1400
 def does__14(y, s):
     x = s.named
     while True:
         if (v := s.value) is not None:
-            gives__377 = given__5(y, v)
+            gives__380 = given__5(y, v)
             break
         else:
-            gives__377 = zero__1(y, x.t)
+            gives__380 = zero__1(y, x.t)
             break
         break
-    value = gives__377
+    value = gives__380
     form = (b'% = Box__(%)' if x.boxed else b'% = %')
     say__5(y, form, array__([target__1(y, x), value]))
     x.home = y.frame
     pushBack__17(y.fresh, x)
 
 
-# python.sk:1414
+# python.sk:1413
 def does__15(y, s):
     value = given__5(y, s.value)
     names = Vec__2()
@@ -13884,7 +13828,7 @@ def does__15(y, s):
     append__11(y.fresh, all__60(s.named))
 
 
-# python.sk:1430
+# python.sk:1429
 def does__16(y, s):
     place = s.to
     thing = isThing__1(place.t)
@@ -13895,13 +13839,13 @@ def does__16(y, s):
         v = kept__1(y, v, b't')
     while True:
         if (x := local_) is not None:
-            gives__378 = local__2(y, x.of, (not thing))
+            gives__381 = local__2(y, x.of, (not thing))
             break
         else:
-            gives__378 = py__1(y, place)
+            gives__381 = py__1(y, place)
             break
         break
-    to_ = gives__378
+    to_ = gives__381
     if ends_:
         say__8(y, ended__1(y, place.t, to_))
     if (not thing):
@@ -13912,7 +13856,7 @@ def does__16(y, s):
         say__5(y, b'put__(%, %, %)', array__([to_, v, said__4(num__2(depth__1(place.t)))]))
 
 
-# python.sk:1462
+# python.sk:1461
 def does__17(y, s):
     place = s.to
     by = py__1(y, s.value)
@@ -13920,20 +13864,20 @@ def does__17(y, s):
         by = kept__1(y, by, b't')
     while True:
         if (x := asVLocal__1(place.is_)) is not None:
-            gives__379 = local__2(y, x.of, True)
+            gives__382 = local__2(y, x.of, True)
             break
         elif (isIdle__1(place) and (not hasIndex__1(place))):
-            gives__379 = py__1(y, place)
+            gives__382 = py__1(y, place)
             break
         else:
-            gives__379 = filled__2(b'%.v', array__([kept__1(y, whereIs__1(y, place), b'p')]))
+            gives__382 = filled__2(b'%.v', array__([kept__1(y, whereIs__1(y, place), b'p')]))
             break
         break
-    to_ = gives__379
+    to_ = gives__382
     say__5(y, b'% = %', array__([to_, operated__1(s.op, place.t, to_, by, copy__2(s.value.known))]))
 
 
-# python.sk:1479
+# python.sk:1478
 def does__18(y, s):
     t = s.value.t
     of = py__1(y, s.value)
@@ -13943,14 +13887,14 @@ def does__18(y, s):
         say__8(y, of)
 
 
-# python.sk:1689
+# python.sk:1688
 def does__19(y, s):
     v = s.value
     got = named__4(y, b'got')
-    got__380 = asVGot__1(s.got.is_)
-    if got__380 is None:
+    got__383 = asVGot__1(s.got.is_)
+    if got__383 is None:
         fatal__1(b'shiton: an else of nothing')
-    told = got__380
+    told = got__383
     told.text = got
     vars_ = Vec__35()
     if v.throws_:
@@ -13972,14 +13916,14 @@ def does__19(y, s):
         say__6(y, b'if % is None:', got)
         told.text = whatIs__1(v.t, got)
     under__2(y, all__73(s.body), all__24(vars_))
-    if (then := copy__5(s.then)) is not None:
+    if (then := copy__6(s.then)) is not None:
         does__1(y, then)
     elif ((v.t is not nothing__1()) and ends__3(y.p, v.t)):
         say__7(y, b'else:')
         say__6(y, b'    %', ended__1(y, v.t, py__1(y, s.got)))
 
 
-# core.sk:162
+# core.sk:160
 def each__25(s):
     for i in range(s.n):
         yield s.a[s.o + (n__ if (n__ := i) < s.n else outside__(n__, s.n))]
@@ -14013,10 +13957,10 @@ def room__35(v):
 # vec.sk:35
 def grow__46(v, count):
     while True:
-        gives__381 = max__1(room__35(v), 4)
+        gives__384 = max__1(room__35(v), 4)
         break
         break
-    room_ = gives__381
+    room_ = gives__384
     while (room_ < count):
         room_ = (n__ if (n__ := room_ * 2) <= 4294967295 else over__())
     resizeThings__(v.items, room_, lambda: Keyed__10(), Keyed__10.copy__)
@@ -14024,7 +13968,7 @@ def grow__46(v, count):
 
 # parse.sk:781
 def within__1(p, name, gives):
-    pushBack__47(p.blocks, Around__1(name, gives))
+    pushBack__46(p.blocks, Around__1(name, gives))
     body = under__1(p, True, gives)
     pop__6(p.blocks)
     return body
@@ -14054,8 +13998,8 @@ def args__1(p):
         if sees__1(p, b'for'):
             if (size__45(args.of) > 1):
                 raise Error__(error__1(now__1(p), b'what a for gives is in brackets of its own when it %', b'is not all that is given: f(a, (x for x in y))'))
-            t__382 = gathered__1(p, at__65(args.of, 0).copy__())
-            at__65(args.of, 0).set__(t__382)
+            t__385 = gathered__1(p, at__65(args.of, 0).copy__())
+            at__65(args.of, 0).set__(t__385)
             need__1(p, b')')
             return args
         if (not sees__1(p, b')')):
@@ -14083,15 +14027,15 @@ def gathered__1(p, item):
         body = Body__1()
         while True:
             if takes__2(p, b'for'):
-                gives__383 = through__1(p, body)
+                gives__386 = through__1(p, body)
                 break
             elif takes__2(p, b'if'):
-                gives__383 = tested__1(p, body)
+                gives__386 = tested__1(p, body)
                 break
             else:
                 raise Error__(error__11(head, b'what a for gives goes on with a for or an if, or ends: % %', b"')' is needed here, not", all__2(said__6(head))))
             break
-        head_ = gives__383
+        head_ = gives__386
         pushBack__35(all_.heads, head_.copy__())
         if (around := under) is not None:
             pushBack__35(around.steps, head_.copy__())
@@ -14136,26 +14080,26 @@ def flag__1(p):
 def explicit__1(p, types):
     if (not sees__1(p, b'<')):
         return False
-    t__386 = p
-    def make__384():
+    t__389 = p
+    def make__387():
         need__1(p, b'<')
         all_ = shapes__1(p)
         swap__(types, all_, 0)
         return (((sees__1(p, b'(') or sees__1(p, b':')) or sees__1(p, b'fn')) or sees__1(p, b'new'))
-    return tried__1(t__386, make__384)
+    return tried__1(t__389, make__387)
 
 
 # parse.sk:577
 def called__2(p, on, name, types, at):
     while True:
         if sees__1(p, b'('):
-            gives__387 = args__1(p)
+            gives__390 = args__1(p)
             break
         else:
-            gives__387 = Args__1()
+            gives__390 = Args__1()
             break
         break
-    args = gives__387
+    args = gives__390
     return asExpr__6(Call__1(on=copy__1(on), name=name, types=taken__(types, Vec__34(), 0), args=args), at)
 
 
@@ -14169,7 +14113,7 @@ def asExpr__15(is_, at):
     return Expr__1(is_, at)
 
 
-# parse.sk:1159
+# parse.sk:1154
 def condition__1(p, at, chained):
     body = Body__1()
     head_ = tested__1(p, body)
@@ -14186,7 +14130,7 @@ def condition__1(p, at, chained):
     return head_.copy__()
 
 
-# parse.sk:1117
+# parse.sk:1112
 def through__1(p, body):
     at = at__54(p.tokens, (n__ if 0 <= (n__ := p.i - 1) else over__())).v
     names = Vec__9()
@@ -14228,7 +14172,7 @@ def asStep__1(is_, at, first):
     return Step__1(is_, at, first)
 
 
-# parse.sk:908
+# parse.sk:907
 def stepping__1(p):
     steps = Vec__46()
     while ((not (size__24(steps) != 0)) or takes__2(p, b',')):
@@ -14286,7 +14230,7 @@ def asStep__3(is_, at, first):
     return Step__1(is_, at, first)
 
 
-# parse.sk:1060
+# parse.sk:1055
 def leaving__1(p, at):
     named = ((now__1(p).kind == 1) and (around__1(p, all__2(now__1(p).text)) is not None))
     nameless = (around__1(p, bytesOf__(b'')) is not None)
@@ -14297,28 +14241,28 @@ def leaving__1(p, at):
             raise Error__(error__10(at, b'this block has a name, and its break says it: break %, %', all__2(at__77(p.blocks, i).name), bytesOf__(b'and what it gives')))
     while True:
         if (named or (not nameless)):
-            gives__388 = name__1(p).text
+            gives__391 = name__1(p).text
             break
         else:
-            gives__388 = text__2(b'')
+            gives__391 = text__2(b'')
             break
         break
-    name = gives__388
+    name = gives__391
     while True:
         if (of := around__1(p, all__2(name))) is not None:
-            gives__389 = of.gives
+            gives__392 = of.gives
             break
         else:
-            gives__389 = False
+            gives__392 = False
             break
         break
-    gives = gives__389
+    gives = gives__392
     if (not gives):
         ends__2(p)
         return asStep__13(Break__1(name=name, value=None), at, at)
     if over__1(p):
         raise Error__(error__3(at, b'this break gives no value, and its block is one'))
-    return asStep__13(Break__1(name=name, value=apart__2(p, at)), at, at)
+    return otherwise__1(p, asStep__13(Break__1(name=name, value=apart__2(p, at)), at, at), True)
 
 
 # parse.sk:801
@@ -14326,13 +14270,25 @@ def apart__2(p, at):
     of = value__3(p)
     if (last := ending__3(of)) is not None:
         raise Error__(error__10(last.word, b'each way of a block may % by itself: there is no value %', all__2(at.text), bytesOf__(b'for it to give')))
-    end__2(p)
     return of.copy__()
 
 
 # tree.sk:691
 def asStep__4(is_, at, first):
     return Step__1(is_, at, first)
+
+
+# parse.sk:1091
+def otherwise__1(p, of, says):
+    if (((not says) or ended__2(p)) or (not takes__2(p, b'else'))):
+        end__2(p)
+        return of.copy__()
+    error = None
+    then = ahead__1(p, 1)
+    if (((now__1(p).kind == 1) and (not now__1(p).word)) and (says__1(then, b':') or ((then.kind == 1) and (not (then.binds != 0))))):
+        error = name__1(p)
+    body = under__1(p, True, False)
+    return asStep__14(Otherwise__1(of=of.copy__(), error=error, body=body), of.first, of.first)
 
 
 class Return__1(Thing__):
@@ -14415,20 +14371,7 @@ def asStep__8(is_, at, first):
     return Step__1(is_, at, first)
 
 
-# parse.sk:1096
-def otherwise__1(p, of, says):
-    if (((not says) or ended__2(p)) or (not takes__2(p, b'else'))):
-        end__2(p)
-        return of.copy__()
-    error = None
-    then = ahead__1(p, 1)
-    if (((now__1(p).kind == 1) and (not now__1(p).word)) and (says__1(then, b':') or ((then.kind == 1) and (not (then.binds != 0))))):
-        error = name__1(p)
-    body = under__1(p, True, False)
-    return asStep__14(Otherwise__1(of=of.copy__(), error=error, body=body), of.first, of.first)
-
-
-# parse.sk:1028
+# parse.sk:1023
 def names__1(p, left, at):
     all_ = Vec__52()
     pushBack__37(all_, left.copy__())
@@ -14443,7 +14386,7 @@ def names__1(p, left, at):
     return otherwise__1(p, asStep__15(Names__1(names=taken__(names, Vec__9(), 0), value=value__3(p)), at, at), True)
 
 
-# parse.sk:894
+# parse.sk:893
 def isAssign__1(t):
     if (t.kind != 5):
         return False
@@ -14485,10 +14428,10 @@ def room__36(v):
 # vec.sk:35
 def grow__47(v, count):
     while True:
-        gives__390 = max__1(room__36(v), 4)
+        gives__393 = max__1(room__36(v), 4)
         break
         break
-    room_ = gives__390
+    room_ = gives__393
     while (room_ < count):
         room_ = (n__ if (n__ := room_ * 2) <= 4294967295 else over__())
     resizeThings__(v.items, room_, lambda: Step__1(), Step__1.copy__)
@@ -14523,10 +14466,10 @@ def room__37(v):
 # vec.sk:35
 def grow__48(v, count):
     while True:
-        gives__391 = max__1(room__37(v), 4)
+        gives__394 = max__1(room__37(v), 4)
         break
         break
-    room_ = gives__391
+    room_ = gives__394
     while (room_ < count):
         room_ = (n__ if (n__ := room_ * 2) <= 4294967295 else over__())
     resizeThings__(v.items, room_, lambda: Part__1(), Part__1.copy__)
@@ -14556,16 +14499,16 @@ def room__38(v):
 # vec.sk:35
 def grow__49(v, count):
     while True:
-        gives__392 = max__1(room__38(v), 4)
+        gives__395 = max__1(room__38(v), 4)
         break
         break
-    room_ = gives__392
+    room_ = gives__395
     while (room_ < count):
         room_ = (n__ if (n__ := room_ * 2) <= 4294967295 else over__())
     resizeThings__(v.items, room_, lambda: Expr__1(), Expr__1.copy__)
 
 
-# check.sk:906
+# check.sk:904
 def truth__1(v):
     some__1(v)
     if (v.t is boolean__1()):
@@ -14592,21 +14535,20 @@ class VLogic__1(Thing__):
         self.op = x.op
 
 
-# program.sk:156
+# program.sk:154
 def asValue__7(is_, t, at):
     return Value__1(is_=Kind__1(is_), t=t, at=at)
 
 
-# source.sk:246
+# source.sk:244
 def bindsOf__1(op):
-    got__393 = get__12(G__.known, op)
-    if got__393 is None:
+    got__396 = get__12(G__.known, op)
+    if got__396 is None:
         return 0
-    binds = got__393
-    return binds
+    return got__396
 
 
-# check.sk:2046
+# check.sk:2044
 def comparison__1(k, op, a, b, at):
     if (isNumeric__1(a.t) and isNumeric__1(b.t)):
         two = peers__1(k, a, b, at)
@@ -14639,12 +14581,12 @@ class VBinary__1(Thing__):
         self.op = x.op
 
 
-# program.sk:156
+# program.sk:154
 def asValue__8(is_, t, at):
     return Value__1(is_=Kind__1(is_), t=t, at=at)
 
 
-# check.sk:1913
+# check.sk:1911
 def numeric__1(v, at):
     some__1(v)
     if (not isNumeric__1(v.t)):
@@ -14652,7 +14594,7 @@ def numeric__1(v, at):
     return v
 
 
-# check.sk:2027
+# check.sk:2025
 def shift__1(k, op, a, b, at):
     if (x := copy__2(a.known)) is not None:
         if (y := copy__2(b.known)) is not None:
@@ -14665,7 +14607,7 @@ def shift__1(k, op, a, b, at):
     return with__1(with__1(asValue__8(VBinary__1(op=op), a.t, at), a), concrete__1(k, b))
 
 
-# check.sk:1945
+# check.sk:1943
 def peers__1(k, a, b, at):
     numeric__1(a, at)
     numeric__1(b, at)
@@ -14700,7 +14642,7 @@ class Pair__1(Thing__):
         self.b = x.b
 
 
-# check.sk:1980
+# check.sk:1978
 def typeKnown__1(t):
     if (t.kind == 13):
         return None
@@ -14710,14 +14652,13 @@ def typeKnown__1(t):
 # numbers.sk:106
 def folded__1(op, a, b, at, t):
     got_ = foldedIn__1(op, a.copy__(), b.copy__(), at, t)
-    got__394 = copy__2(got_)
-    if got__394 is None:
+    got__397 = copy__2(got_)
+    if got__397 is None:
         raise Error__(error__3(at, b'a number too large for the compiler'))
-    got = got__394
-    return got.copy__()
+    return got__397
 
 
-# check.sk:1932
+# check.sk:1930
 def worked__1(at, t, n):
     if ((t.kind == 0) and (not holds__1(t, n.copy__()))):
         raise Error__(error__6(at, b'% is no %', array__([said__4(n.copy__()), said__5(t)])))
@@ -14729,14 +14670,14 @@ def isZero__1(n):
     return (n.size == 0)
 
 
-# check.sk:1924
+# check.sk:1922
 def settled__1(k, v):
     if (isNumber__1(v) and (not (v.known is not None))):
         return concrete__1(k, v)
     return v
 
 
-# check.sk:1676
+# check.sk:1674
 def behind__2(v, at):
     if (v.t.kind == 7):
         raise Error__(error__5(at, b'this is a %, which may be none: if x = ..., or an else', said__5(v.t)))
@@ -14750,7 +14691,7 @@ def behind__2(v, at):
     return made
 
 
-# check.sk:1698
+# check.sk:1696
 def address__1(v, at):
     if (not v.place):
         raise Error__(error__3(at, b'this is nowhere: name it, and then say where it is'))
@@ -14762,13 +14703,13 @@ def address__1(v, at):
         x.shared = True
     while True:
         if (root := v.root) is not None:
-            gives__395 = both__1(v.holds, holding__2(0, root))
+            gives__398 = both__1(v.holds, holding__2(0, root))
             break
         else:
-            gives__395 = v.holds
+            gives__398 = v.holds
             break
         break
-    made.holds = gives__395
+    made.holds = gives__398
     return made
 
 
@@ -14786,7 +14727,7 @@ class VNot__1(Thing__):
         self.nothing = x.nothing
 
 
-# program.sk:156
+# program.sk:154
 def asValue__9(is_, t, at):
     return Value__1(is_=Kind__1(is_), t=t, at=at)
 
@@ -14796,7 +14737,7 @@ def num__3(is_):
     return Num__1(False, (1 if is_ else 0))
 
 
-# check.sk:1019
+# check.sk:1017
 def isNumber__1(v):
     return (v.t.kind == 13)
 
@@ -14828,17 +14769,17 @@ class VFlip__1(Thing__):
         self.nothing = x.nothing
 
 
-# program.sk:156
+# program.sk:154
 def asValue__10(is_, t, at):
     return Value__1(is_=Kind__1(is_), t=t, at=at)
 
 
 # vec.sk:113
 def at__63(v, i):
-    return (s__396 := all__74(v)).a[s__396.o + (n__ if (n__ := i) < s__396.n else outside__(n__, s__396.n))]
+    return (s__399 := all__74(v)).a[s__399.o + (n__ if (n__ := i) < s__399.n else outside__(n__, s__399.n))]
 
 
-# check.sk:1395
+# check.sk:1393
 def concrete__1(k, v):
     if isNumber__1(v):
         return given__1(k, v, int__1(2), v.at)
@@ -14866,7 +14807,7 @@ class VTuple__1(Thing__):
         self.nothing = x.nothing
 
 
-# program.sk:156
+# program.sk:154
 def asValue__11(is_, t, at):
     return Value__1(is_=Kind__1(is_), t=t, at=at)
 
@@ -14876,7 +14817,7 @@ def all__63(v):
     return part__(array__(v.items.a), 0, v.count)
 
 
-# program.sk:195
+# program.sk:193
 def heldBy__1(all_):
     got = None
     for v in each__35(all_):
@@ -14894,7 +14835,7 @@ def append__13(v, items):
     v.count = count
 
 
-# program.sk:156
+# program.sk:154
 def asValue__12(is_, t, at):
     return Value__1(is_=Kind__1(is_), t=t, at=at)
 
@@ -14904,26 +14845,26 @@ def pop__5(v):
     if (not (v.count != 0)):
         return None
     v.count = (n__ if 0 <= (n__ := v.count - 1) else over__())
-    return (s__397 := array__(v.items.a)).a[s__397.o + (n__ if (n__ := v.count) < s__397.n else outside__(n__, s__397.n))]
+    return (s__400 := array__(v.items.a)).a[s__400.o + (n__ if (n__ := v.count) < s__400.n else outside__(n__, s__400.n))]
 
 
-# program.sk:156
+# program.sk:154
 def asValue__13(is_, t, at):
     return Value__1(is_=Kind__1(is_), t=t, at=at)
 
 
-# check.sk:1728
+# check.sk:1726
 def fieldOf__1(k, of, name, at):
     some__1(of)
     while True:
         if ((of.t.kind == 6) or (of.t.kind == 7)):
-            gives__398 = behind__2(of, at)
+            gives__401 = behind__2(of, at)
             break
         else:
-            gives__398 = of
+            gives__401 = of
             break
         break
-    v = gives__398
+    v = gives__401
     t = v.t
     if (is__2(name, b'count') and (t.kind == 8)):
         return with__1(asValue__31(VCount__1(), int__1(6), at), v)
@@ -14933,37 +14874,37 @@ def fieldOf__1(k, of, name, at):
         return items__1(v, at)
     while True:
         if (t.kind == 5):
-            gives__399 = fieldsOf__1(k.p, t)
+            gives__402 = fieldsOf__1(k.p, t)
             break
         else:
-            gives__399 = Fields__1()
+            gives__402 = Fields__1()
             break
         break
-    fields = gives__399
-    got__400 = get__10(fields, name)
-    if got__400 is None:
+    fields = gives__402
+    got__403 = get__10(fields, name)
+    if got__403 is None:
         raise Error__(error__6(at, b'a % has no %', array__([said__5(t), name])))
-    to_ = got__400
+    to_ = got__403
     if ((not v.place) and isOwner__1(k.p, t)):
         raise Error__(error__5(at, b'a % is named before it is looked into: it is to be destroyed', said__5(t)))
     while True:
         if (layout := layout__1(k.p, t)) is not None:
-            gives__401 = hasBits__1(layout, name)
+            gives__404 = hasBits__1(layout, name)
             break
         else:
-            gives__401 = False
+            gives__404 = False
             break
         break
-    isBits = gives__401
+    isBits = gives__404
     while True:
         if isBits:
-            gives__402 = asValue__32(VBits__1(name=name), to_, at)
+            gives__405 = asValue__32(VBits__1(name=name), to_, at)
             break
         else:
-            gives__402 = asValue__33(VField__1(name=name), to_, at)
+            gives__405 = asValue__33(VField__1(name=name), to_, at)
             break
         break
-    got = gives__402
+    got = gives__405
     pushBack__38(got.of, v)
     got.place = v.place
     got.root = v.root
@@ -14988,12 +14929,12 @@ class VIndex__1(Thing__):
         self.nothing = x.nothing
 
 
-# program.sk:156
+# program.sk:154
 def asValue__14(is_, t, at):
     return Value__1(is_=Kind__1(is_), t=t, at=at)
 
 
-# calls.sk:587
+# calls.sk:585
 def chosen__1(k, name, at, args, on, types):
     fns = orElse__4(get__3(k.p.functions, name), Fns__1())
     one_ = choice__2(k, name, at, fns, args, on, types)
@@ -15005,13 +14946,13 @@ def chosen__1(k, name, at, args, on, types):
         first = at__67(one_.values, 0).v
         while True:
             if (asVAddress__1(first.is_) is not None):
-                gives__403 = at__67(first.of, 0).v
+                gives__406 = at__67(first.of, 0).v
                 break
             else:
-                gives__403 = derefed__1(first, at)
+                gives__406 = derefed__1(first, at)
                 break
             break
-        to_ = gives__403
+        to_ = gives__406
         held = heldIn__1(k, rest__7(all__63(one_.values), 1))
         put__19(k, to_, holding__1(asValue__26(VGot__1(), nothing__1(), at), held), at)
     made = asValue__34(VCall__1(of=instance), instance.result, at)
@@ -15021,7 +14962,7 @@ def chosen__1(k, name, at, args, on, types):
     return made
 
 
-# calls.sk:380
+# calls.sk:378
 def through__2(k, v, e, at):
     if (v.t.kind == 7):
         raise Error__(error__6(at, b'% may be none: if f = %, or an else', array__([e.name, e.name])))
@@ -15042,7 +14983,7 @@ def through__2(k, v, e, at):
     return made
 
 
-# calls.sk:352
+# calls.sk:350
 def callIn__1(k, e, at):
     name = e.name
     if (size__34(e.types) != 0):
@@ -15061,7 +15002,7 @@ def callIn__1(k, e, at):
     return madeOf__1(k, t.name, t, e.args, at, False)
 
 
-# check.sk:1106
+# check.sk:1104
 def nameOf__1(k, name, at):
     if begins__2(all__2(name), b'c.'):
         return ofC__2(k, name, at)
@@ -15095,7 +15036,7 @@ def nameOf__1(k, name, at):
     raise Error__(error__5(at, b'nothing is named %', name))
 
 
-# calls.sk:929
+# calls.sk:927
 def ofLanguage__1(k, e, at):
     if is__2(e.name, b'select'):
         return selected__1(k, e, at)
@@ -15110,7 +15051,7 @@ def ofLanguage__1(k, e, at):
     return wrapsOf__1(k, e, at)
 
 
-# calls.sk:1115
+# calls.sk:1113
 def casting__1(k, e, t, at):
     if (((size__45(e.args.of) != 1) or (size__34(e.types) != 0)) or ((t.kind != 0) and (t.kind != 2))):
         raise Error__(error__5(at, b'no % is made so', said__5(t)))
@@ -15129,7 +15070,7 @@ def casting__1(k, e, t, at):
     return with__1(asValue__39(VTo__1(), t, at), v)
 
 
-# calls.sk:191
+# calls.sk:189
 def madeOf__1(k, name, said_, args, at, heap):
     plain_ = compound__1(5, name, array__([]))
     closed = isClosed__1(k.p, plain_, at)
@@ -15181,7 +15122,7 @@ def madeOf__1(k, name, said_, args, at, heap):
     return got
 
 
-# calls.sk:344
+# calls.sk:342
 def saidIn__1(k, e, at):
     args = Vec__34()
     append__15(args, all__75(e.types))
@@ -15191,20 +15132,20 @@ def saidIn__1(k, e, at):
 
 # vec.sk:113
 def at__64(v, i):
-    return (s__404 := all__75(v)).a[s__404.o + (n__ if (n__ := i) < s__404.n else outside__(n__, s__404.n))]
+    return (s__407 := all__75(v)).a[s__407.o + (n__ if (n__ := i) < s__407.n else outside__(n__, s__407.n))]
 
 
 # vec.sk:114
 def at__65(v, i):
-    return (s__405 := all__76(v)).a[s__405.o + (n__ if (n__ := i) < s__405.n else outside__(n__, s__405.n))]
+    return (s__408 := all__76(v)).a[s__408.o + (n__ if (n__ := i) < s__408.n else outside__(n__, s__408.n))]
 
 
-# program.sk:156
+# program.sk:154
 def asValue__15(is_, t, at):
     return Value__1(is_=Kind__1(is_), t=t, at=at)
 
 
-# program.sk:1213
+# program.sk:1211
 def isOpaque__1(p, t):
     if (layout := layout__1(p, t)) is not None:
         return layout.opaque
@@ -15225,7 +15166,7 @@ class VSize__1(Thing__):
         self.of = x.of
 
 
-# program.sk:156
+# program.sk:154
 def asValue__16(is_, t, at):
     return Value__1(is_=Kind__1(is_), t=t, at=at)
 
@@ -15277,7 +15218,7 @@ class VNewConstruct__1(Thing__):
         self.of = x.of
 
 
-# program.sk:156
+# program.sk:154
 def asValue__17(is_, t, at):
     return Value__1(is_=Kind__1(is_), t=t, at=at)
 
@@ -15302,8 +15243,8 @@ class Which__1(Thing__):
 def pushBack__41(v, item):
     if (v.count == room__43(v)):
         grow__56(v, (n__ if (n__ := v.count + 1) <= 4294967295 else over__()))
-    t__406 = item.copy__()
-    (s__407 := array__(v.items.a)).a[s__407.o + (n__ if (n__ := v.count) < s__407.n else outside__(n__, s__407.n))].set__(t__406)
+    t__409 = item.copy__()
+    (s__410 := array__(v.items.a)).a[s__410.o + (n__ if (n__ := v.count) < s__410.n else outside__(n__, s__410.n))].set__(t__409)
     v.count = ((v.count + 1) & 4294967295)
 
 
@@ -15315,13 +15256,13 @@ def partsOf__1(k, parts, t, at, which, values):
         raise Error__(error__5(at, b'a % is what its file makes: nobody else knows of its memory', said__5(t)))
     while True:
         if (t.kind == 5):
-            gives__408 = fieldsOf__1(k.p, t)
+            gives__411 = fieldsOf__1(k.p, t)
             break
         else:
-            gives__408 = Fields__1()
+            gives__411 = Fields__1()
             break
         break
-    fields = gives__408
+    fields = gives__411
     for i in range(size__50(parts.of)):
         part = at__66(parts.of, i)
         one_ = Which__1(part.name, 0)
@@ -15329,17 +15270,16 @@ def partsOf__1(k, parts, t, at, which, values):
             if (index := copy__1(part.index)) is not None:
                 n = partAt__1(k, t, index, part.first)
                 one_.index = n
-                gives__409 = to__1(t)
+                gives__412 = to__1(t)
                 break
             else:
-                got__410 = get__10(fields, part.name)
-                if got__410 is None:
+                got__413 = get__10(fields, part.name)
+                if got__413 is None:
                     raise Error__(error__6(part.first, b'a % has no %', array__([said__5(t), part.name])))
-                field = got__410
-                gives__409 = field
+                gives__412 = got__413
                 break
             break
-        to_ = gives__409
+        to_ = gives__412
         for x in each__36(which):
             if (same__2(x.name, one_.name) and (x.index == one_.index)):
                 raise Error__(error__5(part.first, b'% is said twice', said__7(one_.copy__())))
@@ -15349,30 +15289,30 @@ def partsOf__1(k, parts, t, at, which, values):
     for i in range((size__5(fields.names) if (t.kind == 5) else t.count)):
         while True:
             if (t.kind == 5):
-                gives__411 = Which__1(at__6(fields.names, i).v, 0)
+                gives__414 = Which__1(at__6(fields.names, i).v, 0)
                 break
             else:
-                gives__411 = Which__1(text__2(b''), i)
+                gives__414 = Which__1(text__2(b''), i)
                 break
             break
-        one_ = gives__411
-        out__412 = False
+        one_ = gives__414
+        out__415 = False
         while True:
             for x in each__36(which):
                 if (same__2(x.name, one_.name) and (x.index == one_.index)):
-                    out__412 = True
+                    out__415 = True
                     break
-            if out__412:
+            if out__415:
                 break
             while True:
                 if (t.kind == 5):
-                    gives__413 = at__26(fields.types, i).v
+                    gives__416 = at__26(fields.types, i).v
                     break
                 else:
-                    gives__413 = to__1(t)
+                    gives__416 = to__1(t)
                     break
                 break
-            of = gives__413
+            of = gives__416
             zeroed__1(k.p, of, at, filled__1(b'% is not said', all__2(said__7(one_.copy__()))))
             break
 
@@ -15382,7 +15322,7 @@ def lasts__1(k, held, depth_, at, what, t):
     lasts__2(k, held, depth_, at, what, t, size__49(k.frames))
 
 
-# program.sk:156
+# program.sk:154
 def asValue__18(is_, t, at):
     return Value__1(is_=Kind__1(is_), t=t, at=at)
 
@@ -15390,43 +15330,43 @@ def asValue__18(is_, t, at):
 # check.sk:469
 def ended__3(k, t, v, at):
     if ((isOwner__1(k.p, t) and isFunctional__1(k.p, t)) and isFunctional__1(k.p, v.t)):
-        pushBack__48(k.calls, Ending__1(t, v.holds, at))
+        pushBack__47(k.calls, Ending__1(t, v.holds, at))
 
 
-# program.sk:156
+# program.sk:154
 def asValue__19(is_, t, at):
     return Value__1(is_=Kind__1(is_), t=t, at=at)
 
 
-# numbers.sk:192
+# numbers.sk:190
 def number__2(at):
     s = all__2(at.text)
     of = None
-    out__414 = False
+    out__417 = False
     while True:
         for name, t in each__37(G__.plain):
             if ((s.n > all__2(name).n) and ends__1(s, all__2(name))):
                 of = t
                 s = part__(s, 0, (n__ if 0 <= (n__ := s.n - all__2(name).n) else over__()))
-                out__414 = True
+                out__417 = True
                 break
-        if out__414:
+        if out__417:
             break
         break
     base = 10
     if ((s.n > 2) and (s.a[s.o + (n__ if (n__ := 0) < s.n else outside__(n__, s.n))] == 48)):
         while True:
             if ((s.a[s.o + (n__ if (n__ := 1) < s.n else outside__(n__, s.n))] == 120) or (s.a[s.o + (n__ if (n__ := 1) < s.n else outside__(n__, s.n))] == 88)):
-                gives__415 = 16
+                gives__418 = 16
                 break
             elif ((s.a[s.o + (n__ if (n__ := 1) < s.n else outside__(n__, s.n))] == 98) or (s.a[s.o + (n__ if (n__ := 1) < s.n else outside__(n__, s.n))] == 66)):
-                gives__415 = 2
+                gives__418 = 2
                 break
             else:
-                gives__415 = 10
+                gives__418 = 10
                 break
             break
-        base = gives__415
+        base = gives__418
     digits = rest__2(s, (0 if (base == 10) else 2))
     n = 0
     octal = 0
@@ -15474,7 +15414,7 @@ def holds__1(t, n):
     return (n.size <= (18446744073709551615 >> by__((n__ if 0 <= (n__ := 64 - bits) else over__()), 64)))
 
 
-# numbers.sk:268
+# numbers.sk:266
 def literal__1(at):
     s = part__(all__2(at.text), 1, (n__ if 0 <= (n__ := all__2(at.text).n - 2) else over__()))
     made = Vec__5()
@@ -15499,7 +15439,7 @@ def num__4(n):
     return Num__1(False, n)
 
 
-# check.sk:1025
+# check.sk:1023
 def string__2(at):
     s = literal__1(at)
     for b in each__10(all__2(s)):
@@ -15508,19 +15448,19 @@ def string__2(at):
     return s
 
 
-# program.sk:156
+# program.sk:154
 def asValue__20(is_, t, at):
     return Value__1(is_=Kind__1(is_), t=t, at=at)
 
 
-# steps.sk:388
+# steps.sk:393
 def labelled__1(k, name, b, at, label, to_):
     if (all__2(name).n != 0):
         if (labelOf__1(k, name) is not None):
             raise Error__(error__5(at, b'a block % is around this one', name))
         if (find__12(k, name) is not None):
             raise Error__(error__5(at, b"% is there already: a block's name is of nothing else", name))
-    pushBack__49(k.labels, Labelled__1(name, label))
+    pushBack__48(k.labels, Labelled__1(name, label))
     leaves = block___1(k, b, to_)
     cut__3(k.labels, (n__ if 0 <= (n__ := size__47(k.labels) - 1) else over__()))
     return leaves
@@ -15531,8 +15471,8 @@ def size__48(v):
     return v.count
 
 
-# steps.sk:493
-def agreed__1(unread__416, at, label):
+# steps.sk:498
+def agreed__1(unread__419, at, label):
     types = Vec__1()
     values = Vec__32()
     for x in each__26(label.gives):
@@ -15615,9 +15555,10 @@ def both__1(a, b):
             append__12(made.of, all__77(x.of))
             add__13(made.of, y)
             return made
-    if (x := a) is not None:
-        return x
-    return b
+    got__420 = a
+    if got__420 is None:
+        return b
+    return got__420
 
 
 class DoBlock__1(Thing__):
@@ -15652,7 +15593,7 @@ class VBlock__1(Thing__):
         self.of = x.of
 
 
-# program.sk:156
+# program.sk:154
 def asValue__21(is_, t, at):
     return Value__1(is_=Kind__1(is_), t=t, at=at)
 
@@ -15739,10 +15680,10 @@ def room__39(v):
 # vec.sk:35
 def grow__50(v, count):
     while True:
-        gives__417 = max__1(room__39(v), 4)
+        gives__421 = max__1(room__39(v), 4)
         break
         break
-    room_ = gives__417
+    room_ = gives__421
     while (room_ < count):
         room_ = (n__ if (n__ := room_ * 2) <= 4294967295 else over__())
     resize__(v.items, room_, None)
@@ -15823,10 +15764,10 @@ def size__50(v):
 
 # vec.sk:113
 def at__66(v, i):
-    return (s__418 := all__78(v)).a[s__418.o + (n__ if (n__ := i) < s__418.n else outside__(n__, s__418.n))]
+    return (s__422 := all__78(v)).a[s__422.o + (n__ if (n__ := i) < s__422.n else outside__(n__, s__422.n))]
 
 
-# names.sk:287
+# names.sk:283
 def find__16(n, name, from_, until_, at):
     s = rest__2(all__2(name), 2)
     for group in range(from_, until_):
@@ -15857,14 +15798,14 @@ class Found__1(Thing__):
         self.of = x.of
 
 
-# names.sk:320
+# names.sk:316
 def none__1(n, name, at):
     if (e := get__2(at__68(n.of, 7), rest__2(all__2(name), 2))) is not None:
         raise Error__(error__6(at, b'% is %', array__([name, json__1(e).text])))
     raise Error__(error__5(at, b'C has no %', name))
 
 
-# names.sk:357
+# names.sk:351
 def typeOfC__1(j):
     if (j.kind == 2):
         s = j.text
@@ -15872,11 +15813,10 @@ def typeOfC__1(j):
             return int__1(4)
         if (is__2(s, b'f32') or is__2(s, b'f64')):
             return named__1(1, s)
-        got__419 = get__14(G__.plain, s)
-        if got__419 is None:
+        got__423 = get__14(G__.plain, s)
+        if got__423 is None:
             fatal__1(b"shiton: a type of C's nobody knows")
-        t = got__419
-        return t
+        return got__423
     kind = at__69(j.of, 0).v.text
     of = at__69(j.of, 1).v
     if is__2(kind, b'struct'):
@@ -15896,12 +15836,12 @@ def typeOfC__1(j):
     return maybe__1(pointer__1(to_, is__2(kind, b'*mut')))
 
 
-# names.sk:339
+# names.sk:333
 def structOfC__1(name):
     return compound__1(5, filled__1(b'c.%', all__2(name)), array__([]))
 
 
-# core.sk:162
+# core.sk:160
 def each__27(s):
     for i in range(s.n):
         yield s.a[s.o + (n__ if (n__ := i) < s.n else outside__(n__, s.n))]
@@ -15921,7 +15861,7 @@ class VMade__1(Thing__):
         self.of = x.of
 
 
-# program.sk:156
+# program.sk:154
 def asValue__22(is_, t, at):
     return Value__1(is_=Kind__1(is_), t=t, at=at)
 
@@ -15970,12 +15910,12 @@ class VListed__1(Thing__):
         self.nothing = x.nothing
 
 
-# program.sk:156
+# program.sk:154
 def asValue__23(is_, t, at):
     return Value__1(is_=Kind__1(is_), t=t, at=at)
 
 
-# check.sk:1469
+# check.sk:1467
 def saysOf__1(k, e):
     all_ = Letters__1()
     result = None
@@ -15996,12 +15936,12 @@ def each__29(v):
         yield at__29(v, i).v
 
 
-# core.sk:140
+# core.sk:138
 def rest__6(s, off):
     return part__(s, off, (n__ if 0 <= (n__ := s.n - off) else over__()))
 
 
-# calls.sk:424
+# calls.sk:422
 def matches__1(k, v, of, letters, said_):
     t = v.t
     if (made := asVMade__1(v.is_)) is not None:
@@ -16013,10 +15953,10 @@ def matches__1(k, v, of, letters, said_):
     if (closure := asVClosure__1(v.is_)) is not None:
         if (item := iterated__1(t)) is not None:
             if (item.kind == 13):
-                got__420 = iterated__1(of)
-                if got__420 is None:
+                got__424 = iterated__1(of)
+                if got__424 is None:
                     return False
-                to_ = got__420
+                to_ = got__424
                 return matches__1(k, closure.puts.value, to_, letters, None)
     if ((of.kind == 7) and ((t.kind == 13) or (t.kind == 15))):
         return matches__1(k, v, to__1(of), letters, None)
@@ -16024,13 +15964,13 @@ def matches__1(k, v, of, letters, said_):
         was = get__4(letters, of.name)
         while True:
             if (x := was) is not None:
-                gives__421 = (x.kind != 13)
+                gives__425 = (x.kind != 13)
                 break
             else:
-                gives__421 = False
+                gives__425 = False
                 break
             break
-        settled = gives__421
+        settled = gives__425
         if ((((t.kind == 13) or (t.kind == 14)) or (t.kind == 15)) or (t.kind == 16)):
             if (x := was) is not None:
                 if settled:
@@ -16081,12 +16021,12 @@ class VLambda__1(Thing__):
         self.of = x.of
 
 
-# program.sk:156
+# program.sk:154
 def asValue__24(is_, t, at):
     return Value__1(is_=Kind__1(is_), t=t, at=at)
 
 
-# program.sk:156
+# program.sk:154
 def asValue__25(is_, t, at):
     return Value__1(is_=Kind__1(is_), t=t, at=at)
 
@@ -16095,12 +16035,12 @@ def asValue__25(is_, t, at):
 def pushBack__42(v, item):
     if (v.count == room__44(v)):
         grow__57(v, (n__ if (n__ := v.count + 1) <= 4294967295 else over__()))
-    t__422 = item.copy__()
-    (s__423 := array__(v.items.a)).a[s__423.o + (n__ if (n__ := v.count) < s__423.n else outside__(n__, s__423.n))].set__(t__422)
+    t__426 = item.copy__()
+    (s__427 := array__(v.items.a)).a[s__427.o + (n__ if (n__ := v.count) < s__427.n else outside__(n__, s__427.n))].set__(t__426)
     v.count = ((v.count + 1) & 4294967295)
 
 
-# check.sk:958
+# check.sk:956
 def ways__1(v):
     if (asVSelect__1(v.is_) is not None):
         yield at__46(v.of, 1).v
@@ -16126,7 +16066,7 @@ def append__14(v, items):
     v.count = count
 
 
-# check.sk:981
+# check.sk:979
 def lesser__1(a, b):
     if (x := copy__2(a)) is not None:
         if isLess__1(x.copy__(), b.copy__()):
@@ -16154,10 +16094,10 @@ def room__40(v):
 # vec.sk:35
 def grow__51(v, count):
     while True:
-        gives__424 = max__1(room__40(v), 4)
+        gives__428 = max__1(room__40(v), 4)
         break
         break
-    room_ = gives__424
+    room_ = gives__428
     while (room_ < count):
         room_ = (n__ if (n__ := room_ * 2) <= 4294967295 else over__())
     resizeThings__(v.items, room_, lambda: Keyed__11(), Keyed__11.copy__)
@@ -16168,17 +16108,17 @@ def all__67(v):
     return part__(array__(v.items.a), 0, v.count)
 
 
-# names.sk:464
+# names.sk:457
 def nowhere__1(name):
     return Token__1(kind=1, text=name, path=text__2(b'<none>'), line=1, column=1)
 
 
 # vec.sk:113
 def at__68(v, i):
-    return (s__425 := all__79(v)).a[s__425.o + (n__ if (n__ := i) < s__425.n else outside__(n__, s__425.n))]
+    return (s__429 := all__79(v)).a[s__429.o + (n__ if (n__ := i) < s__429.n else outside__(n__, s__429.n))]
 
 
-# names.sk:308
+# names.sk:304
 def json__1(e):
     if (of := e.read) is not None:
         return of
@@ -16190,11 +16130,10 @@ def json__1(e):
 
 # names.sk:141
 def must__1(j, key):
-    got__426 = get__17(j, key)
-    if got__426 is None:
+    got__430 = get__17(j, key)
+    if got__430 is None:
         fatal__1(key)
-    of = got__426
-    return of
+    return got__430
 
 
 class Json__1(Thing__):
@@ -16228,49 +16167,48 @@ def at__69(v, i):
     return item__(all__80(v), i)
 
 
-# names.sk:413
+# names.sk:406
 def room__41(n, j):
     if (j.kind == 2):
         t = typeOfC__1(j)
         while True:
             if (t.kind == 0):
-                gives__427 = (t.count // 8)
+                gives__431 = (t.count // 8)
                 break
             elif is__2(t.name, b'f32'):
-                gives__427 = 4
+                gives__431 = 4
                 break
             elif is__2(t.name, b'f64'):
-                gives__427 = 8
+                gives__431 = 8
                 break
             else:
-                gives__427 = 1
+                gives__431 = 1
                 break
             break
-        size = gives__427
+        size = gives__431
         return Room__1(size, size)
     if is__2(at__69(j.of, 0).v.text, b'struct'):
-        got__428 = get__18(at__68(n.of, 5), at__69(j.of, 1).v.text)
-        if got__428 is None:
+        got__432 = get__18(at__68(n.of, 5), at__69(j.of, 1).v.text)
+        if got__432 is None:
             return None
-        e = got__428
+        e = got__432
         of = json__1(e)
         return Room__1(count__1(must__1(of, b'size')), count__1(must__1(of, b'align')))
     if is__2(at__69(j.of, 0).v.text, b'[]'):
-        got__429 = room__41(n, at__69(j.of, 2).v)
-        if got__429 is None:
+        got__433 = room__41(n, at__69(j.of, 2).v)
+        if got__433 is None:
             return None
-        of = got__429
+        of = got__433
         return Room__1((n__ if (n__ := of.size * countOf__1(at__69(j.of, 1).v)) <= 4294967295 else over__()), of.align)
     return Room__1(4, 4)
 
 
-# names.sk:151
+# names.sk:149
 def count__1(j):
-    got__430 = number__1(all__2(j.text))
-    if got__430 is None:
+    got__434 = number__1(all__2(j.text))
+    if got__434 is None:
         fatal__1(b'shiton: a size that is no number')
-    n = got__430
-    return n
+    return got__434
 
 
 # vec.sk:7
@@ -16296,7 +16234,7 @@ class Room__1(Thing__):
 
 # vec.sk:114
 def at__70(v, i):
-    return (s__431 := all__81(v)).a[s__431.o + (n__ if (n__ := i) < s__431.n else outside__(n__, s__431.n))]
+    return (s__435 := all__81(v)).a[s__435.o + (n__ if (n__ := i) < s__435.n else outside__(n__, s__435.n))]
 
 
 # vec.sk:7
@@ -16326,8 +16264,8 @@ def slot__12(m, hash_, i):
 def pushBack__43(v, item):
     if (v.count == room__45(v)):
         grow__58(v, (n__ if (n__ := v.count + 1) <= 4294967295 else over__()))
-    t__432 = item.copy__()
-    (s__433 := array__(v.items.a)).a[s__433.o + (n__ if (n__ := v.count) < s__433.n else outside__(n__, s__433.n))].set__(t__432)
+    t__436 = item.copy__()
+    (s__437 := array__(v.items.a)).a[s__437.o + (n__ if (n__ := v.count) < s__437.n else outside__(n__, s__437.n))].set__(t__436)
     v.count = ((v.count + 1) & 4294967295)
 
 
@@ -16338,7 +16276,7 @@ def all__68(v):
 
 # vec.sk:114
 def at__71(v, i):
-    return (s__434 := all__82(v)).a[s__434.o + (n__ if (n__ := i) < s__434.n else outside__(n__, s__434.n))]
+    return (s__438 := all__82(v)).a[s__438.o + (n__ if (n__ := i) < s__438.n else outside__(n__, s__438.n))]
 
 
 # vec.sk:7
@@ -16368,8 +16306,8 @@ def slot__13(m, hash_, i):
 def pushBack__44(v, item):
     if (v.count == room__46(v)):
         grow__59(v, (n__ if (n__ := v.count + 1) <= 4294967295 else over__()))
-    t__435 = item.copy__()
-    (s__436 := array__(v.items.a)).a[s__436.o + (n__ if (n__ := v.count) < s__436.n else outside__(n__, s__436.n))].set__(t__435)
+    t__439 = item.copy__()
+    (s__440 := array__(v.items.a)).a[s__440.o + (n__ if (n__ := v.count) < s__440.n else outside__(n__, s__440.n))].set__(t__439)
     v.count = ((v.count + 1) & 4294967295)
 
 
@@ -16386,10 +16324,10 @@ def room__42(v):
 # vec.sk:35
 def grow__54(v, count):
     while True:
-        gives__437 = max__1(room__42(v), 4)
+        gives__441 = max__1(room__42(v), 4)
         break
         break
-    room_ = gives__437
+    room_ = gives__441
     while (room_ < count):
         room_ = (n__ if (n__ := room_ * 2) <= 4294967295 else over__())
     resizeThings__(v.items, room_, lambda: Keyed__9(), Keyed__9.copy__)
@@ -16431,15 +16369,15 @@ class Keyed__15(Thing__):
 
 # vec.sk:113
 def at__72(v, i):
-    return (s__438 := all__83(v)).a[s__438.o + (n__ if (n__ := i) < s__438.n else outside__(n__, s__438.n))]
+    return (s__442 := all__83(v)).a[s__442.o + (n__ if (n__ := i) < s__442.n else outside__(n__, s__442.n))]
 
 
 # map.sk:94
 def find__17(m, key):
-    got__439 = which__20(m, key)
-    if got__439 is None:
+    got__443 = which__20(m, key)
+    if got__443 is None:
         return None
-    i = got__439
+    i = got__443
     return Field__(at__81(m.entries, i), 'value')
 
 
@@ -16448,7 +16386,7 @@ def add__17(m, e):
     if ((n__ if (n__ := (n__ if (n__ := size__57(m.entries) + 1) <= 4294967295 else over__()) * 4) <= 4294967295 else over__()) > (n__ if (n__ := size__3(m.slots) * 3) <= 4294967295 else over__())):
         grow__60(m)
     slot__15(m, e.hash_, size__57(m.entries))
-    pushBack__50(m.entries, e.copy__())
+    pushBack__49(m.entries, e.copy__())
 
 
 # vec.sk:11
@@ -16483,14 +16421,14 @@ def choice__1(k, s, at):
     right = knows__1(k, s.test)
     while True:
         if right:
-            gives__440 = block___1(k, s.body, body)
+            gives__444 = block___1(k, s.body, body)
             break
         else:
             pass__2(k, s.body, body)
-            gives__440 = False
+            gives__444 = False
             break
         break
-    leaves = gives__440
+    leaves = gives__444
     if (other := s.otherwise) is not None:
         if right:
             pass__2(k, other, body)
@@ -16562,13 +16500,13 @@ def each__31(k, s, at):
         if (not isYielding__1(of)):
             while True:
                 if (by := callOf__1(of)) is not None:
-                    gives__441 = said__3(by.fn_)
+                    gives__445 = said__3(by.fn_)
                     break
                 else:
-                    gives__441 = text__2(b'')
+                    gives__445 = text__2(b'')
                     break
                 break
-            what = gives__441
+            what = gives__445
             raise Error__(error__5(first, b'% yields nothing', what))
     if of.throws_:
         passes__1(k, of)
@@ -16599,7 +16537,7 @@ def each__31(k, s, at):
     k.within = (n__ if (n__ := k.within + 1) <= 4294967295 else over__())
     bound__1(k, all__24(made.named), s.body, made.body)
     k.within = (n__ if 0 <= (n__ := k.within - 1) else over__())
-    return asAct__15(made, at)
+    return asAct__13(made, at)
 
 
 # steps.sk:34
@@ -16687,30 +16625,27 @@ def asAct__6(is_, at):
     return Act__1(is_, at)
 
 
-# steps.sk:859
-def functionOf__1(k, v):
-    got__442 = asVNamed__1(v.is_)
-    if got__442 is None:
-        return v
-    named_ = got__442
-    name = named_.name
-    fns = orElse__4(get__3(k.p.functions, name), Fns__1())
-    for f in each__8(fns.of):
-        if f.yields:
-            raise Error__(error__5(v.at, b'% yields: it is what a for goes through', name))
-    if ((size__15(fns.of) != 1) or (size__5(at__78(fns.of, 0).v.letters) != 0)):
-        raise Error__(error__6(v.at, b'which % is this? Name its type, f: fn(...) = %', array__([name, name])))
-    f = at__78(fns.of, 0).v
-    return given__1(k, v, function__4(f.result, all__11(f.params), f.throws_), v.at)
+# steps.sk:552
+def left__1(k, s, at):
+    got__446 = labelOf__1(k, s.name)
+    if got__446 is None:
+        raise Error__(error__5(at, b'no block % is around this', s.name))
+    return got__446
 
 
-# vec.sk:67
-def pushBack__45(v, item):
-    if (v.count == room__47(v)):
-        grow__61(v, (n__ if (n__ := v.count + 1) <= 4294967295 else over__()))
-    t__443 = item.copy__()
-    (s__444 := array__(v.items.a)).a[s__444.o + (n__ if (n__ := v.count) < s__444.n else outside__(n__, s__444.n))].set__(t__443)
-    v.count = ((v.count + 1) & 4294967295)
+# steps.sk:567
+def give__1(k, label, of, at):
+    v = taken__1(k, of)
+    if (t := label.want) is not None:
+        v = given__1(k, v, t, v.at)
+    elif (v.t.kind == 16):
+        v = functionOf__1(k, v)
+    elif ((v.t.kind != 13) and (v.t.kind != 14)):
+        v = concrete__1(k, v)
+    made = DoBreak__1(label=label, value=v)
+    label.used = True
+    pushBack__50(label.gives, Gives__1(at, made))
+    return Done__1(asAct__7(made, at), True)
 
 
 # typed.sk:1103
@@ -16718,14 +16653,30 @@ def asAct__7(is_, at):
     return Act__1(is_, at)
 
 
+# steps.sk:341
+def yields__1(k, of, at):
+    got__447 = k.of
+    if got__447 is None:
+        fatal__1(b'shiton: a yield of nobody')
+    x = got__447
+    if (not frame__1(k).named):
+        raise Error__(error__3(at, b'what yields has a name: fn f(...) -> T'))
+    v = given__1(k, of, x.result, of.at)
+    if isHolding__1(k.p, v.t):
+        lasts__1(k, v.holds, 0, at, text__2(b'yielded'), v.t)
+    return done__1(asAct__12(DoYield__1(value=v), at))
+
+
 # check.sk:198
 def frame__1(k):
     return at__83(k.frames, (n__ if 0 <= (n__ := size__49(k.frames) - 1) else over__())).v
 
 
-# typed.sk:1111
-def asAct__8(is_, at):
-    return Act__1(is_, at)
+# steps.sk:605
+def isYielding__2(k):
+    if (x := k.of) is not None:
+        return (x.fn_.yields and at__83(k.frames, (n__ if 0 <= (n__ := size__49(k.frames) - 1) else over__())).v.named)
+    return False
 
 
 class DoReturn__1(Thing__):
@@ -16743,20 +16694,35 @@ class DoReturn__1(Thing__):
 
 
 # typed.sk:1119
-def asAct__9(is_, at):
+def asAct__8(is_, at):
     return Act__1(is_, at)
 
 
-# steps.sk:605
-def returned__1(k, v, at):
-    if (not isHolding__1(k.p, v.t)):
-        return
-    what = text__2(b'returned')
-    if (here_ := frame__1(k).here) is not None:
-        lasts__2(k, v.holds, (n__ if -2147483648 <= (n__ := here_.depth) <= 2147483647 else over__()), at, what, v.t, (n__ if 0 <= (n__ := size__49(k.frames) - 1) else over__()))
-        add__13(here_.holds, v.holds)
-    else:
-        lasts__1(k, v.holds, 0, at, what, v.t)
+# steps.sk:613
+def gives__1(k, at):
+    frame = frame__1(k)
+    if isYielding__2(k):
+        raise Error__(error__5(at, b'% yields what it gives: its return has no value', frame.name))
+    if (t := frame.result) is not None:
+        if ((t is nothing__1()) or (t.kind == 18)):
+            raise Error__(error__5(at, b'% gives nothing', frame.name))
+
+
+# steps.sk:626
+def returns__1(k, v, at):
+    frame = frame__1(k)
+    while True:
+        if (t := frame.result) is not None:
+            gives__448 = given__1(k, v, t, v.at)
+            break
+        else:
+            gives__448 = concrete__1(k, taken__1(k, v))
+            break
+        break
+    got = gives__448
+    frame.result = got.t
+    returned__1(k, got, at)
+    return Done__1(asAct__8(DoReturn__1(value=got), at), True)
 
 
 # vec.sk:117
@@ -16780,30 +16746,19 @@ class DoTail__1(Thing__):
 
 
 # typed.sk:1127
-def asAct__10(is_, at):
+def asAct__9(is_, at):
     return Act__1(is_, at)
 
 
-class DoThrow__1(Thing__):
-    __slots__ = ('value',)
-    things__ = {}
-
-    def __init__(self, value=None):
-        self.value = value
-
-    def copy__(self):
-        return DoThrow__1(self.value)
-
-    def set__(self, x):
-        self.value = x.value
+# steps.sk:694
+def throws___1(k, of, at):
+    if (not flies__1(k)):
+        raise Error__(error__5(at, b'% does not say it throws', at__55(k.frames, 0).v.name))
+    v = given__1(k, of, int__1(2), of.at)
+    return Done__1(asAct__14(DoThrow__1(value=v), at), True)
 
 
-# typed.sk:1135
-def asAct__11(is_, at):
-    return Act__1(is_, at)
-
-
-# steps.sk:676
+# steps.sk:713
 def new___1(k, at, t, given_):
     x = declared__1(k, at, t)
     if (v := given_) is not None:
@@ -16811,10 +16766,10 @@ def new___1(k, at, t, given_):
             add__13(x.holds, v.holds)
             what = filled__1(b'in %', all__2(x.name))
             lasts__1(k, v.holds, (n__ if -2147483648 <= (n__ := x.depth) <= 2147483647 else over__()), at, what, x.t)
-    return asAct__16(DoLocal__1(named=x, value=given_), at)
+    return asAct__15(DoLocal__1(named=x, value=given_), at)
 
 
-# steps.sk:697
+# steps.sk:734
 def apart__3(k, s, at, v):
     if ((v.t.kind != 10) or (size__11(v.t.of) != size__22(s.names))):
         raise Error__(error__6(at, b'this is a %, and is given to % names', array__([said__5(v.t), said__4(num__2(size__22(s.names)))])))
@@ -16828,45 +16783,62 @@ def apart__3(k, s, at, v):
         act = new___1(k, name, t, got)
         if (local := asDoLocal__1(act)) is not None:
             pushBack__17(made.named, local.named)
-    return asAct__17(made, at)
+    return asAct__16(made, at)
 
 
-# steps.sk:850
+# steps.sk:899
 def isNew__1(k, name):
     return ((((not is__2(name, b'_')) and (not begins__2(all__2(name), b'c.'))) and (not (find__12(k, name) is not None))) and (not isVariable__1(k.p, name)))
 
 
-# steps.sk:727
+# steps.sk:908
+def functionOf__1(k, v):
+    got__449 = asVNamed__1(v.is_)
+    if got__449 is None:
+        return v
+    named_ = got__449
+    name = named_.name
+    fns = orElse__4(get__3(k.p.functions, name), Fns__1())
+    for f in each__8(fns.of):
+        if f.yields:
+            raise Error__(error__5(v.at, b'% yields: it is what a for goes through', name))
+    if ((size__15(fns.of) != 1) or (size__5(at__78(fns.of, 0).v.letters) != 0)):
+        raise Error__(error__6(v.at, b'which % is this? Name its type, f: fn(...) = %', array__([name, name])))
+    f = at__78(fns.of, 0).v
+    return given__1(k, v, function__4(f.result, all__11(f.params), f.throws_), v.at)
+
+
+# steps.sk:764
 def target__2(k, e):
     name = rootOf__1(e)
     while True:
         if (of := name) is not None:
-            gives__445 = find__12(k, of)
+            gives__450 = find__12(k, of)
             break
         else:
-            gives__445 = None
+            gives__450 = None
             break
         break
-    x = gives__445
+    x = gives__450
     while True:
         if (of := x) is not None:
-            gives__446 = of.read
+            gives__451 = of.read
             break
         else:
-            gives__446 = False
+            gives__451 = False
             break
         break
-    was = gives__446
+    was = gives__451
     place = value__1(k, e)
     while True:
         if (of := x) is not None:
             if (root := place.root) is not None:
-                gives__447 = (root is of)
+                gives__452 = (root is of)
                 break
-        gives__447 = False
+        gives__452 = False
         break
         break
-    own = gives__447
+    own = gives__452
     if (of := x) is not None:
         if own:
             of.read = was
@@ -16885,16 +16857,16 @@ def target__2(k, e):
     while True:
         if (of := name) is not None:
             if (own or (not (x is not None))):
-                gives__448 = of
+                gives__453 = of
                 break
-        gives__448 = text__2(b'what is behind a *T, with no mut,')
+        gives__453 = text__2(b'what is behind a *T, with no mut,')
         break
         break
-    what = gives__448
+    what = gives__453
     raise Error__(error__5(e.at, b'% is not to be changed', what))
 
 
-# steps.sk:879
+# steps.sk:928
 def put__19(k, place, v, at):
     if (not isHolding__1(k.p, place.t)):
         return
@@ -16929,50 +16901,33 @@ class DoAssign__1(Thing__):
 
 
 # typed.sk:1159
-def asAct__12(is_, at):
+def asAct__10(is_, at):
     return Act__1(is_, at)
 
 
-# typed.sk:474
-def asVBits__1(u):
-    return as__(u.is_, VBits__1)
-
-
-class VBits__1(Thing__):
-    __slots__ = ('name',)
-    things__ = {}
-
-    def __init__(self, name=None):
-        self.name = name
-
-    def copy__(self):
-        return VBits__1(self.name)
-
-    def set__(self, x):
-        self.name = x.name
-
-
-class DoChange__1(Thing__):
-    __slots__ = ('to', 'value', 'op',)
-    things__ = {}
-
-    def __init__(self, to=None, value=None, op=None):
-        self.to = to
-        self.value = value
-        self.op = op
-
-    def copy__(self):
-        return DoChange__1(self.to, self.value, self.op)
-
-    def set__(self, x):
-        self.to = x.to
-        self.value = x.value
-        self.op = x.op
-
-
-# typed.sk:1167
-def asAct__13(is_, at):
-    return Act__1(is_, at)
+# steps.sk:865
+def change__1(k, place, op_, of, at):
+    if (bits := asVBits__1(place.is_)) is not None:
+        raise Error__(error__5(at, b'% is some bits: it is given what it is by =', bits.name))
+    numeric__1(place, at)
+    t = place.t
+    op = text__1(part__(all__2(op_), 0, (n__ if 0 <= (n__ := all__2(op_).n - 1) else over__())))
+    shifts = (is__2(op, b'<<') or is__2(op, b'>>'))
+    v = numeric__1(of, at)
+    while True:
+        if shifts:
+            gives__454 = concrete__1(k, v)
+            break
+        else:
+            gives__454 = given__1(k, v, t, v.at)
+            break
+        break
+    v = gives__454
+    if (n := copy__2(v.known)) is not None:
+        wrong_ = ((n.below or (n.size >= t.count)) if shifts else (isZero__1(n.copy__()) and (is__2(op, b'/') or is__2(op, b'%'))))
+        if wrong_:
+            raise Error__(error__6(at, b'% % of a %', array__([op_, said__4(n.copy__()), said__5(t)])))
+    return asAct__17(DoChange__1(to=place, value=v, op=op), at)
 
 
 # typed.sk:354
@@ -16990,6 +16945,8 @@ def valueOf__1(s):
         return copy__1(local.value)
     if (yield_ := asYield__1(s)) is not None:
         return yield_.value.copy__()
+    if (throw_ := asThrow__1(s)) is not None:
+        return throw_.value.copy__()
     if (names := asNames__1(s)) is not None:
         return names.value.copy__()
     if (assign := asAssign__1(s)) is not None:
@@ -17015,7 +16972,7 @@ class VGot__1(Thing__):
         self.home = x.home
 
 
-# program.sk:156
+# program.sk:154
 def asValue__26(is_, t, at):
     return Value__1(is_=Kind__1(is_), t=t, at=at)
 
@@ -17032,7 +16989,7 @@ class DoOtherwise__1(Thing__):
         self.got = got
 
     def copy__(self):
-        return DoOtherwise__1(self.value, self.error, self.body.copy__(), copy__5(self.then), self.got)
+        return DoOtherwise__1(self.value, self.error, self.body.copy__(), copy__6(self.then), self.got)
 
     def set__(self, x):
         self.value = x.value
@@ -17042,26 +16999,59 @@ class DoOtherwise__1(Thing__):
         self.got = x.got
 
 
-# steps.sk:965
-def afterElse__1(k, s, made, leaves):
+# steps.sk:1030
+def leaving__2(k, s, v, at):
+    if (of := asBreak__1(s)) is not None:
+        return give__1(k, left__1(k, of, at), some__1(v), at)
+    if (asReturn__1(s) is not None):
+        gives__1(k, at)
+        return returns__1(k, some__1(v), at)
+    if (asYield__1(s) is not None):
+        return yields__1(k, some__1(v), at)
+    if (asThrow__1(s) is not None):
+        return throws___1(k, some__1(v), at)
+    return None
+
+
+# steps.sk:1086
+def nameIn__1(s):
+    if (names := asNames__1(s)) is not None:
+        return at__54(names.names, 0).v.text
+    if (local := asLocal__1(s)) is not None:
+        return local.name.text
+    if (assign := asAssign__1(s)) is not None:
+        if is__2(assign.op, b'='):
+            if (name := asName__1(assign.to)) is not None:
+                return name.name
+    return text__2(b'value')
+
+
+def copy__5(x):
+    return None if x is None else x.copy__()
+
+
+# typed.sk:1183
+def asAct__11(is_, at):
+    return Act__1(is_, at)
+
+
+# steps.sk:1053
+def afterElse__1(k, s, made):
     of = s.of
     at = of.first
     got = made.got
     if (asSay__1(of) is not None):
         return
-    assign = asAssign__1(of)
-    if (x := assign) is not None:
-        if (not is__2(x.op, b'=')):
-            raise Error__(error__3(of.at, b'an else is of x = f(), or of f()'))
-    if (not leaves):
-        raise Error__(error__7(at, array__([b'this else goes on, and there is no % then: it returns, ', b'throws or breaks']), nameIn__1(of)))
     some__1(got)
     if (names := asNames__1(of)) is not None:
         made.then = apart__3(k, names, of.at, got)
     if (local := asLocal__1(of)) is not None:
         t = typeOf__3(k.p, local.of, k.letters)
         made.then = new___1(k, of.at, t, given__1(k, got, t, at))
-    if (x := assign) is not None:
+    if (x := asAssign__1(of)) is not None:
+        if (not is__2(x.op, b'=')):
+            made.then = change__1(k, target__2(k, x.to), x.op, got, of.at)
+            return
         if (name := asName__1(x.to)) is not None:
             if (is__2(name.name, b'_') or isNew__1(k, name.name)):
                 made.then = new___1(k, x.to.at, got.t, got)
@@ -17069,17 +17059,17 @@ def afterElse__1(k, s, made, leaves):
         place = target__2(k, x.to)
         put__19(k, place, got, at)
         v = given__1(k, got, place.t, at)
-        made.then = asAct__12(DoAssign__1(to=place, value=v), at)
+        made.then = asAct__10(DoAssign__1(to=place, value=v), at)
 
 
-# typed.sk:1183
-def asAct__14(is_, at):
+# typed.sk:1111
+def asAct__12(is_, at):
     return Act__1(is_, at)
 
 
 # vec.sk:113
 def at__73(v, i):
-    return (s__449 := all__77(v)).a[s__449.o + (n__ if (n__ := i) < s__449.n else outside__(n__, s__449.n))]
+    return (s__455 := all__77(v)).a[s__455.o + (n__ if (n__ := i) < s__455.n else outside__(n__, s__455.n))]
 
 
 # vec.sk:11
@@ -17094,7 +17084,7 @@ def no__1(at, what, of):
 
 # vec.sk:114
 def at__74(v, i):
-    return (s__450 := all__84(v)).a[s__450.o + (n__ if (n__ := i) < s__450.n else outside__(n__, s__450.n))]
+    return (s__456 := all__84(v)).a[s__456.o + (n__ if (n__ := i) < s__456.n else outside__(n__, s__456.n))]
 
 
 # vec.sk:7
@@ -17121,23 +17111,23 @@ def slot__14(m, hash_, i):
 
 
 # vec.sk:67
-def pushBack__46(v, item):
-    if (v.count == room__48(v)):
-        grow__62(v, (n__ if (n__ := v.count + 1) <= 4294967295 else over__()))
-    t__451 = item.copy__()
-    (s__452 := array__(v.items.a)).a[s__452.o + (n__ if (n__ := v.count) < s__452.n else outside__(n__, s__452.n))].set__(t__451)
+def pushBack__45(v, item):
+    if (v.count == room__47(v)):
+        grow__61(v, (n__ if (n__ := v.count + 1) <= 4294967295 else over__()))
+    t__457 = item.copy__()
+    (s__458 := array__(v.items.a)).a[s__458.o + (n__ if (n__ := v.count) < s__458.n else outside__(n__, s__458.n))].set__(t__457)
     v.count = ((v.count + 1) & 4294967295)
 
 
-# go.sk:1380
+# go.sk:1377
 def does__20(g, s):
-    got__453 = s.named
-    if got__453 is None:
+    got__459 = s.named
+    if got__459 is None:
         say__1(g, b'if % {', go__1(g, s.test))
         under__3(g, all__73(s.then), array__([]))
         otherwise__2(g, s)
         return
-    x = got__453
+    x = got__459
     of = go__1(g, s.test)
     name = target__3(g, x)
     if (isNil__1(s.test.t) and (not is__2(name, b'_'))):
@@ -17153,7 +17143,7 @@ def does__20(g, s):
     otherwise__2(g, s)
 
 
-# go.sk:1417
+# go.sk:1414
 def does__21(g, s):
     two = several__2(g, array__([s.low, s.high]))
     name = target__3(g, s.named)
@@ -17169,7 +17159,7 @@ def does__21(g, s):
     say__2(g, b'}')
 
 
-# go.sk:1439
+# go.sk:1436
 def does__22(g, s):
     of = go__1(g, s.of)
     if s.of.throws_:
@@ -17192,15 +17182,15 @@ def does__22(g, s):
     say__2(g, b'}')
 
 
-# go.sk:1467
+# go.sk:1464
 def does__23(g, s):
-    got__454 = s.test
-    if got__454 is None:
+    got__460 = s.test
+    if got__460 is None:
         say__2(g, b'for {')
         under__3(g, all__73(s.body), array__([]))
         say__2(g, b'}')
         return
-    test = got__454
+    test = got__460
     g.deep = (n__ if (n__ := g.deep + 1) <= 4294967295 else over__())
     of = piece__1(g, test)
     g.deep = (n__ if 0 <= (n__ := g.deep - 1) else over__())
@@ -17222,7 +17212,7 @@ def does__23(g, s):
     say__2(g, b'}')
 
 
-# go.sk:1501
+# go.sk:1498
 def does__24(g, s):
     say__2(g, b'{')
     under__3(g, all__73(s.body), array__([]))
@@ -17230,12 +17220,12 @@ def does__24(g, s):
     steps__2(g, all__73(s.steps))
 
 
-# go.sk:1508
+# go.sk:1505
 def does__25(g, s):
     blockOf__1(g, s)
 
 
-# go.sk:1528
+# go.sk:1525
 def does__26(g, s):
     label = s.label
     if (v := s.value) is not None:
@@ -17243,29 +17233,29 @@ def does__26(g, s):
             if (t := label.t) is not None:
                 while True:
                     if isNumber__1(v):
-                        gives__455 = numbered__1(v, t)
+                        gives__461 = numbered__1(v, t)
                         break
                     else:
-                        gives__455 = v
+                        gives__461 = v
                         break
                     break
-                of = gives__455
+                of = gives__461
                 say__4(g, b'% = %', array__([into, go__1(g, of)]))
-    got__456 = label.called
-    if got__456 is None:
+    got__462 = label.called
+    if got__462 is None:
         fatal__1(b'shiton: a break of no block')
-    name = got__456
+    name = got__462
     say__1(g, b'break %', name)
 
 
-# go.sk:1543
+# go.sk:1540
 def does__27(g, s):
     say__1(g, b'if !yield__(%) {', go__1(g, s.value))
     say__2(g, b'\treturn')
     say__2(g, b'}')
 
 
-# go.sk:1549
+# go.sk:1546
 def does__28(g, s):
     if (v := s.value) is not None:
         say__1(g, b'return %', go__1(g, v))
@@ -17273,7 +17263,7 @@ def does__28(g, s):
         say__2(g, b'return')
 
 
-# go.sk:1556
+# go.sk:1553
 def does__29(g, s):
     if ((s.value.t is nothing__1()) or (s.value.t.kind == 18)):
         say__3(g, go__1(g, s.value))
@@ -17282,13 +17272,13 @@ def does__29(g, s):
         say__1(g, b'return %', go__1(g, s.value))
 
 
-# go.sk:1564
+# go.sk:1561
 def does__30(g, s):
     raised__2(g)
     say__1(g, b'panic(thrown__{%})', go__1(g, s.value))
 
 
-# go.sk:1295
+# go.sk:1292
 def does__31(g, s):
     x = s.named
     pushBack__17(g.fresh, x)
@@ -17302,7 +17292,7 @@ def does__31(g, s):
         say__1(g, b'_ = %', local__1(g, x))
 
 
-# go.sk:1311
+# go.sk:1308
 def does__32(g, s):
     got = kept__2(g, go__1(g, s.value))
     for i in range(size__43(s.named)):
@@ -17313,7 +17303,7 @@ def does__32(g, s):
         pushBack__17(g.fresh, x)
 
 
-# go.sk:1325
+# go.sk:1322
 def does__33(g, s):
     place = s.to
     ends_ = ends__3(g.p, place.t)
@@ -17327,7 +17317,7 @@ def does__33(g, s):
     say__4(g, b'% = %', array__([to_.text, v]))
 
 
-# go.sk:1347
+# go.sk:1344
 def does__34(g, s):
     place = s.to
     by = go__1(g, s.value)
@@ -17343,7 +17333,7 @@ def does__34(g, s):
     say__4(g, b'% = %', array__([name, worked__2(g, s.op, place.t, name, by, s.value)]))
 
 
-# go.sk:1368
+# go.sk:1365
 def does__35(g, s):
     t = s.value.t
     of = go__1(g, s.value)
@@ -17355,14 +17345,14 @@ def does__35(g, s):
         say__1(g, b'_ = %', of)
 
 
-# go.sk:1570
+# go.sk:1567
 def does__36(g, s):
     v = s.value
     got = named__3(g, b'got')
-    got__457 = asVGot__1(s.got.is_)
-    if got__457 is None:
+    got__463 = asVGot__1(s.got.is_)
+    if got__463 is None:
         fatal__1(b'shiton: an else of nothing')
-    told = got__457
+    told = got__463
     told.text = got
     vars_ = Vec__35()
     if (not v.throws_):
@@ -17384,12 +17374,12 @@ def does__36(g, s):
         if ((v.t is nothing__1()) or (v.t.kind == 18)):
             say__4(g, b'%, % := tryNothing__(func() { % })', array__([error, failed, call_]))
         else:
-            unread = (isNone__1(copy__5(s.then)) and (not ends__3(g.p, v.t)))
+            unread = (isNone__1(copy__6(s.then)) and (not ends__3(g.p, v.t)))
             say__4(g, b'%, %, % := try__(func() % { return % })', array__([(text__2(b'_') if unread else got), error, failed, goType__1(g, v.t), call_]))
         say__1(g, b'if % {', failed)
     under__3(g, all__73(s.body), all__24(vars_))
     say__2(g, b'}')
-    if (then := copy__5(s.then)) is not None:
+    if (then := copy__6(s.then)) is not None:
         does__2(g, then)
     elif ends__3(g.p, v.t):
         say__4(g, b'%(&%)', array__([ender__1(g, v.t), got]))
@@ -17443,6 +17433,20 @@ def box__21(y, v):
         box__20(y, x)
 
 
+class DoThrow__1(Thing__):
+    __slots__ = ('value',)
+    things__ = {}
+
+    def __init__(self, value=None):
+        self.value = value
+
+    def copy__(self):
+        return DoThrow__1(self.value)
+
+    def set__(self, x):
+        self.value = x.value
+
+
 class DoLocal__1(Thing__):
     __slots__ = ('named', 'value',)
     things__ = {}
@@ -17475,11 +17479,29 @@ class DoNames__1(Thing__):
         self.value = x.value
 
 
-def copy__5(x):
+class DoChange__1(Thing__):
+    __slots__ = ('to', 'value', 'op',)
+    things__ = {}
+
+    def __init__(self, to=None, value=None, op=None):
+        self.to = to
+        self.value = value
+        self.op = op
+
+    def copy__(self):
+        return DoChange__1(self.to, self.value, self.op)
+
+    def set__(self, x):
+        self.to = x.to
+        self.value = x.value
+        self.op = x.op
+
+
+def copy__6(x):
     return None if x is None else x.copy__()
 
 
-# python.sk:1492
+# python.sk:1491
 def conditional__1(y, s, word):
     t = s.test.t
     if (x := s.named) is not None:
@@ -17525,7 +17547,7 @@ class Texts__1(Thing__):
         self.of.set__(x.of)
 
 
-# python.sk:1527
+# python.sk:1526
 def level__1(y, head, label, steps, vars_, first, last):
     level_ = Level__1(label=label)
     was = Vec__2()
@@ -17556,16 +17578,16 @@ def level__1(y, head, label, steps, vars_, first, last):
 
 # python.sk:411
 def py__1(y, v):
-    got__458 = copy__2(v.known)
-    if got__458 is None:
+    got__464 = copy__2(v.known)
+    if got__464 is None:
         return written__1(y, v.is_, v)
-    n = got__458
+    n = got__464
     if (v.t.kind == 2):
         return text__2((b'False' if isZero__1(n.copy__()) else b'True'))
     return said__4(n.copy__())
 
 
-# python.sk:1139
+# python.sk:1138
 def raised__1(y):
     if (not y.frame.throws_):
         y.frame.raises = True
@@ -17726,7 +17748,7 @@ def isSame__2(v):
     return ((isFixed__1(v) and (not (asVGot__1(v.is_) is not None))) and (not (asVBlock__1(v.is_) is not None)))
 
 
-# python.sk:1029
+# python.sk:1028
 def called__3(y, v, args):
     if (asVThrough__1(v.is_) is not None):
         return filled__2(b'%(%)', array__([args.a[args.o + (n__ if (n__ := 0) < args.n else outside__(n__, args.n))], listed__1(rest__8(args, 1))]))
@@ -17743,7 +17765,7 @@ def called__3(y, v, args):
     fatal__1(b'shiton: a call of nothing')
 
 
-# python.sk:1342
+# python.sk:1341
 def under__2(y, steps, vars_):
     y.deep = (n__ if (n__ := y.deep + 1) <= 4294967295 else over__())
     before = size__5(y.lines)
@@ -17770,11 +17792,11 @@ class Around__1(Thing__):
 
 
 # vec.sk:67
-def pushBack__47(v, item):
-    if (v.count == room__49(v)):
-        grow__63(v, (n__ if (n__ := v.count + 1) <= 4294967295 else over__()))
-    t__459 = item.copy__()
-    (s__460 := array__(v.items.a)).a[s__460.o + (n__ if (n__ := v.count) < s__460.n else outside__(n__, s__460.n))].set__(t__459)
+def pushBack__46(v, item):
+    if (v.count == room__48(v)):
+        grow__62(v, (n__ if (n__ := v.count + 1) <= 4294967295 else over__()))
+    t__465 = item.copy__()
+    (s__466 := array__(v.items.a)).a[s__466.o + (n__ if (n__ := v.count) < s__466.n else outside__(n__, s__466.n))].set__(t__465)
     v.count = ((v.count + 1) & 4294967295)
 
 
@@ -17783,10 +17805,10 @@ def pop__6(v):
     if (not (v.count != 0)):
         return None
     v.count = (n__ if 0 <= (n__ := v.count - 1) else over__())
-    return (s__461 := array__(v.items.a)).a[s__461.o + (n__ if (n__ := v.count) < s__461.n else outside__(n__, s__461.n))].copy__()
+    return (s__467 := array__(v.items.a)).a[s__467.o + (n__ if (n__ := v.count) < s__467.n else outside__(n__, s__467.n))].copy__()
 
 
-# parse.sk:1139
+# parse.sk:1134
 def tested__1(p, body):
     at = at__54(p.tokens, (n__ if 0 <= (n__ := p.i - 1) else over__())).v
     name = None
@@ -17815,10 +17837,10 @@ def asExpr__16(is_, at):
 
 # vec.sk:114
 def at__76(v, i):
-    return (s__462 := all__86(v)).a[s__462.o + (n__ if (n__ := i) < s__462.n else outside__(n__, s__462.n))]
+    return (s__468 := all__86(v)).a[s__468.o + (n__ if (n__ := i) < s__468.n else outside__(n__, s__468.n))]
 
 
-# parse.sk:1183
+# parse.sk:1178
 def hasBody__1(s):
     return ((((((asIf__1(s) is not None) or (asFor__1(s) is not None)) or (asLoop__1(s) is not None)) or (asStepping__1(s) is not None)) or (asBlock__1(s) is not None)) or (asOtherwise__1(s) is not None))
 
@@ -17828,7 +17850,7 @@ def asStep__12(is_, at, first):
     return Step__1(is_, at, first)
 
 
-# parse.sk:1048
+# parse.sk:1043
 def around__1(p, name):
     i = size__44(p.blocks)
     while (i > p.others):
@@ -17840,7 +17862,7 @@ def around__1(p, name):
 
 # vec.sk:114
 def at__77(v, i):
-    return (s__463 := all__87(v)).a[s__463.o + (n__ if (n__ := i) < s__463.n else outside__(n__, s__463.n))]
+    return (s__469 := all__87(v)).a[s__469.o + (n__ if (n__ := i) < s__469.n else outside__(n__, s__469.n))]
 
 
 # tree.sk:683
@@ -17887,12 +17909,12 @@ class VTruth__1(Thing__):
         self.nothing = x.nothing
 
 
-# program.sk:156
+# program.sk:154
 def asValue__27(is_, t, at):
     return Value__1(is_=Kind__1(is_), t=t, at=at)
 
 
-# check.sk:2086
+# check.sk:2084
 def isRight__1(op, a, b):
     if is__2(op, b'=='):
         return same__6(a.copy__(), b.copy__())
@@ -17921,12 +17943,12 @@ class VCompare__1(Thing__):
         self.op = x.op
 
 
-# program.sk:156
+# program.sk:154
 def asValue__28(is_, t, at):
     return Value__1(is_=Kind__1(is_), t=t, at=at)
 
 
-# numbers.sk:115
+# numbers.sk:113
 def foldedIn__1(op, a, b, at, t):
     if is__2(op, b'+'):
         return plus__1(a.copy__(), b.copy__())
@@ -17943,23 +17965,23 @@ def foldedIn__1(op, a, b, at, t):
     if (is__2(op, b'<<') or is__2(op, b'>>')):
         while True:
             if (of := t) is not None:
-                gives__464 = of.count
+                gives__470 = of.count
                 break
             else:
-                gives__464 = 64
+                gives__470 = 64
                 break
             break
-        width_ = gives__464
+        width_ = gives__470
         if (b.below or (b.size >= width_)):
             while True:
                 if (of := t) is not None:
-                    gives__465 = said__5(of)
+                    gives__471 = said__5(of)
                     break
                 else:
-                    gives__465 = text__2(b'number')
+                    gives__471 = text__2(b'number')
                     break
                 break
-            what = gives__465
+            what = gives__471
             raise Error__(error__6(at, b'a shift by % of a %', array__([said__4(b.copy__()), what])))
         by = (b.size & 4294967295)
         if is__2(op, b'<<'):
@@ -17990,9 +18012,28 @@ class VDeref__1(Thing__):
         self.nothing = x.nothing
 
 
-# program.sk:156
+# program.sk:154
 def asValue__29(is_, t, at):
     return Value__1(is_=Kind__1(is_), t=t, at=at)
+
+
+# typed.sk:474
+def asVBits__1(u):
+    return as__(u.is_, VBits__1)
+
+
+class VBits__1(Thing__):
+    __slots__ = ('name',)
+    things__ = {}
+
+    def __init__(self, name=None):
+        self.name = name
+
+    def copy__(self):
+        return VBits__1(self.name)
+
+    def set__(self, x):
+        self.name = x.name
 
 
 class VAddress__1(Thing__):
@@ -18009,7 +18050,7 @@ class VAddress__1(Thing__):
         self.nothing = x.nothing
 
 
-# program.sk:156
+# program.sk:154
 def asValue__30(is_, t, at):
     return Value__1(is_=Kind__1(is_), t=t, at=at)
 
@@ -18034,31 +18075,31 @@ def all__74(v):
     return part__(array__(v.items.a), 0, v.count)
 
 
-# check.sk:1490
+# check.sk:1488
 def unplaced__1(k, v, e):
     says_ = saysOf__1(k, e)
     params = Vec__1()
     for i in range(size__25(e.head.params)):
         if (name := at__25(e.head.params, i).name) is not None:
-            got__466 = at__28(says_.types, (n__ if (n__ := i + 1) <= 4294967295 else over__())).v
-            if got__466 is None:
+            got__472 = at__28(says_.types, (n__ if (n__ := i + 1) <= 4294967295 else over__())).v
+            if got__472 is None:
                 raise Error__(error__6(name, b'what is %? Nothing says it here: fn(%: T)', array__([name.text, name.text])))
-            t = got__466
+            t = got__472
             pushBack__1(params, t)
     throws_ = e.head.throws_
     while True:
         if (t := at__28(says_.types, 0).v) is not None:
-            gives__467 = t
+            gives__473 = t
             break
         else:
-            gives__467 = to__1(lambda__1(k, v, e, all__11(params), None, throws_).t)
+            gives__473 = to__1(lambda__1(k, v, e, all__11(params), None, throws_).t)
             break
         break
-    result = gives__467
+    result = gives__473
     return lambda__1(k, v, e, all__11(params), result, throws_)
 
 
-# core.sk:162
+# core.sk:160
 def each__35(s):
     for i in range(s.n):
         yield s.a[s.o + (n__ if (n__ := i) < s.n else outside__(n__, s.n))]
@@ -18078,12 +18119,12 @@ class VCount__1(Thing__):
         self.nothing = x.nothing
 
 
-# program.sk:156
+# program.sk:154
 def asValue__31(is_, t, at):
     return Value__1(is_=Kind__1(is_), t=t, at=at)
 
 
-# check.sk:1793
+# check.sk:1791
 def items__1(v, at):
     if (v.t.kind == 8):
         t = maybe__1(pointer__1(to__1(v.t), v.t.changes))
@@ -18092,7 +18133,7 @@ def items__1(v, at):
     return holding__1(with__1(asValue__43(VItems__1(), t, at), v), address__1(v, at).holds)
 
 
-# names.sk:535
+# names.sk:528
 def hasBits__1(l, name):
     for x in each__3(l.bits):
         if same__2(x, name):
@@ -18100,7 +18141,7 @@ def hasBits__1(l, name):
     return False
 
 
-# program.sk:156
+# program.sk:154
 def asValue__32(is_, t, at):
     return Value__1(is_=Kind__1(is_), t=t, at=at)
 
@@ -18119,12 +18160,12 @@ class VField__1(Thing__):
         self.name = x.name
 
 
-# program.sk:156
+# program.sk:154
 def asValue__33(is_, t, at):
     return Value__1(is_=Kind__1(is_), t=t, at=at)
 
 
-# program.sk:1651
+# program.sk:1649
 def isClosed__1(p, t, at):
     if (t.kind != 5):
         return False
@@ -18141,7 +18182,7 @@ def isClosed__1(p, t, at):
     return False
 
 
-# calls.sk:631
+# calls.sk:629
 def choice__2(k, name, at, fns, args, on, types):
     all_ = Vec__32()
     if (first := on) is not None:
@@ -18164,10 +18205,10 @@ def choice__2(k, name, at, fns, args, on, types):
             count = (n__ if -2147483648 <= (n__ := count + 1) <= 2147483647 else over__())
     if (count != 1):
         unchosen__1(k, name, at, all__63(all_), (on is not None), (types.n != 0), fit, fns)
-    got__468 = best
-    if got__468 is None:
+    got__474 = best
+    if got__474 is None:
         fatal__1(b'shiton: no function was chosen')
-    got = got__468
+    got = got__474
     inferred__1(k, got.f, all__63(got.values), got.letters)
     given_ = Vec__32()
     for i in range(size__36(got.values)):
@@ -18195,7 +18236,7 @@ class Choice__1(Thing__):
         self.values.set__(x.values)
 
 
-# calls.sk:753
+# calls.sk:751
 def sure__1(k, f, letters, values, at):
     p = k.p
     for i in range(size__5(letters.names)):
@@ -18237,17 +18278,17 @@ def asVAddress__1(u):
     return as__(u.is_, VAddress__1)
 
 
-# calls.sk:619
+# calls.sk:617
 def derefed__1(v, at):
     return with__1(asValue__29(VDeref__1(), to__1(v.t), at), v)
 
 
-# core.sk:140
+# core.sk:138
 def rest__7(s, off):
     return part__(s, off, (n__ if 0 <= (n__ := s.n - off) else over__()))
 
 
-# calls.sk:271
+# calls.sk:269
 def heldIn__1(k, all_):
     some_ = Vec__32()
     for v in each__35(all_):
@@ -18256,17 +18297,17 @@ def heldIn__1(k, all_):
     return heldBy__1(all__63(some_))
 
 
-# program.sk:156
+# program.sk:154
 def asValue__34(is_, t, at):
     return Value__1(is_=Kind__1(is_), t=t, at=at)
 
 
-# program.sk:156
+# program.sk:154
 def asValue__35(is_, t, at):
     return Value__1(is_=Kind__1(is_), t=t, at=at)
 
 
-# check.sk:1150
+# check.sk:1148
 def ofC__2(k, name, at):
     names = k.p.names
     got = value__5(names, name, at)
@@ -18304,15 +18345,15 @@ def ofC__2(k, name, at):
     return with__1(asValue__46(VCast__1(), t, at), constant__1(numeral__1(value), int__1(6), at))
 
 
-# check.sk:1240
+# check.sk:1238
 def callOfC__1(k, name, args, at):
     names = k.p.names
     got_ = find__16(names, name, 0, 1, at)
-    got__469 = copy__4(got_)
-    if got__469 is None:
+    got__475 = copy__4(got_)
+    if got__475 is None:
         none__1(names, name, at)
         return constant__1(num__1(0), nothing__1(), at)
-    got = got__469
+    got = got__475
     what = got.of
     isCallable__1(what, name, at)
     params = takesOfC__1(what)
@@ -18329,13 +18370,13 @@ def callOfC__1(k, name, args, at):
             pushBack__38(given_, anything__1(k, name, v))
     while True:
         if has__13(what, b'never'):
-            gives__470 = basic__1(18)
+            gives__476 = basic__1(18)
             break
         else:
-            gives__470 = typeOfC__1(must__1(what, b'result'))
+            gives__476 = typeOfC__1(must__1(what, b'result'))
             break
         break
-    t = gives__470
+    t = gives__476
     sound__1(k.p, t, at)
     symbol = symbolOf__1(what, text__1(rest__2(all__2(name), 2)))
     made = asValue__47(VCallOfC__1(name=symbol, of=what), t, at)
@@ -18359,17 +18400,17 @@ class VGlobal__1(Thing__):
         self.of = x.of
 
 
-# program.sk:156
+# program.sk:154
 def asValue__36(is_, t, at):
     return Value__1(is_=Kind__1(is_), t=t, at=at)
 
 
-# program.sk:156
+# program.sk:154
 def asValue__37(is_, t, at):
     return Value__1(is_=Kind__1(is_), t=t, at=at)
 
 
-# calls.sk:949
+# calls.sk:947
 def selected__1(k, e, at):
     args = e.args.of
     if ((size__45(args) != 3) or (size__34(e.types) != 0)):
@@ -18393,7 +18434,7 @@ def selected__1(k, e, at):
     return made
 
 
-# calls.sk:988
+# calls.sk:986
 def wrapOf__1(k, e, at):
     t = typeIn__1(k, e)
     if ((t.kind != 0) or (size__45(e.args.of) != 1)):
@@ -18404,7 +18445,7 @@ def wrapOf__1(k, e, at):
     return with__1(asValue__38(VWrap__1(), t, at), v)
 
 
-# calls.sk:1009
+# calls.sk:1007
 def pointed__1(k, e, at):
     t = typeIn__1(k, e)
     size = int__1(6)
@@ -18428,7 +18469,7 @@ def pointed__1(k, e, at):
     return made
 
 
-# calls.sk:1053
+# calls.sk:1051
 def sliced__1(k, e, at):
     if ((size__45(e.args.of) != 2) or (size__34(e.types) != 0)):
         raise Error__(error__3(at, b'slice takes a pointer and a count'))
@@ -18441,7 +18482,7 @@ def sliced__1(k, e, at):
     return holding__1(with__1(with__1(made, v), count), v.holds)
 
 
-# calls.sk:1069
+# calls.sk:1067
 def embedded__1(e, at):
     args = e.args.of
     if (((size__45(args) != 1) or (size__34(e.types) != 0)) or (not isString__1(at__65(args, 0)))):
@@ -18450,16 +18491,16 @@ def embedded__1(e, at):
     path = Vec__5()
     append__4(path, part__(all__2(at.path), 0, directory__1(all__2(at.path))))
     append__5(path, name)
-    t__472 = string__1(path)
+    t__478 = string__1(path)
     try:
-        got__471 = readFile__1(t__472)
-    except Error__ as e__473:
+        got__477 = readFile__1(t__478)
+    except Error__ as e__479:
         raise Error__(error__5(at__65(args, 0).at, b'there is no file %', name))
-    of = got__471
+    of = got__477
     return asValue__50(VEmbed__1(bytes_=text__1(all__1(of))), slice___1(int__1(4), False), at)
 
 
-# calls.sk:1099
+# calls.sk:1097
 def wrapsOf__1(k, e, at):
     if ((size__45(e.args.of) != 2) or (size__34(e.types) != 0)):
         raise Error__(error__5(at, b'% takes two numbers', e.name))
@@ -18487,7 +18528,7 @@ class VWrap__1(Thing__):
         self.nothing = x.nothing
 
 
-# program.sk:156
+# program.sk:154
 def asValue__38(is_, t, at):
     return Value__1(is_=Kind__1(is_), t=t, at=at)
 
@@ -18506,12 +18547,12 @@ class VTo__1(Thing__):
         self.nothing = x.nothing
 
 
-# program.sk:156
+# program.sk:154
 def asValue__39(is_, t, at):
     return Value__1(is_=Kind__1(is_), t=t, at=at)
 
 
-# program.sk:1368
+# program.sk:1366
 def makersOf__1(p, name):
     if (known_ := get__19(p.makes, name)) is not None:
         return known_
@@ -18546,7 +18587,7 @@ def makersOf__1(p, name):
     return of
 
 
-# program.sk:156
+# program.sk:154
 def asValue__40(is_, t, at):
     return Value__1(is_=Kind__1(is_), t=t, at=at)
 
@@ -18556,12 +18597,12 @@ def at__78(v, i):
     return item__(all__89(v), i)
 
 
-# program.sk:156
+# program.sk:154
 def asValue__41(is_, t, at):
     return Value__1(is_=Kind__1(is_), t=t, at=at)
 
 
-# program.sk:156
+# program.sk:154
 def asValue__42(is_, t, at):
     return Value__1(is_=Kind__1(is_), t=t, at=at)
 
@@ -18593,16 +18634,16 @@ def room__43(v):
 # vec.sk:35
 def grow__56(v, count):
     while True:
-        gives__474 = max__1(room__43(v), 4)
+        gives__480 = max__1(room__43(v), 4)
         break
         break
-    room_ = gives__474
+    room_ = gives__480
     while (room_ < count):
         room_ = (n__ if (n__ := room_ * 2) <= 4294967295 else over__())
     resizeThings__(v.items, room_, lambda: Which__1(), Which__1.copy__)
 
 
-# calls.sk:173
+# calls.sk:171
 def partAt__1(k, t, index, at):
     i = given__1(k, value__1(k, index), int__1(6), index.at)
     if (t.kind != 9):
@@ -18636,11 +18677,11 @@ def lasts__2(k, held, depth_, at, what, t, count):
 
 
 # vec.sk:67
-def pushBack__48(v, item):
-    if (v.count == room__50(v)):
-        grow__64(v, (n__ if (n__ := v.count + 1) <= 4294967295 else over__()))
-    t__475 = item.copy__()
-    (s__476 := array__(v.items.a)).a[s__476.o + (n__ if (n__ := v.count) < s__476.n else outside__(n__, s__476.n))].set__(t__475)
+def pushBack__47(v, item):
+    if (v.count == room__49(v)):
+        grow__63(v, (n__ if (n__ := v.count + 1) <= 4294967295 else over__()))
+    t__481 = item.copy__()
+    (s__482 := array__(v.items.a)).a[s__482.o + (n__ if (n__ := v.count) < s__482.n else outside__(n__, s__482.n))].set__(t__481)
     v.count = ((v.count + 1) & 4294967295)
 
 
@@ -18650,7 +18691,7 @@ def each__37(m):
         yield (at__35(m.entries, i).key, at__35(m.entries, i).value)
 
 
-# numbers.sk:179
+# numbers.sk:177
 def digit__1(b):
     if isDigit__1(b):
         return (n__ if 0 <= (n__ := b - 48) else over__())
@@ -18661,27 +18702,27 @@ def digit__1(b):
     return 99
 
 
-# numbers.sk:245
+# numbers.sk:243
 def hexed__1(n):
     digits = Vec__5()
     left = n
     while True:
-        pushBack__4(digits, (s__477 := bytesOf__(b'0123456789abcdef')).a[s__477.o + (n__ if (n__ := ((left & 15) & 4294967295)) < s__477.n else outside__(n__, s__477.n))])
+        pushBack__4(digits, (s__483 := bytesOf__(b'0123456789abcdef')).a[s__483.o + (n__ if (n__ := ((left & 15) & 4294967295)) < s__483.n else outside__(n__, s__483.n))])
         left = (left >> 4)
         if not (left != 0):
             break
     made = Vec__5()
     append__2(made, b'0x')
     while (size__2(digits) != 0):
-        got__478 = pop__8(digits)
-        if got__478 is None:
+        got__484 = pop__8(digits)
+        if got__484 is None:
             fatal__1(b'sk: no digit')
-        digit_ = got__478
+        digit_ = got__484
         pushBack__4(made, digit_)
     return text__1(all__1(made))
 
 
-# numbers.sk:290
+# numbers.sk:288
 def escaped__1(at, letter):
     if (letter == 48):
         return 0
@@ -18695,11 +18736,11 @@ def escaped__1(at, letter):
 
 
 # vec.sk:67
-def pushBack__49(v, item):
-    if (v.count == room__51(v)):
-        grow__65(v, (n__ if (n__ := v.count + 1) <= 4294967295 else over__()))
-    t__479 = item.copy__()
-    (s__480 := array__(v.items.a)).a[s__480.o + (n__ if (n__ := v.count) < s__480.n else outside__(n__, s__480.n))].set__(t__479)
+def pushBack__48(v, item):
+    if (v.count == room__50(v)):
+        grow__64(v, (n__ if (n__ := v.count + 1) <= 4294967295 else over__()))
+    t__485 = item.copy__()
+    (s__486 := array__(v.items.a)).a[s__486.o + (n__ if (n__ := v.count) < s__486.n else outside__(n__, s__486.n))].set__(t__485)
     v.count = ((v.count + 1) & 4294967295)
 
 
@@ -18708,7 +18749,7 @@ def cut__3(v, count):
     v.count = part__(all__91(v), 0, count).n
 
 
-# steps.sk:472
+# steps.sk:477
 def goes__1(v, t):
     s = v.t
     if (s is t):
@@ -18725,7 +18766,7 @@ def goes__1(v, t):
 
 # vec.sk:113
 def at__79(v, i):
-    return (s__481 := all__92(v)).a[s__481.o + (n__ if (n__ := i) < s__481.n else outside__(n__, s__481.n))]
+    return (s__487 := all__92(v)).a[s__487.o + (n__ if (n__ := i) < s__487.n else outside__(n__, s__487.n))]
 
 
 # vec.sk:11
@@ -18738,7 +18779,7 @@ def all__78(v):
     return part__(array__(v.items.a), 0, v.count)
 
 
-# names.sk:399
+# names.sk:392
 def countOf__1(j):
     if (j.kind == 1):
         return count__1(j)
@@ -18776,10 +18817,10 @@ def size__56(v):
 
 # vec.sk:113
 def at__80(v, i):
-    return (s__482 := all__93(v)).a[s__482.o + (n__ if (n__ := i) < s__482.n else outside__(n__, s__482.n))]
+    return (s__488 := all__93(v)).a[s__488.o + (n__ if (n__ := i) < s__488.n else outside__(n__, s__488.n))]
 
 
-# calls.sk:517
+# calls.sk:515
 def isNamedSo__1(k, name, of, letters):
     known_ = Letters__1()
     for i in range(size__5(letters.names)):
@@ -18811,10 +18852,10 @@ def room__44(v):
 # vec.sk:35
 def grow__57(v, count):
     while True:
-        gives__483 = max__1(room__44(v), 4)
+        gives__489 = max__1(room__44(v), 4)
         break
         break
-    room_ = gives__483
+    room_ = gives__489
     while (room_ < count):
         room_ = (n__ if (n__ := room_ * 2) <= 4294967295 else over__())
     resizeThings__(v.items, room_, lambda: Num__1(), Num__1.copy__)
@@ -18879,10 +18920,10 @@ def all__80(v):
 
 # map.sk:79
 def get__18(m, key):
-    got__484 = which__10(m, key)
-    if got__484 is None:
+    got__490 = which__10(m, key)
+    if got__490 is None:
         return None
-    i = got__484
+    i = got__490
     return at__23(m.entries, i).value
 
 
@@ -18899,10 +18940,10 @@ def room__45(v):
 # vec.sk:35
 def grow__58(v, count):
     while True:
-        gives__485 = max__1(room__45(v), 4)
+        gives__491 = max__1(room__45(v), 4)
         break
         break
-    room_ = gives__485
+    room_ = gives__491
     while (room_ < count):
         room_ = (n__ if (n__ := room_ * 2) <= 4294967295 else over__())
     resizeThings__(v.items, room_, lambda: Keyed__12(), Keyed__12.copy__)
@@ -18921,10 +18962,10 @@ def room__46(v):
 # vec.sk:35
 def grow__59(v, count):
     while True:
-        gives__486 = max__1(room__46(v), 4)
+        gives__492 = max__1(room__46(v), 4)
         break
         break
-    room_ = gives__486
+    room_ = gives__492
     while (room_ < count):
         room_ = (n__ if (n__ := room_ * 2) <= 4294967295 else over__())
     resizeThings__(v.items, room_, lambda: Keyed__13(), Keyed__13.copy__)
@@ -18937,7 +18978,7 @@ def all__83(v):
 
 # vec.sk:114
 def at__81(v, i):
-    return (s__487 := all__94(v)).a[s__487.o + (n__ if (n__ := i) < s__487.n else outside__(n__, s__487.n))]
+    return (s__493 := all__94(v)).a[s__493.o + (n__ if (n__ := i) < s__493.n else outside__(n__, s__493.n))]
 
 
 # vec.sk:7
@@ -18964,11 +19005,11 @@ def slot__15(m, hash_, i):
 
 
 # vec.sk:67
-def pushBack__50(v, item):
-    if (v.count == room__52(v)):
-        grow__66(v, (n__ if (n__ := v.count + 1) <= 4294967295 else over__()))
-    t__488 = item.copy__()
-    (s__489 := array__(v.items.a)).a[s__489.o + (n__ if (n__ := v.count) < s__489.n else outside__(n__, s__489.n))].set__(t__488)
+def pushBack__49(v, item):
+    if (v.count == room__51(v)):
+        grow__65(v, (n__ if (n__ := v.count + 1) <= 4294967295 else over__()))
+    t__494 = item.copy__()
+    (s__495 := array__(v.items.a)).a[s__495.o + (n__ if (n__ := v.count) < s__495.n else outside__(n__, s__495.n))].set__(t__494)
     v.count = ((v.count + 1) & 4294967295)
 
 
@@ -18990,10 +19031,10 @@ def knows__1(k, e):
             is_ = (typeSaid__1(k, of.left) is typeSaid__1(k, of.right))
             return (is_ == is__2(of.op, b'=='))
     v = truth__1(value__1(k, e))
-    got__490 = copy__2(v.known)
-    if got__490 is None:
+    got__496 = copy__2(v.known)
+    if got__496 is None:
         raise Error__(error__2(e.at, array__([b'a when asks what the compiler knows: a flag, sk.gc, a ', b"const, the size of a number's type, or which type one is"])))
-    n = got__490
+    n = got__496
     return (not isZero__1(n.copy__()))
 
 
@@ -19004,7 +19045,7 @@ def pass__2(k, b, to_):
 
 
 # typed.sk:1071
-def asAct__15(is_, at):
+def asAct__13(is_, at):
     return Act__1(is_, at)
 
 
@@ -19015,24 +19056,16 @@ def size__58(v):
 
 # vec.sk:113
 def at__82(v, i):
-    return (s__491 := all__73(v)).a[s__491.o + (n__ if (n__ := i) < s__491.n else outside__(n__, s__491.n))]
+    return (s__497 := all__73(v)).a[s__497.o + (n__ if (n__ := i) < s__497.n else outside__(n__, s__497.n))]
 
 
-# vec.sk:26
-def room__47(v):
-    return array__(v.items.a).n
-
-
-# vec.sk:35
-def grow__61(v, count):
-    while True:
-        gives__492 = max__1(room__47(v), 4)
-        break
-        break
-    room_ = gives__492
-    while (room_ < count):
-        room_ = (n__ if (n__ := room_ * 2) <= 4294967295 else over__())
-    resizeThings__(v.items, room_, lambda: Gives__1(), Gives__1.copy__)
+# vec.sk:67
+def pushBack__50(v, item):
+    if (v.count == room__52(v)):
+        grow__66(v, (n__ if (n__ := v.count + 1) <= 4294967295 else over__()))
+    t__498 = item.copy__()
+    (s__499 := array__(v.items.a)).a[s__499.o + (n__ if (n__ := v.count) < s__499.n else outside__(n__, s__499.n))].set__(t__498)
+    v.count = ((v.count + 1) & 4294967295)
 
 
 # vec.sk:113
@@ -19040,24 +19073,41 @@ def at__83(v, i):
     return item__(all__95(v), i)
 
 
+# steps.sk:638
+def returned__1(k, v, at):
+    if (not isHolding__1(k.p, v.t)):
+        return
+    what = text__2(b'returned')
+    if (here_ := frame__1(k).here) is not None:
+        lasts__2(k, v.holds, (n__ if -2147483648 <= (n__ := here_.depth) <= 2147483647 else over__()), at, what, v.t, (n__ if 0 <= (n__ := size__49(k.frames) - 1) else over__()))
+        add__13(here_.holds, v.holds)
+    else:
+        lasts__1(k, v.holds, 0, at, what, v.t)
+
+
+# typed.sk:1135
+def asAct__14(is_, at):
+    return Act__1(is_, at)
+
+
 # typed.sk:1143
-def asAct__16(is_, at):
+def asAct__15(is_, at):
     return Act__1(is_, at)
 
 
 # typed.sk:1151
-def asAct__17(is_, at):
+def asAct__16(is_, at):
     return Act__1(is_, at)
 
 
-# program.sk:532
+# program.sk:530
 def isVariable__1(p, name):
     if (g := get__6(p.globals_, name)) is not None:
         return (not g.fixed)
     return False
 
 
-# steps.sk:778
+# steps.sk:815
 def rootOf__1(e):
     if (field := asField__1(e)) is not None:
         return rootOf__1(field.of)
@@ -19085,7 +19135,7 @@ def asVDeref__1(u):
     return as__(u.is_, VDeref__1)
 
 
-# steps.sk:901
+# steps.sk:950
 def isMaking__1(k, of):
     place = of
     while ((asVField__1(place.is_) is not None) or ((asVIndex__1(place.is_) is not None) and (at__46(place.of, 0).v.t.kind == 9))):
@@ -19098,16 +19148,9 @@ def isMaking__1(k, of):
     return False
 
 
-# steps.sk:1013
-def nameIn__1(s):
-    if (names := asNames__1(s)) is not None:
-        return at__54(names.names, 0).v.text
-    if (local := asLocal__1(s)) is not None:
-        return local.name.text
-    if (assign := asAssign__1(s)) is not None:
-        if (name := asName__1(assign.to)) is not None:
-            return name.name
-    return text__2(b'value')
+# typed.sk:1167
+def asAct__17(is_, at):
+    return Act__1(is_, at)
 
 
 # vec.sk:18
@@ -19116,17 +19159,17 @@ def all__84(v):
 
 
 # vec.sk:26
-def room__48(v):
+def room__47(v):
     return array__(v.items.a).n
 
 
 # vec.sk:35
-def grow__62(v, count):
+def grow__61(v, count):
     while True:
-        gives__493 = max__1(room__48(v), 4)
+        gives__500 = max__1(room__47(v), 4)
         break
         break
-    room_ = gives__493
+    room_ = gives__500
     while (room_ < count):
         room_ = (n__ if (n__ := room_ * 2) <= 4294967295 else over__())
     resizeThings__(v.items, room_, lambda: Keyed__14(), Keyed__14.copy__)
@@ -19134,14 +19177,14 @@ def grow__62(v, count):
 
 # go.sk:380
 def go__1(g, v):
-    got__494 = copy__2(v.known)
-    if got__494 is None:
+    got__501 = copy__2(v.known)
+    if got__501 is None:
         of = written__2(g, v.is_, v)
         if isMade__3(v):
             if (v.t.kind == 7):
                 return filled__2(b'some__[%](%)', array__([goType__1(g, to__1(v.t)), of]))
         return of
-    n = got__494
+    n = got__501
     if (v.t.kind == 2):
         return text__2((b'false' if isZero__1(n.copy__()) else b'true'))
     if (v.t.kind != 0):
@@ -19149,7 +19192,7 @@ def go__1(g, v):
     return filled__2(b'%(%)', array__([goType__1(g, v.t), said__4(n.copy__())]))
 
 
-# go.sk:1249
+# go.sk:1246
 def under__3(g, steps, vars_):
     fresh = Vec__35()
     swap__(fresh, g.fresh, 0)
@@ -19159,7 +19202,7 @@ def under__3(g, steps, vars_):
     swap__(fresh, g.fresh, 0)
 
 
-# go.sk:1409
+# go.sk:1406
 def otherwise__2(g, s):
     if (size__58(s.other) != 0):
         say__2(g, b'} else {')
@@ -19167,18 +19210,18 @@ def otherwise__2(g, s):
     say__2(g, b'}')
 
 
-# go.sk:1238
+# go.sk:1235
 def target__3(g, x):
     if is__2(x.name, b'_'):
         while True:
             if ends__3(g.p, x.t):
-                gives__495 = named__3(g, b'unread')
+                gives__502 = named__3(g, b'unread')
                 break
             else:
-                gives__495 = text__2(b'_')
+                gives__502 = text__2(b'_')
                 break
             break
-        x.called = gives__495
+        x.called = gives__502
     return local__1(g, x)
 
 
@@ -19222,7 +19265,7 @@ def isFixed__1(v):
     return ((((((((v.known is not None) or (asVNull__1(is_) is not None)) or (asVText__1(is_) is not None)) or (asVEmbed__1(is_) is not None)) or (asVFunction__1(is_) is not None)) or (asVSize__1(is_) is not None)) or (asVGot__1(is_) is not None)) or (asVBlock__1(is_) is not None))
 
 
-# go.sk:559
+# go.sk:557
 def raised__2(g):
     if (not g.frame.throws_):
         g.frame.raises = True
@@ -19253,15 +19296,15 @@ class GoPiece__1(Thing__):
         self.lines.set__(x.lines)
 
 
-# go.sk:1512
+# go.sk:1509
 def blockOf__1(g, s):
-    got__496 = s.label
-    if got__496 is None:
+    got__503 = s.label
+    if got__503 is None:
         say__2(g, b'{')
         under__3(g, all__73(s.body), array__([]))
         say__2(g, b'}')
         return
-    label = got__496
+    label = got__503
     name = named__3(g, b'out')
     label.called = name
     say__1(g, b'%:', name)
@@ -19324,7 +19367,7 @@ def isStillThere__1(v):
     return isStill__1(v)
 
 
-# go.sk:677
+# go.sk:675
 def worked__2(g, op, t, a, b, by):
     if (t is boolean__1()):
         if is__2(op, b'^'):
@@ -19339,27 +19382,27 @@ def worked__2(g, op, t, a, b, by):
         return filled__2(b'(% % %)', array__([a, op, b]))
     while True:
         if is__2(op, b'+'):
-            gives__497 = b'add'
+            gives__504 = b'add'
             break
         elif is__2(op, b'-'):
-            gives__497 = b'sub'
+            gives__504 = b'sub'
             break
         elif is__2(op, b'*'):
-            gives__497 = b'mul'
+            gives__504 = b'mul'
             break
         elif is__2(op, b'/'):
-            gives__497 = b'quotient'
+            gives__504 = b'quotient'
             break
         else:
-            gives__497 = b'rest'
+            gives__504 = b'rest'
             break
         break
-    name = gives__497
+    name = gives__504
     form = (b'%__(%, %)' if isSigned__1(t) else b'%U__(%, %)')
     return filled__2(form, array__([text__2(name), a, b]))
 
 
-# go.sk:940
+# go.sk:937
 def called__4(g, v, args):
     if (asVThrough__1(v.is_) is not None):
         return filled__2(b'%(%)', array__([within__4(args.a[args.o + (n__ if (n__ := 0) < args.n else outside__(n__, args.n))]), listed__1(rest__8(args, 1))]))
@@ -19376,7 +19419,7 @@ def called__4(g, v, args):
     fatal__1(b'shiton: a call of nothing')
 
 
-# go.sk:1625
+# go.sk:1622
 def isNone__1(x):
     return (x is None)
 
@@ -19395,13 +19438,13 @@ def several__3(y, values, looked):
         v = values.a[values.o + (n__ if (n__ := i) < values.n else outside__(n__, values.n))]
         while True:
             if looked:
-                gives__498 = py__1(y, v)
+                gives__505 = py__1(y, v)
                 break
             else:
-                gives__498 = given__5(y, v)
+                gives__505 = given__5(y, v)
                 break
             break
-        of = gives__498
+        of = gives__505
         swap__(was, y.lines, 0)
         if (size__5(was) != 0):
             for j in range(i):
@@ -19416,17 +19459,17 @@ def several__3(y, values, looked):
 def pushBack__51(v, item):
     if (v.count == room__53(v)):
         grow__67(v, (n__ if (n__ := v.count + 1) <= 4294967295 else over__()))
-    (s__499 := array__(v.items.a)).a[s__499.o + (n__ if (n__ := v.count) < s__499.n else outside__(n__, s__499.n))] = item
+    (s__506 := array__(v.items.a)).a[s__506.o + (n__ if (n__ := v.count) < s__506.n else outside__(n__, s__506.n))] = item
     v.count = ((v.count + 1) & 4294967295)
 
 
-# python.sk:1574
+# python.sk:1573
 def leaves__1(y, test):
     say__6(y, b'if not %:', py__1(y, test))
     say__7(y, b'    break')
 
 
-# python.sk:1353
+# python.sk:1352
 def within__2(y, steps, vars_):
     for x in each__25(vars_):
         boxes__1(y, x)
@@ -19438,7 +19481,7 @@ def pop__7(v):
     if (not (v.count != 0)):
         return None
     v.count = (n__ if 0 <= (n__ := v.count - 1) else over__())
-    return (s__500 := array__(v.items.a)).a[s__500.o + (n__ if (n__ := v.count) < s__500.n else outside__(n__, s__500.n))]
+    return (s__507 := array__(v.items.a)).a[s__507.o + (n__ if (n__ := v.count) < s__507.n else outside__(n__, s__507.n))]
 
 
 # typed.sk:638
@@ -19618,7 +19661,7 @@ def around__2(t, of):
     return filled__2(b'(% & %)', array__([of, said__4(num__5(most))]))
 
 
-# core.sk:137
+# core.sk:135
 def rest__8(s, off):
     return part__(s, off, (n__ if 0 <= (n__ := s.n - off) else over__()))
 
@@ -19630,7 +19673,7 @@ def ofC__3(y, name, at):
     return filled__2(b'c__%', array__([name]))
 
 
-# python.sk:1076
+# python.sk:1075
 def foreign__1(y, of, args):
     name = of.fn_.name
     if is__2(name, b'any'):
@@ -19641,10 +19684,10 @@ def foreign__1(y, of, args):
     append__7(all_, args)
     if (is__2(name, b'part') or is__2(name, b'bytesOf')):
         return filled__2(b'%__(%)', array__([name, listed__1(args)]))
-    got__501 = at__29(of.letters.types, 0).v
-    if got__501 is None:
+    got__508 = at__29(of.letters.types, 0).v
+    if got__508 is None:
         fatal__1(b'shiton: a call of no type')
-    t = got__501
+    t = got__508
     if is__2(name, b'as'):
         pushBack__2(all_, class__1(y, t))
         return filled__2(b'as__(%)', array__([listed__1(all__8(all_))]))
@@ -19674,7 +19717,7 @@ def foreign__1(y, of, args):
     return filled__2(b'taken__(%)', array__([listed__1(all__8(all_))]))
 
 
-# python.sk:1052
+# python.sk:1051
 def constructed__1(y, of, t, throws_, args):
     how = text__2(b'made__(%)')
     if (throws_ and ends__3(y.p, t)):
@@ -19691,17 +19734,17 @@ def constructed__1(y, of, t, throws_, args):
 
 
 # vec.sk:26
-def room__49(v):
+def room__48(v):
     return array__(v.items.a).n
 
 
 # vec.sk:35
-def grow__63(v, count):
+def grow__62(v, count):
     while True:
-        gives__502 = max__1(room__49(v), 4)
+        gives__509 = max__1(room__48(v), 4)
         break
         break
-    room_ = gives__502
+    room_ = gives__509
     while (room_ < count):
         room_ = (n__ if (n__ := room_ * 2) <= 4294967295 else over__())
     resizeThings__(v.items, room_, lambda: Around__1(), Around__1.copy__)
@@ -19719,7 +19762,7 @@ def all__86(v):
 
 # vec.sk:113
 def at__84(v, i):
-    return (s__503 := all__96(v)).a[s__503.o + (n__ if (n__ := i) < s__503.n else outside__(n__, s__503.n))]
+    return (s__510 := all__96(v)).a[s__510.o + (n__ if (n__ := i) < s__510.n else outside__(n__, s__510.n))]
 
 
 # vec.sk:18
@@ -19754,7 +19797,7 @@ class VItems__1(Thing__):
         self.nothing = x.nothing
 
 
-# program.sk:156
+# program.sk:154
 def asValue__43(is_, t, at):
     return Value__1(is_=Kind__1(is_), t=t, at=at)
 
@@ -19775,7 +19818,7 @@ class Vec__56(Thing__):
         self.count = x.count
 
 
-# calls.sk:683
+# calls.sk:681
 def fitting__1(k, fns, args, types, on, to_):
     for f in each__8(fns.of):
         if (args.n == size__11(f.params)):
@@ -19795,7 +19838,7 @@ def each__38(v):
         yield at__88(v, i).v
 
 
-# calls.sk:817
+# calls.sk:815
 def unchosen__1(k, name, at, given_, on, typed_, fit, all_):
     fns = Vec__16()
     for one_ in each__38(fit):
@@ -19820,7 +19863,7 @@ def unchosen__1(k, name, at, given_, on, typed_, fit, all_):
     raise Error__(error__6(at, b'none of these takes (%)%', array__([said_, text__1(all__1(b))])))
 
 
-# check.sk:1628
+# check.sk:1626
 def inferred__1(k, f, values, letters):
     for i in range(values.n):
         if (e := asVUntyped__1(values.a[values.o + (n__ if (n__ := i) < values.n else outside__(n__, values.n))].is_)) is not None:
@@ -19840,17 +19883,16 @@ def inferred__1(k, f, values, letters):
                         raise Error__(error__8(v.at, array__([b'this function gives a %, and a % is needed, by ', b'%']), array__([said__5(result), said__5(replaced__1(to__1(of), letters)), said__3(f)])))
 
 
-# names.sk:327
+# names.sk:323
 def value__5(n, name, at):
     got_ = find__16(n, name, 0, 4, at)
-    got__504 = copy__4(got_)
-    if got__504 is None:
+    got__511 = copy__4(got_)
+    if got__511 is None:
         return none__1(n, name, at)
-    got = got__504
-    return got.copy__()
+    return got__511
 
 
-# check.sk:1230
+# check.sk:1228
 def isCallable__1(what, name, at):
     if has__13(what, b'twice'):
         raise Error__(error__5(at, b'% comes back twice: no function here does', name))
@@ -19858,7 +19900,7 @@ def isCallable__1(what, name, at):
         raise Error__(error__5(at, b"% is in a header of C's, and in no library", name))
 
 
-# check.sk:1213
+# check.sk:1211
 def takesOfC__1(what):
     all_ = Types__1()
     for param in each__30(must__1(what, b'params').of):
@@ -19880,19 +19922,19 @@ class Types__1(Thing__):
         self.of.set__(x.of)
 
 
-# names.sk:148
+# names.sk:146
 def has__13(j, key):
     return (get__17(j, key) is not None)
 
 
-# check.sk:1222
+# check.sk:1220
 def symbolOf__1(what, name):
     if (of := get__17(what, b'symbol')) is not None:
         return of.text
     return name
 
 
-# program.sk:156
+# program.sk:154
 def asValue__44(is_, t, at):
     return Value__1(is_=Kind__1(is_), t=t, at=at)
 
@@ -19913,12 +19955,12 @@ class VPlaceOfC__1(Thing__):
         self.of = x.of
 
 
-# program.sk:156
+# program.sk:154
 def asValue__45(is_, t, at):
     return Value__1(is_=Kind__1(is_), t=t, at=at)
 
 
-# names.sk:158
+# names.sk:154
 def numeral__1(j):
     s = all__2(j.text)
     below = (s.a[s.o + (n__ if (n__ := 0) < s.n else outside__(n__, s.n))] == 45)
@@ -19943,12 +19985,12 @@ class VCast__1(Thing__):
         self.nothing = x.nothing
 
 
-# program.sk:156
+# program.sk:154
 def asValue__46(is_, t, at):
     return Value__1(is_=Kind__1(is_), t=t, at=at)
 
 
-# check.sk:1298
+# check.sk:1296
 def anything__1(k, name, v):
     some__1(v)
     t = there__1(v.t)
@@ -19965,7 +20007,7 @@ def anything__1(k, name, v):
     return v
 
 
-# program.sk:156
+# program.sk:154
 def asValue__47(is_, t, at):
     return Value__1(is_=Kind__1(is_), t=t, at=at)
 
@@ -19984,24 +20026,24 @@ class VSelect__1(Thing__):
         self.nothing = x.nothing
 
 
-# program.sk:156
+# program.sk:154
 def asValue__48(is_, t, at):
     return Value__1(is_=Kind__1(is_), t=t, at=at)
 
 
-# core.sk:133
+# core.sk:131
 def all__88(s):
     return s
 
 
-# calls.sk:980
+# calls.sk:978
 def typeIn__1(k, e):
     if (size__34(e.types) != 1):
         return nothing__1()
     return typeOf__3(k.p, at__64(e.types, 0), k.letters)
 
 
-# calls.sk:1002
+# calls.sk:1000
 def isAddress__1(s):
     t = there__1(s)
     return (((t.kind == 6) or (t.kind == 4)) or isFnOfC__1(t))
@@ -20021,17 +20063,17 @@ class VSliced__1(Thing__):
         self.nothing = x.nothing
 
 
-# program.sk:156
+# program.sk:154
 def asValue__49(is_, t, at):
     return Value__1(is_=Kind__1(is_), t=t, at=at)
 
 
-# calls.sk:1085
+# calls.sk:1083
 def isString__1(e):
     return ((asLiteral__1(e) is not None) and (e.at.kind == 3))
 
 
-# calls.sk:1090
+# calls.sk:1088
 def directory__1(path):
     size = 0
     for i in range(path.n):
@@ -20040,7 +20082,7 @@ def directory__1(path):
     return size
 
 
-# program.sk:156
+# program.sk:154
 def asValue__50(is_, t, at):
     return Value__1(is_=Kind__1(is_), t=t, at=at)
 
@@ -20059,17 +20101,17 @@ class VWraps__1(Thing__):
         self.op = x.op
 
 
-# program.sk:156
+# program.sk:154
 def asValue__51(is_, t, at):
     return Value__1(is_=Kind__1(is_), t=t, at=at)
 
 
 # map.sk:79
 def get__19(m, key):
-    got__505 = which__21(m, key)
-    if got__505 is None:
+    got__512 = which__21(m, key)
+    if got__512 is None:
         return None
-    i = got__505
+    i = got__512
     return at__89(m.entries, i).value
 
 
@@ -20093,7 +20135,7 @@ def size__60(v):
 
 # vec.sk:113
 def at__85(v, i):
-    return (s__506 := all__97(v)).a[s__506.o + (n__ if (n__ := i) < s__506.n else outside__(n__, s__506.n))]
+    return (s__513 := all__97(v)).a[s__513.o + (n__ if (n__ := i) < s__513.n else outside__(n__, s__513.n))]
 
 
 # calls.sk:100
@@ -20105,22 +20147,22 @@ def isNamed__2(w):
 def pushBack__52(v, item):
     if (v.count == room__54(v)):
         grow__68(v, (n__ if (n__ := v.count + 1) <= 4294967295 else over__()))
-    (s__507 := array__(v.items.a)).a[s__507.o + (n__ if (n__ := v.count) < s__507.n else outside__(n__, s__507.n))] = item
+    (s__514 := array__(v.items.a)).a[s__514.o + (n__ if (n__ := v.count) < s__514.n else outside__(n__, s__514.n))] = item
     v.count = ((v.count + 1) & 4294967295)
 
 
 # vec.sk:26
-def room__50(v):
+def room__49(v):
     return array__(v.items.a).n
 
 
 # vec.sk:35
-def grow__64(v, count):
+def grow__63(v, count):
     while True:
-        gives__508 = max__1(room__50(v), 4)
+        gives__515 = max__1(room__49(v), 4)
         break
         break
-    room_ = gives__508
+    room_ = gives__515
     while (room_ < count):
         room_ = (n__ if (n__ := room_ * 2) <= 4294967295 else over__())
     resizeThings__(v.items, room_, lambda: Ending__1(), Ending__1.copy__)
@@ -20136,26 +20178,26 @@ def pop__8(v):
     if (not (v.count != 0)):
         return None
     v.count = (n__ if 0 <= (n__ := v.count - 1) else over__())
-    return (s__509 := array__(v.items.a)).a[s__509.o + (n__ if (n__ := v.count) < s__509.n else outside__(n__, s__509.n))]
+    return (s__516 := array__(v.items.a)).a[s__516.o + (n__ if (n__ := v.count) < s__516.n else outside__(n__, s__516.n))]
 
 
-# core.sk:133
+# core.sk:131
 def all__90(s):
     return s
 
 
 # vec.sk:26
-def room__51(v):
+def room__50(v):
     return array__(v.items.a).n
 
 
 # vec.sk:35
-def grow__65(v, count):
+def grow__64(v, count):
     while True:
-        gives__510 = max__1(room__51(v), 4)
+        gives__517 = max__1(room__50(v), 4)
         break
         break
-    room_ = gives__510
+    room_ = gives__517
     while (room_ < count):
         room_ = (n__ if (n__ := room_ * 2) <= 4294967295 else over__())
     resizeThings__(v.items, room_, lambda: Labelled__1(), Labelled__1.copy__)
@@ -20235,17 +20277,17 @@ def all__94(v):
 
 
 # vec.sk:26
-def room__52(v):
+def room__51(v):
     return array__(v.items.a).n
 
 
 # vec.sk:35
-def grow__66(v, count):
+def grow__65(v, count):
     while True:
-        gives__511 = max__1(room__52(v), 4)
+        gives__518 = max__1(room__51(v), 4)
         break
         break
-    room_ = gives__511
+    room_ = gives__518
     while (room_ < count):
         room_ = (n__ if (n__ := room_ * 2) <= 4294967295 else over__())
     resizeThings__(v.items, room_, lambda: Keyed__15(), Keyed__15.copy__)
@@ -20253,22 +20295,39 @@ def grow__66(v, count):
 
 # steps.sk:167
 def isType__1(k, e):
-    got__512 = asName__1(e)
-    if got__512 is None:
+    got__519 = asName__1(e)
+    if got__519 is None:
         return False
-    of = got__512
+    of = got__519
     return (((has__12(k.letters, of.name) or has__7(G__.plain, of.name)) or has__6(k.p.records, of.name)) or has__8(k.p.aliases, of.name))
 
 
 # steps.sk:179
 def typeSaid__1(k, e):
-    got__513 = asName__1(e)
-    if got__513 is None:
+    got__520 = asName__1(e)
+    if got__520 is None:
         raise Error__(error__3(e.at, b'a when asks of a type that has a name'))
-    of = got__513
+    of = got__520
     none = Vec__34()
     named_ = asShape__7(Named__1(name=of.name, args=taken__(none, Vec__34(), 0)), e.at)
     return typeOf__3(k.p, named_, k.letters)
+
+
+# vec.sk:26
+def room__52(v):
+    return array__(v.items.a).n
+
+
+# vec.sk:35
+def grow__66(v, count):
+    while True:
+        gives__521 = max__1(room__52(v), 4)
+        break
+        break
+    room_ = gives__521
+    while (room_ < count):
+        room_ = (n__ if (n__ := room_ * 2) <= 4294967295 else over__())
+    resizeThings__(v.items, room_, lambda: Gives__1(), Gives__1.copy__)
 
 
 # vec.sk:11
@@ -20411,7 +20470,7 @@ class Vec__57(Thing__):
 def pushBack__53(v, item):
     if (v.count == room__55(v)):
         grow__69(v, (n__ if (n__ := v.count + 1) <= 4294967295 else over__()))
-    (s__514 := array__(v.items.a)).a[s__514.o + (n__ if (n__ := v.count) < s__514.n else outside__(n__, s__514.n))] = item
+    (s__522 := array__(v.items.a)).a[s__522.o + (n__ if (n__ := v.count) < s__522.n else outside__(n__, s__522.n))] = item
     v.count = ((v.count + 1) & 4294967295)
 
 
@@ -20442,7 +20501,7 @@ def resize__4(v, count):
         grow__70(v, count)
     for i in range(v.count, count):
         zero = Box__(False)
-        (s__515 := array__(v.items.a)).a[s__515.o + (n__ if (n__ := i) < s__515.n else outside__(n__, s__515.n))] = takenValue__(zero, False)
+        (s__523 := array__(v.items.a)).a[s__523.o + (n__ if (n__ := i) < s__523.n else outside__(n__, s__523.n))] = takenValue__(zero, False)
     v.count = count
 
 
@@ -20473,7 +20532,7 @@ def asVSlice__1(u):
 
 # go.sk:411
 def within__4(s):
-    first = (s__516 := all__2(s)).a[s__516.o + (n__ if (n__ := 0) < s__516.n else outside__(n__, s__516.n))]
+    first = (s__524 := all__2(s)).a[s__524.o + (n__ if (n__ := 0) < s__524.n else outside__(n__, s__524.n))]
     if ((first == 40) or isWord__1(first)):
         return s
     return filled__2(b'(%)', array__([s]))
@@ -20486,23 +20545,23 @@ def ofC__4(g, name, at):
     return filled__2(b'c__%', array__([name]))
 
 
-# go.sk:986
+# go.sk:983
 def foreign__2(g, of, v, args):
     name = of.fn_.name
     if is__2(name, b'all'):
         return behind__3(g, at__67(v.of, 0).v)
     if is__2(name, b'as'):
-        got__517 = at__29(of.letters.types, 0).v
-        if got__517 is None:
+        got__525 = at__29(of.letters.types, 0).v
+        if got__525 is None:
             fatal__1(b'shiton: as<T>() of no T')
-        t = got__517
+        t = got__525
         return filled__2(b'as__[%](%)', array__([goType__1(g, t), args.a[args.o + (n__ if (n__ := 0) < args.n else outside__(n__, args.n))]]))
     if is__2(name, b'any'):
         return filled__2(b'any(%)', array__([args.a[args.o + (n__ if (n__ := 0) < args.n else outside__(n__, args.n))]]))
     return filled__2(b'%__(%)', array__([name, listed__1(args)]))
 
 
-# go.sk:963
+# go.sk:960
 def constructed__2(g, of, t, v, args, form):
     all_ = Vec__2()
     pushBack__2(all_, text__2(b'x__'))
@@ -20521,10 +20580,10 @@ def room__53(v):
 # vec.sk:35
 def grow__67(v, count):
     while True:
-        gives__518 = max__1(room__53(v), 4)
+        gives__526 = max__1(room__53(v), 4)
         break
         break
-    room_ = gives__518
+    room_ = gives__526
     while (room_ < count):
         room_ = (n__ if (n__ := room_ * 2) <= 4294967295 else over__())
     resize__(v.items, room_, None)
@@ -20536,22 +20595,22 @@ def asVConst__1(u):
 
 
 # python.sk:489
-def written__3(unread__519, unread__520, unread__521):
+def written__3(unread__527, unread__528, unread__529):
     fatal__1(b'shiton: a number nobody knows, in Python')
 
 
 # python.sk:493
-def written__4(unread__522, unread__523, unread__524):
+def written__4(unread__530, unread__531, unread__532):
     return text__2(b'None')
 
 
 # python.sk:497
-def written__5(unread__525, x, unread__526):
+def written__5(unread__533, x, unread__534):
     return inPython__1(all__2(x.bytes_))
 
 
 # python.sk:501
-def written__6(unread__527, x, unread__528):
+def written__6(unread__535, x, unread__536):
     return filled__2(b'bytesOf__(%)', array__([inPython__1(all__2(x.bytes_))]))
 
 
@@ -20572,19 +20631,19 @@ def written__9(y, x, v):
 
 
 # python.sk:566
-def written__10(unread__529, x, v):
+def written__10(unread__537, x, v):
     if (x.of.kind != 0):
         raise Error__(noPython__1(v.at, b'does not know how large a % is', array__([said__5(x.of)])))
     return said__4(num__2((x.of.count // 8)))
 
 
 # python.sk:573
-def written__11(y, x, unread__530):
+def written__11(y, x, unread__538):
     return local__2(y, x.of, False)
 
 
 # python.sk:597
-def written__12(y, x, unread__531):
+def written__12(y, x, unread__539):
     of = x.of
     if (name := of.called) is not None:
         return name
@@ -20599,13 +20658,13 @@ def written__12(y, x, unread__531):
     y.frame = pyFrame__1(None, True, text__2(b'mine__'))
     while True:
         if (v := of.value) is not None:
-            gives__532 = given__5(y, v)
+            gives__540 = given__5(y, v)
             break
         else:
-            gives__532 = zero__1(y, t)
+            gives__540 = zero__1(y, t)
             break
         break
-    value = gives__532
+    value = gives__540
     say__5(y, b'% = %', array__([name, value]))
     append__7(y.globals_, all__8(y.lines))
     y.deep = deep
@@ -20615,21 +20674,21 @@ def written__12(y, x, unread__531):
 
 
 # python.sk:625
-def written__13(unread__533, unread__534, unread__535):
+def written__13(unread__541, unread__542, unread__543):
     fatal__1(b'shiton: functions of a name, in Python')
 
 
 # python.sk:629
-def written__14(unread__536, unread__537, unread__538):
+def written__14(unread__544, unread__545, unread__546):
     fatal__1(b'shiton: what is to be made, in Python')
 
 
 # python.sk:633
-def written__15(unread__539, unread__540, unread__541):
+def written__15(unread__547, unread__548, unread__549):
     fatal__1(b'shiton: a function of no type, in Python')
 
 
-# python.sk:1235
+# python.sk:1234
 def written__16(y, x, v):
     notByHand__1(v)
     vars_ = Vec__38()
@@ -20638,18 +20697,18 @@ def written__16(y, x, v):
     return made__2(y, all__26(vars_), x.of.throws_, all__27(x.of.body))
 
 
-# python.sk:1245
-def written__17(y, x, unread__542):
+# python.sk:1244
+def written__17(y, x, unread__550):
     return filled__2(b'Iter__(%)', array__([made__2(y, array__([]), False, all__73(x.steps))]))
 
 
-# python.sk:1251
-def written__18(y, x, unread__543):
+# python.sk:1250
+def written__18(y, x, unread__551):
     call_ = x.of
-    got__544 = asVCall__1(call_.is_)
-    if got__544 is None:
+    got__552 = asVCall__1(call_.is_)
+    if got__552 is None:
         fatal__1(b'shiton: a call for later of nothing')
-    of = got__544
+    of = got__552
     all_ = Vec__2()
     name = function__3(y, of.of)
     args = several__1(y, all__63(call_.of))
@@ -20662,14 +20721,14 @@ def written__18(y, x, unread__543):
     return filled__2(b'Iter__(%)', array__([listed__1(all__8(all_))]))
 
 
-# python.sk:1132
-def written__19(y, unread__545, v):
+# python.sk:1131
+def written__19(y, unread__553, v):
     raised__1(y)
     return py__1(y, at__67(v.of, 0).v)
 
 
 # python.sk:877
-def written__20(y, unread__546, v):
+def written__20(y, unread__554, v):
     double = (isDouble__1(v.t) and (not isDouble__1(at__67(v.of, 0).v.t)))
     return filled__2((b'(%,)' if double else b'%'), array__([given__5(y, at__67(v.of, 0).v)]))
 
@@ -20680,7 +20739,7 @@ def asVWiden__1(u):
 
 
 # python.sk:867
-def written__21(y, unread__547, v):
+def written__21(y, unread__555, v):
     return given__5(y, at__67(v.of, 0).v)
 
 
@@ -20690,7 +20749,7 @@ def asVWrap__1(u):
 
 
 # python.sk:886
-def written__22(y, unread__548, v):
+def written__22(y, unread__556, v):
     of = py__1(y, at__67(v.of, 0).v)
     if (at__67(v.of, 0).v.t is boolean__1()):
         return filled__2(b'int(%)', array__([of]))
@@ -20703,7 +20762,7 @@ def asVTo__1(u):
 
 
 # python.sk:895
-def written__23(y, unread__549, v):
+def written__23(y, unread__557, v):
     of = py__1(y, at__67(v.of, 0).v)
     if (at__67(v.of, 0).v.t is boolean__1()):
         return filled__2(b'int(%)', array__([of]))
@@ -20711,7 +20770,7 @@ def written__23(y, unread__549, v):
 
 
 # python.sk:908
-def written__24(y, unread__550, v):
+def written__24(y, unread__558, v):
     s = there__1(at__67(v.of, 0).v.t)
     t = there__1(v.t)
     of = py__1(y, at__67(v.of, 0).v)
@@ -20733,7 +20792,7 @@ def asVTruth__1(u):
 
 
 # python.sk:843
-def written__25(y, unread__551, v):
+def written__25(y, unread__559, v):
     may = (at__67(v.of, 0).v.t.kind == 7)
     return filled__2((b'(% is not None)' if may else b'(% != 0)'), array__([py__1(y, at__67(v.of, 0).v)]))
 
@@ -20744,7 +20803,7 @@ def asVNot__1(u):
 
 
 # python.sk:823
-def written__26(y, unread__552, v):
+def written__26(y, unread__560, v):
     return filled__2(b'(not %)', array__([py__1(y, at__67(v.of, 0).v)]))
 
 
@@ -20807,7 +20866,7 @@ def asVFlip__1(u):
 
 
 # python.sk:813
-def written__31(y, unread__553, v):
+def written__31(y, unread__561, v):
     of = py__1(y, at__67(v.of, 0).v)
     if isSigned__1(v.t):
         return filled__2(b'(~%)', array__([of]))
@@ -20816,7 +20875,7 @@ def written__31(y, unread__553, v):
 
 
 # python.sk:932
-def written__32(y, unread__554, v):
+def written__32(y, unread__562, v):
     if (hasSteps__1(at__67(v.of, 1).v) or hasSteps__1(at__67(v.of, 2).v)):
         raise Error__(error__3(v.at, b'the Python has no block in a select'))
     a = given__5(y, at__67(v.of, 1).v)
@@ -20831,12 +20890,12 @@ def written__33(y, x, v):
 
 
 # python.sk:642
-def written__34(unread__555, x, v):
+def written__34(unread__563, x, v):
     raise Error__(noPython__1(v.at, b'has no %, which is some bits', array__([x.name])))
 
 
 # python.sk:708
-def written__35(y, unread__556, v):
+def written__35(y, unread__564, v):
     two = several__3(y, all__63(v.of), True)
     of = at__11(two.of, 0).v
     at = at__11(two.of, 1).v
@@ -20851,12 +20910,12 @@ def written__35(y, unread__556, v):
 
 
 # python.sk:646
-def written__36(y, unread__557, v):
+def written__36(y, unread__565, v):
     return filled__2((b'%' if isThing__1(v.t) else b'%.v'), array__([py__1(y, at__67(v.of, 0).v)]))
 
 
 # python.sk:650
-def written__37(y, unread__558, v):
+def written__37(y, unread__566, v):
     return whereIs__1(y, at__67(v.of, 0).v)
 
 
@@ -20866,7 +20925,7 @@ def asVItems__1(u):
 
 
 # python.sk:754
-def written__38(y, unread__559, v):
+def written__38(y, unread__567, v):
     of = at__67(v.of, 0).v
     ofNoThings__1(v, to__1(of.t))
     form = (b'items__(%)' if (of.t.kind == 8) else b'Item__(%, 0)')
@@ -20879,29 +20938,29 @@ def asVCount__1(u):
 
 
 # python.sk:750
-def written__39(y, unread__560, v):
+def written__39(y, unread__568, v):
     return filled__2(b'%.n', array__([py__1(y, at__67(v.of, 0).v)]))
 
 
 # python.sk:729
-def written__40(y, unread__561, v):
+def written__40(y, unread__569, v):
     return filled__2(b'array__(%)', array__([py__1(y, at__67(v.of, 0).v)]))
 
 
 # python.sk:738
-def written__41(y, unread__562, v):
+def written__41(y, unread__570, v):
     ofNoThings__1(v, to__1(v.t))
     two = several__1(y, all__63(v.of))
     return filled__2(b'sliced__(%, %)', array__([at__11(two.of, 0).v, at__11(two.of, 1).v]))
 
 
 # python.sk:734
-def written__42(y, unread__563, v):
+def written__42(y, unread__571, v):
     return filled__2(b'array__(%)', array__([py__1(y, at__67(v.of, 0).v)]))
 
 
 # python.sk:951
-def written__43(y, unread__564, v):
+def written__43(y, unread__572, v):
     form = (b'bytearray([%])' if isByte__1(to__1(v.t)) else b'[%]')
     return filled__2(form, array__([listed__1(all__8(several__1(y, all__63(v.of)).of))]))
 
@@ -20912,7 +20971,7 @@ def asVTuple__1(u):
 
 
 # python.sk:947
-def written__44(y, unread__565, v):
+def written__44(y, unread__573, v):
     return filled__2(b'(%)', array__([listed__1(all__8(several__1(y, all__63(v.of)).of))]))
 
 
@@ -20929,43 +20988,43 @@ def written__46(y, x, v):
 
 
 # python.sk:941
-def written__47(y, unread__566, v):
+def written__47(y, unread__574, v):
     class_ = class__1(y, v.t)
     all_ = several__1(y, all__63(v.of))
     return filled__2(b'%(%)', array__([class_, listed__1(all__8(all_.of))]))
 
 
-# python.sk:1015
-def written__48(y, unread__567, v):
+# python.sk:1014
+def written__48(y, unread__575, v):
     return call__1(y, v)
 
 
-# python.sk:1019
-def written__49(y, unread__568, v):
+# python.sk:1018
+def written__49(y, unread__576, v):
     return call__1(y, v)
 
 
-# python.sk:1003
-def written__50(y, unread__569, v):
+# python.sk:1002
+def written__50(y, unread__577, v):
     return call__1(y, v)
 
 
-# python.sk:1007
-def written__51(y, unread__570, v):
+# python.sk:1006
+def written__51(y, unread__578, v):
     return call__1(y, v)
 
 
-# python.sk:1011
-def written__52(y, unread__571, v):
+# python.sk:1010
+def written__52(y, unread__579, v):
     return call__1(y, v)
 
 
-# python.sk:991
+# python.sk:990
 def written__53(y, x, v):
-    got__572 = x.of.label
-    if got__572 is None:
+    got__580 = x.of.label
+    if got__580 is None:
         fatal__1(b'shiton: a block that gives, and no label')
-    label = got__572
+    label = got__580
     got = named__4(y, b'gives')
     label.into = got
     label.t = v.t
@@ -20974,12 +21033,11 @@ def written__53(y, x, v):
 
 
 # python.sk:986
-def written__54(unread__573, x, unread__574):
-    got__575 = x.text
-    if got__575 is None:
+def written__54(unread__581, x, unread__582):
+    got__583 = x.text
+    if got__583 is None:
         fatal__1(b'shiton: what an else is of, and nothing is there')
-    got = got__575
-    return got
+    return got__583
 
 
 # vec.sk:11
@@ -20987,16 +21045,16 @@ def all__96(v):
     return part__(array__(v.items.a), 0, v.count)
 
 
-# calls.sk:697
+# calls.sk:695
 def fits__2(k, f, args, types, on):
     values = Vec__32()
     append__13(values, args)
     if on:
         first_ = received__1(args.a[args.o + (n__ if (n__ := 0) < args.n else outside__(n__, args.n))], at__4(f.params, 0).v)
-        got__576 = first_
-        if got__576 is None:
+        got__584 = first_
+        if got__584 is None:
             return None
-        at__67(values, 0).v = got__576
+        at__67(values, 0).v = got__584
     letters = Letters__1()
     names = Vec__2()
     for i in range(types.n):
@@ -21033,7 +21091,7 @@ def fits__2(k, f, args, types, on):
 def pushBack__54(v, item):
     if (v.count == room__57(v)):
         grow__71(v, (n__ if (n__ := v.count + 1) <= 4294967295 else over__()))
-    (s__577 := array__(v.items.a)).a[s__577.o + (n__ if (n__ := v.count) < s__577.n else outside__(n__, s__577.n))] = item
+    (s__585 := array__(v.items.a)).a[s__585.o + (n__ if (n__ := v.count) < s__585.n else outside__(n__, s__585.n))] = item
     v.count = ((v.count + 1) & 4294967295)
 
 
@@ -21051,18 +21109,18 @@ def append__16(v, items):
     v.count = count
 
 
-# calls.sk:863
+# calls.sk:861
 def misgiven__1(k, name, at, given_, on, f):
     if (size__11(f.params) != given_.n):
         while True:
             if (given_.n != 0):
                 if (asVMade__1(given_.a[given_.o + (n__ if (n__ := 0) < given_.n else outside__(n__, given_.n))].is_) is not None):
-                    gives__578 = 1
+                    gives__586 = 1
                     break
-            gives__578 = 0
+            gives__586 = 0
             break
             break
-        more = gives__578
+        more = gives__586
         raise Error__(error__6(at, b'% takes %, not %: %', array__([name, said__4(orElse__3(plus__1(num__2(size__11(f.params)), minus__1(num__2(more))), num__1(0))), said__4(num__2((n__ if 0 <= (n__ := given_.n - more) else over__()))), said__3(f)])))
     letters = Letters__1()
     for i in range(given_.n):
@@ -21072,12 +21130,12 @@ def misgiven__1(k, name, at, given_, on, f):
         as__ = v
         if first:
             as_is = received__1(v, of)
-            got__579 = as_is
-            if got__579 is None:
+            got__587 = as_is
+            if got__587 is None:
                 if v.place:
                     raise Error__(error__8(at, array__([b'% changes what it is of, and this is not to be ', b'changed: %']), array__([name, said__3(f)])))
                 raise Error__(error__5(at, b'this is nowhere: name it, and then % it', name))
-            as__ = got__579
+            as__ = got__587
         if ((first and (v.t.kind == 7)) and (of.kind != 7)):
             raise Error__(error__5(at, b'this is a %, which may be none: if x = ..., or an else', said__5(v.t)))
         if (not matches__1(k, as__, of, letters, None)):
@@ -21092,10 +21150,10 @@ def clear__3(v):
 
 # map.sk:79
 def get__20(m, key):
-    got__580 = which__22(m, key)
-    if got__580 is None:
+    got__588 = which__22(m, key)
+    if got__588 is None:
         return None
-    i = got__580
+    i = got__588
     return at__35(m.entries, i).value
 
 
@@ -21135,15 +21193,15 @@ class Keyed__16(Thing__):
 
 # vec.sk:113
 def at__89(v, i):
-    return (s__581 := all__101(v)).a[s__581.o + (n__ if (n__ := i) < s__581.n else outside__(n__, s__581.n))]
+    return (s__589 := all__101(v)).a[s__589.o + (n__ if (n__ := i) < s__589.n else outside__(n__, s__589.n))]
 
 
 # map.sk:94
 def find__18(m, key):
-    got__582 = which__21(m, key)
-    if got__582 is None:
+    got__590 = which__21(m, key)
+    if got__590 is None:
         return None
-    i = got__582
+    i = got__590
     return Field__(at__90(m.entries, i), 'value')
 
 
@@ -21168,10 +21226,10 @@ def room__54(v):
 # vec.sk:35
 def grow__68(v, count):
     while True:
-        gives__583 = max__1(room__54(v), 4)
+        gives__591 = max__1(room__54(v), 4)
         break
         break
-    room_ = gives__583
+    room_ = gives__591
     while (room_ < count):
         room_ = (n__ if (n__ := room_ * 2) <= 4294967295 else over__())
     resize__(v.items, room_, None)
@@ -21198,7 +21256,7 @@ def takes__5(r, b):
 def pushBack__55(v, item):
     if (v.count == room__58(v)):
         grow__73(v, (n__ if (n__ := v.count + 1) <= 4294967295 else over__()))
-    (s__584 := array__(v.items.a)).a[s__584.o + (n__ if (n__ := v.count) < s__584.n else outside__(n__, s__584.n))] = item
+    (s__592 := array__(v.items.a)).a[s__592.o + (n__ if (n__ := v.count) < s__592.n else outside__(n__, s__592.n))] = item
     v.count = ((v.count + 1) & 4294967295)
 
 
@@ -21248,12 +21306,12 @@ def unnamed__3(b):
 
 
 # go.sk:441
-def written__55(unread__585, unread__586, unread__587):
+def written__55(unread__593, unread__594, unread__595):
     fatal__1(b'shiton: a number nobody knows, in Go')
 
 
 # go.sk:445
-def written__56(g, unread__588, v):
+def written__56(g, unread__596, v):
     t = goType__1(g, v.t)
     if isNil__1(v.t):
         return filled__2(b'(%)(nil)', array__([t]))
@@ -21261,17 +21319,17 @@ def written__56(g, unread__588, v):
 
 
 # go.sk:454
-def written__57(unread__589, x, unread__590):
+def written__57(unread__597, x, unread__598):
     return inGo__1(all__2(x.bytes_))
 
 
 # go.sk:458
-def written__58(unread__591, x, unread__592):
+def written__58(unread__599, x, unread__600):
     return filled__2(b'bytesOf__(%)', array__([inGo__1(all__2(x.bytes_))]))
 
 
 # go.sk:482
-def written__59(g, x, unread__593):
+def written__59(g, x, unread__601):
     return function__2(g, x.of)
 
 
@@ -21281,7 +21339,7 @@ def written__60(g, x, v):
 
 
 # go.sk:497
-def written__61(unread__594, x, v):
+def written__61(unread__602, x, v):
     raise Error__(no__1(v.at, b'c.%', x.name))
 
 
@@ -21293,12 +21351,12 @@ def written__62(g, x, v):
 
 
 # go.sk:508
-def written__63(g, x, unread__595):
+def written__63(g, x, unread__603):
     return local__1(g, x.of)
 
 
-# go.sk:520
-def written__64(g, x, unread__596):
+# go.sk:518
+def written__64(g, x, unread__604):
     of = x.of
     if (name := of.called) is not None:
         return name
@@ -21314,22 +21372,22 @@ def written__64(g, x, unread__596):
     return name
 
 
-# go.sk:540
-def written__65(unread__597, unread__598, unread__599):
+# go.sk:538
+def written__65(unread__605, unread__606, unread__607):
     fatal__1(b'shiton: functions of a name, in Go')
 
 
-# go.sk:544
-def written__66(unread__600, unread__601, unread__602):
+# go.sk:542
+def written__66(unread__608, unread__609, unread__610):
     fatal__1(b'shiton: what is to be made, in Go')
 
 
-# go.sk:548
-def written__67(unread__603, unread__604, unread__605):
+# go.sk:546
+def written__67(unread__611, unread__612, unread__613):
     fatal__1(b'shiton: a function of no type, in Go')
 
 
-# go.sk:1129
+# go.sk:1126
 def written__68(g, x, v):
     t = there__1(v.t)
     vars_ = Vec__38()
@@ -21340,18 +21398,18 @@ def written__68(g, x, v):
     return made__3(g, head, x.of.throws_, False, steps, to__1(t), all__24(x.of.vars_))
 
 
-# go.sk:1144
+# go.sk:1141
 def written__69(g, x, v):
-    got__606 = iterated__1(v.t)
-    if got__606 is None:
+    got__614 = iterated__1(v.t)
+    if got__614 is None:
         fatal__1(b'shiton: a for that gives nothing')
-    item = got__606
+    item = got__614
     head = filled__2(b'func(yield__ func(%) bool)', array__([goType__1(g, item)]))
     return made__3(g, head, False, True, all__73(x.steps), nothing__1(), array__([]))
 
 
-# go.sk:1152
-def written__70(g, x, unread__607):
+# go.sk:1149
+def written__70(g, x, unread__615):
     call_ = go__1(g, x.of)
     if (not x.of.throws_):
         return call_
@@ -21359,14 +21417,14 @@ def written__70(g, x, unread__607):
     return filled__2(b'later__(%, %)', array__([g.frame.mine, call_]))
 
 
-# go.sk:552
-def written__71(g, unread__608, v):
+# go.sk:550
+def written__71(g, unread__616, v):
     raised__2(g)
     return go__1(g, at__67(v.of, 0).v)
 
 
-# go.sk:565
-def written__72(g, unread__609, v):
+# go.sk:563
+def written__72(g, unread__617, v):
     s = at__67(v.of, 0).v.t
     t = v.t
     of = go__1(g, at__67(v.of, 0).v)
@@ -21379,25 +21437,25 @@ def written__72(g, unread__609, v):
     raise Error__(no__1(v.at, b'% of that', said__5(t)))
 
 
-# go.sk:582
-def written__73(g, unread__610, v):
+# go.sk:580
+def written__73(g, unread__618, v):
     return filled__2(b'%(%)', array__([goType__1(g, v.t), go__1(g, at__67(v.of, 0).v)]))
 
 
-# go.sk:586
-def written__74(g, unread__611, v):
+# go.sk:584
+def written__74(g, unread__619, v):
     form = (b'bit__[%](%)' if (at__67(v.of, 0).v.t is boolean__1()) else b'%(%)')
     return filled__2(form, array__([goType__1(g, v.t), go__1(g, at__67(v.of, 0).v)]))
 
 
-# go.sk:591
-def written__75(g, unread__612, v):
+# go.sk:589
+def written__75(g, unread__620, v):
     form = (b'bit__[%](%)' if (at__67(v.of, 0).v.t is boolean__1()) else b'to__[%](%)')
     return filled__2(form, array__([goType__1(g, v.t), go__1(g, at__67(v.of, 0).v)]))
 
 
-# go.sk:596
-def written__76(g, unread__613, v):
+# go.sk:594
+def written__76(g, unread__621, v):
     s = there__1(at__67(v.of, 0).v.t)
     t = there__1(v.t)
     of = go__1(g, at__67(v.of, 0).v)
@@ -21414,8 +21472,8 @@ def written__76(g, unread__613, v):
     raise Error__(no__1(v.at, b'cast of % so', article__2(at__67(v.of, 0).v.t)))
 
 
-# go.sk:620
-def written__77(g, unread__614, v):
+# go.sk:618
+def written__77(g, unread__622, v):
     of = at__67(v.of, 0).v
     if isNil__1(of.t):
         return filled__2(b'(% != nil)', array__([go__1(g, of)]))
@@ -21424,12 +21482,12 @@ def written__77(g, unread__614, v):
     return filled__2(b'(% != 0)', array__([go__1(g, of)]))
 
 
-# go.sk:632
-def written__78(g, unread__615, v):
+# go.sk:630
+def written__78(g, unread__623, v):
     return filled__2(b'!%', array__([go__1(g, at__67(v.of, 0).v)]))
 
 
-# go.sk:637
+# go.sk:635
 def written__79(g, x, v):
     both_ = is__2(x.op, b'and')
     a = go__1(g, at__67(v.of, 0).v)
@@ -21444,7 +21502,7 @@ def written__79(g, x, v):
     return got
 
 
-# go.sk:653
+# go.sk:651
 def written__80(g, x, v):
     a = at__67(v.of, 0).v
     b = at__67(v.of, 1).v
@@ -21458,25 +21516,25 @@ def written__80(g, x, v):
     return filled__2(form, array__([within__4(go__1(g, of))]))
 
 
-# go.sk:670
+# go.sk:668
 def written__81(g, x, v):
     two = several__2(g, all__63(v.of))
     return worked__2(g, x.op, v.t, at__11(two.of, 0).v, at__11(two.of, 1).v, at__67(v.of, 1).v)
 
 
-# go.sk:716
+# go.sk:714
 def written__82(g, x, v):
     two = several__2(g, all__63(v.of))
     return filled__2(b'(% % %)', array__([at__11(two.of, 0).v, x.op, at__11(two.of, 1).v]))
 
 
-# go.sk:721
-def written__83(g, unread__616, v):
+# go.sk:719
+def written__83(g, unread__624, v):
     return filled__2(b'(^%)', array__([go__1(g, at__67(v.of, 0).v)]))
 
 
-# go.sk:739
-def written__84(g, unread__617, v):
+# go.sk:737
+def written__84(g, unread__625, v):
     test = go__1(g, at__67(v.of, 0).v)
     a = piece__1(g, at__67(v.of, 1).v)
     b = piece__1(g, at__67(v.of, 2).v)
@@ -21497,19 +21555,19 @@ def written__84(g, unread__617, v):
     return got
 
 
-# go.sk:763
+# go.sk:761
 def written__85(g, x, v):
     goType__1(g, at__67(v.of, 0).v.t)
     return filled__2(b'%.%', array__([base__1(g, at__67(v.of, 0).v), own__1(g, x.name)]))
 
 
-# go.sk:768
-def written__86(unread__618, x, v):
+# go.sk:766
+def written__86(unread__626, x, v):
     raise Error__(no__1(v.at, b'%, which is some bits', x.name))
 
 
-# go.sk:772
-def written__87(g, unread__619, v):
+# go.sk:770
+def written__87(g, unread__627, v):
     of = at__67(v.of, 0).v
     at = at__67(v.of, 1).v
     if (of.t.kind == 8):
@@ -21530,13 +21588,13 @@ def written__87(g, unread__619, v):
     return filled__2(b'%[in__(%, %)]', array__([base_, index.text, count]))
 
 
-# go.sk:800
-def written__88(g, unread__620, v):
+# go.sk:798
+def written__88(g, unread__628, v):
     return behind__3(g, at__67(v.of, 0).v)
 
 
-# go.sk:804
-def written__89(g, unread__621, v):
+# go.sk:802
+def written__89(g, unread__629, v):
     of = at__67(v.of, 0).v
     if (asVDeref__1(of.is_) is not None):
         return go__1(g, at__67(of.of, 0).v)
@@ -21546,95 +21604,95 @@ def written__89(g, unread__621, v):
     return filled__2(b'&%', array__([go__1(g, of)]))
 
 
-# go.sk:817
-def written__90(g, unread__622, v):
+# go.sk:815
+def written__90(g, unread__630, v):
     of = at__67(v.of, 0).v
     if (of.t.kind == 8):
         return filled__2(b'items__(%)', array__([go__1(g, of)]))
     return filled__2(b'&%[0]', array__([base__1(g, of)]))
 
 
-# go.sk:826
-def written__91(g, unread__623, v):
+# go.sk:824
+def written__91(g, unread__631, v):
     return filled__2(b'uint32(len(%))', array__([go__1(g, at__67(v.of, 0).v)]))
 
 
-# go.sk:830
-def written__92(g, unread__624, v):
+# go.sk:828
+def written__92(g, unread__632, v):
     return filled__2(b'%[:]', array__([base__1(g, at__67(v.of, 0).v)]))
 
 
-# go.sk:834
-def written__93(g, unread__625, v):
+# go.sk:832
+def written__93(g, unread__633, v):
     two = several__2(g, all__63(v.of))
     return filled__2(b'unsafe.Slice(%, %)', array__([at__11(two.of, 0).v, at__11(two.of, 1).v]))
 
 
-# go.sk:840
-def written__94(g, unread__626, v):
+# go.sk:838
+def written__94(g, unread__634, v):
     all_ = several__2(g, all__63(at__67(v.of, 0).v.of))
     return filled__2(b'(%{%})', array__([goType__1(g, v.t), listed__1(all__8(all_.of))]))
 
 
-# go.sk:845
-def written__95(g, unread__627, v):
+# go.sk:843
+def written__95(g, unread__635, v):
     all_ = several__2(g, all__63(v.of))
     return filled__2(b'(%{%})', array__([goType__1(g, v.t), listed__1(all__8(all_.of))]))
 
 
-# go.sk:850
-def written__96(g, unread__628, v):
+# go.sk:848
+def written__96(g, unread__636, v):
     all_ = several__2(g, all__63(v.of))
     return filled__2(b'(%{%})', array__([goType__1(g, v.t), listed__1(all__8(all_.of))]))
 
 
-# go.sk:888
+# go.sk:886
 def written__97(g, x, v):
     return filled__2(b'(%)', array__([whole__2(g, v.t, x.which, v)]))
 
 
-# go.sk:892
+# go.sk:890
 def written__98(g, x, v):
     return filled__2(b'(&%)', array__([whole__2(g, to__1(v.t), x.which, v)]))
 
 
-# go.sk:855
-def written__99(g, unread__629, v):
+# go.sk:853
+def written__99(g, unread__637, v):
     all_ = several__2(g, all__63(v.of))
     return filled__2(b'(%{%})', array__([goType__1(g, v.t), listed__1(all__8(all_.of))]))
 
 
-# go.sk:926
-def written__100(g, unread__630, v):
+# go.sk:923
+def written__100(g, unread__638, v):
     return call__2(g, v)
 
 
-# go.sk:930
-def written__101(g, unread__631, v):
+# go.sk:927
+def written__101(g, unread__639, v):
     return call__2(g, v)
 
 
-# go.sk:914
-def written__102(g, unread__632, v):
+# go.sk:911
+def written__102(g, unread__640, v):
     return call__2(g, v)
 
 
-# go.sk:918
-def written__103(g, unread__633, v):
+# go.sk:915
+def written__103(g, unread__641, v):
     return call__2(g, v)
 
 
-# go.sk:922
-def written__104(g, unread__634, v):
+# go.sk:919
+def written__104(g, unread__642, v):
     return call__2(g, v)
 
 
-# go.sk:901
+# go.sk:898
 def written__105(g, x, v):
-    got__635 = x.of.label
-    if got__635 is None:
+    got__643 = x.of.label
+    if got__643 is None:
         fatal__1(b'shiton: a block that gives, and no label')
-    label = got__635
+    label = got__643
     got = named__3(g, b'gives')
     label.into = got
     label.t = v.t
@@ -21643,13 +21701,12 @@ def written__105(g, x, v):
     return got
 
 
-# go.sk:896
-def written__106(unread__636, x, unread__637):
-    got__638 = x.text
-    if got__638 is None:
+# go.sk:894
+def written__106(unread__644, x, unread__645):
+    got__646 = x.text
+    if got__646 is None:
         fatal__1(b'shiton: what an else is of, and nothing is there')
-    got = got__638
-    return got
+    return got__646
 
 
 # vec.sk:26
@@ -21660,10 +21717,10 @@ def room__55(v):
 # vec.sk:35
 def grow__69(v, count):
     while True:
-        gives__639 = max__1(room__55(v), 4)
+        gives__647 = max__1(room__55(v), 4)
         break
         break
-    room_ = gives__639
+    room_ = gives__647
     while (room_ < count):
         room_ = (n__ if (n__ := room_ * 2) <= 4294967295 else over__())
     resize__(v.items, room_, None)
@@ -21682,10 +21739,10 @@ def room__56(v):
 # vec.sk:35
 def grow__70(v, count):
     while True:
-        gives__640 = max__1(room__56(v), 4)
+        gives__648 = max__1(room__56(v), 4)
         break
         break
-    room_ = gives__640
+    room_ = gives__648
     while (room_ < count):
         room_ = (n__ if (n__ := room_ * 2) <= 4294967295 else over__())
     resize__(v.items, room_, False)
@@ -21737,8 +21794,8 @@ def inPython__1(s):
             pushBack__4(b, x)
         else:
             append__2(b, b'\\x')
-            pushBack__4(b, (s__641 := bytesOf__(b'0123456789abcdef')).a[s__641.o + (n__ if (n__ := (x >> 4)) < s__641.n else outside__(n__, s__641.n))])
-            pushBack__4(b, (s__642 := bytesOf__(b'0123456789abcdef')).a[s__642.o + (n__ if (n__ := (x & 15)) < s__642.n else outside__(n__, s__642.n))])
+            pushBack__4(b, (s__649 := bytesOf__(b'0123456789abcdef')).a[s__649.o + (n__ if (n__ := (x >> 4)) < s__649.n else outside__(n__, s__649.n))])
+            pushBack__4(b, (s__650 := bytesOf__(b'0123456789abcdef')).a[s__650.o + (n__ if (n__ := (x & 15)) < s__650.n else outside__(n__, s__650.n))])
     pushBack__4(b, quote)
     return text__1(all__1(b))
 
@@ -21749,7 +21806,7 @@ def notByHand__1(v):
         raise Error__(error__2(v.at, array__([b'the Python goes through what yields, and x for x in y: not ', b'through a function that is given put'])))
 
 
-# python.sk:1148
+# python.sk:1147
 def made__2(y, vars_, throws_, steps):
     name = named__4(y, b'make')
     was = Vec__2()
@@ -21764,10 +21821,10 @@ def made__2(y, vars_, throws_, steps):
     y.deep = (n__ if 0 <= (n__ := y.deep - 1) else over__())
     swap__(was, y.lines, 0)
     swap__(fresh, y.fresh, 0)
-    got__643 = y.frame.around
-    if got__643 is None:
+    got__651 = y.frame.around
+    if got__651 is None:
         fatal__1(b'shiton: a function made in none')
-    y.frame = got__643
+    y.frame = got__651
     say__5(y, b'def %(%):', array__([name, heads_]))
     append__7(y.lines, all__8(was))
     return name
@@ -21799,13 +21856,13 @@ def whole__1(y, t, which, of):
     parts = Vec__2()
     while True:
         if (t.kind == 9):
-            gives__644 = zero__1(y, t)
+            gives__652 = zero__1(y, t)
             break
         else:
-            gives__644 = class__1(y, t)
+            gives__652 = class__1(y, t)
             break
         break
-    first = gives__644
+    first = gives__652
     for i in range(size__60(which)):
         part_ = at__85(which, i).copy__()
         if (t.kind == 9):
@@ -21816,13 +21873,13 @@ def whole__1(y, t, which, of):
     return filled__2(form, array__([first, listed__1(all__8(parts))]))
 
 
-# python.sk:1023
+# python.sk:1022
 def call__1(y, v):
     all_ = several__1(y, all__63(v.of))
     return called__3(y, v, all__8(all_.of))
 
 
-# calls.sk:552
+# calls.sk:550
 def received__1(on, of):
     t = on.t
     if ((of.kind == 12) or (t.kind == 7)):
@@ -21834,13 +21891,13 @@ def received__1(on, of):
     if ((of.kind == 8) and ((t.kind == 9) or (t.kind == 6))):
         while True:
             if (t.kind == 6):
-                gives__645 = behind__2(on, on.at)
+                gives__653 = behind__2(on, on.at)
                 break
             else:
-                gives__645 = on
+                gives__653 = on
                 break
             break
-        array_ = gives__645
+        array_ = gives__653
         if ((array_.t.kind != 9) or (not array_.place)):
             return None
         to_ = address__1(array_, on.at)
@@ -21859,10 +21916,10 @@ def room__57(v):
 # vec.sk:35
 def grow__71(v, count):
     while True:
-        gives__646 = max__1(room__57(v), 4)
+        gives__654 = max__1(room__57(v), 4)
         break
         break
-    room_ = gives__646
+    room_ = gives__654
     while (room_ < count):
         room_ = (n__ if (n__ := room_ * 2) <= 4294967295 else over__())
     resize__(v.items, room_, None)
@@ -21896,7 +21953,7 @@ def all__101(v):
 
 # vec.sk:114
 def at__90(v, i):
-    return (s__647 := all__102(v)).a[s__647.o + (n__ if (n__ := i) < s__647.n else outside__(n__, s__647.n))]
+    return (s__655 := all__102(v)).a[s__655.o + (n__ if (n__ := i) < s__655.n else outside__(n__, s__655.n))]
 
 
 # vec.sk:7
@@ -21926,8 +21983,8 @@ def slot__16(m, hash_, i):
 def pushBack__56(v, item):
     if (v.count == room__59(v)):
         grow__74(v, (n__ if (n__ := v.count + 1) <= 4294967295 else over__()))
-    t__648 = item.copy__()
-    (s__649 := array__(v.items.a)).a[s__649.o + (n__ if (n__ := v.count) < s__649.n else outside__(n__, s__649.n))].set__(t__648)
+    t__656 = item.copy__()
+    (s__657 := array__(v.items.a)).a[s__657.o + (n__ if (n__ := v.count) < s__657.n else outside__(n__, s__657.n))].set__(t__656)
     v.count = ((v.count + 1) & 4294967295)
 
 
@@ -21939,10 +21996,10 @@ def room__58(v):
 # vec.sk:35
 def grow__73(v, count):
     while True:
-        gives__650 = max__1(room__58(v), 4)
+        gives__658 = max__1(room__58(v), 4)
         break
         break
-    room_ = gives__650
+    room_ = gives__658
     while (room_ < count):
         room_ = (n__ if (n__ := room_ * 2) <= 4294967295 else over__())
     resize__(v.items, room_, None)
@@ -21971,13 +22028,13 @@ def inGo__1(s):
             pushBack__4(b, x)
         else:
             append__2(b, b'\\x')
-            pushBack__4(b, (s__651 := bytesOf__(b'0123456789abcdef')).a[s__651.o + (n__ if (n__ := (x >> 4)) < s__651.n else outside__(n__, s__651.n))])
-            pushBack__4(b, (s__652 := bytesOf__(b'0123456789abcdef')).a[s__652.o + (n__ if (n__ := (x & 15)) < s__652.n else outside__(n__, s__652.n))])
+            pushBack__4(b, (s__659 := bytesOf__(b'0123456789abcdef')).a[s__659.o + (n__ if (n__ := (x >> 4)) < s__659.n else outside__(n__, s__659.n))])
+            pushBack__4(b, (s__660 := bytesOf__(b'0123456789abcdef')).a[s__660.o + (n__ if (n__ := (x & 15)) < s__660.n else outside__(n__, s__660.n))])
     append__2(b, b'"')
     return text__1(all__1(b))
 
 
-# go.sk:1047
+# go.sk:1044
 def made__3(g, head, throws_, yields, steps, t, vars_):
     frame = goFrame__1(g.frame, throws_, named__3(g, b'mine'))
     frame.yields = yields
@@ -21992,10 +22049,10 @@ def made__3(g, head, throws_, yields, steps, t, vars_):
     none = Vec__2()
     framed__1(g, frame, none)
     g.deep = (n__ if 0 <= (n__ := g.deep - 1) else over__())
-    got__653 = frame.around
-    if got__653 is None:
+    got__661 = frame.around
+    if got__661 is None:
         fatal__1(b'shiton: a function made in none')
-    g.frame = got__653
+    g.frame = got__661
     swap__(fresh, g.fresh, 0)
     swap__(was, g.lines, 0)
     b = Vec__5()
@@ -22005,13 +22062,13 @@ def made__3(g, head, throws_, yields, steps, t, vars_):
     for line in each__3(was):
         append__5(b, line)
         append__2(b, b'\n')
-    for unread__654 in range(g.deep):
+    for unread__662 in range(g.deep):
         append__2(b, b'\t')
     append__2(b, b'})')
     return text__1(all__1(b))
 
 
-# go.sk:727
+# go.sk:725
 def isCheap__1(v):
     is_ = v.is_
     if (((asVAs__1(is_) is not None) or (asVWiden__1(is_) is not None)) or (asVField__1(is_) is not None)):
@@ -22031,7 +22088,7 @@ def base__1(g, v):
     return within__4(go__1(g, v))
 
 
-# go.sk:861
+# go.sk:859
 def whole__2(g, t, which, v):
     all_ = several__2(g, all__63(v.of))
     b = Vec__5()
@@ -22050,13 +22107,13 @@ def whole__2(g, t, which, v):
     return text__1(all__1(b))
 
 
-# go.sk:934
+# go.sk:931
 def call__2(g, v):
     all_ = several__2(g, all__63(v.of))
     return called__4(g, v, all__8(all_.of))
 
 
-# program.sk:156
+# program.sk:154
 def asValue__52(is_, t, at):
     return Value__1(is_=Kind__1(is_), t=t, at=at)
 
@@ -22074,10 +22131,10 @@ def room__59(v):
 # vec.sk:35
 def grow__74(v, count):
     while True:
-        gives__655 = max__1(room__59(v), 4)
+        gives__663 = max__1(room__59(v), 4)
         break
         break
-    room_ = gives__655
+    room_ = gives__663
     while (room_ < count):
         room_ = (n__ if (n__ := room_ * 2) <= 4294967295 else over__())
     resizeThings__(v.items, room_, lambda: Keyed__16(), Keyed__16.copy__)

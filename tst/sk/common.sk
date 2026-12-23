@@ -1537,6 +1537,201 @@ fn whens():
     need(gone == was + 5, 100)
 
 
+// ---- an else of what leaves, and of what is added to ------------------------
+
+
+fn halfOf(n: u32) throws -> u32:
+    if n % 2:
+        throw i32(n)
+
+    return n / 2
+
+
+fn small(n: u32) -> ?u32:
+    if n > 9:
+        return null
+
+    return n
+
+
+fn halves(row: []u32) -> u32:
+    for x in row block next:
+        yield halfOf(x) else:
+            break next
+
+
+fn untilOdd(row: []u32) -> u32:
+    for x in row:
+        yield halfOf(x) else:
+            return
+
+
+fn small7(n: u32) -> u32:
+    return small(n) else:
+        return 7
+
+
+// What it gives, or an error of its own; and what may be none is given on.
+fn twiceHalf(n: u32) throws -> ?u32:
+    return halfOf(n) else e:
+        if e == 5:
+            return null
+
+        throw e * 2
+
+
+// An error there may be is thrown.
+fn passed(n: u32) throws -> u32:
+    why = small(n)
+
+    throw i32Of(why) else:
+        return n
+
+
+fn i32Of(n: ?u32) -> ?i32:
+    x = n else:
+        return null
+
+    return i32(x)
+
+
+fn countedOf(by: u32) throws -> Counted:
+    if by > 5:
+        throw i32(by)
+
+    return Counted(by)
+
+
+fn heldOr(by: u32) -> Counted:
+    held = Counted(1)
+
+    return countedOf(by) else e:
+        need(held.by == 1, 101)
+        return Counted(u32(e) * 10)
+
+
+fn elses():
+    row: [4]u32 = [2, 3, 8, 6]
+    n = 100u32
+
+    for x in row block next:
+        n += halfOf(x) else:
+            break next
+
+    need(n == 108, 101)
+    n <<= small(2) else:
+        fatal("small", 101)
+
+    n -= small(3) else:
+        fatal("small", 101)
+
+    need(n == 429, 101)
+    row[small7(1)] *= halfOf(row[0] * 5) else:
+        fatal("half", 101)
+
+    need(row[1] == 15, 101)
+    row[1] = 3
+    before = row[2]
+
+    // What is left keeps what it had.
+    block none:
+        row[2] += halfOf(7) else:
+            break none
+
+        row[2] = 0
+
+    need(row[2] == before, 101)
+    need(small7(4) == 4 and small7(40) == 7, 102)
+    total = 0u32
+
+    // The same code twice, one in the other.
+    for x in halves(row.all()) for y in halves(row.all()):
+        total += x * y
+
+    need(total == 64, 102)
+    all = Vec(x for x in halves(row.all()))
+    need(all.size() == 3 and all[2] == 3, 102)
+    some = Vec(x for x in untilOdd(row.all()))
+    need(some.size() == 1 and some[0] == 1, 102)
+
+    got = block:
+        break small(12) else:
+            break 5
+
+    need(got == 5, 103)
+
+    first = block found:
+        for x in row block next:
+            break found small(x * 2) else:
+                break next
+
+        break found 0
+
+    need(first == 4, 103)
+    maybe_: ?u32 = block:
+        break halfOf(3) else e:
+            break select(e == 3, null, small(1))
+
+    need(maybe_ == null, 103)
+    was: ?u32 = 1
+
+    was = twiceHalf(10) else:
+        fatal("half", 104)
+
+    five = was else:
+        fatal("half", 104)
+
+    need(five == 5, 104)
+
+    was = twiceHalf(5) else:
+        fatal("half", 104)
+
+    need(was == null, 104)
+
+    why = block:
+        twiceHalf(7) else e:
+            break e
+
+        break 0
+
+    need(why == 14, 104)
+
+    why = block:
+        passed(6) else e:
+            break e
+
+        break 0
+
+    need(why == 6, 104)
+    whole = passed(60) else:
+        fatal("passed", 104)
+
+    need(whole == 60, 104)
+    ended = gone
+
+    block _:
+        a = heldOr(3)
+        need(a.by == 3 and gone == ended + 1, 105)
+        b = heldOr(6)
+        need(b.by == 60 and gone == ended + 2, 105)
+
+        c_ = block:
+            break countedOf(8) else:
+                break countedOf(4) else:
+                    fatal("counted", 105)
+
+        need(c_.by == 4 and gone == ended + 2, 105)
+
+    need(gone == ended + 2 + 3 + 60 + 4, 105)
+
+    // The type of a function with no name is that of its first return.
+    of = fn(x: u32):
+        return halfOf(x) else:
+            return 0
+
+    need(of(6) == 3 and of(7) == 0, 106)
+
+
 // What the language ends a program for: n is 5, and the compiler knows not.
 fn ended_by(n: u32, which: u32):
     three: [3]u32
@@ -1588,4 +1783,5 @@ fn common(which: u32):
     orders()
     embeds()
     whens()
+    elses()
     isFar()

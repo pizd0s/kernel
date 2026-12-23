@@ -510,10 +510,8 @@ fn written(g: *mut Go, x: *VLocal, _: *mut Value) throws -> *Text:
 
 
 fn local(g: *Go, x: *Var) -> *Text:
-    if name = x.called:
-        return name
-
-    return g.own(x.name)
+    return x.called else:
+        return g.own(x.name)
 
 
 // A global, which is written when something has it.
@@ -894,8 +892,7 @@ fn written(g: *mut Go, x: *VNew, v: *mut Value) throws -> *Text:
 
 
 fn written(_: *mut Go, x: *VGot, _: *mut Value) throws -> *Text:
-    got = x.text else fatal("shiton: what an else is of, and nothing is there")
-    return got
+    return x.text else fatal("shiton: what an else is of, and nothing is there")
 
 
 fn written(g: *mut Go, x: *VBlock, v: *mut Value) throws -> *Text:

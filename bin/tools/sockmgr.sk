@@ -157,10 +157,8 @@ fn route(s: *Socket, to: u32) throws -> *mut Card:
 
         found = x
 
-    routed = found else:
+    return found else:
         throw c.ENETUNREACH
-
-    return routed
 
 
 // The one where a datagram socket receives: its address's; for the wildcard the
@@ -169,13 +167,11 @@ fn home(s: *Socket, address: u32) throws -> *mut Card:
     if address:
         return owner(address)
 
-    card = s.route(0) else:
+    return s.route(0) else:
         if s.device.size():
             throw c.EADDRNOTAVAIL
 
         return owner(network(c.INADDR_LOOPBACK))
-
-    return card
 
 
 // ---- handing a socket to a stack --------------------------------------------

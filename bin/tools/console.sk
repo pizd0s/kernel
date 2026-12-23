@@ -343,7 +343,5 @@ fn main(args: []cstr) -> i32:
     if not system.terminal.master.none():
         system.terminal.showRest(c.STDERR_FILENO)
 
-    status = ended(child) else:
+    return ended(child) else:
         return 0
-
-    return status

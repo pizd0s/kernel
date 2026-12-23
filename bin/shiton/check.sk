@@ -837,10 +837,8 @@ fn given(
 
     got_ = k.fitted(v, t, widen)
 
-    got = got_ else:
+    return got_ else:
         throw at.error(k.misfit(v, t))
-
-    return got
 
 
 fn misfit(k: *mut Checker, v: *Value, t: *Type) throws -> *Text:

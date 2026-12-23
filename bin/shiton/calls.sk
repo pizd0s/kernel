@@ -139,10 +139,8 @@ fn partsOf(
             one_.index = n
             break t.to()
         else:
-            field = fields.get(part.name) else:
+            break fields.get(part.name) else:
                 throw part.first.error("a % has no %", [said(t), part.name])
-
-            break field
 
         for x in *which if x.name.same(one_.name) and x.index == one_.index:
             throw part.first.error("% is said twice", said(one_))

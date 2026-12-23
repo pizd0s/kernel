@@ -177,10 +177,8 @@ fn find(n: Node, name: []u8, h: *Header) throws -> Node:
     if name.is(".."):
         return n.up()
 
-    found = n.child(name) else:
+    return n.child(name) else:
         throw c.ENOENT
-
-    return found
 
 
 var pointed: Vec<u8> // the target of the link asked for last

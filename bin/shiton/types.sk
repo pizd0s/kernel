@@ -429,10 +429,8 @@ fn copied(l: *Letters) -> *mut Letters:
 // A type with the types its letters are.
 fn replaced(t: *Type, l: *Letters) -> *Type:
     if t.kind == IS_LETTER:
-        if of = l.get(t.name):
-            return of
-
-        return t
+        return l.get(t.name) else:
+            return t
 
     if not t.isOpen():
         return t

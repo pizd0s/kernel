@@ -276,32 +276,48 @@ fn steps(line: []u8):
 ### `else` is a block
 
 After an `if` it is what it is everywhere. After a call it is for when the call
-gave nothing, or threw:
+gave nothing, or threw. What the value is for makes no difference: a name, a
+`+=`, or what leaves with it.
 
 ```sk
 fn sizeOf(text: []u8) -> u32:
     n = text.number() else: // ?u32, and no number here
         return 0
 
+    return n * 512
+
+
+fn sumOf(words: []cstr) -> u32:
+    n = 0u32
+
+    for word in words block next:
+        n += word.bytesOf().number() else: // n is as it was
+            break next
+
     return n
 
 
-fn elses(text: []u8):
-    size = block if n = text.number():
-        break n
-    else:
-        break 7
-
-    need(size == 7 and sizeOf(text) == 0)
-    n = 0u32
-
-    for word in ["1", "x", "3"] block next:
-        one = word.bytesOf().number() else:
+fn numbersOf(words: []cstr) -> u32:
+    for word in words block next:
+        yield word.bytesOf().number() else:
             break next
 
-        n += one
 
-    need(n == 4)
+fn portOf(text: []u8) -> u32:
+    return text.number() else:
+        return 8080
+
+
+fn elses(text: []u8):
+    size = block:
+        break text.number() else: // a value for when there is none
+            break 7
+
+    need(size == 7 and sizeOf(text) == 0)
+    words: [3]cstr = ["1", "x", "3"]
+    need(sumOf(words.all()) == 4)
+    need(total(numbersOf(words.all())) == 4)
+    need(portOf("80".bytesOf()) == 80 and portOf(text) == 8080)
 ```
 
 When a value was asked for, such an `else` has to leave, and it leaves as any
@@ -504,6 +520,7 @@ fn ratio3(a: ?u32, b: ?u32) -> u32:
 | `for x in y if z` | `for x in y if z:`, two headers |
 | `try`/`finally`, `defer` | `_ = Defer fn(): ...` |
 | `if let`, `guard let` | `if x = f():`, `x = f() else:` |
+| `a ?? b`, `f() or return b` | `return a else:`, `break a else:` |
 | a callback at the end, `f(x) { ... }` | `f(x) fn(): ...` |
 | `with x:`, a macro with a body | a function that takes a `fn()` |
 | `#if`, `if constexpr` | `when ...:` |
@@ -572,10 +589,8 @@ fn parsed(line: []u8) throws -> Hit:
 
 
 fn asked(text: []u8) throws -> u32:
-    n = text.number() else:
+    return text.number() else:
         throw c.ERANGE
-
-    return n
 
 
 fn errors():
@@ -686,10 +701,8 @@ thread: the body of the `for` is put where the `yield` is.
 ```sk
 fn hitsOf(log: []u8) -> Hit:
     for line in log.split('\n') block next:
-        h = parsed(line) else:
+        yield parsed(line) else:
             break next // a line that is none is passed by
-
-        yield h
 
 
 fn total(items: Iter<u32>) -> u32:
@@ -1232,6 +1245,8 @@ fn main(args: []cstr) -> i32:
   `?*T`.
 - What is made in a block ends in it. A pointer to it is not given; an owner is
   given by `break take(&x)`.
+- An `else` of a call that throws is for the error alone: of `throws -> ?T`
+  there is a `?T` after it. A `tail` has no `else`.
 - With a name it is `break name x`. In a block with no name, `break x` is of the
   nearest one.
 

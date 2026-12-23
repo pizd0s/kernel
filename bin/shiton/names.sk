@@ -139,20 +139,16 @@ fn get(j: *Json, key: cstr) -> ?*Json:
 
 
 fn must(j: *Json, key: cstr) -> *Json:
-    of = j.get(key) else:
+    return j.get(key) else:
         fatal(key)
-
-    return of
 
 
 fn has(j: *Json, key: cstr) -> bool return j.get(key) != null
 
 
 fn count(j: *Json) -> u32:
-    n = number(j.text.all()) else:
+    return number(j.text.all()) else:
         fatal("shiton: a size that is no number")
-
-    return n
 
 
 fn numeral(j: *Json) -> Num:
@@ -327,10 +323,8 @@ fn none(n: *NamesOfC, name: *Text, at: *Token) throws -> Found:
 fn value(n: *NamesOfC, name: *Text, at: *Token) throws -> Found:
     got_ = n.find(name, C_FUNCTIONS, C_TYPES, at)
 
-    got = got_ else:
+    return got_ else:
         return n.none(name, at)
-
-    return got
 
 
 // ---- types ------------------------------------------------------------------
@@ -364,8 +358,7 @@ fn typeOfC(j: *Json) -> *Type:
         if s.is("f32") or s.is("f64"):
             return named(IS_FLOAT, s)
 
-        t = plain.get(s) else fatal("shiton: a type of C's nobody knows")
-        return t
+        return plain.get(s) else fatal("shiton: a type of C's nobody knows")
 
     kind = j.of[0].text
     of = j.of[1]

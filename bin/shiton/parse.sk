@@ -808,7 +808,6 @@ fn apart(p: *mut Parser, at: *Token) throws -> Expr:
             "for it to give".bytesOf()
         )
 
-    p.end()
     return of
 
 
@@ -965,17 +964,15 @@ fn statement(p: *mut Parser, chained: bool) throws -> Step:
         return p.leaving(at)
 
     if p.takes("yield"):
-        return asStep(new Yield(p.apart(at)), at, at)
+        return p.otherwise(asStep(new Yield(p.apart(at)), at, at), true)
 
     if p.takes("return"):
         of: ?Expr
 
-        if p.over():
-            p.ends()
-        else:
+        if not p.over():
             of = p.apart(at)
 
-        return asStep(new Return(of), at, at)
+        return p.otherwise(asStep(new Return(of), at, at), of != null)
 
     if p.takes("tail"):
         of = p.expression()
@@ -987,9 +984,7 @@ fn statement(p: *mut Parser, chained: bool) throws -> Step:
         return asStep(new Tail(of), at, at)
 
     if p.takes("throw"):
-        of = p.expression()
-        p.ends()
-        return asStep(new Throw(of), at, at)
+        return p.otherwise(asStep(new Throw(p.apart(at)), at, at), true)
 
     if at.kind == IDENT and p.ahead(1).says(":") and p.ahead(2).kind != NEWLINE:
         name = p.name()
@@ -1089,7 +1084,7 @@ fn leaving(p: *mut Parser, at: *Token) throws -> Step:
     if p.over():
         throw at.error("this break gives no value, and its block is one")
 
-    return asStep(new Break(name, p.apart(at)), at, at)
+    return p.otherwise(asStep(new Break(name, p.apart(at)), at, at), true)
 
 
 // The end of what says a value, or what is done when there is none.
