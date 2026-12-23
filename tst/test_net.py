@@ -115,7 +115,11 @@ grep '^stack 0 ' /dev/sockmgr/ctl
 exec 3<>/dev/dns/query
 echo HOST.internal a >&3
 cat <&3
+echo host.internal a >&3
 echo nope.internal a >&3
+cat <&3
+echo a name without a type >&3
+echo no message > /dev/dns/message
 exec 3>&-
 """
 
@@ -158,7 +162,11 @@ res_search host: found
 host.internal a 192.168.127.254
 """
 
-SOCKETS_ERRORS = "sh: write error: No such file or directory\n"
+SOCKETS_ERRORS = """\
+sh: write error: No such file or directory
+sh: write error: Invalid argument
+sh: write error: Invalid argument
+"""
 
 
 def main():

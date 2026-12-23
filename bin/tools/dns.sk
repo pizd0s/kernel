@@ -1,0 +1,708 @@
+// dns: the names of the network, as Plan 9's ndb/dns: the addresses of a name,
+// asked of the name servers of the cards, each by a socket of that card's
+// (SO_BINDTODEVICE), the way any program's sockets go: the kernel, sockmgr, the
+// card's stack. getaddrinfo asks it of a name /etc/hosts does not have.
+//
+// Its files, which it registers at /dev/init/ctl:
+//
+//     dns/query     a write of "<name> a" asks, and waits until the name is
+//                   found: ENOENT, no such name, or none of its addresses;
+//                   ETIMEDOUT, no server answered; ENETUNREACH, no card has a
+//                   name server. A read then gives the answer from the start, a
+//                   record a line: "<name> a <address>", "<name> cname <name>".
+//                   Each write asks anew.
+//     dns/message   a write of a message of the DNS's, a question of 512 bytes
+//                   at most, asks the servers as query does, the message as it
+//                   is under an id of dns's own, and waits for an answer: one
+//                   of no error or no such name, else the last a server gave,
+//                   else ETIMEDOUT; EINVAL for no question. A read then gives
+//                   the answer, the server's message, the asker's id on it.
+//                   Nothing is kept. The resolver of lib/c, res_send, is its.
+//
+// The name servers are the cards' (/dev/net/<card>/iface/status, its dns line),
+// read at each question, in the order of the cards' names. The first is asked;
+// the next when 2 s go by with no answer, or the server fails; around the list
+// twice. A name the server has not is the answer. An answer is kept for as long
+// as its records live (TTL).
+//
+//     dns [-r fd]
+//
+// -r: a descriptor to close once the files are there; rootfs starts the shell
+// when it has been.
+
+
+const answerTime: u64 = 2_000_000_000 // what a server has to answer
+const longest: u32 = 86400            // an answer is kept no longer, in seconds
+const nameMax = 253
+const questionMax = 512
+
+
+// A card that has a name server, and the socket that asks it.
+struct Card:
+    name:   Buffer
+    server: u32
+    socket: Ref<Endpoint<Of>>
+
+
+// One of those a question goes to.
+struct Server:
+    card:    Ref<Card>
+    address: u32
+
+
+// An open of a file: what it asks, and the answer.
+struct Query:
+    whole:    bool // of dns/message: the question is a message as it is
+    question: Buffer
+    asker:    [2]u8             // the id of that one
+    name:     Buffer            // that it asks of, in lower case
+    waits:    Ref<Endpoint<Of>> // the write that waits for the answer
+    count:    u32               // of its bytes
+    servers:  Vec<Server>
+    turn:     u32 // whose of them it is, twice around
+    id:       u16
+    failed:   Buffer // what a server said that failed
+    answer:   Buffer
+
+
+// What an endpoint is of: a card, whose socket it is; a query, whose open file
+// it is or whose write waits on it; or a name, of queries that are whole or
+// not.
+struct Of:
+    card:  Ref<Card>
+    query: Ref<Query>
+    file:  bool
+    whole: bool
+
+
+// An answer that is kept until its time.
+struct Kept:
+    name:   Buffer
+    answer: Buffer
+    over:   u64
+
+
+var service: Service<Of>
+var queries: Refs<Query>
+var cards: Refs<Card> // by their names
+var kept: [32]Kept
+var stats: [2]Stat // dns/query's, and dns/message's
+
+
+// ---- the servers ------------------------------------------------------------
+
+
+fn isAfter(a: []u8, b: []u8) -> bool:
+    order = c.memcmp(a.items, b.items, min(a.count, b.count))
+    return order > 0 or order == 0 and a.count > b.count
+
+
+fn cardOf(name: []u8) -> *mut Card:
+    for x in cards.each() if x.name.all().same(name):
+        return x
+
+    card = new Card:
+        name = Buffer(name)
+
+    cards.add(card, fn(x) return x.name.all().isAfter(name))
+    return card
+
+
+// The name server of a card, as its stack says it: none of one that is not up,
+// or has none.
+fn serverOf(card: []u8) -> ?u32:
+    path = Buffer(bytesOf("/dev/net/"))
+    path.append(card)
+    path.append("/iface/status")
+    status = Fd(c.open(path.string(), c.O_RDONLY | c.O_CLOEXEC))
+
+    text = readAll(status.get()) else:
+        return null
+
+    for line in text.all().split('\n') if server = line.after("dns "):
+        address = addressOf(server)
+
+        if address:
+            return address
+
+    return null
+
+
+// The servers there are now. A card that has none any more stays: a question
+// asked before may be on its way to it, and its name may come again.
+fn findServers(q: *mut Query):
+    for card in cards.each():
+        card.server = 0
+
+    for name in namesIn("/dev/net") if server = serverOf(name):
+        cardOf(name).server = server
+
+    q.servers.clear()
+
+    for card in cards.each():
+        if card.server:
+            q.servers.pushBack(Server(ref(card), card.server))
+
+
+// The socket of a card's, made at its first question, and again after an error.
+fn open(card: *mut Card) -> ?*mut Endpoint<Of>:
+    if e = card.socket.get():
+        return e
+
+    kind = c.SOCK_DGRAM | c.SOCK_NONBLOCK | c.SOCK_CLOEXEC
+    fd = Fd(c.socket(c.AF_INET, kind, 0))
+    name = card.name.all()
+
+    if c.setsockopt(
+        fd.get(),
+        c.SOL_SOCKET,
+        c.SO_BINDTODEVICE,
+        name.items,
+        name.count
+    ):
+        return null
+
+    e = service.watch(&fd)
+    e.raw = true
+    e.of.card = ref(card)
+    card.socket = ref(e)
+    return e
+
+
+// ---- messages ---------------------------------------------------------------
+
+
+fn half(m: []u8, at: usize) -> u32 return u32(m[at]) << 8 | m[at + 1]
+
+
+fn word(m: []u8, at: usize) -> u32:
+    return m.half(at) << 16 | m.half(at + 2)
+
+
+fn appendHalf(m: *mut Buffer, x: u32):
+    m.pushBack(wrap<u8>(x >> 8))
+    m.pushBack(wrap<u8>(x))
+
+
+// A byte a name may have: no space and no control.
+fn isOfName(b: u8) -> bool return b > ' ' and b != 0x7f
+
+
+fn lowered(b: u8) -> u8:
+    return select(b >= 'A' and b <= 'Z', b | 0x20, b)
+
+
+// The question of a name's addresses, of the internet, that wants all of the
+// answer: an error for what is no name, of labels of 1 to 63 bytes.
+fn ask(m: *mut Buffer, name: []u8) throws:
+    if not name.count or name.count > nameMax or name[name.count - 1] == '.':
+        throw c.ENOENT
+
+    m.clear()
+    m.appendHalf(0) // the id, each server's own
+    m.appendHalf(0x100)
+    m.appendHalf(1)
+    m.resize(12)
+
+    for label in name.split('.'):
+        if not label.count or label.count > 63:
+            throw c.ENOENT
+
+        for b in label if not b.isOfName():
+            throw c.ENOENT
+
+        m.pushBack(u8(label.count))
+        m.append(label)
+
+    m.pushBack(0)
+    m.appendHalf(1)
+    m.appendHalf(1)
+
+
+// The name at a place of a message, its pointers followed, in lower case where
+// it is to be so: where it ends there, and an error for what is none.
+fn nameAt(m: []u8, from: usize, name: *mut Buffer) throws -> usize:
+    at = from
+    end: usize = 0 // where the first of the pointers does
+    jumps: u32 = 0
+    name.clear()
+
+    while at < m.count:
+        length = u32(m[at])
+        at += 1
+
+        if not length:
+            return select(end != 0, end, at)
+
+        if length >= 0xc0:
+            if at == m.count or jumps == 32:
+                throw c.EBADMSG
+
+            end = select(end != 0, end, at + 1)
+            at = (length & 0x3f) << 8 | m[at]
+            jumps += 1
+        else:
+            if length > 63 or length > m.count - at:
+                throw c.EBADMSG
+
+            if name.size():
+                name.append(".")
+
+            if name.size() + length > nameMax:
+                throw c.EBADMSG
+
+            for b in m.part(at, length):
+                if not b.isOfName():
+                    throw c.EBADMSG
+
+                name.pushBack(b)
+
+            at += length
+
+    throw c.EBADMSG
+
+
+fn lower(name: *mut Buffer):
+    for i in 0..name.size():
+        name[i] = name[i].lowered()
+
+
+// A record of an answer: whose it is, and where its data is in the message.
+struct Record:
+    owner:  Buffer
+    kind:   u32
+    ttl:    u32
+    at:     usize
+    length: u32
+
+
+// The records of a message's answer, of the internet, until one that is not
+// whole: an error for one whose questions are not.
+fn records(m: []u8) throws -> *Record:
+    at: usize = 12
+    record: Record
+
+    for _ in 0..m.half(4):
+        at = m.nameAt(at, &record.owner) + 4
+
+    if at > m.count:
+        throw c.EBADMSG
+
+    for _ in 0..m.half(6):
+        end = m.nameAt(at, &record.owner) else:
+            return
+
+        if end + 10 > m.count:
+            return
+
+        record.kind = m.half(end)
+        record.ttl = m.word(end + 4)
+        record.length = m.half(end + 8)
+        record.at = end + 10
+
+        if record.length > m.count - record.at:
+            return
+
+        at = record.at + record.length
+
+        if m.half(end + 2) == c.ns_c_in:
+            yield &record
+
+
+// ---- the answers that are kept ----------------------------------------------
+
+
+fn recall(q: *mut Query) -> bool:
+    now = uptime()
+
+    for i in 0..kept.count:
+        k = &kept[i]
+
+        if k.over > now and k.name.all().same(q.name.all()):
+            q.answer.append(k.answer.all())
+            return true
+
+    return false
+
+
+// In the place of the one that is over first.
+fn keepAnswer(q: *Query, ttl: u32):
+    if not ttl:
+        return
+
+    first: u32 = 0
+
+    for i in 1..kept.count if kept[i].over < kept[first].over:
+        first = i
+
+    kept[first] = Kept:
+        name   = Buffer(q.name.all())
+        answer = Buffer(q.answer.all())
+        over   = uptime() + u64(ttl) * 1_000_000_000
+
+
+// ---- questions --------------------------------------------------------------
+
+
+// The write that waits has its answer.
+fn finish(q: *mut Query, e: Errno):
+    w = q.waits.get() else:
+        return
+
+    if e:
+        w.fd.get().fail(e)
+    else:
+        w.fd.get().ok(&q.count)
+
+    service.close(w)
+
+
+// Sends the question to a server, under an id of its own: false when it does
+// not go.
+fn asks(q: *mut Query, server: *Server) -> bool:
+    socket = server.card.must().open() else:
+        return false
+
+    if c.getentropy(&q.id, 2):
+        fatal("dns: getentropy: errno", c.errno)
+
+    q.question[0] = wrap<u8>(q.id >> 8)
+    q.question[1] = wrap<u8>(q.id)
+
+    to = c.sockaddr_in:
+        sin_family = c.AF_INET
+        sin_port   = network(53u16)
+
+    to.sin_addr.s_addr = server.address
+
+    n = c.sendto(
+        socket.fd.get(),
+        q.question.all().items,
+        q.question.size(),
+        0,
+        cast<*c.sockaddr>(&to),
+        sizeof(c.sockaddr_in)
+    )
+
+    if n < 0 and c.errno != c.EAGAIN:
+        service.close(socket)
+
+    return n == i32(q.question.size())
+
+
+// Asks the server whose turn it is, or the next that can be: past the last of
+// them the answer is what one said that failed, if any did.
+fn ask(q: *mut Query):
+    while q.turn < 2 * q.servers.size() step q.turn += 1:
+        server = q.servers[q.turn % q.servers.size()]
+
+        if q.asks(&server):
+            service.wake(q.waits.must(), uptime() + answerTime)
+            return
+
+    q.answer = take(&q.failed)
+    q.finish(select(q.answer.size() != 0, 0, c.ETIMEDOUT))
+
+
+fn askNext(q: *mut Query):
+    q.turn += 1
+    q.ask()
+
+
+// Asks, and keeps the write until there is an answer.
+fn start(q: *mut Query, call: *mut Call<Of>) throws:
+    q.count = call.h.arg
+    q.findServers()
+
+    if not q.servers.size():
+        throw c.ENETUNREACH
+
+    w = call.keep()
+    w.of.query = ref(q)
+    q.waits = ref(w)
+    q.turn = 0
+    q.ask()
+
+
+// What an answer's code says of it.
+const codeOf = 0xf
+const noSuchName = 3
+
+
+// A server's answer to a message. One of another code than no error or no such
+// name is the asker's when no other server has a better.
+fn answeredWhole(q: *mut Query, m: []u8):
+    code = m[3] & codeOf
+    said = Buffer(m)
+    said.all().copy(q.asker.all())
+
+    if code and code != noSuchName:
+        q.failed = take(&said)
+        q.askNext()
+    else:
+        q.answer = take(&said)
+        q.finish(0)
+
+
+// A server's answer: the end of the question, or the next one's turn.
+fn answered(q: *mut Query, m: []u8) throws:
+    code = m[3] & codeOf
+
+    if code == noSuchName:
+        q.finish(c.ENOENT)
+        return
+
+    if code or (m[2] & 2) != 0: // or it is cut short
+        q.askNext()
+        return
+
+    ttl = longest
+    found = false
+    text: Buffer
+    name: Buffer
+
+    for r in m.records() block next:
+        if r.kind == c.ns_t_a and r.length == 4:
+            text.append(r.owner.all())
+            text.append(" a ")
+            text.appendAddress(network(m.word(r.at)))
+            found = true
+        else if r.kind == c.ns_t_cname:
+            m.nameAt(r.at, &name) else:
+                break next
+
+            text.append(r.owner.all())
+            text.append(" cname ")
+            text.append(name.all())
+        else:
+            break next
+
+        text.append("\n")
+
+        // One past the half is none (RFC 2181, 8).
+        ttl = min(ttl, select(r.ttl > c.INT_MAX, 0, r.ttl))
+
+    if not found:
+        q.finish(c.ENOENT)
+        return
+
+    q.answer = take(&text)
+    q.keepAnswer(ttl)
+    q.finish(0)
+
+
+// Whether an answer from a server of a card's is to what a query asked last.
+fn wants(q: *Query, m: []u8, name: []u8, card: *Card, from: u32) -> bool:
+    if not q.waits.get() or q.id != m.half(0):
+        return false
+
+    server = q.servers[q.turn % q.servers.size()]
+
+    return (
+        server.card.get() == card
+        and server.address == from
+        and q.name.all().same(name)
+    )
+
+
+// What came on a card's socket: an error for one that is no good any more. The
+// next server may be asked on it meanwhile, which finds that it is not, and
+// then it is closed.
+fn received(e: *mut Endpoint<Of>) throws:
+    card = e.of.card.must()
+    got: [1500]u8
+    name: Buffer
+
+    while card.socket.get() == e:
+        from: c.sockaddr_in
+        size: u32 = sizeof(c.sockaddr_in)
+
+        n = c.recvfrom(
+            e.fd.get(),
+            got.items,
+            got.count,
+            0,
+            cast<*mut c.sockaddr>(&from),
+            &size
+        )
+
+        if n < 0 and c.errno == c.EAGAIN:
+            return
+
+        if n < 0:
+            throw c.errno
+
+        m = got.part(0, u32(n))
+
+        block next if n >= 12 and (m[2] & 0x80) != 0:
+            if from.sin_port != network(53u16):
+                break next
+
+            m.nameAt(12, &name) else:
+                break next
+
+            name.lower()
+            address = from.sin_addr.s_addr
+
+            for q in queries.each():
+                if q.wants(m, name.all(), card, address):
+                    if q.whole:
+                        q.answeredWhole(m)
+                    else:
+                        q.answered(m) else:
+                            break next
+
+                    break next
+
+
+// ---- the files --------------------------------------------------------------
+
+
+// A question written: "<name> a", a line.
+fn ask(q: *mut Query, call: *mut Call<Of>) throws:
+    if call.h.arg > nameMax + 16:
+        throw c.ENOENT // longer than a name can be
+
+    text = call.written(nameMax + 16)
+    end = text.size()
+
+    while end and text[end - 1] <= ' ':
+        end -= 1
+
+    if end < 2 or not text.part(end - 2, 2).is(" a"):
+        throw c.EINVAL
+
+    // The dot after the last label is the root's.
+    end -= 2
+    end -= select(end > 1 and text[end - 1] == '.', 1, 0)
+    q.name = Buffer(text.part(0, end))
+    q.name.lower()
+    q.question.ask(q.name.all())
+
+    if q.recall():
+        call.ok(call.h.arg)
+    else:
+        q.start(call)
+
+
+// A message written, a question: the name of its first is what an answer is to
+// be of.
+fn askWhole(q: *mut Query, call: *mut Call<Of>) throws:
+    if call.h.arg > questionMax:
+        throw c.EMSGSIZE
+
+    m = call.written(questionMax)
+
+    if m.size() < 12 or (m[2] & 0x80) != 0 or not m.all().half(4):
+        throw c.EINVAL
+
+    m.all().nameAt(12, &q.name) else:
+        throw c.EINVAL
+
+    q.name.lower()
+    q.asker.all().copy(m.part(0, 2))
+    q.question = take(&m)
+    q.start(call)
+
+
+fn write(q: *mut Query, call: *mut Call<Of>) throws:
+    if q.waits.get():
+        throw c.EBUSY
+
+    q.answer.clear()
+    q.failed.clear()
+    call.on.pos = 0
+
+    if q.whole:
+        q.askWhole(call)
+    else:
+        q.ask(call)
+
+
+// A name is opened: a query is what is opened of it.
+fn opened(call: *mut Call<Of>) throws:
+    whole = call.on.of.whole
+    st = &stats[u32(whole)]
+
+    if call.h.op != opOpen:
+        throw c.EINVAL
+
+    what = Opened:
+        kind   = openedFile
+        dev    = st.dev
+        ino    = st.ino
+        events = c.POLLIN | c.POLLOUT
+
+    e = call.open(&what)
+
+    q = new Query:
+        whole = whole
+
+    e.of.query = ref(q)
+    e.of.file = true
+    queries.add(q)
+
+
+fn answered(call: *mut Call<Of>) throws:
+    of = &call.on.of
+    op = call.h.op
+
+    if of.card.get():
+        call.on.received() else service.close(call.on)
+        return
+
+    q = of.query.get() else:
+        call.opened()
+        return
+
+    if op == opDue:
+        q.askNext()
+    else if op == opWrite:
+        q.write(call)
+    else if op == opRead:
+        reads(&q.answer, call)
+    else if op == opSeek:
+        call.ok(call.seek(u64(q.answer.size())))
+    else if op == opFstat:
+        call.ok(stats[u32(q.whole)])
+    else:
+        throw unserved(op)
+
+
+fn destroy(o: *mut Of):
+    if q = o.query.get() if o.file:
+        delete(q)
+
+
+fn destroy(q: *mut Query):
+    if w = q.waits.get():
+        service.close(w)
+
+
+fn register(name: cstr, whole: bool):
+    at, st = service.enroll(name, c.S_IFREG | 0x1b6) else e: // 0666
+        c.dprintf(c.STDERR_FILENO, "dns: /dev/%s: %s\n", name, e.words())
+        c.exit(1)
+
+    at.of.whole = whole
+    stats[u32(whole)] = st
+
+
+@export_c(dnsMain)
+fn main(args: []cstr) -> i32:
+    up, first = ready(args)
+
+    if first != args.count:
+        c.dprintf(c.STDERR_FILENO, "usage: dns [-r fd]\n")
+        return 2
+
+    register("dns/query", false)
+    register("dns/message", true)
+
+    if up >= 0:
+        c.close(up)
+
+    for call in service.calls():
+        call.answered() else e call.fail(e)
+
+    return 0

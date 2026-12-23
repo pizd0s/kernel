@@ -965,8 +965,22 @@ fn sort2(s: []u32, less: fn(a: u32, b: u32) -> bool) -> u32:
     return n
 
 
+struct Least:
+    n: u32
+
+
+// A pointer is given by one that has others given functions of no name.
+fn leastOver(row: []u32, low: u32) -> *mut Least:
+    least = new Least:
+        n = row.find(fn(x) return x > low).orElse(fn() return low)
+
+    return least
+
+
 fn unnamed():
     row: [5]u32 = [5, 2, 9, 4, 1]
+    first = leastOver(row.all(), 8)
+    need(first.n == 9 and leastOver(row.all(), 20).n == 20, 384)
     row.sort fn(a, b) return a < b
     need(row[0] == 1 and row[2] == 4 and row[4] == 9, 160)
     row.sort fn(a, b):

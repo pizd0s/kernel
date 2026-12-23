@@ -1,4 +1,4 @@
-// The bytes of a file, all of them.
+// The bytes of a file, all of them, and the names of a directory.
 
 
 const readSize = 65536
@@ -34,3 +34,24 @@ fn writeAll(fd: i32, bytes: []u8) throws:
             throw c.errno
 
         left = left.rest(u32(max(n, 0)))
+
+
+fn free(dir: *mut c.DIR):
+    c.closedir(dir)
+
+
+// The names a directory has, but "." and "..": none when it is not there.
+fn namesIn(path: cstr) -> []u8:
+    dir = CPtr(c.opendir(path))
+
+    from = dir.get() else:
+        return
+
+    loop:
+        entry = c.readdir(from) else:
+            return
+
+        name = bytesOf(cast<cstr>(entry.d_name.items))
+
+        if not name.is(".") and not name.is(".."):
+            yield name

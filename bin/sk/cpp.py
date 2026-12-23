@@ -386,7 +386,11 @@ class Writer:
 
     def zeros(self):
         """What a function that has nothing to return ends with."""
-        return None if self.result == VOID else self.type(self.result) + "{}"
+        if self.result == VOID:
+            return None
+
+        t = self.type(self.result)
+        return "static_cast<%s>(nullptr)" % t if t.endswith("*") else t + "{}"
 
     def inner(self, frame, head, rule, *args):
         """A function made here, on lines before the step it is made in."""
