@@ -82,6 +82,43 @@ fn filled(what: cstr, a: []u8, b: []u8) -> *Text:
     return filled(what, a, b, b)
 
 
+// Of as many as there are places; words too long for a line are several.
+fn error(at: *Token, what: cstr, of: *Text) -> Errno:
+    return at.error(filled([what], [of]))
+
+
+fn error(at: *Token, what: cstr, of: []*Text) -> Errno:
+    return at.error(filled([what], of))
+
+
+fn error(at: *Token, what: []cstr) -> Errno return at.error(what, "".text())
+
+
+fn error(at: *Token, what: []cstr, of: *Text) -> Errno:
+    return at.error(filled(what, [of]))
+
+
+fn error(at: *Token, what: []cstr, of: []*Text) -> Errno:
+    return at.error(filled(what, of))
+
+
+fn filled(what: cstr, of: []*Text) -> *Text return filled([what], of)
+
+
+fn filled(what: []cstr, of: []*Text) -> *Text:
+    made: Buffer
+    at: usize = 0
+
+    for part in what for letter in part.bytesOf():
+        if letter != '%':
+            made.pushBack(letter)
+        else:
+            made.append(of[at].all())
+            at += 1
+
+    return text(made.all())
+
+
 // Words with others in the place of each %.
 fn filled(what: cstr, a: []u8, b: []u8, d: []u8) -> *Text:
     made: Buffer
@@ -135,6 +172,14 @@ fn isVowel(first: u8, second: u8) -> bool:
         return isDigit(second)
 
     return "AEIO".bytesOf().has(first) and isWord(second)
+
+
+// What there is, or another when that is nothing.
+fn orElse(x: ?T, other: T) -> T:
+    if there_ = x:
+        return there_
+
+    return other
 
 
 // ---- letters ----------------------------------------------------------------

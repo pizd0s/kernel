@@ -58,6 +58,11 @@ NAMED = {**INTS, "usize": U32, "isize": I32, "bool": BOOL, "void": VOID, "cstr":
 NUMBER, NULL, LIST, LAMBDA = Type("number"), Type("null"), Type("list"), Type("lambda")
 
 
+def article(t):
+    """A type as an error says it, but for what is none of a type."""
+    return str(t) if t.kind in ("null", "number", "list", "lambda", "name") else "a %s" % t
+
+
 def bits(t):
     return int(t.name[1:])
 

@@ -1,31 +1,43 @@
 {
- "consts": {
-  "STDERR_FILENO": ["i32", 2],
-  "O_RDONLY": ["i32", 0],
-  "O_WRONLY": ["i32", 1],
-  "O_CREAT": ["i32", 64],
-  "O_TRUNC": ["i32", 512],
-  "O_CLOEXEC": ["i32", 524288],
-  "EINVAL": ["i32", 22]
- },
- "values": {"errno": {"at": "__errno_location"}},
- "functions": {
-  "__errno_location": {"params": [], "result": ["*mut", "i32"]},
-  "abort": {"params": [], "result": "void", "never": true},
-  "close": {"params": [["fd", "i32"]], "result": "i32"},
-  "dprintf": {"params": [["fd", "i32"], ["form", ["*", "char"]]], "result": "i32", "variadic": true},
-  "exit": {"params": [["status", "i32"]], "result": "void", "never": true},
-  "memchr": {"params": [["of", ["*", "void"]], ["byte", "i32"], ["count", "u32"]], "result": ["*mut", "void"]},
-  "open": {"params": [["path", ["*", "char"]], ["flags", "i32"]], "result": "i32", "variadic": true},
-  "read": {"params": [["fd", "i32"], ["to", ["*mut", "void"]], ["count", "u32"]], "result": "i32"},
-  "snprintf": {"params": [["to", ["*mut", "char"]], ["count", "u32"], ["form", ["*", "char"]]], "result": "i32", "variadic": true},
-  "strerror": {"params": [["error", "i32"]], "result": ["*mut", "char"]},
-  "strlen": {"params": [["text", ["*", "char"]]], "result": "u32"},
-  "write": {"params": [["fd", "i32"], ["of", ["*", "void"]], ["count", "u32"]], "result": "i32"}
- },
- "vars": {},
- "structs": {},
- "opaque": [],
- "types": {},
- "absent": {}
+"consts": {
+"EINVAL": ["i32", 22],
+"O_CLOEXEC": ["i32", 524288],
+"O_CREAT": ["i32", 64],
+"O_RDONLY": ["i32", 0],
+"O_TRUNC": ["i32", 512],
+"O_WRONLY": ["i32", 1],
+"STDERR_FILENO": ["i32", 2]
+},
+"values": {
+"errno": {"at": "__errno_location"}
+},
+"functions": {
+"__errno_location": {"params": [], "result": ["*mut", "i32"]},
+"abort": {"params": [], "result": "void", "never": true},
+"close": {"params": [["fd", "i32"]], "result": "i32"},
+"dprintf": {"params": [["fd", "i32"], ["form", ["*", "char"]]], "result": "i32", "variadic": true},
+"exit": {"params": [["status", "i32"]], "result": "void", "never": true},
+"memchr": {"params": [["of", ["*", "void"]], ["byte", "i32"], ["count", "u32"]], "result": ["*mut", "void"]},
+"open": {"params": [["path", ["*", "char"]], ["flags", "i32"]], "result": "i32", "variadic": true},
+"read": {"params": [["fd", "i32"], ["to", ["*mut", "void"]], ["count", "u32"]], "result": "i32"},
+"snprintf": {"params": [["to", ["*mut", "char"]], ["count", "u32"], ["form", ["*", "char"]]], "result": "i32", "variadic": true},
+"strerror": {"params": [["error", "i32"]], "result": ["*mut", "char"]},
+"strlen": {"params": [["text", ["*", "char"]]], "result": "u32"},
+"write": {"params": [["fd", "i32"], ["of", ["*", "void"]], ["count", "u32"]], "result": "i32"}
+},
+"vars": {
+
+},
+"structs": {
+
+},
+"opaque": [
+
+],
+"types": {
+
+},
+"absent": {
+
+}
 }

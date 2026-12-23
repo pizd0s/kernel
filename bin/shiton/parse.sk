@@ -438,7 +438,7 @@ fn primary(p: *mut Parser) throws -> Expr:
         first = p.argument()
 
         if p.sees("for"):
-            gathered = p.gathered(first, at)
+            gathered = p.gathered(first)
             p.need(")")
             return gathered
 
@@ -484,7 +484,7 @@ fn primary(p: *mut Parser) throws -> Expr:
 
 // item for x in xs if test: the headers of a statement, and under the last of
 // them what comes of it.
-fn gathered(p: *mut Parser, item: Expr, at: *Token) throws -> Expr:
+fn gathered(p: *mut Parser, item: Expr) throws -> Expr:
     all = new Gather:
         item = item
 
@@ -516,7 +516,7 @@ fn gathered(p: *mut Parser, item: Expr, at: *Token) throws -> Expr:
     if last = under:
         last.steps.pushBack(asStep(new Put(item), token, token))
 
-    return asExpr(all, at)
+    return asExpr(all, token)
 
 
 fn postfix(p: *mut Parser, first: Expr) throws -> Expr:
@@ -580,7 +580,6 @@ fn args(p: *mut Parser) throws -> *mut Args:
     p.need("(")
 
     while not p.takes(")"):
-        first = p.now()
         args.of.pushBack(p.argument())
 
         if p.sees("for"):
@@ -590,7 +589,7 @@ fn args(p: *mut Parser) throws -> *mut Args:
                     "is not all that is given: f(a, (x for x in y))"
                 )
 
-            args.of[0] = p.gathered(args.of[0], first)
+            args.of[0] = p.gathered(args.of[0])
             p.need(")")
             return args
 

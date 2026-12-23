@@ -50,6 +50,11 @@ class Comment:
     own: bool
 
 
+def quoted(text):
+    """A piece of a file as an error shows it."""
+    return '"%s"' % text if "'" in text and '"' not in text else "'%s'" % text
+
+
 def lex(text, path):
     """The tokens of a text, and its comments: a line that is deeper than the
     one before it begins with an indent, one less deep with the dedents it is
@@ -93,7 +98,7 @@ def lex(text, path):
                 Token("", "#", path, number, at + 1).error("a comment begins with //")
 
             if not match:
-                Token("", line[at], path, number, at + 1).error("no token begins with %r" % line[at])
+                Token("", line[at], path, number, at + 1).error("no token begins with %s" % quoted(line[at]))
 
             token = Token(match.lastgroup, match.group(), path, number, at + 1)
             at = match.end()
@@ -111,7 +116,7 @@ def lex(text, path):
                 brackets.append(token)
             elif token.text in (")", "]", "}"):
                 if not brackets or brackets.pop().text + token.text not in ("()", "[]", "{}"):
-                    token.error("%r closes nothing" % token.text)
+                    token.error("%s closes nothing" % quoted(token.text))
 
             tokens.append(token)
 
@@ -119,7 +124,7 @@ def lex(text, path):
             tokens.append(Token("newline", "", path, number, len(line) + 1))
 
     if brackets:
-        brackets[-1].error("%r is not closed" % brackets[-1].text)
+        brackets[-1].error("%s is not closed" % quoted(brackets[-1].text))
 
     end = len(lines) + 1
     tokens += [Token("dedent", "", path, end, 1)] * (len(depths) - 1)

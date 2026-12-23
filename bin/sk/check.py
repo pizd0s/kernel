@@ -11,7 +11,7 @@ what a for gives, is as short as a pointer to what is there. All this ends where
 C is called, and at cast and slice."""
 from dataclasses import dataclass, field, replace
 
-from kinds import BOOL, CSTR, I32, INTS, LAMBDA, LIST, NAMED, NULL, NUMBER, U32, VOID, Type, bits, holds, iter_of, iterated, letters_of, limits, maybe, pointer, \
+from kinds import BOOL, CSTR, I32, INTS, LAMBDA, LIST, NAMED, NULL, NUMBER, U32, VOID, Type, article, bits, holds, iter_of, iterated, letters_of, limits, maybe, pointer, \
     replaced, signed, slice_of, widens
 from names import TYPES, VALUES, Names
 from source import Error, literal, number
@@ -870,7 +870,7 @@ def folded(op, a, b, token, t=None):
         return quotient if op == "/" else a - quotient * b
 
     if op in ("<<", ">>") and not 0 <= b < (bits(t) if t else 64):
-        token.error("a shift by %d of %s" % (b, t or "a number"))
+        token.error("a shift by %d of a %s" % (b, t or "number"))
 
     return {"+": lambda: a + b, "-": lambda: a - b, "*": lambda: a * b, "&": lambda: a & b, "|": lambda: a | b, "^": lambda: a ^ b,
             "<<": lambda: a << b, ">>": lambda: a >> b}[op]()
@@ -1261,7 +1261,7 @@ class Body:
             names = ", ".join(name.text + (": %s" % x if x else "") for (name, _), x in zip(v.data.params, said))
             return "this is fn(%s)%s%s, and a %s is needed" % (names, " throws" * v.data.throws, " -> %s" % result if result else "", t)
 
-        return "this is %s, and a %s is needed" % ("a " + str(s) if s.kind not in ("null", "number", "list", "name") else s, t)
+        return "this is %s, and a %s is needed" % (article(s), t)
 
     def truth(self, v):
         """A value as a condition."""
@@ -1274,7 +1274,7 @@ class Body:
         if t.kind == "int" or t.kind == "maybe":
             return Value("truth", BOOL, v.token, [v], const=None if v.const is None else bool(v.const))
 
-        v.token.error("a condition is a bool, a number or what may be none, not %s" % ("a " + str(t) if t.name or t.of else t))
+        v.token.error("a condition is a bool, a number or what may be none, not %s" % article(t))
 
     def of_within(self, e, want):
         return self.value(e.of, want, caught=True)
@@ -1431,7 +1431,7 @@ class Body:
             return self.given(v, maybe(pointer(VOID)), v.token)
 
         if t.kind not in ("int", "bool", "float", "cstr") and not (t.kind == "function" and t.name):
-            v.token.error("%s is given numbers and pointers, not %s" % (name, "a " + str(t) if t.name or t.of else t))
+            v.token.error("%s is given numbers and pointers, not %s" % (name, article(t)))
 
         return v
 
@@ -1716,7 +1716,7 @@ class Body:
         self.some(v)
 
         if v.type.kind not in ("int", "number"):
-            token.error("this is of numbers, not of %s" % ("a " + str(v.type) if v.type.name or v.type.of else v.type))
+            token.error("this is of numbers, not of %s" % article(v.type))
 
         return v
 
@@ -1816,7 +1816,7 @@ class Body:
             if a.type == b.type == BOOL or pointers and not s == t == NULL:
                 return Value("compare", BOOL, token, [a, b], data=op)
 
-        token.error("no %s of %s and %s" % (op, *("a " + str(t) if t.name or t.of else t for t in (a.type, b.type))))
+        token.error("no %s of %s and %s" % (op, article(a.type), article(b.type)))
 
     # ---- a value under its type, and a new one
 
@@ -2273,7 +2273,7 @@ class Body:
             v = self.given(v, U32, v.token)
 
         if not address(v.type) and (v.type != U32 or t == U32):
-            v.token.error("no %s is made of %s so" % (t, "a " + str(v.type) if v.type.name or v.type.of else v.type))
+            v.token.error("no %s is made of %s so" % (t, article(v.type)))
 
         if v.type.kind == "maybe" and t.kind != "maybe" and t != U32:
             v.token.error("this is a %s, which may be none: if x = ..., or an else" % v.type)
@@ -2430,7 +2430,7 @@ class Body:
 
             if t.kind not in ("struct", "array", "slice", "list") or "each" not in self.program.functions:
                 token.error("a for goes through numbers, low..high, what a function yields, or what has an each(): not %s" % (
-                    "a " + str(of.type) if of.type.name or of.type.of else of.type))
+                    article(of.type)))
 
             of = self.chosen("each", token, [], on=of)
 
@@ -2558,7 +2558,7 @@ class Body:
         if not said:
             token.error("which type is null of here? Say it: x: ?T = block")
 
-        token.error("this block gives %s: of which type is it? Say it, x: T = block" % " and ".join("a number" if t == NUMBER else str(t) if t == NULL else "a %s" % t for t in types))
+        token.error("this block gives %s: of which type is it? Say it, x: T = block" % " and ".join(article(t) for t in types))
 
     def do_break(self, node):
         label = self.labels.get(node.name)

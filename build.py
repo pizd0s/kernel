@@ -951,14 +951,14 @@ SK_LIBRARY = [*build.glob("$(S)/lib/sk/*.sk"), *build.glob("$(S)/lib/protocol/sk
 # The compiler that is written in the language, as the one in Python makes it:
 # what it has of C is what bin/sk/rt.py has, and no clang is asked for it.
 SHITON = [*SK_CORE_GC, "$(S)/lib/sk/text.sk", *build.glob("$(S)/bin/shiton/*.sk")]
-shiton_tree = sk_unions("shiton_tree", "$(S)/bin/shiton/tree.tu", "$(B)/bin/shiton/tree.sk")
+SHITON_UNIONS = [sk_unions("shiton_%s" % name, "$(S)/bin/shiton/%s.tu" % name, "$(B)/bin/shiton/%s.sk" % name) for name in ("tree", "typed")]
 shiton = command(
     name="shiton",
     inputs=[*SHITON, "$(S)/bin/shiton/host.json", *build.glob("$(S)/bin/sk/*.py")],
     outputs=["$(B)/bin/shiton/shiton.py"],
-    deps=[shiton_tree],
+    deps=SHITON_UNIONS,
     cmd=["python3", "$(S)/bin/sk/sk.py", "--name", "shiton", "--gc", "--c", "$(S)/bin/shiton/host.json", "-o", "$(B)/bin/shiton/shiton.py", *SHITON,
-         *shiton_tree.outputs],
+         *(node.outputs[0] for node in SHITON_UNIONS)],
     descr="SK",
     color="cyan",
 )
@@ -1998,7 +1998,7 @@ APPLICATION_TESTED = {
     "quic": [vm, rootfs, quic_sockets, quic_certificates],
     "fetch": [vm, rootfs, fetch_certificates, h3_server, quic_certificates],
     "sk": [vm, rootfs, sk_runtime, sk_gc, sk_gc_python, libc_names, sk_names],
-    "shiton": [shiton],
+    "shiton": [shiton, libc_names, sk_names],
     "watchdir": [vm, rootfs, watch_dir],
     "unix_sockets": [vm, rootfs, unix_sockets],
     "vfs": [vm, rootfs],
@@ -2016,7 +2016,8 @@ APPLICATION_TESTED = {
 }
 TESTED = {**E2E_TESTED, **APPLICATION_TESTED}
 # What a test reads beside what is made for it.
-READ = {"shiton": ["$(S)/tst/test_sk.py", *build.glob("$(S)/bin/**/*.sk"), *build.glob("$(S)/lib/**/*.sk"), *build.glob("$(S)/tst/**/*.sk")]}
+READ = {"shiton": ["$(S)/tst/test_sk.py", *build.glob("$(S)/bin/**/*.sk"), *build.glob("$(S)/lib/**/*.sk"), *build.glob("$(S)/tst/**/*.sk"),
+                   *build.glob("$(S)/**/*.tu")]}
 tests = []
 e2e_tests = []
 # Tests of groups of their own, run when asked, not of test's: test_boot's,

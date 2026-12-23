@@ -1,0 +1,526 @@
+// What C has, as bin/sk/c.py wrote it down of the headers of libraries: all of
+// them are one c., and a type of C's is one of ours. A pointer of C's may be
+// null, a const char* is a cstr, and what a function is given of is c.fn(...),
+// the code of a function of a name and nothing it goes through.
+
+
+// ---- JSON -------------------------------------------------------------------
+
+
+enum:
+    J_WORD // true, false and null
+    J_NUMBER
+    J_STRING
+    J_LIST
+    J_DICT
+
+
+struct Json:
+    kind: u32
+    text: *Text
+    keys: Vec<*Text>
+    of:   Vec<*Json>
+
+
+struct JsonReader:
+    of: *Text
+    at: usize
+
+
+fn json(of: *Text) -> *Json:
+    r = JsonReader(of, 0)
+    return r.read()
+
+
+fn now(r: *mut JsonReader) -> u8:
+    s = r.of.all()
+
+    while r.at < s.count and isSpace(s[r.at]):
+        r.at += 1
+
+    if r.at == s.count:
+        return 0
+
+    return s[r.at]
+
+
+fn takes(r: *mut JsonReader, b: u8) -> bool:
+    if r.now() != b:
+        return false
+
+    r.at += 1
+    return true
+
+
+fn need(r: *mut JsonReader, b: u8):
+    if not r.takes(b):
+        fatal("shiton: a file of names that is no JSON")
+
+
+fn read(r: *mut JsonReader) -> *Json:
+    j = new Json:
+        text = text("")
+
+    if r.takes('['):
+        j.kind = J_LIST
+
+        while not r.takes(']'):
+            j.of.pushBack(r.read())
+            r.takes(',')
+    else if r.takes('{'):
+        j.kind = J_DICT
+
+        while not r.takes('}'):
+            j.keys.pushBack(r.string())
+            r.need(':')
+            j.of.pushBack(r.read())
+            r.takes(',')
+    else if r.now() == '"':
+        j.kind = J_STRING
+        j.text = r.string()
+    else:
+        s = r.of.all().rest(r.at)
+        count = s.while_ fn(b) return isWord(b) or "-+.".bytesOf().has(b)
+
+        if not count:
+            fatal("shiton: a file of names that is no JSON")
+
+        j.kind = select(isDigit(s[0]) or s[0] == '-', J_NUMBER, J_WORD)
+        j.text = text(s.part(0, count))
+        r.at += count
+
+    return j
+
+
+fn string(r: *mut JsonReader) -> *Text:
+    r.need('"')
+    s = r.of.all().rest(r.at)
+    made: Buffer
+    i: usize = 0
+
+    while s[i] != '"' step i += 1:
+        if s[i] != '\\':
+            made.pushBack(s[i])
+        else:
+            i += 1
+
+            if s[i] == 'u':
+                n: u32 = 0
+
+                for b in s.part(i + 1, 4):
+                    n = n * 16 + digit(b)
+
+                // Bytes of C's are written as letters of as great a number.
+                made.pushBack(u8(n))
+                i += 4
+            else:
+                made.pushBack(unescaped(s[i]))
+
+    r.at += i + 1
+    return text(made.all())
+
+
+fn unescaped(letter: u8) -> u8:
+    of = escapes.bytesOf()
+    i: usize = 0
+
+    while i < of.count step i += 2:
+        if of[i] == letter:
+            return of[i + 1]
+
+    return letter
+
+
+fn get(j: *Json, key: cstr) -> ?*Json:
+    for i in 0..j.keys.size() if j.keys[i].is(key):
+        return j.of[i]
+
+    return null
+
+
+fn must(j: *Json, key: cstr) -> *Json:
+    of = j.get(key) else:
+        fatal(key)
+
+    return of
+
+
+fn has(j: *Json, key: cstr) -> bool return j.get(key) != null
+
+
+fn count(j: *Json) -> u32:
+    n = number(j.text.all()) else:
+        fatal("shiton: a size that is no number")
+
+    return n
+
+
+fn numeral(j: *Json) -> Num:
+    s = j.text.all()
+    below = s[0] == '-'
+    n: u64 = 0
+
+    for b in s if b != '-':
+        n = n * 10 + digit(b)
+
+    return signed(below, n)
+
+
+// ---- names ------------------------------------------------------------------
+
+
+// The groups of names: what is a value is before what is a type.
+enum:
+    C_FUNCTIONS
+    C_CONSTS
+    C_VALUES
+    C_VARS
+    C_TYPES
+    C_STRUCTS
+    C_OPAQUE
+    C_ABSENT
+    C_GROUPS
+
+
+const cGroups: cstr = "functions consts values vars types structs opaque absent"
+
+
+// What is said of a name, which is read when it is asked for.
+struct Entry:
+    of:    *Text // a file
+    from:  usize
+    count: usize
+    read:  ?*Json
+
+
+struct NamesOfC:
+    of:    Vec<Map<*Text, *mut Entry>> // by group
+    twice: Map<*Text, bool>
+
+
+// Where the fields of a struct of C's are: at bytes, or at which bits and how
+// many. One is plain when its fields, one after another, are there.
+struct Layout:
+    size:   u32
+    align:  u32
+    bits:   Vec<*Text> // the names of those that are some bits
+    plain:  bool
+    opaque: bool
+
+
+fn noNames() -> *mut NamesOfC:
+    n = new NamesOfC
+
+    for _ in 0..C_GROUPS:
+        n.of.added()
+
+    return n
+
+
+// The names of a file: a line of it says one, and all that is said of it.
+fn add(n: *mut NamesOfC, file: *Text):
+    group: ?u32
+    at: usize = 0
+
+    for line in file.all().split('\n') step at += line.count + 1:
+        s = line.trimmed()
+
+        block next if s.count > 2 and s[0] == '"':
+            name = s.rest(1).upTo('"')
+            rest_ = s.rest(name.count + 2)
+
+            if rest_.count and rest_[rest_.count - 1] == ',':
+                rest_ = rest_.part(0, rest_.count - 1)
+
+            if rest_.is(": {") or rest_.is(": ["):
+                group = groupOf(name)
+                break next
+
+            if which_ = group:
+                n.put(which_, name, file, at + name.count + 2, rest_.count)
+
+
+fn groupOf(name: []u8) -> ?u32:
+    i = 0u32
+
+    for word in cGroups.bytesOf().split(' ') step i += 1:
+        if word.same(name):
+            return i
+
+    return null
+
+
+fn put(
+    n: *mut NamesOfC,
+    group: u32,
+    name: []u8,
+    file: *Text,
+    from: usize,
+    count: usize
+):
+    e = new Entry(file, from, count, null)
+    of = &n.of[group]
+
+    if was = of.get(name):
+        if not was.said().same(e.said()) and group != C_ABSENT:
+            n.twice.put(text(name), true)
+
+    of.put(text(name), e)
+
+
+fn said(e: *Entry) -> []u8 return e.of.part(e.from, e.count)
+
+
+fn part(t: *Text, off: usize, count: usize) -> []u8:
+    return t.all().part(off, count)
+
+
+struct Found:
+    group: u32
+    of:    *Json
+
+
+// What a c.NAME is among some groups, from one to another.
+fn find(
+    n: *NamesOfC,
+    name: *Text,
+    from: u32,
+    until_: u32,
+    at: *Token
+) throws -> ?Found:
+    s = name.all().rest(2)
+
+    for group in from..until_ if e = n.of[group].get(s):
+        if n.twice.has(s):
+            throw at.error(
+                "two libraries have a c.%, and each its own",
+                text(s)
+            )
+
+        return Found(group, e.json())
+
+    return null
+
+
+fn json(e: *mut Entry) -> *Json:
+    if of = e.read:
+        return of
+
+    s = e.said()
+    // What is after the ':' of a name; one of a list says nothing.
+    of = json(text(select(s.count > 1, s.rest(1), "0".bytesOf())))
+    e.read = of
+    return of
+
+
+// The error of a name that is not there.
+fn none(n: *NamesOfC, name: *Text, at: *Token) throws -> Found:
+    if e = n.of[C_ABSENT].get(name.all().rest(2)):
+        throw at.error("% is %", [name, e.json().text])
+
+    throw at.error("C has no %", name)
+
+
+fn value(n: *NamesOfC, name: *Text, at: *Token) throws -> Found:
+    got_ = n.find(name, C_FUNCTIONS, C_TYPES, at)
+
+    got = got_ else:
+        return n.none(name, at)
+
+    return got
+
+
+// ---- types ------------------------------------------------------------------
+
+
+fn structOfC(name: *Text) -> *Type:
+    return compound(IS_STRUCT, filled("c.%", name.all()), [])
+
+
+// The type a c.NAME is.
+fn typeNamed(n: *NamesOfC, name: *Text, at: *Token) throws -> *Type:
+    got_ = n.find(name, C_TYPES, C_ABSENT, at)
+
+    got = got_ else:
+        return typeOfC(n.none(name, at).of)
+
+    if got.group == C_TYPES:
+        return typeOfC(got.of)
+
+    return structOfC(text(name.all().rest(2)))
+
+
+// A type of C's: of a struct only its name is looked at.
+fn typeOfC(j: *Json) -> *Type:
+    if j.kind == J_STRING:
+        s = j.text
+
+        if s.is("char"):
+            return int(U8)
+
+        if s.is("f32") or s.is("f64"):
+            return named(IS_FLOAT, s)
+
+        t = plain.get(s) else fatal("shiton: a type of C's nobody knows")
+        return t
+
+    kind = j.of[0].text
+    of = j.of[1]
+
+    if kind.is("struct"):
+        return structOfC(of.text)
+
+    if kind.is("[]"):
+        return array(typeOfC(j.of[2]), countOf(of))
+
+    if kind.is("fn"):
+        takes_: Vec<*Type>
+
+        for x in of.of:
+            takes_.pushBack(typeOfC(x))
+
+        return functionOfC(typeOfC(j.of[2]), takes_.all(), j.of.size() > 3)
+
+    if kind.is("*") and of.text.is("char"):
+        return maybe(basic(IS_CSTR))
+
+    to_ = typeOfC(of)
+
+    if to_.kind == IS_FUNCTION:
+        return maybe(to_)
+
+    return maybe(pointer(to_, kind.is("*mut")))
+
+
+// How many an array of C's is of: none is said of one of any.
+fn countOf(j: *Json) -> u32:
+    if j.kind == J_NUMBER:
+        return j.count()
+
+    return 0
+
+
+struct Room:
+    size:  u32
+    align: u32
+
+
+// How many bytes a type of C's takes, and what they are aligned to; none when
+// it is not known.
+fn room(n: *NamesOfC, j: *Json) -> ?Room:
+    if j.kind == J_STRING:
+        t = typeOfC(j)
+
+        size = block if t.kind == IS_INT:
+            break t.count / 8
+        else if t.name.is("f32"):
+            break 4
+        else if t.name.is("f64"):
+            break 8
+        else:
+            break 1
+
+        return Room(size, size)
+
+    if j.of[0].text.is("struct"):
+        e = n.of[C_STRUCTS].get(j.of[1].text) else:
+            return null
+
+        of = e.json()
+        return Room(of.must("size").count(), of.must("align").count())
+
+    if j.of[0].text.is("[]"):
+        of = n.room(j.of[2]) else:
+            return null
+
+        return Room(of.size * countOf(j.of[1]), of.align)
+
+    return Room(4, 4)
+
+
+// ---- structs ----------------------------------------------------------------
+
+
+// A field of a struct: a program says its type, and C's has it.
+struct Column:
+    name: *Token
+    said: ?Shape
+    of:   ?*Type
+
+
+// A struct of a program's or of C's: the letters it is of, and its fields.
+struct Record:
+    name:    *Text
+    at:      *Token
+    types:   Vec<*Text>
+    fields:  Vec<Column>
+    foreign: bool
+    layout:  ?*Layout
+
+
+fn nowhere(name: *Text) -> *Token:
+    return new Token:
+        kind   = IDENT
+        text   = name
+        path   = text("<none>")
+        line   = 1
+        column = 1
+
+
+// A struct of C's as the program's are, and its layout. One of a library whose
+// names are not given says nothing.
+fn record(n: *NamesOfC, name: *Text) -> *mut Record:
+    made = new Record:
+        name = name
+        at   = nowhere(name)
+
+    layout = new Layout:
+        align  = 1
+        opaque = true
+
+    made.layout = layout
+    e = n.of[C_STRUCTS].get(name.all().rest(2)) else:
+        return made
+
+    of = e.json()
+    fields = of.must("fields")
+
+    for field in fields.of if n.room(field.of[1]) == null:
+        return made
+
+    size = of.must("size").count()
+    end: u32 = 0
+    most: u32 = 1
+
+    for field in fields.of:
+        room = n.room(field.of[1]) else:
+            return made
+
+        made.fields.pushBack(
+            Column(nowhere(field.of[0].text), null, typeOfC(field.of[1]))
+        )
+
+        if field.of.size() == 4:
+            layout.bits.pushBack(field.of[0].text)
+
+        most = max(most, room.align)
+        end = (end + room.align - 1) / room.align * room.align
+        fits = end == field.of[2].count() and room.size != 0
+        end = select(fits, end + room.size, size + 1)
+
+    layout.size = size
+    layout.align = of.must("align").count()
+    layout.opaque = false
+    layout.plain = (
+        not layout.bits.size()
+        and most == layout.align
+        and (end + most - 1) / most * most == size
+    )
+    return made
+
+
+fn hasBits(l: *Layout, name: *Text) -> bool:
+    for x in l.bits if x.same(name):
+        return true
+
+    return false

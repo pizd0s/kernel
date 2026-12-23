@@ -1,7 +1,7 @@
 """The syntax of a program: what its files say, as trees no type is known in."""
 from dataclasses import dataclass, field
 
-from source import KEYWORDS, lex
+from source import KEYWORDS, lex, quoted
 
 ASSIGNS = {"=", "+=", "-=", "*=", "/=", "%=", "<<=", ">>=", "&=", "|=", "^="}
 # How an operator binds, as in Python: of bits before a comparison.
@@ -74,7 +74,7 @@ class Parser:
         token = self.token
 
         if not self.take(text):
-            token.error("%r is needed here, not %s" % (text, self.said(token)))
+            token.error("%s is needed here, not %s" % (quoted(text), self.said(token)))
 
         return token
 
@@ -107,7 +107,7 @@ class Parser:
 
     @staticmethod
     def said(token):
-        return {"newline": "the end of a line", "indent": "a deeper line", "dedent": "the end of a block", "end": "the end"}.get(token.kind) or repr(token.text)
+        return {"newline": "the end of a line", "indent": "a deeper line", "dedent": "the end of a block", "end": "the end"}.get(token.kind) or quoted(token.text)
 
     def name(self):
         token = self.token

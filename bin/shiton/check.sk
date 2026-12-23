@@ -1,0 +1,2091 @@
+// What one function says, of the types its letters are: every value of a type,
+// and what is not to be said an error.
+
+
+struct Scope:
+    of: Vec<*mut Var>
+
+
+struct Labelled:
+    name:  *Text
+    label: *mut Label
+
+
+// What is looked at when all of a function is known: a value of a type that
+// goes where it may be longer than what it is of. depth is how deep the block
+// of where it goes is, 0 for the caller, -1 for where not even a parameter's is
+// kept; within are the functions it is given in.
+struct Lasting:
+    held:   ?*Holds
+    depth:  i32
+    at:     *Token
+    what:   *Text
+    t:      *Type
+    within: Vec<*mut Var>
+
+
+// A value given to one of a type that calls it as it ends, maybe.
+struct Ending:
+    t:    *Type
+    held: ?*Holds
+    at:   *Token
+
+
+struct Checker:
+    p:       *mut Program
+    of:      ?*mut Instance
+    letters: *Letters
+    scopes:  Vec<*mut Scope>
+    labels:  Vec<Labelled>
+    checks:  Vec<*Lasting>
+    calls:   Vec<Ending>
+    count:   u32
+    // The functions this is in, the one of a name first; how many fors of what
+    // a function yields.
+    frames: Vec<*mut Frame>
+    within: u32
+
+
+fn frameOf(name: *Text, result: ?*Type, throws_: bool) -> *mut Frame:
+    return new Frame:
+        name    = name
+        result  = result
+        throws_ = throws_
+
+
+// What says a value where no function is.
+fn nobody(p: *mut Program) -> *mut Checker:
+    k = new Checker:
+        p       = p
+        letters = new Letters
+
+    first = frameOf(text("nothing here"), nothing(), false)
+    first.named = true
+    k.frames.pushBack(first)
+    return k
+
+
+fn run(p: *mut Program, x: *mut Instance) throws:
+    f = x.fn_
+    k = new Checker:
+        p       = p
+        of      = x
+        letters = x.letters
+
+    first = frameOf(f.name, x.result, f.throws_)
+    first.named = true
+    k.frames.pushBack(first)
+    scope = new Scope
+    k.scopes.pushBack(scope)
+    of = f.of else:
+        return
+
+    body = of.body else:
+        return
+
+    constructs = f.name.is("construct")
+
+    for i in 0..x.params.size() if name = f.names[i]:
+        t = x.params[i]
+        p.sound(t, name)
+        p.isParameter(t, name)
+        // Where a construct makes what it does is not to be changed.
+        var_ = k.declared(name, t)
+        var_.param = true
+        var_.fixed = constructs and i == 0
+
+    if constructs:
+        k.wholeOf(x.params[0].to(), body)
+
+    p.sound(x.result, f.at)
+    x.vars.append(scope.of.all())
+    leaves = k.block_(body, &x.body)
+
+    if not leaves and x.result != nothing() and not f.yields:
+        throw f.at.error(
+            "% ends without the % it gives",
+            [f.name, said(x.result)]
+        )
+
+    for check in k.checks:
+        k.outlives(check)
+
+    for call in k.calls:
+        k.called(&call)
+
+
+fn isParameter(p: *mut Program, t: *Type, name: *Token) throws:
+    if p.isOwner(t):
+        throw name.error(
+            "a % is not copied: a parameter is a pointer to it",
+            said(t)
+        )
+
+
+// What a construct is given is zeros. Where there are none of a type, its
+// fields that have none are said first, one after another, and it is a T from
+// there on.
+fn wholeOf(k: *mut Checker, t: *Type, body: *Body) throws:
+    x = k.of else:
+        return
+
+    f = x.fn_
+    first = f.names[0] else:
+        return
+
+    name = first.text
+    fields = k.p.fieldsOf(t)
+    left: Vec<*Text>
+
+    for i in 0..fields.names.size() if k.p.lacks(fields.types[i]):
+        left.pushBack(fields.names[i])
+
+    if not left.size():
+        return
+
+    if f.throws_ and k.p.ends(t):
+        throw f.at.error(
+            [
+                "a construct of a % throws nothing: what is half made would ",
+                "end, and % is none yet"
+            ],
+            [said(t), left[0]]
+        )
+
+    lacks_ = k.p.lacks(t).orElse(text(""))
+
+    for i in 0..body.steps.size() if left.size():
+        s = &body.steps[i]
+
+        block next:
+            if of = s.asAssign() if of.op.is("=") if field = of.to.asField():
+                if to_ = field.of.asName() if to_.name.same(name):
+                    if not of.value.mentions(name):
+                        left.only fn(y) return not same(*y, field.name)
+                        break next
+
+            if s.mentions(name) or s.mentions(null):
+                throw s.first.error(
+                    [
+                        "%.% is said before this: it is of zeros, and % has ",
+                        "none"
+                    ],
+                    [name, left[0], lacks_]
+                )
+
+    if left.size():
+        throw f.at.error(
+            "this construct never says %.%, which there are no zeros of: %",
+            [name, left[0], lacks_]
+        )
+
+
+// ---- locals -----------------------------------------------------------------
+
+
+fn find(k: *Checker, name: *Text) -> ?*mut Var:
+    i = k.scopes.size()
+
+    while i:
+        i -= 1
+
+        for x in k.scopes[i].of if x.name.same(name):
+            return x
+
+    return null
+
+
+fn frame(k: *Checker) -> *mut Frame return k.frames[k.frames.size() - 1]
+fn depth(k: *Checker) -> u32 return k.scopes.size()
+
+
+fn variable(name: *Text, t: *Type, at: *Token, depth_: u32) -> *mut Var:
+    return new Var:
+        name  = name
+        t     = t
+        at    = at
+        depth = depth_
+
+
+fn declared(k: *mut Checker, at: *Token, given_: *Type) throws -> *mut Var:
+    name = at.text
+
+    if name.is("_"):
+        k.p.sound(given_, at)
+        unread = variable(name, given_, at, k.depth())
+        unread.read = true
+        return unread
+
+    if k.find(name):
+        throw at.error("% is there already", name)
+
+    if k.p.shadows(at):
+        throw at.error("% is a global's name", name)
+
+    if k.labelOf(name):
+        throw at.error("% is the name of a block around this", name)
+
+    if given_.kind == IS_NULL or given_.kind == IS_LIST:
+        throw at.error("% is given its type: %: T = ...", [name, name])
+
+    if given_ == nothing() or given_.kind == IS_NEVER:
+        throw at.error("this gives nothing to name %", name)
+
+    t = select(given_.kind == IS_NUMBER, int(I32), given_)
+    k.p.sound(t, at)
+    k.count += 1
+    made = variable(name, t, at, k.depth())
+    made.number = k.count
+    k.scopes[k.scopes.size() - 1].of.pushBack(made)
+    return made
+
+
+fn enter(k: *mut Checker) k.scopes.pushBack(new Scope)
+
+
+fn leave(k: *mut Checker) throws:
+    scope = k.scopes.pop() else:
+        return
+
+    for x in scope.of if not x.read and not x.param:
+        throw x.at.error("% is never read", x.name)
+
+
+// A local for a block to come: its name is not there now.
+fn fresh(k: *mut Checker, at: *Token, t: *Type) throws -> *mut Var:
+    k.enter()
+    made = k.declared(at, t)
+    k.scopes.pop()
+    return made
+
+
+// The steps of a block in which new locals are, and whether it is always left.
+fn bound(
+    k: *mut Checker,
+    vars: []*mut Var,
+    body: *Body,
+    to_: *mut Vec<Act>
+) throws -> bool:
+    k.enter()
+    scope = k.scopes[k.scopes.size() - 1]
+
+    for x in vars if not x.name.is("_"):
+        scope.of.pushBack(x)
+
+    leaves = k.block_(body, to_)
+    k.leave()
+    return leaves
+
+
+fn labelOf(k: *Checker, name: *Text) -> ?*mut Label:
+    i = k.labels.size()
+
+    while i:
+        i -= 1
+
+        if k.labels[i].name.same(name):
+            return k.labels[i].label
+
+    return null
+
+
+// ---- what is longer than what it is of --------------------------------------
+
+
+fn lasts(
+    k: *mut Checker,
+    held: ?*Holds,
+    depth_: i32,
+    at: *Token,
+    what: *Text,
+    t: *Type
+):
+    k.lasts(held, depth_, at, what, t, k.frames.size())
+
+
+// The functions it is given in are those up to a count.
+fn lasts(
+    k: *mut Checker,
+    held: ?*Holds,
+    depth_: i32,
+    at: *Token,
+    what: *Text,
+    t: *Type,
+    count: usize
+):
+    made = new Lasting:
+        held  = held
+        depth = depth_
+        at    = at
+        what  = what
+        t     = t
+
+    for i in 1..count if here = k.frames[i].here:
+        made.within.pushBack(here)
+
+    k.checks.pushBack(made)
+
+
+fn holdsOf(x: *Var) -> *Holds:
+    all = new Holds
+    all.of.append(x.holds.all())
+    return all
+
+
+// An error when a value of a type goes where it is longer than what it is of.
+// What is given to a function of no name is so for its call, as within that is
+// seen.
+fn outlives(k: *mut Checker, x: *Lasting) throws:
+    calls = k.p.isFunctional(x.t)
+    seen: Vec<Hold>
+    todo: Vec<Hold>
+    todo.add(x.held)
+    of = k.of else:
+        return
+
+    yielded = x.depth == 0 and x.what.is("yielded")
+    what = filled(
+        select(calls and not k.p.isShort(x.t), "a function %", "a pointer %"),
+        x.what.all()
+    )
+
+    while todo.size():
+        h = todo.pop() else:
+            return
+
+        deep = h.of.depth
+
+        block next:
+            if seen.contains(h):
+                break next
+
+            seen.pushBack(h)
+
+            if h.how == AT and i32(deep) > x.depth:
+                if yielded and of.fn_.yields:
+                    of.near = true
+                else:
+                    k.p.late.pushBack(
+                        Late(
+                            x.t,
+                            null,
+                            of,
+                            x.at,
+                            filled(
+                                "%: it may be to %, which ends before that",
+                                [what, h.of.name]
+                            )
+                        )
+                    )
+
+            // What a for is given: of what has its own for as long as a turn.
+            if h.how == TURN and i32(deep) > x.depth if by = h.of.turns:
+                if yielded:
+                    by.after.pushBack(of)
+                else:
+                    k.turn(by, x.at, what, x.t)
+
+            if h.how == FN:
+                if calls and i32(deep) > x.depth:
+                    throw x.at.error(
+                        [
+                            "%: it goes through what is of this block, which ",
+                            "ends before that"
+                        ],
+                        what
+                    )
+
+                todo.append(h.of.holds.all())
+
+            if h.how == IN:
+                kept = (
+                    h.of.param
+                    and (
+                        x.depth < 0 and not k.isTrusted(h.of)
+                        or x.depth < i32(deep) and x.isWithin(h.of)
+                    )
+                )
+
+                if kept:
+                    throw x.at.error(
+                        [
+                            "%: it is one that % was given with, and is not ",
+                            "kept past the call"
+                        ],
+                        [what, h.of.name]
+                    )
+
+                todo.append(h.of.holds.all())
+
+
+fn isWithin(x: *Lasting, of: *Var) -> bool:
+    if maker = of.maker:
+        for y in x.within if y == maker:
+            return true
+
+    return false
+
+
+// An error when what a function yields is its own, there for a turn of the for,
+// and is kept for longer; what new made is nobody's own.
+fn turn(k: *mut Checker, by: *mut Instance, at: *Token, what: *Text, t: *Type):
+    k.p.late.pushBack(
+        Late(
+            t,
+            by,
+            k.of,
+            at,
+            filled(
+                "%: it may be to what % has for this turn of the for",
+                [what, by.fn_.name]
+            )
+        )
+    )
+
+
+// Whether a type has a letter of what a function may change behind a parameter
+// of a type.
+fn mayChange(t: *Type, name: *Text) -> bool:
+    if t.kind != IS_POINTER and t.kind != IS_SLICE:
+        return false
+
+    return t.changes and t.says(name)
+
+
+// Whether a parameter's type is of a letter of what this function may change:
+// sure() has seen to what it is given, where it is called.
+fn isTrusted(k: *Checker, x: *Var) -> bool:
+    of = k.of else:
+        return false
+
+    f = of.fn_
+
+    if x.maker:
+        return false
+
+    for i in 0..f.params.size() if name = f.names[i] if name.text.same(x.name):
+        for letter in f.params[i].lettersOf():
+            for t in f.params if t.mayChange(letter):
+                return true
+
+    return false
+
+
+// Notes a value given to one of a type that calls it as it ends, maybe.
+fn ended(k: *mut Checker, t: *Type, v: *Value, at: *Token) throws:
+    if k.p.isOwner(t) and k.p.isFunctional(t) and k.p.isFunctional(v.t):
+        k.calls.pushBack(Ending(t, v.holds, at))
+
+
+// An error when what a type calls as it ends may throw.
+fn called(k: *mut Checker, x: *Ending) throws:
+    seen: Vec<Hold>
+    todo: Vec<Hold>
+    todo.add(x.held)
+
+    while todo.size():
+        h = todo.pop() else:
+            return
+
+        of = Hold(AT, h.of)
+
+        if not seen.contains(of):
+            seen.pushBack(of)
+            todo.append(h.of.holds.all())
+
+            if h.of.throws_ or h.of.param and k.p.isFunctional(h.of.t):
+                throw x.at.error(
+                    [
+                        "a % may call this as it ends, and it may throw: ",
+                        "nobody is there to take an error"
+                    ],
+                    said(x.t)
+                )
+
+
+// ---- values -----------------------------------------------------------------
+
+
+// Who takes the error of a call: nobody, so it is passed on; what is around it;
+// or a for, which takes what a function yields too.
+enum:
+    NOBODY
+    TAKEN
+    BY_FOR
+
+
+fn value(k: *mut Checker, e: *Expr) throws -> *mut Value:
+    return k.value(e, null, NOBODY)
+
+
+fn value(k: *mut Checker, e: *Expr, want: ?*Type) throws -> *mut Value:
+    return k.value(e, want, NOBODY)
+
+
+// What an expression gives. A call that throws is raised here, unless what is
+// around it takes the error; one that yields is a for's.
+fn value(k: *mut Checker, e: *Expr, want: ?*Type, by: u32) throws -> *mut Value:
+    v = k.valued(e, e.at, want)
+
+    if v.isYielding():
+        if by == BY_FOR:
+            return v
+
+        return k.later(v)
+
+    if v.throws_ and by != TAKEN:
+        k.passes(v)
+        return asValue(new VRaise, v.t, v.at).with(v).holding(v.holds)
+
+    return v
+
+
+fn callOf(v: *Value) -> ?*mut Instance:
+    if call = v.is.asVCall():
+        return call.of
+
+    return null
+
+
+fn isYielding(v: *Value) -> bool:
+    if of = v.callOf():
+        return of.fn_.yields
+
+    return false
+
+
+// What a function made here goes through: it is of this block.
+fn here(k: *Checker, at: *Token) -> *mut Var:
+    return variable(text("what is here"), nothing(), at, k.depth())
+
+
+// The call of a function that yields as a value: what a for may go through, or
+// who is given it.
+fn later(k: *mut Checker, v: *mut Value) throws -> *mut Value:
+    if v.throws_:
+        k.passes(v)
+
+    here_ = k.here(v.at)
+    here_.holds.add(v.holds)
+    here_.throws_ = v.throws_
+    item = iterOf(v.t)
+
+    // Who is given it may keep what it gives.
+    if k.p.isHolding(v.t) if of = v.callOf():
+        k.turn(of, v.at, filled("a pointer in an %", said(item).all()), v.t)
+
+    return asValue(new VLater(v), item, v.at).holding(holding(FN, here_))
+
+
+// An error of a call passed on, by a function that throws.
+fn passes(k: *mut Checker, v: *Value) throws:
+    if not k.flies():
+        throw v.at.error(
+            "% throws, and % does not say so: an else takes the error",
+            [v.callee(), k.frames[0].name]
+        )
+
+
+// The name of what a value is a call of.
+fn callee(v: *Value) -> *Text:
+    if v.is.asVConstruct():
+        return v.t.name
+
+    if v.is.asVNewConstruct():
+        return v.t.to().name
+
+    if of = v.callOf():
+        return of.fn_.name
+
+    if of = v.is.asVThrough():
+        return of.name
+
+    if of = v.is.asVCallOfC():
+        return of.name
+
+    return text("")
+
+
+// An error leaves the function this is in: of one that does not say it throws,
+// and is made here, it is thrown where that was. False when nobody says so.
+fn flies(k: *mut Checker) -> bool:
+    i = k.frames.size()
+
+    while i:
+        i -= 1
+        frame = k.frames[i]
+
+        if frame.throws_:
+            return true
+
+        if here_ = frame.here:
+            here_.throws_ = true
+
+    return false
+
+
+// A value that is there: not what a function of no result gives.
+fn some(v: *mut Value) throws -> *mut Value:
+    if v.t == nothing() or v.t.kind == IS_NEVER:
+        throw v.at.error("this gives nothing")
+
+    return v
+
+
+// What is in a place, taken out of it: a copy.
+fn taken(k: *mut Checker, v: *mut Value) throws -> *mut Value:
+    v.some()
+
+    if v.place and k.p.isOwner(v.t):
+        throw v.at.error(
+            [
+                "a % is not copied: say where it is, &x, or take it from ",
+                "there, take(&x)"
+            ],
+            said(v.t)
+        )
+
+    return v
+
+
+// A value as one of another type that is as it.
+fn as_(v: *mut Value, t: *Type) -> *mut Value:
+    return asValue(new VAs, t, v.at).with(v).holding(v.holds)
+
+
+// A value as one of a type, or none.
+fn fitted(
+    k: *mut Checker,
+    v: *mut Value,
+    t: *Type,
+    widen: bool
+) throws -> ?*mut Value:
+    s = v.t
+
+    if s == t:
+        return k.taken(v)
+
+    if v.is.asVMade():
+        return v
+
+    if (
+        t.kind == IS_MAYBE
+        and s.kind != IS_MAYBE
+        and s.kind != IS_NULL
+        and s.kind != IS_NAME
+    ):
+        got_ = k.fitted(v, t.to(), widen)
+
+        got = got_ else:
+            return null
+
+        return got.as_(t)
+
+    if of = v.is.asVClosure() if item = t.iterated():
+        got_ = k.fitted(of.puts.value, item, widen)
+
+        got = got_ else:
+            return null
+
+        of.puts.value = got
+        made = v.copied()
+        made.t = t
+        return made
+
+    if s.kind == IS_NUMBER:
+        if v.suits(t):
+            return v.numbered(t)
+
+        return null
+
+    if s.kind == IS_NULL:
+        if t.kind == IS_MAYBE:
+            return asValue(new VNull, t, v.at)
+
+        return null
+
+    if s.kind == IS_LIST:
+        return k.listFitted(v, t, widen)
+
+    if of = v.is.asVUntyped():
+        to_ = t.there()
+
+        if to_.isFnOfC():
+            throw v.at.error("C is given a function of a name")
+
+        if to_.isOpen() or not k.takes(v, of.of, to_, new Letters):
+            return null
+
+        k.lasting(to_, v.at)
+        got = k.lambda(v, of.of, to_.takes(), to_.to(), to_.throws_)
+
+        if got.is.asVLambda() if t != to_:
+            return got.as_(t)
+
+        made = got.copied()
+        made.t = t
+        return made
+
+    if of = v.is.asVNamed():
+        return k.nameFitted(v, of.name, t)
+
+    if v.is.asVOfC():
+        if not s.count and function(s.to(), s.takes(), false) == t.there():
+            made = v.copied()
+            made.t = t
+            return made
+
+    if s.kind == IS_INT and t.kind == IS_INT:
+        if not widen or not s.widens(t):
+            return null
+
+        if n = v.known:
+            return constant(n, t, v.at)
+
+        return asValue(new VWiden, t, v.at).with(v)
+
+    if s.relaxed(t, new Letters):
+        k.lost(v, t)
+        return v.as_(t)
+
+    return null
+
+
+fn listFitted(
+    k: *mut Checker,
+    v: *mut Value,
+    t: *Type,
+    widen: bool
+) throws -> ?*mut Value:
+    if t.kind == IS_SLICE and not t.changes:
+        // A list has a place of this block's when who is given it wants one.
+        of_ = k.fitted(v, array(t.to(), v.of.size()), widen)
+
+        of = of_ else:
+            return null
+
+        return asValue(new VListed, t, v.at).with(of).holding(
+            both(v.holds, holding(AT, k.here(v.at)))
+        )
+
+    if t.kind != IS_ARRAY or t.count != v.of.size():
+        return null
+
+    made = asValue(new VList, t, v.at).holding(v.holds)
+
+    for item in v.of:
+        got_ = k.fitted(item, t.to(), widen)
+
+        got = got_ else:
+            return null
+
+        made.of.pushBack(got)
+
+    return made
+
+
+// A function by its name, as one of a type.
+fn nameFitted(
+    k: *mut Checker,
+    v: *mut Value,
+    name: *Text,
+    t: *Type
+) throws -> ?*mut Value:
+    to_ = t.there()
+
+    if to_.kind != IS_FUNCTION:
+        return null
+
+    k.lasting(to_, v.at)
+    as__ = function(to_.to(), to_.takes(), to_.throws_)
+    fns = k.p.functions.get(name) else:
+        return null
+
+    for f in fns.of if not f.letters.size() and not f.yields:
+        if function(f.result, f.params.all(), f.throws_) == as__:
+            of = k.p.instance(f, new Letters, null)
+            return asValue(new VFunction(of), t, v.at)
+
+    return null
+
+
+// What a for goes through gives what is there after that: only one that yields
+// is known to.
+fn lasting(k: *mut Checker, t: *Type, at: *Token) throws:
+    if item = t.iterated() if k.p.isShort(item):
+        throw at.error(
+            [
+                "a for keeps no % of this: only what yields, or x for x in y, ",
+                "gives what is there after it"
+            ],
+            said(item)
+        )
+
+
+// A value given to a place of a type, or an error.
+fn given(
+    k: *mut Checker,
+    v: *mut Value,
+    t: *Type,
+    at: *Token
+) throws -> *mut Value:
+    return k.given(v, t, at, true)
+
+
+fn given(
+    k: *mut Checker,
+    v: *mut Value,
+    t: *Type,
+    at: *Token,
+    widen: bool
+) throws -> *mut Value:
+    v.some()
+
+    got_ = k.fitted(v, t, widen)
+
+    got = got_ else:
+        throw at.error(k.misfit(v, t))
+
+    return got
+
+
+fn misfit(k: *mut Checker, v: *Value, t: *Type) throws -> *Text:
+    s = v.t
+
+    if s.kind == IS_NUMBER and t.kind == IS_INT:
+        return filled("% is no %", [said(v.numbers().leastOut(t)), said(t)])
+
+    if s.kind == IS_INT and t.kind == IS_INT:
+        return filled(
+            "this is a %, and a % is needed: say %(...)",
+            [said(s), said(t), said(t)]
+        )
+
+    if s.kind == IS_MAYBE and t == s.to():
+        return filled(
+            [
+                "this is a %, which may be none, and a % is needed: if x = ",
+                "..., or an else"
+            ],
+            [said(s), said(t)]
+        )
+
+    if of = v.is.asVUntyped():
+        return filled(
+            "this is %, and a % is needed",
+            [k.saidOf(of.of), said(t)]
+        )
+
+    return filled("this is %, and a % is needed", [t.article(s), said(t)])
+
+
+// How a value of a type is said when it is not of another.
+fn article(_: *Type, s: *Type) -> *Text return article(s)
+
+
+// A function of no name as it says itself.
+fn saidOf(k: *mut Checker, of: *Lambda) throws -> *Text:
+    b: Buffer
+    b.append("fn(")
+
+    for i in 0..of.head.params.size():
+        if i:
+            b.append(", ")
+
+        if name = of.head.params[i].name:
+            b.append(name.text)
+
+        if shape = of.head.params[i].of:
+            b.append(": ")
+            b.append(k.p.typeOf(&shape, k.letters))
+
+    b.append(select(of.head.throws_, ") throws", ")"))
+
+    if shape = of.head.result:
+        b.append(" -> ")
+        b.append(k.p.typeOf(&shape, k.letters))
+
+    return text(b.all())
+
+
+// A value as a condition.
+fn truth(v: *mut Value) throws -> *mut Value:
+    v.some()
+
+    if v.t == boolean():
+        return v
+
+    if v.t.kind == IS_INT or v.t.kind == IS_MAYBE:
+        made = asValue(new VTruth, boolean(), v.at).with(v)
+
+        if n = v.known:
+            made.known = num(not n.isZero())
+
+        return made
+
+    throw v.at.error(
+        "a condition is a bool, a number or what may be none, not %",
+        article(v.t)
+    )
+
+
+// ---- numbers of no type -----------------------------------------------------
+
+
+// The numbers one of no type may be: of what a condition chooses, all.
+fn numbers(v: *Value) throws -> *mut Vec_:
+    all = new Vec_
+
+    if n = v.known:
+        all.of.pushBack(n)
+        return all
+
+    if of = v.is.asVBinary():
+        a = v.of[0].numbers()
+        b = v.of[1].numbers()
+
+        for x in a.of for y in b.of:
+            all.of.pushBack(folded(of.op, x, y, v.at, null))
+
+        return all
+
+    for x in v.ways():
+        got = x.numbers()
+        all.of.append(got.of.all())
+
+    return all
+
+
+struct Vec_:
+    of: Vec<Num>
+
+
+// The values one is of: what a select chooses from, what a block's breaks give.
+fn ways(v: *Value) -> *mut Value:
+    if v.is.asVSelect():
+        yield v.of[1]
+        yield v.of[2]
+    else if of = v.is.asVBlock() if label = of.of.label:
+        for x in label.gives if value = x.by.value:
+            yield value
+
+
+// The least of those that are none of a type; the least of all when all are.
+fn leastOut(all: *Vec_, t: *Type) -> Num:
+    found: ?Num
+    any_: ?Num
+
+    for n in all.of:
+        any_ = lesser(any_, n)
+
+        if not t.holds(n):
+            found = lesser(found, n)
+
+    return found.orElse(any_.orElse(num(0)))
+
+
+fn lesser(a: ?Num, b: Num) -> ?Num:
+    if x = a if x.isLess(b):
+        return x
+
+    return b
+
+
+// Whether a number of no type is one of a type, whichever it is.
+fn suits(v: *Value, t: *Type) throws -> bool:
+    if t.kind != IS_INT:
+        return false
+
+    all = v.numbers()
+
+    for n in all.of if not t.holds(n):
+        return false
+
+    if v.is.asVBinary() if not v.known:
+        return v.of[0].suits(t) and v.of[1].suits(t)
+
+    return true
+
+
+// A number of no type as one of a type it suits: a block's are so where its
+// breaks give them.
+fn numbered(v: *mut Value, t: *Type) -> *mut Value:
+    if n = v.known:
+        return constant(n, t, v.at)
+
+    made = v.copied()
+    made.t = t
+
+    for i in 0..made.of.size() if made.of[i].t.kind == IS_NUMBER:
+        made.of[i] = made.of[i].numbered(t)
+
+    return made
+
+
+fn isNumber(v: *Value) -> bool return v.t.kind == IS_NUMBER
+
+
+// ---- what is said by one word -----------------------------------------------
+
+
+fn valued(
+    k: *mut Checker,
+    e: *Within,
+    _: *Token,
+    want: ?*Type
+) throws -> *mut Value:
+    return k.value(&e.of, want, TAKEN)
+
+
+fn valued(
+    _: *mut Checker,
+    _: *Literal,
+    at: *Token,
+    _: ?*Type
+) throws -> *mut Value:
+    if at.kind == NUMBER:
+        n = number(at)
+
+        if t = n.of:
+            if not t.holds(n.value):
+                throw at.error("% is no %", [said(n.value), said(t)])
+
+            return constant(n.value, t, at)
+
+        return constant(n.value, basic(IS_NUMBER), at)
+
+    if at.kind == CHAR:
+        s = literal(at)
+
+        if s.all().count != 1:
+            throw at.error("a character is one byte")
+
+        return constant(num(s.all()[0]), basic(IS_NUMBER), at)
+
+    if at.kind == STRING:
+        s = literal(at)
+
+        for b in s.all() if not b:
+            throw at.error("a string ends with its first 0: none is in it")
+
+        return asValue(new VText(s), basic(IS_CSTR), at)
+
+    if at.text.is("null"):
+        return asValue(new VNull, basic(IS_NULL), at)
+
+    return constant(num(at.text.is("true")), boolean(), at)
+
+
+fn valued(
+    k: *mut Checker,
+    e: *SizeOf,
+    at: *Token,
+    _: ?*Type
+) throws -> *mut Value:
+    t = k.p.typeOf(&e.of, k.letters)
+    k.p.sound(t, at, true)
+
+    if t == nothing() or k.p.isOpaque(t):
+        throw at.error("nobody says how large a % is", said(t))
+
+    return asValue(new VSize(t), int(U32), at)
+
+
+fn valued(
+    k: *mut Checker,
+    e: *Name,
+    at: *Token,
+    _: ?*Type
+) throws -> *mut Value:
+    return k.nameOf(e.name, at)
+
+
+fn nameOf(k: *mut Checker, name: *Text, at: *Token) throws -> *mut Value:
+    if name.all().begins("c."):
+        return k.ofC(name, at)
+
+    if x = k.find(name):
+        x.read = true
+
+        for i in 1..k.frames.size() if here_ = k.frames[i].here:
+            if x.depth <= here_.depth:
+                k.frames[i].near = true
+
+                if k.p.isFunctional(x.t):
+                    here_.holds.add(holding(IN, x))
+
+        v = asValue(new VLocal(x), x.t, at).holding(holding(IN, x))
+        v.place = true
+        v.changes = not x.fixed
+        v.root = x
+        return v
+
+    if g = k.p.globals.get(name):
+        t = k.p.knownGlobal(g)
+
+        if value = g.value if g.fixed if n = value.known:
+            return constant(n, t, at)
+
+        v = asValue(new VGlobal(g), t, at)
+        v.place = true
+        v.changes = not g.fixed
+        return v
+
+    if k.p.functions.has(name):
+        return asValue(new VNamed(name), named(IS_NAME, name), at)
+
+    throw at.error("nothing is named %", name)
+
+
+// ---- what is C's ------------------------------------------------------------
+
+
+// The value a c.NAME is, or the place of one.
+fn ofC(k: *mut Checker, name: *Text, at: *Token) throws -> *mut Value:
+    names = k.p.names
+    got = names.value(name, at)
+    short_ = text(name.all().rest(2))
+    what = got.of
+
+    if got.group == C_FUNCTIONS:
+        what.isCallable(name, at)
+        takes_ = what.takesOfC()
+        t = functionOfC(
+            typeOfC(what.must("result")),
+            takes_.of.all(),
+            what.has("variadic")
+        )
+        return asValue(new VOfC(what.symbolOf(short_)), t, at)
+
+    if got.group == C_VARS:
+        v = asValue(new VPlaceOfC(short_), typeOfC(what), at)
+        v.place = true
+        v.changes = true
+        return v
+
+    if got.group == C_VALUES:
+        how = what.keys[0]
+        of = filled("c.%", what.of[0].text.all())
+
+        if how.is("is"):
+            return k.ofC(of, at)
+
+        v = k.callOfC(of, [], at)
+
+        if how.is("call"):
+            return v
+
+        return v.as_(v.t.to()).behind(at)
+
+    t = typeOfC(what.of[0])
+    value = what.of[1]
+
+    if t.kind == IS_FLOAT:
+        throw at.error(
+            "% is a %, and there are none in the language",
+            [name, said(t)]
+        )
+
+    if t == boolean():
+        return constant(num(value.text.is("true") or value.text.is("1")), t, at)
+
+    if t.kind == IS_INT:
+        return constant(value.numeral(), basic(IS_NUMBER), at)
+
+    if value.kind == J_STRING:
+        return asValue(new VText(value.text), basic(IS_CSTR), at)
+
+    return asValue(new VCast, t, at).with(
+        constant(value.numeral(), int(U32), at)
+    )
+
+
+struct Types:
+    of: Vec<*Type>
+
+
+fn takesOfC(what: *Json) -> *Types:
+    all = new Types
+
+    for param in what.must("params").of:
+        all.of.pushBack(typeOfC(param.of[1]))
+
+    return all
+
+
+fn symbolOf(what: *Json, name: *Text) -> *Text:
+    if of = what.get("symbol"):
+        return of.text
+
+    return name
+
+
+// An error for a function of C's the language has no call of.
+fn isCallable(what: *Json, name: *Text, at: *Token) throws:
+    if what.has("twice"):
+        throw at.error("% comes back twice: no function here does", name)
+
+    if what.has("inline"):
+        throw at.error("% is in a header of C's, and in no library", name)
+
+
+// The call of a function of C's: a number goes where a wider one is taken, a
+// pointer where one that may be null is.
+fn callOfC(
+    k: *mut Checker,
+    name: *Text,
+    args: []*mut Value,
+    at: *Token
+) throws -> *mut Value:
+    names = k.p.names
+
+    got_ = names.find(name, C_FUNCTIONS, C_CONSTS, at)
+
+    got = got_ else:
+        names.none(name, at)
+        return constant(num(0), nothing(), at)
+
+    what = got.of
+    what.isCallable(name, at)
+    params = what.takesOfC()
+    count = params.of.size()
+    any_ = what.has("variadic")
+
+    if args.count != count and (not any_ or args.count < count):
+        throw at.error(
+            "% takes %%, not %",
+            [
+                name,
+                text(select(any_, "at least ", "")),
+                said(num(count)),
+                said(num(args.count))
+            ]
+        )
+
+    given_: Vec<*mut Value>
+
+    for i in 0..args.count:
+        v = args[i]
+
+        if i < count:
+            given_.pushBack(k.given(v, params.of[i], v.at))
+        else:
+            given_.pushBack(k.anything(name, v))
+
+    t = block if what.has("never"):
+        break basic(IS_NEVER)
+    else:
+        break typeOfC(what.must("result"))
+
+    k.p.sound(t, at)
+    symbol = what.symbolOf(text(name.all().rest(2)))
+    made = asValue(new VCallOfC(symbol), t, at)
+    made.of.append(given_.all())
+
+    if k.p.isHolding(t):
+        made.holds = k.heldIn(given_.all())
+
+    return made
+
+
+// What a function of any arguments is given as one of those.
+fn anything(k: *mut Checker, name: *Text, v: *mut Value) throws -> *mut Value:
+    v.some()
+    t = v.t.there()
+
+    if t.kind == IS_NUMBER:
+        for name_ in "i32 u32 i64".bytesOf().split(' '):
+            if of = plain.get(name_) if v.suits(of):
+                return k.given(v, of, v.at)
+
+        return k.given(v, int(U64), v.at)
+
+    if t.kind == IS_NULL or t.kind == IS_POINTER:
+        return k.given(v, maybe(pointer(nothing(), false)), v.at)
+
+    if (
+        t.kind != IS_INT
+        and t.kind != IS_BOOL
+        and t.kind != IS_FLOAT
+        and t.kind != IS_CSTR
+        and not t.isFnOfC()
+    ):
+        throw v.at.error(
+            "% is given numbers and pointers, not %",
+            [name, article(t)]
+        )
+
+    return v
+
+
+// An error when C is given, as a *void, what it would make two of or keep:
+// nobody knows then that it did.
+fn lost(k: *mut Checker, v: *Value, to_: *Type) throws:
+    s = v.t.there()
+    t = to_.there()
+
+    if (
+        t.kind != IS_POINTER
+        or t.to() != nothing()
+        or s.kind != IS_POINTER
+        or s.to() == nothing()
+    ):
+        return
+
+    of = block if s.to().kind == IS_ARRAY:
+        break s.to().to()
+    else:
+        break s.to()
+
+    if k.p.lives(of):
+        throw v.at.error(
+            "C is given no % as a %: a GC has it, and moves it",
+            [said(s), said(t)]
+        )
+
+    if k.p.isOwner(of):
+        throw v.at.error(
+            [
+                "a *void of a % is what makes two of it, and it is an owner: ",
+                "cast<%>(...) says it does not"
+            ],
+            [said(of), said(t)]
+        )
+
+    if k.p.isShort(of) and k.p.layout(of) == null:
+        throw v.at.error(
+            [
+                "a *void of a % is what keeps it: a pointer is a parameter's ",
+                "or a local's, and %; cast<%>(...) says it does not"
+            ],
+            [said(of), k.p.why(of), said(t)]
+        )
+
+
+// ---- values of several ------------------------------------------------------
+
+
+fn valued(
+    k: *mut Checker,
+    e: *Several,
+    at: *Token,
+    _: ?*Type
+) throws -> *mut Value:
+    types: Vec<*Type>
+    items: Vec<*mut Value>
+
+    for i in 0..e.items.size():
+        v = k.concrete(k.taken(k.value(&e.items[i])))
+        items.pushBack(v)
+        types.pushBack(v.t)
+
+    made = asValue(new VTuple, compound(IS_TUPLE, text(""), types.all()), at)
+    made.holds = heldBy(items.all())
+    made.of.append(items.all())
+    return made
+
+
+// A value of a type: a number that has none is an i32.
+fn concrete(k: *mut Checker, v: *mut Value) throws -> *mut Value:
+    if v.isNumber():
+        return k.given(v, int(I32), v.at)
+
+    if item = v.t.iterated() if item.kind == IS_NUMBER:
+        return k.given(v, iterOf(int(I32)), v.at)
+
+    if of = v.is.asVUntyped():
+        return k.unplaced(v, of.of)
+
+    if v.t.kind == IS_NULL or v.t.kind == IS_LIST or v.t.kind == IS_NAME:
+        throw v.at.error(
+            "which type is this of? Name it, x: T = ..., before it is given"
+        )
+
+    return v
+
+
+fn valued(
+    k: *mut Checker,
+    e: *Listed,
+    at: *Token,
+    want: ?*Type
+) throws -> *mut Value:
+    item: ?*Type
+
+    if t = want if t.kind == IS_ARRAY:
+        item = t.to()
+
+    made = asValue(new VList, basic(IS_LIST), at)
+
+    for i in 0..e.items.size():
+        made.of.pushBack(k.value(&e.items[i], item))
+
+    made.holds = heldBy(made.of.all())
+    return made
+
+
+// item for x in xs if test: a function that gives what comes of it.
+fn valued(
+    k: *mut Checker,
+    e: *Gather,
+    at: *Token,
+    _: ?*Type
+) throws -> *mut Value:
+    here_ = k.here(at)
+    frame = frameOf(text("what a for gives"), nothing(), false)
+    frame.here = here_
+    k.frames.pushBack(frame)
+    steps: Vec<Act>
+    body = new Body
+    body.steps.pushBack(e.heads[0])
+    k.block_(body, &steps)
+    k.frames.pop()
+    puts = frame.puts else fatal("shiton: a for that gives nothing")
+    t = iterOf(puts.value.t)
+    of = new VClosure(take(&steps), puts)
+    return asValue(of, t, at).holding(holding(FN, here_))
+
+
+// ---- a function of no name --------------------------------------------------
+
+
+fn valued(
+    _: *mut Checker,
+    e: *Lambda,
+    at: *Token,
+    _: ?*Type
+) throws -> *mut Value:
+    return asValue(new VUntyped(e), basic(IS_LAMBDA), at)
+
+
+// The types one says of itself: its result, which is none when it says none,
+// and those of what it is given.
+fn saysOf(k: *mut Checker, e: *Lambda) throws -> *mut Letters:
+    all = new Letters
+    result: ?*Type
+
+    if shape = e.head.result:
+        result = k.p.typeOf(&shape, k.letters)
+
+    all.types.pushBack(result)
+
+    for param in e.head.params:
+        t: ?*Type
+
+        if shape = param.of:
+            t = k.p.typeOf(&shape, k.letters)
+
+        all.types.pushBack(t)
+
+    return all
+
+
+// One whose place says nothing of its type.
+fn unplaced(k: *mut Checker, v: *mut Value, e: *Lambda) throws -> *mut Value:
+    says_ = k.saysOf(e)
+    params: Vec<*Type>
+
+    for i in 0..e.head.params.size() if name = e.head.params[i].name:
+        t = says_.types[i + 1] else:
+            throw name.error(
+                "what is %? Nothing says it here: fn(%: T)",
+                [name.text, name.text]
+            )
+
+        params.pushBack(t)
+
+    throws_ = e.head.throws_
+    result = block if t = says_.types[0]:
+        break t
+    else:
+        break k.lambda(v, e, params.all(), null, throws_).t.to()
+
+    return k.lambda(v, e, params.all(), result, throws_)
+
+
+// One of these types: its result is what it returns when that is none. It is
+// one of the program's, as one of a name is, when it goes through nothing of
+// the call it is made in.
+fn lambda(
+    k: *mut Checker,
+    v: *mut Value,
+    e: *Lambda,
+    params: []*Type,
+    says_: ?*Type,
+    throws_: bool
+) throws -> *mut Value:
+    here_ = k.here(v.at)
+    frame = frameOf(text("this function"), says_, throws_)
+    frame.here = here_
+    k.frames.pushBack(frame)
+    labels: Vec<Labelled>
+    swap(&labels, &k.labels)
+    within = k.within
+    k.within = 0
+    k.enter()
+
+    for i in 0..params.count if name = e.head.params[i].name:
+        k.p.sound(params[i], name)
+        k.p.isParameter(params[i], name)
+        x = k.declared(name, params[i])
+        x.param = true
+        x.maker = here_
+        frame.vars.pushBack(x)
+
+    leaves = k.block_(e.body, &frame.body)
+    k.leave()
+    swap(&labels, &k.labels)
+    k.within = within
+    k.frames.pop()
+    result = frame.result.orElse(nothing())
+
+    if not leaves and result != nothing():
+        throw v.at.error(
+            "this function ends without the % it gives",
+            said(result)
+        )
+
+    k.p.sound(result, v.at)
+    t = function(result, params, throws_)
+
+    if frame.near or here_.throws_:
+        frame.result = result
+
+        if not k.p.closures.has(t):
+            k.p.closures.put(t, v.at)
+
+        return asValue(new VLambda(frame), t, v.at).holding(holding(FN, here_))
+
+    f = new Fn:
+        name    = text("unnamed")
+        at      = v.at
+        result  = result
+        throws_ = throws_
+
+    k.p.count += 1
+    made = new Instance:
+        fn_     = f
+        letters = new Letters
+        result  = result
+        id      = k.p.count
+
+    f.params.append(params)
+    made.params.append(params)
+    made.vars.append(frame.vars.all())
+    swap(&made.body, &frame.body)
+    return asValue(new VFunction(made), t, v.at)
+
+
+// Whether one goes where a function takes one of a type: by how many it takes,
+// and by the types it says.
+fn takes(
+    k: *mut Checker,
+    v: *mut Value,
+    e: *Lambda,
+    to_: *Type,
+    letters: *mut Letters
+) throws -> bool:
+    of = to_.there()
+    says_ = k.saysOf(e)
+    count = says_.types.size()
+
+    if of.kind == IS_LETTER:
+        if t = letters.get(of.name) if t.kind != IS_NUMBER:
+            return k.takes(v, e, t, letters)
+
+        all: Vec<*Type>
+
+        for x in says_.types if t = x:
+            all.pushBack(t)
+
+        if all.size() < count:
+            return false
+
+        t = function(all[0], all.all().rest(1), e.head.throws_)
+        as__ = asValue(new VAs, t, v.at)
+        return k.matches(as__, of, letters, null)
+
+    if (
+        of.kind != IS_FUNCTION
+        or count != of.of.size()
+        or e.head.throws_ and not of.throws_
+    ):
+        return false
+
+    for i in 0..count if t = says_.types[i] if not t.unified(of.of[i], letters):
+        return false
+
+    return true
+
+
+// The letters that only what functions of no name return says.
+fn inferred(
+    k: *mut Checker,
+    f: *Fn,
+    values: []*mut Value,
+    letters: *mut Letters
+) throws:
+    for i in 0..values.count if e = values[i].is.asVUntyped():
+        v = values[i]
+        of = f.params[i].there()
+
+        if of.kind == IS_FUNCTION:
+            params: Vec<*Type>
+
+            for t in of.takes():
+                params.pushBack(t.replaced(letters))
+
+            for j in 0..params.size() if params[j].isOpen():
+                if name = e.of.head.params[j].name:
+                    throw name.error(
+                        [
+                            "what is %? Nothing that is given here says it: ",
+                            "fn(%: T)"
+                        ],
+                        [name.text, name.text]
+                    )
+
+            if of.to().replaced(letters).isOpen():
+                result = k.lambda(
+                    v,
+                    e.of,
+                    params.all(),
+                    null,
+                    of.throws_
+                ).t.to()
+
+                if not result.relaxed(of.to(), letters):
+                    throw v.at.error(
+                        [
+                            "this function gives a %, and a % is needed, by ",
+                            "%"
+                        ],
+                        [said(result), said(of.to().replaced(letters)), said(f)]
+                    )
+
+
+// ---- places -----------------------------------------------------------------
+
+
+fn behind(v: *mut Value, at: *Token) throws -> *mut Value:
+    if v.t.kind == IS_MAYBE:
+        throw at.error(
+            "this is a %, which may be none: if x = ..., or an else",
+            said(v.t)
+        )
+
+    if v.t.kind != IS_POINTER:
+        throw at.error("a * is of a pointer, not of a %", said(v.t))
+
+    if v.t.to() == nothing():
+        throw at.error(
+            "a % is to nobody knows what: say cast<*T>(...)",
+            said(v.t)
+        )
+
+    made = asValue(new VDeref, v.t.to(), at).with(v).holding(v.holds)
+    made.place = true
+    made.changes = v.t.changes
+    return made
+
+
+fn address(v: *mut Value, at: *Token) throws -> *mut Value:
+    if not v.place:
+        throw at.error("this is nowhere: name it, and then say where it is")
+
+    if bits = v.is.asVBits():
+        throw at.error("% is some bits: no pointer is to them", bits.name)
+
+    made = asValue(new VAddress, pointer(v.t, v.changes), at).with(v)
+    made.holds = block if root = v.root:
+        break both(v.holds, holding(AT, root))
+    else:
+        break v.holds
+
+    return made
+
+
+fn valued(
+    k: *mut Checker,
+    e: *Field,
+    at: *Token,
+    _: ?*Type
+) throws -> *mut Value:
+    return k.fieldOf(k.value(&e.of), e.name, at)
+
+
+fn fieldOf(
+    k: *mut Checker,
+    of: *mut Value,
+    name: *Text,
+    at: *Token
+) throws -> *mut Value:
+    of.some()
+    v = block if of.t.kind == IS_POINTER or of.t.kind == IS_MAYBE:
+        break of.behind(at)
+    else:
+        break of
+
+    t = v.t
+
+    if name.is("count") and t.kind == IS_SLICE:
+        return asValue(new VCount, int(U32), at).with(v)
+
+    if name.is("count") and t.kind == IS_ARRAY:
+        return constant(num(t.count), int(U32), at)
+
+    if (
+        name.is("items")
+        and (t.kind == IS_SLICE or t.kind == IS_ARRAY and v.place)
+    ):
+        return v.items(at)
+
+    fields = block if t.kind == IS_STRUCT:
+        break k.p.fieldsOf(t)
+    else:
+        break new Fields
+
+    to_ = fields.get(name) else:
+        throw at.error("a % has no %", [said(t), name])
+
+    if not v.place and k.p.isOwner(t):
+        throw at.error(
+            "a % is named before it is looked into: it is to be destroyed",
+            said(t)
+        )
+
+    isBits = block if layout = k.p.layout(t):
+        break layout.hasBits(name)
+    else:
+        break false
+
+    got = block if isBits:
+        break asValue(new VBits(name), to_, at)
+    else:
+        break asValue(new VField(name), to_, at)
+
+    got.of.pushBack(v)
+    got.place = v.place
+    got.root = v.root
+    got.holds = v.holds
+    got.changes = v.changes and not k.p.isClosed(t, at)
+
+    // C's char name[], of as many as only who has it knows.
+    if to_.kind == IS_ARRAY and not to_.count and v.place:
+        return got.items(at)
+
+    return got
+
+
+// Where the first is of what is in a slice, which may be nowhere, or in an
+// array.
+fn items(v: *mut Value, at: *Token) throws -> *mut Value:
+    if v.t.kind == IS_SLICE:
+        t = maybe(pointer(v.t.to(), v.t.changes))
+        return asValue(new VItems, t, at).with(v).holding(v.holds)
+
+    t = pointer(v.t.to(), v.changes)
+    return asValue(new VItems, t, at).with(v).holding(v.address(at).holds)
+
+
+fn valued(
+    k: *mut Checker,
+    e: *Index,
+    at: *Token,
+    _: ?*Type
+) throws -> *mut Value:
+    v = k.value(&e.of).some()
+    index = k.value(&e.index)
+    t = v.t
+
+    if t.kind == IS_ARRAY:
+        i = k.given(index, int(U32), e.index.at)
+
+        if n = i.known if n.size >= t.count:
+            throw e.index.at.error("% of %", [said(n), said(num(t.count))])
+
+        made = asValue(new VIndex, t.to(), at).with(v).with(i)
+        made.place = v.place
+        made.changes = v.changes
+        made.root = v.root
+        made.holds = v.holds
+        return made
+
+    if t.kind == IS_SLICE:
+        i = k.given(index, int(U32), e.index.at)
+        made = asValue(new VIndex, t.to(), at).with(v).with(i)
+        made.place = true
+        made.changes = t.changes
+        made.holds = v.holds
+        return made
+
+    to_ = t.there().behind()
+
+    if t.kind == IS_MAYBE:
+        to_ = t.to()
+
+    if to_.kind != IS_STRUCT or not k.p.functions.has(text("at")):
+        if t.kind == IS_POINTER:
+            throw at.error(
+                [
+                    "a *T is to one T: an index is of an array, a slice or ",
+                    "what has an at()"
+                ]
+            )
+
+        throw at.error("a % has no index", said(t))
+
+    if index.t.isNumeric():
+        index = k.given(index, int(U32), e.index.at)
+
+    got = k.chosen(text("at"), at, [index], v, [])
+
+    if got.isYielding() or got.throws_:
+        throw at.error(
+            [
+                "an at() of an index gives a pointer: it yields nothing and ",
+                "throws nothing"
+            ]
+        )
+
+    return got.behind(at)
+
+
+// ---- operators --------------------------------------------------------------
+
+
+fn valued(
+    k: *mut Checker,
+    e: *Unary,
+    at: *Token,
+    _: ?*Type
+) throws -> *mut Value:
+    if e.op.is("*"):
+        return k.value(&e.of).some().behind(at)
+
+    if e.op.is("&"):
+        return k.value(&e.of).some().address(at)
+
+    if e.op.is("not"):
+        v = k.value(&e.of).truth()
+        made = asValue(new VNot, boolean(), at).with(v)
+
+        if n = v.known:
+            made.known = num(n.isZero())
+
+        return made
+
+    v = k.settled(k.value(&e.of).numeric(at))
+
+    if e.op.is("-"):
+        if not v.isNumber() and not v.t.isSigned():
+            throw at.error("a % has no sign", said(v.t))
+
+        if n = v.known:
+            return at.worked(v.t, n.minus())
+
+        zero = constant(num(0), v.t, at)
+        return asValue(new VBinary(text("-")), v.t, at).with(zero).with(v)
+
+    if n = v.known:
+        // -1 - n is what has all its bits the other way.
+        all = signed(true, 1).plus(n.minus()).orElse(num(0))
+
+        if v.isNumber():
+            return constant(all, v.t, at)
+
+        return constant(v.t.wrapped(all), v.t, at)
+
+    return asValue(new VFlip, v.t, at).with(v)
+
+
+fn numeric(v: *mut Value, at: *Token) throws -> *mut Value:
+    v.some()
+
+    if not v.t.isNumeric():
+        throw at.error("this is of numbers, not of %", article(v.t))
+
+    return v
+
+
+// A number of no type the compiler does not know is an i32 when it is not given
+// to what says one.
+fn settled(k: *mut Checker, v: *mut Value) throws -> *mut Value:
+    if v.isNumber() and not v.known:
+        return k.concrete(v)
+
+    return v
+
+
+// A number the compiler has worked out.
+fn worked(at: *Token, t: *Type, n: Num) throws -> *mut Value:
+    if t.kind == IS_INT and not t.holds(n):
+        throw at.error("% is no %", [said(n), said(t)])
+
+    return constant(n, t, at)
+
+
+struct Pair:
+    a: *mut Value
+    b: *mut Value
+
+
+// Two numbers as ones of a type that has every value of both.
+fn peers(
+    k: *mut Checker,
+    a: *mut Value,
+    b: *mut Value,
+    at: *Token
+) throws -> Pair:
+    a.numeric(at)
+    b.numeric(at)
+    s = a.t
+    t = b.t
+
+    if s == t:
+        return Pair(a, b)
+
+    if a.isNumber() and not a.suits(t):
+        throw a.at.error("%, which it is with here", k.misfit(a, t))
+
+    if b.isNumber() and not b.suits(s):
+        throw b.at.error("%, which it is with here", k.misfit(b, s))
+
+    to_ = select(a.isNumber() or not b.isNumber() and s.widens(t), t, s)
+
+    if not a.isNumber() and not b.isNumber():
+        if not s.widens(to_) or not t.widens(to_):
+            throw at.error(
+                [
+                    "a % and a %: neither has every value of the other. Say ",
+                    "which it is, %(...)"
+                ],
+                [said(s), said(t), said(s)]
+            )
+
+    return Pair(k.given(a, to_, a.at), k.given(b, to_, b.at))
+
+
+fn typeKnown(t: *Type) -> ?*Type:
+    if t.kind == IS_NUMBER:
+        return null
+
+    return t
+
+
+fn valued(
+    k: *mut Checker,
+    e: *Binary,
+    at: *Token,
+    _: ?*Type
+) throws -> *mut Value:
+    op = e.op
+
+    if op.is("and") or op.is("or"):
+        a = k.value(&e.left).truth()
+        b = k.value(&e.right).truth()
+        return asValue(new VLogic(op), boolean(), at).with(a).with(b)
+
+    a = k.value(&e.left).some()
+    b = k.value(&e.right).some()
+
+    if bindsOf(op) == COMPARES:
+        return k.comparison(op, a, b, at)
+
+    if a.t == boolean() and b.t == boolean():
+        if op.is("&") or op.is("|") or op.is("^"):
+            return asValue(new VBinary(op), boolean(), at).with(a).with(b)
+
+    if op.is("<<") or op.is(">>"):
+        return k.shift(op, a.numeric(at), b.numeric(at), at)
+
+    two = k.peers(a, b, at)
+
+    if x = two.a.known if y = two.b.known:
+        return at.worked(two.a.t, folded(op, x, y, at, two.a.t.typeKnown()))
+
+    if op.is("/") or op.is("%"):
+        if y = two.b.known if y.isZero():
+            throw at.error("a division by 0")
+
+        two = k.peers(k.settled(two.a), k.settled(two.b), at)
+
+    return asValue(new VBinary(op), two.a.t, at).with(two.a).with(two.b)
+
+
+fn shift(
+    k: *mut Checker,
+    op: *Text,
+    a: *mut Value,
+    b: *mut Value,
+    at: *Token
+) throws -> *mut Value:
+    if x = a.known if y = b.known:
+        return at.worked(a.t, folded(op, x, y, at, a.t.typeKnown()))
+
+    if a.isNumber():
+        throw a.at.error("which type is shifted? Say it, u32(...)")
+
+    if y = b.known if y.below or y.size >= a.t.count:
+        throw at.error("a shift by % of a %", [said(y), said(a.t)])
+
+    return asValue(new VBinary(op), a.t, at).with(a).with(k.concrete(b))
+
+
+fn comparison(
+    k: *mut Checker,
+    op: *Text,
+    a: *mut Value,
+    b: *mut Value,
+    at: *Token
+) throws -> *mut Value:
+    if a.t.isNumeric() and b.t.isNumeric():
+        two = k.peers(a, b, at)
+
+        if x = two.a.known if y = two.b.known:
+            return constant(num(isRight(op, x, y)), boolean(), at)
+
+        made = asValue(new VCompare(op), boolean(), at)
+        return made.with(k.concrete(two.a)).with(k.concrete(two.b))
+
+    if op.is("==") or op.is("!="):
+        s = a.t.there()
+        t = b.t.there()
+        nulls = (
+            (s.kind == IS_NULL or t.kind == IS_NULL)
+            and s != t
+            and (a.t.kind == IS_MAYBE or a.t.kind == IS_NULL)
+            and (b.t.kind == IS_MAYBE or b.t.kind == IS_NULL)
+        )
+        pointers = (
+            s.kind == IS_POINTER and t.kind == IS_POINTER and s.to() == t.to()
+        )
+
+        if (
+            pointers
+            or nulls
+            or s == t and s.isFnOfC()
+            or a.t == boolean() and b.t == boolean()
+        ):
+            return asValue(new VCompare(op), boolean(), at).with(a).with(b)
+
+    throw at.error("no % of % and %", [op, article(a.t), article(b.t)])
+
+
+fn isRight(op: *Text, a: Num, b: Num) -> bool:
+    if op.is("=="):
+        return a.same(b)
+
+    if op.is("!="):
+        return not a.same(b)
+
+    if op.is("<"):
+        return a.isLess(b)
+
+    if op.is(">"):
+        return b.isLess(a)
+
+    if op.is("<="):
+        return not b.isLess(a)
+
+    return not a.isLess(b)

@@ -12,7 +12,10 @@ union("Shape",
         "FnOf": ["head: *Head"],
         "Named": ["name: *Text", "args: Vec<Shape>"],
     },
-    choose=["fn shape(o: *mut Pieces, t: *Shape)"],
+    choose=[
+        "fn shape(o: *mut Pieces, t: *Shape)",
+        "fn typeOf(p: *mut Program, s: *Shape, at: *Token, letters: *Letters, auto: ?*mut Vec<*Text>) throws -> *Type",
+    ],
 )
 
 union("Expr",
@@ -36,7 +39,11 @@ union("Expr",
         "Literal": ["text: *Text"],
         "Giving": ["word: *Token", "name: *Text", "body: *Body"],
     },
-    choose=["fn express(o: *mut Pieces, e: *Expr)"],
+    choose=[
+        "fn express(o: *mut Pieces, e: *Expr)",
+        "fn inner(e: *Expr, look: Look) -> bool",
+        "fn valued(k: *mut Checker, e: *Expr, at: *Token, want: ?*Type) throws -> *mut Value",
+    ],
 )
 
 union("Step",
@@ -60,7 +67,11 @@ union("Step",
         "Otherwise": ["of: Step", "error: ?*Token", "body: *Body"],
         "Put": ["value: Expr"],
     },
-    choose=["fn simple(o: *mut Pieces, s: *Step)"],
+    choose=[
+        "fn simple(o: *mut Pieces, s: *Step)",
+        "fn inner(s: *Step, look: Look) -> bool",
+        "fn step_(k: *mut Checker, s: *Step, at: *Token) throws -> Done",
+    ],
 )
 
 union("Item",

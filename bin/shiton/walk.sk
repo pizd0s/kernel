@@ -1,0 +1,191 @@
+// What is somewhere in a part of a program.
+
+
+// What is to be done after a look at a statement or an expression: with what is
+// in it, with what is after it, or with no more, as this is what was looked
+// for.
+enum:
+    GO
+    SKIP
+    FOUND
+
+
+type Look = fn(s: ?*Step, e: ?*Expr) -> u32
+
+
+// Whether something was found.
+fn walk(e: *Expr, look: Look) -> bool:
+    what = look(null, e)
+    return what == FOUND or what == GO and e.inner(look)
+
+
+fn walk(s: *Step, look: Look) -> bool:
+    what = look(s, null)
+    return what == FOUND or what == GO and s.inner(look)
+
+
+fn walk(b: *Body, look: Look) -> bool:
+    for i in 0..b.steps.size() if walk(&b.steps[i], look):
+        return true
+
+    return false
+
+
+fn walk(all: *Vec<Expr>, look: Look) -> bool:
+    for i in 0..all.size() if walk(&all[i], look):
+        return true
+
+    return false
+
+
+fn walk(e: ?Expr, look: Look) -> bool:
+    if of = e:
+        return walk(&of, look)
+
+    return false
+
+
+fn walk(p: *Parts, look: Look) -> bool:
+    for i in 0..p.of.size():
+        if walk(p.of[i].index, look) or walk(&p.of[i].value, look):
+            return true
+
+    return false
+
+
+fn inner(e: *Binary, look: Look) -> bool:
+    return walk(&e.left, look) or walk(&e.right, look)
+
+
+fn inner(e: *Unary, look: Look) -> bool return walk(&e.of, look)
+fn inner(e: *Within, look: Look) -> bool return walk(&e.of, look)
+fn inner(e: *Several, look: Look) -> bool return walk(&e.items, look)
+fn inner(e: *Listed, look: Look) -> bool return walk(&e.items, look)
+
+
+fn inner(e: *Gather, look: Look) -> bool:
+    if walk(&e.item, look):
+        return true
+
+    return e.heads.size() != 0 and walk(&e.heads[0], look)
+
+
+fn inner(e: *Field, look: Look) -> bool return walk(&e.of, look)
+
+
+fn inner(e: *Index, look: Look) -> bool:
+    return walk(&e.of, look) or walk(&e.index, look)
+
+
+fn inner(e: *Call, look: Look) -> bool:
+    return walk(e.on, look) or walk(&e.args.of, look)
+
+
+fn inner(e: *Lambda, look: Look) -> bool return walk(e.body, look)
+fn inner(_: *SizeOf, _: Look) -> bool return false
+
+
+fn inner(e: *New, look: Look) -> bool:
+    if args = e.args:
+        return walk(&args.of, look)
+
+    if parts_ = e.parts:
+        return walk(parts_, look)
+
+    return false
+
+
+fn inner(e: *Whole, look: Look) -> bool return walk(e.parts, look)
+fn inner(_: *Name, _: Look) -> bool return false
+fn inner(_: *Literal, _: Look) -> bool return false
+fn inner(e: *Giving, look: Look) -> bool return walk(e.body, look)
+
+
+fn inner(s: *If, look: Look) -> bool:
+    if walk(&s.test, look) or walk(s.body, look):
+        return true
+
+    if other = s.otherwise:
+        return walk(other, look)
+
+    return false
+
+
+fn inner(s: *For, look: Look) -> bool:
+    return walk(&s.of, look) or walk(s.high, look) or walk(s.body, look)
+
+
+fn inner(s: *Loop, look: Look) -> bool:
+    return walk(s.test, look) or walk(s.body, look)
+
+
+fn inner(s: *Stepping, look: Look) -> bool:
+    for i in 0..s.steps.size() if walk(&s.steps[i], look):
+        return true
+
+    return walk(s.body, look)
+
+
+fn inner(s: *Block, look: Look) -> bool return walk(s.body, look)
+fn inner(s: *Break, look: Look) -> bool return walk(s.value, look)
+fn inner(s: *Yield, look: Look) -> bool return walk(&s.value, look)
+fn inner(s: *Return, look: Look) -> bool return walk(s.value, look)
+fn inner(s: *Tail, look: Look) -> bool return walk(&s.value, look)
+fn inner(s: *Throw, look: Look) -> bool return walk(&s.value, look)
+fn inner(s: *Local, look: Look) -> bool return walk(s.value, look)
+fn inner(s: *Names, look: Look) -> bool return walk(&s.value, look)
+
+
+fn inner(s: *Assign, look: Look) -> bool:
+    return walk(&s.to, look) or walk(&s.value, look)
+
+
+fn inner(s: *Say, look: Look) -> bool return walk(&s.value, look)
+
+
+fn inner(s: *Otherwise, look: Look) -> bool:
+    return walk(&s.of, look) or walk(s.body, look)
+
+
+fn inner(s: *Put, look: Look) -> bool return walk(&s.value, look)
+
+
+// ---- what is looked for -----------------------------------------------------
+
+
+// The first yield there is in a function: one of a function that is made there
+// is of that.
+fn yielding(b: *Body) -> ?*Token:
+    found: ?*Token
+
+    b.walk fn(s, e):
+        if step_ = s if step_.asYield():
+            found = step_.at
+            return FOUND
+
+        if of = e if of.asLambda():
+            return SKIP
+
+        return GO
+
+    return found
+
+
+// Whether what is looked at is a name, or, of none, a return.
+fn isMention(s: ?*Step, e: ?*Expr, name: ?*Text) -> u32:
+    if of = name:
+        if x = e if named_ = x.asName() if named_.name.same(of):
+            return FOUND
+    else if step_ = s if step_.asReturn():
+        return FOUND
+
+    return GO
+
+
+// Whether a part of a function says a name, or, of none, a return.
+fn mentions(of: *Step, name: ?*Text) -> bool:
+    return of.walk fn(s, e) return isMention(s, e, name)
+
+
+fn mentions(of: *Expr, name: ?*Text) -> bool:
+    return of.walk fn(s, e) return isMention(s, e, name)

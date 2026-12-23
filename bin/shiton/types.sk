@@ -1,0 +1,500 @@
+// The types of a program. There is one of each: two that are the same are one
+// pointer.
+
+
+enum:
+    IS_INT
+    IS_FLOAT // C's: nothing is done to one
+    IS_BOOL
+    IS_VOID
+    IS_CSTR
+    IS_STRUCT
+    IS_POINTER
+    IS_MAYBE
+    IS_SLICE
+    IS_ARRAY
+    IS_TUPLE
+    // One C is given is named c.fn, and is of a count when it takes any
+    // arguments.
+    IS_FUNCTION
+    IS_LETTER // one of a generic's
+    // What a value of no type yet is.
+    IS_NUMBER
+    IS_NULL
+    IS_LIST
+    IS_NAME   // of functions
+    IS_LAMBDA // a function of none
+    IS_NEVER  // what gives nothing, as nothing is there after it
+
+
+struct Type:
+    kind:    u32
+    name:    *Text
+    of:      Vec<*Type>
+    changes: bool // a *mut, a []mut
+    throws_: bool
+    count:   usize // of an array; of a number, its bits
+    id:      u32
+    text:    ?*Text
+
+
+// A type by what it is of, for the one there is of it to be found.
+struct Form:
+    of: *Type
+
+
+fn hash(t: *Type) -> u32 return hash(t.id)
+
+
+fn hash(f: Form) -> u32:
+    t = f.of
+    h = hash(t.name) ^ t.kind
+
+    for x in t.of:
+        h = wrapMul(h ^ x.id, 0x100_0193)
+
+    return wrapAdd(h, wrap<u32>(t.count))
+
+
+fn same(a: Form, b: Form) -> bool:
+    s = a.of
+    t = b.of
+
+    if (
+        s.kind != t.kind
+        or s.changes != t.changes
+        or s.throws_ != t.throws_
+        or s.count != t.count
+        or s.of.size() != t.of.size()
+        or not s.name.same(t.name)
+    ):
+        return false
+
+    for i in 0..s.of.size() if s.of[i] != t.of[i]:
+        return false
+
+    return true
+
+
+var formed: Map<Form, *Type>
+
+
+fn theOne(made: *mut Type) -> *Type:
+    if t = formed.get(Form(made)):
+        return t
+
+    made.id = formed.size()
+    formed.put(Form(made), made)
+    return made
+
+
+// ---- those that are there without a word ------------------------------------
+
+
+enum:
+    I8
+    I16
+    I32
+    I64
+    U8
+    U16
+    U32
+    U64
+
+
+// By which it is, those of no parts and no name of a program's.
+var basics: Vec<*Type>
+var ints: Vec<*Type>
+
+// By name: a size is a u32, by another one, as there is one target, wasm32.
+var plain: Map<*Text, *Type>
+
+fn basic(kind: u32) -> *Type return basics[kind]
+fn int(which: u32) -> *Type return ints[which]
+fn nothing() -> *Type return basic(IS_VOID)
+fn boolean() -> *Type return basic(IS_BOOL)
+
+// The name of a type of each kind, when it has one of its own.
+const KINDS: cstr = "||bool|void|cstr|||||||||a number|null|a list|||never"
+
+
+fn knowTypes():
+    kind_ = 0u32
+
+    for name in KINDS.bytesOf().split('|') step kind_ += 1:
+        basics.pushBack(named(kind_, text(name)))
+
+    for name in "i8 i16 i32 i64 u8 u16 u32 u64".bytesOf().split(' '):
+        t = new Type:
+            kind  = IS_INT
+            name  = text(name)
+            count = number(name.rest(1)).orElse(0)
+
+        ints.pushBack(t.theOne())
+        plain.put(t.name, t.theOne())
+
+    plain.put(text("usize"), int(U32))
+    plain.put(text("isize"), int(I32))
+
+    plain.put(text("bool"), boolean())
+    plain.put(text("void"), nothing())
+    plain.put(text("cstr"), basic(IS_CSTR))
+
+
+// ---- one of others ----------------------------------------------------------
+
+
+fn named(kind: u32, name: *Text) -> *Type:
+    t = new Type:
+        kind = kind
+        name = name
+
+    return t.theOne()
+
+
+fn one(kind: u32, of: *Type, changes: bool) -> *Type:
+    t = new Type:
+        kind    = kind
+        name    = text("")
+        changes = changes
+
+    t.of.pushBack(of)
+    return t.theOne()
+
+
+fn pointer(to: *Type, changes: bool) -> *Type:
+    return one(IS_POINTER, to, changes)
+
+
+fn slice_(of: *Type, changes: bool) -> *Type return one(IS_SLICE, of, changes)
+fn maybe(of: *Type) -> *Type return one(IS_MAYBE, of, false)
+
+
+fn array(of: *Type, count: usize) -> *Type:
+    t = new Type:
+        kind  = IS_ARRAY
+        name  = text("")
+        count = count
+
+    t.of.pushBack(of)
+    return t.theOne()
+
+
+// A struct or a tuple.
+fn compound(kind: u32, name: *Text, of: []*Type) -> *Type:
+    t = new Type:
+        kind = kind
+        name = name
+
+    t.of.append(of)
+    return t.theOne()
+
+
+fn function(result: *Type, takes: []*Type, throws_: bool) -> *Type:
+    t = new Type:
+        kind    = IS_FUNCTION
+        name    = text("")
+        throws_ = throws_
+
+    t.of.pushBack(result)
+    t.of.append(takes)
+    return t.theOne()
+
+
+// One of C's: any is whether it takes any arguments after these.
+fn functionOfC(result: *Type, takes: []*Type, any: bool) -> *Type:
+    t = new Type:
+        kind  = IS_FUNCTION
+        name  = text("c.fn")
+        count = select(any, 1, 0)
+
+    t.of.pushBack(result)
+    t.of.append(takes)
+    return t.theOne()
+
+
+// What Iter<T> is: a function that gives another one thing after another, until
+// that says it is enough.
+fn iterOf(item: *Type) -> *Type:
+    put = function(boolean(), [item], false)
+    return function(nothing(), [put], false)
+
+
+// ---- what one is ------------------------------------------------------------
+
+
+// What it is of first: a pointer's, a slice's, a function's result.
+fn to(t: *Type) -> *Type return t.of[0]
+
+fn takes(t: *Type) -> []*Type return t.of.all().rest(1)
+
+
+// What is there of what may be none, and any other as it is.
+fn there(t: *Type) -> *Type:
+    if t.kind == IS_MAYBE:
+        return t.to()
+
+    return t
+
+
+fn behind(t: *Type) -> *Type:
+    if t.kind == IS_POINTER:
+        return t.to()
+
+    return t
+
+
+fn isNumeric(t: *Type) -> bool return t.kind == IS_INT or t.kind == IS_NUMBER
+fn isSigned(t: *Type) -> bool return t.name.all()[0] == 'i'
+fn isFnOfC(t: *Type) -> bool return t.kind == IS_FUNCTION and t.name.is("c.fn")
+
+
+// What an Iter<T> gives; none of another type.
+fn iterated(t: *Type) -> ?*Type:
+    if t.kind != IS_FUNCTION or t.throws_ or t.of.size() != 2:
+        return null
+
+    put = t.of[1]
+
+    if (
+        t.to() != nothing()
+        or put.kind != IS_FUNCTION
+        or put.throws_
+        or put.of.size() != 2
+        or put.to() != boolean()
+        or t.isFnOfC()
+        or put.isFnOfC()
+    ):
+        return null
+
+    return put.of[1]
+
+
+// Whether every value of a number's type is one of another.
+fn widens(s: *Type, t: *Type) -> bool:
+    if s.isSigned() == t.isSigned():
+        return s.count <= t.count
+
+    return t.isSigned() and s.count < t.count
+
+
+// The letters there are in a type, as many times as they are.
+fn lettersOf(t: *Type) -> *Text:
+    if t.kind == IS_LETTER:
+        yield t.name
+
+    for x in t.of for name in x.lettersOf():
+        yield name
+
+
+fn isOpen(t: *Type) -> bool:
+    if t.kind == IS_LETTER:
+        return true
+
+    for x in t.of if x.isOpen():
+        return true
+
+    return false
+
+
+fn says(t: *Type, letter: *Text) -> bool:
+    if t.kind == IS_LETTER:
+        return t.name.same(letter)
+
+    for x in t.of if x.says(letter):
+        return true
+
+    return false
+
+
+// ---- how one is said --------------------------------------------------------
+
+
+fn said(t: *Type) -> *Text:
+    if known_ = t.text:
+        return known_
+
+    b: Buffer
+    b.append(t)
+    return text(b.all())
+
+
+fn append(b: *mut Buffer, t: *Text):
+    b.append(t.all())
+
+
+fn append(b: *mut Buffer, t: *Type):
+    if t.kind == IS_POINTER:
+        b.append(select(t.changes, "*mut ", "*"))
+        b.append(t.to())
+    else if t.kind == IS_SLICE:
+        b.append(select(t.changes, "[]mut ", "[]"))
+        b.append(t.to())
+    else if t.kind == IS_ARRAY:
+        b.append("[")
+        b.append(t.count)
+        b.append("]")
+        b.append(t.to())
+    else if t.kind == IS_MAYBE:
+        b.append("?")
+        b.append(t.to())
+    else if t.kind == IS_TUPLE:
+        b.append("(")
+        b.listed(t.of.all())
+        b.append(")")
+    else if item = t.iterated():
+        b.append("Iter<")
+        b.append(item)
+        b.append(">")
+    else if t.kind == IS_FUNCTION:
+        b.append(select(t.isFnOfC(), "c.fn(", "fn("))
+        b.listed(t.takes())
+
+        if t.count:
+            b.append(select(t.of.size() > 1, ", ...", "..."))
+
+        b.append(select(t.throws_, ") throws", ")"))
+
+        if t.to() != nothing():
+            b.append(" -> ")
+            b.append(t.to())
+    else if t.kind == IS_LAMBDA:
+        b.append("a function")
+    else:
+        b.append(t.name)
+
+        if t.of.size():
+            b.append("<")
+            b.listed(t.of.all())
+            b.append(">")
+
+
+fn listed(b: *mut Buffer, all: []*Type):
+    for i in 0..all.count:
+        if i:
+            b.append(", ")
+
+        b.append(all[i])
+
+
+// With an article, but for what is none of a type.
+fn article(t: *Type) -> *Text:
+    if t.kind < IS_NUMBER or t.kind == IS_NEVER:
+        return filled("a %", said(t).all())
+
+    return said(t)
+
+
+// ---- letters ----------------------------------------------------------------
+
+
+// The types letters are: none of one that something else is to say.
+struct Letters:
+    names: Vec<*Text>
+    types: Vec<?*Type>
+
+
+fn which(l: *Letters, name: *Text) -> ?usize:
+    for i in 0..l.names.size() if l.names[i].same(name):
+        return i
+
+    return null
+
+
+fn has(l: *Letters, name: *Text) -> bool return l.which(name) != null
+
+
+fn get(l: *Letters, name: *Text) -> ?*Type:
+    i = l.which(name) else:
+        return null
+
+    return l.types[i]
+
+
+fn put(l: *mut Letters, name: *Text, t: ?*Type):
+    if i = l.which(name):
+        l.types[i] = t
+    else:
+        l.names.pushBack(name)
+        l.types.pushBack(t)
+
+
+fn copied(l: *Letters) -> *mut Letters:
+    made = new Letters
+    made.names.append(l.names.all())
+    made.types.append(l.types.all())
+    return made
+
+
+// A type with the types its letters are.
+fn replaced(t: *Type, l: *Letters) -> *Type:
+    if t.kind == IS_LETTER:
+        if of = l.get(t.name):
+            return of
+
+        return t
+
+    if not t.isOpen():
+        return t
+
+    made = new Type:
+        kind    = t.kind
+        name    = t.name
+        changes = t.changes
+        throws_ = t.throws_
+        count   = t.count
+
+    for x in t.of:
+        made.of.pushBack(x.replaced(l))
+
+    return made.theOne()
+
+
+// Whether a value of a type goes where one of another, with letters, is taken:
+// a *mut T where a *T is, a *T where a ?*T is, any where a *void is.
+fn relaxed(t: *Type, of: *Type, l: *mut Letters) -> bool:
+    if of.kind == IS_MAYBE and t.kind != IS_MAYBE:
+        return t.relaxed(of.to(), l)
+
+    if of.kind == IS_POINTER and of.to() == nothing():
+        if t.kind == IS_POINTER or t.kind == IS_CSTR:
+            return t.changes or not of.changes
+
+    if of.kind == IS_MAYBE:
+        return t.to().relaxed(of.to(), l)
+
+    if of.kind == t.kind and (t.kind == IS_POINTER or t.kind == IS_SLICE):
+        if of.changes and not t.changes:
+            return false
+
+        return t.to().unified(of.to(), l)
+
+    return t.unified(of, l)
+
+
+fn unified(t: *Type, of: *Type, l: *mut Letters) -> bool:
+    if of.kind == IS_LETTER:
+        if was = l.get(of.name):
+            return was == t
+
+        l.put(of.name, t)
+        return true
+
+    if t == of:
+        return true
+
+    if (
+        not of.of.size()
+        or t.kind != of.kind
+        or t.changes != of.changes
+        or t.throws_ != of.throws_
+        or t.count != of.count
+        or t.of.size() != of.of.size()
+        or not t.name.same(of.name)
+    ):
+        return false
+
+    for i in 0..t.of.size() if not t.of[i].unified(of.of[i], l):
+        return false
+
+    return true

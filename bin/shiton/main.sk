@@ -1,11 +1,18 @@
 // The compiler of Shiton, written in it.
 //
 //     shiton --style FILE.sk...
+//     shiton --check [--gc] [--c NAMES.json]... FILE.sk...
 //
-// writes the files in the one form a file has.
+// --style writes the files in the one form a file has. --check says what is
+// wrong with a program, which is all of its files; what bin/sk/c.py wrote of
+// the headers of a library is a --c. --gc is a program whose memory nobody ends
+// by hand.
 
 
-const usage: cstr = "usage: shiton --style FILE.sk...\n"
+const usage: [2]cstr = [
+    "usage: shiton --style FILE.sk...",
+    "       shiton --check [--gc] [--c NAMES.json]... FILE.sk..."
+]
 
 
 fn readAll(path: cstr) throws -> Buffer:
@@ -17,7 +24,7 @@ fn readAll(path: cstr) throws -> Buffer:
     _ = Defer fn() c.close(fd)
     all: Buffer
     room: Buffer
-    room.resize(1 << 16)
+    room.resize(1 << 13)
 
     loop:
         got = c.read(fd, room.all().items, room.size())
@@ -59,32 +66,89 @@ fn style(path: cstr) throws:
         writeAll(path, now.all())
 
 
+// What a command says of a program.
+struct Options:
+    gc:    bool
+    names: *mut NamesOfC
+    items: Vec<Item>
+
+
+fn parsed(o: *mut Options, path: cstr) throws:
+    all = readAll(path)
+    p = Parser(text(path), all.all())
+    items = p.file()
+    o.items.append(items.all())
+
+
+// What there is after a command: names of C's, and files.
+fn options(o: *mut Options, args: []cstr) throws:
+    i: usize = 0
+
+    while i < args.count step i += 1:
+        arg = args[i].bytesOf()
+
+        if arg.is("--gc"):
+            o.gc = true
+        else if arg.is("--c") and i + 1 < args.count:
+            i += 1
+            of = readAll(args[i]) else e:
+                saidOf(args[i], e)
+                throw e
+
+            o.names.add(text(of.all()))
+        else:
+            o.parsed(args[i]) else e:
+                saidOf(args[i], e)
+                throw e
+
+
+// Says an error: where it is in a file, or why there is no file.
+fn saidOf(path: cstr, e: Errno):
+    said_: Buffer
+
+    if error = wrong:
+        said_.append(error)
+    else:
+        said_.append(path)
+        said_.append(": ")
+        said_.append(words(e))
+
+    said_.append("\n")
+    c.write(c.STDERR_FILENO, said_.all().items, said_.size())
+    wrong = null
+
+
+fn check(args: []cstr) throws:
+    knowTypes()
+    o = Options:
+        names = noNames()
+
+    o.options(args)
+
+    checked(&o.items, o.names, o.gc) else e:
+        saidOf("shiton", e)
+        throw e
+
+
 @export_c(main)
 fn main(args: []cstr) -> i32:
-    if args.count < 3:
-        c.dprintf(c.STDERR_FILENO, usage)
-        return 2
-
-    if not args[1].bytesOf().is("--style"):
-        c.dprintf(c.STDERR_FILENO, usage)
-        return 2
-
     status = 0
 
-    for path in args.rest(2):
-        style(path) else e:
-            said: Buffer
+    if args.count > 2 and args[1].bytesOf().is("--style"):
+        for path in args.rest(2):
+            style(path) else e:
+                saidOf(path, e)
+                status = 1
 
-            if error = wrong:
-                said.append(error)
-            else:
-                said.append(path)
-                said.append(": ")
-                said.append(words(e))
+        return status
 
-            said.append("\n")
-            c.write(c.STDERR_FILENO, said.all().items, said.size())
-            wrong = null
-            status = 1
+    if args.count > 2 and args[1].bytesOf().is("--check"):
+        check(args.rest(2)) else:
+            return 1
 
-    return status
+        return 0
+
+    for line in usage:
+        c.dprintf(c.STDERR_FILENO, "%s\n", line)
+
+    return 2

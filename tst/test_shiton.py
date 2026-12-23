@@ -2,7 +2,7 @@
 """The compiler written in Shiton, bin/shiton, against the one it begins from,
 bin/sk: what the two make of the same files is the same, and so are the errors.
 
-    test_shiton.py <shiton.py>
+    test_shiton.py <shiton.py> <names.json of libc> <names.json of tst/sk/c>
 """
 import difflib
 import os
@@ -11,20 +11,25 @@ import re
 import subprocess
 import sys
 import tempfile
-from concurrent.futures import ThreadPoolExecutor
+from concurrent.futures import ProcessPoolExecutor, ThreadPoolExecutor
 from pathlib import Path
 
 sys.dont_write_bytecode = True
 ROOT = Path(__file__).resolve().parent.parent
 sys.path[:0] = [str(ROOT / "bin" / "sk"), str(ROOT / "tst")]
 
+import check  # noqa: E402
 import style  # noqa: E402
 import test_sk  # noqa: E402
+import unions  # noqa: E402
+from names import Names  # noqa: E402
 from source import Error  # noqa: E402
+from syntax import Parser  # noqa: E402
 
-PARTS = 8
+PARTS = min(16, os.cpu_count() or 1)
 # What a line is of: strings, which stay as they are, and a comment after it.
 WORDS = re.compile(r'"(?:[^"\\]|\\.)*"|\'(?:[^\'\\]|\\.)*\'|//.*|[ ]|[^ "\'/]+|/')
+WORD = re.compile(r"[A-Za-z_]\w*|\d+|->|[-+*/%&|^<>=!]=?|[^\s\w]")
 # Texts that have in them what the files of the system do not.
 TEXTS = [
     "", "\n", "\n\n\n", "fn f()", "fn f() return\n\n", "\tfn f() return\n", "fn f():\n  return\n", "fn f():\n        return\n    return\n", "# no\n", "fn f() return `\n",
@@ -110,10 +115,120 @@ def ran(program, texts, where):
     return failed
 
 
-def main():
-    if len(sys.argv) != 2:
-        raise SystemExit(__doc__)
+# ---- the types of a program ----
 
+
+names = shiton = None
+
+
+def begin(program, paths):
+    """A process that has read the compiler once: each run is a fork of it."""
+    global names, shiton
+    names, shiton = Names(paths), {"__name__": "shiton", "paths": paths}
+    exec(compile(Path(program).read_text(), program, "exec"), shiton)
+
+
+def checked(gc, texts):
+    """What bin/sk says of a program."""
+    try:
+        check.Program([Parser("text %d" % i, text).file() for i, text in enumerate(texts)], names, gc)
+        return ""
+    except Error as error:
+        return str(error) + "\n"
+
+
+def says(gc, texts, where):
+    """What the compiler says of it, and its status."""
+    files = ["text %d" % i for i in range(len(texts))]
+
+    for path, text in zip(files, texts):
+        Path(where, path).write_text(text)
+
+    pid = os.fork()
+
+    if not pid:
+        os.chdir(where)
+        said = os.open("said", os.O_CREAT | os.O_WRONLY)
+        os.dup2(said, 1)
+        os.dup2(said, 2)
+        sys.argv = ["shiton", "--check", *["--gc"] * gc, *(arg for path in shiton["paths"] for arg in ("--c", path)), *files]
+        shiton["run__"](shiton["main__1"])
+        os._exit(99)
+
+    return os.waitstatus_to_exitcode(os.waitpid(pid, 0)[1]), Path(where, "said").read_text()
+
+
+def differs(program):
+    """How the two are not of one mind about a program, when they are not."""
+    gc, texts, name = program
+    want = checked(gc, texts)
+
+    with tempfile.TemporaryDirectory() as where:
+        status, said = says(gc, texts, where)
+
+    if (status, said) == (bool(want), want):
+        return None
+
+    return "---\n%s\n  bin/sk says: %s\n  this says, with status %d: %s" % (name, want.strip(), status, said.strip()[-2000:])
+
+
+def another(texts, at, of):
+    """A program with one word of a file another one, or gone, or with none of
+    one line: wrong, mostly."""
+    lines = texts[at].split("\n")
+    i = of.choice([i for i, line in enumerate(lines) if WORD.search(line) and not line.lstrip().startswith("//")])
+    near = [word[0] for word in WORD.finditer("\n".join(lines[max(0, i - 25):i + 25]))]
+    word, how = of.choice(list(WORD.finditer(lines[i]))), of.random()
+    alike = [x for x in near if x[0].isalpha() == word[0][0].isalpha() and x != word[0]]
+    by = "" if how < 0.15 else of.choice(alike if how < 0.7 and alike else near)
+    line = lines[i][:word.start()] + by + lines[i][word.end():] if how < 0.85 else ""
+
+    # A '>>' is a token of bin/sk's, and two of this one's: "not '>'".
+    if ">>" in line and ">>" not in lines[i]:
+        line = ""
+
+    lines[i] = line
+    return [*texts[:at], "\n".join(lines), *texts[at + 1:]], "%s: line %d: %s" % (at, i + 1, line)
+
+
+def ours():
+    """The programs there are here, and the file of each that is its own."""
+    def unions_of(path):
+        return unions.write(path.name, path.read_text())
+
+    library = sorted([*(ROOT / "lib" / "sk").glob("*.sk"), *(ROOT / "lib" / "protocol" / "sk").glob("*.sk")])
+    text, tests = ROOT / "lib" / "sk" / "text.sk", ROOT / "tst" / "sk"
+
+    for path in sorted((ROOT / "bin" / "tools").glob("*.sk")):
+        # That one has the others for its C.
+        if path.name != "tools.sk":
+            yield path.name, False, [*library, path], []
+
+    yield "runtime.sk", False, [*test_sk.CORE, tests / "common.sk", tests / "runtime.sk"], []
+    yield "gc.sk", True, [*test_sk.CORE_GC, text, tests / "common.sk", tests / "gc.sk"], [unions_of(tests / "shapes.tu")]
+    here = ROOT / "bin" / "shiton"
+    yield "shiton", True, [*test_sk.CORE_GC, text, *sorted(here.glob("*.sk"))], [unions_of(path) for path in sorted(here.glob("*.tu"))]
+
+
+def programs():
+    of = random.Random(1)
+
+    for name, gc, paths, made in ours():
+        texts, own = [*(path.read_text() for path in paths), *made], [i for i, path in enumerate(paths) if "lib" not in path.parts]
+        yield gc, texts, name
+
+        for _ in range(3):
+            spoiled, what = another(texts, of.choice(own), of)
+            yield gc, spoiled, "%s, %s" % (name, what)
+
+    for wrong, gc, paths, common in ((test_sk.WRONG, False, test_sk.CORE, test_sk.COMMON), (test_sk.ALONE, False, [], test_sk.MAIN), (test_sk.WRONG_GC, True, test_sk.CORE_GC, test_sk.COMMON_GC)):
+        others = [*(path.read_text() for path in paths), common]
+
+        for text in wrong:
+            yield gc, [*others, text + "\n"], text
+
+
+def styles(program):
     files = [path.read_text() for path in sorted([*ROOT.glob("*/**/*.sk")]) if ".build" not in path.parts]
     texts = [*TEXTS, *(text % ("n" * count) for text in WIDE for count in range(44, 80)), *files, *(text for text, _ in test_sk.STYLE), *test_sk.WRONG, *test_sk.WRONG_GC]
     texts += [spoiled(text, seed) for seed, text in enumerate(files)]
@@ -124,10 +239,24 @@ def main():
         for i in range(PARTS):
             os.mkdir("%s/%d" % (where, i))
 
-        failed = [text for of in pool.map(lambda i: ran(sys.argv[1], texts[i::PARTS], Path(where, str(i))), range(PARTS)) for text in of]
+        failed = [text for of in pool.map(lambda i: ran(program, texts[i::PARTS], Path(where, str(i))), range(PARTS)) for text in of]
+
+    return len(texts), failed
+
+
+def main():
+    if len(sys.argv) < 3:
+        raise SystemExit(__doc__)
+
+    all_ = list(programs())
+
+    with ProcessPoolExecutor(PARTS, initializer=begin, initargs=(sys.argv[1], sys.argv[2:])) as pool:
+        ends = pool.map(differs, all_)
+        texts, failed = styles(sys.argv[1])
+        failed += [text for text in ends if text]
 
     print("\n".join(failed[:400]), end="\n" * bool(failed))
-    print("%d texts, as bin/sk has them: %s" % (len(texts), "%d failed" % len(failed) if failed else "OK"))
+    print("%d texts and %d programs, as bin/sk has them: %s" % (texts, len(all_), "%d failed" % len(failed) if failed else "OK"))
     sys.exit(bool(failed))
 
 

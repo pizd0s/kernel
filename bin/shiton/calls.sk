@@ -1,0 +1,1113 @@
+// Which function a call is of, and what it is given; what is made by a name of
+// a type; and what the language has as functions.
+
+
+// ---- what is made -----------------------------------------------------------
+
+
+fn valued(
+    k: *mut Checker,
+    e: *Whole,
+    at: *Token,
+    _: ?*Type
+) throws -> *mut Value:
+    t = k.p.typeOf(&e.of, k.letters)
+    of = new VWhole
+    parts: Vec<*mut Value>
+    k.partsOf(e.parts, t, at, &of.which, &parts)
+
+    for v in parts:
+        k.ended(t, v, v.at)
+
+    made = asValue(of, t, at)
+    made.of.append(parts.all())
+    made.holds = heldBy(parts.all())
+    return made
+
+
+fn valued(k: *mut Checker, e: *New, at: *Token, _: ?*Type) throws -> *mut Value:
+    p = k.p
+    t = p.typeOf(&e.of, k.letters)
+
+    if t.kind != IS_STRUCT:
+        throw at.error("new makes a struct, not a %", said(t))
+
+    if p.isShort(t):
+        throw at.error(
+            "new makes no %, which would be kept: %",
+            [said(t), p.why(t)]
+        )
+
+    if p.gc and not p.lives(t):
+        throw at.error(
+            [
+                "new makes a struct by its name with a GC: which is a % here ",
+                "is known too late"
+            ],
+            said(t)
+        )
+
+    if p.gc and p.ends(t):
+        throw at.error(
+            [
+                "new makes no %: a GC ends nothing it keeps, and a destroy is ",
+                "called for that"
+            ],
+            said(t)
+        )
+
+    p.sound(t, at, true)
+    fields = p.fieldsOf(t)
+
+    for of in fields.types:
+        p.sound(of, at)
+
+    if not p.heap.has(t):
+        p.heap.put(t, at)
+
+    of = new VNew
+    parts: Vec<*mut Value>
+
+    if args = e.args:
+        made = k.madeOf(t.name, t, args, at, true)
+
+        if x = made.is.asVConstruct():
+            got = asValue(new VNewConstruct(x.of), pointer(t, true), at)
+            got.of.append(made.of.all())
+            got.throws_ = made.throws_
+            return got
+
+        parts.append(made.of.all())
+
+        for name in fields.names:
+            of.which.pushBack(Which(name, 0))
+    else:
+        said_ = block if under = e.parts:
+            break under
+        else:
+            break new Parts
+
+        k.partsOf(said_, t, at, &of.which, &parts)
+
+    for v in parts if p.isFunctional(v.t):
+        k.lasts(v.holds, -1, v.at, text("kept in what new makes"), v.t)
+
+    made = asValue(of, pointer(t, true), at)
+    made.of.append(parts.all())
+    return made
+
+
+fn isNamed(w: Which) -> bool return w.name.all().count != 0
+
+
+fn said(w: Which) -> *Text:
+    if w.isNamed():
+        return w.name
+
+    return filled("[%]", said(num(w.index)).all())
+
+
+// What is said of a value of a type under it: which part, and what.
+fn partsOf(
+    k: *mut Checker,
+    parts: *Parts,
+    t: *Type,
+    at: *Token,
+    which: *mut Vec<Which>,
+    values: *mut Vec<*mut Value>
+) throws:
+    if t.kind != IS_STRUCT and t.kind != IS_ARRAY:
+        throw at.error("a % has no parts", said(t))
+
+    if k.p.isClosed(t, at):
+        throw at.error(
+            "a % is what its file makes: nobody else knows of its memory",
+            said(t)
+        )
+
+    fields = block if t.kind == IS_STRUCT:
+        break k.p.fieldsOf(t)
+    else:
+        break new Fields
+
+    for i in 0..parts.of.size():
+        part = &parts.of[i]
+        one_ = Which(part.name, 0)
+
+        to_ = block if index = part.index:
+            n = k.partAt(t, &index, part.first)
+            one_.index = n
+            break t.to()
+        else:
+            field = fields.get(part.name) else:
+                throw part.first.error("a % has no %", [said(t), part.name])
+
+            break field
+
+        for x in *which if x.name.same(one_.name) and x.index == one_.index:
+            throw part.first.error("% is said twice", said(one_))
+
+        which.pushBack(one_)
+        v = k.value(&part.value, to_)
+        values.pushBack(k.given(v, to_, part.value.at))
+
+    for i in 0..select(t.kind == IS_STRUCT, fields.names.size(), t.count):
+        one_ = block if t.kind == IS_STRUCT:
+            break Which(fields.names[i], 0)
+        else:
+            break Which(text(""), i)
+
+        block next:
+            for x in *which if x.name.same(one_.name) and x.index == one_.index:
+                break next
+
+            of = block if t.kind == IS_STRUCT:
+                break fields.types[i]
+            else:
+                break t.to()
+
+            k.p.zeroed(of, at, filled("% is not said", said(one_).all()))
+
+
+// Which of an array an index is, in what is said of a value.
+fn partAt(k: *mut Checker, t: *Type, index: *Expr, at: *Token) throws -> u32:
+    i = k.given(k.value(index), int(U32), index.at)
+
+    if t.kind != IS_ARRAY:
+        throw at.error("a % has no index", said(t))
+
+    if n = i.known if n.size < t.count:
+        return wrap<u32>(n.size)
+
+    throw at.error(
+        "which of the % is this? A number the compiler knows says",
+        said(num(t.count))
+    )
+
+
+// T(a, b): a T of zeros, and what construct(&x, a, b) makes of it; or a value
+// of all its fields, which is a construct no one has to write. t is none when
+// the types T is of are not said.
+fn madeOf(
+    k: *mut Checker,
+    name: *Text,
+    said_: ?*Type,
+    args: *Args,
+    at: *Token,
+    heap: bool
+) throws -> *mut Value:
+    plain_ = compound(IS_STRUCT, name, [])
+    closed = k.p.isClosed(plain_, at)
+    makers = k.p.makersOf(name)
+    fns = new Fns
+
+    for f in makers.of if not f.fields or not closed:
+        fns.of.pushBack(f)
+
+    given_: Vec<*mut Value>
+    given_.pushBack(
+        asValue(new VMade(said_), pointer(said_.orElse(plain_), true), at)
+    )
+
+    for i in 0..args.of.size():
+        given_.pushBack(k.value(&args.of[i]).some())
+
+    count = args.of.size()
+
+    if not fns.of.size():
+        throw at.error(
+            "%(...) is of a construct(x: *mut %, ...), and there is none",
+            [name, name]
+        )
+
+    first = fns.of[0]
+    alone = fns.of.size() == 1 and first.fields
+
+    if alone and count != first.params.size() - 1:
+        throw at.error(
+            "% has % fields, not %",
+            [name, said(num(first.params.size() - 1)), said(num(count))]
+        )
+
+    values: Vec<*mut Value>
+    letters = new Letters
+    f = first
+    of: ?*Type
+
+    if alone and (said_ != null or not first.letters.size()):
+        t = said_.orElse(plain_)
+        of = t
+        fields = k.p.fieldsOf(t)
+
+        for i in 0..count:
+            v = given_[i + 1]
+            values.pushBack(k.given(v, fields.types[i], v.at))
+    else:
+        one_ = k.choice(name, at, fns, given_.all(), null, [])
+        f = one_.f
+        letters = one_.letters
+        values.append(one_.values.all().rest(1))
+
+    made = said_.orElse(of.orElse(f.params[0].to().replaced(letters)))
+
+    for v in values:
+        k.ended(made, v, v.at)
+
+    if not heap:
+        k.p.sound(made, at)
+
+    if f.fields:
+        got = asValue(new VMake, made, at).holding(heldBy(values.all()))
+        got.of.append(values.all())
+        return got
+
+    got = asValue(new VConstruct(k.p.instance(f, letters, at)), made, at)
+    got.of.append(values.all())
+    got.throws_ = f.throws_
+    got.holds = k.heldIn(values.all())
+    return got
+
+
+fn heldIn(k: *mut Checker, all: []*mut Value) throws -> ?*Holds:
+    some_: Vec<*mut Value>
+
+    for v in all if k.p.isHolding(v.t):
+        some_.pushBack(v)
+
+    return heldBy(some_.all())
+
+
+// ---- calls ------------------------------------------------------------------
+
+
+fn valued(
+    k: *mut Checker,
+    e: *Call,
+    at: *Token,
+    _: ?*Type
+) throws -> *mut Value:
+    name = e.name
+    p = k.p
+    on: ?*mut Value
+
+    if of = e.on:
+        v = k.value(&of).some()
+        on = v
+        t = block if v.t.kind == IS_POINTER or v.t.kind == IS_MAYBE:
+            break v.t.to()
+        else:
+            break v.t
+
+        if t.kind == IS_STRUCT if p.fieldsOf(t).get(name):
+            return k.through(k.fieldOf(v, name, at), e, at)
+    else if name.all().begins("c."):
+        return k.callIn(e, at)
+    else:
+        if k.find(name) or p.globals.has(name):
+            return k.through(k.nameOf(name, at), e, at)
+
+        if isOfLanguage(name):
+            return k.ofLanguage(e, at)
+
+        if t = plain.get(name):
+            return k.casting(e, t, at)
+
+        if p.records.has(name) or p.aliases.has(name):
+            if record = p.records.get(name):
+                if record.types.size() and not e.types.size():
+                    return k.madeOf(name, null, e.args, at, false)
+
+            t = k.saidIn(e, at)
+
+            if t.kind != IS_STRUCT:
+                throw at.error("no % is made so", said(t))
+
+            return k.madeOf(t.name, t, e.args, at, false)
+
+    if not p.functions.has(name):
+        throw at.error("no function is named %", name)
+
+    types: Vec<*Type>
+
+    for i in 0..e.types.size():
+        types.pushBack(p.typeOf(&e.types[i], k.letters))
+
+    args: Vec<*mut Value>
+
+    for i in 0..e.args.of.size():
+        args.pushBack(k.value(&e.args.of[i]).some())
+
+    return k.chosen(name, at, args.all(), on, types.all())
+
+
+// The type a call is of by its name.
+fn saidIn(k: *mut Checker, e: *Call, at: *Token) throws -> *Type:
+    args: Vec<Shape>
+    args.append(e.types.all())
+    shape = asShape(new Named(e.name, take(&args)), at)
+    return k.p.typeOf(&shape, k.letters)
+
+
+// c.NAME(...): of a function, of a value that is one, or a struct.
+fn callIn(k: *mut Checker, e: *Call, at: *Token) throws -> *mut Value:
+    name = e.name
+
+    if e.types.size():
+        throw at.error("what is C's is of no types")
+
+    if k.p.names.find(name, C_FUNCTIONS, C_TYPES, at):
+        v = k.ofC(name, at)
+
+        if not v.is.asVOfC():
+            return k.through(v, e, at)
+
+        args: Vec<*mut Value>
+
+        for i in 0..e.args.of.size():
+            args.pushBack(k.value(&e.args.of[i]).some())
+
+        return k.callOfC(name, args.all(), at)
+
+    t = k.saidIn(e, at)
+
+    if t.kind != IS_STRUCT:
+        throw at.error("no % is made so", said(t))
+
+    return k.madeOf(t.name, t, e.args, at, false)
+
+
+// A call of a value that is a function.
+fn through(
+    k: *mut Checker,
+    v: *mut Value,
+    e: *Call,
+    at: *Token
+) throws -> *mut Value:
+    if v.t.kind == IS_MAYBE:
+        throw at.error("% may be none: if f = %, or an else", [e.name, e.name])
+
+    if v.t.kind != IS_FUNCTION:
+        throw at.error("a % is not called", said(v.t))
+
+    if v.t.count:
+        throw at.error(
+            [
+                "% takes any arguments: only a function of C's by its name is ",
+                "called so"
+            ],
+            e.name
+        )
+
+    takes_ = v.t.takes()
+    count = e.args.of.size()
+
+    if takes_.count != count:
+        throw at.error(
+            "% takes %, not %",
+            [e.name, said(num(takes_.count)), said(num(count))]
+        )
+
+    made = asValue(new VThrough(e.name), v.t.to(), at).with(v)
+
+    for i in 0..count:
+        arg = &e.args.of[i]
+        made.of.pushBack(k.given(k.value(arg), takes_[i], arg.at, false))
+
+    made.holds = k.heldIn(made.of.all())
+    made.throws_ = v.t.throws_
+    return made
+
+
+// Whether a value goes where a function takes one of a type: said_ are the
+// letters that something else says, as the v of v.pushBack(x) does of what x is
+// to be.
+fn matches(
+    k: *mut Checker,
+    v: *mut Value,
+    of: *Type,
+    letters: *mut Letters,
+    said_: ?*Vec<*Text>
+) throws -> bool:
+    t = v.t
+
+    if made = v.is.asVMade():
+        if x = made.of:
+            return x.unified(of.to(), letters)
+
+        return true
+
+    if e = v.is.asVUntyped():
+        return k.takes(v, e.of, of, letters)
+
+    if closure = v.is.asVClosure() if item = t.iterated():
+        if item.kind == IS_NUMBER:
+            to_ = of.iterated() else:
+                return false
+
+            return k.matches(closure.puts.value, to_, letters, null)
+
+    if of.kind == IS_MAYBE and (t.kind == IS_NUMBER or t.kind == IS_LIST):
+        return k.matches(v, of.to(), letters, null)
+
+    if of.kind == IS_LETTER:
+        was = letters.get(of.name)
+        settled = block if x = was:
+            break x.kind != IS_NUMBER
+        else:
+            break false
+
+        if (
+            t.kind == IS_NUMBER
+            or t.kind == IS_NULL
+            or t.kind == IS_LIST
+            or t.kind == IS_NAME
+        ):
+            // Another argument is to say it; an i32 when all are numbers.
+            if x = was if settled:
+                return k.fitted(v, x, false) != null
+
+            is_ = (
+                t.kind == IS_NUMBER
+                and (was != null or not letters.has(of.name))
+            )
+            letters.put(of.name, null)
+
+            if is_:
+                letters.put(of.name, t)
+
+            return true
+
+        if not settled and (was != null or not letters.has(of.name)):
+            letters.put(of.name, t)
+            return true
+
+        // One that nothing said yet is of what this is.
+        if was == null:
+            letters.put(of.name, t)
+            return true
+
+        if x = was if names = said_ if names.says(of.name):
+            return t.relaxed(x, new Letters)
+
+    if t.kind == IS_NUMBER:
+        return v.suits(of)
+
+    if t.kind == IS_NULL:
+        return of.kind == IS_MAYBE
+
+    if t.kind == IS_LIST:
+        array_ = of.kind == IS_ARRAY and of.count == v.of.size()
+
+        if not array_ and (of.kind != IS_SLICE or of.changes):
+            return false
+
+        for item in v.of if not k.matches(item, of.to(), letters, null):
+            return false
+
+        return true
+
+    if named_ = v.is.asVNamed():
+        return k.isNamedSo(named_.name, of.there(), letters)
+
+    return t.relaxed(of, letters)
+
+
+// Whether one function of a name is of a type: its letters are then what that
+// says.
+fn isNamedSo(
+    k: *mut Checker,
+    name: *Text,
+    of: *Type,
+    letters: *mut Letters
+) throws -> bool:
+    known_ = new Letters
+
+    for i in 0..letters.names.size() if t = letters.types[i]:
+        if t.kind != IS_NUMBER:
+            known_.put(letters.names[i], t)
+
+    fits_: ?*Letters
+    count = 0
+    fns = k.p.functions.get(name).orElse(new Fns)
+
+    for f in fns.of if not f.letters.size() and not f.yields:
+        as__ = known_.copied()
+
+        if function(f.result, f.params.all(), f.throws_).unified(of, as__):
+            fits_ = as__
+            count += 1
+
+    if count != 1:
+        return false
+
+    if fit_ = fits_:
+        for i in 0..fit_.names.size():
+            letters.put(fit_.names[i], fit_.types[i])
+
+    return true
+
+
+// What x is as the first parameter of f, for x.f(): itself, or where it is, or
+// what it points to; none when it is none of these.
+fn received(on: *mut Value, of: *Type) throws -> ?*mut Value:
+    t = on.t
+
+    if of.kind == IS_LETTER or t.kind == IS_MAYBE:
+        return on
+
+    if of.kind == IS_POINTER and t.kind != IS_POINTER:
+        if on.place and (on.changes or not of.changes):
+            return on.address(on.at)
+
+        return null
+
+    if of.kind == IS_SLICE and (t.kind == IS_ARRAY or t.kind == IS_POINTER):
+        array_ = block if t.kind == IS_POINTER:
+            break on.behind(on.at)
+        else:
+            break on
+
+        if array_.t.kind != IS_ARRAY or not array_.place:
+            return null
+
+        to_ = array_.address(on.at)
+        s = slice_(array_.t.to(), array_.changes)
+        return asValue(new VSlice, s, on.at).with(array_).holding(to_.holds)
+
+    if t.kind == IS_POINTER and of.kind != IS_POINTER and of.kind != IS_MAYBE:
+        return on.behind(on.at)
+
+    return on
+
+
+// The call of the function of a name that is of these arguments: of those that
+// take them, the one every other would take what it does. An x of x.f() is
+// given as it is to those that take it so; only when none does, it is where it
+// is, or what it points to.
+fn chosen(
+    k: *mut Checker,
+    name: *Text,
+    at: *Token,
+    args: []*mut Value,
+    on: ?*mut Value,
+    types: []*Type
+) throws -> *mut Value:
+    fns = k.p.functions.get(name).orElse(new Fns)
+    one_ = k.choice(name, at, fns, args, on, types)
+    f = one_.f
+    k.sure(f, one_.letters, one_.values.all(), at)
+    instance = k.p.instance(f, one_.letters, at)
+    k.p.sound(instance.result, at)
+
+    if name.is("construct"):
+        first = one_.values[0]
+        to_ = block if first.is.asVAddress():
+            break first.of[0]
+        else:
+            break first.derefed(at)
+
+        held = k.heldIn(one_.values.all().rest(1))
+        k.put(to_, asValue(new VGot, nothing(), at).holding(held), at)
+
+    made = asValue(new VCall(instance), instance.result, at)
+    made.of.append(one_.values.all())
+    made.throws_ = f.throws_
+    made.holds = k.heldIn(one_.values.all())
+    return made
+
+
+fn derefed(v: *mut Value, at: *Token) -> *mut Value:
+    return asValue(new VDeref, v.t.to(), at).with(v)
+
+
+struct Choice:
+    f:       *mut Fn
+    letters: *mut Letters
+    values:  Vec<*mut Value>
+
+
+// The best of these functions for the arguments, the types its letters are, and
+// what it is given.
+fn choice(
+    k: *mut Checker,
+    name: *Text,
+    at: *Token,
+    fns: *Fns,
+    args: []*mut Value,
+    on: ?*mut Value,
+    types: []*Type
+) throws -> *mut Choice:
+    all: Vec<*mut Value>
+
+    if first = on:
+        all.pushBack(first)
+
+    all.append(args)
+    fit: Vec<*mut Choice>
+    k.fitting(fns, all.all(), types, false, &fit)
+
+    if on != null and not fit.size():
+        k.fitting(fns, all.all(), types, true, &fit)
+
+    best: ?*mut Choice
+    count = 0
+
+    for one_ in fit:
+        least_ = true
+
+        if fit.size() > 1:
+            for other in fit if not k.p.takesAll(other.f, one_.f):
+                least_ = false
+
+        if least_:
+            best = one_
+            count += 1
+
+    if count != 1:
+        k.unchosen(name, at, all.all(), on != null, types.count != 0, &fit, fns)
+
+    got = best else fatal("shiton: no function was chosen")
+    k.inferred(got.f, got.values.all(), got.letters)
+    given_: Vec<*mut Value>
+
+    for i in 0..got.values.size():
+        v = got.values[i]
+        t = got.f.params[i].replaced(got.letters)
+        given_.pushBack(k.given(v, t, v.at, got.f.fields))
+
+    return new Choice(got.f, got.letters, take(&given_))
+
+
+// The functions of these that take these arguments; the first is that of x.f(),
+// as one of it is wanted, when that is said.
+fn fitting(
+    k: *mut Checker,
+    fns: *Fns,
+    args: []*mut Value,
+    types: []*Type,
+    on: bool,
+    to_: *mut Vec<*mut Choice>
+) throws:
+    for f in fns.of if args.count == f.params.size():
+        if types.count <= f.letters.size():
+            if one_ = k.fits(f, args, types, on):
+                to_.pushBack(one_)
+
+
+fn fits(
+    k: *mut Checker,
+    f: *mut Fn,
+    args: []*mut Value,
+    types: []*Type,
+    on: bool
+) throws -> ?*mut Choice:
+    values: Vec<*mut Value>
+    values.append(args)
+
+    if on:
+        first_ = received(args[0], f.params[0])
+
+        values[0] = first_ else:
+            return null
+
+    letters = new Letters
+    names: Vec<*Text>
+
+    for i in 0..types.count:
+        letters.put(f.letters[i], types[i])
+        names.pushBack(f.letters[i])
+
+    for i in 0..values.size():
+        of = f.params[i]
+
+        if of.kind == IS_POINTER or of.kind == IS_SLICE:
+            if not values[i].is.asVMade():
+                for name in of.lettersOf():
+                    names.pushBack(name)
+
+    for i in 0..values.size():
+        if not k.matches(values[i], f.params[i], letters, &names):
+            return null
+
+    for t in letters.types if not t:
+        return null
+
+    for name in f.letters if not letters.has(name):
+        said_ = false
+
+        for i in 0..values.size() if values[i].is.asVUntyped():
+            said_ = said_ or f.params[i].says(name)
+
+        if not said_:
+            return null
+
+    for i in 0..letters.types.size() if t = letters.types[i]:
+        if t.kind == IS_NUMBER:
+            letters.types[i] = int(I32)
+
+    return new Choice(f, letters, take(&values))
+
+
+// What a function that is not ours is not to be given, and what one of any
+// types may keep of what it is: a function.
+fn sure(
+    k: *mut Checker,
+    f: *Fn,
+    letters: *Letters,
+    values: []*mut Value,
+    at: *Token
+) throws:
+    p = k.p
+
+    for i in 0..letters.names.size() if t = letters.types[i]:
+        name = letters.names[i]
+        into = 0
+
+        for of in f.params if of.mayChange(name):
+            into += 1
+
+        if p.isFunctional(t) and into:
+            for j in 0..values.count if f.params[j].says(name):
+                if into > 1 or not f.params[j].mayChange(name):
+                    what = filled("kept by %", f.name.all())
+                    k.lasts(values[j].holds, -1, at, what, t)
+
+    if not f.foreign:
+        return
+
+    for i in 0..letters.names.size() if t = letters.types[i]:
+        name = letters.names[i]
+        writes = false
+
+        for of in f.params:
+            writes = writes or of.mayChange(name)
+
+        if writes and p.isShort(t):
+            throw at.error(
+                [
+                    "% would keep a %: a pointer is a parameter's or a ",
+                    "local's, and %"
+                ],
+                [f.name, said(t), p.why(t)]
+            )
+
+        if f.name.is("ref") or f.name.is("delete"):
+            if not p.refs.has(t):
+                p.refs.put(t, at)
+
+        if (f.name.is("any") or f.name.is("as")) and not p.lives(t):
+            throw at.error(
+                "an Any is of what new makes, and nothing makes % so",
+                filled("a %", said(t).all())
+            )
+
+        if f.name.is("copy") and p.isOwner(t):
+            throw at.error(
+                [
+                    "a % is not copied: say where it is, &x, or take it from ",
+                    "there, take(&x)"
+                ],
+                said(t)
+            )
+
+        if f.name.is("take"):
+            p.zeroed(t, at, text("take leaves zeros"))
+
+
+fn unchosen(
+    k: *mut Checker,
+    name: *Text,
+    at: *Token,
+    given_: []*mut Value,
+    on: bool,
+    typed_: bool,
+    fit: *Vec<*mut Choice>,
+    all: *Fns
+) throws:
+    fns: Vec<*mut Fn>
+
+    for one_ in *fit:
+        fns.pushBack(one_.f)
+
+    if not fns.size():
+        fns.append(all.of.all())
+
+    if fns.size() == 1 and not typed_:
+        k.misgiven(name, at, given_, on, fns[0])
+
+    b: Buffer
+
+    for v in given_ if not v.is.asVMade():
+        if b.size():
+            b.append(", ")
+
+        b.append(v.t)
+
+    said_ = text(b.all())
+    b.clear()
+
+    for f in fns:
+        b.append("\n    ")
+        b.append(said(f))
+
+    if fit.size():
+        throw at.error(
+            "each of these takes (%), and none is of less than the others%",
+            [said_, text(b.all())]
+        )
+
+    throw at.error("none of these takes (%)%", [said_, text(b.all())])
+
+
+// What is wrong with what the one function there is of a name is given.
+fn misgiven(
+    k: *mut Checker,
+    name: *Text,
+    at: *Token,
+    given_: []*mut Value,
+    on: bool,
+    f: *Fn
+) throws:
+    if f.params.size() != given_.count:
+        more = block:
+            if given_.count if given_[0].is.asVMade():
+                break 1u32
+
+            break 0
+
+        throw at.error(
+            "% takes %, not %: %",
+            [
+                name,
+                said(
+                    num(f.params.size()).plus(num(more).minus()).orElse(num(0))
+                ),
+                said(num(given_.count - more)),
+                said(f)
+            ]
+        )
+
+    letters = new Letters
+
+    for i in 0..given_.count:
+        v = given_[i]
+        of = f.params[i]
+        first = i == 0 and on
+        as__ = v
+
+        if first:
+            as_is = received(v, of)
+
+            as__ = as_is else:
+                if v.place:
+                    throw at.error(
+                        [
+                            "% changes what it is of, and this is not to be ",
+                            "changed: %"
+                        ],
+                        [name, said(f)]
+                    )
+
+                throw at.error("this is nowhere: name it, and then % it", name)
+
+        if first and v.t.kind == IS_MAYBE and of.kind != IS_MAYBE:
+            throw at.error(
+                "this is a %, which may be none: if x = ..., or an else",
+                said(v.t)
+            )
+
+        if not k.matches(as__, of, letters, null):
+            throw v.at.error(
+                "%, by %",
+                [k.misfit(as__, of.replaced(letters)), said(f)]
+            )
+
+
+// ---- what the language has as functions -------------------------------------
+
+
+fn ofLanguage(k: *mut Checker, e: *Call, at: *Token) throws -> *mut Value:
+    if e.name.is("select"):
+        return k.selected(e, at)
+
+    if e.name.is("wrap"):
+        return k.wrapOf(e, at)
+
+    if e.name.is("cast"):
+        return k.pointed(e, at)
+
+    if e.name.is("slice"):
+        return k.sliced(e, at)
+
+    return k.wrapsOf(e, at)
+
+
+// select(c, a, b): one of two, the other not worked out.
+fn selected(k: *mut Checker, e: *Call, at: *Token) throws -> *mut Value:
+    args = &e.args.of
+
+    if args.size() != 3 or e.types.size():
+        throw at.error("select takes a condition and two values")
+
+    test = k.value(&args[0]).truth()
+    two = Pair(k.taken(k.value(&args[1])), k.taken(k.value(&args[2])))
+    s = two.a.t
+    t = two.b.t
+
+    if s.isNumeric() and t.isNumeric():
+        two = k.peers(two.a, two.b, at)
+    else if s != t:
+        if v = k.fitted(two.b, s, false):
+            two.b = v
+        else if v = k.fitted(two.a, t, false):
+            two.a = v
+        else:
+            throw at.error(
+                "select is of a % or a %: of which?",
+                [said(s), said(t)]
+            )
+
+    made = asValue(new VSelect, two.a.t, at)
+    made.of.append([test, two.a, two.b].all())
+    made.holds = both(two.a.holds, two.b.holds)
+    return made
+
+
+// The type a call of the language's says, when it is one of one.
+fn typeIn(k: *mut Checker, e: *Call) throws -> *Type:
+    if e.types.size() != 1:
+        return nothing()
+
+    return k.p.typeOf(&e.types[0], k.letters)
+
+
+// wrap<u32>(x): the low bits of a number.
+fn wrapOf(k: *mut Checker, e: *Call, at: *Token) throws -> *mut Value:
+    t = k.typeIn(e)
+
+    if t.kind != IS_INT or e.args.of.size() != 1:
+        throw at.error("wrap<T>(x) is the bits of a number that a T has")
+
+    v = k.settled(k.value(&e.args.of[0]).numeric(at))
+
+    if n = v.known:
+        return constant(t.wrapped(n), t, at)
+
+    return asValue(new VWrap, t, at).with(v)
+
+
+fn isAddress(s: *Type) -> bool:
+    t = s.there()
+    return t.kind == IS_POINTER or t.kind == IS_CSTR or t.isFnOfC()
+
+
+// cast<*mut T>(p): a pointer as one to a T, a number as where one is, or
+// cast<usize>(p) that number. That it is so is on who says it.
+fn pointed(k: *mut Checker, e: *Call, at: *Token) throws -> *mut Value:
+    t = k.typeIn(e)
+    size = int(U32)
+
+    if not t.isAddress() and t != size or e.args.of.size() != 1:
+        throw at.error(
+            [
+                "cast<*T>(p) is of a pointer, and cast<usize>(p) is where it ",
+                "is to"
+            ]
+        )
+
+    v = k.value(&e.args.of[0]).some()
+
+    if v.isNumber():
+        v = k.given(v, size, v.at)
+
+    if not v.t.isAddress() and (v.t != size or t == size):
+        throw v.at.error("no % is made of % so", [said(t), article(v.t)])
+
+    if v.t.kind == IS_MAYBE and t.kind != IS_MAYBE and t != size:
+        throw v.at.error(
+            "this is a %, which may be none: if x = ..., or an else",
+            said(v.t)
+        )
+
+    for x in [t.there(), v.t.there()] if x.kind == IS_POINTER:
+        if k.p.lives(x.to()):
+            throw at.error(
+                "no cast is of a %: a GC has it, and moves it",
+                said(x)
+            )
+
+    k.p.sound(t, at)
+    made = asValue(new VCast, t, at).with(v)
+
+    if t != size:
+        made.holds = v.holds
+
+    return made
+
+
+// slice(p, count): the items there are from where a pointer is to, as many as
+// who says it knows.
+fn sliced(k: *mut Checker, e: *Call, at: *Token) throws -> *mut Value:
+    if e.args.of.size() != 2 or e.types.size():
+        throw at.error("slice takes a pointer and a count")
+
+    v = k.value(&e.args.of[0]).some()
+    count = k.given(k.value(&e.args.of[1]), int(U32), e.args.of[1].at)
+    t = v.t.there()
+
+    if t.kind != IS_POINTER or t.to() == nothing():
+        throw v.at.error("a slice is of what a *T is to, not of a %", said(v.t))
+
+    made = asValue(new VSliced, slice_(t.to(), t.changes), at)
+    return made.with(v).with(count).holding(v.holds)
+
+
+fn wrapsOf(k: *mut Checker, e: *Call, at: *Token) throws -> *mut Value:
+    if e.args.of.size() != 2 or e.types.size():
+        throw at.error("% takes two numbers", e.name)
+
+    op = wrapping(e.name).orElse(text("+"))
+    two = k.peers(k.value(&e.args.of[0]), k.value(&e.args.of[1]), at)
+    a = k.concrete(two.a)
+    b = k.concrete(two.b)
+
+    if x = a.known if y = b.known:
+        return constant(a.t.wrapped(folded(op, x, y, at, null)), a.t, at)
+
+    return asValue(new VWraps(op), a.t, at).with(a).with(b)
+
+
+// u32(x): the number x is, or the end of the program.
+fn casting(
+    k: *mut Checker,
+    e: *Call,
+    t: *Type,
+    at: *Token
+) throws -> *mut Value:
+    if (
+        e.args.of.size() != 1
+        or e.types.size()
+        or t.kind != IS_INT and t.kind != IS_BOOL
+    ):
+        throw at.error("no % is made so", said(t))
+
+    v = k.value(&e.args.of[0]).some()
+
+    if t == boolean():
+        return v.truth()
+
+    if v.t == boolean():
+        return asValue(new VWrap, t, at).with(v)
+
+    v.numeric(at)
+
+    if v.isNumber():
+        return k.given(v, t, at)
+
+    if n = v.known:
+        return at.worked(t, n)
+
+    if v.t.widens(t):
+        return asValue(new VWiden, t, at).with(v)
+
+    return asValue(new VTo, t, at).with(v)
