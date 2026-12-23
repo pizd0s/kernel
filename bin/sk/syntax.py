@@ -226,10 +226,15 @@ class Parser:
             return Node("sizeof", token, {"of": of})
 
         if token.text == "new":
-            return Node("new", token, {"type": self.type(), "parts": []})
+            return Node("new", token, {"type": self.type(), "parts": [], "args": self.arguments() if self.sees("(") else None})
 
         if token.text == "(":
             items = [self.expression()]
+
+            if self.sees("for"):
+                gathered = self.gathered(items[0])
+                self.need(")")
+                return gathered
 
             while self.take(","):
                 items.append(self.expression())
@@ -243,8 +248,8 @@ class Parser:
             while not self.take("]"):
                 items.append(self.expression())
 
-                if self.sees("for") and len(items) == 1:
-                    return self.gathered(token, items[0])
+                if self.sees("for"):
+                    self.token.error("[a, b] is an array of so many: what comes of a for is made a list of by its type, Vec(x for x in y)")
 
                 if not self.sees("]"):
                     self.need(",")
@@ -259,12 +264,12 @@ class Parser:
         self.name()
         return Node("name", token, {"name": token.text})
 
-    def gathered(self, token, item):
-        """[item for x in xs if test]: the headers of a statement, and under
-        the last of them what is put into the list."""
-        heads = []
+    def gathered(self, item):
+        """item for x in xs if test: the headers of a statement, and under the
+        last of them what comes of it."""
+        token, heads = self.token, []
 
-        while not self.take("]"):
+        while not self.sees(")"):
             head = self.token
 
             if self.take("for"):
@@ -272,7 +277,7 @@ class Parser:
             elif self.take("if"):
                 heads.append(Node("if", head, {**self.tested(), "otherwise": None}))
             else:
-                head.error("a list goes on with a for or an if, or ends: ']' is needed here, not %s" % self.said(head))
+                head.error("what a for gives goes on with a for or an if, or ends: ')' is needed here, not %s" % self.said(head))
 
         body = Node("put", token, {"value": item, "first": token})
 
@@ -326,6 +331,14 @@ class Parser:
         while not self.take(")"):
             args.append(self.expression())
 
+            if self.sees("for"):
+                if len(args) > 1:
+                    self.token.error("what a for gives is in brackets of its own when it is not all that is given: f(a, (x for x in y))")
+
+                args = [self.gathered(args[0])]
+                self.need(")")
+                break
+
             if not self.sees(")"):
                 self.need(",")
 
@@ -346,7 +359,7 @@ class Parser:
 
         self.need(":")
         self.begins()
-        return Node("new" if heap else "whole", token, {"type": of, "parts": self.parts()})
+        return Node("new" if heap else "whole", token, {"type": of, "parts": self.parts(), "args": None})
 
     def parts(self):
         parts = []
@@ -648,10 +661,11 @@ class Parser:
 
         if self.take("type"):
             name = self.name()
+            types = self.letters()
             self.need("=")
             of = self.type()
             self.ends()
-            return Node("type", name, {"name": name.text, "of": of})
+            return Node("type", name, {"name": name.text, "types": types, "of": of})
 
         if self.take("const") or self.take("var"):
             const = self.tokens[self.i - 1].text == "const"

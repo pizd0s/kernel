@@ -20,6 +20,23 @@ fn max(a: T, b: T) -> T:
     return select(a < b, b, a)
 
 
+// ---- what a for goes through ------------------------------------------------
+
+
+// What a function that yields is, and what is said by x for x in y: it gives
+// put() one thing after another, until that says it is enough.
+type Iter<T> = fn(put: fn(x: T) -> bool)
+
+
+// What a function gives one at a time, until it gives none.
+fn iter(next: fn() -> ?T) -> T:
+    loop:
+        x = next() else:
+            return
+
+        yield x
+
+
 // ---- owners -----------------------------------------------------------------
 
 
@@ -103,6 +120,15 @@ fn part(v: *Vec<T>, off: usize, count: usize) -> []T:
 
 fn part(v: *mut Vec<T>, off: usize, count: usize) -> []mut T:
     return v.all().part(off, count)
+
+
+fn construct(v: *mut Vec<T>, items: []T):
+    v.append(items)
+
+
+fn construct(v: *mut Vec<T>, items: Iter<T>):
+    for x in items:
+        v.pushBack(x)
 
 
 // No items, and no memory.

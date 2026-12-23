@@ -450,15 +450,15 @@ fn yields():
 
 fn lists():
     row: [4]u32 = [2, 4, 5, 6]
-    twice = [x * 2 for x in row]
+    twice = Vec(x * 2 for x in row)
     need(twice.size() == 4 and twice[3] == 12, 90)
-    some: Vec<u64> = [x for x in twice if x > 4 if x < 11]
+    some = Vec(u64(x) for x in twice if x > 4 if x < 11)
     need(some.size() == 2 and some[0] == 8 and some[1] == 10, 91)
-    pairs = [Pair(i, j) for i in 0..3u32 for j in 0..i]
+    pairs = Vec(Pair(i, j) for i in 0..3u32 for j in 0..i)
     need(pairs.size() == 3 and pairs[2].first == 2 and pairs[2].second == 1, 92)
     a = thing(7)
     kept: [2]Ref<Thing> = [ref(a), ref(thing(8))]
-    numbers_ = [t.number for r in kept if t = r.get()]
+    numbers_ = Vec(t.number for r in kept if t = r.get())
     need(numbers_.size() == 2 and numbers_[1] == 8, 93)
     why: i32 = 0
     got = halved(&twice) else e:
@@ -480,7 +480,363 @@ fn lists():
 
 
 fn halved(v: *Vec<u32>) throws -> Vec<u32>:
-    return [half(x) for x in v]
+    return Vec(half(x) for x in v)
+
+
+// ---- what is made of arguments ----------------------------------------------
+struct Range:
+    low:  u32
+    high: u32
+
+
+// All that is of one is there when the other is made of it.
+struct Bag:
+    items: Vec<u32>
+    of:    Counted
+
+
+// A thing new makes.
+struct Kept:
+    n:  u32
+    of: Counted
+
+
+fn construct(k: *mut Kept, n: u32) throws:
+    k.of.by = 1
+    k.n = half(n)
+
+
+fn construct(r: *mut Range, high: u32):
+    r.high = high
+
+
+fn construct(b: *mut Bag, items: Iter<u32>):
+    b.of.by = 1
+
+    for x in items:
+        b.items.pushBack(x)
+
+
+fn construct(b: *mut Bag, r: Range):
+    construct(b, r.each())
+
+
+fn construct(b: *mut Bag, n: u32) throws:
+    b.of.by = 1
+    b.items.pushBack(half(n))
+
+
+fn construct(t: *mut Thing, number: u64, text: []u8):
+    t.number = number
+    t.text.append(text)
+
+
+fn each(r: Range) -> u32:
+    for i in r.low..r.high:
+        yield i
+
+
+fn makes():
+    r = Range(4)
+    s = Range(2, 4)
+    need(r.low == 0 and r.high == 4 and s.low == 2, 100)
+    ended = 0
+
+    if r.high == 4:
+        b = Bag(r)
+        need(b.items.size() == 4 and b.items[3] == 3 and ended == 0, 101)
+
+    need(ended == 1, 102)
+    why: i32 = 0
+
+    // What is half made ends too, on the heap or not.
+    Bag(7) else e:
+        why = e
+
+    need(why == 33 and ended == 2, 103)
+    p = new Kept(6) else:
+        fatal("it throws")
+
+    need(p.n == 3 and ended == 2, 104)
+    new Kept(5) else e:
+        why = e + 1
+
+    need(why == 34 and ended == 3, 105)
+    delete(p)
+    need(ended == 4, 106)
+    t = new Thing(5, "five".bytesOf())
+    need(t.number == 5 and t.text.size() == 4, 107)
+    three = Vec([1, 2, 3])
+    text = Vec("abc".bytesOf())
+    need(three.size() == 3 and three[2] == 3 and text[1] == 'b', 108)
+    deep = Vec(Pair(x, y) for x in Range(3) for y in Range(x, 3) if x != y)
+    need(deep.size() == 3 and deep[2].first == 1 and deep[2].second == 2, 109)
+
+
+// ---- functions as values ----------------------------------------------------
+struct Rules:
+    first:  Rule
+    second: ?Rule
+
+
+fn total(items: Iter<u32>) -> u32:
+    n: u32 = 0
+
+    for x in items:
+        n += x
+
+    return n
+
+
+fn firstOver(items: Iter<T>, low: T) -> ?T:
+    for x in items if x > low:
+        return x
+
+    return null
+
+
+fn both(a: Iter<T>, b: Iter<T>) -> T:
+    for x in a:
+        yield x
+
+    for x in b:
+        yield x
+
+
+// Of itself, and of what is given to it.
+fn within(items: Iter<u32>, deep: u32) -> u32:
+    if deep == 0:
+        return total(items)
+
+    return within((x + 1 for x in items), deep - 1)
+
+
+fn totalOrThrow(items: Iter<u32>, most: u32) throws -> u32:
+    c = Counted(1)
+    n: u32 = 0
+
+    for x in items:
+        n += x
+
+        if n > most:
+            throw 7
+
+    return n * c.by
+
+
+fn throwsBy(row: []u32) throws -> u32:
+    c = Counted(10)
+    return totalOrThrow((half(x) for x in row), 100) + c.by
+
+
+fn keeps(row: []u32, kept: *mut Vec<u32>) throws:
+    c = Counted(100)
+    v = Vec(half(x) for x in row)
+    swap(&v, kept)
+    c.by = c.by - 99
+
+
+// Who is given it may have it in something else, and by a pointer.
+struct Work:
+    items: Iter<u32>
+
+
+fn done(w: *Work) -> u32:
+    c = Counted(1)
+    return total(w.items) * c.by
+
+
+fn works(row: []u32) throws -> u32:
+    w = Work(half(x) for x in row)
+    return done(&w) + 1
+
+
+// An error is thrown and taken as it ends, whatever is on its way.
+struct Loud:
+    by: u32
+
+
+fn destroy(l: *mut Loud):
+    row: [2]u32 = [2, 5]
+    n = row.works() else e:
+        ended += l.by * u32(e)
+        return
+
+    ended += n
+
+
+fn loudly(items: Iter<u32>) -> u32:
+    l = Loud(1)
+    return total(items) * l.by
+
+
+fn louder(row: []u32) throws -> u32:
+    return loudly(half(x) for x in row)
+
+
+var left: u32
+
+
+fn oneLess() -> ?u32:
+    if left == 0:
+        return null
+
+    left -= 1
+    return left
+
+
+fn counted(n: u32) -> ?Counted:
+    if n == 0:
+        return null
+
+    return Counted(n)
+
+
+fn countedOr(n: u32) throws -> Counted:
+    return Counted(half(n))
+
+
+fn twoOf(n: u32) -> (u32, Counted):
+    return (n, Counted(n))
+
+
+// One nobody reads is there to the end of its block.
+fn unread(leaves: bool) -> u32:
+    _ = Counted(1)
+    _ = Counted(10)
+
+    if leaves:
+        _ = Counted(100)
+        need(ended == 0, 150)
+        return ended
+
+    need(ended == 0, 151)
+    n, _ = twoOf(1000)
+    _ = countedOr(20000) else:
+        fatal("it throws")
+
+    _ = counted(100000) else:
+        fatal("it is there")
+
+    if _ = counted(n):
+        need(ended == 0, 152)
+
+    need(ended == 1000, 153)
+    return ended
+
+
+fn wordOf(n: u32) -> ?Buffer:
+    if n == 0:
+        return null
+
+    text: Buffer
+    text.resize(n)
+    return take(&text)
+
+
+fn functions():
+    row: [4]u32 = [2, 4, 6, 8]
+    odd: [4]u32 = [2, 4, 5, 6]
+    add: u32 = 3
+    it = (x + add for x in row)
+    need(total(it) == 32 and total(it) == 32, 120)
+    add = 4
+    need(total(it) == 36, 121)
+    need(total(upto(5)) == 10 and total(row.each()) == 20, 122)
+    some = firstOver(row.each(), 5) else:
+        fatal("none over 5")
+
+    need(some == 6, 123)
+
+    if firstOver(row.each(), 8):
+        fatal("one over 8")
+
+    need(total(both(it, both(upto(3), (x for x in row if x > 6)))) == 47, 124)
+    need(within(upto(3), 4) == 15, 125)
+    rules_ = Rules(half, null)
+    got = rules_.first(8) else:
+        fatal("it throws")
+
+    need(got == 4 and rules_.second == null, 126)
+    rules_.second = fails
+
+    // An error of what a for gives is of where that is written: who goes
+    // through it knows nothing of it, and ends.
+    ended = 0
+    why: i32 = 0
+    good = row.throwsBy() else:
+        fatal("it throws")
+
+    need(good == 20 and ended == 11, 127)
+    odd.throwsBy() else e:
+        why = e
+
+    need(why == 33 and ended == 22, 128)
+    kept = Vec([1u32])
+    odd.keeps(&kept) else e:
+        why = e + 1
+
+    need(why == 34 and kept.size() == 1 and ended == 122, 129)
+    row.keeps(&kept) else:
+        fatal("it throws")
+
+    need(kept.size() == 4 and kept[3] == 4 and ended == 123, 130)
+
+    // Its own error is not one of what it goes through.
+    totalOrThrow(upto(9), 5) else e:
+        why = e
+
+    need(why == 7, 131)
+    ended = 0
+    six = row.works() else:
+        fatal("it throws")
+
+    need(six == 11 and ended == 1, 134)
+    odd.works() else e:
+        why = e + 2
+
+    need(why == 35 and ended == 2, 135)
+
+    // Loud's own error, 33 and its Counted's end, is not the one on its way.
+    ended = 0
+    odd.louder() else e:
+        why = e + 3
+
+    need(why == 36 and ended == 34, 136)
+    ended = 0
+    left = 5
+    need(total(iter(oneLess)) == 10 and left == 0, 137)
+
+    // What may be there is owned when it is.
+    if c = counted(5):
+        need(c.by == 5 and ended == 0, 138)
+
+    need(ended == 5, 139)
+
+    if counted(0):
+        fatal("nothing is there")
+
+    counted(3) else:
+        fatal("it is there")
+
+    need(ended == 8, 140)
+    ended = 0
+    need(unread(true) == 0 and ended == 111, 154)
+    ended = 0
+    need(unread(false) == 1000 and ended == 112011, 155)
+    text = wordOf(3) else:
+        fatal("no word")
+
+    need(text.size() == 3, 132)
+
+    if wordOf(0):
+        fatal("a word of nothing")
+
+    if w = wordOf(2):
+        need(w.size() == 2, 133)
+
+    wordOf(5) else:
+        fatal("no word")
 
 
 fn ended_by(n: u32, which: i32):
@@ -528,4 +884,6 @@ fn main(args: []cstr) -> i32:
     loops()
     yields()
     lists()
+    makes()
+    functions()
     return 0

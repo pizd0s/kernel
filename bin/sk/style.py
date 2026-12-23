@@ -176,7 +176,7 @@ def expressed(e):
         for head in e.heads:
             inside += [SPACE, header(head)]
 
-        return Group(["[", Deeper(inside), NOTHING, "]"])
+        return Group(["(", Deeper(inside), NOTHING, ")"])
 
     if e.kind == "field":
         return [expressed(e.of), "." + e.name]
@@ -186,15 +186,21 @@ def expressed(e):
 
     if e.kind == "call":
         types = "<%s>" % ", ".join(typed(t) for t in e.types) if e.types else ""
-        return [[expressed(e.on), "."] if e.on else "", e.name + types, listed("(", [operand(arg) for arg in e.args], ")")]
+        return [[expressed(e.on), "."] if e.on else "", e.name + types, given(e.args)]
 
     if e.kind == "sizeof":
         return "sizeof(%s)" % typed(e.of)
 
     if e.kind == "new":
-        return "new " + typed(e.type)
+        return ["new " + typed(e.type), given(e.args) if e.args is not None else ""]
 
     return e.token.text
+
+
+def given(args):
+    """What a call is given: brackets of its own are not around what a for
+    gives when that is all."""
+    return expressed(args[0]) if [arg.kind for arg in args] == ["gather"] else listed("(", [operand(arg) for arg in args], ")")
 
 
 def operand(e):
@@ -554,7 +560,7 @@ class Styler:
             self.row(line, 0, [extern, "enum:"])
             self.columns([(name, name.text if value else "", ["= ", whole(value)] if value else name.text) for name, value in item.members])
         elif kind == "type":
-            self.row(line, 0, "type %s = %s" % (item.name, typed(item.of)))
+            self.row(line, 0, "type %s%s = %s" % (item.name, lettered(item), typed(item.of)))
         else:
             word = "const " if item.const else "var "
             left = [extern, word, item.name, ": " + typed(item.type) if item.type else ""]

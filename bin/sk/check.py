@@ -4,11 +4,13 @@ which cpp.py writes; what a program may not say is an error here.
 
 Memory. A *T, and what holds one, is short: it is a parameter's or a local's,
 given to a call or returned, and kept nowhere else. Of what a place of this
-call's frame is, no pointer leaves it. What is kept is an owner, or a Ref."""
+call's frame is, no pointer leaves it. What is kept is an owner, or a Ref. A
+function is a value with what it goes through: one that is made in a call, of
+what a for gives, is as short as a pointer to what is there."""
 from dataclasses import dataclass, field
 
-from kinds import BOOL, CSTR, I32, INTS, LIST, NAMED, NULL, NUMBER, U32, VOID, Type, bits, holds, letters_of, limits, maybe, pointer, replaced, signed, slice_of, \
-    widens
+from kinds import BOOL, CSTR, I32, INTS, LIST, NAMED, NULL, NUMBER, U32, VOID, Type, bits, holds, iter_of, iterated, letters_of, limits, maybe, pointer, \
+    replaced, signed, slice_of, widens
 from source import literal, number
 from syntax import Node
 
@@ -22,7 +24,8 @@ OF_OWNERS = {"swap", "take", "delete", "ref"}
 @dataclass(eq=False)
 class Var:
     """A parameter or a local: how deep its block is, whether it is read, and
-    whose places what it holds may be of."""
+    whose places what it holds may be of; or what a function made here goes
+    through, and whether that throws."""
     name: str
     type: Type
     token: object
@@ -32,13 +35,16 @@ class Var:
     read: bool = False
     holds: set = field(default_factory=set)
     number: int = 0
+    throws: bool = False
 
 
 @dataclass(eq=False)
 class Value:
     """kind, and what it is of; const when the compiler knows it. A place is
     where a value is: root is the local it is in, if it is in one. holds is
-    whose places it may point to: ("at", x), and all that ("in", x) does."""
+    whose places it may point to: ("at", x), and all that ("in", x) does; it is
+    ("fn", x) for a function made here, which is there as long as the block x is
+    of, and gives what points to what x holds."""
     kind: str
     type: Type
     token: object
@@ -73,14 +79,20 @@ class Fn:
     result: Type
     throws: bool
     yields: bool = False
+    fields: bool = False    # T(a, b) of all the fields of a T
     instances: dict = field(default_factory=dict)
 
     @property
     def extern(self):
         return self.item.extern
 
+    @property
+    def type(self):
+        return Type("function", of=(self.result, *self.params), throws=self.throws)
+
     def __str__(self):
-        params = ", ".join("%s: %s" % (name.text, t) for (name, _), t in zip(self.item.params, self.params))
+        takes = zip(self.item.fields, self.params[1:]) if self.fields else zip(self.item.params, self.params)
+        params = ", ".join("%s: %s" % (name.text, t) for (name, _), t in takes)
         return "%s(%s)%s%s" % (self.name, params, " throws" if self.throws else "", "" if self.result == VOID else " -> %s" % self.result)
 
 
@@ -101,8 +113,14 @@ class Program:
         self.fields_of, self.shorts, self.owners, self.known, self.within = {}, {}, {}, set(), []
         # Types new makes, those there is a value of, and those a ref is of: where.
         self.heap, self.values, self.refs = {}, {}, {}
+        self.makes, self.calls, self.reached, self.open = {}, {}, {}, []
         self.todo, self.done = [], []
         items = [item for file in files for item in file]
+
+        for item in items:
+            for name in [name for name, _ in item.fields] if item.kind == "struct" else [item.token] if item.kind == "fn" else []:
+                if name.text == "_":
+                    name.error("_ is a local or a parameter nobody reads: it names nothing here")
 
         for item in items:
             if item.kind == "enum":
@@ -122,6 +140,9 @@ class Program:
 
                     if to.kind == "struct" and to.name == name:
                         fn.item.token.error("%s is a field of %s: x.%s would be two things" % (part.text, name, part.text))
+
+        for item in self.aliases.values():
+            self.aliased(item, [Type("letter", x) for x in item.types], item.token)
 
         for name in list(self.globals):
             self.known_global(self.globals[name])
@@ -155,6 +176,9 @@ class Program:
     # ---- names
 
     def free(self, token, name):
+        if name == "_":
+            token.error("_ is a local or a parameter nobody reads: it names nothing here")
+
         if name in NAMED or name in self.structs or name in self.aliases or name in self.globals or name in self.functions:
             token.error("%s is there already" % name)
 
@@ -214,6 +238,12 @@ class Program:
         if gives and (item.exported or fn.name == "destroy"):
             gives.token.error("%s is called, and is in no for: it yields nothing" % fn.name)
 
+        if fn.name == "construct":
+            to = params[0].to if params and params[0].kind == "pointer" and params[0].mut else VOID
+
+            if to.kind != "struct" or result != VOID or gives:
+                item.token.error("construct makes what is behind its first parameter: fn construct(x: *mut T, ...), and gives nothing")
+
         for token, _ in item.params:
             if self.shadows(token):
                 token.error("%s is a global's name" % token.text)
@@ -226,6 +256,16 @@ class Program:
 
     # ---- types
 
+    def aliased(self, item, args, token):
+        """What a name of a type is of, of the types its letters are."""
+        if item in self.open:
+            token.error("%s is of itself" % item.name)
+
+        self.open.append(item)
+        t = self.type(item.of, dict(zip(item.types, args)))
+        self.open.pop()
+        return t
+
     def type(self, node, letters, auto=None):
         """The type a node says: letters are what a generic's are, auto is
         where a new letter is put down."""
@@ -235,7 +275,7 @@ class Program:
             if name in letters:
                 return letters[name]
 
-            if auto is not None and (name in auto or len(name) == 1 and name.isupper() and name not in self.structs):
+            if auto is not None and (name in auto or len(name) == 1 and name.isupper() and name not in self.structs and name not in self.aliases):
                 if name not in auto:
                     auto.append(name)
 
@@ -246,16 +286,13 @@ class Program:
             if name in NAMED and not args:
                 return NAMED[name]
 
-            if name in self.aliases and not args:
-                return self.type(self.aliases[name].of, {})
+            if name in self.aliases or name in self.structs:
+                item = self.aliases.get(name) or self.structs[name]
 
-            if name in self.structs:
-                takes = len(self.structs[name].types)
+                if len(args) != len(item.types):
+                    token.error("%s is of %d types, not of %d" % (name, len(item.types), len(args)))
 
-                if len(args) != takes:
-                    token.error("%s is of %d types, not of %d" % (name, takes, len(args)))
-
-                return Type("struct", name, args)
+                return self.aliased(item, args, token) if item.kind == "type" else Type("struct", name, args)
 
             token.error("no type is named %s" % name)
 
@@ -275,8 +312,8 @@ class Program:
             return slice_of(of, node.mut)
 
         if node.kind == "maybe":
-            if of.kind not in ("pointer", "function"):
-                node.token.error("a ? is of a pointer or of a function")
+            if of == VOID:
+                node.token.error("a ? is of what may be there: nothing is a void")
 
             return maybe(of)
 
@@ -314,6 +351,52 @@ class Program:
 
         return self.shorts[t]
 
+    def functional(self, t):
+        """Whether a value of a type is a function, or has one in it."""
+        if t not in self.calls:
+            self.calls[t] = False
+            self.calls[t] = t.kind == "function" or t.kind in ("maybe", "array", "tuple") and any(self.functional(x) for x in t.of) \
+                or t.kind == "struct" and any(self.functional(x) for x in self.fields(t).values())
+
+        return self.calls[t]
+
+    def reaches(self, t):
+        """Whether there is a function in what a value of a type is or points
+        to, as far as one made in a call may be."""
+        if t not in self.reached:
+            seen, todo = {t}, [t]
+
+            while todo and todo[-1].kind != "function":
+                of = todo.pop()
+                more = [x for x in (self.fields(of).values() if of.kind == "struct" else of.of) if x not in seen]
+                seen.update(more)
+                todo += more
+
+            self.reached[t] = bool(todo)
+
+        return self.reached[t]
+
+    def holding(self, t):
+        """Whether a value of a type may be of places of a call's."""
+        return self.short(t) or self.functional(t)
+
+    def makers(self, name):
+        """What makes a T of T(a, b): the functions construct of it, and the
+        one of all its fields, unless one of those takes the same."""
+        if name not in self.makes:
+            item = self.structs[name]
+            of = [fn for fn in self.functions.get("construct", []) if fn.params[0].to.name == name]
+            t = Type("struct", name, tuple(Type("letter", x) for x in item.types))
+            params = [pointer(t, True), *(self.type(x, {}, list(item.types)) for _, x in item.fields)]
+            fields = Fn(name, item, list(item.types), params, VOID, False, fields=True)
+
+            if not item.extern and not any(self.takes_all(fields, fn) and self.takes_all(fn, fields) for fn in of):
+                of = [*of, fields]
+
+            self.makes[name] = of
+
+        return self.makes[name]
+
     def why(self, t):
         """What makes a type short: the field that is a pointer."""
         if t.kind == "struct":
@@ -332,7 +415,7 @@ class Program:
         if t not in self.owners:
             self.owners[t] = False
             self.owners[t] = t.kind == "struct" and (self.destroy(t) is not None or any(self.owner(x) for x in self.fields(t).values())) \
-                or t.kind in ("array", "tuple") and any(self.owner(x) for x in t.of)
+                or t.kind in ("array", "tuple", "maybe") and any(self.owner(x) for x in t.of)
 
         return self.owners[t]
 
@@ -522,7 +605,7 @@ class Body:
         self.program, self.instance = program, instance
         self.fn = instance.fn if instance else None
         self.letters = instance.letters if instance else {}
-        self.scopes, self.labels, self.checks, self.count = [], {}, [], 0
+        self.scopes, self.labels, self.checks, self.calls, self.count = [], {}, [], [], 0
         # What is put into each list that is being made; how many fors of what
         # a function yields this is in.
         self.puts, self.within = [], 0
@@ -537,7 +620,8 @@ class Body:
             if self.program.owner(t):
                 name.error("a %s is not copied: a parameter is a pointer to it" % t)
 
-            self.declare(name, t, param=True)
+            # Where a construct makes what it does is not to be changed.
+            self.declare(name, t, param=True, fixed=fn.name == "construct" and not self.scopes[0])
 
         self.program.sound(instance.result, fn.item.token)
         instance.vars = list(self.scopes[0].values())
@@ -546,8 +630,11 @@ class Body:
         if not leaves and instance.result != VOID and not fn.yields:
             fn.item.token.error("%s ends without the %s it gives" % (fn.name, instance.result))
 
-        for held, depth, token, what in self.checks:
-            self.outlives(held, depth, token, what)
+        for check in self.checks:
+            self.outlives(*check)
+
+        for call in self.calls:
+            self.called(*call)
 
     # ---- locals
 
@@ -562,6 +649,7 @@ class Body:
         name = token.text
 
         if name == "_":
+            self.program.sound(t, token)
             return Var("_", t, token, len(self.scopes), read=True)
 
         if self.find(name):
@@ -590,11 +678,12 @@ class Body:
             if not var.read and not var.param:
                 var.token.error("%s is never read" % var.name)
 
-    def outlives(self, held, depth, token, what):
-        """An error when a pointer goes where it is longer than what it is to:
-        depth is how deep the block of where it goes is, 0 for the caller, -1
-        for where not even a parameter's is kept."""
-        seen, todo = set(), list(held)
+    def outlives(self, held, depth, token, what, t):
+        """An error when a value of a type goes where it is longer than what it
+        is of: depth is how deep the block of where it goes is, 0 for the
+        caller, -1 for where not even a parameter's is kept."""
+        seen, todo, calls = set(), list(held), self.program.functional(t)
+        what = ("a function " if calls and not self.program.short(t) else "a pointer ") + what
 
         while todo:
             how, var = todo.pop()
@@ -607,11 +696,36 @@ class Body:
             if how == "at" and var.depth > depth:
                 token.error("%s: it may be to %s, which ends before that" % (what, var.name))
 
+            if how == "fn":
+                if calls and var.depth > depth:
+                    token.error("%s: it goes through what is of this block, which ends before that" % what)
+
+                todo += var.holds
+
             if how == "in":
                 if var.param and depth < 0:
                     token.error("%s: it is one that %s was given with, and is not kept past the call" % (what, var.name))
 
                 todo += var.holds
+
+    def ended(self, t, v, token):
+        """A value given to one of a type that calls it as it ends, maybe."""
+        if self.program.owner(t) and self.program.functional(t) and self.program.functional(v.type):
+            self.calls.append((t, v.holds, token))
+
+    def called(self, t, held, token):
+        """An error when what a type calls as it ends may throw."""
+        seen, todo = set(), list(held)
+
+        while todo:
+            how, var = todo.pop()
+
+            if var not in seen:
+                seen.add(var)
+                todo += var.holds
+
+                if var.throws or var.param and self.program.functional(var.type):
+                    token.error("a %s may call this as it ends, and it may throw: nobody is there to take an error" % t)
 
     # ---- values
 
@@ -619,13 +733,10 @@ class Body:
         """What an expression gives. A call that throws is raised here, unless
         what is around it takes the error; one that yields is a for's, which
         says caught is "for"."""
-        v = getattr(self, "of_" + e.kind)(e, want) if e.kind in ("list", "whole", "new", "within", "gather") else getattr(self, "of_" + e.kind)(e)
+        v = getattr(self, "of_" + e.kind)(e, want) if e.kind in ("list", "whole", "new", "within") else getattr(self, "of_" + e.kind)(e)
 
         if yields(v):
-            if caught == "for":
-                return v
-
-            v.token.error("%s yields: it is what a for goes through" % v.data_name())
+            return v if caught == "for" else self.later(v)
 
         if v.throws and (not caught or caught == "for"):
             self.passes(v)
@@ -633,10 +744,27 @@ class Body:
 
         return v
 
+    def through_here(self, token, held_=()):
+        """What a function made here goes through: it is of this block."""
+        return Var("what is here", VOID, token, len(self.scopes), holds=set(held_))
+
+    def later(self, v):
+        """The call of a function that yields as a value: what a for may go
+        through, or who is given it."""
+        if v.throws:
+            self.passes(v)
+
+        here = self.through_here(v.token, v.holds)
+        here.throws = v.throws
+        return Value("later", iter_of(v.type), v.token, data=v, holds=frozenset([("fn", here)]))
+
     def passes(self, v):
         """An error of a call passed on, by a function that throws."""
         if not self.fn or not self.fn.throws:
             v.token.error("%s throws, and %s does not say so: an else takes the error" % (v.data_name(), self.fn.name if self.fn else "nothing here"))
+
+        for here in self.puts:
+            here.throws = True
 
     def some(self, v):
         """A value that is there: not what a function of no result gives."""
@@ -661,11 +789,32 @@ class Body:
         if s == t:
             return self.taken(v)
 
+        if v.kind == "made":
+            return v
+
+        if t.kind == "maybe" and s.kind not in ("maybe", "null", "name"):
+            got = self.fitted(v, t.to, widen)
+            return got and Value("as", t, v.token, [got], holds=got.holds)
+
+        if v.kind == "closure" and iterated(t):
+            got = self.fitted(v.data["puts"].value, iterated(t), widen)
+
+            if got is None:
+                return None
+
+            v.data["puts"].at["value"] = got
+            return Value("closure", t, v.token, data=v.data, holds=v.holds)
+
         if s == NUMBER:
             return Value("const", t, v.token, const=v.const) if t.kind == "int" and holds(t, v.const) else None
 
         if s == NULL:
             return Value("null", t, v.token) if t.kind == "maybe" else None
+
+        if s == LIST and t.kind == "slice" and not t.mut:
+            # A list has a place of this block's when who is given it wants one.
+            of = self.fitted(v, Type("array", of=t.of, count=len(v.of)), widen)
+            return of and Value("listed", t, v.token, [of], holds=v.holds | {("at", self.through_here(v.token))})
 
         if s == LIST:
             if t.kind != "array" or t.count != len(v.of):
@@ -676,7 +825,7 @@ class Body:
 
         if s.kind == "name":
             to = t.to if t.kind == "maybe" else t
-            fns = [fn for fn in self.program.functions[v.data] if not fn.letters and not fn.yields and to == Type("function", of=(fn.result, *fn.params), throws=fn.throws)]
+            fns = [fn for fn in self.program.functions[v.data] if not fn.letters and not fn.yields and to == fn.type]
             return Value("function", t, v.token, data=self.program.instance(fns[0], {})) if to.kind == "function" and fns else None
 
         if s.kind == t.kind == "int":
@@ -801,6 +950,9 @@ class Body:
         if v.type == NUMBER:
             return self.given(v, I32, v.token)
 
+        if iterated(v.type) == NUMBER:
+            return self.given(v, iter_of(I32), v.token)
+
         if v.type.kind in ("null", "list", "name"):
             v.token.error("which type is this of? Name it, x: T = ..., before it is given")
 
@@ -811,21 +963,21 @@ class Body:
         items = [self.value(item, to) for item in e.items]
         return Value("list", LIST, e.token, items, holds=held(items))
 
-    def of_gather(self, e, want):
-        """[item for x in xs if test]: a Vec of what is put into it."""
-        of = want.of[0] if want and want.kind == "struct" and want.name == "Vec" else None
-        self.puts.append(of)
+    def of_gather(self, e):
+        """item for x in xs if test: a function that gives what comes of it."""
+        self.puts.append(self.through_here(e.token))
         steps, _ = self.block(e.heads[:1])
-        t = Type("struct", "Vec", (self.puts.pop(),))
-        self.program.sound(t, e.item.token)
-        return Value("gather", t, e.token, data=steps)
+        here, put = self.puts.pop(), self.puts.pop()
+        return Value("closure", iter_of(put.value.type), e.token, data={"steps": steps, "puts": put}, holds=frozenset([("fn", here)]))
 
     def do_put(self, node):
-        of = self.puts[-1]
-        v = self.value(node.value, of)
-        v = self.given(v, of, node.value.token) if of else self.concrete(self.taken(v))
-        self.puts[-1] = v.type
-        return Node("put", node.token, {"value": v}), False
+        v, here = self.taken(self.value(node.value)), self.puts[-1]
+        v = v if v.type == NUMBER else self.concrete(v)
+        here.holds |= v.holds
+        self.checks.append((v.holds, here.depth, node.token, "given by a for", v.type))
+        put = Node("yield", node.token, {"value": v})
+        self.puts.insert(-1, put)
+        return put, False
 
     # ---- places
 
@@ -1028,6 +1180,10 @@ class Body:
     def of_whole(self, e, want):
         t = self.program.type(e.type, self.letters)
         parts = self.parts(e, t)
+
+        for _, v in parts:
+            self.ended(t, v, v.token)
+
         return Value("whole", t, e.token, [v for _, v in parts], data=[which for which, _ in parts], holds=held(v for _, v in parts))
 
     def of_new(self, e, want):
@@ -1045,7 +1201,21 @@ class Body:
             self.program.sound(of, token)
 
         self.program.heap.setdefault(t, token)
-        parts = self.parts(e, t)
+
+        if e.args is not None:
+            made = self.made(e, t.name, t)
+
+            if made.kind == "construct":
+                return Value("new_construct", pointer(t, True), token, made.of, data=made.data, throws=made.throws)
+
+            parts = list(zip(self.program.fields(t), made.of))
+        else:
+            parts = self.parts(e, t)
+
+        for which, v in parts:
+            if self.program.functional(v.type):
+                self.checks.append((v.holds, -1, v.token, "kept in what new makes", v.type))
+
         return Value("new", pointer(t, True), token, [v for _, v in parts], data=[which for which, _ in parts])
 
     def parts(self, e, t):
@@ -1082,34 +1252,43 @@ class Body:
 
         return parts
 
-    def made(self, e, t):
-        """T(a, b): a value of all its fields."""
-        name = e.name
+    def made(self, e, name, t=None):
+        """T(a, b): a T of zeros, and what construct(&x, a, b) makes of it; or
+        a value of all its fields, which is a construct no one has to write. t
+        is none when the types T is of are not said."""
+        token, fns = e.token, self.program.makers(name)
+        args = [self.some(self.value(arg)) for arg in e.args]
 
-        if t.kind != "struct" or self.program.structs[t.name].extern:
-            e.token.error("%s(...) says all the fields of a struct of ours: %s is none" % (name, name))
+        if not fns:
+            token.error("%s(...) is of a construct(x: *mut %s, ...), and there is none" % (name, name))
 
-        item = self.program.structs[t.name]
-        args = [self.value(arg) for arg in e.args]
+        if [fn.fields for fn in fns] == [True] and len(args) != len(fns[0].params) - 1:
+            token.error("%s has %d fields, not %d" % (name, len(fns[0].params) - 1, len(args)))
 
-        if len(args) != len(item.fields):
-            e.token.error("%s has %d fields, not %d" % (name, len(item.fields), len(args)))
+        x = Value("made", pointer(t or Type("struct", name), True), token, data=t)
 
-        if item.types and not t.of:
-            letters = {}
+        if [fn.fields for fn in fns] == [True] and (t or not fns[0].letters):
+            t = t or Type("struct", name)
+            fn, letters = fns[0], {}
+            values = [x, *(self.given(v, of, v.token) for v, of in zip(args, self.program.fields(t).values()))]
+        else:
+            fn, letters, values = self.choice(name, token, fns, [x, *args])
 
-            for v, (_, of) in zip(args, item.fields):
-                if not self.matches(v, self.program.type(of, {}, list(item.types)), letters):
-                    v.token.error("this is of no %s" % name)
+        made = t or replaced(fn.params[0].to, letters)
 
-            if len(letters) != len(item.types):
-                e.token.error("which %s is this? Say its types, %s<T>(...)" % (name, name))
+        for v in values[1:]:
+            self.ended(made, v, v.token)
 
-            t = Type("struct", name, tuple(letters[x] for x in item.types))
+        if e.kind != "new":
+            self.program.sound(made, token)
 
-        args = [self.given(v, of, v.token) for v, of in zip(args, self.program.fields(t).values())]
-        self.program.sound(t, e.token)
-        return Value("make", t, e.token, args, holds=held(args))
+        if fn.fields:
+            return Value("make", made, token, values[1:], holds=held(values[1:]))
+
+        return Value("construct", made, token, values[1:], data=self.program.instance(fn, letters), throws=fn.throws, holds=self.held(values[1:]))
+
+    def held(self, values):
+        return held(v for v in values if self.program.holding(v.type))
 
     # ---- calls
 
@@ -1134,9 +1313,15 @@ class Body:
                 return self.cast(e, NAMED[name])
 
             if name in self.program.structs or name in self.program.aliases:
-                takes = name in self.program.structs and self.program.structs[name].types
-                t = Type("struct", name) if takes and not e.types else self.program.type(Node("named", token, {"name": name, "args": e.types}), self.letters)
-                return self.made(e, t)
+                if name in self.program.structs and self.program.structs[name].types and not e.types:
+                    return self.made(e, name)
+
+                t = self.program.type(Node("named", token, {"name": name, "args": e.types}), self.letters)
+
+                if t.kind != "struct":
+                    token.error("no %s is made so" % t)
+
+                return self.made(e, t.name, t)
 
         if name not in self.program.functions:
             token.error("no function is named %s" % name)
@@ -1158,19 +1343,31 @@ class Body:
             e.token.error("%s takes %d, not %d" % (e.name, len(takes), len(e.args)))
 
         args = [self.given(self.value(arg), t, arg.token, widen=False) for arg, t in zip(e.args, takes)]
-        return Value("through", v.type.to, e.token, [v, *args], data=e.name, holds=held(args), throws=v.type.throws)
+        return Value("through", v.type.to, e.token, [v, *args], data=e.name, holds=self.held([v, *args]), throws=v.type.throws)
 
     def matches(self, v, of, letters):
         """Whether a value goes where a function takes one of a type."""
         t = v.type
 
+        if v.kind == "made":
+            return v.data is None or unified(v.data, of.to, letters)
+
+        if iterated(t) == NUMBER:
+            to = iterated(of)
+            return to is not None and self.matches(v.data["puts"].value, to, letters)
+
+        if of.kind == "maybe" and t.kind in ("number", "list"):
+            return self.matches(v, of.to, letters)
+
         if of.kind == "letter" and t.kind in ("number", "null", "list", "name"):
-            if of.name not in letters:
-                letters[of.name] = None    # another argument is to say it
+            # Another argument is to say it; an i32 when all are numbers.
+            if letters.get(of.name) in (None, NUMBER):
+                letters[of.name] = NUMBER if t == NUMBER and letters.get(of.name, NUMBER) else None
+                return True
 
-            return letters[of.name] is None or self.fitted(v, letters[of.name], False) is not None
+            return self.fitted(v, letters[of.name], False) is not None
 
-        if of.kind == "letter" and letters.get(of.name, t) is None:
+        if of.kind == "letter" and letters.get(of.name, t) in (None, NUMBER):
             letters[of.name] = t
             return True
 
@@ -1181,10 +1378,24 @@ class Body:
             return of.kind == "maybe"
 
         if t == LIST:
-            return of.kind == "array" and of.count == len(v.of) and all(self.matches(item, of.to, letters) for item in v.of)
+            return (of.kind == "array" and of.count == len(v.of) or of.kind == "slice" and not of.mut) \
+                and all(self.matches(item, of.to, letters) for item in v.of)
 
         if t.kind == "name":
-            return not letters_of(of) and self.fitted(v, of, False) is not None
+            of = of.to if of.kind == "maybe" else of
+            said = {name: x for name, x in letters.items() if x not in (None, NUMBER)}
+            fits = []
+
+            for fn in self.program.functions[v.data]:
+                as_ = dict(said)
+
+                if not fn.letters and not fn.yields and unified(fn.type, of, as_):
+                    fits.append(as_)
+
+            if len(fits) == 1:
+                letters.update(fits[0])
+
+            return len(fits) == 1
 
         return relaxed(t, of, letters)
 
@@ -1218,40 +1429,57 @@ class Body:
         those that take them, the one every other would take what it does. An
         x of x.f() is given as it is to those that take it so; only when none
         does, it is where it is, or what it points to."""
-        fit = self.fitting(name, args, types) if on is None else self.fitting(name, [on, *args], types) or self.fitting(name, args, types, on)
+        fn, letters, values = self.choice(name, token, self.program.functions[name], args, on, types)
+        self.sure(fn, letters, values, token)
+        instance = self.program.instance(fn, letters)
+        self.program.sound(instance.result, token)
 
+        if name == "construct":
+            to = values[0].of[0] if values[0].kind == "address" else Value("deref", values[0].type.to, token, [values[0]])
+            self.put(to, Value("made", VOID, token, holds=self.held(values[1:])), token)
+
+        return Value("call", instance.result, token, values, data=instance, throws=fn.throws, holds=self.held(values))
+
+    def choice(self, name, token, fns, args, on=None, types=()):
+        """The best of these functions for the arguments, the types its letters
+        are, and what it is given."""
+        fit = self.fitting(fns, args, types) if on is None else self.fitting(fns, [on, *args], types) or self.fitting(fns, args, types, on)
         best = [one for one in fit if all(self.program.takes_all(other[0], one[0]) for other in fit)]
 
         if len(best) != 1:
-            self.unchosen(name, token, args, on, types, fit)
+            self.unchosen(name, token, args, on, types, fit, fns)
 
         fn, values, letters = best[0]
-        self.sure(fn, letters, token)
-        instance = self.program.instance(fn, letters)
-        values = [self.given(v, t, v.token, widen=False) for v, t in zip(values, instance.params)]
-        self.program.sound(instance.result, token)
-        return Value("call", instance.result, token, values, data=instance, throws=fn.throws, holds=held(v for v in values if self.program.short(v.type)))
+        params = [replaced(t, letters) for t in fn.params]
+        return fn, letters, [self.given(v, t, v.token, widen=fn.fields) for v, t in zip(values, params)]
 
-    def fitting(self, name, args, types, on=None):
-        """The functions of a name that take these arguments."""
+    def fitting(self, fns, args, types, on=None):
+        """The functions of these that take these arguments."""
         fit = []
 
-        for fn in self.program.functions[name]:
+        for fn in fns:
             values = args if on is None else [self.received(on, fn.params[0]) if fn.params else None, *args]
             letters = dict(zip(fn.letters, types))
 
             if len(values) == len(fn.params) and len(types) <= len(fn.letters) and None not in values \
                     and all(self.matches(v, of, letters) for v, of in zip(values, fn.params)) and None not in letters.values() and len(letters) == len(fn.letters):
-                fit.append((fn, values, letters))
+                fit.append((fn, values, {name: I32 if t == NUMBER else t for name, t in letters.items()}))
 
         return fit
 
-    def sure(self, fn, letters, token):
+    def sure(self, fn, letters, values, token):
         """What a function that is not ours is not to be given."""
         if not fn.extern:
             return
 
         for name, t in letters.items():
+            into = [v for v, x in zip(values, fn.params) if x.kind in ("pointer", "slice") and x.mut and name in letters_of(x)]
+
+            if self.program.functional(t) and into:
+                for v, x in zip(values, fn.params):
+                    if name in letters_of(x) and (v not in into or len(into) > 1):
+                        self.checks.append((v.holds, -1, token, "kept by %s" % fn.name, t))
+
             writes = any(x.kind in ("pointer", "slice") and x.mut and name in letters_of(x) for x in fn.params)
 
             if self.program.short(t) and writes:
@@ -1263,16 +1491,17 @@ class Body:
             if fn.name in ("ref", "delete"):
                 self.program.refs.setdefault(t, token)
 
-    def unchosen(self, name, token, args, on, types, fit):
+    def unchosen(self, name, token, args, on, types, fit, fns):
         given = [on, *args] if on is not None else args
-        fns = [fn for fn, _, _ in fit] or self.program.functions[name]
-        said = ", ".join(str(v.type) for v in given)
+        fns = [fn for fn, _, _ in fit] or fns
+        said = ", ".join(str(v.type) for v in given if v.kind != "made")
 
         if len(fns) == 1 and not types:
             fn = fns[0]
 
             if len(fn.params) != len(given):
-                token.error("%s takes %d, not %d: %s" % (name, len(fn.params), len(given), fn))
+                more = given[0].kind == "made" if given else 0
+                token.error("%s takes %d, not %d: %s" % (name, len(fn.params) - more, len(given) - more, fn))
 
             letters = {}
 
@@ -1391,7 +1620,7 @@ class Body:
 
     def do_if(self, node):
         if node.name:
-            v = self.some(self.value(node.test))
+            v = self.taken(self.value(node.test))
 
             if v.type.kind != "maybe":
                 node.name.error("an if names what may be none: this is a %s. Is it %s == ...?" % (v.type, node.name.text))
@@ -1427,10 +1656,15 @@ class Body:
         nothing, but an owner is, to be taken from there."""
         of, names, token = self.some(self.value(node.of, caught="for")), node.names, node.of.token
 
-        if not yields(of):
+        if of.type == LIST:
+            of.of = [self.concrete(item) for item in of.of]
+
+        if iterated(of.type):
+            of = self.concrete(of)
+        elif not yields(of):
             t = of.type.to if of.type.kind == "pointer" else of.type
 
-            if t.kind not in ("struct", "array", "slice") or "each" not in self.program.functions:
+            if t.kind not in ("struct", "array", "slice", "list") or "each" not in self.program.functions:
                 token.error("a for goes through numbers, low..high, what a function yields, or what has an each(): not %s" % (
                     "a " + str(of.type) if of.type.name or of.type.of else of.type))
 
@@ -1442,10 +1676,11 @@ class Body:
         if of.throws:
             self.passes(of)
 
-        types = [of.type] if len(names) == 1 else of.type.of if of.type.kind == "tuple" else []
+        item = iterated(of.type) or of.type
+        types = [item] if len(names) == 1 else item.of if item.kind == "tuple" else []
 
         if len(types) != len(names):
-            names[0].error("%s yields a %s, not %d values" % (of.data_name(), of.type, len(names)))
+            names[0].error("a for is given a %s here, not %d values" % (item, len(names)))
 
         for i, name in enumerate(names):
             if name.text != "_" and name.text in [other.text for other in names[:i]]:
@@ -1465,8 +1700,8 @@ class Body:
         result = self.instance.result
         v = self.given(self.value(node.value, result), result, node.value.token)
 
-        if self.program.short(v.type):
-            self.checks.append((v.holds, 0, node.token, "a pointer yielded"))
+        if self.program.holding(v.type):
+            self.checks.append((v.holds, 0, node.token, "yielded", v.type))
 
         return Node("yield", node.token, {"value": v}), False
 
@@ -1519,8 +1754,8 @@ class Body:
         return Node("return", node.token, {"value": v}), True
 
     def returned(self, v, token):
-        if self.program.short(v.type):
-            self.checks.append((v.holds, 0, token, "a pointer returned"))
+        if self.program.holding(v.type):
+            self.checks.append((v.holds, 0, token, "returned", v.type))
 
     def do_tail(self, node):
         """The last call: nothing of this one's is there while it runs."""
@@ -1533,8 +1768,8 @@ class Body:
             node.token.error("a tail call gives what %s does, a %s: this is a %s" % (self.fn.name, self.instance.result, v.type))
 
         for arg in v.of:
-            if self.program.short(arg.type):
-                self.checks.append((arg.holds, 0, node.token, "a pointer given to a tail call"))
+            if self.program.holding(arg.type):
+                self.checks.append((arg.holds, 0, node.token, "given to a tail call", arg.type))
 
         for scope in self.scopes:
             for var in scope.values():
@@ -1558,9 +1793,9 @@ class Body:
         """A new local with what it is given: zeros when that is nothing."""
         var = self.declare(token, t)
 
-        if v is not None and self.program.short(var.type):
+        if v is not None and self.program.holding(var.type):
             var.holds |= v.holds
-            self.checks.append((v.holds, var.depth, token, "a pointer in %s" % var.name))
+            self.checks.append((v.holds, var.depth, token, "in %s" % var.name, var.type))
 
         return Node("local", token, {"var": var, "value": v})
 
@@ -1612,7 +1847,8 @@ class Body:
             return self.new(to.token, v.type, v), False
 
         if op == "=" and to.kind == "name" and to.name == "_":
-            return Node("say", token, {"value": self.some(self.value(node.value))}), False
+            v = self.concrete(self.taken(self.some(self.value(node.value))))
+            return self.new(to.token, v.type, v), False
 
         place = self.target(to)
         t = place.type
@@ -1640,17 +1876,34 @@ class Body:
         if len(fns) != 1 or fns[0].letters:
             v.token.error("which %s is this? Name its type, f: fn(...) = %s" % (v.data, v.data))
 
-        return self.given(v, Type("function", of=(fns[0].result, *fns[0].params), throws=fns[0].throws), v.token)
+        return self.given(v, fns[0].type, v.token)
 
     def put(self, place, v, token):
-        if not self.program.short(place.type):
+        if not self.program.holding(place.type):
             return
+
+        of = place
+
+        while of.kind in ("field", "index", "deref"):
+            of = of.of[0]
+            self.ended(of.type, v, token)
 
         if place.root:
             place.root.holds |= v.holds
-            self.checks.append((v.holds, place.root.depth, token, "a pointer in %s" % place.root.name))
+            self.checks.append((v.holds, place.root.depth, token, "in %s" % place.root.name, place.type))
+        elif self.making(place):
+            self.checks.append((v.holds, 0, token, "in what construct makes", place.type))
         else:
-            self.checks.append((v.holds, -1, token, "a pointer kept behind a pointer"))
+            self.checks.append((v.holds, -1, token, "kept behind a pointer", place.type))
+
+    def making(self, place):
+        """Whether a place is in what a construct makes, which is its
+        caller's: what that gave it may be there."""
+        while place.kind == "field" or place.kind == "index" and place.of[0].type.kind == "array":
+            place = place.of[0]
+
+        return self.fn and self.fn.name == "construct" and place.kind == "deref" and place.of[0].kind == "local" \
+            and place.of[0].data is self.instance.vars[0]
 
     def do_say(self, node):
         v = self.value(node.value)
@@ -1664,6 +1917,9 @@ class Body:
         """x = f() else e: what is done when f throws, or gives none."""
         of, token = node.of, node.token
         v = self.value(of.value, caught=True)
+
+        if not v.throws and v.type.kind == "maybe":
+            v = self.taken(v)
 
         if not v.throws and v.type.kind != "maybe":
             of.value.token.error("this neither throws nor may be none: there is no else")
@@ -1706,6 +1962,9 @@ def yields(v):
 
 
 def _data_name(v):
+    if v.kind in ("construct", "new_construct"):
+        return (v.type if v.kind == "construct" else v.type.to).name
+
     return v.data.fn.name if v.kind == "call" else v.data
 
 

@@ -36,6 +36,9 @@ class Type:
         if self.kind == "tuple":
             return "(%s)" % ", ".join(of)
 
+        if iterated(self):
+            return "Iter<%s>" % iterated(self)
+
         if self.kind == "function":
             return "fn(%s)%s%s" % (", ".join(of[1:]), " throws" if self.throws else "", "" if self.of[0] == VOID else " -> " + of[0])
 
@@ -87,6 +90,21 @@ def slice_of(to, mut=False):
 
 def maybe(to):
     return Type("maybe", of=(to,))
+
+
+def iter_of(item):
+    """core.sk's Iter<T>: a function that gives another one thing after another,
+    until that says it is enough."""
+    return Type("function", of=(VOID, Type("function", of=(BOOL, item))))
+
+
+def iterated(t):
+    """What an Iter<T> gives; None of another type."""
+    if t.kind != "function" or t.throws or t.to != VOID or len(t.of) != 2:
+        return None
+
+    put = t.of[1]
+    return put.of[1] if put.kind == "function" and not put.throws and put.to == BOOL and len(put.of) == 2 else None
 
 
 def replaced(t, letters):

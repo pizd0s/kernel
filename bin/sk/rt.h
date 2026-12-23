@@ -225,27 +225,85 @@ namespace sk {
         }
     };
 
+    // ---- a function as a value
+
     template <typename R, typename... A>
-    using Fn = R (*)(A...);
+    using Bare = R (*)(A...);
 
-    // ---- what a function yields
+    // One that may be made in a call: its code, and what that goes through.
+    template <typename R, typename... A>
+    struct Fn {
+        R (*code)(void* with, A...) = nullptr;
+        void* with = nullptr;
 
-    // The body of a for, to the function that yields: it is given an item, and
-    // says whether the for is over.
-    template <typename T>
-    struct Yield {
-        bool (*call)(void* of, T item);
-        void* of;
+        constexpr Fn() = default;
 
-        bool operator()(T item) const {
-            return call(of, item);
+        constexpr Fn(decltype(nullptr)) {
+        }
+
+        constexpr Fn(R (*c)(void*, A...), void* w)
+            : code(c)
+            , with(w)
+        {
+        }
+
+        // Of what is made in a call, and is there as long as that is.
+        template <typename F>
+        static Fn of(F& f) {
+            return {[](void* w, A... a) -> R { return (*static_cast<F*>(w))(a...); }, &f};
+        }
+
+        R operator()(A... a) const {
+            return code(with, a...);
+        }
+
+        explicit constexpr operator bool() const {
+            return code != nullptr;
+        }
+
+        friend constexpr bool operator==(Fn f, decltype(nullptr)) {
+            return !f;
         }
     };
 
-    template <typename T, typename F>
-    Yield<T> yieldTo(F& body) {
-        return {[](void* of, T item) { return (*static_cast<F*>(of))(item); }, &body};
+    template <auto F, typename R, typename... A>
+    R called(void*, A... a) {
+        return F(a...);
     }
+
+    // Of a function of the program's.
+    template <auto F, typename R, typename... A>
+    constexpr Fn<R, A...> named(R (*)(A...)) {
+        return {&called<F, R, A...>, nullptr};
+    }
+
+    // ---- what may be there. Of a pointer and of a function it is that, or
+    // null; of another it is this.
+
+    template <typename T>
+    struct Maybe {
+        bool there = false;
+        T value{};
+
+        constexpr Maybe() = default;
+
+        constexpr Maybe(decltype(nullptr)) {
+        }
+
+        constexpr Maybe(T v)
+            : there(true)
+            , value(v)
+        {
+        }
+
+        explicit constexpr operator bool() const {
+            return there;
+        }
+
+        friend constexpr bool operator==(const Maybe& m, decltype(nullptr)) {
+            return !m.there;
+        }
+    };
 
     // What a function returns from within a for: there once it is put there.
     template <typename T>
@@ -289,6 +347,13 @@ namespace sk {
     void end_(Array<T, N>* a) {
         for (T& item : a->v) {
             end_(&item);
+        }
+    }
+
+    template <typename T>
+    void end_(Maybe<T>* m) {
+        if (m->there) {
+            end_(&m->value);
         }
     }
 
@@ -557,6 +622,28 @@ namespace sk {
             places<T> = place;
         });
     }
+
+    // What new makes and a construct has not done with: it is no more when that
+    // throws.
+    template <typename T>
+    struct Making {
+        T* p;
+
+        T* done() {
+            T* was = p;
+            p = nullptr;
+            return was;
+        }
+
+        ~Making() {
+            if (p) {
+                delete_(p);
+            }
+        }
+    };
+
+    template <typename T>
+    Making(T*) -> Making<T>;
 
     // A ref of what is deleted is of nothing.
     template <typename T>

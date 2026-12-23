@@ -2,7 +2,7 @@
 import os
 
 from check import NEVER
-from kinds import BOOL, CSTR, NUMBER, VOID, bits
+from kinds import BOOL, CSTR, NUMBER, VOID, Type, bits, iterated
 from syntax import Node
 
 RESERVED = set("""alignas alignof asm auto bool break case catch char class concept const consteval constexpr constinit continue co_await co_return
@@ -19,12 +19,23 @@ def own(name):
     return name + "_" if name in RESERVED else name
 
 
-class Loop:
-    """The body of a for of what a function yields, a function of its own in
-    C++: the name of how it was left, 1 by a return and the others by a break
-    of a block it is in, which are numbered here."""
-    def __init__(self, out, around):
-        self.out, self.around, self.breaks, self.left = out, around, {}, False
+def made(t):
+    """Whether a function of a type may be one that is made in a call: what a
+    for goes through, and what that is given."""
+    return iterated(t) is not None or iterated(Type("function", of=(VOID, t))) is not None
+
+
+class Frame:
+    """A function of C++'s: one of the program's; the body of a for of what a
+    function gives, a loop; or what a function made in a call does, a closure.
+    out is how a loop was left, 1 by a return and the others by a break of a
+    block it is in, numbered in breaks. put is who is given what a yield gives.
+    mine is the error of what this function made and gave to another, which
+    went through it: it is thrown here."""
+    def __init__(self, kind, around=None, out="", put="put__", mine="mine__"):
+        self.kind, self.around, self.out, self.put, self.mine = kind, around, out, put, mine
+        self.breaks, self.left, self.kept, self.throws = {}, False, False, False
+        self.base = around.base if kind == "loop" else self
 
 
 class Writer:
@@ -33,7 +44,7 @@ class Writer:
         self.structs, self.order, self.used, self.externs = set(), [], [], []
         self.seen, self.names, self.taken = set(), {}, set()
         self.count, self.lines, self.deep, self.throws, self.still, self.result = 0, [], 0, False, False, VOID
-        self.loop, self.kept, self.puts, self.now, self.calls = None, False, [], None, {}
+        self.frame, self.now, self.calls, self.pointed = Frame("function"), None, {}, set()
 
     # ---- types
 
@@ -48,7 +59,7 @@ class Writer:
             return ("" if t.mut else "const ") + self.type(t.to) + "*" if t.to.kind not in ("pointer", "cstr", "maybe") else self.type(t.to) + ("*" if t.mut else " const*")
 
         if t.kind == "maybe":
-            return self.type(t.to)
+            return self.type(t.to) if t.to.kind in ("pointer", "function") else "Maybe<%s>" % self.type(t.to)
 
         if t.kind == "slice":
             return "Slice<%s>" % (self.type(t.to) if t.mut else self.type(t.to) + " const" if t.to.kind in ("pointer", "cstr", "maybe") else "const " + self.type(t.to))
@@ -57,7 +68,7 @@ class Writer:
             return "Array<%s, %d>" % (self.type(t.to), t.count)
 
         if t.kind == "function":
-            return "Fn<%s>" % ", ".join([self.result_of(t.to, t.throws), *(self.type(x) for x in t.of[1:])])
+            return "%s<%s>" % ("Fn" if made(t) else "Bare", ", ".join([self.result_of(t.to, t.throws), *(self.type(x) for x in t.of[1:])]))
 
         self.need(t)
 
@@ -136,7 +147,19 @@ class Writer:
         return '"%s"' % "".join(chr(c) if 32 <= c < 127 and c not in b'"\\?' else "\\%03o" % c for c in v.data)
 
     def of_function(self, v):
-        return self.cast(v.type, "&" + self.function(v.data))
+        t = v.type.to if v.type.kind == "maybe" else v.type
+        result, name = self.result_of(t.to, t.throws), self.function(v.data)
+        self.pointed.add(v.data)
+
+        if not made(t):
+            return self.cast(v.type, "&" + name)
+
+        text = "static_cast<%s (*)(%s)>(&%s)" % (result, ", ".join(self.type(x) for x in t.of[1:]), name)
+        return "sk::named<%s>(%s)" % (text, text)
+
+    def there(self, t, text):
+        """What is there of what may be."""
+        return text if t.to.kind in ("pointer", "function") else text + ".value"
 
     def of_sizeof(self, v):
         return "u32(sizeof(%s))" % self.type(v.data)
@@ -240,23 +263,138 @@ class Writer:
         return "({ %s auto* p__ = sk::new_<%s>(); %s p__; })" % (first, t, sets)
 
     def of_call(self, v):
-        return "%s(%s)" % (self.function(v.data), ", ".join(self(x) for x in v.of))
+        text = "%s(%s)" % (self.function(v.data), ", ".join(self(x) for x in v.of))
+        return self.flown(text, v.type) if self.flies(v.of) else text
 
     def of_through(self, v):
-        return "%s(%s)" % (self(v.of[0]), ", ".join(self(x) for x in v.of[1:]))
+        text = "%s(%s)" % (self(v.of[0]), ", ".join(self(x) for x in v.of[1:]))
+        return self.flown(text, v.type) if any(self.program.functional(t) for t in v.of[0].type.of) else text
+
+    # An error of what a function made here does, as it is gone through by
+    # another that was given it, is in mine__ here, and thrown__ is how many
+    # there are on their way: that other one ends then, and all up to here, each
+    # giving zeros nobody looks at; and it is thrown here.
+
+    def flies(self, values):
+        """Whether a call that is given these may end so."""
+        return any(self.program.reaches(v.type) and v.kind != "function" for v in values)
+
+    def flown(self, text, t):
+        """A call, and what is done when it ended so."""
+        if t == NEVER:
+            return text
+
+        got = ("", "") if t == VOID and not text.startswith("auto") else ("auto got__ = ", " got__;")
+        return "({ const u32 was__ = thrown__; %s%s; if (thrown__ != was__) [[unlikely]] %s%s })" % (got[0], text, self.flight("was__"), got[1])
+
+    def flight(self, was):
+        """The end of this function in such a case, or a throw."""
+        base = self.frame.base
+        end = self.leave(None if base.kind == "closure" or self.result == VOID and not self.throws else "sk::Fail{1}" if self.throws else self.type(self.result) + "{}")
+
+        if not base.throws:
+            return end
+
+        thrown = self.raised("e__")
+        return "{ if (%s) { const i32 e__ = %s; %s = 0; thrown__ = %s; %s } %s }" % (base.mine, base.mine, base.mine, was, thrown, end)
+
+    def raised(self, error):
+        """The end of this function by an error; of one made in another, by
+        way of who goes through it."""
+        base = self.frame.base
+
+        if base.kind == "function":
+            return self.leave("sk::Fail{%s}" % error)
+
+        maker = base.around.base
+        maker.throws = True
+        return "{ %s = %s; ++thrown__; %s }" % (maker.mine, error, self.leave())
+
+    def inner(self, frame, head, rule, *args):
+        """A function made here, on lines before the step it is made in."""
+        self.say(head)
+        first, self.frame = len(self.lines), frame
+        rule(*args)
+        self.frame = frame.around
+        self.say("};")
+
+        if frame.throws:
+            self.lines.insert(first, "    i32 %s = 0;" % frame.mine)
+
+    def closure(self, item, rule, *args):
+        """A function that gives what a for goes through."""
+        name = self.fresh("make")
+        frame = Frame("closure", self.frame, put=self.fresh("put"), mine=self.fresh("mine"))
+        self.inner(frame, "auto %s = [&](Fn<bool, %s> %s) -> void {" % (name, item, frame.put), rule, *args)
+        return "Fn<void, Fn<bool, %s>>::of(%s)" % (item, name)
+
+    def of_closure(self, v):
+        return self.closure(self.type(v.data["puts"].value.type), self.block, v.data["steps"])
+
+    def of_later(self, v):
+        """The call of a function that yields, for later: what it is given is
+        worked out now."""
+        call = v.data
+        names = [self.fresh("arg") for _ in call.of]
+
+        for name, x in zip(names, call.of):
+            self.say("%s %s{};" % (self.type(x.type), name))
+
+        sets = "".join("%s = %s; " % (name, self(x)) for name, x in zip(names, call.of))
+        made = self.closure(self.type(call.type), self.resumed, call, names)
+        return "({ %s%s; })" % (sets, made) if sets else made
+
+    def resumed(self, call, names):
+        text = "%s(%s)" % (self.function(call.data), ", ".join([*names, self.frame.put]))
+
+        if call.throws:
+            self.say("    const u32 was__ = thrown__;")
+            self.say("    auto got__ = %s;" % text)
+            self.say("    if (thrown__ == was__ && got__.failed) %s" % self.raised("got__.failed"))
+        else:
+            self.say("    %s;" % text)
+
+    def of_listed(self, v):
+        """A list where a slice is wanted: it has a place of its own."""
+        of, t = v.of[0], self.type(v.type)
+
+        if not of.of:
+            return "%s{}" % t
+
+        name = self.fresh("list")
+        self.say("%s %s{};" % (self.type(of.type), name))
+        return "({ %s = %s; %s{%s.v, %du}; })" % (name, self(of), t, name, of.type.count)
+
+    def of_construct(self, v):
+        t, owner = self.type(v.type), self.program.owner(v.type)
+        call = "%s(%s)" % (self.function(v.data), ", ".join(["&x__", *(self(x) for x in v.of)]))
+        result = Type("name", "Error") if v.throws else VOID
+        call = self.flown(call, result) if self.flies(v.of) else call
+        x = "sk::take(&x__)" if owner else "x__"
+        ends = " sk::Ending ends__{x__};" if owner else ""
+
+        if v.throws:
+            return "({ %s x__{};%s auto done__ = %s; done__.failed ? Error<%s>(sk::Fail{done__.failed}) : Error<%s>(%s); })" % (t, ends, call, t, t, x)
+
+        return "({ %s x__{};%s %s; %s; })" % (t, ends, call, x)
+
+    def of_new_construct(self, v):
+        """What it is given is worked out first: one that throws then makes
+        nothing."""
+        t = self.type(v.type.to)
+        first = " ".join("auto a%d__ = %s;" % (i, self(x)) for i, x in enumerate(v.of))
+        call = "%s(%s)" % (self.function(v.data), ", ".join(["making__.p", *("a%d__" % i for i in range(len(v.of)))]))
+        call = self.flown(call, Type("name", "Error") if v.throws else VOID) if self.flies(v.of) else call
+        text = "%s sk::Making making__{sk::new_<%s>()};" % (first, t)
+
+        if v.throws:
+            return "({ %s auto done__ = %s; done__.failed ? Error<%s*>(sk::Fail{done__.failed}) : Error<%s*>(making__.done()); })" % (text, call, t, t)
+
+        return "({ %s %s; making__.done(); })" % (text, call)
 
     def of_raise(self, v):
         last = "" if v.type in (VOID, NEVER) else " e__.ok;"
-        return "({ auto e__ = %s; if (e__.failed) [[unlikely]] %s%s })" % (self(v.of[0]), self.leave("sk::Fail{e__.failed}"), last)
-
-    def of_gather(self, v):
-        """A list is a local of its own while it is made: a throw ends it."""
-        name, lines, self.lines = self.fresh("list"), self.lines, []
-        self.puts.append(name)
-        self.block(v.data)
-        self.puts.pop()
-        steps, self.lines = "\n".join(self.lines), lines
-        return "({ %s %s{}; sk::Ending ends__{%s};\n%s\nsk::take(&%s); })" % (self.type(v.type), name, name, steps, name)
+        return "({ auto e__ = %s; if (e__.failed) [[unlikely]] %s%s })" % (self(v.of[0]), self.raised("e__.failed"), last)
 
     def of_got(self, v):
         return self.names[v]
@@ -294,8 +432,9 @@ class Writer:
     def head(self, instance):
         fn = instance.fn
         params = ["%s %s" % (self.type(t), own(name.text)) for (name, _), t in zip(fn.item.params, instance.params)]
-        params += ["sk::Yield<%s> yield__" % self.type(instance.result)] if fn.yields else []
-        inline = fn.item.inline or fn.yields and not self.again(instance)
+        params += ["Fn<bool, %s> put__" % self.type(instance.result)] if fn.yields else []
+        gone = fn.yields or instance not in self.pointed and any(self.program.functional(t) for t in instance.params)
+        inline = fn.item.inline or gone and not self.again(instance)
         how = "[[noreturn]] " if instance.result == NEVER else "[[gnu::always_inline]] inline " if inline else ""
         result = self.result_of(VOID if fn.yields else instance.result, fn.throws)
         return "%sstatic %s %s(%s)" % (how, result, self.names[instance].rsplit("::", 1)[1], ", ".join(params))
@@ -340,32 +479,35 @@ class Writer:
         self.lines.append('#line %d "%s"' % (token.line, path))
 
     def leave(self, value=None):
-        """The end of the function, with what it returns: from within a for of
-        what another yields it is put where that for's end finds it."""
-        if not self.loop:
+        """The end of the function, with what it returns: from within a loop
+        that is put where the end of that finds it. What is made for a for has
+        nothing to return."""
+        base = self.frame.base
+        value = None if base.kind == "closure" else value
+
+        if self.frame is base:
             return "return %s;" % value if value else "return;"
 
-        self.loop.left = True
+        self.frame.left = True
 
         if not value:
-            return "{ %s = 1; return true; }" % self.loop.out
+            return "{ %s = 1; return true; }" % self.frame.out
 
-        self.kept = True
-        return "{ ret__.put(%s); %s = 1; return true; }" % (value, self.loop.out)
+        base.kept = True
+        return "{ ret__.put(%s); %s = 1; return true; }" % (value, self.frame.out)
 
     def named(self, var, text):
-        """A local of what is there; an owner that has no name is ended."""
-        if var.name != "_":
+        """A local of what is there; one nobody reads is there for its end."""
+        if var.name != "_" or self.program.owner(var.type):
             self.local(var, text)
-        elif self.program.owner(var.type):
-            self.say("sk::end(%s);" % text)
 
     def local(self, var, text):
         """A local, and its end when it is an owner."""
-        self.say("%s %s%s;" % (self.type(var.type), own(var.name), " = " + text if text else "{}"))
+        name = own(var.name) if var.name != "_" else self.fresh("unread")
+        self.say("%s%s %s%s;" % ("[[maybe_unused]] " * (var.name == "_"), self.type(var.type), name, " = " + text if text else "{}"))
 
         if self.program.owner(var.type):
-            self.say("sk::Ending %s{%s};" % (self.fresh("ends"), own(var.name)))
+            self.say("sk::Ending %s{%s};" % (self.fresh("ends"), name))
 
     def do_local(self, step):
         self.local(step.var, self(step.value) if step.value else "")
@@ -406,7 +548,7 @@ class Writer:
             got = self.fresh("got")
             self.say("if (auto %s = %s; %s) {" % (got, self(step.test), got))
             self.deep += 1
-            self.named(step.var, got)
+            self.named(step.var, self.there(step.test.type, got))
             self.deep -= 1
         else:
             self.say("if (%s) {" % self(step.test))
@@ -427,14 +569,45 @@ class Writer:
 
     def do_each(self, step):
         """The body is a function: it is given an item, and returns whether the
-        for is over; out__ is how, which is done after what yields is."""
-        call, out, body, item = step.value, self.fresh("out"), self.fresh("body"), self.fresh("item")
-        args = [self(x) for x in call.of]
+        for is over; out__ is how, which is done after what gives them is."""
+        of, out, body, item = step.value, self.fresh("out"), self.fresh("body"), self.fresh("item")
+        t = self.type(iterated(of.type) or of.type)
+        made = iterated(of.type) is not None
+        args = [self(of)] if made else [self(x) for x in of.of]
         self.say("{")
         self.deep += 1
-        first = len(self.lines)
-        self.say("auto %s = [&](%s %s) -> bool {" % (body, self.type(call.type), item))
-        self.loop = Loop(out, self.loop)
+        first, loop = len(self.lines), Frame("loop", self.frame, out)
+        self.inner(loop, "auto %s = [&](%s %s) -> bool {" % (body, t, item), self.each, step, item)
+
+        if loop.left or loop.breaks:
+            self.lines.insert(first, "    " * self.deep + "u32 %s = 0;" % out)
+
+        was, got = self.fresh("was"), self.fresh("got")
+        flies = made or self.flies(of.of)
+        body = "Fn<bool, %s>::of(%s)" % (t, body)
+        text = "%s(%s)" % (args[0], body) if made else "%s(%s)" % (self.function(of.data), ", ".join([*args, body]))
+
+        if flies:
+            self.say("const u32 %s = thrown__;" % was)
+
+        self.say("auto %s = %s;" % (got, text) if of.throws else text + ";")
+
+        if loop.left:
+            self.say("if (%s == 1) %s" % (out, self.over()))
+
+        for name, number in loop.breaks.items():
+            self.say("if (%s == %d) %s" % (out, number, self.off(name)))
+
+        if flies:
+            self.say("if (thrown__ != %s) [[unlikely]] %s" % (was, self.flight(was)))
+
+        if of.throws:
+            self.say("if (%s.failed) [[unlikely]] %s" % (got, self.raised(got + ".failed")))
+
+        self.deep -= 1
+        self.say("}")
+
+    def each(self, step, item):
         self.deep += 1
 
         for i, var in enumerate(step.vars):
@@ -443,58 +616,33 @@ class Writer:
         self.deep -= 1
         self.block(step.body)
         self.say("    return false;")
-        self.say("};")
-        loop, self.loop = self.loop, self.loop.around
-
-        if loop.left or loop.breaks:
-            self.lines.insert(first, "    " * self.deep + "u32 %s = 0;" % out)
-
-        got = self.fresh("got")
-        text = "%s(%s)" % (self.function(call.data), ", ".join([*args, "sk::yieldTo<%s>(%s)" % (self.type(call.type), body)]))
-        self.say("auto %s = %s;" % (got, text) if call.throws else text + ";")
-
-        if loop.left:
-            self.say("if (%s == 1) %s" % (out, self.over()))
-
-        for name, number in loop.breaks.items():
-            self.say("if (%s == %d) %s" % (out, number, self.off(name)))
-
-        if call.throws:
-            self.say("if (%s.failed) [[unlikely]] %s" % (got, self.leave("sk::Fail{%s.failed}" % got)))
-
-        self.deep -= 1
-        self.say("}")
 
     def over(self):
-        """The end of the function, after a for that was left by it."""
-        if self.loop:
-            self.loop.left = True
-            return "{ %s = 1; return true; }" % self.loop.out
+        """The end of the function, after a loop that was left by it."""
+        if self.frame.kind == "loop":
+            self.frame.left = True
+            return "{ %s = 1; return true; }" % self.frame.out
 
-        return "return ret__.value;" if self.kept else "return;"
+        return "return ret__.value;" if self.frame.kept else "return;"
 
     def off(self, name):
-        """A break of a block: a jump, or out of the for first."""
-        label, loop = self.names[name]
+        """A break of a block: a jump, or out of the loop first."""
+        label, frame = self.names[name]
 
-        if loop is self.loop:
+        if frame is self.frame:
             return "goto %s;" % label
 
-        return "{ %s = %d; return true; }" % (self.loop.out, self.loop.breaks.setdefault(name, len(self.loop.breaks) + 2))
+        return "{ %s = %d; return true; }" % (self.frame.out, self.frame.breaks.setdefault(name, len(self.frame.breaks) + 2))
 
     def do_yield(self, step):
-        self.say("if (yield__(%s)) %s" % (self(step.value), self.leave("Ok{}" if self.throws else None)))
-
-    def do_put(self, step):
-        self.say("sk::pushBack(&%s, %s);" % (self.puts[-1], self(step.value)))
+        self.say("if (%s(%s)) %s" % (self.frame.base.put, self(step.value), self.leave("Ok{}" if self.throws else None)))
 
     def do_loop(self, step):
         steps = []
 
         for one in step.steps:
-            at = len(self.lines)
             self.do_change(one)
-            steps.append(self.lines.pop(at).strip().rstrip(";"))
+            steps.append(self.lines.pop().strip().rstrip(";"))
 
         self.say("for (; %s; %s) {" % (self(step.test) if step.test else "", ", ".join(steps)))
         self.block(step.body)
@@ -503,7 +651,7 @@ class Writer:
     def do_block(self, step):
         name = self.fresh(step.name)
         before = self.names.get(step.name)
-        self.names[step.name] = name, self.loop
+        self.names[step.name] = name, self.frame
         self.say("{")
         self.block(step.body)
         self.say("}")
@@ -544,12 +692,12 @@ class Writer:
 
         self.block(step.body)
         self.say("}")
-        self.names[step.got] = got + ".ok" if value.throws else got
+        self.names[step.got] = got + ".ok" if value.throws else self.there(value.type, got)
 
         if step.then:
             getattr(self, "do_" + step.then.kind)(step.then)
-        elif value.throws and value.type != VOID and self.program.owner(value.type):
-            self.say("sk::end(%s.ok);" % got)
+        elif value.type != VOID and self.program.owner(value.type):
+            self.say("sk::end(%s);" % self.names[step.got])
 
     # ---- the file
 
@@ -582,7 +730,7 @@ class Writer:
                 *('#pragma clang diagnostic ignored "-W%s"' % name for name in ("parentheses-equality", "unused-parameter")), ""]
         heads = [self.head(instance) + ";" for instance in self.used]
         ends = self.enders()
-        text += ["namespace sk::%s {" % self.name]
+        text += ["namespace sk::%s {" % self.name, "", "[[maybe_unused]] static u32 thrown__;", ""]
         text += ["struct %s;" % self.type(t) for t in self.order if not self.is_extern(t)]
 
         for t in self.order:
@@ -633,12 +781,15 @@ class Writer:
     def body(self, instance):
         """The lines of a function, without its head: whether it calls itself
         is known when all are written."""
-        self.now, self.kept = instance, False
+        self.now, self.frame = instance, Frame("function")
         self.lines, self.throws, self.result = [], instance.fn.throws, VOID if instance.fn.yields else instance.result
         self.at(instance.fn.item.token)
         self.block(instance.body)
 
-        if self.kept:
+        if self.frame.throws:
+            self.lines.insert(1, "    i32 mine__ = 0;")
+
+        if self.frame.kept:
             self.lines.insert(1, "    sk::Kept<%s> ret__;" % self.result_of(self.result, self.throws))
 
         if self.throws and self.result == VOID:
