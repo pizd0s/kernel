@@ -26,6 +26,7 @@ import subprocess
 import sys
 import termios
 import time
+from concurrent.futures import ThreadPoolExecutor
 
 import system
 
@@ -285,10 +286,11 @@ def main():
     vm, rootfs, image = sys.argv[1:4]
     failed = []
 
-    for case in CASES:
-        argv, stdin, want, code = case[:4]
-        env = case[4] if len(case) > 4 else None
-        r = run(vm, rootfs, image, argv, stdin, env)
+    # Each case is a system of its own: some of them at once.
+    with ThreadPoolExecutor(8) as pool:
+        ran = list(pool.map(lambda case: run(vm, rootfs, image, *case[:2], *case[4:]), CASES))
+
+    for (argv, _, want, code, *_), r in zip(CASES, ran):
         got = r.stdout.decode(errors="replace")
 
         if got != want or r.returncode != code:
