@@ -56,10 +56,11 @@ union("Kind",
         "VCallOfC": ["name: *Text", "of: *Json"],
         "VThrough": ["name: *Text"],
         "VBlock": ["of: *mut DoBlock"],
-        "VGot": ["text: ?*Text"],
+        "VGot": ["text: ?*Text", "home: Any"],
     },
     choose=[
         "fn written(o: *mut O, x: *Kind, v: *mut Value) throws -> *Text",
+        "fn low(o: *mut O, x: *Kind, v: *mut Value, to: u32) throws -> u32",
     ],
 )
 
@@ -87,6 +88,7 @@ union("Act",
     },
     choose=[
         "fn does(o: *mut O, s: *Act) throws",
+        "fn do_(o: *mut O, s: *Act) throws",
         "fn box(o: *O, s: *Act)",
     ],
 )

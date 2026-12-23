@@ -242,11 +242,6 @@ fn isBefore(t: *Type) -> bool:
     return t.kind == IS_POINTER or t.kind == IS_CSTR or t.kind == IS_MAYBE
 
 
-// Whether what may be none of a type is null then.
-fn isNullable(t: *Type) -> bool:
-    return t.kind == IS_POINTER or t.kind == IS_FUNCTION or t.kind == IS_CSTR
-
-
 fn put(all: *mut Vec<*Type>, t: *Type):
     for x in *all if x == t:
         return
@@ -351,45 +346,6 @@ fn needs(w: *mut Cpp, t: *Type) throws:
             w.typed(x)
 
     w.order.pushBack(t)
-
-
-// Whether a function of a type may be one made in a call.
-fn closes(p: *Program, t: *Type) -> bool:
-    if t.kind != IS_FUNCTION or t.isFnOfC():
-        return false
-
-    if p.closures.has(t) or t.iterated():
-        return true
-
-    return function(nothing(), [t], false).iterated() != null
-
-
-// Whether one made in a call may be in what a value of a type is or points to.
-fn reaches(p: *mut Program, t: *Type) throws -> bool:
-    if known_ = p.reached.get(t):
-        return known_
-
-    seen: Map<*Type, bool>
-    todo: Vec<*Type>
-    seen.put(t, true)
-    todo.pushBack(t)
-    is_ = false
-
-    while todo.size() and not is_:
-        of = todo.pop() else fatal("shiton: nothing to look at")
-        is_ = p.closes(of)
-        more = block if of.kind == IS_STRUCT:
-            break &p.fieldsOf(of).types
-        else:
-            break &of.of
-
-        if of.kind != IS_FUNCTION:
-            for x in *more if not seen.has(x):
-                seen.put(x, true)
-                todo.pushBack(x)
-
-    p.reached.put(t, is_)
-    return is_
 
 
 // ---- values -----------------------------------------------------------------
@@ -1768,13 +1724,6 @@ fn does(w: *mut Cpp, s: *DoOtherwise) throws:
 // ---- the file ---------------------------------------------------------------
 
 
-// The names C has a program's functions by, and each of these.
-fn exported(p: *mut Program) -> (*Text, *mut Fn):
-    for _, fns in p.functions for f in fns.of if of = f.of:
-        if by = of.said.exported:
-            yield (by, f)
-
-
 // All that is come to from the ways in, and from that: a library has more.
 fn asCpp(p: *mut Program, name: *Text) throws -> *Text:
     w = new Cpp:
@@ -2022,15 +1971,6 @@ fn alignOf(w: *mut Cpp, t: *Type) -> u32:
     return select(t.name.is("f64"), 8, 4)
 
 
-// The destroy of a type.
-fn destroyer(p: *Program, t: *Type) -> ?*mut Instance:
-    if t.kind == IS_STRUCT if f = p.destroyOf(t):
-        for x in f.instances if x.params[0].to() == t:
-            return x
-
-    return null
-
-
 // What destroys the owners there are is to be written too.
 fn destroys(w: *mut Cpp) throws:
     for i in 0..w.order.size():
@@ -2108,37 +2048,3 @@ fn way(w: *mut Cpp, by: *Text, of: *mut Instance) throws -> *Text:
         ],
         [text(select(by.is("main"), "", "extern \"C\" ")), by, w.function(of)]
     )
-
-
-// What C has of a program, as what a program has of C is written.
-fn namesOf(p: *mut Program) -> *Text:
-    b: Buffer
-    b.append("{\n")
-
-    for group in cGroups.bytesOf().split(' '):
-        is_ = group.is("functions")
-        b.append(select(b.size() == 2, "\"", ",\n\""))
-        b.append(group)
-        b.append(select(group.is("opaque"), "\": [\n", "\": {\n"))
-
-        if is_:
-            first = true
-
-            for by, _ in p.exported():
-                b.append(select(first, "", ",\n"))
-                first = false
-                b.append(
-                    filled(
-                        [
-                            "\"%\": {\"params\": [[\"argc\", \"i32\"], ",
-                            "[\"argv\", [\"*\", [\"*\", \"char\"]]]], ",
-                            "\"result\": \"i32\"}"
-                        ],
-                        [by]
-                    )
-                )
-
-        b.append(select(group.is("opaque"), "\n]", "\n}"))
-
-    b.append("\n}\n")
-    return text(b.all())

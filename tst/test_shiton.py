@@ -2,8 +2,8 @@
 """The compiler of Shiton, bin/shiton, which is written in it: as Python and as
 Go it says the same of the same files, and makes the same of them; it makes the
 same Go of itself once more; it is a program with less of it, by its flags, and
-the seed there would be now makes the first of these; and what the Go, the Python and the C++ have nothing
-for is an error, that says where. What the errors and the style are to be is
+the seed there would be now makes the first of these; and what the Go, the
+Python, the C++ and the wasm have nothing for is an error, that says where. What the errors and the style are to be is
 test_sk.py's.
 
     test_shiton.py <shiton.py> <seed's shiton.py> <shiton> <shiton.go> <shiton.go again> <tst/sk/gc.sk by way of Go> <names.json of libc> <names.json of tst/sk/c>
@@ -95,6 +95,11 @@ WRONG_CPP = {
     "@export_c(main)\nfn main(args: []cstr) -> i32 return i32(args.count)": None,
     "@export_c(main)\nfn main(args: []cstr) -> i32:\n    when sk.cpp and not sk.go and not sk.python:\n        nobody()\n\n    return i32(args.count)": "text:4:9: no function is named nobody",
 }
+WRONG_WASM = {
+    "fn f():\n    when sk.wasm and not sk.cpp:\n        c.fork()": None,
+    "fn f():\n    when not sk.wasm or sk.go or sk.python:\n        nobody()": None,
+    "fn f():\n    a: c.in_addr\n    c.inet_ntoa(a)": "text:3:5: the wasm gives C no c.in_addr itself, only where it is",
+}
 MAIN = """
 fn need(right: bool):
     if not right:
@@ -143,7 +148,7 @@ def styles(shiton, compiled):
 
 
 native = shiton = None
-CAN = "to_go", "to_python", "to_cpp", "style"
+CAN = "to_go", "to_python", "to_cpp", "to_wasm", "style"
 FLAGS = [arg for flag in CAN for arg in ("--flag", flag)]
 
 
@@ -281,7 +286,7 @@ def made(program, paths):
     others = [*test_sk.CORE, ("common", common)]
     failed = []
 
-    for of, first, output in (WRONG_GO, others, "it.go"), (WRONG_PYTHON, others, "it.py"), (WRONG_CPP, [], "it.cpp"):
+    for of, first, output in (WRONG_GO, others, "it.go"), (WRONG_PYTHON, others, "it.py"), (WRONG_CPP, [], "it.cpp"), (WRONG_WASM, others, "it.o"):
         for text, want in of.items():
             with tempfile.TemporaryDirectory() as where:
                 files = written([*first, ("text", text + "\n")], where)
@@ -326,6 +331,25 @@ def fewer(compiled, seed):
     return failed
 
 
+def alike(of_python, compiled, paths):
+    """How the C++ and the wasm the Python makes of a program are not those the
+    Go does."""
+    ((_, _, files, _),) = [of for of in ours(compiled) if of[0] == "runtime.sk"]
+
+    with tempfile.TemporaryDirectory() as where:
+        files = written([path.read_text() for path in files], where)
+
+        def make(output, *program):
+            got = subprocess.run([*program, "--name", "it", *options(False, paths), "-o", output, *files], cwd=where, stdin=subprocess.DEVNULL, capture_output=True, text=True)
+            return got.returncode, got.stdout + got.stderr
+
+        with ThreadPoolExecutor(PARTS) as pool:
+            ends = {output: pool.submit(make, output, *program) for of, program in (("python", [sys.executable, "-B", of_python]), ("go", [compiled])) for output in (of + ".cpp", of + ".o")}
+
+        wrong = ["%s of runtime.sk: status %d: %s" % (output, *end.result()) for output, end in ends.items() if end.result() != (0, "")]
+        return wrong or ["the %s of runtime.sk as Python and as Go are two" % end for end in (".cpp", ".o") if Path(where, "python" + end).read_bytes() != Path(where, "go" + end).read_bytes()]
+
+
 def itself(before, after):
     """How the Go of the compiler is another when it is made by itself."""
     return differ(Path(before).read_text(), Path(after).read_text(), before, after)
@@ -344,7 +368,7 @@ def main():
 
     with ProcessPoolExecutor(PARTS, initializer=begin, initargs=(of_python, compiled, paths)) as pool:
         ends = pool.map(differs, all_)
-        failed = [*itself(before, after), *of_c(), *made(compiled, paths), *fewer(compiled, seed)]
+        failed = [*itself(before, after), *of_c(), *made(compiled, paths), *alike(of_python, compiled, paths), *fewer(compiled, seed)]
         failed += [said for case, end in zip(test_sk.RUNS_GC.values(), test_sk.here(gc)) if (said := test_sk.unlike(*case, *end))]
         texts, wrong = styles([sys.executable, "-B", of_python], compiled)
         failed += [*wrong, *(text for text in ends if text)]

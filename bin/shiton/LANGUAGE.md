@@ -291,9 +291,9 @@ others are made as if it was not given; it is to be in the language and in the
 style all the same. Around a function there is no `when`: two that are of
 different programs are in two files, or it is one, with a `when` in it.
 
-A flag is there or not. The compiler raises `gc`, by `--gc`; `cpp`, `go` or
-`python`, by what it makes, and `--check` makes nothing, so none of the three is
-there; and `host`, when no `--c` says what C has, and it is the little that a
+A flag is there or not. The compiler raises `gc`, by `--gc`; `cpp`, `go`,
+`python` or `wasm`, by what it makes, and `--check` makes nothing, so none of the
+four is there; and `host`, when no `--c` says what C has, and it is the little that a
 compiler asks for. The others are raised by who calls it, `--flag NAME`, and are to be asked
 for by some file. One that is asked for and not raised is not there: that is no
 error.
@@ -411,8 +411,8 @@ var first: ?*Node
 that have a `hash(key)` and are `same(key, another)`; one goes through a map in
 the order its keys came.
 
-The C++ this is made into has no collector yet: nothing is let go of. A program
-sees that by no more than how much it takes.
+The C++ and the wasm this is made into have no collector yet: nothing is let go
+of. A program sees that by no more than how much it takes.
 
 An `Any` is a pointer to what `new` made, of any type: `x.any()` is one, and
 `a.as<Loop>()` is a `?*mut Loop`, there when it is of a `Loop`.
@@ -456,7 +456,7 @@ A program with a GC is one file of Go too, and one of Python, whose GC is theirs
 It is how the compiler is run, by the machine a system is built on and where
 there is none yet, and does what the C++ does: a number that does not fit and an
 index past the end are the end of a program there too, in the same words.
-`tst/sk/common.sk` and `gc.sk` are looked at all three ways.
+`tst/sk/common.sk` and `gc.sk` are looked at all these ways, and as wasm.
 
 They have of C what `rt.go` and `rt.py` say, `c__open` for `c.open`, and no
 struct of C's. A call of another, the size of anything but a number, and a cast

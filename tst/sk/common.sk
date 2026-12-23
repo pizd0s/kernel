@@ -1469,6 +1469,26 @@ fn embeds():
     need(text.all().same(told) and embed("told.bin").part(1, 2).is("\"\\"), 313)
 
 
+// ---- what is far in a variable ----------------------------------------------
+
+
+struct Far:
+    row:  [20]u32
+    last: u64
+
+
+var farOne: Far
+
+fn add(f: *mut Far, by: u32) f.last += by
+
+
+// By its name and by a pointer it is one place.
+fn isFar():
+    farOne.add(5)
+    farOne.last += 2
+    need(farOne.last == 7 and farOne.row[19] == 0, 303)
+
+
 // ---- what the compiler chooses ----------------------------------------------
 
 
@@ -1495,6 +1515,9 @@ fn whens():
         made += 1
 
     when sk.python:
+        made += 1
+
+    when sk.wasm:
         made += 1
 
     block none:
@@ -1568,3 +1591,4 @@ fn common(which: u32):
     orders()
     embeds()
     whens()
+    isFar()

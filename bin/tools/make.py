@@ -2,10 +2,11 @@
 """Build a program of the system for the kernel from its sources: clang
 compiles each for wasm32 against lib/c's headers, with no C++ library and
 the source root on the include path (<lib/protocol/service.h>), and
-wasm-ld links them with libc.a. bin/tools is one such program, the tools'
+wasm-ld links them with libc.a. What is an object already is linked as it is:
+the compiler of .sk makes such. bin/tools is one such program, the tools'
 multicall executable.
 
-    make.py <clang> <wasm-ld> <libc-include> <libc.a> <output.wasm> <source.cpp>...
+    make.py <clang> <wasm-ld> <libc-include> <libc.a> <output.wasm> <source.cpp or object.o>...
 """
 import subprocess
 import sys
@@ -27,7 +28,8 @@ def main():
     if len(sys.argv) < 7:
         raise SystemExit(__doc__)
     cc, ld, include, libc, output = sys.argv[1:6]
-    sources = [Path(source) for source in sys.argv[6:]]
+    objects = [source for source in sys.argv[6:] if source.endswith(".o")]
+    sources = [Path(source) for source in sys.argv[6:] if not source.endswith(".o")]
     output = Path(output)
     output.parent.mkdir(parents=True, exist_ok=True)
 
@@ -36,7 +38,7 @@ def main():
         flags = [*CXXFLAGS, "-I", str(ROOT), "-isystem", str(Path(include).resolve())]
         units = [(source, work / f"{i}-{source.stem}.o", flags) for i, source in enumerate(sources)]
         wasm.compile_all(cc, units)
-        subprocess.run([ld, *LINK, "-o", str(output), *(str(o) for _, o, _ in units), libc], check=True)
+        subprocess.run([ld, *LINK, "-o", str(output), *(str(o) for _, o, _ in units), *objects, libc], check=True)
 
 
 if __name__ == "__main__":

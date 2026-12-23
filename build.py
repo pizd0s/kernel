@@ -913,10 +913,10 @@ TOOLS = ["blk", "console", "devfs", "devices", "dns", "erofs", "gencat", "mount"
 PROTOCOL_SOURCES = build.glob("$(S)/lib/protocol/*.cpp")
 PROTOCOL_HEADERS = build.glob("$(S)/lib/protocol/*.h")
 # A program of .sk: what the compiler makes of its sources, with C's names of
-# libc and of other programs, a file of C++ or of Python; and what one of C++
-# exports, as such names. embedded are files the sources say they have in them.
+# libc and of other programs, a file of C++ or of Python, or an object of wasm;
+# and what one of C++ or of wasm exports, as such names. embedded are files the sources say they have in them.
 def sk_program(name, sources, output, programs=(), gc=False, unions=None, embedded=()):
-    exports = [output.removesuffix("cpp") + "json"] if output.endswith(".cpp") else []
+    exports = [output.rpartition(".")[0] + ".json"] if output.endswith((".cpp", ".o")) else []
     return command(
         name="%s_sk" % name,
         inputs=[*sources, *embedded],
@@ -962,7 +962,7 @@ SK_LIBRARY = [*SK_CORE, *build.glob("$(S)/lib/protocol/sk/*.sk")]
 # Python where there is nothing else (boot/bin/tools.sh), and looks at no style.
 SHITON_SEED = "$(S)/bin/sk/shiton.py"
 SHITON_EMBEDDED = ["$(S)/bin/shiton/host.json", *("$(S)/bin/shiton/rt.%s" % name for name in ("go", "h", "py"))]
-SHITON_ALL = ["to_go", "to_python", "to_cpp", "style"]
+SHITON_ALL = ["to_go", "to_python", "to_cpp", "to_wasm", "style"]
 SHITON_FIRST = ["to_go", "style"]
 SHITON_SEEDS = ["to_go", "to_python"]
 SHITON = [*SK_CORE, *build.glob("$(S)/bin/shiton/*.sk")]
@@ -1098,7 +1098,8 @@ inet_sockets = executable("inet_sockets_exe", command(
 ), "$(B)/tst/inet_sockets")
 
 # The programs of tst/test_sk.py, of what one of .sk does, and one with a GC,
-# which is made Python too.
+# which is made Python too. Each is made wasm by clang, of its C++, and by the
+# compiler itself.
 def sk_tested(name, source):
     return executable("sk_%s_exe" % name, command(
         name="sk_%s_module" % name,
@@ -1113,10 +1114,13 @@ def sk_tested(name, source):
 
 # What tst/sk/common.sk has in it.
 SK_EMBEDDED = "$(S)/tst/sk/told.bin"
-sk_runtime = sk_tested("runtime", sk_program("runtime", [*SK_CORE, "$(S)/tst/sk/common.sk", "$(S)/tst/sk/runtime.sk"], "$(B)/tst/sk/runtime.cpp", embedded=[SK_EMBEDDED]))
+SK_RUNTIME = [*SK_CORE, "$(S)/tst/sk/common.sk", "$(S)/tst/sk/runtime.sk"]
+sk_runtime = sk_tested("runtime", sk_program("runtime", SK_RUNTIME, "$(B)/tst/sk/runtime.cpp", embedded=[SK_EMBEDDED]))
+sk_runtime_own = sk_tested("runtime_own", sk_program("runtime_own", SK_RUNTIME, "$(B)/tst/sk/runtime_own.o", embedded=[SK_EMBEDDED]))
 sk_shapes = sk_unions("sk_shapes", "$(S)/tst/sk/shapes.tu", "$(B)/tst/sk/shapes.sk", shiton)
 SK_GC = [*SK_CORE, "$(S)/tst/sk/common.sk", "$(S)/tst/sk/gc.sk"]
 sk_gc = sk_tested("gc", sk_program("gc", SK_GC, "$(B)/tst/sk/gc.cpp", gc=True, unions=sk_shapes, embedded=[SK_EMBEDDED]))
+sk_gc_own = sk_tested("gc_own", sk_program("gc_own", SK_GC, "$(B)/tst/sk/gc_own.o", gc=True, unions=sk_shapes, embedded=[SK_EMBEDDED]))
 sk_gc_python = sk_program("gc_python", SK_GC, "$(B)/tst/sk/gc.py", gc=True, unions=sk_shapes, embedded=[SK_EMBEDDED])
 sk_gc_go = shiton_program("sk_gc_go", command(
     name="gc_go",
@@ -2054,7 +2058,7 @@ APPLICATION_TESTED = {
     "net": [vm, net_probe, inet_exe, rootfs, inet_sockets],
     "quic": [vm, rootfs, quic_sockets, quic_certificates],
     "fetch": [vm, rootfs, fetch_certificates, h3_server, quic_certificates],
-    "sk": [vm, rootfs, sk_runtime, sk_gc, sk_gc_python, shiton, libc_names, sk_names],
+    "sk": [vm, rootfs, sk_runtime, sk_gc, sk_runtime_own, sk_gc_own, sk_gc_python, shiton, libc_names, sk_names],
     "shiton": [shiton_python, shiton_seed, shiton, shiton_go, shiton_again, sk_gc_go, libc_names, sk_names],
     "watchdir": [vm, rootfs, watch_dir],
     "unix_sockets": [vm, rootfs, unix_sockets],

@@ -1,0 +1,190 @@
+// sk:build wasm
+
+
+// What the compiler calls by name in a wasm it makes: how a program ends, and
+// the memory of what new makes.
+
+
+// ---- the end of a program ---------------------------------------------------
+
+
+// Of what the language does not let be: a word of it, and an abort, of which
+// the kernel says where it was.
+@cold
+fn stopped(text: cstr) -> never:
+    c.dprintf(c.STDERR_FILENO, "sk: %s\n", text)
+    c.abort()
+
+
+fn notFits() -> never stopped("a number does not fit")
+fn byZero() -> never stopped("a division by 0")
+fn pastShift() -> never stopped("a shift by more than there is")
+
+
+// Numbers of 64 bits: what comes of these is as many, or it is the end.
+fn times64(a: u64, b: u64) -> u64:
+    all = wrapMul(a, b)
+
+    if (a | b) >> 32 and a and all / a != b:
+        notFits()
+
+    return all
+
+
+fn times64(a: i64, b: i64) -> i64:
+    all = wrapMul(a, b)
+
+    if a == -1:
+        return 0 - b
+
+    if a and all / a != b:
+        notFits()
+
+    return all
+
+
+fn insidePart(off: usize, count: usize, of: usize):
+    if off > of or count > of - off:
+        outside(off + count, of)
+
+
+// ---- what new makes ---------------------------------------------------------
+
+
+// Before each of what new makes: the place of a T is one of a T for good. Its
+// time is odd while there is one in it, and is another for the next.
+struct MadePlace:
+    time: u32
+    next: usize // of those that are free
+
+
+// A free place, of those of a type, with zeros in it.
+fn newPlace(list: usize, size: usize) -> usize:
+    free = cast<*mut usize>(list)
+
+    if not *free:
+        morePlaces(free, size)
+
+    place = cast<*mut MadePlace>(*free)
+    at = *free + sizeof(MadePlace)
+    *free = place.next
+    place.time = wrapAdd(place.time, 1)
+    c.memset(cast<*mut void>(at), 0, size)
+    return at
+
+
+@cold
+fn morePlaces(free: *mut usize, size: usize):
+    room = sizeof(MadePlace) + (size + 3) / 4 * 4
+    count = max(4096 / room, 1)
+    from = c.calloc(count, room) else stopped("out of memory")
+
+    for i in 0..count:
+        at = cast<usize>(from) + (count - 1 - i) * room
+        cast<*mut MadePlace>(at).next = *free
+        *free = at
+
+
+fn madePlaceOf(p: usize) -> *mut MadePlace:
+    return cast<*mut MadePlace>(p - sizeof(MadePlace))
+
+
+// No ref gives it from now on.
+fn endPlace(p: usize):
+    place = madePlaceOf(p)
+
+    if not place.time & 1:
+        stopped("deleted twice")
+
+    place.time = wrapAdd(place.time, 1)
+
+
+// A place whose times are out is nobody's.
+fn backPlace(p: usize, list: usize):
+    if madePlaceOf(p).time:
+        afterwards(p - sizeof(MadePlace), list)
+
+
+// ---- memory let go of -------------------------------------------------------
+
+
+// It is memory again after a drain: when what a program waited for is handled,
+// and no pointer of the handling is left.
+struct LetGo:
+    what: usize
+    list: usize // of the places it is one of, or it is of c.malloc
+
+
+var letGoFrom: usize
+var letGoCount: usize
+var letGoRoom: usize
+
+
+fn letGoAt(i: usize) -> *mut LetGo:
+    return cast<*mut LetGo>(letGoFrom + i * sizeof(LetGo))
+
+
+fn afterwards(what: usize, list: usize):
+    if letGoCount == letGoRoom:
+        letGoRoom = max(2 * letGoRoom, 64)
+        size = letGoRoom * sizeof(LetGo)
+        more = c.realloc(cast<?*mut void>(letGoFrom), size) else:
+            stopped("out of memory")
+
+        letGoFrom = cast<usize>(more)
+
+    *letGoAt(letGoCount) = LetGo(what, list)
+    letGoCount += 1
+
+
+fn letGoLater(memory: usize):
+    if memory:
+        afterwards(memory, 0)
+
+
+fn drainLater():
+    for i in 0..letGoCount:
+        x = *letGoAt(i)
+
+        if x.list:
+            free = cast<*mut usize>(x.list)
+            cast<*mut MadePlace>(x.what).next = *free
+            *free = x.what
+        else:
+            c.free(cast<?*mut void>(x.what))
+
+    letGoCount = 0
+
+
+// ---- with a GC --------------------------------------------------------------
+
+
+// There is none here yet: nothing that is made is ever let go of, which a
+// program does not see but by how much it takes.
+fn newKept(size: usize) -> usize:
+    p = c.calloc(1, size) else stopped("out of memory")
+    return cast<usize>(p)
+
+
+// Of an Array: where its items are.
+struct ArrayMade:
+    at:    usize
+    count: usize
+
+
+fn resizedArray(array: usize, count: usize, size: usize):
+    of = cast<*mut ArrayMade>(array)
+    more: usize = 0
+
+    if count:
+        more = newKept(count * size)
+        c.memcpy(
+            cast<*mut void>(more),
+            cast<?*void>(of.at),
+            min(count, of.count) * size
+        )
+
+    *of = ArrayMade(more, count)
+
+
+fn lengthOf(text: cstr) -> usize return c.strlen(text)

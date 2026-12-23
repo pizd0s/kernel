@@ -2,11 +2,12 @@
 """The language, as its compiler has it, bin/shiton: what it does not let a
 program say, where, and in which words; the style it wants a file in; and what a
 program of tst/sk does when it runs, the ends of it the language has among that;
-so too of a program with a GC, in the system and as Python here, and of the
+so too of a program with a GC, in the system and as Python here; the programs in
+the system are of clang, and of the compiler alone; and of the
 unions bin/shiton/unions.py writes for one; and what bin/shiton/c.py says of a
 header of C's.
 
-    test_sk.py <vm> <rootfs> <runtime> <gc> <gc.py> <shiton> <names.json of libc> <names.json of tst/sk/c> <clang>
+    test_sk.py <vm> <rootfs> <runtime> <gc> <own runtime> <own gc> <gc.py> <shiton> <names.json of libc> <names.json of tst/sk/c> <clang>
 """
 import difflib
 import os
@@ -1427,10 +1428,16 @@ def unlike(name, status, says, got, out, err):
     return "%s: status %d, not %d: %r, not %r\n%s" % (name, got, status, first, says, err.decode())
 
 
-def runs(vm, rootfs, runtime, gc, of_python):
-    programs = [("runtime", Path(runtime).read_bytes(), [str(case)], b"") for case in RUNS] + [("gc", Path(gc).read_bytes(), [str(case)], b"") for case in RUNS_GC]
+def runs(vm, rootfs, runtime, gc, own_runtime, own_gc, of_python):
+    programs, want = [], []
+
+    for path, name, of in (runtime, "runtime", RUNS), (gc, "gc", RUNS_GC), (own_runtime, "own runtime", RUNS), (own_gc, "own gc", RUNS_GC):
+        programs += [(name.split()[-1], Path(path).read_bytes(), [str(case)], b"") for case in of]
+        want += [(name, case) for case in of.values()]
+
+    want += [("gc.py", case) for case in RUNS_GC.values()]
     ends = [*system.run(vm, rootfs, programs), *here(sys.executable, "-B", of_python)]
-    return [said for case, end in zip([*RUNS.values(), *RUNS_GC.values(), *RUNS_GC.values()], ends, strict=True) if (said := unlike(*case, *end))]
+    return ["%s: %s" % (name, said) for (name, case), end in zip(want, ends, strict=True) if (said := unlike(*case, *end))]
 
 
 def header(got):
@@ -1441,7 +1448,7 @@ def header(got):
 
 
 def main():
-    if len(sys.argv) != 10:
+    if len(sys.argv) != 12:
         raise SystemExit(__doc__)
 
     *of_runs, shiton, libc, odd, clang = map(os.path.abspath, sys.argv[1:])
@@ -1452,7 +1459,7 @@ def main():
 
     print("\n".join(failed), end="\n" * bool(failed))
     print("%d programs, %d styles, %d runs: %s" % (
-        len(WRONG) + len(FLAGS) + len(ALONE) + len(WRONG_GC), len(list(styles())), len(RUNS) + 2 * len(RUNS_GC), "%d failed" % len(failed) if failed else "OK"))
+        len(WRONG) + len(FLAGS) + len(ALONE) + len(WRONG_GC), len(list(styles())), 2 * len(RUNS) + 3 * len(RUNS_GC), "%d failed" % len(failed) if failed else "OK"))
     sys.exit(bool(failed))
 
 

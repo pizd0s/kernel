@@ -8,19 +8,23 @@ The compiler of Shiton, written in it: a program with a GC. The language is in
     shiton --name NAME --gc [--flag NAME]... [--c NAMES.json]...
         -o OUT.go|OUT.py FILE.sk...
     shiton --name NAME [--gc] [--flag NAME]... [--c NAMES.json]...
-        [--exports NAMES.json] -o OUT.cpp FILE.sk...
+        [--exports NAMES.json] -o OUT.cpp|OUT.o FILE.sk...
 
 `--style` writes a file in the one form a file has; `--check` says what is wrong
 with a program, which is all of its files, and nothing when it is right. `-o`
 makes one file of it, all there is to compile or to run:
 
 - of C++, which clang compiles for wasm32: what the system has is made so;
+- of wasm, an object as clang makes one of a file of C: `wasm-ld` links it with
+  libc and with any others. Nothing is made better in it yet: every local is in
+  memory, and it is twice as large as clang's;
 - of Go, `go build OUT.go`, of a program with a GC: what a machine that builds
   the system has;
 - of Python, of a program with a GC: what there is where nothing is made yet.
 
-What a program of C++ exports, `--exports` writes as what C has is written, for a
-program that calls it. `--flag` raises a flag, which a `when` asks for and the
+What a program of C++ or of wasm exports, `--exports` writes as what C has is
+written, for a program that calls it. `-o OUT.ir` is what the wasm is made of, as
+text, for who looks at it. `--flag` raises a flag, which a `when` asks for and the
 first line of a file, `// sk:build`.
 
 It makes itself, and Python and Go are all that takes:
@@ -31,9 +35,9 @@ It makes itself, and Python and Go are all that takes:
     shiton.go                    -> shiton, by Go
     shiton                       -> shiton.go, the same bytes
 
-What a compiler can do is of its own flags, as it is made: `to_go`, `to_python` and
-`to_cpp` are the outputs it has, `style` is whether it looks at the style. The
-compiler has all four, and nobody who has it can tell it to look at less. The
+What a compiler can do is of its own flags, as it is made: `to_go`, `to_python`,
+`to_cpp` and `to_wasm` are the outputs it has, `style` is whether it looks at the
+style. The compiler has all five, and nobody who has it can tell it to look at less. The
 others are steps to it, and have what the next one takes:
 
 - the one in `bin/sk` has `to_go` and `to_python`: Go where there is Go, and where
@@ -73,6 +77,12 @@ One that has a single output is made so too, by `SHITON_SEEDS` in `build.py`.
 - `cpp.sk` is a checked program as C++, over `rt.h`. It declares by itself what a
   program has of C, and looks at where the fields of C's structs are. A function
   made in a call is a lambda; an error of one goes by way of who calls it.
+- `wasm.sk` is one as wasm, with no other compiler. The tree is made IR first: a
+  function is blocks of what is done one after another, a value is made once, a
+  pointer is no number, and what may end the program is one op. That is looked at
+  (`verify`), and then written as wasm, with what the linker is to put in it.
+  What it calls by name, for the end of a program and for `new`, is
+  `lib/sk/wasm.sk`.
 - `go.sk` is one as Go, over `rt.go`. The GC is Go's. An error is a panic with
   the call it is for; a function that yields, a `for` over it, and the end of an
   owner are functions that Go's `range` goes through. It is simple, and slower
@@ -95,4 +105,5 @@ what there would be in `bin/sk` now.
 `tst/test_sk.py` is what the language is: programs that are wrong, where and why,
 the style, and what programs do. `tst/test_shiton.py` is that the compiler is one
 as Python and as Go: they say the same, word for word, of all programs there are
-here, of these with a word changed, and of files whose layout is spoiled.
+here, of these with a word changed, and of files whose layout is spoiled; and they make
+the same C++ and the same wasm.

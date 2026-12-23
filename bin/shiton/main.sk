@@ -5,20 +5,21 @@
 //     shiton --name NAME --gc [--flag NAME]... [--c NAMES.json]...
 //         -o OUT.go|OUT.py FILE.sk...
 //     shiton --name NAME [--gc] [--flag NAME]... [--c NAMES.json]...
-//         [--exports NAMES.json] -o OUT.cpp FILE.sk...
+//         [--exports NAMES.json] -o OUT.cpp|OUT.o FILE.sk...
 //
 // --style writes the files in the one form a file has. --check says what is
 // wrong with a program, which is all of its files; what bin/shiton/c.py wrote
 // of the headers of a library is a --c, and with none C is what
 // bin/shiton/rt.go has. --gc is a program whose memory nobody ends by hand.
-// What is made of one is a file of Go or of C++, all there is to compile, or of
-// Python, all there is to run; a file that is not in the style is then an error
-// too. What a program of C++ exports, --exports writes as what C has is
-// written, for a program that calls it.
+// What is made of one is a file of Go or of C++, all there is to compile; of
+// Python, all there is to run; or an object of wasm, for the linker. A file
+// that is not in the style is then an error too. What a program of C++ or of
+// wasm exports, --exports writes as what C has is written, for a program that
+// calls it.
 //
 // --flag raises a flag, which a when asks for, sk.NAME, and the first line of a
-// file, // sk:build NAME. The compiler raises gc; go, python or cpp, by what it
-// makes; and host, when C is what bin/shiton/rt.go has.
+// file, // sk:build NAME. The compiler raises gc; go, python, cpp or wasm, by
+// what it makes; and host, when C is what bin/shiton/rt.go has.
 
 
 const hostNames = embed("host.json")
@@ -29,7 +30,7 @@ const usage: [7]cstr = [
     "       shiton --name NAME --gc [--flag NAME]... [--c NAMES.json]...",
     "           -o OUT.go|OUT.py FILE.sk...",
     "       shiton --name NAME [--gc] [--flag NAME]... [--c NAMES.json]...",
-    "           [--exports NAMES.json] -o OUT.cpp FILE.sk..."
+    "           [--exports NAMES.json] -o OUT.cpp|OUT.o FILE.sk..."
 ]
 
 
@@ -145,8 +146,8 @@ fn options(o: *mut Options, args: []cstr) throws:
 
 // The flags that are up: those the compiler knows, and those of a command.
 fn raiseAll(o: *Options) throws:
-    own: [5]cstr = ["gc", "go", "python", "cpp", "host"]
-    ends_: [4]cstr = ["", ".go", ".py", ".cpp"]
+    own: [6]cstr = ["gc", "go", "python", "cpp", "wasm", "host"]
+    ends_: [5]cstr = ["", ".go", ".py", ".cpp", ".o"]
     made = false
 
     if not known.size():
@@ -156,16 +157,21 @@ fn raiseAll(o: *Options) throws:
         raise(text(own[0]))
 
     if not o.given:
-        raise(text(own[4]))
+        raise(text(own[5]))
 
     if to_ = o.to:
-        for i in 1..4 if to_.all().ends(ends_[i].bytesOf()):
+        for i in 1..5 if to_.all().ends(ends_[i].bytesOf()):
             raise(text(own[i]))
+            made = true
+
+        // The same as text, for who looks at it.
+        when sk.to_wasm if to_.all().ends(".ir".bytesOf()):
+            raise(text("wasm"))
             made = true
 
         if not made:
             throw placeOf(to_, 0).error(
-                "what is made is a .go, a .py or a .cpp, as its name ends"
+                "what is made is a .go, .py, .cpp or .o, as its name ends"
             )
 
     for flag in o.flags:
@@ -260,7 +266,7 @@ fn program(args: []cstr) throws:
 
     writeAs(to_, made)
 
-    when sk.to_cpp if exports = o.exports:
+    when sk.to_cpp or sk.to_wasm if exports = o.exports:
         writeAs(exports, p.namesOf())
 
 
@@ -275,6 +281,9 @@ fn madeAs(p: *mut Program, name: *Text, to_: *Text) throws -> *Text:
 
     when sk.to_cpp if isRaised("cpp".bytesOf()):
         return asCpp(p, name)
+
+    when sk.to_wasm if isRaised("wasm".bytesOf()):
+        return asWasm(p, name, to_.all().ends(".ir".bytesOf()))
 
     throw placeOf(to_, 0).error("this compiler has no such output")
 
