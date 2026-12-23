@@ -328,6 +328,61 @@ fn collected():
         sum = held(100, first.all())
         need(sum == 5050 + 5050 + 1000 and nearAll == 5050, 43)
 
+    need(deeper(3000, first.all()) == 3000 * 1000, 44)
+    need(deeper(2000, first.all()) == 2000 * 1000, 45)
+
+
+struct Few:
+    n: u64
+
+
+// So deep that no one piece of memory is ready for it; each has a part of what
+// is of the first, and of who called.
+fn deeper(n: u64, first: []u64) -> u64:
+    own: [2]u64
+    own[1] = first[0]
+    mine = new Few(n)
+
+    if not n:
+        return 0
+
+    sum = deeper(n - 1, own.all().part(1, 1))
+    after = new Few(sum)
+    need(mine.n == n and own[1] == 1000, 46)
+    return after.n + first[0]
+
+
+// What was made long ago is changed: what is new is only there.
+fn changed():
+    all: Array<?*mut Few>
+    all.resize(3000)
+    other: Array<?*mut Few>
+    other.resize(3000)
+
+    for turn in 0..4:
+        for n in 0u32..428:
+            i = n * 7
+            all.all()[i] = new Few(turn * 10000u64 + i)
+
+        for n in 0u32..428:
+            i = n * 7
+            x = all.all()[i] else fatal("none of what was put")
+            need(x.n == turn * 10000u64 + i, 47)
+
+        other.all().part(1, 2999).copy(all.all().part(0, 2999))
+
+        for n in 0u32..428:
+            i = n * 7
+            all.all()[i] = null
+
+        for i in 0..20:
+            need(new Few(u64(i)).n == u64(i), 48)
+
+        for n in 0u32..428:
+            i = n * 7
+            x = other.all()[i + 1] else fatal("none of what was copied")
+            need(x.n == turn * 10000u64 + i, 49)
+
 
 @export_c(main)
 fn main(args: []cstr) -> i32:
@@ -347,6 +402,7 @@ fn main(args: []cstr) -> i32:
     vectors()
     maps()
     collected()
+    changed()
     unions() else e:
         return e
 

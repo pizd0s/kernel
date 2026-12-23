@@ -4,56 +4,88 @@ import (
 	"encoding/binary"
 	"fmt"
 	"math"
-	"slices"
+	"sync"
+	"unsafe"
 )
 
 // The memory of a program with a GC (lib/sk/kernel.sk). There is no malloc in
-// it: what it makes is one after another from low, each with a head of its map
-// and its size, and so are the frames of its functions, in a chain. The program
-// makes a thing itself while there is room till end, and asks the kernel past it.
+// it. From low on it is one thing after another, each with a head of its map and
+// its size: a piece for the frames of its functions, what there was at the last
+// collection, and what was made since, from young on. The program makes a thing
+// itself while there is room till end, and asks the kernel past it.
 //
-// A collection is a move of the process: what is below low goes to the new place
-// as it is, and after it only what lives, first what new made and then the
-// frames, the oldest first. The place it was in is free whole. It costs as much
-// as what lives.
+// Most of what is made is soon needed by nobody, so mostly only the young is
+// collected: what lives of it is put after the old, and is old too. What the old
+// has of the young is known by the notes that the program makes: a byte for each
+// page a ref was put in, at the very start of its memory.
+//
+// When there is as much of the old as there was twice, all of it is collected,
+// and that is a move of the process: what is below low goes to the new place as
+// it is, and after it only what lives. The place it was in is free whole. It
+// costs as much as what lives.
 //
 // A map is of what is one after another in a thing: how far from one to the next,
 // how many pointers are in one, and where each is. A pointer is to where a thing
 // begins, or, when it is said a byte past, to anywhere: in a thing or right after
 // it, in a frame, or below low, where nothing moves.
+//
+// The frames are one under another from the end of their piece: a map of each,
+// where that of who called is, and what is in it. When they are more than the
+// piece has room for, the next are in another.
 
 // Where in what the library says of its heap (Heap in lib/sk/kernel.sk).
 const (
 	heapTop   = 0
 	heapEnd   = 4
-	heapFrame = 8
-	heapRoots = 12
-	heapItems = 16
-	heapCount = 20
-	heapErrno = 24
-	heapSaid  = 28
+	heapStack = 8
+	heapLimit = 12
+	heapRoots = 16
+	heapItems = 20
+	heapCount = 24
+	heapErrno = 28
+	heapSaid  = 32
 )
 
 const (
-	keptHead  = 8 // the map of a thing and its size, before it
-	frameLast = 8 // where in a frame that of who called is
+	keptHead = 8 // the map of a thing and its size, before it
 
-	// How much a program has till it asks again. Where it asks is noted, so what
-	// a pointer is to is found from the last note before it.
-	keptPiece = 32 << 10
-	// The least that is made between two collections.
-	keptLeast = 4 << 20
+	// How much is made between two collections of it: as much as there is of the
+	// old, within these.
+	keptYoung     = 128 << 10
+	keptYoungMost = 2 << 20
+	// The least that gets old between two collections of all.
+	keptLeast = 2 << 20
+
+	// The first piece for frames, and what is under them always: a function that
+	// calls nobody asks for no more (FRAME_SPARE in bin/shiton/wasm.sk).
+	keptStack = 32 << 10
+	keptSpare = 4 << 10
+
+	// The pages of what is noted, and how many of these there are: another is as
+	// one so many before it.
+	keptPage  = 12
+	keptMarks = 64 << 10
 )
 
 type Kept struct {
 	at    uint32 // where the library says how full its heap is
 	low   uint32
-	limit uint32 // how full it is when it is next collected
-	// Where a thing starts, in order.
-	notes []uint32
+	young uint32
+	limit uint32 // where young is when all is collected
+	whole bool   // all is collected next
+	times uint32 // the collections there were
+	// The pieces for frames, the first of them with the oldest.
+	stacks []KeptStack
+	// Of each page before young, the thing that is where it starts.
+	starts []uint32
 	// A handler of a signal is running: who it came upon may have pointers
 	// that are in no frame, so nothing moves.
 	shut int
+}
+
+// KeptStack is a piece for frames, from its first byte till where the first is.
+type KeptStack struct {
+	low, high uint32
 }
 
 func keptSize(size uint32) uint64 {
@@ -61,10 +93,10 @@ func keptSize(size uint32) uint64 {
 }
 
 // begin starts the heap of a program with a GC, which says how full it is at at.
-func (p *Process) begin(at uint32) {
+func (p *Process) begin(at, size uint32) {
 	base, ok := p.inst.globalExport("__heap_base")
 
-	if !ok || p.kept != nil || p.heap != nil || p.shadow() != nil {
+	if !ok || p.kept != nil || p.heap != nil || p.shadow() != nil || base < keptMarks {
 		p.crash("gc: not a program with a GC", SIGABRT)
 	}
 
@@ -88,10 +120,15 @@ func (p *Process) begin(at uint32) {
 		p.nameAt = p.nameOf(items)
 	}
 
-	p.kept = &Kept{at: at, low: uint32(low), limit: uint32(low) + keptLeast}
+	k := &Kept{at: at, low: uint32(low), young: uint32(low)}
+
+	p.kept = k
 	p.put32(at+heapItems, items)
 	p.put32(at+heapCount, uint32(argv.count))
-	p.put32(at+heapTop, uint32(low))
+	p.moreStack(uint64(size))
+	p.nursery(k.young)
+
+	k.limit = k.young + keptLeast
 }
 
 func (p *Process) keeper() *Kept {
@@ -106,6 +143,18 @@ func (p *Process) keptBroken() {
 	p.crash("gc: the heap is broken", SIGABRT)
 }
 
+// keptTop is where the next thing is, as the program says.
+func (p *Process) keptTop() uint32 {
+	k := p.keeper()
+	top := p.u32(k.at + heapTop)
+
+	if top < k.young || top&7 != 0 || uint64(top) > uint64(len(p.mem())) {
+		p.keptBroken()
+	}
+
+	return top
+}
+
 // libc__kernel_gc_new makes a thing when there is no room for it.
 func (p *Process) libc__kernel_gc_new(size, of uint32) uint32 {
 	k := p.keeper()
@@ -116,77 +165,318 @@ func (p *Process) libc__kernel_gc_new(size, of uint32) uint32 {
 
 	need := keptSize(size)
 
-	if _, often := p.chaosCollects(); often || uint64(p.u32(k.at+heapTop))+need > uint64(k.limit) {
-		p.collect(need)
+	p.collect(need, false)
+
+	at := p.keptTop()
+	end := uint64(at) + need
+
+	if end > math.MaxUint32 || !p.ensure(end) {
+		// There may be room when nothing is kept that is needed by nobody.
+		p.collect(need, true)
+
+		at = p.keptTop()
+		end = uint64(at) + need
+
+		if end > math.MaxUint32 || !p.ensure(end) {
+			p.crash("out of memory", SIGABRT)
+		}
 	}
 
-	at := p.room(need)
 	b := p.span(at, uint32(need))
 
 	binary.LittleEndian.PutUint32(b, of)
 	binary.LittleEndian.PutUint32(b[4:], size)
 	clear(b[keptHead:])
-	p.put32(k.at+heapTop, at+uint32(need))
+
+	if at == k.young && need > keptYoung/4 {
+		// It is not moved soon.
+		k.holds(at, uint32(end))
+	}
+
+	p.nursery(uint32(end))
 
 	return at + keptHead
 }
+
+// nursery is room for what is made next, from top on.
+func (p *Process) nursery(top uint32) {
+	k := p.keeper()
+	most := min(max(k.young-k.low, keptYoung), keptYoungMost)
+	end := uint64(k.young) + uint64(most)
+
+	if end < uint64(top)+keptYoung/4 {
+		end = uint64(top) + keptYoung/4
+	}
+
+	if each, often := p.chaosCollects(); often {
+		end = uint64(top) + uint64(min(each, most))
+	}
+
+	// With no room for more, it asks for each.
+	if end = min(end, math.MaxUint32) &^ 7; !p.ensure(end) {
+		end = uint64(top)
+	}
+
+	p.put32(k.at+heapTop, top)
+	p.put32(k.at+heapEnd, uint32(end))
+}
+
+// holds notes a thing that is old from now on, and is the last of these.
+func (k *Kept) holds(at, end uint32) {
+	k.starts = covers(k.starts, at, end)
+	k.young = end
+}
+
+// covers notes on which pages' starts a thing is.
+func covers(starts []uint32, at, end uint32) []uint32 {
+	for page := (uint64(at) + 1<<keptPage - 1) >> keptPage; page<<keptPage < uint64(end); page++ {
+		for uint64(len(starts)) <= page {
+			starts = append(starts, 0)
+		}
+
+		starts[page] = at
+	}
+
+	return starts
+}
+
+// ---- the frames -------------------------------------------------------------
 
 // libc__kernel_gc_room makes room for a frame. Nothing is moved: who calls has
 // not put its pointers there yet. The first who calls is the start of the program,
 // and the heap starts with it.
 func (p *Process) libc__kernel_gc_room(at, size uint32) {
-	if p.kept == nil {
-		p.begin(at)
+	k := p.kept
+
+	if k == nil {
+		p.begin(at, size)
+
+		return
 	}
 
-	p.room(uint64(size))
-}
+	n := k.stackOf(p.u32(k.at + heapStack))
 
-// room is where the next thing is, with so much after it, and what there is till
-// the program asks again.
-func (p *Process) room(need uint64) uint32 {
-	k := p.keeper()
-	top := uint64(p.u32(k.at + heapTop))
-
-	if top < uint64(k.low) || top&7 != 0 || top > uint64(len(p.mem())) {
+	if n < 0 {
 		p.keptBroken()
 	}
 
-	from := top + keptHead
-	end := from + need + keptPiece
+	// It may be back in one that has room.
+	if s := k.stacks[n]; uint64(p.u32(k.at+heapStack)) >= uint64(s.low)+keptSpare+uint64(size) {
+		p.put32(k.at+heapLimit, s.low+keptSpare)
 
-	if each, often := p.chaosCollects(); often {
-		end = from + need + uint64(min(each, keptPiece))
+		return
 	}
 
-	if end > math.MaxUint32 || !p.ensure(end) {
-		if end = from + need; end > math.MaxUint32 || !p.ensure(end) {
-			p.crash("out of memory", SIGABRT)
+	if n+1 < len(k.stacks) {
+		if s := k.stacks[n+1]; uint64(s.high-s.low) >= uint64(size)+keptSpare {
+			p.useStack(s)
+
+			return
 		}
 	}
 
-	// A thing of nothing is here, so what is before it stays where it is: a frame
-	// is off the heap only when it is the last there.
-	p.put64(uint32(top), 0)
-	k.notes = append(k.notes, uint32(top))
-	p.put32(k.at+heapTop, uint32(from))
-	p.put32(k.at+heapEnd, uint32(end&^7))
+	k.stacks = k.stacks[:n+1]
+	p.moreStack(uint64(size))
 
-	return uint32(from)
+	// They are in one again when all is collected.
+	k.whole = true
+	p.put32(k.at+heapTop, k.young)
+	p.put32(k.at+heapEnd, k.young)
 }
 
-// Collection is a collection: what is moved from where it was to a new place, at the
-// same addresses to begin with.
+// stackOf is in which piece the last frame is, when it is there.
+func (k *Kept) stackOf(at uint32) int {
+	for n := len(k.stacks) - 1; n >= 0; n-- {
+		if s := k.stacks[n]; at >= s.low && at <= s.high && at&7 == 0 {
+			return n
+		}
+	}
+
+	return -1
+}
+
+func (p *Process) useStack(s KeptStack) {
+	p.put32(p.kept.at+heapStack, s.high)
+	p.put32(p.kept.at+heapLimit, s.low+keptSpare)
+}
+
+// moreStack makes a piece for frames, with room for one of a size, after all
+// there is.
+func (p *Process) moreStack(size uint64) {
+	k := p.kept
+	room := uint64(keptStack)
+
+	for _, s := range k.stacks {
+		room += 2 * uint64(s.high-s.low)
+	}
+
+	room = (max(room, size+2*keptSpare) + 7) &^ 7
+
+	at := k.young
+
+	if len(k.stacks) > 0 {
+		// What was made since the last collection stays where it is.
+		at = p.keptTop()
+		m := Collection{p: p, k: k, from: p.mem(), top: at}
+
+		for x := k.young; x < at; {
+			end := x + m.sizeAt(x)
+			k.holds(x, end)
+			x = end
+		}
+	}
+
+	end := uint64(at) + keptHead + room
+
+	if end > math.MaxUint32 || !p.ensure(end) {
+		p.crash("out of memory", SIGABRT)
+	}
+
+	p.put32(at, 0)
+	p.put32(at+4, uint32(room))
+	k.holds(at, uint32(end))
+
+	s := KeptStack{at + keptHead, uint32(end)}
+
+	k.stacks = append(k.stacks, s)
+	p.useStack(s)
+}
+
+// ---- a collection -----------------------------------------------------------
+
+// Collection is a collection of what is from least on: what lives is put in to,
+// where next is the next, as it is in memory from base on.
 type Collection struct {
 	p        *Process
 	k        *Kept
 	from, to []byte
+	own      []byte // where what is below low is
+	least    uint32
 	top      uint32 // where what was made ends
-	next     uint32 // where the next that lives is
-	noted    uint32 // the last of the new notes
-	notes    []uint32
-	frames   []uint32 // of the old place, the oldest first
-	later    []uint32 // the pointers to frames, by where they are in it
+	base     uint32
+	next     uint32
+	frames   []uint32 // the last first
+	starts   []uint32 // as those of the heap, of what lives
+	fresh    []uint32 // as those of the heap, of the young, once asked for
+	// All is collected: the pieces for frames there were, and how far each went.
+	// The pieces hold frames from the lasts on.
+	stacks []KeptStack
+	lasts  []uint32
+	went   []uint32
+}
+
+// keptSpares are where what lives of the young is put before it is put back.
+var keptSpares = sync.Pool{New: func() any { return new([]byte) }}
+
+// collect makes room for need: of the young, or of all when it is time.
+func (p *Process) collect(need uint64, whole bool) {
+	k := p.keeper()
+	top := p.keptTop()
+
+	if k.shut > 0 {
+		return
+	}
+
+	k.times++
+	whole = whole || k.whole || uint64(k.young)+need > uint64(k.limit)
+
+	if _, often := p.chaosCollects(); often {
+		whole = whole || k.times%4 == 0
+	}
+
+	if whole && p.collectAll(top) {
+		return
+	}
+
+	if top > k.young {
+		p.collectYoung(top)
+	}
+}
+
+func (p *Process) collectYoung(top uint32) {
+	k := p.kept
+	spare := keptSpares.Get().(*[]byte)
+
+	if uint32(len(*spare)) < top-k.young {
+		*spare = make([]byte, max(top-k.young, keptYoung))
+	}
+
+	mem := p.mem()
+	m := Collection{p: p, k: k, from: mem, to: *spare, own: mem, least: k.young, top: top, base: k.young, next: k.young, starts: k.starts}
+
+	m.chain()
+	m.roots()
+
+	for _, f := range m.frames {
+		m.points(mem, get32(mem, f), f, get32(mem, get32(mem, f)))
+	}
+
+	m.noted()
+	m.lives()
+	copy(mem[k.young:], (*spare)[:m.next-k.young])
+	clear(mem[:keptMarks])
+
+	if len(*spare) <= keptYoungMost {
+		keptSpares.Put(spare)
+	}
+
+	p.keptTrace("the young", m.next-k.young, top-k.young, len(m.frames))
+
+	k.starts, k.young = m.starts, m.next
+	p.put32(k.at+heapTop, k.young)
+}
+
+// collectAll moves the process where only what lives of it is, when there is a
+// place for it.
+func (p *Process) collectAll(top uint32) bool {
+	k, i := p.kept, p.inst
+	m := Collection{p: p, k: k, from: i.mem, own: i.mem, least: k.low, top: top}
+
+	m.chain()
+
+	// The new piece for frames may be more than there were, and all may live.
+	stack, more := m.stack()
+	ok := p.ensure(uint64(top) + more)
+	used := uint64(len(i.region))
+	base := i.below + distanceOf(i.obj.meta.instanceSize)
+	at := uint64(0)
+
+	if ok {
+		at, ok = i.pool.elsewhere(i.extent, used)
+	}
+
+	if !ok {
+		k.whole, k.limit = false, uint32(min(uint64(k.young)+keptLeast, math.MaxUint32))
+
+		return false
+	}
+
+	m.from = i.mem
+
+	i.shift(at, base+uint64(k.low), used)
+
+	m.to, m.own = i.mem, i.mem
+
+	m.settle(stack)
+	m.roots()
+	m.lives()
+	clear(i.region[base+uint64(m.next):])
+	clear(i.mem[:keptMarks])
+	i.pool.settle(i.extent, used)
+
+	p.keptTrace("all", m.next-k.low, top-k.low, len(m.frames))
+
+	k.starts, k.young, k.whole = m.starts, m.next, false
+	k.limit = uint32(min(uint64(m.next)+uint64(max(m.next-k.low, keptLeast)), math.MaxUint32))
+	p.put32(k.at+heapTop, k.young)
+
+	return true
+}
+
+func (p *Process) keptTrace(what string, lives, of uint32, frames int) {
+	if p.traces(TRACE_PROCESS) {
+		p.trace(TRACE_PROCESS, fmt.Sprintf("gc: of %s %d bytes of %d live, %d frames", what, lives, of, frames))
+	}
 }
 
 func get32(b []byte, at uint32) uint32 {
@@ -197,74 +487,133 @@ func put32(b []byte, at, v uint32) {
 	binary.LittleEndian.PutUint32(b[at:], v)
 }
 
-// collect moves the process where only what lives of it is, when there is a place
-// for it; need is what is to be made after.
-func (p *Process) collect(need uint64) {
-	k, i := p.keeper(), p.inst
-
-	if k.shut > 0 {
-		return
+// sizeAt is how much of a thing there is, with its head, where it was.
+func (m *Collection) sizeAt(at uint32) uint32 {
+	if uint64(at)+keptHead > uint64(m.top) {
+		m.p.keptBroken()
 	}
 
-	used := uint64(len(i.region))
-	base := i.below + distanceOf(i.obj.meta.instanceSize)
-	top := p.u32(k.at + heapTop)
+	size := keptSize(get32(m.from, at+4))
 
-	if at, ok := i.pool.elsewhere(i.extent, used); ok {
-		m := Collection{p: p, k: k, from: i.mem, top: top, next: k.low}
+	if uint64(at)+size > uint64(m.top) {
+		m.p.keptBroken()
+	}
 
-		i.shift(at, base+uint64(k.low), used)
-		m.to = i.mem
-		m.run()
-		clear(i.region[base+uint64(m.next):])
-		i.pool.settle(i.extent, used)
+	return uint32(size)
+}
 
-		if p.traces(TRACE_PROCESS) {
-			p.trace(TRACE_PROCESS, fmt.Sprintf("gc: %d bytes of %d live, %d frames", m.next-k.low, top-k.low, len(m.frames)))
+// chain finds the frames, the last first. In a piece each is right under who
+// called it, and the first in one is of who is in a piece before it.
+func (m *Collection) chain() {
+	f := get32(m.from, m.k.at+heapStack)
+	n := m.k.stackOf(f)
+
+	if n < 0 {
+		m.p.keptBroken()
+	}
+
+	for {
+		s := m.k.stacks[n]
+
+		for f < s.high {
+			of := get32(m.from, f)
+
+			if s.high-f < keptHead || uint64(of)+8 > uint64(m.k.low) {
+				m.p.keptBroken()
+			}
+
+			size := get32(m.own, of)
+
+			if size < keptHead || size&7 != 0 || size > s.high-f {
+				m.p.keptBroken()
+			}
+
+			m.frames = append(m.frames, f)
+			f += size
 		}
 
-		k.notes = m.notes
-		top = m.next
-		p.put32(k.at+heapTop, top)
-	}
+		if n == 0 {
+			return
+		}
 
-	k.limit = uint32(min(uint64(top)+need+max(uint64(top-k.low), keptLeast), math.MaxUint32))
-}
-
-func (m *Collection) run() {
-	m.chain()
-	m.roots()
-
-	for _, f := range m.frames {
-		m.points(m.from, f, true)
-	}
-
-	for at := m.k.low; at < m.next; {
-		m.points(m.to, at, false)
-		at += uint32(keptSize(get32(m.to, at+4)))
-	}
-
-	m.settle()
-}
-
-// chain finds the frames: each is before the one it called.
-func (m *Collection) chain() {
-	for f, over := get32(m.from, m.k.at+heapFrame), m.top; f != 0; {
-		if f < m.k.low || f >= over || f&7 != 0 || uint64(f)+keptSize(get32(m.from, f+4)) > uint64(over) || get32(m.from, f+4) < 4 {
+		if len(m.frames) == 0 {
 			m.p.keptBroken()
 		}
 
-		m.frames = append(m.frames, f)
-		f, over = get32(m.from, f+frameLast), f
-	}
+		// Who called is the last in one before.
+		f = get32(m.from, m.frames[len(m.frames)-1]+4)
 
-	slices.Reverse(m.frames)
+		was := m.k.stackOf(f)
+
+		if was < 0 || was >= n {
+			m.p.keptBroken()
+		}
+
+		n = was
+	}
 }
 
-// roots are the pointers in what the program has of its own: they are in the new
-// place already.
+// stack is how large the one piece for all the frames is to be, and by how much
+// that is more than all there are.
+func (m *Collection) stack() (room, more uint64) {
+	used, had := uint64(0), uint64(0)
+
+	m.stacks, m.lasts = m.k.stacks, make([]uint32, len(m.k.stacks))
+
+	for n, s := range m.stacks {
+		had += keptHead + uint64(s.high-s.low)
+		m.lasts[n] = s.high
+	}
+
+	for _, f := range m.frames {
+		n := m.k.stackOf(f)
+		m.lasts[n] = min(m.lasts[n], f)
+	}
+
+	for n, s := range m.stacks {
+		used += uint64(s.high - m.lasts[n])
+	}
+
+	room = max(keptStack, 2*used+2*keptSpare)
+
+	return room, max(keptHead+room, had) - had
+}
+
+// settle puts all the frames in one new piece, and says to each where they are.
+func (m *Collection) settle(room uint64) {
+	k := m.k
+	end := uint64(k.low) + keptHead + room
+	at := uint32(end)
+
+	m.went = make([]uint32, len(m.stacks))
+
+	for n, s := range m.stacks {
+		m.went[n] = at - s.high
+		at -= s.high - m.lasts[n]
+		copy(m.to[at:], m.from[m.lasts[n]:s.high])
+	}
+
+	put32(m.to, k.low, 0)
+	put32(m.to, k.low+4, uint32(room))
+	m.starts = covers(nil, k.low, uint32(end))
+	m.next = uint32(end)
+
+	for _, f := range m.frames {
+		now := f + m.went[k.stackOf(f)]
+		size := get32(m.own, get32(m.to, now))
+
+		put32(m.to, now+4, now+size)
+		m.points(m.to, get32(m.to, now), now, size)
+	}
+
+	k.stacks = []KeptStack{{k.low + keptHead, uint32(end)}}
+	put32(m.to, k.at+heapStack, at)
+	put32(m.to, k.at+heapLimit, k.stacks[0].low+keptSpare)
+}
+
+// roots are the pointers in what the program has of its own.
 func (m *Collection) roots() {
-	at := get32(m.to, m.k.at+heapRoots)
+	at := get32(m.own, m.k.at+heapRoots)
 
 	if at == 0 {
 		return
@@ -272,197 +621,259 @@ func (m *Collection) roots() {
 
 	low := uint64(m.k.low)
 
-	if uint64(at)+4 > low || uint64(at)+4+4*uint64(get32(m.to, at)) > low {
+	if uint64(at)+4 > low || uint64(at)+4+4*uint64(get32(m.own, at)) > low {
 		m.p.keptBroken()
 	}
 
-	for n := range get32(m.to, at) {
-		x := get32(m.to, at+4+4*n)
+	for n := range get32(m.own, at) {
+		x := get32(m.own, at+4+4*n)
 
 		if uint64(x)+4 > low {
 			m.p.keptBroken()
 		}
 
-		m.point(m.to, x&^1, x&1 != 0, false)
+		m.point(m.own, x&^1, x&1 != 0)
 	}
 }
 
-// points moves what the pointers of a thing are to.
-func (m *Collection) points(in []byte, thing uint32, isFrame bool) {
-	of := get32(in, thing)
+// noted moves what is young of what the old has in the pages the program noted.
+func (m *Collection) noted() {
+	marks := m.own[:keptMarks]
+	end := (uint64(m.least) + 1<<keptPage - 1) >> keptPage
 
-	if of == 0 {
-		return
-	}
+	for page := uint64(m.k.low) >> keptPage; page < end; {
+		if page&7 == 0 && page+8 <= end && binary.LittleEndian.Uint64(marks[page%keptMarks:]) == 0 {
+			page += 8
 
-	low, size := uint64(m.k.low), get32(in, thing+4)
-
-	if uint64(of)+8 > low {
-		m.p.keptBroken()
-	}
-
-	each, count := get32(m.to, of), get32(m.to, of+4)
-
-	if each == 0 || uint64(of)+8+4*uint64(count) > low {
-		m.p.keptBroken()
-	}
-
-	leaves := m.to[of+8:][:4*count]
-
-	for at := uint32(0); at < size && each <= size-at; at += each {
-		reached := uint32(0)
-
-		for n := 0; n < len(leaves); n += 4 {
-			x := binary.LittleEndian.Uint32(leaves[n:])
-			off := x &^ 1
-
-			if off < reached || off > each || each-off < 4 {
-				m.p.keptBroken()
-			}
-
-			m.point(in, thing+keptHead+at+off, x&1 != 0, isFrame)
-			reached = off + 4
+			continue
 		}
+
+		if marks[page%keptMarks] != 0 {
+			m.page(uint32(page))
+		}
+
+		page++
 	}
 }
 
-func (m *Collection) point(in []byte, at uint32, anywhere, isFrame bool) {
-	to := get32(in, at)
+func (m *Collection) page(page uint32) {
+	from := max(page<<keptPage, m.k.low)
+	end := uint32(min(uint64(page+1)<<keptPage, uint64(m.least)))
+	at := m.k.low
 
-	if to < m.k.low || to > m.top {
-		return
+	if from > at {
+		at = m.k.starts[page]
 	}
 
-	if anywhere {
-		if _, ok := m.frameOf(to); ok {
-			if isFrame {
-				m.later = append(m.later, at)
-			}
+	for at < end {
+		size := m.sizeAt(at)
 
+		if of := get32(m.from, at); of != 0 {
+			m.part(of, at+keptHead, get32(m.from, at+4), from, end)
+		}
+
+		at += size
+	}
+}
+
+// part moves what is pointed to from a thing, but only from where it is within a
+// page: each pointer is seen once, for then it is to where nothing was yet.
+func (m *Collection) part(of, at, size, from, end uint32) {
+	each, leaves := m.leaves(of)
+
+	if at < from {
+		n := (from - at) / each * each
+
+		if n >= size {
 			return
 		}
 
-		thing := m.thingOf(to)
+		at, size = at+n, size-n
+	}
 
-		put32(in, at, m.moved(thing)+to-thing)
+	for ; size >= each && at < end; size -= each {
+		for _, x := range leaves {
+			off := x &^ 1
+
+			if off >= each {
+				m.p.keptBroken()
+			}
+
+			if at+off >= from && at+off < end {
+				m.point(m.from, at+off, x&1 != 0)
+			}
+		}
+
+		at += each
+	}
+}
+
+// lives moves what those that were moved have, one after another.
+func (m *Collection) lives() {
+	at := m.base
+
+	if m.went != nil {
+		at = m.k.stacks[0].high
+	}
+
+	for at < m.next {
+		size := get32(m.to, at-m.base+4)
+
+		if of := get32(m.to, at-m.base); of != 0 {
+			m.points(m.to, of, at-m.base+keptHead, size)
+		}
+
+		at += uint32(keptSize(size))
+	}
+}
+
+// leaves are what a map says.
+func (m *Collection) leaves(of uint32) (uint32, []uint32) {
+	if of&3 != 0 || uint64(of)+8 > uint64(m.k.low) {
+		m.p.keptBroken()
+	}
+
+	each, count := get32(m.own, of), get32(m.own, of+4)
+
+	if each < 4 || count > each/4 || uint64(of)+8+4*uint64(count) > uint64(m.k.low) {
+		m.p.keptBroken()
+	}
+
+	return each, unsafe.Slice((*uint32)(unsafe.Pointer(&m.own[of])), 2+count)[2:]
+}
+
+// points moves what is pointed to from so many bytes, by a map.
+func (m *Collection) points(in []byte, of, at, size uint32) {
+	each, leaves := m.leaves(of)
+
+	for ; size >= each; size -= each {
+		for _, x := range leaves {
+			off := x &^ 1
+
+			if off >= each {
+				m.p.keptBroken()
+			}
+
+			// Mostly it is to nothing here.
+			if to := get32(in, at+off); to-m.least <= m.top-m.least {
+				m.point(in, at+off, x&1 != 0)
+			}
+		}
+
+		at += each
+	}
+}
+
+func (m *Collection) point(in []byte, at uint32, anywhere bool) {
+	to := get32(in, at)
+
+	if to < m.least+keptHead || to > m.top {
+		return
+	}
+
+	if !anywhere {
+		if to&7 != 0 {
+			m.p.keptBroken()
+		}
+
+		put32(in, at, m.moved(to-keptHead)+keptHead)
 
 		return
 	}
 
-	if to < m.k.low+keptHead {
-		m.p.keptBroken()
+	if m.went != nil {
+		if n := m.framed(to); n >= 0 {
+			put32(in, at, to+m.went[n])
+
+			return
+		}
 	}
 
-	put32(in, at, m.moved(to-keptHead)+keptHead)
+	thing := m.thingOf(to)
+
+	put32(in, at, m.moved(thing)+to-thing)
 }
 
-// frameOf is which of the frames a pointer is to.
-func (m *Collection) frameOf(to uint32) (int, bool) {
-	n, _ := slices.BinarySearchFunc(m.frames, to, func(f, to uint32) int {
-		if f+keptHead <= to {
-			return -1
+// framed is in which of the pieces for frames a pointer is to.
+func (m *Collection) framed(to uint32) int {
+	for n, s := range m.stacks {
+		if to >= s.low && to <= s.high {
+			return n
 		}
-
-		return 1
-	})
-
-	if n == 0 {
-		return 0, false
 	}
 
-	f := m.frames[n-1]
-
-	return n - 1, to-f-keptHead <= get32(m.from, f+4)
+	return -1
 }
 
 // thingOf is where the thing starts that a pointer is to: the last there is
-// before it, from the last note.
+// before it.
 func (m *Collection) thingOf(to uint32) uint32 {
-	n, _ := slices.BinarySearch(m.k.notes, to-keptHead+1)
+	at, page := m.k.low, (to-keptHead)>>keptPage
 
-	at := m.k.low
+	if to-keptHead < m.k.young {
+		if page > m.k.low>>keptPage {
+			at = m.k.starts[page]
+		}
+	} else {
+		if at = m.k.young; page > at>>keptPage {
+			if m.fresh == nil {
+				m.parse()
+			}
 
-	if n > 0 {
-		at = m.k.notes[n-1]
+			at = m.fresh[page-m.k.young>>keptPage]
+		}
 	}
 
 	for {
-		if uint64(at)+keptHead > uint64(m.top) || at+keptHead > to {
-			m.p.keptBroken()
-		}
+		next := at + m.sizeAt(at)
 
-		next := uint64(at) + keptSize(get32(m.from, at+4))
-
-		if next+keptHead > uint64(to) {
+		if uint64(next)+keptHead > uint64(to) {
 			return at
 		}
 
-		at = uint32(next)
+		at = next
+	}
+}
+
+// parse finds on which pages' starts each of the young is.
+func (m *Collection) parse() {
+	first := m.k.young >> keptPage
+	m.fresh = make([]uint32, m.top>>keptPage-first+1)
+
+	for at := m.k.young; at < m.top; {
+		end := at + m.sizeAt(at)
+
+		for page := (at-1)>>keptPage + 1; page <= (end-1)>>keptPage; page++ {
+			m.fresh[page-first] = at
+		}
+
+		at = end
 	}
 }
 
 // moved is where a thing is now: where it was says so once it is moved.
 func (m *Collection) moved(at uint32) uint32 {
-	if at&7 != 0 || uint64(at)+keptHead > uint64(m.top) {
-		m.p.keptBroken()
-	}
-
 	of := get32(m.from, at)
 
 	if of&1 != 0 {
 		return of &^ 1
 	}
 
-	to := m.put(at)
+	size, to := m.sizeAt(at), m.next
 
-	put32(m.from, at, to|1)
-
-	return to
-}
-
-func (m *Collection) put(at uint32) uint32 {
-	size := keptSize(get32(m.from, at+4))
-	to := m.next
-
-	if uint64(at)+size > uint64(m.top) || uint64(to)+size > uint64(m.top) {
+	if uint64(to-m.base)+uint64(size) > uint64(len(m.to)) {
 		m.p.keptBroken()
 	}
 
-	if len(m.notes) == 0 || to-m.noted >= keptPiece {
-		m.notes = append(m.notes, to)
-		m.noted = to
+	copy(m.to[to-m.base:], m.from[at:at+size])
+	put32(m.from, at, to|1)
+
+	// It is on the start of a page.
+	if (to-1)>>keptPage != (to+size-1)>>keptPage {
+		m.starts = covers(m.starts, to, to+size)
 	}
 
-	copy(m.to[to:], m.from[at:uint64(at)+size])
-	m.next += uint32(size)
+	m.next += size
 
 	return to
-}
-
-// settle puts the frames after all that lives, and says where they are to those
-// that point there.
-func (m *Collection) settle() {
-	places := make([]uint32, len(m.frames))
-	next := m.next
-
-	for n, f := range m.frames {
-		places[n] = next
-		next += uint32(keptSize(get32(m.from, f+4)))
-	}
-
-	for _, at := range m.later {
-		to := get32(m.from, at)
-		n, _ := m.frameOf(to)
-
-		put32(m.from, at, places[n]+to-m.frames[n])
-	}
-
-	last := uint32(0)
-
-	for _, f := range m.frames {
-		put32(m.from, f+frameLast, last)
-		last = m.put(f)
-	}
-
-	put32(m.to, m.k.at+heapFrame, last)
 }

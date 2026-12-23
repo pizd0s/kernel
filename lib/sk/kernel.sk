@@ -9,13 +9,15 @@
 // ---- what new makes ---------------------------------------------------------
 
 
-// How full the heap is, for the kernel too: where the next thing is made, where
-// what there is for that ends, the frame of who runs now, and where in the
-// globals pointers are. The compiler knows the first three, and says the last.
+// How full the heap is, for the kernel too: where the next thing is made, and
+// where what there is for that ends; the last of the frames, and how far there
+// is room for more, which are made one under another; and where in the globals
+// pointers are. The compiler knows where each is.
 struct Heap:
     top:   usize
     end:   usize
-    frame: usize
+    stack: usize
+    limit: usize
     roots: usize
     // What main is given.
     items: usize
@@ -56,6 +58,44 @@ fn moreKept(size: usize, map: ?*void) -> *mut Kept:
         stopped("out of memory")
 
     return cast<*mut Kept>(made)
+
+
+// Of what is one after another in a thing, or of a frame: how large one is, how
+// many pointers it has, and then where each is.
+struct KeptMap:
+    each:  usize
+    count: usize
+
+
+struct KeptFrame:
+    map:  usize
+    last: usize
+
+
+// A frame, for a call that is seldom made.
+@cold
+fn pushed(map: *KeptMap) -> *mut void:
+    last = keptHeap.stack
+
+    if wrapAdd(keptHeap.limit, map.each) > last:
+        moreRoom(map.each)
+
+    at = wrapSub(keptHeap.stack, map.each)
+    *cast<*mut KeptFrame>(at) = KeptFrame(cast<usize>(map), last)
+    keptHeap.stack = at
+    return cast<*mut void>(at)
+
+
+// Notes where refs were put: what is there may be of before the last
+// collection, and they of what was made since. There is a byte for each 4 KB,
+// from 0 on.
+@cold
+fn marked(to: *void, size: usize):
+    if size:
+        at = cast<usize>(to)
+
+        for page in at >> 12..(wrapAdd(at, size - 1) >> 12) + 1:
+            *cast<*mut u8>(page & 0xffff) = 1
 
 
 @cold

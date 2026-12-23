@@ -113,13 +113,7 @@ func compileCommand(args []string) {
 
 	defer os.Remove(destination.Name())
 
-	if path := os.Getenv("VM_PROFILE"); path != "" {
-		f := throw2(os.Create(path))
-
-		throw(pprof.StartCPUProfile(f))
-
-		defer pprof.StopCPUProfile()
-	}
+	defer profiled()()
 
 	writer := bufio.NewWriterSize(destination, 64<<10)
 	in := newCompilerStream(source, nil)
@@ -142,6 +136,20 @@ func compileCommand(args []string) {
 	if verbose {
 		fmt.Fprintf(os.Stderr, "vm: %d bytes -> %d bytes in %s\n", read, written, elapsed)
 	}
+}
+
+// profiled takes a profile of the processor's time, where VM_PROFILE says, till
+// what it gives is called. The guests' functions are in it by their names.
+func profiled() func() {
+	path := os.Getenv("VM_PROFILE")
+
+	if path == "" {
+		return func() {}
+	}
+
+	throw(pprof.StartCPUProfile(throw2(os.Create(path))))
+
+	return pprof.StopCPUProfile
 }
 
 func runCommand(args []string) int {
@@ -215,6 +223,8 @@ func runCommand(args []string) int {
 	}
 
 	argv := append([]string{argv0}, args[1:]...)
+
+	defer profiled()()
 
 	return runModule(args[0], argv, asan, network, disks, user, memory, traced)
 }

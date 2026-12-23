@@ -411,12 +411,23 @@ var first: ?*Node
 that have a `hash(key)` and are `same(key, another)`; one goes through a map in
 the order its keys came.
 
-The collector of the wasm is in the kernel, `bin/vm/gc.go`, and a collection is a
-move of the program: what lives is copied where it is next, one thing after
-another, and the place it was in is free whole. It costs as much as what lives. So
-there are no holes, however long a program runs. A frame of a function that may
-come to a collection is a thing in the heap as any, with a map of its pointers;
-there is no other stack.
+The collector of the wasm is in the kernel, `bin/vm/gc.go`. Most of what a
+program makes is soon needed by nobody, so mostly only what was made since the
+last collection is looked at: what lives of it is put after what there was, one
+thing after another. The program notes which 4 KB of its memory it put a pointer
+in, and of what is old only these are looked at.
+
+When there is twice as much as lived the last time, all of it is collected, and
+that is a move of the program: what lives is copied where it is next, and the
+place it was in is free whole. It costs as much as what lives. So there are no
+holes, however long a program runs.
+
+The frames of functions are in the same memory, in a piece of their own that is
+made larger by a collection when it is not enough; there is no other stack. A
+function has a frame when a pointer of its is needed after a call that may come
+to a collection, or when something of its is pointed to; when such a call is
+seldom made, as that of `new` when there is no room, the frame is for that call
+alone.
 
 An `Any` is a pointer to what `new` made, of any type: `x.any()` is one, and
 `a.as<Loop>()` is a `?*mut Loop`, there when it is of a `Loop`.
