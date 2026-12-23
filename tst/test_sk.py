@@ -125,6 +125,7 @@ WRONG = {
     "fn f():\n    n: Node\n    n.text.clear()": "a Node is made by new, and a ref may be of it: there is no value of it, only a *Node",
     "struct Other:\n    a: u32\n\nfn f(o: *mut Other) -> Ref<Other>:\n    return ref(o)": "a ref is of what new makes, and nothing makes an Other so",
     "fn f(a: *mut Vec<Ref<Node>>, n: *mut Node):\n    a.pushBack(n)": "",
+    "struct List<T>:\n    items: Vec<Ref<T>>\n\nstruct End<T>:\n    of: T\n\nstruct Thing:\n    ends: List<End<Of>>\n\nstruct Of:\n    thing: Ref<Thing>\n\nvar ends: List<End<Of>>\n\nfn f() -> usize:\n    return ends.items.size()": None,
     "struct Tree:\n    left: Tree": "a Tree has a Tree in it, which has no end",
     "struct A:\n    b: B\n\nstruct B:\n    a: [2]A": "which has no end",
     "struct Other:\n    a: u32\n\nfn destroy(o: *mut Other) throws:\n    throw i32(o.a)": "destroy gives nothing and throws nothing",

@@ -577,12 +577,13 @@ class Program:
                 self.sound(of, token, t.name in BEHIND)
 
         if t.kind == "struct":
-            self.within.append(t)
+            # What is behind a pointer is in nothing that has that.
+            around, self.within = self.within, [t] if behind else [*self.within, t]
 
             for of in self.fields(t).values():
                 self.sound(of, token)
 
-            self.within.pop()
+            self.within = around
             fn = self.destroy(t)
 
             if fn and not letters_of(t):
