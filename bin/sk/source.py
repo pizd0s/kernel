@@ -26,7 +26,7 @@ class Token:
 
 KEYWORDS = {
     "fn", "extern", "struct", "enum", "type", "const", "var", "new",
-    "if", "else", "for", "in", "while", "until", "loop", "step", "block", "break", "return", "tail", "throw", "throws", "yield",
+    "if", "else", "for", "in", "while", "until", "loop", "do", "step", "block", "break", "return", "tail", "throw", "throws", "yield",
     "and", "or", "not", "mut", "true", "false", "null", "sizeof", "c",
 }
 

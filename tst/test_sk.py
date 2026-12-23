@@ -295,6 +295,69 @@ WRONG = {
     "fn f():\n\treturn": "a tab: a line is indented by spaces",
     "fn f(\n    a: u32, // one\n    b: u32\n):\n    return": "a comment within brackets",
 
+    # What a block gives, and a do.
+    "fn f(a: u32) -> u32:\n    x = block if a:\n        break 6u32\n    else:\n        break 3\n    return x": None,
+    "fn f(a: u32) -> u32:\n    x = a >> block if a > 9:\n        break 6\n    else if a > 5:\n        break 3\n    else:\n        break 0\n    return x": None,
+    "fn f(a: u32) -> u32:\n    x = a + block if a > 9:\n        break 6\n    else:\n        break 3\n    return x": None,
+    "fn f(a: u32) -> u32:\n    a_ = a\n    a_ += block if a > 9:\n        break 6\n    else:\n        break 3\n    return a_": None,
+    "fn f(a: u32) -> u64:\n    x: u64 = 1\n    x += select(a > 1, 3, 4)\n    return min(x, select(a > 1, 3, 4)) + select(a > 2, select(a > 3, 1, 2), 5) + u8(select(a > 1, 3, 4))": None,
+    "fn g(a: ?u8) -> ?u8 return a\n\nfn f(a: u32) -> ?u8:\n    x = block if a:\n        break select(a > 1, 3, 4)\n    else:\n        break 7\n    return g(select(x == 7, 1, 2))": None,
+    "fn f(a: u32) -> u8:\n    return select(a > 1, 3, 256)": "256 is no u8",
+    "fn f(a: u32) -> u8:\n    return select(a > 1, 3, 0) | select(a > 2, 0x80, 0) + 1": None,
+    "fn f(a: u32) -> bool:\n    return select(a > 1, 3, 0) == select(a > 2, 3, 1) or select(a > 1, 3, 0) / 2 > 1": None,
+    "fn f(a: u32) -> u8:\n    return select(a > 1, 3, 0) + select(a > 2, 253, 0)": "256 is no u8",
+    "fn f(a: u32) -> u32:\n    return a + select(a > 1, 3, -1)": "-1 is no u32, which it is with here",
+    "fn f(a: u32) -> u8:\n    x: u8 = block if a:\n        break 1\n    else:\n        break 300\n    return x": "300 is no u8",
+    "fn f(a: u32) -> u32:\n    return a + -select(a > 1, 3, 4)": "a u32 and an i32: neither has every value of the other",
+    "fn f(a: u32) -> ?u32:\n    x: ?u32 = block:\n        if a:\n            break a\n        break null\n    return x": None,
+    "fn f(a: u32, n: *Node) -> bool:\n    x = block:\n        if a:\n            break n\n        break null\n    return bool(x)": None,
+    "fn f(a: u32) -> u64:\n    x = block:\n        if a:\n            break a\n        break u64(a)\n    return x": None,
+    "fn f(a: u32) -> u32:\n    x = block last:\n        block b:\n            if a:\n                break last 1u32\n            break b\n        return 3\n    return x": None,
+    "fn f(a: u32) -> u32:\n    x = block:\n        y = block:\n            break a\n        break y\n    return x": None,
+    "fn f(a: u32) -> u32:\n    i: u32 = 0\n    do:\n        i += 1\n    while i < a\n    return i": None,
+    "fn f(a: u32) -> u32:\n    i: u32 = 0\n    n: u32 = 0\n    do step i += 1:\n        n += i\n    while i < a\n    return n": None,
+    "fn f(a: u32):\n    i: u32 = 0\n    block done do block next:\n        i += 1\n        if i == 3:\n            break next\n        if i == 7:\n            break done\n    while i < a": None,
+    "fn f(a: u32) -> u32:\n    n: u32 = 0\n    for i in 0..a step n += i block next:\n        if i == 2:\n            break next\n        node(1)\n    return n": None,
+    "fn f(v: *Vec<u32>) -> u32:\n    n: u32 = 0\n    for x in v step n += x if x == 3:\n        return n\n    return n": None,
+    "fn f(a: u32) -> u32:\n    i: u32 = 0\n    while i < a step i += 1:\n        i = 7\n    return i": "i is what a step of this loop changes, and it alone",
+    "fn f(a: u32) -> u32:\n    i: u32 = 0\n    for _ in 0..a step i += 1:\n        for _ in 0..a:\n            i += 2\n    return i": "i is what a step of this loop changes, and it alone",
+    "fn f(a: u32) -> u32:\n    do:\n        node(1)\n    return a": "'while' is needed here, not 'return'",
+    "fn f(a: u32) -> u32:\n    do:\n        x = a\n        node(u64(x))\n    while x\n    return a": "nothing is named x",
+    "fn f(a: u32) -> i32:\n    x = block if a:\n        break 1\n    return x": "this block has a way with no value",
+    "fn f(a: u32) -> i32:\n    x = block for _ in 0..a:\n        break 1\n    return x": "this block has a way with no value",
+    "fn f(a: u32) -> i32:\n    x = block:\n        return 1\n    return x": "no break gives this block's value",
+    "fn f(a: u32) -> i32:\n    x = block last:\n        break last\n    return x": "this break gives no value, and its block is one",
+    "fn f(a: u32) -> i32:\n    block last:\n        break last 1\n    return 1": "a line ends here, not with '1'",
+    "fn f(a: u32) -> i32:\n    x = block:\n        break\n    return x": "this break gives no value, and its block is one",
+    "fn f(a: u32) -> i32:\n    x = block last:\n        break 1\n    return x": "this block has a name, and its break says it: break last",
+    "fn f(a: u32) -> i32:\n    loop:\n        break\n    return 1": "a name is needed here, not the end of a line",
+    "fn f(a: u32) -> i32:\n    loop:\n        break a\n    return 1": "no block a is around this",
+    "fn f(a: u32) -> i32:\n    block:\n        return 1": "a name is needed here, not ':'",
+    "fn f(a: u32) -> i32:\n    x = block _:\n        return 1\n    return x": "a block that gives a value is left by a break",
+    "fn f(a: u32) -> u32:\n    return block if a:\n        break 1\n    else:\n        break 2": "each way of a block may return by itself",
+    "fn f(a: u32) -> u32:\n    return a + block if a:\n        break 1\n    else:\n        break 2": "each way of a block may return by itself",
+    "fn f(a: u32) -> u32:\n    x = block:\n        break block:\n            break a\n    return x": "each way of a block may break by itself",
+    "fn f(a: u32) -> u32:\n    x = (block:\n        break a)\n    return x": "no block is here",
+    "fn f(a: u32) -> u32:\n    if block:\n        return a\n    return 1": "no block is here",
+    "fn f(a: u32) -> u32:\n    x = block if a:\n        break a\n    else:\n        break true\n    return u32(x)": "this block gives a u32 and a bool: of which type is it?",
+    "fn f(a: u32) -> u32:\n    x = block if a:\n        break a\n    else:\n        break -1\n    return u32(x)": "this block gives a u32 and a number: of which type is it?",
+    "fn f(a: u32) -> u32:\n    x: u32 = block if a:\n        break a\n    else:\n        break true\n    return x": "this is a bool, and a u32 is needed",
+    "fn f(a: u32):\n    x = block if a:\n        break null\n    else:\n        break null\n    if x:\n        node(1)": "which type is null of here?",
+    "fn f(a: u32) -> u32:\n    x = block:\n        break node(1)\n    return a": "x is never read",
+    "fn f(a: u32) -> u32:\n    x = block:\n        break keep()\n    return a\n\nfn keep():\n    node(1)": "this gives nothing",
+    "fn f(a: u32) -> u32:\n    x = block:\n        y = a\n        break &y\n    return *x": "a pointer given by this block: it may be to y, which ends before that",
+    "fn f(a: u32) -> *u32:\n    y = a\n    x = block:\n        break &y\n    return x": "a pointer returned: it may be to y",
+    "fn f(a: u32) -> u32:\n    x = block:\n        break fn() return a\n    return x()": "a function given by this block: it goes through what is of this block",
+    "fn f(n: *mut Node) -> u32:\n    x = block:\n        break n.text\n    return x.size()": "a Vec<u8> is not copied",
+    "fn f(n: *mut Node) -> u32:\n    x = block:\n        break take(&n.text)\n    return x.size()": None,
+    "fn f(a: u32) -> u32:\n    x = block:\n        break a\n        node(1)\n    return x": "nothing comes here",
+    "fn f(a: u32) -> u32:\n    x = block a:\n        break a 1\n    return u32(x)": "a is there already: a block's name is of nothing else",
+    "fn f(a: u32) -> u32:\n    block b:\n        b = a\n        if b:\n            break b\n    return a": "b is the name of a block around this",
+    "fn f(a: u32) -> u32:\n    x = block b:\n        y = block b:\n            break b a\n        break b y\n    return x": "a block b is around this one",
+    "fn run(f: fn()) f()\n\nfn f(a: u32) -> u32:\n    x = block:\n        run(fn() break a)\n        break a\n    return x": "no block a is around this",
+    "const a = block:\n    break 1": "a global's value is one the compiler knows",
+    "fn f(a: u32) -> u32:\n    x = block:\n        yield a\n        break a\n    yield x": None,
+
     # What is C's.
     "fn f():\n    c = 1": "c is what all of C's is said by, c.open: another name is needed here",
     "struct Sum:\n    c: u32": "c is what all of C's is said by",
@@ -685,6 +748,99 @@ fn n(s: []u32) -> u32 for x in s if x > 1:
 
 
 fn o(a: u32) -> u32 yield a
+"""),
+    ("""fn f(a: u32) -> u32:
+    bits = mode>>block if a==1:
+      break 6
+    // the group
+    else if a == 2:
+      break 3
+    else:
+      break 0 // of others
+    x: ?u32 = block:
+      for i in v if i > a break i
+      break null
+    y = block last loop if a break last Pair:
+        first = 1
+    y += (aaaaaaaaaaaaaaaaaaaaaaaaa + bbbbbbbbbbbbbbbbbbbbbbbbbbbbbb + ccccccccccc) * block if a:
+      break 1
+    else break 2
+    z = block if aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa if bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb:
+      break 1
+    st = Stat:
+      mode = block if a:
+          break 1
+      else:
+          break 2
+      kind = a
+    do:
+      i += 1
+    // until then
+    while i<a // of i
+    for x in s step n+=x, k -= 1 if x > 2:
+      g(n)
+    for i in 0..n step k += 1:
+      g(i)
+    block done do step i += 1:
+      g()
+    while not (a | b)
+    g()
+""", """fn f(a: u32) -> u32:
+    bits = mode >> block if a == 1:
+        break 6
+        // the group
+    else if a == 2:
+        break 3
+    else:
+        break 0 // of others
+
+    x: ?u32 = block:
+        for i in v if i > a:
+            break i
+
+        break null
+
+    y = block last loop if a:
+        break last Pair:
+            first = 1
+
+    y += (
+        aaaaaaaaaaaaaaaaaaaaaaaaa
+        + bbbbbbbbbbbbbbbbbbbbbbbbbbbbbb
+        + ccccccccccc
+    ) * block:
+        if a:
+            break 1
+        else:
+            break 2
+
+    z = block if aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa:
+        if bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb:
+            break 1
+
+    st = Stat:
+        mode = block if a:
+            break 1
+        else:
+            break 2
+        kind = a
+
+    do:
+        i += 1
+        // until then
+    while i < a // of i
+
+    for x in s step n += x, k -= 1 if x > 2:
+        g(n)
+
+    for i in 0..n step k += 1:
+        g(i)
+
+    block done do step i += 1:
+        g()
+    while not (a | b)
+
+    g()
 """),
 ]
 

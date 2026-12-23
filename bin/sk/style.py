@@ -6,10 +6,10 @@ from a header on its line does as long as all of it fits there; else the last of
 it goes under what it is of, and the one before that. What leaves has a line of
 its own, but for the return of a function that is all on one."""
 import re
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 
 from source import Error, Token
-from syntax import BINARY, Node, Parser
+from syntax import BINARY, Node, Parser, ending
 
 WIDTH = 80
 STEP = 4
@@ -234,17 +234,17 @@ def header(node):
 
     if node.kind == "for":
         names = "for %s in " % ", ".join(name.text for name in node.names)
-        return [names, whole(node.of)] if node.of else [names, whole(node.low), "..", whole(node.high)]
+        return [names, whole(node.of) if node.of else [whole(node.low), "..", whole(node.high)], stepped(node.at.get("steps", []))]
 
     if node.kind == "block":
-        return "block " + node.name
+        return "block" + " " * bool(node.name) + node.name
 
-    steps = []
+    return [node.word, [" ", whole(node.test)] if node.test and node.word != "do" else "", stepped(node.steps)]
 
-    for step in node.steps:
-        steps += [", " if steps else " step ", step.to.name, " %s " % step.op, whole(step.value)]
 
-    return [node.word, [" ", whole(node.test)] if node.test else "", steps]
+def stepped(steps):
+    """What is done after each turn of a loop, in its header."""
+    return [[", " if i else " step ", step.to.name, " %s " % step.op, whole(step.value)] for i, step in enumerate(steps)]
 
 
 # ---- what goes on from what, on one line or each under the one before
@@ -254,12 +254,14 @@ def header(node):
 class Link:
     """A header, what is under it, as a block, as the parts of a value or as
     what a call is given, and whether that goes on from it; or, with nothing
-    under it, what a line ends with. And whether it is what leaves."""
+    under it, what a line ends with. And whether it is what leaves; and
+    the if whose else, or the do whose while, comes after what is under it."""
     text: object
     under: object = None
     how: str = ""
     chains: bool = False
     leaves: bool = False
+    open: object = None
 
 
 def joined(links_):
@@ -270,7 +272,21 @@ def goes(text, node, inside=False):
     """A header with its block, and what goes on from it: all, in brackets."""
     leaves = LEAVES - {"return", "yield", "tail"} if node.kind in ("fn", "lambda") else LEAVES
     chains = node.chains and (inside or node.body[0].kind not in leaves)
-    return [Link(text, node.body, "block", chains), *(links(node.body[0], inside) if chains else [])]
+    open_ = node.kind == "if" and node.otherwise or node.kind == "loop" and node.word == "do"
+    return [Link(text, node.body, "block", chains, open=node if open_ else None), *(links(node.body[0], inside) if chains else [])]
+
+
+def before(e):
+    """An expression up to the block it ends with, on one line: what is before
+    that gets brackets when it is too long for it."""
+    if e.kind == "block":
+        return header(e)
+
+    if e.kind == "binary":
+        left = operand(e.left)
+        return [Group([Mark("("), Deeper([NOTHING, left]), NOTHING, Mark(")")]) if e.left.kind == "binary" else left, " %s " % e.op, before(e.right)]
+
+    return [{"not": "not ", "negate": "-", "flip": "~", "deref": "*", "address": "&"}[e.kind], before(e.of)]
 
 
 def simple(node):
@@ -281,7 +297,7 @@ def simple(node):
         return kind + " " * bool(node.value)
 
     if kind == "break":
-        return "break " + node.name
+        return "break" + " " * bool(node.name) + node.name + " " * bool(node.value)
 
     if kind in ("tail", "throw"):
         return [kind + " ", whole(node.value)]
@@ -309,13 +325,16 @@ def links(node, inside=False):
         of = node.of
         return goes([simple(of), whole(of.value) if of.kind == "assign" else expressed(of.value), " else", " " + node.error.text if node.error else ""], node, inside)
 
-    if kind in ("return", "yield", "assign", "local", "names", "say") and node.value:
+    if kind in ("return", "yield", "break", "assign", "local", "names", "say") and node.value:
         first, *rest = links(node.value, inside)
         text = expressed(node.value) if kind == "say" and not first.under else first.text
         return [Link([simple(node), text], first.under, first.how, first.chains, kind in LEAVES), *rest]
 
     if kind in STATEMENTS:
         return [Link(simple(node), leaves=kind in LEAVES)]
+
+    if ending(node).kind == "block":
+        return goes(before(node), ending(node), inside)
 
     if kind == "whole" or kind == "new" and node.parts:
         return [Link(["new " * (kind == "new"), typed(node.type)], node.parts, "parts")]
@@ -469,11 +488,13 @@ class Styler:
     def last(self, node):
         """The first line of the last line of a node."""
         while True:
-            if node.kind == "if" and node.otherwise:
-                node = node.otherwise["body"][-1]
-                continue
+            all_ = links(node.value if node.kind == "part" else node)
+            open_ = next((link.open for link in all_ if link.open), None)
 
-            under = links(node.value if node.kind == "part" else node)[-1].under
+            if open_ and open_.kind == "loop":
+                return open_.close.line
+
+            under = open_.otherwise["body"] if open_ else all_[-1].under
 
             if not under:
                 return node.first.line
@@ -522,13 +543,13 @@ class Styler:
             return False
 
         all_ = links(node)
-        return bool(node.kind == "if" and node.otherwise or all_[self.fit(all_, depth) - 1].under)
+        return bool(all_[0].open or all_[self.fit(all_, depth) - 1].under)
 
     def chain(self, node, depth, line, before="", key="", room=0, inside=False):
         """The rows of a statement or a value, whose links are on one line as
         far as they fit: whether something is under that."""
         first, *rest = links(node)
-        all_ = [Link([before, first.text], first.under, first.how, first.chains), *rest]
+        all_ = [replace(first, text=[before, first.text]), *rest]
         return self.linked(all_, depth, line, key, room, inside)
 
     def linked(self, all_, depth, line, key="", room=0, inside=False):
@@ -539,23 +560,33 @@ class Styler:
         if last.under:
             getattr(self, last.how)(last.under, depth + STEP)
 
-        return bool(last.under)
+        opened = [link.open for link in all_[:count] if link.open]
+
+        for node in reversed(opened):
+            self.closed(node, depth)
+
+        return bool(last.under or opened)
+
+    def closed(self, node, depth):
+        """What comes after all that is under a header, as deep as it is: the
+        else of an if, the while of a do. A comment before that is of what is
+        above it."""
+        self.before(node.close.line if node.kind == "loop" else node.other.line, depth + STEP, 0)
+
+        if node.kind == "loop":
+            self.row(node.close.line, depth, ["while ", whole(node.test)], inside=True)
+            return
+
+        of = Node("else", node.other, node.otherwise)
+
+        if of.chains and of.body[0].kind == "if":
+            self.chain(of.body[0], depth, node.other.line, "else ", inside=True)
+        else:
+            self.linked(goes("else", of), depth, node.other.line, inside=True)
 
     def statement(self, node, depth):
         """The rows of a statement: whether something is under it."""
-        deep = self.chain(node, depth, node.first.line)
-
-        while node.kind == "if" and node.otherwise:
-            of, line, deep = Node("else", node.other, node.otherwise), node.other.line, True
-            node = of.body[0]
-
-            if not of.chains or node.kind != "if":
-                self.linked(goes("else", of), depth, line, inside=True)
-                break
-
-            self.chain(node, depth, line, "else ", inside=True)
-
-        return deep
+        return self.chain(node, depth, node.first.line)
 
     # ---- a file
 

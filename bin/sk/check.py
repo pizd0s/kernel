@@ -61,6 +61,16 @@ class Frame:
 
 
 @dataclass(eq=False)
+class Label:
+    """A block that is left by a break: whether there is one. What it gives, if
+    it does: the breaks that say so, and the type its place has for that."""
+    used: bool = False
+    gives: list = None
+    want: Type = None
+    depth: int = 0
+
+
+@dataclass(eq=False)
 class Value:
     """kind, and what it is of; const when the compiler knows it. A place is
     where a value is: root is the local it is in, if it is in one. holds is
@@ -669,19 +679,17 @@ def changes(t):
     return letters_of(t) if t.kind in ("pointer", "slice") and t.mut else []
 
 
-def yielding(nodes):
-    """The first yield there is in a block, or in one under it."""
-    for node in nodes:
-        if node.kind == "yield":
-            return node
+def yielding(of):
+    """The first yield there is in a block, or in one under it: one of a
+    function that is made there is of that."""
+    if isinstance(of, Node):
+        if of.kind in ("yield", "lambda"):
+            return of if of.kind == "yield" else None
 
-        other = node.at.get("otherwise")
-        found = yielding([*(node.at.get("body") or []), *(other["body"] if other else [])])
+        of = of.at
 
-        if found:
-            return found
-
-    return None
+    parts = of.values() if isinstance(of, dict) else of if isinstance(of, (list, tuple)) else []
+    return next((found for part in parts if (found := yielding(part))), None)
 
 
 def bare(t):
@@ -691,6 +699,32 @@ def bare(t):
 
 def constant(v):
     return v.const is not None or v.kind in ("null", "text", "function") or v.kind in ("whole", "list", "make", "as") and all(constant(x) for x in v.of)
+
+
+def numbers(v):
+    """The numbers one of no type may be: of what a condition chooses, all."""
+    if v.const is not None:
+        return {v.const}
+
+    if v.kind == "binary":
+        a, b = (numbers(x) for x in v.of)
+        return {folded(v.data, x, y, v.token) for x in a for y in b}
+
+    return set().union(*(numbers(x) for x in (v.of[1:] if v.kind == "select" else [step.value for step in v.data.label.gives])))
+
+
+def suits(v, t):
+    """Whether a number of no type is one of a type, whichever it is."""
+    return t.kind == "int" and all(holds(t, n) for n in numbers(v)) and (v.kind != "binary" or all(suits(x, t) for x in v.of))
+
+
+def numbered(v, t):
+    """A number of no type as one of a type it suits: a block's are so where
+    its breaks give them."""
+    if v.const is not None:
+        return Value("const", t, v.token, const=v.const)
+
+    return replace(v, type=t, of=[numbered(x, t) if x.type == NUMBER else x for x in v.of])
 
 
 def relaxed(t, of, letters):
@@ -748,6 +782,8 @@ class Body:
         self.fn = instance.fn if instance else None
         self.letters = instance.letters if instance else {}
         self.scopes, self.labels, self.checks, self.calls, self.count = [], {}, [], [], 0
+        # What the steps of the loops around change, and nothing else does.
+        self.stepped = frozenset()
         # The functions this is in, the one of a name first; how many fors of
         # what a function yields.
         self.frames, self.within = [Frame(self.fn.name, instance.result, self.fn.throws, named=True) if instance else Frame("nothing here", VOID, False, named=True)], 0
@@ -803,6 +839,9 @@ class Body:
 
         if self.program.shadows(token):
             token.error("%s is a global's name" % name)
+
+        if name in self.labels:
+            token.error("%s is the name of a block around this" % name)
 
         if t.kind in ("null", "list"):
             token.error("%s is given its type: %s: T = ..." % (name, name))
@@ -910,7 +949,7 @@ class Body:
         """What an expression gives. A call that throws is raised here, unless
         what is around it takes the error; one that yields is a for's, which
         says caught is "for"."""
-        v = getattr(self, "of_" + e.kind)(e, want) if e.kind in ("list", "whole", "new", "within") else getattr(self, "of_" + e.kind)(e)
+        v = getattr(self, "of_" + e.kind)(e, want) if e.kind in ("list", "whole", "new", "within", "block") else getattr(self, "of_" + e.kind)(e)
 
         if yields(v):
             return v if caught == "for" else self.later(v)
@@ -998,7 +1037,7 @@ class Body:
             return Value("closure", t, v.token, data=v.data, holds=v.holds)
 
         if s == NUMBER:
-            return Value("const", t, v.token, const=v.const) if t.kind == "int" and holds(t, v.const) else None
+            return numbered(v, t) if suits(v, t) else None
 
         if s == NULL:
             return Value("null", t, v.token) if t.kind == "maybe" else None
@@ -1071,7 +1110,7 @@ class Body:
         s = v.type
 
         if s == NUMBER and t.kind == "int":
-            return "%d is no %s" % (v.const, t)
+            return "%d is no %s" % (next((n for n in sorted(numbers(v)) if not holds(t, n)), min(numbers(v))), t)
 
         if s.kind == t.kind == "int":
             return "this is a %s, and a %s is needed: say %s(...)" % (s, t, t)
@@ -1248,7 +1287,7 @@ class Body:
         t = v.type.to if v.type.kind == "maybe" else v.type
 
         if t == NUMBER:
-            return self.given(v, next((INTS[x] for x in ("i32", "u32", "i64") if holds(INTS[x], v.const)), INTS["u64"]), v.token)
+            return self.given(v, next((INTS[x] for x in ("i32", "u32", "i64") if suits(v, INTS[x])), INTS["u64"]), v.token)
 
         if t == NULL:
             return self.given(v, maybe(pointer(VOID)), v.token)
@@ -1520,7 +1559,7 @@ class Body:
         return Value("not", BOOL, e.token, [v], const=None if v.const is None else not v.const)
 
     def of_negate(self, e):
-        v = self.numeric(self.value(e.of), e.token)
+        v = self.settled(self.numeric(self.value(e.of), e.token))
 
         if v.type != NUMBER and not signed(v.type):
             e.token.error("a %s has no sign" % v.type)
@@ -1528,7 +1567,7 @@ class Body:
         return self.known(e.token, v.type, -v.const) if v.const is not None else Value("binary", v.type, e.token, [Value("const", v.type, e.token, const=0), v], data="-")
 
     def of_flip(self, e):
-        v = self.numeric(self.value(e.of), e.token)
+        v = self.settled(self.numeric(self.value(e.of), e.token))
 
         if v.const is not None:
             return Value("const", v.type, e.token, const=~v.const if v.type == NUMBER else wrapped(v.type, ~v.const))
@@ -1542,6 +1581,11 @@ class Body:
             token.error("this is of numbers, not of %s" % ("a " + str(v.type) if v.type.name or v.type.of else v.type))
 
         return v
+
+    def settled(self, v):
+        """A number of no type the compiler does not know is an i32 when it is
+        not given to what says one."""
+        return self.concrete(v) if v.type == NUMBER and v.const is None else v
 
     def known(self, token, t, value):
         """A number the compiler has worked out."""
@@ -1560,8 +1604,8 @@ class Body:
             return a, b
 
         for v, to in ((a, t), (b, s)):
-            if v.type == NUMBER and not holds(to, v.const):
-                v.token.error("%d is no %s, which it is with here" % (v.const, to))
+            if v.type == NUMBER and not suits(v, to):
+                v.token.error("%s, which it is with here" % self.misfit(v, to))
 
         to = t if s == NUMBER or t != NUMBER and widens(s, t) else s
 
@@ -1608,6 +1652,10 @@ class Body:
         if op in ("/", "%") and b.const == 0:
             token.error("a division by 0")
 
+        if op in ("/", "%"):
+            a, b = self.settled(a), self.settled(b)
+            a, b = self.peers(a, b, token)
+
         return Value("binary", a.type, token, [a, b], data=op)
 
     def comparison(self, op, a, b, token):
@@ -1618,7 +1666,7 @@ class Body:
                 x, y = a.const, b.const
                 return Value("const", BOOL, token, const={"==": x == y, "!=": x != y, "<": x < y, ">": x > y, "<=": x <= y, ">=": x >= y}[op])
 
-            return Value("compare", BOOL, token, [a, b], data=op)
+            return Value("compare", BOOL, token, [self.concrete(a), self.concrete(b)] if a.type == NUMBER else [a, b], data=op)
 
         def to(t):
             return t.to if t.kind == "maybe" else t
@@ -1863,7 +1911,7 @@ class Body:
             return True
 
         if t == NUMBER:
-            return of.kind == "int" and holds(of, v.const)
+            return suits(v, of)
 
         if t == NULL:
             return of.kind == "maybe"
@@ -2025,10 +2073,7 @@ class Body:
         test, a, b = self.truth(self.value(e.args[0])), self.taken(self.value(e.args[1])), self.taken(self.value(e.args[2]))
 
         if a.type.kind in ("int", "number") and b.type.kind in ("int", "number"):
-            a, b = self.peers(a, b, e.token)
-
-            if a.type == NUMBER:
-                a, b = self.concrete(a), self.concrete(b)
+            a, b = (a, b) if a.type == b.type else self.peers(a, b, e.token)
         elif a.type != b.type:
             as_a, as_b = self.fitted(b, a.type, False), self.fitted(a, b.type, False)
 
@@ -2046,7 +2091,7 @@ class Body:
         if t.kind != "int" or len(e.args) != 1:
             e.token.error("wrap<T>(x) is the bits of a number that a T has")
 
-        v = self.numeric(self.value(e.args[0]), e.token)
+        v = self.settled(self.numeric(self.value(e.args[0]), e.token))
         return Value("const", t, e.token, const=wrapped(t, v.const)) if v.const is not None else Value("wrap", t, e.token, [v])
 
     def say_cast(self, e):
@@ -2116,6 +2161,9 @@ class Body:
 
         self.numeric(v, e.token)
 
+        if v.type == NUMBER:
+            return self.given(v, t, e.token)
+
         if v.const is not None:
             return self.known(e.token, t, v.const)
 
@@ -2182,8 +2230,16 @@ class Body:
             low, high = self.given(low, t, low.token), self.given(high, t, high.token)
 
         var = self.fresh(node.names[0], low.type, fixed=True)
-        body, _ = self.bound([var], self.block, node.body)
-        return Node("for", node.token, {"var": var, "low": low, "high": high, "body": body}), False
+        steps, body, _ = self.bound([var], self.turns, node)
+        return Node("for", node.token, {"var": var, "low": low, "high": high, "steps": steps, "body": body}), False
+
+    def turns(self, node):
+        """The steps of a loop, and what a turn of it is."""
+        steps, around = [self.do_assign(step)[0] for step in node.at.get("steps", ())], self.stepped
+        self.stepped = around | {step.to.data for step in steps}
+        body, leaves = self.block(node.body)
+        self.stepped = around
+        return steps, body, leaves
 
     def do_each(self, node):
         """A for of what a function yields; of anything else, of what its
@@ -2230,9 +2286,9 @@ class Body:
                 var.holds.add(("turn", Var("a turn", VOID, node.token, var.depth, of=of.data)))
 
         self.within += 1
-        body, _ = self.bound(vars_, self.block, node.body)
+        steps, body, _ = self.bound(vars_, self.turns, node)
         self.within -= 1
-        return Node("each", node.token, {"vars": vars_, "value": of, "body": body})
+        return Node("each", node.token, {"vars": vars_, "value": of, "steps": steps, "body": body})
 
     def do_yield(self, node):
         if not self.frame.named:
@@ -2252,33 +2308,106 @@ class Body:
         if node.word == "until":
             test = Value("not", BOOL, node.token, [test])
 
-        steps = [self.do_assign(step)[0] for step in node.steps]
-        body, _ = self.block(node.body)
-        return Node("loop", node.token, {"test": test, "steps": steps, "body": body}), test is None
+        steps, body, leaves = self.turns(node)
+        return Node("loop", node.token, {"word": node.word, "test": test, "steps": steps, "body": body}), leaves if node.word == "do" else test is None
 
     def do_block(self, node):
         # One of no name is left by nothing: it is what says where it begins.
         if node.name == "_":
             body, leaves = self.block(node.body)
-            return Node("block", node.token, {"name": node.name, "body": body}), leaves
+            return Node("block", node.token, {"name": node.name, "label": None, "body": body}), leaves
 
-        if node.name in self.labels:
-            node.token.error("a block %s is around this one" % node.name)
+        label = Label()
+        body, _ = self.labelled(node, label)
 
-        self.labels[node.name] = False
-        body, leaves = self.block(node.body)
-
-        if not self.labels.pop(node.name):
+        if not label.used:
             node.token.error("no break is of %s" % node.name)
 
-        return Node("block", node.token, {"name": node.name, "body": body}), False
+        return Node("block", node.token, {"name": node.name, "label": label, "body": body}), False
+
+    def labelled(self, node, label):
+        name = node.name
+
+        if name and name in self.labels:
+            node.token.error("a block %s is around this one" % name)
+
+        if name and self.find(name):
+            node.token.error("%s is there already: a block's name is of nothing else" % name)
+
+        around, self.labels = self.labels, {**self.labels, name: label}
+        got = self.block(node.body)
+        self.labels = around
+        return got
+
+    def of_block(self, node, want=None):
+        """x = block: what a break of it gives, in each of its ways."""
+        if node.name == "_":
+            node.token.error("a block that gives a value is left by a break: it is of no name, or of one")
+
+        label = Label(gives=[], want=want, depth=len(self.scopes))
+        body, leaves = self.labelled(node, label)
+
+        if not label.gives:
+            node.token.error("no break gives this block's value")
+
+        if not leaves:
+            node.token.error("this block has a way with no value: each ends with a break, or leaves")
+
+        t = want or self.agreed(node.token, [step.value for step in label.gives])
+
+        for step in label.gives:
+            step.at["value"] = step.value if t == NUMBER else self.given(step.value, t, step.value.token)
+
+            if self.program.holding(t):
+                self.lasts(step.value.holds, label.depth, step.token, "given by this block", t)
+
+        return Value("block", t, node.token, data=Node("block", node.token, {"name": node.name or "block", "label": label, "body": body}),
+                     holds=held(step.value for step in label.gives))
+
+    def agreed(self, token, values):
+        """The type every way of a block gives one of: none that numbers which
+        say none have, for its place to say it."""
+        types = list(dict.fromkeys(v.type for v in values))
+        said = [t for t in types if t not in (NUMBER, NULL)]
+
+        if types == [NUMBER]:
+            return NUMBER
+
+        def goes(v, t):
+            s = v.type
+            return s == t or t.kind == "maybe" and (s == NULL or goes(v, t.to)) or s == NUMBER and suits(v, t) or s.kind == t.kind == "int" and widens(s, t) \
+                or s not in (NUMBER, NULL) and relaxed(s, t, {})
+
+        for t in [*said, *(maybe(t) for t in said if t.kind != "maybe")]:
+            if all(goes(v, t) for v in values):
+                return t
+
+        if not said:
+            token.error("which type is null of here? Say it: x: ?T = block")
+
+        token.error("this block gives %s: of which type is it? Say it, x: T = block" % " and ".join("a number" if t == NUMBER else str(t) if t == NULL else "a %s" % t for t in types))
 
     def do_break(self, node):
-        if node.name not in self.labels:
+        label = self.labels.get(node.name)
+
+        if not label:
             node.token.error("no block %s is around this" % node.name)
 
-        self.labels[node.name] = True
-        return Node("break", node.token, {"name": node.name}), True
+        label.used = True
+
+        if node.value is None:
+            return Node("break", node.token, {"label": label, "value": None}), True
+
+        v = self.taken(self.value(node.value, label.want))
+
+        if label.want:
+            v = self.given(v, label.want, node.value.token)
+        elif v.type not in (NUMBER, NULL):
+            v = self.function_of(v) if v.type.kind == "name" else self.concrete(v)
+
+        step = Node("break", node.token, {"label": label, "value": v})
+        label.gives.append(step)
+        return step, True
 
     def do_return(self, node):
         frame = self.frame
@@ -2389,6 +2518,9 @@ class Body:
         if not place.place:
             e.token.error("this is no place to put a value in")
 
+        if place.data in self.stepped:
+            e.token.error("%s is what a step of this loop changes, and it alone" % root.name)
+
         if not place.mut and place.kind == "field" and self.program.closed(place.of[0].type, e.token):
             e.token.error("%s is what a %s knows of its memory: only its file changes it" % (place.data, place.of[0].type))
 
@@ -2422,7 +2554,7 @@ class Body:
             token.error("%s is some bits: it is given what it is by =" % place.data)
 
         self.numeric(place, token)
-        v = self.numeric(self.value(node.value), token)
+        v = self.numeric(self.value(node.value, None if op in ("<<=", ">>=") else t), token)
         v = self.concrete(v) if op in ("<<=", ">>=") else self.given(v, t, node.value.token)
 
         if op in ("<<=", ">>=") and v.const is not None and not 0 <= v.const < bits(t) or op in ("/=", "%=") and v.const == 0:

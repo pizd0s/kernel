@@ -130,14 +130,6 @@ fn erase(t: *mut Table<T>, hash: u32, item: *T):
     t.count -= 1
 
 
-// What a ref is of that is there: of an entry's node, a node's directory.
-fn must(r: Ref<T>) -> *mut T:
-    p = r.get() else:
-        fatal("tmpfs: a ref of what is no more")
-
-    return p
-
-
 // The bits of a 64-bit number folded to 32, each output bit depending on all
 // (murmur3's finalizer).
 fn hash(x: u64) -> u32:

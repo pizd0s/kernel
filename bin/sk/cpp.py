@@ -1,7 +1,7 @@
 """A checked program as one file of C++, over bin/sk/rt.h."""
 import os
 
-from check import NEVER
+from check import NEVER, numbered
 from kinds import BOOL, CSTR, NUMBER, VOID, Type, bits, iterated
 from syntax import Node
 
@@ -614,10 +614,8 @@ class Writer:
 
         if to.kind == "bits":
             self.say("sk::setBits%s(&%s, %s);" % (self.some(to.of[0].type, to.data), self(to.of[0]), self(value)))
-        elif self.program.owner(to.type):
-            self.say("sk::give(%s, &%s);" % (self(value), self(to)))
         else:
-            self.say("%s = %s;" % (self(to), self(value)))
+            self.put(self(to), value)
 
     def do_change(self, step):
         op, value = step.op, step.value
@@ -655,7 +653,8 @@ class Writer:
 
     def do_for(self, step):
         name, end = own(step.var.name) if step.var.name != "_" else self.fresh("i"), self.fresh("end")
-        self.say("for (%s %s = %s, %s = %s; %s < %s; ++%s) {" % (self.type(step.var.type), name, self(step.low), end, self(step.high), name, end, name))
+        after = ", ".join([*self.steps(step), "++" + name])
+        self.say("for (%s %s = %s, %s = %s; %s < %s; %s) {" % (self.type(step.var.type), name, self(step.low), end, self(step.high), name, end, after))
         self.block(step.body)
         self.say("}")
 
@@ -687,8 +686,8 @@ class Writer:
         if loop.left:
             self.say("if (%s == 1) %s" % (out, self.over()))
 
-        for name, number in loop.breaks.items():
-            self.say("if (%s == %d) %s" % (out, number, self.off(name)))
+        for label, number in loop.breaks.items():
+            self.say("if (%s == %d) %s" % (out, number, self.off(label)))
 
         if flies:
             self.say("if (thrown__ != %s) [[unlikely]] %s" % (was, self.flight(was)))
@@ -707,6 +706,10 @@ class Writer:
 
         self.deep -= 1
         self.block(step.body)
+
+        for text in self.steps(step):
+            self.say("    %s;" % text)
+
         self.say("    return false;")
 
     def over(self):
@@ -717,47 +720,73 @@ class Writer:
 
         return "return ret__.value;" if self.frame.kept else "return;"
 
-    def off(self, name):
+    def off(self, label):
         """A break of a block: a jump, or out of the loop first."""
-        label, frame = self.names[name]
+        name, frame, *_ = self.names[label]
 
         if frame is self.frame:
-            return "goto %s;" % label
+            return "goto %s;" % name
 
-        return "{ %s = %d; return true; }" % (self.frame.out, self.frame.breaks.setdefault(name, len(self.frame.breaks) + 2))
+        return "{ %s = %d; return true; }" % (self.frame.out, self.frame.breaks.setdefault(label, len(self.frame.breaks) + 2))
 
     def do_yield(self, step):
         self.say("if (%s(%s)) %s" % (self.frame.base.put, self(step.value), self.leave("Ok{}" if self.throws else None)))
 
-    def do_loop(self, step):
+    def steps(self, loop):
+        """What is done after each turn of a loop, as expressions."""
         steps = []
 
-        for one in step.steps:
+        for one in loop.steps:
             self.do_change(one)
             steps.append(self.lines.pop().strip().rstrip(";"))
+
+        return steps
+
+    def do_loop(self, step):
+        steps = self.steps(step)
+
+        if step.word == "do":
+            test = self(step.test)
+            self.say("do {")
+            self.block(step.body)
+            self.say("} while (%s);" % ", ".join([*steps, test]))
+            return
 
         self.say("for (; %s; %s) {" % (self(step.test) if step.test else "", ", ".join(steps)))
         self.block(step.body)
         self.say("}")
 
-    def do_block(self, step):
-        if step.name == "_":
-            self.say("{")
-            self.block(step.body)
-            self.say("}")
-            return
-
-        name = self.fresh(step.name)
-        before = self.names.get(step.name)
-        self.names[step.name] = name, self.frame
+    def do_block(self, step, got=None, of=None):
+        """A block, and where a break of it goes; got is what is given what it
+        gives, when it does, and of the type of that."""
+        name = self.fresh(step.name) if step.label else None
+        self.names[step.label] = name, self.frame, got, of
         self.say("{")
         self.block(step.body)
         self.say("}")
-        self.say("%s:;" % name)
-        self.names[step.name] = before
+
+        if name:
+            self.say("%s:;" % name)
+
+    def of_block(self, v):
+        """Its steps are where it is in what is said: what is before it there
+        is done before it."""
+        got, before, self.lines = self.fresh("gives"), self.lines, []
+        self.say("%s %s{};" % (self.type(v.type), got))
+        self.do_block(v.data, got, v.type)
+        lines, self.lines = self.lines, before
+        return "({\n%s\n%s; })" % ("\n".join(lines), "sk::take(&%s)" % got if self.program.owner(v.type) else got)
 
     def do_break(self, step):
-        self.say(self.off(step.name))
+        if step.value:
+            _, _, got, of = self.names[step.label]
+            self.put(got, numbered(step.value, of) if step.value.type == NUMBER else step.value)
+
+        self.say(self.off(step.label))
+
+    def put(self, to, value):
+        """A value put in a place that is said so."""
+        self.say("sk::give(%s, &%s);" % (self(value), to) if self.program.owner(value.type) else "%s = %s;" % (to, self(value)))
 
     def do_return(self, step):
         if step.value is None:
@@ -852,7 +881,7 @@ class Writer:
         return "\n".join([*text, "}", "", *out]) + "\n"
 
     def laid(self):
-        """The structs, each after those it has a value of."""
+        """The structs, each after those it has a value of: a Ref has none."""
         done, out = set(), []
 
         def put(t):
@@ -865,7 +894,7 @@ class Writer:
             if t.kind in ("struct", "tuple") and not self.is_extern(t):
                 for _, x in self.parts(t):
                     put(x)
-            elif t.kind in ("array", "maybe") or t.kind == "struct":
+            elif t.kind in ("array", "maybe"):
                 for x in t.of:
                     put(x)
 

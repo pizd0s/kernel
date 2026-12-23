@@ -14,6 +14,17 @@ struct Pair<T>:
     second: T
 
 
+// A ref is no part of what it is of: these are of one another.
+struct Tail:
+    at:    Ref<Head>
+    count: u32
+
+
+struct Head:
+    end:  Tail
+    name: Buffer
+
+
 struct Line:
     words: []u8
     at:    usize
@@ -447,6 +458,17 @@ fn yields():
         swap(&text, &held)
 
     need(held.size() == 3, 88)
+
+
+fn circles():
+    head = new Head
+    end = Tail(ref(head), 3)
+    head.end = end
+    head.name.append(bytesOf("x"))
+    need(end.at.must().end.count == 3, 381)
+    need(head.end.at.get() == head and head.name.size() == 1, 382)
+    delete(head)
+    need(not end.at.get(), 383)
 
 
 fn lists():
@@ -1150,6 +1172,207 @@ fn ofC():
     need(c.signal(c.SIGUSR1, h.by) == c.SIG_IGN, 197)
 
 
+// ---- what a block gives -----------------------------------------------------
+
+
+fn shift(who: u32) -> u32:
+    x = 0x1ffu32 >> block if who == 1:
+        break 6
+    else if who == 2:
+        break 3
+    else:
+        break 0
+
+    return x
+
+
+fn firstOf(v: []u32, than: u32) -> ?u32:
+    x: ?u32 = block:
+        for i in v if i > than:
+            break i
+
+        break null
+
+    return x
+
+
+// Out of a for of a function, and of one in that: by a value, by a name, and
+// from all.
+fn deepIn(v: []u32) -> u32:
+    x = block found:
+        for i in v:
+            y = block inner:
+                for j in v:
+                    if j == 40:
+                        break inner j + i
+
+                    if j == 77:
+                        break found j
+
+                    if j == 99:
+                        return 1
+
+                break inner 5
+
+            if y > 41:
+                break found y
+
+        break found 6
+
+    return x + 1
+
+
+fn named(n: u32) throws -> Buffer:
+    got: Buffer = block:
+        text: Buffer
+        text.append(bytesOf("of "))
+
+        if n == 1:
+            text.append(bytesOf("one"))
+            break take(&text)
+
+        if n > 5:
+            throw i32(n)
+
+        text.append(bytesOf("many"))
+        break take(&text)
+
+    return take(&got)
+
+
+fn halving(n: u32) -> u32:
+    left = n
+
+    loop:
+        next: ?u32 = block if left > 1:
+            yield left
+            break left / 2
+        else:
+            break null
+
+        if to = next:
+            left = to
+        else:
+            return
+
+
+fn blocks():
+    three = Vec(u32(i) for i in [1, 5, 40])
+    need(shift(1) == 7 and shift(2) == 0x3f and shift(3) == 0x1ff, 220)
+    need(orElse(firstOf(three.all(), 1), fn() return 9) == 5, 221)
+    need(orElse(firstOf(three.all(), 40), fn() return 9) == 9, 222)
+    need(deepIn(three.all()) == 46, 223)
+    three[1] = 77
+    need(deepIn(three.all()) == 78, 224)
+    three[1] = 99
+    need(deepIn(three.all()) == 1, 225)
+    three[1] = 5
+    three[2] = 6
+    need(deepIn(three.all()) == 7, 226)
+    one = named(1) else fatal("named", 1)
+    need(one.all().is("of one"), 227)
+    many = named(2) else fatal("named", 2)
+    need(many.all().is("of many"), 228)
+    why = 0
+
+    named(9) else e:
+        why = e
+
+    need(why == 9, 229)
+    all: Vec<u32> = Vec(halving(20))
+    need(all.size() == 4 and all[3] == 2, 230)
+
+    // What is made in a block ends in it, and what it gives does not.
+    was = ended
+
+    held = block:
+        _ = Counted(10)
+        second = Counted(100)
+        break take(&second)
+
+    need(ended == was + 10 and held.by == 100, 231)
+
+    pair = Pair<u32>:
+        first = block if ended:
+            break three[0]
+        else:
+            break 0
+
+        second = 2
+
+    pair.second += block if ended:
+        break 5
+    else:
+        break 6
+
+    need(pair.first == 1 and pair.second == 7, 232)
+
+    big = u64(pair.first) << 40 | block if ended:
+        break 3
+    else:
+        break 4
+
+    need(big == 0x100_0000_0003, 233)
+    add = block last loop:
+        break last fn(a: u32) -> u32 return a + 1
+
+    need(add(1) == 2, 234)
+
+    low, high = block if three[0] > three[1]:
+        break (three[1], three[0])
+    else:
+        break (three[0], three[1])
+
+    need(low == 1 and high == 5, 235)
+
+
+fn dos():
+    n: u32 = 0
+
+    do:
+        n += 1
+    while n < 0
+
+    need(n == 1, 240)
+    turns: u32 = 0
+
+    do step n += 1:
+        turns += n
+    while n < 5
+
+    need(turns == 1 + 2 + 3 + 4 and n == 5, 241)
+    odd: u32 = 0
+
+    block done do step n += 1 block next:
+        if n % 2 == 0:
+            break next
+
+        if n > 10:
+            break done
+
+        odd += n
+    while n < 100
+
+    need(n == 11 and odd == 5 + 7 + 9, 242)
+    at: u32 = 0
+    right = true
+
+    for x in [4u32, 5u32, 6u32] step at += x block next:
+        if x == 5:
+            break next
+
+        right = right and at == select(x == 4, 0, 9)
+
+    need(right and at == 15, 243)
+    sum: u32 = 0
+    down: u32 = 9
+
+    for i in 1..4 step sum += i, down -= 1:
+        right = right and sum == i * (i - 1) / 2
+
+    need(right and sum == 6 and down == 6, 244)
+
+
 fn ended_by(n: u32, which: i32):
     three: [3]u32
     four: Vec<u8>
@@ -1198,10 +1421,13 @@ fn main(args: []cstr) -> i32:
     numbers(5)
     loops()
     yields()
+    circles()
     lists()
     makes()
     functions()
     unnamed()
     ofC()
     ofCPtr()
+    blocks()
+    dos()
     return 0

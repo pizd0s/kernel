@@ -12,7 +12,7 @@ NOT, COMPARES, UNARY = 3, 4, 11
 # called, and is not in who calls it; that it is in all who do.
 ATTRIBUTES = ("export_c", "cold", "inline")
 # What goes on from any header on its line: where it begins is plain.
-WORDS = {"if", "for", "while", "until", "loop", "block", "return", "throw", "break", "yield", "tail"}
+WORDS = {"if", "for", "while", "until", "loop", "do", "block", "return", "throw", "break", "yield", "tail"}
 
 
 @dataclass
@@ -29,11 +29,22 @@ class Node:
             raise AttributeError(name) from None
 
 
+def ending(e):
+    """What an expression ends with: a block, when one is in it."""
+    while e.kind in ("binary", "not", "negate", "flip", "deref", "address"):
+        e = e.right if e.kind == "binary" else e.of
+
+    return e
+
+
 class Parser:
     def __init__(self, path, text):
         self.tokens, self.comments = lex(text, path)
         # How many brackets a function said in them is in: no line ends there.
         self.i, self.inside = 0, 0
+        # The blocks around what is read, and whether each gives a value: one
+        # that does need have no name, and is "" then.
+        self.blocks = {}
 
     # ---- tokens
 
@@ -231,33 +242,46 @@ class Parser:
 
     # ---- expressions
 
-    def expression(self, least=1):
+    def expression(self, least=1, gives=False):
+        """An expression; gives is whether a block may be the last of it, with
+        what is under that."""
         token = self.token
 
         if self.take("not"):
-            left = Node("not", token, {"of": self.expression(NOT)})
+            left = Node("not", token, {"of": self.expression(NOT, gives)})
         else:
-            left = self.unary()
+            left = self.unary(gives)
 
         while True:
             token = self.token
+
+            # A block has had the end of its line, and of all under it.
+            if gives and self.ended:
+                return left
+
             binds = BINARY.get(token.text, 0) if token.kind in ("ident", "punct") else 0
 
             if binds < least:
                 return left
 
             self.i += 1
-            left = Node("binary", token, {"op": token.text, "left": left, "right": self.expression(binds + 1)})
+            left = Node("binary", token, {"op": token.text, "left": left, "right": self.expression(binds + 1, gives)})
 
             if binds == COMPARES and BINARY.get(self.token.text) == COMPARES and self.token.kind == "punct":
                 self.token.error("a comparison of a comparison: say which with and")
 
-    def unary(self):
+    def unary(self, gives=False):
         token = self.token
 
         for text, kind in (("-", "negate"), ("~", "flip"), ("*", "deref"), ("&", "address")):
             if self.take(text):
-                return Node(kind, token, {"of": self.unary()})
+                return Node(kind, token, {"of": self.unary(gives)})
+
+        if self.take("block"):
+            if not gives:
+                token.error("no block is here: one that gives a value is the last of what something is given, x = a + block:")
+
+            return self.giving(token)
 
         return self.postfix(self.primary())
 
@@ -413,7 +437,10 @@ class Parser:
         """A function of no name. What its place says of its types it need not."""
         token = self.need("fn")
         params, throws, result = self.signature(typed=False)
-        return Node("lambda", token, {"params": params, "throws": throws, "result": result, **self.under(over=True)})
+        blocks, self.blocks = self.blocks, {}
+        under = self.under(over=True)
+        self.blocks = blocks
+        return Node("lambda", token, {"params": params, "throws": throws, "result": result, **under})
 
     # ---- values that may have what they are of under them
 
@@ -430,7 +457,7 @@ class Parser:
 
         if of is None or not self.fields():
             self.i = start
-            return self.given(self.expression())
+            return self.given(self.expression(gives=True))
 
         self.need(":")
         self.begins()
@@ -484,6 +511,30 @@ class Parser:
 
         call.at.update({"args": [*(call.args or []), *args], "under": len(args), "chains": chains})
         return call
+
+    def giving(self, token):
+        """A block that is a value: what a break gives, in each of its ways.
+        One that goes on with an if may have the else of that."""
+        name = self.name().text if not self.sees(":") and self.token.text not in WORDS else ""
+        return Node("block", token, {"name": name, **self.within(name, True)})
+
+    def within(self, name, gives):
+        """What is under a block, whose name is said by the breaks there."""
+        blocks = self.blocks
+        self.blocks = {**blocks, name: gives}
+        under = self.under(over=True, other=gives)
+        self.blocks = blocks
+        return under
+
+    def left(self, token, value):
+        """The value of what leaves: with a block for it, each way of that
+        would leave by itself."""
+        last = ending(value)
+
+        if last.kind == "block":
+            last.token.error("each way of a block may %s by itself: there is no value for it to give" % token.text)
+
+        return value
 
     def valued(self):
         first = self.token
@@ -572,7 +623,7 @@ class Parser:
             return self.condition(token, chained)
 
         if self.take("for"):
-            return Node("for", token, {**self.through(), **self.under()})
+            return Node("for", token, {**self.through(), "steps": self.steps(), **self.under()})
 
         if self.take("while") or self.take("until"):
             test = self.expression()
@@ -583,17 +634,40 @@ class Parser:
             steps = self.steps()
             return Node("loop", token, {"word": "loop", "test": None, "steps": steps, **self.under(over=not steps)})
 
+        if self.take("do"):
+            steps = self.steps()
+            under = self.under(over=not steps)
+            close = self.need("while")
+            test = self.expression()
+            self.ends()
+            return Node("loop", token, {"word": "do", "test": test, "steps": steps, **under, "close": close})
+
         if self.take("block"):
-            name = self.name()
-            return Node("block", token, {"name": name.text, **self.under(over=True)})
+            name = self.name().text
+            return Node("block", token, {"name": name, **self.within(name, False)})
 
         if self.take("break"):
-            name = self.name()
-            self.ends()
-            return Node("break", token, {"name": name.text})
+            named = self.token.kind == "ident" and self.token.text in self.blocks
+            around = [name for name, gives in self.blocks.items() if gives]
+
+            if around and not named and "" not in self.blocks:
+                token.error("this block has a name, and its break says it: break %s, and what it gives" % around[-1])
+
+            name = self.name().text if named or "" not in self.blocks else ""
+
+            if not self.blocks.get(name):
+                self.ends()
+                return Node("break", token, {"name": name, "value": None})
+
+            if self.over():
+                token.error("this break gives no value, and its block is one")
+
+            value = self.left(token, self.value())
+            self.end()
+            return Node("break", token, {"name": name, "value": value})
 
         if self.take("yield"):
-            value = self.value()
+            value = self.left(token, self.value())
             self.end()
             return Node("yield", token, {"value": value})
 
@@ -603,7 +677,7 @@ class Parser:
             if self.over():
                 self.ends()
             else:
-                value = self.value()
+                value = self.left(token, self.value())
                 self.end()
 
             return Node("return", token, {"value": value})
@@ -651,7 +725,7 @@ class Parser:
 
         if not self.ended and op.kind == "punct" and op.text in ASSIGNS:
             self.i += 1
-            value = self.value() if op.text == "=" else self.expression()
+            value = self.value() if op.text == "=" else self.expression(gives=True)
             node = Node("assign", op, {"op": op.text, "to": left, "value": value})
         else:
             node = Node("say", token, {"value": left})

@@ -59,11 +59,56 @@ fn open(dir: *Node, name: []u8) throws -> u64:
   value is needed. In a function that does not throw it must have one.
 - **`tail f(x)`** is the last call, which may have no pointer to a local. It is
   not promised to be a jump yet: bin/aot has no instruction for that.
-- **`block name:`** and `break name` leave any number of loops.
+- **`block name:`** and `break name` leave any number of loops. A loop has no
+  `break` and no `continue` of its own: `block done for x in s:` is left, and
+  `for x in s block next:` goes on with the next one.
+- **`do:`** has its `while c` under it, as deep as it is, and is done once at
+  least. Any loop may say a `step i += 1, n -= x`, which is after each turn, and
+  is all that changes `i` and `n` there.
 - **`@name`** on a line above a function is what is said of it:
   `@export_c(main)` is the name C has it by, `@inline` puts it in all who call
   it, and `@cold` keeps it out of them, as what is done seldom, `Vec`'s `grow`.
   One `-> never` is cold without a word.
+
+## A block that gives a value
+
+What is chosen by branches is a value, and not a variable each of them changes:
+
+```
+bits = p.mode >> block if h.uid == p.uid:
+    break 6
+else if h.gid == p.gid:
+    break 3
+else:
+    break 0
+
+next: ?u32 = block:
+    for i in order if i > last:
+        break i
+
+    break null
+
+word = block found for line in lines:
+    for word in line.words() if word.is(name):
+        break found word
+
+    ...
+```
+
+- `break x` gives it, in each of the block's ways: one that does not leaves, by
+  a `return`, a `throw` or a break of another block. With a name it is `break
+  name x`; in a block of none, `break x` is of the nearest of those.
+- It is the last of what something is given: of a name, a field, a place, as `x
+  = a + block if ...`, `x += block ...`. What leaves has none: each way of a
+  block may `return` by itself. There is none in brackets.
+- One that goes on with an `if` has the `else` of that, in the column of its
+  line.
+- Its type is that of its place, when that has one, `x: ?u32 = block`; else the
+  one of its breaks that takes the others: of `n` and `null`, where `n` is a
+  `*T`, it is a `?*T`. Numbers alone take the type of what they are given to or
+  are with, `a + block`, as one number does; so do those of a `select(c, 1, 2)`.
+- What is made in it ends in it: a pointer to that is not given, and an owner is
+  given by `take(&x)`.
 
 ## A block of one thing
 
@@ -91,16 +136,17 @@ size = given() else size = 16
 if count block _ size = count * 2
 ```
 
-- After a header that is over by itself, `else`, `else e`, `loop`, `block name`,
-  `fn(...)` and `fn(...) -> T`, any thing goes on; after another, one that
-  begins with a word of its own: `if`, `for`, `while`, `until`, `loop`,
-  `block`, `return`, `throw`, `break`, `yield`, `tail`. For all the others there
-  is `block _`, a block nobody leaves by its name.
+- After a header that is over by itself, `else`, `else e`, `loop`, `do`, `block
+  name`, `fn(...)` and `fn(...) -> T`, any thing goes on; after another, one
+  that begins with a word of its own: `if`, `for`, `while`, `until`, `loop`,
+  `do`, `block`, `return`, `throw`, `break`, `yield`, `tail`. For all the others
+  there is `block _`, a block nobody leaves by its name.
 - What is under a call is the last it is given, one a line; a `fn` or a `new`
   that is alone there goes on from it: `run(a) fn(): ...`. The fields of a value
   do not.
 - An `else` on a line of its own is of what stands in its column: there is none
-  after an `if` that went on from something else, but an `else if`.
+  after an `if` that went on from something else, but an `else if` and `x =
+  block if`.
 - What leaves, `return`, `yield`, `throw`, `break` and `tail`, has a line of its
   own, where it is seen, and `--style` puts it there:
 

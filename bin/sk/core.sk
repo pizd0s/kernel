@@ -50,6 +50,19 @@ fn iter(next: fn() -> ?T) -> T:
         yield x
 
 
+// The least of what there is.
+fn least(items: Iter<T>) -> ?T:
+    found: ?T
+
+    for x in items:
+        found = block if y = found:
+            break min(y, x)
+        else:
+            break x
+
+    return found
+
+
 // ---- owners -----------------------------------------------------------------
 
 
@@ -68,6 +81,15 @@ extern struct Ref<T>
 extern fn ref(p: *mut T) -> Ref<T>
 extern fn get(r: Ref<T>) -> ?*mut T
 extern fn empty(r: Ref<T>) -> bool
+
+
+// What it is of, that is there.
+fn must(r: Ref<T>) -> *mut T:
+    p = r.get() else:
+        fatal("sk: a ref of what is no more")
+
+    return p
+
 
 // A T that new made is no more: no ref gives it. Its memory is another's only
 // after what is being handled.
@@ -95,6 +117,18 @@ fn part(s: []mut T, off: usize, count: usize) -> []mut T:
         outside(off + count, s.count)
 
     return slice(cast<?*mut T>(past<T>(cast<usize>(s.items), off)), count)
+
+
+// All of them: an array is a slice so.
+fn all(s: []T) -> []T return s
+fn all(s: []mut T) -> []mut T return s
+
+// Those from one on.
+fn rest(s: []T, off: usize) -> []T return s.part(off, s.count - off)
+
+
+fn rest(s: []mut T, off: usize) -> []mut T:
+    return s.part(off, s.count - off)
 
 
 // Where the item i of a T is, of those that begin at a place.
@@ -230,6 +264,17 @@ fn construct(v: *mut Vec<T>, items: []T):
 fn construct(v: *mut Vec<T>, items: Iter<T>):
     for x in items:
         v.pushBack(x)
+
+
+// Leaves those that are right, in the order they are in.
+fn only(v: *mut Vec<T>, right: fn(x: *T) -> bool):
+    count: usize = 0
+
+    for i in 0..v.size() if right(v.at(i)):
+        v[count] = v[i]
+        count += 1
+
+    v.resize(count)
 
 
 // No items, and no memory.
