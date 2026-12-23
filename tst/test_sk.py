@@ -421,6 +421,8 @@ fn k(a: u32):
     v.sort fn(a, b) return Pair:
         first = a
     x = tried fn(n) throw 12
+fn n(s: []u32) -> u32 for x in s if x > 1 yield x
+fn o(a: u32) -> u32 yield a
 """, """fn isRoot(n: *Node) -> bool return n.ino == 1
 fn mode(n: *Node) -> u32 return formats[n.kind] | n.perm
 
@@ -534,6 +536,13 @@ fn k(a: u32):
 
     x = tried fn(n):
         throw 12
+
+
+fn n(s: []u32) -> u32 for x in s if x > 1:
+    yield x
+
+
+fn o(a: u32) -> u32 yield a
 """),
 ]
 

@@ -847,11 +847,13 @@ fn sort(s: []mut T, less: fn(a: T, b: T) -> bool):
 
 
 fn where(s: []T, keep: fn(x: T) -> bool) -> T:
-    for x in s if keep(x) yield x
+    for x in s if keep(x):
+        yield x
 
 
 fn mapped(items: Iter<T>, f: fn(x: T) -> R) -> R:
-    for x in items yield f(x)
+    for x in items:
+        yield f(x)
 
 
 fn find(s: []T, right: fn(x: T) -> bool) -> ?T:

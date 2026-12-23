@@ -15,7 +15,7 @@ WIDTH = 80
 STEP = 4
 CONTROL = {"if", "for", "loop", "block"}
 STATEMENTS = {"return", "yield", "break", "tail", "throw", "local"}
-LEAVES = {"return", "break", "tail", "throw"}
+LEAVES = {"return", "yield", "break", "tail", "throw"}
 RULER = re.compile(r"// ---- (.*?) -{4,}$")
 
 # ---- a text that is on one line, or goes on over several. A piece of it is a
@@ -268,7 +268,7 @@ def joined(links_):
 
 def goes(text, node, inside=False):
     """A header with its block, and what goes on from it: all, in brackets."""
-    leaves = LEAVES - {"return", "tail"} if node.kind in ("fn", "lambda") else LEAVES
+    leaves = LEAVES - {"return", "yield", "tail"} if node.kind in ("fn", "lambda") else LEAVES
     chains = node.chains and (inside or node.body[0].kind not in leaves)
     return [Link(text, node.body, "block", chains), *(links(node.body[0], inside) if chains else [])]
 

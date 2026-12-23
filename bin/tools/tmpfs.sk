@@ -786,7 +786,8 @@ fn addEntry(
 // A directory's entries after a position, in order.
 fn entries(n: *Node, after: u64) -> *Entry:
     for i in firstAfter(&n.order, after)..n.order.size():
-        if e = n.order[i].entry.get() yield e
+        if e = n.order[i].entry.get():
+            yield e
 
 
 // The entries after a position, in order, as many as one reply holds.

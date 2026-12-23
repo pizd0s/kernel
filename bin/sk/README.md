@@ -80,7 +80,6 @@ _ = Defer fn() unlock(m)
 And so with every header:
 
 ```
-for x in s if x > low yield x
 for i in 0..n if entry = slots[i].get():
     entry.drop()
 
@@ -98,8 +97,8 @@ if count block _ size = count * 2
   do not.
 - An `else` on a line of its own is of what stands in its column: there is none
   after an `if` that went on from something else, but an `else if`.
-- What leaves, `return`, `throw`, `break` and `tail`, has a line of its own,
-  where it is seen, and `--style` puts it there:
+- What leaves, `return`, `yield`, `throw`, `break` and `tail`, has a line of its
+  own, where it is seen, and `--style` puts it there:
 
   ```
   entry = dir.lookup(name) else:
