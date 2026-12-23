@@ -5,7 +5,7 @@ The language of the system's services, and its compiler. It comes of pg83/str's
 instruction sets. The compiler is Python; what it makes is C++ over `rt.h`,
 which clang compiles for wasm32.
 
-    sk.py --name NAME [--c NAMES.json]... -o OUT.cpp FILE.sk...
+    sk.py --name NAME [--c NAMES.json]... [--exports NAMES.json] -o OUT.cpp FILE.sk...
     sk.py --style FILE.sk...
 
 A program is its files, compiled together: there are no modules and no
@@ -388,7 +388,8 @@ bytes = slice(cast<*mut u8>(p), 16)
   to an owner or to what holds a pointer: C would make two of it, or keep it.
 - A number goes where C takes a wider one. A constant is a number of no type,
   and is of any it fits.
-- C is given a function of a name, which is a `c.fn(...)` there.
+- C is given a function of a name, which is a `c.fn(...)` there; and a function
+  of C's is a value of a `fn(...)` of its types.
 - Fields of a union are all in one place, some bits are read and given by `=`,
   and a member of any length, `char name[]`, is a pointer to its first.
 - What C made and wants back is kept by a `CPtr<T>`, an owner: in a global, in
@@ -408,6 +409,10 @@ bytes = slice(cast<*mut u8>(p), 16)
   more.
 - There is no call of what is only in a header, `htons`, of what comes back
   twice, `setjmp`, and nothing is done to a `f64` but to give it on.
+
+Another program is C's to one that calls it: `--exports` writes what a program
+exports as such names, `{"functions": {"dnsMain": ...}}`, and `bin/tools/tools.sk`
+is given those of all it runs, `c.dnsMain(argc, argv)`.
 
 The C++ has no header of these libraries: it declares what a program uses, and
 asserts that a struct is as large, and its fields where they are.

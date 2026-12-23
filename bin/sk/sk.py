@@ -3,13 +3,15 @@
 modules, and a library is files too, lib/sk or what a program has in its place.
 What it makes is C++.
 
-    sk.py --name NAME [--c NAMES.json]... -o OUT.cpp FILE.sk...
+    sk.py --name NAME [--c NAMES.json]... [--exports NAMES.json] -o OUT.cpp FILE.sk...
     sk.py --style FILE.sk...
 
 What bin/sk/c.py wrote of the headers of a library is a --c: all of these are
-the c. of a program. A file that is not in the style is an error; --style writes
+the c. of a program. What a program exports, --exports writes so for another,
+which it is C's to. A file that is not in the style is an error; --style writes
 it in it.
 """
+import json
 import sys
 from pathlib import Path
 
@@ -18,12 +20,12 @@ sys.dont_write_bytecode = True
 import check  # noqa: E402
 import cpp  # noqa: E402
 import style  # noqa: E402
-from names import Names  # noqa: E402
+from names import Names, exported  # noqa: E402
 from source import Error  # noqa: E402
 from syntax import Parser  # noqa: E402
 
 
-def compiled(name, files, libraries=()):
+def checked(files, libraries=()):
     trees = []
 
     for path in files:
@@ -31,7 +33,7 @@ def compiled(name, files, libraries=()):
         style.check(str(path), text)
         trees.append(Parser(str(path), text).file())
 
-    return cpp.write(check.Program(trees, Names(libraries)), name)
+    return check.Program(trees, Names(libraries))
 
 
 def main(args):
@@ -45,18 +47,20 @@ def main(args):
 
         return
 
-    name, output, libraries, files = None, None, [], []
+    name, output, exports, libraries, files = None, None, None, [], []
 
     while args:
         arg = args.pop(0)
 
-        if arg in ("--name", "--c", "-o") and args:
+        if arg in ("--name", "--c", "--exports", "-o") and args:
             value = args.pop(0)
 
             if arg == "--c":
                 libraries.append(value)
             elif arg == "--name":
                 name = value
+            elif arg == "--exports":
+                exports = value
             else:
                 output = value
         elif arg.startswith("-"):
@@ -67,9 +71,13 @@ def main(args):
     if not name or not output or not files:
         raise SystemExit(__doc__)
 
-    text = compiled(name, files, libraries)
+    program = checked(files, libraries)
+    text = cpp.write(program, name)
     Path(output).parent.mkdir(parents=True, exist_ok=True)
     Path(output).write_text(text)
+
+    if exports:
+        Path(exports).write_text(json.dumps(exported(program), indent=1) + "\n")
 
 
 if __name__ == "__main__":

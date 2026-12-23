@@ -908,19 +908,21 @@ vm_chaos_coverage = command(
 
 # The tools of the system, its services and the commands that speak to
 # them, in one multicall executable, /bin/tools, each a link to it in the
-# image (bin/tools).
+# image (bin/tools): programs of .sk, and one that runs them.
 TOOLS = ["blk", "console", "devfs", "devices", "dns", "erofs", "gencat", "mount", "mqueue", "pty", "sockmgr", "spawn", "tmpfs", "umount", "xsi"]
 PROTOCOL_SOURCES = build.glob("$(S)/lib/protocol/*.cpp")
 PROTOCOL_HEADERS = build.glob("$(S)/lib/protocol/*.h")
 # A program of .sk: what bin/sk's compiler makes of its sources, with C's
-# names of libc, C++ over bin/sk/rt.h.
-def sk_program(name, sources, output):
+# names of libc and of other programs, C++ over bin/sk/rt.h; and what it
+# exports, as such names.
+def sk_program(name, sources, output, programs=()):
     return command(
         name="%s_sk" % name,
         inputs=[*sources, *build.glob("$(S)/bin/sk/*.py")],
-        outputs=[output],
-        deps=[libc_names],
-        cmd=["python3", "$(S)/bin/sk/sk.py", "--name", name, "--c", libc_names.outputs[0], "-o", output, *sources],
+        outputs=[output, output.removesuffix("cpp") + "json"],
+        deps=[libc_names, *programs],
+        cmd=["python3", "$(S)/bin/sk/sk.py", "--name", name, "--c", libc_names.outputs[0], *(arg for program in programs for arg in ("--c", program.outputs[1])),
+             "--exports", output.removesuffix("cpp") + "json", "-o", output, *sources],
         descr="SK",
         color="cyan",
     )
@@ -928,16 +930,16 @@ def sk_program(name, sources, output):
 
 SK_LIBRARY = [*build.glob("$(S)/lib/sk/*.sk"), *build.glob("$(S)/lib/protocol/sk/*.sk")]
 SK_TOOLS = [sk_program(name, [*SK_LIBRARY, "$(S)/bin/tools/%s.sk" % name], "$(B)/bin/tools/%s.cpp" % name)
-            for name in ("blk", "console", "devfs", "devices", "dns", "erofs", "gencat", "mount", "mqueue", "pty", "sockmgr", "spawn", "tmpfs", "umount", "xsi")]
-TOOL_SOURCES = [*build.glob("$(S)/bin/tools/*.cpp"), *PROTOCOL_SOURCES]
-TOOL_INPUTS = [*build.glob("$(S)/bin/tools/*.h"), "$(S)/bin/sk/rt.h", *PROTOCOL_HEADERS, "$(S)/bin/tools/make.py", "$(S)/dev/wasm.py", *LIBC_HEADERS]
+            for name in TOOLS]
+SK_TOOLS.append(sk_program("tools", ["$(S)/lib/sk/core.sk", "$(S)/lib/sk/text.sk", "$(S)/bin/tools/tools.sk"], "$(B)/bin/tools/tools.cpp", SK_TOOLS))
+TOOL_INPUTS = ["$(S)/bin/sk/rt.h", *PROTOCOL_HEADERS, "$(S)/bin/tools/make.py", "$(S)/dev/wasm.py", *LIBC_HEADERS]
 tools_module = command(
     name="tools_module",
-    inputs=[*TOOL_SOURCES, *TOOL_INPUTS],
+    inputs=[*TOOL_INPUTS],
     outputs=["$(B)/bin/tools/tools.wasm"],
     deps=[libc, *SK_TOOLS],
     cmd=["python3", "$(S)/bin/tools/make.py", CLANG, WASM_LD, "$(S)/lib/c/include", libc.outputs[0], "$(B)/bin/tools/tools.wasm",
-         *TOOL_SOURCES, *(tool.outputs[0] for tool in SK_TOOLS)],
+         *(tool.outputs[0] for tool in SK_TOOLS)],
     descr="CC",
     color="cyan",
 )

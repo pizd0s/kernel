@@ -1,0 +1,66 @@
+// The tools of the system in one executable, as busybox's applets are in its:
+// the file systems rootfs starts, erofs, devfs and tmpfs; the services of the
+// devices, devices, blk and pty; those of the network, sockmgr, the sockets',
+// and dns, the names'; those of XSI's and POSIX's messages, xsi and mqueue;
+// console, which runs the shell on a pseudoterminal of the console; and the
+// commands mount, umount, spawn and gencat.
+//
+//     <tool> [arg...]
+//     tools <tool> [arg...]
+//
+// Each is a link to /bin/tools in the image, and runs by the name it is run by,
+// or by the name after tools. Each is a program of its own, C's to this one.
+
+
+struct Tool:
+    name: cstr
+    main: fn(argc: i32, argv: ?*?cstr) -> i32
+
+
+const tools = [15]Tool:
+    [0]  = Tool("blk", c.blkMain)
+    [1]  = Tool("console", c.consoleMain)
+    [2]  = Tool("devfs", c.devfsMain)
+    [3]  = Tool("devices", c.devicesMain)
+    [4]  = Tool("dns", c.dnsMain)
+    [5]  = Tool("erofs", c.erofsMain)
+    [6]  = Tool("gencat", c.gencatMain)
+    [7]  = Tool("mount", c.mountMain)
+    [8]  = Tool("mqueue", c.mqueueMain)
+    [9]  = Tool("pty", c.ptyMain)
+    [10] = Tool("sockmgr", c.sockmgrMain)
+    [11] = Tool("spawn", c.spawnMain)
+    [12] = Tool("tmpfs", c.tmpfsMain)
+    [13] = Tool("umount", c.umountMain)
+    [14] = Tool("xsi", c.xsiMain)
+
+
+// What of a path is after its last "/".
+fn nameOf(path: []u8) -> []u8:
+    name: []u8
+
+    for part in path.split('/'):
+        name = part
+
+    return name
+
+
+@export_c(main)
+fn main(args: []cstr) -> i32:
+    block none for i in 0..args.count:
+        name = nameOf(bytesOf(args[i]))
+
+        for tool in tools.each() if name.is(tool.name):
+            argv = cast<?*?cstr>(args.rest(i).items)
+            return tool.main(i32(args.count - i), argv)
+
+        if not name.is("tools"):
+            break none
+
+    c.dprintf(c.STDERR_FILENO, "usage: tools <tool> [arg...]\ntools:")
+
+    for tool in tools.each():
+        c.dprintf(c.STDERR_FILENO, " %s", tool.name)
+
+    c.dprintf(c.STDERR_FILENO, "\n")
+    return 2

@@ -14,6 +14,16 @@ PLAIN = {**INTS, "char": INTS["u8"], "bool": BOOL, "void": VOID, "f32": Type("fl
 VALUES, TYPES = ("functions", "consts", "values", "vars"), ("types", "structs", "opaque")
 
 
+# What an exported main(args: []cstr) -> i32 is to C.
+MAIN = {"params": [["argc", "i32"], ["argv", ["*", ["*", "char"]]]], "result": "i32"}
+
+
+def exported(program):
+    """What C has of a program, as what a program has of C is written."""
+    names = [fn.item.exported for fns in program.functions.values() for fn in fns if fn.item.exported]
+    return {**{group: {} for group in (*VALUES, *TYPES, "absent")}, "functions": dict.fromkeys(names, MAIN)}
+
+
 @dataclass
 class Layout:
     """Where the fields of a struct of C's are: at bytes, or at which bits and

@@ -448,6 +448,10 @@ WRONG = {
     "@cold\nstruct A:\n    n: u32": "@cold is of a function",
     "@inline\nfn f(a: u32) -> u32:\n    return a": None,
     "@inline\n@cold\nfn f(a: u32) -> u32:\n    return a": "@cold keeps a function out of who calls it, and @inline puts it there",
+    # A function of C's is one of its types.
+    "const ways = [1]fn(n: i32) -> i32:\n    [0] = c.abs\n\nfn f(n: i32) -> i32:\n    way = ways[0]\n    return way(n)": None,
+    "const ways = [1]fn(n: i32) -> i32:\n    [0] = c.exit": "this is a c.fn(i32), and a fn(i32) -> i32 is needed",
+    "const way: fn(text: cstr) -> i32 = c.printf": "this is a c.fn(?cstr, ...) -> i32, and a fn(cstr) -> i32 is needed",
     # What the compiler makes itself is what it says it does.
     "extern fn f(a: u32)": "the compiler makes no f, which is what extern says: what C has is said by c.",
     "extern fn drain(a: u32)": "drain is fn(), as the compiler makes it, not fn(u32)",

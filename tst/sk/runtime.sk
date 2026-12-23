@@ -977,7 +977,15 @@ fn leastOver(row: []u32, low: u32) -> *mut Least:
     return least
 
 
+const ofOne = [2]fn(n: i32) -> i32:
+    [0] = c.abs
+    [1] = fn(n) return n + 1
+
+
 fn unnamed():
+    theirs = ofOne[0]
+    ours = ofOne[1]
+    need(theirs(-3) == 3 and ours(-3) == -2, 385)
     row: [5]u32 = [5, 2, 9, 4, 1]
     first = leastOver(row.all(), 8)
     need(first.n == 9 and leastOver(row.all(), 20).n == 20, 384)

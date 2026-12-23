@@ -173,6 +173,10 @@ class Writer:
         if not self.program.closes(t):
             return self.cast(v.type, "&" + name)
 
+        return self.closing(t, result, name)
+
+    def closing(self, t, result, name):
+        """A function as a value of a type whose others go through something."""
         text = "static_cast<%s (*)(%s)>(&%s)" % (result, ", ".join(self.type(x) for x in t.of[1:]), name)
         return "sk::named<%s>(%s)" % (text, text)
 
@@ -318,7 +322,8 @@ class Writer:
         return "%s(%s)" % (self.c(v.data, "functions"), ", ".join(self(x) for x in v.of))
 
     def of_c_function(self, v):
-        return "&" + self.c(v.data, "functions")
+        t, name = v.type.to if v.type.kind == "maybe" else v.type, self.c(v.data, "functions")
+        return self.closing(t, self.type(t.to), name) if self.program.closes(t) else "&" + name
 
     def of_c_var(self, v):
         return self.c(v.data, "vars")
@@ -972,7 +977,8 @@ class Writer:
         name, call = fn.item.exported, self.names[instance]
 
         if [str(t) for t in instance.params] == ["[]cstr"] and str(instance.result) == "i32" and not fn.throws:
-            return "int %s(int argc, char** argv) {\n    return %s({argv, sk::u32(argc)});\n}" % (name, call)
+            c = 'extern "C" ' * (name != "main")
+            return "%sint %s(int argc, char** argv) {\n    return %s({argv, sk::u32(argc)});\n}" % (c, name, call)
 
         fn.item.token.error("@export_c is of a main(args: []cstr) -> i32")
 

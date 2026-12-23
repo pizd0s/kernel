@@ -711,7 +711,7 @@ def yielding(of):
 
 
 def constant(v):
-    return v.const is not None or v.kind in ("null", "text", "function") or v.kind in ("whole", "list", "make", "as") and all(constant(x) for x in v.of)
+    return v.const is not None or v.kind in ("null", "text", "function", "c_function") or v.kind in ("whole", "list", "make", "as") and all(constant(x) for x in v.of)
 
 
 def numbers(v):
@@ -1086,6 +1086,9 @@ class Body:
 
             fns = [fn for fn in self.program.functions[v.data] if not fn.letters and not fn.yields and replace(to, name="") == fn.type]
             return Value("function", t, v.token, data=self.program.instance(fns[0], {})) if to.kind == "function" and fns else None
+
+        if v.kind == "c_function" and not s.count and replace(s, name="") == (t.to if t.kind == "maybe" else t):
+            return replace(v, type=t)
 
         if s.kind == t.kind == "int":
             if not widen or not widens(s, t):

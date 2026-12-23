@@ -39,6 +39,8 @@ CASES = {
     "unchecked without spawn": ("cd /run && /tests/asan/check overflow > /dev/null; echo $?", 0, [r"\d+"], []),
     "no command": ("spawn --strace --", 2, [], [r"usage: spawn .*"]),
     "an unknown class": ("spawn --strace=calls -- true", 2, [], [r"usage: spawn .*", r"classes: system library process signals faults"]),
+    "a tool by the name after tools": ("tools /bin/tools spawn --strace --", 2, [], [r"usage: spawn .*"]),
+    "no tool": ("tools nothing", 2, [], [r"usage: tools <tool> \[arg\.\.\.\]", r"tools: blk console .* xsi"]),
     "a file without a trace": ("spawn --out /run/t -- true", 2, [], [r"usage: spawn .*"]),
     "no such command": ("spawn --wait -- /bin/none", 127, [], [r"spawn: /bin/none: No such file or directory"]),
 }
