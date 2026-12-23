@@ -2492,8 +2492,10 @@ class Body:
         return Node("local", token, {"var": var, "value": v})
 
     def do_names(self, node):
-        v = self.some(self.value(node.value))
+        return self.apart(node, self.some(self.value(node.value))), False
 
+    def apart(self, node, v):
+        """New locals, each with one of the values v is."""
         if v.type.kind != "tuple" or len(v.type.of) != len(node.names):
             node.token.error("this is a %s, and is given to %d names" % (v.type, len(node.names)))
 
@@ -2505,7 +2507,7 @@ class Body:
 
             vars_.append(self.new(token, t, Value("got", t, token, holds=v.holds)).var)
 
-        return Node("names", node.token, {"vars": vars_, "value": v}), False
+        return Node("names", node.token, {"vars": vars_, "value": v})
 
     def target(self, e):
         """The place a value is put in. To put one there is not to read it."""
@@ -2635,15 +2637,23 @@ class Body:
         got = Value("got", t, v.token, holds=v.holds)
         then = None
 
-        if of.kind == "assign":
-            if of.op != "=":
-                of.token.error("an else is of x = f(), or of f()")
+        if of.kind == "assign" and of.op != "=":
+            of.token.error("an else is of x = f(), or of f()")
 
+        if of.kind != "say":
             if not leaves:
-                token.error("this else goes on, and there is no %s then: it returns, throws or breaks" % (of.to.name if of.to.kind == "name" else "value"))
+                named = of.names[0].text if of.kind == "names" else of.name if of.kind == "local" else of.to.name if of.to.kind == "name" else "value"
+                token.error("this else goes on, and there is no %s then: it returns, throws or breaks" % named)
 
-            name = of.to.name if of.to.kind == "name" else None
             self.some(got)
+
+        if of.kind == "names":
+            then = self.apart(of, got)
+        elif of.kind == "local":
+            t = self.program.type(of.type, self.letters)
+            then = self.new(of.token, t, self.given(got, t, token))
+        elif of.kind == "assign":
+            name = of.to.name if of.to.kind == "name" else None
 
             if name == "_" or name and self.names(name):
                 then = self.new(of.to.token, t, got)

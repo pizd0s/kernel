@@ -321,7 +321,7 @@ def links(node, inside=False):
 
     if kind == "otherwise":
         of = node.of
-        return goes([simple(of), whole(of.value) if of.kind == "assign" else expressed(of.value), " else", " " + node.error.text if node.error else ""], node, inside)
+        return goes([simple(of), expressed(of.value) if of.kind == "say" else whole(of.value), " else", " " + node.error.text if node.error else ""], node, inside)
 
     if kind in ("return", "yield", "break", "assign", "local", "names", "say") and node.value:
         first, *rest = links(node.value, inside)

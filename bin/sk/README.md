@@ -56,7 +56,8 @@ fn open(dir: *Node, name: []u8) throws -> u64:
 - **Changes.** In `x += f()`, `x` is read after `f()`.
 - **Errors.** `throws` is in a function's type; a call of one that throws
   passes the error on, or has an `else:` or an `else e:`, which leaves when a
-  value is needed. In a function that does not throw it must have one.
+  value is needed: `x = f() else e:`, `a, b = f() else:`. In a function that
+  does not throw it must have one.
 - **`tail f(x)`** is the last call, which may have no pointer to a local. It is
   not promised to be a jump yet: bin/aot has no instruction for that.
 - **`block name:`** and `break name` leave any number of loops. A loop has no

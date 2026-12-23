@@ -697,8 +697,7 @@ class Parser:
             self.need(":")
             of = self.type()
             value = self.value() if self.take("=") else None
-            self.end()
-            return Node("local", name, {"name": name.text, "type": of, "value": value})
+            return self.otherwise(token, Node("local", name, {"name": name.text, "type": of, "value": value}))
 
         left = self.given(self.expression())
 
@@ -713,9 +712,7 @@ class Parser:
                     name.token.error("a value of several is given to names")
 
             self.need("=")
-            value = self.value()
-            self.end()
-            return Node("names", token, {"names": [name.token for name in names], "value": value})
+            return self.otherwise(token, Node("names", token, {"names": [name.token for name in names], "value": self.value()}))
 
         op = self.token
 
@@ -726,7 +723,11 @@ class Parser:
         else:
             node = Node("say", token, {"value": left})
 
-        if not self.ended and self.take("else"):
+        return self.otherwise(token, node)
+
+    def otherwise(self, token, node):
+        """The end of what says a value, or what is done when there is none."""
+        if node.value and not self.ended and self.take("else"):
             then = self.tokens[self.i + 1]
             names = self.token.kind == "ident" and self.token.text not in KEYWORDS and (then.text == ":" or then.kind == "ident" and then.text not in BINARY)
             return Node("otherwise", token, {"of": node, "error": self.name() if names else None, **self.under(over=True)})
