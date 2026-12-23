@@ -1,0 +1,1921 @@
+// A checked program with a GC as a file of Python, whose first part is
+// bin/shiton/rt.py: what bin/sk has of this compiler is made so. Python is the
+// GC.
+//
+// A value is a piece of a line. A struct, an [N]T and an Array are things: they
+// are changed where they are, a pointer to one is it, and who is given one is
+// given another. What takes steps, as a function made here or a block, has
+// lines before the one it is on.
+
+
+// What a name of a program's is never to be there.
+const pyWords: [31]cstr = [
+    "ArithmeticError AssertionError AttributeError BaseException",
+    "BaseExceptionGroup BlockingIOError BrokenPipeError BufferError",
+    "BytesWarning ChildProcessError ConnectionAbortedError",
+    "ConnectionError ConnectionRefusedError ConnectionResetError",
+    "DeprecationWarning EOFError Ellipsis EncodingWarning",
+    "EnvironmentError Exception ExceptionGroup False FileExistsError",
+    "FileNotFoundError FloatingPointError FutureWarning GeneratorExit",
+    "IOError ImportError ImportWarning IndentationError IndexError",
+    "InterruptedError IsADirectoryError KeyError KeyboardInterrupt",
+    "LookupError MemoryError ModuleNotFoundError NameError None",
+    "NotADirectoryError NotImplemented NotImplementedError OSError",
+    "OverflowError PendingDeprecationWarning PermissionError",
+    "ProcessLookupError PythonFinalizationError RecursionError",
+    "ReferenceError ResourceWarning RuntimeError RuntimeWarning",
+    "StopAsyncIteration StopIteration SyntaxError SyntaxWarning",
+    "SystemError SystemExit TabError TimeoutError True TypeError",
+    "UnboundLocalError UnicodeDecodeError UnicodeEncodeError",
+    "UnicodeError UnicodeTranslateError UnicodeWarning UserWarning",
+    "ValueError Warning ZeroDivisionError _ _IncompleteInputError",
+    "__build_class__ __debug__ __doc__ __import__ __loader__ __name__",
+    "__package__ __spec__ abs aiter all and anext any as ascii assert",
+    "async await bin bool break breakpoint bytearray bytes callable",
+    "case chr class classmethod compile complex continue copyright",
+    "credits def del delattr dict dir divmod elif else enumerate eval",
+    "except exec exit filter finally float for format from frozenset",
+    "getattr global globals hasattr hash help hex id if import in input",
+    "int is isinstance issubclass iter lambda len license list locals",
+    "map match max memoryview min next nonlocal not object oct open or",
+    "ord os pass pow print property quit raise range re repr return",
+    "reversed round set setattr slice sorted staticmethod str sum super",
+    "sys threading try tuple type vars while with yield zip"
+]
+// What is before a program in its file, with what there is of C's here.
+const pyRuntime = embed("rt.py")
+
+
+// A loop of Python's, which a block that is left is too: out is the name that
+// says this one is left from a loop in it, and through are those of what is
+// around it, looked at as it is done.
+struct Level:
+    label:   ?*mut Label
+    out:     ?*Text
+    through: Vec<*Text>
+
+
+// A function of Python's: one of the program's, or one made in another. mine is
+// what an error of one made in this is known by, which lands here; and raises
+// is of one that throws what its type does not say. outer are the names of
+// others that it changes.
+struct PyFrame:
+    around:  ?*mut PyFrame
+    throws_: bool
+    mine:    *Text
+    levels:  Vec<*mut Level>
+    lands:   bool
+    raises:  bool
+    outer:   Vec<*Text>
+
+
+// What is to be written yet: a class, what makes another of a type or ends one,
+// or a function.
+struct PyTodo:
+    name:  *Text
+    class: ?*Type
+    copy:  ?*Type
+    end:   ?*Type
+    of:    ?*mut Instance
+
+
+struct Py:
+    p:     *mut Program
+    words: Map<*Text, bool>
+    cs:    Map<*Text, bool> // of C's
+    // How many there are of a name, and what is known by one.
+    counts:  Map<*Text, u32>
+    classes: Map<*Type, *Text>
+    copiers: Map<*Type, *Text>
+    enders:  Map<*Type, *Text>
+    todo:    Vec<PyTodo>
+    // The globals, and the lines of what is being written.
+    globals: Vec<*Text>
+    lines:   Vec<*Text>
+    deep:    u32
+    count:   u32
+    frame:   *mut PyFrame
+    // The locals the step that is being written makes, and where it is.
+    fresh: Vec<*mut Var>
+    at:    ?*Token
+
+
+fn pyFrame(around: ?*mut PyFrame, throws_: bool, mine: *Text) -> *mut PyFrame:
+    return new PyFrame:
+        around  = around
+        throws_ = throws_
+        mine    = mine
+
+
+fn noPython(at: *Token, what: cstr, of: []*Text) -> Errno:
+    return at.error("the Python %", filled(what, of))
+
+
+fn say(y: *mut Py, what: *Text):
+    b: Buffer
+
+    for _ in 0..select(what.all().count != 0, y.deep, 0):
+        b.append("    ")
+
+    b.append(what)
+    y.lines.pushBack(text(b.all()))
+
+
+fn say(y: *mut Py, what: cstr) y.say(text(what))
+fn say(y: *mut Py, what: cstr, of: *Text) y.say(filled(what, [of]))
+fn say(y: *mut Py, what: cstr, of: []*Text) y.say(filled(what, of))
+
+
+// A name nothing else has.
+fn named(y: *mut Py, name: cstr) -> *Text:
+    y.count += 1
+    return filled("%__%", [text(name), said(num(y.count))])
+
+
+// The name of what there is one of, of all that have this one.
+fn once(y: *mut Py, name: *Text) -> *Text:
+    count = y.counts.get(name).orElse(0) + 1
+    y.counts.put(name, count)
+    return filled("%__%", [name, said(num(count))])
+
+
+fn own(y: *Py, name: *Text) -> *Text:
+    if y.words.has(name):
+        return filled("%_", [name])
+
+    return name
+
+
+// ---- types ------------------------------------------------------------------
+
+
+// Whether a value of a type is changed where it is.
+fn isThing(t: *Type) -> bool:
+    return t.kind == IS_ARRAY or t.kind == IS_STRUCT and not t.name.is("Any")
+
+
+// Whether there is a thing in a value of a type.
+fn hasThings(t: *Type) -> bool:
+    if t.isThing():
+        return true
+
+    if t.kind != IS_MAYBE and t.kind != IS_TUPLE:
+        return false
+
+    for x in t.of if x.hasThings():
+        return true
+
+    return false
+
+
+// In how many [N] the things of one are.
+fn depth(t: *Type) -> u32:
+    if t.kind == IS_ARRAY and t.to().isThing():
+        return 1 + t.to().depth()
+
+    return 0
+
+
+fn isByte(t: *Type) -> bool return t == int(U8)
+
+
+// The class of a struct.
+fn class(y: *mut Py, t: *Type) throws -> *Text:
+    if t.name.is("Array"):
+        return text("Array__")
+
+    if y.p.layout(t):
+        at = y.at else fatal("shiton: a struct of C's, nowhere")
+        throw at.noPython("has no %, a struct of C's", [said(t)])
+
+    if known_ = y.classes.get(t):
+        return known_
+
+    name = y.once(t.name)
+    y.classes.put(t, name)
+    y.todo.pushBack(PyTodo(name, t, null, null, null))
+    return name
+
+
+// A new value of zeros; None of what has none of these.
+fn zero(y: *mut Py, t: *Type) throws -> *Text:
+    kind = t.kind
+
+    if kind == IS_BOOL:
+        return text("False")
+
+    if kind == IS_INT:
+        return text("0")
+
+    if kind == IS_SLICE:
+        return text("NONE__")
+
+    if kind == IS_TUPLE:
+        all: Vec<*Text>
+
+        for x in t.of:
+            all.pushBack(y.zero(x))
+
+        return filled("(%)", [all.all().listed()])
+
+    if kind == IS_ARRAY:
+        count = said(num(t.count))
+
+        if t.to().isByte():
+            return filled("bytearray(%)", [count])
+
+        form = select(t.to().hasThings(), "[% for _ in range(%)]", "[%] * %")
+        return filled(form, [y.zero(t.to()), count])
+
+    if kind == IS_STRUCT and t.name.is("Array"):
+        return text(
+            select(t.to().isByte(), "Array__(bytearray())", "Array__([])")
+        )
+
+    if t.isThing():
+        return filled("%()", [y.class(t)])
+
+    return text("None")
+
+
+// Another of the same.
+fn another(y: *mut Py, t: *Type, of: *Text) throws -> *Text:
+    if not t.hasThings():
+        return of
+
+    if t.kind == IS_STRUCT:
+        return filled("%.copy__()", [of])
+
+    return filled("%(%)", [y.copier(t), of])
+
+
+fn copier(y: *mut Py, t: *Type) throws -> *Text:
+    if t.kind == IS_STRUCT:
+        return filled("%.copy__", [y.class(t)])
+
+    if t.kind == IS_ARRAY and not t.to().hasThings():
+        return text("all__")
+
+    if known_ = y.copiers.get(t):
+        return known_
+
+    name = y.once(text("copy"))
+    y.copiers.put(t, name)
+    y.todo.pushBack(PyTodo(name, null, t, null, null))
+    return name
+
+
+fn ended(y: *mut Py, t: *Type, of: *Text) -> *Text:
+    return filled("%(%)", [y.ender(t), of])
+
+
+fn ender(y: *mut Py, t: *Type) -> *Text:
+    if known_ = y.enders.get(t):
+        return known_
+
+    name = y.once(text("end"))
+    y.enders.put(t, name)
+    y.todo.pushBack(PyTodo(name, null, null, t, null))
+    return name
+
+
+// ---- what is looked at before -----------------------------------------------
+
+
+// Whether there are steps in a value, which are lines before the one it is on.
+fn hasSteps(v: *Value) -> bool:
+    is_ = &v.is
+
+    if is_.asVLambda() or is_.asVClosure() or is_.asVBlock():
+        return true
+
+    if x = is_.asVLater():
+        return x.of.hasSteps()
+
+    for x in v.of if x.hasSteps():
+        return true
+
+    return false
+
+
+fn hasIndex(v: *Value) -> bool:
+    if v.is.asVIndex():
+        return true
+
+    for x in v.of if x.hasIndex():
+        return true
+
+    return false
+
+
+// Whether nothing is changed by a value that is worked out.
+fn isIdle(v: *Value) -> bool:
+    is_ = &v.is
+
+    if (
+        is_.asVCast()
+        or is_.asVWhole()
+        or is_.asVNew()
+        or is_.asVSliced()
+        or is_.asVListed()
+        or is_.asVLambda()
+        or is_.asVClosure()
+        or is_.asVPlaceOfC()
+        or is_.asVBits()
+    ):
+        return false
+
+    if not v.isQuiet():
+        return false
+
+    return v.of.all().areIdle()
+
+
+fn areIdle(all: []*mut Value) -> bool:
+    for v in all if not v.isIdle():
+        return false
+
+    return true
+
+
+// Whether it is the same whenever it is looked at.
+fn isSame(v: *Value) -> bool:
+    return v.isFixed() and not v.is.asVGot() and not v.is.asVBlock()
+
+
+// The locals a pointer is to, of those that are no things, are in boxes.
+fn box(v: *mut Value):
+    is_ = &v.is
+
+    if is_.asVAddress() if x = v.of[0].is.asVLocal() if not x.of.t.isThing():
+        x.of.boxed = true
+
+    for x in v.of:
+        x.box()
+
+    if x = is_.asVLambda():
+        x.of.body.all().box()
+
+    if x = is_.asVClosure():
+        x.steps.all().box()
+
+    if x = is_.asVBlock():
+        x.of.body.all().box()
+
+    if x = is_.asVLater():
+        x.of.box()
+
+
+fn box(v: ?*mut Value):
+    if x = v:
+        x.box()
+
+
+fn box(steps: []Act):
+    for i in 0..steps.count:
+        box(&steps[i])
+
+
+fn box(s: *DoIf):
+    s.test.box()
+    s.then.all().box()
+    s.other.all().box()
+
+
+fn box(s: *DoFor):
+    s.low.box()
+    s.high.box()
+    s.body.all().box()
+
+
+fn box(s: *DoEach):
+    s.of.box()
+    s.body.all().box()
+
+
+fn box(s: *DoLoop):
+    s.test.box()
+    s.body.all().box()
+
+
+fn box(s: *DoStep):
+    s.body.all().box()
+    s.steps.all().box()
+
+
+fn box(s: *DoOtherwise):
+    s.value.box()
+    s.body.all().box()
+
+    if then = s.then:
+        box(&then)
+
+
+fn box(s: *DoAssign):
+    s.to.box()
+    s.value.box()
+
+
+fn box(s: *DoChange):
+    s.to.box()
+    s.value.box()
+
+
+fn box(s: *DoBlock) s.body.all().box()
+fn box(s: *DoBreak) s.value.box()
+fn box(s: *DoYield) s.value.box()
+fn box(s: *DoReturn) s.value.box()
+fn box(s: *DoTail) s.value.box()
+fn box(s: *DoThrow) s.value.box()
+fn box(s: *DoLocal) s.value.box()
+fn box(s: *DoNames) s.value.box()
+fn box(s: *DoSay) s.value.box()
+
+
+// ---- values: one as it is, for who looks at it, and given() for who has it --
+
+
+fn py(y: *mut Py, v: *mut Value) throws -> *Text:
+    n = v.known else:
+        return y.pyOf(&v.is, v)
+
+    if v.t.kind == IS_BOOL:
+        return text(select(n.isZero(), "False", "True"))
+
+    return said(n)
+
+
+fn given(y: *mut Py, v: *mut Value) throws -> *Text:
+    of = y.py(v)
+
+    if v.place:
+        return y.another(v.t, of)
+
+    return of
+
+
+// Values one after another: where one has lines of its own, those before it are
+// worked out before these. looked says that these are not for another to have.
+fn several(y: *mut Py, values: []*mut Value, looked: bool) throws -> *mut Texts:
+    made = new Texts
+
+    for i in 0..values.count:
+        was: Vec<*Text>
+        swap(&was, &y.lines)
+        v = values[i]
+        of = block if looked:
+            break y.py(v)
+        else:
+            break y.given(v)
+
+        swap(&was, &y.lines)
+
+        if was.size():
+            for j in 0..i if not values[j].isSame():
+                made.of[j] = y.kept(made.of[j], "t")
+
+            y.lines.append(was.all())
+
+        made.of.pushBack(of)
+
+    return made
+
+
+fn several(y: *mut Py, values: []*mut Value) throws -> *mut Texts:
+    return y.several(values, false)
+
+
+fn kept(y: *mut Py, what: *Text, name: cstr) -> *Text:
+    name_ = y.named(name)
+    y.say("% = %", [name_, what])
+    return name_
+
+
+// A number, or the end of the program where it is none of its type.
+fn fits(t: *Type, of: *Text, low: bool, high: bool) -> *Text:
+    least = num(0)
+    most = num(0xffff_ffff_ffff_ffffu64 >> 64 - t.count)
+
+    if t.isSigned():
+        half = 1u64 << t.count - 1
+        least = signed(true, half)
+        most = num(half - 1)
+
+    from = text("")
+    upTo_ = text("")
+
+    if low:
+        from = filled("% <= ", [said(least)])
+
+    if high:
+        upTo_ = filled(" <= %", [said(most)])
+
+    return filled("(n__ if %(n__ := %)% else over__())", [from, of, upTo_])
+
+
+fn pyOf(_: *mut Py, _: *VConst, _: *mut Value) throws -> *Text:
+    fatal("shiton: a number nobody knows, in Python")
+
+
+fn pyOf(_: *mut Py, _: *VNull, _: *mut Value) throws -> *Text:
+    return text("None")
+
+
+fn pyOf(_: *mut Py, x: *VText, _: *mut Value) throws -> *Text:
+    return inPython(x.bytes.all())
+
+
+fn pyOf(_: *mut Py, x: *VEmbed, _: *mut Value) throws -> *Text:
+    return filled("bytesOf__(%)", [inPython(x.bytes.all())])
+
+
+// Bytes as Python says them itself.
+fn inPython(s: []u8) -> *Text:
+    quote: u8 = select(s.has('\'') and not s.has('"'), '"', '\'')
+    b: Buffer
+    b.pushBack('b')
+    b.pushBack(quote)
+
+    for x in s:
+        if x == quote or x == '\\':
+            b.pushBack('\\')
+            b.pushBack(x)
+        else if x == '\n':
+            b.append("\\n")
+        else if x == '\r':
+            b.append("\\r")
+        else if x == '\t':
+            b.append("\\t")
+        else if x >= ' ' and x < 127:
+            b.pushBack(x)
+        else:
+            b.append("\\x")
+            b.pushBack("0123456789abcdef".bytesOf()[x >> 4])
+            b.pushBack("0123456789abcdef".bytesOf()[x & 15])
+
+    b.pushBack(quote)
+    return text(b.all())
+
+
+fn pyOf(y: *mut Py, x: *VFunction, v: *mut Value) throws -> *Text:
+    v.notByHand()
+    return y.function(x.of)
+
+
+fn notByHand(v: *Value) throws:
+    if v.t.there().iterated():
+        throw v.at.error(
+            [
+                "the Python goes through what yields, and x for x in y: not ",
+                "through a function that is given put"
+            ]
+        )
+
+
+fn pyOf(y: *mut Py, x: *VOfC, v: *mut Value) throws -> *Text:
+    return y.ofC(x.name, v.at)
+
+
+fn pyOf(y: *mut Py, x: *VPlaceOfC, v: *mut Value) throws -> *Text:
+    return y.ofC(x.name, v.at)
+
+
+fn ofC(y: *Py, name: *Text, at: *Token) throws -> *Text:
+    if not y.cs.has(name):
+        throw at.noPython(
+            "has no c.%: bin/shiton/rt.py is where it would be",
+            [name]
+        )
+
+    return filled("c__%", [name])
+
+
+fn pyOf(_: *mut Py, x: *VSize, v: *mut Value) throws -> *Text:
+    if x.of.kind != IS_INT:
+        throw v.at.noPython("does not know how large a % is", [said(x.of)])
+
+    return said(num(x.of.count / 8))
+
+
+fn pyOf(y: *mut Py, x: *VLocal, _: *mut Value) throws -> *Text:
+    return y.local(x.of, false)
+
+
+fn local(y: *mut Py, x: *Var, changed: bool) -> *Text:
+    name = x.called.orElse(y.own(x.name))
+
+    if x.boxed:
+        return filled("%.v", [name])
+
+    if changed and x.home != y.frame:
+        put(&y.frame.outer, name)
+
+    return name
+
+
+fn put(all: *mut Vec<*Text>, name: *Text):
+    for x in *all if x.same(name):
+        return
+
+    all.pushBack(name)
+
+
+// A global, which is made before one that has it in what it is.
+fn pyOf(y: *mut Py, x: *VGlobal, _: *mut Value) throws -> *Text:
+    of = x.of
+
+    if name = of.called:
+        return name
+
+    name = filled("G__.%", [y.own(of.name)])
+    of.called = name
+    t = y.p.knownGlobal(of)
+    was: Vec<*Text>
+    swap(&was, &y.lines)
+    deep = y.deep
+    frame = y.frame
+    y.deep = 0
+    y.frame = pyFrame(null, true, text("mine__"))
+    value = block if v = of.value:
+        break y.given(v)
+    else:
+        break y.zero(t)
+
+    y.say("% = %", [name, value])
+    y.globals.append(y.lines.all())
+    y.deep = deep
+    y.frame = frame
+    swap(&was, &y.lines)
+    return name
+
+
+fn pyOf(_: *mut Py, _: *VNamed, _: *mut Value) throws -> *Text:
+    fatal("shiton: functions of a name, in Python")
+
+
+fn pyOf(_: *mut Py, _: *VMade, _: *mut Value) throws -> *Text:
+    fatal("shiton: what is to be made, in Python")
+
+
+fn pyOf(_: *mut Py, _: *VUntyped, _: *mut Value) throws -> *Text:
+    fatal("shiton: a function of no type, in Python")
+
+
+fn pyOf(y: *mut Py, x: *VField, v: *mut Value) throws -> *Text:
+    y.class(v.of[0].t)
+    return filled("%.%", [y.py(v.of[0]), y.own(x.name)])
+
+
+fn pyOf(_: *mut Py, x: *VBits, v: *mut Value) throws -> *Text:
+    throw v.at.noPython("has no %, which is some bits", [x.name])
+
+
+fn pyOf(y: *mut Py, _: *VDeref, v: *mut Value) throws -> *Text:
+    return filled(select(v.t.isThing(), "%", "%.v"), [y.py(v.of[0])])
+
+
+fn pyOf(y: *mut Py, _: *VAddress, v: *mut Value) throws -> *Text:
+    return y.whereIs(v.of[0])
+
+
+// A pointer to a place: to a thing, it is that.
+fn whereIs(y: *mut Py, of: *mut Value) throws -> *Text:
+    is_ = &of.is
+
+    if of.t.isThing():
+        return y.py(of)
+
+    if x = is_.asVLocal():
+        return y.own(x.of.name)
+
+    if x = is_.asVGlobal():
+        y.py(of)
+        return filled("Field__(G__, '%')", [y.own(x.of.name)])
+
+    if x = is_.asVField():
+        y.class(of.of[0].t)
+        return filled("Field__(%, '%')", [y.py(of.of[0]), y.own(x.name)])
+
+    if is_.asVDeref():
+        return y.py(of.of[0])
+
+    if is_.asVIndex():
+        two = y.several(of.of.all(), true)
+
+        if of.of[0].t.kind == IS_SLICE:
+            return filled("item__(%, %)", [two.of[0], two.of[1]])
+
+        return filled("Item__(%, %)", [two.of[0], within(two.of[1], of)])
+
+    throw of.at.error("the Python has no pointer to that")
+
+
+// An index of an [N]T, looked at.
+fn within(at: *Text, v: *Value) -> *Text:
+    if v.of[1].known:
+        return at
+
+    count = said(num(v.of[0].t.count))
+    return filled(
+        "n__ if (n__ := %) < % else outside__(n__, %)",
+        [at, count, count]
+    )
+
+
+fn isName(s: []u8) -> bool:
+    if s[0].isDigit():
+        return false
+
+    for x in s if not x.isWord():
+        return false
+
+    return true
+
+
+fn pyOf(y: *mut Py, _: *VIndex, v: *mut Value) throws -> *Text:
+    two = y.several(v.of.all(), true)
+    of = two.of[0]
+    at = two.of[1]
+
+    if v.of[0].t.kind == IS_ARRAY:
+        return filled("%[%]", [of, at.within(v)])
+
+    s = of
+    first = of
+
+    if not of.all().isName():
+        s = y.named("s")
+        first = filled("(% := %)", [s, of])
+
+    return filled(
+        "%.a[%.o + (n__ if (n__ := %) < %.n else outside__(n__, %.n))]",
+        [first, s, at, s, s]
+    )
+
+
+fn pyOf(y: *mut Py, _: *VSlice, v: *mut Value) throws -> *Text:
+    return filled("array__(%)", [y.py(v.of[0])])
+
+
+// A list where a slice is wanted.
+fn pyOf(y: *mut Py, _: *VListed, v: *mut Value) throws -> *Text:
+    return filled("array__(%)", [y.py(v.of[0])])
+
+
+fn pyOf(y: *mut Py, _: *VSliced, v: *mut Value) throws -> *Text:
+    v.ofNoThings(v.t.to())
+    two = y.several(v.of.all())
+    return filled("sliced__(%, %)", [two.of[0], two.of[1]])
+
+
+// A pointer to several is by the place of the first.
+fn ofNoThings(v: *Value, t: *Type) throws:
+    if t.isThing():
+        throw v.at.noPython("has no pointer to several %", [said(t)])
+
+
+fn pyOf(y: *mut Py, _: *VCount, v: *mut Value) throws -> *Text:
+    return filled("%.n", [y.py(v.of[0])])
+
+
+fn pyOf(y: *mut Py, _: *VItems, v: *mut Value) throws -> *Text:
+    of = v.of[0]
+    v.ofNoThings(of.t.to())
+    form = select(of.t.kind == IS_SLICE, "items__(%)", "Item__(%, 0)")
+    return filled(form, [y.py(of)])
+
+
+fn pyOf(y: *mut Py, x: *VBinary, v: *mut Value) throws -> *Text:
+    two = y.several(v.of.all())
+    return operated(x.op, v.t, two.of[0], two.of[1], v.of[1].known)
+
+
+// a op b, of a type: known is b, when the compiler knows it.
+fn operated(op: *Text, t: *Type, a: *Text, b: *Text, known: ?Num) -> *Text:
+    if op.is("&") or op.is("|") or op.is("^"):
+        return filled("(% % %)", [a, op, b])
+
+    if op.is("+") or op.is("-") or op.is("*"):
+        of = filled("% % %", [a, op, b])
+        less = op.is("-")
+        return t.fits(of, t.isSigned() or less, t.isSigned() or not less)
+
+    width_ = said(num(t.count))
+
+    if op.is("<<") or op.is(">>"):
+        by = select(known == null, filled("by__(%, %)", [b, width_]), b)
+        of = filled("(% % %)", [a, op, by])
+
+        if op.is("<<"):
+            return t.around(of)
+
+        return of
+
+    if t.isSigned():
+        form = select(op.is("/"), "quotient__(%, %, %)", "rest__(%, %, %)")
+        return filled(form, [a, b, width_])
+
+    by = filled("some__(%)", [b])
+
+    if n = known if not n.isZero():
+        by = b
+
+    return filled("(% % %)", [a, text(select(op.is("/"), "//", "%")), by])
+
+
+// The low bits of a number.
+fn around(t: *Type, of: *Text) -> *Text:
+    if t.isSigned():
+        return filled("signed__(%, %)", [of, said(num(t.count))])
+
+    most = 0xffff_ffff_ffff_ffffu64 >> 64 - t.count
+    return filled("(% & %)", [of, said(num(most))])
+
+
+fn pyOf(y: *mut Py, x: *VWraps, v: *mut Value) throws -> *Text:
+    two = y.several(v.of.all())
+    return v.t.around(filled("(% % %)", [two.of[0], x.op, two.of[1]]))
+
+
+fn pyOf(y: *mut Py, _: *VFlip, v: *mut Value) throws -> *Text:
+    of = y.py(v.of[0])
+
+    if v.t.isSigned():
+        return filled("(~%)", [of])
+
+    most = 0xffff_ffff_ffff_ffffu64 >> 64 - v.t.count
+    return filled("(% ^ %)", [of, said(num(most))])
+
+
+fn pyOf(y: *mut Py, _: *VNot, v: *mut Value) throws -> *Text:
+    return filled("(not %)", [y.py(v.of[0])])
+
+
+// The second is worked out only when the first does not say.
+fn pyOf(y: *mut Py, x: *VLogic, v: *mut Value) throws -> *Text:
+    a = v.of[0]
+    b = v.of[1]
+
+    if not b.hasSteps():
+        return filled("(% % %)", [y.py(a), x.op, y.py(b)])
+
+    got = y.kept(y.py(a), "t")
+    y.say(select(x.op.is("and"), "if %:", "if not %:"), got)
+    y.deep += 1
+    y.say("% = %", [got, y.py(b)])
+    y.deep -= 1
+    return got
+
+
+fn pyOf(y: *mut Py, _: *VTruth, v: *mut Value) throws -> *Text:
+    may = v.of[0].t.kind == IS_MAYBE
+    return filled(select(may, "(% is not None)", "(% != 0)"), [y.py(v.of[0])])
+
+
+// Where two pointers to what is no thing are, is looked at; two to a thing are
+// of one or not.
+fn pyOf(y: *mut Py, x: *VCompare, v: *mut Value) throws -> *Text:
+    a = v.of[0]
+    b = v.of[1]
+    two = y.several(v.of.all(), true)
+    t = a.t.there()
+    op = x.op
+
+    if (
+        a.is.asVNull() != null
+        or b.is.asVNull() != null
+        or t.kind == IS_POINTER and t.to().isThing()
+    ):
+        op = text(select(op.is("=="), "is", "is not"))
+
+    return filled("(% % %)", [two.of[0], op, two.of[1]])
+
+
+fn pyOf(y: *mut Py, _: *VWiden, v: *mut Value) throws -> *Text:
+    return y.given(v.of[0])
+
+
+// Whether what is there may itself be none: it is a tuple of that then.
+fn isDouble(t: *Type) -> bool:
+    return t.kind == IS_MAYBE and t.to().kind == IS_MAYBE
+
+
+// A ?T is a T that is there.
+fn pyOf(y: *mut Py, _: *VAs, v: *mut Value) throws -> *Text:
+    double = v.t.isDouble() and not v.of[0].t.isDouble()
+    return filled(select(double, "(%,)", "%"), [y.given(v.of[0])])
+
+
+fn whatIs(t: *Type, of: *Text) -> *Text:
+    return filled(select(t.isDouble(), "%[0]", "%"), [of])
+
+
+fn pyOf(y: *mut Py, _: *VWrap, v: *mut Value) throws -> *Text:
+    of = y.py(v.of[0])
+
+    if v.of[0].t == boolean():
+        return filled("int(%)", [of])
+
+    return v.t.around(of)
+
+
+fn pyOf(y: *mut Py, _: *VTo, v: *mut Value) throws -> *Text:
+    of = y.py(v.of[0])
+
+    if v.of[0].t == boolean():
+        return filled("int(%)", [of])
+
+    return v.t.fits(of, true, true)
+
+
+fn isOfBytes(t: *Type) -> bool:
+    return t.kind == IS_POINTER and (t.to() == nothing() or t.to().isByte())
+
+
+fn pyOf(y: *mut Py, _: *VCast, v: *mut Value) throws -> *Text:
+    s = v.of[0].t.there()
+    t = v.t.there()
+    of = y.py(v.of[0])
+
+    if s == t:
+        return of
+
+    if s.kind == IS_POINTER and t.kind == IS_POINTER:
+        if not s.to().isThing() and not t.to().isThing():
+            return of
+
+    if t.kind == IS_CSTR and s.isOfBytes():
+        return filled("text__(%)", [of])
+
+    if s.kind == IS_CSTR and t.isOfBytes():
+        return filled("Item__(% + b'\\0', 0)", [of])
+
+    throw v.at.noPython(
+        "has no cast of a % to a %",
+        [said(v.of[0].t), said(v.t)]
+    )
+
+
+fn pyOf(y: *mut Py, _: *VSelect, v: *mut Value) throws -> *Text:
+    if v.of[1].hasSteps() or v.of[2].hasSteps():
+        throw v.at.error("the Python has no block in a select")
+
+    a = y.given(v.of[1])
+    test = y.py(v.of[0])
+    return filled("(% if % else %)", [a, test, y.given(v.of[2])])
+
+
+fn pyOf(y: *mut Py, _: *VMake, v: *mut Value) throws -> *Text:
+    class_ = y.class(v.t)
+    all = y.several(v.of.all())
+    return filled("%(%)", [class_, all.of.all().listed()])
+
+
+fn pyOf(y: *mut Py, _: *VTuple, v: *mut Value) throws -> *Text:
+    return filled("(%)", [y.several(v.of.all()).of.all().listed()])
+
+
+fn pyOf(y: *mut Py, _: *VList, v: *mut Value) throws -> *Text:
+    form = select(v.t.to().isByte(), "bytearray([%])", "[%]")
+    return filled(form, [y.several(v.of.all()).of.all().listed()])
+
+
+fn pyOf(y: *mut Py, x: *VWhole, v: *mut Value) throws -> *Text:
+    all = y.several(v.of.all())
+    return y.whole(v.t, &x.which, all.of.all())
+
+
+fn pyOf(y: *mut Py, x: *VNew, v: *mut Value) throws -> *Text:
+    all = y.several(v.of.all())
+    return y.whole(v.t.to(), &x.which, all.of.all())
+
+
+// A value whose parts are said, those that are.
+fn whole(y: *mut Py, t: *Type, which: *Vec<Which>, of: []*Text) throws -> *Text:
+    parts: Vec<*Text>
+    first = block if t.kind == IS_ARRAY:
+        break y.zero(t)
+    else:
+        break y.class(t)
+
+    for i in 0..which.size():
+        part_ = which[i]
+
+        if t.kind == IS_ARRAY:
+            parts.pushBack(filled("(%, %)", [said(num(part_.index)), of[i]]))
+        else:
+            parts.pushBack(filled("%=%", [y.own(part_.name), of[i]]))
+
+    form = select(t.kind == IS_ARRAY, "filled__(%, %)", "%(%)")
+    return filled(form, [first, parts.all().listed()])
+
+
+fn pyOf(_: *mut Py, x: *VGot, _: *mut Value) throws -> *Text:
+    got = x.text else fatal("shiton: what an else is of, and nothing is there")
+    return got
+
+
+fn pyOf(y: *mut Py, x: *VBlock, v: *mut Value) throws -> *Text:
+    label = x.of.label else fatal("shiton: a block that gives, and no label")
+    got = y.named("gives")
+    label.into = got
+    label.t = v.t
+    does(y, x.of)
+    return got
+
+
+// ---- calls ------------------------------------------------------------------
+
+
+fn pyOf(y: *mut Py, _: *VCall, v: *mut Value) throws -> *Text return y.call(v)
+
+
+fn pyOf(y: *mut Py, _: *VCallOfC, v: *mut Value) throws -> *Text:
+    return y.call(v)
+
+
+fn pyOf(y: *mut Py, _: *VThrough, v: *mut Value) throws -> *Text:
+    return y.call(v)
+
+
+fn pyOf(y: *mut Py, _: *VConstruct, v: *mut Value) throws -> *Text:
+    return y.call(v)
+
+
+fn pyOf(y: *mut Py, _: *VNewConstruct, v: *mut Value) throws -> *Text:
+    return y.call(v)
+
+
+fn call(y: *mut Py, v: *mut Value) throws -> *Text:
+    all = y.several(v.of.all())
+    return y.called(v, all.of.all())
+
+
+// A call of any kind, of what it is given.
+fn called(y: *mut Py, v: *mut Value, args: []*Text) throws -> *Text:
+    if v.is.asVThrough():
+        return filled("%(%)", [args[0], args.rest(1).listed()])
+
+    if x = v.is.asVCallOfC():
+        return filled("%(%)", [y.ofC(x.name, v.at), args.listed()])
+
+    if x = v.is.asVCall():
+        if x.of.fn_.foreign:
+            return y.foreign(x.of, args)
+
+        return filled("%(%)", [y.function(x.of), args.listed()])
+
+    if x = v.is.asVConstruct():
+        return y.constructed(x.of, v.t, v.throws_, args)
+
+    if x = v.is.asVNewConstruct():
+        return y.constructed(x.of, v.t.to(), v.throws_, args)
+
+    fatal("shiton: a call of nothing")
+
+
+// A T of zeros, and what a construct makes of it.
+fn constructed(
+    y: *mut Py,
+    of: *mut Instance,
+    t: *Type,
+    throws_: bool,
+    args: []*Text
+) throws -> *Text:
+    how = text("made__(%)")
+
+    if throws_ and y.p.ends(t):
+        how = filled("madeOrEnded__(%, %)", [y.ender(t), text("%")])
+
+    all: Vec<*Text>
+    all.pushBack(y.function(of))
+    all.pushBack(y.zero(t))
+    all.append(args)
+    b: Buffer
+    b.append(how.all().part(0, how.all().count - 2))
+    b.append(all.all().listed())
+    b.append(")")
+    return text(b.all())
+
+
+// What the compiler makes itself.
+fn foreign(y: *mut Py, of: *mut Instance, args: []*Text) throws -> *Text:
+    name = of.fn_.name
+
+    if name.is("any"):
+        return args[0]
+
+    if name.is("all"):
+        return filled("array__(%.a)", [args[0]])
+
+    all: Vec<*Text>
+    all.append(args)
+
+    if name.is("part") or name.is("bytesOf"):
+        return filled("%__(%)", [name, args.listed()])
+
+    t = of.letters.types[0] else fatal("shiton: a call of no type")
+
+    if name.is("as"):
+        all.pushBack(y.class(t))
+        return filled("as__(%)", [all.all().listed()])
+
+    deep = said(num(t.depth()))
+
+    if name.is("copy"):
+        if not t.hasThings():
+            return filled("copy__(%)", [args.listed()])
+
+        all.pushBack(y.copier(t))
+        all.pushBack(select(t.isThing(), deep, text("None")))
+        return filled("copyThings__(%)", [all.all().listed()])
+
+    if name.is("resize"):
+        if not t.hasThings():
+            all.pushBack(y.zero(t))
+            return filled("resize__(%)", [all.all().listed()])
+
+        all.pushBack(filled("lambda: %", [y.zero(t)]))
+        all.pushBack(y.copier(t))
+        return filled("resizeThings__(%)", [all.all().listed()])
+
+    if name.is("swap"):
+        if not t.isThing():
+            return filled("swapValues__(%)", [args.listed()])
+
+        all.pushBack(deep)
+        return filled("swap__(%)", [all.all().listed()])
+
+    all.pushBack(y.zero(t))
+
+    if not t.isThing():
+        return filled("takenValue__(%)", [all.all().listed()])
+
+    all.pushBack(deep)
+    return filled("taken__(%)", [all.all().listed()])
+
+
+fn pyOf(y: *mut Py, _: *VRaise, v: *mut Value) throws -> *Text:
+    y.raised()
+    return y.py(v.of[0])
+
+
+// An error goes out of this function: of one made in another whose type says
+// none, by way of who has it, to there.
+fn raised(y: *mut Py):
+    if not y.frame.throws_:
+        y.frame.raises = true
+
+
+// ---- functions made in others -----------------------------------------------
+
+
+// A function made here, on lines before the step it is made in.
+fn made(
+    y: *mut Py,
+    vars: []?*mut Var,
+    throws_: bool,
+    steps: []Act
+) throws -> *Text:
+    name = y.named("make")
+    was: Vec<*Text>
+    fresh: Vec<*mut Var>
+    swap(&was, &y.lines)
+    swap(&fresh, &y.fresh)
+    y.frame = pyFrame(y.frame, throws_, y.named("mine"))
+    y.deep += 1
+    heads_ = y.heads(vars)
+    y.steps(steps)
+    y.framed()
+    y.deep -= 1
+    swap(&was, &y.lines)
+    swap(&fresh, &y.fresh)
+    y.frame = y.frame.around else fatal("shiton: a function made in none")
+    y.say("def %(%):", [name, heads_])
+    y.lines.append(was.all())
+    return name
+
+
+// The names of what a function is given: none is of one nobody reads.
+fn heads(y: *mut Py, vars: []?*mut Var) -> *Text:
+    names: Vec<*Text>
+
+    for i in 0..vars.count:
+        if x = vars[i]:
+            names.pushBack(y.target(x))
+        else:
+            names.pushBack(y.named("unread"))
+
+    for i in 0..vars.count if x = vars[i]:
+        y.boxes(x)
+
+    return names.all().listed()
+
+
+// The lines of a function with what is around all of them, known when they are
+// written: an error of one made here, which came by way of who was given it, is
+// this one's; and its own goes that way too, when nobody there knows that it
+// throws.
+fn framed(y: *mut Py):
+    frame = y.frame
+    lines: Vec<*Text>
+    swap(&lines, &y.lines)
+
+    if frame.outer.size():
+        y.say("nonlocal %", frame.outer.all().listed())
+
+    if frame.lands:
+        y.say("% = object()", frame.mine)
+
+    if not frame.lands and not frame.raises:
+        y.lines.append(lines.all())
+
+        if not lines.size():
+            y.say("pass")
+
+        return
+
+    y.say("try:")
+
+    for line in lines:
+        y.lines.pushBack(filled("    %", [line]))
+
+    on = text("raise Error__(e__.error) from None")
+
+    if around = frame.around if not frame.throws_:
+        on = filled("raise Flown__(e__.error, %) from None", [around.mine])
+        around.lands = true
+
+    if frame.lands:
+        y.say("except Flown__ as e__:")
+        y.say("    if e__.of is not %:", frame.mine)
+        y.say("        raise")
+        y.say("")
+        y.say("    %", on)
+
+    if frame.raises:
+        y.say("except Error__ as e__:")
+        y.say("    %", on)
+
+
+fn pyOf(y: *mut Py, x: *VLambda, v: *mut Value) throws -> *Text:
+    v.notByHand()
+    vars: Vec<?*mut Var>
+
+    for of in x.of.vars:
+        vars.pushBack(of)
+
+    return y.made(vars.all(), x.of.throws_, x.of.body.all())
+
+
+fn pyOf(y: *mut Py, x: *VClosure, _: *mut Value) throws -> *Text:
+    return filled("Iter__(%)", [y.made([], false, x.steps.all())])
+
+
+// The call of a function that yields, for later: what it is given is worked out
+// now.
+fn pyOf(y: *mut Py, x: *VLater, _: *mut Value) throws -> *Text:
+    call_ = x.of
+    of = call_.is.asVCall() else fatal("shiton: a call for later of nothing")
+    all: Vec<*Text>
+    name = y.function(of.of)
+    args = y.several(call_.of.all())
+
+    if call_.throws_:
+        y.frame.lands = true
+        all.pushBack(text("thrown__"))
+        all.pushBack(y.frame.mine)
+
+    all.pushBack(name)
+    all.append(args.of.all())
+    return filled("Iter__(%)", [all.all().listed()])
+
+
+// ---- functions --------------------------------------------------------------
+
+
+fn function(y: *mut Py, of: *mut Instance) -> *Text:
+    if name = of.called:
+        return name
+
+    name = y.once(of.fn_.name)
+    of.called = name
+    y.todo.pushBack(PyTodo(name, null, null, null, of))
+    return name
+
+
+fn body(y: *mut Py, of: *mut Instance, name: *Text) throws:
+    f = of.fn_
+    y.at = f.at
+    y.deep = 1
+    y.frame = pyFrame(null, true, text("mine__"))
+    of.body.all().box()
+    vars: Vec<?*mut Var>
+
+    for i in 0..of.params.size():
+        vars.pushBack(of.given(i))
+
+    heads_ = y.heads(vars.all())
+    y.steps(of.body.all())
+    y.framed()
+    lines: Vec<*Text>
+    swap(&lines, &y.lines)
+    y.deep = 0
+    y.say("# %:%", [fileOf(f.at.path), said(num(f.at.line))])
+    y.say("def %(%):", [name, heads_])
+    y.lines.append(lines.all())
+
+
+// The local one of what a function is given is, when somebody reads it.
+fn given(of: *Instance, i: usize) -> ?*mut Var:
+    names = &of.fn_.names
+
+    if not names.size():
+        return of.vars[i]
+
+    got: ?*mut Var
+
+    if at = names[i]:
+        for x in of.vars if x.name.same(at.text):
+            got = x
+
+    return got
+
+
+// ---- steps ------------------------------------------------------------------
+
+
+// The name a new local has where Python gives it what it is.
+fn target(y: *mut Py, x: *mut Var) -> *Text:
+    if not x.name.is("_"):
+        return y.own(x.name)
+
+    name = y.named("unread")
+    x.called = name
+    return name
+
+
+// A new local that has its value: in a box, when a pointer is to it.
+fn boxes(y: *mut Py, x: *mut Var):
+    x.home = y.frame
+
+    if x.boxed:
+        name = y.own(x.name)
+        y.say("% = Box__(%)", [name, name])
+
+
+// Steps under a header, where there are new locals of that.
+fn under(y: *mut Py, steps: []Act, vars: []*mut Var) throws:
+    y.deep += 1
+    before = y.lines.size()
+    y.within(steps, vars)
+
+    if y.lines.size() == before:
+        y.say("pass")
+
+    y.deep -= 1
+
+
+fn within(y: *mut Py, steps: []Act, vars: []*mut Var) throws:
+    for x in vars:
+        y.boxes(x)
+
+    y.ending(vars, steps)
+
+
+fn steps(y: *mut Py, all: []Act) throws:
+    for i in 0..all.count:
+        around: Vec<*mut Var>
+        swap(&around, &y.fresh)
+        y.at = all[i].at
+        does(y, &all[i])
+        swap(&around, &y.fresh)
+
+        for x in around if y.p.ends(x.t):
+            y.ending(around.all(), all.rest(i + 1))
+            return
+
+
+// The steps there are once locals are, and the ends of these: the last first.
+fn ending(y: *mut Py, vars: []*mut Var, all: []Act) throws:
+    ends_: Vec<*Text>
+
+    for x in vars if y.p.ends(x.t):
+        ends_.pushBack(y.ended(x.t, y.local(x, false)))
+
+    if not ends_.size():
+        y.steps(all)
+        return
+
+    y.say("try:")
+    y.deep += 1
+    before = y.lines.size()
+    y.steps(all)
+
+    if y.lines.size() == before:
+        y.say("pass")
+
+    y.deep -= 1
+    y.say("finally:")
+    i = ends_.size()
+
+    while i:
+        i -= 1
+        y.say("    %", ends_[i])
+
+
+fn does(y: *mut Py, s: *DoLocal) throws:
+    x = s.named
+    value = block if v = s.value:
+        break y.given(v)
+    else:
+        break y.zero(x.t)
+
+    form = select(x.boxed, "% = Box__(%)", "% = %")
+    y.say(form, [y.target(x), value])
+    x.home = y.frame
+    y.fresh.pushBack(x)
+
+
+fn does(y: *mut Py, s: *DoNames) throws:
+    value = y.given(s.value)
+    names: Vec<*Text>
+
+    for x in s.named:
+        names.pushBack(y.target(x))
+
+    y.say("% = %", [names.all().listed(), value])
+
+    for x in s.named:
+        y.boxes(x)
+
+    y.fresh.append(s.named.all())
+
+
+// What a place is given is worked out first, and then which that is.
+fn does(y: *mut Py, s: *DoAssign) throws:
+    place = s.to
+    thing = place.t.isThing()
+    ends_ = y.p.ends(place.t)
+    v = y.given(s.value)
+    local_ = place.is.asVLocal()
+
+    if (
+        ends_
+        or place.hasSteps()
+        or thing
+        and local_ == null
+        and not (place.isIdle() and s.value.isIdle())
+    ):
+        v = y.kept(v, "t")
+
+    to_ = block if x = local_:
+        break y.local(x.of, not thing)
+    else:
+        break y.py(place)
+
+    if ends_:
+        y.say(y.ended(place.t, to_))
+
+    if not thing:
+        y.say("% = %", [to_, v])
+    else if place.t.kind == IS_STRUCT:
+        y.say("%.set__(%)", [to_, v])
+    else:
+        y.say("put__(%, %, %)", [to_, v, said(num(place.t.depth()))])
+
+
+fn does(y: *mut Py, s: *DoChange) throws:
+    place = s.to
+    by = y.py(s.value)
+
+    if not s.value.isIdle():
+        by = y.kept(by, "t")
+
+    to_ = block if x = place.is.asVLocal():
+        break y.local(x.of, true)
+    else if place.isIdle() and not place.hasIndex():
+        break y.py(place)
+    else:
+        break filled("%.v", [y.kept(y.whereIs(place), "p")])
+
+    y.say("% = %", [to_, operated(s.op, place.t, to_, by, s.value.known)])
+
+
+fn does(y: *mut Py, s: *DoSay) throws:
+    t = s.value.t
+    of = y.py(s.value)
+
+    if t != nothing() and t.kind != IS_NEVER and y.p.ends(t):
+        y.say(y.ended(t, of))
+    else:
+        y.say(of)
+
+
+fn does(y: *mut Py, s: *DoIf) throws y.conditional(s, "if")
+
+
+fn conditional(y: *mut Py, s: *DoIf, word: cstr) throws:
+    t = s.test.t
+
+    if x = s.named:
+        if t.isDouble():
+            got = y.kept(y.given(s.test), "got")
+            y.say("if % is not None:", got)
+            y.say("    % = %[0]", [y.target(x), got])
+        else:
+            of = y.given(s.test)
+            y.say("% (% := %) is not None:", [text(word), y.target(x), of])
+
+        y.under(s.then.all(), [x])
+    else:
+        y.say("% %:", [text(word), y.py(s.test)])
+        y.under(s.then.all(), [])
+
+    if not s.other.size():
+        return
+
+    // One that is alone there goes on with this, if it has no lines before.
+    if s.other.size() == 1 if other = s.other[0].asDoIf():
+        if not other.test.hasSteps():
+            if other.named == null or not other.test.t.isDouble():
+                y.conditional(other, "elif")
+                return
+
+    y.say("else:")
+    y.under(s.other.all(), [])
+
+
+// A loop, and a block that is left, are loops of Python's: break is of the one
+// it is in, and one that is around that is left after it. first and last are
+// what each turn has before its steps and after them: the loop is left when
+// that is not so.
+fn level(
+    y: *mut Py,
+    head: *Text,
+    label: ?*mut Label,
+    steps: []Act,
+    vars: []*mut Var,
+    first: ?*mut Value,
+    last: ?*mut Value
+) throws:
+    level_ = new Level:
+        label = label
+
+    was: Vec<*Text>
+    swap(&was, &y.lines)
+    y.say(head)
+    y.frame.levels.pushBack(level_)
+    y.deep += 1
+    before = y.lines.size()
+
+    if test = first:
+        y.leaves(test)
+
+    y.within(steps, vars)
+
+    if test = last:
+        y.leaves(test)
+
+    if label:
+        y.say("break")
+
+    if y.lines.size() == before:
+        y.say("pass")
+
+    y.deep -= 1
+    y.frame.levels.pop()
+    swap(&was, &y.lines)
+
+    if out = level_.out:
+        y.say("% = False", out)
+
+    y.lines.append(was.all())
+
+    for name in level_.through:
+        y.say("if %:", name)
+        y.say("    break")
+
+
+fn leaves(y: *mut Py, test: *mut Value) throws:
+    y.say("if not %:", y.py(test))
+    y.say("    break")
+
+
+fn does(y: *mut Py, s: *DoFor) throws:
+    two = y.several([s.low, s.high])
+    from = filled("%, ", [two.of[0]])
+
+    if two.of[0].is("0"):
+        from = text("")
+
+    head = filled("for % in range(%%):", [y.target(s.named), from, two.of[1]])
+    y.level(head, null, s.body.all(), [s.named], null, null)
+
+
+fn does(y: *mut Py, s: *DoEach) throws:
+    of = y.py(s.of)
+
+    if s.of.throws_:
+        y.raised()
+
+    names: Vec<*Text>
+
+    for x in s.named:
+        names.pushBack(y.target(x))
+
+    head = filled("for % in %:", [names.all().listed(), of])
+    y.level(head, null, s.body.all(), s.named.all(), null, null)
+
+
+fn does(y: *mut Py, s: *DoLoop) throws:
+    always = text("while True:")
+
+    if s.word.is("do"):
+        y.level(always, null, s.body.all(), [], null, s.test)
+        return
+
+    head = always
+    first: ?*mut Value
+
+    if test = s.test:
+        if test.hasSteps():
+            first = test
+        else:
+            head = filled("while %:", [y.py(test)])
+
+    y.level(head, null, s.body.all(), [], first, null)
+
+
+fn does(y: *mut Py, s: *DoStep) throws:
+    y.steps(s.body.all())
+    y.steps(s.steps.all())
+
+
+fn does(y: *mut Py, s: *DoBlock) throws:
+    if s.label == null:
+        y.steps(s.body.all())
+        return
+
+    y.level(text("while True:"), s.label, s.body.all(), [], null, null)
+
+
+fn does(y: *mut Py, s: *DoBreak) throws:
+    label = s.label
+
+    if v = s.value if into = label.into if t = label.t:
+        of = block if v.isNumber():
+            break v.numbered(t)
+        else:
+            break v
+
+        y.say("% = %", [into, y.given(of)])
+
+    levels = &y.frame.levels
+    last = levels.size() - 1
+    at = last
+
+    while levels[at].label != label:
+        at -= 1
+
+    if at < last:
+        to_ = levels[at]
+
+        if to_.out == null:
+            to_.out = y.named("out")
+
+        out = to_.out else fatal("shiton: a loop that is left, and no name")
+        y.say("% = True", out)
+
+        for i in at + 1..levels.size():
+            put(&levels[i].through, out)
+
+    y.say("break")
+
+
+fn does(y: *mut Py, s: *DoYield) throws y.say("yield %", y.given(s.value))
+
+
+fn does(y: *mut Py, s: *DoReturn) throws:
+    if v = s.value:
+        y.say("return %", y.given(v))
+    else:
+        y.say("return")
+
+
+fn does(y: *mut Py, s: *DoTail) throws y.say("return %", y.given(s.value))
+
+
+fn does(y: *mut Py, s: *DoThrow) throws:
+    y.raised()
+    y.say("raise Error__(%)", y.py(s.value))
+
+
+// x = f() else e: what is done when f throws, or gives none.
+fn does(y: *mut Py, s: *DoOtherwise) throws:
+    v = s.value
+    got = y.named("got")
+    told = s.got.is.asVGot() else fatal("shiton: an else of nothing")
+    told.text = got
+    vars: Vec<*mut Var>
+
+    if v.throws_:
+        // What it is given is worked out first: an error of that is not its.
+        all_ = y.several(v.of.all())
+        idle = v.of.all().areIdle()
+
+        for i in 0..v.of.size() if not idle and not v.of[i].isSame():
+            all_.of[i] = y.kept(all_.of[i], "t")
+
+        call_ = y.called(v, all_.of.all())
+        error = y.named("e")
+        y.say("try:")
+        y.say("    % = %", [got, call_])
+        y.say("except Error__ as %:", error)
+
+        if x = s.error:
+            y.say("    % = %.error", [y.target(x), error])
+            vars.pushBack(x)
+    else:
+        y.say("% = %", [got, y.given(v)])
+        y.say("if % is None:", got)
+        told.text = whatIs(v.t, got)
+
+    y.under(s.body.all(), vars.all())
+
+    if then = s.then:
+        does(y, &then)
+    else if v.t != nothing() and y.p.ends(v.t):
+        y.say("else:")
+        y.say("    %", y.ended(v.t, y.py(s.got)))
+
+
+// ---- the file ---------------------------------------------------------------
+
+
+fn part(b: *mut Buffer, lines: []*Text):
+    if not lines.count:
+        return
+
+    b.append("\n\n")
+
+    for line in lines:
+        b.append(line)
+        b.append("\n")
+
+
+// All that is come to from the way in, and from that: a library has more.
+fn asPython(p: *mut Program, name: *Text) throws -> *Text:
+    y = new Py:
+        p     = p
+        frame = pyFrame(null, true, text("mine__"))
+
+    words(&y.words, pyWords.all())
+
+    for line in pyRuntime.split('\n') if of = line.after("def c__"):
+        y.cs.put(text(of.upTo('(')), true)
+
+    b: Buffer
+    b.append(pyRuntime)
+    b.part([filled("# ---- % ----", [name])])
+    main_ = y.function(p.wayIn())
+    i: usize = 0
+
+    while i < y.todo.size() step i += 1:
+        of = y.todo[i]
+        y.lines.clear()
+
+        if x = of.of:
+            y.body(x, of.name)
+        else if t = of.class:
+            y.classOf(t, of.name)
+        else if t = of.copy:
+            y.copyOf(t, of.name)
+        else if t = of.end:
+            y.endOf(t, of.name)
+
+        b.part(y.lines.all())
+
+    b.part(y.globals.all())
+    b.part(
+        [text("if __name__ == \"__main__\":"), filled("    run__(%)", [main_])]
+    )
+    return text(b.all())
+
+
+// What is done as a value of a type ends.
+fn endOf(y: *mut Py, t: *Type, name: *Text) throws:
+    y.deep = 0
+    y.say("def %(x):", name)
+    y.deep = 1
+
+    if t.kind == IS_MAYBE:
+        y.say("if x is not None:")
+        y.say("    %", y.ended(t.to(), whatIs(t, text("x"))))
+    else if t.kind == IS_ARRAY:
+        for i in 0..t.count:
+            y.say(y.ended(t.to(), filled("x[%]", [said(num(i))])))
+    else if t.kind == IS_TUPLE:
+        for i in 0..t.of.size() if y.p.ends(t.of[i]):
+            y.say(y.ended(t.of[i], filled("x[%]", [said(num(i))])))
+    else:
+        if f = y.p.destroyOf(t):
+            for x in f.instances if x.params[0].to() == t:
+                y.say("%(x)", y.function(x))
+
+        fields = y.p.fieldsOf(t)
+
+        for i in 0..fields.names.size() if y.p.ends(fields.types[i]):
+            of = filled("x.%", [y.own(fields.names[i])])
+            y.say(y.ended(fields.types[i], of))
+
+
+// Another of what has things in it.
+fn copyOf(y: *mut Py, t: *Type, name: *Text) throws:
+    of = block if t.kind == IS_ARRAY:
+        break filled("[% for y in x]", [y.another(t.to(), text("y"))])
+    else if t.kind == IS_TUPLE:
+        all: Vec<*Text>
+
+        for i in 0..t.of.size():
+            all.pushBack(y.another(t.of[i], filled("x[%]", [said(num(i))])))
+
+        break filled("(%)", [all.all().listed()])
+    else:
+        form = select(
+            t.isDouble(),
+            "None if x is None else (%,)",
+            "None if x is None else %"
+        )
+        break filled(form, [y.another(t.to(), whatIs(t, text("x")))])
+
+    y.deep = 0
+    y.say("def %(x):", name)
+    y.say("    return %", of)
+
+
+// A struct: its fields are what they are said to be, or zeros.
+fn classOf(y: *mut Py, t: *Type, name: *Text) throws:
+    fields = y.p.fieldsOf(t)
+    count = fields.names.size()
+    names: Vec<*Text>
+    zeros: Vec<*Text>
+    params: Vec<*Text>
+    slots: Vec<*Text>
+    things: Vec<*Text>
+
+    for i in 0..count:
+        of = fields.types[i]
+        field = y.own(fields.names[i])
+        zero_ = y.zero(of)
+        names.pushBack(field)
+        zeros.pushBack(zero_)
+        slots.pushBack(filled("'%'", [field]))
+        // A zero that is another each time is made then.
+        none = select(of.hasThings(), text("None"), zero_)
+        params.pushBack(filled("%=%", [field, none]))
+
+        if of.isThing():
+            things.pushBack(filled("'%': %", [field, said(num(of.depth()))]))
+
+    y.deep = 0
+    y.say("class %(Thing__):", name)
+    y.say("    __slots__ = (%,)", slots.all().listed())
+    y.say("    things__ = {%}", things.all().listed())
+    y.say("")
+    y.say("    def __init__(self, %):", params.all().listed())
+
+    for i in 0..count:
+        field = names[i]
+        value = field
+
+        if fields.types[i].hasThings() and not zeros[i].is("None"):
+            value = filled("% if % is None else %", [zeros[i], field, field])
+
+        y.say("        self.% = %", [field, value])
+
+    copies: Vec<*Text>
+
+    for i in 0..count:
+        of = filled("self.%", [names[i]])
+        copies.pushBack(y.another(fields.types[i], of))
+
+    y.say("")
+    y.say("    def copy__(self):")
+    y.say("        return %(%)", [name, copies.all().listed()])
+    y.say("")
+    y.say("    def set__(self, x):")
+
+    for i in 0..count:
+        of = fields.types[i]
+        field = names[i]
+
+        if not of.isThing():
+            y.say("        self.% = x.%", [field, field])
+        else if of.kind == IS_STRUCT:
+            y.say("        self.%.set__(x.%)", [field, field])
+        else:
+            y.say(
+                "        put__(self.%, x.%, %)",
+                [field, field, said(num(of.depth()))]
+            )

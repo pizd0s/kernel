@@ -1,9 +1,8 @@
-"""A checked program with a GC as one file of Python, over bin/sk/rt.py: what a
+"""A checked program with a GC as one file of Python, over bin/shiton/rt.py: what a
 compiler written in the language begins from, where there is no other. Python is
 the GC."""
 import builtins
 import keyword
-import os
 import re
 from pathlib import Path
 
@@ -12,8 +11,7 @@ from kinds import BOOL, CSTR, NUMBER, VOID, Type, bits, iterated, limits, signed
 from syntax import Node
 
 RESERVED = {*keyword.kwlist, *keyword.softkwlist, *dir(builtins), "os", "re", "sys", "threading"}
-ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
-RUNTIME = (Path(__file__).resolve().parent / "rt.py").read_text()
+RUNTIME = (Path(__file__).resolve().parent.parent / "shiton" / "rt.py").read_text()
 OF_C = set(re.findall(r"^def c__(\w+)\(", RUNTIME, re.M))
 BYTE = Type("int", "u8")
 # Those that have steps in them, which are lines before the one it is on.
@@ -462,7 +460,7 @@ class Writer:
 
     def of_c_function(self, v):
         if v.data not in OF_C:
-            v.token.error("the Python has no c.%s: bin/sk/rt.py is where it would be" % v.data)
+            v.token.error("the Python has no c.%s: bin/shiton/rt.py is where it would be" % v.data)
 
         return "c__" + v.data
 
@@ -615,8 +613,7 @@ class Writer:
         named = {var.name: var for var in instance.vars}
         heads = self.heads([named.get(param.text) for param, _ in fn.item.params])
         self.steps(instance.body)
-        path = os.path.relpath(fn.item.token.path, ROOT) if os.path.isabs(fn.item.token.path) else fn.item.token.path
-        return ["# %s:%d" % (path, fn.item.token.line), "def %s(%s):" % (name, ", ".join(heads)), *self.framed()]
+        return ["# %s:%d" % (Path(fn.item.token.path).name, fn.item.token.line), "def %s(%s):" % (name, ", ".join(heads)), *self.framed()]
 
     def pointed(self, of):
         """The locals a pointer is to, of those that are no things."""

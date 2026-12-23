@@ -1133,7 +1133,7 @@ WRONG_GC = {
 # What only the Python has not: main calls f().
 WRONG_PYTHON = {
     "fn f():\n    n = node(1)\n    n.next = n": None,
-    "fn f():\n    c.fork()": "the Python has no c.fork: bin/sk/rt.py is where it would be",
+    "fn f():\n    c.fork()": "the Python has no c.fork: bin/shiton/rt.py is where it would be",
     "fn f():\n    n = node(1)\n    need(sizeof(Vec<u8>) > n.number)": "the Python does not know how large a Vec<u8> is",
     "fn f():\n    need(cast<usize>(c.strerror(1)) > 0)": "the Python has no cast of a ?*mut u8 to a u32",
 }

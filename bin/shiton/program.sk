@@ -92,6 +92,9 @@ struct Var:
     changed: bool
     shared:  bool
     called:  ?*Text // in what is made of the program
+    // As Python: whether it is in a box, and the function it is a local of.
+    boxed: bool
+    home:  ?*mut PyFrame
 
 
 // A function whose steps are being checked: the program's one; one of no name;

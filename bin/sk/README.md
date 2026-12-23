@@ -415,7 +415,7 @@ one of a `*Step` is written by `unions.py`, and calls that of what it is.
 
 ## Python
 
-A program with a GC is one file of Python too, over `rt.py`, whose GC is
+A program with a GC is one file of Python too, over `bin/shiton/rt.py`, whose GC is
 Python's; `--run` does it at once. It is how a compiler written in the language
 is run where there is none yet, and does what the C++ does: a number that does
 not fit and an index past the end are the end of a program there too, in the same

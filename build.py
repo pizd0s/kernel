@@ -914,7 +914,7 @@ PROTOCOL_SOURCES = build.glob("$(S)/lib/protocol/*.cpp")
 PROTOCOL_HEADERS = build.glob("$(S)/lib/protocol/*.h")
 # A program of .sk: what bin/sk's compiler makes of its sources, with C's
 # names of libc and of other programs, C++ over bin/sk/rt.h, or Python over
-# bin/sk/rt.py; and what one of C++ exports, as such names. embedded are files
+# bin/shiton/rt.py; and what one of C++ exports, as such names. embedded are files
 # the sources say they have in them.
 def sk_program(name, sources, output, programs=(), gc=False, unions=None, embedded=()):
     exports = [output.removesuffix("cpp") + "json"] if output.endswith(".cpp") else []
@@ -951,10 +951,10 @@ SK_LIBRARY = [*build.glob("$(S)/lib/sk/*.sk"), *build.glob("$(S)/lib/protocol/sk
 
 # The compiler that is written in the language. The one in Python makes it
 # Python; so it makes itself Go; and what that is compiled to is the compiler,
-# for the machine it is built on. What it has of C is what bin/sk/rt.py and
+# for the machine it is built on. What it has of C is what bin/shiton/rt.py and
 # bin/shiton/rt.go have, and no clang is asked for it. These are in it: one file
 # is made of a program, and is all there is to compile.
-SHITON_EMBEDDED = ["$(S)/bin/shiton/rt.go", "$(S)/bin/shiton/host.json"]
+SHITON_EMBEDDED = ["$(S)/bin/shiton/host.json", "$(S)/bin/shiton/rt.go", "$(S)/bin/shiton/rt.py"]
 SHITON = [*SK_CORE_GC, "$(S)/lib/sk/text.sk", *build.glob("$(S)/bin/shiton/*.sk")]
 SHITON_UNIONS = [sk_unions("shiton_%s" % name, "$(S)/bin/shiton/%s.tu" % name, "$(B)/bin/shiton/%s.sk" % name) for name in ("tree", "typed")]
 
@@ -984,7 +984,7 @@ def shiton_program(name, source, output):
     )
 
 
-shiton_python = shiton_by("shiton_python", ["python3", "$(S)/bin/sk/sk.py", "--c", SHITON_EMBEDDED[1]], "$(B)/bin/shiton/shiton.py", inputs=build.glob("$(S)/bin/sk/*.py"))
+shiton_python = shiton_by("shiton_python", ["python3", "$(S)/bin/sk/sk.py", "--c", SHITON_EMBEDDED[0]], "$(B)/bin/shiton/shiton.py", inputs=build.glob("$(S)/bin/sk/*.py"))
 shiton_go = shiton_by("shiton_go", ["python3", shiton_python.outputs[0]], "$(B)/bin/shiton/go/shiton.go", shiton_python)
 shiton = shiton_program("shiton", shiton_go, "$(B)/bin/shiton/shiton")
 # The same, as it makes itself.

@@ -7,11 +7,12 @@ Python and stays as it is.
     shiton --style FILE.sk...
     shiton --check [--gc] [--c NAMES.json]... FILE.sk...
     shiton --name NAME --gc [--c NAMES.json]... -o OUT.go FILE.sk...
+    shiton --name NAME --gc [--c NAMES.json]... -o OUT.py FILE.sk...
 
 `--style` writes a file in the one form a file has; `--check` says what is wrong
 with a program, which is all of its files, and nothing when it is right. `-o`
-makes a program with a GC a file of Go, which is all there is to compile: `go
-build OUT.go`. One that ends its memory by hand, and one for the system, are
+makes a program with a GC a file of Go, which is all there is to compile, `go
+build OUT.go`, or of Python, which is all there is to run. One that ends its memory by hand, and one for the system, are
 `bin/sk`'s to make, for now.
 
 It makes itself, and Python and Go are all that takes:
@@ -40,10 +41,12 @@ It makes itself, and Python and Go are all that takes:
   a function that yields, a `for` over it, and the end of an owner are functions
   that Go's `range` goes through. It is simple, and slower than it might be: it
   is for the programs of the machine a system is built on.
+- `python.sk` is a checked program as Python, over `rt.py`: the same that
+  `bin/sk` makes, byte for byte. Python has no pointer to what is no thing, so a
+  local one is to is in a box, and has none to several things.
 - `host.json` is what the compiler has of C, as `bin/sk/c.py` writes such names:
-  what `bin/sk/rt.py` and `rt.go` have. It is what C is where no `--c` says
-  other, and no clang is asked for it. Both files are in the compiler, by
-  `embed`.
+  what `rt.go` and `rt.py` have. It is what C is where no `--c` says other, and
+  no clang is asked for it. The three files are in the compiler, by `embed`.
 
 `./build shiton` goes all the way, to what the machine runs; `shiton_python` and
 `shiton_go` are the steps, and `shiton_again` is the Go of it that it makes

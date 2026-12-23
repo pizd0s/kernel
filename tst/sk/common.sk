@@ -1462,7 +1462,7 @@ const told = embed("told.bin")
 fn embeds():
     need(told.count == 8 and told[0] == 'a' and told[3] == '?', 310)
     need(told[4] == 0 and told[5] == 255 and told[6] == '\n', 311)
-    again = embed("../sk/told.bin")
+    again = embed("./told.bin")
     need(again.same(told) and again.rest(7).is("%"), 312)
     text: Buffer
     text.append(told)

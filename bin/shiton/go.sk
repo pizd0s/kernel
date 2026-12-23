@@ -1692,15 +1692,17 @@ fn words(of: *mut Map<*Text, bool>, all: []cstr):
         of.put(text(word), true)
 
 
-// All that is come to from the way in, and from that: a library has more.
-fn asGo(p: *mut Program, name: *Text) throws -> *Text:
-    main_: ?*mut Instance
-
+// The main of a program.
+fn wayIn(p: *mut Program) -> *mut Instance:
     for _, fns in p.functions for f in fns.of if of = f.of:
         if by = of.said.exported if by.is("main") if f.instances.size():
-            main_ = f.instances[0]
+            return f.instances[0]
 
-    first = main_ else fatal("shiton: no way in: @export_c(main) of a function")
+    fatal("shiton: no way in: @export_c(main) of a function")
+
+
+// All that is come to from the way in, and from that: a library has more.
+fn asGo(p: *mut Program, name: *Text) throws -> *Text:
     g = new Go:
         p     = p
         frame = goFrame(null, true, text("mine__"))
@@ -1712,7 +1714,7 @@ fn asGo(p: *mut Program, name: *Text) throws -> *Text:
 
     g.say("// ---- % ----", name)
     g.say("")
-    g.say("func main() { run__(%) }", g.function(first))
+    g.say("func main() { run__(%) }", g.function(p.wayIn()))
     i: usize = 0
 
     while i < g.todo.size() step i += 1:

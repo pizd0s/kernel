@@ -3,20 +3,22 @@
 //     shiton --style FILE.sk...
 //     shiton --check [--gc] [--c NAMES.json]... FILE.sk...
 //     shiton --name NAME --gc [--c NAMES.json]... -o OUT.go FILE.sk...
+//     shiton --name NAME --gc [--c NAMES.json]... -o OUT.py FILE.sk...
 //
 // --style writes the files in the one form a file has. --check says what is
 // wrong with a program, which is all of its files; what bin/sk/c.py wrote of
 // the headers of a library is a --c, and with none C is what bin/shiton/rt.go
 // has. --gc is a program whose memory nobody ends by hand. What is made of one
-// is a file of Go, all there is to compile; a file that is not in the style is
-// then an error too.
+// is a file of Go, all there is to compile, or of Python, all there is to run;
+// a file that is not in the style is then an error too.
 
 
 const hostNames = embed("host.json")
-const usage: [3]cstr = [
+const usage: [4]cstr = [
     "usage: shiton --style FILE.sk...",
     "       shiton --check [--gc] [--c NAMES.json]... FILE.sk...",
-    "       shiton --name NAME --gc [--c NAMES.json]... -o OUT.go FILE.sk..."
+    "       shiton --name NAME --gc [--c NAMES.json]... -o OUT.go FILE.sk...",
+    "       shiton --name NAME --gc [--c NAMES.json]... -o OUT.py FILE.sk..."
 ]
 
 
@@ -157,7 +159,12 @@ fn program(args: []cstr) throws:
         return
 
     name = o.name.orElse(text("program"))
-    made = asGo(p, name) else e:
+    form = block if to_.all().ends(".py".bytesOf()):
+        break asPython
+    else:
+        break asGo
+
+    made = form(p, name) else e:
         saidOf("shiton", e)
         throw e
 
