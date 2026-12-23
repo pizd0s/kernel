@@ -110,6 +110,25 @@ func (i *Instance) shift(at, keep, used uint64) {
 	}
 }
 
+// cut takes from the memory all past so many pages. Only code that says so holds
+// with that, and only when it called the kernel.
+func (i *Instance) cut(pages uint64) {
+	m := i.memory
+
+	if pages = max(pages, i.obj.meta.memory.min); !i.obj.meta.memory.shrinks || pages >= m.pages {
+		return
+	}
+
+	m.shut()
+
+	m.pages = pages
+	i.region = i.region[:i.usedFor(pages):i.usedFor(pages)]
+	m.data = i.region[i.below+distanceOf(i.obj.meta.instanceSize):]
+
+	i.setMemory()
+	m.open()
+}
+
 func (i *Instance) relocate() {
 	at := i.pool.target(i.extent)
 

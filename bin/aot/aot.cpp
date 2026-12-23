@@ -3369,6 +3369,10 @@ namespace {
         // the functions whose call no exception leaves (moduleQuiet).
         Slice<u32> tags{};
         Slice<bool> quiet{};
+        // shrinks tells that the kernel may make the memory less during a
+        // call, though never less than its minimum: an address checked
+        // before a call is to be checked again after it.
+        bool shrinks{};
     };
 
     struct MetaWriter {
@@ -3803,8 +3807,10 @@ namespace {
         Vec<i32> mblk{};
         i32 cur{};
         // The current fact for each SSA value is its one-based
-        // index in checkUndo. Zero means no check is in scope.
+        // index in checkUndo. Zero means no check is in scope, and one up
+        // to forgotten that it no longer holds (lowererForget).
         Slice<u32> checked{};
+        u32 forgotten{};
         Vec<CheckUndo> checkUndo{};
         Slice<Slice<i32>> floatHomes{};
         Vec<bool> rawTrunc{};
@@ -3954,6 +3960,9 @@ namespace {
         // shadow is the instance slot of the shadow map's base: an asan
         // object, which has no tail.
         u32 shadow{};
+        // shrinks tells that the code holds when the memory gets less
+        // during a call (Module).
+        bool shrinks{};
         // data are the places of the active data segments, which the
         // kernel copies from the object's data before the code runs, in
         // order and apart: each one's start and end.
@@ -4305,6 +4314,8 @@ namespace {
         // beside the memory, a byte for each byte of it (lowererAsanAddress);
         // it excludes the tail.
         bool asan{};
+        // shrinks allows the memory to get less during a call (Module).
+        bool shrinks{};
         // libc links libc.wasm, descriptor 3's, into the module before it is
         // compiled (linkLibc); link does and writes the linked module
         // instead of compiling it.
@@ -8856,6 +8867,18 @@ static i32 memoryLoopVersionOne(MemoryLoop* l) {
     Function* f = l->f;
     if (l->limit >= 0 && !memoryLoopInvariant(l, l->limit, 0)) {
         return -1;
+    }
+    if (f->module->shrinks) {
+        // What is checked before the loop holds in it when it calls nothing.
+        for (Int i = 0; i < length(l->order); ++i) {
+            const auto instrs = f->blocks[l->order[i]].instrs.view();
+            for (Int k = 0; k < length(instrs); ++k) {
+                const Op op = f->values[instrs[k]].op;
+                if (op == OpCall || op == OpCallIndirect) {
+                    return -1;
+                }
+            }
+        }
     }
     Slice<i32> switches = {};
     auto order = l->order;
@@ -16584,7 +16607,7 @@ static ValueRange lowererRange(Lowerer* l, i32 v) {
 
 static Tuple2<i64, bool> lowererCheckedEnd(Lowerer* l, i32 v) {
     const u32 at = isNil(l->checked) ? 0 : l->checked[v];
-    if (!at) {
+    if (at <= l->forgotten) {
         return {};
     }
     return {l->checkUndo[at - 1].end, true};
@@ -16600,6 +16623,16 @@ static void lowererRecordEnd(Lowerer* l, i32 v, i64 end) {
     require(l->checkUndo.size() < 0x7fffffff, "check list too large");
     l->checkUndo.pushBack(CheckUndo{v, l->checked[v], end});
     l->checked[v] = u32(l->checkUndo.size());
+}
+
+// forget drops, of a memory that may shrink, what was checked so far: after a
+// call, and where a block starts, for a call may be on some way to it from
+// the block that dominates it. What is checked on every way to a block is
+// known there all the same (checkedValues).
+static void lowererForget(Lowerer* l) {
+    if (l->m->shrinks) {
+        l->forgotten = u32(l->checkUndo.size());
+    }
 }
 
 // address returns the memory operand of an access of width bytes at addr
@@ -18670,10 +18703,12 @@ static void lowererLowerValue(Lowerer* l, i32 v) {
         }
         case OpCall: {
             lowererCall(l, v, convert<i64>(val->aux), args);
+            lowererForget(l);
             break;
         }
         case OpCallIndirect: {
             lowererCallIndirect(l, v, convert<i64>(val->aux), args);
+            lowererForget(l);
             break;
         }
         case OpExtract: {
@@ -21776,6 +21811,7 @@ static Meta* objCodeDescription(ObjCode* oc) {
         if (m->asan) {
             meta->memory->shadow = convert<u32>(lay->shadow);
         }
+        meta->memory->shrinks = m->shrinks;
         meta->memory->data = objCodeDataPlaces(m);
     }
     if (lay->table >= 0) {
@@ -27697,6 +27733,11 @@ static Slice<Slice<CheckedValue>> checkedValues(Function* f, CfgInfo* ci, Loweri
     };
     Vec<RawAccess> rawAccesses;
     Vec<i32> blocks;
+    // Of a memory that may shrink, the blocks with a call: at their ends
+    // only what is checked after the last call is.
+    Vec<bool> forgets;
+    forgets.resize(f->blocks.size());
+    forgets.fill(false);
     auto range1412 = ci->order;
     for (Int index1413 = 0, rangeEnd1414 = length(range1412); index1413 < rangeEnd1414; ++index1413) {
         i32 b = range1412[index1413];
@@ -27705,6 +27746,10 @@ static Slice<Slice<CheckedValue>> checkedValues(Function* f, CfgInfo* ci, Loweri
         for (Int i = 0; i < length(instrs); ++i) {
             i32 v = instrs[i];
             Value* val = &f->values[v];
+            if (f->module->shrinks && (val->op == OpCall || val->op == OpCallIndirect)) {
+                rawAccesses.resize(usize(blocks[blocks.size() - 1]));
+                forgets[usize(b)] = true;
+            }
             if (val->op == OpLoad || val->op == OpStore) {
                 i32 addr = functionArgs(f, v)[0];
                 const MemKind kind = convert<MemKind>(val->aux2);
@@ -27995,6 +28040,11 @@ static Slice<Slice<CheckedValue>> checkedValues(Function* f, CfgInfo* ci, Loweri
                 }
             }
             entries[b] = at;
+            if (forgets[usize(b)]) {
+                for (Int t = 0; t < touchedCount; ++t) {
+                    ends[touched[t]] = 0;
+                }
+            }
             for (usize k = usize(blocks[usize(i)]), end = usize(blocks[usize(i + 1)]); k < end; ++k) {
                 const CheckedValue access = accesses[k];
                 set(access.value, maximum(ends[access.value], access.end));
@@ -28961,7 +29011,8 @@ static Slice<u8> encodeNote(Meta* m) {
     // What follows is optional, by its flags: the accessible tail and its
     // slot, the tail's profile counters, the shadow map's slot, the
     // source lines, function descriptors, the places of the data, the
-    // tables' elements.
+    // tables' elements. The last flag has nothing: the code holds when the
+    // memory gets less during a call.
     const bool tail = !isNil(m->memory) && m->memory->tail != 0;
     const bool profile = tail && m->memory->profile != 0;
     const bool asan = !isNil(m->memory) && m->memory->shadow != 0;
@@ -28969,8 +29020,9 @@ static Slice<u8> encodeNote(Meta* m) {
     const bool functions = m->functionCount != 0;
     const bool data = !isNil(m->memory) && length(m->memory->data) != 0;
     const bool elements = length(m->elements) != 0;
+    const bool shrinks = !isNil(m->memory) && m->memory->shrinks;
     metaWriterU(w, (tail ? 1 : 0) | (profile ? 2 : 0) | (asan ? 4 : 0) | (lines ? 8 : 0) | (functions ? 16 : 0) | (data ? 32 : 0) |
-                       (elements ? 64 : 0));
+                       (elements ? 64 : 0) | (shrinks ? 128 : 0));
     if (tail) {
         metaWriterU(w, m->memory->tail);
         metaWriterU(w, convert<u64>(m->memory->tailEnd));
@@ -29990,6 +30042,7 @@ static MFunc* lowerFunction(ObjCode* oc, Function* f, ObjPool* scratch) {
         Int undo = length(l->checkUndo);
         l->cur = l->mblk[b];
         l->pos = 0;
+        lowererForget(l);
         if (!isNil(proofs)) {
             auto range1562 = proofs[b];
             for (Int index1563 = 0, rangeEnd1564 = length(range1562); index1563 < rangeEnd1564; ++index1563) {
@@ -33835,7 +33888,8 @@ static void compileWithOptions(CompileOptions options) {
     }
     Module* module = decodeModule(input);
     if (options.asan) {
-        // The shadow map's checks take the place of the tail's.
+        // The shadow map's checks take the place of the tail's, and there
+        // is one for each access.
         options.memoryTail = false;
         options.tailRanges = false;
         options.tailProfile = false;
@@ -33849,6 +33903,7 @@ static void compileWithOptions(CompileOptions options) {
             compilerError(String("unsupported: data or the stack in the first KiB of memory"));
         }
     }
+    module->shrinks = options.shrinks;
     ObjCode* code = modulePool.make<ObjCode>();
     code->pool = &modulePool;
     code->m = module;
@@ -34029,7 +34084,7 @@ int main(int count, char** arguments) {
 #ifdef AOT_CHAOS
     configureChaos();
 #endif
-    const char* usage = "usage: aot [--plain|--strict|--asan|--tail-profile] [--libc|--link] < input.wasm [3< libc.wasm] > output";
+    const char* usage = "usage: aot [--plain|--strict|--asan|--tail-profile] [--shrinks] [--libc|--link] < input.wasm [3< libc.wasm] > output";
     CompileOptions options{true, true, false};
     int at = 1;
     if (at < count && sameString(arguments[at], "--plain")) {
@@ -34043,6 +34098,10 @@ int main(int count, char** arguments) {
         ++at;
     } else if (at < count && sameString(arguments[at], "--strict")) {
         options = CompileOptions{};
+        ++at;
+    }
+    if (at < count && sameString(arguments[at], "--shrinks")) {
+        options.shrinks = true;
         ++at;
     }
     if (at < count && sameString(arguments[at], "--libc")) {

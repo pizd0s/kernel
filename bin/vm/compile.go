@@ -38,6 +38,9 @@ type CompileOptions struct {
 	tailProfile bool
 
 	asan bool
+
+	// shrinks is of a program whose memory may get less during a call.
+	shrinks bool
 }
 
 func compileOptions() CompileOptions {
@@ -59,6 +62,12 @@ func compileOptions() CompileOptions {
 }
 
 func (o CompileOptions) arguments() []string {
+	if o.shrinks {
+		o.shrinks = false
+
+		return append(o.arguments(), "--shrinks")
+	}
+
 	switch o {
 	case CompileOptions{memoryTail: true, tailRanges: true}:
 		return nil
@@ -186,10 +195,36 @@ func (k *Kernel) compileExecutable(exe []byte, options CompileOptions) (*CodeObj
 	return k.compileModule(module, options)
 }
 
+// collected tells whether a program is one with a GC, by what it is given of the
+// kernel: its import section has __kernel_gc_new.
+func collected(module []byte) bool {
+	const importSection = 2
+
+	for at := len(wasmHeader); at < len(module); {
+		id := module[at]
+		size, n := binary.Uvarint(module[at+1:])
+		from := at + 1 + n
+
+		if n <= 0 || size > uint64(len(module)-from) {
+			return false
+		}
+
+		at = from + int(size)
+
+		if id == importSection {
+			return bytes.Contains(module[from:at], []byte("\x06kernel\x0f__kernel_gc_new\x00"))
+		}
+	}
+
+	return false
+}
+
 func (k *Kernel) compileModule(data []byte, options CompileOptions) (obj *CodeObject, err error) {
 	if !bytes.HasPrefix(data, wasmHeader) {
 		return nil, ENOEXEC
 	}
+
+	options.shrinks = collected(data)
 
 	if e := try(func() {
 		b, failed := k.compileObject(data, options)

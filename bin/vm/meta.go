@@ -25,6 +25,10 @@ type MemoryMeta struct {
 
 	shadow uint32
 
+	// shrinks is of code that holds when the memory gets less during a call,
+	// never below min.
+	shrinks bool
+
 	data [][2]uint32
 }
 
@@ -220,7 +224,7 @@ func decodeNote(data []byte) *Meta {
 
 	flags := r.u()
 
-	if flags&39 != 0 && m.memory == nil {
+	if flags&167 != 0 && m.memory == nil {
 		throwFmt("memory metadata without a memory")
 	}
 
@@ -298,6 +302,10 @@ func decodeNote(data []byte) *Meta {
 			end = start + n
 			m.memory.data[k] = [2]uint32{uint32(start), uint32(end)}
 		}
+	}
+
+	if flags&128 != 0 {
+		m.memory.shrinks = true
 	}
 
 	if flags&64 != 0 {

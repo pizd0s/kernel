@@ -122,20 +122,17 @@ func (pl *Pool) elsewhere(x *Extent, room uint64) (uint64, bool) {
 		return 0, false
 	}
 
-	best := -1
-	gaps := pl.gaps(nil)
+	at, _, ok := pl.fit(nil, room, room)
 
-	for k, g := range gaps {
-		if g[1]-g[0] >= room && (best < 0 || g[1]-g[0] < gaps[best][1]-gaps[best][0]) {
-			best = k
+	if !ok {
+		pl.trim(x)
+
+		if at, _, ok = pl.fit(nil, room, room); !ok {
+			return 0, false
 		}
 	}
 
-	if best < 0 {
-		return 0, false
-	}
-
-	x.to, x.toCapacity = gaps[best][0], room
+	x.to, x.toCapacity = at, room
 
 	return x.to, true
 }
@@ -308,13 +305,18 @@ func (pl *Pool) place(x *Extent, need, room uint64) (at, capacity uint64, ok boo
 		return at, capacity, ok
 	}
 
+	pl.trim(x)
+
+	return pl.fit(x, need, room)
+}
+
+// trim takes from all but x the room they have and do not use.
+func (pl *Pool) trim(x *Extent) {
 	for _, y := range pl.extents {
 		if y != x && y.to == noMove {
 			y.capacity = y.used
 		}
 	}
-
-	return pl.fit(x, need, room)
 }
 
 func (pl *Pool) movable(y, x *Extent) bool {

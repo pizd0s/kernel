@@ -1139,6 +1139,14 @@ RUNS_GC = {
     **RUNS_ALL,
     20: ("a choice of a union of none", 1, "sk: a Tree of none"),
 }
+# Those of tst/sk/gc.sk in the system alone, where a collection makes the memory
+# less: what was looked at before a call is no more after it.
+RUNS_LESS = {
+    21: ("an old address after a call", 139, ""),
+    22: ("an old address after a call on one of the ways", 139, ""),
+    23: ("an old address after a call and a branch", 139, ""),
+    24: ("an old address in a loop with a call", 139, ""),
+}
 
 
 # Programs of what they say alone, with nothing of lib/sk: a Vec, an each and a
@@ -1430,11 +1438,11 @@ def unlike(name, status, says, got, out, err):
 def runs(vm, chaos, rootfs, runtime, gc, of_python):
     programs, want = [], []
 
-    for path, name, of in (runtime, "runtime", RUNS), (gc, "gc", RUNS_GC):
+    for path, name, of in (runtime, "runtime", RUNS), (gc, "gc", RUNS_LESS), (gc, "gc", RUNS_GC):
         programs += [(name.split()[-1], Path(path).read_bytes(), [str(case)], b"") for case in of]
         want += [(name, case) for case in of.values()]
 
-    of_gc = programs[len(RUNS):]
+    of_gc = programs[-len(RUNS_GC):]
     want += [("gc, collected at each new", case) for case in RUNS_GC.values()]
     want += [("gc.py", case) for case in RUNS_GC.values()]
 
@@ -1465,7 +1473,7 @@ def main():
 
     print("\n".join(failed), end="\n" * bool(failed))
     print("%d programs, %d styles, %d runs: %s" % (
-        len(WRONG) + len(FLAGS) + len(ALONE) + len(WRONG_GC), len(list(styles())), len(RUNS) + 3 * len(RUNS_GC), "%d failed" % len(failed) if failed else "OK"))
+        len(WRONG) + len(FLAGS) + len(ALONE) + len(WRONG_GC), len(list(styles())), len(RUNS) + len(RUNS_LESS) + 3 * len(RUNS_GC), "%d failed" % len(failed) if failed else "OK"))
     sys.exit(bool(failed))
 
 

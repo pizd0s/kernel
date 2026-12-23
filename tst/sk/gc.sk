@@ -384,6 +384,80 @@ fn changed():
             need(x.n == turn * 10000u64 + i, 49)
 
 
+// ---- less memory ------------------------------------------------------------
+
+
+// The last bytes of much that nobody has when this is over: where they were
+// there is nothing of the program's, or what is another's. It gives a number,
+// which holds nothing, and is not put where it is called.
+@cold
+fn far() -> usize:
+    much: Array<u8>
+    much.resize(64 << 20)
+    at = cast<usize>(&much.all()[much.all().count - 64])
+    much.resize(0)
+    return at
+
+
+@cold
+fn lessens():
+    for i in 0..300_000:
+        need(new Few(u64(i)).n == u64(i), 50)
+
+
+// An address that was looked at, and is again when the memory is less: after a
+// call, where the call is on one of the ways, where it is before both, and in a
+// loop.
+fn stale(which: u32) -> u32:
+    when sk.kernel:
+        if which == 23:
+            return staleBoth(far())
+
+        if which == 24:
+            return staleAll(far(), 8)
+
+        p = cast<*u8>(far())
+        sum = u32(*p)
+
+        if which == 21:
+            lessens()
+        else if sum == 0:
+            lessens()
+            sum += 1
+
+        return sum + *p
+    else:
+        return which
+
+
+@cold
+fn staleBoth(at: usize) -> u32:
+    p = cast<*u8>(at)
+    sum = u32(*p)
+    lessens()
+
+    if nearAll:
+        sum += 1
+    else:
+        sum += *p
+
+    return sum
+
+
+@cold
+fn staleAll(at: usize, count: u32) -> u32:
+    sum = 0u32
+    i = 0u32
+
+    while i != count step i = wrapAdd(i, 1):
+        p = cast<*mut u32>(wrapAdd(at, wrapMul(i, 4)))
+        *p = i
+        lessens()
+        sum = wrapAdd(sum, *p)
+
+    return sum
+
+
 @export_c(main)
 fn main(args: []cstr) -> i32:
     which = args[1].bytesOf().number() else fatal("no number")
@@ -392,6 +466,9 @@ fn main(args: []cstr) -> i32:
         none: Tree
         all: Counting
         return i32(all.count(&none, 1))
+
+    if which > 20:
+        return i32(stale(which)) + 1
 
     common(which)
 

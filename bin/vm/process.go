@@ -3156,12 +3156,8 @@ func (p *Process) runHandler(sig int, act SigAction, info SigInfo) {
 	p.sig.mu.Unlock()
 
 	errno := p.errno()
-	sp, moved := uint32(0), false
-
-	if act.flags&SA_ONSTACK != 0 && alt.size != 0 {
-		sp = binary.LittleEndian.Uint32(p.inst.block[p.stackPointer():])
-		moved = sp-alt.sp > alt.size
-	}
+	sp := binary.LittleEndian.Uint32(p.inst.block[p.stackPointer():])
+	moved := act.flags&SA_ONSTACK != 0 && alt.size != 0 && sp-alt.sp > alt.size
 
 	if p.kept != nil {
 		p.kept.shut++

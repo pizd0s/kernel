@@ -420,7 +420,10 @@ in, and of what is old only these are looked at.
 When there is twice as much as lived the last time, all of it is collected, and
 that is a move of the program: what lives is copied where it is next, and the
 place it was in is free whole. It costs as much as what lives. So there are no
-holes, however long a program runs.
+holes, however long a program runs, and it has no more memory after that than it
+is to need soon. The code of such a program looks at each address anew after a
+call, for there may be less than there was: `aot --shrinks`, which the kernel
+says of what is given `__kernel_gc_new`.
 
 The frames of functions are in the same memory, in a piece of their own that is
 made larger by a collection when it is not enough; there is no other stack. A

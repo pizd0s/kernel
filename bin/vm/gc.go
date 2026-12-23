@@ -21,8 +21,9 @@ import (
 //
 // When there is as much of the old as there was twice, all of it is collected,
 // and that is a move of the process: what is below low goes to the new place as
-// it is, and after it only what lives. The place it was in is free whole. It
-// costs as much as what lives.
+// it is, and after it only what lives. The place it was in is free whole, and the
+// process has no more after it than it is to need soon: its code is compiled to
+// hold with that (--shrinks of aot). It costs as much as what lives.
 //
 // A map is of what is one after another in a thing: how far from one to the next,
 // how many pointers are in one, and where each is. A pointer is to where a thing
@@ -198,10 +199,16 @@ func (p *Process) libc__kernel_gc_new(size, of uint32) uint32 {
 	return at + keptHead
 }
 
+// keptMost is how much is made between two collections, when there is so much of
+// the old.
+func keptMost(old uint32) uint32 {
+	return min(max(old, keptYoung), keptYoungMost)
+}
+
 // nursery is room for what is made next, from top on.
 func (p *Process) nursery(top uint32) {
 	k := p.keeper()
-	most := min(max(k.young-k.low, keptYoung), keptYoungMost)
+	most := keptMost(k.young - k.low)
 	end := uint64(k.young) + uint64(most)
 
 	if end < uint64(top)+keptYoung/4 {
@@ -384,7 +391,7 @@ func (p *Process) collect(need uint64, whole bool) {
 		whole = whole || k.times%4 == 0
 	}
 
-	if whole && p.collectAll(top) {
+	if whole && p.collectAll(top, need) {
 		return
 	}
 
@@ -427,8 +434,8 @@ func (p *Process) collectYoung(top uint32) {
 }
 
 // collectAll moves the process where only what lives of it is, when there is a
-// place for it.
-func (p *Process) collectAll(top uint32) bool {
+// place for it, with room for need after it.
+func (p *Process) collectAll(top uint32, need uint64) bool {
 	k, i := p.kept, p.inst
 	m := Collection{p: p, k: k, from: i.mem, own: i.mem, least: k.low, top: top}
 
@@ -460,11 +467,15 @@ func (p *Process) collectAll(top uint32) bool {
 	m.settle(stack)
 	m.roots()
 	m.lives()
+
+	had := i.memory.pages
+
+	i.cut((uint64(m.next) + need + uint64(keptMost(m.next-k.low)) + pageSize - 1) / pageSize)
 	clear(i.region[base+uint64(m.next):])
 	clear(i.mem[:keptMarks])
-	i.pool.settle(i.extent, used)
+	i.pool.settle(i.extent, uint64(len(i.region)))
 
-	p.keptTrace("all", m.next-k.low, top-k.low, len(m.frames))
+	p.keptTrace(fmt.Sprintf("all in %d pages, of %d,", i.memory.pages, had), m.next-k.low, top-k.low, len(m.frames))
 
 	k.starts, k.young, k.whole = m.starts, m.next, false
 	k.limit = uint32(min(uint64(m.next)+uint64(max(m.next-k.low, keptLeast)), math.MaxUint32))
