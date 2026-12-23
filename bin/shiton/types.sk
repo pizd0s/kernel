@@ -9,6 +9,7 @@ enum:
     IS_VOID
     IS_CSTR
     IS_STRUCT
+    IS_UNION
     IS_POINTER
     IS_MAYBE
     IS_SLICE
@@ -115,7 +116,7 @@ fn nothing() -> *Type return basic(IS_VOID)
 fn boolean() -> *Type return basic(IS_BOOL)
 
 // The name of a type of each kind, when it has one of its own.
-const KINDS: cstr = "||bool|void|cstr|||||||||a number|null|a list|||never"
+const KINDS: cstr = "||bool|Unit|cstr||||||||||a number|null|a list|||Never"
 
 
 fn knowTypes():
@@ -137,7 +138,8 @@ fn knowTypes():
     plain.put(text("isize"), int(I32))
 
     plain.put(text("bool"), boolean())
-    plain.put(text("void"), nothing())
+    plain.put(text("Unit"), nothing())
+    plain.put(text("Never"), basic(IS_NEVER))
     plain.put(text("cstr"), basic(IS_CSTR))
 
 
@@ -245,6 +247,7 @@ fn behind(t: *Type) -> *Type:
 
 
 fn isNumeric(t: *Type) -> bool return t.kind == IS_INT or t.kind == IS_NUMBER
+fn isRecord(t: *Type) -> bool return t.kind == IS_STRUCT or t.kind == IS_UNION
 fn isSigned(t: *Type) -> bool return t.name.all()[0] == 'i'
 fn isFnOfC(t: *Type) -> bool return t.kind == IS_FUNCTION and t.name.is("c.fn")
 
@@ -449,14 +452,10 @@ fn replaced(t: *Type, l: *Letters) -> *Type:
 
 
 // Whether a value of a type goes where one of another, with letters, is taken:
-// a *mut T where a *T is, a *T where a ?*T is, any where a *void is.
+// a *mut T where a *T is, a *T where a ?*T is.
 fn relaxed(t: *Type, of: *Type, l: *mut Letters) -> bool:
     if of.kind == IS_MAYBE and t.kind != IS_MAYBE:
         return t.relaxed(of.to(), l)
-
-    if of.kind == IS_POINTER and of.to() == nothing():
-        if t.kind == IS_POINTER or t.kind == IS_CSTR:
-            return t.changes or not of.changes
 
     if of.kind == IS_MAYBE:
         return t.to().relaxed(of.to(), l)

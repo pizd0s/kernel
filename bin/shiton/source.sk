@@ -253,10 +253,13 @@ fn know(all: cstr, binds: u32):
 
 fn knowAll():
     know(
-        "fn extern struct enum type const var new if when else for in while",
+        "fn extern struct union enum type const var new if when else for in",
         0
     )
-    know("until loop do step block break return tail throw throws yield", 0)
+    know(
+        "while until loop do step block break return tail throw throws yield",
+        0
+    )
     know("not mut true false null sizeof c sk", 0)
     know("or", 1)
     know("and", 2)

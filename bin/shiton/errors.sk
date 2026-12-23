@@ -1,0 +1,969 @@
+// Errors: what throws gives an Error<T>, of core.sk. fn f() throws -> T is made
+// fn f() -> Error<T> here, once a program is checked and before anything is
+// made of it: a return gives an Error with a value, a throw one with why there
+// is none, and a call that passes an error on asks value() and error() of what
+// it was given, as an else does of any type. So no output knows of a throw.
+//
+// An error of a function of no name, whose type does not say that it throws,
+// goes to where that was made, by way of who was given it: it is put in a local
+// there, and counted. After a call of what may do so, who called looks whether
+// there was one more: it is thrown if it is of here, and else this ends too,
+// with zeros nobody looks at.
+
+
+// How one of a type is asked: for its value, and for its error.
+struct Asks:
+    value: *mut Instance
+    error: *mut Instance
+
+
+// A function whose steps are looked at: what it says it gives, and what it does
+// give. One that yields puts its error where why is to, and mine is where one
+// is put of what was made here and given to others.
+struct Thrower:
+    throws_: bool
+    says:    *Type
+    gives:   *Type
+    why:     ?*mut Var
+    mine:    ?*mut Var
+
+
+struct Errors:
+    p:      *mut Program
+    asked:  Map<*Type, *Asks>
+    within: Vec<*mut Thrower>
+    // The types of functions made in a call that may throw where that is, and
+    // those that one of these is in.
+    flying: Map<*Type, bool>
+    flown:  Map<*Type, bool>
+    // How many errors went to where a function was made.
+    thrown: ?*mut Global_
+    made:   Map<u32, bool>
+    count:  u32
+
+
+// A value that takes steps: a block, which is left with it.
+struct Steps:
+    at:    *Token
+    label: *mut Label
+    of:    Vec<Act>
+
+
+// ---- types ------------------------------------------------------------------
+
+
+// What a function gives that throws, and says it gives this.
+fn errorOf(says_: *Type) -> *Type:
+    return compound(IS_UNION, text("Error"), [says_])
+
+
+// What one of a function's type gives.
+fn gives(t: *Type) -> *Type:
+    if t.throws_:
+        return errorOf(t.to())
+
+    return t.to()
+
+
+// ---- the program ------------------------------------------------------------
+
+
+// A checked program with no throw in it.
+fn unthrown(p: *mut Program) throws:
+    e = new Errors:
+        p = p
+
+    e.fly()
+    i: usize = 0
+
+    // What is asked of an Error is a function too, and is to be checked.
+    while i < p.all.size():
+        while i < p.all.size() step i += 1:
+            e.function(p.all[i])
+
+        p.checkAll()
+
+
+// Which functions that are made in a call may throw where that is: one whose
+// steps do so, or that has in it what may.
+fn fly(e: *mut Errors) throws:
+    more = true
+
+    while more:
+        more = false
+        known_: Map<*Type, bool>
+        swap(&e.flown, &known_)
+
+        for x in e.p.closed:
+            t = x.typeOf()
+
+            if not e.flying.has(t) and e.isFlying(x.here):
+                e.flying.put(t, true)
+                more = true
+
+
+fn typeOf(x: *Closed) -> *Type:
+    if puts = x.puts:
+        return iterOf(puts.value.t)
+
+    return x.t
+
+
+fn isFlying(e: *mut Errors, here_: *mut Var) throws -> bool:
+    if here_.throws_:
+        return true
+
+    seen: Vec<Hold>
+    todo: Vec<Hold>
+    todo.append(here_.holds.all())
+
+    while todo.size():
+        h = todo.pop() else:
+            return false
+
+        of = Hold(AT, h.of)
+
+        if not seen.contains(of):
+            seen.pushBack(of)
+            todo.append(h.of.holds.all())
+
+            if h.of.throws_ or h.of.param and e.flies(h.of.t):
+                return true
+
+    return false
+
+
+// Whether what may throw where it was made is in what a value of a type is or
+// points to.
+fn flies(e: *mut Errors, t: *Type) throws -> bool:
+    if not e.flying.size():
+        return false
+
+    if known_ = e.flown.get(t):
+        return known_
+
+    seen: Map<*Type, bool>
+    todo: Vec<*Type>
+    seen.put(t, true)
+    todo.pushBack(t)
+    is_ = false
+
+    while todo.size() and not is_:
+        of_ = todo.pop() else fatal("shiton: nothing to look at")
+        is_ = e.flying.has(of_)
+        more = block if of_.isRecord():
+            break &e.p.fieldsOf(of_).types
+        else:
+            break &of_.of
+
+        if of_.kind != IS_FUNCTION:
+            for x in *more if not seen.has(x):
+                seen.put(x, true)
+                todo.pushBack(x)
+
+    e.flown.put(t, is_)
+    return is_
+
+
+fn fly(e: *mut Errors, values: []*mut Value) throws -> bool:
+    for v in values if not v.is.vFunction and e.flies(v.t):
+        return true
+
+    return false
+
+
+// ---- functions --------------------------------------------------------------
+
+
+fn function(e: *mut Errors, x: *mut Instance) throws:
+    f = x.fn_
+
+    if f.foreign or e.made.has(x.id):
+        return
+
+    e.made.put(x.id, true)
+    w = new Thrower:
+        throws_ = f.throws_
+        says    = x.result
+        gives   = x.result
+
+    if f.yields:
+        w.says = nothing()
+        w.gives = nothing()
+
+        if f.throws_:
+            // Where its error is put is the last it is given.
+            why = e.local("why", pointer(int(I32), true), f.at)
+            w.why = why
+            x.params.pushBack(why.t)
+            x.vars.pushBack(why)
+            x.why = why
+    else if f.throws_:
+        w.gives = errorOf(x.result)
+        x.result = w.gives
+
+    e.under(w, &x.body, x.leaves, f.at)
+
+
+// The steps of a function: one that throws gives something at its end too.
+fn under(
+    e: *mut Errors,
+    w: *mut Thrower,
+    of: *mut Vec<Act>,
+    leaves: bool,
+    at: *Token
+) throws:
+    e.within.pushBack(w)
+    e.steps(of)
+    e.within.pop()
+
+    if not leaves and w.gives != w.says:
+        of.pushBack(asAct(DoReturn(right(w.gives, null, at)), at))
+
+    if mine = w.mine:
+        all: Vec<Act>
+        all.pushBack(asAct(DoLocal(mine, number_(0, at)), at))
+        all.append(of.all())
+        swap(of, &all)
+
+
+fn frame(e: *Errors) -> *mut Thrower return e.within[e.within.size() - 1]
+
+
+// Where an error of here goes, when who calls this knows of none: the function
+// around this one that throws.
+fn lands(e: *mut Errors, at: *Token) -> *mut Var:
+    i = e.within.size()
+
+    while i:
+        i -= 1
+        w = e.within[i]
+
+        if w.throws_:
+            if mine = w.mine:
+                return mine
+
+            made_ = e.local("mine", int(I32), at)
+            w.mine = made_
+            return made_
+
+    fatal("shiton: an error nobody throws")
+
+
+// ---- values that are made ---------------------------------------------------
+
+
+fn number_(n: i32, at: *Token) -> *mut Value:
+    return constant(num(n), int(I32), at)
+
+
+// A local of the program's text no name is of.
+fn local(e: *mut Errors, name: cstr, t: *Type, at: *Token) -> *mut Var:
+    e.count += 1
+    name_ = filled("%__%", [text(name), said(num(e.count))])
+    x = variable(name_, t, at, 0)
+    x.changed = true
+    x.shared = true
+    return x
+
+
+fn of(x: *mut Var, at: *Token) -> *mut Value:
+    v = asValue(kLocal(x), x.t, at)
+    v.place = true
+    v.changes = true
+    v.root = x
+    return v
+
+
+// Where a local is.
+fn there(x: *mut Var, at: *Token) -> *mut Value:
+    return asValue(kAddress(), pointer(x.t, true), at).with(x.of(at))
+
+
+fn behind_(x: *mut Var, at: *Token) -> *mut Value:
+    v = asValue(kDeref(), x.t.to(), at).with(x.of(at))
+    v.place = true
+    v.changes = true
+    return v
+
+
+// An Error of a value, or of Unit.
+fn right(t: *Type, v: ?*mut Value, at: *Token) -> *mut Value:
+    of_ = v.orElse(asValue(kUnit(), nothing(), at))
+    made = new VWhole
+    made.which.pushBack(Which(text("got"), 1))
+    return asValue(kWhole(made), t, at).with(of_)
+
+
+// One of why there is none.
+fn wrong_(t: *Type, why: *mut Value, at: *Token) -> *mut Value:
+    made = new VWhole
+    made.which.pushBack(Which(text("why"), 0))
+    return asValue(kWhole(made), t, at).with(why)
+
+
+fn call(of_: *mut Instance, x: *mut Value) -> *mut Value:
+    return asValue(kCall(of_), of_.result, x.at).with(x)
+
+
+// A call of what the library has for any type.
+fn ofLibrary(
+    e: *mut Errors,
+    name: cstr,
+    t: *Type,
+    x: *mut Value
+) throws -> *mut Value:
+    fns = e.p.functions.get(text(name)) else:
+        throw x.at.error("the library has no %", text(name))
+
+    f = fns.of[0]
+    letters = new Letters
+    letters.put(f.letters[0], t)
+    return call(e.p.instance(f, letters, x.at), x)
+
+
+// What is in a local, for who has it from now on.
+fn moved(e: *mut Errors, x: *mut Var, at: *Token) throws -> *mut Value:
+    if e.p.isOwner(x.t):
+        return e.ofLibrary("take", x.t, x.there(at))
+
+    v = x.of(at)
+    v.place = false
+    return v
+
+
+fn asks(e: *mut Errors, x: *mut Var, at: *Token) throws -> *Asks:
+    if known_ = e.asked.get(x.t):
+        return known_
+
+    k = e.p.nobody()
+    value_ = k.valueOf(x.of(at), at)
+    error_ = k.errorOf(x.of(at), at)
+    made = new Asks(value_.callee_(), error_.callee_())
+    e.asked.put(x.t, made)
+    return made
+
+
+fn differs(a: *mut Value, b: *mut Value) -> *mut Value:
+    return asValue(kCompare(text("!=")), boolean(), a.at).with(a).with(b)
+
+
+fn counted(e: *mut Errors, at: *Token) -> *mut Value:
+    of_ = block if g = e.thrown:
+        break g
+    else:
+        g = new Global_:
+            name  = text("thrown__")
+            at    = at
+            t     = int(U32)
+            value = constant(num(0), int(U32), at)
+
+        e.thrown = g
+        break g
+
+    v = asValue(kGlobal(of_), int(U32), at)
+    v.place = true
+    v.changes = true
+    return v
+
+
+// ---- steps that are made ----------------------------------------------------
+
+
+fn begun(at: *Token) -> *mut Steps:
+    label = new Label:
+        used   = true
+        giving = true
+
+    return new Steps:
+        at    = at
+        label = label
+
+
+fn put(s: *mut Steps, of_: T) s.of.pushBack(asAct(of_, s.at))
+
+
+// All of them as a value: last is whether what gives it is what they end with,
+// and nothing else.
+fn gives(s: *mut Steps, v: *mut Value, last: bool) -> *mut Value:
+    s.put(new DoBreak(s.label, v))
+    return s.asValue(v.t, last)
+
+
+fn asValue(s: *mut Steps, t: *Type, last: bool) -> *mut Value:
+    s.label.last = last
+    made = new DoBlock(text("block"), s.label, take(&s.of))
+    return asValue(kBlock(made), t, s.at)
+
+
+// The end of a function, or of one made in it, with nothing it says.
+fn zeros(e: *mut Errors, to_: *mut Vec<Act>, at: *Token) throws:
+    t = e.frame().gives
+
+    if t == nothing():
+        to_.pushBack(asAct(DoReturn(null), at))
+        return
+
+    x = e.local("zeros", t, at)
+    to_.pushBack(asAct(DoLocal(x, null), at))
+    to_.pushBack(asAct(DoReturn(e.moved(x, at)), at))
+
+
+// An error goes out of here.
+fn throws_(
+    e: *mut Errors,
+    why: *mut Value,
+    to_: *mut Vec<Act>,
+    at: *Token
+) throws:
+    w = e.frame()
+
+    if w.throws_:
+        if place = w.why:
+            to_.pushBack(asAct(DoAssign(place.behind_(at), why), at))
+            to_.pushBack(asAct(DoReturn(null), at))
+        else:
+            to_.pushBack(asAct(DoReturn(wrong_(w.gives, why, at)), at))
+
+        return
+
+    mine = e.lands(at)
+    to_.pushBack(asAct(DoAssign(mine.of(at), why), at))
+    next = asValue(kWraps(text("+")), int(U32), at).with(e.counted(at)).with(
+        constant(num(1), int(U32), at)
+    )
+    to_.pushBack(asAct(DoAssign(e.counted(at), next), at))
+    e.zeros(to_, at)
+
+
+// How many errors there were before a call.
+fn before(e: *mut Errors, to_: *mut Vec<Act>, at: *Token) -> *mut Var:
+    was = e.local("was", int(U32), at)
+    to_.pushBack(asAct(DoLocal(was, e.counted(at)), at))
+    return was
+
+
+// After a call that was given what may throw where it was made: whether it did.
+// first is what is done then before this ends.
+fn after(
+    e: *mut Errors,
+    was: *mut Var,
+    first: *mut Vec<Act>,
+    to_: *mut Vec<Act>,
+    at: *Token
+) throws:
+    then: Vec<Act>
+    swap(&then, first)
+
+    if mine = e.frame().mine:
+        here_: Vec<Act>
+        here_.pushBack(asAct(DoAssign(e.counted(at), was.of(at)), at))
+        e.throws_(mine.of(at), &here_, at)
+        then.pushBack(when_(mine.of(at).differs(number_(0, at)), &here_, at))
+
+    e.zeros(&then, at)
+    to_.pushBack(when_(e.counted(at).differs(was.of(at)), &then, at))
+
+
+fn when_(test: *mut Value, then: *mut Vec<Act>, at: *Token) -> Act:
+    made = new DoIf:
+        test = test
+        cold = true
+
+    swap(&made.then, then)
+    return asAct(made, at)
+
+
+// ---- calls ------------------------------------------------------------------
+
+
+fn parts(e: *mut Errors, v: *mut Value) throws:
+    for i in 0..v.of.size():
+        v.of[i] = e.value(v.of[i])
+
+
+// Whether a call may end by an error of what it is given.
+fn isFlown(e: *mut Errors, v: *Value) throws -> bool:
+    is_ = &v.is
+
+    if x = is_.vCall:
+        return not x.fn_.foreign and e.fly(v.of.all())
+
+    if is_.vThrough or is_.vConstruct or is_.vNewConstruct:
+        return e.fly(v.of.all())
+
+    return false
+
+
+// Does a call, whose parts are looked at, and puts what it gives in a local:
+// none is of one that gives nothing. held is what new made for it.
+fn done(
+    e: *mut Errors,
+    v: *mut Value,
+    got: ?*mut Var,
+    held: ?*mut Var,
+    s: *mut Steps
+) throws:
+    was: ?*mut Var
+
+    if e.isFlown(v):
+        was = e.before(&s.of, s.at)
+
+    if x = got:
+        s.put(DoLocal(x, v))
+    else:
+        s.put(DoSay(v))
+
+    if x = was:
+        first: Vec<Act>
+
+        if y = held:
+            e.deleted(y, &first, s.at)
+
+        if y = got if v.is.vNewConstruct:
+            e.deleted(y, &first, s.at)
+
+        e.after(x, &first, &s.of, s.at)
+
+
+// What new made is no more, when nobody has it.
+fn deleted(e: *mut Errors, x: *mut Var, to_: *mut Vec<Act>, at: *Token) throws:
+    if e.p.gc:
+        return
+
+    gone_ = e.ofLibrary("delete", x.t.to(), x.of(at))
+    to_.pushBack(asAct(DoSay(gone_), at))
+
+
+// A call that throws nothing, which may end by an error of what it is given.
+fn passed(e: *mut Errors, v: *mut Value) throws -> *mut Value:
+    if not e.isFlown(v):
+        return v
+
+    s = begun(v.at)
+    x = e.local("tried", v.t, v.at)
+    e.done(v, x, null, s)
+    return s.gives(e.moved(x, v.at), not e.p.isOwner(v.t))
+
+
+// A call that throws: its error goes out of here, or this is all an Error when
+// caught is the type of that. What it gives is what these steps are left with;
+// when that is nothing, they are all there is.
+fn raised(
+    e: *mut Errors,
+    v: *mut Value,
+    caught_: ?*Type,
+    s: *mut Steps
+) throws -> *mut Value:
+    e.parts(v)
+    says_ = v.t
+    owner = e.p.isOwner(says_)
+    made: ?*mut Var
+    held: ?*mut Var
+    tried = v
+
+    // What a construct makes is there before it, and is no more if it throws.
+    if of_ = v.is.vConstruct:
+        x = e.local("made", says_, s.at)
+        s.put(DoLocal(x, null))
+        made = x
+        tried = constructs(of_, x.there(s.at), v)
+
+    // What it is given is worked out before that: one that throws makes
+    // nothing.
+    if of_ = v.is.vNewConstruct:
+        for i in 0..v.of.size() if not v.of[i].isFixed():
+            v.of[i] = e.aside("given", v.of[i], s).of(s.at)
+
+        x = e.aside("made", asValue(kNew(new VNew), says_, s.at), s)
+        made = x
+        held = x
+        tried = constructs(of_, x.of(s.at), v)
+
+    tried.t = errorOf(tried.t)
+    tried.throws_ = false
+    of_ = e.local("tried", tried.t, s.at)
+    e.done(tried, of_, held, s)
+    got = asValue(kGot(), says_, s.at)
+    asked = e.asks(of_, s.at)
+    to_ = new DoOtherwise:
+        value = call(asked.value, of_.there(s.at))
+        got   = got
+        cold  = true
+
+    s.put(to_)
+
+    if x = held:
+        e.deleted(x, &to_.body, s.at)
+
+    why = call(asked.error, of_.there(s.at))
+
+    if t = caught_:
+        none = asAct(new DoBreak(s.label, wrong_(t, why, s.at)), s.at)
+        to_.body.pushBack(none)
+    else:
+        e.throws_(why, &to_.body, s.at)
+
+    if x = made:
+        gives_ = e.moved(x, s.at)
+
+        if t = caught_:
+            return s.gives(right(t, gives_, s.at), false)
+
+        return s.gives(gives_, not owner)
+
+    if says_ == nothing():
+        return v
+
+    if owner:
+        to_.then = asAct(new DoBreak(s.label, got), s.at)
+        return s.asValue(says_, false)
+
+    return s.gives(got, true)
+
+
+// A value in a local of its own.
+fn aside(e: *mut Errors, name: cstr, v: *mut Value, s: *mut Steps) -> *mut Var:
+    x = e.local(name, v.t, s.at)
+    s.put(DoLocal(x, v))
+    return x
+
+
+// The call of a construct, of what it makes.
+fn constructs(of_: *mut Instance, x: *mut Value, v: *mut Value) -> *mut Value:
+    made = asValue(kCall(of_), nothing(), v.at).with(x)
+    made.of.append(v.of.all())
+    return made
+
+
+// A call that throws, as the Error it gives.
+fn caught(e: *mut Errors, v: *mut Value) throws -> *mut Value:
+    of_ = v.of[0]
+
+    if of_.is.vConstruct != null or of_.is.vNewConstruct != null:
+        return e.raised(of_, v.t, begun(v.at))
+
+    e.parts(of_)
+    of_.t = v.t
+    of_.throws_ = false
+    return e.passed(of_)
+
+
+// ---- values -----------------------------------------------------------------
+
+
+fn value(e: *mut Errors, v: *mut Value) throws -> *mut Value:
+    is_ = &v.is
+
+    if is_.vRaise:
+        return e.raised(v.of[0], null, begun(v.at))
+
+    if is_.vCaught:
+        return e.caught(v)
+
+    if x = is_.vLater:
+        return e.later(x, v)
+
+    e.parts(v)
+
+    if x = is_.vBlock:
+        e.steps(&x.body)
+
+    if x = is_.vFunction if not x.fn_.of:
+        e.function(x)
+
+    if of_ = is_.vLambda:
+        says_ = of_.result.orElse(nothing())
+        w = new Thrower:
+            throws_ = of_.throws_
+            says    = says_
+            gives   = select(of_.throws_, errorOf(says_), says_)
+
+        of_.result = w.gives
+        e.under(w, &of_.body, of_.leaves, v.at)
+
+    if x = is_.vClosure:
+        w = new Thrower:
+            says  = nothing()
+            gives = nothing()
+
+        e.under(w, &x.steps, false, v.at)
+
+    return e.passed(v)
+
+
+// The call of a function that yields, for later. When it throws, that is where
+// this is made: what goes through it here is told so, and who is given it is
+// not.
+fn later(e: *mut Errors, of_: *mut Value, v: *mut Value) throws -> *mut Value:
+    if not of_.throws_:
+        e.parts(of_)
+        return v
+
+    s = begun(v.at)
+
+    for i in 0..of_.of.size() if not of_.of[i].isFixed():
+        of_.of[i] = e.aside("given", e.value(of_.of[i]), s).of(v.at)
+
+    item = e.local("item", of_.t, v.at)
+    puts = new DoYield(e.moved(item, v.at))
+    each_ = new DoEach:
+        of = of_
+
+    each_.named.pushBack(item)
+    each_.body.pushBack(asAct(puts, v.at))
+    steps_: Vec<Act>
+    steps_.pushBack(asAct(each_, v.at))
+    made = asValue(kClosure(new VClosure(take(&steps_), puts)), v.t, v.at)
+    return s.gives(e.value(made), true)
+
+
+// ---- steps ------------------------------------------------------------------
+
+
+fn steps(e: *mut Errors, all: *mut Vec<Act>) throws:
+    was: Vec<Act>
+    swap(&was, all)
+
+    for i in 0..was.size():
+        e.step_(&was[i], was[i].at, all)
+
+
+// One step, where there is to be one.
+fn alone(e: *mut Errors, s: *mut Act) throws -> Act:
+    all: Vec<Act>
+    e.step_(s, s.at, &all)
+
+    if all.size() == 1:
+        return all[0]
+
+    return asAct(new DoBlock(text("_"), null, take(&all)), s.at)
+
+
+fn step_(e: *mut Errors, s: *mut DoIf, at: *Token, to_: *mut Vec<Act>) throws:
+    s.test = e.value(s.test)
+    e.steps(&s.then)
+    e.steps(&s.other)
+    to_.pushBack(asAct(s, at))
+
+
+fn step_(e: *mut Errors, s: *mut DoFor, at: *Token, to_: *mut Vec<Act>) throws:
+    s.low = e.value(s.low)
+    s.high = e.value(s.high)
+    e.steps(&s.body)
+    to_.pushBack(asAct(s, at))
+
+
+// What yields and throws is given where to put why it ended, which is looked at
+// once it did.
+fn step_(e: *mut Errors, s: *mut DoEach, at: *Token, to_: *mut Vec<Act>) throws:
+    was: ?*mut Var
+    why: ?*mut Var
+    iterated_ = s.of.t.iterated() != null
+
+    if e.fly(s.of.of.all()) or iterated_ and e.flies(s.of.t):
+        was = e.before(to_, at)
+
+    if s.of.throws_:
+        x = e.local("why", int(I32), at)
+        to_.pushBack(asAct(DoLocal(x, number_(0, at)), at))
+        why = x
+
+    if iterated_:
+        s.of = e.value(s.of)
+    else:
+        e.parts(s.of)
+
+    if x = why:
+        s.of.of.pushBack(x.there(at))
+        s.of.throws_ = false
+
+    e.steps(&s.body)
+    to_.pushBack(asAct(s, at))
+
+    if x = was:
+        first: Vec<Act>
+        e.after(x, &first, to_, at)
+
+    if x = why:
+        then: Vec<Act>
+        e.throws_(x.of(at), &then, at)
+        to_.pushBack(when_(x.of(at).differs(number_(0, at)), &then, at))
+
+
+fn step_(e: *mut Errors, s: *mut DoLoop, at: *Token, to_: *mut Vec<Act>) throws:
+    if test = s.test:
+        s.test = e.value(test)
+
+    e.steps(&s.body)
+    to_.pushBack(asAct(s, at))
+
+
+fn step_(e: *mut Errors, s: *mut DoStep, at: *Token, to_: *mut Vec<Act>) throws:
+    e.steps(&s.body)
+    e.steps(&s.steps)
+    to_.pushBack(asAct(s, at))
+
+
+fn step_(
+    e: *mut Errors,
+    s: *mut DoBlock,
+    at: *Token,
+    to_: *mut Vec<Act>
+) throws:
+    e.steps(&s.body)
+    to_.pushBack(asAct(s, at))
+
+
+fn step_(
+    e: *mut Errors,
+    s: *mut DoBreak,
+    at: *Token,
+    to_: *mut Vec<Act>
+) throws:
+    if v = s.value:
+        s.value = e.value(v)
+
+    to_.pushBack(asAct(s, at))
+
+
+fn step_(
+    e: *mut Errors,
+    s: *mut DoYield,
+    at: *Token,
+    to_: *mut Vec<Act>
+) throws:
+    s.value = e.value(s.value)
+    to_.pushBack(asAct(s, at))
+
+
+// What a call gives that throws is given on as it is.
+fn step_(
+    e: *mut Errors,
+    s: *mut DoReturn,
+    at: *Token,
+    to_: *mut Vec<Act>
+) throws:
+    w = e.frame()
+    more = w.gives != w.says
+    v = s.value else:
+        if more:
+            s.value = right(w.gives, null, at)
+
+        to_.pushBack(asAct(*s, at))
+        return
+
+    if not more:
+        s.value = e.value(v)
+    else if v.is.vRaise != null and v.of[0].isPlain() and v.t == w.says:
+        s.value = e.caught(asValue(kCaught(), w.gives, v.at).with(v.of[0]))
+    else:
+        s.value = right(w.gives, e.value(v), at)
+
+    to_.pushBack(asAct(*s, at))
+
+
+// Whether a call is of a function, and makes nothing.
+fn isPlain(v: *Value) -> bool:
+    return v.is.vCall != null or v.is.vThrough != null
+
+
+// Who is given what is made here is not the last this one calls: nothing is
+// looked at after it.
+fn step_(e: *mut Errors, s: *mut DoTail, at: *Token, to_: *mut Vec<Act>) throws:
+    v = s.value
+    e.parts(v)
+
+    if v.throws_:
+        v.t = errorOf(v.t)
+        v.throws_ = false
+
+    to_.pushBack(asAct(*s, at))
+
+
+fn step_(
+    e: *mut Errors,
+    s: *mut DoThrow,
+    at: *Token,
+    to_: *mut Vec<Act>
+) throws:
+    e.throws_(e.value(s.value), to_, at)
+
+
+fn step_(
+    e: *mut Errors,
+    s: *mut DoLocal,
+    at: *Token,
+    to_: *mut Vec<Act>
+) throws:
+    if v = s.value:
+        s.value = e.value(v)
+
+    to_.pushBack(asAct(*s, at))
+
+
+fn step_(
+    e: *mut Errors,
+    s: *mut DoNames,
+    at: *Token,
+    to_: *mut Vec<Act>
+) throws:
+    s.value = e.value(s.value)
+    to_.pushBack(asAct(s, at))
+
+
+fn step_(
+    e: *mut Errors,
+    s: *mut DoAssign,
+    at: *Token,
+    to_: *mut Vec<Act>
+) throws:
+    s.value = e.value(s.value)
+    s.to = e.value(s.to)
+    to_.pushBack(asAct(*s, at))
+
+
+fn step_(
+    e: *mut Errors,
+    s: *mut DoChange,
+    at: *Token,
+    to_: *mut Vec<Act>
+) throws:
+    s.value = e.value(s.value)
+    s.to = e.value(s.to)
+    to_.pushBack(asAct(*s, at))
+
+
+// A call that gives nothing is all its steps.
+fn step_(e: *mut Errors, s: *mut DoSay, at: *Token, to_: *mut Vec<Act>) throws:
+    v = s.value
+    none = v.t == nothing() or v.t.kind == IS_NEVER
+    of_ = begun(at)
+
+    if none and v.is.vRaise != null:
+        _ = e.raised(v.of[0], null, of_)
+    else if none and e.isFlown(v):
+        e.parts(v)
+        e.done(v, null, null, of_)
+    else:
+        s.value = e.value(v)
+        to_.pushBack(asAct(*s, at))
+        return
+
+    made = new DoBlock(text("_"), null, take(&of_.of))
+    to_.pushBack(asAct(made, at))
+
+
+fn step_(
+    e: *mut Errors,
+    s: *mut DoOtherwise,
+    at: *Token,
+    to_: *mut Vec<Act>
+) throws:
+    s.value = e.value(s.value)
+    e.steps(&s.body)
+
+    if then = s.then:
+        s.then = e.alone(&then)
+
+    to_.pushBack(asAct(s, at))

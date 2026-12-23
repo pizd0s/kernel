@@ -47,7 +47,7 @@ import wasm
 NUMBERS = {
     "_Bool": "bool", "bool": "bool", "char": "char", "signed char": "i8", "unsigned char": "u8", "short": "i16", "unsigned short": "u16",
     "int": "i32", "unsigned int": "u32", "long": "i32", "unsigned long": "u32", "long long": "i64", "unsigned long long": "u64",
-    "float": "f32", "double": "f64", "long double": "f64", "void": "void", "__builtin_va_list": ["*mut", "void"],
+    "float": "f32", "double": "f64", "long double": "f64", "void": "void", "__builtin_va_list": ["*mut", "u8"],
     "__size_t": "u32", "__ptrdiff_t": "i32", "__signed_size_t": "i32",
 }
 WORDS = re.compile(r"\w+|\.\.\.|[^\s\w]")
@@ -128,7 +128,7 @@ class Spelled:
     def declared(self, base, const):
         """What stars, brackets and parameters make of a type."""
         while self.takes("*"):
-            base, const = ["*" if const else "*mut", base], self.qualifiers()
+            base, const = ["*" if const else "*mut", "u8" if base == "void" else base], self.qualifiers()
 
         inner = None
 

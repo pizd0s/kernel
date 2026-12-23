@@ -1,5 +1,5 @@
 // What a program of .sk with a GC does when it runs, for tst/test_sk.py: 0 when
-// all of it comes out right. Its unions are of shapes.tu.
+// all of it comes out right. Its unions are in shapes.sk.
 
 
 // Kept by who finds it, and of others of its type.
@@ -186,66 +186,119 @@ fn maps():
 // ---- unions -----------------------------------------------------------------
 
 
-fn count(all: *mut Counting, x: *Leaf, by: u32) -> u32:
-    all.leaves += 1
-    return x.number * by
-
-
-fn count(all: *mut Counting, x: *Sum, by: u32) -> u32:
-    sum = 0u32
-
-    for i in 0..x.of.size():
-        sum += all.count(&x.of[i], by)
-
-    return sum
-
-
-fn count(all: *mut Counting, x: *Twice, by: u32) -> u32:
-    return all.count(&x.of, by * 2)
-
-
-fn count(_: *mut Counting, _: *Nothing, _: u32) -> u32 return 0
-
-
-fn say(x: *Begin, to: *mut Buffer) throws:
-    if x.deep > 9:
-        throw c.EINVAL
-
-    to.pushBack(wrap<u8>('0' + x.deep))
-
-
-fn say(_: *End, to: *mut Buffer):
-    to.pushBack('.')
+var keptTree: Tree
 
 
 fn unions() throws:
+    when sk.wasm:
+        need(sizeof(Unit) == 0, 300)
+        need(sizeof(?Unit) == 1, 301)
+        need(sizeof(Error<Unit>) == 8, 302)
+        need(sizeof(Error<u32>) == 8, 303)
+        need(sizeof(Error<*Node>) == 8, 304)
+        need(sizeof(Tree) == 8, 305)
+
     sum = new Sum
 
-    for i in 0..4:
-        sum.of.pushBack(asTree(new Leaf(i)))
+    for i in 0u32..4:
+        sum.of.pushBack:
+            Tree:
+                leaf = i
 
-    sum.of.pushBack(asTree(new Twice(asTree(new Leaf(10)))))
-    sum.of.pushBack(asTree(new Nothing))
-    tree = asTree(new Twice(asTree(sum)))
+    sum.of.pushBack:
+        Tree:
+            twice = new Twice:
+                of = Tree:
+                    leaf = 10
+
+    sum.of.pushBack:
+        Tree:
+            nothing = Unit()
+
+    tree = Tree:
+        twice = new Twice:
+            of = Tree:
+                sum = sum
+
     all: Counting
     need(all.count(&tree, 1) == 52 and all.leaves == 5, 31)
-    need(tree.asLeaf() == null and tree.asSum() == null, 32)
+    need(tree.leaf == null and tree.sum == null, 32)
 
-    twice = tree.asTwice() else fatal("no Twice")
-    same = twice.of.asSum() else fatal("no Sum")
+    twice = tree.twice else fatal("no twice")
+    same = twice.of.sum else fatal("no sum")
     need(same == sum, 33)
 
-    // It is one of the thing: what is changed there is so for all.
-    leaf = sum.of[3].asLeaf() else fatal("no Leaf")
-    leaf.number = 100
+    // A pointer into a union's payload mutates it in place.
+    leaf = &sum.of[3].leaf else fatal("no leaf")
+    *leaf = 100
     need(all.count(&tree, 1) == 246, 34)
 
+    // Zero-initialized union is variant 0 (nothing: Unit).
     none: Tree
-    need(none.asLeaf() == null and none.asNothing() == null, 35)
+    need(none.leaf == null and none.nothing != null, 35)
+
+    // take(&u.v) leaves u untouched on mismatch, and zeroes u on match.
+    need(take(&tree.leaf) == null and tree.twice == twice, 351)
+    taken = take(&tree.twice) else fatal("no taken twice")
+    need(taken == twice and tree.nothing != null and tree.twice == null, 352)
+    tree = Tree:
+        twice = taken
+
+    // Global and stack unions holding pointers survive GC collections.
+    keptTree = tree
+    forest: Vec<Tree>
+
+    for i in 0u32..200:
+        if i % 3 == 0:
+            s = new Sum
+            s.of.pushBack:
+                Tree:
+                    leaf = i
+
+            forest.pushBack:
+                Tree:
+                    sum = s
+        else if i % 3 == 1:
+            forest.pushBack:
+                Tree:
+                    twice = new Twice:
+                        of = Tree:
+                            leaf = i
+        else:
+            forest.pushBack:
+                Tree:
+                    leaf = i
+
+    // Force collections while forest, tree, and keptTree are live.
+    for i in 0u64..1000:
+        need(new Few(i).n == i, 353)
+
+    need(all.count(&keptTree, 1) == 246 and all.count(&tree, 1) == 246, 354)
+    total = 0u32
+
+    for i in 0..forest.size():
+        total += all.count(&forest[i], 1)
+
+    expected = 0u32
+
+    for i in 0u32..200:
+        expected += select(i % 3 == 1, i * 2, i)
+
+    need(total == expected, 355)
+    keptTree = Tree:
+        nothing = Unit()
 
     marks: Vec<Mark>
-    marks.pushBack(asMark(new Begin(4), 1, text("four")))
-    marks.pushBack(asMark(new End, 2, text("end")))
+    marks.pushBack:
+        Mark(1, text("four")):
+            MarkIs:
+                begin = 4
+
+    marks.pushBack:
+        Mark(2, text("end")):
+            MarkIs:
+                end = Unit()
+
     to: Buffer
 
     for i in 0..2:
@@ -255,8 +308,12 @@ fn unions() throws:
     n = node("marked")
     n.marks.put(marks[0].name, marks[0])
     four = n.marks.get("four".bytesOf()) else fatal("no four")
-    need(four.line == 1 and four.asBegin() == marks[0].asBegin(), 37)
-    more = asMark(new Begin(10), 3, text("ten"))
+    deep = four.is.begin else fatal("no begin")
+    need(four.line == 1 and deep == 4, 37)
+    more = Mark(3, text("ten")):
+        MarkIs:
+            begin = 10
+
     more.say(&to) else e:
         need(e == c.EINVAL, 38)
         return
@@ -495,7 +552,19 @@ fn dropped(n: u64) -> u64:
 fn crowded():
     all: Array<?*mut Crowd>
     all.resize(150_000)
+    trees: Array<Tree>
+    trees.resize(10_000)
     first: ?*mut Crowd
+
+    for i in 0u32..trees.all().count:
+        if i % 2 == 0:
+            trees.all()[i] = Tree:
+                twice = new Twice:
+                    of = Tree:
+                        leaf = i
+        else:
+            trees.all()[i] = Tree:
+                leaf = i
 
     for turn in 0u64..6:
         for i in 0u32..all.all().count if (i + turn) % 3 == 0 or not turn:
@@ -512,6 +581,12 @@ fn crowded():
         for i in 0u32..all.all().count:
             x = all.all()[i] else fatal("none of what was put")
             need(x.few.n == x.n + i, 52)
+
+    tcount: Counting
+
+    for i in 0u32..trees.all().count:
+        want = select(i % 2 == 0, i * 2, i)
+        need(tcount.count(&trees.all()[i], 1) == want, 56)
 
     count = 0
 
@@ -531,11 +606,6 @@ fn crowded():
 @export_c(main)
 fn main(args: []cstr) -> i32:
     which = args[1].bytesOf().number() else fatal("no number")
-
-    if which == 20:
-        none: Tree
-        all: Counting
-        return i32(all.count(&none, 1))
 
     if which == 25:
         crowded()

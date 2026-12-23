@@ -1,0 +1,922 @@
+// What a program says, as trees no type is known in.
+
+
+// ---- types ------------------------------------------------------------------
+
+
+struct MaybeOf:
+    of: Shape
+
+
+struct PointerTo:
+    changes: bool
+    of:      Shape
+
+
+struct SliceOf:
+    changes: bool
+    of:      Shape
+
+
+struct ArrayOf:
+    count: Expr
+    of:    Shape
+
+
+struct TupleOf:
+    items: Vec<Shape>
+
+
+struct FnOf:
+    head: *Head
+
+
+struct Named:
+    name: *Text
+    args: Vec<Shape>
+
+
+union ShapeIs:
+    maybeOf:   *MaybeOf
+    pointerTo: *PointerTo
+    sliceOf:   *SliceOf
+    arrayOf:   *ArrayOf
+    tupleOf:   *TupleOf
+    fnOf:      FnOf
+    named:     *Named
+
+
+// A type, as a program says it.
+struct Shape:
+    at: *Token
+    is: ShapeIs
+
+
+fn asShape(of: *MaybeOf, at: *Token) -> Shape:
+    return Shape(at):
+        ShapeIs:
+            maybeOf = of
+
+
+fn asShape(of: *PointerTo, at: *Token) -> Shape:
+    return Shape(at):
+        ShapeIs:
+            pointerTo = of
+
+
+fn asShape(of: *SliceOf, at: *Token) -> Shape:
+    return Shape(at):
+        ShapeIs:
+            sliceOf = of
+
+
+fn asShape(of: *ArrayOf, at: *Token) -> Shape:
+    return Shape(at):
+        ShapeIs:
+            arrayOf = of
+
+
+fn asShape(of: *TupleOf, at: *Token) -> Shape:
+    return Shape(at):
+        ShapeIs:
+            tupleOf = of
+
+
+fn asShape(of: FnOf, at: *Token) -> Shape:
+    return Shape(at):
+        ShapeIs:
+            fnOf = of
+
+
+fn asShape(of: *Named, at: *Token) -> Shape:
+    return Shape(at):
+        ShapeIs:
+            named = of
+
+
+fn shape(o: *mut O, t: *Shape):
+    if x = t.is.maybeOf:
+        o.shape(x)
+    else if x = t.is.pointerTo:
+        o.shape(x)
+    else if x = t.is.sliceOf:
+        o.shape(x)
+    else if x = t.is.arrayOf:
+        o.shape(x)
+    else if x = t.is.tupleOf:
+        o.shape(x)
+    else if x = &t.is.fnOf:
+        o.shape(x)
+    else if x = t.is.named:
+        o.shape(x)
+    else:
+        fatal("sk: a Shape of none")
+
+
+fn typeOf(
+    p: *mut Program,
+    s: *Shape,
+    at: *Token,
+    letters: *Letters,
+    auto: ?*mut Vec<*Text>
+) throws -> *Type:
+    if x = s.is.maybeOf:
+        return p.typeOf(x, at, letters, auto)
+
+    if x = s.is.pointerTo:
+        return p.typeOf(x, at, letters, auto)
+
+    if x = s.is.sliceOf:
+        return p.typeOf(x, at, letters, auto)
+
+    if x = s.is.arrayOf:
+        return p.typeOf(x, at, letters, auto)
+
+    if x = s.is.tupleOf:
+        return p.typeOf(x, at, letters, auto)
+
+    if x = &s.is.fnOf:
+        return p.typeOf(x, at, letters, auto)
+
+    if x = s.is.named:
+        return p.typeOf(x, at, letters, auto)
+
+    fatal("sk: a Shape of none")
+
+
+// ---- expressions ------------------------------------------------------------
+
+
+struct Binary:
+    op:    *Text
+    left:  Expr
+    right: Expr
+
+
+struct Unary:
+    op: *Text
+    of: Expr
+
+
+struct Within:
+    of: Expr
+
+
+struct Several:
+    items: Vec<Expr>
+
+
+struct Listed:
+    items: Vec<Expr>
+
+
+struct Gather:
+    item:  Expr
+    heads: Vec<Step>
+
+
+struct Field:
+    of:   Expr
+    name: *Text
+
+
+struct Index:
+    of:    Expr
+    index: Expr
+
+
+struct Call:
+    on:    ?Expr
+    name:  *Text
+    types: Vec<Shape>
+    args:  *mut Args
+
+
+struct Lambda:
+    head: *Head
+    body: *Body
+
+
+struct SizeOf:
+    of: Shape
+
+
+struct New:
+    of:    Shape
+    args:  ?*mut Args
+    parts: ?*Parts
+
+
+struct Whole:
+    of:    Shape
+    parts: *Parts
+
+
+struct Name:
+    name: *Text
+
+
+struct Literal:
+    text: *Text
+
+
+struct Giving:
+    word: *Token
+    name: *Text
+    body: *Body
+
+
+union ExprIs:
+    binary:  *Binary
+    unary:   *Unary
+    within:  *Within
+    several: *Several
+    listed:  *Listed
+    gather:  *Gather
+    field:   *Field
+    index:   *Index
+    call:    *Call
+    lambda:  *Lambda
+    sizeOf:  SizeOf
+    new_:    *mut New
+    whole:   Whole
+    name:    Name
+    literal: Literal
+    giving:  Giving
+
+
+// An expression.
+struct Expr:
+    at: *Token
+    is: ExprIs
+
+
+fn asExpr(of: *Binary, at: *Token) -> Expr:
+    return Expr(at):
+        ExprIs:
+            binary = of
+
+
+fn asExpr(of: *Unary, at: *Token) -> Expr:
+    return Expr(at):
+        ExprIs:
+            unary = of
+
+
+fn asExpr(of: *Within, at: *Token) -> Expr:
+    return Expr(at):
+        ExprIs:
+            within = of
+
+
+fn asExpr(of: *Several, at: *Token) -> Expr:
+    return Expr(at):
+        ExprIs:
+            several = of
+
+
+fn asExpr(of: *Listed, at: *Token) -> Expr:
+    return Expr(at):
+        ExprIs:
+            listed = of
+
+
+fn asExpr(of: *Gather, at: *Token) -> Expr:
+    return Expr(at):
+        ExprIs:
+            gather = of
+
+
+fn asExpr(of: *Field, at: *Token) -> Expr:
+    return Expr(at):
+        ExprIs:
+            field = of
+
+
+fn asExpr(of: *Index, at: *Token) -> Expr:
+    return Expr(at):
+        ExprIs:
+            index = of
+
+
+fn asExpr(of: *Call, at: *Token) -> Expr:
+    return Expr(at):
+        ExprIs:
+            call = of
+
+
+fn asExpr(of: *Lambda, at: *Token) -> Expr:
+    return Expr(at):
+        ExprIs:
+            lambda = of
+
+
+fn asExpr(of: SizeOf, at: *Token) -> Expr:
+    return Expr(at):
+        ExprIs:
+            sizeOf = of
+
+
+fn asExpr(of: *mut New, at: *Token) -> Expr:
+    return Expr(at):
+        ExprIs:
+            new_ = of
+
+
+fn asExpr(of: Whole, at: *Token) -> Expr:
+    return Expr(at):
+        ExprIs:
+            whole = of
+
+
+fn asExpr(of: Name, at: *Token) -> Expr:
+    return Expr(at):
+        ExprIs:
+            name = of
+
+
+fn asExpr(of: Literal, at: *Token) -> Expr:
+    return Expr(at):
+        ExprIs:
+            literal = of
+
+
+fn asExpr(of: Giving, at: *Token) -> Expr:
+    return Expr(at):
+        ExprIs:
+            giving = of
+
+
+fn express(o: *mut O, e: *Expr):
+    if x = e.is.binary:
+        o.express(x)
+    else if x = e.is.unary:
+        o.express(x)
+    else if x = e.is.within:
+        o.express(x)
+    else if x = e.is.several:
+        o.express(x)
+    else if x = e.is.listed:
+        o.express(x)
+    else if x = e.is.gather:
+        o.express(x)
+    else if x = e.is.field:
+        o.express(x)
+    else if x = e.is.index:
+        o.express(x)
+    else if x = e.is.call:
+        o.express(x)
+    else if x = e.is.lambda:
+        o.express(x)
+    else if x = &e.is.sizeOf:
+        o.express(x)
+    else if x = e.is.new_:
+        o.express(x)
+    else if x = &e.is.whole:
+        o.express(x)
+    else if x = &e.is.name:
+        o.express(x)
+    else if x = &e.is.literal:
+        o.express(x)
+    else if x = &e.is.giving:
+        o.express(x)
+    else:
+        fatal("sk: an Expr of none")
+
+
+fn inner(e: *Expr, look: Look) -> bool:
+    if x = e.is.binary:
+        return x.inner(look)
+
+    if x = e.is.unary:
+        return x.inner(look)
+
+    if x = e.is.within:
+        return x.inner(look)
+
+    if x = e.is.several:
+        return x.inner(look)
+
+    if x = e.is.listed:
+        return x.inner(look)
+
+    if x = e.is.gather:
+        return x.inner(look)
+
+    if x = e.is.field:
+        return x.inner(look)
+
+    if x = e.is.index:
+        return x.inner(look)
+
+    if x = e.is.call:
+        return x.inner(look)
+
+    if x = e.is.lambda:
+        return x.inner(look)
+
+    if x = &e.is.sizeOf:
+        return x.inner(look)
+
+    if x = e.is.new_:
+        return x.inner(look)
+
+    if x = &e.is.whole:
+        return x.inner(look)
+
+    if x = &e.is.name:
+        return x.inner(look)
+
+    if x = &e.is.literal:
+        return x.inner(look)
+
+    if x = &e.is.giving:
+        return x.inner(look)
+
+    fatal("sk: an Expr of none")
+
+
+fn valued(
+    k: *mut Checker,
+    e: *Expr,
+    at: *Token,
+    want: ?*Type
+) throws -> *mut Value:
+    if x = e.is.binary:
+        return k.valued(x, at, want)
+
+    if x = e.is.unary:
+        return k.valued(x, at, want)
+
+    if x = e.is.within:
+        return k.valued(x, at, want)
+
+    if x = e.is.several:
+        return k.valued(x, at, want)
+
+    if x = e.is.listed:
+        return k.valued(x, at, want)
+
+    if x = e.is.gather:
+        return k.valued(x, at, want)
+
+    if x = e.is.field:
+        return k.valued(x, at, want)
+
+    if x = e.is.index:
+        return k.valued(x, at, want)
+
+    if x = e.is.call:
+        return k.valued(x, at, want)
+
+    if x = e.is.lambda:
+        return k.valued(x, at, want)
+
+    if x = &e.is.sizeOf:
+        return k.valued(x, at, want)
+
+    if x = e.is.new_:
+        return k.valued(x, at, want)
+
+    if x = &e.is.whole:
+        return k.valued(x, at, want)
+
+    if x = &e.is.name:
+        return k.valued(x, at, want)
+
+    if x = &e.is.literal:
+        return k.valued(x, at, want)
+
+    if x = &e.is.giving:
+        return k.valued(x, at, want)
+
+    fatal("sk: an Expr of none")
+
+
+// ---- statements -------------------------------------------------------------
+
+
+struct If:
+    word:      *Text
+    name:      ?*Token
+    test:      Expr
+    body:      *Body
+    other:     ?*Token
+    otherwise: ?*Body
+
+
+struct For:
+    names: Vec<*Token>
+    of:    Expr
+    high:  ?Expr
+    body:  *Body
+
+
+struct Loop:
+    word:  *Text
+    test:  ?Expr
+    body:  *Body
+    close: ?*Token
+
+
+struct Stepping:
+    steps: Vec<Step>
+    body:  *Body
+
+
+struct Block:
+    name: *Text
+    body: *Body
+
+
+struct Break:
+    name:  *Text
+    value: ?Expr
+
+
+struct Yield:
+    value: Expr
+
+
+struct Return:
+    value: ?Expr
+
+
+struct Tail:
+    value: Expr
+
+
+struct Throw:
+    value: Expr
+
+
+struct Local:
+    name:  *Token
+    of:    Shape
+    value: ?Expr
+
+
+struct Names:
+    names: Vec<*Token>
+    value: Expr
+
+
+struct Assign:
+    op:    *Text
+    to:    Expr
+    value: Expr
+
+
+struct Say:
+    value: Expr
+
+
+struct Otherwise:
+    of:    Step
+    error: ?*Token
+    body:  *Body
+
+
+struct Put:
+    value: Expr
+
+
+union StepIs:
+    if_:        *mut If
+    for_:       *For
+    loop_:      *Loop
+    stepping:   *Stepping
+    block_:     Block
+    break_:     Break
+    yield_:     Yield
+    return_:    Return
+    tail_:      Tail
+    throw_:     Throw
+    local_:     *Local
+    names_:     *Names
+    assign_:    *Assign
+    say_:       Say
+    otherwise_: *Otherwise
+    put_:       Put
+
+
+// A statement; first is what its line begins with.
+struct Step:
+    at:    *Token
+    first: *Token
+    is:    StepIs
+
+
+fn asStep(of: *mut If, at: *Token, first: *Token) -> Step:
+    return Step(at, first):
+        StepIs:
+            if_ = of
+
+
+fn asStep(of: *For, at: *Token, first: *Token) -> Step:
+    return Step(at, first):
+        StepIs:
+            for_ = of
+
+
+fn asStep(of: *Loop, at: *Token, first: *Token) -> Step:
+    return Step(at, first):
+        StepIs:
+            loop_ = of
+
+
+fn asStep(of: *Stepping, at: *Token, first: *Token) -> Step:
+    return Step(at, first):
+        StepIs:
+            stepping = of
+
+
+fn asStep(of: Block, at: *Token, first: *Token) -> Step:
+    return Step(at, first):
+        StepIs:
+            block_ = of
+
+
+fn asStep(of: Break, at: *Token, first: *Token) -> Step:
+    return Step(at, first):
+        StepIs:
+            break_ = of
+
+
+fn asStep(of: Yield, at: *Token, first: *Token) -> Step:
+    return Step(at, first):
+        StepIs:
+            yield_ = of
+
+
+fn asStep(of: Return, at: *Token, first: *Token) -> Step:
+    return Step(at, first):
+        StepIs:
+            return_ = of
+
+
+fn asStep(of: Tail, at: *Token, first: *Token) -> Step:
+    return Step(at, first):
+        StepIs:
+            tail_ = of
+
+
+fn asStep(of: Throw, at: *Token, first: *Token) -> Step:
+    return Step(at, first):
+        StepIs:
+            throw_ = of
+
+
+fn asStep(of: *Local, at: *Token, first: *Token) -> Step:
+    return Step(at, first):
+        StepIs:
+            local_ = of
+
+
+fn asStep(of: *Names, at: *Token, first: *Token) -> Step:
+    return Step(at, first):
+        StepIs:
+            names_ = of
+
+
+fn asStep(of: *Assign, at: *Token, first: *Token) -> Step:
+    return Step(at, first):
+        StepIs:
+            assign_ = of
+
+
+fn asStep(of: Say, at: *Token, first: *Token) -> Step:
+    return Step(at, first):
+        StepIs:
+            say_ = of
+
+
+fn asStep(of: *Otherwise, at: *Token, first: *Token) -> Step:
+    return Step(at, first):
+        StepIs:
+            otherwise_ = of
+
+
+fn asStep(of: Put, at: *Token, first: *Token) -> Step:
+    return Step(at, first):
+        StepIs:
+            put_ = of
+
+
+fn simple(o: *mut O, s: *Step):
+    if x = s.is.if_:
+        o.simple(x)
+    else if x = s.is.for_:
+        o.simple(x)
+    else if x = s.is.loop_:
+        o.simple(x)
+    else if x = s.is.stepping:
+        o.simple(x)
+    else if x = &s.is.block_:
+        o.simple(x)
+    else if x = &s.is.break_:
+        o.simple(x)
+    else if x = &s.is.yield_:
+        o.simple(x)
+    else if x = &s.is.return_:
+        o.simple(x)
+    else if x = &s.is.tail_:
+        o.simple(x)
+    else if x = &s.is.throw_:
+        o.simple(x)
+    else if x = s.is.local_:
+        o.simple(x)
+    else if x = s.is.names_:
+        o.simple(x)
+    else if x = s.is.assign_:
+        o.simple(x)
+    else if x = &s.is.say_:
+        o.simple(x)
+    else if x = s.is.otherwise_:
+        o.simple(x)
+    else if x = &s.is.put_:
+        o.simple(x)
+    else:
+        fatal("sk: a Step of none")
+
+
+fn inner(s: *Step, look: Look) -> bool:
+    if x = s.is.if_:
+        return x.inner(look)
+
+    if x = s.is.for_:
+        return x.inner(look)
+
+    if x = s.is.loop_:
+        return x.inner(look)
+
+    if x = s.is.stepping:
+        return x.inner(look)
+
+    if x = &s.is.block_:
+        return x.inner(look)
+
+    if x = &s.is.break_:
+        return x.inner(look)
+
+    if x = &s.is.yield_:
+        return x.inner(look)
+
+    if x = &s.is.return_:
+        return x.inner(look)
+
+    if x = &s.is.tail_:
+        return x.inner(look)
+
+    if x = &s.is.throw_:
+        return x.inner(look)
+
+    if x = s.is.local_:
+        return x.inner(look)
+
+    if x = s.is.names_:
+        return x.inner(look)
+
+    if x = s.is.assign_:
+        return x.inner(look)
+
+    if x = &s.is.say_:
+        return x.inner(look)
+
+    if x = s.is.otherwise_:
+        return x.inner(look)
+
+    if x = &s.is.put_:
+        return x.inner(look)
+
+    fatal("sk: a Step of none")
+
+
+fn step_(k: *mut Checker, s: *Step, at: *Token) throws -> Done:
+    if x = s.is.if_:
+        return k.step_(x, at)
+
+    if x = s.is.for_:
+        return k.step_(x, at)
+
+    if x = s.is.loop_:
+        return k.step_(x, at)
+
+    if x = s.is.stepping:
+        return k.step_(x, at)
+
+    if x = &s.is.block_:
+        return k.step_(x, at)
+
+    if x = &s.is.break_:
+        return k.step_(x, at)
+
+    if x = &s.is.yield_:
+        return k.step_(x, at)
+
+    if x = &s.is.return_:
+        return k.step_(x, at)
+
+    if x = &s.is.tail_:
+        return k.step_(x, at)
+
+    if x = &s.is.throw_:
+        return k.step_(x, at)
+
+    if x = s.is.local_:
+        return k.step_(x, at)
+
+    if x = s.is.names_:
+        return k.step_(x, at)
+
+    if x = s.is.assign_:
+        return k.step_(x, at)
+
+    if x = &s.is.say_:
+        return k.step_(x, at)
+
+    if x = s.is.otherwise_:
+        return k.step_(x, at)
+
+    if x = &s.is.put_:
+        return k.step_(x, at)
+
+    fatal("sk: a Step of none")
+
+
+// ---- items ------------------------------------------------------------------
+
+
+struct Function:
+    types:   Vec<*Text>
+    head:    *Head
+    body:    ?*Body
+    foreign: bool
+    said:    Said
+
+
+struct Struct:
+    types:   Vec<*Text>
+    fields:  Vec<Slot>
+    foreign: bool
+    isUnion: bool
+
+
+struct Enum:
+    members: Vec<Member>
+
+
+struct Alias:
+    types: Vec<*Text>
+    of:    Shape
+
+
+struct Global:
+    constant: bool
+    of:       ?Shape
+    value:    ?Expr
+
+
+union ItemIs:
+    function: *mut Function
+    struct_:  *mut Struct
+    enum_:    *mut Enum
+    alias:    *mut Alias
+    global:   *mut Global
+
+
+// What a file is of: at is its name, or an enum's word.
+struct Item:
+    at:    *Token
+    first: *Token
+    is:    ItemIs
+
+
+fn asItem(of: *mut Function, at: *Token, first: *Token) -> Item:
+    return Item(at, first):
+        ItemIs:
+            function = of
+
+
+fn asItem(of: *mut Struct, at: *Token, first: *Token) -> Item:
+    return Item(at, first):
+        ItemIs:
+            struct_ = of
+
+
+fn asItem(of: *mut Enum, at: *Token, first: *Token) -> Item:
+    return Item(at, first):
+        ItemIs:
+            enum_ = of
+
+
+fn asItem(of: *mut Alias, at: *Token, first: *Token) -> Item:
+    return Item(at, first):
+        ItemIs:
+            alias = of
+
+
+fn asItem(of: *mut Global, at: *Token, first: *Token) -> Item:
+    return Item(at, first):
+        ItemIs:
+            global = of

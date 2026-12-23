@@ -71,6 +71,11 @@ const (
 
 	// How many things are known at once to live and are not looked into yet.
 	keptTodo = 64 << 10
+
+	// Bit 31 of a map's count says tagged-union descriptors follow the flat
+	// offsets; bit 31 of a descriptor's tag offset says the tag is u16 (else u8).
+	keptTagged = uint32(1 << 31)
+	keptWide   = uint32(1 << 31)
 )
 
 type Kept struct {
@@ -659,11 +664,18 @@ func (m *Collection) roots() {
 
 	low := uint64(m.k.low)
 
-	if uint64(at)+4 > low || uint64(at)+4+4*uint64(get32(m.own, at)) > low {
+	if uint64(at)+4 > low {
 		m.p.keptBroken()
 	}
 
-	for n := range get32(m.own, at) {
+	raw := get32(m.own, at)
+	count := raw &^ keptTagged
+
+	if uint64(at)+4+4*uint64(count) > low {
+		m.p.keptBroken()
+	}
+
+	for n := range count {
 		x := get32(m.own, at+4+4*n)
 
 		if uint64(x)+4 > low {
@@ -671,6 +683,31 @@ func (m *Collection) roots() {
 		}
 
 		m.point(m.own, x&^1, x&1 != 0)
+	}
+
+	if raw&keptTagged == 0 {
+		return
+	}
+
+	pos := uint64(at) + 4 + 4*uint64(count)
+
+	if pos+4 > low {
+		m.p.keptBroken()
+	}
+
+	tagCount := get32(m.own, uint32(pos))
+	pos += 4
+
+	if pos+16*uint64(tagCount) > low {
+		m.p.keptBroken()
+	}
+
+	tags := unsafe.Slice((*uint32)(unsafe.Pointer(&m.own[pos])), 4*tagCount)
+
+	for i := 0; i < len(tags); i += 4 {
+		if sub, subAt := m.tagged(m.own, 0, m.k.low, tags[i:i+4]); sub != 0 {
+			m.points(m.own, sub, subAt, get32(m.own, sub))
+		}
 	}
 }
 
@@ -717,7 +754,7 @@ func (m *Collection) page(page uint32) {
 // part moves what is pointed to from a thing, but only from where it is within a
 // page: each pointer is seen once, for then it is to where nothing was yet.
 func (m *Collection) part(of, at, size, from, end uint32) {
-	each, leaves := m.leaves(of)
+	each, leaves, tags := m.leaves(of)
 
 	if at < from {
 		n := (from - at) / each * each
@@ -739,6 +776,12 @@ func (m *Collection) part(of, at, size, from, end uint32) {
 
 			if at+off >= from && at+off < end {
 				m.point(m.from, at+off, x&1 != 0)
+			}
+		}
+
+		for i := 0; i < len(tags); i += 4 {
+			if sub, subAt := m.tagged(m.from, at, each, tags[i:i+4]); sub != 0 {
+				m.part(sub, subAt, get32(m.own, sub), from, end)
 			}
 		}
 
@@ -765,24 +808,96 @@ func (m *Collection) lives() {
 	}
 }
 
-// leaves are what a map says.
-func (m *Collection) leaves(of uint32) (uint32, []uint32) {
-	if of&3 != 0 || uint64(of)+8 > uint64(m.k.low) {
+// leaves are what a map says: flat pointer offsets, and any tagged-union
+// descriptors (four words each: tagAt, payAt, variants, table).
+func (m *Collection) leaves(of uint32) (uint32, []uint32, []uint32) {
+	low := uint64(m.k.low)
+
+	if of&3 != 0 || uint64(of)+8 > low {
 		m.p.keptBroken()
 	}
 
-	each, count := get32(m.own, of), get32(m.own, of+4)
+	each, raw := get32(m.own, of), get32(m.own, of+4)
+	count := raw &^ keptTagged
 
-	if each < 4 || count > each/4 || uint64(of)+8+4*uint64(count) > uint64(m.k.low) {
+	if each < 4 || count > each/4 || uint64(of)+8+4*uint64(count) > low {
 		m.p.keptBroken()
 	}
 
-	return each, unsafe.Slice((*uint32)(unsafe.Pointer(&m.own[of])), 2+count)[2:]
+	flat := unsafe.Slice((*uint32)(unsafe.Pointer(&m.own[of])), 2+count)[2:]
+
+	if raw&keptTagged == 0 {
+		return each, flat, nil
+	}
+
+	pos := uint64(of) + 8 + 4*uint64(count)
+
+	if pos+4 > low {
+		m.p.keptBroken()
+	}
+
+	tagCount := get32(m.own, uint32(pos))
+	pos += 4
+
+	if pos+16*uint64(tagCount) > low {
+		m.p.keptBroken()
+	}
+
+	return each, flat, unsafe.Slice((*uint32)(unsafe.Pointer(&m.own[pos])), 4*tagCount)
+}
+
+// tagged reads a union's tag in in[at:at+each] and returns the active variant's
+// map and payload offset, or 0 when that variant holds no pointers.
+func (m *Collection) tagged(in []byte, at, each uint32, d []uint32) (uint32, uint32) {
+	tagOff := d[0] &^ keptWide
+	wide := d[0]&keptWide != 0
+	payOff, variants, table := d[1], d[2], d[3]
+	tagSize := uint32(1)
+
+	if wide {
+		tagSize = 2
+	}
+
+	if uint64(tagOff)+uint64(tagSize) > uint64(each) || payOff > each || variants == 0 {
+		m.p.keptBroken()
+	}
+
+	if table&3 != 0 || uint64(table)+4*uint64(variants) > uint64(m.k.low) {
+		m.p.keptBroken()
+	}
+
+	var tag uint32
+
+	if wide {
+		tag = uint32(binary.LittleEndian.Uint16(in[at+tagOff:]))
+	} else {
+		tag = uint32(in[at+tagOff])
+	}
+
+	if tag >= variants {
+		m.p.keptBroken()
+	}
+
+	sub := get32(m.own, table+4*tag)
+
+	if sub == 0 {
+		return 0, 0
+	}
+
+	if sub&3 != 0 || uint64(sub)+8 > uint64(m.k.low) {
+		m.p.keptBroken()
+	}
+
+	if uint64(payOff)+uint64(get32(m.own, sub)) > uint64(each) {
+		m.p.keptBroken()
+	}
+
+	return sub, at + payOff
 }
 
 // points moves what is pointed to from so many bytes, by a map.
 func (m *Collection) points(in []byte, of, at, size uint32) {
-	each, leaves := m.leaves(of)
+	each, leaves, tags := m.leaves(of)
 
 	for ; size >= each; size -= each {
 		for _, x := range leaves {
@@ -795,6 +910,12 @@ func (m *Collection) points(in []byte, of, at, size uint32) {
 			// Mostly it is to nothing here.
 			if to := get32(in, at+off); to-m.least <= m.top-m.least {
 				m.point(in, at+off, x&1 != 0)
+			}
+		}
+
+		for i := 0; i < len(tags); i += 4 {
+			if sub, subAt := m.tagged(in, at, each, tags[i:i+4]); sub != 0 {
+				m.points(in, sub, subAt, get32(m.own, sub))
 			}
 		}
 

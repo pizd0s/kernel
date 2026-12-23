@@ -136,7 +136,7 @@ fn news():
 
 
 // What is C's: its functions by their names, and what a pointer is to.
-fn upwards(a: ?*void, b: ?*void) -> i32:
+fn upwards(a: ?*u8, b: ?*u8) -> i32:
     x = a else:
         return 0
 
@@ -177,7 +177,7 @@ fn free(f: *mut c.FILE):
 fn free(v: *mut c.iovec):
     freed += 10
     c.free(v.iov_base)
-    c.free(v)
+    c.free(cast<*mut u8>(v))
 
 
 fn vector(size: usize) -> CPtr<c.iovec>:
@@ -230,9 +230,9 @@ fn ofC():
     need(slice(text.items, 19).is("ab 99 1099511627776"), 183)
     need(c.strlen(cast<cstr>(&text)) == 19, 184)
     numbers: [4]u16 = [9, 2, 7, 1]
-    c.qsort(&numbers, numbers.count, sizeof(u16), upwards)
+    c.qsort(cast<*mut u8>(&numbers), numbers.count, sizeof(u16), upwards)
     need(numbers[0] == 1 and numbers[1] == 2 and numbers[3] == 9, 185)
-    space = c.memchr(&text, ' ', text.count) else fatal("no space")
+    space = c.memchr(text.items, ' ', text.count) else fatal("no space")
     need(cast<usize>(space) - cast<usize>(&text) == 2, 186)
     p = c.calloc(4, sizeof(u32)) else fatal("no memory")
     these = slice(cast<*mut u32>(p), 4)
@@ -270,6 +270,103 @@ fn ofC():
     need(c.signal(c.SIGUSR1, h.by) == c.SIG_IGN, 197)
 
 
+// ---- unions, Unit, and Error layout -----------------------------------------
+
+
+union Owned:
+    empty: Unit
+    num:   u32
+    buf:   Buffer
+
+
+union Reply:
+    err: i32
+    ok:  u32
+
+
+fn value(r: *mut Reply) -> ?u32 return take(&r.ok)
+
+
+fn error(r: *Reply) -> i32:
+    return r.err else:
+        return 0
+
+
+fn ask(n: u32) -> Reply:
+    if n > 5:
+        return Reply:
+            err = 7
+
+    return Reply:
+        ok = n * 2
+
+
+fn giveBuf(fail: bool) throws -> Buffer:
+    if fail:
+        throw c.EINVAL
+
+    b: Buffer
+    b.append("ok".bytesOf())
+    return take(&b)
+
+
+fn giveUnit(fail: bool) throws:
+    if fail:
+        throw c.ENOENT
+
+
+fn ofUnions():
+    need(sizeof(Unit) == 0, 210)
+    need(sizeof(?Unit) == 1, 211)
+    need(sizeof(Error<Unit>) == 8, 212)
+    need(sizeof(Error<u8>) == 8, 213)
+    need(sizeof(Error<u32>) == 8, 214)
+    need(sizeof(Error<u64>) == 16, 215)
+    need(sizeof(Error<[]u8>) == 12, 216)
+    need(sizeof(Error<*Thing>) == 8, 217)
+    need(sizeof(Reply) == 8, 218)
+
+    u: Owned
+    need(u.empty != null and u.num == null, 219)
+    u = Owned:
+        num = 42
+
+    p = &u.num else fatal("no num")
+    *p += 1
+    n1 = u.num else fatal("no num")
+    need(n1 == 43 and take(&u.buf) == null, 220)
+    n2 = u.num else fatal("no num after mismatch")
+    need(n2 == 43, 228)
+    b: Buffer
+    b.append("abc".bytesOf())
+    u = Owned:
+        buf = take(&b)
+
+    bp = &u.buf else fatal("no buf")
+    bp.pushBack('d')
+    need(take(&u.num) == null, 221)
+    got = take(&u.buf) else fatal("no taken buf")
+    need(got.all().is("abcd") and u.empty != null, 222)
+
+    // Custom else type using union + value/error.
+    x = ask(3) else fatal("ask failed")
+    need(x == 6, 223)
+    why = 0
+    ask(9) else e block _ why = e
+    need(why == 7, 224)
+
+    // Owner and Unit throws lowered through union Error<T>.
+    got2 = giveBuf(false) else fatal("giveBuf failed")
+    need(got2.all().is("ok"), 225)
+    why = 0
+    giveBuf(true) else e block _ why = e
+    need(why == c.EINVAL, 226)
+    giveUnit(false) else fatal("giveUnit failed")
+    why = 0
+    giveUnit(true) else e block _ why = e
+    need(why == c.ENOENT, 227)
+
+
 @export_c(main)
 fn main(args: []cstr) -> i32:
     which = u32(c.atoi(args[1]))
@@ -297,4 +394,5 @@ fn main(args: []cstr) -> i32:
     news()
     ofC()
     ofCPtr()
+    ofUnions()
     return 0

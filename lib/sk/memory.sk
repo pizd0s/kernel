@@ -55,14 +55,6 @@ fn past<T>(at: usize, i: usize) -> usize:
     return wrapAdd(at, wrapMul(i, sizeof(T)))
 
 
-// Puts items where others are: there is as much room, or the program ends.
-fn copy(to: []mut T, from: []T):
-    if from.count > to.count:
-        outside(from.count, to.count)
-
-    c.memmove(to.items, from.items, from.count * sizeof(T))
-
-
 // The bytes of a string, without the 0 after them.
 fn bytesOf(text: cstr) -> []u8 return slice(cast<*u8>(text), c.strlen(text))
 
@@ -103,7 +95,7 @@ fn resize(a: *mut Array<T>, count: usize):
 
     p = c.malloc(count * sizeof(T)) else fatal("out of memory")
     was = a.all()
-    c.memcpy(p, was.items, min(was.count, count) * sizeof(T))
+    c.memcpy(p, cast<?*u8>(was.items), min(was.count, count) * sizeof(T))
     a.destroy()
     a.memory = cast<usize>(p)
     a.count = count

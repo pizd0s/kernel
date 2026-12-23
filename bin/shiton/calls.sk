@@ -19,7 +19,7 @@ fn valued(
     for v in parts:
         k.ended(t, v, v.at)
 
-    made = asValue(of, t, at)
+    made = asValue(kWhole(of), t, at)
     made.of.append(parts.all())
     made.holds = heldBy(parts.all())
     return made
@@ -29,8 +29,8 @@ fn valued(k: *mut Checker, e: *New, at: *Token, _: ?*Type) throws -> *mut Value:
     p = k.p
     t = p.typeOf(&e.of, k.letters)
 
-    if t.kind != IS_STRUCT:
-        throw at.error("new makes a struct, not a %", said(t))
+    if not t.isRecord():
+        throw at.error("new makes a struct or a union, not a %", said(t))
 
     if p.isShort(t):
         throw at.error(
@@ -71,8 +71,8 @@ fn valued(k: *mut Checker, e: *New, at: *Token, _: ?*Type) throws -> *mut Value:
     if args = e.args:
         made = k.madeOf(t.name, t, args, at, true)
 
-        if x = made.is.asVConstruct():
-            got = asValue(new VNewConstruct(x.of), pointer(t, true), at)
+        if x = made.is.vConstruct:
+            got = asValue(kNewConstruct(x), pointer(t, true), at)
             got.of.append(made.of.all())
             got.throws_ = made.throws_
             return got
@@ -92,7 +92,7 @@ fn valued(k: *mut Checker, e: *New, at: *Token, _: ?*Type) throws -> *mut Value:
     for v in parts if p.isFunctional(v.t):
         k.lasts(v.holds, -1, v.at, text("kept in what new makes"), v.t)
 
-    made = asValue(of, pointer(t, true), at)
+    made = asValue(kNew(of), pointer(t, true), at)
     made.of.append(parts.all())
     return made
 
@@ -116,7 +116,7 @@ fn partsOf(
     which: *mut Vec<Which>,
     values: *mut Vec<*mut Value>
 ) throws:
-    if t.kind != IS_STRUCT and t.kind != IS_ARRAY:
+    if not t.isRecord() and t.kind != IS_ARRAY:
         throw at.error("a % has no parts", said(t))
 
     if k.p.isClosed(t, at):
@@ -125,10 +125,35 @@ fn partsOf(
             said(t)
         )
 
-    fields = block if t.kind == IS_STRUCT:
+    fields = block if t.isRecord():
         break k.p.fieldsOf(t)
     else:
         break new Fields
+
+    if t.kind == IS_UNION:
+        if not parts.of.size():
+            k.p.zeroed(t, at, text("this is given no variant"))
+            return
+
+        if parts.of.size() > 1:
+            throw parts.of[1].first.error(
+                "a union % has one variant at a time",
+                said(t)
+            )
+
+        part = &parts.of[0]
+
+        if part.index:
+            throw part.first.error("a % has no index", said(t))
+
+        i = fields.which(part.name) else:
+            throw part.first.error("a % has no %", [said(t), part.name])
+
+        to_ = fields.types[i]
+        which.pushBack(Which(part.name, u32(i)))
+        v = k.value(&part.value, to_)
+        values.pushBack(k.given(v, to_, part.value.at))
+        return
 
     for i in 0..parts.of.size():
         part = &parts.of[i]
@@ -194,7 +219,9 @@ fn madeOf(
     at: *Token,
     heap: bool
 ) throws -> *mut Value:
-    plain_ = compound(IS_STRUCT, name, [])
+    record = k.p.record(name)
+    kind_: u32 = select(record.isUnion, IS_UNION, IS_STRUCT)
+    plain_ = compound(kind_, name, [])
     closed = k.p.isClosed(plain_, at)
     makers = k.p.makersOf(name)
     fns = new Fns
@@ -204,7 +231,7 @@ fn madeOf(
 
     given_: Vec<*mut Value>
     given_.pushBack(
-        asValue(new VMade(said_), pointer(said_.orElse(plain_), true), at)
+        asValue(kMade(said_), pointer(said_.orElse(plain_), true), at)
     )
 
     for i in 0..args.of.size():
@@ -255,11 +282,11 @@ fn madeOf(
         k.p.sound(made, at)
 
     if f.fields:
-        got = asValue(new VMake, made, at).holding(heldBy(values.all()))
+        got = asValue(kMake(), made, at).holding(heldBy(values.all()))
         got.of.append(values.all())
         return got
 
-    got = asValue(new VConstruct(k.p.instance(f, letters, at)), made, at)
+    got = asValue(kConstruct(k.p.instance(f, letters, at)), made, at)
     got.of.append(values.all())
     got.throws_ = f.throws_
     got.holds = k.heldIn(values.all())
@@ -317,7 +344,7 @@ fn valued(
 
             t = k.saidIn(e, at)
 
-            if t.kind != IS_STRUCT:
+            if not t.isRecord():
                 throw at.error("no % is made so", said(t))
 
             return k.madeOf(t.name, t, e.args, at, false)
@@ -334,6 +361,20 @@ fn valued(
 
     for i in 0..e.args.of.size():
         args.pushBack(k.value(&e.args.of[i]).some())
+
+    if name.is("take") and on == null and not types.size() and args.size() == 1:
+        if var_ = args[0].is.vVariantAt:
+            u = args[0].of[0]
+
+            if not args[0].t.to().changes:
+                throw args[0].at.error(
+                    "take changes what it is of, and this is not to be changed"
+                )
+
+            p.zeroed(u.t, at, text("take leaves zeros"))
+            to_ = maybe(args[0].t.to().to())
+            made_ = asValue(kTakeVariant(var_), to_, at).with(u)
+            return made_.holding(u.holds)
 
     return k.chosen(name, at, args.all(), on, types.all())
 
@@ -356,7 +397,7 @@ fn callIn(k: *mut Checker, e: *Call, at: *Token) throws -> *mut Value:
     if k.p.names.find(name, C_FUNCTIONS, C_TYPES, at):
         v = k.ofC(name, at)
 
-        if not v.is.asVOfC():
+        if not &v.is.vOfC:
             return k.through(v, e, at)
 
         args: Vec<*mut Value>
@@ -405,7 +446,7 @@ fn through(
             [e.name, said(num(takes_.count)), said(num(count))]
         )
 
-    made = asValue(new VThrough(e.name), v.t.to(), at).with(v)
+    made = asValue(kThrough(e.name), v.t.to(), at).with(v)
 
     for i in 0..count:
         arg = &e.args.of[i]
@@ -428,16 +469,16 @@ fn matches(
 ) throws -> bool:
     t = v.t
 
-    if made = v.is.asVMade():
+    if made = &v.is.vMade:
         if x = made.of:
             return x.unified(of.to(), letters)
 
         return true
 
-    if e = v.is.asVUntyped():
-        return k.takes(v, e.of, of, letters)
+    if e = v.is.vUntyped:
+        return k.takes(v, e, of, letters)
 
-    if closure = v.is.asVClosure() if item = t.iterated():
+    if closure = v.is.vClosure if item = t.iterated():
         if item.kind == IS_NUMBER:
             to_ = of.iterated() else:
                 return false
@@ -504,8 +545,8 @@ fn matches(
 
         return true
 
-    if named_ = v.is.asVNamed():
-        return k.isNamedSo(named_.name, of.there(), letters)
+    if named_ = v.is.vNamed:
+        return k.isNamedSo(named_, of.there(), letters)
 
     return t.relaxed(of, letters)
 
@@ -570,7 +611,7 @@ fn received(on: *mut Value, of: *Type) throws -> ?*mut Value:
 
         to_ = array_.address(on.at)
         s = slice_(array_.t.to(), array_.changes)
-        return asValue(new VSlice, s, on.at).with(array_).holding(to_.holds)
+        return asValue(kSlice(), s, on.at).with(array_).holding(to_.holds)
 
     if t.kind == IS_POINTER and of.kind != IS_POINTER and of.kind != IS_MAYBE:
         return on.behind(on.at)
@@ -599,15 +640,15 @@ fn chosen(
 
     if name.is("construct"):
         first = one_.values[0]
-        to_ = block if first.is.asVAddress():
+        to_ = block if first.is.vAddress:
             break first.of[0]
         else:
             break first.derefed(at)
 
         held = k.heldIn(one_.values.all().rest(1))
-        k.put(to_, asValue(new VGot, nothing(), at).holding(held), at)
+        k.put(to_, asValue(kGot(), nothing(), at).holding(held), at)
 
-    made = asValue(new VCall(instance), instance.result, at)
+    made = asValue(kCall(instance), instance.result, at)
     made.of.append(one_.values.all())
     made.throws_ = f.throws_
     made.holds = k.heldIn(one_.values.all())
@@ -615,7 +656,7 @@ fn chosen(
 
 
 fn derefed(v: *mut Value, at: *Token) -> *mut Value:
-    return asValue(new VDeref, v.t.to(), at).with(v)
+    return asValue(kDeref(), v.t.to(), at).with(v)
 
 
 struct Choice:
@@ -719,7 +760,7 @@ fn fits(
         of = f.params[i]
 
         if of.kind == IS_POINTER or of.kind == IS_SLICE:
-            if not values[i].is.asVMade():
+            if not &values[i].is.vMade:
                 for name in of.lettersOf():
                     names.pushBack(name)
 
@@ -733,7 +774,7 @@ fn fits(
     for name in f.letters if not letters.has(name):
         said_ = false
 
-        for i in 0..values.size() if values[i].is.asVUntyped():
+        for i in 0..values.size() if values[i].is.vUntyped:
             said_ = said_ or f.params[i].says(name)
 
         if not said_:
@@ -780,7 +821,8 @@ fn sure(
         for of in f.params:
             writes = writes or of.mayChange(name)
 
-        if writes and p.isShort(t):
+        // What take leaves is zeros: who has the pointer then is who called it.
+        if writes and p.isShort(t) and not f.name.is("take"):
             throw at.error(
                 [
                     "% would keep a %: a pointer is a parameter's or a ",
@@ -835,7 +877,7 @@ fn unchosen(
 
     b: Buffer
 
-    for v in given_ if not v.is.asVMade():
+    for v in given_ if not &v.is.vMade:
         if b.size():
             b.append(", ")
 
@@ -868,7 +910,7 @@ fn misgiven(
 ) throws:
     if f.params.size() != given_.count:
         more = block:
-            if given_.count if given_[0].is.asVMade():
+            if given_.count if &given_[0].is.vMade:
                 break 1u32
 
             break 0
@@ -968,7 +1010,7 @@ fn selected(k: *mut Checker, e: *Call, at: *Token) throws -> *mut Value:
                 [said(s), said(t)]
             )
 
-    made = asValue(new VSelect, two.a.t, at)
+    made = asValue(kSelect(), two.a.t, at)
     made.of.append([test, two.a, two.b].all())
     made.holds = both(two.a.holds, two.b.holds)
     return made
@@ -994,7 +1036,7 @@ fn wrapOf(k: *mut Checker, e: *Call, at: *Token) throws -> *mut Value:
     if n = v.known:
         return constant(t.wrapped(n), t, at)
 
-    return asValue(new VWrap, t, at).with(v)
+    return asValue(kWrap(), t, at).with(v)
 
 
 fn isAddress(s: *Type) -> bool:
@@ -1038,7 +1080,7 @@ fn pointed(k: *mut Checker, e: *Call, at: *Token) throws -> *mut Value:
             )
 
     k.p.sound(t, at)
-    made = asValue(new VCast, t, at).with(v)
+    made = asValue(kCast(), t, at).with(v)
 
     if t != size:
         made.holds = v.holds
@@ -1056,10 +1098,10 @@ fn sliced(k: *mut Checker, e: *Call, at: *Token) throws -> *mut Value:
     count = k.given(k.value(&e.args.of[1]), int(U32), e.args.of[1].at)
     t = v.t.there()
 
-    if t.kind != IS_POINTER or t.to() == nothing():
+    if t.kind != IS_POINTER:
         throw v.at.error("a slice is of what a *T is to, not of a %", said(v.t))
 
-    made = asValue(new VSliced, slice_(t.to(), t.changes), at)
+    made = asValue(kSliced(), slice_(t.to(), t.changes), at)
     return made.with(v).with(count).holding(v.holds)
 
 
@@ -1077,11 +1119,11 @@ fn embedded(e: *Call, at: *Token) throws -> *mut Value:
     of = readFile(path.string()) else:
         throw args[0].at.error("there is no file %", name)
 
-    return asValue(new VEmbed(text(of.all())), slice_(int(U8), false), at)
+    return asValue(kEmbed(text(of.all())), slice_(int(U8), false), at)
 
 
 fn isString(e: *Expr) -> bool:
-    return e.asLiteral() != null and e.at.kind == STRING
+    return &e.is.literal != null and e.at.kind == STRING
 
 
 // How much of a path is where a file is.
@@ -1106,7 +1148,7 @@ fn wrapsOf(k: *mut Checker, e: *Call, at: *Token) throws -> *mut Value:
     if x = a.known if y = b.known:
         return constant(a.t.wrapped(folded(op, x, y, at, null)), a.t, at)
 
-    return asValue(new VWraps(op), a.t, at).with(a).with(b)
+    return asValue(kWraps(op), a.t, at).with(a).with(b)
 
 
 // u32(x): the number x is, or the end of the program.
@@ -1116,6 +1158,12 @@ fn casting(
     t: *Type,
     at: *Token
 ) throws -> *mut Value:
+    if t == nothing():
+        if e.args.of.size() or e.types.size():
+            throw at.error("Unit() takes nothing")
+
+        return asValue(kUnit(), nothing(), at)
+
     if (
         e.args.of.size() != 1
         or e.types.size()
@@ -1129,7 +1177,7 @@ fn casting(
         return v.truth()
 
     if v.t == boolean():
-        return asValue(new VWrap, t, at).with(v)
+        return asValue(kWrap(), t, at).with(v)
 
     v.numeric(at)
 
@@ -1140,6 +1188,6 @@ fn casting(
         return at.worked(t, n)
 
     if v.t.widens(t):
-        return asValue(new VWiden, t, at).with(v)
+        return asValue(kWiden(), t, at).with(v)
 
-    return asValue(new VTo, t, at).with(v)
+    return asValue(kTo(), t, at).with(v)

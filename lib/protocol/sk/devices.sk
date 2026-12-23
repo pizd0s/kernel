@@ -47,7 +47,7 @@ fn enroll(
     registry.get().send(&h, bytesOf(name), [ends.theirs.get()])
 
     got: Enrolled
-    n = c.recv(registry.get(), &got, sizeof(Enrolled), 0)
+    n = c.recv(registry.get(), cast<*mut u8>(&got), sizeof(Enrolled), 0)
 
     if n >= i32(sizeof(Header)) and got.h.op == opErr:
         throw i32(got.h.arg)

@@ -226,9 +226,9 @@ fn bytesIn(x: *mut T) -> []mut u8 return slice(cast<*mut u8>(x), sizeof(T))
 // flags.
 fn post(to: i32, h: *Header, body: []u8, fds: []i32, how: i32) throws:
     parts: [2]c.iovec
-    parts[0].iov_base = cast<*mut void>(h)
+    parts[0].iov_base = cast<*mut u8>(h)
     parts[0].iov_len = sizeof(Header)
-    parts[1].iov_base = cast<?*mut void>(body.items)
+    parts[1].iov_base = cast<?*mut u8>(body.items)
     parts[1].iov_len = body.count
 
     m = c.msghdr:
@@ -244,7 +244,7 @@ fn post(to: i32, h: *Header, body: []u8, fds: []i32, how: i32) throws:
             cmsg_type  = c.SCM_RIGHTS
 
         rights.fds.copy(fds)
-        m.msg_control = &rights
+        m.msg_control = cast<*mut u8>(&rights)
         m.msg_controllen = rights.head.cmsg_len
 
     if c.sendmsg(to, &m, how | c.MSG_NOSIGNAL) < 0:
@@ -281,7 +281,7 @@ fn receive(from: i32, to: []mut u8, rights: *mut Rights) throws -> Came:
     m = c.msghdr:
         msg_iov        = parts.items
         msg_iovlen     = 1
-        msg_control    = rights
+        msg_control    = cast<*mut u8>(rights)
         msg_controllen = sizeof(Rights)
 
     n = c.recvmsg(from, &m, c.MSG_CMSG_CLOEXEC)

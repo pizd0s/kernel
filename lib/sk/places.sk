@@ -23,7 +23,7 @@ fn newPlace(list: usize, size: usize) -> usize:
     at = *free + sizeof(MadePlace)
     *free = place.next
     place.time = wrapAdd(place.time, 1)
-    c.memset(cast<*mut void>(at), 0, size)
+    c.memset(cast<*mut u8>(at), 0, size)
     return at
 
 
@@ -82,7 +82,7 @@ fn afterwards(what: usize, list: usize):
     if letGoCount == letGoRoom:
         letGoRoom = max(2 * letGoRoom, 64)
         size = letGoRoom * sizeof(LetGo)
-        more = c.realloc(cast<?*mut void>(letGoFrom), size) else:
+        more = c.realloc(cast<?*mut u8>(letGoFrom), size) else:
             stopped("out of memory")
 
         letGoFrom = cast<usize>(more)
@@ -105,6 +105,6 @@ fn drainLater():
             cast<*mut MadePlace>(x.what).next = *free
             *free = x.what
         else:
-            c.free(cast<?*mut void>(x.what))
+            c.free(cast<?*mut u8>(x.what))
 
     letGoCount = 0

@@ -296,7 +296,7 @@ fn take<T>(call: *mut Call<U>) throws -> T:
         throw c.EINVAL
 
     x: T
-    c.memcpy(cast<*mut void>(&x), call.body.part(call.at, size).items, size)
+    c.memcpy(cast<*mut u8>(&x), call.body.part(call.at, size).items, size)
     call.at += size
     return x
 

@@ -943,20 +943,6 @@ def sk_program(name, sources, output, programs=(), gc=False, made=(), embedded=(
     )
 
 
-# Unions as .sk, of a .tu; in the style, which a compiler puts them in, when one
-# is given.
-def sk_unions(name, source, output, *compiler, made=()):
-    return command(
-        name=name,
-        inputs=["$(S)/bin/shiton/unions.py", *([] if made else [source])],
-        outputs=[output],
-        deps=[*compiler, *made],
-        cmd=["python3", "$(S)/bin/shiton/unions.py", source, output, *(node.outputs[0] for node in compiler)],
-        descr="SK",
-        color="cyan",
-    )
-
-
 # The library, which every program is given: what of it is of one with a GC, or of
 # one that has all of C, its files say. A service has the protocol too.
 SK_CORE = build.glob("$(S)/lib/sk/*.sk")
@@ -981,17 +967,13 @@ SHITON_SEEDS = ["to_go", "to_python"]
 SHITON = [*SK_CORE, *build.glob("$(S)/bin/shiton/*.sk")]
 
 
-def shiton_unions(name, where, *compiler):
-    return [sk_unions("%s_%s" % (name, of), "$(S)/bin/shiton/%s.tu" % of, "$(B)/bin/shiton/%s%s.sk" % (where, of), *compiler) for of in ("tree", "typed")]
-
-
-def shiton_by(name, compiler, output, unions, *made, inputs=(), flags=SHITON_ALL):
+def shiton_by(name, compiler, output, *made, inputs=(), flags=SHITON_ALL):
     return command(
         name=name,
         inputs=[*SHITON, *SHITON_EMBEDDED, *inputs],
         outputs=[output],
-        deps=[*unions, *made],
-        cmd=[*compiler, "--name", "shiton", "--gc", *(arg for flag in flags for arg in ("--flag", flag)), "-o", output, *SHITON, *(node.outputs[0] for node in unions)],
+        deps=[*made],
+        cmd=[*compiler, "--name", "shiton", "--gc", *(arg for flag in flags for arg in ("--flag", flag)), "-o", output, *SHITON],
         descr="SK",
         color="cyan",
     )
@@ -1010,17 +992,16 @@ def shiton_program(name, source, output):
     )
 
 
-shiton_first_go = shiton_by("shiton_first_go", ["python3", SHITON_SEED], "$(B)/bin/shiton/first/shiton.go", shiton_unions("shiton_first", "first/"),
+shiton_first_go = shiton_by("shiton_first_go", ["python3", SHITON_SEED], "$(B)/bin/shiton/first/shiton.go",
                             inputs=[SHITON_SEED], flags=SHITON_FIRST)
 shiton_first = shiton_program("shiton_first", shiton_first_go, "$(B)/bin/shiton/first/shiton")
-SHITON_UNIONS = shiton_unions("shiton", "", shiton_first)
-shiton_go = shiton_by("shiton_go", [shiton_first.outputs[0]], "$(B)/bin/shiton/go/shiton.go", SHITON_UNIONS, shiton_first)
+shiton_go = shiton_by("shiton_go", [shiton_first.outputs[0]], "$(B)/bin/shiton/go/shiton.go", shiton_first)
 shiton = shiton_program("shiton", shiton_go, "$(B)/bin/shiton/shiton")
 # What it makes of itself: the same Go, or it was not made right; Python, which is
 # to do the same; and the seed there would be now.
-shiton_again = shiton_by("shiton_again", [shiton.outputs[0]], "$(B)/bin/shiton/again/shiton.go", SHITON_UNIONS, shiton)
-shiton_python = shiton_by("shiton_python", [shiton.outputs[0]], "$(B)/bin/shiton/shiton.py", SHITON_UNIONS, shiton)
-shiton_seed = shiton_by("shiton_seed", [shiton.outputs[0]], "$(B)/bin/shiton/seed/shiton.py", SHITON_UNIONS, shiton, flags=SHITON_SEEDS)
+shiton_again = shiton_by("shiton_again", [shiton.outputs[0]], "$(B)/bin/shiton/again/shiton.go", shiton)
+shiton_python = shiton_by("shiton_python", [shiton.outputs[0]], "$(B)/bin/shiton/shiton.py", shiton)
+shiton_seed = shiton_by("shiton_seed", [shiton.outputs[0]], "$(B)/bin/shiton/seed/shiton.py", shiton, flags=SHITON_SEEDS)
 
 SK_TOOLS = [sk_program(name, [*SK_LIBRARY, "$(S)/bin/tools/%s.sk" % name], "$(B)/bin/tools/%s.o" % name)
             for name in TOOLS]
@@ -1125,16 +1106,15 @@ sk_runtime = executable("sk_runtime_exe", command(
     descr="CC",
     color="cyan",
 ), "$(B)/tst/sk/runtime")
-sk_shapes = sk_unions("sk_shapes", "$(S)/tst/sk/shapes.tu", "$(B)/tst/sk/shapes.sk", shiton)
-SK_GC = [*SK_CORE, "$(S)/tst/sk/common.sk", "$(S)/tst/sk/gc.sk"]
-sk_gc = executable("sk_gc_exe", sk_program("gc", SK_GC, "$(B)/tst/sk/gc.wasm", gc=True, made=[sk_shapes], embedded=[SK_EMBEDDED]), "$(B)/tst/sk/gc")
-sk_gc_python = sk_program("gc_python", SK_GC, "$(B)/tst/sk/gc.py", gc=True, made=[sk_shapes], embedded=[SK_EMBEDDED])
+SK_GC = [*SK_CORE, "$(S)/tst/sk/common.sk", "$(S)/tst/sk/gc.sk", "$(S)/tst/sk/shapes.sk"]
+sk_gc = executable("sk_gc_exe", sk_program("gc", SK_GC, "$(B)/tst/sk/gc.wasm", gc=True, embedded=[SK_EMBEDDED]), "$(B)/tst/sk/gc")
+sk_gc_python = sk_program("gc_python", SK_GC, "$(B)/tst/sk/gc.py", gc=True, embedded=[SK_EMBEDDED])
 sk_gc_go = shiton_program("sk_gc_go", command(
     name="gc_go",
     inputs=[*SK_GC, SK_EMBEDDED],
     outputs=["$(B)/tst/sk/gc.go"],
-    deps=[shiton, sk_shapes],
-    cmd=[shiton.outputs[0], "--name", "gc", "--gc", "-o", "$(B)/tst/sk/gc.go", *SK_GC, sk_shapes.outputs[0]],
+    deps=[shiton],
+    cmd=[shiton.outputs[0], "--name", "gc", "--gc", "-o", "$(B)/tst/sk/gc.go", *SK_GC],
     descr="SK",
     color="cyan",
 ), "$(B)/tst/sk/gc_go")
@@ -1173,8 +1153,6 @@ def language_code(word, of="sk"):
     )
 
 
-language_rules = language_code("rules", "python")
-language_unions = sk_unions("language_unions", language_rules.outputs[0], "$(B)/tst/language/rules.sk", shiton, made=[language_rules])
 language_object = sk_program("language", SK_CORE, "$(B)/tst/language/hand.o", made=[language_code("hand")])
 language_hand = executable("language_hand_exe", command(
     name="language_hand_module",
@@ -1185,7 +1163,7 @@ language_hand = executable("language_hand_exe", command(
     descr="CC",
     color="cyan",
 ), "$(B)/tst/language/hand")
-language_gc = executable("language_gc_exe", sk_program("language_gc", SK_CORE, "$(B)/tst/language/gc.wasm", gc=True, made=[language_code("gc"), language_unions]), "$(B)/tst/language/gc")
+language_gc = executable("language_gc_exe", sk_program("language_gc", SK_CORE, "$(B)/tst/language/gc.wasm", gc=True, made=[language_code("gc")]), "$(B)/tst/language/gc")
 
 # The program of tst/test_watchdir.py, which hands it to the system.
 watch_dir = executable("watch_dir_exe", command(
@@ -2126,8 +2104,7 @@ TESTED = {**E2E_TESTED, **APPLICATION_TESTED}
 # What a test reads beside what is made for it.
 READ = {"language": [*SK_CORE, LANGUAGE, "$(S)/dev/page.py"],
         "sk": [*SK_CORE, "$(S)/tst/sk/c/names.json", *LIBC_HEADERS],
-        "shiton": ["$(S)/tst/test_sk.py", "$(S)/bin/shiton/unions.py", *SHITON_EMBEDDED, SK_EMBEDDED, *build.glob("$(S)/bin/**/*.sk"), *build.glob("$(S)/lib/**/*.sk"), *build.glob("$(S)/tst/**/*.sk"),
-                   *build.glob("$(S)/**/*.tu")]}
+        "shiton": ["$(S)/tst/test_sk.py", *SHITON_EMBEDDED, SK_EMBEDDED, *build.glob("$(S)/bin/**/*.sk"), *build.glob("$(S)/lib/**/*.sk"), *build.glob("$(S)/tst/**/*.sk")]}
 tests = []
 e2e_tests = []
 # Tests of groups of their own, run when asked, not of test's: test_boot's,

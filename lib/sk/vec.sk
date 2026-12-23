@@ -53,7 +53,7 @@ fn resize(v: *mut Vec<T>, count: usize):
             zero: T
             v.items.all()[i] = take(&zero)
     else if count > v.count:
-        more = cast<*mut void>(past<T>(v.items.memory, v.count))
+        more = cast<*mut u8>(past<T>(v.items.memory, v.count))
         c.memset(more, 0, (count - v.count) * sizeof(T))
 
     v.count = count
@@ -101,11 +101,7 @@ fn append(v: *mut Vec<T>, items: []T):
     if count > v.room():
         v.grow(count)
 
-    when sk.gc:
-        v.items.all().part(v.count, items.count).copy(items)
-    else:
-        to = cast<*mut void>(past<T>(v.items.memory, v.count))
-        c.memcpy(to, items.items, items.count * sizeof(T))
+    v.items.all().part(v.count, items.count).copy(items)
 
     v.count = count
 

@@ -355,6 +355,9 @@ fn typeOfC(j: *Json) -> *Type:
         if s.is("char"):
             return int(U8)
 
+        if s.is("void"):
+            return nothing()
+
         if s.is("f32") or s.is("f64"):
             return named(IS_FLOAT, s)
 
@@ -451,6 +454,7 @@ struct Record:
     types:   Vec<*Text>
     fields:  Vec<Column>
     foreign: bool
+    isUnion: bool
     layout:  ?*Layout
 
 

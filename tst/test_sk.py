@@ -3,7 +3,7 @@
 program say, where, and in which words; the style it wants a file in; and what a
 program of tst/sk does when it runs, the ends of it the language has among that;
 so too of a program with a GC, in the system, there again with a collection at
-each new, and as Python here; and of the unions bin/shiton/unions.py writes for
+each new, and as Python here; and of the tagged unions in tst/sk/shapes.sk.
 one; and what bin/shiton/c.py says of a header of C's.
 
     test_sk.py <vm> <vm with chaos> <rootfs> <runtime> <gc> <gc.py> <shiton> <kernel.json> <names.json of libc> <names.json of tst/sk/c>
@@ -234,7 +234,9 @@ WRONG = {
     "fn f(n: ?u32) -> u32:\n    return n": "2:12: this is a ?u32, which may be none, and a u32 is needed: if x = ..., or an else",
     "fn f(n: ?u32) -> u32:\n    if x = n:\n        return x\n    return 0": None,
     "fn f(n: ?u32) -> u32:\n    x = n else:\n        return 0\n    return x": None,
-    "fn f(n: ?void):\n    node(1)": "1:9: a ? is of what may be there: nothing is a void",
+    "fn f(n: ?Unit):\n    if n:\n        node(1)": None,
+    "fn f(n: ?Never):\n    node(1)": "1:9: a ? is of what may be there: nothing is a Never",
+    "fn f(n: ?void):\n    node(1)": "1:10: no type is named void",
     "fn two(a: u32) throws -> (u32, u32):\n    if a == 0:\n        throw 5\n    return (a, a + 1)\n\nfn f(a: u32) -> u32:\n    x, y = two(a) else e:\n        return u32(e)\n    return x + y": None,
     "fn two(a: u32) throws -> (u32, u32):\n    return (a, a + 1)\n\nfn f(a: u32) -> u32:\n    x, y = two(a) else e:\n        node(u64(e))\n    return x + y": "5:5: this else goes on, and there is no x then: it returns, throws or breaks",
     "fn two(a: u32) -> (u32, u32):\n    return (a, a + 1)\n\nfn f(a: u32) -> u32:\n    x, y = two(a) else:\n        return 0\n    return x + y": "5:12: this neither throws nor may be none: there is no else",
@@ -380,7 +382,8 @@ WRONG = {
     "fn f(a: u32) -> u32:\n    x: u32 = block if a:\n        break a\n    else:\n        break true\n    return x": "5:15: this is a bool, and a u32 is needed",
     "fn f(a: u32):\n    x = block if a:\n        break null\n    else:\n        break null\n    if x:\n        node(1)": "2:9: which type is null of here? Say it: x: ?T = block",
     "fn f(a: u32) -> u32:\n    x = block:\n        break node(1)\n    return a": "2:5: x is never read",
-    "fn f(a: u32) -> u32:\n    x = block:\n        break keep()\n    return a\n\nfn keep():\n    node(1)": "3:15: this gives nothing",
+    "fn f(a: u32) -> u32:\n    x = block:\n        break keep()\n    return a\n\nfn keep():\n    node(1)": "2:5: x is never read",
+    "fn f() -> Unit:\n    x = block:\n        break keep()\n    return x\n\nfn keep():\n    node(1)": None,
     "fn f(a: u32) -> u32:\n    x = block:\n        y = a\n        break &y\n    return *x": "4:9: a pointer given by this block: it may be to y, which ends before that",
     "fn f(a: u32) -> *u32:\n    y = a\n    x = block:\n        break &y\n    return x": "5:5: a pointer returned: it may be to y, which ends before that",
     "fn f(a: u32) -> u32:\n    x = block:\n        break fn() return a\n    return x()": "3:9: a function given by this block: it goes through what is of this block, which ends before that",
@@ -409,19 +412,18 @@ WRONG = {
     "fn f() -> u8:\n    return c.O_TRUNC": "2:12: 512 is no u8",
     "fn f() throws:\n    if c.errno:\n        throw c.ENOENT\n    c.errno = 0": None,
     "fn f():\n    x = c.M_PI": "2:9: c.M_PI is a f64, and there are none in the language",
-    "fn f() -> *mut void:\n    return c.malloc(4)": "2:12: this is a ?*mut void, which may be none, and a *mut void is needed: if x = ..., or an else",
-    "fn f():\n    p = c.malloc(4) else return\n    x = *p": "3:9: a *mut void is to nobody knows what: say cast<*T>(...)",
+    "fn f() -> *mut u8:\n    return c.malloc(4)": "2:12: this is a ?*mut u8, which may be none, and a *mut u8 is needed: if x = ..., or an else",
     "fn f(s: *u8) -> usize:\n    return c.strlen(s)": "2:21: this is a *u8, and a ?cstr is needed",
     "fn f(s: cstr) -> usize:\n    return c.strlen(s)": None,
-    "fn f(b: *mut Buffer):\n    c.memset(b, 0, 4)": "2:14: a *void of a Vec<u8> is what makes two of it, and it is an owner: cast<*mut void>(...) says it does not",
-    "fn f(v: *mut View):\n    c.memset(v, 0, 4)": "2:14: a *void of a View is what keeps it: a pointer is a parameter's or a local's, and View.of is *Node; cast<*mut void>(...) says it does not",
-    "fn f(n: *mut Node):\n    c.memset(cast<*mut void>(n), 0, 4)": None,
-    "fn f(n: *Node):\n    c.memset(n, 0, 4)": "2:14: this is a *Node, and a ?*mut void is needed",
+    "fn f(b: *mut Buffer):\n    c.memset(b, 0, 4)": "2:14: this is a *mut Vec<u8>, and a ?*mut u8 is needed",
+    "fn f(v: *mut View):\n    c.memset(v, 0, 4)": "2:14: this is a *mut View, and a ?*mut u8 is needed",
+    "fn f(n: *mut Node):\n    c.memset(cast<*mut u8>(n), 0, 4)": None,
+    "fn f(n: *Node):\n    c.memset(n, 0, 4)": "2:14: this is a *Node, and a ?*mut u8 is needed",
     "fn f():\n    c.printf(\"%d\", [1, 2])": "2:20: c.printf is given numbers and pointers, not a list",
     "fn f(v: View):\n    c.printf(\"%d\", v)": "2:20: c.printf is given numbers and pointers, not a View",
     "fn f():\n    c.qsort(null, 0, 4, fn(a, b) return 0)": "2:25: C is given a function of a name",
-    "fn by(a: u32, b: u32) -> i32:\n    return 0\n\nfn f():\n    c.qsort(null, 0, 4, by)": "5:25: this is by, and a ?c.fn(?*void, ?*void) -> i32 is needed",
-    "fn by(a: ?*void, b: ?*void) -> i32:\n    return 0\n\nfn f():\n    c.qsort(null, 0, 4, by)": None,
+    "fn by(a: u32, b: u32) -> i32:\n    return 0\n\nfn f():\n    c.qsort(null, 0, 4, by)": "5:25: this is by, and a ?c.fn(?*u8, ?*u8) -> i32 is needed",
+    "fn by(a: ?*u8, b: ?*u8) -> i32:\n    return 0\n\nfn f():\n    c.qsort(null, 0, 4, by)": None,
     "fn f(x: c.FILE):\n    return": "1:6: C does not say what is in a c.__sFILE: it is only behind a pointer",
     "fn f() -> usize:\n    return sizeof(c.FILE)": "2:12: nobody says how large a c.__sFILE is",
     "fn f(h: *mut c.HEADER) -> *u32:\n    return &h.qr": "2:12: qr is some bits: no pointer is to them",
@@ -430,27 +432,26 @@ WRONG = {
     "fn f():\n    x = c.epoll_data(1, 2)": "2:9: c.epoll_data(...) is of a construct(x: *mut c.epoll_data, ...), and there is none",
     "fn f() -> c.timespec:\n    return c.timespec(1, 2)": None,
     "fn construct(x: *mut c.timespec, ms: u32):\n    x.tv_sec = ms / 1000\n    x.tv_nsec = i32(ms % 1000) * 1000000\n\nfn f() -> c.timespec:\n    return c.timespec(1500u32)": None,
-    "var a: c.iovec": "1:5: a global keeps no pointer: c.iovec.iov_base is ?*mut void",
+    "var a: c.iovec": "1:5: a global keeps no pointer: c.iovec.iov_base is ?*mut u8",
     "fn f(e: *mut c.inotify_event) -> *mut u8:\n    return e.name": None,
-    "fn f() -> ?*mut void:\n    a: [4]u8\n    return c.memchr(&a, 0, 4)": "3:5: a pointer returned: it may be to a, which ends before that",
+    "fn f() -> ?*mut u8:\n    a: [4]u8\n    return c.memchr(a.items, 0, 4)": "3:5: a pointer returned: it may be to a, which ends before that",
     "fn slice(a: u32):\n    return": "1:4: slice is there already",
 
     # Where the safety of memory ends.
-    "fn f(p: ?*void) -> *u8:\n    return cast<*u8>(p)": "2:22: this is a ?*void, which may be none: if x = ..., or an else",
-    "fn f(p: ?*void) -> ?*u8:\n    return cast<?*u8>(p)": None,
+    "fn f(p: ?*u8) -> *u8:\n    return cast<*u8>(p)": "2:22: this is a ?*u8, which may be none: if x = ..., or an else",
+    "fn f(p: ?*u8) -> ?*u32:\n    return cast<?*u32>(p)": None,
     "fn f(n: u64) -> *u8:\n    return cast<*u8>(n)": "2:22: no *u8 is made of a u64 so",
     "fn f(p: *u8) -> i32:\n    return cast<i32>(p)": "2:12: cast<*T>(p) is of a pointer, and cast<usize>(p) is where it is to",
     "fn f(p: *u8) -> *u32:\n    return cast<*u32>(cast<usize>(p) + 4)": None,
     "fn f() -> *u8:\n    a: u32 = 0\n    return cast<*u8>(&a)": "3:5: a pointer returned: it may be to a, which ends before that",
-    "fn f(p: *void) -> []u8:\n    return slice(p, 4)": "2:18: a slice is of what a *T is to, not of a *void",
     "fn f(p: *u8) -> []mut u8:\n    return slice(p, 4)": "2:12: this is a []u8, and a []mut u8 is needed",
     "fn f() -> []u32:\n    a: u32 = 0\n    return slice(&a, 1)": "3:5: a pointer returned: it may be to a, which ends before that",
     "fn f() -> *u8:\n    a: [4]u8\n    return a.items": "3:5: a pointer returned: it may be to a, which ends before that",
     "fn f(s: []u8) -> *u8:\n    return s.items": "2:14: this is a ?*u8, which may be none, and a *u8 is needed: if x = ..., or an else",
 
     # What a struct has by where it is.
-    "fn f(a: []mut *Node, b: []*Node):\n    a.copy(b)": "2:7: a *void of a *Node is what keeps it: a pointer is a parameter's or a local's, and *Node is one; cast<*mut void>(...) says it does not\n    in copy of T = *Node, memory.sk:63:18",
-    "fn f(a: []mut Buffer, b: []Buffer):\n    a.copy(b)": "2:7: a *void of a Vec<u8> is what makes two of it, and it is an owner: cast<*mut void>(...) says it does not\n    in copy of T = Vec<u8>, memory.sk:63:18",
+    "fn f(a: []mut *Node, b: []*Node):\n    a.copy(b)": "2:7: copy would keep a *Node: a pointer is a parameter's or a local's, and *Node is one",
+    "fn f(a: []mut Buffer, b: []Buffer):\n    a.copy(b)": "2:7: a Vec<u8> is not copied: say where it is, &x, or take it from there, take(&x)",
     "struct Box<T>:\n    at: usize\n\nfn f(b: *mut Box<*Node>):\n    return": "4:6: a Box keeps no *Node: a pointer is a parameter's or a local's, and *Node is one",
     "struct Box<T>:\n    at: usize\n\nfn f(b: *mut Box<Buffer>):\n    return": "4:6: a Box destroys none of what is in it: no Box of Vec<u8>, which is an owner",
     "struct Box<T>:\n    at: usize\n\nfn put(b: *mut Box<T>, x: T):\n    *cast<*mut T>(b.at) = x\n\nfn f(b: *mut Box<fn() -> u32>, n: u32):\n    b.put(fn() return n)": "8:7: a function kept by put: it goes through what is of this block, which ends before that",
@@ -478,7 +479,7 @@ WRONG = {
     "extern struct Pool<T>": "1:15: the compiler makes no Pool: an extern struct is Ref<T>",
     "extern const Big: u32 = 1": "1:1: extern is a function or a struct",
     "@inline\nextern fn f(a: u32)": "2:1: @inline is of a function that is written here",
-    "inline f(a: u32) -> u32:\n    return a": "1:1: a file is of functions, structs, enums, types, consts and vars, not 'inline'",
+    "inline f(a: u32) -> u32:\n    return a": "1:1: a file is of functions, structs, unions, enums, types, consts and vars, not 'inline'",
     "fn f(inline: u32) -> u32:\n    return inline": None,
     "@cold\nextern fn f(a: u32)": "2:1: @cold is of a function that is written here",
     "@cold\n@cold\nfn f():\n    return": "2:2: @cold is said twice",
@@ -496,7 +497,7 @@ WRONG = {
     "fn free(f: *mut c.FILE):\n    c.fclose(f)\n\nfn f(a: *CPtr<c.FILE>):\n    c.fflush(a.get())": "5:16: this is a ?*c.__sFILE, and a ?*mut c.__sFILE is needed",
     "fn f(a: *CPtr<View>):\n    a.get()": "1:6: a CPtr keeps no View: a pointer is a parameter's or a local's, and View.of is *Node",
     "fn f(a: *CPtr<Buffer>):\n    a.get()": "1:6: a CPtr destroys none of what is in it: no CPtr of Vec<u8>, which is an owner",
-    "fn f(a: *Vec<c.iovec>):\n    a.size()": "1:6: a Vec keeps no c.iovec: a pointer is a parameter's or a local's, and c.iovec.iov_base is ?*mut void",
+    "fn f(a: *Vec<c.iovec>):\n    a.size()": "1:6: a Vec keeps no c.iovec: a pointer is a parameter's or a local's, and c.iovec.iov_base is ?*mut u8",
     # What the texts above do not come to.
     "enum:\n    A = sizeof(Node)": "2:9: a member of an enum is a number the compiler knows",
     "enum:\n    A = sizeof(u32)\n\nvar n: u32\n\nenum:\n    B = n": "7:9: a member of an enum is a number the compiler knows",
@@ -518,7 +519,9 @@ WRONG = {
     "var most: u32\n\nfn f():\n    for most in 0..3:\n        c.abort()": "4:9: most is a global's name",
     "fn f():\n    n = null\n    n = null": "2:9: which type is this of? Name it, x: T = ..., before it is given",
     "fn f():\n    n = [1, 2]": "2:9: which type is this of? Name it, x: T = ..., before it is given",
-    "fn no():\n    return\n\nfn f():\n    n = no()": "5:9: this gives nothing",
+    "fn no():\n    return\n\nfn f():\n    n = no()": "5:5: n is never read",
+    "fn no():\n    return\n\nfn f() -> Unit:\n    n = no()\n    return n": None,
+    "fn die() -> Never:\n    c.abort()\n\nfn f():\n    n = die()": "5:9: this gives nothing",
     "fn f() -> u8:\n    return 'ab'": "2:12: a character is one byte",
     "fn f() -> cstr:\n    return \"a\\0b\"": "2:12: a string ends with its first 0: none is in it",
     "fn f():\n    all = (null, 1)\n    all = all": "2:12: which type is this of? Name it, x: T = ..., before it is given",
@@ -533,7 +536,7 @@ WRONG = {
     "fn f(n: *Node) -> bool:\n    return n < n": "2:14: no < of a *Node and a *Node",
     "fn f(n: *Node) -> bool:\n    return n == 1": "2:14: no == of a *Node and a number",
     "fn f() -> bool:\n    return null == null": "2:17: no == of null and null",
-    "fn f() -> *u32:\n    return new u32": "2:12: new makes a struct, not a u32",
+    "fn f() -> *u32:\n    return new u32": "2:12: new makes a struct or a union, not a u32",
     "fn f() -> u32:\n    return u32:\n        a = 1": "2:12: a u32 has no parts",
     "fn f() -> Node:\n    return Node:\n        size = 1": "3:9: a Node has no size",
     "fn f() -> View:\n    return View:\n        [0] = 1": "3:9: a View has no index",
@@ -565,7 +568,7 @@ WRONG = {
     "struct Row:\n    n: u32\n\nfn each(r: *Row) -> u32:\n    return r.n\n\nfn f(r: *Row):\n    for x in r:\n        c.exit(i32(x))": "8:14: each(r: *Row) -> u32 yields nothing",
     "fn pairs() -> (u32, u32):\n    yield (1u32, 2u32)\n\nfn f():\n    for a, a in pairs():\n        c.exit(i32(a))": "5:12: a is there already",
     "fn f(n: u32) -> u32:\n    if n:\n        return\n    return 1": "3:9: f gives a u32",
-    "fn f(n: u32):\n    return n": "2:5: f gives nothing",
+    "fn f(n: u32):\n    return n": "2:12: this is a u32, and a Unit is needed",
     "fn g(n: u32) -> u64:\n    return n\n\nfn f(n: u32) -> u32:\n    tail g(n)": "5:5: a tail call gives what f does, a u32: this is a u64",
     "fn g(n: u32) -> u32:\n    return n\n\nfn f(n: u32) -> u32:\n    b: Buffer\n    b.pushBack(1)\n    tail g(n)": "7:5: b is destroyed after this call: it is not the last",
     "fn f(n: u32) -> u32:\n    a, b = n\n    return a + b": "2:5: this is a u32, and is given to 2 names",
@@ -580,7 +583,7 @@ WRONG = {
     "fn f(n: u32) -> u32:\n    return fails(n) else:\n        return true": "3:16: this is a bool, and a u32 is needed",
     "fn f(n: u32) -> u32:\n    return n else:\n        return 1": "2:12: this neither throws nor may be none: there is no else",
     "fn f(n: u32) -> bool:\n    return fails(n) else:\n        return true": "2:12: this is a u32, and a bool is needed",
-    "fn f(n: u32):\n    return fails(n) else:\n        return": "2:5: f gives nothing",
+    "fn f(n: u32):\n    return fails(n) else:\n        return": "2:12: this is a u32, and a Unit is needed",
     "fn f(n: u32) -> u32:\n    yield fails(n) else:\n        node(1)": "2:5: this else goes on, and there is no value then: it returns, throws or breaks",
     "fn f(n: u32) -> u32:\n    x = block:\n        break fails(n) else:\n            node(1)\n    return x": "3:9: this else goes on, and there is no value then: it returns, throws or breaks",
     "fn f(n: u32) -> u32:\n    x = block:\n        break fails(n) else:\n            break true\n    return u32(x)": "2:9: this block gives a u32 and a bool: of which type is it? Say it, x: T = block",
@@ -609,6 +612,20 @@ WRONG = {
     "fn f(n: u32) -> u8:\n    x = block:\n        if n:\n            break 300\n        break 1\n    return u8(x)": None,
     "fn f(n: u32) -> u8:\n    x: u8 = block:\n        if n:\n            break 300\n        break 1\n    return x": "4:19: 300 is no u8",
     "struct Row:\n    n: u32\n\nfn destroy(r: *mut Row) -> u32:\n    yield r.n": "5:5: destroy is called, and is in no for: it yields nothing",
+    # Tagged unions, Unit, and Never.
+    "union U:\n    a: u32\n    b: u64\n\nfn f() -> u32:\n    u: U\n    return u.a else return 1": None,
+    "union U:\n    a: *Node\n    b: u32\n\nfn f():\n    u: U\n    _ = u.b": "6:5: u is given no value: there is no U of zeros, U.a is *Node",
+    "union U:\n    a: u32\n    b: u64\n\nfn f() -> U:\n    return U:\n        a = 1\n        b = 2": "8:9: a union U has one variant at a time",
+    "union U:\n    a: u32\n    b: Buffer\n\nfn f(u: *U) -> ?Buffer:\n    return u.b": "6:14: a Vec<u8> is not copied: say where it is, &x.b, or take it from there, take(&x.b)",
+    "union U:\n    a: u32\n    b: Buffer\n\nfn f(u: *mut U) -> ?Buffer:\n    return take(&u.b)": None,
+    "union U:\n    a: *Node\n    b: Buffer\n\nfn f(u: *mut U) -> ?Buffer:\n    return take(&u.b)": "6:12: take leaves zeros: there is no U of zeros, U.a is *Node",
+    "union U:\n    a: u32\n    b: Buffer\n\nfn f(u: *U) -> ?Buffer:\n    return take(&u.b)": "6:17: take changes what it is of, and this is not to be changed",
+    "union U:\n    a: u32\n    b: u64\n\nfn f(u: *mut U):\n    u.a = 1": "6:7: a union is changed as a whole: u = U: variant = ...",
+    "union U:\n    a: u32\n    b: u64\n\nfn f() -> ?*u32:\n    u = U:\n        a = 1\n    return &u.a": "8:5: a pointer returned: it may be to u, which ends before that",
+    "union U:\n    a: Unit\n    b: u32\n\nfn f() -> U:\n    return U:\n        a = Unit()": None,
+    "fn f() -> Unit:\n    return Unit(1)": "2:12: Unit() takes nothing",
+    "fn f(x: Never):\n    return": "1:6: this gives nothing to name x",
+    "struct Bad:\n    x: Never\n\nfn f(b: Bad):\n    return": "4:6: nothing is a Never",
 }
 
 # What a file has, and what the style makes of it.
@@ -1089,7 +1106,7 @@ UNSTYLED = {
     "fn f() return g(1,\n    // one\n    2)\n": "2:5: a comment within brackets: it goes above the line, or after its end",
     "fn f() return a < b < d\n": "1:21: a comparison of a comparison: say which with and",
     "fn f() return a > > b\n": "1:19: a name is needed here, not '>'",
-    "x = 1\n": "1:1: a file is of functions, structs, enums, types, consts and vars, not 'x'",
+    "x = 1\n": "1:1: a file is of functions, structs, unions, enums, types, consts and vars, not 'x'",
     "@cold\n@inline\nfn f() return\n": "3:1: @cold keeps a function out of who calls it, and @inline puts it there",
     "@cold\n@cold\nfn f() return\n": "2:2: @cold is said twice",
     "@what\nfn f() return\n": "1:2: no attribute what",
@@ -1165,7 +1182,6 @@ RUNS = {
 }
 RUNS_GC = {
     **RUNS_ALL,
-    20: ("a choice of a union of none", 1, "sk: a Tree of none"),
 }
 # Those of tst/sk/gc.sk in the system alone, where a collection makes the memory
 # less: what was looked at before a call is no more after it.
@@ -1192,19 +1208,19 @@ extern fn take(what: *mut A) -> A
 
 type Each<A> = fn(give: fn(x: A) -> bool)
 
-fn notFits() -> never c.abort()
-fn outside(at: usize, count: usize) -> never c.abort()
+fn notFits() -> Never c.abort()
+fn outside(at: usize, count: usize) -> Never c.abort()
 
 struct Vec<A>:
     at: usize
     n:  usize
 
 fn destroy(v: *mut Vec<A>):
-    c.free(cast<?*mut void>(v.at))
+    c.free(cast<?*mut u8>(v.at))
 
 fn construct(v: *mut Vec<A>, items: Each<A>):
     for x in items:
-        v.at = cast<usize>(c.realloc(cast<?*mut void>(v.at), (v.n + 1) * sizeof(A)))
+        v.at = cast<usize>(c.realloc(cast<?*mut u8>(v.at), (v.n + 1) * sizeof(A)))
         v.n += 1
         slice(cast<?*mut A>(v.at), v.n)[v.n - 1] = x
 
@@ -1284,7 +1300,8 @@ WRONG_GC = {
     # It moves what it has.
     "fn f(n: *Node) -> usize:\n    return cast<usize>(n)": "2:12: no cast is of a *Node: a GC has it, and moves it",
     "fn f(n: usize) -> ?*Node:\n    return cast<?*Node>(n)": "2:12: no cast is of a *Node: a GC has it, and moves it",
-    "fn f(n: *mut Node):\n    c.free(n)": "2:12: C is given no *mut Node as a *mut void: a GC has it, and moves it",
+    "fn f(n: *mut Node):\n    c.free(n)": "2:12: this is a *mut Node, and a ?*mut u8 is needed",
+    "fn f(n: *mut Node):\n    c.printf(\"%p\", n)": "2:20: C is given no *mut Node as a *u8: a GC has it, and moves it",
     "fn f(b: *mut Vec<u8>):\n    c.read(0, b.all().items, b.size())": None,
     # An Any.
     "fn f(n: *mut Node) -> bool:\n    t = Tree(n.any())\n    return t.is.as<Node>() == n": None,

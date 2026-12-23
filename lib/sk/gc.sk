@@ -27,9 +27,6 @@ extern fn as<T>(x: Any) -> ?*mut T
 extern fn part(s: []T, off: usize, count: usize) -> []T
 extern fn part(s: []mut T, off: usize, count: usize) -> []mut T
 
-// Puts items where others are: there is as much room, or the program ends.
-extern fn copy(to: []mut T, from: []T)
-
 // The bytes of a string, without the 0 after them.
 extern fn bytesOf(text: cstr) -> []u8
 

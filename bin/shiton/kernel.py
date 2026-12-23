@@ -21,11 +21,11 @@ GONE = re.compile(r"malloc.*|calloc|realloc.*|free|(posix_)?memalign|aligned_all
                   # What the kernel would write to after the call: what new makes moves.
                   r"|aio_.*|lio_listio|sem_.*|sigaltstack|sigaction|signal")
 
-NUMBER, PLACE, TEXT = "i32", ["*mut", "void"], ["*", "char"]
+NUMBER, PLACE, TEXT = "i32", ["*mut", "u8"], ["*", "char"]
 
 # What only the library calls.
 OWN = {
-    "__kernel_gc_new": (["u32", ["*", "void"]], PLACE),
+    "__kernel_gc_new": (["u32", ["*", "u8"]], PLACE),
     "__kernel_gc_room": ([PLACE, "u32"], "void"),
     "__kernel_strerror": ([NUMBER, PLACE, "u32"], "void"),
 }

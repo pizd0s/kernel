@@ -1034,46 +1034,61 @@ fn collected():
 - `x.any()` is an `Any`, a pointer of any type, and `a.as<Page>()` is a `?*mut
   Page`.
 
-A union of several types is not in the language either. `unions.py` writes the
-code of it:
+## Unions
 
-```python
-union("Rule",
-    variants={
-        "Under": ["path: *Text"],
-        "Over": ["size: u32"],
-        "Both": ["a: Rule", "b: Rule"],
-    },
-    choose=["fn takes(r: *Rule, h: *Hit) -> bool"],
-)
-```
-
-Each variant is a struct that `new` makes. `takes` of a `*Rule` calls the one of
-its variant, and a variant that has none is an error:
+A `union` is one of its variants, with a tag before the payload: its size is
+that of the tag plus the largest variant, aligned to both.
 
 ```sk gc
-fn takes(u: *Under, h: *Hit) -> bool:
-    path = u.path.all()
-    return h.path.count >= path.count and h.path.part(0, path.count).same(path)
+struct Both:
+    a: Rule
+    b: Rule
 
 
-fn takes(o: *Over, h: *Hit) -> bool return h.size > o.size
+union Rule:
+    over:  u32
+    under: *Text
+    both:  *Both
 
 
-fn takes(b: *Both, h: *Hit) -> bool:
-    return takes(&b.a, h) and takes(&b.b, h)
+fn takes(r: *Rule, h: *Hit) -> bool:
+    if path = r.under:
+        p = path.all()
+        return h.path.count >= p.count and h.path.part(0, p.count).same(p)
+
+    if size = r.over:
+        return h.size > size
+
+    if pair = r.both:
+        return takes(&pair.a, h) and takes(&pair.b, h)
+
+    return false
 
 
 fn ruled():
-    under = asRule(new Under(text("/a")))
-    over = asRule(new Over(100))
-    rule = asRule(new Both(under, over))
+    under = Rule:
+        under = text("/a")
+
+    over = Rule:
+        over = 100
+
+    rule = Rule:
+        both = new Both(under, over)
+
     all = "GET /a 200 512\nGET /a 200 9\nGET /b 200 512".bytesOf()
     need(total(h.size for h in hitsOf(all) if rule.takes(&h)) == 512)
 
-    if pair = rule.asBoth():
-        need(pair.a.asOver() == null)
+    if pair = rule.both:
+        need(pair.a.over == null)
 ```
+
+- Variant 0 is the zero value of a `union`, when its type has zeros. An empty
+  variant has type `Unit`, and its value is `Unit()`.
+- `u.v` is a `?T` (a copy, not for an owner); `&u.v` is a `?*T` or `?*mut T`
+  into the union; `take(&u.v)` moves the value out as a `?T` and zeroes `u` to
+  variant 0 when the tag matches, and leaves `u` untouched when it does not.
+- A union is made with one variant (`Rule:\n    over = 100`) or by zeroing when
+  variant 0 has zeros; `u.v = x` is not allowed — assign the whole union.
 
 ## C
 
@@ -1111,15 +1126,15 @@ fn ofC():
     file = CPtr(c.fopen("/dev/null", "r")) // an owner: free() is how it ends
     need(file.get() != null)
     row: [3]i32 = [3, 1, 2]
-    c.qsort(&row, 3, sizeof(i32), upwards)
+    c.qsort(cast<*mut u8>(&row), 3, sizeof(i32), upwards)
     need(row[0] == 1)
 
 
-fn upwards(a: ?*void, b: ?*void) -> i32:
+fn upwards(a: ?*u8, b: ?*u8) -> i32:
     return asked(a) - asked(b)
 
 
-fn asked(p: ?*void) -> i32:
+fn asked(p: ?*u8) -> i32:
     at = p else:
         return 0
 
@@ -1236,7 +1251,12 @@ fn main(args: []cstr) -> i32:
 - `tail f(x)` is a last call that may have no pointer to a local. It is not
   promised to be a jump yet.
 - `@export_c(main)` gives a function its name in C, `@inline` puts it where it
-  is called, and `@cold` keeps it out of there. One `-> never` is cold.
+  is called, and `@cold` keeps it out of there. One `-> Never` is cold.
+- A function with no `-> T` returns `Unit` (0 bytes, constructed with `Unit()`).
+  `Never` is the type of functions that do not return.
+- `fn f() throws -> T` returns `Error<T>`, a tagged `union` in `core.sk` with
+  `value(&e) -> ?T` and `error(&e) -> Errno`. Any type with `value` (and
+  `error`, when named) works with `else`.
 
 ### Blocks
 
@@ -1316,8 +1336,9 @@ fn main(args: []cstr) -> i32:
 
 - A number goes where C takes a wider one. A constant has no type and is of any
   it fits.
-- C is given a `*T` for a pointer, never one to an owner. A `const char*` is a
-  `?cstr`. It is given a function that has a name.
+- C's `void*` is `*mut u8` (`const void*` is `*u8`); use `cast<*mut u8>(...)`
+  for pointers to other types. A `const char*` is a `?cstr`. It is given a
+  function that has a name.
 - A union's fields are in one place, bits are read and given by `=`, and `char
   name[]` is a pointer to its first.
 - `CPtr<T>` keeps what C wants back; `free(p: *mut T)` says how. `get()` is a
@@ -1350,6 +1371,7 @@ extern fn empty(r: Ref<T>) -> bool
 extern fn delete(p: *mut T)
 extern fn swap(a: *mut T, b: *mut T)
 extern fn take(from: *mut T) -> T
+extern fn copy(to: []mut T, from: []T)
 extern fn letGo(memory: usize)
 extern fn drain()
 ```

@@ -248,9 +248,9 @@ fn open(n: Node, call: *mut Call<bool>, made: bool) throws:
             image.file.get(),
             row.data,
             row.size,
-            &said,
+            cast<*u8>(&said),
             sizeof(Said),
-            &space,
+            cast<*u8>(&space),
             statfsSize
         )
     )

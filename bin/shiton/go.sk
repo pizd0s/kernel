@@ -26,19 +26,6 @@ const goWords: [8]cstr = [
 const goRuntime = embed("rt.go")
 
 
-// A function of Go's: one of the program's, or one made in another. mine is the
-// name of this call, which an error of one made in it is thrown by, to land
-// here; raises is of one that throws what its type does not say; and yields of
-// one that others go through.
-struct GoFrame:
-    around:  ?*mut GoFrame
-    throws_: bool
-    yields:  bool
-    mine:    *Text
-    lands:   bool
-    raises:  bool
-
-
 // What is to be written yet: a struct, the end of a value of a type, or a
 // function.
 struct Todo:
@@ -62,23 +49,16 @@ struct Go:
     lines:   Vec<*Text>
     deep:    u32
     count:   u32
-    frame:   *mut GoFrame
     // The locals the step that is being written makes, and where it is.
-    fresh: Vec<*mut Var>
-    at:    ?*Token
+    fresh:    Vec<*mut Var>
+    at:       ?*Token
+    yielding: bool
 
 
 // A value with the lines that are to be before it.
 struct GoPiece:
     text:  *Text
     lines: Vec<*Text>
-
-
-fn goFrame(around: ?*mut GoFrame, throws_: bool, mine: *Text) -> *mut GoFrame:
-    return new GoFrame:
-        around  = around
-        throws_ = throws_
-        mine    = mine
 
 
 fn no(at: *Token, what: cstr, of: *Text) -> Errno:
@@ -150,13 +130,13 @@ fn typeAs(g: *mut Go, t: *Type) throws -> *Text:
     if kind == IS_CSTR:
         return text("string")
 
-    if kind == IS_VOID or kind == IS_NEVER:
+    if kind == IS_VOID:
+        return text("struct{}")
+
+    if kind == IS_NEVER:
         return text("")
 
     if kind == IS_POINTER:
-        if t.to() == nothing():
-            return text("unsafe.Pointer")
-
         return filled("*%", [g.goType(t.to())])
 
     if kind == IS_MAYBE:
@@ -183,6 +163,9 @@ fn typeAs(g: *mut Go, t: *Type) throws -> *Text:
         return text(b.all())
 
     if kind == IS_FUNCTION:
+        if item = t.iterated():
+            return filled("func(func(%) bool)", [g.goType(item)])
+
         b: Buffer
         b.append("func(")
         takes_ = t.takes()
@@ -192,10 +175,10 @@ fn typeAs(g: *mut Go, t: *Type) throws -> *Text:
             b.append(g.goType(takes_[i]))
 
         b.append(") ")
-        b.append(g.goType(t.to()))
+        b.append(g.goType(gives(t)))
         return text(text(b.all()).all().trimmed())
 
-    if kind == IS_STRUCT:
+    if t.isRecord():
         return g.structAs(t)
 
     fatal("shiton: a type Go is not to come to")
@@ -242,19 +225,19 @@ fn ender(g: *mut Go, t: *Type) -> *Text:
 fn isStill(v: *Value) -> bool:
     is_ = &v.is
 
-    if v.isFixed() or is_.asVLambda() or is_.asVClosure():
+    if v.isFixed() or is_.vLambda or is_.vClosure:
         return true
 
-    if x = is_.asVLocal():
-        return not x.of.shared
+    if x = is_.vLocal:
+        return not x.shared
 
-    if is_.asVAddress() or is_.asVSlice():
+    if is_.vAddress or is_.vSlice:
         return v.of[0].isStillThere()
 
-    if is_.asVGlobal() or is_.asVDeref() or not v.isQuiet():
+    if is_.vGlobal or is_.vDeref or not v.isQuiet():
         return false
 
-    if is_.asVIndex() and v.of[0].t.kind == IS_SLICE:
+    if is_.vIndex and v.of[0].t.kind == IS_SLICE:
         return false
 
     for x in v.of if not x.isStill():
@@ -267,16 +250,16 @@ fn isStill(v: *Value) -> bool:
 fn isStillThere(v: *Value) -> bool:
     is_ = &v.is
 
-    if is_.asVLocal() or is_.asVGlobal():
+    if is_.vLocal or is_.vGlobal:
         return true
 
-    if is_.asVField():
+    if is_.vField:
         return v.of[0].isStillThere()
 
-    if is_.asVDeref():
+    if is_.vDeref:
         return v.of[0].isStill()
 
-    if is_.asVIndex():
+    if is_.vIndex:
         base = v.of[0]
         there_ = select(
             base.t.kind == IS_SLICE,
@@ -292,18 +275,16 @@ fn isStillThere(v: *Value) -> bool:
 fn isCall(v: *Value) -> bool:
     is_ = &v.is
 
-    if is_.asVRaise():
-        return v.of[0].isCall()
-
-    if call = is_.asVCall():
-        return not call.of.fn_.foreign or call.of.fn_.name.is("take")
+    if call = is_.vCall:
+        return not call.fn_.foreign or call.fn_.name.is("take")
 
     return (
-        is_.asVCallOfC() != null
-        or is_.asVThrough() != null
-        or is_.asVConstruct() != null
-        or is_.asVNewConstruct() != null
-        or is_.asVLater() != null
+        &is_.vCallOfC != null
+        or is_.vThrough != null
+        or is_.vConstruct != null
+        or is_.vNewConstruct != null
+        or is_.vLater != null
+        or is_.vTakeVariant != null
     )
 
 
@@ -399,11 +380,11 @@ fn go(g: *mut Go, v: *mut Value) throws -> *Text:
 fn isMade(v: *Value) -> bool:
     is_ = &v.is
     return (
-        is_.asVFunction() != null
-        or is_.asVLambda() != null
-        or is_.asVOfC() != null
-        or is_.asVClosure() != null
-        or is_.asVLater() != null
+        is_.vFunction != null
+        or is_.vLambda != null
+        or &is_.vOfC != null
+        or is_.vClosure != null
+        or is_.vLater != null
     )
 
 
@@ -419,10 +400,10 @@ fn within(s: *Text) -> *Text:
 
 // What a pointer is to, before a '.' or a '[': Go goes there by itself.
 fn base(g: *mut Go, v: *mut Value) throws -> *Text:
-    if v.is.asVDeref():
+    if v.is.vDeref:
         of = v.of[0]
 
-        if of.is.asVAddress():
+        if of.is.vAddress:
             return g.base(of.of[0])
 
         return g.go(of).within()
@@ -432,17 +413,17 @@ fn base(g: *mut Go, v: *mut Value) throws -> *Text:
 
 // What is behind a pointer.
 fn behind(g: *mut Go, v: *mut Value) throws -> *Text:
-    if v.is.asVAddress():
+    if v.is.vAddress:
         return g.go(v.of[0])
 
     return filled("(*%)", [g.go(v)])
 
 
-fn written(_: *mut Go, _: *VConst, _: *mut Value) throws -> *Text:
+fn onConst(_: *mut Go, _: *mut Value) throws -> *Text:
     fatal("shiton: a number nobody knows, in Go")
 
 
-fn written(g: *mut Go, _: *VNull, v: *mut Value) throws -> *Text:
+fn onNull(g: *mut Go, v: *mut Value) throws -> *Text:
     t = g.goType(v.t)
 
     if v.t.isNil():
@@ -451,12 +432,12 @@ fn written(g: *mut Go, _: *VNull, v: *mut Value) throws -> *Text:
     return filled("(%{})", [t])
 
 
-fn written(_: *mut Go, x: *VText, _: *mut Value) throws -> *Text:
-    return inGo(x.bytes.all())
+fn onText(_: *mut Go, x: *Text, _: *mut Value) throws -> *Text:
+    return inGo(x.all())
 
 
-fn written(_: *mut Go, x: *VEmbed, _: *mut Value) throws -> *Text:
-    return filled("bytesOf__(%)", [inGo(x.bytes.all())])
+fn onEmbed(_: *mut Go, x: *Text, _: *mut Value) throws -> *Text:
+    return filled("bytesOf__(%)", [inGo(x.all())])
 
 
 // A string as Go has it: a byte that is no letter of ASCII is \xNN there.
@@ -479,11 +460,11 @@ fn inGo(s: []u8) -> *Text:
     return text(b.all())
 
 
-fn written(g: *mut Go, x: *VFunction, _: *mut Value) throws -> *Text:
-    return g.function(x.of)
+fn onFunction(g: *mut Go, x: *mut Instance, _: *mut Value) throws -> *Text:
+    return g.function(x)
 
 
-fn written(g: *mut Go, x: *VOfC, v: *mut Value) throws -> *Text:
+fn onOfC(g: *mut Go, x: *VOfC, v: *mut Value) throws -> *Text:
     return g.ofC(x.name, v.at)
 
 
@@ -494,19 +475,19 @@ fn ofC(g: *Go, name: *Text, at: *Token) throws -> *Text:
     return filled("c__%", [name])
 
 
-fn written(_: *mut Go, x: *VPlaceOfC, v: *mut Value) throws -> *Text:
+fn onPlaceOfC(_: *mut Go, x: *VOfC, v: *mut Value) throws -> *Text:
     throw v.at.no("c.%", x.name)
 
 
-fn written(g: *mut Go, x: *VSize, v: *mut Value) throws -> *Text:
-    if x.of.kind != IS_INT:
-        throw v.at.no("size of a %", said(x.of))
+fn onSize(g: *mut Go, x: *Type, v: *mut Value) throws -> *Text:
+    if x.kind != IS_INT:
+        throw v.at.no("size of a %", said(x))
 
-    return filled("%(%)", [g.goType(v.t), said(num(x.of.count / 8))])
+    return filled("%(%)", [g.goType(v.t), said(num(x.count / 8))])
 
 
-fn written(g: *mut Go, x: *VLocal, _: *mut Value) throws -> *Text:
-    return g.local(x.of)
+fn onLocal(g: *mut Go, x: *mut Var, _: *mut Value) throws -> *Text:
+    return g.local(x)
 
 
 fn local(g: *Go, x: *Var) -> *Text:
@@ -515,8 +496,8 @@ fn local(g: *Go, x: *Var) -> *Text:
 
 
 // A global, which is written when something has it.
-fn written(g: *mut Go, x: *VGlobal, _: *mut Value) throws -> *Text:
-    of = x.of
+fn onGlobal(g: *mut Go, x: *mut Global_, _: *mut Value) throws -> *Text:
+    of = x
 
     if name = of.called:
         return name
@@ -535,32 +516,28 @@ fn written(g: *mut Go, x: *VGlobal, _: *mut Value) throws -> *Text:
     return name
 
 
-fn written(_: *mut Go, _: *VNamed, _: *mut Value) throws -> *Text:
+fn onNamed(_: *mut Go, _: *Text, _: *mut Value) throws -> *Text:
     fatal("shiton: functions of a name, in Go")
 
 
-fn written(_: *mut Go, _: *VMade, _: *mut Value) throws -> *Text:
+fn onMade(_: *mut Go, _: *VMade, _: *mut Value) throws -> *Text:
     fatal("shiton: what is to be made, in Go")
 
 
-fn written(_: *mut Go, _: *VUntyped, _: *mut Value) throws -> *Text:
+fn onUntyped(_: *mut Go, _: *Lambda, _: *mut Value) throws -> *Text:
     fatal("shiton: a function of no type, in Go")
 
 
-fn written(g: *mut Go, _: *VRaise, v: *mut Value) throws -> *Text:
-    g.raised()
-    return g.go(v.of[0])
+fn onRaise(_: *mut Go, _: *mut Value) throws -> *Text:
+    fatal("shiton: a call that throws, in Go")
 
 
-// An error goes out of this function: of one made in another whose type says
-// none, by way of who has it, to there.
-fn raised(g: *mut Go):
-    if not g.frame.throws_:
-        g.frame.raises = true
+fn onCaught(_: *mut Go, _: *mut Value) throws -> *Text:
+    fatal("shiton: a call that throws, in Go")
 
 
 // A ?T is a T that is there, or none.
-fn written(g: *mut Go, _: *VAs, v: *mut Value) throws -> *Text:
+fn onAs(g: *mut Go, v: *mut Value) throws -> *Text:
     s = v.of[0].t
     t = v.t
     of = g.go(v.of[0])
@@ -568,30 +545,27 @@ fn written(g: *mut Go, _: *VAs, v: *mut Value) throws -> *Text:
     if g.goType(s).same(g.goType(t)):
         return of
 
-    if t.there().kind == IS_POINTER and t.there().to() == nothing():
-        return filled("unsafe.Pointer(%)", [of])
-
     if t.kind == IS_MAYBE:
         return filled("some__[%](%)", [g.goType(t.to()), of])
 
     throw v.at.no("% of that", said(t))
 
 
-fn written(g: *mut Go, _: *VWiden, v: *mut Value) throws -> *Text:
+fn onWiden(g: *mut Go, v: *mut Value) throws -> *Text:
     return filled("%(%)", [g.goType(v.t), g.go(v.of[0])])
 
 
-fn written(g: *mut Go, _: *VWrap, v: *mut Value) throws -> *Text:
+fn onWrap(g: *mut Go, v: *mut Value) throws -> *Text:
     form = select(v.of[0].t == boolean(), "bit__[%](%)", "%(%)")
     return filled(form, [g.goType(v.t), g.go(v.of[0])])
 
 
-fn written(g: *mut Go, _: *VTo, v: *mut Value) throws -> *Text:
+fn onTo(g: *mut Go, v: *mut Value) throws -> *Text:
     form = select(v.of[0].t == boolean(), "bit__[%](%)", "to__[%](%)")
     return filled(form, [g.goType(v.t), g.go(v.of[0])])
 
 
-fn written(g: *mut Go, _: *VCast, v: *mut Value) throws -> *Text:
+fn onCast(g: *mut Go, v: *mut Value) throws -> *Text:
     s = v.of[0].t.there()
     t = v.t.there()
     of = g.go(v.of[0])
@@ -600,9 +574,6 @@ fn written(g: *mut Go, _: *VCast, v: *mut Value) throws -> *Text:
         return of
 
     if s.kind == IS_POINTER and t.kind == IS_POINTER:
-        if t.to() == nothing():
-            return filled("unsafe.Pointer(%)", [of])
-
         return filled("(%)(unsafe.Pointer(%))", [g.goType(t), of])
 
     // Where a string of C's is, and what is there.
@@ -615,7 +586,7 @@ fn written(g: *mut Go, _: *VCast, v: *mut Value) throws -> *Text:
     throw v.at.no("cast of % so", article(v.of[0].t))
 
 
-fn written(g: *mut Go, _: *VTruth, v: *mut Value) throws -> *Text:
+fn onTruth(g: *mut Go, v: *mut Value) throws -> *Text:
     of = v.of[0]
 
     if of.t.isNil():
@@ -627,13 +598,13 @@ fn written(g: *mut Go, _: *VTruth, v: *mut Value) throws -> *Text:
     return filled("(% != 0)", [g.go(of)])
 
 
-fn written(g: *mut Go, _: *VNot, v: *mut Value) throws -> *Text:
+fn onNot(g: *mut Go, v: *mut Value) throws -> *Text:
     return filled("!%", [g.go(v.of[0])])
 
 
 // The second is worked out only when the first does not say.
-fn written(g: *mut Go, x: *VLogic, v: *mut Value) throws -> *Text:
-    both_ = x.op.is("and")
+fn onLogic(g: *mut Go, x: *Text, v: *mut Value) throws -> *Text:
+    both_ = x.is("and")
     a = g.go(v.of[0])
     b = g.piece(v.of[1])
 
@@ -648,26 +619,26 @@ fn written(g: *mut Go, x: *VLogic, v: *mut Value) throws -> *Text:
     return got
 
 
-fn written(g: *mut Go, x: *VCompare, v: *mut Value) throws -> *Text:
+fn onCompare(g: *mut Go, x: *Text, v: *mut Value) throws -> *Text:
     a = v.of[0]
     b = v.of[1]
 
-    if a.is.asVNull() == null and b.is.asVNull() == null:
+    if a.is.vNull == null and b.is.vNull == null:
         two = g.several(v.of.all())
-        return filled("(% % %)", [two.of[0], x.op, two.of[1]])
+        return filled("(% % %)", [two.of[0], x, two.of[1]])
 
-    of = select(a.is.asVNull() == null, a, b)
+    of = select(a.is.vNull == null, a, b)
 
     if of.t.isNil():
-        return filled("(% % nil)", [g.go(of), x.op])
+        return filled("(% % nil)", [g.go(of), x])
 
-    form = select(x.op.is("=="), "!%.ok", "%.ok")
+    form = select(x.is("=="), "!%.ok", "%.ok")
     return filled(form, [g.go(of).within()])
 
 
-fn written(g: *mut Go, x: *VBinary, v: *mut Value) throws -> *Text:
+fn onBinary(g: *mut Go, x: *Text, v: *mut Value) throws -> *Text:
     two = g.several(v.of.all())
-    return g.worked(x.op, v.t, two.of[0], two.of[1], v.of[1])
+    return g.worked(x, v.t, two.of[0], two.of[1], v.of[1])
 
 
 // a op b, of a type, or the end of the program where it is none of that; by is
@@ -711,12 +682,12 @@ fn worked(
     return filled(form, [text(name), a, b])
 
 
-fn written(g: *mut Go, x: *VWraps, v: *mut Value) throws -> *Text:
+fn onWraps(g: *mut Go, x: *Text, v: *mut Value) throws -> *Text:
     two = g.several(v.of.all())
-    return filled("(% % %)", [two.of[0], x.op, two.of[1]])
+    return filled("(% % %)", [two.of[0], x, two.of[1]])
 
 
-fn written(g: *mut Go, _: *VFlip, v: *mut Value) throws -> *Text:
+fn onFlip(g: *mut Go, v: *mut Value) throws -> *Text:
     return filled("(^%)", [g.go(v.of[0])])
 
 
@@ -725,16 +696,16 @@ fn written(g: *mut Go, _: *VFlip, v: *mut Value) throws -> *Text:
 fn isCheap(v: *Value) -> bool:
     is_ = &v.is
 
-    if is_.asVAs() or is_.asVWiden() or is_.asVField():
+    if is_.vAs or is_.vWiden or is_.vField:
         return v.of[0].isCheap()
 
-    if is_.asVDeref():
-        return v.of[0].is.asVLocal() != null
+    if is_.vDeref:
+        return v.of[0].is.vLocal != null
 
-    return v.isFixed() and not is_.asVBlock() or is_.asVLocal() != null
+    return v.isFixed() and not is_.vBlock or is_.vLocal != null
 
 
-fn written(g: *mut Go, _: *VSelect, v: *mut Value) throws -> *Text:
+fn onSelect(g: *mut Go, v: *mut Value) throws -> *Text:
     test = g.go(v.of[0])
     a = g.piece(v.of[1])
     b = g.piece(v.of[2])
@@ -758,16 +729,78 @@ fn written(g: *mut Go, _: *VSelect, v: *mut Value) throws -> *Text:
     return got
 
 
-fn written(g: *mut Go, x: *VField, v: *mut Value) throws -> *Text:
+fn onField(g: *mut Go, x: *Text, v: *mut Value) throws -> *Text:
     g.goType(v.of[0].t)
-    return filled("%.%", [g.base(v.of[0]), g.own(x.name)])
+    return filled("%.%", [g.base(v.of[0]), g.own(x)])
 
 
-fn written(_: *mut Go, x: *VBits, v: *mut Value) throws -> *Text:
-    throw v.at.no("%, which is some bits", x.name)
+fn onUnit(_: *mut Go, _: *mut Value) throws -> *Text:
+    return text("struct{}{}")
 
 
-fn written(g: *mut Go, _: *VIndex, v: *mut Value) throws -> *Text:
+fn placeOf(g: *mut Go, of: *mut Value) throws -> *Text:
+    if of.is.vDeref:
+        return g.go(of.of[0])
+
+    if of.is.vIndex and of.of[0].t.kind == IS_SLICE:
+        two = g.several(of.of.all())
+        return filled("at__(%, %)", [two.of[0], two.of[1]])
+
+    return filled("&%", [g.go(of)])
+
+
+fn onVariant(g: *mut Go, x: u32, v: *mut Value) throws -> *Text:
+    of = v.of[0]
+    g.goType(of.t)
+    fields = g.p.fieldsOf(of.t)
+    fname = g.own(fields.names[x])
+    u = g.kept(g.go(of))
+    got = g.named("t")
+    g.say("var % %", [got, g.goType(v.t)])
+    g.say("if %.tag__ == % {", [u, said(num(x))])
+    val = filled("%.%", [u, fname])
+    of_ = select(v.t.isNil(), val, filled("some__(%)", [val]))
+    g.say("\t% = %", [got, of_])
+    g.say("}")
+    return got
+
+
+fn onVariantAt(g: *mut Go, x: u32, v: *mut Value) throws -> *Text:
+    of = v.of[0]
+    g.goType(of.t)
+    fields = g.p.fieldsOf(of.t)
+    fname = g.own(fields.names[x])
+    p = g.kept(g.placeOf(of))
+    got = g.named("t")
+    g.say("var % %", [got, g.goType(v.t)])
+    g.say("if %.tag__ == % {", [p, said(num(x))])
+    g.say("\t% = &%.%", [got, p, fname])
+    g.say("}")
+    return got
+
+
+fn onTakeVariant(g: *mut Go, x: u32, v: *mut Value) throws -> *Text:
+    of = v.of[0]
+    ut = g.goType(of.t)
+    fields = g.p.fieldsOf(of.t)
+    fname = g.own(fields.names[x])
+    p = g.kept(g.placeOf(of))
+    got = g.named("t")
+    g.say("var % %", [got, g.goType(v.t)])
+    g.say("if %.tag__ == % {", [p, said(num(x))])
+    val = filled("%.%", [p, fname])
+    of_ = select(v.t.isNil(), val, filled("some__(%)", [val]))
+    g.say("\t% = %", [got, of_])
+    g.say("\t*% = %{}", [p, ut])
+    g.say("}")
+    return got
+
+
+fn onBits(_: *mut Go, x: *Text, v: *mut Value) throws -> *Text:
+    throw v.at.no("%, which is some bits", x)
+
+
+fn onIndex(g: *mut Go, v: *mut Value) throws -> *Text:
     of = v.of[0]
     at = v.of[1]
 
@@ -795,24 +828,24 @@ fn written(g: *mut Go, _: *VIndex, v: *mut Value) throws -> *Text:
     return filled("%[in__(%, %)]", [base_, index.text, count])
 
 
-fn written(g: *mut Go, _: *VDeref, v: *mut Value) throws -> *Text:
+fn onDeref(g: *mut Go, v: *mut Value) throws -> *Text:
     return g.behind(v.of[0])
 
 
-fn written(g: *mut Go, _: *VAddress, v: *mut Value) throws -> *Text:
+fn onAddress(g: *mut Go, v: *mut Value) throws -> *Text:
     of = v.of[0]
 
-    if of.is.asVDeref():
+    if of.is.vDeref:
         return g.go(of.of[0])
 
-    if of.is.asVIndex() and of.of[0].t.kind == IS_SLICE:
+    if of.is.vIndex and of.of[0].t.kind == IS_SLICE:
         two = g.several(of.of.all())
         return filled("at__(%, %)", [two.of[0], two.of[1]])
 
     return filled("&%", [g.go(of)])
 
 
-fn written(g: *mut Go, _: *VItems, v: *mut Value) throws -> *Text:
+fn onItems(g: *mut Go, v: *mut Value) throws -> *Text:
     of = v.of[0]
 
     if of.t.kind == IS_SLICE:
@@ -821,36 +854,36 @@ fn written(g: *mut Go, _: *VItems, v: *mut Value) throws -> *Text:
     return filled("&%[0]", [g.base(of)])
 
 
-fn written(g: *mut Go, _: *VCount, v: *mut Value) throws -> *Text:
+fn onCount(g: *mut Go, v: *mut Value) throws -> *Text:
     return filled("uint32(len(%))", [g.go(v.of[0])])
 
 
-fn written(g: *mut Go, _: *VSlice, v: *mut Value) throws -> *Text:
+fn onSlice(g: *mut Go, v: *mut Value) throws -> *Text:
     return filled("%[:]", [g.base(v.of[0])])
 
 
-fn written(g: *mut Go, _: *VSliced, v: *mut Value) throws -> *Text:
+fn onSliced(g: *mut Go, v: *mut Value) throws -> *Text:
     two = g.several(v.of.all())
     return filled("unsafe.Slice(%, %)", [two.of[0], two.of[1]])
 
 
 // A list where a slice is wanted.
-fn written(g: *mut Go, _: *VListed, v: *mut Value) throws -> *Text:
+fn onListed(g: *mut Go, v: *mut Value) throws -> *Text:
     all = g.several(v.of[0].of.all())
     return filled("(%{%})", [g.goType(v.t), all.of.all().listed()])
 
 
-fn written(g: *mut Go, _: *VList, v: *mut Value) throws -> *Text:
+fn onList(g: *mut Go, v: *mut Value) throws -> *Text:
     all = g.several(v.of.all())
     return filled("(%{%})", [g.goType(v.t), all.of.all().listed()])
 
 
-fn written(g: *mut Go, _: *VTuple, v: *mut Value) throws -> *Text:
+fn onTuple(g: *mut Go, v: *mut Value) throws -> *Text:
     all = g.several(v.of.all())
     return filled("(%{%})", [g.goType(v.t), all.of.all().listed()])
 
 
-fn written(g: *mut Go, _: *VMake, v: *mut Value) throws -> *Text:
+fn onMake(g: *mut Go, v: *mut Value) throws -> *Text:
     all = g.several(v.of.all())
     return filled("(%{%})", [g.goType(v.t), all.of.all().listed()])
 
@@ -866,6 +899,18 @@ fn whole(
     b: Buffer
     b.append(g.goType(t))
     b.append("{")
+
+    if t.kind == IS_UNION:
+        if which.size():
+            b.append("tag__: ")
+            b.append(which[0].index)
+            b.append(", ")
+            b.append(g.own(which[0].name))
+            b.append(": ")
+            b.append(all.of[0])
+
+        b.append("}")
+        return text(b.all())
 
     for i in 0..which.size():
         part_ = which[i]
@@ -883,48 +928,53 @@ fn whole(
     return text(b.all())
 
 
-fn written(g: *mut Go, x: *VWhole, v: *mut Value) throws -> *Text:
+fn onWhole(g: *mut Go, x: *VWhole, v: *mut Value) throws -> *Text:
     return filled("(%)", [g.whole(v.t, &x.which, v)])
 
 
-fn written(g: *mut Go, x: *VNew, v: *mut Value) throws -> *Text:
+fn onNew(g: *mut Go, x: *VNew, v: *mut Value) throws -> *Text:
     return filled("(&%)", [g.whole(v.t.to(), &x.which, v)])
 
 
-fn written(_: *mut Go, x: *VGot, _: *mut Value) throws -> *Text:
+fn onGot(_: *mut Go, x: *VGot, _: *mut Value) throws -> *Text:
     return x.text else fatal("shiton: what an else is of, and nothing is there")
 
 
-fn written(g: *mut Go, x: *VBlock, v: *mut Value) throws -> *Text:
-    label = x.of.label else fatal("shiton: a block that gives, and no label")
+fn onBlock(g: *mut Go, x: *mut DoBlock, v: *mut Value) throws -> *Text:
+    label = x.label else fatal("shiton: a block that gives, and no label")
+
+    if label.last:
+        g.steps(x.allButLast())
+        return g.go(x.lastOf())
+
     got = g.named("gives")
     label.into = got
     label.t = v.t
     g.say("var % %", [got, g.goType(v.t)])
-    g.blockOf(x.of)
+    g.blockOf(x)
     return got
 
 
 // ---- calls ------------------------------------------------------------------
 
 
-fn written(g: *mut Go, _: *VCall, v: *mut Value) throws -> *Text:
+fn onCall(g: *mut Go, _: *mut Instance, v: *mut Value) throws -> *Text:
     return g.call(v)
 
 
-fn written(g: *mut Go, _: *VCallOfC, v: *mut Value) throws -> *Text:
+fn onCallOfC(g: *mut Go, _: *VOfC, v: *mut Value) throws -> *Text:
     return g.call(v)
 
 
-fn written(g: *mut Go, _: *VThrough, v: *mut Value) throws -> *Text:
+fn onThrough(g: *mut Go, _: *Text, v: *mut Value) throws -> *Text:
     return g.call(v)
 
 
-fn written(g: *mut Go, _: *VConstruct, v: *mut Value) throws -> *Text:
+fn onConstruct(g: *mut Go, _: *mut Instance, v: *mut Value) throws -> *Text:
     return g.call(v)
 
 
-fn written(g: *mut Go, _: *VNewConstruct, v: *mut Value) throws -> *Text:
+fn onNewConstruct(g: *mut Go, _: *mut Instance, v: *mut Value) throws -> *Text:
     return g.call(v)
 
 
@@ -935,23 +985,23 @@ fn call(g: *mut Go, v: *mut Value) throws -> *Text:
 
 // A call of any kind, of what it is given.
 fn called(g: *mut Go, v: *mut Value, args: []*Text) throws -> *Text:
-    if v.is.asVThrough():
+    if v.is.vThrough:
         return filled("%(%)", [args[0].within(), args.rest(1).listed()])
 
-    if x = v.is.asVCallOfC():
+    if x = &v.is.vCallOfC:
         return filled("%(%)", [g.ofC(x.name, v.at), args.listed()])
 
-    if x = v.is.asVCall():
-        if x.of.fn_.foreign:
-            return g.foreign(x.of, v, args)
+    if x = v.is.vCall:
+        if x.fn_.foreign:
+            return g.foreign(x, v, args)
 
-        return filled("%(%)", [g.function(x.of), args.listed()])
+        return filled("%(%)", [g.function(x), args.listed()])
 
-    if x = v.is.asVConstruct():
-        return g.constructed(x.of, v.t, v, args, "made__(%)")
+    if x = v.is.vConstruct:
+        return g.constructed(x, v.t, args, "made__(%)")
 
-    if x = v.is.asVNewConstruct():
-        return g.constructed(x.of, v.t.to(), v, args, "madeNew__(%)")
+    if x = v.is.vNewConstruct:
+        return g.constructed(x, v.t.to(), args, "madeNew__(%)")
 
     fatal("shiton: a call of nothing")
 
@@ -961,7 +1011,6 @@ fn constructed(
     g: *mut Go,
     of: *mut Instance,
     t: *Type,
-    v: *mut Value,
     args: []*Text,
     form: cstr
 ) throws -> *Text:
@@ -972,9 +1021,6 @@ fn constructed(
         "func(x__ *%) { %(%) }",
         [g.goType(t), g.function(of), all.all().listed()]
     )
-
-    if v.throws_ and g.p.ends(t):
-        return filled("madeOrEnded__(%, %)", [made, g.ender(t)])
 
     return filled(form, [made])
 
@@ -1004,66 +1050,22 @@ fn foreign(
 // ---- functions made in others -----------------------------------------------
 
 
-// The lines of a function with what is around all of them, known when they are
-// written: an error of one made here, which came by way of who was given it, is
-// this one's; and its own goes that way too, when nobody there knows that it
-// throws. was are the lines of what this one is in.
-fn framed(g: *mut Go, frame: *mut GoFrame, was: *mut Vec<*Text>):
-    lines: Vec<*Text>
-    swap(&lines, &g.lines)
-    swap(&g.lines, was)
-
-    if frame.lands or frame.raises:
-        around = text("nil")
-        mine = text("nil")
-        away = text("nil")
-
-        if of = frame.around if not frame.throws_:
-            around = of.mine
-            of.lands = true
-
-        if frame.lands:
-            mine = frame.mine
-            g.say("% := new(frame__)", mine)
-
-        if frame.yields:
-            away = text("&away__1")
-            g.say("away__1 := false")
-            g.say("yield__ = away__(&away__1, yield__)")
-
-        raises = text(select(frame.raises, "true", "false"))
-        g.say(
-            "defer func() { lands__(recover(), %, %, %, %) }()",
-            [mine, around, raises, away]
-        )
-
-    g.lines.append(lines.all())
-
-
 // A function made here: its lines are in the piece it is.
 fn made(
     g: *mut Go,
     head: *Text,
-    throws_: bool,
-    yields: bool,
     steps: []Act,
     t: *Type,
     vars: []*mut Var
 ) throws -> *Text:
-    frame = goFrame(g.frame, throws_, g.named("mine"))
-    frame.yields = yields
     was: Vec<*Text>
     fresh: Vec<*mut Var>
     swap(&was, &g.lines)
     swap(&fresh, &g.fresh)
-    g.frame = frame
     g.deep += 1
     g.ending(vars, steps)
     g.lastly(t)
-    none: Vec<*Text>
-    g.framed(frame, &none)
     g.deep -= 1
-    g.frame = frame.around else fatal("shiton: a function made in none")
     swap(&fresh, &g.fresh)
     swap(&was, &g.lines)
     b: Buffer
@@ -1084,7 +1086,7 @@ fn made(
 
 // Go is told that the end of a function that gives something is never come to.
 fn lastly(g: *mut Go, t: *Type):
-    if t == nothing() or t.kind == IS_NEVER:
+    if t.kind == IS_NEVER:
         return
 
     // A return in a block that has an end is not seen as the last.
@@ -1093,6 +1095,10 @@ fn lastly(g: *mut Go, t: *Type):
 
         if last.rest(min(g.deep, last.count)).begins("return "):
             return
+
+    if t == nothing():
+        g.say("return struct{}{}")
+        return
 
     g.say("panic(\"nothing comes here\")")
 
@@ -1117,43 +1123,45 @@ fn heads(g: *mut Go, vars: []?*mut Var, types: []*Type) throws -> *Text:
 
 // A function's result, after what it is given.
 fn resulting(g: *mut Go, t: *Type) throws -> *Text:
-    if t == nothing() or t.kind == IS_NEVER:
+    if t.kind == IS_NEVER:
         return text("")
 
     return filled(" %", [g.goType(t)])
 
 
-fn written(g: *mut Go, x: *VLambda, v: *mut Value) throws -> *Text:
+fn onLambda(g: *mut Go, x: *mut Frame, v: *mut Value) throws -> *Text:
     t = v.t.there()
+    result = x.result.orElse(nothing())
     vars: Vec<?*mut Var>
 
-    for of in x.of.vars:
+    for of in x.vars:
         vars.pushBack(of)
 
     head = filled(
         "func(%)%",
-        [g.heads(vars.all(), t.takes()), g.resulting(t.to())]
+        [g.heads(vars.all(), t.takes()), g.resulting(result)]
     )
-    steps = x.of.body.all()
-    return g.made(head, x.of.throws_, false, steps, t.to(), x.of.vars.all())
+    was = g.yielding
+    g.yielding = false
+    got = g.made(head, x.body.all(), result, x.vars.all())
+    g.yielding = was
+    return got
 
 
-fn written(g: *mut Go, x: *VClosure, v: *mut Value) throws -> *Text:
+fn onClosure(g: *mut Go, x: *VClosure, v: *mut Value) throws -> *Text:
     item = v.t.iterated() else fatal("shiton: a for that gives nothing")
     head = filled("func(yield__ func(%) bool)", [g.goType(item)])
-    return g.made(head, false, true, x.steps.all(), nothing(), [])
+    was = g.yielding
+    g.yielding = true
+    got = g.made(head, x.steps.all(), basic(IS_NEVER), [])
+    g.yielding = was
+    return got
 
 
 // The call of a function that yields, for later: what it is given is worked out
 // now.
-fn written(g: *mut Go, x: *VLater, _: *mut Value) throws -> *Text:
-    call_ = g.go(x.of)
-
-    if not x.of.throws_:
-        return call_
-
-    g.frame.lands = true
-    return filled("later__(%, %)", [g.frame.mine, call_])
+fn onLater(g: *mut Go, x: *mut Value, _: *mut Value) throws -> *Text:
+    return g.go(x)
 
 
 // ---- functions --------------------------------------------------------------
@@ -1176,22 +1184,13 @@ fn body(g: *mut Go, of: *mut Instance, name: *Text) throws:
     named_: Vec<*mut Var>
 
     for i in 0..of.params.size():
-        x: ?*mut Var
-
-        if not f.names.size():
-            x = of.vars[i]
-        else if at = f.names[i]:
-            for y in of.vars if y.name.same(at.text):
-                x = y
+        x = of.given(i)
 
         if y = x:
             named_.pushBack(y)
 
         vars.pushBack(x)
 
-    frame = goFrame(null, true, g.named("mine"))
-    frame.yields = f.yields
-    g.frame = frame
     head = g.heads(vars.all(), of.params.all())
     result = block if f.yields:
         break filled(" func(func(%) bool)", [g.goType(of.result)])
@@ -1210,14 +1209,14 @@ fn body(g: *mut Go, of: *mut Instance, name: *Text) throws:
         for x in named_ if x.changed:
             g.say("% := %", [g.local(x), g.local(x)])
 
-    was: Vec<*Text>
-    swap(&was, &g.lines)
+    was = g.yielding
+    g.yielding = f.yields
     g.ending(named_.all(), of.body.all())
 
     if not f.yields:
         g.lastly(of.result)
 
-    g.framed(frame, &was)
+    g.yielding = was
 
     if f.yields:
         g.deep -= 1
@@ -1356,7 +1355,7 @@ fn does(g: *mut Go, s: *DoChange) throws:
     g.lines.append(to_.lines.all())
     name = to_.text
 
-    if not place.isQuiet() or place.is.asVIndex():
+    if not place.isQuiet() or place.is.vIndex:
         name = filled("(*%)", [g.kept(filled("&%", [name]))])
 
     g.say("% = %", [name, g.worked(s.op, place.t, name, by, s.value)])
@@ -1366,7 +1365,10 @@ fn does(g: *mut Go, s: *DoSay) throws:
     t = s.value.t
     of = g.go(s.value)
 
-    if t == nothing() or t.kind == IS_NEVER:
+    if (
+        t.kind == IS_NEVER
+        or s.value.is.vThrough != null and s.value.of[0].t.iterated() != null
+    ):
         g.say(of)
     else if g.p.ends(t):
         g.say("%(&%)", [g.ender(t), g.kept(of)])
@@ -1435,9 +1437,6 @@ fn does(g: *mut Go, s: *DoFor) throws:
 
 fn does(g: *mut Go, s: *DoEach) throws:
     of = g.go(s.of)
-
-    if s.of.throws_:
-        g.raised()
 
     if s.named.size() == 1:
         name = g.target(s.named[0])
@@ -1546,80 +1545,38 @@ fn does(g: *mut Go, s: *DoYield) throws:
 fn does(g: *mut Go, s: *DoReturn) throws:
     if v = s.value:
         g.say("return %", g.go(v))
-    else:
+    else if g.yielding:
         g.say("return")
+    else:
+        g.say("return struct{}{}")
 
 
 fn does(g: *mut Go, s: *DoTail) throws:
-    if s.value.t == nothing() or s.value.t.kind == IS_NEVER:
+    if s.value.t.kind == IS_NEVER:
         g.say(g.go(s.value))
         g.say("return")
     else:
         g.say("return %", g.go(s.value))
 
 
-fn does(g: *mut Go, s: *DoThrow) throws:
-    g.raised()
-    g.say("panic(thrown__{%})", g.go(s.value))
+fn does(_: *mut Go, _: *DoThrow) throws:
+    fatal("shiton: a throw, in Go")
 
 
-// x = f() else e: what is done when f throws, or gives none.
+// What is done when there is none, and then what is with what there is.
 fn does(g: *mut Go, s: *DoOtherwise) throws:
-    v = s.value
-    got = g.named("got")
-    told = s.got.is.asVGot() else fatal("shiton: an else of nothing")
-    told.text = got
-    vars: Vec<*mut Var>
-
-    if not v.throws_:
-        g.say("% := %", [got, g.go(v)])
-        g.say(select(v.t.isNil(), "if % == nil {", "if !%.ok {"), got)
-
-        if not v.t.isNil():
-            told.text = filled("%.v", [got])
-    else:
-        // What it is given is worked out first: an error of that is not its.
-        all = g.several(v.of.all())
-
-        for i in 0..v.of.size() if not v.of[i].isQuiet():
-            all.of[i] = g.kept(all.of[i])
-
-        error = text("_")
-
-        if x = s.error:
-            error = g.target(x)
-            vars.pushBack(x)
-
-        call_ = g.called(v, all.of.all())
-        failed = g.named("failed")
-
-        if v.t == nothing() or v.t.kind == IS_NEVER:
-            g.say("%, % := tryNothing__(func() { % })", [error, failed, call_])
-        else:
-            unread = s.then.isNone() and not g.p.ends(v.t)
-            g.say(
-                "%, %, % := try__(func() % { return % })",
-                [
-                    select(unread, text("_"), got),
-                    error,
-                    failed,
-                    g.goType(v.t),
-                    call_
-                ]
-            )
-
-        g.say("if % {", failed)
-
-    g.under(s.body.all(), vars.all())
+    t = s.value.t
+    got = g.kept(g.go(s.value))
+    told = &s.got.is.vGot else fatal("shiton: an else of nothing")
+    told.text = select(t.isNil(), got, filled("%.v", [got]))
+    g.say(select(t.isNil(), "if % == nil {", "if !%.ok {"), got)
+    g.under(s.body.all(), [])
     g.say("}")
 
     if then = s.then:
         does(g, &then)
-    else if g.p.ends(v.t):
-        g.say("%(&%)", [g.ender(v.t), got])
-
-
-fn isNone(x: ?Act) -> bool return x == null
+    else if g.p.ends(t):
+        g.say("%(&%)", [g.ender(t), got])
 
 
 // ---- the file ---------------------------------------------------------------
@@ -1628,8 +1585,7 @@ fn isNone(x: ?Act) -> bool return x == null
 // All that is come to from the way in, and from that: a library has more.
 fn asGo(p: *mut Program, name: *Text) throws -> *Text:
     g = new Go:
-        p     = p
-        frame = goFrame(null, true, text("mine__"))
+        p = p
 
     words(&g.words, goWords.all())
 
@@ -1673,6 +1629,9 @@ fn structOf(g: *mut Go, t: *Type, name: *Text) throws:
     fields = g.p.fieldsOf(t)
     g.say("type % struct {", name)
 
+    if t.kind == IS_UNION:
+        g.say("\ttag__ uint32")
+
     for i in 0..fields.names.size():
         of = g.goType(fields.types[i])
         g.say("\t% %", [g.own(fields.names[i]), of])
@@ -1696,6 +1655,22 @@ fn endOf(g: *mut Go, t: *Type, name: *Text) throws:
     else if t.kind == IS_TUPLE:
         for i in 0..t.of.size() if g.p.ends(t.of[i]):
             g.say("%(&x.a%)", [g.ender(t.of[i]), said(num(i))])
+    else if t.kind == IS_UNION:
+        if f = g.p.destroyOf(t):
+            for x in f.instances if x.params[0].to() == t:
+                g.say("%(x)", g.function(x))
+
+        fields = g.p.fieldsOf(t)
+        g.say("switch x.tag__ {")
+
+        for i in 0..fields.names.size() if g.p.ends(fields.types[i]):
+            g.say("case %:", said(num(i)))
+            g.say(
+                "\t%(&x.%)",
+                [g.ender(fields.types[i]), g.own(fields.names[i])]
+            )
+
+        g.say("}")
     else:
         if f = g.p.destroyOf(t):
             for x in f.instances if x.params[0].to() == t:

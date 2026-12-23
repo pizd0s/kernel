@@ -104,7 +104,7 @@ fn asked(args: []cstr) -> ?Asked:
 
 
 // The end of who could not do what it was to.
-fn failed(what: cstr, e: Errno, status: i32) -> never:
+fn failed(what: cstr, e: Errno, status: i32) -> Never:
     c.dprintf(c.STDERR_FILENO, "spawn: %s: %s\n", what, e.words())
     c._exit(status)
 

@@ -159,11 +159,11 @@ fn yielding(b: *Body) -> ?*Token:
     found: ?*Token
 
     b.walk fn(s, e):
-        if step_ = s if step_.asYield():
+        if step_ = s if &step_.is.yield_:
             found = step_.at
             return FOUND
 
-        if of = e if of.asLambda():
+        if of = e if of.is.lambda:
             return SKIP
 
         return GO
@@ -174,9 +174,9 @@ fn yielding(b: *Body) -> ?*Token:
 // Whether what is looked at is a name, or, of none, a return.
 fn isMention(s: ?*Step, e: ?*Expr, name: ?*Text) -> u32:
     if of = name:
-        if x = e if named_ = x.asName() if named_.name.same(of):
+        if x = e if named_ = &x.is.name if named_.name.same(of):
             return FOUND
-    else if step_ = s if step_.asReturn():
+    else if step_ = s if &step_.is.return_:
         return FOUND
 
     return GO
@@ -194,28 +194,28 @@ fn mentions(of: *Expr, name: ?*Text) -> bool:
 // The value that a statement ends with, but for a tail's, which is a call and
 // is said with its word.
 fn valueOf(s: *Step) -> ?Expr:
-    if return_ = s.asReturn():
+    if return_ = &s.is.return_:
         return return_.value
 
-    if break_ = s.asBreak():
+    if break_ = &s.is.break_:
         return break_.value
 
-    if local = s.asLocal():
+    if local = s.is.local_:
         return local.value
 
-    if yield_ = s.asYield():
+    if yield_ = &s.is.yield_:
         return yield_.value
 
-    if throw_ = s.asThrow():
+    if throw_ = &s.is.throw_:
         return throw_.value
 
-    if names = s.asNames():
+    if names = s.is.names_:
         return names.value
 
-    if assign = s.asAssign():
+    if assign = s.is.assign_:
         return assign.value
 
-    if say = s.asSay():
+    if say = &s.is.say_:
         return say.value
 
     return null

@@ -45,18 +45,18 @@ fn isBuilt(path: *Text, of: []u8) throws -> bool:
 
 // Whether the flags are as a first line asks.
 fn isOf(e: *Expr) throws -> bool:
-    if of = e.asWithin():
+    if of = e.is.within:
         return of.of.isOf()
 
-    if of = e.asUnary() if of.op.is("not"):
+    if of = e.is.unary if of.op.is("not"):
         return not of.of.isOf()
 
-    if of = e.asBinary() if of.op.is("and") or of.op.is("or"):
+    if of = e.is.binary if of.op.is("and") or of.op.is("or"):
         left = of.left.isOf()
         right = of.right.isOf()
         return select(of.op.is("and"), left and right, left or right)
 
-    if of = e.asName() if not of.name.all().has('.'):
+    if of = &e.is.name if not of.name.all().has('.'):
         flagsAsked.put(of.name, true)
         return isRaised(of.name.all())
 

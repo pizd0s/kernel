@@ -23,6 +23,8 @@ fn block_(k: *mut Checker, b: *Body, to_: *mut Vec<Act>) throws -> bool:
             throw s.first.error("nothing comes here")
         else:
             done = k.step_(s, s.at)
+            to_.append(k.ahead.all())
+            k.ahead.clear()
             to_.pushBack(done.act)
             leaves = done.leaves
             chosen_ = leaves and s.isWhen()
@@ -64,7 +66,7 @@ fn step_(k: *mut Checker, s: *If, at: *Token) throws -> Done:
     else:
         break false
 
-    made = new DoIf(named_, test, take(&then), take(&other))
+    made = new DoIf(named_, test, take(&then), take(&other), false)
     return Done(asAct(made, at), leaves and others)
 
 
@@ -72,7 +74,7 @@ fn step_(k: *mut Checker, s: *If, at: *Token) throws -> Done:
 
 
 fn isWhen(s: *Step) -> bool:
-    if of = s.asIf():
+    if of = s.is.if_:
         return of.word.is("when")
 
     return false
@@ -111,13 +113,13 @@ fn pass(k: *mut Checker, step_: *Step, to_: *mut Vec<Act>) throws:
     unread: Vec<*mut Var>
 
     walk(step_) fn(s, e):
-        if of = e if name = of.asName() if x = k.find(name.name):
+        if of = e if name = &of.is.name if x = k.find(name.name):
             if not x.read:
                 unread.pushBack(x)
 
             x.read = true
 
-        if of = s if left = of.asBreak() if label = k.labelOf(left.name):
+        if of = s if left = &of.is.break_ if label = k.labelOf(left.name):
             label.passed = true
 
         return GO
@@ -125,19 +127,19 @@ fn pass(k: *mut Checker, step_: *Step, to_: *mut Vec<Act>) throws:
     at = step_.at
 
     for x in unread if not x.param and not k.p.isOwner(x.t):
-        to_.pushBack(asAct(new DoSay(asValue(new VLocal(x), x.t, at)), at))
+        to_.pushBack(asAct(DoSay(asValue(kLocal(x), x.t, at)), at))
 
 
 // Whether what a when asks is so. What decides it alone is all that is looked
 // at: sk.wasm and sizeof(T) == 4.
 fn knows(k: *mut Checker, e: *Expr) throws -> bool:
-    if of = e.asWithin():
+    if of = e.is.within:
         return k.knows(&of.of)
 
-    if of = e.asUnary() if of.op.is("not"):
+    if of = e.is.unary if of.op.is("not"):
         return not k.knows(&of.of)
 
-    if of = e.asBinary():
+    if of = e.is.binary:
         if of.op.is("and"):
             return k.knows(&of.left) and k.knows(&of.right)
 
@@ -165,7 +167,7 @@ fn knows(k: *mut Checker, e: *Expr) throws -> bool:
 
 // Whether a name is one of a type.
 fn isType(k: *Checker, e: *Expr) -> bool:
-    of = e.asName() else:
+    of = &e.is.name else:
         return false
 
     return (
@@ -177,7 +179,7 @@ fn isType(k: *Checker, e: *Expr) -> bool:
 
 
 fn typeSaid(k: *mut Checker, e: *Expr) throws -> *Type:
-    of = e.asName() else:
+    of = &e.is.name else:
         throw e.at.error("a when asks of a type that has a name")
 
     none: Vec<Shape>
@@ -220,13 +222,17 @@ fn step_(k: *mut Checker, s: *Stepping, at: *Token) throws -> Done:
 
     for i in 0..s.steps.size():
         one_ = &s.steps[i]
-        steps.pushBack(k.step_(one_, one_.at).act)
+        done = k.step_(one_, one_.at)
+        steps.append(k.ahead.all())
+        k.ahead.clear()
 
-    for x in steps if x.asDoLocal():
-        throw x.at.error(
-            "a step names nothing: % is to be there before it",
-            x.at.text
-        )
+        if x = &done.act.is.doLocal:
+            throw x.named.at.error(
+                "a step names nothing: % is to be there before it",
+                x.named.at.text
+            )
+
+        steps.pushBack(done.act)
 
     return done(asAct(new DoStep(take(&body), take(&steps)), at))
 
@@ -248,7 +254,7 @@ fn each(k: *mut Checker, s: *For, at: *Token) throws -> Act:
         kind = of.t.behind().kind
 
         if (
-            kind != IS_STRUCT
+            not of.t.behind().isRecord()
             and kind != IS_ARRAY
             and kind != IS_SLICE
             and kind != IS_LIST
@@ -359,7 +365,7 @@ fn step_(k: *mut Checker, s: *Loop, at: *Token) throws -> Done:
         v = k.value(&e).truth()
 
         if s.word.is("until"):
-            v = asValue(new VNot, boolean(), at).with(v)
+            v = asValue(kNot(), boolean(), at).with(v)
 
         test = v
 
@@ -470,7 +476,7 @@ fn valued(
 
     name = select(e.name.all().count != 0, e.name, text("block"))
     made = new DoBlock(name, label, take(&body))
-    return asValue(new VBlock(made), t, at).holding(held)
+    return asValue(kBlock(made), t, at).holding(held)
 
 
 // Whether a value goes where one of a type is given by a block.
@@ -595,7 +601,7 @@ fn step_(k: *mut Checker, s: *Return, at: *Token) throws -> Done:
         if not frame.result:
             frame.result = nothing()
 
-        return Done(asAct(new DoReturn(null), at), true)
+        return Done(asAct(DoReturn(null), at), true)
 
     k.gives(at)
     return k.returns(k.value(&e, frame.result), at)
@@ -619,7 +625,7 @@ fn gives(k: *mut Checker, at: *Token) throws:
             frame.name
         )
 
-    if t = frame.result if t == nothing() or t.kind == IS_NEVER:
+    if t = frame.result if t.kind == IS_NEVER:
         throw at.error("% gives nothing", frame.name)
 
 
@@ -632,7 +638,7 @@ fn returns(k: *mut Checker, v: *mut Value, at: *Token) throws -> Done:
 
     frame.result = got.t
     k.returned(got, at)
-    return Done(asAct(new DoReturn(got), at), true)
+    return Done(asAct(DoReturn(got), at), true)
 
 
 fn returned(k: *mut Checker, v: *Value, at: *Token) throws:
@@ -675,6 +681,9 @@ fn step_(k: *mut Checker, s: *Tail, at: *Token) throws -> Done:
             [f.name, said(x.result), said(v.t)]
         )
 
+    if f.throws_ and not v.throws_:
+        throw at.error("% throws, and what it calls last does not", f.name)
+
     for arg in v.of if k.p.isHolding(arg.t):
         k.lasts(arg.holds, 0, at, text("given to a tail call"), arg.t)
 
@@ -684,7 +693,7 @@ fn step_(k: *mut Checker, s: *Tail, at: *Token) throws -> Done:
             y.name
         )
 
-    return Done(asAct(new DoTail(v), at), true)
+    return Done(asAct(DoTail(v), at), true)
 
 
 fn step_(k: *mut Checker, s: *Throw, at: *Token) throws -> Done:
@@ -696,7 +705,7 @@ fn throws_(k: *mut Checker, of: *mut Value, at: *Token) throws -> Done:
         throw at.error("% does not say it throws", k.frames[0].name)
 
     v = k.given(of, int(I32), of.at)
-    return Done(asAct(new DoThrow(v), at), true)
+    return Done(asAct(DoThrow(v), at), true)
 
 
 fn step_(k: *mut Checker, s: *Local, at: *Token) throws -> Done:
@@ -723,7 +732,7 @@ fn new_(
         what = filled("in %", x.name.all())
         k.lasts(v.holds, i32(x.depth), at, what, x.t)
 
-    return asAct(new DoLocal(x, given_), at)
+    return asAct(DoLocal(x, given_), at)
 
 
 fn step_(k: *mut Checker, s: *Names, at: *Token) throws -> Done:
@@ -751,10 +760,10 @@ fn apart(k: *mut Checker, s: *Names, at: *Token, v: *mut Value) throws -> Act:
             )
 
         t = v.t.of[i]
-        got = asValue(new VGot, t, name).holding(v.holds)
+        got = asValue(kGot(), t, name).holding(v.holds)
         act = k.new_(name, t, got)
 
-        if local = act.asDoLocal():
+        if local = &act.is.doLocal:
             made.named.pushBack(local.named)
 
     return asAct(made, at)
@@ -784,6 +793,11 @@ fn target(k: *mut Checker, e: *Expr) throws -> *mut Value:
         of.read = was
 
     if not place.place:
+        if place.is.vVariant:
+            throw e.at.error(
+                "a union is changed as a whole: u = U: variant = ..."
+            )
+
         throw e.at.error("this is no place to put a value in")
 
     if place.changes:
@@ -796,10 +810,10 @@ fn target(k: *mut Checker, e: *Expr) throws -> *mut Value:
 
         return place
 
-    if field = place.is.asVField() if k.p.isClosed(place.of[0].t, e.at):
+    if field = place.is.vField if k.p.isClosed(place.of[0].t, e.at):
         throw e.at.error(
             ["% is what a % knows of its memory: only its file changes ", "it"],
-            [field.name, said(place.of[0].t)]
+            [field, said(place.of[0].t)]
         )
 
     what = block:
@@ -813,16 +827,16 @@ fn target(k: *mut Checker, e: *Expr) throws -> *mut Value:
 
 // The name a place is of.
 fn rootOf(e: *Expr) -> ?*Text:
-    if field = e.asField():
+    if field = e.is.field:
         return rootOf(&field.of)
 
-    if index = e.asIndex():
+    if index = e.is.index:
         return rootOf(&index.of)
 
-    if within = e.asWithin():
+    if within = e.is.within:
         return rootOf(&within.of)
 
-    if name = e.asName():
+    if name = &e.is.name:
         return name.name
 
     return null
@@ -831,7 +845,7 @@ fn rootOf(e: *Expr) -> ?*Text:
 fn step_(k: *mut Checker, s: *Assign, at: *Token) throws -> Done:
     e = &s.value
 
-    if s.op.is("=") if name = s.to.asName():
+    if s.op.is("=") if name = &s.to.is.name:
         if k.isNew(name.name):
             v = k.taken(k.value(e))
             v = block if v.t.kind == IS_NAME:
@@ -851,7 +865,7 @@ fn step_(k: *mut Checker, s: *Assign, at: *Token) throws -> Done:
     if s.op.is("="):
         v = k.given(k.value(e, t), t, e.at)
         k.put(place, v, at)
-        return done(asAct(new DoAssign(place, v), at))
+        return done(asAct(DoAssign(place, v), at))
 
     want: ?*Type
 
@@ -869,8 +883,8 @@ fn change(
     of: *mut Value,
     at: *Token
 ) throws -> Act:
-    if bits = place.is.asVBits():
-        throw at.error("% is some bits: it is given what it is by =", bits.name)
+    if bits = place.is.vBits:
+        throw at.error("% is some bits: it is given what it is by =", bits)
 
     place.numeric(at)
     t = place.t
@@ -892,7 +906,7 @@ fn change(
         if wrong_:
             throw at.error("% % of a %", [op_, said(n), said(t)])
 
-    return asAct(new DoChange(place, v, op), at)
+    return asAct(DoChange(place, v, op), at)
 
 
 // Whether what is given a value is a new local.
@@ -906,10 +920,9 @@ fn isNew(k: *Checker, name: *Text) -> bool:
 
 
 fn functionOf(k: *mut Checker, v: *mut Value) throws -> *mut Value:
-    named_ = v.is.asVNamed() else:
+    name = v.is.vNamed else:
         return v
 
-    name = named_.name
     fns = k.p.functions.get(name).orElse(new Fns)
 
     for f in fns.of if f.yields:
@@ -931,7 +944,7 @@ fn put(k: *mut Checker, place: *Value, v: *Value, at: *Token) throws:
 
     of = place
 
-    while of.is.asVField() or of.is.asVIndex() or of.is.asVDeref():
+    while of.is.vField or of.is.vIndex or of.is.vDeref:
         of = of.of[0]
         k.ended(of.t, v, at)
 
@@ -950,15 +963,12 @@ fn put(k: *mut Checker, place: *Value, v: *Value, at: *Token) throws:
 fn isMaking(k: *Checker, of: *Value) -> bool:
     place = of
 
-    while (
-        place.is.asVField()
-        or place.is.asVIndex() and place.of[0].t.kind == IS_ARRAY
-    ):
+    while place.is.vField or place.is.vIndex and place.of[0].t.kind == IS_ARRAY:
         place = place.of[0]
 
-    if x = k.of if x.fn_.name.is("construct") if place.is.asVDeref():
-        if local = place.of[0].is.asVLocal():
-            return local.of == x.vars[0]
+    if x = k.of if x.fn_.name.is("construct") if place.is.vDeref:
+        if local = place.of[0].is.vLocal:
+            return local == x.vars[0]
 
     return false
 
@@ -967,49 +977,60 @@ fn step_(k: *mut Checker, s: *Say, at: *Token) throws -> Done:
     v = k.value(&s.value)
 
     if (
-        not v.is.asVCall()
-        and not v.is.asVCallOfC()
-        and not v.is.asVThrough()
-        and not v.is.asVRaise()
+        not v.is.vCall
+        and not &v.is.vCallOfC
+        and not v.is.vThrough
+        and not v.is.vRaise
     ):
         throw at.error("this says nothing by itself")
 
-    return Done(asAct(new DoSay(v), at), v.t.kind == IS_NEVER)
+    return Done(asAct(DoSay(v), at), v.t.kind == IS_NEVER)
 
 
-// x = f() else e: what is done when f throws, or gives none.
+// x = y else e: what is done when there is no value. Of a ?T that is so when it
+// is null; anything else is asked, value() for what there is, and error() for
+// why there is none: what throws gives an Error<T>, which has both.
 fn step_(k: *mut Checker, s: *Otherwise, _: *Token) throws -> Done:
     e = s.of.valueOf() else fatal("shiton: an else of nothing")
     at = s.of.at
     v = k.value(&e, null, TAKEN)
+    throws_ = v.throws_
+    may = not throws_ and v.t.kind == IS_MAYBE
+    ahead: Vec<Act>
+    asked = block if may:
+        break k.taken(v)
+    else:
+        break k.aside(v, &ahead)
 
-    if not v.throws_ and v.t.kind == IS_MAYBE:
-        v = k.taken(v)
+    test = block if may:
+        break asked
+    else:
+        break k.valueOf(asked, e.at)
 
-    if not v.throws_ and v.t.kind != IS_MAYBE:
-        throw e.at.error(
-            "this neither throws nor may be none: there is no else"
-        )
-
-    if name = s.error if not v.throws_:
-        throw name.error("null says nothing of why it is")
-
-    t = select(v.throws_, v.t, v.t.there())
+    t = select(throws_, v.t, test.t.there())
     made = new DoOtherwise:
-        value = v
-        got   = asValue(new VGot, t, v.at).holding(v.holds)
+        value = test
+        got   = asValue(kGot(), t, v.at)
+        cold  = throws_
+
+    // It is moved out of what gave it, not a place of that.
+    made.got.holds = select(throws_, v.holds, test.holds)
 
     // What leaves with it names nothing the else would see, and says before the
     // else does what a function or a block gives.
     then = k.leaving(&s.of, made.got, at)
     leaves = block if name = s.error:
+        if may:
+            throw name.error("null says nothing of why it is")
+
         x = k.fresh(name, int(I32))
-        made.error = x
+        why = k.errorOf(asked, name)
+        made.body.pushBack(asAct(DoLocal(x, why), name))
         break k.bound([x], s.body, &made.body)
     else:
         break k.block_(s.body, &made.body)
 
-    if not leaves and not s.of.asSay():
+    if not leaves and not &s.of.is.say_:
         throw s.of.first.error(
             [
                 "this else goes on, and there is no % then: it returns, ",
@@ -1017,6 +1038,8 @@ fn step_(k: *mut Checker, s: *Otherwise, _: *Token) throws -> Done:
             ],
             s.of.nameIn()
         )
+
+    k.ahead.append(ahead.all())
 
     if of = then:
         made.then = of.act
@@ -1026,6 +1049,94 @@ fn step_(k: *mut Checker, s: *Otherwise, _: *Token) throws -> Done:
     return done(asAct(made, at))
 
 
+// What an else asks, in a place: what a call that throws gives is an Error.
+fn aside(
+    k: *mut Checker,
+    v: *mut Value,
+    ahead: *mut Vec<Act>
+) throws -> *mut Value:
+    of = block if v.throws_:
+        t = errorOf(v.t)
+        k.p.sound(t, v.at)
+        break asValue(kCaught(), t, v.at).with(v).holding(v.holds)
+    else if v.is.vLocal:
+        return v
+    else if v.place:
+        break v.address(v.at)
+    else:
+        break v
+
+    if not of.t.behind().isRecord():
+        throw v.at.error(
+            "this neither throws nor may be none: there is no else"
+        )
+
+    k.count += 1
+    name = filled("asked__%", said(num(k.count)).all())
+    x = variable(name, of.t, v.at, k.depth())
+    x.number = k.count
+    x.holds.add(of.holds)
+    ahead.pushBack(asAct(DoLocal(x, of), v.at))
+    got = asValue(kLocal(x), x.t, v.at).holding(holding(IN, x))
+    got.place = true
+    got.changes = true
+    got.root = x
+    return got
+
+
+// What the function of a name gives of a value, x.name(): none when there is no
+// such function of it.
+fn asks(k: *mut Checker, name: cstr, x: *mut Value) throws -> ?*mut Value:
+    fns = k.p.functions.get(text(name)) else:
+        return null
+
+    fit: Vec<*mut Choice>
+    k.fitting(fns, [x], [], false, &fit)
+    k.fitting(fns, [x], [], true, &fit)
+
+    if not fit.size():
+        return null
+
+    return k.chosen(text(name), x.at, [], x, [])
+
+
+fn valueOf(k: *mut Checker, x: *mut Value, at: *Token) throws -> *mut Value:
+    got_ = k.asks("value", x)
+
+    got = got_ else:
+        throw at.error("this neither throws nor may be none: there is no else")
+
+    if got.t.kind != IS_MAYBE or got.throws_ or got.isYielding():
+        throw at.error(
+            "an else asks for a ?T, and this is a %: %",
+            [said(got.t), said(callee_(got).fn_)]
+        )
+
+    return got
+
+
+fn errorOf(k: *mut Checker, x: *mut Value, at: *Token) throws -> *mut Value:
+    got_ = k.asks("error", x)
+
+    got = got_ else:
+        throw at.error(
+            "a % says nothing of why there is none: it has no error()",
+            said(x.t.behind())
+        )
+
+    if got.throws_ or got.isYielding():
+        throw at.error(
+            "an else asks for an i32, and this is a %",
+            said(callee_(got).fn_)
+        )
+
+    return k.given(got, int(I32), at)
+
+
+fn callee_(v: *Value) -> *mut Instance:
+    return v.callOf() else fatal("shiton: a call of no function")
+
+
 // break f() else: what leaves, or yields, with a value that is there.
 fn leaving(
     k: *mut Checker,
@@ -1033,17 +1144,17 @@ fn leaving(
     v: *mut Value,
     at: *Token
 ) throws -> ?Done:
-    if of = s.asBreak():
+    if of = &s.is.break_:
         return k.give(k.left(of, at), v.some(), at)
 
-    if s.asReturn():
+    if &s.is.return_:
         k.gives(at)
         return k.returns(v.some(), at)
 
-    if s.asYield():
+    if &s.is.yield_:
         return k.yields(v.some(), at)
 
-    if s.asThrow():
+    if &s.is.throw_:
         return k.throws_(v.some(), at)
 
     return null
@@ -1055,42 +1166,42 @@ fn afterElse(k: *mut Checker, s: *Otherwise, made: *mut DoOtherwise) throws:
     at = of.first
     got = made.got
 
-    if of.asSay():
+    if &of.is.say_:
         return
 
     got.some()
 
-    if names = of.asNames():
+    if names = of.is.names_:
         made.then = k.apart(names, of.at, got)
 
-    if local = of.asLocal():
+    if local = of.is.local_:
         t = k.p.typeOf(&local.of, k.letters)
         made.then = k.new_(of.at, t, k.given(got, t, at))
 
-    if x = of.asAssign():
+    if x = of.is.assign_:
         if not x.op.is("="):
             made.then = k.change(k.target(&x.to), x.op, got, of.at)
             return
 
-        if name = x.to.asName() if name.name.is("_") or k.isNew(name.name):
+        if name = &x.to.is.name if name.name.is("_") or k.isNew(name.name):
             made.then = k.new_(x.to.at, got.t, got)
             return
 
         place = k.target(&x.to)
         k.put(place, got, at)
         v = k.given(got, place.t, at)
-        made.then = asAct(new DoAssign(place, v), at)
+        made.then = asAct(DoAssign(place, v), at)
 
 
 // What a statement gives a value to, as an error says it.
 fn nameIn(s: *Step) -> *Text:
-    if names = s.asNames():
+    if names = s.is.names_:
         return names.names[0].text
 
-    if local = s.asLocal():
+    if local = s.is.local_:
         return local.name.text
 
-    if assign = s.asAssign() if assign.op.is("=") if name = assign.to.asName():
+    if assign = s.is.assign_ if assign.op.is("=") if name = &assign.to.is.name:
         return name.name
 
     return text("value")

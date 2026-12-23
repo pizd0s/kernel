@@ -229,7 +229,7 @@ fn answered(call: *mut Call<bool>) throws:
 
 
 // Runs a program on a terminal, whose slave this is, in a session of its own.
-fn start(slave: i32, args: []cstr) -> never:
+fn start(slave: i32, args: []cstr) -> Never:
     if (
         c.setsid() < 0
         or c.ioctl(slave, c.TIOCSCTTY, 0)

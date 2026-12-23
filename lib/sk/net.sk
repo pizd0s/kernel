@@ -26,7 +26,7 @@ fn addressOf(text: []u8) -> u32:
     said = Buffer(text)
     at: c.in_addr
 
-    if c.inet_pton(c.AF_INET, said.string(), &at) != 1:
+    if c.inet_pton(c.AF_INET, said.string(), cast<*mut u8>(&at)) != 1:
         return 0
 
     return at.s_addr

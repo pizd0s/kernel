@@ -1,0 +1,57 @@
+// For tst/sk/gc.sk: tagged unions.
+
+
+struct Sum:
+    of: Vec<Tree>
+
+
+struct Twice:
+    of: Tree
+
+
+// An expression: what a sum of it is.
+union Tree:
+    nothing: Unit
+    leaf:    u32
+    sum:     *mut Sum
+    twice:   *mut Twice
+
+
+fn count(all: *mut Counting, t: *Tree, by: u32) -> u32:
+    if n = t.leaf:
+        all.leaves += 1
+        return n * by
+
+    if s = t.sum:
+        total = 0u32
+
+        for i in 0..s.of.size():
+            total += all.count(&s.of[i], by)
+
+        return total
+
+    if of = t.twice:
+        return all.count(&of.of, by * 2)
+
+    return 0
+
+
+union MarkIs:
+    end:   Unit
+    begin: u32
+
+
+struct Mark:
+    line: u32
+    name: *Text
+    is:   MarkIs
+
+
+fn say(m: *Mark, to: *mut Buffer) throws:
+    if deep = m.is.begin:
+        if deep > 9:
+            throw c.EINVAL
+
+        to.pushBack(wrap<u8>('0' + deep))
+    else:
+        to.pushBack('.')

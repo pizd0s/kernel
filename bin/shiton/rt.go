@@ -178,18 +178,20 @@ func part__[T any](s []T, off, count uint32) []T {
 // Where the first is, or would be: of none of what there is room for, too.
 func items__[T any](s []T) *T { return unsafe.SliceData(s) }
 
-func copy__[T any](to, of []T) {
+func copy__[T any](to, of []T) struct{} {
 	if len(of) > len(to) {
 		outside__(len(of), len(to))
 	}
 	copy(to, of)
+	return struct{}{}
 }
 
 // A slice of what there was stays of that.
-func resize__[T any](a *[]T, count uint32) {
+func resize__[T any](a *[]T, count uint32) struct{} {
 	made := make([]T, count)
 	copy(made, *a)
 	*a = made
+	return struct{}{}
 }
 
 func take__[T any](from *T) T {
@@ -199,7 +201,7 @@ func take__[T any](from *T) T {
 	return x
 }
 
-func swap__[T any](a, b *T) { *a, *b = *b, *a }
+func swap__[T any](a, b *T) struct{} { *a, *b = *b, *a; return struct{}{} }
 
 func bytesOf__(text string) []byte { return unsafe.Slice(unsafe.StringData(text), len(text)) }
 
@@ -233,103 +235,12 @@ func madeNew__[T any](construct func(x *T)) *T {
 	return x
 }
 
-func madeOrEnded__[T any](construct func(x *T), end func(x *T)) T {
-	var x T
-	right := false
-	defer func() {
-		if !right {
-			end(&x)
-		}
-	}()
-	construct(&x)
-	right = true
-	return x
-}
-
 // A for of one turn, whose steps are those of a block: whatever leaves it, the
 // end is come to.
 func ending__(end func()) func(func() bool) {
 	return func(steps func() bool) {
 		defer end()
 		steps()
-	}
-}
-
-// ---- errors -----------------------------------------------------------------
-
-// One that a function throws, to who calls it.
-type thrown__ struct{ error int32 }
-
-// One of what a function made and gave to another, which is thrown where it was
-// made: no else on the way is of it.
-type flown__ struct {
-	error int32
-	of    *frame__
-}
-
-// A call of a function that makes others: where it is, is which.
-type frame__ struct{ _ int8 }
-
-func try__[T any](call func() T) (got T, error int32, failed bool) {
-	defer func() {
-		switch x := recover().(type) {
-		case nil:
-		case thrown__:
-			error, failed = x.error, true
-		default:
-			panic(x)
-		}
-	}()
-	return call(), 0, false
-}
-
-func tryNothing__(call func()) (error int32, failed bool) {
-	_, error, failed = try__(func() bool { call(); return true })
-	return
-}
-
-// What is done with an error that goes out of a function made in another, or of
-// one that makes others: x is what it is, mine is this call, when it made some,
-// and around is who has this one, when nobody who calls it knows that it throws.
-// raises says that this one is so. One that comes while away is of who goes
-// through what this yields.
-func lands__(x any, mine, around *frame__, raises bool, away *bool) {
-	if x == nil {
-		return
-	}
-	if away == nil || !*away {
-		error, right := int32(0), false
-		switch x := x.(type) {
-		case thrown__:
-			error, right = x.error, raises
-		case flown__:
-			error, right = x.error, x.of == mine
-		}
-		if right && around != nil {
-			panic(flown__{error, around})
-		}
-		if right {
-			panic(thrown__{error})
-		}
-	}
-	panic(x)
-}
-
-func away__[T any](away *bool, yield func(x T) bool) func(x T) bool {
-	return func(x T) bool {
-		*away = true
-		on := yield(x)
-		*away = false
-		return on
-	}
-}
-
-// What a function that throws yields, for one who does not know of it.
-func later__[T any](mine *frame__, each func(func(x T) bool)) func(func(x T) bool) {
-	return func(yield func(x T) bool) {
-		away := false
-		defer func() { lands__(recover(), nil, mine, true, &away) }()
-		each(away__(&away, yield))
 	}
 }
 
@@ -420,12 +331,12 @@ func c__strerror(error int32) *uint8 {
 	return ofText__(strings.ToUpper(text[:1]) + text[1:])
 }
 
-func c__memchr(of unsafe.Pointer, b int32, count uint32) unsafe.Pointer {
-	at := bytes.IndexByte(unsafe.Slice((*byte)(of), count), byte(b))
+func c__memchr(of *uint8, b int32, count uint32) *uint8 {
+	at := bytes.IndexByte(unsafe.Slice(of, count), byte(b))
 	if at < 0 {
 		return nil
 	}
-	return unsafe.Add(of, at)
+	return (*uint8)(unsafe.Add(unsafe.Pointer(of), at))
 }
 
 func c__open(path maybe__[string], flags int32, mode ...any) int32 {
@@ -440,12 +351,12 @@ func c__close(fd int32) int32 {
 	return tried__(func() (int, error) { return 0, syscall.Close(int(fd)) })
 }
 
-func c__read(fd int32, to unsafe.Pointer, count uint32) int32 {
-	return tried__(func() (int, error) { return syscall.Read(int(fd), unsafe.Slice((*byte)(to), count)) })
+func c__read(fd int32, to *uint8, count uint32) int32 {
+	return tried__(func() (int, error) { return syscall.Read(int(fd), unsafe.Slice(to, count)) })
 }
 
-func c__write(fd int32, of unsafe.Pointer, count uint32) int32 {
-	return tried__(func() (int, error) { return syscall.Write(int(fd), unsafe.Slice((*byte)(of), count)) })
+func c__write(fd int32, of *uint8, count uint32) int32 {
+	return tried__(func() (int, error) { return syscall.Write(int(fd), unsafe.Slice(of, count)) })
 }
 
 // ---- the program ------------------------------------------------------------

@@ -107,13 +107,23 @@ struct Frame:
     named:   bool
     vars:    Vec<*mut Var>
     body:    Vec<Act>
+    leaves:  bool // whether its end is not come to
     puts:    ?*mut DoYield
+
+
+// A function made in a call: its type, or what gives a for's items, and what it
+// goes through.
+struct Closed:
+    t:    *Type
+    puts: ?*mut DoYield
+    here: *mut Var
 
 
 // A block that is left by a break: whether there is one. What it gives, if it
 // does: the breaks that say so, and the type its place has for that.
 struct Label:
     used:   bool
+    last:   bool // whether its last step is the one that leaves it
     passed: bool // whether a break of it is in a way no when takes
     giving: bool
     gives:  Vec<Gives>
@@ -151,9 +161,9 @@ struct Value:
     throws_: bool
 
 
-fn asValue(is_: *mut T, t: *Type, at: *Token) -> *mut Value:
+fn asValue(is_: Kind, t: *Type, at: *Token) -> *mut Value:
     return new Value:
-        is = Kind(is_.any())
+        is = is_
         t  = t
         at = at
 
@@ -169,7 +179,7 @@ fn holding(v: *mut Value, holds: ?*Holds) -> *mut Value:
 
 
 fn constant(n: Num, t: *Type, at: *Token) -> *mut Value:
-    v = asValue(new VConst, t, at)
+    v = asValue(kConst(), t, at)
     v.known = n
     return v
 
@@ -248,7 +258,9 @@ struct Instance:
     result:  *Type
     vars:    Vec<*mut Var>
     body:    Vec<Act>
-    at:      ?*Token // where it is first called
+    leaves:  bool      // whether its end is not come to
+    why:     ?*mut Var // where one that yields puts its error: its last param
+    at:      ?*Token   // where it is first called
     // It yields what is its own, and is there for a turn of the for.
     near:   bool
     after:  Vec<*mut Instance> // the ones that yield what this does
@@ -329,7 +341,6 @@ struct Program:
     ending:  Map<*Type, bool>
     zeros:   Map<*Type, ?*Text>
     calls:   Map<*Type, bool>
-    reached: Map<*Type, bool>
     makes:   Map<*Text, *Fns>
     keeps:   Map<*Text, *Letters>
     known:   Map<*Type, bool>
@@ -341,8 +352,10 @@ struct Program:
     refs:   Map<*Type, *Token>
     // The types there are functions made in a call of.
     closures: Map<*Type, *Token>
+    closed:   Vec<*Closed>
     all:      Vec<*mut Instance>
     late:     Vec<Late>
+    checked:  usize // so many of all are
     count:    u32
 
 
@@ -356,24 +369,24 @@ fn checked(
         names = names
 
     for item in *items:
-        if item.asFunction():
+        if item.is.function:
             item.at.isNamed()
 
-        if struct_ = item.asStruct():
+        if struct_ = item.is.struct_:
             for i in 0..struct_.fields.size():
                 struct_.fields[i].name.isNamed()
 
     for item in *items:
-        if enum_ = item.asEnum():
+        if enum_ = item.is.enum_:
             p.enumerated(enum_)
-        else if not item.asFunction():
+        else if not item.is.function:
             p.named(&item)
 
     if gc:
         for item in *items:
             p.newIn(&item)
 
-    for item in *items if f = item.asFunction():
+    for item in *items if f = item.is.function:
         p.function(item.at, f)
 
     p.apart()
@@ -409,10 +422,8 @@ fn checked(
 // The steps of all the functions there are, of those they call, and of what
 // these do.
 fn checkAll(p: *mut Program) throws:
-    i: usize = 0
-
-    while i < p.all.size() step i += 1:
-        instance = p.all[i]
+    while p.checked < p.all.size() step p.checked += 1:
+        instance = p.all[p.checked]
         p.run(instance) else:
             throw instance.blamed()
 
@@ -548,7 +559,7 @@ fn named(p: *mut Program, item: *Item) throws:
     at = item.at
     p.free(at)
 
-    if of = item.asStruct():
+    if of = item.is.struct_:
         if of.foreign:
             p.isMade(at, of)
 
@@ -556,6 +567,7 @@ fn named(p: *mut Program, item: *Item) throws:
             name    = at.text
             at      = at
             foreign = of.foreign
+            isUnion = of.isUnion
 
         record.types.append(of.types.all())
 
@@ -565,7 +577,7 @@ fn named(p: *mut Program, item: *Item) throws:
 
         p.records.put(at.text, record)
 
-    if of = item.asAlias():
+    if of = item.is.alias:
         types: Vec<*Text>
         types.append(of.types.all())
         p.aliases.put(
@@ -573,7 +585,7 @@ fn named(p: *mut Program, item: *Item) throws:
             new Aliased(at.text, at, take(&types), of.of, false)
         )
 
-    if of = item.asGlobal():
+    if of = item.is.global:
         g = new Global_:
             name  = at.text
             at    = at
@@ -608,22 +620,22 @@ fn isMade(p: *Program, at: *Token, of: *Struct) throws:
 // Notes the structs that new makes in a part of a program.
 fn newIn(p: *mut Program, item: *Item):
     look = fn(s: ?*Step, e: ?*Expr) -> u32:
-        if of = e if new_ = of.asNew():
+        if of = e if new_ = of.is.new_:
             p.newOf(&new_.of)
 
         return GO
 
-    if f = item.asFunction():
+    if f = item.is.function:
         if body = f.body:
             body.walk(look)
 
-    if g = item.asGlobal():
+    if g = item.is.global:
         if value = g.value:
             walk(&value, look)
 
 
 fn newOf(p: *mut Program, s: *Shape):
-    if named_ = s.asNamed():
+    if named_ = s.is.named:
         if alias = p.aliases.get(named_.name):
             p.newOf(&alias.of)
         else if p.records.has(named_.name):
@@ -633,7 +645,7 @@ fn newOf(p: *mut Program, s: *Shape):
 // Whether a type is of what new makes and a GC keeps: a pointer to it is to all
 // of one, and may be anywhere.
 fn lives(p: *Program, t: *Type) -> bool:
-    return t.kind == IS_STRUCT and p.news.has(t.name)
+    return t.isRecord() and p.news.has(t.name)
 
 
 fn enumerated(p: *mut Program, of: *Enum) throws:
@@ -685,6 +697,9 @@ fn madeAs(p: *Program, name: *Text) -> ?cstr:
     if name.is("take"):
         return "fn(*mut T) -> T"
 
+    if name.is("copy"):
+        return "fn([]mut T, []T)"
+
     if p.gc:
         return madeWithGC(name)
 
@@ -718,9 +733,6 @@ fn madeWithGC(name: *Text) -> ?cstr:
 
     if name.is("part"):
         return "fn([]T, u32, u32) -> []T or fn([]mut T, u32, u32) -> []mut T"
-
-    if name.is("copy"):
-        return "fn([]mut T, []T)"
 
     if name.is("bytesOf"):
         return "fn(cstr) -> []u8"
@@ -801,11 +813,7 @@ fn function(p: *mut Program, at: *Token, of: *mut Function) throws:
             f.params.pushBack(p.typeOf(&shape, letters, &auto))
 
     if shape = head.result:
-        f.result = block:
-            if named_ = shape.asNamed() if named_.name.is("never"):
-                break basic(IS_NEVER)
-
-            break p.typeOf(&shape, letters, &auto)
+        f.result = p.typeOf(&shape, letters, &auto)
 
     f.letters.append(auto.all())
     gives = block if body = of.body:
@@ -837,7 +845,7 @@ fn function(p: *mut Program, at: *Token, of: *mut Function) throws:
                 to_ = f.params[0]
                 break (
                     to_.changes
-                    and to_.to().kind == IS_STRUCT
+                    and to_.to().isRecord()
                     and f.result == nothing()
                     and gives == null
                 )
@@ -922,7 +930,7 @@ fn apart(p: *mut Program) throws:
             for f in fns.of if f.params.size():
                 to_ = f.params[0].behind()
 
-                if to_.kind == IS_STRUCT and to_.name.same(name):
+                if to_.isRecord() and to_.name.same(name):
                     throw f.at.error(
                         "% is a field of %: x.% would be two things",
                         [part.text, name, part.text]
@@ -1007,8 +1015,8 @@ fn typeOf(
 ) throws -> *Type:
     of = p.typeOf(&s.of, letters, auto)
 
-    if of == nothing():
-        throw at.error("a ? is of what may be there: nothing is a void")
+    if of.kind == IS_NEVER:
+        throw at.error("a ? is of what may be there: nothing is a Never")
 
     return maybe(of)
 
@@ -1117,7 +1125,8 @@ fn typeOf(
 
     if record = p.records.get(name):
         at.areAll(name, record.types.size(), args.size())
-        return compound(IS_STRUCT, name, args.all())
+        kind_: u32 = select(record.isUnion, IS_UNION, IS_STRUCT)
+        return compound(kind_, name, args.all())
 
     if alias = p.aliases.get(name):
         at.areAll(name, alias.types.size(), args.size())
@@ -1267,7 +1276,7 @@ fn isShort(p: *mut Program, t: *Type) throws -> bool:
     if t.isAround():
         return t.of.anyOf fn(x) return p.isShort(x)
 
-    if t.kind != IS_STRUCT:
+    if not t.isRecord():
         return false
 
     if known_ = p.shorts.get(t):
@@ -1282,6 +1291,9 @@ fn isShort(p: *mut Program, t: *Type) throws -> bool:
 // What keeps a T of zeros from being a T, a *T that is to nothing or a function
 // that is none; none when it is one.
 fn lacks(p: *mut Program, t: *Type) throws -> ?*Text:
+    if t.kind == IS_NEVER:
+        return text("Never has none")
+
     if t.kind == IS_POINTER or t.kind == IS_FUNCTION or t.kind == IS_CSTR:
         return filled("% is one", said(t).all())
 
@@ -1289,7 +1301,7 @@ fn lacks(p: *mut Program, t: *Type) throws -> ?*Text:
         for x in t.of if why = p.lacks(x):
             return why
 
-    if t.kind != IS_STRUCT:
+    if not t.isRecord():
         return null
 
     if known_ = p.zeros.get(t):
@@ -1297,12 +1309,17 @@ fn lacks(p: *mut Program, t: *Type) throws -> ?*Text:
 
     p.zeros.put(t, null)
     fields = p.fieldsOf(t)
+    count = select(
+        t.kind == IS_UNION,
+        min(fields.names.size(), 1u32),
+        fields.names.size()
+    )
 
-    for i in 0..fields.names.size():
+    for i in 0..count:
         of = fields.types[i]
 
         if why = p.lacks(of):
-            all = block if of.kind == IS_STRUCT:
+            all = block if of.isRecord():
                 break why
             else:
                 break filled("%.% is %", [t.name, fields.names[i], said(of)])
@@ -1327,7 +1344,7 @@ fn isFunctional(p: *mut Program, t: *Type) throws -> bool:
     if t.isAround():
         return t.of.anyOf fn(x) return p.isFunctional(x)
 
-    if t.kind != IS_STRUCT:
+    if not t.isRecord():
         return false
 
     if known_ = p.calls.get(t):
@@ -1353,7 +1370,7 @@ fn nobodys(p: *mut Program, t: *Type) throws -> bool:
     if t.kind == IS_SLICE or t.kind == IS_CSTR or t.kind == IS_FUNCTION:
         return false
 
-    all = block if t.kind == IS_STRUCT:
+    all = block if t.isRecord():
         break &p.fieldsOf(t).types
     else:
         break &t.of
@@ -1388,16 +1405,15 @@ fn makersOf(p: *mut Program, name: *Text) throws -> *Fns:
 
     fields.letters.append(record.types.all())
     fields.names.pushBack(null)
-    fields.params.pushBack(
-        pointer(compound(IS_STRUCT, name, types.all()), true)
-    )
+    kind_: u32 = select(record.isUnion, IS_UNION, IS_STRUCT)
+    fields.params.pushBack(pointer(compound(kind_, name, types.all()), true))
 
     for i in 0..record.fields.size():
         field = &record.fields[i]
         fields.names.pushBack(field.name)
         fields.params.pushBack(p.typeOf(field, letters))
 
-    right = not record.foreign
+    right = not record.foreign and not record.isUnion
 
     if layout = record.layout:
         right = layout.plain
@@ -1414,13 +1430,13 @@ fn makersOf(p: *mut Program, name: *Text) throws -> *Fns:
 
 // What makes a type short: the field that is a pointer.
 fn why(p: *mut Program, t: *Type) throws -> *Text:
-    if t.kind == IS_STRUCT:
+    if t.isRecord():
         fields = p.fieldsOf(t)
 
         for i in 0..fields.names.size() if p.isShort(fields.types[i]):
             inner = p.why(fields.types[i])
 
-            if fields.types[i].kind == IS_STRUCT:
+            if fields.types[i].isRecord():
                 return inner
 
             return filled(
@@ -1441,7 +1457,7 @@ fn isOwner(p: *mut Program, t: *Type) throws -> bool:
     if t.isAround():
         return t.of.anyOf fn(x) return p.isOwner(x)
 
-    if t.kind != IS_STRUCT:
+    if not t.isRecord():
         return false
 
     if known_ = p.owners.get(t):
@@ -1462,7 +1478,7 @@ fn ends(p: *mut Program, t: *Type) throws -> bool:
     if t.isAround():
         return t.of.anyOf fn(x) return p.ends(x)
 
-    if t.kind != IS_STRUCT:
+    if not t.isRecord():
         return false
 
     if known_ = p.ending.get(t):
@@ -1484,11 +1500,7 @@ fn destroyOf(p: *Program, t: *Type) -> ?*mut Fn:
     for f in fns.of if f.params.size() == 1:
         to_ = f.params[0]
 
-        if (
-            to_.kind == IS_POINTER
-            and to_.changes
-            and to_.to().kind == IS_STRUCT
-        ):
+        if to_.kind == IS_POINTER and to_.changes and to_.to().isRecord():
             if to_.to().name.same(t.name):
                 return f
 
@@ -1505,7 +1517,7 @@ fn sound(p: *mut Program, t: *Type, at: *Token) throws p.sound(t, at, false)
 // An error for a type that keeps what is not to be kept; where there is a value
 // of one.
 fn sound(p: *mut Program, t: *Type, at: *Token, behind: bool) throws:
-    if t.kind == IS_STRUCT and not behind and not p.values.has(t):
+    if t.isRecord() and not behind and not p.values.has(t):
         p.values.put(t, at)
 
     if not behind:
@@ -1534,10 +1546,24 @@ fn sound(p: *mut Program, t: *Type, at: *Token, behind: bool) throws:
 
         return
 
-    if t.kind != IS_STRUCT:
-        inner = t.kind == IS_POINTER or t.kind == IS_FUNCTION
+    if not t.isRecord():
+        if t.kind == IS_FUNCTION:
+            p.sound(t.of[0], at, true)
+
+            for i in 1..t.of.size():
+                if t.of[i].kind == IS_NEVER:
+                    throw at.error("nothing is a Never")
+
+                p.sound(t.of[i], at, false)
+
+            return
+
+        inner = t.kind == IS_POINTER
 
         for of in t.of:
+            if of.kind == IS_NEVER:
+                throw at.error("nothing is a Never")
+
             p.sound(of, at, inner)
 
         return
@@ -1556,6 +1582,9 @@ fn sound(p: *mut Program, t: *Type, at: *Token, behind: bool) throws:
     fields = p.fieldsOf(t)
 
     for of in fields.types:
+        if of.kind == IS_NEVER:
+            throw at.error("nothing is a Never")
+
         p.sound(of, at)
 
     swap(&around, &p.within)
@@ -1647,7 +1676,7 @@ fn keptBy(p: *mut Program, of: *mut Record) throws -> *Letters:
 // Whether a struct has things by where they are, and is another file's: what it
 // knows of them is changed there and nowhere else.
 fn isClosed(p: *mut Program, t: *Type, at: *Token) throws -> bool:
-    if t.kind != IS_STRUCT:
+    if not t.isRecord():
         return false
 
     record = p.record(t.name)
@@ -1660,7 +1689,7 @@ fn isClosed(p: *mut Program, t: *Type, at: *Token) throws -> bool:
 
     // How much of an Array is of something, who has it knows.
     for i in 0..record.fields.size() if shape = record.fields[i].said:
-        if named_ = shape.asNamed() if named_.name.is("Array"):
+        if named_ = shape.is.named if named_.name.is("Array"):
             return true
 
     return false
@@ -1717,19 +1746,20 @@ fn isConstant(v: *Value) -> bool:
 
     if (
         v.known != null
-        or is_.asVNull() != null
-        or is_.asVText() != null
-        or is_.asVEmbed() != null
-        or is_.asVFunction() != null
-        or is_.asVOfC() != null
+        or is_.vUnit != null
+        or is_.vNull != null
+        or is_.vText != null
+        or is_.vEmbed != null
+        or is_.vFunction != null
+        or &is_.vOfC != null
     ):
         return true
 
     if (
-        is_.asVWhole() == null
-        and is_.asVList() == null
-        and is_.asVMake() == null
-        and is_.asVAs() == null
+        is_.vWhole == null
+        and is_.vList == null
+        and is_.vMake == null
+        and is_.vAs == null
     ):
         return false
 

@@ -11,14 +11,14 @@
 // Of what the language does not let be: a word of it, and an abort, of which
 // the kernel says where it was.
 @cold
-fn stopped(text: cstr) -> never:
+fn stopped(text: cstr) -> Never:
     said("sk: ", text)
     c.abort()
 
 
-fn notFits() -> never stopped("a number does not fit")
-fn byZero() -> never stopped("a division by 0")
-fn pastShift() -> never stopped("a shift by more than there is")
+fn notFits() -> Never stopped("a number does not fit")
+fn byZero() -> Never stopped("a division by 0")
+fn pastShift() -> Never stopped("a shift by more than there is")
 
 
 // Numbers of 64 bits: what comes of these is as many, or it is the end.

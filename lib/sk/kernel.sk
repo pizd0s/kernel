@@ -38,7 +38,7 @@ struct Kept:
 // Zeros. This is where each new is, so it is to be little: the kernel is asked
 // only when there is no room.
 @inline
-fn newKept(size: usize, map: ?*void) -> *mut Kept:
+fn newKept(size: usize, map: ?*u8) -> *mut Kept:
     at = keptHeap.top
     all = wrapAdd(size, 15) & 0xffff_fff8
 
@@ -47,13 +47,13 @@ fn newKept(size: usize, map: ?*void) -> *mut Kept:
 
     keptHeap.top = at + all
     *cast<*mut Kept>(at) = Kept(cast<usize>(map), size)
-    made = cast<*mut void>(at + 8)
+    made = cast<*mut u8>(at + 8)
     c.memset(made, 0, size)
     return cast<*mut Kept>(made)
 
 
 @cold
-fn moreKept(size: usize, map: ?*void) -> *mut Kept:
+fn moreKept(size: usize, map: ?*u8) -> *mut Kept:
     made = c.__kernel_gc_new(size, map) else:
         stopped("out of memory")
 
@@ -74,7 +74,7 @@ struct KeptFrame:
 
 // A frame, for a call that is seldom made.
 @cold
-fn pushed(map: *KeptMap) -> *mut void:
+fn pushed(map: *KeptMap) -> *mut u8:
     last = keptHeap.stack
 
     if wrapAdd(keptHeap.limit, map.each) > last:
@@ -83,14 +83,14 @@ fn pushed(map: *KeptMap) -> *mut void:
     at = wrapSub(keptHeap.stack, map.each)
     *cast<*mut KeptFrame>(at) = KeptFrame(cast<usize>(map), last)
     keptHeap.stack = at
-    return cast<*mut void>(at)
+    return cast<*mut u8>(at)
 
 
 // Notes where refs were put: what is there may be of before the last
 // collection, and they of what was made since. There is a byte for each 4 KB,
 // from 0 on.
 @cold
-fn marked(to: *void, size: usize):
+fn marked(to: *u8, size: usize):
     if size:
         at = cast<usize>(to)
 
@@ -99,7 +99,7 @@ fn marked(to: *void, size: usize):
 
 
 @cold
-fn moreRoom(size: usize) c.__kernel_gc_room(&keptHeap, size)
+fn moreRoom(size: usize) c.__kernel_gc_room(cast<*mut u8>(&keptHeap), size)
 
 
 // The items of an Array when they are so many, of those it had.
@@ -108,7 +108,7 @@ fn resizedArray(
     had: usize,
     count: usize,
     size: usize,
-    map: ?*void
+    map: ?*u8
 ) -> ?*mut Kept:
     if not count:
         return null
@@ -117,7 +117,7 @@ fn resizedArray(
         stopped("out of memory")
 
     more = newKept(count * size, map)
-    c.memcpy(more, at, min(count, had) * size)
+    c.memcpy(cast<*mut u8>(more), cast<?*u8>(at), min(count, had) * size)
     return more
 
 

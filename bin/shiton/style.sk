@@ -236,7 +236,7 @@ fn signed(o: *mut Pieces, h: *Head):
 
 // An expression, whose own gaps are what is around it to end a line at.
 fn express(o: *mut Pieces, e: *Binary):
-    alike = block if left = e.left.asBinary():
+    alike = block if left = e.left.is.binary:
         break bindsOf(left.op) == bindsOf(e.op)
     else:
         break false
@@ -312,7 +312,7 @@ fn called(o: *mut Pieces, e: *Call, count: usize):
 // when that is all.
 fn given(o: *mut Pieces, args: []Expr):
     if args.count == 1:
-        if args[0].asGather():
+        if args[0].is.gather:
             o.express(&args[0])
             return
 
@@ -360,7 +360,7 @@ fn block_(o: *mut Pieces, name: *Text):
 
 
 fn operand(o: *mut Pieces, e: *Expr):
-    if not e.asBinary():
+    if not e.is.binary:
         o.express(e)
         return
 
@@ -385,14 +385,14 @@ fn bracketed(o: *mut Pieces, e: *Expr):
 // An expression no bracket is around: it gets a pair when it is too long for
 // its line, and has none it needs not.
 fn whole(o: *mut Pieces, e: *Expr):
-    if inner = e.asWithin():
+    if inner = e.is.within:
         o.whole(&inner.of)
         return
 
-    long = e.asBinary() != null
+    long = e.is.binary != null
 
-    if unary = e.asUnary() if unary.op.is("not"):
-        long = unary.of.asBinary() != null
+    if unary = e.is.unary if unary.op.is("not"):
+        long = unary.of.is.binary != null
 
     if long:
         o.bracketed(e)
@@ -402,7 +402,7 @@ fn whole(o: *mut Pieces, e: *Expr):
 
 // What a block's header says, up to its colon.
 fn header(o: *mut Pieces, s: *Step):
-    if if_ = s.asIf():
+    if if_ = s.is.if_:
         o.add(if_.word)
         o.add(" ")
 
@@ -411,7 +411,7 @@ fn header(o: *mut Pieces, s: *Step):
             o.add(" = ")
 
         o.whole(&if_.test)
-    else if for_ = s.asFor():
+    else if for_ = s.is.for_:
         o.add("for ")
         o.names(&for_.names)
         o.add(" in ")
@@ -420,13 +420,13 @@ fn header(o: *mut Pieces, s: *Step):
         if high = for_.high:
             o.add("..")
             o.whole(&high)
-    else if block_ = s.asBlock():
+    else if block_ = &s.is.block_:
         o.block_(block_.name)
-    else if stepping = s.asStepping():
+    else if stepping = s.is.stepping:
         for i in 0..stepping.steps.size():
             o.add(select(i == 0, "step ", ", "))
             o.stepped(&stepping.steps[i])
-    else if loop_ = s.asLoop():
+    else if loop_ = s.is.loop_:
         o.add(loop_.word)
 
         if test = loop_.test if not loop_.word.is("do"):
@@ -496,13 +496,13 @@ fn begin(all: *Links, from: usize, o: *mut Pieces):
 // Whether a statement is what leaves: the return of a function that is all on a
 // line is no such thing, and one with an else is no line.
 fn leaves(s: *Step, function: bool) -> bool:
-    if other = s.asOtherwise():
+    if other = s.is.otherwise_:
         return leaves(&other.of, false)
 
-    if s.asReturn() != null or s.asYield() != null or s.asTail() != null:
+    if &s.is.return_ != null or &s.is.yield_ != null or &s.is.tail_ != null:
         return not function
 
-    return s.asBreak() != null or s.asThrow() != null
+    return &s.is.break_ != null or &s.is.throw_ != null
 
 
 // A header with its block, and what goes on from it: all, in brackets.
@@ -525,8 +525,8 @@ fn goes(
 // An expression up to the block it ends with, on one line: what is before that
 // gets brackets when it is too long for it.
 fn before(o: *mut Pieces, e: *Expr):
-    if binary = e.asBinary():
-        if binary.left.asBinary():
+    if binary = e.is.binary:
+        if binary.left.is.binary:
             o.bracketed(&binary.left)
         else:
             o.operand(&binary.left)
@@ -535,7 +535,7 @@ fn before(o: *mut Pieces, e: *Expr):
         o.add(binary.op)
         o.add(" ")
         o.before(&binary.right)
-    else if unary = e.asUnary():
+    else if unary = e.is.unary:
         o.add(unary.op)
         o.add(select(unary.op.is("not"), " ", ""))
         o.before(&unary.of)
@@ -603,19 +603,19 @@ fn simple(_: *mut Pieces, _: *Otherwise) return
 
 // The block a header is of.
 fn bodyOf(s: *Step) -> ?*Body:
-    if if_ = s.asIf():
+    if if_ = s.is.if_:
         return if_.body
 
-    if for_ = s.asFor():
+    if for_ = s.is.for_:
         return for_.body
 
-    if loop_ = s.asLoop():
+    if loop_ = s.is.loop_:
         return loop_.body
 
-    if stepping = s.asStepping():
+    if stepping = s.is.stepping:
         return stepping.body
 
-    if block_ = s.asBlock():
+    if block_ = &s.is.block_:
         return block_.body
 
     return null
@@ -623,10 +623,10 @@ fn bodyOf(s: *Step) -> ?*Body:
 
 // Whether something of a header comes after all that is under it.
 fn isOpen(s: *Step) -> bool:
-    if if_ = s.asIf():
+    if if_ = s.is.if_:
         return if_.otherwise != null
 
-    if loop_ = s.asLoop():
+    if loop_ = s.is.loop_:
         return loop_.close != null
 
     return false
@@ -644,11 +644,11 @@ fn links(all: *mut Links, s: *Step, inside: bool):
             open = *s
 
         all.goes(&o, body, false, open, inside)
-    else if other = s.asOtherwise():
+    else if other = s.is.otherwise_:
         o.simple(&other.of)
 
         if value = valueOf(&other.of):
-            if other.of.asSay():
+            if &other.of.is.say_:
                 o.express(&value)
             else:
                 o.whole(&value)
@@ -668,7 +668,7 @@ fn links(all: *mut Links, s: *Step, inside: bool):
             all.links(&value, inside)
 
             // What is said alone keeps the brackets it has.
-            if s.asSay() != null and not all[from].isUnder():
+            if &s.is.say_ != null and not all[from].isUnder():
                 all[from].text.clear()
                 all[from].text.express(&value)
 
@@ -682,7 +682,7 @@ fn links(all: *mut Links, s: *Step, inside: bool):
 fn links(all: *mut Links, e: *Expr, inside: bool):
     o: Pieces
 
-    if lambda = e.asLambda():
+    if lambda = e.is.lambda:
         o.add("fn")
         o.signed(lambda.head)
         all.goes(&o, lambda.body, true, null, inside)
@@ -693,14 +693,14 @@ fn links(all: *mut Links, e: *Expr, inside: bool):
         all.goes(&o, giving.body, false, null, inside)
         return
 
-    if value = e.asWhole():
+    if value = &e.is.whole:
         o.add(typed(&value.of))
         all.link(&o).parts = value.parts
         return
 
     args: ?*Args
 
-    if made = e.asNew():
+    if made = e.is.new_:
         if parts = made.parts:
             o.add("new ")
             o.add(typed(&made.of))
@@ -715,7 +715,7 @@ fn links(all: *mut Links, e: *Expr, inside: bool):
             if some.of.size() > some.under:
                 o.given(some.of.part(0, some.of.size() - some.under))
 
-    if call = e.asCall() if call.args.under:
+    if call = e.is.call if call.args.under:
         args = call.args
         first = call.args.of.size() - call.args.under
 
@@ -1012,11 +1012,11 @@ fn lastLine(a: *Args) -> u32:
 fn lastLine(all: *Links, line: u32) -> u32:
     for l in *all:
         if open = l.open:
-            if loop_ = open.asLoop():
+            if loop_ = open.is.loop_:
                 if close = loop_.close:
                     return close.line
 
-            if if_ = open.asIf():
+            if if_ = open.is.if_:
                 if otherwise = if_.otherwise:
                     return lastLine(otherwise)
 
@@ -1159,7 +1159,7 @@ fn linked(
 // What comes after all that is under a header, as deep as it is: the else of an
 // if, the while of a do. A comment before that is of what is above it.
 fn closed(y: *mut Styler, s: *Step, depth: usize):
-    if loop_ = s.asLoop():
+    if loop_ = s.is.loop_:
         close = loop_.close else:
             return
 
@@ -1174,7 +1174,7 @@ fn closed(y: *mut Styler, s: *Step, depth: usize):
         r.comment = y.beside(close.line)
         y.rows.pushBack(r)
 
-    if if_ = s.asIf():
+    if if_ = s.is.if_:
         other = if_.other else:
             return
 
@@ -1185,7 +1185,7 @@ fn closed(y: *mut Styler, s: *Step, depth: usize):
         all: Links
         o: Pieces
 
-        if body.chains and body.steps[0].asIf() != null:
+        if body.chains and body.steps[0].is.if_ != null:
             all.links(&body.steps[0], false)
             o.add("else ")
             all.begin(0, &o)
@@ -1263,7 +1263,7 @@ fn said(y: *mut Styler, group: Range):
 
 
 fn isLarge(item: *Item) -> bool:
-    if fn_ = item.asFunction():
+    if fn_ = item.is.function:
         if body = fn_.body:
             for _ in attributes(fn_):
                 return true
@@ -1276,14 +1276,14 @@ fn isLarge(item: *Item) -> bool:
 
         return false
 
-    if struct_ = item.asStruct():
+    if struct_ = item.is.struct_:
         return struct_.fields.size() > 0
 
-    if global = item.asGlobal():
+    if global = item.is.global:
         if value = global.value:
-            return value.asWhole() != null
+            return &value.is.whole != null
 
-    return item.asEnum() != null
+    return item.is.enum_ != null
 
 
 // What is said of a function above it, a line each.
@@ -1323,7 +1323,7 @@ fn item(y: *mut Styler, item: *Item):
     line = item.first.line
     o: Pieces
 
-    if f = item.asFunction():
+    if f = item.is.function:
         for attribute in attributes(f):
             o.add(attribute)
             y.line(line, &o)
@@ -1338,8 +1338,9 @@ fn item(y: *mut Styler, item: *Item):
         else:
             y.line(line, &o)
 
-    if s = item.asStruct():
-        o.add(select(s.foreign, "extern struct ", "struct "))
+    if s = item.is.struct_:
+        word = select(s.isUnion, "union ", "struct ")
+        o.add(select(s.foreign, "extern struct ", word))
         o.add(item.at.text)
         o.lettered(&s.types)
         o.add(select(s.fields.size() > 0, ":", ""))
@@ -1353,7 +1354,7 @@ fn item(y: *mut Styler, item: *Item):
         if s.fields.size():
             y.columned(s.fields[s.fields.size() - 1].name)
 
-    if e = item.asEnum():
+    if e = item.is.enum_:
         o.add("enum:")
         y.line(line, &o)
 
@@ -1373,7 +1374,7 @@ fn item(y: *mut Styler, item: *Item):
         if e.members.size():
             y.columned(e.members[e.members.size() - 1].name)
 
-    if alias = item.asAlias():
+    if alias = item.is.alias:
         o.add("type ")
         o.add(item.at.text)
         o.lettered(&alias.types)
@@ -1381,7 +1382,7 @@ fn item(y: *mut Styler, item: *Item):
         o.add(typed(&alias.of))
         y.line(line, &o)
 
-    if global = item.asGlobal():
+    if global = item.is.global:
         o.add(select(global.constant, "const ", "var "))
         o.add(item.at.text)
 

@@ -122,6 +122,9 @@ class Thing__:
     things__ = {}
 
 
+UNSET__ = object()
+
+
 class Array__(Thing__):
     """An Array<T>: another list as it is made larger."""
     __slots__ = ("a",)
@@ -149,7 +152,7 @@ def put__(to, x, deep):
 
 def swap__(a, b, deep):
     if a is b:
-        return
+        return ()
 
     if deep:
         for x, y in zip(a, b):
@@ -166,6 +169,8 @@ def swap__(a, b, deep):
     else:
         a[:], b[:] = b[:], a[:]
 
+    return ()
+
 
 def taken__(a, zero, deep):
     swap__(a, zero, deep)
@@ -174,6 +179,7 @@ def taken__(a, zero, deep):
 
 def swapValues__(a, b):
     a.v, b.v = b.v, a.v
+    return ()
 
 
 def takenValue__(a, zero):
@@ -194,16 +200,6 @@ def all__(x):
 
 def made__(construct, x, *args):
     construct(x, *args)
-    return x
-
-
-def madeOrEnded__(end, construct, x, *args):
-    try:
-        construct(x, *args)
-    except BaseException:
-        end(x)
-        raise
-
     return x
 
 
@@ -245,6 +241,7 @@ def copy__(to, of):
         outside__(of.n, to.n)
 
     to.a[to.o:to.o + of.n] = of.a[of.o:of.o + of.n]
+    return ()
 
 
 def copyThings__(to, of, copy, deep):
@@ -260,6 +257,8 @@ def copyThings__(to, of, copy, deep):
     else:
         put__(to.a[to.o:to.o + of.n], new, deep + 1)
 
+    return ()
+
 
 def array__(a):
     return Slice__(a, 0, len(a))
@@ -272,11 +271,14 @@ def resize__(array, count, zero):
     if more > 0:
         array.a.extend(bytes(more) if type(array.a) is bytearray else [zero] * more)
 
+    return ()
+
 
 def resizeThings__(array, count, make, copy):
     """What is there is another too: a slice may be of what there was."""
     array.a = [copy(x) for x in array.a[:count]]
     array.a.extend(make() for _ in range(count - len(array.a)))
+    return ()
 
 
 def bytesOf__(text):
@@ -290,22 +292,6 @@ def text__(p):
 
 def as__(x, of):
     return x if type(x) is of else None
-
-
-# ---- errors -----------------------------------------------------------------
-
-
-class Error__(Exception):
-    """One that a function throws, to who calls it."""
-    def __init__(self, error):
-        self.error = error
-
-
-class Flown__(Exception):
-    """One of what a function made and gave to another, which is thrown where it
-    was made: no else on the way is of it."""
-    def __init__(self, error, of):
-        self.error, self.of = error, of
 
 
 # ---- what a for goes through ------------------------------------------------
@@ -325,14 +311,6 @@ class Iter__:
         for x in self:
             if put(x):
                 return
-
-
-def thrown__(maker, make, *args):
-    """What a function that throws yields, for one who does not know of it."""
-    try:
-        yield from make(*args)
-    except Error__ as e:
-        raise Flown__(e.error, maker) from None
 
 
 # ---- what is C's: as much as there is here ----------------------------------

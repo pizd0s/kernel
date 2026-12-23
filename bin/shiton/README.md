@@ -62,21 +62,21 @@ One that has a single output is made so too, by `SHITON_SEEDS` in `build.py`.
 
 - `source.sk` is the tokens of a file, and its errors; `flags.sk` is the flags, and
   the first line of a file.
-- `tree.tu` is what a program says, as unions; `parse.sk` makes these, and
-  `walk.sk` goes through them.
+- `tree.sk` is what a program says, as tagged unions; `parse.sk` makes these,
+  and `walk.sk` goes through them.
 - `style.sk` is the style.
 - `types.sk` is the types there are, each made once: two are one type when they
   are one pointer. `numbers.sk` is what the compiler works out by itself.
 - `names.sk` is what C has, of the files `c.py` writes: a name is read when a
   program says it.
-- `typed.tu` is what a program does, with the type of every value: what is made
+- `typed.sk` is what a program does, with the type of every value: what is made
   of it is made of this. `program.sk` has all that is known of a program: its
   types, its globals and its functions, one of each types they are called with.
   `check.sk` is the values a function has, `calls.sk` is which function a call is
-  of, `steps.sk` is its statements.
+  of, `steps.sk` is its statements, `errors.sk` lowers `throws` to `Error<T>`.
 - `out.sk` is what the outputs have in common. Each is a file that nothing else
   names but `main.sk`, in a `when`: what makes a piece of any of them of a value is
-  one function of `typed.tu`, for whichever output it is given.
+  one function of `typed.sk`, for whichever output it is given.
 - `wasm.sk` is a checked program as wasm. The tree is made IR first: a
   function is blocks of what is done one after another, a value is made once, a
   pointer is no number, and what may end the program is one op. That is looked at
@@ -87,10 +87,9 @@ One that has a single output is made so too, by `SHITON_SEEDS` in `build.py`.
   of what is so already is no more.
   What it calls by name, for the end of a program and for `new`, is
   `lib/sk/wasm.sk`.
-- `go.sk` is one as Go, over `rt.go`. The GC is Go's. An error is a panic with
-  the call it is for; a function that yields, a `for` over it, and the end of an
-  owner are functions that Go's `range` goes through. It is simple, and slower
-  than it might be.
+- `go.sk` is one as Go, over `rt.go`. The GC is Go's. A function that yields, a
+  `for` over it, and the end of an owner are functions that Go's `range` goes
+  through. It is simple, and slower than it might be.
 - `python.sk` is one as Python, over `rt.py`. Python has no pointer to what is no
   thing, so a local one is to is in a box, and has none to several things.
 - `rt.go` and `rt.py` are the first part of each file that is made: numbers that
@@ -100,7 +99,7 @@ One that has a single output is made so too, by `SHITON_SEEDS` in `build.py`.
   for it. All three are in the compiler, by `embed`.
 
 What stands beside it is Python: `c.py` has clang read the headers of a library,
-and `unions.py` writes the unions of a `.tu` as `.sk`.
+and `kernel.py` picks what the kernel exports for GC programs.
 
 `./build shiton` goes all the way, to what the machine runs; `shiton_again` is the
 Go of it that it makes itself, `shiton_python` is the Python, and `shiton_seed` is

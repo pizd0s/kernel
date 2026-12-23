@@ -232,13 +232,6 @@ def another(texts, at, of):
     return [*texts[:at], "\n".join(lines), *texts[at + 1:]], "%s: line %d: %s" % (at, i + 1, line)
 
 
-def unions_of(compiled, path):
-    """What bin/shiton/unions.py makes of a .tu."""
-    with tempfile.TemporaryDirectory() as where:
-        subprocess.run([sys.executable, "-B", ROOT / "bin" / "shiton" / "unions.py", path, Path(where, "it.sk"), compiled], check=True)
-        return Path(where, "it.sk").read_text()
-
-
 def ours(compiled):
     """The programs there are here, and the file of each that is its own."""
     core, protocol = (sorted((ROOT / "lib" / of).glob("*.sk")) for of in ("sk", "protocol/sk"))
@@ -250,9 +243,9 @@ def ours(compiled):
             yield path.name, False, [*core, *protocol, path], []
 
     yield "runtime.sk", False, [*core, tests / "common.sk", tests / "runtime.sk"], []
-    yield "gc.sk", True, [*core, tests / "common.sk", tests / "gc.sk"], [unions_of(compiled, tests / "shapes.tu")]
+    yield "gc.sk", True, [*core, tests / "common.sk", tests / "gc.sk", tests / "shapes.sk"], []
     here = ROOT / "bin" / "shiton"
-    yield "shiton", FLAGS, [*core, *sorted(here.glob("*.sk"))], [unions_of(compiled, path) for path in sorted(here.glob("*.tu"))]
+    yield "shiton", FLAGS, [*core, *sorted(here.glob("*.sk"))], []
 
 
 def programs(compiled):

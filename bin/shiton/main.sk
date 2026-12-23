@@ -237,6 +237,10 @@ fn program(args: []cstr) throws:
     to_ = o.to else:
         return
 
+    p.unthrown() else e:
+        saidOf("shiton", e)
+        throw e
+
     made = p.madeAs(o.name.orElse(text("program")), to_) else e:
         saidOf("shiton", e)
         throw e

@@ -22,14 +22,14 @@ fn isQuiet(v: *Value) -> bool:
     is_ = &v.is
 
     if (
-        is_.asVCall()
-        or is_.asVCallOfC()
-        or is_.asVThrough()
-        or is_.asVConstruct()
-        or is_.asVNewConstruct()
-        or is_.asVBlock()
-        or is_.asVRaise()
-        or is_.asVLater()
+        is_.vCall
+        or &is_.vCallOfC
+        or is_.vThrough
+        or is_.vConstruct
+        or is_.vNewConstruct
+        or is_.vBlock
+        or is_.vLater
+        or is_.vTakeVariant
     ):
         return v.known != null
 
@@ -44,13 +44,14 @@ fn isFixed(v: *Value) -> bool:
     is_ = &v.is
     return (
         v.known != null
-        or is_.asVNull() != null
-        or is_.asVText() != null
-        or is_.asVEmbed() != null
-        or is_.asVFunction() != null
-        or is_.asVSize() != null
-        or is_.asVGot() != null
-        or is_.asVBlock() != null
+        or is_.vUnit != null
+        or is_.vNull != null
+        or is_.vText != null
+        or is_.vEmbed != null
+        or is_.vFunction != null
+        or is_.vSize != null
+        or &is_.vGot != null
+        or is_.vBlock != null
     )
 
 
@@ -59,15 +60,15 @@ fn isIdle(v: *Value) -> bool:
     is_ = &v.is
 
     if (
-        is_.asVCast()
-        or is_.asVWhole()
-        or is_.asVNew()
-        or is_.asVSliced()
-        or is_.asVListed()
-        or is_.asVLambda()
-        or is_.asVClosure()
-        or is_.asVPlaceOfC()
-        or is_.asVBits()
+        is_.vCast
+        or is_.vWhole
+        or is_.vNew
+        or is_.vSliced
+        or is_.vListed
+        or is_.vLambda
+        or is_.vClosure
+        or &is_.vPlaceOfC
+        or is_.vBits
     ):
         return false
 
@@ -127,42 +128,43 @@ fn closes(p: *Program, t: *Type) -> bool:
     return function(nothing(), [t], false).iterated() != null
 
 
-// Whether one made in a call may be in what a value of a type is or points to.
-fn reaches(p: *mut Program, t: *Type) throws -> bool:
-    if known_ = p.reached.get(t):
-        return known_
-
-    seen: Map<*Type, bool>
-    todo: Vec<*Type>
-    seen.put(t, true)
-    todo.pushBack(t)
-    is_ = false
-
-    while todo.size() and not is_:
-        of = todo.pop() else fatal("shiton: nothing to look at")
-        is_ = p.closes(of)
-        more = block if of.kind == IS_STRUCT:
-            break &p.fieldsOf(of).types
-        else:
-            break &of.of
-
-        if of.kind != IS_FUNCTION:
-            for x in *more if not seen.has(x):
-                seen.put(x, true)
-                todo.pushBack(x)
-
-    p.reached.put(t, is_)
-    return is_
-
-
 // Whether what may be none of a type is null then.
 fn isNullable(t: *Type) -> bool:
     return t.kind == IS_POINTER or t.kind == IS_FUNCTION or t.kind == IS_CSTR
 
 
+// The local that what a function is given is, when somebody reads it.
+fn given(of: *Instance, i: usize) -> ?*mut Var:
+    names = &of.fn_.names
+
+    if not names.size():
+        return of.vars[i]
+
+    if i == names.size():
+        return of.why
+
+    if at = names[i]:
+        for x in of.vars if x.name.same(at.text):
+            return x
+
+    return null
+
+
+// What a block is left with by its last step, and those before that.
+fn lastOf(s: *DoBlock) -> *mut Value:
+    left = s.body[s.body.size() - 1].is.doBreak else:
+        fatal("shiton: a block whose last step does not leave it")
+
+    return left.value else fatal("shiton: a block that is left with nothing")
+
+
+fn allButLast(s: *DoBlock) -> []Act:
+    return s.body.all().part(0, s.body.size() - 1)
+
+
 // The destroy of a type.
 fn destroyer(p: *Program, t: *Type) -> ?*mut Instance:
-    if t.kind == IS_STRUCT if f = p.destroyOf(t):
+    if t.isRecord() if f = p.destroyOf(t):
         for x in f.instances if x.params[0].to() == t:
             return x
 

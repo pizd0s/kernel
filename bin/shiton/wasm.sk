@@ -316,10 +316,27 @@ struct Linked_:
     more: u32 // so many bytes past it
 
 
+// A tagged union inside something: where its tag and payload are, how many
+// variants, and the datum of its table of per-variant maps.
+struct Tagged:
+    tagAt:    u32
+    wide:     bool
+    payAt:    u32
+    variants: u32
+    table:    u32
+
+
+// A global tagged union with pointers in it: its datum and its descriptor.
+struct TagRoot:
+    of:  u32
+    tag: Tagged
+
+
 // Where in something there are pointers: to where what new made begins, a ref,
-// or to anywhere, a ptr.
+// or to anywhere, a ptr; and any tagged unions that may hold pointers.
 struct Points:
-    of: Vec<Leaf>
+    of:   Vec<Leaf>
+    tags: Vec<Tagged>
 
 
 struct Module:
@@ -337,6 +354,7 @@ struct Module:
     // collection.
     maps:     Map<*Text, u32>
     roots:    Vec<Linked_>
+    tagRoots: Vec<TagRoot>
     heapAt:   u32
     made:     u32
     more:     u32
@@ -1463,6 +1481,9 @@ struct Lay:
     align: u32
     one:   bool // whether it is a number or a pointer itself
     of:    u32  // and which
+    // Of a union: how its tag is stored, and where its payload starts.
+    tagOf: u32
+    payAt: u32
     // The parts of any other, but an array's, which are its items.
     at:    Vec<u32>
     types: Vec<*Type>
@@ -1474,9 +1495,10 @@ struct Lay:
     every: Vec<Leaf>
 
 
-// As many as a call has of a value: a slice is two, and one that may be none
-// is three.
-const MOST = 4
+// As many as a call has of a value: a slice is two, one that may be none is
+// three, and an Error of that four. The code aot makes gives this many in
+// registers.
+const MOST = 6
 const MANY = 16 // as are copied one by one
 
 
@@ -1534,11 +1556,113 @@ fn lay(w: *mut Low, t: *Type) throws -> *mut Lay:
         of = w.lay(t.to())
         l.align = of.align
         l.size = of.size * u32(t.count)
-    else if kind != IS_VOID and kind != IS_NEVER:
+    else if kind == IS_UNION:
+        w.unionParts(l)
+    else if kind == IS_VOID:
+        l.few = true
+        l.split = true
+    else if kind != IS_NEVER:
         w.parts(l)
         w.leaves(l)
 
     return l
+
+
+fn hasPointer(w: *mut Low, t: *Type) throws -> bool:
+    kind = t.kind
+
+    if kind == IS_POINTER or kind == IS_CSTR or kind == IS_SLICE:
+        return true
+
+    if kind == IS_FUNCTION:
+        return w.p.closes(t)
+
+    if kind == IS_MAYBE or kind == IS_ARRAY:
+        return w.hasPointer(t.to())
+
+    if kind == IS_TUPLE:
+        for x in t.of if w.hasPointer(x):
+            return true
+
+        return false
+
+    if kind == IS_STRUCT:
+        if w.p.layout(t):
+            return false
+
+        if w.p.record(t.name).foreign:
+            return true
+
+        for x in w.p.fieldsOf(t).types if w.hasPointer(x):
+            return true
+
+        return false
+
+    if kind == IS_UNION:
+        for x in w.p.fieldsOf(t).types if w.hasPointer(x):
+            return true
+
+        return false
+
+    return false
+
+
+fn unionParts(w: *mut Low, l: *mut Lay) throws:
+    t = l.t
+    fields = w.p.fieldsOf(t)
+    count = fields.types.size()
+    l.tagOf = either(count <= 256, IN_U8, IN_U16)
+    tagSize = STORED[l.tagOf].size
+    paySize = 0u32
+    payAlign = 1u32
+
+    for ft in fields.types:
+        fl = w.lay(ft)
+        paySize = max(paySize, fl.size)
+        payAlign = max(payAlign, fl.align)
+
+    l.payAt = rounded(tagSize, payAlign)
+    l.align = max(tagSize, payAlign)
+    l.size = rounded(l.payAt + paySize, l.align)
+
+    for ft in fields.types:
+        l.at.pushBack(l.payAt)
+        l.types.pushBack(ft)
+
+    // In GC mode, a union that may hold pointers stays in memory with a tagged
+    // GC map so registers never mix pointers and integers across collections.
+    if w.m.whole and w.hasPointer(t):
+        return
+
+    if paySize == 0:
+        l.every.pushBack(Leaf(0, l.tagOf))
+        l.split = true
+        l.few = true
+        l.leaves.pushBack(Leaf(0, l.tagOf))
+        return
+
+    if paySize == 1:
+        l.every.pushBack(Leaf(0, l.tagOf))
+        l.every.pushBack(Leaf(l.payAt, IN_U8))
+    else if paySize == 2 and payAlign >= 2:
+        l.every.pushBack(Leaf(0, l.tagOf))
+        l.every.pushBack(Leaf(l.payAt, IN_U16))
+    else if payAlign == 8 and paySize % 8 == 0 and 1 + paySize / 8 <= MOST:
+        l.every.pushBack(Leaf(0, l.tagOf))
+
+        for i in 0..paySize / 8:
+            l.every.pushBack(Leaf(l.payAt + i * 8, IN_U64))
+    else if payAlign >= 4 and paySize % 4 == 0 and 1 + paySize / 4 <= MOST:
+        l.every.pushBack(Leaf(0, l.tagOf))
+
+        for i in 0..paySize / 4:
+            l.every.pushBack(Leaf(l.payAt + i * 4, IN_U32))
+    else:
+        return
+
+    l.split = true
+    l.few = true
+    l.leaves.append(l.every.all())
 
 
 fn ones(l: *mut Lay, of: u32):
@@ -1579,7 +1703,7 @@ fn has(l: *mut Lay, w: *mut Low, t: *Type) throws:
 fn parts(w: *mut Low, l: *mut Lay) throws:
     t = l.t
     size = int(U32)
-    any = pointer(nothing(), true)
+    any = pointer(int(U8), true)
 
     if layout = w.p.layout(t):
         l.at.append(layout.at.all())
@@ -1652,14 +1776,12 @@ fn fieldIn(w: *mut Low, t: *Type, name: *Text) throws -> (u32, *Type):
 
 // A function's form. One of what a call goes through is given that first; then
 // is where to put what it gives, when that is not few; then what it takes, and
-// put, of one that yields: a function, and what it goes through. One that
-// throws gives an error first, or 0.
+// put, of one that yields: a function, and what it goes through.
 fn formOf(
     w: *mut Low,
     through: bool,
     takes_: []*Type,
     gives: *Type,
-    throws_: bool,
     yields: bool
 ) throws -> *mut Shape_:
     s = new Shape_
@@ -1677,9 +1799,6 @@ fn formOf(
     if yields:
         s.takes.pushBack(W32)
         s.takes.pushBack(PTR)
-
-    if throws_:
-        s.gives.pushBack(W32)
 
     for leaf in of.leaves:
         s.gives.pushBack(u8(STORED[leaf.of].kind))
@@ -1784,9 +1903,8 @@ struct Exit:
 // What ends as a block does: a value where it is, or what new made and a
 // construct has not done with, which is deleted.
 struct Ends:
-    t:       *Type
-    v:       u32
-    deletes: bool
+    t: *Type
+    v: u32
 
 
 // A function of the IR that is being made.
@@ -1808,25 +1926,16 @@ struct Made:
     outs: Vec<*mut Exit>
 
 
-// What a return, a throw and a yield are of: a function of the program's, one
-// made in a call, or one a for goes through, where that is.
+// What a return and a yield are of: a function of the program's, one made in a
+// call, or one a for goes through, where that is.
 struct Turn:
-    of:     ?*mut Instance
     around: ?*mut Turn
-    // whether it was made in around, and an error may be thrown there
-    maker:   bool
-    result:  *Type
-    throws_: bool
-    into:    *mut Spot // where what it returns is put
-    error:   *mut Spot
-    ret:     *mut Exit
-    fail:    *mut Exit
-    // An error of what was made here and given to another.
-    mine: ?*mut Spot
+    result: *Type
+    into:   *mut Spot // where what it returns is put
+    ret:    *mut Exit
     // Who is given what it yields: the body of a for, or a function.
-    each:   ?*DoEach
-    put:    ?*mut Spot
-    itemed: ?*Type
+    each: ?*DoEach
+    put:  ?*mut Spot
 
 
 struct Task_:
@@ -1841,20 +1950,20 @@ struct Low:
     lays:  Map<*Type, *mut Lay>
     funcs: Map<u32, *mut Func>
     // Those that yield, as functions.
-    givers: Map<u32, *mut Func>
-    cs:     Map<*Text, *mut Func>
-    texts:  Map<*Text, u32>
-    enders: Map<*Type, *mut Func>
-    places: Map<*Type, u32>
-    named:  Map<*Text, u32>
-    todo:   Vec<Task_>
-    ending: Vec<*Type>
+    givers:      Map<u32, *mut Func>
+    cs:          Map<*Text, *mut Func>
+    texts:       Map<*Text, u32>
+    enders:      Map<*Type, *mut Func>
+    places:      Map<*Type, u32>
+    unionTables: Map<*Type, u32>
+    named:       Map<*Text, u32>
+    todo:        Vec<Task_>
+    ending:      Vec<*Type>
     // Those whose steps are being put where a for is.
     within: Vec<*mut Instance>
     kept:   ?*Type // a pointer to any of what new makes, in a whole program
     now:    *mut Made
     turn:   *mut Turn
-    thrown: u32
 
 
 // ---- what is put in the function that is made now ---------------------------
@@ -1926,10 +2035,30 @@ fn pointsOf(w: *mut Low, t: *Type) throws -> ?*Points:
     all = new Points
     w.points(t, 0, all)
 
-    if not all.of.size():
+    if not all.of.size() and not all.tags.size():
         return null
 
     return all
+
+
+fn unionTable(w: *mut Low, t: *Type) throws -> u32:
+    if known_ = w.unionTables.get(t):
+        return known_
+
+    fields = w.p.fieldsOf(t)
+    count = u32(fields.types.size())
+    d = w.m.datum(text("union"), count * 4, 4)
+    which_ = w.m.data.size() - 1
+    w.unionTables.put(t, which_)
+
+    for i in 0..count:
+        ft = fields.types[i]
+
+        if sub = w.pointsOf(ft):
+            m_ = w.m.mapOf(w.lay(ft).size, sub)
+            d.link(i * 4, false, m_)
+
+    return which_
 
 
 fn points(w: *mut Low, t: *Type, at: u32, to_: *mut Points) throws:
@@ -1938,6 +2067,28 @@ fn points(w: *mut Low, t: *Type, at: u32, to_: *mut Points) throws:
     if of.one:
         if of.of == IN_PTR or of.of == IN_REF:
             to_.of.pushBack(Leaf(at, of.of))
+    else if t.kind == IS_UNION:
+        if not w.hasPointer(t):
+            return
+
+        any_ = false
+
+        for ft in of.types if w.pointsOf(ft):
+            any_ = true
+
+        if not any_:
+            return
+
+        table = w.unionTable(t)
+        to_.tags.pushBack(
+            Tagged(
+                at,
+                of.tagOf == IN_U16,
+                at + of.payAt,
+                u32(of.types.size()),
+                table
+            )
+        )
     else if t.kind == IS_STRUCT and not w.isPlain(t):
         // What is in one place with others, as in a union of C's, may be a
         // number: whoever has it there has it nowhere else.
@@ -1945,16 +2096,30 @@ fn points(w: *mut Low, t: *Type, at: u32, to_: *mut Points) throws:
     else if t.kind == IS_ARRAY:
         size = w.lay(t.to()).size
         from = to_.of.size()
+        fromTags = to_.tags.size()
 
         if t.count:
             w.points(t.to(), at, to_)
 
         count = to_.of.size() - from
+        tagCount = to_.tags.size() - fromTags
 
         for i in 1..u32(t.count):
             for k in 0..count:
                 leaf = to_.of[from + k]
                 to_.of.pushBack(Leaf(leaf.at + i * size, leaf.of))
+
+            for k in 0..tagCount:
+                tag = to_.tags[fromTags + k]
+                to_.tags.pushBack(
+                    Tagged(
+                        tag.tagAt + i * size,
+                        tag.wide,
+                        tag.payAt + i * size,
+                        tag.variants,
+                        tag.table
+                    )
+                )
     else:
         for i in 0..of.types.size():
             w.points(of.types[i], at + of.at[i], to_)
@@ -1963,6 +2128,9 @@ fn points(w: *mut Low, t: *Type, at: u32, to_: *mut Points) throws:
 // Whether a ref is in what is copied, as what an op is of.
 fn refsIn(w: *mut Low, t: *Type) throws -> u32:
     if all = w.pointsOf(t):
+        if all.tags.size():
+            return IN_REF
+
         for x in all.of if x.of == IN_REF:
             return IN_REF
 
@@ -1991,14 +2159,24 @@ fn pointAt(w: *Low, at: u32, count: u32) -> ?*Points:
 
 // The map of what is one after another, for the kernel: how far from one to the
 // next, and where the pointers of one are; those that may be to anywhere are
-// said a byte past. It is 0 of what has none.
+// said a byte past. Bit 31 of count says tagged-union descriptors follow.
 fn mapOf(m: *mut Module, size: u32, all: *Points) -> u32:
     b: Buffer
     b.word(size)
-    b.word(all.of.size())
+    raw = all.of.size() | select(all.tags.size() != 0, 0x8000_0000u32, 0)
+    b.word(raw)
 
     for x in all.of:
         b.word(x.at + u32(x.of == IN_PTR))
+
+    if all.tags.size():
+        b.word(all.tags.size())
+
+        for tag in all.tags:
+            b.word(tag.tagAt | select(tag.wide, 0x8000_0000u32, 0))
+            b.word(tag.payAt)
+            b.word(tag.variants)
+            b.word(tag.table)
 
     key = text(b.all())
 
@@ -2007,6 +2185,14 @@ fn mapOf(m: *mut Module, size: u32, all: *Points) -> u32:
 
     d = m.datum(text("map"), b.size(), 4)
     d.bytes.append(b.all())
+
+    if all.tags.size():
+        at = 8 + all.of.size() * 4 + 4
+
+        for tag in all.tags:
+            d.link(at + 12, false, tag.table)
+            at += 16
+
     m.maps.put(key, m.data.size() - 1)
     return m.data.size() - 1
 
@@ -2066,15 +2252,6 @@ fn fork(w: *mut Low, test: u32) -> (*mut Basic, *mut Basic):
     return (then, other)
 
 
-// Zeros for something, when its function begins.
-fn first(w: *mut Low, p: u32, size: u32):
-    k = w.now
-    was = k.b
-    k.b = k.entry
-    w.zero(p, size)
-    k.b = was
-
-
 // ---- what is of another's frame ---------------------------------------------
 
 
@@ -2127,13 +2304,6 @@ fn endTo(w: *mut Low, left: usize) throws:
     while i > left:
         i -= 1
         e = w.now.ends[i]
-        w.ended(&e)
-
-
-fn ended(w: *mut Low, e: *Ends) throws:
-    if e.deletes:
-        w.deleted(e.t, e.v)
-    else:
         w.end(e.t, e.v)
 
 
@@ -2167,86 +2337,6 @@ fn leave(w: *mut Low, x: *mut Exit) throws:
     w.lost()
 
 
-// An error is thrown: by this function, or where it was made.
-fn raise(w: *mut Low, error: u32) throws:
-    t = w.turn
-
-    if t.throws_:
-        w.store(w.reach(t.error), 0, IN_I32, error)
-        w.leave(t.fail)
-        return
-
-    around = t.around else fatal("shiton: an error nobody throws")
-
-    if not t.maker:
-        fatal("shiton: an error of who throws none")
-
-    mine = w.mine(around)
-    w.store(w.reach(mine), 0, IN_I32, error)
-    n = w.pure(OP_ADD, W32, [w.load(w.thrownAt(), 0, IN_U32), w.number(1)])
-    w.store(w.thrownAt(), 0, IN_U32, n)
-    w.nothing()
-
-
-// The end of a turn that gives what nobody looks at: zeros.
-fn nothing(w: *mut Low) throws:
-    t = w.turn
-
-    size = w.lay(t.result).size
-
-    if size:
-        w.zero(w.reach(t.into), size)
-
-    w.leave(t.ret)
-
-
-// Where an error is put of what was made in a turn, which is thrown there.
-fn mine(w: *mut Low, t: *mut Turn) -> *mut Spot:
-    if known_ = t.mine:
-        return known_
-
-    was = w.now
-    w.now = t.ret.of
-    p = w.now.f.slot(text("mine"), 4, 4)
-    w.first(p, 4)
-    made_ = w.spot(p)
-    t.mine = made_
-    w.now = was
-    return made_
-
-
-// How many errors are on their way through who was given what throws them.
-fn thrownAt(w: *mut Low) -> u32:
-    if not w.thrown:
-        d = w.m.datum(text("thrown__"), 4, 4)
-        d.changes = true
-        w.thrown = w.m.data.size()
-
-    return w.now.f.pure(OP_DATA, PTR, [], u64(w.thrown - 1))
-
-
-// After a call that was given what may throw where it was made: whether that
-// was so. The error is thrown here if it is of here, and else this ends too.
-fn flown(w: *mut Low, was: u32) throws:
-    now_ = w.load(w.thrownAt(), 0, IN_U32)
-    then, on = w.fork(w.pure(OP_NE, W32, [now_, was]))
-    then.cold = true
-    w.go(then)
-
-    if mine_ = w.turn.mine:
-        p = w.reach(mine_)
-        e = w.load(p, 0, IN_I32)
-        here_, others = w.fork(w.pure(OP_NE, W32, [e, w.number(0)]))
-        w.go(here_)
-        w.store(p, 0, IN_I32, w.number(0))
-        w.store(w.thrownAt(), 0, IN_U32, was)
-        w.raise(e)
-        w.go(others)
-
-    w.nothing()
-    w.go(on)
-
-
 // ---- functions --------------------------------------------------------------
 
 
@@ -2266,7 +2356,7 @@ fn function(w: *mut Low, of: *mut Instance) throws -> *mut Func:
         return known_
 
     f = w.m.func(w.unique(of.fn_.name))
-    f.shape = w.formOf(false, of.params.all(), of.result, of.fn_.throws_, false)
+    f.shape = w.formOf(false, of.params.all(), of.result, false)
     f.file = fileOf(of.fn_.at.path)
     f.cold = of.result.kind == IS_NEVER
 
@@ -2285,7 +2375,7 @@ fn giver(w: *mut Low, of: *mut Instance) throws -> *mut Func:
         return known_
 
     f = w.m.func(w.unique(filled("%.each", [of.fn_.name])))
-    f.shape = w.formOf(false, of.params.all(), nothing(), of.fn_.throws_, true)
+    f.shape = w.formOf(false, of.params.all(), nothing(), true)
     f.file = fileOf(of.fn_.at.path)
     w.givers.put(of.id, f)
     w.todo.pushBack(Task_(of, f, true))
@@ -2380,31 +2470,17 @@ fn taken(w: *mut Low, x: *mut Var, from: u32) throws -> u32:
 
 
 // What a turn that is a function has: where its result is, and its way out.
-fn turned(
-    w: *mut Low,
-    result: *Type,
-    throws_: bool,
-    away: u32
-) throws -> *mut Turn:
+fn turned(w: *mut Low, result: *Type, away: u32) throws -> *mut Turn:
     ret = w.now.f.newBlock()
-    none = w.spot(0)
     t = new Turn:
-        result  = result
-        throws_ = throws_
-        into    = none
-        error   = none
-        ret     = w.exit(ret)
-        fail    = w.exit(ret)
+        result = result
+        into   = w.spot(0)
+        ret    = w.exit(ret)
 
     if away:
         t.into = w.spot(away)
     else if w.lay(result).size:
         t.into = w.spot(w.room(result, "result"))
-
-    if throws_:
-        p = w.now.f.slot(text("error"), 4, 4)
-        w.first(p, 4)
-        t.error = w.spot(p)
 
     return t
 
@@ -2416,9 +2492,6 @@ fn over(w: *mut Low, t: *mut Turn) throws:
     w.go(t.ret.to)
     gives: Vec<u32>
 
-    if t.throws_:
-        gives.pushBack(w.load(t.error.v, 0, IN_I32))
-
     of = w.lay(t.result)
 
     for leaf in of.leaves:
@@ -2426,19 +2499,6 @@ fn over(w: *mut Low, t: *mut Turn) throws:
 
     k.b.returns(gives.all())
     k.entry.jumps(k.f.blocks[1], [])
-
-
-// Whether a param has a name, and so is one of the vars.
-fn isNamed(x: *Instance, i: usize) -> bool:
-    names = &x.fn_.names
-
-    if not names.size():
-        return true
-
-    if at = names[i]:
-        return not at.text.is("_")
-
-    return false
 
 
 // How many values a call has of a type.
@@ -2463,18 +2523,14 @@ fn body(w: *mut Low, of: *Task_) throws:
         away = k.entry.params[0]
         from = 1
 
-    j: usize = 0
-
     for i in 0..x.params.size():
-        if x.isNamed(i):
-            from = w.taken(x.vars[j], from)
-            j += 1
+        if var_ = x.given(i):
+            from = w.taken(var_, from)
         else:
             // One of no name is given all the same.
             from += w.lay(x.params[i]).count()
 
-    w.turn = w.turned(result, x.fn_.throws_, away)
-    w.turn.of = x
+    w.turn = w.turned(result, away)
 
     if of.yields:
         put_ = w.now.f.slot(text("put"), 8, 4, w.pointAt(4, 1))
@@ -2501,9 +2557,7 @@ fn lowered(p: *mut Program, name: *Text) throws -> *mut Module:
     t = new Turn:
         result = nothing()
         into   = s
-        error  = s
         ret    = out
-        fail   = out
 
     w = new Low:
         p    = p
@@ -2573,12 +2627,32 @@ fn rooted(w: *mut Low) throws:
     w.m.heapAt = u32(w.now.f.vals[w.global(g)].n)
     d = w.m.data[w.m.heapAt]
     all = w.m.datum(text("roots"), 0, 4)
-    all.put(0, 4, u64(w.m.roots.size()))
+    raw = w.m.roots.size() | select(w.m.tagRoots.size() != 0, 0x8000_0000u32, 0)
+    all.put(0, 4, u64(raw))
 
     for x in w.m.roots:
         at = all.bytes.size()
         all.put(at, 4, 0)
         all.links.pushBack(Linked_(at, x.code, x.of, x.more))
+
+    if w.m.tagRoots.size():
+        at0 = all.bytes.size()
+        all.put(at0, 4, u64(w.m.tagRoots.size()))
+
+        for tr in w.m.tagRoots:
+            t = tr.tag
+            at1 = all.bytes.size()
+            all.put(at1, 4, 0)
+            tagMore = t.tagAt | select(t.wide, 0x8000_0000u32, 0)
+            all.links.pushBack(Linked_(at1, false, tr.of, tagMore))
+            at2 = all.bytes.size()
+            all.put(at2, 4, 0)
+            all.links.pushBack(Linked_(at2, false, tr.of, t.payAt))
+            at3 = all.bytes.size()
+            all.put(at3, 4, u64(t.variants))
+            at4 = all.bytes.size()
+            all.put(at4, 4, 0)
+            all.links.pushBack(Linked_(at4, false, t.table, 0))
 
     all.size = all.bytes.size()
     d.link(HEAP_ROOTS, false, w.m.data.size() - 1)
@@ -2652,7 +2726,7 @@ fn end(w: *mut Low, t: *Type, p: u32) throws:
 
 
 fn fnNameOf(t: *Type) -> *Text:
-    if t.kind == IS_STRUCT:
+    if t.isRecord():
         return t.name
 
     return text("some")
@@ -2680,6 +2754,16 @@ fn ender(w: *mut Low, t: *Type) throws:
         w.end(t.to(), w.past(p, of.at[1]))
         w.jump(out)
         w.go(other)
+    else if t.kind == IS_UNION:
+        tag = w.load(p, 0, of.tagOf)
+
+        for i in 0..of.types.size() if w.p.ends(of.types[i]):
+            eq = w.pure(OP_EQ, W32, [tag, w.number(u32(i))])
+            then, other = w.fork(eq)
+            w.go(then)
+            w.end(of.types[i], w.past(p, of.payAt))
+            w.jump(out)
+            w.go(other)
     else:
         for i in 0..of.types.size():
             w.end(of.types[i], w.past(p, of.at[i]))
@@ -2717,7 +2801,7 @@ fn into(w: *mut Low, v: *mut Value, to_: u32) throws:
 
 // Where a value is to be read: its place, or one that is made for it.
 fn where(w: *mut Low, v: *mut Value) throws -> u32:
-    if v.place or v.is.asVDeref():
+    if v.place or v.is.vDeref:
         return w.place(v)
 
     p = w.room(v.t, "")
@@ -2767,27 +2851,27 @@ fn homeOf(x: *Var) -> *Spot:
 fn place(w: *mut Low, v: *mut Value) throws -> u32:
     is_ = &v.is
 
-    if x = is_.asVLocal():
-        return w.reach(homeOf(x.of))
+    if x = is_.vLocal:
+        return w.reach(homeOf(x))
 
-    if x = is_.asVGlobal():
-        return w.global(x.of)
+    if x = is_.vGlobal:
+        return w.global(x)
 
-    if x = is_.asVPlaceOfC():
+    if x = &is_.vPlaceOfC:
         return w.dataOfC(x.name, v.t)
 
-    if is_.asVDeref():
+    if is_.vDeref:
         return w.value(v.of[0])
 
-    if x = is_.asVField():
+    if x = is_.vField:
         p = w.where(v.of[0])
-        at, _ = w.fieldIn(v.of[0].t, x.name)
+        at, _ = w.fieldIn(v.of[0].t, x)
         return w.past(p, at)
 
-    if is_.asVIndex():
+    if is_.vIndex:
         return w.item(v)
 
-    if is_.asVGot():
+    if &is_.vGot:
         return w.gotAt(v)
 
     p = w.room(v.t, "")
@@ -2922,24 +3006,24 @@ fn worked(
     return w.pure(either(signed_, OP_SAR, OP_SHR), kind, [a, n])
 
 
-fn low(w: *mut Low, x: *VBinary, v: *mut Value, _: u32) throws -> u32:
+fn onBinary(w: *mut Low, x: *Text, v: *mut Value, _: u32) throws -> u32:
     a = w.value(v.of[0])
     b = w.value(v.of[1])
-    return w.worked(x.op, a, b, v.t, v.of[1])
+    return w.worked(x, a, b, v.t, v.of[1])
 
 
-fn low(w: *mut Low, x: *VWraps, v: *mut Value, _: u32) throws -> u32:
+fn onWraps(w: *mut Low, x: *Text, v: *mut Value, _: u32) throws -> u32:
     a = w.value(v.of[0])
     b = w.value(v.of[1])
-    how = block if x.op.is("+"):
+    how = block if x.is("+"):
         break OP_ADD
     else:
-        break either(x.op.is("-"), OP_SUB, OP_MUL)
+        break either(x.is("-"), OP_SUB, OP_MUL)
 
     return w.narrowed(w.pure(how, w.lay(v.t).kind(), [a, b]), v.t)
 
 
-fn low(w: *mut Low, _: *VFlip, v: *mut Value, _: u32) throws -> u32:
+fn onFlip(w: *mut Low, v: *mut Value, _: u32) throws -> u32:
     a = w.value(v.of[0])
     all_ = select(v.t.count == 64, 0xffff_ffff_ffff_ffffu64, 0xffff_ffff)
     kind = w.lay(v.t).kind()
@@ -2947,31 +3031,31 @@ fn low(w: *mut Low, _: *VFlip, v: *mut Value, _: u32) throws -> u32:
     return w.narrowed(w.pure(OP_XOR, kind, [a, ones_]), v.t)
 
 
-fn low(w: *mut Low, _: *VConst, v: *mut Value, _: u32) throws -> u32:
+fn onConst(w: *mut Low, v: *mut Value, _: u32) throws -> u32:
     n = v.known else fatal("shiton: a number nobody knows, in the wasm")
     return w.const_(v.t, n)
 
 
-fn low(w: *mut Low, x: *VSize, _: *mut Value, _: u32) throws -> u32:
-    return w.number(w.lay(x.of).size)
+fn onSize(w: *mut Low, x: *Type, _: *mut Value, _: u32) throws -> u32:
+    return w.number(w.lay(x).size)
 
 
-fn low(w: *mut Low, _: *VWiden, v: *mut Value, _: u32) throws -> u32:
+fn onWiden(w: *mut Low, v: *mut Value, _: u32) throws -> u32:
     return w.numbered(w.value(v.of[0]), v.of[0].t, v.t)
 
 
-fn low(w: *mut Low, _: *VWrap, v: *mut Value, _: u32) throws -> u32:
+fn onWrap(w: *mut Low, v: *mut Value, _: u32) throws -> u32:
     return w.numbered(w.value(v.of[0]), v.of[0].t, v.t)
 
 
-fn low(w: *mut Low, _: *VTo, v: *mut Value, _: u32) throws -> u32:
+fn onTo(w: *mut Low, v: *mut Value, _: u32) throws -> u32:
     from = w.lay(v.of[0].t)
     a = w.value(v.of[0])
     of = w.lay(v.t)
     return w.op(OP_FIT, of.of, of.kind(), [a], u64(from.of))
 
 
-fn low(w: *mut Low, _: *VNot, v: *mut Value, _: u32) throws -> u32:
+fn onNot(w: *mut Low, v: *mut Value, _: u32) throws -> u32:
     return w.pure(OP_EQ, W32, [w.value(v.of[0]), w.number(0)])
 
 
@@ -3006,14 +3090,14 @@ fn thereAt(w: *mut Low, p: u32, t: *Type) throws -> u32:
     return w.load(p, 0, IN_U8)
 
 
-fn low(w: *mut Low, _: *VTruth, v: *mut Value, _: u32) throws -> u32:
+fn onTruth(w: *mut Low, v: *mut Value, _: u32) throws -> u32:
     return w.isThere(v.of[0])
 
 
-fn low(w: *mut Low, x: *VCompare, v: *mut Value, _: u32) throws -> u32:
+fn onCompare(w: *mut Low, x: *Text, v: *mut Value, _: u32) throws -> u32:
     a = v.of[0]
     b = v.of[1]
-    is_ = x.op
+    is_ = x
 
     // null is of what may be none.
     if not w.lay(a.t).one or not w.lay(b.t).one:
@@ -3087,14 +3171,14 @@ fn asNumber(w: *mut Low, a: u32) -> u32:
 
 // Goes to one of two blocks, by whether something is so.
 fn ask(w: *mut Low, v: *mut Value, then: *mut Basic, other: *mut Basic) throws:
-    if v.is.asVNot():
+    if v.is.vNot:
         w.ask(v.of[0], other, then)
         return
 
-    if x = v.is.asVLogic():
+    if x = v.is.vLogic:
         more = w.now.f.newBlock()
 
-        if x.op.is("and"):
+        if x.is("and"):
             w.ask(v.of[0], more, other)
         else:
             w.ask(v.of[0], then, more)
@@ -3109,13 +3193,13 @@ fn ask(w: *mut Low, v: *mut Value, then: *mut Basic, other: *mut Basic) throws:
     w.lost()
 
 
-fn low(w: *mut Low, x: *VLogic, v: *mut Value, _: u32) throws -> u32:
+fn onLogic(w: *mut Low, x: *Text, v: *mut Value, _: u32) throws -> u32:
     f = w.now.f
     more = f.newBlock()
     out = f.newBlock()
     got = f.param(out, W32)
     a = w.value(v.of[0])
-    is_ = x.op.is("and")
+    is_ = x.is("and")
     short_ = f.newBlock()
     w.now.b.branches(a, select(is_, more, short_), select(is_, short_, more))
     w.go(short_)
@@ -3128,10 +3212,10 @@ fn low(w: *mut Low, x: *VLogic, v: *mut Value, _: u32) throws -> u32:
 
 // Whether a value is worked out for nothing: it is there already.
 fn isAtHand(v: *Value) -> bool:
-    return v.isFixed() and not v.is.asVBlock() or v.is.asVLocal() != null
+    return v.isFixed() and not v.is.vBlock or v.is.vLocal != null
 
 
-fn low(w: *mut Low, _: *VSelect, v: *mut Value, to_: u32) throws -> u32:
+fn onSelect(w: *mut Low, v: *mut Value, to_: u32) throws -> u32:
     of = w.lay(v.t)
     test = w.value(v.of[0])
     f = w.now.f
@@ -3168,40 +3252,131 @@ fn low(w: *mut Low, _: *VSelect, v: *mut Value, to_: u32) throws -> u32:
 // ---- what is somewhere ------------------------------------------------------
 
 
-fn low(w: *mut Low, _: *VLocal, v: *mut Value, to_: u32) throws -> u32:
+fn onLocal(w: *mut Low, _: *mut Var, v: *mut Value, to_: u32) throws -> u32:
     return w.read(w.place(v), v.t, to_)
 
 
-fn low(w: *mut Low, _: *VGlobal, v: *mut Value, to_: u32) throws -> u32:
+fn onGlobal(
+    w: *mut Low,
+    _: *mut Global_,
+    v: *mut Value,
+    to_: u32
+) throws -> u32:
     return w.read(w.place(v), v.t, to_)
 
 
-fn low(w: *mut Low, _: *VPlaceOfC, v: *mut Value, to_: u32) throws -> u32:
+fn onPlaceOfC(w: *mut Low, _: *VOfC, v: *mut Value, to_: u32) throws -> u32:
     return w.read(w.place(v), v.t, to_)
 
 
-fn low(w: *mut Low, _: *VDeref, v: *mut Value, to_: u32) throws -> u32:
+fn onDeref(w: *mut Low, v: *mut Value, to_: u32) throws -> u32:
     return w.read(w.place(v), v.t, to_)
 
 
-fn low(w: *mut Low, _: *VField, v: *mut Value, to_: u32) throws -> u32:
+fn onField(w: *mut Low, _: *Text, v: *mut Value, to_: u32) throws -> u32:
     return w.read(w.place(v), v.t, to_)
 
 
-fn low(w: *mut Low, _: *VIndex, v: *mut Value, to_: u32) throws -> u32:
+fn onUnit(_: *mut Low, _: *mut Value, _: u32) throws -> u32 return 0
+
+
+fn onVariant(w: *mut Low, x: u32, v: *mut Value, to_: u32) throws -> u32:
+    of = v.of[0]
+    ul = w.lay(of.t)
+    ml = w.lay(v.t)
+    tv = v.t.to()
+    p = w.where(of)
+    tag = w.load(p, 0, ul.tagOf)
+    same = w.pure(OP_EQ, W32, [tag, w.number(x)])
+    then, other = w.fork(same)
+    out = w.now.f.newBlock()
+
+    if ml.one:
+        got = w.now.f.param(out, ml.kind())
+        w.go(then)
+        val = w.read(w.past(p, ul.payAt), tv, 0)
+        w.jump(out, [w.kindred(val, ml.kind())])
+        w.go(other)
+        w.jump(out, [w.null_(ml.kind())])
+        w.go(out)
+        return got
+
+    w.go(then)
+
+    if w.lay(tv).size:
+        w.move(w.past(to_, ml.at[1]), w.past(p, ul.payAt), tv)
+
+    w.store(to_, 0, IN_U8, w.number(1))
+    w.jump(out)
+    w.go(other)
+    w.zero(to_, ml.size)
+    w.jump(out)
+    w.go(out)
+    return 0
+
+
+fn onVariantAt(w: *mut Low, x: u32, v: *mut Value, _: u32) throws -> u32:
+    of = v.of[0]
+    ul = w.lay(of.t)
+    ml = w.lay(v.t)
+    p = w.place(of)
+    tag = w.load(p, 0, ul.tagOf)
+    same = w.pure(OP_EQ, W32, [tag, w.number(x)])
+    at = w.kindred(w.past(p, ul.payAt), ml.kind())
+    return w.pure(OP_SELECT, ml.kind(), [same, at, w.null_(ml.kind())])
+
+
+fn onTakeVariant(w: *mut Low, x: u32, v: *mut Value, to_: u32) throws -> u32:
+    of = v.of[0]
+    ul = w.lay(of.t)
+    ml = w.lay(v.t)
+    tv = v.t.to()
+    p = w.place(of)
+    tag = w.load(p, 0, ul.tagOf)
+    same = w.pure(OP_EQ, W32, [tag, w.number(x)])
+    then, other = w.fork(same)
+    out = w.now.f.newBlock()
+
+    if ml.one:
+        got = w.now.f.param(out, ml.kind())
+        w.go(then)
+        val = w.read(w.past(p, ul.payAt), tv, 0)
+        w.zero(p, ul.size)
+        w.jump(out, [w.kindred(val, ml.kind())])
+        w.go(other)
+        w.jump(out, [w.null_(ml.kind())])
+        w.go(out)
+        return got
+
+    w.go(then)
+
+    if w.lay(tv).size:
+        w.move(w.past(to_, ml.at[1]), w.past(p, ul.payAt), tv)
+
+    w.zero(p, ul.size)
+    w.store(to_, 0, IN_U8, w.number(1))
+    w.jump(out)
+    w.go(other)
+    w.zero(to_, ml.size)
+    w.jump(out)
+    w.go(out)
+    return 0
+
+
+fn onIndex(w: *mut Low, v: *mut Value, to_: u32) throws -> u32:
     return w.read(w.place(v), v.t, to_)
 
 
-fn low(w: *mut Low, _: *VAddress, v: *mut Value, _: u32) throws -> u32:
+fn onAddress(w: *mut Low, v: *mut Value, _: u32) throws -> u32:
     of = v.of[0]
 
-    if of.is.asVDeref():
+    if of.is.vDeref:
         return w.value(of.of[0])
 
     return w.place(of)
 
 
-fn low(w: *mut Low, _: *VItems, v: *mut Value, _: u32) throws -> u32:
+fn onItems(w: *mut Low, v: *mut Value, _: u32) throws -> u32:
     of = v.of[0]
     p = w.where(of)
 
@@ -3211,7 +3386,7 @@ fn low(w: *mut Low, _: *VItems, v: *mut Value, _: u32) throws -> u32:
     return w.load(p, 0, IN_PTR)
 
 
-fn low(w: *mut Low, _: *VCount, v: *mut Value, _: u32) throws -> u32:
+fn onCount(w: *mut Low, v: *mut Value, _: u32) throws -> u32:
     of = v.of[0]
 
     if of.t.kind == IS_ARRAY:
@@ -3220,7 +3395,7 @@ fn low(w: *mut Low, _: *VCount, v: *mut Value, _: u32) throws -> u32:
     return w.load(w.where(of), 4, IN_U32)
 
 
-fn low(w: *mut Low, _: *VSlice, v: *mut Value, to_: u32) throws -> u32:
+fn onSlice(w: *mut Low, v: *mut Value, to_: u32) throws -> u32:
     of = v.of[0]
     p = w.where(of)
     w.store(to_, 0, IN_PTR, p)
@@ -3228,7 +3403,7 @@ fn low(w: *mut Low, _: *VSlice, v: *mut Value, to_: u32) throws -> u32:
     return 0
 
 
-fn low(w: *mut Low, _: *VSliced, v: *mut Value, to_: u32) throws -> u32:
+fn onSliced(w: *mut Low, v: *mut Value, to_: u32) throws -> u32:
     p = w.asPointer(w.value(v.of[0]))
     count = w.value(v.of[1])
     w.store(to_, 0, IN_PTR, p)
@@ -3237,7 +3412,7 @@ fn low(w: *mut Low, _: *VSliced, v: *mut Value, to_: u32) throws -> u32:
 
 
 // A list where a slice is wanted: it has a place of its own.
-fn low(w: *mut Low, _: *VListed, v: *mut Value, to_: u32) throws -> u32:
+fn onListed(w: *mut Low, v: *mut Value, to_: u32) throws -> u32:
     of = v.of[0]
     p = w.null_(PTR)
 
@@ -3255,7 +3430,7 @@ fn low(w: *mut Low, _: *VListed, v: *mut Value, to_: u32) throws -> u32:
 
 // A value as one of a type that is as it: of what may be none, or of a pointer
 // to what is not to be changed.
-fn low(w: *mut Low, _: *VAs, v: *mut Value, to_: u32) throws -> u32:
+fn onAs(w: *mut Low, v: *mut Value, to_: u32) throws -> u32:
     of = v.of[0]
     a = w.lay(of.t)
     b = w.lay(v.t)
@@ -3315,11 +3490,11 @@ fn kindred(w: *mut Low, v: u32, kind: u32) -> u32:
     return w.now.f.kindred(v, kind)
 
 
-fn low(w: *mut Low, _: *VCast, v: *mut Value, _: u32) throws -> u32:
+fn onCast(w: *mut Low, v: *mut Value, _: u32) throws -> u32:
     return w.kindred(w.value(v.of[0]), w.lay(v.t).kind())
 
 
-fn low(w: *mut Low, _: *VNull, v: *mut Value, to_: u32) throws -> u32:
+fn onNull(w: *mut Low, v: *mut Value, to_: u32) throws -> u32:
     of = w.lay(v.t)
 
     if of.one:
@@ -3353,13 +3528,13 @@ fn textAt(w: *mut Low, of: *Text, ends_: bool) -> u32:
     return w.m.data.size() - 1
 
 
-fn low(w: *mut Low, x: *VText, _: *mut Value, _: u32) throws -> u32:
-    return w.dataAt(w.textAt(x.bytes, true))
+fn onText(w: *mut Low, x: *Text, _: *mut Value, _: u32) throws -> u32:
+    return w.dataAt(w.textAt(x, true))
 
 
-fn low(w: *mut Low, x: *VEmbed, _: *mut Value, to_: u32) throws -> u32:
-    w.store(to_, 0, IN_PTR, w.dataAt(w.textAt(x.bytes, false)))
-    w.store(to_, 4, IN_U32, w.number(x.bytes.all().count))
+fn onEmbed(w: *mut Low, x: *Text, _: *mut Value, to_: u32) throws -> u32:
+    w.store(to_, 0, IN_PTR, w.dataAt(w.textAt(x, false)))
+    w.store(to_, 4, IN_U32, w.number(x.all().count))
     return 0
 
 
@@ -3384,6 +3559,9 @@ fn global(w: *mut Low, g: *mut Global_) throws -> u32:
         for x in all.of:
             more = x.at + u32(x.of == IN_PTR)
             w.m.roots.pushBack(Linked_(0, false, which_, more))
+
+        for tag in all.tags:
+            w.m.tagRoots.pushBack(TagRoot(which_, tag))
 
     return w.dataAt(which_)
 
@@ -3424,17 +3602,17 @@ fn written(w: *mut Low, d: *mut Datum, at: u32, v: *mut Value) throws:
 
     if n = v.known:
         d.put(at, of.size, n.bitsOf())
-    else if x = is_.asVText():
-        d.link(at, false, w.textAt(x.bytes, true))
-    else if x = is_.asVEmbed():
-        d.link(at, false, w.textAt(x.bytes, false))
-        d.put(at + 4, 4, u64(x.bytes.all().count))
-    else if x = is_.asVFunction():
-        d.link(at, true, w.codeOf(x.of, w.p.closes(v.t.there())).id)
-    else if x = is_.asVOfC():
+    else if x = is_.vText:
+        d.link(at, false, w.textAt(x, true))
+    else if x = is_.vEmbed:
+        d.link(at, false, w.textAt(x, false))
+        d.put(at + 4, 4, u64(x.all().count))
+    else if x = is_.vFunction:
+        d.link(at, true, w.codeOf(x, w.p.closes(v.t.there())).id)
+    else if x = &is_.vOfC:
         f = w.functionOfC(x.name, x.of, v.at)
         d.link(at, true, w.thunkOf(f, w.p.closes(v.t.there())).id)
-    else if is_.asVAs():
+    else if is_.vAs:
         inner_ = v.of[0]
         p = at
         t = v.t
@@ -3445,20 +3623,25 @@ fn written(w: *mut Low, d: *mut Datum, at: u32, v: *mut Value) throws:
 
         if inner_.t.kind != IS_NULL:
             w.written(d, p, inner_)
-    else if x = is_.asVWhole():
-        for i in 0..v.of.size():
-            which_ = &x.which[i]
-            from = block if v.t.kind == IS_ARRAY:
-                break which_.index * w.lay(v.t.to()).size
-            else:
-                at_, _ = w.fieldIn(v.t, which_.name)
-                break at_
+    else if x = is_.vWhole:
+        if v.t.kind == IS_UNION:
+            if v.of.size():
+                d.put(at, STORED[of.tagOf].size, u64(x.which[0].index))
+                w.written(d, at + of.payAt, v.of[0])
+        else:
+            for i in 0..v.of.size():
+                which_ = &x.which[i]
+                from = block if v.t.kind == IS_ARRAY:
+                    break which_.index * w.lay(v.t.to()).size
+                else:
+                    at_, _ = w.fieldIn(v.t, which_.name)
+                    break at_
 
-            w.written(d, at + from, v.of[i])
-    else if is_.asVMake():
+                w.written(d, at + from, v.of[i])
+    else if is_.vMake:
         for i in 0..v.of.size():
             w.written(d, at + of.at[i], v.of[i])
-    else if is_.asVList():
+    else if is_.vList:
         for i in 0..v.of.size():
             w.written(d, at + i * w.lay(v.t.to()).size, v.of[i])
 
@@ -3466,11 +3649,11 @@ fn written(w: *mut Low, d: *mut Datum, at: u32, v: *mut Value) throws:
 // ---- what is made of others -------------------------------------------------
 
 
-fn low(w: *mut Low, _: *VMake, v: *mut Value, to_: u32) throws -> u32:
+fn onMake(w: *mut Low, v: *mut Value, to_: u32) throws -> u32:
     return w.parted(v, to_)
 
 
-fn low(w: *mut Low, _: *VTuple, v: *mut Value, to_: u32) throws -> u32:
+fn onTuple(w: *mut Low, v: *mut Value, to_: u32) throws -> u32:
     return w.parted(v, to_)
 
 
@@ -3486,7 +3669,7 @@ fn parted(w: *mut Low, v: *mut Value, to_: u32) throws -> u32:
     return 0
 
 
-fn low(w: *mut Low, _: *VList, v: *mut Value, to_: u32) throws -> u32:
+fn onList(w: *mut Low, v: *mut Value, to_: u32) throws -> u32:
     size = w.lay(v.t.to()).size
 
     if v.of.size() < v.t.count:
@@ -3523,8 +3706,16 @@ fn setting(
         w.into(v, w.past(to_, at))
 
 
-fn low(w: *mut Low, x: *VWhole, v: *mut Value, to_: u32) throws -> u32:
-    w.zero(to_, w.lay(v.t).size)
+fn onWhole(w: *mut Low, x: *VWhole, v: *mut Value, to_: u32) throws -> u32:
+    of = w.lay(v.t)
+    w.zero(to_, of.size)
+
+    if v.t.kind == IS_UNION:
+        if v.of.size():
+            w.store(to_, 0, of.tagOf, w.number(x.which[0].index))
+            w.into(v.of[0], w.past(to_, of.payAt))
+
+        return 0
 
     for i in 0..v.of.size():
         w.setting(to_, v.t, &x.which[i], v.of[i])
@@ -3555,9 +3746,9 @@ fn bitsOf(w: *mut Low, t: *Type, name: *Text) throws -> Bits_:
     return Bits_(of.of, at / size * of.size, at % size, layout.wide[i], size)
 
 
-fn low(w: *mut Low, x: *VBits, v: *mut Value, _: u32) throws -> u32:
+fn onBits(w: *mut Low, x: *Text, v: *mut Value, _: u32) throws -> u32:
     p = w.where(v.of[0])
-    b = w.bitsOf(v.of[0].t, x.name)
+    b = w.bitsOf(v.of[0].t, x)
     return w.bitsAt(p, b, v.t)
 
 
@@ -3594,13 +3785,6 @@ fn setBits(w: *mut Low, p: u32, t: *Type, name: *Text, v: u32) throws:
 
 
 // Calls, and functions as values, as the IR.
-
-
-// What a call came to: its error, when it may throw; and what it gives, when
-// that is one value.
-struct Answer:
-    error: u32
-    value: u32
 
 
 // ---- functions as values ----------------------------------------------------
@@ -3705,11 +3889,16 @@ fn code(w: *mut Low, f: *mut Func, t: *Type, to_: u32) throws -> u32:
     return 0
 
 
-fn low(w: *mut Low, x: *VFunction, v: *mut Value, to_: u32) throws -> u32:
-    return w.code(w.function(x.of), v.t, to_)
+fn onFunction(
+    w: *mut Low,
+    x: *mut Instance,
+    v: *mut Value,
+    to_: u32
+) throws -> u32:
+    return w.code(w.function(x), v.t, to_)
 
 
-fn low(w: *mut Low, x: *VOfC, v: *mut Value, to_: u32) throws -> u32:
+fn onOfC(w: *mut Low, x: *VOfC, v: *mut Value, to_: u32) throws -> u32:
     return w.code(w.functionOfC(x.name, x.of, v.at), v.t, to_)
 
 
@@ -3754,39 +3943,20 @@ fn away(w: *mut Low, args: *mut Vec<u32>, t: *Type, to_: u32) throws -> u32:
 
 
 // What came of a call, put where it is to be.
-fn answer(
-    w: *mut Low,
-    call: u32,
-    s: *Shape_,
-    t: *Type,
-    throws_: bool,
-    to_: u32
-) throws -> Answer:
-    all = w.gives(call, s)
+fn answer(w: *mut Low, call: u32, s: *Shape_, t: *Type, to_: u32) throws -> u32:
     of = w.lay(t)
-    a = Answer(0, 0)
-    n = 0u32
-
-    if throws_:
-        a.error = all.of[0]
-        n = 1
 
     if of.one:
-        a.value = all.of[n]
-    else if of.few and to_:
+        return call
+
+    if of.few and to_:
+        all = w.gives(call, s)
+
         for i in 0..of.leaves.size():
             leaf = of.leaves[i]
-            w.store(to_, leaf.at, leaf.of, all.of[n + i])
+            w.store(to_, leaf.at, leaf.of, all.of[i])
 
-    return a
-
-
-// Whether a call that is given these may end by an error of one of them.
-fn flies(w: *mut Low, values: []*mut Value) throws -> bool:
-    for v in values if w.p.reaches(v.t) and not v.is.asVFunction():
-        return true
-
-    return false
+    return 0
 
 
 fn called(
@@ -3794,9 +3964,8 @@ fn called(
     f: *mut Func,
     args: []u32,
     t: *Type,
-    throws_: bool,
     to_: u32
-) throws -> Answer:
+) throws -> u32:
     kind = 0u32
 
     if f.shape.gives.size():
@@ -3808,79 +3977,32 @@ fn called(
         w.now.b.end = STOPS
         w.lost()
 
-    return w.answer(got, f.shape, t, throws_, to_)
+    return w.answer(got, f.shape, t, to_)
 
 
 // ---- calls ------------------------------------------------------------------
 
 
-// Does a call of any kind. What it gives, when that is more than one value, is
-// put where to says, unless nobody asks.
-fn calls(w: *mut Low, v: *mut Value, to_: u32) throws -> Answer:
-    is_ = &v.is
+// What a call gives, when that is more than one value, is put where to says,
+// unless nobody asks.
+fn onCall(w: *mut Low, x: *mut Instance, v: *mut Value, to_: u32) throws -> u32:
+    if x.fn_.foreign:
+        return w.foreign(x, v, to_)
 
-    if x = is_.asVCall():
-        return w.calls(x, v, to_)
-
-    if x = is_.asVCallOfC():
-        return w.calls(x, v, to_)
-
-    if is_.asVThrough():
-        return w.callsThrough(v, to_)
-
-    if x = is_.asVConstruct():
-        return w.calls(x, v, to_)
-
-    if x = is_.asVNewConstruct():
-        return w.calls(x, v)
-
-    // No call, and a value all the same.
-    if w.lay(v.t).one:
-        return Answer(0, w.value(v))
-
-    w.into(v, to_)
-    return Answer(0, 0)
-
-
-fn calls(w: *mut Low, x: *VCall, v: *mut Value, to_: u32) throws -> Answer:
-    if x.of.fn_.foreign:
-        return w.foreign(x.of, v, to_)
-
-    f = w.function(x.of)
-    flies_ = w.flies(v.of.all())
-    was = 0u32
-
-    if flies_:
-        was = w.load(w.thrownAt(), 0, IN_U32)
-
+    f = w.function(x)
     args: Vec<u32>
     p = w.away(&args, v.t, to_)
 
     for of in v.of:
         w.give(&args, of)
 
-    a = w.called(f, args.all(), v.t, x.of.fn_.throws_, p)
-
-    if flies_:
-        w.flown(was)
-
-    return a
+    return w.called(f, args.all(), v.t, p)
 
 
-fn low(w: *mut Low, _: *VCall, v: *mut Value, to_: u32) throws -> u32:
-    return w.calls(v, to_).value
-
-
-fn callsThrough(w: *mut Low, v: *mut Value, to_: u32) throws -> Answer:
+fn onThrough(w: *mut Low, _: *Text, v: *mut Value, to_: u32) throws -> u32:
     first_ = v.of[0]
     t = first_.t
     closes_ = w.p.closes(t)
-    flies_ = closes_ or w.flies(v.of.all().rest(1))
-    was = 0u32
-
-    if flies_:
-        was = w.load(w.thrownAt(), 0, IN_U32)
-
     args: Vec<u32>
 
     if closes_:
@@ -3890,7 +4012,7 @@ fn callsThrough(w: *mut Low, v: *mut Value, to_: u32) throws -> Answer:
     else:
         args.pushBack(w.value(first_))
 
-    away_ = w.away(&args, t.to(), to_)
+    away_ = w.away(&args, v.t, to_)
 
     for of in v.of.all().rest(1):
         w.give(&args, of)
@@ -3898,14 +4020,9 @@ fn callsThrough(w: *mut Low, v: *mut Value, to_: u32) throws -> Answer:
     form = block if t.isFnOfC():
         break w.formOfC(t.takes(), t.to(), t.count != 0, v.at)
     else:
-        break w.formOf(closes_, t.takes(), t.to(), t.throws_, false)
+        break w.formOf(closes_, t.takes(), v.t, false)
 
-    a = w.through(form, args.all(), t.to(), t.throws_, away_)
-
-    if flies_:
-        w.flown(was)
-
-    return a
+    return w.through(form, args.all(), v.t, away_)
 
 
 fn through(
@@ -3913,9 +4030,8 @@ fn through(
     form: *mut Shape_,
     args: []u32,
     t: *Type,
-    throws_: bool,
     to_: u32
-) throws -> Answer:
+) throws -> u32:
     n = w.m.shape(form.takes.all(), form.gives.all())
     kind = 0u32
 
@@ -3923,16 +4039,12 @@ fn through(
         kind = u32(form.gives[0])
 
     got = w.op(OP_THROUGH, 0, kind, args, u64(n))
-    return w.answer(got, form, t, throws_, to_)
-
-
-fn low(w: *mut Low, _: *VThrough, v: *mut Value, to_: u32) throws -> u32:
-    return w.calls(v, to_).value
+    return w.answer(got, form, t, to_)
 
 
 // What a function of C's is given after those it says is one after another in
 // the frame, and it is given where that is.
-fn calls(w: *mut Low, x: *VCallOfC, v: *mut Value, _: u32) throws -> Answer:
+fn onCallOfC(w: *mut Low, x: *VOfC, v: *mut Value, _: u32) throws -> u32:
     f = w.functionOfC(x.name, x.of, v.at)
     count = x.of.takesOfC().of.size()
     args: Vec<u32>
@@ -3979,9 +4091,9 @@ fn calls(w: *mut Low, x: *VCallOfC, v: *mut Value, _: u32) throws -> Answer:
             if i < args.size():
                 given_.pushBack(args[i])
 
-        return w.called(f, given_.all(), v.t, false, 0)
+        return w.called(f, given_.all(), v.t, 0)
 
-    return w.called(f, args.all(), v.t, false, 0)
+    return w.called(f, args.all(), v.t, 0)
 
 
 // What is given as one of any arguments: a small number is an int.
@@ -3997,23 +4109,12 @@ fn inC(w: *mut Low, t: *Type) throws -> u32:
 fn sizeInC(w: *mut Low, t: *Type) throws -> u32 return STORED[w.inC(t)].size
 
 
-fn low(w: *mut Low, _: *VCallOfC, v: *mut Value, to_: u32) throws -> u32:
-    return w.calls(v, to_).value
+fn onRaise(_: *mut Low, _: *mut Value, _: u32) throws -> u32:
+    fatal("shiton: a call that throws, in the wasm")
 
 
-// A value, or the error of it thrown.
-fn low(w: *mut Low, _: *VRaise, v: *mut Value, to_: u32) throws -> u32:
-    a = w.calls(v.of[0], to_)
-    w.raisedIf(a.error)
-    return a.value
-
-
-fn raisedIf(w: *mut Low, error: u32) throws:
-    then, on = w.fork(w.pure(OP_NE, W32, [error, w.number(0)]))
-    then.cold = true
-    w.go(then)
-    w.raise(error)
-    w.go(on)
+fn onCaught(_: *mut Low, _: *mut Value, _: u32) throws -> u32:
+    fatal("shiton: a call that throws, in the wasm")
 
 
 // ---- what is made -----------------------------------------------------------
@@ -4059,7 +4160,7 @@ fn deleted(w: *mut Low, t: *Type, p: u32) throws:
 
 
 // What is said of it first: one that throws makes nothing.
-fn low(w: *mut Low, x: *VNew, v: *mut Value, _: u32) throws -> u32:
+fn onNew(w: *mut Low, x: *VNew, v: *mut Value, _: u32) throws -> u32:
     t = v.t.to()
     held: Vec<u32>
 
@@ -4102,73 +4203,47 @@ fn settingAs(
     of: *Type,
     held: u32
 ) throws:
-    if w.isBits(t, which_):
+    if t.kind == IS_UNION:
+        of_ = w.lay(t)
+        w.store(p, 0, of_.tagOf, w.number(which_.index))
+        w.putAs(w.past(p, of_.payAt), of, held)
+    else if w.isBits(t, which_):
         w.setBits(p, t, which_.name, held)
     else:
         at, _ = w.fieldIn(t, which_.name)
         w.putAs(w.past(p, at), of, held)
 
 
-// The one that is made ends when what makes it throws.
-fn calls(w: *mut Low, x: *VConstruct, v: *mut Value, to_: u32) throws -> Answer:
+// A T of zeros, and what a construct makes of it.
+fn onConstruct(
+    w: *mut Low,
+    x: *mut Instance,
+    v: *mut Value,
+    to_: u32
+) throws -> u32:
     p = w.room(v.t, "made")
     w.zero(p, w.lay(v.t).size)
-    owner = w.p.ends(v.t)
-    left_ = w.now.ends.size()
-
-    if owner:
-        w.now.ends.pushBack(Ends(v.t, p, false))
-
     args: Vec<u32>
     args.pushBack(p)
-    error = w.constructs(x.of, v, &args)
 
-    if error and owner:
-        then, on = w.fork(w.pure(OP_NE, W32, [error, w.number(0)]))
-        then.cold = true
-        w.go(then)
-        w.end(v.t, p)
-        w.jump(on)
-        w.go(on)
+    for of in v.of:
+        w.give(&args, of)
 
-    w.now.ends.cut(left_)
+    w.called(w.function(x), args.all(), nothing(), 0)
 
     if to_:
         w.move(to_, p, v.t)
 
-    return Answer(error, 0)
+    return 0
 
 
-fn constructs(
+// What it is given is worked out before it is made.
+fn onNewConstruct(
     w: *mut Low,
-    of: *mut Instance,
+    x: *mut Instance,
     v: *mut Value,
-    args: *mut Vec<u32>
+    _: u32
 ) throws -> u32:
-    flies_ = w.flies(v.of.all())
-    was = 0u32
-
-    if flies_:
-        was = w.load(w.thrownAt(), 0, IN_U32)
-
-    if v.is.asVConstruct():
-        for x in v.of:
-            w.give(args, x)
-
-    a = w.called(w.function(of), args.all(), nothing(), of.fn_.throws_, 0)
-
-    if flies_:
-        w.flown(was)
-
-    return a.error
-
-
-fn low(w: *mut Low, _: *VConstruct, v: *mut Value, to_: u32) throws -> u32:
-    return w.calls(v, to_).value
-
-
-// What it is given is worked out first: one that throws then makes nothing.
-fn calls(w: *mut Low, x: *VNewConstruct, v: *mut Value) throws -> Answer:
     t = v.t.to()
     more: Vec<u32>
 
@@ -4177,26 +4252,10 @@ fn calls(w: *mut Low, x: *VNewConstruct, v: *mut Value) throws -> Answer:
 
     p = w.fresh(t)
     args: Vec<u32>
-    args.pushBack(w.kindred(p, w.lay(x.of.params[0]).kind()))
+    args.pushBack(w.kindred(p, w.lay(x.params[0]).kind()))
     args.append(more.all())
-    left_ = w.now.ends.size()
-    w.now.ends.pushBack(Ends(t, p, true))
-    error = w.constructs(x.of, v, &args)
-
-    if error:
-        then, on = w.fork(w.pure(OP_NE, W32, [error, w.number(0)]))
-        then.cold = true
-        w.go(then)
-        w.deleted(t, p)
-        w.jump(on)
-        w.go(on)
-
-    w.now.ends.cut(left_)
-    return Answer(error, w.kindred(p, w.lay(v.t).kind()))
-
-
-fn low(w: *mut Low, _: *VNewConstruct, v: *mut Value, to_: u32) throws -> u32:
-    return w.calls(v, to_).value
+    w.called(w.function(x), args.all(), nothing(), 0)
+    return w.kindred(p, w.lay(v.t).kind())
 
 
 // ---- what the compiler makes itself -----------------------------------------
@@ -4207,7 +4266,7 @@ fn foreign(
     of: *mut Instance,
     v: *mut Value,
     to_: u32
-) throws -> Answer:
+) throws -> u32:
     name = of.fn_.name
     t = v.t
     args: Vec<u32>
@@ -4224,7 +4283,20 @@ fn foreign(
         w.move(p, args[0], of_)
         w.move(args[0], args[1], of_)
         w.move(args[1], p, of_)
-        return Answer(0, 0)
+        return 0
+
+    if name.is("copy"):
+        size = w.lay(v.of[0].t.to()).size
+        to__ = w.load(args[0], 0, IN_PTR)
+        room_ = w.load(args[0], 4, IN_U32)
+        from = w.load(args[1], 0, IN_PTR)
+        count = w.load(args[1], 4, IN_U32)
+        lib = w.ofLibrary("insidePart")
+        w.op(OP_CALL, 0, NOTHING, [w.number(0), count, room_], u64(lib.id))
+        bytes = w.pure(OP_MUL, W32, [count, w.number(size)])
+        refs = w.refsIn(v.of[0].t.to())
+        w.op(OP_COPY, refs, NOTHING, [to__, from, bytes], 0)
+        return 0
 
     if w.p.gc:
         return w.foreignWithGC(of, v, args.all(), to_)
@@ -4236,40 +4308,40 @@ fn foreign(
         kept_ = w.pure(OP_SELECT, W32, [odd, time, w.number(0)])
         w.store(to_, 0, IN_REF, ref_)
         w.store(to_, 4, IN_U32, kept_)
-        return Answer(0, 0)
+        return 0
 
     if name.is("empty"):
         p = w.load(args[0], 0, IN_REF)
-        return Answer(0, w.pure(OP_EQ, W32, [p, w.null_(REF)]))
+        return w.pure(OP_EQ, W32, [p, w.null_(REF)])
 
     if name.is("get"):
-        return Answer(0, w.gotten(args[0], w.lay(t).kind()))
+        return w.gotten(args[0], w.lay(t).kind())
 
     if name.is("delete"):
         w.deleted(v.of[0].t.to(), w.kindred(args[0], REF))
-        return Answer(0, 0)
+        return 0
 
     if name.is("letGo"):
         f = w.ofLibrary("letGoLater")
         w.op(OP_CALL, 0, NOTHING, args.all(), u64(f.id))
-        return Answer(0, 0)
+        return 0
 
     if name.is("drain"):
         f = w.ofLibrary("drainLater")
         w.op(OP_CALL, 0, NOTHING, [], u64(f.id))
-        return Answer(0, 0)
+        return 0
 
     throw v.at.error("the wasm has no % of the compiler's", name)
 
 
 // What is in a place, which is left with zeros.
-fn taken(w: *mut Low, p: u32, t: *Type, to_: u32) throws -> Answer:
+fn taken(w: *mut Low, p: u32, t: *Type, to_: u32) throws -> u32:
     of = w.lay(t)
 
     if of.one:
         got = w.load(p, 0, of.of)
         w.store(p, 0, of.of, w.null_(of.kind()))
-        return Answer(0, got)
+        return got
 
     q = to_
 
@@ -4278,7 +4350,7 @@ fn taken(w: *mut Low, p: u32, t: *Type, to_: u32) throws -> Answer:
 
     w.move(q, p, t)
     w.zero(p, of.size)
-    return Answer(0, 0)
+    return 0
 
 
 // Where the time of what new made is: before it.
@@ -4312,13 +4384,13 @@ fn foreignWithGC(
     v: *mut Value,
     args: []u32,
     to_: u32
-) throws -> Answer:
+) throws -> u32:
     name = of.fn_.name
     f = w.now.f
 
     if name.is("all"):
         w.move(to_, args[0], v.t)
-        return Answer(0, 0)
+        return 0
 
     if name.is("resize"):
         t = v.of[0].t.to().of[0]
@@ -4333,7 +4405,7 @@ fn foreignWithGC(
         made_ = w.op(OP_CALL, 0, REF, given_.all(), u64(lib.id))
         w.store(args[0], 0, IN_REF, made_)
         w.store(args[0], 4, IN_U32, args[1])
-        return Answer(0, 0)
+        return 0
 
     if name.is("part"):
         size = w.lay(v.t.to()).size
@@ -4348,33 +4420,20 @@ fn foreignWithGC(
             f.pure(OP_ITEM, PTR, [items, args[1]], u64(size))
         )
         w.store(to_, 4, IN_U32, args[2])
-        return Answer(0, 0)
-
-    if name.is("copy"):
-        size = w.lay(v.of[0].t.to()).size
-        to__ = w.load(args[0], 0, IN_PTR)
-        room_ = w.load(args[0], 4, IN_U32)
-        from = w.load(args[1], 0, IN_PTR)
-        count = w.load(args[1], 4, IN_U32)
-        lib = w.ofLibrary("insidePart")
-        w.op(OP_CALL, 0, NOTHING, [w.number(0), count, room_], u64(lib.id))
-        bytes = w.pure(OP_MUL, W32, [count, w.number(size)])
-        refs = w.refsIn(v.of[0].t.to())
-        w.op(OP_COPY, refs, NOTHING, [to__, from, bytes], 0)
-        return Answer(0, 0)
+        return 0
 
     if name.is("bytesOf"):
         lib = w.ofLibrary("lengthOf")
         n = w.op(OP_CALL, 0, W32, [args[0]], u64(lib.id))
         w.store(to_, 0, IN_PTR, args[0])
         w.store(to_, 4, IN_U32, n)
-        return Answer(0, 0)
+        return 0
 
     if name.is("any"):
         t = v.of[0].t.to()
         w.store(to_, 0, IN_PTR, w.asPointer(args[0]))
         w.store(to_, 4, IN_U32, w.number(t.id + 1))
-        return Answer(0, 0)
+        return 0
 
     if name.is("as"):
         t = v.t.there().to()
@@ -4382,7 +4441,7 @@ fn foreignWithGC(
         its = w.load(args[0], 4, IN_U32)
         is_ = w.pure(OP_EQ, W32, [its, w.number(t.id + 1)])
         got = w.pure(OP_SELECT, PTR, [is_, p, w.null_(PTR)])
-        return Answer(0, w.kindred(got, w.lay(v.t).kind()))
+        return w.kindred(got, w.lay(v.t).kind())
 
     throw v.at.error("the wasm has no % of the compiler's", name)
 
@@ -4390,15 +4449,15 @@ fn foreignWithGC(
 // ---- what is there before the wasm ------------------------------------------
 
 
-fn low(_: *mut Low, _: *VNamed, _: *mut Value, _: u32) throws -> u32:
+fn onNamed(_: *mut Low, _: *Text, _: *mut Value, _: u32) throws -> u32:
     fatal("shiton: functions of a name, in the wasm")
 
 
-fn low(_: *mut Low, _: *VMade, _: *mut Value, _: u32) throws -> u32:
+fn onMade(_: *mut Low, _: *VMade, _: *mut Value, _: u32) throws -> u32:
     fatal("shiton: what is to be made, in the wasm")
 
 
-fn low(_: *mut Low, _: *VUntyped, _: *mut Value, _: u32) throws -> u32:
+fn onUntyped(_: *mut Low, _: *Lambda, _: *mut Value, _: u32) throws -> u32:
     fatal("shiton: a function of no type, in the wasm")
 
 
@@ -4430,27 +4489,24 @@ fn inner(
     w.store(to_, 4, IN_PTR, w.through(k))
 
 
-fn low(w: *mut Low, x: *VLambda, v: *mut Value, to_: u32) throws -> u32:
-    of = x.of
+fn onLambda(w: *mut Low, x: *mut Frame, v: *mut Value, to_: u32) throws -> u32:
+    of = x
     t = v.t.there()
-    form = w.formOf(true, t.takes(), t.to(), of.throws_, false)
+    result = of.result.orElse(nothing())
+    form = w.formOf(true, t.takes(), result, false)
 
     w.inner("fn", form, to_) fn(k):
         from = 1u32
         away_ = 0u32
 
-        if w.isAway(t.to()):
+        if w.isAway(result):
             away_ = k.entry.params[1]
             from = 2
-
-        around = w.turn
 
         for var_ in of.vars:
             from = w.taken(var_, from)
 
-        w.turn = w.turned(t.to(), of.throws_, away_)
-        w.turn.around = around
-        w.turn.maker = true
+        w.turn = w.turned(result, away_)
         w.steps(of.body.all())
         w.over(w.turn)
 
@@ -4459,31 +4515,28 @@ fn low(w: *mut Low, x: *VLambda, v: *mut Value, to_: u32) throws -> u32:
 
 // A function that gives what a for goes through: it is given another.
 fn giving(w: *mut Low, item: *Type, to_: u32, rule: fn() throws) throws:
-    form = w.formOf(true, iterOf(item).takes(), nothing(), false, false)
+    form = w.formOf(true, iterOf(item).takes(), nothing(), false)
 
     w.inner("each", form, to_) fn(k):
-        around = w.turn
         put_ = w.now.f.slot(text("put"), 8, 4, w.pointAt(4, 1))
         w.store(put_, 0, IN_U32, k.entry.params[1])
         w.store(put_, 4, IN_PTR, k.entry.params[2])
-        w.turn = w.turned(nothing(), false, 0)
-        w.turn.around = around
-        w.turn.maker = true
+        w.turn = w.turned(nothing(), 0)
         w.turn.put = w.spot(put_)
         rule()
         w.over(w.turn)
 
 
-fn low(w: *mut Low, x: *VClosure, _: *mut Value, to_: u32) throws -> u32:
+fn onClosure(w: *mut Low, x: *VClosure, _: *mut Value, to_: u32) throws -> u32:
     w.giving(x.puts.value.t, to_) fn() w.steps(x.steps.all())
     return 0
 
 
 // The call of a function that yields, for later: what it is given is worked out
 // now.
-fn low(w: *mut Low, x: *VLater, _: *mut Value, to_: u32) throws -> u32:
-    call = x.of
-    of = call.is.asVCall() else fatal("shiton: a call for later of nothing")
+fn onLater(w: *mut Low, x: *mut Value, _: *mut Value, to_: u32) throws -> u32:
+    call = x
+    of = call.is.vCall else fatal("shiton: a call for later of nothing")
     held: Vec<*mut Spot>
 
     for v in call.of:
@@ -4508,18 +4561,7 @@ fn low(w: *mut Low, x: *VLater, _: *mut Value, to_: u32) throws -> u32:
 
         put_ = w.turn.put else fatal("shiton: nobody is given what is yielded")
         w.giveFrom(&args, put_.v, w.lay(iterOf(call.t).takes()[0]))
-        was = w.load(w.thrownAt(), 0, IN_U32)
-        f = w.giver(of.of)
-        a = w.called(f, args.all(), nothing(), of.of.fn_.throws_, 0)
-
-        // One that is on its way is another's.
-        if a.error:
-            now_ = w.load(w.thrownAt(), 0, IN_U32)
-            then, on = w.fork(w.pure(OP_EQ, W32, [now_, was]))
-            w.go(then)
-            w.raisedIf(a.error)
-            w.jump(on)
-            w.go(on)
+        w.called(w.giver(of), args.all(), nothing(), 0)
 
     return 0
 
@@ -4550,7 +4592,7 @@ fn local(w: *mut Low, x: *mut Var) throws -> u32:
 
 fn endsLater(w: *mut Low, x: *Var, p: u32) throws:
     if w.p.ends(x.t):
-        w.now.ends.pushBack(Ends(x.t, p, false))
+        w.now.ends.pushBack(Ends(x.t, p))
 
 
 fn do_(w: *mut Low, s: *DoLocal) throws:
@@ -4603,10 +4645,10 @@ fn do_(w: *mut Low, s: *DoNames) throws:
 
 
 fn do_(w: *mut Low, s: *DoAssign) throws:
-    if x = s.to.is.asVBits():
+    if x = s.to.is.vBits:
         v = w.value(s.value)
         of = s.to.of[0]
-        w.setBits(w.where(of), of.t, x.name, v)
+        w.setBits(w.where(of), of.t, x, v)
         return
 
     held = w.hold(s.value)
@@ -4625,11 +4667,11 @@ fn do_(w: *mut Low, s: *DoChange) throws:
     t = s.to.t
     of = w.lay(t)
 
-    if x = s.to.is.asVBits():
+    if x = s.to.is.vBits:
         on = s.to.of[0]
         p = w.where(on)
-        was = w.bitsAt(p, w.bitsOf(on.t, x.name), t)
-        w.setBits(p, on.t, x.name, w.worked(s.op, was, b, t, s.value))
+        was = w.bitsAt(p, w.bitsOf(on.t, x), t)
+        w.setBits(p, on.t, x, w.worked(s.op, was, b, t, s.value))
         return
 
     p = w.place(s.to)
@@ -4655,6 +4697,7 @@ fn do_(w: *mut Low, s: *DoIf) throws:
     then = f.newBlock()
     other = f.newBlock()
     out = f.newBlock()
+    then.cold = s.cold
 
     if x = s.named:
         t = s.test.t
@@ -4766,8 +4809,19 @@ struct Left_:
     into: ?*mut Spot
 
 
-fn low(w: *mut Low, x: *VBlock, v: *mut Value, to_: u32) throws -> u32:
-    label = x.of.label else fatal("shiton: a block that gives, and no label")
+fn onBlock(w: *mut Low, x: *mut DoBlock, v: *mut Value, to_: u32) throws -> u32:
+    label = x.label else fatal("shiton: a block that gives, and no label")
+
+    if label.last:
+        last = x.lastOf()
+        w.steps(x.allButLast())
+
+        if w.lay(v.t).one:
+            return w.value(last)
+
+        w.into(last, to_)
+        return 0
+
     of = w.lay(v.t)
     p = w.room(v.t, "gives")
     was = label.home
@@ -4775,7 +4829,7 @@ fn low(w: *mut Low, x: *VBlock, v: *mut Value, to_: u32) throws -> u32:
     out = w.now.f.newBlock()
     label.home = new Left_(w.exit(out), w.spot(p)).any()
     label.t = v.t
-    w.steps(x.of.body.all())
+    w.steps(x.body.all())
     w.now.b.end = STOPS
     w.go(out)
     label.home = was
@@ -4806,9 +4860,10 @@ fn do_(w: *mut Low, s: *DoReturn) throws:
     t = w.turn
 
     if v = s.value:
-        // Its end may look at what it gives.
-        held = w.hold(v)
-        w.putAs(w.reach(t.into), v.t, held)
+        if w.lay(v.t).size:
+            w.into(v, w.reach(t.into))
+        else:
+            w.low(&v.is, v, 0)
 
     w.leave(t.ret)
 
@@ -4816,79 +4871,44 @@ fn do_(w: *mut Low, s: *DoReturn) throws:
 fn do_(w: *mut Low, s: *DoTail) throws:
     v = s.value
     t = w.turn
-    of = w.lay(v.t)
-    p = 0u32
 
-    if of.size:
-        p = w.reach(t.into)
-
-    a = w.calls(v, select(of.one, 0, p))
-
-    if a.error:
-        w.raisedIf(a.error)
-
-    if of.one:
-        w.store(p, 0, of.of, a.value)
+    if w.lay(v.t).size:
+        w.into(v, w.reach(t.into))
+    else:
+        w.low(&v.is, v, 0)
 
     w.leave(t.ret)
 
 
-fn do_(w: *mut Low, s: *DoThrow) throws:
-    w.raise(w.value(s.value))
+fn do_(_: *mut Low, _: *DoThrow) throws:
+    fatal("shiton: a throw, in the wasm")
 
 
-// x = f() else e: what is done when f throws, or gives none.
+// What is done when there is none, and then what is with what there is.
 fn do_(w: *mut Low, s: *DoOtherwise) throws:
     v = s.value
     t = v.t
     of = w.lay(t)
-    told = s.got.is.asVGot() else fatal("shiton: an else of nothing")
-    p = 0u32
-
-    if not of.one and of.size:
-        p = w.room(t, "got")
-
-    a = Answer(0, 0)
-
-    if v.throws_:
-        a = w.calls(v, p)
-    else if of.one:
-        a.value = w.value(v)
+    told = &s.got.is.vGot else fatal("shiton: an else of nothing")
+    held = w.hold(v)
+    is_ = block if of.one:
+        break w.pure(OP_NE, W32, [held, w.null_(of.kind())])
     else:
-        w.into(v, p)
-
-    is_ = block if v.throws_:
-        break w.pure(OP_EQ, W32, [a.error, w.number(0)])
-    else if of.one:
-        break w.pure(OP_NE, W32, [a.value, w.null_(of.kind())])
-    else:
-        break w.thereAt(p, t)
+        break w.thereAt(held, t)
 
     on, other = w.fork(is_)
     out = w.now.f.newBlock()
-    other.cold = v.throws_
+    other.cold = s.cold
     w.go(other)
-    left_ = w.now.ends.size()
-
-    if x = s.error:
-        w.keep(x, a.error)
-
     w.steps(s.body.all())
-    w.close(left_)
     w.jump(out)
     w.go(on)
-    held = select(of.one, a.value, p)
-
-    if not v.throws_:
-        held = w.inside(held, t)
-
-    told.home = new Got_(held).any()
+    told.home = new Got_(w.inside(held, t)).any()
 
     if then = s.then:
         w.do_(&then)
-    else if of.size:
-        if not of.one:
-            w.end(t, p)
+    else if not of.one:
+        w.end(t, held)
 
     w.jump(out)
     w.go(out)
@@ -4899,7 +4919,7 @@ struct Got_:
     v: u32
 
 
-fn low(w: *mut Low, _: *VGot, v: *mut Value, to_: u32) throws -> u32:
+fn onGot(w: *mut Low, _: *VGot, v: *mut Value, to_: u32) throws -> u32:
     p = w.gotAt(v)
 
     if w.lay(v.t).one:
@@ -4910,7 +4930,7 @@ fn low(w: *mut Low, _: *VGot, v: *mut Value, to_: u32) throws -> u32:
 
 
 fn gotAt(_: *mut Low, v: *mut Value) -> u32:
-    got = v.is.asVGot() else fatal("shiton: what is no else's")
+    got = &v.is.vGot else fatal("shiton: what is no else's")
     of = got.home.as<Got_>() else fatal("shiton: what an else is of, and none")
     return of.v
 
@@ -4935,14 +4955,14 @@ fn homes(of: *mut Instance) -> *mut Homes:
 fn do_(w: *mut Low, s: *DoEach) throws:
     of = s.of
 
-    if x = of.is.asVCall() if not of.t.iterated():
+    if x = of.is.vCall if not of.t.iterated():
         again = false
 
         for y in w.within:
-            again = again or y == x.of
+            again = again or y == x
 
         if not again:
-            w.gone(s, x.of)
+            w.gone(s, x)
             return
 
     w.givenTo(s)
@@ -4952,42 +4972,25 @@ fn do_(w: *mut Low, s: *DoEach) throws:
 fn gone(w: *mut Low, s: *DoEach, x: *mut Instance) throws:
     v = s.of
     f = w.now.f
-    flies_ = w.flies(v.of.all())
-    was = 0u32
-
-    if flies_:
-        was = w.load(w.thrownAt(), 0, IN_U32)
-
     held: Vec<u32>
 
     for of in v.of:
         held.pushBack(w.hold(of))
 
     homes_ = homes(x)
-    j: usize = 0
 
-    for i in 0..held.size() if x.isNamed(i) step j += 1:
-        w.putAs(w.local(x.vars[j]), v.of[i].t, held[i])
+    for i in 0..held.size() if var_ = x.given(i):
+        w.putAs(w.local(var_), v.of[i].t, held[i])
 
     around = w.turn
     out = w.exit(f.newBlock())
-    failed = w.exit(f.newBlock())
-    none = w.spot(0)
-    t = new Turn:
-        of      = x
-        around  = around
-        result  = nothing()
-        throws_ = x.fn_.throws_
-        into    = none
-        error   = none
-        ret     = out
-        fail    = failed
-        each    = s
+    w.turn = new Turn:
+        around = around
+        result = nothing()
+        into   = w.spot(0)
+        ret    = out
+        each   = s
 
-    if t.throws_:
-        t.error = w.spot(f.slot(text("error"), 4, 4))
-
-    w.turn = t
     w.within.pushBack(x)
     line = w.now.line
     w.steps(x.body.all())
@@ -4999,15 +5002,7 @@ fn gone(w: *mut Low, s: *DoEach, x: *mut Instance) throws:
     for i in 0..x.vars.size():
         x.vars[i].home = homes_.of[i]
 
-    if t.throws_:
-        w.go(failed.to)
-        failed.to.cold = true
-        w.raise(w.load(t.error.v, 0, IN_I32))
-
     w.go(out.to)
-
-    if flies_:
-        w.flown(was)
 
 
 fn do_(w: *mut Low, s: *DoYield) throws:
@@ -5032,9 +5027,8 @@ fn do_(w: *mut Low, s: *DoYield) throws:
     args: Vec<u32>
     w.giveFrom(&args, p, w.lay(put_t))
     w.give(&args, s.value)
-    form = w.formOf(true, put_t.takes(), boolean(), false, false)
-    a = w.through(form, args.all(), boolean(), false, 0)
-    then, on = w.fork(a.value)
+    form = w.formOf(true, put_t.takes(), boolean(), false)
+    then, on = w.fork(w.through(form, args.all(), boolean(), 0))
     w.go(then)
     w.leave(t.ret)
     w.go(on)
@@ -5050,12 +5044,10 @@ fn givenTo(w: *mut Low, s: *DoEach) throws:
     body_ = w.now.f.slot(text("body"), 8, 4, w.pointAt(4, 1))
     out = w.now.f.slot(text("out"), 4, 4)
     args: Vec<u32>
-    throws_ = false
     from = 0u32
     maker = w.now
     outs: Vec<*mut Exit>
-    was = w.load(w.thrownAt(), 0, IN_U32)
-    x = v.is.asVCall()
+    x = v.is.vCall
 
     if given_:
         from = w.where(v)
@@ -5065,7 +5057,7 @@ fn givenTo(w: *mut Low, s: *DoEach) throws:
 
     w.store(out, 0, IN_U32, w.number(0))
     out_ = w.spot(out)
-    form = w.formOf(true, put_t.takes(), boolean(), false, false)
+    form = w.formOf(true, put_t.takes(), boolean(), false)
 
     w.inner("body", form, body_) fn(k):
         k.out = out_
@@ -5079,18 +5071,16 @@ fn givenTo(w: *mut Low, s: *DoEach) throws:
     if maker != w.now:
         fatal("shiton: a body of another")
 
-    a = block if given_:
+    if given_:
         all: Vec<u32>
         w.giveFrom(&all, from, w.lay(v.t))
         w.giveFrom(&all, body_, w.lay(put_t))
-        form_ = w.formOf(true, v.t.takes(), nothing(), false, false)
-        break w.through(form_, all.all(), nothing(), false, 0)
+        form_ = w.formOf(true, v.t.takes(), nothing(), false)
+        w.through(form_, all.all(), nothing(), 0)
     else:
         w.giveFrom(&args, body_, w.lay(put_t))
         call = x else fatal("shiton: a for of what gives nothing")
-        throws_ = call.of.fn_.throws_
-        f = w.giver(call.of)
-        break w.called(f, args.all(), nothing(), throws_, 0)
+        w.called(w.giver(call), args.all(), nothing(), 0)
 
     // It was left by one of these ways.
     n = w.load(out, 0, IN_U32)
@@ -5100,11 +5090,6 @@ fn givenTo(w: *mut Low, s: *DoEach) throws:
         w.go(then)
         w.leave(outs[i])
         w.go(on)
-
-    w.flown(was)
-
-    if throws_:
-        w.raisedIf(a.error)
 
 
 // What the body of a for is given, as its names.
@@ -5855,7 +5840,13 @@ fn piece(k: *mut Maker, slot: u32, at: u32, of: u32):
         its = STORED[reg.of]
 
         if reg.at == at and its.size == size:
-            if its.kind != kind and not (isPlain(its.kind) and isPlain(kind)):
+            if (
+                its.kind != kind
+                and (
+                    k.m.whole and isPointer(its.kind) != isPointer(kind)
+                    or not (isPlain(its.kind) and isPlain(kind))
+                )
+            ):
                 k.bad[slot] = true
 
             return
@@ -7298,6 +7289,7 @@ fn fitting(k: *mut Maker, op: u32, of: u32, kind: u32, a: u32, b: u32) -> ?u32:
 // ---- functions where they are called ----------------------------------------
 
 
+const TINY = 3    // so much of a function is no more than a call of it
 const LITTLE = 12 // so much of a function is put wherever it is called
 const MUCH = 400  // and so much where it is called only once
 // values a function may have, for more to be put in it
@@ -7305,7 +7297,7 @@ const MOST_OF_ALL = 6000
 
 
 fn isWithin(k: *mut Maker, f: *mut Func, args: []u32) throws -> bool:
-    if not f.known or f.cold or k.b.cold or k.f.vals.size() > MOST_OF_ALL:
+    if not f.known or f.cold or k.f.vals.size() > MOST_OF_ALL:
         return false
 
     if not f.state:
@@ -7318,6 +7310,11 @@ fn isWithin(k: *mut Maker, f: *mut Func, args: []u32) throws -> bool:
 
     if its.round:
         return false
+
+    // Where a thing is seldom done only what is no more than a call of it: that
+    // is less, and what the call was given the place of need not be in memory.
+    if k.b.cold:
+        return its.cost <= TINY
 
     if its.inline:
         return true
@@ -7518,11 +7515,12 @@ struct Saver:
     slots: Vec<u32>
     after: Map<u32, *mut Pointers> // what is needed after each such call
     // whether anything here may come to a collection
-    has:    bool
-    framed: bool // whether it has a frame from its start to its end
-    alone:  bool // whether it calls nobody, and nobody is told of its frame
-    size:   u32
-    points: *mut Points // those of the slots
+    has:      bool
+    framed:   bool // whether it has a frame from its start to its end
+    alone:    bool // whether it calls nobody, and nobody is told of its frame
+    size:     u32
+    points:   *mut Points // those of the slots
+    tagSlots: Vec<Leaf>   // (at, size) of slots that hold a tagged union
     // What each is as a value now: 0 is the frame.
     now:  Map<u32, u32>
     var0: u32
@@ -7805,6 +7803,20 @@ fn lays(k: *mut Saver):
             for x in points.of:
                 k.points.of.pushBack(Leaf(k.size + x.at, x.of))
 
+            if points.tags.size():
+                k.tagSlots.pushBack(Leaf(k.size, s.size))
+
+                for tag in points.tags:
+                    k.points.tags.pushBack(
+                        Tagged(
+                            k.size + tag.tagAt,
+                            tag.wide,
+                            k.size + tag.payAt,
+                            tag.variants,
+                            tag.table
+                        )
+                    )
+
         k.size += s.size
 
     k.size = rounded(k.size, 8)
@@ -7986,6 +7998,7 @@ fn around(k: *mut Saver, v: u32, all: *Pointers):
             points.of.pushBack(Leaf(i * 4, of[i]))
 
         points.of.append(k.points.of.all())
+        points.tags.append(k.points.tags.all())
         k.writes(k.its(), 0, IN_PTR, k.map(k.size, points))
         k.b.does.pushBack(v)
         _ = take(&k.now)
@@ -8053,6 +8066,19 @@ fn begins(k: *mut Saver):
     if k.has:
         for x in k.points.of:
             k.writes(frame, x.at, x.of, f.const_(STORED[x.of].kind, 0))
+
+        for s in k.tagSlots:
+            _ = k.put(
+                OP_FILL,
+                0,
+                NOTHING,
+                [
+                    f.past(frame, s.at),
+                    f.const_(W32, 0),
+                    f.const_(W32, u64(s.of))
+                ],
+                0
+            )
 
     k.writes(k.heap(), HEAP_STACK, IN_U32, at)
     k.isAt(frame)
@@ -10222,7 +10248,7 @@ fn dataTo(o: *mut Object) -> Buffer:
             n = block if x.code:
                 break o.valueOf(FIX_CODE_IN, o.nameOf(x.of), 0)
             else:
-                break o.places[x.of] + x.more
+                break wrapAdd(o.places[x.of], x.more)
 
             for k in 0..4:
                 b[from + x.at + k] = u8(n >> 8 * k & 255)

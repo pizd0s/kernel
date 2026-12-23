@@ -1,0 +1,1112 @@
+// What a program means, as trees of values and of what is done: every name is
+// found there, every value is of a type, and every call of one function. What
+// makes a file of it is an O, one of the outputs, which has a function for
+// each.
+
+
+// ---- values -----------------------------------------------------------------
+
+
+struct VOfC:
+    name: *Text
+    of:   *Json
+
+
+struct VMade:
+    of: ?*Type
+
+
+struct VClosure:
+    steps: Vec<Act>
+    puts:  *mut DoYield
+
+
+struct VWhole:
+    which: Vec<Which>
+
+
+struct VNew:
+    which: Vec<Which>
+
+
+struct VGot:
+    text: ?*Text
+    home: Any
+
+
+// What a value is; what it is of are the parts of the Value.
+union Kind:
+    vConst:    Unit
+    vUnit:     Unit
+    vNull:     Unit
+    vText:     *Text
+    vEmbed:    *Text
+    vFunction: *mut Instance
+    vOfC:      VOfC
+    vPlaceOfC: VOfC
+    vSize:     *Type
+    vLocal:    *mut Var
+    vGlobal:   *mut Global_
+    vNamed:    *Text
+    vMade:     VMade
+    vUntyped:  *Lambda
+    vLambda:   *mut Frame
+    vClosure:  *mut VClosure
+    vLater:    *mut Value
+    // What a call that throws comes to: its error goes on, or this is an Error
+    // of it, for who asks that. errors.sk leaves neither.
+    vRaise:        Unit
+    vCaught:       Unit
+    vAs:           Unit
+    vWiden:        Unit
+    vWrap:         Unit
+    vTo:           Unit
+    vCast:         Unit
+    vTruth:        Unit
+    vNot:          Unit
+    vLogic:        *Text
+    vCompare:      *Text
+    vBinary:       *Text
+    vWraps:        *Text
+    vFlip:         Unit
+    vSelect:       Unit
+    vField:        *Text
+    vVariant:      u32
+    vVariantAt:    u32
+    vTakeVariant:  u32
+    vBits:         *Text
+    vIndex:        Unit
+    vDeref:        Unit
+    vAddress:      Unit
+    vItems:        Unit
+    vCount:        Unit
+    vSlice:        Unit
+    vSliced:       Unit
+    vListed:       Unit
+    vList:         Unit
+    vTuple:        Unit
+    vWhole:        *mut VWhole
+    vNew:          *mut VNew
+    vMake:         Unit
+    vConstruct:    *mut Instance
+    vNewConstruct: *mut Instance
+    vCall:         *mut Instance
+    vCallOfC:      VOfC
+    vThrough:      *Text
+    vBlock:        *mut DoBlock
+    vGot:          VGot
+
+
+fn kConst() -> Kind:
+    return Kind:
+        vConst = Unit()
+
+
+fn kUnit() -> Kind:
+    return Kind:
+        vUnit = Unit()
+
+
+fn kNull() -> Kind:
+    return Kind:
+        vNull = Unit()
+
+
+fn kText(bytes: *Text) -> Kind:
+    return Kind:
+        vText = bytes
+
+
+fn kEmbed(bytes: *Text) -> Kind:
+    return Kind:
+        vEmbed = bytes
+
+
+fn kFunction(of: *mut Instance) -> Kind:
+    return Kind:
+        vFunction = of
+
+
+fn kOfC(name: *Text, of: *Json) -> Kind:
+    return Kind:
+        vOfC = VOfC(name, of)
+
+
+fn kPlaceOfC(name: *Text, of: *Json) -> Kind:
+    return Kind:
+        vPlaceOfC = VOfC(name, of)
+
+
+fn kSize(of: *Type) -> Kind:
+    return Kind:
+        vSize = of
+
+
+fn kLocal(of: *mut Var) -> Kind:
+    return Kind:
+        vLocal = of
+
+
+fn kGlobal(of: *mut Global_) -> Kind:
+    return Kind:
+        vGlobal = of
+
+
+fn kNamed(name: *Text) -> Kind:
+    return Kind:
+        vNamed = name
+
+
+fn kMade(of: ?*Type) -> Kind:
+    return Kind:
+        vMade = VMade(of)
+
+
+fn kUntyped(of: *Lambda) -> Kind:
+    return Kind:
+        vUntyped = of
+
+
+fn kLambda(of: *mut Frame) -> Kind:
+    return Kind:
+        vLambda = of
+
+
+fn kClosure(of: *mut VClosure) -> Kind:
+    return Kind:
+        vClosure = of
+
+
+fn kLater(of: *mut Value) -> Kind:
+    return Kind:
+        vLater = of
+
+
+fn kRaise() -> Kind:
+    return Kind:
+        vRaise = Unit()
+
+
+fn kCaught() -> Kind:
+    return Kind:
+        vCaught = Unit()
+
+
+fn kAs() -> Kind:
+    return Kind:
+        vAs = Unit()
+
+
+fn kWiden() -> Kind:
+    return Kind:
+        vWiden = Unit()
+
+
+fn kWrap() -> Kind:
+    return Kind:
+        vWrap = Unit()
+
+
+fn kTo() -> Kind:
+    return Kind:
+        vTo = Unit()
+
+
+fn kCast() -> Kind:
+    return Kind:
+        vCast = Unit()
+
+
+fn kTruth() -> Kind:
+    return Kind:
+        vTruth = Unit()
+
+
+fn kNot() -> Kind:
+    return Kind:
+        vNot = Unit()
+
+
+fn kLogic(op: *Text) -> Kind:
+    return Kind:
+        vLogic = op
+
+
+fn kCompare(op: *Text) -> Kind:
+    return Kind:
+        vCompare = op
+
+
+fn kBinary(op: *Text) -> Kind:
+    return Kind:
+        vBinary = op
+
+
+fn kWraps(op: *Text) -> Kind:
+    return Kind:
+        vWraps = op
+
+
+fn kFlip() -> Kind:
+    return Kind:
+        vFlip = Unit()
+
+
+fn kSelect() -> Kind:
+    return Kind:
+        vSelect = Unit()
+
+
+fn kField(name: *Text) -> Kind:
+    return Kind:
+        vField = name
+
+
+fn kVariant(tag: u32) -> Kind:
+    return Kind:
+        vVariant = tag
+
+
+fn kVariantAt(tag: u32) -> Kind:
+    return Kind:
+        vVariantAt = tag
+
+
+fn kTakeVariant(tag: u32) -> Kind:
+    return Kind:
+        vTakeVariant = tag
+
+
+fn kBits(name: *Text) -> Kind:
+    return Kind:
+        vBits = name
+
+
+fn kIndex() -> Kind:
+    return Kind:
+        vIndex = Unit()
+
+
+fn kDeref() -> Kind:
+    return Kind:
+        vDeref = Unit()
+
+
+fn kAddress() -> Kind:
+    return Kind:
+        vAddress = Unit()
+
+
+fn kItems() -> Kind:
+    return Kind:
+        vItems = Unit()
+
+
+fn kCount() -> Kind:
+    return Kind:
+        vCount = Unit()
+
+
+fn kSlice() -> Kind:
+    return Kind:
+        vSlice = Unit()
+
+
+fn kSliced() -> Kind:
+    return Kind:
+        vSliced = Unit()
+
+
+fn kListed() -> Kind:
+    return Kind:
+        vListed = Unit()
+
+
+fn kList() -> Kind:
+    return Kind:
+        vList = Unit()
+
+
+fn kTuple() -> Kind:
+    return Kind:
+        vTuple = Unit()
+
+
+fn kWhole(of: *mut VWhole) -> Kind:
+    return Kind:
+        vWhole = of
+
+
+fn kNew(of: *mut VNew) -> Kind:
+    return Kind:
+        vNew = of
+
+
+fn kMake() -> Kind:
+    return Kind:
+        vMake = Unit()
+
+
+fn kConstruct(of: *mut Instance) -> Kind:
+    return Kind:
+        vConstruct = of
+
+
+fn kNewConstruct(of: *mut Instance) -> Kind:
+    return Kind:
+        vNewConstruct = of
+
+
+fn kCall(of: *mut Instance) -> Kind:
+    return Kind:
+        vCall = of
+
+
+fn kCallOfC(name: *Text, of: *Json) -> Kind:
+    return Kind:
+        vCallOfC = VOfC(name, of)
+
+
+fn kThrough(name: *Text) -> Kind:
+    return Kind:
+        vThrough = name
+
+
+fn kBlock(of: *mut DoBlock) -> Kind:
+    return Kind:
+        vBlock = of
+
+
+fn kGot() -> Kind:
+    got: VGot
+    return Kind:
+        vGot = got
+
+
+fn written(o: *mut O, x: *Kind, v: *mut Value) throws -> *Text:
+    if x.vConst:
+        return o.onConst(v)
+
+    if x.vUnit:
+        return o.onUnit(v)
+
+    if x.vNull:
+        return o.onNull(v)
+
+    if y = x.vText:
+        return o.onText(y, v)
+
+    if y = x.vEmbed:
+        return o.onEmbed(y, v)
+
+    if y = x.vFunction:
+        return o.onFunction(y, v)
+
+    if y = &x.vOfC:
+        return o.onOfC(y, v)
+
+    if y = &x.vPlaceOfC:
+        return o.onPlaceOfC(y, v)
+
+    if y = x.vSize:
+        return o.onSize(y, v)
+
+    if y = x.vLocal:
+        return o.onLocal(y, v)
+
+    if y = x.vGlobal:
+        return o.onGlobal(y, v)
+
+    if y = x.vNamed:
+        return o.onNamed(y, v)
+
+    if y = &x.vMade:
+        return o.onMade(y, v)
+
+    if y = x.vUntyped:
+        return o.onUntyped(y, v)
+
+    if y = x.vLambda:
+        return o.onLambda(y, v)
+
+    if y = x.vClosure:
+        return o.onClosure(y, v)
+
+    if y = x.vLater:
+        return o.onLater(y, v)
+
+    if x.vRaise:
+        return o.onRaise(v)
+
+    if x.vCaught:
+        return o.onCaught(v)
+
+    if x.vAs:
+        return o.onAs(v)
+
+    if x.vWiden:
+        return o.onWiden(v)
+
+    if x.vWrap:
+        return o.onWrap(v)
+
+    if x.vTo:
+        return o.onTo(v)
+
+    if x.vCast:
+        return o.onCast(v)
+
+    if x.vTruth:
+        return o.onTruth(v)
+
+    if x.vNot:
+        return o.onNot(v)
+
+    if y = x.vLogic:
+        return o.onLogic(y, v)
+
+    if y = x.vCompare:
+        return o.onCompare(y, v)
+
+    if y = x.vBinary:
+        return o.onBinary(y, v)
+
+    if y = x.vWraps:
+        return o.onWraps(y, v)
+
+    if x.vFlip:
+        return o.onFlip(v)
+
+    if x.vSelect:
+        return o.onSelect(v)
+
+    if y = x.vField:
+        return o.onField(y, v)
+
+    if y = x.vVariant:
+        return o.onVariant(y, v)
+
+    if y = x.vVariantAt:
+        return o.onVariantAt(y, v)
+
+    if y = x.vTakeVariant:
+        return o.onTakeVariant(y, v)
+
+    if y = x.vBits:
+        return o.onBits(y, v)
+
+    if x.vIndex:
+        return o.onIndex(v)
+
+    if x.vDeref:
+        return o.onDeref(v)
+
+    if x.vAddress:
+        return o.onAddress(v)
+
+    if x.vItems:
+        return o.onItems(v)
+
+    if x.vCount:
+        return o.onCount(v)
+
+    if x.vSlice:
+        return o.onSlice(v)
+
+    if x.vSliced:
+        return o.onSliced(v)
+
+    if x.vListed:
+        return o.onListed(v)
+
+    if x.vList:
+        return o.onList(v)
+
+    if x.vTuple:
+        return o.onTuple(v)
+
+    if y = x.vWhole:
+        return o.onWhole(y, v)
+
+    if y = x.vNew:
+        return o.onNew(y, v)
+
+    if x.vMake:
+        return o.onMake(v)
+
+    if y = x.vConstruct:
+        return o.onConstruct(y, v)
+
+    if y = x.vNewConstruct:
+        return o.onNewConstruct(y, v)
+
+    if y = x.vCall:
+        return o.onCall(y, v)
+
+    if y = &x.vCallOfC:
+        return o.onCallOfC(y, v)
+
+    if y = x.vThrough:
+        return o.onThrough(y, v)
+
+    if y = x.vBlock:
+        return o.onBlock(y, v)
+
+    if y = &x.vGot:
+        return o.onGot(y, v)
+
+    fatal("sk: a Kind of none")
+
+
+fn low(o: *mut O, x: *Kind, v: *mut Value, to: u32) throws -> u32:
+    if x.vConst:
+        return o.onConst(v, to)
+
+    if x.vUnit:
+        return o.onUnit(v, to)
+
+    if x.vNull:
+        return o.onNull(v, to)
+
+    if y = x.vText:
+        return o.onText(y, v, to)
+
+    if y = x.vEmbed:
+        return o.onEmbed(y, v, to)
+
+    if y = x.vFunction:
+        return o.onFunction(y, v, to)
+
+    if y = &x.vOfC:
+        return o.onOfC(y, v, to)
+
+    if y = &x.vPlaceOfC:
+        return o.onPlaceOfC(y, v, to)
+
+    if y = x.vSize:
+        return o.onSize(y, v, to)
+
+    if y = x.vLocal:
+        return o.onLocal(y, v, to)
+
+    if y = x.vGlobal:
+        return o.onGlobal(y, v, to)
+
+    if y = x.vNamed:
+        return o.onNamed(y, v, to)
+
+    if y = &x.vMade:
+        return o.onMade(y, v, to)
+
+    if y = x.vUntyped:
+        return o.onUntyped(y, v, to)
+
+    if y = x.vLambda:
+        return o.onLambda(y, v, to)
+
+    if y = x.vClosure:
+        return o.onClosure(y, v, to)
+
+    if y = x.vLater:
+        return o.onLater(y, v, to)
+
+    if x.vRaise:
+        return o.onRaise(v, to)
+
+    if x.vCaught:
+        return o.onCaught(v, to)
+
+    if x.vAs:
+        return o.onAs(v, to)
+
+    if x.vWiden:
+        return o.onWiden(v, to)
+
+    if x.vWrap:
+        return o.onWrap(v, to)
+
+    if x.vTo:
+        return o.onTo(v, to)
+
+    if x.vCast:
+        return o.onCast(v, to)
+
+    if x.vTruth:
+        return o.onTruth(v, to)
+
+    if x.vNot:
+        return o.onNot(v, to)
+
+    if y = x.vLogic:
+        return o.onLogic(y, v, to)
+
+    if y = x.vCompare:
+        return o.onCompare(y, v, to)
+
+    if y = x.vBinary:
+        return o.onBinary(y, v, to)
+
+    if y = x.vWraps:
+        return o.onWraps(y, v, to)
+
+    if x.vFlip:
+        return o.onFlip(v, to)
+
+    if x.vSelect:
+        return o.onSelect(v, to)
+
+    if y = x.vField:
+        return o.onField(y, v, to)
+
+    if y = x.vVariant:
+        return o.onVariant(y, v, to)
+
+    if y = x.vVariantAt:
+        return o.onVariantAt(y, v, to)
+
+    if y = x.vTakeVariant:
+        return o.onTakeVariant(y, v, to)
+
+    if y = x.vBits:
+        return o.onBits(y, v, to)
+
+    if x.vIndex:
+        return o.onIndex(v, to)
+
+    if x.vDeref:
+        return o.onDeref(v, to)
+
+    if x.vAddress:
+        return o.onAddress(v, to)
+
+    if x.vItems:
+        return o.onItems(v, to)
+
+    if x.vCount:
+        return o.onCount(v, to)
+
+    if x.vSlice:
+        return o.onSlice(v, to)
+
+    if x.vSliced:
+        return o.onSliced(v, to)
+
+    if x.vListed:
+        return o.onListed(v, to)
+
+    if x.vList:
+        return o.onList(v, to)
+
+    if x.vTuple:
+        return o.onTuple(v, to)
+
+    if y = x.vWhole:
+        return o.onWhole(y, v, to)
+
+    if y = x.vNew:
+        return o.onNew(y, v, to)
+
+    if x.vMake:
+        return o.onMake(v, to)
+
+    if y = x.vConstruct:
+        return o.onConstruct(y, v, to)
+
+    if y = x.vNewConstruct:
+        return o.onNewConstruct(y, v, to)
+
+    if y = x.vCall:
+        return o.onCall(y, v, to)
+
+    if y = &x.vCallOfC:
+        return o.onCallOfC(y, v, to)
+
+    if y = x.vThrough:
+        return o.onThrough(y, v, to)
+
+    if y = x.vBlock:
+        return o.onBlock(y, v, to)
+
+    if y = &x.vGot:
+        return o.onGot(y, v, to)
+
+    fatal("sk: a Kind of none")
+
+
+// ---- statements -------------------------------------------------------------
+
+
+struct DoIf:
+    named: ?*mut Var
+    test:  *mut Value
+    then:  Vec<Act>
+    other: Vec<Act>
+    cold:  bool
+
+
+struct DoFor:
+    named: *mut Var
+    low:   *mut Value
+    high:  *mut Value
+    body:  Vec<Act>
+
+
+struct DoEach:
+    named: Vec<*mut Var>
+    of:    *mut Value
+    body:  Vec<Act>
+
+
+struct DoLoop:
+    word: *Text
+    test: ?*mut Value
+    body: Vec<Act>
+
+
+struct DoStep:
+    body:  Vec<Act>
+    steps: Vec<Act>
+
+
+struct DoBlock:
+    name:  *Text
+    label: ?*mut Label
+    body:  Vec<Act>
+
+
+struct DoBreak:
+    label: *mut Label
+    value: ?*mut Value
+
+
+struct DoYield:
+    value: *mut Value
+
+
+struct DoReturn:
+    value: ?*mut Value
+
+
+struct DoTail:
+    value: *mut Value
+
+
+struct DoThrow:
+    value: *mut Value
+
+
+struct DoLocal:
+    named: *mut Var
+    value: ?*mut Value
+
+
+struct DoNames:
+    named: Vec<*mut Var>
+    value: *mut Value
+
+
+struct DoAssign:
+    to:    *mut Value
+    value: *mut Value
+
+
+struct DoChange:
+    to:    *mut Value
+    value: *mut Value
+    op:    *Text
+
+
+struct DoSay:
+    value: *mut Value
+
+
+struct DoOtherwise:
+    value: *mut Value
+    body:  Vec<Act>
+    then:  ?Act
+    got:   *mut Value
+    cold:  bool
+
+
+union Do:
+    doIf:        *mut DoIf
+    doFor:       *mut DoFor
+    doEach:      *mut DoEach
+    doLoop:      *mut DoLoop
+    doStep:      *mut DoStep
+    doBlock:     *mut DoBlock
+    doBreak:     *mut DoBreak
+    doYield:     *mut DoYield
+    doReturn:    DoReturn
+    doTail:      DoTail
+    doThrow:     DoThrow
+    doLocal:     DoLocal
+    doNames:     *mut DoNames
+    doAssign:    DoAssign
+    doChange:    DoChange
+    doSay:       DoSay
+    doOtherwise: *mut DoOtherwise
+
+
+// What is done: a statement with its values.
+struct Act:
+    at: *Token
+    is: Do
+
+
+fn asAct(of: *mut DoIf, at: *Token) -> Act:
+    return Act(at):
+        Do:
+            doIf = of
+
+
+fn asAct(of: *mut DoFor, at: *Token) -> Act:
+    return Act(at):
+        Do:
+            doFor = of
+
+
+fn asAct(of: *mut DoEach, at: *Token) -> Act:
+    return Act(at):
+        Do:
+            doEach = of
+
+
+fn asAct(of: *mut DoLoop, at: *Token) -> Act:
+    return Act(at):
+        Do:
+            doLoop = of
+
+
+fn asAct(of: *mut DoStep, at: *Token) -> Act:
+    return Act(at):
+        Do:
+            doStep = of
+
+
+fn asAct(of: *mut DoBlock, at: *Token) -> Act:
+    return Act(at):
+        Do:
+            doBlock = of
+
+
+fn asAct(of: *mut DoBreak, at: *Token) -> Act:
+    return Act(at):
+        Do:
+            doBreak = of
+
+
+fn asAct(of: *mut DoYield, at: *Token) -> Act:
+    return Act(at):
+        Do:
+            doYield = of
+
+
+fn asAct(of: DoReturn, at: *Token) -> Act:
+    return Act(at):
+        Do:
+            doReturn = of
+
+
+fn asAct(of: DoTail, at: *Token) -> Act:
+    return Act(at):
+        Do:
+            doTail = of
+
+
+fn asAct(of: DoThrow, at: *Token) -> Act:
+    return Act(at):
+        Do:
+            doThrow = of
+
+
+fn asAct(of: DoLocal, at: *Token) -> Act:
+    return Act(at):
+        Do:
+            doLocal = of
+
+
+fn asAct(of: *mut DoNames, at: *Token) -> Act:
+    return Act(at):
+        Do:
+            doNames = of
+
+
+fn asAct(of: DoAssign, at: *Token) -> Act:
+    return Act(at):
+        Do:
+            doAssign = of
+
+
+fn asAct(of: DoChange, at: *Token) -> Act:
+    return Act(at):
+        Do:
+            doChange = of
+
+
+fn asAct(of: DoSay, at: *Token) -> Act:
+    return Act(at):
+        Do:
+            doSay = of
+
+
+fn asAct(of: *mut DoOtherwise, at: *Token) -> Act:
+    return Act(at):
+        Do:
+            doOtherwise = of
+
+
+fn does(o: *mut O, s: *Act) throws:
+    if x = s.is.doIf:
+        o.does(x)
+    else if x = s.is.doFor:
+        o.does(x)
+    else if x = s.is.doEach:
+        o.does(x)
+    else if x = s.is.doLoop:
+        o.does(x)
+    else if x = s.is.doStep:
+        o.does(x)
+    else if x = s.is.doBlock:
+        o.does(x)
+    else if x = s.is.doBreak:
+        o.does(x)
+    else if x = s.is.doYield:
+        o.does(x)
+    else if x = &s.is.doReturn:
+        o.does(x)
+    else if x = &s.is.doTail:
+        o.does(x)
+    else if x = &s.is.doThrow:
+        o.does(x)
+    else if x = &s.is.doLocal:
+        o.does(x)
+    else if x = s.is.doNames:
+        o.does(x)
+    else if x = &s.is.doAssign:
+        o.does(x)
+    else if x = &s.is.doChange:
+        o.does(x)
+    else if x = &s.is.doSay:
+        o.does(x)
+    else if x = s.is.doOtherwise:
+        o.does(x)
+    else:
+        fatal("sk: an Act of none")
+
+
+fn do_(o: *mut O, s: *Act) throws:
+    if x = s.is.doIf:
+        o.do_(x)
+    else if x = s.is.doFor:
+        o.do_(x)
+    else if x = s.is.doEach:
+        o.do_(x)
+    else if x = s.is.doLoop:
+        o.do_(x)
+    else if x = s.is.doStep:
+        o.do_(x)
+    else if x = s.is.doBlock:
+        o.do_(x)
+    else if x = s.is.doBreak:
+        o.do_(x)
+    else if x = s.is.doYield:
+        o.do_(x)
+    else if x = &s.is.doReturn:
+        o.do_(x)
+    else if x = &s.is.doTail:
+        o.do_(x)
+    else if x = &s.is.doThrow:
+        o.do_(x)
+    else if x = &s.is.doLocal:
+        o.do_(x)
+    else if x = s.is.doNames:
+        o.do_(x)
+    else if x = &s.is.doAssign:
+        o.do_(x)
+    else if x = &s.is.doChange:
+        o.do_(x)
+    else if x = &s.is.doSay:
+        o.do_(x)
+    else if x = s.is.doOtherwise:
+        o.do_(x)
+    else:
+        fatal("sk: an Act of none")
+
+
+fn box(o: *O, s: *Act):
+    if x = s.is.doIf:
+        o.box(x)
+    else if x = s.is.doFor:
+        o.box(x)
+    else if x = s.is.doEach:
+        o.box(x)
+    else if x = s.is.doLoop:
+        o.box(x)
+    else if x = s.is.doStep:
+        o.box(x)
+    else if x = s.is.doBlock:
+        o.box(x)
+    else if x = s.is.doBreak:
+        o.box(x)
+    else if x = s.is.doYield:
+        o.box(x)
+    else if x = &s.is.doReturn:
+        o.box(x)
+    else if x = &s.is.doTail:
+        o.box(x)
+    else if x = &s.is.doThrow:
+        o.box(x)
+    else if x = &s.is.doLocal:
+        o.box(x)
+    else if x = s.is.doNames:
+        o.box(x)
+    else if x = &s.is.doAssign:
+        o.box(x)
+    else if x = &s.is.doChange:
+        o.box(x)
+    else if x = &s.is.doSay:
+        o.box(x)
+    else if x = s.is.doOtherwise:
+        o.box(x)
+    else:
+        fatal("sk: an Act of none")
+
+
+fn step_(e: *mut Errors, s: *mut Act, at: *Token, to_: *mut Vec<Act>) throws:
+    if x = s.is.doIf:
+        e.step_(x, at, to_)
+    else if x = s.is.doFor:
+        e.step_(x, at, to_)
+    else if x = s.is.doEach:
+        e.step_(x, at, to_)
+    else if x = s.is.doLoop:
+        e.step_(x, at, to_)
+    else if x = s.is.doStep:
+        e.step_(x, at, to_)
+    else if x = s.is.doBlock:
+        e.step_(x, at, to_)
+    else if x = s.is.doBreak:
+        e.step_(x, at, to_)
+    else if x = s.is.doYield:
+        e.step_(x, at, to_)
+    else if x = &s.is.doReturn:
+        e.step_(x, at, to_)
+    else if x = &s.is.doTail:
+        e.step_(x, at, to_)
+    else if x = &s.is.doThrow:
+        e.step_(x, at, to_)
+    else if x = &s.is.doLocal:
+        e.step_(x, at, to_)
+    else if x = s.is.doNames:
+        e.step_(x, at, to_)
+    else if x = &s.is.doAssign:
+        e.step_(x, at, to_)
+    else if x = &s.is.doChange:
+        e.step_(x, at, to_)
+    else if x = &s.is.doSay:
+        e.step_(x, at, to_)
+    else if x = s.is.doOtherwise:
+        e.step_(x, at, to_)
+    else:
+        fatal("sk: an Act of none")
