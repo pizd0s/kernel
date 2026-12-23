@@ -458,6 +458,76 @@ fn staleAll(at: usize, count: u32) -> u32:
     return sum
 
 
+// ---- little memory ----------------------------------------------------------
+
+
+struct Crowd:
+    few:  *mut Few
+    last: ?*mut Crowd
+    n:    u64
+
+
+var earlier: ?*List<u32>
+
+
+// What was there before all the frames is dropped by the last who is called, so
+// each piece of them goes to another place, with who called in one before it.
+fn dropped(n: u64) -> u64:
+    mine = new Few(n)
+
+    if not n:
+        earlier = null
+
+        // So much is old at once, so all is collected.
+        for _ in 0..8:
+            much: Array<u8>
+            much.resize(1 << 20)
+            need(much.all()[1000] == 0, 54)
+
+        return 0
+
+    return dropped(n - 1) + mine.n
+
+
+// More than a half of all there is lives, so there is no place to move to. It
+// is of so many things that who looks for them cannot have them all in mind,
+// and some are as deep as they are many.
+fn crowded():
+    all: Array<?*mut Crowd>
+    all.resize(150_000)
+    first: ?*mut Crowd
+
+    for turn in 0u64..6:
+        for i in 0u32..all.all().count if (i + turn) % 3 == 0 or not turn:
+            all.all()[i] = new Crowd(new Few(turn + i), first, turn)
+
+            if i % 1000 == 0:
+                first = all.all()[i]
+
+        // The frames are in more than one piece in the middle of it.
+        own: [2]u64
+        own[1] = 1000
+        need(deeper(turn % 2 * 20_000 + 1, own.all().part(1, 1)) > 0, 51)
+
+        for i in 0u32..all.all().count:
+            x = all.all()[i] else fatal("none of what was put")
+            need(x.few.n == x.n + i, 52)
+
+    count = 0
+
+    block done:
+        loop:
+            x = first else:
+                break done
+
+            count += 1
+            first = x.last
+
+    need(count == 400, 53)
+    earlier = listed(50_000)
+    need(dropped(20_000) == 200_010_000, 55)
+
+
 @export_c(main)
 fn main(args: []cstr) -> i32:
     which = args[1].bytesOf().number() else fatal("no number")
@@ -466,6 +536,10 @@ fn main(args: []cstr) -> i32:
         none: Tree
         all: Counting
         return i32(all.count(&none, 1))
+
+    if which == 25:
+        crowded()
+        return 0
 
     if which > 20:
         return i32(stale(which)) + 1

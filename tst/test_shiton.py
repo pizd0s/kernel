@@ -373,7 +373,7 @@ def main():
     with ProcessPoolExecutor(PARTS, initializer=begin, initargs=(of_python, compiled, paths)) as pool:
         ends = pool.map(differs, all_)
         failed = [*itself(before, after), *of_c(), *made(compiled, kernel, paths), *alike(of_python, compiled, paths), *fewer(compiled, seed)]
-        failed += [said for case, end in zip(test_sk.RUNS_GC.values(), test_sk.here(gc)) if (said := test_sk.unlike(*case, *end))]
+        failed += [said for case, end in zip(test_sk.RUNS_GC.values(), test_sk.here(test_sk.RUNS_GC, gc)) if (said := test_sk.unlike(*case, *end))]
         texts, wrong = styles([sys.executable, "-B", of_python], compiled)
         failed += [*wrong, *(text for text in ends if text)]
 

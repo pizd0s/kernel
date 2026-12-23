@@ -155,6 +155,15 @@ func (pl *Pool) settle(x *Extent, used uint64) {
 	pl.changed.Broadcast()
 }
 
+// less is of an extent that uses less than it did, and stays.
+func (pl *Pool) less(x *Extent, used uint64) {
+	pl.mu.Lock()
+
+	defer pl.mu.Unlock()
+
+	x.used = used
+}
+
 func (pl *Pool) give(x *Extent) {
 	pl.mu.Lock()
 

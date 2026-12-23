@@ -224,7 +224,10 @@ func (k *Kernel) compileModule(data []byte, options CompileOptions) (obj *CodeOb
 		return nil, ENOEXEC
 	}
 
-	options.shrinks = collected(data)
+	if options.shrinks = collected(data); options.shrinks {
+		// It has nothing of malloc, which is what asan looks after.
+		options.asan = false
+	}
 
 	if e := try(func() {
 		b, failed := k.compileObject(data, options)

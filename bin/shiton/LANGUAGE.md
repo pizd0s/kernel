@@ -425,6 +425,9 @@ is to need soon. The code of such a program looks at each address anew after a
 call, for there may be less than there was: `aot --shrinks`, which the kernel
 says of what is given `__kernel_gc_new`.
 
+When there is no place for it to go to, what lives goes down where it is, so a
+program may have nearly all the memory there is. That is a little slower.
+
 The frames of functions are in the same memory, in a piece of their own that is
 made larger by a collection when it is not enough; there is no other stack. A
 function has a frame when a pointer of its is needed after a call that may come

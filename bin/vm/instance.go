@@ -124,6 +124,7 @@ func (i *Instance) cut(pages uint64) {
 	m.pages = pages
 	i.region = i.region[:i.usedFor(pages):i.usedFor(pages)]
 	m.data = i.region[i.below+distanceOf(i.obj.meta.instanceSize):]
+	clear(m.data[pages*pageSize:])
 
 	i.setMemory()
 	m.open()

@@ -4,6 +4,7 @@ import (
 	"encoding/binary"
 	"fmt"
 	"math"
+	"math/bits"
 	"sync"
 	"unsafe"
 )
@@ -23,7 +24,8 @@ import (
 // and that is a move of the process: what is below low goes to the new place as
 // it is, and after it only what lives. The place it was in is free whole, and the
 // process has no more after it than it is to need soon: its code is compiled to
-// hold with that (--shrinks of aot). It costs as much as what lives.
+// hold with that (--shrinks of aot). It costs as much as what lives. When there is
+// no place for it to go to, what lives goes down where it is.
 //
 // A map is of what is one after another in a thing: how far from one to the next,
 // how many pointers are in one, and where each is. A pointer is to where a thing
@@ -66,6 +68,9 @@ const (
 	// one so many before it.
 	keptPage  = 12
 	keptMarks = 64 << 10
+
+	// How many things are known at once to live and are not looked into yet.
+	keptTodo = 64 << 10
 )
 
 type Kept struct {
@@ -219,13 +224,15 @@ func (p *Process) nursery(top uint32) {
 		end = uint64(top) + uint64(min(each, most))
 	}
 
-	// With no room for more, it asks for each.
-	if end = min(end, math.MaxUint32) &^ 7; !p.ensure(end) {
-		end = uint64(top)
+	// With no room for so much it is for less, or for what there is.
+	for size := p.inst.memory.pages * pageSize; !p.ensure(end); {
+		if end = uint64(top) + (end-uint64(top))/2; end < size+pageSize {
+			end = size
+		}
 	}
 
 	p.put32(k.at+heapTop, top)
-	p.put32(k.at+heapEnd, uint32(end))
+	p.put32(k.at+heapEnd, uint32(min(end, math.MaxUint32)&^7))
 }
 
 // holds notes a thing that is old from now on, and is the last of these.
@@ -370,6 +377,20 @@ type Collection struct {
 	stacks []KeptStack
 	lasts  []uint32
 	went   []uint32
+
+	// All is collected where it is: what lives is marked, and then each pointer
+	// is told where that is to be.
+	marks, tells bool
+	todo         []uint32
+	missed       uint32 // the first of those there was no room for in todo
+	lines        []KeptLine
+}
+
+// KeptLine is of 64 times 8 bytes: which of them live, and how many bytes do that
+// are before them.
+type KeptLine struct {
+	lives  uint64
+	before uint32
 }
 
 // keptSpares are where what lives of the young is put before it is put back.
@@ -391,11 +412,9 @@ func (p *Process) collect(need uint64, whole bool) {
 		whole = whole || k.times%4 == 0
 	}
 
-	if whole && p.collectAll(top, need) {
-		return
-	}
-
-	if top > k.young {
+	if whole {
+		p.collectAll(top, need)
+	} else if top > k.young {
 		p.collectYoung(top)
 	}
 }
@@ -433,9 +452,9 @@ func (p *Process) collectYoung(top uint32) {
 	p.put32(k.at+heapTop, k.young)
 }
 
-// collectAll moves the process where only what lives of it is, when there is a
-// place for it, with room for need after it.
-func (p *Process) collectAll(top uint32, need uint64) bool {
+// collectAll leaves only what lives, with room for need after it: the process
+// moves where there is no more than that, or, with no place for it, it slides.
+func (p *Process) collectAll(top uint32, need uint64) {
 	k, i := p.kept, p.inst
 	m := Collection{p: p, k: k, from: i.mem, own: i.mem, least: k.low, top: top}
 
@@ -448,40 +467,48 @@ func (p *Process) collectAll(top uint32, need uint64) bool {
 	base := i.below + distanceOf(i.obj.meta.instanceSize)
 	at := uint64(0)
 
-	if ok {
+	if ok && !p.chaosSlides() {
 		at, ok = i.pool.elsewhere(i.extent, used)
-	}
-
-	if !ok {
-		k.whole, k.limit = false, uint32(min(uint64(k.young)+keptLeast, math.MaxUint32))
-
-		return false
+	} else {
+		ok = false
 	}
 
 	m.from = i.mem
+	how := "in place"
 
-	i.shift(at, base+uint64(k.low), used)
+	if ok {
+		i.shift(at, base+uint64(k.low), used)
 
-	m.to, m.own = i.mem, i.mem
+		m.to, m.own = i.mem, i.mem
+		how = "moved"
 
-	m.settle(stack)
-	m.roots()
-	m.lives()
+		m.settle(stack)
+		m.roots()
+		m.lives()
+	} else {
+		m.to, m.own = i.mem, i.mem
+
+		m.slide(stack)
+	}
 
 	had := i.memory.pages
 
 	i.cut((uint64(m.next) + need + uint64(keptMost(m.next-k.low)) + pageSize - 1) / pageSize)
-	clear(i.region[base+uint64(m.next):])
 	clear(i.mem[:keptMarks])
-	i.pool.settle(i.extent, uint64(len(i.region)))
 
-	p.keptTrace(fmt.Sprintf("all in %d pages, of %d,", i.memory.pages, had), m.next-k.low, top-k.low, len(m.frames))
+	if ok {
+		// There may be what is another's.
+		clear(i.region[base+uint64(m.next):])
+		i.pool.settle(i.extent, uint64(len(i.region)))
+	} else {
+		i.pool.less(i.extent, uint64(len(i.region)))
+	}
+
+	p.keptTrace(fmt.Sprintf("all, %s, in %d pages of %d,", how, i.memory.pages, had), m.next-k.low, top-k.low, len(m.frames))
 
 	k.starts, k.young, k.whole = m.starts, m.next, false
 	k.limit = uint32(min(uint64(m.next)+uint64(max(m.next-k.low, keptLeast)), math.MaxUint32))
 	p.put32(k.at+heapTop, k.young)
-
-	return true
 }
 
 func (p *Process) keptTrace(what string, lives, of uint32, frames int) {
@@ -782,25 +809,35 @@ func (m *Collection) point(in []byte, at uint32, anywhere bool) {
 		return
 	}
 
-	if !anywhere {
-		if to&7 != 0 {
-			m.p.keptBroken()
-		}
-
-		put32(in, at, m.moved(to-keptHead)+keptHead)
+	if m.tells {
+		put32(in, at, m.now(to))
 
 		return
 	}
 
-	if m.went != nil {
-		if n := m.framed(to); n >= 0 {
-			put32(in, at, to+m.went[n])
+	thing := to - keptHead
 
-			return
+	if !anywhere {
+		if to&7 != 0 {
+			m.p.keptBroken()
 		}
+	} else {
+		if m.went != nil {
+			if n := m.framed(to); n >= 0 {
+				put32(in, at, to+m.went[n])
+
+				return
+			}
+		}
+
+		thing = m.thingOf(to)
 	}
 
-	thing := m.thingOf(to)
+	if m.marks {
+		m.mark(thing)
+
+		return
+	}
 
 	put32(in, at, m.moved(thing)+to-thing)
 }
@@ -887,4 +924,207 @@ func (m *Collection) moved(at uint32) uint32 {
 	m.next += size
 
 	return to
+}
+
+// ---- a collection in place --------------------------------------------------
+
+// slide leaves only what lives where it is. That is marked, each in its head.
+// Where one is to be is then known by how much lives before it, so all pointers
+// are told, and each goes down there, the first first. It takes a table of 1/32
+// of what there is, and no other memory.
+func (m *Collection) slide(room uint64) {
+	k := m.k
+
+	m.next, m.missed, m.marks = k.low, math.MaxUint32, true
+
+	stacks := m.pieces(room)
+
+	m.roots()
+
+	for _, f := range m.frames {
+		of := get32(m.own, f)
+		m.points(m.own, of, f, get32(m.own, of))
+	}
+
+	m.look()
+
+	for m.missed != math.MaxUint32 {
+		at := m.missed
+		m.missed = math.MaxUint32
+
+		for ; at < m.top; at += m.sizeAt(at) {
+			if of := get32(m.from, at); of&1 != 0 && of != 1 {
+				m.looks(at)
+				m.look()
+			}
+		}
+	}
+
+	m.lay()
+
+	m.marks, m.tells = false, true
+
+	m.roots()
+
+	for n, f := range m.frames {
+		of := get32(m.own, f)
+		size := get32(m.own, of)
+		last := f + size
+
+		if n+1 < len(m.frames) {
+			last = m.frames[n+1]
+		}
+
+		m.points(m.own, of, f, size)
+		put32(m.own, f+4, m.now(last))
+	}
+
+	for n, s := range stacks {
+		stacks[n] = KeptStack{m.now(s.low), m.now(s.high)}
+	}
+
+	k.stacks = stacks
+
+	put32(m.own, k.at+heapStack, m.now(get32(m.own, k.at+heapStack)))
+	put32(m.own, k.at+heapLimit, stacks[len(stacks)-1].low+keptSpare)
+	m.down()
+}
+
+// pieces marks the pieces that have frames. The last, where the next are to be,
+// has no more room than there would be in one piece for all.
+func (m *Collection) pieces(room uint64) []KeptStack {
+	var stacks []KeptStack
+
+	for n, s := range m.stacks {
+		if n == 0 || m.lasts[n] != s.high {
+			put32(m.own, s.low-keptHead, 1)
+
+			stacks = append(stacks, s)
+		}
+	}
+
+	if s := &stacks[len(stacks)-1]; uint64(s.high-s.low) > room {
+		// What is before it is a thing nobody needs.
+		low := s.high - uint32(room)
+
+		put32(m.own, s.low-keptHead, 0)
+		put32(m.own, s.low-4, low-keptHead-s.low)
+		put32(m.own, low-keptHead, 1)
+		put32(m.own, low-4, uint32(room))
+
+		s.low = low
+	}
+
+	return stacks
+}
+
+// mark notes that a thing lives, and that it is to be looked into.
+func (m *Collection) mark(at uint32) {
+	of := get32(m.from, at)
+
+	if of&1 != 0 {
+		return
+	}
+
+	put32(m.from, at, of|1)
+
+	if of == 0 {
+		return
+	}
+
+	if len(m.todo) < keptTodo {
+		m.todo = append(m.todo, at)
+	} else {
+		m.missed = min(m.missed, at)
+	}
+}
+
+func (m *Collection) looks(at uint32) {
+	m.sizeAt(at)
+	m.points(m.from, get32(m.from, at)&^1, at+keptHead, get32(m.from, at+4))
+}
+
+func (m *Collection) look() {
+	for len(m.todo) > 0 {
+		at := m.todo[len(m.todo)-1]
+		m.todo = m.todo[:len(m.todo)-1]
+		m.looks(at)
+	}
+}
+
+// lay finds where each of what lives is to be. All that does not between two that
+// do is one thing from now on.
+func (m *Collection) lay() {
+	low := m.k.low
+	m.lines = make([]KeptLine, (m.top-low)>>9+1)
+
+	for at := low; at < m.top; {
+		end := at
+
+		for end < m.top && get32(m.from, end)&1 == 0 {
+			end += m.sizeAt(end)
+		}
+
+		if end > at {
+			put32(m.from, at, 0)
+			put32(m.from, at+4, end-at-keptHead)
+
+			at = end
+
+			continue
+		}
+
+		size := m.sizeAt(at)
+
+		for x, end := (at-low)>>3, (at+size-low)>>3; x < end; {
+			n := min(64-x&63, end-x)
+			m.lines[x>>6].lives |= (uint64(1)<<n - 1) << (x & 63)
+			x += n
+		}
+
+		m.starts = covers(m.starts, m.next, m.next+size)
+		m.next += size
+		at += size
+	}
+
+	before := low
+
+	for n := range m.lines {
+		m.lines[n].before = before
+		before += 8 * uint32(bits.OnesCount64(m.lines[n].lives))
+	}
+}
+
+// now is where a pointer to is to be: as far after the 8 bytes before it as it is,
+// for these are of what it is to.
+func (m *Collection) now(to uint32) uint32 {
+	x := to - keptHead - m.k.low
+	line := &m.lines[x>>9]
+
+	return line.before + 8*uint32(bits.OnesCount64(line.lives&(1<<(x>>3&63)-1))) + x&7 + keptHead
+}
+
+// down puts each of what lives where it is to be.
+func (m *Collection) down() {
+	next := m.k.low
+
+	for at := next; at < m.top; {
+		size := m.sizeAt(at)
+
+		if of := get32(m.from, at); of&1 != 0 {
+			put32(m.from, at, of-1)
+
+			if of != 1 {
+				m.points(m.from, of-1, at+keptHead, get32(m.from, at+4))
+			}
+
+			if next != at {
+				copy(m.from[next:], m.from[at:at+size])
+			}
+
+			next += size
+		}
+
+		at += size
+	}
 }

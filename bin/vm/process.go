@@ -430,6 +430,11 @@ func (p *Process) chaosCompacts() bool {
 	return p != nil && p.chaos.holds("memory-compact")
 }
 
+// chaosSlides tells that there is no place for a program with a GC to move to.
+func (p *Process) chaosSlides() bool {
+	return p.chaos.holds("slide")
+}
+
 // chaosCollects is how much a program with a GC makes from one collection to the
 // next, where that is given: with 0 it is collected at each new.
 func (p *Process) chaosCollects() (uint32, bool) {

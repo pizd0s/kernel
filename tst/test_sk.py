@@ -1147,6 +1147,12 @@ RUNS_LESS = {
     23: ("an old address after a call and a branch", 139, ""),
     24: ("an old address in a loop with a call", 139, ""),
 }
+# That of tst/sk/gc.sk in so little memory that more than a half of it lives: a
+# collection has no place to move that to.
+RUNS_TIGHT = {
+    25: ("more than a half of the memory lives", 0, ""),
+}
+TIGHT = "12M"
 
 
 # Programs of what they say alone, with nothing of lib/sk: a Vec, an each and a
@@ -1418,9 +1424,9 @@ def unlike_styles(shiton):
             for (text, want, says), got in zip(of, styled([shiton], [text for text, *_ in of])) if got != (want, says)]
 
 
-def here(*program):
+def here(cases, *program):
     """What a program of this machine does in each of its cases."""
-    of = [subprocess.Popen([*program, str(case)], stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.PIPE) for case in RUNS_GC]
+    of = [subprocess.Popen([*program, str(case)], stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.PIPE) for case in cases]
     ends = [one.communicate() for one in of]
     return [(one.returncode, *said) for one, said in zip(of, ends)]
 
@@ -1444,11 +1450,16 @@ def runs(vm, chaos, rootfs, runtime, gc, of_python):
 
     of_gc = programs[-len(RUNS_GC):]
     want += [("gc, collected at each new", case) for case in RUNS_GC.values()]
+    want += [("gc, collected at each new where it is", case) for case in RUNS_GC.values()]
+    want += [("gc, --asan", case) for case in RUNS_GC.values()]
+    want += [("gc in " + TIGHT, case) for case in RUNS_TIGHT.values()]
     want += [("gc.py", case) for case in RUNS_GC.values()]
 
     with ThreadPoolExecutor() as pool:
         parts = [pool.submit(system.run, vm, rootfs, programs), pool.submit(system.run, chaos, rootfs, of_gc, by=("env", "PIZDOS_CHAOS=collect@0")),
-                 pool.submit(here, sys.executable, "-B", of_python)]
+                 pool.submit(system.run, chaos, rootfs, of_gc, by=("env", "PIZDOS_CHAOS=collect@0,slide@0")),
+                 pool.submit(system.run, vm, rootfs, of_gc, flags=["--asan"]),
+                 pool.submit(here, RUNS_TIGHT, vm, "run", "--memory", TIGHT, "--", gc), pool.submit(here, RUNS_GC, sys.executable, "-B", of_python)]
         ends = [end for part in parts for end in part.result()]
 
     return ["%s: %s" % (name, said) for (name, case), end in zip(want, ends, strict=True) if (said := unlike(*case, *end))]
@@ -1473,7 +1484,7 @@ def main():
 
     print("\n".join(failed), end="\n" * bool(failed))
     print("%d programs, %d styles, %d runs: %s" % (
-        len(WRONG) + len(FLAGS) + len(ALONE) + len(WRONG_GC), len(list(styles())), len(RUNS) + len(RUNS_LESS) + 3 * len(RUNS_GC), "%d failed" % len(failed) if failed else "OK"))
+        len(WRONG) + len(FLAGS) + len(ALONE) + len(WRONG_GC), len(list(styles())), len(RUNS) + len(RUNS_LESS) + len(RUNS_TIGHT) + 5 * len(RUNS_GC), "%d failed" % len(failed) if failed else "OK"))
     sys.exit(bool(failed))
 
 
