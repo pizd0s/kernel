@@ -25,6 +25,41 @@ fn begins(s: []u8, with: cstr) -> bool:
     return s.count >= head.count and s.part(0, head.count).same(head)
 
 
+// What is after a beginning, when that is one.
+fn after(s: []u8, start: cstr) -> ?[]u8:
+    if not s.begins(start):
+        return null
+
+    return s.rest(c.strlen(start))
+
+
+fn append(b: *mut Buffer, text: cstr):
+    b.append(bytesOf(text))
+
+
+// The digits of a number.
+fn append(b: *mut Buffer, n: u32):
+    digits: [16]u8
+    count = c.snprintf(digits.items, digits.count, "%u", n)
+    b.append(digits.part(0, u32(count)))
+
+
+// The number that digits are: none of what is no number, or too great a one.
+fn number(s: []u8) -> ?u32:
+    n: u64 = 0
+
+    for b in s:
+        if b < '0' or b > '9' or n > 0xffff_ffff:
+            return null
+
+        n = n * 10 + (b - '0')
+
+    if not s.count or n > 0xffff_ffff:
+        return null
+
+    return u32(n)
+
+
 // The bytes as a string of C's: the 0 after them is none of theirs. It is there
 // until something is put after them.
 fn string(b: *mut Buffer) -> cstr:

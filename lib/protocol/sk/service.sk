@@ -22,6 +22,7 @@ struct Endpoint<T>:
     // What comes is answered on it, and brings nothing of where: a socket who
     // asks speaks the protocol on.
     answers: bool
+    raw:     bool // of no protocol: whose it is reads it, on a call of opRaw
     pos:     u64  // where it reads and writes
     kept:    bool // a call's, which is answered on it later
     done:    u32  // how much of that call is
@@ -98,6 +99,9 @@ fn close(s: *mut Service<T>, e: *mut Endpoint<T>):
 // No packet's: the time of the endpoint it is on came.
 const opDue: u32 = 0
 
+// Nor is this: something came on a raw one. It is not answered.
+const opRaw: u32 = 1
+
 
 // Keeps a call to answer it later, on the endpoint this gives, which is closed
 // then: that is the end of the answer. An asker who takes the call back has
@@ -171,6 +175,15 @@ fn next(s: *mut Service<T>, e: *mut Endpoint<T>) -> *mut Call<T>:
         for call in s.ofTime(e):
             yield call
 
+        return
+
+    if e.raw:
+        call = Call<T>:
+            on      = e
+            service = s
+
+        call.h.op = opRaw
+        yield &call
         return
 
     came = e.fd.get().receive(s.packet.all(), &s.rights) else why:

@@ -389,15 +389,16 @@
 //                           value)*, the call's body   sockmgr's: a socket
 //                           on no stack, of what sockmgr kept of it, its
 //                           local address bound first when there is one,
-//                           then op: ctlBind, ctlConnect or SEND, answered where
-//                           the call is, the last of the descriptors, and
-//                           before it the socket's open file, sockmgr's
-//                           end of its channel, the stack's to serve from
-//                           then on, a send's rights before that; ctlListen,
-//                           its arg the backlog, answered OK opened, fds[0]
-//                           the listener's open file, sockmgr's, on which
-//                           READY tells of connections and ctlAccept takes
-//                           one
+//                           then op: ctlBind, ctlConnect, SEND, RECV or READ,
+//                           answered where the call is, the last of the
+//                           descriptors, and before it the socket's open
+//                           file, sockmgr's end of its channel, the stack's
+//                           to serve from then on, and before that what the
+//                           call brought; ctlListen, its arg the backlog,
+//                           answered OK opened, fds[0] the listener's open
+//                           file, sockmgr's, on which READY tells of
+//                           connections and ctlAccept takes one, or is
+//                           ECONNABORTED, and has a READY after it
 //
 //   A device's service's, on the channel devfs has of it, and on
 //   /dev/init/ctl:

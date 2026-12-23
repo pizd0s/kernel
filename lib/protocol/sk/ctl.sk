@@ -34,6 +34,25 @@ enum:
     ctlHandshake // of a socket of quic's
 
 
+// A ctl that is a socket's is that call itself: its number is the op then, what
+// follows it the arg, and the body what is after the two.
+fn unwrap(call: *mut Call<T>):
+    head: [2]u32
+    size = sizeof([2]u32)
+
+    if call.h.op != opCtl or call.body.count < size:
+        return
+
+    bytesIn(&head).copy(call.body.part(0, size))
+
+    if head[0] < ctlBind or head[0] > ctlShutdown:
+        return
+
+    call.h.op = head[0]
+    call.h.arg = head[1]
+    call.body = call.body.rest(size)
+
+
 // mqueue's: the first two of an open of ipc/mq, the others of a queue.
 enum:
     ctlMqOpen = 64

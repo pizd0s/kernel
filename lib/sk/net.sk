@@ -1,0 +1,39 @@
+// The network's numbers, their highest byte first, and its addresses, which are
+// such numbers.
+
+
+fn network(x: u16) -> u16 return wrap<u16>(x << 8 | x >> 8)
+
+
+fn network(x: u32) -> u32:
+    return x << 24 | x << 8 & 0xff_0000 | x >> 8 & 0xff00 | x >> 24
+
+
+// What of an address of a network is the network's, by how many bits that is.
+fn maskOf(prefix: u32) -> u32:
+    if not prefix:
+        return 0
+
+    return network(0xffff_ffffu32 << 32 - min(prefix, 32))
+
+
+// The address that is said as a.b.c.d: 0.0.0.0, which is nobody's, of what is
+// none.
+fn addressOf(text: []u8) -> u32:
+    said = Buffer(text)
+    at: c.in_addr
+
+    if c.inet_pton(c.AF_INET, said.string(), &at) != 1:
+        return 0
+
+    return at.s_addr
+
+
+fn appendAddress(b: *mut Buffer, address: u32):
+    bytes = bytesOf(&address)
+
+    for i in 0..4:
+        if i:
+            b.append(".")
+
+        b.append(u32(bytes[i]))

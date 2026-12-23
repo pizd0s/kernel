@@ -49,6 +49,7 @@ namespace {
         Waiting* waiting[2]; // reading, writing
         uint32_t ready;      // as the kqueue found it this turn
         uint32_t told;       // as the kernel was told
+        bool sockmgrs;       // a listener, whose open file is sockmgr's
         Socket* next;
     };
 
@@ -260,8 +261,13 @@ namespace {
                 alignas(8) unsigned char peer[128];
                 socklen_t peerLength = sizeof peer;
                 const int conn = ff_accept(s.ff, reinterpret_cast<linux_sockaddr*>(peer), &peerLength);
+                // READY after it says whether there is another connection,
+                // which sockmgr waits for before it asks for one.
+                s.told = ~0u;
                 if (conn < 0) {
-                    return again(Outcome::Read, errno);
+                    // sockmgr asks for a connection there was.
+                    const bool aborted = s.sockmgrs && errno == EAGAIN;
+                    return aborted ? done(ECONNABORTED) : again(Outcome::Read, errno);
                 }
                 int on = 1;
                 ff_ioctl(conn, FIONBIO, &on);
@@ -512,7 +518,8 @@ void socketsHand(Request& r) {
     h.op = r.h.arg;
     h.arg = arg;
     const bool listens = h.op == ctlListen;
-    if (!listens && ((h.op != ctlBind && h.op != ctlConnect && h.op != opSend) || r.count < (h.op == opSend ? 3u : 2u))) {
+    const bool moves = h.op == opSend || h.op == opRecv || h.op == opRead; // bytes, of a memfd of the call's
+    if (!listens && ((h.op != ctlBind && h.op != ctlConnect && !moves) || r.count < (moves ? 3u : 2u))) {
         ff_close(ff);
         return fail(r.reply(), EINVAL);
     }
@@ -550,10 +557,11 @@ void socketsHand(Request& r) {
         return fail(r.reply(), e);
     }
     if (listens) {
+        s->sockmgrs = true;
         return reply(r.reply(), true, end, 0, nullptr, 0);
     }
     const size_t offset = size_t(at - r.body);
-    const Outcome outcome = run(*s, h, at, size_t(stop - at), h.op == opSend ? r.fds[0] : -1, r.reply(), nonblock != 0);
+    const Outcome outcome = run(*s, h, at, size_t(stop - at), moves ? r.fds[0] : -1, r.reply(), nonblock != 0);
     if (outcome == Outcome::Done) {
         return;
     }

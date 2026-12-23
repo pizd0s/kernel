@@ -75,6 +75,40 @@ fn opens(call: *mut Call<T>) throws -> bool:
     return true
 
 
+// ---- files of text ----------------------------------------------------------
+
+
+// What of a text a read gets: it is what the whole file is now, and reads(text,
+// call) answers.
+fn read(text: *Buffer, off: u64, count: u32) throws -> []u8:
+    size = text.size()
+    at = u32(min(off, u64(size)))
+    return text.part(at, min(count, size - at))
+
+
+// All that a write is of, wherever it is to be: what is no more than a few.
+fn written(call: *mut Call<T>, most: u32) throws -> Buffer:
+    call.io()
+
+    if not call.on.writes:
+        throw c.EBADF
+
+    if call.h.arg > most:
+        throw c.EINVAL
+
+    text: Buffer
+    text.resize(call.h.arg)
+    n = c.pread(call.memory(), text.all().items, text.size(), 0)
+
+    if n != i32(text.size()):
+        throw c.EIO
+
+    return take(&text)
+
+
+// ---- how a service starts ---------------------------------------------------
+
+
 // -r fd, before what else a service is given: what it closes once it is up. And
 // where its other arguments begin.
 fn ready(args: []cstr) -> (i32, usize):
