@@ -1,12 +1,12 @@
 //@ host: false
 //@ compile-flags: -D_GNU_SOURCE
-//@ stdout: "a user's terminal: uid 1000 gid 1000 mode 20600, the user opens it 1\nanother user: EACCES\nroot opens it: 1\na session's terminal, its leader another user now: /dev/tty opened, its path EACCES\n"
+//@ stdout: "a user's terminal: uid 1000 gid 5 mode 20620, the user opens it 1\nanother user: EACCES\nroot opens it: 1\na session's terminal, its leader another user now: /dev/tty opened, its path EACCES\n"
 
-// A pseudoterminal's slave is its opener's, as Linux's devpts makes it:
-// its owner and group are the opener's, its mode 0600, so only the opener
-// opens it by its path, and root, as ever. /dev/tty opens a session's
-// terminal for whoever is in the session, as Linux's does: the path's
-// permissions are none of its business.
+// A pseudoterminal's slave is as POSIX has grantpt leave it: its owner is
+// who opened it, its mode 0620, its group one of its own, tty, so only its
+// owner opens it by its path to read, and root, as ever. /dev/tty opens a
+// session's terminal for whoever is in the session: the path's permissions
+// are none of its business.
 
 #include <assert.h>
 #include <errno.h>

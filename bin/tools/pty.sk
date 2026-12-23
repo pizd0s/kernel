@@ -1,7 +1,8 @@
 // pty: the system's pseudoterminals, a service that registers /dev/ptmx at
 // /dev/init/ctl. Each open of /dev/ptmx is a new terminal: the open is its
 // master, and its slave is /dev/pts/N, a device the service registers as the
-// terminal comes, the opener's and 0600, and lets go when the master goes. The
+// terminal comes, as grantpt is to leave it: the opener's, who reads and writes
+// it, and a group's, tty, that writes. It lets go when the master goes. The
 // open files of both ends are a terminal's (openedTerminal), of the device of
 // their end, and tell their readiness. It registers /dev/tty too: an open of it
 // is another open of the slave of the terminal that controls the opener's
@@ -30,6 +31,7 @@
 
 
 const terminalsMax = 4096
+const ttyGroup = 5 // tty's, of /etc/group: nobody is of it by themselves
 
 // What the slave is to read and the line being edited are at most this. A byte
 // more of the line is lost; the end of one always has room, but after as many
@@ -1051,7 +1053,7 @@ fn answered(t: *mut Terminal, call: *mut Call<Of>) throws:
 // ---- terminals --------------------------------------------------------------
 
 
-// One nobody has yet: its slave is who asks's, and only theirs to open.
+// One nobody has yet: its slave is who asks's, and the group's that writes.
 fn newTerminal(h: *Header) throws -> *mut Terminal:
     number = block free:
         for i in 0..terminals.size() if not terminals[i].get():
@@ -1071,12 +1073,12 @@ fn newTerminal(h: *Header) throws -> *mut Terminal:
     count = c.snprintf(path.items, path.count, "/dev/pts/%u", number)
     t.path.append(path.part(0, u32(count)))
 
-    // 0600
+    // 0620
     at, st = service.enroll(
         t.path.string().past(5),
-        c.S_IFCHR | 0x180,
+        c.S_IFCHR | 0x190,
         h.uid,
-        h.gid
+        ttyGroup
     ) else e:
         delete(t)
         throw e
