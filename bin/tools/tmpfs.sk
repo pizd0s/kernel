@@ -718,12 +718,11 @@ fn entries(n: *mut Node, after: u64) throws -> Named:
 fn wayUp(n: *Node) throws -> []u8:
     at = n
 
-    until at.isRoot():
+    until at.isRoot() step at = at.parent.must():
         entry = at.entry.get() else:
             throw c.ENOENT
 
         yield entry.name()
-        at = entry.dir.must()
 
 
 fn create(

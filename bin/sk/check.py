@@ -782,8 +782,6 @@ class Body:
         self.fn = instance.fn if instance else None
         self.letters = instance.letters if instance else {}
         self.scopes, self.labels, self.checks, self.calls, self.count = [], {}, [], [], 0
-        # What the steps of the loops around change, and nothing else does.
-        self.stepped = frozenset()
         # The functions this is in, the one of a name first; how many fors of
         # what a function yields.
         self.frames, self.within = [Frame(self.fn.name, instance.result, self.fn.throws, named=True) if instance else Frame("nothing here", VOID, False, named=True)], 0
@@ -2230,16 +2228,24 @@ class Body:
             low, high = self.given(low, t, low.token), self.given(high, t, high.token)
 
         var = self.fresh(node.names[0], low.type, fixed=True)
-        steps, body, _ = self.bound([var], self.turns, node)
-        return Node("for", node.token, {"var": var, "low": low, "high": high, "steps": steps, "body": body}), False
+        body, _ = self.bound([var], self.block, node.body)
+        return Node("for", node.token, {"var": var, "low": low, "high": high, "body": body}), False
 
-    def turns(self, node):
-        """The steps of a loop, and what a turn of it is."""
-        steps, around = [self.do_assign(step)[0] for step in node.at.get("steps", ())], self.stepped
-        self.stepped = around | {step.to.data for step in steps}
+    def do_step(self, node):
+        """A block, and what is done once its end is come to: what leaves it
+        does none of that."""
         body, leaves = self.block(node.body)
-        self.stepped = around
-        return steps, body, leaves
+
+        if leaves:
+            node.token.error("this step is never done: what is under it always leaves")
+
+        steps = [getattr(self, "do_" + step.kind)(step)[0] for step in node.steps]
+
+        for step in steps:
+            if step.kind == "local":
+                step.token.error("a step names nothing: %s is to be there before it" % step.token.text)
+
+        return Node("step", node.token, {"body": body, "steps": steps}), False
 
     def do_each(self, node):
         """A for of what a function yields; of anything else, of what its
@@ -2286,9 +2292,9 @@ class Body:
                 var.holds.add(("turn", Var("a turn", VOID, node.token, var.depth, of=of.data)))
 
         self.within += 1
-        steps, body, _ = self.bound(vars_, self.turns, node)
+        body, _ = self.bound(vars_, self.block, node.body)
         self.within -= 1
-        return Node("each", node.token, {"vars": vars_, "value": of, "steps": steps, "body": body})
+        return Node("each", node.token, {"vars": vars_, "value": of, "body": body})
 
     def do_yield(self, node):
         if not self.frame.named:
@@ -2308,8 +2314,8 @@ class Body:
         if node.word == "until":
             test = Value("not", BOOL, node.token, [test])
 
-        steps, body, leaves = self.turns(node)
-        return Node("loop", node.token, {"word": node.word, "test": test, "steps": steps, "body": body}), leaves if node.word == "do" else test is None
+        body, leaves = self.block(node.body)
+        return Node("loop", node.token, {"word": node.word, "test": test, "body": body}), leaves if node.word == "do" else test is None
 
     def do_block(self, node):
         # One of no name is left by nothing: it is what says where it begins.
@@ -2517,9 +2523,6 @@ class Body:
 
         if not place.place:
             e.token.error("this is no place to put a value in")
-
-        if place.data in self.stepped:
-            e.token.error("%s is what a step of this loop changes, and it alone" % root.name)
 
         if not place.mut and place.kind == "field" and self.program.closed(place.of[0].type, e.token):
             e.token.error("%s is what a %s knows of its memory: only its file changes it" % (place.data, place.of[0].type))

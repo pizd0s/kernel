@@ -13,7 +13,7 @@ from syntax import BINARY, Node, Parser, ending
 
 WIDTH = 80
 STEP = 4
-CONTROL = {"if", "for", "loop", "block"}
+CONTROL = {"if", "for", "loop", "step", "block"}
 STATEMENTS = {"return", "yield", "break", "tail", "throw", "local"}
 LEAVES = {"return", "yield", "break", "tail", "throw"}
 RULER = re.compile(r"// ---- (.*?) -{4,}$")
@@ -234,17 +234,15 @@ def header(node):
 
     if node.kind == "for":
         names = "for %s in " % ", ".join(name.text for name in node.names)
-        return [names, whole(node.of) if node.of else [whole(node.low), "..", whole(node.high)], stepped(node.at.get("steps", []))]
+        return [names, whole(node.of) if node.of else [whole(node.low), "..", whole(node.high)]]
 
     if node.kind == "block":
         return "block" + " " * bool(node.name) + node.name
 
-    return [node.word, [" ", whole(node.test)] if node.test and node.word != "do" else "", stepped(node.steps)]
+    if node.kind == "step":
+        return [[", " if i else "step ", simple(step), whole(step.value)] for i, step in enumerate(node.steps)]
 
-
-def stepped(steps):
-    """What is done after each turn of a loop, in its header."""
-    return [[", " if i else " step ", step.to.name, " %s " % step.op, whole(step.value)] for i, step in enumerate(steps)]
+    return [node.word, [" ", whole(node.test)] if node.test and node.word != "do" else ""]
 
 
 # ---- what goes on from what, on one line or each under the one before

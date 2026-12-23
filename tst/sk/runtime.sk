@@ -1326,6 +1326,13 @@ fn blocks():
     need(low == 1 and high == 5, 235)
 
 
+fn twice(f: fn() -> u32) -> u32 return f() + f()
+
+
+fn endOf(n: u32):
+    _ = Counted(n)
+
+
 fn dos():
     n: u32 = 0
 
@@ -1371,6 +1378,44 @@ fn dos():
         right = right and sum == i * (i - 1) / 2
 
     need(right and sum == 6 and down == 6, 244)
+
+    pair = Pair<u32>:
+        first = 1
+
+    was = ended
+
+    while pair.first < 100 step pair.first *= 3, endOf(pair.first) block next:
+        if pair.first == 9:
+            break next
+
+        pair.second += pair.first
+
+    need(pair.first == 243 and pair.second == 1 + 3 + 27 + 81, 245)
+    need(ended == was + 3 + 9 + 27 + 81 + 243, 246)
+
+    // It is a block as any: done where it stands, and by what comes to its end.
+    odds: u32 = 0
+    n = 0
+
+    while n < 10 step n += 1 if n % 2 step odds += n block next if n == 5:
+        break next
+
+    need(n == 10 and odds == 1 + 3 + 5 + 7 + 9, 249)
+    n = 0
+    odds = 0
+
+    while n < 10 step n += 1 block next if n % 2 step odds += n if n == 5:
+        break next
+
+    need(n == 10 and odds == 1 + 3 + 7 + 9, 250)
+
+    // A step sees what the for is given, and how a function of it is.
+    gave: u32 = 0
+
+    for i in 1..4 step gave += twice(fn() return i * 10):
+        need(gave == i * (i - 1) * 10, 247)
+
+    need(gave == 120, 248)
 
 
 fn ended_by(n: u32, which: i32):

@@ -12,7 +12,7 @@ NOT, COMPARES, UNARY = 3, 4, 11
 # called, and is not in who calls it; that it is in all who do.
 ATTRIBUTES = ("export_c", "cold", "inline")
 # What goes on from any header on its line: where it begins is plain.
-WORDS = {"if", "for", "while", "until", "loop", "do", "block", "return", "throw", "break", "yield", "tail"}
+WORDS = {"if", "for", "while", "until", "loop", "do", "step", "block", "return", "throw", "break", "yield", "tail"}
 
 
 @dataclass
@@ -591,22 +591,19 @@ class Parser:
         return {"chains": not self.sees(":"), "body": self.block(over, other)}
 
     def steps(self):
+        """What a step says: what is given a value, or a call, one after
+        another."""
         steps = []
 
-        if self.take("step"):
-            while True:
-                name = self.name()
-                op = self.token
+        while not steps or self.take(","):
+            first, of = self.token, self.expression()
+            op = self.token
 
-                if op.text not in ("+=", "-="):
-                    op.error("a step is by += or -=")
-
+            if op.kind == "punct" and op.text in ASSIGNS:
                 self.i += 1
-                target = Node("name", name, {"name": name.text})
-                steps.append(Node("assign", op, {"op": op.text, "to": target, "value": self.expression()}))
-
-                if not self.take(","):
-                    break
+                steps.append(Node("assign", op, {"op": op.text, "to": of, "value": self.expression()}))
+            else:
+                steps.append(Node("say", first, {"value": of}))
 
         return steps
 
@@ -623,24 +620,23 @@ class Parser:
             return self.condition(token, chained)
 
         if self.take("for"):
-            return Node("for", token, {**self.through(), "steps": self.steps(), **self.under()})
+            return Node("for", token, {**self.through(), **self.under()})
 
         if self.take("while") or self.take("until"):
-            test = self.expression()
-            steps = self.steps()
-            return Node("loop", token, {"word": token.text, "test": test, "steps": steps, **self.under()})
+            return Node("loop", token, {"word": token.text, "test": self.expression(), **self.under()})
 
         if self.take("loop"):
-            steps = self.steps()
-            return Node("loop", token, {"word": "loop", "test": None, "steps": steps, **self.under(over=not steps)})
+            return Node("loop", token, {"word": "loop", "test": None, **self.under(over=True)})
 
         if self.take("do"):
-            steps = self.steps()
-            under = self.under(over=not steps)
+            under = self.under(over=True)
             close = self.need("while")
             test = self.expression()
             self.ends()
-            return Node("loop", token, {"word": "do", "test": test, "steps": steps, **under, "close": close})
+            return Node("loop", token, {"word": "do", "test": test, **under, "close": close})
+
+        if self.take("step"):
+            return Node("step", token, {"steps": self.steps(), **self.under()})
 
         if self.take("block"):
             name = self.name().text

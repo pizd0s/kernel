@@ -225,9 +225,8 @@ fn wayUp(n: Node) throws -> []u8:
 
     at = n
 
-    until at.row().entry == noEntry:
+    until at.row().entry == noEntry step at = at.up():
         yield image.entries[at.row().entry].text()
-        at = at.up()
 
 
 // What the kernel says of an open file: its stat and its id.

@@ -653,8 +653,7 @@ class Writer:
 
     def do_for(self, step):
         name, end = own(step.var.name) if step.var.name != "_" else self.fresh("i"), self.fresh("end")
-        after = ", ".join([*self.steps(step), "++" + name])
-        self.say("for (%s %s = %s, %s = %s; %s < %s; %s) {" % (self.type(step.var.type), name, self(step.low), end, self(step.high), name, end, after))
+        self.say("for (%s %s = %s, %s = %s; %s < %s; ++%s) {" % (self.type(step.var.type), name, self(step.low), end, self(step.high), name, end, name))
         self.block(step.body)
         self.say("}")
 
@@ -706,10 +705,6 @@ class Writer:
 
         self.deep -= 1
         self.block(step.body)
-
-        for text in self.steps(step):
-            self.say("    %s;" % text)
-
         self.say("    return false;")
 
     def over(self):
@@ -732,27 +727,23 @@ class Writer:
     def do_yield(self, step):
         self.say("if (%s(%s)) %s" % (self.frame.base.put, self(step.value), self.leave("Ok{}" if self.throws else None)))
 
-    def steps(self, loop):
-        """What is done after each turn of a loop, as expressions."""
-        steps = []
-
-        for one in loop.steps:
-            self.do_change(one)
-            steps.append(self.lines.pop().strip().rstrip(";"))
-
-        return steps
+    def do_step(self, step):
+        self.say("{")
+        self.block(step.body)
+        self.say("}")
+        self.deep -= 1
+        self.block(step.steps)
+        self.deep += 1
 
     def do_loop(self, step):
-        steps = self.steps(step)
-
         if step.word == "do":
             test = self(step.test)
             self.say("do {")
             self.block(step.body)
-            self.say("} while (%s);" % ", ".join([*steps, test]))
+            self.say("} while (%s);" % test)
             return
 
-        self.say("for (; %s; %s) {" % (self(step.test) if step.test else "", ", ".join(steps)))
+        self.say("for (; %s;) {" % (self(step.test) if step.test else ""))
         self.block(step.body)
         self.say("}")
 

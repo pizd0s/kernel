@@ -35,11 +35,9 @@ fn each(l: *Refs<T>) -> *mut T:
 
 // The one that is there longest.
 fn oldest(l: *mut Refs<T>) -> ?*mut T:
-    while l.first < l.items.size():
+    while l.first < l.items.size() step l.first += 1:
         if x = l.items[l.first].get():
             return x
-
-        l.first += 1
 
     return null
 

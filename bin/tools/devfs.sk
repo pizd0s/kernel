@@ -222,9 +222,8 @@ fn entries(n: *mut Node, after: u64) throws -> Named:
 fn wayUp(n: *mut Node) throws -> []u8:
     at = n
 
-    until at.isRoot():
+    until at.isRoot() step at = at.parent.must():
         yield at.name.all()
-        at = at.parent.must()
 
 
 // An open of init/ctl is a socket, on which who has it asks for a name. That of

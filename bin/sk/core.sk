@@ -270,9 +270,8 @@ fn construct(v: *mut Vec<T>, items: Iter<T>):
 fn only(v: *mut Vec<T>, right: fn(x: *T) -> bool):
     count: usize = 0
 
-    for i in 0..v.size() if right(v.at(i)):
+    for i in 0..v.size() if right(v.at(i)) step count += 1:
         v[count] = v[i]
-        count += 1
 
     v.resize(count)
 

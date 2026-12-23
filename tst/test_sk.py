@@ -319,8 +319,19 @@ WRONG = {
     "fn f(a: u32):\n    i: u32 = 0\n    block done do block next:\n        i += 1\n        if i == 3:\n            break next\n        if i == 7:\n            break done\n    while i < a": None,
     "fn f(a: u32) -> u32:\n    n: u32 = 0\n    for i in 0..a step n += i block next:\n        if i == 2:\n            break next\n        node(1)\n    return n": None,
     "fn f(v: *Vec<u32>) -> u32:\n    n: u32 = 0\n    for x in v step n += x if x == 3:\n        return n\n    return n": None,
-    "fn f(a: u32) -> u32:\n    i: u32 = 0\n    while i < a step i += 1:\n        i = 7\n    return i": "i is what a step of this loop changes, and it alone",
-    "fn f(a: u32) -> u32:\n    i: u32 = 0\n    for _ in 0..a step i += 1:\n        for _ in 0..a:\n            i += 2\n    return i": "i is what a step of this loop changes, and it alone",
+    "fn f(a: u32) -> u32:\n    i: u32 = 0\n    while i < a step i += 1:\n        i += 7\n    return i": None,
+    "fn f(n: *mut Node, k: u32):\n    while n.number < k step n.number *= 2, node(n.number):\n        node(1)": None,
+    "fn f(n: *Node) -> u64:\n    at = n\n    until at.number == 0 step at = at.parent.must() block next:\n        if at.number == 7:\n            break next\n        node(1)\n    return at.number": None,
+    "fn f(a: u32) throws:\n    for i in 0..a step fails(i):\n        node(1)": None,
+    "fn f(a: u32):\n    for i in 0..a step fails(i):\n        node(1)": "fails throws, and f does not say so",
+    "fn f(a: u32):\n    for i in 0..a step k = i:\n        node(1)": "a step names nothing: k is to be there before it",
+    "fn f(a: u32) -> u32:\n    i: u32 = 0\n    while i < a:\n        step i += 1:\n            if i == 3:\n                return i\n    return i": None,
+    "fn f(a: u32) -> u32:\n    i: u32 = 0\n    n: u32 = 0\n    while i < a step i += 1 if i > 3 step n += i block next:\n        if i == 7:\n            break next\n        node(1)\n    return n": None,
+    "fn f(a: u32) -> u32:\n    n = a\n    step n += 1:\n        node(u64(n))\n    return n": None,
+    "fn f(a: u32) -> u32:\n    i: u32 = 0\n    while i < a step i += 1:\n        return i\n    return i": "this step is never done",
+    "fn f(a: u32) -> u32:\n    i: u32 = 0\n    while i < a step i += 1\n    return i": "':' is needed here, not the end of a line",
+    "fn f(a: u32):\n    for i in 0..a step i + 1:\n        node(1)": "this says nothing by itself",
+    "fn f(a: u32):\n    for _ in 0..a step k += 1:\n        k = a\n        node(u64(k))": "nothing is named k",
     "fn f(a: u32) -> u32:\n    do:\n        node(1)\n    return a": "'while' is needed here, not 'return'",
     "fn f(a: u32) -> u32:\n    do:\n        x = a\n        node(u64(x))\n    while x\n    return a": "nothing is named x",
     "fn f(a: u32) -> i32:\n    x = block if a:\n        break 1\n    return x": "this block has a way with no value",
@@ -779,8 +790,12 @@ fn o(a: u32) -> u32 yield a
     while i<a // of i
     for x in s step n+=x, k -= 1 if x > 2:
       g(n)
-    for i in 0..n step k += 1:
+    for i in 0..n step k.a*=1, g(i,k) , at=at.up():
       g(i)
+    while aaaaaaaaaaaaaaaaaaaaaaaaaaaaaa > bbbbbbbbbbbbbbbbbbbbbbbbbbbbbb step i += 1 if x:
+      g()
+    for x in s if x step i += 1:
+      g()
     block done do step i += 1:
       g()
     while not (a | b)
@@ -833,8 +848,15 @@ fn o(a: u32) -> u32 yield a
     for x in s step n += x, k -= 1 if x > 2:
         g(n)
 
-    for i in 0..n step k += 1:
+    for i in 0..n step k.a *= 1, g(i, k), at = at.up():
         g(i)
+
+    while aaaaaaaaaaaaaaaaaaaaaaaaaaaaaa > bbbbbbbbbbbbbbbbbbbbbbbbbbbbbb:
+        step i += 1 if x:
+            g()
+
+    for x in s if x step i += 1:
+        g()
 
     block done do step i += 1:
         g()

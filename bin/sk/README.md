@@ -63,8 +63,11 @@ fn open(dir: *Node, name: []u8) throws -> u64:
   `break` and no `continue` of its own: `block done for x in s:` is left, and
   `for x in s block next:` goes on with the next one.
 - **`do:`** has its `while c` under it, as deep as it is, and is done once at
-  least. Any loop may say a `step i += 1, n -= x`, which is after each turn, and
-  is all that changes `i` and `n` there.
+  least.
+- **`step i += 1, at = at.up(), line.next():`** is a block, and what is done once
+  its end is come to: what leaves it does none of that. So `while i < n step i
+  += 1:` is of each turn, `for x in s if x > 2 step n += 1:` of those that are
+  more, and `step i += 1 block next:` of those a `break next` ended too.
 - **`@name`** on a line above a function is what is said of it:
   `@export_c(main)` is the name C has it by, `@inline` puts it in all who call
   it, and `@cold` keeps it out of them, as what is done seldom, `Vec`'s `grow`.
