@@ -927,17 +927,17 @@ PROTOCOL_HEADERS = build.glob("$(S)/lib/protocol/*.h")
 # libc and of other programs, an object of wasm, or a file of Python; and what one
 # of wasm exports, as such names. embedded are files the sources say they have in
 # them.
-def sk_program(name, sources, output, programs=(), gc=False, unions=None, embedded=()):
+def sk_program(name, sources, output, programs=(), gc=False, made=(), embedded=()):
     exports = [output.rpartition(".")[0] + ".json"] if output.endswith(".o") else []
     of_c = libc_kernel if output.endswith(".wasm") else libc_names
     return command(
         name="%s_sk" % name,
         inputs=[*sources, *embedded],
         outputs=[output, *exports],
-        deps=[shiton, of_c, *programs, *([unions] if unions else [])],
+        deps=[shiton, of_c, *programs, *made],
         cmd=[shiton.outputs[0], "--name", name, *["--gc"] * gc, "--c", of_c.outputs[0],
              *(arg for program in programs for arg in ("--c", program.outputs[1])), *(arg for path in exports for arg in ("--exports", path)), "-o", output, *sources,
-             *(unions.outputs if unions else [])],
+             *(node.outputs[0] for node in made)],
         descr="SK",
         color="cyan",
     )
@@ -945,12 +945,12 @@ def sk_program(name, sources, output, programs=(), gc=False, unions=None, embedd
 
 # Unions as .sk, of a .tu; in the style, which a compiler puts them in, when one
 # is given.
-def sk_unions(name, source, output, *compiler):
+def sk_unions(name, source, output, *compiler, made=()):
     return command(
         name=name,
-        inputs=[source, "$(S)/bin/shiton/unions.py"],
+        inputs=["$(S)/bin/shiton/unions.py", *([] if made else [source])],
         outputs=[output],
-        deps=[*compiler],
+        deps=[*compiler, *made],
         cmd=["python3", "$(S)/bin/shiton/unions.py", source, output, *(node.outputs[0] for node in compiler)],
         descr="SK",
         color="cyan",
@@ -1127,8 +1127,8 @@ sk_runtime = executable("sk_runtime_exe", command(
 ), "$(B)/tst/sk/runtime")
 sk_shapes = sk_unions("sk_shapes", "$(S)/tst/sk/shapes.tu", "$(B)/tst/sk/shapes.sk", shiton)
 SK_GC = [*SK_CORE, "$(S)/tst/sk/common.sk", "$(S)/tst/sk/gc.sk"]
-sk_gc = executable("sk_gc_exe", sk_program("gc", SK_GC, "$(B)/tst/sk/gc.wasm", gc=True, unions=sk_shapes, embedded=[SK_EMBEDDED]), "$(B)/tst/sk/gc")
-sk_gc_python = sk_program("gc_python", SK_GC, "$(B)/tst/sk/gc.py", gc=True, unions=sk_shapes, embedded=[SK_EMBEDDED])
+sk_gc = executable("sk_gc_exe", sk_program("gc", SK_GC, "$(B)/tst/sk/gc.wasm", gc=True, made=[sk_shapes], embedded=[SK_EMBEDDED]), "$(B)/tst/sk/gc")
+sk_gc_python = sk_program("gc_python", SK_GC, "$(B)/tst/sk/gc.py", gc=True, made=[sk_shapes], embedded=[SK_EMBEDDED])
 sk_gc_go = shiton_program("sk_gc_go", command(
     name="gc_go",
     inputs=[*SK_GC, SK_EMBEDDED],
@@ -1147,6 +1147,45 @@ sk_names = command(
     descr="HD",
     color="green",
 )
+
+# The text on the language as a page, and the two programs it is, of
+# tst/test_language.py: with its memory by hand, and with a GC.
+LANGUAGE = "$(S)/bin/shiton/LANGUAGE.md"
+language_page = command(
+    name="language",
+    inputs=[LANGUAGE, "$(S)/dev/page.py"],
+    outputs=["$(B)/doc/language.html"],
+    cmd=["python3", "$(S)/dev/page.py", LANGUAGE, "-o", "$(B)/doc/language.html"],
+    descr="MD",
+    color="cyan",
+)
+
+
+def language_code(word, of="sk"):
+    output = "$(B)/tst/language/%s.%s" % (word, of)
+    return command(
+        name="language_code_%s" % word,
+        inputs=[LANGUAGE, "$(S)/dev/page.py"],
+        outputs=[output],
+        cmd=["python3", "$(S)/dev/page.py", LANGUAGE, "--code", word, "--of", of, "-o", output],
+        descr="MD",
+        color="cyan",
+    )
+
+
+language_rules = language_code("rules", "python")
+language_unions = sk_unions("language_unions", language_rules.outputs[0], "$(B)/tst/language/rules.sk", shiton, made=[language_rules])
+language_object = sk_program("language", SK_CORE, "$(B)/tst/language/hand.o", made=[language_code("hand")])
+language_hand = executable("language_hand_exe", command(
+    name="language_hand_module",
+    inputs=[*TOOL_INPUTS],
+    outputs=["$(B)/tst/language/hand.wasm"],
+    deps=[libc, language_object],
+    cmd=["python3", "$(S)/bin/tools/make.py", CLANG, WASM_LD, "$(S)/lib/c/include", libc.outputs[0], "$(B)/tst/language/hand.wasm", language_object.outputs[0]],
+    descr="CC",
+    color="cyan",
+), "$(B)/tst/language/hand")
+language_gc = executable("language_gc_exe", sk_program("language_gc", SK_CORE, "$(B)/tst/language/gc.wasm", gc=True, made=[language_code("gc"), language_unions]), "$(B)/tst/language/gc")
 
 # The program of tst/test_watchdir.py, which hands it to the system.
 watch_dir = executable("watch_dir_exe", command(
@@ -2067,6 +2106,7 @@ APPLICATION_TESTED = {
     "fetch": [vm, rootfs, fetch_certificates, h3_server, quic_certificates],
     "sk": [vm, vm_chaos, rootfs, sk_runtime, sk_gc, sk_gc_python, shiton, libc_kernel, libc_names, sk_names],
     "shiton": [shiton_python, shiton_seed, shiton, shiton_go, shiton_again, sk_gc_go, libc_kernel, libc_names, sk_names],
+    "language": [vm, rootfs, language_hand, language_gc, shiton, libc_names],
     "watchdir": [vm, rootfs, watch_dir],
     "unix_sockets": [vm, rootfs, unix_sockets],
     "vfs": [vm, rootfs],
@@ -2084,7 +2124,8 @@ APPLICATION_TESTED = {
 }
 TESTED = {**E2E_TESTED, **APPLICATION_TESTED}
 # What a test reads beside what is made for it.
-READ = {"sk": [*SK_CORE, "$(S)/tst/sk/c/names.json", *LIBC_HEADERS],
+READ = {"language": [*SK_CORE, LANGUAGE, "$(S)/dev/page.py"],
+        "sk": [*SK_CORE, "$(S)/tst/sk/c/names.json", *LIBC_HEADERS],
         "shiton": ["$(S)/tst/test_sk.py", "$(S)/bin/shiton/unions.py", *SHITON_EMBEDDED, SK_EMBEDDED, *build.glob("$(S)/bin/**/*.sk"), *build.glob("$(S)/lib/**/*.sk"), *build.glob("$(S)/tst/**/*.sk"),
                    *build.glob("$(S)/**/*.tu")]}
 tests = []

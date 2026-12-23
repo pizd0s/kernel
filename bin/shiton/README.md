@@ -1,7 +1,8 @@
 # shiton
 
 The compiler of Shiton, written in it: a program with a GC. The language is in
-`LANGUAGE.md`.
+`LANGUAGE.md`, whose code is a program that tst/test_language.py runs;
+`./build language` makes a page of it, by dev/page.py.
 
     shiton --style FILE.sk...
     shiton --check [--gc] [--flag NAME]... [--c NAMES.json]... FILE.sk...

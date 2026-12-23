@@ -1,497 +1,1333 @@
 # Shiton
 
-The language of the system's services and of its own compiler, in files `.sk`. It
-comes of pg83/str's `.sk`, without what that has for string kernels: no vectors,
-masks or instruction sets. What makes a program of it is in `README.md`.
+The language of the system's services and of its own compiler, in files `.sk`.
+It reads like Python, is made wasm, Go or Python, and has its memory by hand or
+with a GC.
 
-A program is its files, compiled together: there are no modules and no
-libraries, a library is files too, and a name is of one thing in all of them,
-but for functions. The compiler adds none: `lib/sk`, all of its files, is given to
-it like the others, and a program may have its own in its place (below, what the
-compiler asks of it). `bin/tools/tmpfs.sk`, `erofs.sk`
-and `devices.sk` are programs of it, `lib/protocol/sk` is what a service is made
-of.
+This is the language as one story: the reader of a web server's log, from its
+first line to its last. All the pieces below are one program, which a test
+compiles and runs, so what a `need(...)` in them says is true. The rules that no
+example shows are at the end.
 
-A program ends its memory by hand, as below; or, with `--gc`, nobody does (With a
-GC). The library is the same: of `memory.sk` and `gc.sk` one is in the program,
-and its `Vec` and its `Map` are over either.
+## A program
 
-## What there is
+```sk
+// GET /index.html 200 512
+struct Hit:
+    verb:   []u8
+    path:   []u8
+    status: u32
+    size:   u32
 
-```
-struct Entry:
-    node: Ref<Node>
-    text: Buffer
-    hash: u32
 
-fn place(dir: *mut Node, name: []u8, n: *mut Node):
-    e = new Entry:              // on the heap, zeros but for what is said
-        node = ref(n)
-        hash = NameKey(dir, name).hash()
+fn failed(h: *Hit) -> bool return h.status >= 400
 
-    e.text.append(name)
 
-fn open(dir: *Node, name: []u8) throws -> u64:
-    checkName(name)             // throws, and so does this then
+fn need(right: bool):
+    if not right:
+        fatal("wrong")
 
-    entry = dir.lookup(name) else:
-        throw c.ENOENT
 
-    if parent = entry.node.get():
-        return parent.ino
+fn first():
+    h = Hit: // some of its parts, and the rest are zeros
+        path   = "/a".bytesOf()
+        status = 404
 
-    return 0
+    need(h.size == 0 and h.verb.count == 0)
+    need(h.failed()) // failed(&h)
+    h.status = 200
+    need(not h.failed())
+    other = Hit("GET".bytesOf(), h.path, 200, 512) // or all of them
+    need(other.path.is("/a"))
 ```
 
-- **Calls.** `x.f(a)` is `f(x, a)`: of `x` as it is, else of where it is or of
-  what it points to. A function is chosen by the types of all its arguments; of
-  those that take them it is the one that takes the least, and when there is
-  none such the call is an error. No number is made of another type for a call.
-- **Generics.** A capital letter in a function's types is any type; a struct
-  says its letters, `struct Table<T>`, and so does a name of a type,
-  `type Iter<T> = ...`.
-- **Values.** Everything begins as zeros. `x = T:` and `return T:` say some
-  parts of a value under it. `T(a, b)` makes one, see below. There are no zeros
-  of a `*T`, a `cstr`, a function and what has one in it: a place of these is
-  given its value, or is a `?*T`.
-- **What may be none** is a `?T`, of any `T`, which is a `T` only after
-  `if p = x:` or `p = x else:`.
-- **What nobody reads** is an error, but for `_`: `_ = Guard(x)` is there to
-  the end of its block and destroyed then, as any local, and there may be many.
-- **Changes.** In `x += f()`, `x` is read after `f()`.
-- **Errors.** `throws` is in a function's type; a call of one that throws
-  passes the error on, or has an `else:` or an `else e:`, which leaves when a
-  value is needed: `x = f() else e:`, `a, b = f() else:`. In a function that
-  does not throw it must have one.
-- **`tail f(x)`** is the last call, which may have no pointer to a local. It is
-  not promised to be a jump yet: bin/aot has no instruction for that.
-- **`block name:`** and `break name` leave any number of loops. A loop has no
-  `break` and no `continue` of its own: `block done for x in s:` is left, and
-  `for x in s block next:` goes on with the next one.
-- **`do:`** has its `while c` under it, as deep as it is, and is done once at
-  least.
-- **`step i += 1, at = at.up(), line.next():`** is a block, and what is done once
-  its end is come to: what leaves it does none of that. So `while i < n step i
-  += 1:` is of each turn, `for x in s if x > 2 step n += 1:` of those that are
-  more, and `step i += 1 block next:` of those a `break next` ended too.
-- **`@name`** on a line above a function is what is said of it:
-  `@export_c(main)` is the name C has it by, `@inline` puts it in all who call
-  it, and `@cold` keeps it out of them, as what is done seldom, `Vec`'s `grow`.
-  One `-> never` is cold without a word.
-- **`embed("rt.go")`** is the bytes of a file, a `[]u8` that the program has in
-  it. The file is looked for from where the one that says it is.
+- The first `=` makes a name; `x: u64` makes one of zeros. Everything begins as
+  zeros. A name nobody reads is an error, but for `_`.
+- `x.f(a)` is `f(x, a)`, with `&x` when `f` wants a pointer. There are no
+  methods and no inheritance.
+- A program is its files, compiled together, with no modules. A library is files
+  too.
 
-## A block that gives a value
+## One block
 
-What is chosen by branches is a value, and not a variable each of them changes:
+This is the one thing to learn, and the rest of the language is made of it. **A
+header, a colon, and a block under it:**
 
-```
-bits = p.mode >> block if h.uid == p.uid:
-    break 6
-else if h.gid == p.gid:
-    break 3
-else:
-    break 0
+```sk
+fn headers(rows: []u32) -> u32:
+    n = 0u32
 
-next: ?u32 = block:
-    for i in order if i > last:
-        break i
+    for x in rows:
+        n += x
 
-    break null
+    for i in 0..4u32: // 0, 1, 2, 3
+        n += i
 
-word = block found for line in lines:
-    for word in line.words() if word.is(name):
-        break found word
+    while n > 100:
+        n /= 2
 
-    ...
+    until n % 7 == 0:
+        n += 1
+
+    do:
+        n += 1
+    while n % 5 != 0
+
+    loop:
+        if n % 3 == 0:
+            return n
+
+        n += 5
 ```
 
-- `break x` gives it, in each of the block's ways: one that does not leaves, by
-  a `return`, a `throw` or a break of another block. With a name it is `break
-  name x`; in a block of none, `break x` is of the nearest of those.
-- It is the last of what something is given: of a name, a field, a place, as `x
-  = a + block if ...`, `x += block ...`. What leaves has none: each way of a
-  block may `return` by itself. There is none in brackets.
-- One that goes on with an `if` has the `else` of that, in the column of its
-  line.
-- Its type is that of its place, when that has one, `x: ?u32 = block`; else the
-  one of its breaks that takes the others: of `n` and `null`, where `n` is a
-  `*T`, it is a `?*T`. Numbers alone take the type of what they are given to or
-  are with, `a + block`, as one number does; so do those of a `select(c, 1, 2)`.
-- What is made in it ends in it: a pointer to that is not given, and an owner is
-  given by `take(&x)`.
+Headers are `if`, `else`, `for`, `while`, `until`, `loop`, `do`, `when`, `step`,
+`block`, `fn`, a value `T:` and a call `f(x):`. There are four things to do with
+a block, and each works with every header, in any mix:
 
-## A block of one thing
+1. **leave** it, from any depth;
+2. put it **under** another on the same line;
+3. have it **give** a value;
+4. say what is done at its **end**.
 
-What is alone under a header may go on from it, on its line and with no `:`
-between them. These are the same three times:
+### Leave it
 
+`block name:` only has a name, and `break name` leaves it. Loops have no `break`
+and no `continue` of their own: which of the two it is depends on where the
+block stands.
+
+```sk
+fn leaves():
+    grid: [3][4]u32
+    grid[1][2] = 7
+    before = 0u32
+
+    block found: // around the loops: both are left
+        for row in grid:
+            for x in row:
+                if x:
+                    break found
+
+                before += 1
+
+    need(before == 6)
+    odd = 0u32
+
+    for i in 0..10u32:
+        block next: // inside the loop: this turn is left
+            if i % 2 == 0:
+                break next
+
+            odd += i
+
+    need(odd == 25)
+
+    block small: // and no loop is needed at all
+        if odd < 100:
+            break small
+
+        odd = 100
+
+    need(odd == 25)
 ```
-_ = Defer:
-    fn():
-        unlock(m)
 
-_ = Defer fn():
-    unlock(m)
+### One under another
 
-_ = Defer fn() unlock(m)
+A header that is alone under another may go on from it on its line, with no
+colon between them. The same loops again:
+
+```sk
+fn leavesToo():
+    grid: [3][4]u32
+    grid[1][2] = 7
+    before = 0u32
+
+    block found for row in grid for x in row:
+        if x:
+            break found
+
+        before += 1
+
+    need(before == 6)
+    odd = 0u32
+
+    for i in 0..10u32 block next:
+        if i % 2 == 0:
+            break next
+
+        odd += i
+
+    need(odd == 25)
+    even = 0u32
+
+    for i in 0..10u32 if i % 2 == 0:
+        even += i
+
+    need(even == 20)
 ```
 
-And so with every header:
+So a loop with a filter, a loop in a loop and a loop with a label are not three
+forms but one rule. It holds for any header:
 
+```sk
+fn folded(hits: []Hit, marks: *mut Buffer):
+    if hits.count for h in hits if h.failed() block _ marks.pushBack('!')
+
+    while marks.size() % 8 block _ marks.pushBack('.')
+
+    _ = Defer:
+        fn():
+            marks.pushBack(']')
+
+    _ = Defer fn():
+        marks.pushBack(')')
+
+    _ = Defer fn() marks.pushBack('>')
 ```
-for i in 0..n if entry = slots[i].get():
-    entry.drop()
 
-size = given() else size = 16
-if count block _ size = count * 2
+The last three are the same thing, folded once more each time. `block _`, a
+block with no name to leave it by, is for what begins with no word of the
+language.
+
+### It gives a value
+
+`break x` makes the block a value, the last thing of whatever it is given to:
+
+```sk
+fn values(h: *Hit, hits: []Hit):
+    kind = block if h.status < 300:
+        break "good"
+    else if h.status < 500:
+        break "theirs"
+    else:
+        break "ours"
+
+    need(kind.bytesOf().is("theirs"))
+
+    largest = block:
+        n = 0u32
+
+        for x in hits:
+            n = max(n, x.size)
+
+        break n
+
+    need(largest == 900)
+
+    // Out of any depth, by a name.
+    bad = block found:
+        for x in hits if x.failed():
+            break found x.size
+
+        break found 0
+
+    need(bad == 9)
+
+    // And as the last thing of anything that is given.
+    cost = 10 + 2 * block if h.failed():
+        break 5
+    else:
+        break 1
+
+    need(cost == 20)
 ```
 
-- After a header that is over by itself, `else`, `else e`, `loop`, `do`, `block
-  name`, `fn(...)` and `fn(...) -> T`, any thing goes on; after another, one
-  that begins with a word of its own: `if`, `when`, `for`, `while`, `until`, `loop`,
-  `do`, `block`, `return`, `throw`, `break`, `yield`, `tail`. For all the others
-  there is `block _`, a block nobody leaves by its name.
-- What is under a call is the last it is given, one a line; a `fn` or a `new`
-  that is alone there goes on from it: `run(a) fn(): ...`. The fields of a value
-  do not.
-- An `else` on a line of its own is of what stands in its column: there is none
-  after an `if` that went on from something else, but an `else if` and `x =
-  block if`.
-- What leaves, `return`, `yield`, `throw`, `break` and `tail`, has a line of its
-  own, where it is seen, and `--style` puts it there:
+So there is no `?:`, no `match` and no `if` that is an expression: an `if` in a
+block is all of these. Each way of the block gives a value or leaves by a
+`return`, a `throw` or a `break` of another block; a way that does neither is an
+error.
 
-  ```
-  entry = dir.lookup(name) else:
-      throw c.ENOENT
-  ```
+### What is done at its end
 
-  There are two reasons for another: a function that is all on one line, `fn
-  isRoot(n: *Node) -> bool return n.ino == 1` or `fn(a, b) return a < b`; and
-  brackets, where no block can be.
-- `--style` leaves all the rest as it is written while it fits on the line; what
-  does not goes back under its header, the last of the line first.
+`step` is a block too. What it says is done each time the block runs to its end,
+and not when it is left:
 
-## A function of no name
+```sk
+fn steps(line: []u8):
+    n = 0u32
+    i = 0u32
 
+    while i < 5 step i += 1:
+        n += i
+
+    need(n == 10)
+
+    // For each turn, or only for some: it depends on where it stands.
+    all = 0u32
+    spaces = 0u32
+
+    for b in line step all += 1 if b == ' ' step spaces += 1:
+        need(b != 0)
+
+    need(all == 5 and spaces == 2)
+
+    // The block is inside the step, so a turn that is left counts.
+    seen = 0u32
+    others = 0u32
+
+    for b in line step seen += 1 block next:
+        if b == ' ':
+            break next
+
+        others += 1
+
+    need(seen == 5 and others == 3)
 ```
-v.sort fn(a, b) return a.hash < b.hash
 
-why = tried fn(n):
-    if n > 4:
-        throw EINVAL
+### `else` is a block
+
+After an `if` it is what it is everywhere. After a call it is for when the call
+gave nothing, or threw:
+
+```sk
+fn sizeOf(text: []u8) -> u32:
+    n = text.number() else: // ?u32, and no number here
+        return 0
 
     return n
+
+
+fn elses(text: []u8):
+    size = block if n = text.number():
+        break n
+    else:
+        break 7
+
+    need(size == 7 and sizeOf(text) == 0)
+    n = 0u32
+
+    for word in ["1", "x", "3"] block next:
+        one = word.bytesOf().number() else:
+            break next
+
+        n += one
+
+    need(n == 4)
 ```
 
-- Its place says its types; where that does not, it does: `fn(a: u32) -> u32`.
-  A result nobody says is that of its first `return`.
-- `return` is its own. It goes through the locals of where it is made, as they
-  are when it runs, and may change them.
-- One that does go through something of a call is as short as a pointer to
-  that; one that does not is as good as one of a name, and is kept anywhere.
-  What it is given is there for its call.
-- An error in it is its own when its type `throws`. Else it is thrown where it
-  is made, as one in `f(x) for x in s` is.
-- It has no `yield`, no `tail`, and no `break` out of it. In brackets it has no
-  block under it. C is given no such function but one that may be kept.
-- `_ = Defer fn() ...` is done as its block ends, however it does.
+When a value was asked for, such an `else` has to leave, and it leaves as any
+block does: the function, a turn of a loop, a block around it.
 
-## What a for goes through
+### A header of your own
 
+A `fn` that is last in a call goes under it, so a function that takes one is a
+header like the others:
+
+```sk
+fn deeper(depth: *mut u32, what: fn()):
+    *depth += 1
+    _ = Defer fn() *depth -= 1
+    what()
+
+
+fn tried(times: u32, what: fn(turn: u32) throws -> u32) throws -> u32:
+    why = 0
+
+    for turn in 0..times block next:
+        got = what(turn) else e:
+            why = e
+            break next
+
+        return got
+
+    throw why
+
+
+fn late() throws -> u32:
+    return tried(3) fn(turn):
+        if turn < 2:
+            throw c.EAGAIN
+
+        return turn * 10
+
+
+fn ownHeaders():
+    depth = 0u32
+
+    deeper(&depth) fn() deeper(&depth) fn():
+        need(depth == 2)
+
+    need(depth == 0)
+    n = late() else:
+        fatal("the third time is right")
+
+    need(n == 20)
 ```
-// A directory's entries after a position.
-fn entries(n: *Node, after: u64) -> *Entry:
-    for i in firstAfter(&n.order, after)..n.order.size():
-        if e = n.order[i].entry.get():
-            yield e
 
-for e in n.entries(0) if e.hash == hash:
-    return e
+### All of it in any mix
 
-sizes = Vec(e.name().count for e in n.entries(0) if e.pos > 2)
-total = sum(e.name().count for e in n.entries(0))
+```sk
+// A value on its way out: what is yielded, and what goes on.
+fn halves(n: u32) -> u32:
+    now = n
+
+    loop:
+        next: ?u32 = block if now > 1:
+            yield now
+            break now / 2
+        else:
+            break null
+
+        now = next else:
+            return
+
+
+fn mixed(hits: []Hit):
+    passed = 0u32
+
+    // Left with a value from a for, an if and a step at once.
+    size = block found:
+        for h in hits step passed += 1 if h.status == 404:
+            break found h.size
+
+        break found 0
+
+    need(size == 9 and passed == 1)
+
+    // A part of a value, from a block.
+    h = Hit:
+        path   = "/".bytesOf()
+        size   = size
+        status = block if passed > 1:
+            break 200
+        else:
+            break 500
+
+    need(h.failed())
+
+    // Each turn: the body, then the end of what it owns, then the step.
+    said: Buffer
+
+    for x in halves(20) if x % 2 == 0 step said.append(x):
+        _ = Defer fn() said.pushBack(' ')
+
+    need(said.all().is(" 20 10 2"))
 ```
 
-- A function that has a `yield` is what a `for` goes through; `-> T` is of each
-  thing it yields. It is no function apart as it runs: the body of the `for` is
-  where the `yield` is, and costs as much. A `return`, a `throw` and a `break`
-  in the body end it too, and what it owns. It may go through itself. One that
-  `throws` passes the error to who has the `for`.
-- What it yields may be a pointer to a local of its own, which is there until
-  the body ends: what a `for` over it is given is then kept no longer than that,
-  as in `lib/protocol/sk/service.sk`:
+### How to use it
 
-  ```
-  for call in service.calls():    // calls() has the Call, and ends it after
-      call.answered() else e call.fail(e)
-  ```
-- `for x in low..high` is of numbers. `for x in s` of anything else is of what
-  `s.each()` yields, as `s[i]` is `s.at(i)`: `lib/sk` has one of a slice and
-  of a `Vec`, which give copies of as many items as there were at the start.
-  `for a, b in` takes a value of several apart.
-- `f(x) for x in s if test`, of any number of headers, is a value: in brackets,
-  or as all that a call is given. So is the call of a function that yields.
-  Nothing runs until a `for` goes through it, and each `for` begins anew.
-- Its type is `Iter<T>`, a function that gives what it is given one
-  thing after another, until that says it is enough:
+Write it as it comes, then take away what says nothing. With no blocks it needs
+a flag and an index:
 
+```sk
+fn firstBad1(hits: []Hit) -> u32:
+    size = 1u32
+    found = false
+    i = 0u32
+
+    while i < hits.count:
+        if not found:
+            h = hits[i]
+
+            if h.failed():
+                size = h.size
+                found = true
+
+        i += 1
+
+    return size
 ```
-type Iter<T> = fn(put: fn(x: T) -> bool)
 
-fn sum(items: Iter<u32>) -> u32:
-    n: u32 = 0
+The flag is there only to leave the loop, so it is a block. Then `size` gets its
+value in one place, and nothing changes it later:
+
+```sk
+fn firstBad2(hits: []Hit) -> u32:
+    size = block:
+        for h in hits:
+            if h.failed():
+                break h.size
+
+        break 1
+
+    return size
+```
+
+The `if` is alone under the `for`, so it goes on its line. And a block that
+gives a value is a function in its place: `break x` there is `return x` here. To
+take a part of a function out, or to put it back, change that word:
+
+```sk
+fn firstBad(hits: []Hit) -> u32:
+    for h in hits if h.failed():
+        return h.size
+
+    return 1
+```
+
+With `yield` for `return` it is all of them and not the first:
+
+```sk
+fn badOnes(hits: []Hit) -> u32:
+    for h in hits if h.failed():
+        yield h.size
+```
+
+Depth goes the same way. What is nested stands on one line, or what is wrong
+leaves first and the rest stays at the left:
+
+```sk
+fn ratio1(a: ?u32, b: ?u32) -> u32:
+    if x = a:
+        if y = b:
+            if y:
+                return x / y
+
+    return 0
+
+
+fn ratio2(a: ?u32, b: ?u32) -> u32:
+    if x = a if y = b if y:
+        return x / y
+
+    return 0
+
+
+fn ratio3(a: ?u32, b: ?u32) -> u32:
+    x = a else:
+        return 0
+
+    y = b else:
+        return 0
+
+    if not y:
+        return 0
+
+    return x / y
+```
+
+| Elsewhere | Here |
+|---|---|
+| `break`, `continue` | `break name`, by where `block name` stands |
+| a labelled `break`, a flag, `goto end` | `break name` |
+| `c ? a : b`, `match`, a lambda called in place | `x = block if ...:`, `break a` |
+| `for (;; i++)` | `while ... step i += 1:` |
+| `for x in y if z` | `for x in y if z:`, two headers |
+| `try`/`finally`, `defer` | `_ = Defer fn(): ...` |
+| `if let`, `guard let` | `if x = f():`, `x = f() else:` |
+| a callback at the end, `f(x) { ... }` | `f(x) fn(): ...` |
+| `with x:`, a macro with a body | a function that takes a `fn()` |
+| `#if`, `if constexpr` | `when ...:` |
+
+### On the line
+
+- After a header, what goes on is a word of the language, or `block _`. After
+  one that is over by itself, `else`, `loop`, `do`, `block name`, `fn(...)`, it
+  is anything.
+- What leaves, `return`, `yield`, `throw`, `break`, has a line of its own, where
+  it is seen. The exceptions are a function that is all on one line, and
+  brackets.
+- `else` belongs to what stands in its column. An `if` that went on from
+  something else has none, but for `x = block if`.
+- A file has one form, and `--style` writes it: lines of 80 characters, columns
+  as gofmt has them, two empty lines around a function. A file not in it does
+  not compile.
+
+## What may not be there
+
+A `?T` is a `T` or `null`, for any `T`. It is a `T` only after a look:
+
+```sk
+fn lengthOf(path: ?[]u8) -> usize:
+    if p = path:
+        return p.count
+
+    return 0
+
+
+fn maybes():
+    need(lengthOf(null) == 0 and lengthOf("/a".bytesOf()) == 2)
+    row: [3]?u32 = [1, null, 3]
+    n = 0u32
+
+    for x in row if y = x:
+        n += y
+
+    need(n == 4)
+```
+
+A `*T` is never null. It has no zero either, so a field of that type is given
+its value when a struct is made, or is a `?*T`.
+
+## Errors
+
+An error is a number, and `throws` is in the type of a function. A call of one
+passes the error on, or takes it with an `else`:
+
+```sk
+fn parsed(line: []u8) throws -> Hit:
+    words: [4][]u8
+    count = 0u32
+
+    for word in line.split(' ') if count < 4 step count += 1:
+        words[count] = word
+
+    if count < 4:
+        throw c.EINVAL
+
+    return Hit:
+        verb   = words[0]
+        path   = words[1]
+        status = asked(words[2])
+        size   = asked(words[3])
+
+
+fn asked(text: []u8) throws -> u32:
+    n = text.number() else:
+        throw c.ERANGE
+
+    return n
+
+
+fn errors():
+    h = parsed("GET / 200 512".bytesOf()) else:
+        fatal("it is right")
+
+    need(h.size == 512)
+
+    why = block:
+        parsed("GET / x 512".bytesOf()) else e:
+            break e
+
+        break 0
+
+    need(why == c.ERANGE)
+```
+
+The calls of `asked` need no mark, for the type of `parsed` says that it throws.
+Where the type does not, there must be an `else`:
+
+```sk wrong
+// parsed throws, and firstSize does not say so: an else takes the error
+fn firstSize(line: []u8) -> u32 return parsed(line).size
+```
+
+## Functions
+
+Functions of one name are told apart by the types of all their arguments, and
+the most specific one is called. A capital letter is any type:
+
+```sk
+fn put(to: *mut Buffer, n: u32) to.append(n)
+fn put(to: *mut Buffer, text: cstr) to.append(text)
+fn put(to: *mut Buffer, bytes: []u8) to.append(bytes)
+
+
+fn put(to: *mut Buffer, h: *Hit):
+    to.put(h.path)
+    to.put(" ")
+    to.put(h.status)
+
+
+fn put(to: *mut Buffer, items: []T):
+    for i in 0..items.count:
+        if i:
+            to.put(", ")
+
+        to.put(&items[i])
+
+
+fn puts():
+    text: Buffer
+    hits = [2]Hit:
+        [0] = Hit("GET".bytesOf(), "/a".bytesOf(), 200, 1)
+        [1] = Hit("GET".bytesOf(), "/b".bytesOf(), 404, 2)
+
+    text.put(hits.all())
+    need(text.all().is("/a 200, /b 404"))
+```
+
+A function with no name takes its types from its place. It sees the locals
+around it, and changes them:
+
+```sk
+fn sort(s: []mut T, before: fn(a: T, b: T) -> bool):
+    for i in 1..s.count for j in 0..i if before(s[i], s[j]):
+        swap(&s[i], &s[j])
+
+
+fn functions():
+    row: [5]u32 = [5, 2, 9, 4, 1]
+    row.sort fn(a, b) return a < b
+    need(row[0] == 1 and row[4] == 9)
+
+    turns = 0u32
+
+    row.sort fn(a, b): // the odd first
+        turns += 1
+
+        if a % 2 != b % 2:
+            return a % 2 > b % 2
+
+        return a < b
+
+    need(turns == 10 and row[2] == 9 and row[3] == 2)
+```
+
+`Defer` is not in the language. It is a struct of the library with a function in
+it, which is called when the struct ends, as everything does at the end of its
+block:
+
+```sk
+fn quoted(to: *mut Buffer, text: cstr):
+    to.put("[")
+    _ = Defer fn() to.put("]")
+
+    if text.bytesOf().is("none"):
+        return
+
+    to.put(text)
+```
+
+## One after another
+
+A function with a `yield` is what a `for` goes through. There is no list and no
+thread: the body of the `for` is put where the `yield` is.
+
+```sk
+fn hitsOf(log: []u8) -> Hit:
+    for line in log.split('\n') block next:
+        h = parsed(line) else:
+            break next // a line that is none is passed by
+
+        yield h
+
+
+fn total(items: Iter<u32>) -> u32:
+    n = 0u32
 
     for x in items:
         n += x
 
     return n
+
+
+const sample = "GET / 200 512\nGET /a 404 9\nno line\nPOST /b 200 64"
+
+
+fn sequences():
+    all = sample.bytesOf()
+    need(total(h.size for h in hitsOf(all)) == 585)
+    need(total(h.size for h in hitsOf(all) if h.failed()) == 9)
+    sizes = Vec(h.size for h in hitsOf(all) if not h.failed())
+    need(sizes.size() == 2 and sizes[1] == 64)
+    pairs = Vec(x * 10 + y for x in 0..3u32 for y in 0..x)
+    need(pairs.size() == 3 and pairs[2] == 21)
 ```
 
-- An error of `f(x)` is of where `f(x)` is written, and is thrown there: who
-  goes through it ends, with what it owns, and need not say that it throws. An
-  `else` of the call takes the call's own error, not that one.
-- `iter(next)` is of what `next() -> ?T` gives until it gives none.
+`f(x) for x in y if z` is the same headers in brackets, and a value of type
+`Iter<T>`. Nothing runs until a `for` goes through it, so such values are put
+together freely:
+
+```sk
+fn firstOf(items: Iter<T>, count: u32) -> T:
+    left = count
+
+    if left for x in items:
+        yield x
+        left -= 1
+
+        if not left:
+            return
+
+
+fn both(a: Iter<T>, b: Iter<T>) -> T:
+    for x in a:
+        yield x
+
+    for x in b:
+        yield x
+
+
+fn onSequences():
+    row: [3]u32 = [1, 2, 3]
+    threes = (x * 3 for x in row)
+    need(total(threes) == 18 and total(threes) == 18) // each time anew
+    need(total(firstOf(threes, 2)) == 9)
+    need(total(both(firstOf(row.each(), 1), threes)) == 19)
+```
+
+Leaving the body of a `for` ends the function it goes through too, with what it
+owns. An error of `f(x)` is thrown where `f(x)` is written, and who goes through
+it need not say that it throws.
+
+## What is made
+
+```sk
+struct Range:
+    low:  u32
+    high: u32
+
+
+fn construct(r: *mut Range, high: u32):
+    r.high = high
+
+
+fn each(r: Range) -> u32:
+    for i in r.low..r.high:
+        yield i
+
+
+fn at(r: *mut Range, i: u32) -> *mut u32:
+    return select(i == 0, &r.low, &r.high)
+
+
+fn makes():
+    r = Range(4) // zeros, and then construct(&r, 4)
+    // all of its fields: that one is there by itself
+    s = Range(2, 4)
+    need(r[1] == 4 and s[0] == 2) // *at(&r, 1)
+    n = 0u32
+
+    for x in r for y in s: // r.each(), s.each()
+        n += x * y
+
+    need(n == 30)
+    three = Vec([1u32, 2, 3]) // T of Vec<T> is said by what it is given
+    need(three.size() == 3)
+```
+
+`T(...)`, `x[i]`, `for y in x` and the end of a block are calls of `construct`,
+`at`, `each` and `destroy`. Write such a function, and the type has that form.
+`Vec`, `Map` and `Buffer` are written this way, in `lib/sk`.
+
+What goes by a number is a table:
+
+```sk
+enum:
+    Get
+    Post
+    Other
+
+
+const verbs = [2]cstr:
+    [Get]  = "GET"
+    [Post] = "POST"
+
+
+const rules = [3]?fn(h: *Hit) -> bool:
+    [Get]  = failed
+    [Post] = fn(h) return h.size == 0
+
+
+fn verbOf(h: *Hit) -> u32:
+    for i in 0..verbs.count if h.verb.is(verbs[i]):
+        return i
+
+    return Other
+
+
+fn isWrong(h: *Hit) -> bool:
+    rule = rules[verbOf(h)] else:
+        return true
+
+    return rule(h)
+```
+
+## Numbers
+
+```sk
+fn numbers(n: u32): // 5
+    need(u64(n) << 40 > 0xffff_ffff)
+    need(wrap<u8>(n + 255) == 4) // its low bits
+    need(wrapSub(n, 6) == 0xffff_ffff)
+    need(n & 4 == 4) // (n & 4) == 4
+    need(i32(n) - 6 == -1)
+    need(select(n > 3, n, 0) == 5)
+```
+
+A number becomes one of a wider type by itself. Otherwise it is said: `u8(n)` is
+`n`, or the end of the program if it does not fit. The same goes for `+`, `-`
+and `*` that do not fit, a division by 0 and an index past the end. An `i32` and
+a `u32` do not mix:
+
+```sk wrong
+// a u32 and an i32: neither has every value of the other
+fn mixed(a: u32, b: i32) -> bool return a < b
+```
 
 ## What the compiler chooses
 
-```
-fn put(to: *mut Buffer, x: T):
-    when T == cstr:
-        to.append(x)
-    else when sizeof(T) == 1:
-        to.pushBack(x)
-    else:
-        to.append(digits(x).all())
+`when` is an `if` that is answered as the program is compiled, and a block as
+any:
 
-fn now() -> u64:
-    when sk.wasm:
-        return monotonic()
+```sk
+fn width(x: T) -> u32:
+    when T == u8:
+        return 1
+    else when T == cstr or sizeof(T) == 8:
+        return 8
+
+    return 4
+
+
+fn chosen():
+    need(width(1u8) == 1 and width(1u64) == 8 and width("a") == 8)
+
+    how = block when sk.gc:
+        break "with a GC"
+    else:
+        break "by hand"
+
+    when not sk.gc if width(1u16) == 4:
+        need(how.bytesOf().is("by hand"))
+```
+
+- It asks for a flag, `sk.gc`, for a `const`, for the size of a type, and
+  whether two types are one. In a way not taken nobody looks at names or types.
+- `// sk:build gc and not wasm`, as the first line of a file, says of which
+  programs the file is. `--flag NAME` raises a flag.
+- `embed("told.bin")` is the bytes of a file, in the program.
+
+## Memory, by hand
+
+A program has its memory by hand, or a GC (`--gc`). All of the above is the same
+in both. What has a `destroy` is an **owner**:
+
+```sk
+var closed: u32
+
+
+struct File:
+    fd: i32
+
+
+fn destroy(f: *mut File):
+    if f.fd > 0:
+        closed += 1
+
+
+fn owners():
+    block _:
+        a = File(3)
+        need(a.fd == 3 and closed == 0)
+
+    need(closed == 1) // its name ended
+
+    b = File(4)
+    b = File(5) // another in its place
+    need(closed == 2)
+    held = take(&b) // zeros are left there: nothing is to be closed
+    need(b.fd == 0 and held.fd == 5)
+    swap(&b, &held)
+    need(b.fd == 5 and closed == 2)
+```
+
+An owner is moved, by `take` and `swap`, and never copied, so its end comes
+once. A struct with an owner in it is one too. A `Vec` does not end what is in
+it, so it takes none.
+
+A `*T`, a `[]T` and what holds one are **short**: only parameters and locals
+have them. A global, a `Vec` and what `new` makes do not, so no pointer outlives
+what it is to:
+
+```sk wrong
+// a pointer returned: it may be to n, which ends before that
+fn dangling() -> *u32:
+    n = 1u32
+    return &n
+```
+
+```sk wrong
+// new makes no Kept, which would be kept: Kept.path is []u8
+struct Kept:
+    path: []u8
+
+
+fn keep(path: []u8) -> *mut Kept return new Kept(path)
+```
+
+To keep bytes, copy them to a `Buffer`. To keep what `new` made, have a `Ref` to
+it, whose `get()` is null once that was deleted:
+
+```sk hand
+struct Page:
+    path: Buffer
+    hits: u32
+    last: Ref<Page> // who was before it
+
+
+fn construct(p: *mut Page, path: []u8):
+    p.path.append(path)
+
+
+fn pages():
+    a = new Page("/a".bytesOf())
+    b = new Page("/b".bytesOf())
+    b.last = ref(a)
+
+    if last = b.last.get():
+        last.hits += 1
+
+    need(a.hits == 1)
+    delete(a)
+    need(b.last.get() == null)
+    delete(b)
+    drain()
+```
+
+`delete` ends what a thing owns at once. Its memory goes to others only at a
+`drain()`, which a program calls in its main loop, where it has no pointers.
+
+## Memory, with a GC
+
+With `--gc` a pointer to what `new` made may be kept anywhere, and there is no
+`delete`:
+
+```sk gc
+struct Page:
+    path: *Text
+    hits: u32
+    last: ?*Page
+
+
+var newest: ?*Page
+
+
+fn seen(pages: *mut Map<*Text, *mut Page>, path: []u8):
+    p = pages.get(path) else:
+        made = new Page:
+            path = text(path)
+            last = newest
+
+        newest = made
+        pages.put(made.path, made)
+        return
+
+    p.hits += 1
+
+
+fn collected():
+    pages: Map<*Text, *mut Page>
+
+    for h in hitsOf("GET /a 200 1\nGET /b 200 1\nGET /a 200 1".bytesOf()):
+        pages.seen(h.path)
+
+    a = pages.get("/a".bytesOf()) else:
+        fatal("no page")
+
+    need(pages.size() == 2 and a.hits == 1)
+    last = newest else:
+        fatal("no page")
+
+    need(last.path.is("/b") and last.last == a)
+```
+
+- All other pointers are short as before, so none is kept into the middle of a
+  thing, and things may be moved.
+- A wasm of it has nothing of C's: the kernel collects its memory
+  (`bin/vm/gc.go`). Mostly it looks only at what is new. When there is twice as
+  much as lived the last time, what lives is moved close together, so there are
+  no holes, and the rest is given back.
+- `x.any()` is an `Any`, a pointer of any type, and `a.as<Page>()` is a `?*mut
+  Page`.
+
+A union of several types is not in the language either. `unions.py` writes the
+code of it:
+
+```python
+union("Rule",
+    variants={
+        "Under": ["path: *Text"],
+        "Over": ["size: u32"],
+        "Both": ["a: Rule", "b: Rule"],
+    },
+    choose=["fn takes(r: *Rule, h: *Hit) -> bool"],
+)
+```
+
+Each variant is a struct that `new` makes. `takes` of a `*Rule` calls the one of
+its variant, and a variant that has none is an error:
+
+```sk gc
+fn takes(u: *Under, h: *Hit) -> bool:
+    path = u.path.all()
+    return h.path.count >= path.count and h.path.part(0, path.count).same(path)
+
+
+fn takes(o: *Over, h: *Hit) -> bool return h.size > o.size
+
+
+fn takes(b: *Both, h: *Hit) -> bool:
+    return takes(&b.a, h) and takes(&b.b, h)
+
+
+fn ruled():
+    under = asRule(new Under(text("/a")))
+    over = asRule(new Over(100))
+    rule = asRule(new Both(under, over))
+    all = "GET /a 200 512\nGET /a 200 9\nGET /b 200 512".bytesOf()
+    need(total(h.size for h in hitsOf(all) if rule.takes(&h)) == 512)
+
+    if pair = rule.asBoth():
+        need(pair.a.asOver() == null)
+```
+
+## C
+
+Everything of C's is said by `c.`: functions, constants, structs, `errno`.
+`c.py` reads them from the headers with clang, so there is nothing to declare.
+
+```sk hand
+fn opened(path: cstr) throws -> File:
+    fd = c.open(path, c.O_RDONLY | c.O_CLOEXEC)
+
+    if fd < 0:
+        throw c.errno
+
+    return File(fd)
+
+
+fn free(f: *mut c.FILE):
+    c.fclose(f)
+
+
+fn ofC():
+    why = block:
+        opened("/no/such") else e:
+            break e
+
+        break 0
+
+    need(why == c.ENOENT)
+
+    event = c.epoll_event: // a struct of C's, by its fields
+        events = c.EPOLLIN
+
+    event.data.fd = 3
+    need(event.data.u32 == 3)
+    file = CPtr(c.fopen("/dev/null", "r")) // an owner: free() is how it ends
+    need(file.get() != null)
+    row: [3]i32 = [3, 1, 2]
+    c.qsort(&row, 3, sizeof(i32), upwards)
+    need(row[0] == 1)
+
+
+fn upwards(a: ?*void, b: ?*void) -> i32:
+    return asked(a) - asked(b)
+
+
+fn asked(p: ?*void) -> i32:
+    at = p else:
+        return 0
+
+    return *cast<*i32>(at)
+```
+
+A pointer from C may be null, so it is a `?*T`. `cast`, `slice(p, n)` and calls
+of C are where the compiler takes your word.
+
+## All of it together
+
+How many hits there were of each status, the most common first:
+
+```sk
+struct Count:
+    of:   u32
+    hits: u32
+
+
+fn counted(items: Iter<u32>) -> Vec<Count>:
+    all: Map<u32, u32>
+
+    for x in items:
+        if n = all.find(x):
+            *n += 1
+        else:
+            all.put(x, 1)
+
+    counts = Vec(Count(x, n) for x, n in all)
+    counts.all().sort fn(a, b) return a.hits > b.hits
+    return take(&counts)
+
+
+fn report(log: []u8, to: *mut Buffer):
+    counts = counted(h.status for h in hitsOf(log))
+    n = 0u32
+
+    for x in counts step n += 1:
+        if n block _ to.put(", ")
+
+        to.put(x.of)
+
+        often = block if x.hits > 1:
+            break " often"
+        else:
+            break " once"
+
+        to.put(often)
+
+
+@export_c(main)
+fn main(args: []cstr) -> i32:
+    hits: [3]Hit = [
+        Hit("GET".bytesOf(), "/".bytesOf(), 200, 512),
+        Hit("GET".bytesOf(), "/a".bytesOf(), 404, 9),
+        Hit("POST".bytesOf(), "/b".bytesOf(), 200, 900)
+    ]
+
+    need(args.count == 1)
+    first()
+    need(headers([1u32, 2]) == 15)
+    leaves()
+    leavesToo()
+    marks: Buffer
+    folded(hits.all(), &marks)
+    need(marks.all().is("!.......>)]"))
+    values(&hits[1], hits.all())
+    steps("a b c".bytesOf())
+    elses("x".bytesOf())
+    need(firstBad1(hits.all()) == 9 and firstBad2(hits.all()) == 9)
+    need(firstBad(hits.all()) == 9 and total(badOnes(hits.all())) == 9)
+    ownHeaders()
+    mixed(hits.all())
+    need(ratio1(6, 2) == 3 and ratio2(6, 2) == 3 and ratio3(6, 2) == 3)
+    need(ratio1(6, null) == 0 and ratio2(null, 2) == 0 and ratio3(6, 0) == 0)
+    need(isWrong(&hits[1]) and not isWrong(&hits[2]))
+    maybes()
+    errors()
+    puts()
+    functions()
+    marks.clear()
+    quoted(&marks, "a")
+    quoted(&marks, "none")
+    need(marks.all().is("[a][]"))
+    sequences()
+    onSequences()
+    makes()
+    numbers(5)
+    chosen()
+    owners()
+    marks.clear()
+    report("G /a 200 1\nG /b 404 1\nG /c 404 1\n".bytesOf(), &marks)
+    need(marks.all().is("404 often, 200 once"))
+
+    when sk.gc:
+        collected()
+        ruled()
+    else:
+        pages()
+        ofC()
 
     return 0
 ```
 
-- A `when` is an `if` the compiler answers, as it makes the program: one way of
-  it is there. Of a function of any type it is answered for each type. It is a
-  block as an `if` is: `else when`, `x = block when ..`, `when sk.gc if n > 2:`.
-- **It asks** what the compiler knows: a flag, `sk.gc`, a `const`, the size of a
-  number's type, and whether two types, each by its name, are one, `T == u8`;
-  with `and`, `or`, `not`, of which it looks at what still decides. Anything else
-  is an error. A flag is a `bool`, known as `true` is, and an `if` may ask for it
-  too: both of its ways are there then.
-- **A way not taken** is in the language and in the style, and that is all: what
-  its names are nobody looks at, nor of which types. What is read there is read,
-  and a block that is left there is left, so a program is right or wrong by what
-  it says, and not by who left what unread.
-- What is after a `when` that leaves is its other way.
+## The rules no example shows
 
-`// sk:build gc and not wasm`, the first line of a file, says of which programs it
-is: of `and`, `or`, `not`, brackets and flags, which have no `sk.` there. The
-others are made as if it was not given; it is to be in the language and in the
-style all the same. Around a function there is no `when`: two that are of
-different programs are in two files, or it is one, with a `when` in it.
+### Names, calls, numbers
 
-A flag is there or not. The compiler raises `gc`, by `--gc`; `go`, `python` or
-`wasm`, by what it makes, and `--check` makes nothing, so none of the three is
-there; and `host`, when no `--c` says what C has, and it is the little that a
-compiler asks for. The others are raised by who calls it, `--flag NAME`, and are to be asked
-for by some file. One that is asked for and not raised is not there: that is no
-error.
+- `type Iter<T> = ...` names a type. `a, b = f()` takes a value of several
+  apart, and so does `for a, b in`.
+- A number is not made of another type to fit a call. In `x += f()`, `x` is read
+  after `f()`.
+- `usize` is `u32`. Operators bind as in Python. A `f64` is only given on.
+- `tail f(x)` is a last call that may have no pointer to a local. It is not
+  promised to be a jump yet.
+- `@export_c(main)` gives a function its name in C, `@inline` puts it where it
+  is called, and `@cold` keeps it out of there. One `-> never` is cold.
 
-## What is made
+### Blocks
 
-```
-fn construct(v: *mut Vec<T>, items: Iter<T>):
-    for x in items:
-        v.pushBack(x)
+- The type of a block's value is that of its place, `x: ?u32 = block:`. Without
+  one it is that of the `break` that takes all the others: `n` and `null` are a
+  `?*T`.
+- What is made in a block ends in it. A pointer to it is not given; an owner is
+  given by `break take(&x)`.
+- With a name it is `break name x`. In a block with no name, `break x` is of the
+  nearest one.
 
-v = Vec(x for x in items)       // v: Vec<T>, and construct(&v, ...)
-n = new Node(Dir, header)       // on the heap, and construct(n, ...)
-```
+### Functions with no name
 
-- `T(a, b)` is a `T` of zeros and then `construct(&x, a, b)`, one of the
-  functions of that name by the types of all it takes. The letters of a `T` are
-  said by what it is given.
-- One of all the fields is there without being written; a `construct` that takes
-  the same is in its place.
-- One that `throws` makes nothing: what was half made is destroyed, as zeros
-  are whole.
-- One of a `T` that has a `*T` says it first, `x.at = p`, before there is
-  anything else done with `x`.
-- `x: T` calls nothing, and nothing is made of another type unsaid.
+- `return` is its own. The result has the type of the first `return`. Where the
+  place says no types, the function does: `fn(a: u32) -> u32`.
+- One that sees a local is as short as a pointer to it. One that does not may be
+  kept anywhere.
+- An error in it is its own when its type `throws`. Otherwise it is thrown where
+  the function is written.
+- It has no `yield`, no `tail`, and no `break` out of it. In brackets it has no
+  block.
 
-## Numbers
+### `for` and `yield`
 
-A number goes where every number of its type has a place, and else is said:
-`u32(x)` is `x`, or the end of the program; `wrap<u32>(x)` its low bits.
-`+`, `-` and `*` that do not fit, a division by 0 and a shift by the width end
-the program; `wrapAdd`, `wrapSub` and `wrapMul` go around. An `i32` and a `u32`
-do not meet in one operator. `usize` is `u32`. Operators bind as in Python:
-`flags & mask == 0` is of `flags & mask`.
+- A slice and a `Vec` give copies of the items there were at the start.
+- What is yielded may be a pointer to a local, which is there until the body
+  ends. A function that yields may go through itself.
+- An `else` of `f(g(x) for x in s)` is for what `f` throws, not `g`.
+- `iter(next)` is what `next() -> ?T` gives, until it gives null.
 
-## Memory
+### What is made
 
-- A `*T`, a `[]T`, a `cstr` and what holds one are short: a parameter's or a
-  local's. They are in no global, in nothing `new` makes and in no `Vec`, and
-  none is put behind another pointer. One to a local does not leave its block.
-  A `const` may have a `cstr`, or what an `embed` gives: these are the program's.
-- What is kept is an owner, as a `Vec`, or a `Ref<T>` of what `new` made, whose
-  `get()` is none once it was deleted. A type that `new` makes has no values
-  elsewhere, so a pointer to it is to no local, and may be returned by who was
-  given pointers to some.
-- What goes through what is of a call, `x + n for x in s` or a call of what
-  yields, is short as a pointer to that is: it is given to functions, and
-  returned and kept by none. A function of a name is kept anywhere.
-- A type is an owner when it has a `fn destroy(x: *mut T)`, or something in it
-  does. It is destroyed where its name ends, or when another is put in its
-  place; it is not copied: `take(&x)` leaves zeros, `swap(&a, &b)` changes two.
-  What it may call as it ends does not throw.
-- What was let go of is memory again only after a `drain()`: until then a
-  pointer to it reads what was there. The loop of a program calls it where it
-  has none, as `calls()` of `lib/protocol/sk` does after each call.
-- An index and a part of a slice are checked.
+- `T(a, b)` is zeros, and then the `construct` that takes these. One of all the
+  fields is there without being written. The letters of a `T` are said by the
+  arguments.
+- When a `construct` throws, what was half made is ended.
+- One of a type with a `*T` in it gives that first, `x.at = p`, before anything
+  else.
 
-This ends at four things, which are as right as who says them:
+### `when`
 
-- `cast<*mut T>(p)` is a pointer as one to a `T`, or a number as where one is;
-  `cast<usize>(p)` is that number.
-- `slice(p, count)` is the items from where a pointer is to; `s.items` is that
-  pointer of a slice, `?*T`, and of an array, `*T`.
-- A call of C's, below.
-- `drain()`: a pointer to what `new` made, taken before a `for` over `calls()`
-  and used in it, may be to another's memory by then. A `Ref` is none then.
+- What is after a `when` that leaves is its other way. There is no `when` around
+  a function: that is two files with a `// sk:build` each.
+- The compiler raises `gc`, by `--gc`; `go`, `python` or `wasm`, by what it
+  makes; `kernel`, for a wasm with a GC; and `host`, when no `--c` says what C
+  has. A flag that nobody raised is false.
 
-What has things by where they are keeps that as a number, the `Array<T>` of
-`memory.sk` that a `Vec<T>` is over:
+### Memory, by hand
 
-```
-struct Array<T>:
-    memory: usize // where they are
-    count:  usize
+- The compiler takes your word for four things: `cast<*mut T>(p)` and
+  `cast<usize>(p)`; `slice(p, n)`; a call of C; and a `drain()` while there are
+  pointers, as a `*T` taken before a `for` over the calls of a service and used
+  in it.
+- A type that `new` makes has no values elsewhere, so a pointer to it is to no
+  local.
+- What has things by where they are keeps that as a number, as the `Array<T>`
+  under a `Vec` does: `memory: usize`. A `T` that no field has is no pointer and
+  no owner then, and only the file of such a struct changes it.
 
-fn all(a: *Array<T>) -> []T return slice(cast<?*T>(a.memory), a.count)
-```
+### Memory, with a GC
 
-A `T` that no field says is one it has so. It is then no pointer and no owner:
-nobody would see that the one is kept and the other never destroyed. What such a
-struct knows, and one that has an `Array` in it, is read by all and changed only
-by the functions of its file.
+- `new` says a struct by its name. Nothing is called when a thing is no more, so
+  what has a `destroy` is only a local.
+- A `Vec` is not copied: `take(&v)`, `swap(&a, &b)`. In a `Vec` of `Vec`s,
+  `v.added()` is one more.
+- There is no `cast` of a pointer to what `new` made, no `drain` and no `Ref`. C
+  is given `v.all().items`, for its call.
+- A key of a `Map` has a `hash(key)` and a `same(key, another)`. A `for` goes
+  through a map in the order its keys came.
+- The code looks at each address anew after a call, for there may be less memory
+  by then: `aot --shrinks`, which the kernel says for what imports
+  `__kernel_gc_new`.
 
-## With a GC
+### C
 
-`--gc` is a program for which one rule of these is another: a pointer to what
-`new` makes is not short. It is to all of a thing, as there are no values of such
-a type, and is a value as a number is: in a field, in a `Vec`, in a global,
-returned. What nobody has is no more.
+- A number goes where C takes a wider one. A constant has no type and is of any
+  it fits.
+- C is given a `*T` for a pointer, never one to an owner. A `const char*` is a
+  `?cstr`. It is given a function that has a name.
+- A union's fields are in one place, bits are read and given by `=`, and `char
+  name[]` is a pointer to its first.
+- `CPtr<T>` keeps what C wants back; `free(p: *mut T)` says how. `get()` is a
+  `?*T`, `must()` a `*T` or the end of the program.
+- There is no call of what is only in a header, `htons`, nor of `setjmp`. What
+  `c.py` has no word for is in `absent`, with the reason.
+- `--exports` writes what a program gives to C as such names, for another
+  program that calls it.
 
-```
-struct Node:
-    name: *Text
-    next: ?*Node
-    of:   Vec<*Node>
-    all:  Map<*Text, *Node>
+### Go and Python
 
-var first: ?*Node
-```
+A program with a GC is made one file of Go or of Python too, and does the same:
+the compiler is made so where there is no system yet. Of C they have what
+`rt.go` and `rt.py` say, `c__open` for `c.open`, and no structs. The size of
+anything but a number is an error there, and so is a `cast`, but between a
+string and its bytes.
 
-- All other pointers are as they were: a `*u32` to a field, a `[]T`, a `&v[i]`
-  are a parameter's or a local's. So there is none into the middle of anything
-  but from a call that runs, and what is kept may be moved.
-- `new` says a struct by its name, anywhere in the program: of those is the rule.
-- Nothing is called as a thing is no more. What has a `destroy` is a local's, and
-  ends with its block as ever; it is in nothing `new` makes and in no `Vec`.
-- A `Vec` is not copied here either: `take(&v)`, `swap(&a, &b)`. There may be one
-  of `Vec`s, `v.added()` is where one more is.
-- There is no `cast` of such a pointer, to a number or to another, and C is given
-  none as a `*void`: it is elsewhere later. C may be given `v.all().items`, for
-  its call.
-- There is no `delete`, no `drain` and no `Ref`.
+### What the compiler asks of a library
 
-`lib/sk` has a `Text` then, whose `*Text` is a string. Its `Map<K, V>` is of keys
-that have a `hash(key)` and are `same(key, another)`; one goes through a map in
-the order its keys came.
+It adds nothing to a program: `lib/sk` is given to it as any file, and another
+may be in its place. It looks for `destroy`, `construct`, `at`, `each`, a type
+`fn(put: fn(x: T) -> bool)` and `CPtr<T>` where the form that needs one is used.
+What it makes itself is `extern` there. By hand:
 
-The collector of the wasm is in the kernel, `bin/vm/gc.go`. Most of what a
-program makes is soon needed by nobody, so mostly only what was made since the
-last collection is looked at: what lives of it is put after what there was, one
-thing after another. The program notes which 4 KB of its memory it put a pointer
-in, and of what is old only these are looked at.
-
-When there is twice as much as lived the last time, all of it is collected, and
-that is a move of the program: what lives is copied where it is next, and the
-place it was in is free whole. It costs as much as what lives. So there are no
-holes, however long a program runs, and it has no more memory after that than it
-is to need soon. The code of such a program looks at each address anew after a
-call, for there may be less than there was: `aot --shrinks`, which the kernel
-says of what is given `__kernel_gc_new`.
-
-When there is no place for it to go to, what lives goes down where it is, so a
-program may have nearly all the memory there is. That is a little slower.
-
-The frames of functions are in the same memory, in a piece of their own that is
-made larger by a collection when it is not enough; there is no other stack. A
-function has a frame when a pointer of its is needed after a call that may come
-to a collection, or when something of its is pointed to; when such a call is
-seldom made, as that of `new` when there is no room, the frame is for that call
-alone.
-
-An `Any` is a pointer to what `new` made, of any type: `x.any()` is one, and
-`a.as<Loop>()` is a `?*mut Loop`, there when it is of a `Loop`.
-
-## Unions
-
-The language has none, and no choice of what one is. `unions.py` writes them, for
-a program with a GC, of a `.tu`, which is Python:
-
-```
-union("Step",
-    fields=["line: u32"],
-    variants={
-        "Assign": ["to: *Value", "value: *Value"],
-        "Loop": ["body: Vec<Step>"],
-        "Stop": [],
-    },
-    choose=["fn write(w: *mut Writer, s: *Step)"],
-)
-```
-
-Each variant is a struct that `new` makes, and a `Step` is a value, of an `Any`
-and of its own fields. The functions there are:
-
-```
-s = asStep(new Loop, line)      // a Step of one
-if loop = s.asLoop():           // ?*mut Loop
-    ...
-
-w.write(&s)                     // the one of a *Loop, of a *Stop, ...
-```
-
-A function under `choose` is to be there for each variant, `fn write(w: *mut
-Writer, l: *Loop)`, and a variant that has none is an error of the compiler. The
-one of a `*Step` is written by `unions.py`, and calls that of what it is.
-`tst/sk/shapes.tu` is an example.
-
-## Go and Python
-
-A program with a GC is one file of Go too, and one of Python, whose GC is theirs.
-It is how the compiler is run, by the machine a system is built on and where
-there is none yet, and does what the wasm does: a number that does not fit and an
-index past the end are the end of a program there too, in the same words.
-`tst/sk/common.sk` and `gc.sk` are looked at all three ways.
-
-They have of C what `rt.go` and `rt.py` say, `c__open` for `c.open`, and no
-struct of C's. A call of another, the size of anything but a number, and a cast
-but between a string and its bytes, are errors of the compiler; and in Python a
-pointer to several things one after another. So is there a function that is given `put` by hand where an `Iter<T>`
-is wanted: one goes through what yields, and through `x for x in y`.
-
-## What the compiler and a library ask of each other
-
-What the compiler makes itself is `extern`, for a program that says it, and of
-these types: another name or another type is an error. All else a program calls is
-of its files, or C's. For one that ends its memory by hand:
-
-```
+```sk library
 extern struct Ref<T>
 extern fn ref(p: *mut T) -> Ref<T>
 extern fn get(r: Ref<T>) -> ?*mut T
@@ -503,15 +1339,14 @@ extern fn letGo(memory: usize)
 extern fn drain()
 ```
 
-And for one with a GC, where an `Array` of what has no zeros is as right as who
-has it: what `resize` adds is zeros all the same.
+With a GC:
 
-```
+```sk library
 extern struct Array<T>
 extern struct Any
-extern fn all(a: *Array<T>) -> []T              // and of a *mut one
-extern fn resize(a: *mut Array<T>, count: usize)
-extern fn part(s: []T, off: usize, count: usize) -> []T     // and of a []mut T
+extern fn all(a: *Array<T>) -> []T // and of a *mut one
+extern fn resize(a: *mut Array<T>, count: usize) // what it adds is zeros
+extern fn part(s: []T, off: usize, count: usize) -> []T // and of a []mut one
 extern fn copy(to: []mut T, from: []T)
 extern fn bytesOf(text: cstr) -> []u8
 extern fn any(p: *mut T) -> Any
@@ -519,83 +1354,3 @@ extern fn as<T>(x: Any) -> ?*mut T
 extern fn swap(a: *mut T, b: *mut T)
 extern fn take(from: *mut T) -> T
 ```
-
-What it looks for in a program is, where the form that needs it is said:
-
-- `fn destroy(x: *mut T)`, at the end of a `T`; without one it is no owner, but
-  for what is in it.
-- `fn construct(x: *mut T, ...)`, for `T(...)` and `new T(...)`.
-- `fn at(x: *T, i: ...)`, for `x[i]`, and `fn each(x: *T) -> ...`, which yields,
-  for `for y in x`. An array and a slice have the first, not the second.
-- `fn(put: fn(x: T) -> bool)`, a type of any name: what a function that yields
-  is, and `f(x) for x in y`. `lib/sk` calls it `Iter<T>`.
-- `CPtr<T>`, when there is one: its `T` is C's, behind a pointer.
-
-## C's libraries
-
-`c.py` has clang read the headers of a library and writes what they say as JSON:
-its functions, structs with the place of every field, constants, what macros are
-among them, and types. What it has no word for, a macro of arguments or a
-complex number, is in `absent` with the reason. `build.py` makes `names.json` of
-each library in a node of its own, `names("z", ["zlib.h"], libz)`, and
-`./build names` all of them; a program is given libc's.
-
-```
-fn opened(path: cstr) throws -> i32:
-    fd = c.open(path, c.O_RDONLY | c.O_CLOEXEC)
-
-    if fd < 0:
-        throw c.errno
-
-    return fd
-
-event = c.epoll_event:          // a struct of C's, by its fields
-    events = c.EPOLLIN
-
-event.data.fd = fd
-
-p = c.malloc(16) else return    // ?*mut void
-bytes = slice(cast<*mut u8>(p), 16)
-```
-
-- All of C's is said by `c.`, a function, a constant, `errno`, a type, and
-  nothing else is: `c` is no other name. C has a `stat` that is a struct and one
-  that is a function: a call is of the function.
-- A pointer of C's may be null, `?*T`: it is given a `*T`, and what it gives is
-  looked at. A `const char*` is a `?cstr`, a `void*` takes every pointer but one
-  to an owner or to what holds a pointer: C would make two of it, or keep it.
-- A number goes where C takes a wider one. A constant is a number of no type,
-  and is of any it fits.
-- C is given a function of a name, which is a `c.fn(...)` there; and a function
-  of C's is a value of a `fn(...)` of its types.
-- Fields of a union are all in one place, some bits are read and given by `=`,
-  and a member of any length, `char name[]`, is a pointer to its first.
-- What C made and wants back is kept by a `CPtr<T>`, an owner: in a global, in
-  what `new` makes, anywhere. `CPtr(p)` is of a `p` from C that has no other
-  `CPtr`, which nobody checks; `get()` is a `?*T`, and `must()` a `*T` or the
-  end of the program. How C has it back is said once, for all of a type:
-
-  ```
-  fn free(db: *mut c.sqlite3):
-      c.sqlite3_close_v2(db)
-
-  struct Store:
-      db: CPtr<c.sqlite3>
-  ```
-
-  It is C's again when its owner ends, at once: what `get()` gave before is no
-  more.
-- There is no call of what is only in a header, `htons`, of what comes back
-  twice, `setjmp`, and nothing is done to a `f64` but to give it on.
-
-Another program is C's to one that calls it: `--exports` writes what a program
-exports as such names, `{"functions": {"dnsMain": ...}}`, and `bin/tools/tools.sk`
-is given those of all it runs, `c.dnsMain(argc, argv)`.
-
-## Style
-
-A file has one form, which `--style` writes; a file that is not in it does not
-compile. Lines are of 80 characters at most: a longer one goes on in brackets,
-an item a line, a comment above what it is of. Fields, members and the parts of
-a value stand in columns by gofmt's rules. Two empty lines are around a
-function, one around a block in it.
