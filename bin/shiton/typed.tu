@@ -1,5 +1,6 @@
 # What a program means, as trees of values and of what is done: every name is
-# found there, every value is of a type, and every call of one function.
+# found there, every value is of a type, and every call of one function. What
+# makes a file of it is an O, one of the outputs, which has a function for each.
 
 union("Kind",
     doc="What a value is; what it is of are the parts of the Value.",
@@ -58,9 +59,7 @@ union("Kind",
         "VGot": ["text: ?*Text"],
     },
     choose=[
-        "fn goOf(g: *mut Go, x: *Kind, v: *mut Value) throws -> *Text",
-        "fn pyOf(y: *mut Py, x: *Kind, v: *mut Value) throws -> *Text",
-        "fn cppOf(w: *mut Cpp, x: *Kind, v: *mut Value) throws -> *Text",
+        "fn written(o: *mut O, x: *Kind, v: *mut Value) throws -> *Text",
     ],
 )
 
@@ -87,9 +86,7 @@ union("Act",
         "DoOtherwise": ["value: *mut Value", "error: ?*mut Var", "body: Vec<Act>", "then: ?Act", "got: *mut Value"],
     },
     choose=[
-        "fn does(g: *mut Go, s: *Act) throws",
-        "fn does(y: *mut Py, s: *Act) throws",
-        "fn does(w: *mut Cpp, s: *Act) throws",
-        "fn box(s: *Act)",
+        "fn does(o: *mut O, s: *Act) throws",
+        "fn box(o: *O, s: *Act)",
     ],
 )

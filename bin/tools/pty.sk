@@ -816,24 +816,24 @@ fn transfer(t: *mut Terminal, call: *mut Call<Of>, may: bool, kind: u32) throws:
 // what it has to read is no output of its own that could go first, as a slave's
 // TCSADRAIN waits for.
 fn setAttributes(t: *mut Terminal, call: *mut Call<Of>) throws:
-    when = call.take<u32>()
+    how = call.take<u32>()
     settings = call.take<c.termios>()
     call.end()
 
-    if when > c.TCSAFLUSH:
+    if how > c.TCSAFLUSH:
         throw c.EINVAL
 
-    if when != c.TCSANOW and not call.on.of.master:
+    if how != c.TCSANOW and not call.on.of.master:
         k = Task:
             kind     = Drains
             sets     = true
-            flushes  = when == c.TCSAFLUSH
+            flushes  = how == c.TCSAFLUSH
             settings = settings
 
         t.start(call, &k)
         return
 
-    if when == c.TCSAFLUSH:
+    if how == c.TCSAFLUSH:
         t.flushInput()
 
     t.set(&settings)

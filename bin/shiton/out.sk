@@ -1,0 +1,116 @@
+// What the outputs have in common: each is a file of its own, and a compiler
+// may be without it (// sk:build).
+
+
+struct Texts:
+    of: Vec<*Text>
+
+
+fn listed(all: []*Text) -> *Text:
+    b: Buffer
+
+    for i in 0..all.count:
+        b.append(select(i == 0, "", ", "))
+        b.append(all[i])
+
+    return text(b.all())
+
+
+// Whether nothing is changed by a value, nor is there an end or an error in it
+// of what it calls.
+fn isQuiet(v: *Value) -> bool:
+    is_ = &v.is
+
+    if (
+        is_.asVCall()
+        or is_.asVCallOfC()
+        or is_.asVThrough()
+        or is_.asVConstruct()
+        or is_.asVNewConstruct()
+        or is_.asVBlock()
+        or is_.asVRaise()
+        or is_.asVLater()
+    ):
+        return v.known != null
+
+    for x in v.of if not x.isQuiet():
+        return false
+
+    return true
+
+
+// Whether a value is the same whatever is done.
+fn isFixed(v: *Value) -> bool:
+    is_ = &v.is
+    return (
+        v.known != null
+        or is_.asVNull() != null
+        or is_.asVText() != null
+        or is_.asVEmbed() != null
+        or is_.asVFunction() != null
+        or is_.asVSize() != null
+        or is_.asVGot() != null
+        or is_.asVBlock() != null
+    )
+
+
+// Whether nothing is changed by a value that is worked out.
+fn isIdle(v: *Value) -> bool:
+    is_ = &v.is
+
+    if (
+        is_.asVCast()
+        or is_.asVWhole()
+        or is_.asVNew()
+        or is_.asVSliced()
+        or is_.asVListed()
+        or is_.asVLambda()
+        or is_.asVClosure()
+        or is_.asVPlaceOfC()
+        or is_.asVBits()
+    ):
+        return false
+
+    if not v.isQuiet():
+        return false
+
+    return v.of.all().areIdle()
+
+
+fn areIdle(all: []*mut Value) -> bool:
+    for v in all if not v.isIdle():
+        return false
+
+    return true
+
+
+// A file's name with no directory: what is made is the same wherever it is
+// made.
+fn fileOf(path: *Text) -> *Text:
+    name: []u8
+
+    for part_ in path.all().split('/'):
+        name = part_
+
+    return text(name)
+
+
+// The names of a list, which a program's are not to be.
+fn words(of: *mut Map<*Text, bool>, all: []cstr):
+    for line in all for word in line.bytesOf().split(' '):
+        of.put(text(word), true)
+
+
+// The main of a program, whose name this is.
+fn wayIn(p: *mut Program, name: *Text) throws -> *mut Instance:
+    for _, fns in p.functions for f in fns.of if of = f.of:
+        if by = of.said.exported if by.is("main") if f.instances.size():
+            return f.instances[0]
+
+    throw name.noWayIn()
+
+
+fn noWayIn(name: *Text) -> Errno:
+    return placeOf(name, 1).error(
+        "no way in: a program has an @export_c(main) before its main"
+    )

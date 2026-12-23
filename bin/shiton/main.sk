@@ -1,11 +1,11 @@
 // The compiler of Shiton, written in it.
 //
 //     shiton --style FILE.sk...
-//     shiton --check [--gc] [--c NAMES.json]... FILE.sk...
-//     shiton --name NAME --gc [--c NAMES.json]... -o OUT.go FILE.sk...
-//     shiton --name NAME --gc [--c NAMES.json]... -o OUT.py FILE.sk...
-//     shiton --name NAME [--gc] [--c NAMES.json]... [--exports NAMES.json]
-//         -o OUT.cpp FILE.sk...
+//     shiton --check [--gc] [--flag NAME]... [--c NAMES.json]... FILE.sk...
+//     shiton --name NAME --gc [--flag NAME]... [--c NAMES.json]...
+//         -o OUT.go|OUT.py FILE.sk...
+//     shiton --name NAME [--gc] [--flag NAME]... [--c NAMES.json]...
+//         [--exports NAMES.json] -o OUT.cpp FILE.sk...
 //
 // --style writes the files in the one form a file has. --check says what is
 // wrong with a program, which is all of its files; what bin/shiton/c.py wrote
@@ -14,18 +14,21 @@
 // What is made of one is a file of Go or of C++, all there is to compile, or of
 // Python, all there is to run; a file that is not in the style is then an error
 // too. What a program of C++ exports, --exports writes as what C has is
-// written, for a program that calls it. --unstyled is for the first of the
-// steps the compiler makes itself in: the one that comes of it looks at the
-// style.
+// written, for a program that calls it.
+//
+// --flag raises a flag, which a when asks for, sk.NAME, and the first line of a
+// file, // sk:build NAME. The compiler raises gc; go, python or cpp, by what it
+// makes; and host, when C is what bin/shiton/rt.go has.
 
 
 const hostNames = embed("host.json")
-const usage: [6]cstr = [
+const usage: [7]cstr = [
     "usage: shiton --style FILE.sk...",
-    "       shiton --check [--gc] [--c NAMES.json]... FILE.sk...",
-    "       shiton --name NAME --gc [--c NAMES.json]... -o OUT.go FILE.sk...",
-    "       shiton --name NAME --gc [--c NAMES.json]... -o OUT.py FILE.sk...",
-    "       shiton --name NAME [--gc] [--c NAMES.json]...",
+    "       shiton --check [--gc] [--flag NAME]... [--c NAMES.json]...",
+    "           FILE.sk...",
+    "       shiton --name NAME --gc [--flag NAME]... [--c NAMES.json]...",
+    "           -o OUT.go|OUT.py FILE.sk...",
+    "       shiton --name NAME [--gc] [--flag NAME]... [--c NAMES.json]...",
     "           [--exports NAMES.json] -o OUT.cpp FILE.sk..."
 ]
 
@@ -73,22 +76,14 @@ fn writeAll(path: cstr, of: []u8) throws:
         at += u32(put)
 
 
-fn style(path: cstr) throws:
-    was = readAll(path)
-    now = styled(text(path), was.all())
-
-    if not now.all().same(was.all()):
-        writeAll(path, now.all())
-
-
 // What a command says of a program.
 struct Options:
-    gc: bool
-    // Whether its files may be in no style, which another looks at then.
-    unstyled: bool
-    names:    *mut NamesOfC
-    given:    bool // whether these are of a --c
-    items:    Vec<Item>
+    gc:    bool
+    flags: Vec<*Text>
+    names: *mut NamesOfC
+    given: bool       // whether these are of a --c
+    files: Vec<usize> // which of the arguments they are
+    items: Vec<Item>
     // What is made, and of which name: none when a program is only looked at.
     name:    ?*Text
     to:      ?*Text
@@ -98,12 +93,21 @@ struct Options:
 fn parsed(o: *mut Options, path: cstr) throws:
     all = readAll(path)
 
-    if o.to and not o.unstyled:
+    when sk.style if o.to:
         inStyle(text(path), all.all())
+
+    built = isBuilt(text(path), all.all())
+
+    // A file of another program is read all the same: it is to be right, and a
+    // flag may be asked for there only.
+    when not sk.style if not built:
+        return
 
     p = Parser(text(path), all.all())
     items = p.file()
-    o.items.append(items.all())
+
+    if built:
+        o.items.append(items.all())
 
 
 // What there is after a command: names of C's, and files.
@@ -115,8 +119,9 @@ fn options(o: *mut Options, args: []cstr) throws:
 
         if arg.is("--gc"):
             o.gc = true
-        else if arg.is("--unstyled"):
-            o.unstyled = true
+        else if arg.is("--flag") and i + 1 < args.count:
+            i += 1
+            o.flags.pushBack(text(args[i]))
         else if arg.is("--c") and i + 1 < args.count:
             i += 1
             of = readAll(args[i]) else e:
@@ -135,9 +140,61 @@ fn options(o: *mut Options, args: []cstr) throws:
             i += 1
             o.to = text(args[i])
         else:
-            o.parsed(args[i]) else e:
-                saidOf(args[i], e)
-                throw e
+            o.files.pushBack(i)
+
+
+// The flags that are up: those the compiler knows, and those of a command.
+fn raiseAll(o: *Options) throws:
+    own: [5]cstr = ["gc", "go", "python", "cpp", "host"]
+    ends_: [4]cstr = ["", ".go", ".py", ".cpp"]
+    made = false
+
+    if not known.size():
+        knowAll()
+
+    if o.gc:
+        raise(text(own[0]))
+
+    if not o.given:
+        raise(text(own[4]))
+
+    if to_ = o.to:
+        for i in 1..4 if to_.all().ends(ends_[i].bytesOf()):
+            raise(text(own[i]))
+            made = true
+
+        if not made:
+            throw placeOf(to_, 0).error(
+                "what is made is a .go, a .py or a .cpp, as its name ends"
+            )
+
+    for flag in o.flags:
+        for name in own if flag.is(name):
+            throw flag.wrongFlag("the compiler itself says it")
+
+        if not flag.isFlag():
+            throw flag.wrongFlag("a flag is a name")
+
+        raise(flag)
+
+
+fn wrongFlag(flag: *Text, what: cstr) -> Errno:
+    return placeOf(filled("--flag %", flag.all()), 0).error(what)
+
+
+fn isFlag(flag: *Text) -> bool:
+    s = flag.all()
+
+    for b in s if not isWord(b):
+        return false
+
+    return s.count > 0 and not isDigit(s[0]) and not known.has(flag)
+
+
+// A flag nobody asks for is one that is written wrong, here or there.
+fn areAsked(o: *Options) throws:
+    for flag in o.flags if not flagsAsked.has(flag):
+        throw flag.wrongFlag("no file asks for it")
 
 
 // Says an error: where it is in a file, or why there is no file.
@@ -173,6 +230,20 @@ fn program(args: []cstr) throws:
 
     o.options(args)
 
+    o.raiseAll() else e:
+        saidOf("shiton", e)
+        throw e
+
+    for i in o.files:
+        o.parsed(args[i]) else e:
+            saidOf(args[i], e)
+            throw e
+
+    when sk.style:
+        o.areAsked() else e:
+            saidOf("shiton", e)
+            throw e
+
     if not o.given:
         o.names.add(text(hostNames))
 
@@ -183,22 +254,29 @@ fn program(args: []cstr) throws:
     to_ = o.to else:
         return
 
-    name = o.name.orElse(text("program"))
-    form = block if to_.all().ends(".py".bytesOf()):
-        break asPython
-    else if to_.all().ends(".cpp".bytesOf()):
-        break asCpp
-    else:
-        break asGo
-
-    made = form(p, name) else e:
+    made = p.madeAs(o.name.orElse(text("program")), to_) else e:
         saidOf("shiton", e)
         throw e
 
     writeAs(to_, made)
 
-    if exports = o.exports:
+    when sk.to_cpp if exports = o.exports:
         writeAs(exports, p.namesOf())
+
+
+// A program as the file of a name. Which outputs there are is for who made the
+// compiler to say: all of them, but in the one it is first made by.
+fn madeAs(p: *mut Program, name: *Text, to_: *Text) throws -> *Text:
+    when sk.to_go if isRaised("go".bytesOf()):
+        return asGo(p, name)
+
+    when sk.to_python if isRaised("python".bytesOf()):
+        return asPython(p, name)
+
+    when sk.to_cpp if isRaised("cpp".bytesOf()):
+        return asCpp(p, name)
+
+    throw placeOf(to_, 0).error("this compiler has no such output")
 
 
 @export_c(main)
@@ -206,12 +284,13 @@ fn main(args: []cstr) -> i32:
     status = 0
 
     if args.count > 2 and args[1].bytesOf().is("--style"):
-        for path in args.rest(2):
-            style(path) else e:
-                saidOf(path, e)
-                status = 1
+        when sk.style:
+            for path in args.rest(2):
+                style(path) else e:
+                    saidOf(path, e)
+                    status = 1
 
-        return status
+            return status
 
     if args.count > 2 and args[1].bytesOf().is("--check"):
         program(args.rest(2)) else:

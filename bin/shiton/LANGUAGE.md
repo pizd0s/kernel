@@ -148,7 +148,7 @@ if count block _ size = count * 2
 
 - After a header that is over by itself, `else`, `else e`, `loop`, `do`, `block
   name`, `fn(...)` and `fn(...) -> T`, any thing goes on; after another, one
-  that begins with a word of its own: `if`, `for`, `while`, `until`, `loop`,
+  that begins with a word of its own: `if`, `when`, `for`, `while`, `until`, `loop`,
   `do`, `block`, `return`, `throw`, `break`, `yield`, `tail`. For all the others
   there is `block _`, a block nobody leaves by its name.
 - What is under a call is the last it is given, one a line; a `fn` or a `new`
@@ -251,6 +251,51 @@ fn sum(items: Iter<u32>) -> u32:
   goes through it ends, with what it owns, and need not say that it throws. An
   `else` of the call takes the call's own error, not that one.
 - `iter(next)` is of what `next() -> ?T` gives until it gives none.
+
+## What the compiler chooses
+
+```
+fn put(to: *mut Buffer, x: T):
+    when T == cstr:
+        to.append(x)
+    else when sizeof(T) == 1:
+        to.pushBack(x)
+    else:
+        to.append(digits(x).all())
+
+fn now() -> u64:
+    when sk.cpp:
+        return monotonic()
+
+    return 0
+```
+
+- A `when` is an `if` the compiler answers, as it makes the program: one way of
+  it is there. Of a function of any type it is answered for each type. It is a
+  block as an `if` is: `else when`, `x = block when ..`, `when sk.gc if n > 2:`.
+- **It asks** what the compiler knows: a flag, `sk.gc`, a `const`, the size of a
+  number's type, and whether two types, each by its name, are one, `T == u8`;
+  with `and`, `or`, `not`, of which it looks at what still decides. Anything else
+  is an error. A flag is a `bool`, known as `true` is, and an `if` may ask for it
+  too: both of its ways are there then.
+- **A way not taken** is in the language and in the style, and that is all: what
+  its names are nobody looks at, nor of which types. What is read there is read,
+  and a block that is left there is left, so a program is right or wrong by what
+  it says, and not by who left what unread.
+- What is after a `when` that leaves is its other way.
+
+`// sk:build gc and not cpp`, the first line of a file, says of which programs it
+is: of `and`, `or`, `not`, brackets and flags, which have no `sk.` there. The
+others are made as if it was not given; it is to be in the language and in the
+style all the same. Around a function there is no `when`: two that are of
+different programs are in two files, or it is one, with a `when` in it.
+
+A flag is there or not. The compiler raises `gc`, by `--gc`; `cpp`, `go` or
+`python`, by what it makes, and `--check` makes nothing, so none of the three is
+there; and `host`, when no `--c` says what C has, and it is the little that a
+compiler asks for. The others are raised by who calls it, `--flag NAME`, and are to be asked
+for by some file. One that is asked for and not raised is not there: that is no
+error.
 
 ## What is made
 

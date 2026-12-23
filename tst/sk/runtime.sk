@@ -285,6 +285,9 @@ fn main(args: []cstr) -> i32:
 
     common(which)
 
+    when sk.gc:
+        need(false, 80)
+
     if which:
         return 0
 

@@ -78,7 +78,17 @@ struct Parser:
 
 
 fn construct(p: *mut Parser, path: *Text, of: []u8) throws:
-    l = lex(path, of)
+    p.takeOver(lex(path, of))
+
+    for x in p.comments if x.token.line > 1:
+        if x.token.text.all().begins(building.bytesOf()):
+            throw x.token.error("% is what a file begins with", building)
+
+
+fn construct(p: *mut Parser, l: *mut Lexer) p.takeOver(l)
+
+
+fn takeOver(p: *mut Parser, l: *mut Lexer):
     swap(&p.tokens, &l.tokens)
     swap(&p.comments, &l.comments)
 
@@ -224,6 +234,19 @@ fn ofC(p: *mut Parser) throws -> *Text:
 
     p.i += 2
     return filled("c.%", p.member().text.all())
+
+
+// sk.NAME, a flag of the compilation.
+fn flag(p: *mut Parser) throws -> *Text:
+    if not p.ahead(1).says("."):
+        throw p.now().error(
+            "sk is what the flags of the compiler are said by, sk.gc"
+        )
+
+    p.i += 2
+    name = p.name().text
+    flagsAsked.put(name, true)
+    return filled("sk.%", name.all())
 
 
 // ---- types ------------------------------------------------------------------
@@ -473,6 +496,9 @@ fn primary(p: *mut Parser) throws -> Expr:
 
     if p.sees("c"):
         return asExpr(new Name(p.ofC()), at)
+
+    if p.sees("sk"):
+        return asExpr(new Name(p.flag()), at)
 
     if p.sees("{"):
         throw at.error(
@@ -827,7 +853,7 @@ fn isHeader(t: *Token) -> bool:
     return t.text.is("return") or t.text.is("yield") or t.text.is("tail")
 
 
-const headers: cstr = "if for while until loop do step block throw break"
+const headers: cstr = "if when for while until loop do step block throw break"
 
 
 // What is under a header; or, when that is one thing, what goes on from it on
@@ -855,7 +881,8 @@ fn fill(p: *mut Parser, body: *mut Body, over: bool, other: bool) throws:
         )
 
     body.chains = true
-    body.steps.pushBack(p.statement(not (other and p.sees("if"))))
+    chained = not other or not p.sees("if") and not p.sees("when")
+    body.steps.pushBack(p.statement(chained))
 
 
 fn under(p: *mut Parser, over: bool, other: bool) throws -> *Body:
@@ -900,7 +927,7 @@ fn stepping(p: *mut Parser) throws -> Vec<Step>:
 fn statement(p: *mut Parser, chained: bool) throws -> Step:
     at = p.now()
 
-    if p.takes("if"):
+    if p.takes("if") or p.takes("when"):
         return p.condition(at, chained)
 
     if p.takes("for"):
@@ -1117,7 +1144,16 @@ fn tested(p: *mut Parser, body: *Body) throws -> Step:
         name = p.name()
         p.need("=")
 
-    return asStep(new If(name, p.expression(), body, null, null), at, at)
+        if at.says("when"):
+            throw at.error(
+                "a when names nothing: what it asks the compiler knows"
+            )
+
+    return asStep(
+        new If(at.text, name, p.expression(), body, null, null),
+        at,
+        at
+    )
 
 
 fn condition(p: *mut Parser, at: *Token, chained: bool) throws -> Step:
@@ -1284,6 +1320,12 @@ fn item(p: *mut Parser) throws -> Item:
             p.ends()
 
         return asItem(global, name, first)
+
+    if at.says("when"):
+        throw at.error(
+            "a when is in a function: which files are of a program %",
+            "their first lines say, // sk:build"
+        )
 
     throw at.error(
         "a file is of functions, structs, enums, types, consts and vars, not %",

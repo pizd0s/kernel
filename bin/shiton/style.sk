@@ -1,3 +1,6 @@
+// sk:build style
+
+
 // The style of a file: the one text its program has. Fields, members and the
 // parts of a value stand in columns, as gofmt has them; a line is of WIDTH
 // characters at most, and what does not fit goes on in brackets, an item a
@@ -249,13 +252,6 @@ fn express(o: *mut Pieces, e: *Binary):
     o.operand(&e.right)
 
 
-fn bindsOf(op: *Text) -> u32:
-    binds = known.get(op) else:
-        return 0
-
-    return binds
-
-
 fn express(o: *mut Pieces, e: *Unary):
     o.add(e.op)
 
@@ -407,7 +403,8 @@ fn whole(o: *mut Pieces, e: *Expr):
 // What a block's header says, up to its colon.
 fn header(o: *mut Pieces, s: *Step):
     if if_ = s.asIf():
-        o.add("if ")
+        o.add(if_.word)
+        o.add(" ")
 
         if name = if_.name:
             o.add(name.text)
@@ -601,33 +598,6 @@ fn simple(_: *mut Pieces, _: *Loop) return
 fn simple(_: *mut Pieces, _: *Stepping) return
 fn simple(_: *mut Pieces, _: *Block) return
 fn simple(_: *mut Pieces, _: *Otherwise) return
-
-
-// The value that a statement ends with, but for a tail's and a throw's, which
-// have no block and are said with their word.
-fn valueOf(s: *Step) -> ?Expr:
-    if return_ = s.asReturn():
-        return return_.value
-
-    if break_ = s.asBreak():
-        return break_.value
-
-    if local = s.asLocal():
-        return local.value
-
-    if yield_ = s.asYield():
-        return yield_.value
-
-    if names = s.asNames():
-        return names.value
-
-    if assign = s.asAssign():
-        return assign.value
-
-    if say = s.asSay():
-        return say.value
-
-    return null
 
 
 // The block a header is of.
@@ -1616,7 +1586,9 @@ fn filledLines(lines: *Vec<*Text>, most: usize) -> Vec<*Text>:
                 ruler.pushBack('-')
 
             out.pushBack(text(ruler.all()))
-        else if s.count == 2 or s.begins("//  "):
+        else if (
+            s.count == 2 or s.begins("//  ") or s.begins(building.bytesOf())
+        ):
             out.prosed(&prose, most)
             out.pushBack(line)
         else:
@@ -1748,14 +1720,6 @@ fn inStyle(path: *Text, was: []u8) throws:
     )
 
 
-fn placeOf(path: *Text, line: u32) -> *Token:
-    return new Token:
-        text   = text("")
-        path   = path
-        line   = line
-        column = 1
-
-
 // want is what is to be there, from that line on.
 fn notInStyle(path: *Text, number: u32, want: []u8) -> Errno:
     line = want.upTo('\n')
@@ -1770,3 +1734,12 @@ fn notInStyle(path: *Text, number: u32, want: []u8) -> Errno:
         "not in the style, which has here\n    %\nshiton --style writes it",
         said_
     )
+
+
+// Writes a file in the style, if it is in another.
+fn style(path: cstr) throws:
+    was = readAll(path)
+    now = styled(text(path), was.all())
+
+    if not now.all().same(was.all()):
+        writeAll(path, now.all())

@@ -1469,6 +1469,54 @@ fn embeds():
     need(text.all().same(told) and embed("told.bin").part(1, 2).is("\"\\"), 313)
 
 
+// ---- what the compiler chooses ----------------------------------------------
+
+
+fn wide(x: T) -> u32:
+    when T == u8:
+        return 8 + x
+    else when T == cstr or sizeof(T) == 8:
+        return 64
+
+    // Of one that has a way above none of this is there.
+    return x * 2
+
+
+fn whens():
+    need(wide(3u8) == 11 and wide(3u16) == 6, 97)
+    need(wide(3u64) == 64 and wide("3") == 64, 98)
+    made: u32 = 0
+    there_ = 0u32
+
+    when sk.cpp:
+        made += 1
+
+    when sk.go:
+        made += 1
+
+    when sk.python:
+        made += 1
+
+    block none:
+        for n in 1..4:
+            there_ += n
+
+            when sk.go and sk.python:
+                break none
+
+    need(made == 1 and there_ == 6, 99)
+    // An owner whose name is read in no way that is taken ends all the same.
+    was = ended
+
+    block _:
+        held = Counted(5)
+
+        when sk.go and sk.cpp:
+            need(held.by == 5, 100)
+
+    need(ended == was + 5, 100)
+
+
 // What the language ends a program for: n is 5, and the compiler knows not.
 fn ended_by(n: u32, which: u32):
     three: [3]u32
@@ -1519,3 +1567,4 @@ fn common(which: u32):
     places()
     orders()
     embeds()
+    whens()

@@ -1092,7 +1092,12 @@ fn valued(
     if t == nothing() or k.p.isOpaque(t):
         throw at.error("nobody says how large a % is", said(t))
 
-    return asValue(new VSize(t), int(U32), at)
+    made = asValue(new VSize(t), int(U32), at)
+
+    if t.kind == IS_INT:
+        made.known = num(t.count / 8)
+
+    return made
 
 
 fn valued(
@@ -1107,6 +1112,9 @@ fn valued(
 fn nameOf(k: *mut Checker, name: *Text, at: *Token) throws -> *mut Value:
     if name.all().begins("c."):
         return k.ofC(name, at)
+
+    if name.all().begins("sk."):
+        return constant(num(isRaised(name.all().rest(3))), boolean(), at)
 
     if x = k.find(name):
         x.read = true

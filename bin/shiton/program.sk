@@ -94,7 +94,7 @@ struct Var:
     called:  ?*Text // in what is made of the program
     // As Python: whether it is in a box, and the function it is a local of.
     boxed: bool
-    home:  ?*mut PyFrame
+    home:  Any
 
 
 // A function whose steps are being checked: the program's one; one of no name;
@@ -116,6 +116,7 @@ struct Frame:
 // does: the breaks that say so, and the type its place has for that.
 struct Label:
     used:   bool
+    passed: bool // whether a break of it is in a way no when takes
     giving: bool
     gives:  Vec<Gives>
     want:   ?*Type
@@ -123,7 +124,7 @@ struct Label:
     called: ?*Text // in what is made of the program, and what it gives there
     into:   ?*Text
     t:      ?*Type
-    home:   ?*mut CppFrame // as C++, where a break of it is a jump
+    home:   Any // as C++, where a break of it is a jump
 
 
 struct Gives:

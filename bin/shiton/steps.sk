@@ -11,16 +11,21 @@ struct Done:
 fn block_(k: *mut Checker, b: *Body, to_: *mut Vec<Act>) throws -> bool:
     k.enter()
     leaves = false
+    // Whether a when is what left it: what comes after is its other way then.
+    chosen_ = false
 
     for i in 0..b.steps.size():
         s = &b.steps[i]
 
-        if leaves:
+        if chosen_:
+            k.pass(s, to_)
+        else if leaves:
             throw s.first.error("nothing comes here")
-
-        done = k.step_(s, s.at)
-        to_.pushBack(done.act)
-        leaves = done.leaves
+        else:
+            done = k.step_(s, s.at)
+            to_.pushBack(done.act)
+            leaves = done.leaves
+            chosen_ = leaves and s.isWhen()
 
     k.leave()
     return leaves
@@ -30,6 +35,9 @@ fn done(act: Act) -> Done return Done(act, false)
 
 
 fn step_(k: *mut Checker, s: *If, at: *Token) throws -> Done:
+    if s.word.is("when"):
+        return k.choice(s, at)
+
     named_: ?*mut Var
     then: Vec<Act>
     other: Vec<Act>
@@ -58,6 +66,126 @@ fn step_(k: *mut Checker, s: *If, at: *Token) throws -> Done:
 
     made = new DoIf(named_, test, take(&then), take(&other))
     return Done(asAct(made, at), leaves and others)
+
+
+// ---- when -------------------------------------------------------------------
+
+
+fn isWhen(s: *Step) -> bool:
+    if of = s.asIf():
+        return of.word.is("when")
+
+    return false
+
+
+// Of the ways of a when one is in the program.
+fn choice(k: *mut Checker, s: *If, at: *Token) throws -> Done:
+    body: Vec<Act>
+    right = k.knows(&s.test)
+    leaves = block if right:
+        break k.block_(s.body, &body)
+    else:
+        k.pass(s.body, &body)
+        break false
+
+    if other = s.otherwise:
+        if right:
+            k.pass(other, &body)
+        else:
+            leaves = k.block_(other, &body)
+
+    made = new DoBlock(text("_"), null, take(&body))
+    return Done(asAct(made, at), leaves)
+
+
+// A way that is not taken: nobody looks at what it says, but the names that are
+// read there, and the blocks that are left, are so in the program's text. A
+// local that is read by nobody else is read here: what is made of the program
+// is to have none that is not.
+fn pass(k: *mut Checker, b: *Body, to_: *mut Vec<Act>) throws:
+    for i in 0..b.steps.size():
+        k.pass(&b.steps[i], to_)
+
+
+fn pass(k: *mut Checker, step_: *Step, to_: *mut Vec<Act>) throws:
+    unread: Vec<*mut Var>
+
+    walk(step_) fn(s, e):
+        if of = e if name = of.asName() if x = k.find(name.name):
+            if not x.read:
+                unread.pushBack(x)
+
+            x.read = true
+
+        if of = s if left = of.asBreak() if label = k.labelOf(left.name):
+            label.passed = true
+
+        return GO
+
+    at = step_.at
+
+    for x in unread if not x.param and not k.p.isOwner(x.t):
+        to_.pushBack(asAct(new DoSay(asValue(new VLocal(x), x.t, at)), at))
+
+
+// Whether what a when asks is so. What decides it alone is all that is looked
+// at: sk.cpp and sizeof(T) == 4.
+fn knows(k: *mut Checker, e: *Expr) throws -> bool:
+    if of = e.asWithin():
+        return k.knows(&of.of)
+
+    if of = e.asUnary() if of.op.is("not"):
+        return not k.knows(&of.of)
+
+    if of = e.asBinary():
+        if of.op.is("and"):
+            return k.knows(&of.left) and k.knows(&of.right)
+
+        if of.op.is("or"):
+            return k.knows(&of.left) or k.knows(&of.right)
+
+        if k.isType(&of.left) or k.isType(&of.right):
+            if not of.op.is("==") and not of.op.is("!="):
+                throw e.at.error("of two types a when asks == or !=")
+
+            is_ = k.typeSaid(&of.left) == k.typeSaid(&of.right)
+            return is_ == of.op.is("==")
+
+    v = k.value(e).truth()
+    n = v.known else:
+        throw e.at.error(
+            [
+                "a when asks what the compiler knows: a flag, sk.gc, a ",
+                "const, the size of a number's type, or which type one is"
+            ]
+        )
+
+    return not n.isZero()
+
+
+// Whether a name is one of a type.
+fn isType(k: *Checker, e: *Expr) -> bool:
+    of = e.asName() else:
+        return false
+
+    return (
+        k.letters.has(of.name)
+        or plain.has(of.name)
+        or k.p.records.has(of.name)
+        or k.p.aliases.has(of.name)
+    )
+
+
+fn typeSaid(k: *mut Checker, e: *Expr) throws -> *Type:
+    of = e.asName() else:
+        throw e.at.error("a when asks of a type that has a name")
+
+    none: Vec<Shape>
+    named_ = asShape(new Named(of.name, take(&none)), e.at)
+    return k.p.typeOf(&named_, k.letters)
+
+
+// ---- the others -------------------------------------------------------------
 
 
 fn step_(k: *mut Checker, s: *For, at: *Token) throws -> Done:
@@ -245,12 +373,16 @@ fn step_(k: *mut Checker, s: *Block, at: *Token) throws -> Done:
         return Done(asAct(new DoBlock(s.name, null, take(&body)), at), leaves)
 
     label = new Label
-    k.labelled(s.name, s.body, at, label, &body)
+    leaves = k.labelled(s.name, s.body, at, label, &body)
 
-    if not label.used:
+    if label.used:
+        return done(asAct(new DoBlock(s.name, label, take(&body)), at))
+
+    if not label.passed:
         throw at.error("no break is of %", s.name)
 
-    return done(asAct(new DoBlock(s.name, label, take(&body)), at))
+    made = new DoBlock(s.name, null, take(&body))
+    return Done(asAct(made, at), leaves)
 
 
 fn labelled(

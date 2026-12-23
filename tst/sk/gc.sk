@@ -274,6 +274,10 @@ fn main(args: []cstr) -> i32:
         return i32(all.count(&none, 1))
 
     common(which)
+
+    when not sk.gc:
+        need(false, 40)
+
     pointers()
     vectors()
     maps()

@@ -75,6 +75,15 @@ fn error(at: *Token, what: cstr, a: []u8, b: []u8, d: []u8) -> Errno:
     return at.error(filled(what, a, b, d))
 
 
+// Where a file begins, or a line of it.
+fn placeOf(path: *Text, line: u32) -> *Token:
+    return new Token:
+        text   = text("")
+        path   = path
+        line   = line
+        column = 1
+
+
 fn filled(what: cstr, a: []u8) -> *Text return filled(what, a, a, a)
 
 
@@ -147,10 +156,14 @@ fn quoted(s: []u8) -> *Text:
 // look at it: one that is said with a vowel has an "an".
 fn append(b: *mut Buffer, w: *Wrong):
     b.append(w.at.path.all())
-    b.append(":")
-    b.append(w.at.line)
-    b.append(":")
-    b.append(w.at.column)
+
+    // What a command says is in no line.
+    if w.at.line:
+        b.append(":")
+        b.append(w.at.line)
+        b.append(":")
+        b.append(w.at.column)
+
     b.append(": ")
     s = w.what.all()
 
@@ -230,15 +243,25 @@ const COMPARES = 4
 const SHIFTS = 8
 
 
+fn bindsOf(op: *Text) -> u32:
+    binds = known.get(op) else:
+        return 0
+
+    return binds
+
+
 fn know(all: cstr, binds: u32):
     for word in all.bytesOf().split(' '):
         known.put(text(word), binds)
 
 
 fn knowAll():
-    know("fn extern struct enum type const var new if else for in while", 0)
+    know(
+        "fn extern struct enum type const var new if when else for in while",
+        0
+    )
     know("until loop do step block break return tail throw throws yield", 0)
-    know("not mut true false null sizeof c", 0)
+    know("not mut true false null sizeof c sk", 0)
     know("or", 1)
     know("and", 2)
     know("== != < > <= >=", COMPARES)
@@ -440,14 +463,20 @@ fn bracket(l: *mut Lexer, t: *Token) throws:
         throw t.error("% closes nothing", quoted(t.text.all()).all())
 
 
-fn lex(path: *Text, of: []u8) throws -> *mut Lexer:
+// What reads a file whose lines begin at so many bytes.
+fn lexer(path: *Text, depth: usize) -> *mut Lexer:
     if not known.size():
         knowAll()
 
     l = new Lexer:
         path = path
 
-    l.depths.pushBack(0)
+    l.depths.pushBack(depth)
+    return l
+
+
+fn lex(path: *Text, of: []u8) throws -> *mut Lexer:
+    l = lexer(path, 0)
 
     for line in of.split('\n'):
         l.line += 1

@@ -953,12 +953,19 @@ SK_LIBRARY = [*build.glob("$(S)/lib/sk/*.sk"), *build.glob("$(S)/lib/protocol/sk
 # The compiler, which is written in its language. bin/sk/shiton.py is what it
 # once made of itself: that makes the one there is now Go, which is the first
 # compiler; and what the first makes of the same is the compiler, for the machine
-# it is built on. As Python it is slow, and most of that would be the style, which
-# is for the first one to look at. What it has of C is what the runtimes have, bin/shiton/rt.*,
-# and no clang is asked for it. These are in it: one file is made of a program,
-# and is all there is to compile.
+# it is built on. What it has of C is what the runtimes have, bin/shiton/rt.*, and
+# no clang is asked for it. These are in it: one file is made of a program, and is
+# all there is to compile.
+#
+# Its flags say what it can: which outputs it has, and whether it looks at the
+# style, which is most of the time it takes as Python. All is what there is to
+# have; the others are steps to that. The seed makes Go where there is Go, and
+# Python where there is nothing else (boot/bin/tools.sh), and looks at no style.
 SHITON_SEED = "$(S)/bin/sk/shiton.py"
 SHITON_EMBEDDED = ["$(S)/bin/shiton/host.json", *("$(S)/bin/shiton/rt.%s" % name for name in ("go", "h", "py"))]
+SHITON_ALL = ["to_go", "to_python", "to_cpp", "style"]
+SHITON_FIRST = ["to_go", "style"]
+SHITON_SEEDS = ["to_go", "to_python"]
 SHITON = [*SK_CORE_GC, "$(S)/lib/sk/text.sk", *build.glob("$(S)/bin/shiton/*.sk")]
 
 
@@ -966,13 +973,13 @@ def shiton_unions(name, where, *compiler):
     return [sk_unions("%s_%s" % (name, of), "$(S)/bin/shiton/%s.tu" % of, "$(B)/bin/shiton/%s%s.sk" % (where, of), *compiler) for of in ("tree", "typed")]
 
 
-def shiton_by(name, compiler, output, unions, *made, inputs=(), flags=()):
+def shiton_by(name, compiler, output, unions, *made, inputs=(), flags=SHITON_ALL):
     return command(
         name=name,
         inputs=[*SHITON, *SHITON_EMBEDDED, *inputs],
         outputs=[output],
         deps=[*unions, *made],
-        cmd=[*compiler, "--name", "shiton", "--gc", *flags, "-o", output, *SHITON, *(node.outputs[0] for node in unions)],
+        cmd=[*compiler, "--name", "shiton", "--gc", *(arg for flag in flags for arg in ("--flag", flag)), "-o", output, *SHITON, *(node.outputs[0] for node in unions)],
         descr="SK",
         color="cyan",
     )
@@ -992,15 +999,16 @@ def shiton_program(name, source, output):
 
 
 shiton_first_go = shiton_by("shiton_first_go", ["python3", SHITON_SEED], "$(B)/bin/shiton/first/shiton.go", shiton_unions("shiton_first", "first/"),
-                            inputs=[SHITON_SEED], flags=["--unstyled"])
+                            inputs=[SHITON_SEED], flags=SHITON_FIRST)
 shiton_first = shiton_program("shiton_first", shiton_first_go, "$(B)/bin/shiton/first/shiton")
 SHITON_UNIONS = shiton_unions("shiton", "", shiton_first)
 shiton_go = shiton_by("shiton_go", [shiton_first.outputs[0]], "$(B)/bin/shiton/go/shiton.go", SHITON_UNIONS, shiton_first)
 shiton = shiton_program("shiton", shiton_go, "$(B)/bin/shiton/shiton")
-# What it makes of itself: the same Go, or it was not made right; and Python,
-# which the one in bin/sk was.
+# What it makes of itself: the same Go, or it was not made right; Python, which is
+# to do the same; and the seed there would be now.
 shiton_again = shiton_by("shiton_again", [shiton.outputs[0]], "$(B)/bin/shiton/again/shiton.go", SHITON_UNIONS, shiton)
 shiton_python = shiton_by("shiton_python", [shiton.outputs[0]], "$(B)/bin/shiton/shiton.py", SHITON_UNIONS, shiton)
+shiton_seed = shiton_by("shiton_seed", [shiton.outputs[0]], "$(B)/bin/shiton/seed/shiton.py", SHITON_UNIONS, shiton, flags=SHITON_SEEDS)
 
 SK_TOOLS = [sk_program(name, [*SK_LIBRARY, "$(S)/bin/tools/%s.sk" % name], "$(B)/bin/tools/%s.cpp" % name)
             for name in TOOLS]
@@ -2048,7 +2056,7 @@ APPLICATION_TESTED = {
     "quic": [vm, rootfs, quic_sockets, quic_certificates],
     "fetch": [vm, rootfs, fetch_certificates, h3_server, quic_certificates],
     "sk": [vm, rootfs, sk_runtime, sk_gc, sk_gc_python, shiton, libc_names, sk_names],
-    "shiton": [shiton_python, shiton, shiton_go, shiton_again, sk_gc_go, libc_names, sk_names],
+    "shiton": [shiton_python, shiton_seed, shiton, shiton_go, shiton_again, sk_gc_go, libc_names, sk_names],
     "watchdir": [vm, rootfs, watch_dir],
     "unix_sockets": [vm, rootfs, unix_sockets],
     "vfs": [vm, rootfs],

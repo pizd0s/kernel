@@ -1,0 +1,65 @@
+// The flags of a compilation: what a when asks, sk.gc, and what a file is of by
+// its first line, // sk:build gc. The compiler raises those it knows: whether
+// there is a GC, what is made, and whose C there is. The others are of who
+// calls it.
+
+
+const building: cstr = "// sk:build"
+
+var flagsUp: Map<*Text, bool>
+// Those a program asks for, raised or not.
+var flagsAsked: Map<*Text, bool>
+
+fn raise(flag: *Text) flagsUp.put(flag, true)
+fn isRaised(flag: []u8) -> bool return flagsUp.has(flag)
+
+
+// Whether a file is of the program that is made now.
+fn isBuilt(path: *Text, of: []u8) throws -> bool:
+    line = of.upTo('\n')
+    count = building.bytesOf().count
+
+    if not line.begins(building.bytesOf()):
+        return true
+
+    // Each word of it is where it is in the file.
+    asks: Buffer
+
+    for _ in 0..count:
+        asks.pushBack(' ')
+
+    asks.append(line.rest(count))
+    l = lexer(path, asks.all().while_(fn(b) return b == ' '))
+    l.line = 1
+
+    if asks.size() == count or asks[count] != ' ':
+        throw l.wrongAt(count + 1, "a flag is needed here, after a space")
+
+    l.read(asks.all())
+    l.put(END, line.count + 1)
+    p = Parser(l)
+    e = p.expression()
+    p.ends()
+    return e.isOf()
+
+
+// Whether the flags are as a first line asks.
+fn isOf(e: *Expr) throws -> bool:
+    if of = e.asWithin():
+        return of.of.isOf()
+
+    if of = e.asUnary() if of.op.is("not"):
+        return not of.of.isOf()
+
+    if of = e.asBinary() if of.op.is("and") or of.op.is("or"):
+        left = of.left.isOf()
+        right = of.right.isOf()
+        return select(of.op.is("and"), left and right, left or right)
+
+    if of = e.asName() if not of.name.all().has('.'):
+        flagsAsked.put(of.name, true)
+        return isRaised(of.name.all())
+
+    throw e.at.error(
+        "what a file is of are flags, with and, or, not and brackets"
+    )

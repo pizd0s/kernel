@@ -4,11 +4,11 @@ The compiler of Shiton, written in it: a program with a GC. The language is in
 `LANGUAGE.md`.
 
     shiton --style FILE.sk...
-    shiton --check [--gc] [--c NAMES.json]... FILE.sk...
-    shiton --name NAME --gc [--c NAMES.json]... -o OUT.go FILE.sk...
-    shiton --name NAME --gc [--c NAMES.json]... -o OUT.py FILE.sk...
-    shiton --name NAME [--gc] [--c NAMES.json]... [--exports NAMES.json]
-        -o OUT.cpp FILE.sk...
+    shiton --check [--gc] [--flag NAME]... [--c NAMES.json]... FILE.sk...
+    shiton --name NAME --gc [--flag NAME]... [--c NAMES.json]...
+        -o OUT.go|OUT.py FILE.sk...
+    shiton --name NAME [--gc] [--flag NAME]... [--c NAMES.json]...
+        [--exports NAMES.json] -o OUT.cpp FILE.sk...
 
 `--style` writes a file in the one form a file has; `--check` says what is wrong
 with a program, which is all of its files, and nothing when it is right. `-o`
@@ -20,7 +20,8 @@ makes one file of it, all there is to compile or to run:
 - of Python, of a program with a GC: what there is where nothing is made yet.
 
 What a program of C++ exports, `--exports` writes as what C has is written, for a
-program that calls it.
+program that calls it. `--flag` raises a flag, which a `when` asks for and the
+first line of a file, `// sk:build`.
 
 It makes itself, and Python and Go are all that takes:
 
@@ -30,18 +31,30 @@ It makes itself, and Python and Go are all that takes:
     shiton.go                    -> shiton, by Go
     shiton                       -> shiton.go, the same bytes
 
-The first step is told `--unstyled`: its files may be in no style, which would be
-most of the time it takes, and the first shiton looks at that. Of memory it looks
-at everything, as they all do: that takes next to nothing.
+What a compiler can do is of its own flags, as it is made: `to_go`, `to_python` and
+`to_cpp` are the outputs it has, `style` is whether it looks at the style. The
+compiler has all four, and nobody who has it can tell it to look at less. The
+others are steps to it, and have what the next one takes:
+
+- the one in `bin/sk` has `to_go` and `to_python`: Go where there is Go, and where
+  there is nothing but Python, as in the system itself, a compiler as Python that
+  has `to_cpp` (`boot/bin/tools.sh`). It has no style, which would be most of the
+  time it takes: that is for the first shiton to look at;
+- the first shiton has `to_go` and `style`.
+
+Of memory they all look at everything: that takes next to nothing.
 
 `bin/sk/shiton.py` is this compiler as it once made itself Python. It is to
 compile what is here and nothing else, so it may be older than that; when the
 compiler is to be written in what an older one does not know, that is put in the
 compiler first, and then the compiler in `bin/sk`:
 
-    ./build shiton_python && cp .build/bin/shiton/shiton.py bin/sk/shiton.py
+    ./build shiton_seed && cp .build/bin/shiton/seed/shiton.py bin/sk/shiton.py
 
-- `source.sk` is the tokens of a file, and its errors.
+One that has a single output is made so too, by `SHITON_SEEDS` in `build.py`.
+
+- `source.sk` is the tokens of a file, and its errors; `flags.sk` is the flags, and
+  the first line of a file.
 - `tree.tu` is what a program says, as unions; `parse.sk` makes these, and
   `walk.sk` goes through them.
 - `style.sk` is the style.
@@ -54,6 +67,9 @@ compiler first, and then the compiler in `bin/sk`:
   types, its globals and its functions, one of each types they are called with.
   `check.sk` is the values a function has, `calls.sk` is which function a call is
   of, `steps.sk` is its statements.
+- `out.sk` is what the outputs have in common. Each is a file that nothing else
+  names but `main.sk`, in a `when`: what makes a piece of any of them of a value is
+  one function of `typed.tu`, for whichever output it is given.
 - `cpp.sk` is a checked program as C++, over `rt.h`. It declares by itself what a
   program has of C, and looks at where the fields of C's structs are. A function
   made in a call is a lambda; an error of one goes by way of who calls it.
@@ -73,7 +89,8 @@ What stands beside it is Python: `c.py` has clang read the headers of a library,
 and `unions.py` writes the unions of a `.tu` as `.sk`.
 
 `./build shiton` goes all the way, to what the machine runs; `shiton_again` is the
-Go of it that it makes itself, and `shiton_python` is the Python.
+Go of it that it makes itself, `shiton_python` is the Python, and `shiton_seed` is
+what there would be in `bin/sk` now.
 
 `tst/test_sk.py` is what the language is: programs that are wrong, where and why,
 the style, and what programs do. `tst/test_shiton.py` is that the compiler is one

@@ -1,3 +1,6 @@
+// sk:build to_cpp
+
+
 // A checked program as a file of C++, whose first part is bin/shiton/rt.h: what
 // the system has of the language is compiled so, by clang.
 //
@@ -392,7 +395,7 @@ fn reaches(p: *mut Program, t: *Type) throws -> bool:
 // ---- values -----------------------------------------------------------------
 
 
-fn cpp(w: *mut Cpp, v: *mut Value) throws -> *Text return w.cppOf(&v.is, v)
+fn cpp(w: *mut Cpp, v: *mut Value) throws -> *Text return w.written(&v.is, v)
 
 
 fn all(w: *mut Cpp, of: []*mut Value) throws -> *mut Texts:
@@ -408,7 +411,7 @@ fn cast_(w: *mut Cpp, t: *Type, of: *Text) throws -> *Text:
     return filled("static_cast<%>(%)", [w.typed(t), of])
 
 
-fn cppOf(_: *mut Cpp, _: *VConst, v: *mut Value) throws -> *Text:
+fn written(_: *mut Cpp, _: *VConst, v: *mut Value) throws -> *Text:
     n = v.known else fatal("shiton: a number nobody knows, in C++")
     t = v.t
 
@@ -433,14 +436,14 @@ fn cppOf(_: *mut Cpp, _: *VConst, v: *mut Value) throws -> *Text:
     return filled(form, [said(n)])
 
 
-fn cppOf(w: *mut Cpp, _: *VNull, v: *mut Value) throws -> *Text:
+fn written(w: *mut Cpp, _: *VNull, v: *mut Value) throws -> *Text:
     if v.t.kind == IS_NULL:
         return text("nullptr")
 
     return w.cast_(v.t, text("nullptr"))
 
 
-fn cppOf(_: *mut Cpp, x: *VText, _: *mut Value) throws -> *Text:
+fn written(_: *mut Cpp, x: *VText, _: *mut Value) throws -> *Text:
     return inCpp(x.bytes.all())
 
 
@@ -462,7 +465,7 @@ fn inCpp(s: []u8) -> *Text:
 
 
 // The bytes of a file, which are the program's: a const may have them.
-fn cppOf(w: *mut Cpp, x: *VEmbed, v: *mut Value) throws -> *Text:
+fn written(w: *mut Cpp, x: *VEmbed, v: *mut Value) throws -> *Text:
     at: usize = 0
 
     while at < w.embedded.size() and not w.embedded[at].same(x.bytes):
@@ -477,7 +480,7 @@ fn cppOf(w: *mut Cpp, x: *VEmbed, v: *mut Value) throws -> *Text:
     )
 
 
-fn cppOf(w: *mut Cpp, x: *VFunction, v: *mut Value) throws -> *Text:
+fn written(w: *mut Cpp, x: *VFunction, v: *mut Value) throws -> *Text:
     t = v.t.there()
     result = w.resultOf(t.to(), t.throws_)
     name = w.function(x.of)
@@ -505,15 +508,15 @@ fn valueOf(t: *Type, of: *Text) -> *Text:
     return filled(select(t.to().isNullable(), "%", "%.value"), [of])
 
 
-fn cppOf(w: *mut Cpp, x: *VSize, _: *mut Value) throws -> *Text:
+fn written(w: *mut Cpp, x: *VSize, _: *mut Value) throws -> *Text:
     return filled("u32(sizeof(%))", [w.typed(x.of)])
 
 
-fn cppOf(w: *mut Cpp, x: *VLocal, _: *mut Value) throws -> *Text:
+fn written(w: *mut Cpp, x: *VLocal, _: *mut Value) throws -> *Text:
     return w.own(x.of.name)
 
 
-fn cppOf(w: *mut Cpp, x: *VGlobal, _: *mut Value) throws -> *Text:
+fn written(w: *mut Cpp, x: *VGlobal, _: *mut Value) throws -> *Text:
     of = x.of
 
     if name = of.called:
@@ -525,19 +528,19 @@ fn cppOf(w: *mut Cpp, x: *VGlobal, _: *mut Value) throws -> *Text:
     return name
 
 
-fn cppOf(_: *mut Cpp, _: *VNamed, _: *mut Value) throws -> *Text:
+fn written(_: *mut Cpp, _: *VNamed, _: *mut Value) throws -> *Text:
     fatal("shiton: functions of a name, in C++")
 
 
-fn cppOf(_: *mut Cpp, _: *VMade, _: *mut Value) throws -> *Text:
+fn written(_: *mut Cpp, _: *VMade, _: *mut Value) throws -> *Text:
     fatal("shiton: what is to be made, in C++")
 
 
-fn cppOf(_: *mut Cpp, _: *VUntyped, _: *mut Value) throws -> *Text:
+fn written(_: *mut Cpp, _: *VUntyped, _: *mut Value) throws -> *Text:
     fatal("shiton: a function of no type, in C++")
 
 
-fn cppOf(w: *mut Cpp, x: *VField, v: *mut Value) throws -> *Text:
+fn written(w: *mut Cpp, x: *VField, v: *mut Value) throws -> *Text:
     of = v.of[0]
     w.typed(of.t)
     name = w.fieldIn(of.t, x.name)
@@ -548,7 +551,7 @@ fn cppOf(w: *mut Cpp, x: *VField, v: *mut Value) throws -> *Text:
     return filled("%.%", [w.cpp(of), name])
 
 
-fn cppOf(w: *mut Cpp, x: *VBits, v: *mut Value) throws -> *Text:
+fn written(w: *mut Cpp, x: *VBits, v: *mut Value) throws -> *Text:
     of = v.of[0]
     return filled("sk::bits%(&%)", [w.bitsIn(of.t, x.name), w.cpp(of)])
 
@@ -574,12 +577,12 @@ fn bitsIn(w: *mut Cpp, t: *Type, name: *Text) throws -> *Text:
     )
 
 
-fn cppOf(w: *mut Cpp, _: *VDeref, v: *mut Value) throws -> *Text:
+fn written(w: *mut Cpp, _: *VDeref, v: *mut Value) throws -> *Text:
     w.typed(v.t)
     return filled("(*%)", [w.cpp(v.of[0])])
 
 
-fn cppOf(w: *mut Cpp, _: *VAddress, v: *mut Value) throws -> *Text:
+fn written(w: *mut Cpp, _: *VAddress, v: *mut Value) throws -> *Text:
     of = v.of[0]
 
     if of.is.asVDeref():
@@ -588,7 +591,7 @@ fn cppOf(w: *mut Cpp, _: *VAddress, v: *mut Value) throws -> *Text:
     return filled("(&%)", [w.cpp(of)])
 
 
-fn cppOf(w: *mut Cpp, _: *VIndex, v: *mut Value) throws -> *Text:
+fn written(w: *mut Cpp, _: *VIndex, v: *mut Value) throws -> *Text:
     of = v.of[0]
     base_ = w.cpp(of)
     at = w.cpp(v.of[1])
@@ -603,7 +606,7 @@ fn cppOf(w: *mut Cpp, _: *VIndex, v: *mut Value) throws -> *Text:
     return filled("%.v[sk::within(%, %u)]", [base_, at, count])
 
 
-fn cppOf(w: *mut Cpp, _: *VSlice, v: *mut Value) throws -> *Text:
+fn written(w: *mut Cpp, _: *VSlice, v: *mut Value) throws -> *Text:
     of = v.of[0]
     return filled(
         "%{%.v, %u}",
@@ -611,16 +614,16 @@ fn cppOf(w: *mut Cpp, _: *VSlice, v: *mut Value) throws -> *Text:
     )
 
 
-fn cppOf(w: *mut Cpp, _: *VSliced, v: *mut Value) throws -> *Text:
+fn written(w: *mut Cpp, _: *VSliced, v: *mut Value) throws -> *Text:
     w.typed(v.t.to())
     return filled("%{%, %}", [w.typed(v.t), w.cpp(v.of[0]), w.cpp(v.of[1])])
 
 
-fn cppOf(w: *mut Cpp, _: *VCount, v: *mut Value) throws -> *Text:
+fn written(w: *mut Cpp, _: *VCount, v: *mut Value) throws -> *Text:
     return filled("%.count", [w.cpp(v.of[0])])
 
 
-fn cppOf(w: *mut Cpp, _: *VItems, v: *mut Value) throws -> *Text:
+fn written(w: *mut Cpp, _: *VItems, v: *mut Value) throws -> *Text:
     of = v.of[0]
     form = block if of.t.kind != IS_ARRAY:
         break "%.items"
@@ -660,7 +663,7 @@ fn checkedAs(op: *Text, by: *Value) -> ?cstr:
     return null
 
 
-fn cppOf(w: *mut Cpp, x: *VBinary, v: *mut Value) throws -> *Text:
+fn written(w: *mut Cpp, x: *VBinary, v: *mut Value) throws -> *Text:
     a = w.cpp(v.of[0])
     b = w.cpp(v.of[1])
 
@@ -675,7 +678,7 @@ fn cppOf(w: *mut Cpp, x: *VBinary, v: *mut Value) throws -> *Text:
     return of
 
 
-fn cppOf(w: *mut Cpp, x: *VWraps, v: *mut Value) throws -> *Text:
+fn written(w: *mut Cpp, x: *VWraps, v: *mut Value) throws -> *Text:
     form = block if x.op.is("+"):
         break "sk::wrapAdd<%>(%, %)"
     else if x.op.is("-"):
@@ -686,42 +689,42 @@ fn cppOf(w: *mut Cpp, x: *VWraps, v: *mut Value) throws -> *Text:
     return filled(form, [w.typed(v.t), w.cpp(v.of[0]), w.cpp(v.of[1])])
 
 
-fn cppOf(w: *mut Cpp, _: *VFlip, v: *mut Value) throws -> *Text:
+fn written(w: *mut Cpp, _: *VFlip, v: *mut Value) throws -> *Text:
     return w.cast_(v.t, filled("~%", [w.cpp(v.of[0])]))
 
 
-fn cppOf(w: *mut Cpp, _: *VNot, v: *mut Value) throws -> *Text:
+fn written(w: *mut Cpp, _: *VNot, v: *mut Value) throws -> *Text:
     return filled("(!%)", [w.cpp(v.of[0])])
 
 
-fn cppOf(w: *mut Cpp, x: *VLogic, v: *mut Value) throws -> *Text:
+fn written(w: *mut Cpp, x: *VLogic, v: *mut Value) throws -> *Text:
     form = select(x.op.is("and"), "(% && %)", "(% || %)")
     return filled(form, [w.cpp(v.of[0]), w.cpp(v.of[1])])
 
 
-fn cppOf(w: *mut Cpp, _: *VTruth, v: *mut Value) throws -> *Text:
+fn written(w: *mut Cpp, _: *VTruth, v: *mut Value) throws -> *Text:
     of = v.of[0]
     form = select(of.t.kind == IS_MAYBE, "(% != nullptr)", "(% != 0)")
     return filled(form, [w.cpp(of)])
 
 
-fn cppOf(w: *mut Cpp, x: *VCompare, v: *mut Value) throws -> *Text:
+fn written(w: *mut Cpp, x: *VCompare, v: *mut Value) throws -> *Text:
     return filled("(% % %)", [w.cpp(v.of[0]), x.op, w.cpp(v.of[1])])
 
 
-fn cppOf(w: *mut Cpp, _: *VWiden, v: *mut Value) throws -> *Text:
+fn written(w: *mut Cpp, _: *VWiden, v: *mut Value) throws -> *Text:
     return w.cast_(v.t, w.cpp(v.of[0]))
 
 
-fn cppOf(w: *mut Cpp, _: *VAs, v: *mut Value) throws -> *Text:
+fn written(w: *mut Cpp, _: *VAs, v: *mut Value) throws -> *Text:
     return w.cast_(v.t, w.cpp(v.of[0]))
 
 
-fn cppOf(w: *mut Cpp, _: *VWrap, v: *mut Value) throws -> *Text:
+fn written(w: *mut Cpp, _: *VWrap, v: *mut Value) throws -> *Text:
     return w.cast_(v.t, w.cpp(v.of[0]))
 
 
-fn cppOf(w: *mut Cpp, _: *VCast, v: *mut Value) throws -> *Text:
+fn written(w: *mut Cpp, _: *VCast, v: *mut Value) throws -> *Text:
     if v.t.kind == IS_INT:
         form = "u32(reinterpret_cast<uintptr_t>(%))"
         return filled(form, [w.cpp(v.of[0])])
@@ -729,23 +732,23 @@ fn cppOf(w: *mut Cpp, _: *VCast, v: *mut Value) throws -> *Text:
     return filled("((%)(%))", [w.typed(v.t), w.cpp(v.of[0])])
 
 
-fn cppOf(w: *mut Cpp, _: *VTo, v: *mut Value) throws -> *Text:
+fn written(w: *mut Cpp, _: *VTo, v: *mut Value) throws -> *Text:
     return filled("sk::to<%>(%)", [w.typed(v.t), w.cpp(v.of[0])])
 
 
-fn cppOf(w: *mut Cpp, _: *VSelect, v: *mut Value) throws -> *Text:
+fn written(w: *mut Cpp, _: *VSelect, v: *mut Value) throws -> *Text:
     return filled("(% ? % : %)", w.all(v.of.all()).of.all())
 
 
-fn cppOf(w: *mut Cpp, _: *VMake, v: *mut Value) throws -> *Text:
+fn written(w: *mut Cpp, _: *VMake, v: *mut Value) throws -> *Text:
     return filled("%{%}", [w.typed(v.t), w.all(v.of.all()).of.all().listed()])
 
 
-fn cppOf(w: *mut Cpp, _: *VTuple, v: *mut Value) throws -> *Text:
+fn written(w: *mut Cpp, _: *VTuple, v: *mut Value) throws -> *Text:
     return filled("%{%}", [w.typed(v.t), w.all(v.of.all()).of.all().listed()])
 
 
-fn cppOf(w: *mut Cpp, _: *VList, v: *mut Value) throws -> *Text:
+fn written(w: *mut Cpp, _: *VList, v: *mut Value) throws -> *Text:
     return filled("%{{%}}", [w.typed(v.t), w.all(v.of.all()).of.all().listed()])
 
 
@@ -771,7 +774,7 @@ fn setting(
     return filled("%.% = %;", [place, w.fieldIn(t, which_.name), of])
 
 
-fn cppOf(w: *mut Cpp, x: *VWhole, v: *mut Value) throws -> *Text:
+fn written(w: *mut Cpp, x: *VWhole, v: *mut Value) throws -> *Text:
     t = w.typed(v.t)
     sets: Vec<*Text>
 
@@ -788,7 +791,7 @@ fn cppOf(w: *mut Cpp, x: *VWhole, v: *mut Value) throws -> *Text:
 
 
 // What is said of it first: one that throws makes nothing.
-fn cppOf(w: *mut Cpp, x: *VNew, v: *mut Value) throws -> *Text:
+fn written(w: *mut Cpp, x: *VNew, v: *mut Value) throws -> *Text:
     t = w.typed(v.t.to())
     first = w.before(v)
     sets: Vec<*Text>
@@ -814,14 +817,14 @@ fn before(w: *mut Cpp, v: *mut Value) throws -> *Text:
     return joined(all.all(), " ")
 
 
-fn cppOf(_: *mut Cpp, x: *VGot, _: *mut Value) throws -> *Text:
+fn written(_: *mut Cpp, x: *VGot, _: *mut Value) throws -> *Text:
     got = x.text else fatal("shiton: what an else is of, and nothing is there")
     return got
 
 
 // Its steps are where it is in what is said: what is before it there is done
 // before it.
-fn cppOf(w: *mut Cpp, x: *VBlock, v: *mut Value) throws -> *Text:
+fn written(w: *mut Cpp, x: *VBlock, v: *mut Value) throws -> *Text:
     label = x.of.label else fatal("shiton: a block that gives, and no label")
     got = w.named("gives")
     lines: Vec<*Text>
@@ -838,7 +841,7 @@ fn cppOf(w: *mut Cpp, x: *VBlock, v: *mut Value) throws -> *Text:
 // ---- calls ------------------------------------------------------------------
 
 
-fn cppOf(w: *mut Cpp, x: *VCall, v: *mut Value) throws -> *Text:
+fn written(w: *mut Cpp, x: *VCall, v: *mut Value) throws -> *Text:
     name = w.function(x.of)
     args = w.all(v.of.all())
     call_ = filled("%(%)", [name, args.of.all().listed()])
@@ -849,12 +852,12 @@ fn cppOf(w: *mut Cpp, x: *VCall, v: *mut Value) throws -> *Text:
     return call_
 
 
-fn cppOf(w: *mut Cpp, x: *VCallOfC, v: *mut Value) throws -> *Text:
+fn written(w: *mut Cpp, x: *VCallOfC, v: *mut Value) throws -> *Text:
     name = w.functionOfC(x.name, x.of)
     return filled("%(%)", [name, w.all(v.of.all()).of.all().listed()])
 
 
-fn cppOf(w: *mut Cpp, x: *VOfC, v: *mut Value) throws -> *Text:
+fn written(w: *mut Cpp, x: *VOfC, v: *mut Value) throws -> *Text:
     t = v.t.there()
     name = w.functionOfC(x.name, x.of)
 
@@ -864,7 +867,7 @@ fn cppOf(w: *mut Cpp, x: *VOfC, v: *mut Value) throws -> *Text:
     return filled("&%", [name])
 
 
-fn cppOf(w: *mut Cpp, x: *VPlaceOfC, _: *mut Value) throws -> *Text:
+fn written(w: *mut Cpp, x: *VPlaceOfC, _: *mut Value) throws -> *Text:
     name = filled("c__%", [x.name])
 
     if not w.cs.has(x.name):
@@ -906,7 +909,7 @@ fn functionOfC(w: *mut Cpp, name: *Text, of: *Json) throws -> *Text:
     return own_
 
 
-fn cppOf(w: *mut Cpp, _: *VThrough, v: *mut Value) throws -> *Text:
+fn written(w: *mut Cpp, _: *VThrough, v: *mut Value) throws -> *Text:
     first = w.cpp(v.of[0])
     args = w.all(v.of.all().rest(1))
     call_ = filled("%(%)", [first, args.of.all().listed()])
@@ -1044,7 +1047,7 @@ fn closure(w: *mut Cpp, item: *Text, rule: fn() throws) throws -> *Text:
     return filled("Fn<void, Fn<bool, %>>::of(%)", [item, name])
 
 
-fn cppOf(w: *mut Cpp, x: *VLambda, v: *mut Value) throws -> *Text:
+fn written(w: *mut Cpp, x: *VLambda, v: *mut Value) throws -> *Text:
     of = x.of
     t = v.t.there()
     name = w.named("make")
@@ -1076,14 +1079,14 @@ fn nameOf(w: *mut Cpp, x: *Var) -> *Text:
     return w.own(x.name)
 
 
-fn cppOf(w: *mut Cpp, x: *VClosure, _: *mut Value) throws -> *Text:
+fn written(w: *mut Cpp, x: *VClosure, _: *mut Value) throws -> *Text:
     item = w.typed(x.puts.value.t)
     return w.closure(item) fn() w.steps(x.steps.all())
 
 
 // The call of a function that yields, for later: what it is given is worked out
 // now.
-fn cppOf(w: *mut Cpp, x: *VLater, _: *mut Value) throws -> *Text:
+fn written(w: *mut Cpp, x: *VLater, _: *mut Value) throws -> *Text:
     call_ = x.of
     of = call_.is.asVCall() else fatal("shiton: a call for later of nothing")
     names: Vec<*Text>
@@ -1124,7 +1127,7 @@ fn cppOf(w: *mut Cpp, x: *VLater, _: *mut Value) throws -> *Text:
 
 
 // A list where a slice is wanted: it has a place of its own.
-fn cppOf(w: *mut Cpp, _: *VListed, v: *mut Value) throws -> *Text:
+fn written(w: *mut Cpp, _: *VListed, v: *mut Value) throws -> *Text:
     of = v.of[0]
     t = w.typed(v.t)
 
@@ -1154,7 +1157,7 @@ fn constructs(
     return call_
 
 
-fn cppOf(w: *mut Cpp, x: *VConstruct, v: *mut Value) throws -> *Text:
+fn written(w: *mut Cpp, x: *VConstruct, v: *mut Value) throws -> *Text:
     t = w.typed(v.t)
     owner = w.p.isOwner(v.t)
     w.function(x.of)
@@ -1178,7 +1181,7 @@ fn cppOf(w: *mut Cpp, x: *VConstruct, v: *mut Value) throws -> *Text:
 
 
 // What it is given is worked out first: one that throws then makes nothing.
-fn cppOf(w: *mut Cpp, x: *VNewConstruct, v: *mut Value) throws -> *Text:
+fn written(w: *mut Cpp, x: *VNewConstruct, v: *mut Value) throws -> *Text:
     t = w.typed(v.t.to())
     first = w.before(v)
     args: Vec<*Text>
@@ -1208,7 +1211,7 @@ fn cppOf(w: *mut Cpp, x: *VNewConstruct, v: *mut Value) throws -> *Text:
     )
 
 
-fn cppOf(w: *mut Cpp, _: *VRaise, v: *mut Value) throws -> *Text:
+fn written(w: *mut Cpp, _: *VRaise, v: *mut Value) throws -> *Text:
     of = w.cpp(v.of[0])
     raised_ = w.raised(text("e__.failed"))
     nothing_ = v.t == nothing() or v.t.kind == IS_NEVER
@@ -1627,7 +1630,7 @@ fn over(w: *mut Cpp) -> *Text:
 fn off(w: *mut Cpp, label: *mut Label) -> *Text:
     frame = w.frame
 
-    if label.home == frame:
+    if label.home.as<CppFrame>() == frame:
         name = label.called else fatal("shiton: a break of no block")
         return filled("goto %;", [name])
 
@@ -1672,7 +1675,7 @@ fn does(w: *mut Cpp, s: *DoLoop) throws:
 fn does(w: *mut Cpp, s: *DoBlock) throws:
     if label = s.label:
         label.called = w.named(s.name)
-        label.home = w.frame
+        label.home = w.frame.any()
 
     w.say("{")
     w.steps(s.body.all())

@@ -1,13 +1,15 @@
 #!/usr/bin/env python3
 """The compiler of Shiton, bin/shiton, which is written in it: as Python and as
 Go it says the same of the same files, and makes the same of them; it makes the
-same Go of itself once more; and what the Go, the Python and the C++ have nothing
+same Go of itself once more; it is a program with less of it, by its flags, and
+the seed there would be now makes the first of these; and what the Go, the Python and the C++ have nothing
 for is an error, that says where. What the errors and the style are to be is
 test_sk.py's.
 
-    test_shiton.py <shiton.py> <shiton> <shiton.go> <shiton.go again> <tst/sk/gc.sk by way of Go> <names.json of libc> <names.json of tst/sk/c>
+    test_shiton.py <shiton.py> <seed's shiton.py> <shiton> <shiton.go> <shiton.go again> <tst/sk/gc.sk by way of Go> <names.json of libc> <names.json of tst/sk/c>
 """
 import difflib
+import itertools
 import json
 import os
 import random
@@ -70,10 +72,18 @@ WRONG_GO = {
     "fn f():\n    need(1  == 1)": "text 4:2:1: not in the style, which has here\n        need(1 == 1)\nshiton --style writes it",
     "fn f():\n    need(true)\nfn g() return": "text 4:3:1: not in the style, which has here\n    an empty line\nshiton --style writes it",
     "fn f():\n    need(true)\n\n": "text 4:3:1: not in the style, which has here\n    nothing\nshiton --style writes it",
+    # A file that is of another program is to be in it too.
+    "// sk:build cpp or host\n\n\nfn f() return": "text 3:36:5: no function is named f",
+    "// sk:build cpp\n\nfn f() return": "text 4:3:1: not in the style, which has here\n    an empty line\nshiton --style writes it",
+    # What it is made as, it may ask.
+    "fn f():\n    when sk.go and sk.gc:\n        c.fork()": "text 4:3:9: the Go has no c.fork: bin/shiton/rt.go is where it would be",
+    "fn f():\n    when not sk.go or sk.python or sk.cpp:\n        c.fork()": None,
 }
 WRONG_PYTHON = {
     "fn f():\n    n = node(1)\n    n.next = n": None,
     "fn f():\n    c.fork()": "text 4:2:5: the Python has no c.fork: bin/shiton/rt.py is where it would be",
+    "fn f():\n    when sk.python and sk.gc:\n        c.fork()": "text 4:3:9: the Python has no c.fork: bin/shiton/rt.py is where it would be",
+    "fn f():\n    when not sk.python or sk.go or sk.cpp:\n        c.fork()": None,
     "fn f():\n    n = node(1)\n    need(sizeof(Vec<u8>) > n.number)": "text 4:3:10: the Python does not know how large a Vec<u8> is",
     "fn f():\n    need(cast<usize>(c.strerror(1)) > 0)": "text 4:2:10: the Python has no cast of a ?*mut u8 to a u32",
     "fn f():\n    s: c.stat\n    need(s.st_size == 0)": "text 4:2:5: the Python has no c.stat, a struct of C's",
@@ -83,6 +93,7 @@ WRONG_CPP = {
     "@export_c(main)\nfn main() -> i32 return 0": "text 0:2:4: @export_c is of a main(args: []cstr) -> i32",
     "fn f() return": "it:1:1: no way in: a program has an @export_c(main) before its main",
     "@export_c(main)\nfn main(args: []cstr) -> i32 return i32(args.count)": None,
+    "@export_c(main)\nfn main(args: []cstr) -> i32:\n    when sk.cpp and not sk.go and not sk.python:\n        nobody()\n\n    return i32(args.count)": "text 0:4:9: no function is named nobody",
 }
 MAIN = """
 fn need(right: bool):
@@ -132,6 +143,8 @@ def styles(shiton, compiled):
 
 
 native = shiton = None
+CAN = "to_go", "to_python", "to_cpp", "style"
+FLAGS = [arg for flag in CAN for arg in ("--flag", flag)]
 
 
 # What some of the programs have in them, which is by the files of these.
@@ -159,7 +172,8 @@ def written(texts, where):
 
 
 def options(gc, paths):
-    return [*["--gc"] * gc, *(arg for path in paths for arg in ("--c", path))]
+    """What the compiler is told: of the compiler itself, all that it can do."""
+    return [*["--gc"] * bool(gc), *(FLAGS if gc is FLAGS else []), *(arg for path in paths for arg in ("--c", path))]
 
 
 def says(gc, files, where):
@@ -227,7 +241,7 @@ def ours(compiled):
     yield "runtime.sk", False, [*test_sk.CORE, tests / "common.sk", tests / "runtime.sk"], []
     yield "gc.sk", True, [*test_sk.CORE_GC, text, tests / "common.sk", tests / "gc.sk"], [unions_of(compiled, tests / "shapes.tu")]
     here = ROOT / "bin" / "shiton"
-    yield "shiton", True, [*test_sk.CORE_GC, text, *sorted(here.glob("*.sk"))], [unions_of(compiled, path) for path in sorted(here.glob("*.tu"))]
+    yield "shiton", FLAGS, [*test_sk.CORE_GC, text, *sorted(here.glob("*.sk"))], [unions_of(compiled, path) for path in sorted(here.glob("*.tu"))]
 
 
 def programs(compiled):
@@ -278,6 +292,39 @@ def made(program, paths):
     return failed
 
 
+def fewer(compiled, seed):
+    """How the compiler is no program when it is to do less; and how the seed,
+    which looks at no style and has no C++, does not make of it what the compiler
+    does."""
+    ((_, _, paths, texts),) = [of for of in ours(compiled) if of[0] == "shiton"]
+    failed = []
+
+    def run(where, *args):
+        got = subprocess.run(args, cwd=where, stdin=subprocess.DEVNULL, capture_output=True, text=True)
+        return got.returncode, got.stdout + got.stderr
+
+    with tempfile.TemporaryDirectory() as where:
+        files = written([*(path.read_text() for path in paths), *texts], where)
+
+        def check(some):
+            return some, run(where, compiled, "--check", "--gc", *(arg for flag in some for arg in ("--flag", flag)), *files)
+
+        def make(output, *program):
+            return run(where, *program, "--name", "shiton", "--gc", "--flag", "to_go", "-o", output, *files)
+
+        with ThreadPoolExecutor(PARTS) as pool:
+            slow, fast = pool.submit(make, "seed.go", sys.executable, "-B", seed), pool.submit(make, "it.go", compiled)
+            failed += ["--flag %s: status %d: %s" % (" --flag ".join(some), *got) for some, got in pool.map(check, (some for n in range(len(CAN) + 1) for some in itertools.combinations(CAN, n))) if got != (0, "")]
+            ends = slow.result(), fast.result()
+
+        failed += ["a shiton.go, status %d: %s" % end for end in ends if end != (0, "")] or differ(Path(where, "seed.go").read_text(), Path(where, "it.go").read_text(), "by the seed", "by the compiler")
+        Path(where, "loose").write_text("@export_c(main)\nfn main(args:[]cstr)->i32 return 0\n")
+        want = {"it.go": (0, ""), "it.py": (0, ""), "it.cpp": (1, "it.cpp: this compiler has no such output\n")}
+        failed += ["the seed, -o %s: %d, %s" % (output, *got) for output, end in want.items() if (got := run(where, sys.executable, "-B", seed, "--name", "it", "--gc", "-o", output, "loose")) != end]
+
+    return failed
+
+
 def itself(before, after):
     """How the Go of the compiler is another when it is made by itself."""
     return differ(Path(before).read_text(), Path(after).read_text(), before, after)
@@ -288,15 +335,15 @@ def differ(of, again, name, another_):
 
 
 def main():
-    if len(sys.argv) != 8:
+    if len(sys.argv) != 9:
         raise SystemExit(__doc__)
 
-    of_python, compiled, before, after, gc, *paths = map(os.path.abspath, sys.argv[1:])
+    of_python, seed, compiled, before, after, gc, *paths = map(os.path.abspath, sys.argv[1:])
     all_ = list(programs(compiled))
 
     with ProcessPoolExecutor(PARTS, initializer=begin, initargs=(of_python, compiled, paths)) as pool:
         ends = pool.map(differs, all_)
-        failed = [*itself(before, after), *of_c(), *made(compiled, paths)]
+        failed = [*itself(before, after), *of_c(), *made(compiled, paths), *fewer(compiled, seed)]
         failed += [said for case, end in zip(test_sk.RUNS_GC.values(), test_sk.here(gc)) if (said := test_sk.unlike(*case, *end))]
         texts, wrong = styles([sys.executable, "-B", of_python], compiled)
         failed += [*wrong, *(text for text in ends if text)]

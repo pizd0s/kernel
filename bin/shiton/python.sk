@@ -1,3 +1,6 @@
+// sk:build to_python
+
+
 // A checked program with a GC as a file of Python, whose first part is
 // bin/shiton/rt.py: what bin/sk has of this compiler was made so. Python is the
 // GC.
@@ -308,128 +311,98 @@ fn hasIndex(v: *Value) -> bool:
     return false
 
 
-// Whether nothing is changed by a value that is worked out.
-fn isIdle(v: *Value) -> bool:
-    is_ = &v.is
-
-    if (
-        is_.asVCast()
-        or is_.asVWhole()
-        or is_.asVNew()
-        or is_.asVSliced()
-        or is_.asVListed()
-        or is_.asVLambda()
-        or is_.asVClosure()
-        or is_.asVPlaceOfC()
-        or is_.asVBits()
-    ):
-        return false
-
-    if not v.isQuiet():
-        return false
-
-    return v.of.all().areIdle()
-
-
-fn areIdle(all: []*mut Value) -> bool:
-    for v in all if not v.isIdle():
-        return false
-
-    return true
-
-
 // Whether it is the same whenever it is looked at.
 fn isSame(v: *Value) -> bool:
     return v.isFixed() and not v.is.asVGot() and not v.is.asVBlock()
 
 
 // The locals a pointer is to, of those that are no things, are in boxes.
-fn box(v: *mut Value):
+fn box(y: *Py, v: *mut Value):
     is_ = &v.is
 
     if is_.asVAddress() if x = v.of[0].is.asVLocal() if not x.of.t.isThing():
         x.of.boxed = true
 
     for x in v.of:
-        x.box()
+        y.box(x)
 
     if x = is_.asVLambda():
-        x.of.body.all().box()
+        y.box(x.of.body.all())
 
     if x = is_.asVClosure():
-        x.steps.all().box()
+        y.box(x.steps.all())
 
     if x = is_.asVBlock():
-        x.of.body.all().box()
+        y.box(x.of.body.all())
 
     if x = is_.asVLater():
-        x.of.box()
+        y.box(x.of)
 
 
-fn box(v: ?*mut Value):
+fn box(y: *Py, v: ?*mut Value):
     if x = v:
-        x.box()
+        y.box(x)
 
 
-fn box(steps: []Act):
+fn box(y: *Py, steps: []Act):
     for i in 0..steps.count:
-        box(&steps[i])
+        y.box(&steps[i])
 
 
-fn box(s: *DoIf):
-    s.test.box()
-    s.then.all().box()
-    s.other.all().box()
+fn box(y: *Py, s: *DoIf):
+    y.box(s.test)
+    y.box(s.then.all())
+    y.box(s.other.all())
 
 
-fn box(s: *DoFor):
-    s.low.box()
-    s.high.box()
-    s.body.all().box()
+fn box(y: *Py, s: *DoFor):
+    y.box(s.low)
+    y.box(s.high)
+    y.box(s.body.all())
 
 
-fn box(s: *DoEach):
-    s.of.box()
-    s.body.all().box()
+fn box(y: *Py, s: *DoEach):
+    y.box(s.of)
+    y.box(s.body.all())
 
 
-fn box(s: *DoLoop):
-    s.test.box()
-    s.body.all().box()
+fn box(y: *Py, s: *DoLoop):
+    y.box(s.test)
+    y.box(s.body.all())
 
 
-fn box(s: *DoStep):
-    s.body.all().box()
-    s.steps.all().box()
+fn box(y: *Py, s: *DoStep):
+    y.box(s.body.all())
+    y.box(s.steps.all())
 
 
-fn box(s: *DoOtherwise):
-    s.value.box()
-    s.body.all().box()
+fn box(y: *Py, s: *DoOtherwise):
+    y.box(s.value)
+    y.box(s.body.all())
 
     if then = s.then:
-        box(&then)
+        y.box(&then)
 
 
-fn box(s: *DoAssign):
-    s.to.box()
-    s.value.box()
+fn box(y: *Py, s: *DoAssign):
+    y.box(s.to)
+    y.box(s.value)
 
 
-fn box(s: *DoChange):
-    s.to.box()
-    s.value.box()
+fn box(y: *Py, s: *DoChange):
+    y.box(s.to)
+    y.box(s.value)
 
 
-fn box(s: *DoBlock) s.body.all().box()
-fn box(s: *DoBreak) s.value.box()
-fn box(s: *DoYield) s.value.box()
-fn box(s: *DoReturn) s.value.box()
-fn box(s: *DoTail) s.value.box()
-fn box(s: *DoThrow) s.value.box()
-fn box(s: *DoLocal) s.value.box()
-fn box(s: *DoNames) s.value.box()
-fn box(s: *DoSay) s.value.box()
+fn box(y: *Py, s: *DoBlock) y.box(s.body.all())
+fn box(y: *Py, s: *DoBreak) y.box(s.value)
+fn box(y: *Py, s: *DoYield) y.box(s.value)
+fn box(y: *Py, s: *DoReturn) y.box(s.value)
+fn box(y: *Py, s: *DoTail) y.box(s.value)
+fn box(y: *Py, s: *DoThrow) y.box(s.value)
+fn box(y: *Py, s: *DoLocal) y.box(s.value)
+fn box(y: *Py, s: *DoNames) y.box(s.value)
+fn box(y: *Py, s: *DoSay) y.box(s.value)
 
 
 // ---- values: one as it is, for who looks at it, and given() for who has it --
@@ -437,7 +410,7 @@ fn box(s: *DoSay) s.value.box()
 
 fn py(y: *mut Py, v: *mut Value) throws -> *Text:
     n = v.known else:
-        return y.pyOf(&v.is, v)
+        return y.written(&v.is, v)
 
     if v.t.kind == IS_BOOL:
         return text(select(n.isZero(), "False", "True"))
@@ -513,19 +486,19 @@ fn fits(t: *Type, of: *Text, low: bool, high: bool) -> *Text:
     return filled("(n__ if %(n__ := %)% else over__())", [from, of, upTo_])
 
 
-fn pyOf(_: *mut Py, _: *VConst, _: *mut Value) throws -> *Text:
+fn written(_: *mut Py, _: *VConst, _: *mut Value) throws -> *Text:
     fatal("shiton: a number nobody knows, in Python")
 
 
-fn pyOf(_: *mut Py, _: *VNull, _: *mut Value) throws -> *Text:
+fn written(_: *mut Py, _: *VNull, _: *mut Value) throws -> *Text:
     return text("None")
 
 
-fn pyOf(_: *mut Py, x: *VText, _: *mut Value) throws -> *Text:
+fn written(_: *mut Py, x: *VText, _: *mut Value) throws -> *Text:
     return inPython(x.bytes.all())
 
 
-fn pyOf(_: *mut Py, x: *VEmbed, _: *mut Value) throws -> *Text:
+fn written(_: *mut Py, x: *VEmbed, _: *mut Value) throws -> *Text:
     return filled("bytesOf__(%)", [inPython(x.bytes.all())])
 
 
@@ -557,7 +530,7 @@ fn inPython(s: []u8) -> *Text:
     return text(b.all())
 
 
-fn pyOf(y: *mut Py, x: *VFunction, v: *mut Value) throws -> *Text:
+fn written(y: *mut Py, x: *VFunction, v: *mut Value) throws -> *Text:
     v.notByHand()
     return y.function(x.of)
 
@@ -572,11 +545,11 @@ fn notByHand(v: *Value) throws:
         )
 
 
-fn pyOf(y: *mut Py, x: *VOfC, v: *mut Value) throws -> *Text:
+fn written(y: *mut Py, x: *VOfC, v: *mut Value) throws -> *Text:
     return y.ofC(x.name, v.at)
 
 
-fn pyOf(y: *mut Py, x: *VPlaceOfC, v: *mut Value) throws -> *Text:
+fn written(y: *mut Py, x: *VPlaceOfC, v: *mut Value) throws -> *Text:
     return y.ofC(x.name, v.at)
 
 
@@ -590,14 +563,14 @@ fn ofC(y: *Py, name: *Text, at: *Token) throws -> *Text:
     return filled("c__%", [name])
 
 
-fn pyOf(_: *mut Py, x: *VSize, v: *mut Value) throws -> *Text:
+fn written(_: *mut Py, x: *VSize, v: *mut Value) throws -> *Text:
     if x.of.kind != IS_INT:
         throw v.at.noPython("does not know how large a % is", [said(x.of)])
 
     return said(num(x.of.count / 8))
 
 
-fn pyOf(y: *mut Py, x: *VLocal, _: *mut Value) throws -> *Text:
+fn written(y: *mut Py, x: *VLocal, _: *mut Value) throws -> *Text:
     return y.local(x.of, false)
 
 
@@ -607,7 +580,7 @@ fn local(y: *mut Py, x: *Var, changed: bool) -> *Text:
     if x.boxed:
         return filled("%.v", [name])
 
-    if changed and x.home != y.frame:
+    if changed and x.home.as<PyFrame>() != y.frame:
         put(&y.frame.outer, name)
 
     return name
@@ -621,7 +594,7 @@ fn put(all: *mut Vec<*Text>, name: *Text):
 
 
 // A global, which is made before one that has it in what it is.
-fn pyOf(y: *mut Py, x: *VGlobal, _: *mut Value) throws -> *Text:
+fn written(y: *mut Py, x: *VGlobal, _: *mut Value) throws -> *Text:
     of = x.of
 
     if name = of.called:
@@ -649,32 +622,32 @@ fn pyOf(y: *mut Py, x: *VGlobal, _: *mut Value) throws -> *Text:
     return name
 
 
-fn pyOf(_: *mut Py, _: *VNamed, _: *mut Value) throws -> *Text:
+fn written(_: *mut Py, _: *VNamed, _: *mut Value) throws -> *Text:
     fatal("shiton: functions of a name, in Python")
 
 
-fn pyOf(_: *mut Py, _: *VMade, _: *mut Value) throws -> *Text:
+fn written(_: *mut Py, _: *VMade, _: *mut Value) throws -> *Text:
     fatal("shiton: what is to be made, in Python")
 
 
-fn pyOf(_: *mut Py, _: *VUntyped, _: *mut Value) throws -> *Text:
+fn written(_: *mut Py, _: *VUntyped, _: *mut Value) throws -> *Text:
     fatal("shiton: a function of no type, in Python")
 
 
-fn pyOf(y: *mut Py, x: *VField, v: *mut Value) throws -> *Text:
+fn written(y: *mut Py, x: *VField, v: *mut Value) throws -> *Text:
     y.class(v.of[0].t)
     return filled("%.%", [y.py(v.of[0]), y.own(x.name)])
 
 
-fn pyOf(_: *mut Py, x: *VBits, v: *mut Value) throws -> *Text:
+fn written(_: *mut Py, x: *VBits, v: *mut Value) throws -> *Text:
     throw v.at.noPython("has no %, which is some bits", [x.name])
 
 
-fn pyOf(y: *mut Py, _: *VDeref, v: *mut Value) throws -> *Text:
+fn written(y: *mut Py, _: *VDeref, v: *mut Value) throws -> *Text:
     return filled(select(v.t.isThing(), "%", "%.v"), [y.py(v.of[0])])
 
 
-fn pyOf(y: *mut Py, _: *VAddress, v: *mut Value) throws -> *Text:
+fn written(y: *mut Py, _: *VAddress, v: *mut Value) throws -> *Text:
     return y.whereIs(v.of[0])
 
 
@@ -732,7 +705,7 @@ fn isName(s: []u8) -> bool:
     return true
 
 
-fn pyOf(y: *mut Py, _: *VIndex, v: *mut Value) throws -> *Text:
+fn written(y: *mut Py, _: *VIndex, v: *mut Value) throws -> *Text:
     two = y.several(v.of.all(), true)
     of = two.of[0]
     at = two.of[1]
@@ -753,16 +726,16 @@ fn pyOf(y: *mut Py, _: *VIndex, v: *mut Value) throws -> *Text:
     )
 
 
-fn pyOf(y: *mut Py, _: *VSlice, v: *mut Value) throws -> *Text:
+fn written(y: *mut Py, _: *VSlice, v: *mut Value) throws -> *Text:
     return filled("array__(%)", [y.py(v.of[0])])
 
 
 // A list where a slice is wanted.
-fn pyOf(y: *mut Py, _: *VListed, v: *mut Value) throws -> *Text:
+fn written(y: *mut Py, _: *VListed, v: *mut Value) throws -> *Text:
     return filled("array__(%)", [y.py(v.of[0])])
 
 
-fn pyOf(y: *mut Py, _: *VSliced, v: *mut Value) throws -> *Text:
+fn written(y: *mut Py, _: *VSliced, v: *mut Value) throws -> *Text:
     v.ofNoThings(v.t.to())
     two = y.several(v.of.all())
     return filled("sliced__(%, %)", [two.of[0], two.of[1]])
@@ -774,18 +747,18 @@ fn ofNoThings(v: *Value, t: *Type) throws:
         throw v.at.noPython("has no pointer to several %", [said(t)])
 
 
-fn pyOf(y: *mut Py, _: *VCount, v: *mut Value) throws -> *Text:
+fn written(y: *mut Py, _: *VCount, v: *mut Value) throws -> *Text:
     return filled("%.n", [y.py(v.of[0])])
 
 
-fn pyOf(y: *mut Py, _: *VItems, v: *mut Value) throws -> *Text:
+fn written(y: *mut Py, _: *VItems, v: *mut Value) throws -> *Text:
     of = v.of[0]
     v.ofNoThings(of.t.to())
     form = select(of.t.kind == IS_SLICE, "items__(%)", "Item__(%, 0)")
     return filled(form, [y.py(of)])
 
 
-fn pyOf(y: *mut Py, x: *VBinary, v: *mut Value) throws -> *Text:
+fn written(y: *mut Py, x: *VBinary, v: *mut Value) throws -> *Text:
     two = y.several(v.of.all())
     return operated(x.op, v.t, two.of[0], two.of[1], v.of[1].known)
 
@@ -832,12 +805,12 @@ fn around(t: *Type, of: *Text) -> *Text:
     return filled("(% & %)", [of, said(num(most))])
 
 
-fn pyOf(y: *mut Py, x: *VWraps, v: *mut Value) throws -> *Text:
+fn written(y: *mut Py, x: *VWraps, v: *mut Value) throws -> *Text:
     two = y.several(v.of.all())
     return v.t.around(filled("(% % %)", [two.of[0], x.op, two.of[1]]))
 
 
-fn pyOf(y: *mut Py, _: *VFlip, v: *mut Value) throws -> *Text:
+fn written(y: *mut Py, _: *VFlip, v: *mut Value) throws -> *Text:
     of = y.py(v.of[0])
 
     if v.t.isSigned():
@@ -847,12 +820,12 @@ fn pyOf(y: *mut Py, _: *VFlip, v: *mut Value) throws -> *Text:
     return filled("(% ^ %)", [of, said(num(most))])
 
 
-fn pyOf(y: *mut Py, _: *VNot, v: *mut Value) throws -> *Text:
+fn written(y: *mut Py, _: *VNot, v: *mut Value) throws -> *Text:
     return filled("(not %)", [y.py(v.of[0])])
 
 
 // The second is worked out only when the first does not say.
-fn pyOf(y: *mut Py, x: *VLogic, v: *mut Value) throws -> *Text:
+fn written(y: *mut Py, x: *VLogic, v: *mut Value) throws -> *Text:
     a = v.of[0]
     b = v.of[1]
 
@@ -867,14 +840,14 @@ fn pyOf(y: *mut Py, x: *VLogic, v: *mut Value) throws -> *Text:
     return got
 
 
-fn pyOf(y: *mut Py, _: *VTruth, v: *mut Value) throws -> *Text:
+fn written(y: *mut Py, _: *VTruth, v: *mut Value) throws -> *Text:
     may = v.of[0].t.kind == IS_MAYBE
     return filled(select(may, "(% is not None)", "(% != 0)"), [y.py(v.of[0])])
 
 
 // Where two pointers to what is no thing are, is looked at; two to a thing are
 // of one or not.
-fn pyOf(y: *mut Py, x: *VCompare, v: *mut Value) throws -> *Text:
+fn written(y: *mut Py, x: *VCompare, v: *mut Value) throws -> *Text:
     a = v.of[0]
     b = v.of[1]
     two = y.several(v.of.all(), true)
@@ -891,7 +864,7 @@ fn pyOf(y: *mut Py, x: *VCompare, v: *mut Value) throws -> *Text:
     return filled("(% % %)", [two.of[0], op, two.of[1]])
 
 
-fn pyOf(y: *mut Py, _: *VWiden, v: *mut Value) throws -> *Text:
+fn written(y: *mut Py, _: *VWiden, v: *mut Value) throws -> *Text:
     return y.given(v.of[0])
 
 
@@ -901,7 +874,7 @@ fn isDouble(t: *Type) -> bool:
 
 
 // A ?T is a T that is there.
-fn pyOf(y: *mut Py, _: *VAs, v: *mut Value) throws -> *Text:
+fn written(y: *mut Py, _: *VAs, v: *mut Value) throws -> *Text:
     double = v.t.isDouble() and not v.of[0].t.isDouble()
     return filled(select(double, "(%,)", "%"), [y.given(v.of[0])])
 
@@ -910,7 +883,7 @@ fn whatIs(t: *Type, of: *Text) -> *Text:
     return filled(select(t.isDouble(), "%[0]", "%"), [of])
 
 
-fn pyOf(y: *mut Py, _: *VWrap, v: *mut Value) throws -> *Text:
+fn written(y: *mut Py, _: *VWrap, v: *mut Value) throws -> *Text:
     of = y.py(v.of[0])
 
     if v.of[0].t == boolean():
@@ -919,7 +892,7 @@ fn pyOf(y: *mut Py, _: *VWrap, v: *mut Value) throws -> *Text:
     return v.t.around(of)
 
 
-fn pyOf(y: *mut Py, _: *VTo, v: *mut Value) throws -> *Text:
+fn written(y: *mut Py, _: *VTo, v: *mut Value) throws -> *Text:
     of = y.py(v.of[0])
 
     if v.of[0].t == boolean():
@@ -932,7 +905,7 @@ fn isOfBytes(t: *Type) -> bool:
     return t.kind == IS_POINTER and (t.to() == nothing() or t.to().isByte())
 
 
-fn pyOf(y: *mut Py, _: *VCast, v: *mut Value) throws -> *Text:
+fn written(y: *mut Py, _: *VCast, v: *mut Value) throws -> *Text:
     s = v.of[0].t.there()
     t = v.t.there()
     of = y.py(v.of[0])
@@ -956,7 +929,7 @@ fn pyOf(y: *mut Py, _: *VCast, v: *mut Value) throws -> *Text:
     )
 
 
-fn pyOf(y: *mut Py, _: *VSelect, v: *mut Value) throws -> *Text:
+fn written(y: *mut Py, _: *VSelect, v: *mut Value) throws -> *Text:
     if v.of[1].hasSteps() or v.of[2].hasSteps():
         throw v.at.error("the Python has no block in a select")
 
@@ -965,27 +938,27 @@ fn pyOf(y: *mut Py, _: *VSelect, v: *mut Value) throws -> *Text:
     return filled("(% if % else %)", [a, test, y.given(v.of[2])])
 
 
-fn pyOf(y: *mut Py, _: *VMake, v: *mut Value) throws -> *Text:
+fn written(y: *mut Py, _: *VMake, v: *mut Value) throws -> *Text:
     class_ = y.class(v.t)
     all = y.several(v.of.all())
     return filled("%(%)", [class_, all.of.all().listed()])
 
 
-fn pyOf(y: *mut Py, _: *VTuple, v: *mut Value) throws -> *Text:
+fn written(y: *mut Py, _: *VTuple, v: *mut Value) throws -> *Text:
     return filled("(%)", [y.several(v.of.all()).of.all().listed()])
 
 
-fn pyOf(y: *mut Py, _: *VList, v: *mut Value) throws -> *Text:
+fn written(y: *mut Py, _: *VList, v: *mut Value) throws -> *Text:
     form = select(v.t.to().isByte(), "bytearray([%])", "[%]")
     return filled(form, [y.several(v.of.all()).of.all().listed()])
 
 
-fn pyOf(y: *mut Py, x: *VWhole, v: *mut Value) throws -> *Text:
+fn written(y: *mut Py, x: *VWhole, v: *mut Value) throws -> *Text:
     all = y.several(v.of.all())
     return y.whole(v.t, &x.which, all.of.all())
 
 
-fn pyOf(y: *mut Py, x: *VNew, v: *mut Value) throws -> *Text:
+fn written(y: *mut Py, x: *VNew, v: *mut Value) throws -> *Text:
     all = y.several(v.of.all())
     return y.whole(v.t.to(), &x.which, all.of.all())
 
@@ -1010,12 +983,12 @@ fn whole(y: *mut Py, t: *Type, which: *Vec<Which>, of: []*Text) throws -> *Text:
     return filled(form, [first, parts.all().listed()])
 
 
-fn pyOf(_: *mut Py, x: *VGot, _: *mut Value) throws -> *Text:
+fn written(_: *mut Py, x: *VGot, _: *mut Value) throws -> *Text:
     got = x.text else fatal("shiton: what an else is of, and nothing is there")
     return got
 
 
-fn pyOf(y: *mut Py, x: *VBlock, v: *mut Value) throws -> *Text:
+fn written(y: *mut Py, x: *VBlock, v: *mut Value) throws -> *Text:
     label = x.of.label else fatal("shiton: a block that gives, and no label")
     got = y.named("gives")
     label.into = got
@@ -1027,22 +1000,23 @@ fn pyOf(y: *mut Py, x: *VBlock, v: *mut Value) throws -> *Text:
 // ---- calls ------------------------------------------------------------------
 
 
-fn pyOf(y: *mut Py, _: *VCall, v: *mut Value) throws -> *Text return y.call(v)
-
-
-fn pyOf(y: *mut Py, _: *VCallOfC, v: *mut Value) throws -> *Text:
+fn written(y: *mut Py, _: *VCall, v: *mut Value) throws -> *Text:
     return y.call(v)
 
 
-fn pyOf(y: *mut Py, _: *VThrough, v: *mut Value) throws -> *Text:
+fn written(y: *mut Py, _: *VCallOfC, v: *mut Value) throws -> *Text:
     return y.call(v)
 
 
-fn pyOf(y: *mut Py, _: *VConstruct, v: *mut Value) throws -> *Text:
+fn written(y: *mut Py, _: *VThrough, v: *mut Value) throws -> *Text:
     return y.call(v)
 
 
-fn pyOf(y: *mut Py, _: *VNewConstruct, v: *mut Value) throws -> *Text:
+fn written(y: *mut Py, _: *VConstruct, v: *mut Value) throws -> *Text:
+    return y.call(v)
+
+
+fn written(y: *mut Py, _: *VNewConstruct, v: *mut Value) throws -> *Text:
     return y.call(v)
 
 
@@ -1155,7 +1129,7 @@ fn foreign(y: *mut Py, of: *mut Instance, args: []*Text) throws -> *Text:
     return filled("taken__(%)", [all.all().listed()])
 
 
-fn pyOf(y: *mut Py, _: *VRaise, v: *mut Value) throws -> *Text:
+fn written(y: *mut Py, _: *VRaise, v: *mut Value) throws -> *Text:
     y.raised()
     return y.py(v.of[0])
 
@@ -1258,7 +1232,7 @@ fn framed(y: *mut Py):
         y.say("    %", on)
 
 
-fn pyOf(y: *mut Py, x: *VLambda, v: *mut Value) throws -> *Text:
+fn written(y: *mut Py, x: *VLambda, v: *mut Value) throws -> *Text:
     v.notByHand()
     vars: Vec<?*mut Var>
 
@@ -1268,13 +1242,13 @@ fn pyOf(y: *mut Py, x: *VLambda, v: *mut Value) throws -> *Text:
     return y.made(vars.all(), x.of.throws_, x.of.body.all())
 
 
-fn pyOf(y: *mut Py, x: *VClosure, _: *mut Value) throws -> *Text:
+fn written(y: *mut Py, x: *VClosure, _: *mut Value) throws -> *Text:
     return filled("Iter__(%)", [y.made([], false, x.steps.all())])
 
 
 // The call of a function that yields, for later: what it is given is worked out
 // now.
-fn pyOf(y: *mut Py, x: *VLater, _: *mut Value) throws -> *Text:
+fn written(y: *mut Py, x: *VLater, _: *mut Value) throws -> *Text:
     call_ = x.of
     of = call_.is.asVCall() else fatal("shiton: a call for later of nothing")
     all: Vec<*Text>
@@ -1309,7 +1283,7 @@ fn body(y: *mut Py, of: *mut Instance, name: *Text) throws:
     y.at = f.at
     y.deep = 1
     y.frame = pyFrame(null, true, text("mine__"))
-    of.body.all().box()
+    y.box(of.body.all())
     vars: Vec<?*mut Var>
 
     for i in 0..of.params.size():
@@ -1357,7 +1331,7 @@ fn target(y: *mut Py, x: *mut Var) -> *Text:
 
 // A new local that has its value: in a box, when a pointer is to it.
 fn boxes(y: *mut Py, x: *mut Var):
-    x.home = y.frame
+    x.home = y.frame.any()
 
     if x.boxed:
         name = y.own(x.name)
@@ -1433,7 +1407,7 @@ fn does(y: *mut Py, s: *DoLocal) throws:
 
     form = select(x.boxed, "% = Box__(%)", "% = %")
     y.say(form, [y.target(x), value])
-    x.home = y.frame
+    x.home = y.frame.any()
     y.fresh.pushBack(x)
 
 

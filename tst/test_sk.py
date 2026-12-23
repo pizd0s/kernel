@@ -499,7 +499,8 @@ WRONG = {
     "fn f(a: *CPtr<Buffer>):\n    a.get()": "1:6: a CPtr destroys none of what is in it: no CPtr of Vec<u8>, which is an owner",
     "fn f(a: *Vec<c.iovec>):\n    a.size()": "1:6: a Vec keeps no c.iovec: a pointer is a parameter's or a local's, and c.iovec.iov_base is ?*mut void",
     # What the texts above do not come to.
-    "enum:\n    A = sizeof(u32)\n\nvar n: u32\n\nenum:\n    B = n": "2:9: a member of an enum is a number the compiler knows",
+    "enum:\n    A = sizeof(Node)": "2:9: a member of an enum is a number the compiler knows",
+    "enum:\n    A = sizeof(u32)\n\nvar n: u32\n\nenum:\n    B = n": "7:9: a member of an enum is a number the compiler knows",
     "fn all(n: u32) -> u32:\n    yield n\n\nfn f(n: u32) -> u32:\n    all(n)\n    return n": "5:5: this says nothing by itself",
     "var n: u32\n\nfn f() -> u32:\n    a: [n]u32\n    return a[0]": "4:8: an array is of a number the compiler knows",
     "struct Twice:\n    a: u32\n    a: u32\n\nfn f(t: *Twice) -> u32:\n    return t.a": "3:5: Twice has a a already",
@@ -979,6 +980,35 @@ fn o(a: u32) -> u32 yield a
 
     g()
 """),
+    # A when is as an if is; a file's first line is one line, however long.
+    ("""// sk:build %s
+// Of it.
+
+fn f():
+    when   ( sk.gc and   not sk.no ) :
+        g()
+    else   when T==u8:
+        g()
+    else  h()
+    x = block when (sizeof( T )==4)  break 1
+    else:
+        break 2
+""" % " and not ab and ".join(["a"] * 9), """// sk:build %s
+// Of it.
+
+
+fn f():
+    when sk.gc and not sk.no:
+        g()
+    else when T == u8:
+        g()
+    else h()
+
+    x = block when sizeof(T) == 4:
+        break 1
+    else:
+        break 2
+""" % " and not ab and ".join(["a"] * 9)),
     # A comment that has no place after the while of a do is above it.
     ("""fn f():
     do:
@@ -1219,6 +1249,73 @@ WRONG_GC = {
     "fn f(n: *Node) -> Any:\n    return n.any()": "2:12: this is a *Node, and a *mut T is needed, by any(p: *mut T) -> Any",
 }
 
+# What a when leaves of a program, and which files a program is of. None is right,
+# as above; what is said of a command is no line's.
+FLAGS = [
+    # A way that is not taken is read, and nobody looks at what it says.
+    ("", "fn f():\n    when sk.no:\n        nobody(knows, 300u8)", None),
+    ("", "fn f():\n    when not sk.no:\n        nobody(knows, 300u8)", "3:9: no function is named nobody"),
+    ("", "fn f():\n    when sk.no:\n        f(", "3:10: '(' is not closed"),
+    ("", "fn f():\n    when sk.no:\n        n = 1\n    else when not sk.no:\n        m = 1", "5:9: m is never read"),
+    ("yes", "fn f():\n    when sk.yes:\n        n = 1\n    else when not sk.no:\n        m = 1", "3:9: n is never read"),
+    ("yes", "fn f():\n    when sk.yes and not sk.no or sk.maybe:\n        n = 1", "3:9: n is never read"),
+    ("yes", "fn f():\n    when sk.yes and (sk.no or sk.maybe):\n        n = 1", None),
+    ("yes", "fn f():\n    if sk.yes:\n        n = 1", "3:9: n is never read"),
+    # What is read there only, and what is left there only, is so.
+    ("", "fn f(m: u64):\n    n = m\n    b: Buffer\n    s = b.all()\n    when sk.no:\n        what(n, s)", None),
+    ("", "fn f(m: u64):\n    when sk.no:\n        what(m)\n    n = m\n    b: Buffer\n    s = b.all()\n    when not sk.no:\n        return\n    what(n, s)", None),
+    ("", "fn f(m: u64):\n    n = m\n    when sk.no:\n        what(m)", "2:5: n is never read"),
+    ("", "fn f():\n    block out:\n        when sk.no:\n            break out", None),
+    ("", "fn f() -> u32:\n    n = block:\n        when sk.no:\n            break 1\n    return n", "2:9: no break gives this block's value"),
+    ("", "fn f() -> u32:\n    n = block when sk.no:\n        break 1\n    else:\n        break 2u32\n    return n", None),
+    # What leaves by one that is taken has what is after it for its other way.
+    ("", "fn f() -> u32:\n    when not sk.no:\n        return 1\n    return nobody()", None),
+    ("", "fn f() -> u32:\n    when sk.no:\n        return 1\n    return nobody()", "4:12: no function is named nobody"),
+    ("", "fn f() -> u32:\n    when sk.no:\n        return 1", "1:4: f ends without the u32 it gives"),
+    ("", "fn f() -> u32:\n    return 1\n    when sk.no:\n        return 2", "3:5: nothing comes here"),
+    ("", "fn f(n: u32) -> u32:\n    if n:\n        return 1\n    else when sk.no:\n        return nobody()\n    else:\n        return 2", None),
+    # What it may ask: of what decides nothing any more nobody asks.
+    ("", "const N = 3\n\nfn f():\n    when N > 2 and N * 2 == 6:\n        nobody()", "5:9: no function is named nobody"),
+    ("", "fn f(n: u32):\n    when n > 2:\n        return", "2:12: a when asks what the compiler knows: a flag, sk.gc, a const, the size of a number's type, or which type one is"),
+    ("", "fn f(n: u32):\n    when sk.no and n > 2:\n        return", None),
+    ("", "fn f(n: u32):\n    when not sk.no or n > 2:\n        return", None),
+    ("", "fn f(n: T) -> cstr:\n    when T == u8:\n        return n.byte\n    else when sizeof(T) == 8:\n        return n.wide\n    return \"other\"\n\nfn g():\n    c.puts(f(1u32))", None),
+    ("", "fn f(n: T) -> cstr:\n    when T == u8:\n        return n.byte\n    return \"other\"\n\nfn g():\n    c.puts(f(1u8))", "3:18: a u8 has no byte\n    in f of T = u8, text 3:7:12"),
+    ("", "fn f(n: T) -> cstr:\n    when T != u8 and sizeof(T) == 8:\n        return n.wide\n    return \"other\"\n\nfn g():\n    c.puts(f(1u64))", "3:18: a u64 has no wide\n    in f of T = u64, text 3:7:12"),
+    ("", "type Word = u32\n\nfn f():\n    when Word == u32 and Node != View:\n        nobody()", "5:9: no function is named nobody"),
+    ("", "fn f():\n    when u8 < u16:\n        return", "2:13: of two types a when asks == or !="),
+    ("", "fn f():\n    when u8 == 8:\n        return", "2:16: a when asks of a type that has a name"),
+    ("", "fn f():\n    when u8 == Nobody:\n        return", "2:16: no type is named Nobody"),
+    ("", "fn f():\n    when sizeof(Node) == 8:\n        return", "2:23: a when asks what the compiler knows: a flag, sk.gc, a const, the size of a number's type, or which type one is"),
+    # Where it is, and what it is no name for.
+    ("", "fn f(n: ?*Node):\n    when m = n:\n        return", "2:5: a when names nothing: what it asks the compiler knows"),
+    ("", "when sk.no:\n    fn f() return", "1:1: a when is in a function: which files are of a program their first lines say, // sk:build"),
+    ("", "fn f():\n    when sk:\n        return", "2:10: sk is what the flags of the compiler are said by, sk.gc"),
+    ("", "fn f(sk: u32) return", "1:6: a name is needed here, not 'sk'"),
+    ("", "fn f(n: bool):\n    if n when sk.no return\n    else return", "3:5: an else after headers in a row: of which? Give the if a block of its own"),
+    # A file, by its first line.
+    ("", "// sk:build no\n\nfn f() nobody()", None),
+    ("", "// sk:build not no\n\nfn f() nobody()", "3:8: no function is named nobody"),
+    ("a b", "// sk:build a and (no or b)\n\nfn f() nobody()", "3:8: no function is named nobody"),
+    ("a b", "// sk:build a and not b or no // why\n\nfn f() nobody()", None),
+    ("a", "// sk:build b\n\nfn f():\n    when sk.a:\n        return", None),
+    ("", "// sk:build no\n\nfn f() f(", "3:9: '(' is not closed"),
+    ("", "// sk:build\n\nfn f() return", "1:12: a flag is needed here, after a space"),
+    ("", "// sk:builds\n\nfn f() return", "1:12: a flag is needed here, after a space"),
+    ("", "// sk:build a b\n\nfn f() return", "1:15: a line ends here, not with 'b'"),
+    ("", "// sk:build a == b\n\nfn f() return", "1:15: what a file is of are flags, with and, or, not and brackets"),
+    ("", "// sk:build sk.a\n\nfn f() return", "1:13: what a file is of are flags, with and, or, not and brackets"),
+    ("", "// Of it.\n\n// sk:build a\nfn f() return", "3:1: // sk:build is what a file begins with"),
+    # A flag of a command.
+    ("a", "fn f() return", "--flag a: no file asks for it"),
+    ("gc", "fn f() return", "--flag gc: the compiler itself says it"),
+    ("host", "fn f() return", "--flag host: the compiler itself says it"),
+    ("", "// sk:build host\n\nfn f() nobody()", None),
+    ("a-b", "fn f() return", "--flag a-b: a flag is a name"),
+    ("1a", "fn f() return", "--flag 1a: a flag is a name"),
+    ("not", "fn f() return", "--flag not: a flag is a name"),
+]
+
 MAIN = """
 @export_c(main)
 fn main(args: []cstr) -> i32:
@@ -1243,7 +1340,7 @@ def of_names(paths):
 def rejects(shiton, clang, paths, case):
     """How a program is not what it is to be: one that is right is C++ too, which
     clang has nothing to say of."""
-    gc, others, text, want = case
+    gc, others, text, want, *raised = case
 
     def run(*args):
         got = subprocess.run(args, cwd=where, stdin=subprocess.DEVNULL, capture_output=True, text=True)
@@ -1251,8 +1348,9 @@ def rejects(shiton, clang, paths, case):
 
     with tempfile.TemporaryDirectory() as where:
         flags, files = program(gc, [*others, text + "\n"], where)
+        flags += [arg for flag in raised for arg in ("--flag", flag)]
         ended, said = run(shiton, "--check", *flags, *of_names(paths), *files)
-        says = "text %d:%s\n" % (len(others), want) if want else ""
+        says = "%s\n" % (want if want.startswith("--") else "text %d:%s" % (len(others), want)) if want else ""
 
         if not (said or ended or want):
             ended, said = run(shiton, "--style", *files)
@@ -1268,6 +1366,9 @@ def rejections(shiton, clang, paths):
     for of, gc, library, common in (WRONG, False, CORE, COMMON), (ALONE, False, [], MAIN), (WRONG_GC, True, CORE_GC, COMMON_GC):
         others = [*(path.read_text() for path in library), common]
         cases += [(gc, others, text, want) for text, want in of.items()]
+
+        if of is WRONG:
+            cases += [(gc, others, text, want, *flags.split()) for flags, text, want in FLAGS]
 
     with ThreadPoolExecutor(PARTS) as pool:
         return [said for said in pool.map(lambda case: rejects(shiton, clang, paths, case), cases) if said]
@@ -1352,7 +1453,7 @@ def main():
 
     print("\n".join(failed), end="\n" * bool(failed))
     print("%d programs, %d styles, %d runs: %s" % (
-        len(WRONG) + len(ALONE) + len(WRONG_GC), len(list(styles())), len(RUNS) + 2 * len(RUNS_GC), "%d failed" % len(failed) if failed else "OK"))
+        len(WRONG) + len(FLAGS) + len(ALONE) + len(WRONG_GC), len(list(styles())), len(RUNS) + 2 * len(RUNS_GC), "%d failed" % len(failed) if failed else "OK"))
     sys.exit(bool(failed))
 
 
