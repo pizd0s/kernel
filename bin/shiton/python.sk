@@ -1,5 +1,5 @@
 // A checked program with a GC as a file of Python, whose first part is
-// bin/shiton/rt.py: what bin/sk has of this compiler is made so. Python is the
+// bin/shiton/rt.py: what bin/sk has of this compiler was made so. Python is the
 // GC.
 //
 // A value is a piece of a line. A struct, an [N]T and an Array are things: they
@@ -1778,7 +1778,7 @@ fn asPython(p: *mut Program, name: *Text) throws -> *Text:
     b: Buffer
     b.append(pyRuntime)
     b.part([filled("# ---- % ----", [name])])
-    main_ = y.function(p.wayIn())
+    main_ = y.function(p.wayIn(name))
     i: usize = 0
 
     while i < y.todo.size() step i += 1:

@@ -4,21 +4,27 @@
 //     shiton --check [--gc] [--c NAMES.json]... FILE.sk...
 //     shiton --name NAME --gc [--c NAMES.json]... -o OUT.go FILE.sk...
 //     shiton --name NAME --gc [--c NAMES.json]... -o OUT.py FILE.sk...
+//     shiton --name NAME [--gc] [--c NAMES.json]... [--exports NAMES.json]
+//         -o OUT.cpp FILE.sk...
 //
 // --style writes the files in the one form a file has. --check says what is
-// wrong with a program, which is all of its files; what bin/sk/c.py wrote of
-// the headers of a library is a --c, and with none C is what bin/shiton/rt.go
-// has. --gc is a program whose memory nobody ends by hand. What is made of one
-// is a file of Go, all there is to compile, or of Python, all there is to run;
-// a file that is not in the style is then an error too.
+// wrong with a program, which is all of its files; what bin/shiton/c.py wrote
+// of the headers of a library is a --c, and with none C is what
+// bin/shiton/rt.go has. --gc is a program whose memory nobody ends by hand.
+// What is made of one is a file of Go or of C++, all there is to compile, or of
+// Python, all there is to run; a file that is not in the style is then an error
+// too. What a program of C++ exports, --exports writes as what C has is
+// written, for a program that calls it.
 
 
 const hostNames = embed("host.json")
-const usage: [4]cstr = [
+const usage: [6]cstr = [
     "usage: shiton --style FILE.sk...",
     "       shiton --check [--gc] [--c NAMES.json]... FILE.sk...",
     "       shiton --name NAME --gc [--c NAMES.json]... -o OUT.go FILE.sk...",
-    "       shiton --name NAME --gc [--c NAMES.json]... -o OUT.py FILE.sk..."
+    "       shiton --name NAME --gc [--c NAMES.json]... -o OUT.py FILE.sk...",
+    "       shiton --name NAME [--gc] [--c NAMES.json]...",
+    "           [--exports NAMES.json] -o OUT.cpp FILE.sk..."
 ]
 
 
@@ -80,8 +86,9 @@ struct Options:
     given: bool // whether these are of a --c
     items: Vec<Item>
     // What is made, and of which name: none when a program is only looked at.
-    name: ?*Text
-    to:   ?*Text
+    name:    ?*Text
+    to:      ?*Text
+    exports: ?*Text // where the names it exports are written
 
 
 fn parsed(o: *mut Options, path: cstr) throws:
@@ -115,6 +122,9 @@ fn options(o: *mut Options, args: []cstr) throws:
         else if arg.is("--name") and i + 1 < args.count:
             i += 1
             o.name = text(args[i])
+        else if arg.is("--exports") and i + 1 < args.count:
+            i += 1
+            o.exports = text(args[i])
         else if arg.is("-o") and i + 1 < args.count:
             i += 1
             o.to = text(args[i])
@@ -140,6 +150,15 @@ fn saidOf(path: cstr, e: Errno):
     wrong = null
 
 
+fn writeAs(path: *Text, of: *Text) throws:
+    b: Buffer
+    b.append(path)
+
+    writeAll(b.string(), of.all()) else e:
+        saidOf(b.string(), e)
+        throw e
+
+
 // Looks at a program, and makes what is to be made of it.
 fn program(args: []cstr) throws:
     knowTypes()
@@ -161,6 +180,8 @@ fn program(args: []cstr) throws:
     name = o.name.orElse(text("program"))
     form = block if to_.all().ends(".py".bytesOf()):
         break asPython
+    else if to_.all().ends(".cpp".bytesOf()):
+        break asCpp
     else:
         break asGo
 
@@ -168,12 +189,10 @@ fn program(args: []cstr) throws:
         saidOf("shiton", e)
         throw e
 
-    path: Buffer
-    path.append(to_.all())
+    writeAs(to_, made)
 
-    writeAll(path.string(), made.all()) else e:
-        saidOf(path.string(), e)
-        throw e
+    if exports = o.exports:
+        writeAs(exports, p.namesOf())
 
 
 @export_c(main)
@@ -194,7 +213,7 @@ fn main(args: []cstr) -> i32:
 
         return 0
 
-    if args.count > 5 and args[1].bytesOf().is("--name"):
+    if args.count > 4 and args[1].bytesOf().is("--name"):
         program(args.rest(1)) else:
             return 1
 

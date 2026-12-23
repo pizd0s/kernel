@@ -1,6 +1,6 @@
 // What the language is short of without it, for a program that has none of its
 // own: of any memory, which memory.sk is of, or gc/memory.sk. What is extern
-// the compiler makes itself (bin/sk/README.md).
+// the compiler makes itself (bin/shiton/LANGUAGE.md).
 
 
 type Buffer = Vec<u8>

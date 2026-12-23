@@ -1,5 +1,3 @@
-#pragma once
-
 // What a program of .sk stands on, as C++: the numbers that end it when they
 // do not fit, slices, what new makes and a Ref of it, and errors: what a
 // program calls extern is here.

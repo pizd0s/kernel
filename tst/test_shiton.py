@@ -1,8 +1,9 @@
 #!/usr/bin/env python3
-"""The compiler written in Shiton, bin/shiton, against the one it begins from,
-bin/sk: what the two make of the same files is the same, and so are the errors.
-It is run as Python, and as what it is once it has made itself Go; and it makes
-the same Go of itself either way.
+"""The compiler of Shiton, bin/shiton, which is written in it: as Python and as
+Go it says the same of the same files, and makes the same of them; it makes the
+same Go of itself once more; and what the Go, the Python and the C++ have nothing
+for is an error, that says where. What the errors and the style are to be is
+test_sk.py's.
 
     test_shiton.py <shiton.py> <shiton> <shiton.go> <shiton.go again> <tst/sk/gc.sk by way of Go> <names.json of libc> <names.json of tst/sk/c>
 """
@@ -20,45 +21,13 @@ from pathlib import Path
 
 sys.dont_write_bytecode = True
 ROOT = Path(__file__).resolve().parent.parent
-sys.path[:0] = [str(ROOT / "bin" / "sk"), str(ROOT / "tst")]
 
-import check  # noqa: E402
-import python  # noqa: E402
-import style  # noqa: E402
 import test_sk  # noqa: E402
-import unions  # noqa: E402
-from names import Names  # noqa: E402
-from source import Error  # noqa: E402
-from syntax import Parser  # noqa: E402
 
 PARTS = min(16, os.cpu_count() or 1)
 # What a line is of: strings, which stay as they are, and a comment after it.
 WORDS = re.compile(r'"(?:[^"\\]|\\.)*"|\'(?:[^\'\\]|\\.)*\'|//.*|[ ]|[^ "\'/]+|/')
 WORD = re.compile(r"[A-Za-z_]\w*|\d+|->|[-+*/%&|^<>=!]=?|[^\s\w]")
-# Texts that have in them what the files of the system do not.
-TEXTS = [
-    "", "\n", "\n\n\n", "fn f()", "fn f() return\n\n", "\tfn f() return\n", "fn f():\n  return\n", "fn f():\n        return\n    return\n", "# no\n", "fn f() return `\n",
-    'fn f() return g("\n', "fn f() return g(')\n", "fn f() return (1]\n", "fn f() return (1\n", "fn f()) return\n", "fn f() return g(1, // one\n    2)\n",
-    "fn f() return g(1,\n    // one\n    2)\n", "// один\nconst a = \"два\" // три\nconst bc = 'ч' // четыре\n", "const a = 1 // %s\n" % ("слово " * 30), "//x\n//  y\n//\n// z\n",
-    "// ---- a title ---- of two ----\n", "// ---- one ----\n", "// ----  ----\n", "// ---- ----\n", "// %s\n" % ("word " * 40), "fn f(x: Vec<Vec<u8>>) return\n",
-    "fn f() return a < b >> d\n", "fn f() return a < b < d\n", "fn f() return a<T>(b) >> d\n", "fn f() return a > > b\n", "x = 1\n", "enum:\n    A\n    BCD = 2 // two\n    E\n",
-    "@cold\n@inline\nfn f() return\n", "@cold\n@cold\nfn f() return\n", "@what\nfn f() return\n", "@cold\nstruct A:\n    a: u32\n", "extern fn f<T>(a: *T) -> ?[]mut T\n", "extern type A = u32\n",
-    "fn f():\n    if a:\n        g()\n    // of a\n    else: // other\n        h()\n", "fn f():\n    do:\n        g()\n    // of g\n    while a // more\n", "fn f():\n    break\n",
-    "fn f():\n    x = block a:\n        break\n", "fn f():\n    x = block a:\n        break 1\n", "fn f():\n    x = block:\n        break block:\n            break 1\n", "fn f():\n    x = (block: 1)\n",
-    "fn f():\n    a, b.x = g()\n", "fn f():\n    for a, b in 1..2:\n        g()\n", "fn f():\n    if a if b:\n        g()\n    else:\n        h()\n", "fn f():\n    x = {1}\n", "fn f():\n    tail 1\n",
-    "fn f():\n    x = [a for a in b]\n", "fn f():\n    g(a, x for x in y)\n", "fn f():\n    g(x for x in y while z)\n", "fn f():\n    c = 1\n", "fn f(c: u32) return\n", "struct A<TT>:\n    a: u32\n",
-    "fn f():\n    g(1):\n        2\n        fn(x):\n            return x\n        new A:\n            b = 3\n            cd = 4\n", "fn f():\n    x = A:\n        [B] = 1\n        [B + 1] = fn() return 1\n",
-    "fn f():\n    x = [u8; 3]\n", "fn f():\n    g(fn(x): x)\n", "fn f():\n    x: ?(u32, *mut fn(a: u32) throws -> [4]u8) = null\n", "const a =\n", "fn f() -> return\n", "extern fn f() return\n",
-]
-# Texts of one line that has a name of so many letters: each goes past the end of
-# a line somewhere among them.
-WIDE = [
-    "fn f():\n    for x in %s if x return x\n", "fn f():\n    for x in %s if x block _ g(x)\n", "fn f():\n    x = %s(1, 2) else return 3\n", "fn f():\n    x = %s + block if a:\n        break 1\n    else:\n        break 2\n",
-    "fn f():\n    x = %s fn(a) return a\n", "fn f():\n    x = A:\n        a = %s + 1 // one\n        bcd = 2 // two\n", "fn f():\n    if %s and b:\n        g()\n", "fn f():\n    return a + %s\n",
-    "fn f(a: %s) -> u32 return 1\n", "// of a %s b\nconst a = 1\n", "const a = 1 // of a %s b\n", "fn f():\n    step_ = g(%s, (x for x in y))\n", "fn f():\n    while a step %s += 1:\n        g()\n",
-    "fn f():\n    do:\n        g()\n    while %s or b // more\n", "fn f():\n    do:\n        g()\n    // of g\n    while %s or b // more\n    h()\n", "fn f():\n    if a:\n        g()\n    else: // %s\n        h()\n",
-   "fn f():\n    block _ for x in %s block next:\n        g()\n", "struct A:\n    a: %s // one\n    bcd: u32 // two\n",
-]
 
 
 def spoiled(text, seed):
@@ -110,68 +79,70 @@ WRONG_PYTHON = {
     "fn f():\n    s: c.stat\n    need(s.st_size == 0)": "text 4:2:5: the Python has no c.stat, a struct of C's",
     "struct Two:\n    a: u32\n\n\nfn f():\n    row: [2]Two\n    need(row.items.a == 0)": "text 4:7:14: the Python has no pointer to several Two",
 }
+WRONG_CPP = {
+    "@export_c(main)\nfn main() -> i32 return 0": "text 0:2:4: @export_c is of a main(args: []cstr) -> i32",
+    "fn f() return": "it:1:1: no way in: a program has an @export_c(main) before its main",
+    "@export_c(main)\nfn main(args: []cstr) -> i32 return i32(args.count)": None,
+}
+MAIN = """
+fn need(right: bool):
+    if not right:
+        c.abort()
 
 
-def right(path, text):
-    """What is to be made of a file: its text then, and what is said."""
-    try:
-        return style.styled(path, text), ""
-    except Error as error:
-        return text, str(error) + "\n"
+@export_c(main)
+fn main(args: []cstr) -> i32:
+    f()
+    return 0
+"""
 
 
-def ran(program, texts, where):
-    """What the compiler makes of some texts, each a file."""
-    paths = [where / ("%d.sk" % i) for i in range(len(texts))]
+# ---- the style ----
 
-    for path, text in zip(paths, texts):
-        path.write_text(text)
 
-    got = subprocess.run([*program, "--style", *(path.name for path in paths)], cwd=where, stdin=subprocess.DEVNULL, capture_output=True, text=True)
-    want = [right(path.name, text) for path, text in zip(paths, texts)]
-    failed = []
+def styles(shiton, compiled):
+    """How the two make another of a text, or one does of what it made; and the
+    files there are which are not in the style."""
+    files = {str(path): path.read_text() for path in sorted(ROOT.glob("*/**/*.sk")) if ".build" not in path.parts}
+    texts = [*files.values(), *(spoiled(text, seed) for seed, text in enumerate(files.values())), *(text for text, *_ in test_sk.styles()), *test_sk.WRONG, *test_sk.WRONG_GC]
+    parts = [range(i, len(texts), PARTS) for i in range(PARTS)]
 
-    for path, text, (after, _) in zip(paths, texts, want):
-        if path.read_text() != after:
-            failed.append("\n".join(difflib.unified_diff(after.split("\n"), path.read_text().split("\n"), "is to be", "of %r..." % text[:60], lineterm="", n=2)))
+    def every(program, of):
+        got = [None] * len(of)
 
-    says = "".join(said for _, said in want)
+        with ThreadPoolExecutor(PARTS) as pool:
+            for part, ends in zip(parts, pool.map(lambda part: test_sk.styled(program, [of[i] for i in part]), parts)):
+                for i, end in zip(part, ends):
+                    got[i] = end
 
-    if got.stderr != says or got.stdout or got.returncode != bool(says):
-        failed.append("status %d\n" % got.returncode + "\n".join(difflib.unified_diff(
-            says.split("\n"), (got.stdout + got.stderr).split("\n"), "is to say", "says", lineterm="", n=0)))
+        return got
 
-    return failed
+    got, python = every([compiled], texts), every(shiton, texts)
+    again = every([compiled], [text for text, _ in got])
+    failed = ["%s: not in the style" % path for path, end in zip(files, got) if end != (files[path], "")]
+
+    for text, one, other, last in zip(texts, got, python, again):
+        failed += differ(one[0], other[0], "as Go: %s" % one[1], "as Python: %s" % other[1]) if one != other else []
+        failed += differ(one[0], last[0], "of %r" % text[:60], "of that") if last != one else []
+
+    return len(texts), failed
 
 
 # ---- the types of a program ----
 
 
-names = native = shiton = None
+native = shiton = None
 
 
 # What some of the programs have in them, which is by the files of these.
-EMBEDDED = [ROOT / "bin" / "shiton" / "rt.go", ROOT / "bin" / "shiton" / "rt.py", ROOT / "bin" / "shiton" / "host.json", ROOT / "tst" / "sk" / "told.bin"]
+EMBEDDED = [ROOT / "bin" / "shiton" / "rt.go", ROOT / "bin" / "shiton" / "rt.h", ROOT / "bin" / "shiton" / "rt.py", ROOT / "bin" / "shiton" / "host.json", ROOT / "tst" / "sk" / "told.bin"]
 
 
 def begin(program, compiled, paths):
     """A process that has read the compiler once: each run is a fork of it."""
-    global names, native, shiton
-    names, native, shiton = Names(paths), compiled, {"__name__": "shiton", "paths": paths}
+    global native, shiton
+    native, shiton = compiled, {"__name__": "shiton", "paths": paths}
     exec(compile(Path(program).read_text(), program, "exec"), shiton)
-
-
-def checked(gc, texts, where):
-    """What bin/sk says of a program."""
-    os.chdir(where)
-
-    try:
-        check.Program([Parser("text %d" % i, text).file() for i, text in enumerate(texts)], names, gc)
-        return ""
-    except Error as error:
-        return str(error) + "\n"
-    finally:
-        os.chdir(ROOT)
 
 
 def written(texts, where):
@@ -208,18 +179,17 @@ def says(gc, files, where):
 
 
 def differs(program):
-    """How the two are not of one mind about a program, when they are not."""
-    gc, texts, name = program
+    """How the two are not of one mind about a program, or not of right's."""
+    gc, texts, name, right = program
 
     with tempfile.TemporaryDirectory() as where:
         files = written(texts, where)
-        want = checked(gc, texts, where)
-        ends = {"Python": says(gc, files, where)}
-        ran_ = subprocess.run([native, "--check", *options(gc, shiton["paths"]), *files], cwd=where, stdin=subprocess.DEVNULL, capture_output=True, text=True)
-        ends["Go"] = ran_.returncode, ran_.stdout + ran_.stderr
+        of_python = says(gc, files, where)
+        ran = subprocess.run([native, "--check", *options(gc, shiton["paths"]), *files], cwd=where, stdin=subprocess.DEVNULL, capture_output=True, text=True)
+        of_go = ran.returncode, ran.stdout + ran.stderr
 
-    return "\n".join("---\n%s\n  bin/sk says: %s\n  this says as %s, with status %d: %s" % (name, want.strip(), of, status, said.strip()[-2000:])
-                     for of, (status, said) in ends.items() if (status, said) != (bool(want), want))
+    good = of_go == (0, "") if right or not of_go[1] else of_go[0] == 1 and re.match(r"text \d+:\d+:\d+: ", of_go[1])
+    return "" if good and of_go == of_python else "---\n%s\n  as Go, with status %d: %s\n  as Python, with status %d: %s" % (name, *of_go, *of_python)
 
 
 def another(texts, at, of):
@@ -233,19 +203,19 @@ def another(texts, at, of):
     by = "" if how < 0.15 else of.choice(alike if how < 0.7 and alike else near)
     line = lines[i][:word.start()] + by + lines[i][word.end():] if how < 0.85 else ""
 
-    # A '>>' is a token of bin/sk's, and two of this one's: "not '>'".
-    if ">>" in line and ">>" not in lines[i]:
-        line = ""
-
     lines[i] = line
     return [*texts[:at], "\n".join(lines), *texts[at + 1:]], "%s: line %d: %s" % (at, i + 1, line)
 
 
-def ours():
-    """The programs there are here, and the file of each that is its own."""
-    def unions_of(path):
-        return unions.write(path.name, path.read_text())
+def unions_of(compiled, path):
+    """What bin/shiton/unions.py makes of a .tu."""
+    with tempfile.TemporaryDirectory() as where:
+        subprocess.run([sys.executable, "-B", ROOT / "bin" / "shiton" / "unions.py", path, Path(where, "it.sk"), compiled], check=True)
+        return Path(where, "it.sk").read_text()
 
+
+def ours(compiled):
+    """The programs there are here, and the file of each that is its own."""
     library = sorted([*(ROOT / "lib" / "sk").glob("*.sk"), *(ROOT / "lib" / "protocol" / "sk").glob("*.sk")])
     text, tests = ROOT / "lib" / "sk" / "text.sk", ROOT / "tst" / "sk"
 
@@ -255,43 +225,27 @@ def ours():
             yield path.name, False, [*library, path], []
 
     yield "runtime.sk", False, [*test_sk.CORE, tests / "common.sk", tests / "runtime.sk"], []
-    yield "gc.sk", True, [*test_sk.CORE_GC, text, tests / "common.sk", tests / "gc.sk"], [unions_of(tests / "shapes.tu")]
+    yield "gc.sk", True, [*test_sk.CORE_GC, text, tests / "common.sk", tests / "gc.sk"], [unions_of(compiled, tests / "shapes.tu")]
     here = ROOT / "bin" / "shiton"
-    yield "shiton", True, [*test_sk.CORE_GC, text, *sorted(here.glob("*.sk"))], [unions_of(path) for path in sorted(here.glob("*.tu"))]
+    yield "shiton", True, [*test_sk.CORE_GC, text, *sorted(here.glob("*.sk"))], [unions_of(compiled, path) for path in sorted(here.glob("*.tu"))]
 
 
-def programs():
+def programs(compiled):
     of = random.Random(1)
 
-    for name, gc, paths, made in ours():
+    for name, gc, paths, made in ours(compiled):
         texts, own = [*(path.read_text() for path in paths), *made], [i for i, path in enumerate(paths) if "lib" not in path.parts]
-        yield gc, texts, name
+        yield gc, texts, name, True
 
         for _ in range(3):
-            spoiled, what = another(texts, of.choice(own), of)
-            yield gc, spoiled, "%s, %s" % (name, what)
+            wrong, what = another(texts, of.choice(own), of)
+            yield gc, wrong, "%s, %s" % (name, what), False
 
     for wrong, gc, paths, common in ((test_sk.WRONG, False, test_sk.CORE, test_sk.COMMON), (test_sk.ALONE, False, [], test_sk.MAIN), (test_sk.WRONG_GC, True, test_sk.CORE_GC, test_sk.COMMON_GC)):
         others = [*(path.read_text() for path in paths), common]
 
         for text in wrong:
-            yield gc, [*others, text + "\n"], text
-
-
-def styles(program):
-    files = [path.read_text() for path in sorted([*ROOT.glob("*/**/*.sk")]) if ".build" not in path.parts]
-    texts = [*TEXTS, *(text % ("n" * count) for text in WIDE for count in range(44, 80)), *files, *(text for text, _ in test_sk.STYLE), *test_sk.WRONG, *test_sk.WRONG_GC]
-    texts += [spoiled(text, seed) for seed, text in enumerate(files)]
-    # The large ones are not all in one part.
-    texts.sort(key=len, reverse=True)
-
-    with tempfile.TemporaryDirectory() as where, ThreadPoolExecutor(PARTS) as pool:
-        for i in range(PARTS):
-            os.mkdir("%s/%d" % (where, i))
-
-        failed = [text for of in pool.map(lambda i: ran(program, texts[i::PARTS], Path(where, str(i))), range(PARTS)) for text in of]
-
-    return len(texts), failed
+            yield gc, [*others, text + "\n"], text, False
 
 
 # ---- what it makes ----
@@ -305,69 +259,50 @@ def of_c():
 
 
 def made(program, paths):
-    """How what the Go and the Python have is not what they are to have."""
-    others = [*(path.read_text() for path in test_sk.CORE_GC), style.styled("", test_sk.COMMON_GC[:test_sk.COMMON_GC.index("@export_c")] + test_sk.MAIN_PYTHON)]
+    """How what the Go, the Python and the C++ have not is not what they are to
+    have not. A f() is called by the main of these, and the C++ is of its own."""
+    common = test_sk.COMMON_GC[:test_sk.COMMON_GC.index("@export_c")]
+    ((common, _),) = test_sk.styled([program], [common + MAIN])
+    others = [*(path.read_text() for path in test_sk.CORE_GC), common]
     failed = []
 
-    for text, want, output in [*((*of, "it.go") for of in WRONG_GO.items()), *((*of, "it.py") for of in WRONG_PYTHON.items())]:
-        with tempfile.TemporaryDirectory() as where:
-            files = written([*others, text + "\n"], where)
-            got = subprocess.run([program, "--name", "it", *options(True, paths), "-o", output, *files], cwd=where, stdin=subprocess.DEVNULL, capture_output=True, text=True)
+    for of, first, output in (WRONG_GO, others, "it.go"), (WRONG_PYTHON, others, "it.py"), (WRONG_CPP, [], "it.cpp"):
+        for text, want in of.items():
+            with tempfile.TemporaryDirectory() as where:
+                files = written([*first, text + "\n"], where)
+                got = subprocess.run([program, "--name", "it", *options(True, paths), "-o", output, *files], cwd=where, stdin=subprocess.DEVNULL, capture_output=True, text=True)
 
-            if (got.returncode, got.stderr) != (bool(want), want + "\n" if want else "") or got.stdout or Path(where, output).exists() == bool(want):
-                failed.append("---\n%s\n  want: %s\n  says, with status %d: %s" % (text, want, got.returncode, got.stderr))
+                if (got.returncode, got.stderr) != (bool(want), want + "\n" if want else "") or got.stdout or Path(where, output).exists() == bool(want):
+                    failed.append("---\n%s\n  as %s, want: %s\n  says, with status %d: %s" % (text, output, want, got.returncode, got.stderr))
 
     return failed
 
 
-def itself(by_python, by_itself):
+def itself(before, after):
     """How the Go of the compiler is another when it is made by itself."""
-    return differ(Path(by_python).read_text(), Path(by_itself).read_text(), by_python, by_itself)
+    return differ(Path(before).read_text(), Path(after).read_text(), before, after)
 
 
 def differ(of, again, name, another_):
     return ["\n".join([*difflib.unified_diff(of.split("\n"), again.split("\n"), name, another_, lineterm="", n=0)][:40])] if of != again else []
 
 
-def as_python(program):
-    """How the Python of a program is another than bin/sk's."""
-    texts, name = program
-
-    with tempfile.TemporaryDirectory() as where:
-        files = written(texts, where)
-        got = subprocess.run([native, "--name", name, "--gc", *options(True, shiton["paths"]), "-o", "it.py", *files], cwd=where, stdin=subprocess.DEVNULL, capture_output=True, text=True)
-
-        if got.returncode:
-            return ["%s as Python: %s" % (name, got.stderr)]
-
-        os.chdir(where)
-        want = python.write(check.Program([Parser(path, text).file() for path, text in zip(files, texts)], names, True), name)
-        os.chdir(ROOT)
-        return differ(want, Path(where, "it.py").read_text(), "%s by bin/sk" % name, "by this")
-
-
 def main():
     if len(sys.argv) != 8:
         raise SystemExit(__doc__)
 
-    of_python, compiled, by_python, by_itself, gc, *paths = map(os.path.abspath, sys.argv[1:])
-    all_ = list(programs())
+    of_python, compiled, before, after, gc, *paths = map(os.path.abspath, sys.argv[1:])
+    all_ = list(programs(compiled))
 
     with ProcessPoolExecutor(PARTS, initializer=begin, initargs=(of_python, compiled, paths)) as pool:
         ends = pool.map(differs, all_)
-        pythons = pool.map(as_python, [(texts, name.removesuffix(".sk")) for gc_, texts, name in all_ if name in ("gc.sk", "shiton")])
-        failed = [*itself(by_python, by_itself), *of_c(), *made(compiled, paths)]
+        failed = [*itself(before, after), *of_c(), *made(compiled, paths)]
         failed += [said for case, end in zip(test_sk.RUNS_GC.values(), test_sk.here(gc)) if (said := test_sk.unlike(*case, *end))]
-
-        for program in [sys.executable, "-B", of_python], [compiled]:
-            texts, wrong = styles(program)
-            failed += wrong
-
-        failed += [text for text in ends if text]
-        failed += [text for of in pythons for text in of]
+        texts, wrong = styles([sys.executable, "-B", of_python], compiled)
+        failed += [*wrong, *(text for text in ends if text)]
 
     print("\n".join(failed[:400]), end="\n" * bool(failed))
-    print("%d texts, %d programs and %d runs, as bin/sk has them: %s" % (texts, len(all_), len(test_sk.RUNS_GC), "%d failed" % len(failed) if failed else "OK"))
+    print("%d texts, %d programs and %d runs, the same as Python and as Go: %s" % (texts, len(all_), len(test_sk.RUNS_GC), "%d failed" % len(failed) if failed else "OK"))
     sys.exit(bool(failed))
 
 

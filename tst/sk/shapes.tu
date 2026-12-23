@@ -1,4 +1,4 @@
-# For tst/sk/gc.sk: unions of all bin/sk/unions.py has.
+# For tst/sk/gc.sk: unions of all bin/shiton/unions.py has.
 
 union("Tree",
     doc="An expression: what a sum of it is.",

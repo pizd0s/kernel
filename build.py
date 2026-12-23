@@ -415,17 +415,17 @@ libc = command(
     color="green",
 )
 
-# What the headers of a C library say, for a program of .sk (bin/sk/c.py):
+# What the headers of a C library say, for a program of .sk (bin/shiton/c.py):
 # its structs, functions and constants, as names.json, made again when a
 # header of it changes; uses are the libraries whose headers its own include.
 def names(name, headers, library=None, uses=()):
     output = f"$(B)/lib/{name}/names.json"
     return command(
         name=f"{name}_names",
-        inputs=[*LIBC_HEADERS, "$(S)/bin/sk/c.py", "$(S)/dev/wasm.py"],
+        inputs=[*LIBC_HEADERS, "$(S)/bin/shiton/c.py", "$(S)/dev/wasm.py"],
         outputs=[output],
         deps=[*([library] if library else []), *uses],
-        cmd=["python3", "$(S)/bin/sk/c.py", CLANG, output, "$(S)/lib/c/include", *(["--of", library.outputs[1]] if library else []),
+        cmd=["python3", "$(S)/bin/shiton/c.py", CLANG, output, "$(S)/lib/c/include", *(["--of", library.outputs[1]] if library else []),
              *(arg for used in uses for arg in ("--with", used.outputs[1])), *headers],
         descr="HD",
         color="green",
@@ -912,18 +912,17 @@ vm_chaos_coverage = command(
 TOOLS = ["blk", "console", "devfs", "devices", "dns", "erofs", "gencat", "mount", "mqueue", "pty", "sockmgr", "spawn", "tmpfs", "umount", "xsi"]
 PROTOCOL_SOURCES = build.glob("$(S)/lib/protocol/*.cpp")
 PROTOCOL_HEADERS = build.glob("$(S)/lib/protocol/*.h")
-# A program of .sk: what bin/sk's compiler makes of its sources, with C's
-# names of libc and of other programs, C++ over bin/sk/rt.h, or Python over
-# bin/shiton/rt.py; and what one of C++ exports, as such names. embedded are files
-# the sources say they have in them.
+# A program of .sk: what the compiler makes of its sources, with C's names of
+# libc and of other programs, a file of C++ or of Python; and what one of C++
+# exports, as such names. embedded are files the sources say they have in them.
 def sk_program(name, sources, output, programs=(), gc=False, unions=None, embedded=()):
     exports = [output.removesuffix("cpp") + "json"] if output.endswith(".cpp") else []
     return command(
         name="%s_sk" % name,
-        inputs=[*sources, *embedded, *build.glob("$(S)/bin/sk/*.py")],
+        inputs=[*sources, *embedded],
         outputs=[output, *exports],
-        deps=[libc_names, *programs, *([unions] if unions else [])],
-        cmd=["python3", "$(S)/bin/sk/sk.py", "--name", name, *["--gc"] * gc, "--c", libc_names.outputs[0],
+        deps=[shiton, libc_names, *programs, *([unions] if unions else [])],
+        cmd=[shiton.outputs[0], "--name", name, *["--gc"] * gc, "--c", libc_names.outputs[0],
              *(arg for program in programs for arg in ("--c", program.outputs[1])), *(arg for path in exports for arg in ("--exports", path)), "-o", output, *sources,
              *(unions.outputs if unions else [])],
         descr="SK",
@@ -931,13 +930,14 @@ def sk_program(name, sources, output, programs=(), gc=False, unions=None, embedd
     )
 
 
-# Unions as .sk, of a .tu.
-def sk_unions(name, source, output):
+# Unions as .sk, of a .tu, in the style of a compiler.
+def sk_unions(name, source, output, compiler, *made, inputs=()):
     return command(
         name=name,
-        inputs=[source, *build.glob("$(S)/bin/sk/*.py")],
+        inputs=[source, "$(S)/bin/shiton/unions.py", *inputs],
         outputs=[output],
-        cmd=["python3", "$(S)/bin/sk/unions.py", source, output],
+        deps=[*made],
+        cmd=["python3", "$(S)/bin/shiton/unions.py", source, output, *compiler],
         descr="SK",
         color="cyan",
     )
@@ -949,14 +949,16 @@ SK_CORE = ["$(S)/lib/sk/core.sk", "$(S)/lib/sk/memory.sk"]
 SK_CORE_GC = ["$(S)/lib/sk/core.sk", *build.glob("$(S)/lib/sk/gc/*.sk")]
 SK_LIBRARY = [*build.glob("$(S)/lib/sk/*.sk"), *build.glob("$(S)/lib/protocol/sk/*.sk")]
 
-# The compiler that is written in the language. The one in Python makes it
-# Python; so it makes itself Go; and what that is compiled to is the compiler,
-# for the machine it is built on. What it has of C is what bin/shiton/rt.py and
-# bin/shiton/rt.go have, and no clang is asked for it. These are in it: one file
-# is made of a program, and is all there is to compile.
-SHITON_EMBEDDED = ["$(S)/bin/shiton/host.json", "$(S)/bin/shiton/rt.go", "$(S)/bin/shiton/rt.py"]
+# The compiler, which is written in its language. bin/sk/shiton.py is what it
+# once made of itself: that makes the one there is now Go, which is the first
+# compiler; and what the first makes of the same is the compiler, for the machine
+# it is built on. What it has of C is what the runtimes have, bin/shiton/rt.*,
+# and no clang is asked for it. These are in it: one file is made of a program,
+# and is all there is to compile.
+SHITON_SEED = "$(S)/bin/sk/shiton.py"
+SHITON_EMBEDDED = ["$(S)/bin/shiton/host.json", *("$(S)/bin/shiton/rt.%s" % name for name in ("go", "h", "py"))]
 SHITON = [*SK_CORE_GC, "$(S)/lib/sk/text.sk", *build.glob("$(S)/bin/shiton/*.sk")]
-SHITON_UNIONS = [sk_unions("shiton_%s" % name, "$(S)/bin/shiton/%s.tu" % name, "$(B)/bin/shiton/%s.sk" % name) for name in ("tree", "typed")]
+SHITON_UNIONS = [sk_unions("shiton_%s" % name, "$(S)/bin/shiton/%s.tu" % name, "$(B)/bin/shiton/%s.sk" % name, ["python3", SHITON_SEED], inputs=[SHITON_SEED]) for name in ("tree", "typed")]
 
 
 def shiton_by(name, compiler, output, *made, inputs=()):
@@ -984,16 +986,19 @@ def shiton_program(name, source, output):
     )
 
 
-shiton_python = shiton_by("shiton_python", ["python3", "$(S)/bin/sk/sk.py", "--c", SHITON_EMBEDDED[0]], "$(B)/bin/shiton/shiton.py", inputs=build.glob("$(S)/bin/sk/*.py"))
-shiton_go = shiton_by("shiton_go", ["python3", shiton_python.outputs[0]], "$(B)/bin/shiton/go/shiton.go", shiton_python)
+shiton_first_go = shiton_by("shiton_first_go", ["python3", SHITON_SEED], "$(B)/bin/shiton/first/shiton.go", inputs=[SHITON_SEED])
+shiton_first = shiton_program("shiton_first", shiton_first_go, "$(B)/bin/shiton/first/shiton")
+shiton_go = shiton_by("shiton_go", [shiton_first.outputs[0]], "$(B)/bin/shiton/go/shiton.go", shiton_first)
 shiton = shiton_program("shiton", shiton_go, "$(B)/bin/shiton/shiton")
-# The same, as it makes itself.
+# What it makes of itself: the same Go, or it was not made right; and Python,
+# which the one in bin/sk was.
 shiton_again = shiton_by("shiton_again", [shiton.outputs[0]], "$(B)/bin/shiton/again/shiton.go", shiton)
+shiton_python = shiton_by("shiton_python", [shiton.outputs[0]], "$(B)/bin/shiton/shiton.py", shiton)
 
 SK_TOOLS = [sk_program(name, [*SK_LIBRARY, "$(S)/bin/tools/%s.sk" % name], "$(B)/bin/tools/%s.cpp" % name)
             for name in TOOLS]
 SK_TOOLS.append(sk_program("tools", [*SK_CORE, "$(S)/lib/sk/text.sk", "$(S)/bin/tools/tools.sk"], "$(B)/bin/tools/tools.cpp", SK_TOOLS))
-TOOL_INPUTS = ["$(S)/bin/sk/rt.h", *PROTOCOL_HEADERS, "$(S)/bin/tools/make.py", "$(S)/dev/wasm.py", *LIBC_HEADERS]
+TOOL_INPUTS = [*PROTOCOL_HEADERS, "$(S)/bin/tools/make.py", "$(S)/dev/wasm.py", *LIBC_HEADERS]
 tools_module = command(
     name="tools_module",
     inputs=[*TOOL_INPUTS],
@@ -1095,7 +1100,7 @@ def sk_tested(name, source):
 # What tst/sk/common.sk has in it.
 SK_EMBEDDED = "$(S)/tst/sk/told.bin"
 sk_runtime = sk_tested("runtime", sk_program("runtime", [*SK_CORE, "$(S)/tst/sk/common.sk", "$(S)/tst/sk/runtime.sk"], "$(B)/tst/sk/runtime.cpp", embedded=[SK_EMBEDDED]))
-sk_shapes = sk_unions("sk_shapes", "$(S)/tst/sk/shapes.tu", "$(B)/tst/sk/shapes.sk")
+sk_shapes = sk_unions("sk_shapes", "$(S)/tst/sk/shapes.tu", "$(B)/tst/sk/shapes.sk", [shiton.outputs[0]], shiton)
 SK_GC = [*SK_CORE_GC, "$(S)/lib/sk/text.sk", "$(S)/tst/sk/common.sk", "$(S)/tst/sk/gc.sk"]
 sk_gc = sk_tested("gc", sk_program("gc", SK_GC, "$(B)/tst/sk/gc.cpp", gc=True, unions=sk_shapes, embedded=[SK_EMBEDDED]))
 sk_gc_python = sk_program("gc_python", SK_GC, "$(B)/tst/sk/gc.py", gc=True, unions=sk_shapes, embedded=[SK_EMBEDDED])
@@ -1108,12 +1113,12 @@ sk_gc_go = shiton_program("sk_gc_go", command(
     descr="SK",
     color="cyan",
 ), "$(B)/tst/sk/gc_go")
-# Its header of odd things, as bin/sk/c.py reads it.
+# Its header of odd things, as bin/shiton/c.py reads it.
 sk_names = command(
     name="sk_names",
-    inputs=[*LIBC_HEADERS, "$(S)/tst/sk/c/include/odd.h", "$(S)/bin/sk/c.py", "$(S)/dev/wasm.py"],
+    inputs=[*LIBC_HEADERS, "$(S)/tst/sk/c/include/odd.h", "$(S)/bin/shiton/c.py", "$(S)/dev/wasm.py"],
     outputs=["$(B)/tst/sk/names.json"],
-    cmd=["python3", "$(S)/bin/sk/c.py", CLANG, "$(B)/tst/sk/names.json", "$(S)/lib/c/include", "--of", "$(S)/tst/sk/c", "odd.h"],
+    cmd=["python3", "$(S)/bin/shiton/c.py", CLANG, "$(B)/tst/sk/names.json", "$(S)/lib/c/include", "--of", "$(S)/tst/sk/c", "odd.h"],
     descr="HD",
     color="green",
 )
@@ -2035,7 +2040,7 @@ APPLICATION_TESTED = {
     "net": [vm, net_probe, inet_exe, rootfs, inet_sockets],
     "quic": [vm, rootfs, quic_sockets, quic_certificates],
     "fetch": [vm, rootfs, fetch_certificates, h3_server, quic_certificates],
-    "sk": [vm, rootfs, sk_runtime, sk_gc, sk_gc_python, libc_names, sk_names],
+    "sk": [vm, rootfs, sk_runtime, sk_gc, sk_gc_python, shiton, libc_names, sk_names],
     "shiton": [shiton_python, shiton, shiton_go, shiton_again, sk_gc_go, libc_names, sk_names],
     "watchdir": [vm, rootfs, watch_dir],
     "unix_sockets": [vm, rootfs, unix_sockets],
@@ -2054,8 +2059,11 @@ APPLICATION_TESTED = {
 }
 TESTED = {**E2E_TESTED, **APPLICATION_TESTED}
 # What a test reads beside what is made for it.
-READ = {"shiton": ["$(S)/tst/test_sk.py", *SHITON_EMBEDDED, SK_EMBEDDED, *build.glob("$(S)/bin/**/*.sk"), *build.glob("$(S)/lib/**/*.sk"), *build.glob("$(S)/tst/**/*.sk"),
+READ = {"sk": [*SK_CORE, *SK_CORE_GC, "$(S)/tst/sk/c/names.json", *LIBC_HEADERS],
+        "shiton": ["$(S)/tst/test_sk.py", "$(S)/bin/shiton/unions.py", *SHITON_EMBEDDED, SK_EMBEDDED, *build.glob("$(S)/bin/**/*.sk"), *build.glob("$(S)/lib/**/*.sk"), *build.glob("$(S)/tst/**/*.sk"),
                    *build.glob("$(S)/**/*.tu")]}
+# What it is told after that: the tools it runs.
+TOLD = {"sk": [CLANG]}
 tests = []
 e2e_tests = []
 # Tests of groups of their own, run when asked, not of test's: test_boot's,
@@ -2094,7 +2102,7 @@ for test in build.glob("$(S)/tst/test_*.py"):
         outputs=[stamp],
         deps=tested,
         cmd=[
-            ["python3", test, *(output for node in tested for output in node.outputs)],
+            ["python3", test, *(output for node in tested for output in node.outputs), *TOLD.get(name, [])],
             touch(stamp),
         ],
         env={"PYTHONDONTWRITEBYTECODE": "1"},

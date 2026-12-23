@@ -1,5 +1,5 @@
-// What a header of C's may say, for tst/test_sk.py: bin/sk/c.py makes
-// tst/sk/c/names.json of it.
+// What a header of C's may say, for tst/test_sk.py: bin/shiton/c.py
+// makes tst/sk/c/names.json of it.
 #pragma once
 
 #include <stddef.h>

@@ -1,5 +1,5 @@
 # What a program of Shiton stands on, as Python: it is the first part of each
-# file bin/sk/python.py writes. What ends in __ or has c__ before it is ours: no
+# file bin/shiton/python.sk writes. What ends in __ or has c__ before it is ours: no
 # name of a program is so.
 #
 # A number is an int, whose operators are looked at where they are written. A

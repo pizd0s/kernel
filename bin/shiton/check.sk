@@ -1159,10 +1159,10 @@ fn ofC(k: *mut Checker, name: *Text, at: *Token) throws -> *mut Value:
             takes_.of.all(),
             what.has("variadic")
         )
-        return asValue(new VOfC(what.symbolOf(short_)), t, at)
+        return asValue(new VOfC(what.symbolOf(short_), what), t, at)
 
     if got.group == C_VARS:
-        v = asValue(new VPlaceOfC(short_), typeOfC(what), at)
+        v = asValue(new VPlaceOfC(short_, what), typeOfC(what), at)
         v.place = true
         v.changes = true
         return v
@@ -1283,7 +1283,7 @@ fn callOfC(
 
     k.p.sound(t, at)
     symbol = what.symbolOf(text(name.all().rest(2)))
-    made = asValue(new VCallOfC(symbol), t, at)
+    made = asValue(new VCallOfC(symbol, what), t, at)
     made.of.append(given_.all())
 
     if k.p.isHolding(t):

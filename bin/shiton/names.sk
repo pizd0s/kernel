@@ -1,5 +1,5 @@
-// What C has, as bin/sk/c.py wrote it down of the headers of libraries: all of
-// them are one c., and a type of C's is one of ours. A pointer of C's may be
+// What C has, as bin/shiton/c.py wrote it down of the headers of libraries: all
+// of them are one c., and a type of C's is one of ours. A pointer of C's may be
 // null, a const char* is a cstr, and what a function is given of is c.fn(...),
 // the code of a function of a name and nothing it goes through.
 
@@ -201,9 +201,12 @@ struct NamesOfC:
 // Where the fields of a struct of C's are: at bytes, or at which bits and how
 // many. One is plain when its fields, one after another, are there.
 struct Layout:
-    size:   u32
-    align:  u32
-    bits:   Vec<*Text> // the names of those that are some bits
+    size:  u32
+    align: u32
+    bits:  Vec<*Text> // the names of those that are some bits
+    // Where each field is, at bytes; or at which bits, and how many.
+    at:     Vec<u32>
+    wide:   Vec<u32>
     plain:  bool
     opaque: bool
 
@@ -500,7 +503,17 @@ fn record(n: *NamesOfC, name: *Text) -> *mut Record:
             Column(nowhere(field.of[0].text), null, typeOfC(field.of[1]))
         )
 
-        if field.of.size() == 4:
+        some = field.of.size() == 4
+        layout.at.pushBack(field.of[2].count())
+
+        wide = block if some:
+            break field.of[3].count()
+        else:
+            break 0
+
+        layout.wide.pushBack(wide)
+
+        if some:
             layout.bits.pushBack(field.of[0].text)
 
         most = max(most, room.align)

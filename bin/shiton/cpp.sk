@@ -1,0 +1,2141 @@
+// A checked program as a file of C++, whose first part is bin/shiton/rt.h: what
+// the system has of the language is compiled so, by clang.
+//
+// A value is a piece of a line, and what takes steps is one too: C++ has a
+// value of a block. A function made in a call is before the step it is in. Who
+// frees the memory of a program is that itself, or its GC.
+
+
+// What a name of a program's is never to be there.
+const cppWords: [10]cstr = [
+    "alignas alignof asm auto bool break case catch char class concept ",
+    "const consteval constexpr constinit continue co_await co_return ",
+    "co_yield decltype default delete do double dynamic_cast else enum ",
+    "explicit export extern false float for friend goto if inline int ",
+    "long main mutable namespace new noexcept nullptr operator private ",
+    "protected public register reinterpret_cast requires return short ",
+    "signed sizeof static static_assert static_cast struct switch ",
+    "template this thread_local throw true try typedef typeid typename ",
+    "union unsigned using virtual void volatile wchar_t while errno ",
+    "stdin stdout stderr environ assert NULL EOF sk tools"
+]
+// What is before a program in its file.
+const cppRuntime = embed("rt.h")
+
+
+enum:
+    IN_PROGRAM
+    IN_LOOP
+    IN_CALL
+
+
+// A function of C++'s, with its result and whether it throws: one of the
+// program's; the body of a for of what a function gives, a loop; or one made in
+// a call.
+//
+// out is how a loop was left, 1 by a return and the others by a break of a
+// block it is in, numbered by breaks. put is who is given what a yield gives.
+// mine is the error of what this function made and gave to another, which went
+// through it: it is thrown here.
+struct CppFrame:
+    kind:    u32
+    around:  ?*mut CppFrame
+    out:     *Text
+    put:     *Text
+    mine:    *Text
+    result:  *Type
+    throws_: bool
+    breaks:  Vec<*mut Label>
+    left:    bool
+    kept:    bool
+    lands:   bool
+
+
+struct CppBody:
+    of:    *mut Instance
+    lines: Vec<*Text>
+
+
+// A global that is come to: its type, and what it is given.
+struct CppGlobal:
+    of:    *mut Global_
+    t:     *Text
+    value: ?*Text
+
+
+struct Cpp:
+    p:     *mut Program
+    name:  *Text
+    words: Map<*Text, bool>
+    // The structs there are, those that a value has before it; C's that a
+    // pointer is to; and the functions and variables of C's: how each is said.
+    structs: Map<*Type, bool>
+    order:   Vec<*Type>
+    behind:  Vec<*Type>
+    cs:      Map<*Text, *Text>
+    // What is come to, and is to be written.
+    used:     Vec<*mut Instance>
+    had:      Vec<*mut Global_>
+    embedded: Vec<*Text>
+    taken:    Map<*Text, bool>
+    lines:    Vec<*Text>
+    deep:     u32
+    count:    u32
+    still:    bool // where the compiler of C++ is to know what a value is
+    frame:    *mut CppFrame
+    now:      ?*mut Instance
+
+
+// The function a return is of.
+fn base(f: *mut CppFrame) -> *mut CppFrame:
+    if f.kind != IN_LOOP:
+        return f
+
+    around = f.around else fatal("shiton: a loop in no function")
+    return around.base()
+
+
+fn cppFrame(kind: u32, result: *Type, throws_: bool) -> *mut CppFrame:
+    return new CppFrame:
+        kind    = kind
+        out     = text("")
+        put     = text("put__")
+        mine    = text("mine__")
+        result  = result
+        throws_ = throws_
+
+
+fn say(w: *mut Cpp, what: *Text):
+    b: Buffer
+
+    for _ in 0..w.deep:
+        b.append("    ")
+
+    b.append(what)
+    w.lines.pushBack(text(b.all()))
+
+
+fn say(w: *mut Cpp, what: cstr) w.say(text(what))
+fn say(w: *mut Cpp, what: cstr, of: *Text) w.say(filled(what, [of]))
+fn say(w: *mut Cpp, what: cstr, of: []*Text) w.say(filled(what, of))
+
+
+// A line before others that are there.
+fn insert(lines: *mut Vec<*Text>, at: usize, line: *Text):
+    lines.pushBack(line)
+    i = lines.size() - 1
+
+    while i > at step i -= 1:
+        swap(&lines[i], &lines[i - 1])
+
+
+// A name nothing else has.
+fn named(w: *mut Cpp, name: *Text) -> *Text:
+    w.count += 1
+    return filled("%__%", [name, said(num(w.count))])
+
+
+fn named(w: *mut Cpp, name: cstr) -> *Text return w.named(text(name))
+
+
+fn own(w: *Cpp, name: *Text) -> *Text:
+    if w.words.has(name):
+        return filled("%_", [name])
+
+    return name
+
+
+fn joined(all: []*Text, by: cstr) -> *Text:
+    b: Buffer
+
+    for i in 0..all.count:
+        b.append(select(i == 0, "", by))
+        b.append(all[i])
+
+    return text(b.all())
+
+
+// ---- types ------------------------------------------------------------------
+
+
+fn typed(w: *mut Cpp, t: *Type) throws -> *Text:
+    kind = t.kind
+
+    if kind == IS_INT or kind == IS_VOID or kind == IS_BOOL or kind == IS_CSTR:
+        return said(t)
+
+    if kind == IS_NEVER:
+        return text("void")
+
+    if kind == IS_FLOAT:
+        return text(select(t.name.is("f32"), "float", "double"))
+
+    if kind == IS_POINTER:
+        to_ = t.to()
+
+        if w.p.layout(to_):
+            put(&w.behind, to_)
+            return filled(select(t.changes, "%*", "const %*"), [w.word(to_)])
+
+        if to_.isBefore():
+            return filled(select(t.changes, "%*", "% const*"), [w.typed(to_)])
+
+        return filled(select(t.changes, "%*", "const %*"), [w.typed(to_)])
+
+    if kind == IS_MAYBE:
+        form = select(t.to().isNullable(), "%", "Maybe<%>")
+        return filled(form, [w.typed(t.to())])
+
+    if kind == IS_SLICE:
+        form = block if t.changes:
+            break "Slice<%>"
+        else if t.to().isBefore():
+            break "Slice<% const>"
+        else:
+            break "Slice<const %>"
+
+        return filled(form, [w.typed(t.to())])
+
+    if kind == IS_ARRAY:
+        return filled("Array<%, %>", [w.typed(t.to()), said(num(t.count))])
+
+    if kind == IS_FUNCTION:
+        all: Vec<*Text>
+        all.pushBack(w.resultOf(t.to(), t.throws_))
+
+        for x in t.takes():
+            all.pushBack(w.typed(x))
+
+        how = block if t.count:
+            break "Variadic<%>"
+        else if w.p.closes(t):
+            break "Fn<%>"
+        else:
+            break "Bare<%>"
+
+        return filled(how, [all.all().listed()])
+
+    w.needs(t)
+
+    if not w.isForeign(t):
+        return w.word(t)
+
+    // C++ has an Array that is another thing.
+    name = select(t.name.is("Array"), text("Items"), t.name)
+
+    if not t.of.size():
+        return name
+
+    of: Vec<*Text>
+
+    for x in t.of:
+        of.pushBack(w.typed(x))
+
+    return filled("%<%>", [name, of.all().listed()])
+
+
+// Whether a const is said after a type, and not before it.
+fn isBefore(t: *Type) -> bool:
+    return t.kind == IS_POINTER or t.kind == IS_CSTR or t.kind == IS_MAYBE
+
+
+// Whether what may be none of a type is null then.
+fn isNullable(t: *Type) -> bool:
+    return t.kind == IS_POINTER or t.kind == IS_FUNCTION or t.kind == IS_CSTR
+
+
+fn put(all: *mut Vec<*Type>, t: *Type):
+    for x in *all if x == t:
+        return
+
+    all.pushBack(t)
+
+
+fn isForeign(w: *mut Cpp, t: *Type) -> bool:
+    return t.kind == IS_STRUCT and w.p.record(t.name).foreign
+
+
+// A type as a part of a name.
+fn word(w: *mut Cpp, t: *Type) -> *Text:
+    kind = t.kind
+
+    if kind == IS_POINTER:
+        return filled(select(t.changes, "mut_%", "to_%"), [w.word(t.to())])
+
+    if kind == IS_SLICE:
+        return filled(select(t.changes, "muts_%", "slice_%"), [w.word(t.to())])
+
+    if kind == IS_ARRAY:
+        return filled("%_%", [said(num(t.count)), w.word(t.to())])
+
+    first = block if kind == IS_FUNCTION:
+        break text("function")
+    else if kind == IS_MAYBE:
+        break text("maybe")
+    else if kind == IS_TUPLE:
+        break text("Tuple")
+    else if t.name.all().begins("c."):
+        break wordOfC(t.name)
+    else:
+        break w.own(t.name)
+
+    all: Vec<*Text>
+    all.pushBack(first)
+
+    for x in t.of:
+        all.pushBack(w.word(x))
+
+    return joined(all.all(), "_")
+
+
+fn wordOfC(name: *Text) -> *Text:
+    b: Buffer
+    b.append("C")
+
+    for x in name.all().rest(1):
+        if x == '.':
+            b.append("__")
+        else:
+            b.pushBack(x)
+
+    return text(b.all())
+
+
+fn resultOf(w: *mut Cpp, t: *Type, throws_: bool) throws -> *Text:
+    return filled(select(throws_, "Error<%>", "%"), [w.typed(t)])
+
+
+// What a value of a type has in it, as C++ names that.
+fn parts(w: *mut Cpp, t: *Type) throws -> *Fields:
+    made = new Fields
+
+    if t.kind == IS_TUPLE:
+        for i in 0..t.of.size():
+            made.names.pushBack(filled("_%", [said(num(i))]))
+
+        made.types.append(t.of.all())
+        return made
+
+    fields = w.p.fieldsOf(t)
+
+    for name in fields.names:
+        made.names.pushBack(w.fieldIn(t, name))
+
+    made.types.append(fields.types.all())
+    return made
+
+
+// A field of a struct: what C's are named is a macro too, some.
+fn fieldIn(w: *mut Cpp, t: *Type, name: *Text) -> *Text:
+    if w.p.layout(t):
+        return filled("%__", [name])
+
+    return w.own(name)
+
+
+// A struct before those that have a value of it.
+fn needs(w: *mut Cpp, t: *Type) throws:
+    if w.structs.has(t):
+        return
+
+    w.structs.put(t, true)
+
+    if w.isForeign(t):
+        for x in t.of:
+            w.typed(x)
+    else:
+        for x in w.parts(t).types:
+            w.typed(x)
+
+    w.order.pushBack(t)
+
+
+// Whether a function of a type may be one made in a call.
+fn closes(p: *Program, t: *Type) -> bool:
+    if t.kind != IS_FUNCTION or t.isFnOfC():
+        return false
+
+    if p.closures.has(t) or t.iterated():
+        return true
+
+    return function(nothing(), [t], false).iterated() != null
+
+
+// Whether one made in a call may be in what a value of a type is or points to.
+fn reaches(p: *mut Program, t: *Type) throws -> bool:
+    if known_ = p.reached.get(t):
+        return known_
+
+    seen: Map<*Type, bool>
+    todo: Vec<*Type>
+    seen.put(t, true)
+    todo.pushBack(t)
+    is_ = false
+
+    while todo.size() and not is_:
+        of = todo.pop() else fatal("shiton: nothing to look at")
+        is_ = p.closes(of)
+        more = block if of.kind == IS_STRUCT:
+            break &p.fieldsOf(of).types
+        else:
+            break &of.of
+
+        if of.kind != IS_FUNCTION:
+            for x in *more if not seen.has(x):
+                seen.put(x, true)
+                todo.pushBack(x)
+
+    p.reached.put(t, is_)
+    return is_
+
+
+// ---- values -----------------------------------------------------------------
+
+
+fn cpp(w: *mut Cpp, v: *mut Value) throws -> *Text return w.cppOf(&v.is, v)
+
+
+fn all(w: *mut Cpp, of: []*mut Value) throws -> *mut Texts:
+    made = new Texts
+
+    for v in of:
+        made.of.pushBack(w.cpp(v))
+
+    return made
+
+
+fn cast_(w: *mut Cpp, t: *Type, of: *Text) throws -> *Text:
+    return filled("static_cast<%>(%)", [w.typed(t), of])
+
+
+fn cppOf(_: *mut Cpp, _: *VConst, v: *mut Value) throws -> *Text:
+    n = v.known else fatal("shiton: a number nobody knows, in C++")
+    t = v.t
+
+    if t.kind == IS_BOOL:
+        return text(select(n.isZero(), "false", "true"))
+
+    if t.kind == IS_NUMBER:
+        return filled("i32(%)", [said(n)])
+
+    if t.count < 32:
+        return filled("%(%)", [said(t), said(n)])
+
+    if n.below and n.size == 1u64 << t.count - 1:
+        less = n.plus(num(1)) else fatal("shiton: the least number")
+        return filled("%(% - 1)", [said(t), said(less)])
+
+    form = block if t.isSigned():
+        break select(t.count == 32, "%", "%ll")
+    else:
+        break select(t.count == 32, "%u", "%ull")
+
+    return filled(form, [said(n)])
+
+
+fn cppOf(w: *mut Cpp, _: *VNull, v: *mut Value) throws -> *Text:
+    if v.t.kind == IS_NULL:
+        return text("nullptr")
+
+    return w.cast_(v.t, text("nullptr"))
+
+
+fn cppOf(_: *mut Cpp, x: *VText, _: *mut Value) throws -> *Text:
+    return inCpp(x.bytes.all())
+
+
+fn inCpp(s: []u8) -> *Text:
+    b: Buffer
+    b.append("\"")
+
+    for x in s:
+        if x >= ' ' and x < 127 and x != '"' and x != '\\' and x != '?':
+            b.pushBack(x)
+        else:
+            b.append("\\")
+            b.pushBack('0' + (x >> 6))
+            b.pushBack('0' + (x >> 3 & 7))
+            b.pushBack('0' + (x & 7))
+
+    b.append("\"")
+    return text(b.all())
+
+
+// The bytes of a file, which are the program's: a const may have them.
+fn cppOf(w: *mut Cpp, x: *VEmbed, v: *mut Value) throws -> *Text:
+    at: usize = 0
+
+    while at < w.embedded.size() and not w.embedded[at].same(x.bytes):
+        at += 1
+
+    if at == w.embedded.size():
+        w.embedded.pushBack(x.bytes)
+
+    return filled(
+        "%{embed%__, %u}",
+        [w.typed(v.t), said(num(at + 1)), said(num(x.bytes.all().count))]
+    )
+
+
+fn cppOf(w: *mut Cpp, x: *VFunction, v: *mut Value) throws -> *Text:
+    t = v.t.there()
+    result = w.resultOf(t.to(), t.throws_)
+    name = w.function(x.of)
+    x.of.pointed = true
+
+    if not w.p.closes(t):
+        return w.cast_(v.t, filled("&%", [name]))
+
+    return w.closing(t, result, name)
+
+
+// A function as a value of a type whose others go through something.
+fn closing(w: *mut Cpp, t: *Type, result: *Text, name: *Text) throws -> *Text:
+    all: Vec<*Text>
+
+    for x in t.takes():
+        all.pushBack(w.typed(x))
+
+    of = filled("static_cast<% (*)(%)>(&%)", [result, all.all().listed(), name])
+    return filled("sk::named<%>(%)", [of, of])
+
+
+// What is there of what may be.
+fn valueOf(t: *Type, of: *Text) -> *Text:
+    return filled(select(t.to().isNullable(), "%", "%.value"), [of])
+
+
+fn cppOf(w: *mut Cpp, x: *VSize, _: *mut Value) throws -> *Text:
+    return filled("u32(sizeof(%))", [w.typed(x.of)])
+
+
+fn cppOf(w: *mut Cpp, x: *VLocal, _: *mut Value) throws -> *Text:
+    return w.own(x.of.name)
+
+
+fn cppOf(w: *mut Cpp, x: *VGlobal, _: *mut Value) throws -> *Text:
+    of = x.of
+
+    if name = of.called:
+        return name
+
+    name = filled("sk::%::%", [w.name, w.own(of.name)])
+    of.called = name
+    w.had.pushBack(of)
+    return name
+
+
+fn cppOf(_: *mut Cpp, _: *VNamed, _: *mut Value) throws -> *Text:
+    fatal("shiton: functions of a name, in C++")
+
+
+fn cppOf(_: *mut Cpp, _: *VMade, _: *mut Value) throws -> *Text:
+    fatal("shiton: what is to be made, in C++")
+
+
+fn cppOf(_: *mut Cpp, _: *VUntyped, _: *mut Value) throws -> *Text:
+    fatal("shiton: a function of no type, in C++")
+
+
+fn cppOf(w: *mut Cpp, x: *VField, v: *mut Value) throws -> *Text:
+    of = v.of[0]
+    w.typed(of.t)
+    name = w.fieldIn(of.t, x.name)
+
+    if of.is.asVDeref():
+        return filled("%->%", [w.cpp(of.of[0]), name])
+
+    return filled("%.%", [w.cpp(of), name])
+
+
+fn cppOf(w: *mut Cpp, x: *VBits, v: *mut Value) throws -> *Text:
+    of = v.of[0]
+    return filled("sk::bits%(&%)", [w.bitsIn(of.t, x.name), w.cpp(of)])
+
+
+// Which bits a field is, for sk::bits and sk::setBits: a number of so many of
+// its struct, from which bit of it, and how many.
+fn bitsIn(w: *mut Cpp, t: *Type, name: *Text) throws -> *Text:
+    w.typed(t)
+    fields = w.p.fieldsOf(t)
+    i = fields.which(name) else fatal("shiton: bits of no field")
+    layout = w.p.layout(t) else fatal("shiton: bits of no struct of C's")
+    of = fields.types[i]
+    size = select(of.kind == IS_BOOL, 8, u32(of.count))
+    at = layout.at[i]
+    return filled(
+        "<%, %u, %u, %u>",
+        [
+            w.typed(of),
+            said(num(at / size * size / 8)),
+            said(num(at % size)),
+            said(num(layout.wide[i]))
+        ]
+    )
+
+
+fn cppOf(w: *mut Cpp, _: *VDeref, v: *mut Value) throws -> *Text:
+    w.typed(v.t)
+    return filled("(*%)", [w.cpp(v.of[0])])
+
+
+fn cppOf(w: *mut Cpp, _: *VAddress, v: *mut Value) throws -> *Text:
+    of = v.of[0]
+
+    if of.is.asVDeref():
+        return w.cpp(of.of[0])
+
+    return filled("(&%)", [w.cpp(of)])
+
+
+fn cppOf(w: *mut Cpp, _: *VIndex, v: *mut Value) throws -> *Text:
+    of = v.of[0]
+    base_ = w.cpp(of)
+    at = w.cpp(v.of[1])
+
+    if of.t.kind == IS_SLICE:
+        return filled("sk::item(%, %)", [base_, at])
+
+    if v.of[1].known:
+        return filled("%.v[%]", [base_, at])
+
+    count = said(num(of.t.count))
+    return filled("%.v[sk::within(%, %u)]", [base_, at, count])
+
+
+fn cppOf(w: *mut Cpp, _: *VSlice, v: *mut Value) throws -> *Text:
+    of = v.of[0]
+    return filled(
+        "%{%.v, %u}",
+        [w.typed(v.t), w.cpp(of), said(num(of.t.count))]
+    )
+
+
+fn cppOf(w: *mut Cpp, _: *VSliced, v: *mut Value) throws -> *Text:
+    w.typed(v.t.to())
+    return filled("%{%, %}", [w.typed(v.t), w.cpp(v.of[0]), w.cpp(v.of[1])])
+
+
+fn cppOf(w: *mut Cpp, _: *VCount, v: *mut Value) throws -> *Text:
+    return filled("%.count", [w.cpp(v.of[0])])
+
+
+fn cppOf(w: *mut Cpp, _: *VItems, v: *mut Value) throws -> *Text:
+    of = v.of[0]
+    form = block if of.t.kind != IS_ARRAY:
+        break "%.items"
+    else:
+        break select(of.t.count != 0, "%.v", "%")
+
+    return filled(form, [w.cpp(of)])
+
+
+// What sk:: has of an operator that may not be right; none of another.
+fn checkedAs(op: *Text, by: *Value) -> ?cstr:
+    if op.is("+"):
+        return "add"
+
+    if op.is("-"):
+        return "sub"
+
+    if op.is("*"):
+        return "mul"
+
+    // A number the compiler knows is no 0, nor more than there is; and -1 is.
+    if n = by.known if not (n.below and n.size == 1):
+        return null
+
+    if op.is("/"):
+        return "div"
+
+    if op.is("%"):
+        return "mod"
+
+    if op.is("<<"):
+        return "shl"
+
+    if op.is(">>"):
+        return "shr"
+
+    return null
+
+
+fn cppOf(w: *mut Cpp, x: *VBinary, v: *mut Value) throws -> *Text:
+    a = w.cpp(v.of[0])
+    b = w.cpp(v.of[1])
+
+    if name = checkedAs(x.op, v.of[1]):
+        return filled("sk::%<%>(%, %)", [text(name), w.typed(v.t), a, b])
+
+    of = filled("(% % %)", [a, x.op, b])
+
+    if v.t.kind == IS_BOOL or v.t.count < 32:
+        return w.cast_(v.t, of)
+
+    return of
+
+
+fn cppOf(w: *mut Cpp, x: *VWraps, v: *mut Value) throws -> *Text:
+    form = block if x.op.is("+"):
+        break "sk::wrapAdd<%>(%, %)"
+    else if x.op.is("-"):
+        break "sk::wrapSub<%>(%, %)"
+    else:
+        break "sk::wrapMul<%>(%, %)"
+
+    return filled(form, [w.typed(v.t), w.cpp(v.of[0]), w.cpp(v.of[1])])
+
+
+fn cppOf(w: *mut Cpp, _: *VFlip, v: *mut Value) throws -> *Text:
+    return w.cast_(v.t, filled("~%", [w.cpp(v.of[0])]))
+
+
+fn cppOf(w: *mut Cpp, _: *VNot, v: *mut Value) throws -> *Text:
+    return filled("(!%)", [w.cpp(v.of[0])])
+
+
+fn cppOf(w: *mut Cpp, x: *VLogic, v: *mut Value) throws -> *Text:
+    form = select(x.op.is("and"), "(% && %)", "(% || %)")
+    return filled(form, [w.cpp(v.of[0]), w.cpp(v.of[1])])
+
+
+fn cppOf(w: *mut Cpp, _: *VTruth, v: *mut Value) throws -> *Text:
+    of = v.of[0]
+    form = select(of.t.kind == IS_MAYBE, "(% != nullptr)", "(% != 0)")
+    return filled(form, [w.cpp(of)])
+
+
+fn cppOf(w: *mut Cpp, x: *VCompare, v: *mut Value) throws -> *Text:
+    return filled("(% % %)", [w.cpp(v.of[0]), x.op, w.cpp(v.of[1])])
+
+
+fn cppOf(w: *mut Cpp, _: *VWiden, v: *mut Value) throws -> *Text:
+    return w.cast_(v.t, w.cpp(v.of[0]))
+
+
+fn cppOf(w: *mut Cpp, _: *VAs, v: *mut Value) throws -> *Text:
+    return w.cast_(v.t, w.cpp(v.of[0]))
+
+
+fn cppOf(w: *mut Cpp, _: *VWrap, v: *mut Value) throws -> *Text:
+    return w.cast_(v.t, w.cpp(v.of[0]))
+
+
+fn cppOf(w: *mut Cpp, _: *VCast, v: *mut Value) throws -> *Text:
+    if v.t.kind == IS_INT:
+        form = "u32(reinterpret_cast<uintptr_t>(%))"
+        return filled(form, [w.cpp(v.of[0])])
+
+    return filled("((%)(%))", [w.typed(v.t), w.cpp(v.of[0])])
+
+
+fn cppOf(w: *mut Cpp, _: *VTo, v: *mut Value) throws -> *Text:
+    return filled("sk::to<%>(%)", [w.typed(v.t), w.cpp(v.of[0])])
+
+
+fn cppOf(w: *mut Cpp, _: *VSelect, v: *mut Value) throws -> *Text:
+    return filled("(% ? % : %)", w.all(v.of.all()).of.all())
+
+
+fn cppOf(w: *mut Cpp, _: *VMake, v: *mut Value) throws -> *Text:
+    return filled("%{%}", [w.typed(v.t), w.all(v.of.all()).of.all().listed()])
+
+
+fn cppOf(w: *mut Cpp, _: *VTuple, v: *mut Value) throws -> *Text:
+    return filled("%{%}", [w.typed(v.t), w.all(v.of.all()).of.all().listed()])
+
+
+fn cppOf(w: *mut Cpp, _: *VList, v: *mut Value) throws -> *Text:
+    return filled("%{{%}}", [w.typed(v.t), w.all(v.of.all()).of.all().listed()])
+
+
+// A part of a value of a type given what it is.
+fn setting(
+    w: *mut Cpp,
+    to_: cstr,
+    t: *Type,
+    which_: *Which,
+    of: *Text
+) throws -> *Text:
+    place = text(to_)
+
+    if layout = w.p.layout(t) if layout.hasBits(which_.name):
+        return filled(
+            "sk::setBits%(&%, %);",
+            [w.bitsIn(t, which_.name), place, of]
+        )
+
+    if t.kind == IS_ARRAY:
+        return filled("%.v[%u] = %;", [place, said(num(which_.index)), of])
+
+    return filled("%.% = %;", [place, w.fieldIn(t, which_.name), of])
+
+
+fn cppOf(w: *mut Cpp, x: *VWhole, v: *mut Value) throws -> *Text:
+    t = w.typed(v.t)
+    sets: Vec<*Text>
+
+    for i in 0..v.of.size():
+        of = w.cpp(v.of[i])
+        sets.pushBack(w.setting("r__", v.t, &x.which[i], of))
+
+    form = select(
+        w.still,
+        "[] { % r__{}; % return r__; }()",
+        "({ % r__{}; % r__; })"
+    )
+    return filled(form, [t, joined(sets.all(), " ")])
+
+
+// What is said of it first: one that throws makes nothing.
+fn cppOf(w: *mut Cpp, x: *VNew, v: *mut Value) throws -> *Text:
+    t = w.typed(v.t.to())
+    first = w.before(v)
+    sets: Vec<*Text>
+
+    for i in 0..v.of.size():
+        of = filled("a%__", [said(num(i))])
+        sets.pushBack(w.setting("(*p__)", v.t.to(), &x.which[i], of))
+
+    return filled(
+        "({ % auto* p__ = sk::new_<%>(); % p__; })",
+        [first, t, joined(sets.all(), " ")]
+    )
+
+
+// What one is made of, worked out before it is there.
+fn before(w: *mut Cpp, v: *mut Value) throws -> *Text:
+    all: Vec<*Text>
+
+    for i in 0..v.of.size():
+        of = w.cpp(v.of[i])
+        all.pushBack(filled("auto a%__ = %;", [said(num(i)), of]))
+
+    return joined(all.all(), " ")
+
+
+fn cppOf(_: *mut Cpp, x: *VGot, _: *mut Value) throws -> *Text:
+    got = x.text else fatal("shiton: what an else is of, and nothing is there")
+    return got
+
+
+// Its steps are where it is in what is said: what is before it there is done
+// before it.
+fn cppOf(w: *mut Cpp, x: *VBlock, v: *mut Value) throws -> *Text:
+    label = x.of.label else fatal("shiton: a block that gives, and no label")
+    got = w.named("gives")
+    lines: Vec<*Text>
+    swap(&lines, &w.lines)
+    label.into = got
+    label.t = v.t
+    w.say("% %{};", [w.typed(v.t), got])
+    does(w, x.of)
+    swap(&lines, &w.lines)
+    form = select(w.p.isOwner(v.t), "({\n%\nsk::take(&%); })", "({\n%\n%; })")
+    return filled(form, [joined(lines.all(), "\n"), got])
+
+
+// ---- calls ------------------------------------------------------------------
+
+
+fn cppOf(w: *mut Cpp, x: *VCall, v: *mut Value) throws -> *Text:
+    name = w.function(x.of)
+    args = w.all(v.of.all())
+    call_ = filled("%(%)", [name, args.of.all().listed()])
+
+    if w.flies(v.of.all()):
+        return w.flown(call_, v.t)
+
+    return call_
+
+
+fn cppOf(w: *mut Cpp, x: *VCallOfC, v: *mut Value) throws -> *Text:
+    name = w.functionOfC(x.name, x.of)
+    return filled("%(%)", [name, w.all(v.of.all()).of.all().listed()])
+
+
+fn cppOf(w: *mut Cpp, x: *VOfC, v: *mut Value) throws -> *Text:
+    t = v.t.there()
+    name = w.functionOfC(x.name, x.of)
+
+    if w.p.closes(t):
+        return w.closing(t, w.typed(t.to()), name)
+
+    return filled("&%", [name])
+
+
+fn cppOf(w: *mut Cpp, x: *VPlaceOfC, _: *mut Value) throws -> *Text:
+    name = filled("c__%", [x.name])
+
+    if not w.cs.has(x.name):
+        line = filled(
+            "extern % % __asm__(\"%\");",
+            [w.typed(typeOfC(x.of)), name, x.name]
+        )
+        w.cs.put(x.name, line)
+
+    return name
+
+
+// One of C's, declared here: its headers are not included, and what they say of
+// it was looked at.
+fn functionOfC(w: *mut Cpp, name: *Text, of: *Json) throws -> *Text:
+    own_ = filled("c__%", [name])
+
+    if w.cs.has(name):
+        return own_
+
+    params: Vec<*Text>
+
+    for t in of.takesOfC().of:
+        params.pushBack(w.typed(t))
+
+    if of.has("variadic"):
+        params.pushBack(text("..."))
+
+    result = text("[[noreturn]] void")
+
+    if not of.has("never"):
+        result = w.typed(typeOfC(of.must("result")))
+
+    line = filled(
+        "% %(%) __asm__(\"%\");",
+        [result, own_, params.all().listed(), name]
+    )
+    w.cs.put(name, line)
+    return own_
+
+
+fn cppOf(w: *mut Cpp, _: *VThrough, v: *mut Value) throws -> *Text:
+    first = w.cpp(v.of[0])
+    args = w.all(v.of.all().rest(1))
+    call_ = filled("%(%)", [first, args.of.all().listed()])
+
+    if w.p.closes(v.of[0].t) or w.flies(v.of.all().rest(1)):
+        return w.flown(call_, v.t)
+
+    return call_
+
+
+// An error of what a function made here does, as it is gone through by another
+// that was given it, is in mine__ here, and thrown__ is how many there are on
+// their way: that other one ends then, and all up to here, each giving zeros
+// nobody looks at; and it is thrown here.
+
+
+// Whether a call that is given these may end so.
+fn flies(w: *mut Cpp, values: []*mut Value) throws -> bool:
+    for v in values if w.p.reaches(v.t) and not v.is.asVFunction():
+        return true
+
+    return false
+
+
+// A call that gives a t, and what is done when it ended so.
+fn flown(w: *mut Cpp, call_: *Text, t: *Type) throws -> *Text:
+    if t.kind == IS_NEVER:
+        return call_
+
+    form: [2]cstr = [
+        "({ const u32 was__ = thrown__; %; if (thrown__ != was__) ",
+        "[[unlikely]] % })"
+    ]
+
+    if t != nothing():
+        form = [
+            "({ const u32 was__ = thrown__; auto got__ = %; if (thrown__ != ",
+            "was__) [[unlikely]] % got__; })"
+        ]
+
+    return filled(form.all(), [call_, w.flight(text("was__"))])
+
+
+// The end of this function in such a case, or a throw.
+fn flight(w: *mut Cpp, was: *Text) throws -> *Text:
+    base_ = w.frame.base()
+    end = block if base_.throws_:
+        break w.leaving(text("sk::Fail{1}"))
+    else:
+        break w.leaving(w.zeros())
+
+    if not base_.lands:
+        return end
+
+    mine = base_.mine
+    thrown = w.raised(text("e__"))
+    return filled(
+        ["{ if (%) { const i32 e__ = %; % = 0; thrown__ = %; % } % }"],
+        [mine, mine, mine, was, thrown, end]
+    )
+
+
+// The end of this function by an error; of one made in another, by way of who
+// goes through it.
+fn raised(w: *mut Cpp, error: *Text) throws -> *Text:
+    base_ = w.frame.base()
+
+    if base_.throws_:
+        return w.leaving(filled("sk::Fail{%}", [error]))
+
+    around = base_.around else fatal("shiton: an error nobody throws")
+    maker = around.base()
+    maker.lands = true
+    return filled(
+        "{ % = %; ++thrown__; % }",
+        [maker.mine, error, w.leaving(w.zeros())]
+    )
+
+
+// What a function that has nothing to return ends with.
+fn zeros(w: *mut Cpp) throws -> ?*Text:
+    result = w.frame.base().result
+
+    if result == nothing():
+        return null
+
+    t = w.typed(result)
+    form = select(t.all().ends("*".bytesOf()), "static_cast<%>(nullptr)", "%{}")
+    return filled(form, [t])
+
+
+// A function made here, on lines before the step it is made in.
+fn inner(
+    w: *mut Cpp,
+    frame: *mut CppFrame,
+    head: *Text,
+    rule: fn() throws
+) throws:
+    frame.around = w.frame
+    w.say(head)
+    first = w.lines.size()
+    w.frame = frame
+    rule()
+    w.framed(first)
+    w.frame = frame.around else fatal("shiton: a function made in none")
+    w.say("};")
+
+
+// What a function begins with and ends with, known after the rest.
+fn framed(w: *mut Cpp, first: usize) throws:
+    frame = w.frame
+
+    if frame.lands:
+        insert(&w.lines, first, filled("    i32 % = 0;", [frame.mine]))
+
+    if frame.kept:
+        t = w.resultOf(frame.result, frame.throws_)
+        insert(&w.lines, first, filled("    sk::Kept<%> ret__;", [t]))
+
+    if frame.throws_ and frame.result == nothing():
+        w.lines.pushBack(text("    return Ok{};"))
+
+
+// A function that gives what a for goes through.
+fn closure(w: *mut Cpp, item: *Text, rule: fn() throws) throws -> *Text:
+    name = w.named("make")
+    frame = cppFrame(IN_CALL, nothing(), false)
+    frame.put = w.named("put")
+    frame.mine = w.named("mine")
+    head = filled(
+        "auto % = [&](Fn<bool, %> %) -> void {",
+        [name, item, frame.put]
+    )
+    w.inner(frame, head, rule)
+    return filled("Fn<void, Fn<bool, %>>::of(%)", [item, name])
+
+
+fn cppOf(w: *mut Cpp, x: *VLambda, v: *mut Value) throws -> *Text:
+    of = x.of
+    t = v.t.there()
+    name = w.named("make")
+    result = w.resultOf(t.to(), of.throws_)
+    frame = cppFrame(IN_CALL, t.to(), of.throws_)
+    frame.mine = w.named("mine")
+    params: Vec<*Text>
+
+    for var_ in of.vars:
+        t_ = w.typed(var_.t)
+        params.pushBack(filled("% %", [t_, w.nameOf(var_)]))
+
+    head = filled(
+        "auto % = [&](%) -> % {",
+        [name, params.all().listed(), result]
+    )
+
+    w.inner(frame, head) fn():
+        w.steps(of.body.all())
+
+    return filled("%::of(%)", [w.typed(v.t), name])
+
+
+// The name of what is there for its end alone, when nobody reads it.
+fn nameOf(w: *mut Cpp, x: *Var) -> *Text:
+    if x.name.is("_"):
+        return w.named("unread")
+
+    return w.own(x.name)
+
+
+fn cppOf(w: *mut Cpp, x: *VClosure, _: *mut Value) throws -> *Text:
+    item = w.typed(x.puts.value.t)
+    return w.closure(item) fn() w.steps(x.steps.all())
+
+
+// The call of a function that yields, for later: what it is given is worked out
+// now.
+fn cppOf(w: *mut Cpp, x: *VLater, _: *mut Value) throws -> *Text:
+    call_ = x.of
+    of = call_.is.asVCall() else fatal("shiton: a call for later of nothing")
+    names: Vec<*Text>
+
+    for _ in call_.of:
+        names.pushBack(w.named("arg"))
+
+    for i in 0..names.size():
+        w.say("% %{};", [w.typed(call_.of[i].t), names[i]])
+
+    sets: Buffer
+
+    for i in 0..names.size():
+        sets.append(filled("% = %; ", [names[i], w.cpp(call_.of[i])]))
+
+    made_ = w.closure(w.typed(call_.t)) fn():
+        all: Vec<*Text>
+        name = w.function(of.of)
+        all.append(names.all())
+        all.pushBack(w.frame.put)
+        said_ = filled("%(%)", [name, all.all().listed()])
+
+        if not call_.throws_:
+            w.say("    %;", said_)
+            return
+
+        w.say("    const u32 was__ = thrown__;")
+        w.say("    auto got__ = %;", said_)
+        w.say(
+            "    if (thrown__ == was__ && got__.failed) %",
+            w.raised(text("got__.failed"))
+        )
+
+    if not sets.size():
+        return made_
+
+    return filled("({ %%; })", [text(sets.all()), made_])
+
+
+// A list where a slice is wanted: it has a place of its own.
+fn cppOf(w: *mut Cpp, _: *VListed, v: *mut Value) throws -> *Text:
+    of = v.of[0]
+    t = w.typed(v.t)
+
+    if not of.of.size():
+        return filled("%{}", [t])
+
+    name = w.named("list")
+    w.say("% %{};", [w.typed(of.t), name])
+    return filled(
+        "({ % = %; %{%.v, %u}; })",
+        [name, w.cpp(of), t, name, said(num(of.t.count))]
+    )
+
+
+// The call of a construct, with where the one it makes is.
+fn constructs(
+    w: *mut Cpp,
+    of: *mut Instance,
+    v: *mut Value,
+    args: []*Text
+) throws -> *Text:
+    call_ = filled("%(%)", [w.function(of), args.listed()])
+
+    if w.flies(v.of.all()):
+        return w.flown(call_, select(v.throws_, boolean(), nothing()))
+
+    return call_
+
+
+fn cppOf(w: *mut Cpp, x: *VConstruct, v: *mut Value) throws -> *Text:
+    t = w.typed(v.t)
+    owner = w.p.isOwner(v.t)
+    w.function(x.of)
+    args: Vec<*Text>
+    args.pushBack(text("&x__"))
+    args.append(w.all(v.of.all()).of.all())
+    call_ = w.constructs(x.of, v, args.all())
+    got = text(select(owner, "sk::take(&x__)", "x__"))
+    ends_ = text(select(owner, " sk::Ending ends__{x__};", ""))
+
+    if not v.throws_:
+        return filled("({ % x__{};% %; %; })", [t, ends_, call_, got])
+
+    return filled(
+        [
+            "({ % x__{};% auto done__ = %; done__.failed ? ",
+            "Error<%>(sk::Fail{done__.failed}) : Error<%>(%); })"
+        ],
+        [t, ends_, call_, t, t, got]
+    )
+
+
+// What it is given is worked out first: one that throws then makes nothing.
+fn cppOf(w: *mut Cpp, x: *VNewConstruct, v: *mut Value) throws -> *Text:
+    t = w.typed(v.t.to())
+    first = w.before(v)
+    args: Vec<*Text>
+    args.pushBack(text("making__.p"))
+
+    for i in 0..v.of.size():
+        args.pushBack(filled("a%__", [said(num(i))]))
+
+    call_ = w.constructs(x.of, v, args.all())
+
+    if not v.throws_:
+        return filled(
+            [
+                "({ % sk::Making making__{sk::new_<%>()}; %; ",
+                "making__.done(); })"
+            ],
+            [first, t, call_]
+        )
+
+    return filled(
+        [
+            "({ % sk::Making making__{sk::new_<%>()}; auto done__ = %; ",
+            "done__.failed ? Error<%*>(sk::Fail{done__.failed}) : ",
+            "Error<%*>(making__.done()); })"
+        ],
+        [first, t, call_, t, t]
+    )
+
+
+fn cppOf(w: *mut Cpp, _: *VRaise, v: *mut Value) throws -> *Text:
+    of = w.cpp(v.of[0])
+    raised_ = w.raised(text("e__.failed"))
+    nothing_ = v.t == nothing() or v.t.kind == IS_NEVER
+    last = text(select(nothing_, "", " e__.ok;"))
+    return filled(
+        "({ auto e__ = %; if (e__.failed) [[unlikely]] %% })",
+        [of, raised_, last]
+    )
+
+
+// ---- functions --------------------------------------------------------------
+
+
+// The name of a function, which is to be written then.
+fn function(w: *mut Cpp, of: *mut Instance) throws -> *Text:
+    f = of.fn_
+
+    if now = w.now:
+        now.calls.pushBack(of)
+
+    if f.foreign:
+        item = f.of else fatal("shiton: a function of C++'s nobody wrote")
+        types_: Vec<*Text>
+
+        for name in item.types:
+            t = of.letters.get(name) else fatal("shiton: a letter of no type")
+            types_.pushBack(w.typed(t))
+
+        form = select(types_.size() != 0, "sk::%<%>", "sk::%%")
+        return filled(form, [w.own(f.name), types_.all().listed()])
+
+    if not of.called:
+        of.called = w.nameOf(of)
+        w.used.pushBack(of)
+
+    name = of.called else fatal("shiton: a function of no name")
+    return filled("sk::%::%", [w.name, name])
+
+
+// One that has no other's name and types.
+fn nameOf(w: *mut Cpp, of: *mut Instance) throws -> *Text:
+    name = w.own(of.fn_.name)
+    params: Vec<*Text>
+
+    for t in of.params:
+        params.pushBack(w.typed(t))
+
+    more: Buffer
+
+    for x in of.letters.types:
+        t = x else fatal("shiton: a letter of no type")
+        more.append("_")
+        more.append(w.word(t))
+
+    if not more.size():
+        more.append("_")
+
+    loop:
+        key = filled("%(%)", [name, params.all().listed()])
+
+        if not w.taken.has(key):
+            w.taken.put(key, true)
+            return name
+
+        name = filled("%%", [name, text(more.all())])
+
+
+fn head(w: *mut Cpp, of: *mut Instance) throws -> *Text:
+    f = of.fn_
+    params: Vec<*Text>
+    functional = false
+
+    for i in 0..of.params.size():
+        t = of.params[i]
+        name = block if not f.names.size():
+            break of.vars[i].name
+        else if at = f.names[i]:
+            break at.text
+        else:
+            break text("_")
+
+        said_ = w.typed(t)
+
+        if not name.is("_"):
+            said_ = filled("% %", [said_, w.own(name)])
+
+        params.pushBack(said_)
+        functional = functional or w.p.isFunctional(t)
+
+    if f.yields:
+        params.pushBack(filled("Fn<bool, %> put__", [w.typed(of.result)]))
+
+    never = of.result.kind == IS_NEVER
+    cold = never
+    inline = false
+
+    if item = f.of:
+        cold = cold or item.said.cold
+        inline = item.said.inline
+
+    if f.yields or not of.pointed and functional:
+        inline = inline or not of.isAgain()
+
+    how = block if cold:
+        break "[[gnu::cold, gnu::noinline]] "
+    else:
+        break select(inline, "[[gnu::always_inline]] inline ", "")
+
+    result = w.resultOf(select(f.yields, nothing(), of.result), f.throws_)
+    name = of.called else fatal("shiton: a function of no name")
+    return filled(
+        "%%static % %(%)",
+        [
+            text(select(never, "[[noreturn]] ", "")),
+            text(how),
+            result,
+            name,
+            params.all().listed()
+        ]
+    )
+
+
+// Whether a function calls itself, by others or not.
+fn isAgain(of: *mut Instance) -> bool:
+    seen: Map<u32, bool>
+    todo: Vec<*mut Instance>
+    todo.pushBack(of)
+
+    while todo.size():
+        next = todo.pop() else fatal("shiton: nothing to look at")
+
+        for x in next.calls:
+            if x == of:
+                return true
+
+            if not seen.has(x.id):
+                seen.put(x.id, true)
+                todo.pushBack(x)
+
+    return false
+
+
+// ---- steps ------------------------------------------------------------------
+
+
+fn steps(w: *mut Cpp, all: []Act) throws:
+    w.deep += 1
+
+    for i in 0..all.count:
+        w.at(all[i].at)
+        does(w, &all[i])
+
+    w.deep -= 1
+
+
+// Where a step is from.
+fn at(w: *mut Cpp, of: *Token):
+    w.lines.pushBack(
+        filled("#line % \"%\"", [said(num(of.line)), fileOf(of.path)])
+    )
+
+
+// The end of the function, with what it returns: from within a loop that is put
+// where the end of that finds it.
+fn leaving(w: *mut Cpp, value: ?*Text) -> *Text:
+    frame = w.frame
+    base_ = frame.base()
+
+    if frame == base_:
+        if of = value:
+            return filled("return %;", [of])
+
+        return text("return;")
+
+    frame.left = true
+
+    if of = value:
+        base_.kept = true
+        return filled("{ ret__.put(%); % = 1; return true; }", [of, frame.out])
+
+    return filled("{ % = 1; return true; }", [frame.out])
+
+
+// What a function ends with that gives nothing.
+fn done(w: *mut Cpp) -> *Text:
+    ok: ?*Text
+
+    if w.frame.base().throws_:
+        ok = text("Ok{}")
+
+    return w.leaving(ok)
+
+
+// A local of what is there; one nobody reads is there for its end.
+fn keep(w: *mut Cpp, x: *Var, of: *Text) throws:
+    if not x.name.is("_") or w.p.isOwner(x.t):
+        w.local(x, of)
+
+
+// A local, and its end when it is an owner.
+fn local(w: *mut Cpp, x: *Var, of: ?*Text) throws:
+    name = w.nameOf(x)
+    form = select(x.name.is("_"), "[[maybe_unused]] % %%;", "% %%;")
+    value = block if v = of:
+        break filled(" = %", [v])
+    else:
+        break text("{}")
+
+    w.say(form, [w.typed(x.t), name, value])
+
+    if w.p.isOwner(x.t):
+        w.say("sk::Ending %{%};", [w.named("ends"), name])
+
+
+fn does(w: *mut Cpp, s: *DoLocal) throws:
+    value: ?*Text
+
+    if v = s.value:
+        value = w.cpp(v)
+
+    w.local(s.named, value)
+
+
+fn does(w: *mut Cpp, s: *DoNames) throws:
+    got = w.named("got")
+    w.say("auto % = %;", [got, w.cpp(s.value)])
+
+    for i in 0..s.named.size():
+        w.keep(s.named[i], filled("%._%", [got, said(num(i))]))
+
+
+fn does(w: *mut Cpp, s: *DoAssign) throws:
+    if x = s.to.is.asVBits():
+        of = s.to.of[0]
+        w.say(
+            "sk::setBits%(&%, %);",
+            [w.bitsIn(of.t, x.name), w.cpp(of), w.cpp(s.value)]
+        )
+        return
+
+    w.gives(w.cpp(s.to), s.value)
+
+
+// A value put in a place that is said so.
+fn gives(w: *mut Cpp, to_: *Text, v: *mut Value) throws:
+    of = w.cpp(v)
+
+    if w.p.isOwner(v.t):
+        w.say("sk::give(%, &%);", [of, to_])
+    else:
+        w.say("% = %;", [to_, of])
+
+
+fn does(w: *mut Cpp, s: *DoChange) throws:
+    v = s.value
+
+    name = checkedAs(s.op, v) else:
+        w.say("% %= %;", [w.cpp(s.to), s.op, w.cpp(v)])
+        return
+
+    if v.isIdle():
+        w.say("sk::%To(%, %);", [text(name), w.cpp(s.to), w.cpp(v)])
+        return
+
+    // The place is what it is after that: it may be another then.
+    by = w.named("by")
+    w.say("{")
+    w.say("    % % = %;", [w.typed(v.t), by, w.cpp(v)])
+    w.say("    sk::%To(%, %);", [text(name), w.cpp(s.to), by])
+    w.say("}")
+
+
+fn does(w: *mut Cpp, s: *DoSay) throws:
+    t = s.value.t
+    owner = t != nothing() and t.kind != IS_NEVER and w.p.isOwner(t)
+    w.say(select(owner, "sk::end(%);", "(void)%;"), w.cpp(s.value))
+
+
+fn does(w: *mut Cpp, s: *DoIf) throws:
+    if x = s.named:
+        got = w.named("got")
+        w.say("if (auto % = %; %) {", [got, w.cpp(s.test), got])
+        w.deep += 1
+        w.keep(x, valueOf(s.test.t, got))
+        w.deep -= 1
+    else:
+        w.say("if (%) {", w.cpp(s.test))
+
+    w.steps(s.then.all())
+
+    if s.other.size():
+        w.say("} else {")
+        w.steps(s.other.all())
+
+    w.say("}")
+
+
+fn does(w: *mut Cpp, s: *DoFor) throws:
+    name = block if s.named.name.is("_"):
+        break w.named("i")
+    else:
+        break w.own(s.named.name)
+
+    end = w.named("end")
+    w.say(
+        "for (% % = %, % = %; % < %; ++%) {",
+        [
+            w.typed(s.named.t),
+            name,
+            w.cpp(s.low),
+            end,
+            w.cpp(s.high),
+            name,
+            end,
+            name
+        ]
+    )
+    w.steps(s.body.all())
+    w.say("}")
+
+
+// The body is a function: it is given an item, and returns whether the for is
+// over; out is how, which is done after what gives them is.
+fn does(w: *mut Cpp, s: *DoEach) throws:
+    of = s.of
+    out = w.named("out")
+    body_ = w.named("body")
+    item = w.named("item")
+    given_ = of.t.iterated()
+    t = w.typed(given_.orElse(of.t))
+    args = new Texts
+    from = text("")
+
+    if given_:
+        from = w.cpp(of)
+    else:
+        args = w.all(of.of.all())
+
+    w.say("{")
+    w.deep += 1
+    first = w.lines.size()
+    loop_ = cppFrame(IN_LOOP, nothing(), false)
+    loop_.out = out
+    head_ = filled("auto % = [&](% %) -> bool {", [body_, t, item])
+
+    w.inner(loop_, head_) fn():
+        w.deep += 1
+
+        for i in 0..s.named.size():
+            one = block if s.named.size() == 1:
+                break item
+            else:
+                break filled("%._%", [item, said(num(i))])
+
+            w.keep(s.named[i], one)
+
+        w.deep -= 1
+        w.steps(s.body.all())
+        w.say("    return false;")
+
+    if loop_.left or loop_.breaks.size():
+        w.say("u32 % = 0;", out)
+        line = w.lines.pop() else fatal("shiton: a line that is not there")
+        insert(&w.lines, first, line)
+
+    was = w.named("was")
+    got = w.named("got")
+    flies_ = given_ != null or w.flies(of.of.all())
+    body_ = filled("Fn<bool, %>::of(%)", [t, body_])
+    args.of.pushBack(body_)
+
+    if not given_:
+        x = of.is.asVCall() else fatal("shiton: a for of what gives nothing")
+        from = w.function(x.of)
+
+    call_ = filled("%(%)", [from, args.of.all().listed()])
+
+    if flies_:
+        w.say("const u32 % = thrown__;", was)
+
+    if of.throws_:
+        w.say("auto % = %;", [got, call_])
+    else:
+        w.say("%;", call_)
+
+    if loop_.left:
+        w.say("if (% == 1) %", [out, w.over()])
+
+    for i in 0..loop_.breaks.size():
+        number = said(num(i + 2))
+        w.say("if (% == %) %", [out, number, w.off(loop_.breaks[i])])
+
+    if flies_:
+        w.say("if (thrown__ != %) [[unlikely]] %", [was, w.flight(was)])
+
+    if of.throws_:
+        failed = filled("%.failed", [got])
+        w.say("if (%) [[unlikely]] %", [failed, w.raised(failed)])
+
+    w.deep -= 1
+    w.say("}")
+
+
+// The end of the function, after a loop that was left by it.
+fn over(w: *mut Cpp) -> *Text:
+    frame = w.frame
+
+    if frame.kind == IN_LOOP:
+        frame.left = true
+        return filled("{ % = 1; return true; }", [frame.out])
+
+    return text(select(frame.kept, "return ret__.value;", "return;"))
+
+
+// A break of a block: a jump, or out of the loop first.
+fn off(w: *mut Cpp, label: *mut Label) -> *Text:
+    frame = w.frame
+
+    if label.home == frame:
+        name = label.called else fatal("shiton: a break of no block")
+        return filled("goto %;", [name])
+
+    at: usize = 0
+
+    while at < frame.breaks.size() and frame.breaks[at] != label:
+        at += 1
+
+    if at == frame.breaks.size():
+        frame.breaks.pushBack(label)
+
+    return filled("{ % = %; return true; }", [frame.out, said(num(at + 2))])
+
+
+fn does(w: *mut Cpp, s: *DoYield) throws:
+    put_ = w.frame.base().put
+    w.say("if (%(%)) %", [put_, w.cpp(s.value), w.done()])
+
+
+fn does(w: *mut Cpp, s: *DoStep) throws:
+    w.say("{")
+    w.steps(s.body.all())
+    w.say("}")
+    w.deep -= 1
+    w.steps(s.steps.all())
+    w.deep += 1
+
+
+fn does(w: *mut Cpp, s: *DoLoop) throws:
+    test = text("")
+
+    if v = s.test:
+        test = w.cpp(v)
+
+    last = s.word.is("do")
+    w.say(select(last, "do {", "for (; %;) {"), test)
+    w.steps(s.body.all())
+    w.say(select(last, "} while (%);", "}"), test)
+
+
+// A block, and where a break of it goes.
+fn does(w: *mut Cpp, s: *DoBlock) throws:
+    if label = s.label:
+        label.called = w.named(s.name)
+        label.home = w.frame
+
+    w.say("{")
+    w.steps(s.body.all())
+    w.say("}")
+
+    if label = s.label if name = label.called:
+        w.say("%:;", name)
+
+
+fn does(w: *mut Cpp, s: *DoBreak) throws:
+    label = s.label
+
+    if v = s.value if into = label.into if t = label.t:
+        if v.isNumber():
+            w.gives(into, v.numbered(t))
+        else:
+            w.gives(into, v)
+
+    w.say(w.off(label))
+
+
+fn does(w: *mut Cpp, s: *DoReturn) throws:
+    v = s.value else:
+        w.say(w.done())
+        return
+
+    of = w.cpp(v)
+    base_ = w.frame.base()
+
+    if base_.throws_:
+        of = filled("%(%)", [w.resultOf(base_.result, true), of])
+
+    w.say(w.leaving(of))
+
+
+fn does(w: *mut Cpp, s: *DoTail) throws:
+    v = s.value
+    base_ = w.frame.base()
+
+    if v.throws_ == base_.throws_:
+        w.say("return %;", w.cpp(v))
+    else if v.t == nothing():
+        w.say("%;", w.cpp(v))
+        w.say("return Ok{};")
+    else:
+        t = w.resultOf(base_.result, true)
+        w.say("return %(%);", [t, w.cpp(v)])
+
+
+fn does(w: *mut Cpp, s: *DoThrow) throws:
+    of = w.cpp(s.value)
+
+    if w.frame.base().throws_:
+        w.say(w.leaving(filled("Fail{%}", [of])))
+    else:
+        w.say(w.raised(of))
+
+
+// x = f() else e: what is done when f throws, or gives none.
+fn does(w: *mut Cpp, s: *DoOtherwise) throws:
+    v = s.value
+    got = w.named("got")
+    told = s.got.is.asVGot() else fatal("shiton: an else of nothing")
+    w.say("auto % = %;", [got, w.cpp(v)])
+    form = select(
+        v.throws_,
+        "if (%.failed) [[unlikely]] {",
+        "if (!%) [[unlikely]] {"
+    )
+    w.say(form, got)
+
+    if x = s.error:
+        w.say("    const i32 % = %.failed;", [w.own(x.name), got])
+
+    w.steps(s.body.all())
+    w.say("}")
+    of = block if v.throws_:
+        break filled("%.ok", [got])
+    else:
+        break valueOf(v.t, got)
+
+    told.text = of
+
+    if then = s.then:
+        does(w, &then)
+    else if v.t != nothing() and w.p.isOwner(v.t):
+        w.say("sk::end(%);", of)
+
+
+// ---- the file ---------------------------------------------------------------
+
+
+// The names C has a program's functions by, and each of these.
+fn exported(p: *mut Program) -> (*Text, *mut Fn):
+    for _, fns in p.functions for f in fns.of if of = f.of:
+        if by = of.said.exported:
+            yield (by, f)
+
+
+// All that is come to from the ways in, and from that: a library has more.
+fn asCpp(p: *mut Program, name: *Text) throws -> *Text:
+    w = new Cpp:
+        p     = p
+        name  = name
+        frame = cppFrame(IN_PROGRAM, nothing(), false)
+
+    words(&w.words, cppWords.all())
+    out: Vec<*Text>
+
+    for by, f in p.exported() for of in f.instances:
+        w.function(of)
+        out.pushBack(w.way(by, of))
+
+    if not out.size():
+        throw name.noWayIn()
+
+    bodies: Vec<*mut CppBody>
+    globals: Vec<CppGlobal>
+
+    while bodies.size() < w.used.size() or globals.size() < w.had.size():
+        if globals.size() < w.had.size():
+            of = w.had[globals.size()]
+            t = p.knownGlobal(of)
+            value: ?*Text
+            w.still = true
+            t_ = w.typed(t)
+
+            if v = of.value:
+                value = w.cpp(v)
+
+            w.still = false
+            globals.pushBack(CppGlobal(of, t_, value))
+        else:
+            bodies.pushBack(w.bodyOf(w.used[bodies.size()]))
+            w.destroys()
+
+    b: Buffer
+
+    if p.gc:
+        b.append("#define SK_GC\n")
+
+    b.append(cppRuntime)
+    b.append("\n")
+
+    for warning in ["parentheses-equality", "unused-parameter"]:
+        b.append("#pragma clang diagnostic ignored \"-W")
+        b.append(warning)
+        b.append("\"\n")
+
+    lines: Vec<*Text>
+
+    for of in w.used:
+        lines.pushBack(filled("%;", [w.head(of)]))
+
+    w.enders(&lines)
+    b.line(filled("\nnamespace sk::% {\n", [name]))
+    b.line(text("[[maybe_unused]] static u32 thrown__;\n"))
+    all: Vec<*Type>
+    all.append(w.order.all())
+
+    for t in w.behind:
+        put(&all, t)
+
+    for t in all if not w.isForeign(t):
+        b.line(filled("struct %;", [w.word(t)]))
+
+    laid = new Laid
+
+    for t in w.order:
+        w.lay(laid, t)
+
+    for t in laid.of:
+        w.structIn(&b, t)
+
+    b.line(text(""))
+
+    for _, line in w.cs:
+        b.line(line)
+
+    b.line(text(""))
+
+    for line in lines:
+        b.line(line)
+
+    b.line(text(""))
+
+    for i in 0..w.embedded.size():
+        b.line(
+            filled(
+                "static constexpr u8 embed%__[] = %;",
+                [said(num(i + 1)), inCpp(w.embedded[i].all())]
+            )
+        )
+
+    for _, of in p.globals for g in globals if g.of == of:
+        value = block if v = g.value:
+            break filled(" = %", [v])
+        else:
+            break text("{}")
+
+        form = select(of.fixed, "static constexpr % %%;", "static % %%;")
+        b.line(filled(form, [g.t, w.own(of.name), value]))
+
+    b.line(text(""))
+
+    for x in bodies:
+        b.line(x.lines[0])
+        b.line(filled("% {", [w.head(x.of)]))
+
+        for line in x.lines.all().rest(1):
+            b.line(line)
+
+        b.append("}\n\n")
+
+    b.append("}\n\n")
+
+    for line in out:
+        b.line(line)
+
+    return text(b.all())
+
+
+fn line(b: *mut Buffer, of: *Text):
+    b.append(of)
+    b.append("\n")
+
+
+// The structs, each after those it has a value of: a Ref has none.
+struct Laid:
+    done: Map<*Type, bool>
+    of:   Vec<*Type>
+
+
+fn lay(w: *mut Cpp, laid: *mut Laid, t: *Type) throws:
+    if laid.done.has(t):
+        return
+
+    if t.kind == IS_STRUCT or t.kind == IS_TUPLE:
+        laid.done.put(t, true)
+
+        if not w.isForeign(t):
+            for x in w.parts(t).types:
+                w.lay(laid, x)
+    else if t.kind == IS_ARRAY or t.kind == IS_MAYBE:
+        w.lay(laid, t.to())
+
+    if w.structs.has(t):
+        laid.of.pushBack(t)
+
+
+fn structIn(w: *mut Cpp, b: *mut Buffer, t: *Type) throws:
+    if layout = w.p.layout(t):
+        w.structOfC(b, t, layout)
+        return
+
+    if w.isForeign(t):
+        return
+
+    parts_ = w.parts(t)
+    b.line(filled("\nstruct % {", [w.typed(t)]))
+
+    for i in 0..parts_.names.size():
+        t_ = w.typed(parts_.types[i])
+        b.line(filled("    % %;", [t_, parts_.names[i]]))
+
+    b.append("};\n")
+
+
+// A struct of C's: its fields one after another when they are so there, or each
+// where it is; and that they are is looked at.
+fn structOfC(w: *mut Cpp, b: *mut Buffer, t: *Type, layout: *Layout) throws:
+    name = w.word(t)
+    fields = w.p.fieldsOf(t)
+    lines: Buffer
+    places: Buffer
+    packed = false
+    size = said(num(layout.size))
+    places.line(filled("static_assert(sizeof(%) == %);", [name, size]))
+
+    if not layout.plain:
+        lines.line(filled("    union {\n        u8 all__[%];", [size]))
+
+    for i in 0..fields.names.size() if not layout.wide[i]:
+        x = fields.types[i]
+        at_ = layout.at[i]
+        open = x.kind == IS_ARRAY and not x.count
+        what = fields.names[i]
+        one = filled(
+            select(open, "% %__[];", "% %__;"),
+            [w.typed(select(open, x.of[0], x)), what]
+        )
+        align = w.alignOf(x)
+        packed = packed or at_ % align != 0 or align > layout.align
+        from = said(num(at_))
+
+        if layout.plain:
+            lines.line(filled("    %", [one]))
+        else if at_:
+            lines.line(
+                filled("        struct { u8 to_%__[%]; % };", [what, from, one])
+            )
+        else:
+            lines.line(filled("        struct { % };", [one]))
+
+        places.line(
+            filled(
+                "static_assert(__builtin_offsetof(%, %__) == %);",
+                [name, what, from]
+            )
+        )
+
+    if not layout.plain:
+        lines.append("    };\n")
+
+    b.line(
+        filled(
+            "\nstruct %alignas(%) % {",
+            [
+                text(select(packed, "[[gnu::packed]] ", "")),
+                said(num(layout.align)),
+                name
+            ]
+        )
+    )
+    b.append(lines.all())
+    b.append("};\n")
+    b.append(places.all())
+
+
+// What a value of a type C has is aligned to, as wasm32 has it.
+fn alignOf(w: *mut Cpp, t: *Type) -> u32:
+    if layout = w.p.layout(t):
+        return layout.align
+
+    if t.kind == IS_ARRAY:
+        return w.alignOf(t.to())
+
+    if t.kind == IS_INT:
+        return u32(t.count) / 8
+
+    if t.kind == IS_BOOL:
+        return 1
+
+    return select(t.name.is("f64"), 8, 4)
+
+
+// The destroy of a type.
+fn destroyer(p: *Program, t: *Type) -> ?*mut Instance:
+    if t.kind == IS_STRUCT if f = p.destroyOf(t):
+        for x in f.instances if x.params[0].to() == t:
+            return x
+
+    return null
+
+
+// What destroys the owners there are is to be written too.
+fn destroys(w: *mut Cpp) throws:
+    for i in 0..w.order.size():
+        t = w.order[i]
+
+        if t.kind == IS_STRUCT and not w.isForeign(t) and w.p.isOwner(t):
+            if x = w.p.destroyer(t):
+                w.function(x)
+
+
+fn enders(w: *mut Cpp, lines: *mut Vec<*Text>) throws:
+    bodies: Vec<*Text>
+
+    for i in 0..w.order.size():
+        t = w.order[i]
+
+        if not w.isForeign(t) and w.p.isOwner(t):
+            head_ = filled(
+                "[[maybe_unused]] static void end_(%* x)",
+                [w.typed(t)]
+            )
+            calls: Vec<*Text>
+
+            if x = w.p.destroyer(t):
+                calls.pushBack(filled("%(x);", [w.function(x)]))
+
+            parts_ = w.parts(t)
+
+            for j in 0..parts_.names.size() if w.p.isOwner(parts_.types[j]):
+                calls.pushBack(filled("end_(&x->%);", [parts_.names[j]]))
+
+            lines.pushBack(filled("%;", [head_]))
+            bodies.pushBack(
+                filled("% { % }", [head_, joined(calls.all(), " ")])
+            )
+
+    lines.append(bodies.all())
+
+
+// The lines of a function, without its head, after where it is: whether it
+// calls itself is known when all are written.
+fn bodyOf(w: *mut Cpp, of: *mut Instance) throws -> *mut CppBody:
+    f = of.fn_
+    made = new CppBody:
+        of = of
+
+    w.now = of
+    w.lines.clear()
+    result = select(f.yields, nothing(), of.result)
+    w.frame = cppFrame(IN_PROGRAM, result, f.throws_)
+    w.at(f.at)
+    w.steps(of.body.all())
+    w.framed(1)
+    swap(&made.lines, &w.lines)
+    return made
+
+
+// main(args: []cstr) -> i32 as C has it.
+fn way(w: *mut Cpp, by: *Text, of: *mut Instance) throws -> *Text:
+    f = of.fn_
+    args = slice_(basic(IS_CSTR), false)
+
+    if (
+        of.params.size() != 1
+        or of.params[0] != args
+        or of.result != int(I32)
+        or f.throws_
+    ):
+        throw f.at.error("@export_c is of a main(args: []cstr) -> i32")
+
+    return filled(
+        [
+            "%int %(int argc, char** argv) {\n",
+            "    return %({argv, sk::u32(argc)});\n}"
+        ],
+        [text(select(by.is("main"), "", "extern \"C\" ")), by, w.function(of)]
+    )
+
+
+// What C has of a program, as what a program has of C is written.
+fn namesOf(p: *mut Program) -> *Text:
+    b: Buffer
+    b.append("{\n")
+
+    for group in cGroups.bytesOf().split(' '):
+        is_ = group.is("functions")
+        b.append(select(b.size() == 2, "\"", ",\n\""))
+        b.append(group)
+        b.append(select(group.is("opaque"), "\": [\n", "\": {\n"))
+
+        if is_:
+            first = true
+
+            for by, _ in p.exported():
+                b.append(select(first, "", ",\n"))
+                first = false
+                b.append(
+                    filled(
+                        [
+                            "\"%\": {\"params\": [[\"argc\", \"i32\"], ",
+                            "[\"argv\", [\"*\", [\"*\", \"char\"]]]], ",
+                            "\"result\": \"i32\"}"
+                        ],
+                        [by]
+                    )
+                )
+
+        b.append(select(group.is("opaque"), "\n]", "\n}"))
+
+    b.append("\n}\n")
+    return text(b.all())
