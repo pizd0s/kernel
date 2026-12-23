@@ -5,7 +5,7 @@ output and error and its exit status come back. The batch goes in on the
 disk in, the results come out on the disk out: the system's standard
 streams are a terminal's, which carries no binary data.
 
-    run(vm, rootfs, programs, env=None, flags=(), timeout=600, faults=False)
+    run(vm, rootfs, programs, env=None, flags=(), timeout=600, faults=False, by=())
 
 A program is (name, executable or module, args, stdin): a module of
 WebAssembly is packed into an executable (dev/exe.py) first; name is its
@@ -14,7 +14,8 @@ the programs' order: the status the shell's, 128 and the signal for a
 program a signal ended. env is vm's, its compiler's modes; flags are vm
 run's options, --asan. With faults each program runs by spawn
 --strace=faults: its standard error has the trace of its faults, a trap's
-kind and stack, as nothing else writes them.
+kind and stack, as nothing else writes them. by is what runs each, env and what
+it sets say.
 
     shell(vm, rootfs, script, flags=(), **kwargs)
 
@@ -62,7 +63,7 @@ def add(archive, name, data, mode=0o644):
     archive.addfile(entry, io.BytesIO(data))
 
 
-def run(vm, rootfs, programs, env=None, flags=(), timeout=600, faults=False):
+def run(vm, rootfs, programs, env=None, flags=(), timeout=600, faults=False, by=()):
     payload = io.BytesIO()
 
     with tarfile.open(fileobj=payload, mode="w") as archive:
@@ -71,7 +72,7 @@ def run(vm, rootfs, programs, env=None, flags=(), timeout=600, faults=False):
                 program = exe.pack(program)
 
             add(archive, f"{i:05d}/{name}", program, 0o755)
-            command = ["spawn", "--strace=faults", "--", name, *args] if faults else [name, *args]
+            command = [*by, *(["spawn", "--strace=faults", "--"] if faults else []), name, *args]
             add(archive, f"{i:05d}/run", b"exec < stdin > out 2> err\n" + shlex.join(["exec", *command]).encode() + b"\n")
             add(archive, f"{i:05d}/stdin", stdin or b"")
 

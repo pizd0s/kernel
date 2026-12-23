@@ -1738,8 +1738,8 @@ fn notInStyle(path: *Text, number: u32, want: []u8) -> Errno:
 
 // Writes a file in the style, if it is in another.
 fn style(path: cstr) throws:
-    was = readAll(path)
+    was = readFile(path)
     now = styled(text(path), was.all())
 
     if not now.all().same(was.all()):
-        writeAll(path, now.all())
+        writeFile(path, now.all())

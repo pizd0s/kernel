@@ -3,22 +3,25 @@
 //     shiton --style FILE.sk...
 //     shiton --check [--gc] [--flag NAME]... [--c NAMES.json]... FILE.sk...
 //     shiton --name NAME --gc [--flag NAME]... [--c NAMES.json]...
-//         -o OUT.go|OUT.py FILE.sk...
-//     shiton --name NAME [--gc] [--flag NAME]... [--c NAMES.json]...
+//         -o OUT.wasm|OUT.go|OUT.py FILE.sk...
+//     shiton --name NAME [--flag NAME]... [--c NAMES.json]...
 //         [--exports NAMES.json] -o OUT.o FILE.sk...
 //
 // --style writes the files in the one form a file has. --check says what is
 // wrong with a program, which is all of its files; what bin/shiton/c.py wrote
 // of the headers of a library is a --c, and with none C is what
 // bin/shiton/rt.go has. --gc is a program whose memory nobody ends by hand.
-// What is made of one is a file of Go, all there is to compile; of Python, all
-// there is to run; or an object of wasm, for the linker. A file that is not in
-// the style is then an error too. What a program of wasm exports, --exports
-// writes as what C has is written, for a program that calls it.
+// What is made of one is a module of wasm, all there is for the kernel, whose C
+// is what bin/shiton/kernel.py wrote; a file of Go, all there is to compile; or
+// of Python, all there is to run. One that ends its memory is an object of
+// wasm, for the linker, and what it exports, --exports writes as what C has is
+// written, for a program that calls it. A file that is not in the style is then
+// an error too.
 //
 // --flag raises a flag, which a when asks for, sk.NAME, and the first line of a
 // file, // sk:build NAME. The compiler raises gc; go, python or wasm, by what
-// it makes; and host, when C is what bin/shiton/rt.go has.
+// it makes; kernel, for a wasm with a GC; and host, when C is what
+// bin/shiton/rt.go has.
 
 
 const hostNames = embed("host.json")
@@ -27,53 +30,24 @@ const usage: [7]cstr = [
     "       shiton --check [--gc] [--flag NAME]... [--c NAMES.json]...",
     "           FILE.sk...",
     "       shiton --name NAME --gc [--flag NAME]... [--c NAMES.json]...",
-    "           -o OUT.go|OUT.py FILE.sk...",
-    "       shiton --name NAME [--gc] [--flag NAME]... [--c NAMES.json]...",
+    "           -o OUT.wasm|OUT.go|OUT.py FILE.sk...",
+    "       shiton --name NAME [--flag NAME]... [--c NAMES.json]...",
     "           [--exports NAMES.json] -o OUT.o FILE.sk..."
 ]
 
 
-fn readAll(path: cstr) throws -> Buffer:
-    fd = c.open(path, c.O_RDONLY | c.O_CLOEXEC)
-
-    if fd < 0:
-        throw c.errno
-
+fn readFile(path: cstr) throws -> Buffer:
+    fd = openFile(path, c.O_RDONLY | c.O_CLOEXEC, 0)
     _ = Defer fn() c.close(fd)
-    all: Buffer
-    room: Buffer
-    room.resize(1 << 13)
-
-    loop:
-        got = c.read(fd, room.all().items, room.size())
-
-        if got < 0:
-            throw c.errno
-
-        if got == 0:
-            return take(&all)
-
-        all.append(room.part(0, u32(got)))
+    all = readAll(fd)
+    return take(&all)
 
 
-fn writeAll(path: cstr, of: []u8) throws:
+fn writeFile(path: cstr, of: []u8) throws:
     flags = c.O_WRONLY | c.O_CREAT | c.O_TRUNC | c.O_CLOEXEC
-    fd = c.open(path, flags, 0x1b6)
-
-    if fd < 0:
-        throw c.errno
-
+    fd = openFile(path, flags, 0x1b6)
     _ = Defer fn() c.close(fd)
-    at: usize = 0
-
-    while at < of.count:
-        s = of.rest(at)
-        put = c.write(fd, s.items, s.count)
-
-        if put < 0:
-            throw c.errno
-
-        at += u32(put)
+    writeAll(fd, of)
 
 
 // What a command says of a program.
@@ -91,7 +65,7 @@ struct Options:
 
 
 fn parsed(o: *mut Options, path: cstr) throws:
-    all = readAll(path)
+    all = readFile(path)
 
     when sk.style if o.to:
         inStyle(text(path), all.all())
@@ -124,7 +98,7 @@ fn options(o: *mut Options, args: []cstr) throws:
             o.flags.pushBack(text(args[i]))
         else if arg.is("--c") and i + 1 < args.count:
             i += 1
-            of = readAll(args[i]) else e:
+            of = readFile(args[i]) else e:
                 saidOf(args[i], e)
                 throw e
 
@@ -145,8 +119,8 @@ fn options(o: *mut Options, args: []cstr) throws:
 
 // The flags that are up: those the compiler knows, and those of a command.
 fn raiseAll(o: *Options) throws:
-    own: [5]cstr = ["gc", "go", "python", "wasm", "host"]
-    ends_: [4]cstr = ["", ".go", ".py", ".o"]
+    own: [6]cstr = ["gc", "go", "python", "wasm", "host", "kernel"]
+    ends_: [4]cstr = ["", ".go", ".py", select(o.gc, ".wasm", ".o")]
     made = false
 
     if not known.size():
@@ -170,8 +144,12 @@ fn raiseAll(o: *Options) throws:
 
         if not made:
             throw placeOf(to_, 0).error(
-                "what is made is a .go, .py or .o, as its name ends"
+                "what is made is a .go, .py, .o or, with a GC, .wasm, as its %",
+                "name ends"
             )
+
+    if o.gc and isRaised("wasm".bytesOf()):
+        raise(text(own[5]))
 
     for flag in o.flags:
         for name in own if flag.is(name):
@@ -222,7 +200,7 @@ fn writeAs(path: *Text, of: *Text) throws:
     b: Buffer
     b.append(path)
 
-    writeAll(b.string(), of.all()) else e:
+    writeFile(b.string(), of.all()) else e:
         saidOf(b.string(), e)
         throw e
 
@@ -310,6 +288,6 @@ fn main(args: []cstr) -> i32:
         return 0
 
     for line in usage:
-        c.dprintf(c.STDERR_FILENO, "%s\n", line)
+        said("", line)
 
     return 2

@@ -264,9 +264,74 @@ fn unions() throws:
     need(false, 39)
 
 
+// ---- what lives while the GC has its turn -----------------------------------
+
+
+struct Chain:
+    next:  ?*mut Chain
+    words: Array<u64>
+
+
+var nearAll: u64 // no pointer: what is there stays there
+
+
+fn chain(n: u64, next: ?*mut Chain) -> *mut Chain:
+    made = new Chain:
+        next = next
+
+    made.words.resize(500)
+    made.words.all()[7] = n
+    return made
+
+
+// So deep, with a ref, a part of what it made, a part of its own, and what goes
+// through a function; and much is made meanwhile that nobody needs after.
+fn held(deep: u64, before: []u64) -> u64:
+    mine = chain(deep, null)
+    room: [3]u64
+    room[1] = deep
+    near = room.all().part(1, 2)
+    far = mine.words.all().part(7, 9)
+    count = 0u64
+    each = fn(n: u64):
+        mine.next = chain(n, mine.next)
+        count += far[0] + near[0]
+
+    below = block if deep:
+        break held(deep - 1, far)
+    else:
+        break 0u64
+
+    for i in 0..3:
+        each(u64(i))
+        need(chain(1, null).words.all()[7] == 1, 41)
+
+    x = mine.next
+    sum = 0u64
+
+    for _ in 0..3:
+        of = x else fatal("a short chain")
+        sum += of.words.all()[7]
+        x = of.next
+
+    need(sum == 3 and x == null and count == 6 * deep, 42)
+    nearAll += near[0]
+    return below + far[0] + before[0]
+
+
+fn collected():
+    first: [1]u64
+    first[0] = 1000
+
+    for _ in 0..3:
+        nearAll = 0
+        sum = held(100, first.all())
+        need(sum == 5050 + 5050 + 1000 and nearAll == 5050, 43)
+
+
 @export_c(main)
 fn main(args: []cstr) -> i32:
-    which = u32(c.atoi(args[1]))
+    which = args[1].bytesOf().number() else fatal("no number")
 
     if which == 20:
         none: Tree
@@ -281,6 +346,7 @@ fn main(args: []cstr) -> i32:
     pointers()
     vectors()
     maps()
+    collected()
     unions() else e:
         return e
 

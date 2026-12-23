@@ -39,9 +39,8 @@ fn append(b: *mut Buffer, text: cstr):
 
 // The digits of a number.
 fn append(b: *mut Buffer, n: u32):
-    digits: [16]u8
-    count = c.snprintf(digits.items, digits.count, "%u", n)
-    b.append(digits.part(0, u32(count)))
+    room: [10]u8
+    b.append(n.digitsIn(room.all()))
 
 
 // The number that digits are: none of what is no number, or too great a one.
@@ -72,8 +71,15 @@ fn string(b: *mut Buffer) -> cstr:
 
 // What an error is, in words.
 fn words(e: Errno) -> cstr:
-    text = c.strerror(e) else fatal("sk: an error of no words")
-    return cast<cstr>(text)
+    when sk.kernel:
+        c.__kernel_strerror(e, &errorWords, errorWords.count)
+        return cast<cstr>(&errorWords)
+    else:
+        text = c.strerror(e) else fatal("sk: an error of no words")
+        return cast<cstr>(text)
+
+
+var errorWords: [64]u8
 
 
 // What of a string is after as many bytes.

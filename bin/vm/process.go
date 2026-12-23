@@ -128,6 +128,7 @@ type Process struct {
 	nameAt    uint32
 
 	heap   *Heap
+	kept   *Kept // of a program with a GC
 	stack  *Stack
 	static uint32
 	seed   uint64
@@ -429,6 +430,12 @@ func (p *Process) chaosCompacts() bool {
 	return p != nil && p.chaos.holds("memory-compact")
 }
 
+// chaosCollects is how much a program with a GC makes from one collection to the
+// next, where that is given: with 0 it is collected at each new.
+func (p *Process) chaosCollects() (uint32, bool) {
+	return p.chaos.given("collect")
+}
+
 func (p *Process) firstCwd() (*Description, string) {
 	p.root.hold()
 
@@ -474,7 +481,7 @@ func (p *Process) runImage(img *ExecImage, i *Instance, enter func()) (next *Exe
 
 		i.attach(p)
 		p.heap, p.stack, p.static, p.errnoAt, p.environAt, p.siginfo = nil, nil, 0, 0, 0, 0
-		p.nameAt = 0
+		p.kept, p.nameAt = nil, 0
 		// The maps of what a program makes, which its first of each makes.
 		p.constants, p.iconvs = nil, nil
 		p.syncs, p.nextSync, p.semOpens, p.keys, p.thread = nil, 0, nil, nil, Thread{}
@@ -718,7 +725,7 @@ func (p *Process) libc__kernel_begin(errnoAt, environAt, argcAt, argvAt uint32) 
 	}
 
 	if p.image.argv.count > 0 {
-		p.nameAt = p.u32(argv) + uint32(bytes.LastIndexByte(p.image.argv.first(), '/')+1)
+		p.nameAt = p.nameOf(argv)
 	}
 
 	p.put32(argcAt, uint32(p.image.argv.count))
@@ -726,8 +733,32 @@ func (p *Process) libc__kernel_begin(errnoAt, environAt, argcAt, argvAt uint32) 
 	p.put32(environAt, env)
 }
 
+// nameOf is where the program's name is in its first argument, after the path.
+func (p *Process) nameOf(argv uint32) uint32 {
+	return p.u32(argv) + uint32(bytes.LastIndexByte(p.image.argv.first(), '/')+1)
+}
+
 func (p *Process) libc__kernel_name() uint32 {
 	return p.nameAt
+}
+
+// libc__kernel_strerror is the words of an error, for a program with no
+// libc.wasm: as many as there is room for, and a 0.
+func (p *Process) libc__kernel_strerror(e, to, room uint32) {
+	b := p.span(to, room)
+
+	if len(b) == 0 {
+		return
+	}
+
+	words := Errno(e).error()
+	n := copy(b[:len(b)-1], words)
+
+	b[n] = 0
+
+	if n > 0 && 'a' <= b[0] && b[0] <= 'z' {
+		b[0] -= 'a' - 'A'
+	}
 }
 
 func (p *Process) libc__kernel_program(buf, size uint32) uint32 {
@@ -751,8 +782,7 @@ func (p *Process) libc__kernel_program(buf, size uint32) uint32 {
 // pointers, a null after them, and then the strings, each after the one
 // before it. 0 when there is no room for it.
 func (p *Process) stringArray(list Strings) uint32 {
-	head := 4 * (list.count + 1)
-	size := uint64(head) + uint64(len(list.bytes))
+	size := stringsSize(list)
 
 	if size > math.MaxUint32 {
 		return 0
@@ -760,11 +790,20 @@ func (p *Process) stringArray(list Strings) uint32 {
 
 	arr := p.malloc(uint32(size))
 
-	if arr == 0 {
-		return 0
+	if arr != 0 {
+		p.putStrings(arr, list)
 	}
 
-	b := p.span(arr, uint32(size))
+	return arr
+}
+
+func stringsSize(list Strings) uint64 {
+	return 4*(uint64(list.count)+1) + uint64(len(list.bytes))
+}
+
+func (p *Process) putStrings(arr uint32, list Strings) {
+	head := 4 * (list.count + 1)
+	b := p.span(arr, uint32(stringsSize(list)))
 	at := head
 
 	copy(b[head:], list.bytes)
@@ -775,8 +814,6 @@ func (p *Process) stringArray(list Strings) uint32 {
 	}
 
 	binary.LittleEndian.PutUint32(b[4*list.count:], 0)
-
-	return arr
 }
 
 func (p *Process) newString(s string) uint32 {
@@ -3119,8 +3156,18 @@ func (p *Process) runHandler(sig int, act SigAction, info SigInfo) {
 	p.sig.mu.Unlock()
 
 	errno := p.errno()
-	sp := binary.LittleEndian.Uint32(p.inst.block[p.stackPointer():])
-	moved := act.flags&SA_ONSTACK != 0 && alt.size != 0 && sp-alt.sp > alt.size
+	sp, moved := uint32(0), false
+
+	if act.flags&SA_ONSTACK != 0 && alt.size != 0 {
+		sp = binary.LittleEndian.Uint32(p.inst.block[p.stackPointer():])
+		moved = sp-alt.sp > alt.size
+	}
+
+	if p.kept != nil {
+		p.kept.shut++
+
+		defer func() { p.kept.shut-- }()
+	}
 
 	if moved {
 		binary.LittleEndian.PutUint32(p.inst.block[p.stackPointer():], (alt.sp+alt.size)&^15)
@@ -4258,6 +4305,11 @@ func (p *Process) malloc(n uint32) uint32 {
 	if h.fit != nil && !h.fit.frozen {
 		if at, ok := p.fitMalloc(h, n); ok {
 			return at
+		}
+
+		// What a program with a GC makes is right after.
+		if p.kept != nil {
+			return 0
 		}
 
 		p.freezeFit(h)

@@ -124,7 +124,7 @@ func (i *Instance) relocate() {
 }
 
 func (i *Instance) move() {
-	if at, ok := i.pool.elsewhere(i.extent); ok {
+	if at, ok := i.pool.elsewhere(i.extent, i.extent.capacity); ok {
 		used := uint64(len(i.region))
 
 		i.shift(at, used, used)

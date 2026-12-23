@@ -112,7 +112,8 @@ func (pl *Pool) grow(by *Process, x *Extent, used, most uint64) (at uint64, movi
 	}
 }
 
-func (pl *Pool) elsewhere(x *Extent) (uint64, bool) {
+// elsewhere is a place for an extent to move to, with so much room.
+func (pl *Pool) elsewhere(x *Extent, room uint64) (uint64, bool) {
 	pl.mu.Lock()
 
 	defer pl.mu.Unlock()
@@ -125,7 +126,7 @@ func (pl *Pool) elsewhere(x *Extent) (uint64, bool) {
 	gaps := pl.gaps(nil)
 
 	for k, g := range gaps {
-		if g[1]-g[0] >= x.capacity && (best < 0 || g[1]-g[0] < gaps[best][1]-gaps[best][0]) {
+		if g[1]-g[0] >= room && (best < 0 || g[1]-g[0] < gaps[best][1]-gaps[best][0]) {
 			best = k
 		}
 	}
@@ -134,7 +135,7 @@ func (pl *Pool) elsewhere(x *Extent) (uint64, bool) {
 		return 0, false
 	}
 
-	x.to, x.toCapacity = gaps[best][0], x.capacity
+	x.to, x.toCapacity = gaps[best][0], room
 
 	return x.to, true
 }

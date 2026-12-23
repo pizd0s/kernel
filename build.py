@@ -433,6 +433,17 @@ def names(name, headers, library=None, uses=()):
 
 
 libc_names = names("c", [header.removeprefix("$(S)/lib/c/include/") for header in LIBC_HEADERS])
+# What of that the kernel has itself, for a program with a GC, which is linked
+# with nothing.
+libc_kernel = command(
+    name="c_kernel_names",
+    inputs=["$(S)/bin/shiton/kernel.py", "$(S)/bin/shiton/c.py", "$(S)/dev/wasm.py", "$(S)/bin/vm/kernel.go", "$(S)/lib/c/src/kernel.c"],
+    outputs=["$(B)/lib/c/kernel.json"],
+    deps=[libc_names],
+    cmd=["python3", "$(S)/bin/shiton/kernel.py", "$(B)/lib/c/kernel.json", libc_names.outputs[0], "$(S)/bin/vm/kernel.go", "$(S)/lib/c/src/kernel.c"],
+    descr="HD",
+    color="green",
+)
 
 # lib/c/lite: the C library of a program the kernel runs with its Go alone
 # and no libc.wasm, the compiler: its entry and the forwarders of the
@@ -918,12 +929,13 @@ PROTOCOL_HEADERS = build.glob("$(S)/lib/protocol/*.h")
 # them.
 def sk_program(name, sources, output, programs=(), gc=False, unions=None, embedded=()):
     exports = [output.rpartition(".")[0] + ".json"] if output.endswith(".o") else []
+    of_c = libc_kernel if output.endswith(".wasm") else libc_names
     return command(
         name="%s_sk" % name,
         inputs=[*sources, *embedded],
         outputs=[output, *exports],
-        deps=[shiton, libc_names, *programs, *([unions] if unions else [])],
-        cmd=[shiton.outputs[0], "--name", name, *["--gc"] * gc, "--c", libc_names.outputs[0],
+        deps=[shiton, of_c, *programs, *([unions] if unions else [])],
+        cmd=[shiton.outputs[0], "--name", name, *["--gc"] * gc, "--c", of_c.outputs[0],
              *(arg for program in programs for arg in ("--c", program.outputs[1])), *(arg for path in exports for arg in ("--exports", path)), "-o", output, *sources,
              *(unions.outputs if unions else [])],
         descr="SK",
@@ -1098,27 +1110,24 @@ inet_sockets = executable("inet_sockets_exe", command(
     color="cyan",
 ), "$(B)/tst/inet_sockets")
 
-# The programs of tst/test_sk.py, of what one of .sk does, and one with a GC,
-# which is made Python and Go too.
-def sk_tested(name, source):
-    return executable("sk_%s_exe" % name, command(
-        name="sk_%s_module" % name,
-        inputs=[*TOOL_INPUTS],
-        outputs=["$(B)/tst/sk/%s.wasm" % name],
-        deps=[libc, source],
-        cmd=["python3", "$(S)/bin/tools/make.py", CLANG, WASM_LD, "$(S)/lib/c/include", libc.outputs[0], "$(B)/tst/sk/%s.wasm" % name, source.outputs[0]],
-        descr="CC",
-        color="cyan",
-    ), "$(B)/tst/sk/%s" % name)
-
-
+# The programs of tst/test_sk.py: of what one of .sk does; and one with a GC, which
+# is a module as it is made, and is made Python and Go too.
 # What tst/sk/common.sk has in it.
 SK_EMBEDDED = "$(S)/tst/sk/told.bin"
 SK_RUNTIME = [*SK_CORE, "$(S)/tst/sk/common.sk", "$(S)/tst/sk/runtime.sk"]
-sk_runtime = sk_tested("runtime", sk_program("runtime", SK_RUNTIME, "$(B)/tst/sk/runtime.o", embedded=[SK_EMBEDDED]))
+sk_runtime_object = sk_program("runtime", SK_RUNTIME, "$(B)/tst/sk/runtime.o", embedded=[SK_EMBEDDED])
+sk_runtime = executable("sk_runtime_exe", command(
+    name="sk_runtime_module",
+    inputs=[*TOOL_INPUTS],
+    outputs=["$(B)/tst/sk/runtime.wasm"],
+    deps=[libc, sk_runtime_object],
+    cmd=["python3", "$(S)/bin/tools/make.py", CLANG, WASM_LD, "$(S)/lib/c/include", libc.outputs[0], "$(B)/tst/sk/runtime.wasm", sk_runtime_object.outputs[0]],
+    descr="CC",
+    color="cyan",
+), "$(B)/tst/sk/runtime")
 sk_shapes = sk_unions("sk_shapes", "$(S)/tst/sk/shapes.tu", "$(B)/tst/sk/shapes.sk", shiton)
 SK_GC = [*SK_CORE, "$(S)/tst/sk/common.sk", "$(S)/tst/sk/gc.sk"]
-sk_gc = sk_tested("gc", sk_program("gc", SK_GC, "$(B)/tst/sk/gc.o", gc=True, unions=sk_shapes, embedded=[SK_EMBEDDED]))
+sk_gc = executable("sk_gc_exe", sk_program("gc", SK_GC, "$(B)/tst/sk/gc.wasm", gc=True, unions=sk_shapes, embedded=[SK_EMBEDDED]), "$(B)/tst/sk/gc")
 sk_gc_python = sk_program("gc_python", SK_GC, "$(B)/tst/sk/gc.py", gc=True, unions=sk_shapes, embedded=[SK_EMBEDDED])
 sk_gc_go = shiton_program("sk_gc_go", command(
     name="gc_go",
@@ -2056,8 +2065,8 @@ APPLICATION_TESTED = {
     "net": [vm, net_probe, inet_exe, rootfs, inet_sockets],
     "quic": [vm, rootfs, quic_sockets, quic_certificates],
     "fetch": [vm, rootfs, fetch_certificates, h3_server, quic_certificates],
-    "sk": [vm, rootfs, sk_runtime, sk_gc, sk_gc_python, shiton, libc_names, sk_names],
-    "shiton": [shiton_python, shiton_seed, shiton, shiton_go, shiton_again, sk_gc_go, libc_names, sk_names],
+    "sk": [vm, vm_chaos, rootfs, sk_runtime, sk_gc, sk_gc_python, shiton, libc_kernel, libc_names, sk_names],
+    "shiton": [shiton_python, shiton_seed, shiton, shiton_go, shiton_again, sk_gc_go, libc_kernel, libc_names, sk_names],
     "watchdir": [vm, rootfs, watch_dir],
     "unix_sockets": [vm, rootfs, unix_sockets],
     "vfs": [vm, rootfs],

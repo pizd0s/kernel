@@ -11,19 +11,72 @@ type Errno = i32
 
 // The end of the program: its words, and status 1.
 fn fatal(text: cstr) -> never:
-    c.dprintf(c.STDERR_FILENO, "%s\n", text)
-    c.exit(1)
+    said("", text)
+    leave(1)
 
 
 fn fatal(text: cstr, number: i32) -> never:
-    c.dprintf(c.STDERR_FILENO, "%s %d\n", text, number)
-    c.exit(1)
+    when sk.kernel:
+        c.write(c.STDERR_FILENO, text, c.strlen(text))
+        c.write(c.STDERR_FILENO, " -", select(number < 0, 2, 1))
+        saidOf(wrap<u32>(select(number < 0, wrapSub(0, number), number)))
+        said("", "")
+    else:
+        c.dprintf(c.STDERR_FILENO, "%s %d\n", text, number)
+
+    leave(1)
 
 
 // The end of one that is to be past what there is.
 fn outside(at: usize, count: usize) -> never:
-    c.dprintf(c.STDERR_FILENO, "sk: %u of %u\n", at, count)
+    when sk.kernel:
+        // Nothing is made here: a program may end anywhere.
+        c.write(c.STDERR_FILENO, "sk: ", 4)
+        saidOf(at)
+        c.write(c.STDERR_FILENO, " of ", 4)
+        saidOf(count)
+        said("", "")
+    else:
+        c.dprintf(c.STDERR_FILENO, "sk: %u of %u\n", at, count)
+
     c.abort()
+
+
+// A line for who ran the program.
+fn said(what: cstr, text: cstr):
+    when sk.kernel:
+        for s in [what, text, "\n"]:
+            c.write(c.STDERR_FILENO, cast<*void>(s), c.strlen(s))
+    else:
+        c.dprintf(c.STDERR_FILENO, "%s%s\n", what, text)
+
+
+fn saidOf(n: u32):
+    room: [10]u8
+    digits = n.digitsIn(room.all())
+    c.write(c.STDERR_FILENO, digits.items, digits.count)
+
+
+// The digits of a number, at the end of the room there is.
+fn digitsIn(n: u32, room: []mut u8) -> []u8:
+    at: usize = room.count
+    left = n
+
+    loop:
+        at -= 1
+        room[at] = '0' + u8(left % 10)
+        left /= 10
+
+        if not left:
+            return room.rest(at)
+
+
+// The end of the program, with a status.
+fn leave(status: i32) -> never:
+    when sk.kernel:
+        c._exit(status)
+    else:
+        c.exit(status)
 
 
 fn min(a: T, b: T) -> T:

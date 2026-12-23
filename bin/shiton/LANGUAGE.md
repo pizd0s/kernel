@@ -411,8 +411,12 @@ var first: ?*Node
 that have a `hash(key)` and are `same(key, another)`; one goes through a map in
 the order its keys came.
 
-The wasm this is made into has no collector yet: nothing is let go of. A program
-sees that by no more than how much it takes.
+The collector of the wasm is in the kernel, `bin/vm/gc.go`, and a collection is a
+move of the program: what lives is copied where it is next, one thing after
+another, and the place it was in is free whole. It costs as much as what lives. So
+there are no holes, however long a program runs. A frame of a function that may
+come to a collection is a thing in the heap as any, with a map of its pointers;
+there is no other stack.
 
 An `Any` is a pointer to what `new` made, of any type: `x.any()` is one, and
 `a.as<Loop>()` is a `?*mut Loop`, there when it is of a `Loop`.

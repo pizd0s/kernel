@@ -2,11 +2,11 @@
 """The language, as its compiler has it, bin/shiton: what it does not let a
 program say, where, and in which words; the style it wants a file in; and what a
 program of tst/sk does when it runs, the ends of it the language has among that;
-so too of a program with a GC, in the system and as Python here; and of the
-unions bin/shiton/unions.py writes for one; and what bin/shiton/c.py says of a
-header of C's.
+so too of a program with a GC, in the system, there again with a collection at
+each new, and as Python here; and of the unions bin/shiton/unions.py writes for
+one; and what bin/shiton/c.py says of a header of C's.
 
-    test_sk.py <vm> <rootfs> <runtime> <gc> <gc.py> <shiton> <names.json of libc> <names.json of tst/sk/c>
+    test_sk.py <vm> <vm with chaos> <rootfs> <runtime> <gc> <gc.py> <shiton> <kernel.json> <names.json of libc> <names.json of tst/sk/c>
 """
 import difflib
 import os
@@ -1337,7 +1337,7 @@ def of_names(paths):
     return [arg for path in paths for arg in ("--c", path)]
 
 
-def rejects(shiton, paths, case):
+def rejects(shiton, kernel, paths, case):
     """How a program is not what it is to be: one that is right is made wasm
     too, which the compiler looks at before it writes it."""
     gc, others, text, want, *raised = case
@@ -1354,12 +1354,12 @@ def rejects(shiton, paths, case):
 
         if not (said or ended or want):
             ended, said = run(shiton, "--style", *files)
-            ended, said = (ended, said) if ended else run(shiton, "--name", "right", *flags, *of_names(paths), "-o", "it.o", *files)
+            ended, said = (ended, said) if ended else run(shiton, "--name", "right", *flags, *of_names([kernel, *paths[1:]] if gc else paths), "-o", "it.wasm" if gc else "it.o", *files)
 
     return "" if (said, ended) == (says, bool(want)) else "---\n%s\n  want: %s\n  says, with status %d: %s" % (text, want, ended, said[:2000])
 
 
-def rejections(shiton, paths):
+def rejections(shiton, kernel, paths):
     cases = []
 
     for of, gc, library, common in (WRONG, False, CORE, COMMON), (ALONE, False, [], MAIN), (WRONG_GC, True, CORE, COMMON_GC):
@@ -1370,7 +1370,7 @@ def rejections(shiton, paths):
             cases += [(gc, others, text, want, *flags.split()) for flags, text, want in FLAGS]
 
     with ThreadPoolExecutor(PARTS) as pool:
-        return [said for said in pool.map(lambda case: rejects(shiton, paths, case), cases) if said]
+        return [said for said in pool.map(lambda case: rejects(shiton, kernel, paths, case), cases) if said]
 
 
 def styled(shiton, texts):
@@ -1427,15 +1427,22 @@ def unlike(name, status, says, got, out, err):
     return "%s: status %d, not %d: %r, not %r\n%s" % (name, got, status, first, says, err.decode())
 
 
-def runs(vm, rootfs, runtime, gc, of_python):
+def runs(vm, chaos, rootfs, runtime, gc, of_python):
     programs, want = [], []
 
     for path, name, of in (runtime, "runtime", RUNS), (gc, "gc", RUNS_GC):
         programs += [(name.split()[-1], Path(path).read_bytes(), [str(case)], b"") for case in of]
         want += [(name, case) for case in of.values()]
 
+    of_gc = programs[len(RUNS):]
+    want += [("gc, collected at each new", case) for case in RUNS_GC.values()]
     want += [("gc.py", case) for case in RUNS_GC.values()]
-    ends = [*system.run(vm, rootfs, programs), *here(sys.executable, "-B", of_python)]
+
+    with ThreadPoolExecutor() as pool:
+        parts = [pool.submit(system.run, vm, rootfs, programs), pool.submit(system.run, chaos, rootfs, of_gc, by=("env", "PIZDOS_CHAOS=collect@0")),
+                 pool.submit(here, sys.executable, "-B", of_python)]
+        ends = [end for part in parts for end in part.result()]
+
     return ["%s: %s" % (name, said) for (name, case), end in zip(want, ends, strict=True) if (said := unlike(*case, *end))]
 
 
@@ -1447,18 +1454,18 @@ def header(got):
 
 
 def main():
-    if len(sys.argv) != 9:
+    if len(sys.argv) != 11:
         raise SystemExit(__doc__)
 
-    *of_runs, shiton, libc, odd = map(os.path.abspath, sys.argv[1:])
+    *of_runs, shiton, kernel, libc, odd = map(os.path.abspath, sys.argv[1:])
 
     with ThreadPoolExecutor() as pool:
-        parts = [pool.submit(rejections, shiton, [libc, odd]), pool.submit(unlike_styles, shiton), pool.submit(runs, *of_runs), pool.submit(header, odd)]
+        parts = [pool.submit(rejections, shiton, kernel, [libc, odd]), pool.submit(unlike_styles, shiton), pool.submit(runs, *of_runs), pool.submit(header, odd)]
         failed = [said for part in parts for said in part.result()]
 
     print("\n".join(failed), end="\n" * bool(failed))
     print("%d programs, %d styles, %d runs: %s" % (
-        len(WRONG) + len(FLAGS) + len(ALONE) + len(WRONG_GC), len(list(styles())), len(RUNS) + 2 * len(RUNS_GC), "%d failed" % len(failed) if failed else "OK"))
+        len(WRONG) + len(FLAGS) + len(ALONE) + len(WRONG_GC), len(list(styles())), len(RUNS) + 3 * len(RUNS_GC), "%d failed" % len(failed) if failed else "OK"))
     sys.exit(bool(failed))
 
 

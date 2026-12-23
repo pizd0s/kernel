@@ -12,6 +12,18 @@ func libc__kernel_name() uint32 {
 	return proc().libc__kernel_name()
 }
 
+func libc__kernel_strerror(e, to, room uint32) {
+	proc().libc__kernel_strerror(e, to, room)
+}
+
+func libc__kernel_gc_new(size, of uint32) uint32 {
+	return proc().libc__kernel_gc_new(size, of)
+}
+
+func libc__kernel_gc_room(at, size uint32) {
+	proc().libc__kernel_gc_room(at, size)
+}
+
 func libc__kernel_program(buf, size uint32) uint32 {
 	return proc().libc__kernel_program(buf, size)
 }

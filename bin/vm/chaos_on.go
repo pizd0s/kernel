@@ -12,7 +12,7 @@ import (
 var vmPoints = map[string]uint32{"mmap": 0}
 
 var processPoints = map[string]uint32{"ctl": 0, "read": 0, "write": 0, "fork": 0, "file-stat": 0, "memory-grow": 0, "memory-move": 0,
-	"memory-compact": 0}
+	"memory-compact": 0, "collect": 0}
 
 var chaosState struct {
 	mu    sync.Mutex
@@ -124,6 +124,21 @@ func (c *ChaosRulesOf) fail(point string) bool {
 	delete(c.rules, point)
 
 	return true
+}
+
+// given is the number of a rule that is no count of what is let through.
+func (c *ChaosRulesOf) given(point string) (uint32, bool) {
+	if c == nil {
+		return 0, false
+	}
+
+	c.mu.Lock()
+
+	defer c.mu.Unlock()
+
+	n, ok := c.rules[point]
+
+	return n, ok
 }
 
 func (c *ChaosRulesOf) holds(point string) bool {

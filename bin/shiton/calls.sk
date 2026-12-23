@@ -1076,7 +1076,7 @@ fn embedded(e: *Call, at: *Token) throws -> *mut Value:
     path: Buffer
     path.append(at.path.all().part(0, at.path.all().directory()))
     path.append(name)
-    of = readAll(path.string()) else:
+    of = readFile(path.string()) else:
         throw args[0].at.error("there is no file %", name)
 
     return asValue(new VEmbed(text(of.all())), slice_(int(U8), false), at)

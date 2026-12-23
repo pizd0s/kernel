@@ -6,7 +6,7 @@ the seed there would be now makes the first of these; and what the Go, the
 Python and the wasm have nothing for is an error, that says where. What the
 errors and the style are to be is test_sk.py's.
 
-    test_shiton.py <shiton.py> <seed's shiton.py> <shiton> <shiton.go> <shiton.go again> <tst/sk/gc.sk by way of Go> <names.json of libc> <names.json of tst/sk/c>
+    test_shiton.py <shiton.py> <seed's shiton.py> <shiton> <shiton.go> <shiton.go again> <tst/sk/gc.sk by way of Go> <kernel.json> <names.json of libc> <names.json of tst/sk/c>
 """
 import difflib
 import itertools
@@ -95,11 +95,15 @@ WRONG_WASM = {
     "@export_c(main)\nfn main(args: []cstr) -> i32 return i32(args.count)": "<none>:1:1: a wasm is made with a notFits, which is of lib/sk",
     "@export_c(main)\nfn main(args: []cstr) -> i32 return 0": None,
     "@export_c(main)\nfn main(args: []cstr) -> i32:\n    when sk.wasm and not sk.go and not sk.python:\n        nobody()\n\n    return i32(args.count)": "text:4:9: no function is named nobody",
+    "@export_c(main)\nfn main(args: []cstr) -> i32:\n    a: c.in_addr\n    c.inet_ntoa(a)\n    return i32(args.count)": "text:4:5: the wasm gives C no c.in_addr itself, only where it is",
+}
+WRONG_WASM_GC = {
+    "@export_c(main)\nfn main(args: []cstr) -> i32 return 0": "<none>:1:1: a wasm is made with a newKept, which is of lib/sk",
 }
 WRONG_WASM_IN = {
-    "fn f():\n    when sk.wasm and not sk.go:\n        c.fork()": None,
+    "fn f():\n    when sk.kernel and sk.wasm and not sk.go:\n        c.getpid()": None,
     "fn f():\n    when not sk.wasm or sk.go or sk.python:\n        nobody()": None,
-    "fn f():\n    a: c.in_addr\n    c.inet_ntoa(a)": "text:3:5: the wasm gives C no c.in_addr itself, only where it is",
+    "fn f():\n    c.fork()": "text:2:5: C has no c.fork",
 }
 MAIN = """
 fn need(right: bool):
@@ -279,7 +283,7 @@ def of_c():
     return ["%s and host.json: not in both are %s" % (path, ", ".join(sorted(said ^ of))) for path, of in has.items() if of != said]
 
 
-def made(program, paths):
+def made(program, kernel, paths):
     """How what the Go, the Python and the wasm have not is not what they are to
     have not. A f() is called by the main of these, or a wasm is of its own."""
     common = test_sk.COMMON_GC[:test_sk.COMMON_GC.index("@export_c")]
@@ -287,11 +291,11 @@ def made(program, paths):
     others = [*test_sk.CORE, ("common", common)]
     failed = []
 
-    for of, first, output in (WRONG_GO, others, "it.go"), (WRONG_PYTHON, others, "it.py"), (WRONG_WASM, [], "it.o"), (WRONG_WASM_IN, others, "it.o"):
+    for of, gc, first, output in (WRONG_GO, True, others, "it.go"), (WRONG_PYTHON, True, others, "it.py"), (WRONG_WASM, False, [], "it.o"), (WRONG_WASM_GC, True, [], "it.wasm"), (WRONG_WASM_IN, True, others, "it.wasm"):
         for text, want in of.items():
             with tempfile.TemporaryDirectory() as where:
                 files = written([*first, ("text", text + "\n")], where)
-                got = subprocess.run([program, "--name", "it", *options(True, paths), "-o", output, *files], cwd=where, stdin=subprocess.DEVNULL, capture_output=True, text=True)
+                got = subprocess.run([program, "--name", "it", *options(gc, [kernel, *paths[1:]] if output == "it.wasm" else paths), "-o", output, *files], cwd=where, stdin=subprocess.DEVNULL, capture_output=True, text=True)
 
                 if (got.returncode, got.stderr) != (bool(want), want + "\n" if want else "") or got.stdout or Path(where, output).exists() == bool(want):
                     failed.append("---\n%s\n  as %s, want: %s\n  says, with status %d: %s" % (text, output, want, got.returncode, got.stderr))
@@ -326,7 +330,7 @@ def fewer(compiled, seed):
 
         failed += ["a shiton.go, status %d: %s" % end for end in ends if end != (0, "")] or differ(Path(where, "seed.go").read_text(), Path(where, "it.go").read_text(), "by the seed", "by the compiler")
         Path(where, "loose").write_text("@export_c(main)\nfn main(args:[]cstr)->i32 return 0\n")
-        want = {"it.go": (0, ""), "it.py": (0, ""), "it.o": (1, "it.o: this compiler has no such output\n")}
+        want = {"it.go": (0, ""), "it.py": (0, ""), "it.wasm": (1, "it.wasm: this compiler has no such output\n")}
         failed += ["the seed, -o %s: %d, %s" % (output, *got) for output, end in want.items() if (got := run(where, sys.executable, "-B", seed, "--name", "it", "--gc", "-o", output, "loose")) != end]
 
     return failed
@@ -360,15 +364,15 @@ def differ(of, again, name, another_):
 
 
 def main():
-    if len(sys.argv) != 9:
+    if len(sys.argv) != 10:
         raise SystemExit(__doc__)
 
-    of_python, seed, compiled, before, after, gc, *paths = map(os.path.abspath, sys.argv[1:])
+    of_python, seed, compiled, before, after, gc, kernel, *paths = map(os.path.abspath, sys.argv[1:])
     all_ = list(programs(compiled))
 
     with ProcessPoolExecutor(PARTS, initializer=begin, initargs=(of_python, compiled, paths)) as pool:
         ends = pool.map(differs, all_)
-        failed = [*itself(before, after), *of_c(), *made(compiled, paths), *alike(of_python, compiled, paths), *fewer(compiled, seed)]
+        failed = [*itself(before, after), *of_c(), *made(compiled, kernel, paths), *alike(of_python, compiled, paths), *fewer(compiled, seed)]
         failed += [said for case, end in zip(test_sk.RUNS_GC.values(), test_sk.here(gc)) if (said := test_sk.unlike(*case, *end))]
         texts, wrong = styles([sys.executable, "-B", of_python], compiled)
         failed += [*wrong, *(text for text in ends if text)]
