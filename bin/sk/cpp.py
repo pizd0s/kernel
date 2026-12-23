@@ -37,11 +37,11 @@ class Frame:
 
 
 class Writer:
-    def __init__(self, program, name, includes):
-        self.program, self.name, self.includes = program, name, includes
+    def __init__(self, program, name):
+        self.program, self.name = program, name
         self.structs, self.order, self.used, self.externs = set(), [], [], []
         self.seen, self.names, self.taken = set(), {}, set()
-        self.count, self.lines, self.deep, self.still, self.bare = 0, [], 0, False, False
+        self.count, self.lines, self.deep, self.still = 0, [], 0, False
         self.frame, self.now, self.calls, self.pointed = Frame("function"), None, {}, set()
         # C's structs a pointer is to, and its functions and variables: how each is declared.
         self.behind, self.of_c = {}, {}
@@ -83,7 +83,7 @@ class Writer:
             return "Array<%s, %d>" % (self.type(t.to), t.count)
 
         if t.kind == "function":
-            return "%s<%s>" % ("Any" if t.count else "Fn" if self.program.closes(t) and not self.bare else "Bare", ", ".join([self.result_of(t.to, t.throws), *(self.type(x) for x in t.of[1:])]))
+            return "%s<%s>" % ("Any" if t.count else "Fn" if self.program.closes(t) else "Bare", ", ".join([self.result_of(t.to, t.throws), *(self.type(x) for x in t.of[1:])]))
 
         self.need(t)
 
@@ -170,7 +170,7 @@ class Writer:
         result, name = self.result_of(t.to, t.throws), self.function(v.data)
         self.pointed.add(v.data)
 
-        if self.bare or not self.program.closes(t):
+        if not self.program.closes(t):
             return self.cast(v.type, "&" + name)
 
         text = "static_cast<%s (*)(%s)>(&%s)" % (result, ", ".join(self.type(x) for x in t.of[1:]), name)
@@ -187,10 +187,6 @@ class Writer:
         return own(v.data.name)
 
     def of_global(self, v):
-        if v.data.extern:
-            self.extern(v.data)
-            return "sk::" + v.data.name
-
         return "sk::%s::%s" % (self.name, own(v.data.name))
 
     def of_field(self, v):
@@ -315,7 +311,7 @@ class Writer:
         return "({ %s auto* p__ = sk::new_<%s>(); %s p__; })" % (first, t, sets)
 
     def of_call(self, v):
-        text = "%s(%s)" % (self.function(v.data), ", ".join(self.outside(x) if v.data.fn.extern else self(x) for x in v.of))
+        text = "%s(%s)" % (self.function(v.data), ", ".join(self(x) for x in v.of))
         return self.flown(text, v.type) if self.flies(v.of) else text
 
     def of_c_call(self, v):
@@ -343,13 +339,6 @@ class Writer:
                 self.of_c[name] = '%s %s(%s) __asm__("%s");' % (result, own_, ", ".join(params), name)
 
         return own_
-
-    def outside(self, v):
-        """What C++ is given: a function is a pointer to one there."""
-        self.bare = v.kind == "function"
-        text = self(v)
-        self.bare = False
-        return text
 
     def of_through(self, v):
         text = "%s(%s)" % (self(v.of[0]), ", ".join(self(x) for x in v.of[1:]))
@@ -507,18 +496,14 @@ class Writer:
 
     # ---- functions
 
-    def extern(self, what):
-        if what not in self.externs:
-            self.externs.append(what)
-
     def function(self, instance):
         """The name of a function, which is to be written then."""
         fn = instance.fn
         self.calls.setdefault(self.now, set()).add(instance)
 
         if fn.extern:
-            if not fn.letters:
-                self.extern(instance)
+            if not fn.letters and instance not in self.externs:
+                self.externs.append(instance)
 
             types = "<%s>" % ", ".join(self.type(instance.letters[x]) for x in fn.item.types) if fn.item.types else ""
             return "sk::" + own(fn.name) + types
@@ -828,7 +813,7 @@ class Writer:
             self.function(way)
             out.append(self.way(way))
 
-        globals_ = [g for g in program.globals.values() if not g.extern and not (g.const and g.value.const is not None)]
+        globals_ = [g for g in program.globals.values() if not (g.const and g.value.const is not None)]
         self.still = True
         values = {g.name: self(g.value) for g in globals_ if g.value}
         kinds = {g.name: self.type(g.type) for g in globals_}
@@ -840,7 +825,7 @@ class Writer:
             i += 1
             self.ends(i)
 
-        text = ["// Of %s.sk, by bin/sk/sk.py: not to be edited." % self.name, *("#include <%s>" % path for path in ["bin/sk/rt.h", *self.includes]), "",
+        text = ["// Of %s.sk, by bin/sk/sk.py: not to be edited." % self.name, "#include <bin/sk/rt.h>", "",
                 *('#pragma clang diagnostic ignored "-W%s"' % name for name in ("parentheses-equality", "unused-parameter")), ""]
         heads = [self.head(instance) + ";" for instance in self.used]
         ends = self.enders()
@@ -971,31 +956,18 @@ class Writer:
         fn.item.token.error("@export_c is of a main(args: []cstr) -> i32")
 
     def asserts(self):
-        """That what is said to be C++'s is so."""
-        out, self.bare = [], True
-
-        for g in self.program.globals.values():
-            if g.extern and g.const and g.value.const is not None:
-                out.append("static_assert(i64(%s) == i64(%d));" % (g.name, g.value.const - (1 << 64) * (g.value.const >= 1 << 63)))
-
-        for t in self.order:
-            if self.is_extern(t) and not t.of:
-                out += ["static_assert(sk::alike<decltype(%s::%s), %s>);" % (t.name, name, self.type(x)) for name, x in self.program.fields(t).items()]
+        """That what core.sk says rt.h has is there so."""
+        out = []
 
         for what in self.externs:
-            if isinstance(what, type(None)) or not hasattr(what, "fn"):
-                out.append("static_assert(sk::alike<decltype(sk::%s), %s>);" % (what.name, self.type(what.type)))
-                continue
-
             fn, params = what.fn, ", ".join(self.type(t) for t in what.params)
             out.append("static_assert(sk::is<%s (*)(%s)>(&sk::%s));" % (self.result_of(what.result, fn.throws), params, own(fn.name)))
 
-        self.bare = False
         return out
 
 
-def write(program, name, includes):
-    return Writer(program, name, includes).write()
+def write(program, name):
+    return Writer(program, name).write()
 
 
 __all__ = ["write", "Node"]

@@ -596,16 +596,7 @@ namespace sk {
         return !r.p;
     }
 
-    // ---- whether what a program says of C++ is so
-
-    template <typename T>
-    constexpr bool whole = __is_integral(T);
-
-    template <typename A, typename B>
-    constexpr bool alike = __is_same(A, B) || (whole<A> && whole<B> && sizeof(A) == sizeof(B) && __is_signed(A) == __is_signed(B));
-
-    template <typename A, typename B>
-    constexpr bool alike<A&, B> = alike<A, B>;
+    // ---- whether what core.sk says is here is so
 
     template <typename F>
     constexpr bool is(F) {

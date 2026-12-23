@@ -76,6 +76,9 @@ extern fn delete(p: *mut T)
 // So is the memory of what is ended here, of what c.malloc gave.
 extern fn letGo(memory: usize)
 
+// All of that is memory again: there is no pointer to any of it.
+extern fn drain()
+
 
 // ---- slices -----------------------------------------------------------------
 

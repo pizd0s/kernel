@@ -780,7 +780,8 @@ class Parser:
             name = self.name()
             types, fields = self.letters(), []
 
-            if extern and self.takes("newline"):
+            if extern:
+                self.ends()
                 return Node("struct", name, {"name": name.text, "types": types, "fields": fields, "extern": True})
 
             self.need(":")
@@ -792,7 +793,10 @@ class Parser:
                 fields.append((part, self.type()))
                 self.ends()
 
-            return Node("struct", name, {"name": name.text, "types": types, "fields": fields, "extern": extern})
+            return Node("struct", name, {"name": name.text, "types": types, "fields": fields, "extern": False})
+
+        if extern:
+            token.error("extern is a function or a struct")
 
         if self.take("enum"):
             self.need(":")
@@ -804,7 +808,7 @@ class Parser:
                 members.append((name, self.expression() if self.take("=") else None))
                 self.ends()
 
-            return Node("enum", token, {"members": members, "extern": extern})
+            return Node("enum", token, {"members": members})
 
         if self.take("type"):
             name = self.name()
@@ -826,7 +830,7 @@ class Parser:
             else:
                 self.ends()
 
-            return Node("global", name, {"name": name.text, "const": const, "type": of, "value": value, "extern": extern})
+            return Node("global", name, {"name": name.text, "const": const, "type": of, "value": value})
 
         token.error("a file is of functions, structs, enums, types, consts and vars, not %s" % self.said(token))
 

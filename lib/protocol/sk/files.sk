@@ -1,0 +1,244 @@
+// A file system. What a call takes and what its answer is made of is here; what
+// it does is the file system's, a function of a node of it, n:
+//
+//     fs.top() -> n
+//     fs.node(ino) -> ?n
+//
+//     n.stat() -> Stat
+//     n.statfs() -> Statfs
+//     n.find(name, h) throws -> n
+//     n.target() throws -> []u8                     a link's
+//     n.entries(after) throws -> Named              yields them, in order
+//     n.wayUp() throws -> []u8                      yields the names up
+//     n.open(call, made) throws                     answers the call
+//     n.create(name, perm, flags, h) throws -> (n, bool)     and whether it did
+//     n.mkdir(name, perm, h) throws
+//     n.mknod(name, mode, h) throws
+//     n.symlink(name, target, h) throws
+//     n.link(to, name, h) throws
+//     n.unlink(name, dir, h) throws -> u64          what it was a name of
+//     n.rename(name, to, new, h) throws -> [2]u64   what moved, and what it hid
+//     n.chmod(perm, h) throws
+//     n.chown(uid, gid, h) throws
+//     n.utimes(atime, mtime, how, h) throws
+//     n.truncate(size, h) throws
+//
+// and of one with open files of its own:
+//
+//     n.size() -> u64
+//     n.read(off, count) throws -> []u8             what is there
+//     n.write(off, count) throws -> []mut u8        where it goes, all or less
+//     n.resize(size) throws
+//
+// h is who asks. The error of any of them is the answer.
+
+
+// A name of a directory: the next is after its pos.
+struct Named:
+    ino:  u64
+    pos:  u64
+    mode: u32
+    name: []u8
+
+
+// Answers rootfs, which asks by node.
+fn answer(fs: *mut F, call: *mut Call<T>) throws:
+    op = call.h.op
+    h = &call.h
+
+    if op == fsRoot:
+        call.ok(fs.top().stat())
+        return
+
+    n = fs.node(call.take<u64>()) else:
+        throw c.ENOENT
+
+    if op == fsLookup:
+        call.ok(n.find(call.rest(), h).stat())
+    else if op == fsGetattr:
+        call.ok(n.stat())
+    else if op == fsReadlink:
+        call.ok(n.target())
+    else if op == fsReaddir:
+        n.list(call)
+    else if op == fsOpen:
+        n.open(call, false)
+    else if op == fsCreate:
+        perm = call.take<u32>()
+        file, made = n.create(call.rest(), perm, h.arg, h)
+        file.open(call, made)
+    else if op == fsMkdir:
+        n.mkdir(call.rest(), h.arg, h)
+        call.ok()
+    else if op == fsMknod:
+        n.mknod(call.rest(), h.arg, h)
+        call.ok()
+    else if op == fsSymlink:
+        target = call.text()
+        n.symlink(call.rest(), target, h)
+        call.ok()
+    else if op == fsLink:
+        to = fs.node(call.take<u64>()) else:
+            throw c.ENOENT
+
+        n.link(to, call.rest(), h)
+        call.ok()
+    else if op == fsUnlink:
+        dir = (h.arg & c.AT_REMOVEDIR) != 0
+        call.ok(n.unlink(call.rest(), dir, h))
+    else if op == fsRename:
+        to = fs.node(call.take<u64>()) else:
+            throw c.ENOENT
+
+        name = call.text()
+        call.ok(n.rename(name, to, call.rest(), h))
+    else if op == fsChmod:
+        n.chmod(h.arg, h)
+        call.ok()
+    else if op == fsChown:
+        n.owner(call)
+    else if op == fsUtimes:
+        n.times(call)
+    else if op == fsTruncate:
+        n.truncate(call.take<u64>(), h)
+        call.ok()
+    else if op == fsStatfs:
+        n.space(call)
+    else if op == fsPath:
+        n.path(call)
+    else:
+        throw c.ENOSYS
+
+
+// Answers who has a file of a node open.
+fn answerOpen(n: N, call: *mut Call<T>) throws:
+    op = call.h.op
+
+    if op == opRead:
+        n.reads(call)
+    else if op == opWrite:
+        n.writes(call)
+    else if op == opFstat:
+        call.ok(n.stat())
+    else if op == opFchmod:
+        n.chmod(call.h.arg, &call.h)
+        call.ok()
+    else if op == opFchown:
+        n.owner(call)
+    else if op == opFutimes:
+        n.times(call)
+    else if op == opFtruncate:
+        if not call.on.writes:
+            throw c.EINVAL
+
+        n.resize(call.take<u64>())
+        call.ok()
+    else if op == opFsync:
+        call.ok()
+    else if op == opFstatfs:
+        n.space(call)
+    else if op == opSeek:
+        call.ok(call.seek(n.size()))
+    else:
+        throw unserved(op)
+
+
+fn owner(n: N, call: *mut Call<T>) throws:
+    uid = call.take<u32>()
+    n.chown(uid, call.take<u32>(), &call.h)
+    call.ok()
+
+
+fn times(n: N, call: *mut Call<T>) throws:
+    atime = call.take<u64>()
+    n.utimes(atime, call.take<u64>(), call.h.arg, &call.h)
+    call.ok()
+
+
+fn space(n: N, call: *mut Call<T>) throws:
+    s = n.statfs()
+    call.ok(bytesOf(&s).part(0, 52)) // its last four are of no field
+
+
+// The entries after a position, as many as who asks has room for: each takes
+// what it does of a struct dirent64 there.
+fn list(n: N, call: *mut Call<T>) throws:
+    after = call.take<u64>()
+    room = min(call.h.arg, bodyMax)
+    out = &call.service.out
+    out.resize(0)
+
+    block full for e in n.entries(after):
+        need = (19 + e.name.count + 1 + 7) & ~7u32
+
+        if need > room:
+            break full
+
+        room -= need
+        out.append(bytesOf(&e.ino))
+        out.append(bytesOf(&e.pos))
+        out.pushBack(u8(e.mode >> 12)) // DT_* are S_IF*'s bits
+        out.append(e.name)
+        out.pushBack(0)
+
+    call.ok(out.all())
+
+
+// The path of a node from the root of the file system.
+fn path(n: N, call: *mut Call<T>) throws:
+    size: usize = 0
+
+    for name in n.wayUp():
+        size += name.count + 1
+
+    if size > bodyMax:
+        throw c.ENAMETOOLONG
+
+    out = &call.service.out
+    out.resize(max(size, 1))
+    (*out)[0] = '/'
+
+    for name in n.wayUp():
+        size -= name.count + 1
+        (*out)[size] = '/'
+        out.part(size + 1, name.count).copy(name)
+
+    call.ok(out.all())
+
+
+fn reads(n: N, call: *mut Call<T>) throws:
+    io = call.io()
+    on = call.on
+
+    if not on.reads:
+        throw c.EBADF
+
+    from = select(io.there, io.off, on.pos)
+    bytes = n.read(from, call.h.arg)
+    call.give(bytes, 0)
+
+    if not io.there:
+        on.pos = from + bytes.count
+
+    call.ok(bytes.count)
+
+
+fn writes(n: N, call: *mut Call<T>) throws:
+    io = call.io()
+    on = call.on
+
+    if not on.writes:
+        throw c.EBADF
+
+    to = select(io.there, io.off, select(on.append, n.size(), on.pos))
+    memory = call.memory()
+    bytes = n.write(to, call.h.arg)
+
+    if bytes.count:
+        if c.pread(memory, bytes.items, bytes.count, 0) != i32(bytes.count):
+            throw c.EIO
+
+    if not io.there:
+        on.pos = to + bytes.count
+
+    call.ok(bytes.count)

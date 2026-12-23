@@ -1,0 +1,149 @@
+// devices: the devices every system has, a service of rootfs's /dev/init/ctl:
+// null, which reads nothing; zero, which reads zeros; full, which reads zeros
+// and has no room for a write, ENOSPC; random and urandom, which read the
+// kernel's entropy. The others take everything written to them. A read's bytes
+// go straight into the reader's memory, through the memfd it brings, and a
+// write's are never looked at.
+//
+//     devices [-r fd]
+//
+// -r: a descriptor to close once the devices are there; rootfs starts the shell
+// when it has been.
+
+
+enum:
+    Null
+    Zero
+    Full
+    Random
+
+
+// What a device's name is of, and an open file of it.
+struct Source:
+    kind: u32
+    open: bool
+    st:   Stat
+
+
+const names = [5]cstr:
+    [0] = "null"
+    [1] = "zero"
+    [2] = "full"
+    [3] = "random"
+    [4] = "urandom"
+
+
+const kinds: [5]u32 = [Null, Zero, Full, Random, Random]
+
+var service: Service<Source>
+
+var zeros: [65536]u8
+var entropy: [65536]u8
+
+
+fn random(to: []mut u8) throws:
+    for at in 0..(to.count + 255) / 256:
+        some = min(256, to.count - at * 256)
+
+        if c.getentropy(to.part(at * 256, some).items, some):
+            throw c.EIO
+
+
+fn read(s: *Source, call: *mut Call<Source>) throws:
+    if not call.on.reads:
+        throw c.EBADF
+
+    call.io()
+    call.memory()
+    count = select(s.kind == Null, 0, call.h.arg)
+    at: u32 = 0
+
+    while at < count:
+        some = min(count - at, zeros.count)
+        bytes = slice(zeros.items, some)
+
+        if s.kind == Random:
+            bytes = slice(entropy.items, some)
+            random(bytes)
+
+        call.give(bytes, u64(at))
+        at += some
+
+    call.ok(count)
+
+
+fn write(s: *Source, call: *mut Call<Source>) throws:
+    if not call.on.writes:
+        throw c.EBADF
+
+    call.io()
+    call.memory()
+
+    if s.kind == Full:
+        throw c.ENOSPC
+
+    call.ok(call.h.arg)
+
+
+fn answered(call: *mut Call<Source>) throws:
+    s = &call.on.of
+    op = call.h.op
+
+    if not s.open:
+        if op != opOpen:
+            throw c.EINVAL
+
+        what = Opened:
+            kind   = openedFile
+            access = call.h.arg & c.O_ACCMODE
+            events = c.POLLIN | c.POLLOUT
+
+        call.open(&what).of = Source(s.kind, true, s.st)
+        return
+
+    if op == opRead:
+        s.read(call)
+    else if op == opWrite:
+        s.write(call)
+    else if op == opFstat:
+        call.ok(s.st)
+    else if op == opFsync:
+        call.ok()
+    else if op == opFchmod or op == opFchown or op == opFutimes:
+        throw c.EPERM
+    else if op == opSeek:
+        call.ok(0u64) // it has no position: every seek is at 0, as Linux's are
+    else:
+        throw unserved(op)
+
+
+fn register(i: u32) throws:
+    at, st = service.enroll(names[i], c.S_IFCHR | 0x1b6) // 0666
+    at.of = Source(kinds[i], false, st)
+
+
+@export_c(devicesMain)
+fn main(args: []cstr) -> i32:
+    up, first = ready(args)
+
+    if first != args.count:
+        c.dprintf(c.STDERR_FILENO, "usage: devices [-r fd]\n")
+        return 2
+
+    for i in 0..names.count:
+        register(i) else e:
+            c.dprintf(
+                c.STDERR_FILENO,
+                "devices: /dev/%s: %s\n",
+                names[i],
+                c.strerror(e)
+            )
+            return 1
+
+    if up >= 0:
+        c.close(up)
+
+    for call in service.calls():
+        call.answered() else e call.fail(e)
+
+    return 0

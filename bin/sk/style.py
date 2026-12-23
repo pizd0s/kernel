@@ -628,13 +628,13 @@ class Styler:
             self.row(line, 0, [extern, "struct ", item.name, lettered(item), ":" if item.fields else ""])
             self.columns([(name, name.text + ":", typed(of)) for name, of in item.fields])
         elif kind == "enum":
-            self.row(line, 0, [extern, "enum:"])
+            self.row(line, 0, "enum:")
             self.columns([(name, name.text if value else "", ["= ", whole(value)] if value else name.text) for name, value in item.members])
         elif kind == "type":
             self.row(line, 0, "type %s%s = %s" % (item.name, lettered(item), typed(item.of)))
         else:
             word = "const " if item.const else "var "
-            left = [extern, word, item.name, ": " + typed(item.type) if item.type else ""]
+            left = [word, item.name, ": " + typed(item.type) if item.type else ""]
 
             if item.value:
                 self.chain(item.value, 0, line, [left, " = "])

@@ -913,22 +913,22 @@ TOOLS = ["blk", "console", "devfs", "devices", "dns", "erofs", "gencat", "mount"
 PROTOCOL_SOURCES = build.glob("$(S)/lib/protocol/*.cpp")
 PROTOCOL_HEADERS = build.glob("$(S)/lib/protocol/*.h")
 # A program of .sk: what bin/sk's compiler makes of its sources and core.sk,
-# with C's names of libc, C++ over bin/sk/rt.h and the headers that have what
-# the sources call extern.
-def sk_program(name, sources, output, *headers):
+# with C's names of libc, C++ over bin/sk/rt.h.
+def sk_program(name, sources, output):
     return command(
         name="%s_sk" % name,
         inputs=[*sources, *build.glob("$(S)/bin/sk/*.py"), "$(S)/bin/sk/core.sk"],
         outputs=[output],
         deps=[libc_names],
-        cmd=["python3", "$(S)/bin/sk/sk.py", "--name", name, "--c", libc_names.outputs[0], *(arg for header in headers for arg in ("--include", header)), "-o", output, *sources],
+        cmd=["python3", "$(S)/bin/sk/sk.py", "--name", name, "--c", libc_names.outputs[0], "-o", output, *sources],
         descr="SK",
         color="cyan",
     )
 
 
-SK_TOOLS = [sk_program(name, ["$(S)/bin/tools/lib.sk", "$(S)/bin/tools/%s.sk" % name], "$(B)/bin/tools/%s.cpp" % name, "bin/tools/sk.h")
-            for name in ("tmpfs",)]
+PROTOCOL_SK = build.glob("$(S)/lib/protocol/sk/*.sk")
+SK_TOOLS = [sk_program(name, [*PROTOCOL_SK, "$(S)/bin/tools/%s.sk" % name], "$(B)/bin/tools/%s.cpp" % name)
+            for name in ("devices", "tmpfs")]
 TOOL_SOURCES = [*build.glob("$(S)/bin/tools/*.cpp"), *PROTOCOL_SOURCES]
 TOOL_INPUTS = [*build.glob("$(S)/bin/tools/*.h"), "$(S)/bin/sk/rt.h", *PROTOCOL_HEADERS, "$(S)/bin/tools/make.py", "$(S)/dev/wasm.py", *LIBC_HEADERS]
 tools_module = command(

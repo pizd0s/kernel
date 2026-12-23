@@ -2,7 +2,7 @@
 """The compiler of .sk. A program is its files and core.sk, compiled together:
 there are no modules, and a library is files too. What it makes is C++.
 
-    sk.py --name NAME [--c NAMES.json]... [--include HEADER]... -o OUT.cpp FILE.sk...
+    sk.py --name NAME [--c NAMES.json]... -o OUT.cpp FILE.sk...
     sk.py --style FILE.sk...
 
 What bin/sk/c.py wrote of the headers of a library is a --c: all of these are
@@ -24,7 +24,7 @@ from syntax import Parser  # noqa: E402
 CORE = Path(__file__).resolve().parent / "core.sk"
 
 
-def compiled(name, includes, files, libraries=()):
+def compiled(name, files, libraries=()):
     trees = []
 
     for path in [CORE, *files]:
@@ -32,7 +32,7 @@ def compiled(name, includes, files, libraries=()):
         style.check(str(path), text)
         trees.append(Parser(str(path), text).file())
 
-    return cpp.write(check.Program(trees, Names(libraries)), name, includes)
+    return cpp.write(check.Program(trees, Names(libraries)), name)
 
 
 def main(args):
@@ -46,17 +46,15 @@ def main(args):
 
         return
 
-    name, output, includes, libraries, files = None, None, [], [], []
+    name, output, libraries, files = None, None, [], []
 
     while args:
         arg = args.pop(0)
 
-        if arg in ("--name", "--c", "--include", "-o") and args:
+        if arg in ("--name", "--c", "-o") and args:
             value = args.pop(0)
 
-            if arg == "--include":
-                includes.append(value)
-            elif arg == "--c":
+            if arg == "--c":
                 libraries.append(value)
             elif arg == "--name":
                 name = value
@@ -70,7 +68,7 @@ def main(args):
     if not name or not output or not files:
         raise SystemExit(__doc__)
 
-    text = compiled(name, includes, files, libraries)
+    text = compiled(name, files, libraries)
     Path(output).parent.mkdir(parents=True, exist_ok=True)
     Path(output).write_text(text)
 

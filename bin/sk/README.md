@@ -5,13 +5,13 @@ The language of the system's services, and its compiler. It comes of pg83/str's
 instruction sets. The compiler is Python; what it makes is C++ over `rt.h`,
 which clang compiles for wasm32.
 
-    sk.py --name NAME [--c NAMES.json]... [--include HEADER]... -o OUT.cpp FILE.sk...
+    sk.py --name NAME [--c NAMES.json]... -o OUT.cpp FILE.sk...
     sk.py --style FILE.sk...
 
 A program is its files and `core.sk`, compiled together: there are no modules
 and no libraries, a library is files too, and a name is of one thing in all of
-them, but for functions. `bin/tools/tmpfs.sk` is a program of it,
-`bin/tools/lib.sk` what C++ has for it.
+them, but for functions. `bin/tools/tmpfs.sk` and `bin/tools/devices.sk` are
+programs of it, `lib/protocol/sk` is what a service is made of.
 
 ## What there is
 
@@ -161,6 +161,14 @@ total = sum(e.name().count for e in n.entries(0))
   where the `yield` is, and costs as much. A `return`, a `throw` and a `break`
   in the body end it too, and what it owns. It may go through itself. One that
   `throws` passes the error to who has the `for`.
+- What it yields may be a pointer to a local of its own, which is there until
+  the body ends: what a `for` over it is given is then kept no longer than that,
+  as in `lib/protocol/sk/service.sk`:
+
+  ```
+  for call in service.calls():    // calls() has the Call, and ends it after
+      call.answered() else e call.fail(e)
+  ```
 - `for x in low..high` is of numbers. `for x in s` of anything else is of what
   `s.each()` yields, as `s[i]` is `s.at(i)`: `core.sk` has one of a slice and
   of a `Vec`, which give copies of as many items as there were at the start.
@@ -202,8 +210,8 @@ n = new Node(Dir, header)       // on the heap, and construct(n, ...)
 - `T(a, b)` is a `T` of zeros and then `construct(&x, a, b)`, one of the
   functions of that name by the types of all it takes. The letters of a `T` are
   said by what it is given.
-- One of all the fields is there without being written, but for a `T` that is
-  extern; a `construct` that takes the same is in its place.
+- One of all the fields is there without being written; a `construct` that takes
+  the same is in its place.
 - One that `throws` makes nothing: what was half made is destroyed, as zeros
   are whole.
 - `x: T` calls nothing, and nothing is made of another type unsaid.
@@ -222,9 +230,11 @@ do not meet in one operator. `usize` is `u32`. Operators bind as in Python:
 - A `*T`, a `[]T`, a `cstr` and what holds one are short: a parameter's or a
   local's. They are in no global, in nothing `new` makes and in no `Vec`, and
   none is put behind another pointer. One to a local does not leave its block.
+  A `const` may have a `cstr`: it is the program's.
 - What is kept is an owner, as a `Vec`, or a `Ref<T>` of what `new` made, whose
   `get()` is none once it was deleted. A type that `new` makes has no values
-  elsewhere.
+  elsewhere, so a pointer to it is to no local, and may be returned by who was
+  given pointers to some.
 - What goes through what is of a call, `x + n for x in s` or a call of what
   yields, is short as a pointer to that is: it is given to functions, and
   returned and kept by none. A function of a name is kept anywhere.
@@ -232,17 +242,20 @@ do not meet in one operator. `usize` is `u32`. Operators bind as in Python:
   does. It is destroyed where its name ends, or when another is put in its
   place; it is not copied: `take(&x)` leaves zeros, `swap(&a, &b)` changes two.
   What it may call as it ends does not throw.
-- What was let go of is memory again only after what is being handled, when the
-  loop of `serve` drains: until then a pointer to it reads what was there.
+- What was let go of is memory again only after a `drain()`: until then a
+  pointer to it reads what was there. The loop of a program calls it where it
+  has none, as `calls()` of `lib/protocol/sk` does after each call.
 - An index and a part of a slice are checked.
 
-This ends at three things, which are as right as who says them:
+This ends at four things, which are as right as who says them:
 
 - `cast<*mut T>(p)` is a pointer as one to a `T`, or a number as where one is;
   `cast<usize>(p)` is that number.
 - `slice(p, count)` is the items from where a pointer is to; `s.items` is that
   pointer of a slice, `?*T`, and of an array, `*T`.
 - A call of C's, below.
+- `drain()`: a pointer to what `new` made, taken before a `for` over `calls()`
+  and used in it, may be to another's memory by then. A `Ref` is none then.
 
 What has things by where they are keeps that as a number, `Vec<T>` in `core.sk`:
 
@@ -259,8 +272,8 @@ A `T` that no field says is one it has so. It is then no pointer and no owner:
 nobody would see that the one is kept and the other never destroyed. What such a
 struct knows is read by all and changed only by the functions of its file.
 
-`extern` is what is not of the language yet, C++'s of `bin/tools/sk.h` and what
-the compiler makes itself: its types are compared with C++'s in the build.
+`extern` is what the compiler makes itself, `rt.h`'s, and only `core.sk` says
+it. All else a program calls is of its files, or C's.
 
 ## C's libraries
 

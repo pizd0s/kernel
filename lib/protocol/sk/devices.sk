@@ -1,0 +1,51 @@
+// A name of /dev, which a service registers at /dev/init/ctl: who opens it asks
+// the service, which answers with an open file of its own.
+
+
+// What the registry answers.
+struct Enrolled:
+    h:  Header
+    st: Stat
+
+
+// Registers a name with a mode, of S_IFCHR, S_IFBLK, S_IFREG or S_IFSOCK: what
+// its opens come on, for as long as there is one of it, and its stat.
+fn enroll(
+    s: *mut Service<T>,
+    name: cstr,
+    mode: u32
+) throws -> (*mut Endpoint<T>, Stat):
+    registry = Fd(c.open("/dev/init/ctl", c.O_RDWR | c.O_CLOEXEC))
+
+    if registry.none():
+        throw c.errno
+
+    h = Header:
+        op  = opRegister
+        arg = mode
+        uid = c.geteuid()
+        gid = c.getegid()
+
+    ends = pair()
+    fds: [1]i32 = [ends.theirs.get()]
+    registry.get().send(&h, bytesOf(name), slice(fds.items, 1))
+
+    got: Enrolled
+    n = c.recv(registry.get(), &got, sizeof(Enrolled), 0)
+
+    if n >= i32(sizeof(Header)) and got.h.op == opErr:
+        throw i32(got.h.arg)
+
+    if n != i32(sizeof(Enrolled)) or got.h.op != opOk:
+        throw c.EIO
+
+    return (s.watch(&ends.ours), got.st)
+
+
+// -r fd, before what else a service is given: what it closes once it is up. And
+// where its other arguments begin.
+fn ready(args: []cstr) -> (i32, usize):
+    if args.count > 2 and bytesOf(args[1]).is("-r"):
+        return (c.atoi(args[2]), 3u32)
+
+    return (-1, 1u32)

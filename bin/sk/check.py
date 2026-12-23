@@ -85,7 +85,6 @@ class Global:
     name: str
     item: Node
     const: bool
-    extern: bool
     type: Type = None
     value: Value = None
     open: bool = False
@@ -128,6 +127,8 @@ class Instance:
     vars: list = None
     body: list = None
     token: object = None    # where it is first called
+    near: bool = False      # it yields what is its own, and is there for a turn of the for
+    after: list = field(default_factory=list)   # the ones that yield what this does
 
 
 class Structs(dict):
@@ -149,11 +150,17 @@ class Program:
         # Types new makes, those there is a value of, and those a ref is of: where.
         self.heap, self.values, self.refs = {}, {}, {}
         self.makes, self.calls, self.reached, self.open = {}, {}, {}, []
-        # The types there are functions made in a call of; what C++ is given
-        # that is not a function of a name.
-        self.closures, self.outside, self.keeps = {}, [], {}
+        # The types there are functions made in a call of.
+        self.closures, self.keeps = {}, {}
         self.todo, self.done = [], []
+        # The errors that are ones when all is known: whether, in whose steps,
+        # and the token and the words of it.
+        self.late = []
         items = [item for file in files for item in file]
+
+        for item in (item for file in files[1:] for item in file):
+            if item.at.get("extern"):
+                item.token.error("extern is core.sk's, of what the compiler makes itself: what C has is said by c.")
 
         for item in items:
             for name in [name for name, _ in item.fields] if item.kind == "struct" else [item.token] if item.kind == "fn" else []:
@@ -200,31 +207,39 @@ class Program:
 
         while self.todo:
             instance = self.todo.pop(0)
-            self.checked(instance)
+            self.checked(instance, Body(self, instance).run)
             self.done.append(instance)
+
+        self.lately()
 
         for t, token in self.values.items():
             if t in self.heap:
                 token.error("a %s is made by new, and a ref may be of it: there is no value of it, only a *%s" % (t, t))
 
-        for t, token in self.outside:
-            if self.closes(t):
-                token.error("C++ is given a function of a name: this is a %s, and may be one made in a call" % t)
-
-        for t, token in self.closures.items():
-            for name, item in list(self.structs.items()):
-                if item.extern and not item.types and t in self.fields(Type("struct", name)).values():
-                    token.error("a function made here may be in no %s, which is C++'s" % name)
-
         for t, token in self.refs.items():
             if t not in self.heap:
                 token.error("a ref is of what new makes, and nothing makes a %s so" % t)
 
-    def checked(self, instance):
+    def lately(self):
+        """The errors of what only all the functions say: which of them yields
+        its own, and what new makes."""
+        todo = [instance for instance in self.done if instance.near]
+
+        while todo:
+            for after in todo.pop().after:
+                if not after.near:
+                    after.near = True
+                    todo.append(after)
+
+        for wrong, instance, token, words in self.late:
+            if wrong():
+                self.checked(instance, lambda: token.error(words))
+
+    def checked(self, instance, run):
         """The steps of a function; an error in one of letters says of which
         types it is, and who called it so."""
         try:
-            Body(self, instance).run()
+            run()
         except Error as error:
             at = instance.token
 
@@ -269,7 +284,7 @@ class Program:
         elif item.kind == "type":
             self.aliases[item.name] = item
         else:
-            self.globals[item.name] = Global(item.name, item, item.const, item.extern)
+            self.globals[item.name] = Global(item.name, item, item.const)
 
     def enum(self, item):
         after = 0
@@ -286,7 +301,7 @@ class Program:
                 after = got.const
 
             known = Value("const", NUMBER, name, const=after)
-            self.globals[name.text] = Global(name.text, item, True, item.extern, NUMBER, known)
+            self.globals[name.text] = Global(name.text, item, True, NUMBER, known)
             after += 1
 
     def function(self, item):
@@ -458,6 +473,17 @@ class Program:
         """Whether a value of a type may be of places of a call's."""
         return self.short(t) or self.functional(t)
 
+    def nobodys(self, t):
+        """Whether all the places a value of a type may be of are what new
+        made, of which there is no local: known when all functions are."""
+        if t.kind == "pointer":
+            return t.to in self.heap
+
+        if t.kind == "struct":
+            return all(self.nobodys(x) for x in self.fields(t).values())
+
+        return t.kind not in ("slice", "cstr", "function") and all(self.nobodys(x) for x in t.of)
+
     def makers(self, name):
         """What makes a T of T(a, b): the functions construct of it, and the
         one of all its fields, unless one of those takes the same."""
@@ -579,7 +605,7 @@ class Program:
 
     def known_global(self, g):
         """A global with its type, and its value when it is given one."""
-        if g.type and (g.value or not g.item.value or g.extern):
+        if g.type and (g.value or not g.item.value):
             return g
 
         item = g.item
@@ -606,7 +632,8 @@ class Program:
         if g.type.kind in ("null", "list", "name"):
             item.token.error("%s is given its type: %s: T = ..." % (g.name, g.name))
 
-        if self.short(g.type) and g.type != CSTR:
+        # A const is of what the compiler knows: of the strings of the program.
+        if self.short(g.type) and g.type != CSTR and not g.const:
             item.token.error("a global keeps no pointer: %s" % self.why(g.type))
 
         self.sound(g.type, item.token)
@@ -820,7 +847,19 @@ class Body:
             seen.add((how, var))
 
             if how == "at" and var.depth > depth:
-                token.error("%s: it may be to %s, which ends before that" % (what, var.name))
+                words = "%s: it may be to %s, which ends before that" % (what, var.name)
+
+                if depth == 0 and self.fn.yields and what.endswith("yielded"):
+                    self.instance.near = True
+                else:
+                    self.program.late.append((lambda: not self.program.nobodys(t), self.instance, token, words))
+
+            # What a for is given: of what has its own for as long as a turn.
+            if how == "turn" and var.depth > depth:
+                if depth == 0 and what.endswith("yielded"):
+                    var.of.after.append(self.instance)
+                else:
+                    self.turn(var.of, token, what, t)
 
             if how == "fn":
                 if calls and var.depth > depth:
@@ -833,6 +872,12 @@ class Body:
                     token.error("%s: it is one that %s was given with, and is not kept past the call" % (what, var.name))
 
                 todo += var.holds
+
+    def turn(self, of, token, what, t):
+        """An error when what a function yields is its own, there for a turn of
+        the for, and is kept for longer; what new made is nobody's own."""
+        words = "%s: it may be to what %s has for this turn of the for" % (what, of.fn.name)
+        self.program.late.append((lambda: of.near and not self.program.nobodys(t), self.instance, token, words))
 
     def trusted(self, var):
         """Whether a parameter's type is of a letter of what this function may
@@ -888,6 +933,11 @@ class Body:
 
         here = self.through_here(v.token, v.holds)
         here.throws = v.throws
+
+        # Who is given it may keep what it gives.
+        if self.program.holding(v.type):
+            self.turn(v.data, v.token, "a pointer in an %s" % iter_of(v.type), v.type)
+
         return Value("later", iter_of(v.type), v.token, data=v, holds=frozenset([("fn", here)]))
 
     def passes(self, v):
@@ -1356,7 +1406,10 @@ class Body:
         v, here = self.taken(self.value(node.value)), self.frame.here
         v = v if v.type == NUMBER else self.concrete(v)
         here.holds |= v.holds
-        self.lasts(v.holds, here.depth, node.token, "given by a for", v.type)
+
+        if self.program.holding(v.type):
+            self.lasts(v.holds, here.depth, node.token, "given by a for", v.type)
+
         put = Node("yield", node.token, {"value": v})
         self.frame.body = put
         return put, False
@@ -1921,10 +1974,6 @@ class Body:
         if not fn.extern:
             return
 
-        for v, x in zip(values, fn.params):
-            if v.type.kind == "function" and v.kind != "function":
-                self.program.outside.append((v.type, v.token))
-
         for name, t in letters.items():
             writes = any(x.kind in ("pointer", "slice") and x.mut and name in letters_of(x) for x in fn.params)
 
@@ -2176,6 +2225,9 @@ class Body:
 
         for var in vars_:
             var.holds |= of.holds
+
+            if of.kind == "call":
+                var.holds.add(("turn", Var("a turn", VOID, node.token, var.depth, of=of.data)))
 
         self.within += 1
         body, _ = self.bound(vars_, self.block, node.body)

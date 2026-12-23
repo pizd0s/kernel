@@ -273,7 +273,7 @@ Endpoint* tools::listen(int fd, Role role, void* node, bool reads, bool writes) 
     } else {
         ep = static_cast<Endpoint*>(allocate(sizeof(Endpoint)));
     }
-    *ep = {fd, reads, writes, role, false, node, nullptr, live, nullptr, 0, false, false, 0};
+    *ep = {fd, reads, writes, role, false, node, nullptr, live, nullptr, 0, false, false};
     if (live) {
         live->before = ep;
     }

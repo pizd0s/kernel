@@ -1,0 +1,340 @@
+// The file protocol of the system, as its packets are: lib/protocol/protocol.h
+// says what each request asks and what answers it.
+
+
+// A file system's, by node.
+enum:
+    fsLookup = 32
+    fsGetattr
+    fsReadlink
+    fsReaddir
+    fsOpen
+    fsCreate
+    fsMkdir
+    fsMknod
+    fsSymlink
+    fsLink
+    fsUnlink
+    fsRename
+    fsChmod
+    fsChown
+    fsUtimes
+    fsTruncate
+    fsStatfs
+    fsPath
+    fsRoot
+    fsNotice
+
+
+// An open file's.
+enum:
+    opRead = 64
+    opWrite
+    opReaddir
+    opFstat
+    opFchmod
+    opFchown
+    opFutimes
+    opFtruncate
+    opFsync
+    opFstatfs
+    opCancel
+    opReady
+    opSeek
+    opGetfl
+    opSetfl
+    opCtl
+
+
+// A device's, and a terminal's.
+enum:
+    opOpen = 96
+    opRegister
+    opSetCtty = 112
+
+
+// Answers.
+enum:
+    opOk = 128
+    opErr
+    opBackground
+    opMove
+
+
+// A socket's, and a stack's.
+enum:
+    opSend = 144
+    opRecv
+    opStack = 160
+    opHand
+
+
+// What an open brings.
+enum:
+    openedFile = 1
+    openedTerminal
+    openedDir
+    openedPath
+    openedFifo
+
+
+// A uid or a gid a change of owner keeps.
+const noId: u32 = 0xffff_ffff
+
+// What a change of times says of each: it is now, or stays.
+const whenAtimeNow: u32 = 2
+const whenMtimeNow: u32 = 4
+const whenAtimeKept: u32 = 8
+const whenMtimeKept: u32 = 16
+
+
+// What a packet begins with: what is asked, or answered, and who asks.
+struct Header:
+    op:   u32
+    arg:  u32
+    uid:  u32
+    gid:  u32
+    pgrp: u32
+    sid:  u32
+
+
+// What an open file is, as it opens.
+struct Opened:
+    kind:   u32
+    access: u32
+    dev:    u64
+    ino:    u64
+    events: u32
+    made:   u32
+
+
+struct Stat:
+    ino:   u64
+    size:  u64
+    mtime: u64 // nanoseconds
+    mode:  u32
+    nlink: u32
+    uid:   u32
+    gid:   u32
+    atime: u64
+    dev:   u64
+    ctime: u64
+
+
+struct Statfs:
+    blocks:  u64
+    bfree:   u64
+    files:   u64
+    ffree:   u64
+    dev:     u64
+    bsize:   u32
+    namemax: u32
+    flags:   u32
+
+
+const packetMax = 65536
+const bodyMax = packetMax - 24
+const rightsMax = 32
+
+
+// ---- descriptors ------------------------------------------------------------
+
+
+// A descriptor of ours, which its end closes.
+struct Fd:
+    past: i32 // the one after it: zeros are none
+
+
+fn construct(f: *mut Fd, fd: i32):
+    f.past = fd + 1
+
+
+fn destroy(f: *mut Fd):
+    if f.past:
+        c.close(f.give())
+
+
+fn get(f: *Fd) -> i32 return f.past - 1
+fn none(f: *Fd) -> bool return f.past == 0
+
+
+// The descriptor, which is no more ours.
+fn give(f: *mut Fd) -> i32:
+    fd = f.get()
+    f.past = 0
+    return fd
+
+
+// The two ends of what goes both ways.
+struct Pair:
+    ours:   Fd
+    theirs: Fd
+
+
+fn pair() throws -> Pair:
+    ends: [2]i32
+
+    if c.socketpair(
+        c.AF_UNIX,
+        c.SOCK_SEQPACKET | c.SOCK_CLOEXEC,
+        0,
+        ends.items
+    ):
+        throw c.errno
+
+    return Pair:
+        ours   = Fd(ends[0])
+        theirs = Fd(ends[1])
+
+
+// ---- packets ----------------------------------------------------------------
+
+
+// Descriptors, as a packet brings them.
+struct Rights:
+    head: c.cmsghdr
+    fds:  [rightsMax]i32
+
+
+// The bytes something is, as a packet has them.
+fn bytesOf(x: *T) -> []u8 return slice(cast<*u8>(x), sizeof(T))
+
+
+// Sends a packet: a header, what is under it, and descriptors. Who does not
+// take it any more is told no other way.
+fn send(to: i32, h: *Header, body: []u8, fds: []i32):
+    parts: [2]c.iovec
+    parts[0].iov_base = cast<*mut void>(h)
+    parts[0].iov_len = sizeof(Header)
+    parts[1].iov_base = cast<?*mut void>(body.items)
+    parts[1].iov_len = body.count
+
+    m = c.msghdr:
+        msg_iov    = parts.items
+        msg_iovlen = select(body.count == 0, 1, 2)
+
+    if not fds.count:
+        c.sendmsg(to, &m, c.MSG_NOSIGNAL)
+        return
+
+    rights: Rights
+    size = sizeof(c.cmsghdr) + fds.count * sizeof(i32)
+    rights.head.cmsg_len = size
+    rights.head.cmsg_level = c.SOL_SOCKET
+    rights.head.cmsg_type = c.SCM_RIGHTS
+    slice(rights.fds.items, rightsMax).copy(fds)
+    m.msg_control = &rights
+    m.msg_controllen = size
+    c.sendmsg(to, &m, c.MSG_NOSIGNAL)
+
+
+// What came: how many bytes, and how many descriptors.
+struct Came:
+    bytes: usize
+    fds:   usize
+
+
+// Receives a packet: of no bytes at the end of it all.
+fn receive(from: i32, to: []mut u8, rights: *mut Rights) throws -> Came:
+    parts: [1]c.iovec
+    parts[0].iov_base = to.items
+    parts[0].iov_len = to.count
+
+    m = c.msghdr:
+        msg_iov        = parts.items
+        msg_iovlen     = 1
+        msg_control    = rights
+        msg_controllen = sizeof(Rights)
+
+    n = c.recvmsg(from, &m, c.MSG_CMSG_CLOEXEC)
+
+    if n < 0:
+        throw c.errno
+
+    came = Came(u32(n), 0)
+
+    if (
+        m.msg_controllen >= sizeof(c.cmsghdr)
+        and rights.head.cmsg_level == c.SOL_SOCKET
+        and rights.head.cmsg_type == c.SCM_RIGHTS
+    ):
+        came.fds = (rights.head.cmsg_len - sizeof(c.cmsghdr)) / sizeof(i32)
+
+    return came
+
+
+// ---- answers ----------------------------------------------------------------
+
+
+fn ok(to: i32):
+    h = Header:
+        op = opOk
+
+    nothing: []u8
+    none: []i32
+    to.send(&h, nothing, none)
+
+
+fn ok(to: i32, body: []u8):
+    h = Header:
+        op = opOk
+
+    none: []i32
+    to.send(&h, body, none)
+
+
+fn ok(to: i32, what: *T):
+    to.ok(bytesOf(what))
+
+
+fn fail(to: i32, e: Errno):
+    h = Header:
+        op  = opErr
+        arg = u32(e)
+
+    nothing: []u8
+    none: []i32
+    to.send(&h, nothing, none)
+
+
+// What was opened, with no file of the server's: a FIFO.
+fn opened(to: i32, what: *Opened):
+    h = Header:
+        op  = opOk
+        arg = 1
+
+    none: []i32
+    to.send(&h, bytesOf(what), none)
+
+
+// What was opened, and its end.
+fn opened(to: i32, what: *Opened, end: *Fd):
+    h = Header:
+        op  = opOk
+        arg = 1
+
+    fds: [1]i32 = [end.get()]
+    to.send(&h, bytesOf(what), slice(fds.items, 1))
+
+
+// Why a call is none of what it is made on, by what POSIX has it fail with.
+fn unserved(op: u32) -> Errno:
+    if op == opSetCtty or op == opCtl:
+        return c.ENOTTY
+
+    if op == opSend or op == opRecv:
+        return c.ENOTSOCK
+
+    if op == opReaddir:
+        return c.ENOTDIR
+
+    if op == opSeek:
+        return c.ESPIPE
+
+    if op == opFtruncate or op == opFsync:
+        return c.EINVAL
+
+    if op == opRead or op == opWrite:
+        return c.EBADF
+
+    return c.ENOSYS

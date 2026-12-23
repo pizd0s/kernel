@@ -26,9 +26,6 @@ struct Counted:
 
 var ended: u32
 
-// What was let go of is memory again: no pointer to it is used after.
-extern fn drain()
-
 
 const primes = [4]u32:
     [0] = 2

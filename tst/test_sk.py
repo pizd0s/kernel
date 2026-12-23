@@ -96,6 +96,8 @@ WRONG = {
     # Pointers are not kept.
     "struct Kept:\n    at: *Node\n\nvar kept: Kept": "a global keeps no pointer: Kept.at is *Node",
     "var kept: ?*Node": "a global keeps no pointer: *Node is one",
+    "var names: [2]cstr": "a global keeps no pointer: cstr is one",
+    "const names: [2]cstr = [\"a\", \"b\"]\n\nfn f(i: u32) -> cstr:\n    return names[i]": None,
     "struct Many:\n    all: Vec<View>": "a Vec keeps no View: a pointer is a parameter's or a local's, and View.of is *Node",
     "fn f(v: *mut Vec<*Node>):\n    return": "a Vec keeps no *Node",
     "fn f(n: *Node):\n    v = new View:\n        of = n\n    v.of = n": "new makes no View, which would be kept: View.of is *Node",
@@ -145,7 +147,19 @@ WRONG = {
     "fn g(n: u32) -> u32:\n    yield n\n    return n": "g yields what it gives: its return has no value",
     "fn g(n: u32) -> u32:\n    if n:\n        return\n    yield n": None,
     "fn g(n: u32) -> u8:\n    yield n": "this is a u32, and a u8 is needed",
-    "fn g(n: u32) -> *u32:\n    x = n\n    yield &x": "a pointer yielded: it may be to x, which ends before that",
+    "fn g(n: u32) -> *u32:\n    x = n\n    yield &x\n\nfn f() -> u32:\n    for x in g(1):\n        y = x\n        return *y\n    return 0": None,
+    "struct Own:\n    n: u32\n    v: Buffer\n\nfn own(n: u32) -> *mut Own:\n    o: Own\n    o.n = n\n    yield &o\n\nfn f() -> usize:\n    v: Buffer\n    for o in own(1):\n        v = take(&o.v)\n    w = Vec(o.n for o in own(1))\n    return v.size() + w.size()": None,
+    "struct Own:\n    n: u32\n    v: Buffer\n\nfn own(n: u32) -> *mut Own:\n    o: Own\n    o.n = n\n    yield &o\n\nfn f(q: *mut Own) -> *mut Own:\n    for o in own(1):\n        return o\n    return q": "a pointer returned: it may be to what own has for this turn of the for",
+    "struct Own:\n    n: u32\n    v: Buffer\n\nfn own(n: u32) -> *mut Own:\n    o: Own\n    o.n = n\n    yield &o\n\nfn f(q: *u32) -> u32:\n    x = q\n    for o in own(1):\n        x = &o.n\n    return *x": "a pointer in x: it may be to what own has for this turn of the for",
+    "struct Own:\n    n: u32\n    v: Buffer\n\nfn own(n: u32) -> *mut Own:\n    o: Own\n    o.n = n\n    yield &o\n\nfn on(n: u32) -> *mut Own:\n    for o in own(n):\n        yield o\n\nfn f(q: *mut Own) -> *mut Own:\n    for o in on(1):\n        return o\n    return q": "it may be to what on has for this turn of the for",
+    "struct Own:\n    n: u32\n    v: Buffer\n\nfn own(n: u32) -> *mut Own:\n    o: Own\n    o.n = n\n    yield &o\n\nfn f(q: *mut Own) -> *mut Own:\n    for o in (o for o in own(1)):\n        return o\n    return q": "it may be to what own has for this turn of the for",
+    "struct Own:\n    n: u32\n    v: Buffer\n\nfn own(n: u32) -> *mut Own:\n    o: Own\n    o.n = n\n    yield &o\n\nfn first(i: Iter<*mut Own>, q: *mut Own) -> *mut Own:\n    for o in i:\n        return o\n    return q\n\nfn f(q: *mut Own) -> *mut Own:\n    return first(own(1), q)": "a pointer in an Iter<*mut Own>: it may be to what own has for this turn of the for",
+
+    # What new makes is no local, and a pointer to it is to none.
+    "struct Made:\n    n: u32\n\nfn made(p: *u32) -> *mut Made:\n    m = new Made:\n        n = *p\n    return m\n\nfn f() -> *mut Made:\n    n: u32 = 1\n    return made(&n)": None,
+    "struct Made:\n    n: u32\n\nfn made(p: *u32) -> (*mut Made, u32):\n    m = new Made:\n        n = *p\n    return (m, 1u32)\n\nfn f() -> (*mut Made, u32):\n    n: u32 = 1\n    return made(&n)": None,
+    "struct Made:\n    n: u32\n\nfn made(p: *u32) -> (*mut Made, *u32):\n    m = new Made:\n        n = *p\n    return (m, p)\n\nfn f() -> (*mut Made, *u32):\n    n: u32 = 1\n    return made(&n)": "a pointer returned: it may be to n, which ends before that",
+    "struct Made:\n    n: u32\n\nfn made(p: *mut Made) -> *mut Made:\n    return p\n\nfn f() -> *mut Made:\n    m: Made\n    return made(&m)": "a pointer returned: it may be to m, which ends before that",
     "fn g(n: *Node) -> *Node:\n    yield n\n\nfn f(n: *Node) -> *Node:\n    for x in g(n):\n        return x\n    return n": None,
     "fn g(p: *u32) -> *u32:\n    yield p\n\nfn f(n: *u32) -> *u32:\n    y: u32 = 1\n    for x in g(&y):\n        return x\n    return n": "a pointer returned: it may be to y",
     "fn g(n: u32) -> u32:\n    yield n\n    tail fails(n)": "g yields: no call is the last",
@@ -270,8 +284,6 @@ WRONG = {
     "fn run(f: fn()) f()\n\nfn f():\n    run(fn():\n        node(1)\n    )": "no block is in brackets",
     "fn map(x: T, f: fn(x: T) -> R) -> R return f(x)\n\nfn f(a: u32) -> u32 return map(a, fn(a) return a)": "a is there already",
     "fn f() throws:\n    _ = Defer fn():\n        if fails(1):\n            node(1)": "a Defer may call this as it ends, and it may throw",
-    "extern fn give(f: fn(a: i32))\n\nfn f(n: i32) give(fn(a) node(u64(a + n)))": "C++ is given a function of a name",
-    "extern fn give(f: fn(a: i32))\n\nfn f(n: i32):\n    g: fn(a: i32) = fn(a) node(u64(a + n))\n    g(1)\n    give(fn(a) node(u64(a)))": None,
     # A value and its parts.
     "const a = [2]u32:\n    [2] = 1": "which of the 2 is this?",
     "const a = [2]u32:\n    [1] = 1\n    [1] = 2": "[1] is said twice",
@@ -356,6 +368,10 @@ WRONG = {
     "@cold\nstruct A:\n    n: u32": "@cold is of a function",
     "@inline\nfn f(a: u32) -> u32:\n    return a": None,
     "@inline\n@cold\nfn f(a: u32) -> u32:\n    return a": "@cold keeps a function out of who calls it, and @inline puts it there",
+    # What the compiler makes itself is core.sk's.
+    "extern fn f(a: u32)": "extern is core.sk's, of what the compiler makes itself: what C has is said by c.",
+    "extern struct Pool<T>": "extern is core.sk's",
+    "extern const Big: u32 = 1": "extern is a function or a struct",
     "@inline\nextern fn f(a: u32)": "@inline is of a function that is written here",
     "inline f(a: u32) -> u32:\n    return a": "a file is of functions",
     "fn f(inline: u32) -> u32:\n    return inline": None,
@@ -694,7 +710,7 @@ def compiled(text, names):
     for path, source in ((sk.CORE, sk.CORE.read_text()), ("common", COMMON), ("wrong", text + "\n")):
         trees.append(Parser(str(path), source).file())
 
-    return cpp.write(check.Program(trees, names), "wrong", [])
+    return cpp.write(check.Program(trees, names), "wrong")
 
 
 def rejections(names):
