@@ -78,6 +78,13 @@ enum:
     openedFifo
 
 
+// How a terminal's control of the caller's session goes, by SETCTTY.
+enum:
+    cttyTake = 1
+    cttyGone
+    cttyDropped
+
+
 // A uid or a gid a change of owner keeps.
 const noId: u32 = 0xffff_ffff
 

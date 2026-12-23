@@ -15,6 +15,17 @@ fn enroll(
     name: cstr,
     mode: u32
 ) throws -> (*mut Endpoint<T>, Stat):
+    return s.enroll(name, mode, c.geteuid(), c.getegid())
+
+
+// The same of one that is another's.
+fn enroll(
+    s: *mut Service<T>,
+    name: cstr,
+    mode: u32,
+    uid: u32,
+    gid: u32
+) throws -> (*mut Endpoint<T>, Stat):
     registry = Fd(c.open("/dev/init/ctl", c.O_RDWR | c.O_CLOEXEC))
 
     if registry.none():
@@ -23,8 +34,8 @@ fn enroll(
     h = Header:
         op  = opRegister
         arg = mode
-        uid = c.geteuid()
-        gid = c.getegid()
+        uid = uid
+        gid = gid
 
     ends = pair()
     registry.get().send(&h, bytesOf(name), [ends.theirs.get()])
@@ -49,7 +60,6 @@ fn openReady(call: *mut Call<T>) throws -> *mut Endpoint<T>:
 
     what = Opened:
         kind   = openedFile
-        access = call.h.arg & c.O_ACCMODE
         events = c.POLLIN | c.POLLOUT
 
     return call.open(&what)

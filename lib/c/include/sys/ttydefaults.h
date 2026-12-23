@@ -2,7 +2,7 @@
 
 /*
  * The settings a terminal of the system starts with, those of Linux's
- * slave, which the pseudoterminals take (bin/tools/pty.cpp), and the
+ * slave, which the pseudoterminals take (bin/tools/pty.sk), and the
  * characters of its controls by their old names; CTRL(c) is the control
  * character of a letter.
  */

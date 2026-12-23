@@ -42,6 +42,13 @@ fn oldest(l: *mut Refs<T>) -> ?*mut T:
     return null
 
 
+fn any(l: *Refs<T>) -> bool:
+    for _ in l.each():
+        return true
+
+    return false
+
+
 fn count(l: *Refs<T>) -> usize:
     count: usize = 0
 

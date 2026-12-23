@@ -236,7 +236,7 @@
 //
 //   A terminal's, on a terminal's open file (openedTerminal): the server
 //   keeps all of the terminal, its settings and its discipline
-//   (bin/tools/pty.cpp). termios is lib/c's struct termios, winsize its
+//   (bin/tools/pty.sk). termios is lib/c's struct termios, winsize its
 //   struct winsize; a master's are its slave's, as Linux's are.
 //   The server keeps its job control too: which session the terminal
 //   controls and which of the session's groups is in the foreground.
@@ -244,7 +244,8 @@
 //   session's controlling terminal, a slave, is answered BACKGROUND with
 //   the signal its group gets, and goes no further: a READ, SIGTTIN; a
 //   WRITE while TOSTOP is set, and a CTL of ctlTcsetattr, ctlTcflush,
-//   ctlTcflow, ctlTcdrain, ctlTcsbrk or ctlSetPgrp, SIGTTOU. What follows
+//   ctlTcflow, ctlTcdrain, ctlTcsbrk, ctlSetWinsize or ctlSetPgrp,
+//   SIGTTOU, as POSIX has them (XBD 11.1.4). What follows
 //   is the kernel's, which knows the process: EIO, or the call again with
 //   pgrp 0 where the process ignores the signal or blocks it, EIO where
 //   its group is orphaned, else the signal to the group. Its CTLs:

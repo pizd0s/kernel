@@ -1,5 +1,5 @@
 //@ compile-flags: -D_GNU_SOURCE
-//@ stdout: "slave /dev/pts/ 1 1\nat a place: pread ESPIPE, pwrite ESPIPE, mmap ENODEV\nline 'abc\\n' echo 'abc\\r\\n'\nerase 'ac\\n' echo 'ab\\b \\bc\\r\\n'\nkill 'd\\n' echo 'abc\\b \\b\\b \\b\\b \\bd\\r\\n'\nword 'foo baz\\n' echo 'foo bar\\b \\b\\b \\b\\b \\bbaz\\r\\n'\neof 0 'xy'\ncontrol '\\x01\\n' echo '^A\\r\\n'\nliteral '\\x7f\\n' echo '^\\b^?\\r\\n'\ninq 4\nraw 'x\\ry' echo ''\nraw out 'a\\nb'\ntimeout 0\nwindow 24 80\nmaster settings 1 1\nowner 1 private 1\ninterrupted 1 foreground 1 echo '^C'\nhangup read 0 write EIO\n"
+//@ stdout: "slave /dev/pts/ 1 1\nat a place: pread ESPIPE, pwrite ESPIPE, mmap ENODEV\nline 'abc\\n' echo 'abc\\r\\n'\nerase 'ac\\n' echo 'ab\\b \\bc\\r\\n'\nkill 'd\\n' echo 'abc\\b \\b\\b \\b\\b \\bd\\r\\n'\nword 'foo baz\\n' echo 'foo bar\\b \\b\\b \\b\\b \\bbaz\\r\\n'\neof 0 'xy'\ncontrol '\\x01\\n' echo '^A\\r\\n'\nliteral '\\x7f\\n' echo '^\\b^?\\r\\n'\ninq 4\nraw 'x\\ry' echo ''\nraw out 'a\\nb'\ntimeout 0\nlate 2 waited 1\ntab erased 'ac\\n'\nwindow 24 80\nmaster settings 1 1\nowner 1 private 1\ninterrupted 1 foreground 1 echo '^C'\nhangup read 0 write EIO\n"
 
 // The pseudoterminals: openpty's master and slave, the slave's line
 // discipline as Linux's, its settings, which the master's calls get and
@@ -20,6 +20,7 @@
 #include <sys/stat.h>
 #include <sys/wait.h>
 #include <termios.h>
+#include <time.h>
 #include <unistd.h>
 
 static void quote(char* out, const char* bytes, ssize_t n) {
@@ -130,6 +131,30 @@ int main() {
     raw.c_cc[VTIME] = 1;
     assert(tcsetattr(slave, TCSANOW, &raw) == 0);
     printf("timeout %zd\n", read(slave, got, sizeof got));
+    // MIN>0, TIME>0: what is there before a read is as if it came right
+    // after it, so the read waits for more as long as TIME says.
+    raw.c_cc[VMIN] = 5;
+    raw.c_cc[VTIME] = 1;
+    assert(tcsetattr(slave, TCSANOW, &raw) == 0);
+    assert(write(master, "ab", 2) == 2);
+    usleep(200000);
+    timespec since;
+    timespec until;
+    clock_gettime(CLOCK_MONOTONIC, &since);
+    const ssize_t late = read(slave, got, sizeof got);
+    clock_gettime(CLOCK_MONOTONIC, &until);
+    const long waited = (until.tv_sec - since.tv_sec) * 1000 + (until.tv_nsec - since.tv_nsec) / 1000000;
+    printf("late %zd waited %d\n", late, waited >= 50);
+    assert(tcsetattr(slave, TCSANOW, &saved) == 0);
+
+    // A tab is erased as any character is, with no output processing too.
+    termios unprocessed = saved;
+    unprocessed.c_oflag &= ~tcflag_t(OPOST);
+    assert(tcsetattr(slave, TCSANOW, &unprocessed) == 0);
+    assert(write(master, "a\tb\177\177c\n", 7) == 7);
+    quote(a, got, read(slave, got, sizeof got));
+    printf("tab erased '%s'\n", a);
+    drain(master, got, sizeof got);
     assert(tcsetattr(slave, TCSANOW, &saved) == 0);
 
     winsize size{24, 80, 0, 0};

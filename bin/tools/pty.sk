@@ -1,0 +1,1233 @@
+// pty: the system's pseudoterminals, a service that registers /dev/ptmx at
+// /dev/init/ctl. Each open of /dev/ptmx is a new terminal: the open is its
+// master, and its slave is /dev/pts/N, a device the service registers as the
+// terminal comes, the opener's and 0600, and lets go when the master goes. The
+// open files of both ends are a terminal's (openedTerminal), of the device of
+// their end, and tell their readiness. It registers /dev/tty too: an open of it
+// is another open of the slave of the terminal that controls the opener's
+// session.
+//
+// A terminal is what POSIX says one is (XBD 11, General Terminal Interface),
+// and the service keeps all of it: its settings, which the master's calls get
+// and set too, its window's size, the session it controls and its foreground
+// group, by which it holds back the calls of a group out of the foreground
+// (BACKGROUND, lib/protocol/protocol.h). What the master writes goes through
+// the slave's input processing, its line editing, echo and special characters,
+// to what the slave reads; what the slave writes, and the echo, go through its
+// output processing to what the master reads.
+//
+// A read that finds nothing waits, unless it must not (O_NONBLOCK of its open
+// file), until there is something or a CANCEL; so does a write that finds no
+// room, and a drain. When the master goes, the terminal hangs up: the leader of
+// the session it controls hears SIGHUP, the slave's reads give 0 and its writes
+// EIO. With no slave open, the master's reads are EIO once it read what there
+// was.
+//
+//     pty [-r fd]
+//
+// -r: a descriptor to close once the devices are there; rootfs starts the shell
+// when it has been.
+
+
+const terminalsMax = 4096
+
+// What the slave is to read and the line being edited are at most this. A byte
+// more of the line is lost; the end of one always has room, but after as many
+// that nobody read, and is not taken then.
+const inputMax = 4095
+
+
+// A byte the slave reads.
+struct Typed:
+    byte: u8
+    ends: bool // a line, or what a read takes at once
+    none: bool // an end of file, which ends one and is no byte of it
+
+
+fn construct(x: *mut Typed, byte: u8):
+    x.byte = byte
+
+
+// What a call that may take more than one go does. The slave reads, writes, and
+// drains, which waits for its output to go; the master is shown that, and
+// types.
+enum:
+    Reads
+    Writes
+    Drains
+    Shows
+    Types
+
+
+struct Task:
+    kind:     u32
+    memory:   Fd // of who asks: a read fills it, and a write is of what it has
+    length:   u32
+    since:    u64  // a read's
+    sets:     bool // a drain's: the settings are these then
+    flushes:  bool
+    settings: c.termios
+
+
+// What an endpoint is of: an end of a terminal, its name or an open file of it,
+// or a call of one that waits. Two names are of none yet: ptmx, the master's
+// end of a new one, and tty.
+struct Of:
+    terminal: Ref<Terminal>
+    master:   bool
+    file:     bool // an open file, and the events it told last
+    told:     u32
+    by:       Ref<Endpoint<Of>> // the open file a call is of
+    task:     Task
+
+
+struct Terminal:
+    path:       Buffer            // its slave's
+    name:       Ref<Endpoint<Of>> // what that is opened on
+    st:         Stat
+    master:     Ref<Endpoint<Of>>
+    slaves:     Refs<Endpoint<Of>>
+    waiting:    Refs<Endpoint<Of>> // the calls of both
+    settings:   c.termios
+    size:       c.winsize
+    session:    u32 // the one it controls, and the group in the foreground
+    foreground: u32
+    line:       Buffer // what is being edited, and the column that began at
+    began:      usize
+    input:      Ring<Typed> // what the slave reads, and how many ends of it
+    lines:      usize
+    typed:      u64      // when the last of it came, 0 as it does
+    output:     Ring<u8> // what the master reads, and the column it is at
+    column:     usize
+    literal:    bool // the next byte is no special one
+    stopped:    bool // the output
+
+
+var terminals: Vec<Ref<Terminal>> // by number
+var ptmx: Stat
+var service: Service<Of>
+
+// What goes from one memory to another.
+var some: [4096]u8
+
+fn isHungUp(t: *Terminal) -> bool return not t.master.get()
+
+
+fn signalGroup(group: u32, signal: i32):
+    id = wrap<i32>(group)
+
+    if id > 0:
+        c.kill(-id, signal)
+
+
+// ---- settings ---------------------------------------------------------------
+
+
+// The special characters of a new terminal, and that a read of it is of one
+// byte at least.
+const keys = [32]u8:
+    [c.VINTR]    = 0x03 // ^C
+    [c.VQUIT]    = 0x1c // ^\
+    [c.VERASE]   = 0x7f
+    [c.VKILL]    = 0x15 // ^U
+    [c.VEOF]     = 0x04 // ^D
+    [c.VMIN]     = 1
+    [c.VSTART]   = 0x11 // ^Q
+    [c.VSTOP]    = 0x13 // ^S
+    [c.VSUSP]    = 0x1a // ^Z
+    [c.VREPRINT] = 0x12 // ^R
+    [c.VDISCARD] = 0x0f // ^O
+    [c.VWERASE]  = 0x17 // ^W
+    [c.VLNEXT]   = 0x16 // ^V
+
+
+// What it is as it comes: lines are edited, echoed, and are signals' too.
+fn newSettings() -> c.termios:
+    s = c.termios:
+        c_iflag = c.ICRNL | c.IXON
+        c_oflag = c.OPOST | c.ONLCR
+        c_cflag = c.CS8 | c.CREAD
+        c_lflag = (
+            c.ISIG
+            | c.ICANON
+            | c.IEXTEN
+            | c.ECHO
+            | c.ECHOE
+            | c.ECHOK
+            | c.ECHOCTL
+            | c.ECHOKE
+        )
+
+    s.c_cc.copy(keys.all())
+    c.cfsetispeed(&s, c.B38400)
+    c.cfsetospeed(&s, c.B38400)
+    return s
+
+
+// What they say of the input, of the output, and of the rest.
+fn takes(t: *Terminal, flag: u32) -> bool return t.settings.c_iflag & flag != 0
+fn gives(t: *Terminal, flag: u32) -> bool return t.settings.c_oflag & flag != 0
+fn does(t: *Terminal, flag: u32) -> bool return t.settings.c_lflag & flag != 0
+
+
+// Whether a byte is a special character, one that is not disabled.
+fn isKey(t: *Terminal, b: u8, which: u32) -> bool:
+    key = t.settings.c_cc[which]
+    return key == b and key != c._POSIX_VDISABLE
+
+
+// New ones. What the slave has to read, it reads across a change of ICANON: as
+// bytes, or as one line.
+fn set(t: *mut Terminal, settings: *c.termios):
+    lines = t.does(c.ICANON)
+    t.settings = *settings
+
+    if lines == t.does(c.ICANON):
+        return
+
+    if lines:
+        for _ in 0..t.input.count if x = t.input.pop() if not x.none:
+            t.input.push(Typed(x.byte))
+
+        for b in t.line.all():
+            t.input.push(Typed(b))
+
+        t.line.resize(0)
+        t.lines = 0
+    else if last = t.input.last():
+        last.ends = true
+        t.lines = 1
+
+
+// ---- the output -------------------------------------------------------------
+
+
+fn isControl(b: u8) -> bool return b < 0x20 or b == 0x7f
+fn isLower(b: u8) -> bool return b >= 'a' and b <= 'z'
+
+
+fn isWord(b: u8) -> bool:
+    return (
+        isLower(b) or b >= 'A' and b <= 'Z' or b >= '0' and b <= '9' or b == '_'
+    )
+
+
+// Whether a byte goes on a character of UTF-8's.
+fn goesOn(t: *Terminal, b: u8) -> bool:
+    return t.takes(c.IUTF8) and b & 0xc0 == 0x80
+
+
+// The column after a byte is out, of one that moves it on.
+fn after(t: *Terminal, column: usize, b: u8) -> usize:
+    if b == '\t':
+        return wrapAdd(column | 7, 1)
+
+    return wrapAdd(column, select(b.isControl() or t.goesOn(b), 0, 1))
+
+
+// Puts a byte through the output processing to what the master reads: false
+// when there is no room for it.
+fn show(t: *mut Terminal, b: u8) -> bool:
+    if not t.gives(c.OPOST):
+        return t.output.push(b)
+
+    if b == '\n' and t.gives(c.ONLCR):
+        if t.output.left() < 2:
+            return false
+
+        t.output.push('\r')
+        t.output.push('\n')
+        t.column = 0
+        return true
+
+    if b == '\t' and t.settings.c_oflag & c.TABDLY == c.XTABS:
+        spaces = 8 - (t.column & 7)
+
+        if t.output.left() < spaces:
+            return false
+
+        for _ in 0..spaces:
+            t.output.push(' ')
+
+        t.column = t.after(t.column, b)
+        return true
+
+    if b == '\r' and t.gives(c.ONOCR) and not t.column:
+        return true
+
+    out = block if b == '\r' and t.gives(c.OCRNL):
+        break '\n'
+    else if b.isLower() and t.gives(c.OLCUC):
+        break b - 0x20
+    else:
+        break b
+
+    if not t.output.push(out):
+        return false
+
+    t.column = block if out == '\r' or out == '\n' and t.gives(c.ONLRET):
+        break 0
+    else if out == '\b':
+        break t.column - min(t.column, 1)
+    else:
+        break t.after(t.column, out)
+
+    return true
+
+
+fn show(t: *mut Terminal, text: cstr):
+    for b in bytesOf(text):
+        t.show(b)
+
+
+// Echoes a byte of the input, where the settings say so: with ECHOCTL a control
+// character as ^X, but a tab and a newline.
+fn echo(t: *mut Terminal, b: u8):
+    if not t.does(c.ECHO):
+        return
+
+    if t.does(c.ECHOCTL) and b.isControl() and b != '\t' and b != '\n':
+        t.show('^')
+        t.show(b ^ 0x40)
+    else:
+        t.show(b)
+
+
+// ---- the line being edited --------------------------------------------------
+
+
+// The column after what there is of it.
+fn end(t: *Terminal) -> usize:
+    column = t.began
+
+    for b in t.line.all():
+        column = block if b != '\t' and b.isControl():
+            break wrapAdd(column, select(t.does(c.ECHOCTL), 2, 0))
+        else:
+            break t.after(column, b)
+
+    return column
+
+
+// Puts a byte there. One there is no room for is lost, with a bell for IMAXBEL.
+fn edit(t: *mut Terminal, b: u8):
+    if t.line.size() + t.input.count >= inputMax:
+        if t.takes(c.IMAXBEL) and t.does(c.ECHO):
+            t.show('\a')
+
+        return
+
+    if not t.line.size():
+        t.began = t.column
+
+    t.line.pushBack(b)
+    t.echo(b)
+
+
+// Takes back the echo of a character that was erased by a key.
+fn rub(t: *mut Terminal, was: u8, key: u8, word: bool):
+    if not t.does(c.ECHO):
+        return
+
+    if not t.does(c.ECHOE) and not word:
+        t.echo(key)
+    else if was == '\t':
+        at = t.end()
+
+        for _ in at..t.after(at, was):
+            t.show('\b')
+    else if not was.isControl():
+        t.show("\b \b")
+    else if t.does(c.ECHOCTL):
+        t.show("\b \b\b \b")
+
+
+// Takes off its end what VERASE, VWERASE or VKILL does.
+fn erase(t: *mut Terminal, key: u8):
+    all = t.isKey(key, c.VKILL)
+    word = not all and not t.isKey(key, c.VERASE)
+    rubs = t.does(c.ECHO) and t.does(c.ECHOK) and t.does(c.ECHOKE)
+
+    if not t.line.size():
+        return
+
+    if all and not (rubs and t.does(c.ECHOE)):
+        t.line.resize(0)
+        t.echo(key)
+
+        if t.does(c.ECHO) and t.does(c.ECHOK):
+            t.show('\n')
+
+        t.began = t.column
+        return
+
+    found = false // a letter of the word
+
+    do:
+        at = t.line.size() - 1
+
+        while at and t.goesOn(t.line[at]):
+            at -= 1
+
+        was = t.line[at]
+
+        if found and not was.isWord():
+            return
+
+        found = word and was.isWord()
+        t.line.resize(at)
+        t.rub(was, key, word)
+    while (all or word) and t.line.size()
+
+
+// It is over: the slave reads it, and its last byte, a newline or VEOL's, or
+// the end of file VEOF is.
+fn endLine(t: *mut Terminal, last: Typed):
+    for b in t.line.all():
+        t.input.push(Typed(b))
+
+    t.input.push(last)
+    t.typed = 0
+    t.lines += 1
+    t.line.resize(0)
+    t.began = t.column
+
+
+// ---- the input --------------------------------------------------------------
+
+
+fn flushInput(t: *mut Terminal):
+    t.input.clear()
+    t.lines = 0
+    t.line.resize(0)
+    t.literal = false
+
+
+// A special character that is a signal to the foreground group.
+fn raise(t: *mut Terminal, key: u8, signal: i32):
+    if not t.does(c.NOFLSH):
+        t.flushInput()
+        t.output.clear()
+
+    t.echo(key)
+    t.began = t.column
+    signalGroup(t.foreground, signal)
+
+
+// A byte the master wrote, through the slave's input processing: false when it
+// found no room, and nothing of it was taken.
+fn type_(t: *mut Terminal, byte: u8) -> bool:
+    b = select(t.takes(c.ISTRIP), byte & 0x7f, byte)
+
+    if t.literal:
+        t.literal = false
+        t.edit(b)
+        return true
+
+    if b == '\r' and t.takes(c.IGNCR):
+        return true
+
+    key = block if b == '\r' and t.takes(c.ICRNL):
+        break '\n'
+    else if b == '\n' and t.takes(c.INLCR):
+        break '\r'
+    else:
+        break b
+
+    if t.takes(c.IXON):
+        stop = t.isKey(key, c.VSTOP)
+
+        if stop or t.isKey(key, c.VSTART):
+            t.stopped = stop
+            return true
+
+        if t.takes(c.IXANY):
+            t.stopped = false
+
+    if t.does(c.ISIG):
+        signal = block if t.isKey(key, c.VINTR):
+            break c.SIGINT
+        else if t.isKey(key, c.VQUIT):
+            break c.SIGQUIT
+        else if t.isKey(key, c.VSUSP):
+            break c.SIGTSTP
+        else:
+            break 0
+
+        if signal:
+            t.raise(key, signal)
+            return true
+
+    if t.does(c.ICANON):
+        return t.typeLine(key)
+
+    if not t.input.push(Typed(key)):
+        return false
+
+    t.typed = 0
+    t.echo(key)
+    return true
+
+
+// The same where the input is lines, which are edited.
+fn typeLine(t: *mut Terminal, key: u8) -> bool:
+    more = t.does(c.IEXTEN)
+
+    if (
+        t.isKey(key, c.VERASE)
+        or t.isKey(key, c.VKILL)
+        or more and t.isKey(key, c.VWERASE)
+    ):
+        t.erase(key)
+        return true
+
+    if more and t.isKey(key, c.VLNEXT):
+        t.literal = true
+
+        if t.does(c.ECHO) and t.does(c.ECHOCTL):
+            t.show("^\b")
+
+        return true
+
+    if more and t.isKey(key, c.VREPRINT):
+        if t.does(c.ECHO):
+            t.echo(key)
+            t.show('\n')
+            t.began = t.column
+
+            for b in t.line.all():
+                t.echo(b)
+
+        return true
+
+    ends = key == '\n' or t.isKey(key, c.VEOL) or more and t.isKey(key, c.VEOL2)
+
+    if not ends and not t.isKey(key, c.VEOF):
+        t.edit(key)
+        return true
+
+    if not t.input.left():
+        return false
+
+    if key == '\n' and t.does(c.ECHONL) and not t.does(c.ECHO):
+        t.show(key)
+    else if ends:
+        t.echo(key)
+
+    t.endLine(Typed(key, true, not ends))
+    return true
+
+
+// ---- what goes on -----------------------------------------------------------
+
+
+// Whether a read of the slave finds what it waits for: a line, or VMIN bytes,
+// with VTIME one.
+fn isReadable(t: *Terminal) -> bool:
+    if t.does(c.ICANON):
+        return t.lines != 0
+
+    timed = t.settings.c_cc[c.VTIME] != 0
+    return t.input.count >= select(timed, 1, u32(t.settings.c_cc[c.VMIN]))
+
+
+// When a read of the slave is over with what there is, by VTIME: of the time
+// since it began, or since a byte came, one that was there before the read as
+// it began. 0 for never.
+fn due(t: *Terminal, k: *Task) -> u64:
+    time = u64(t.settings.c_cc[c.VTIME]) * 100_000_000
+
+    if k.kind != Reads or not time or t.does(c.ICANON):
+        return 0
+
+    if not t.settings.c_cc[c.VMIN]:
+        return k.since + time
+
+    return select(t.input.count != 0, max(t.typed, k.since) + time, 0)
+
+
+fn isOver(t: *Terminal, k: *Task) -> bool:
+    if t.isHungUp() or not k.length:
+        return true
+
+    if t.does(c.ICANON):
+        return t.lines != 0
+
+    timed = t.settings.c_cc[c.VTIME] != 0
+    want = max(u32(t.settings.c_cc[c.VMIN]), select(timed, 1, 0))
+
+    if t.input.count >= want:
+        return true
+
+    due = t.due(k)
+    return due != 0 and uptime() >= due
+
+
+// What a read of the slave gets: to the end of a line, where there are lines.
+fn read(t: *mut Terminal, to: []mut u8) -> usize:
+    n: usize = 0
+
+    block line while n < to.count:
+        x = t.input.pop() else:
+            break line
+
+        if not x.none step n += 1:
+            to[n] = x.byte
+
+        if x.ends:
+            t.lines -= 1
+            break line
+
+    return n
+
+
+// Moves on what a write is of, as far as there is room: whether all of it went.
+fn move(t: *mut Terminal, k: *Task, done: *mut u32) -> bool:
+    while *done < k.length and (k.kind == Types or not t.stopped):
+        room = some.part(0, min(k.length - *done, some.count))
+        n = c.pread(k.memory.get(), room.items, room.count, i64(*done))
+
+        if n <= 0:
+            return true
+
+        for b in room.part(0, u32(n)) step *done += 1:
+            went = block if k.kind == Types:
+                break t.type_(b)
+            else:
+                break t.show(b)
+
+            if not went:
+                return false
+
+    return *done == k.length
+
+
+// Goes on with a call, whose done is how much of it is: whether it is over, or
+// why it is with nothing done.
+fn goesOn(t: *mut Terminal, k: *mut Task, done: *mut u32) throws -> bool:
+    room = some.part(0, min(k.length, some.count))
+
+    if k.kind == Reads or k.kind == Shows:
+        if k.kind == Reads:
+            if not t.isOver(k):
+                return false
+        else if k.length and not t.output.count:
+            if not t.slaves.any():
+                throw c.EIO
+
+            return false
+
+        n = block if k.kind == Shows:
+            break t.output.pop(room)
+        else if t.isHungUp():
+            break 0
+        else:
+            break t.read(room)
+
+        c.pwrite(k.memory.get(), room.items, n, 0)
+        *done = n
+        return true
+
+    if k.kind == Types:
+        all = t.move(k, done)
+
+        if not t.typed:
+            t.typed = uptime()
+
+        return all
+
+    if k.kind == Writes:
+        if not t.isHungUp():
+            return t.move(k, done)
+
+        if not *done:
+            throw c.EIO
+
+        return true
+
+    if t.output.count and not t.isHungUp():
+        return false
+
+    if k.flushes:
+        t.flushInput()
+
+    if k.sets:
+        t.set(&k.settings)
+
+    return true
+
+
+// The same, with its answer once it is over. What it changed is told before: a
+// poll after a read finds what that left.
+fn isDone(t: *mut Terminal, k: *mut Task, done: *mut u32, to: i32) -> bool:
+    over = t.goesOn(k, done) else e:
+        to.fail(e)
+        return true
+
+    if not over:
+        return false
+
+    t.tell()
+
+    if k.kind == Drains:
+        to.ok()
+    else:
+        to.ok(done)
+
+    return true
+
+
+// Goes on with all that wait, for as long as one lets another: a read of the
+// master's makes room for a write of the slave's, and ends its drain.
+fn goOn(t: *mut Terminal):
+    more: bool
+
+    do:
+        more = false
+
+        for w in t.waiting.each():
+            had = w.done
+
+            if t.isDone(&w.of.task, &w.done, w.fd.get()):
+                service.close(w)
+                more = true
+            else:
+                more = more or w.done != had
+                service.wake(w, t.due(&w.of.task))
+    while more
+
+    t.tell()
+
+
+// A call that may wait, unless its open file is not to.
+fn start(t: *mut Terminal, call: *mut Call<Of>, k: *mut Task) throws:
+    on = call.on
+    waits = not on.nonblock or k.kind == Drains
+    done: u32 = 0
+
+    if t.isDone(k, &done, call.where()):
+        t.goOn()
+        return
+
+    if not waits and not done:
+        throw c.EAGAIN
+
+    w = call.keep()
+    at = ref(w)
+    w.done = done
+    w.of.terminal = ref(t)
+    w.of.by = ref(on)
+    swap(&w.of.task, k)
+    t.waiting.add(w)
+    t.goOn()
+
+    // What the others had no room for is as much as it does.
+    if not waits if left = at.get():
+        left.fd.get().ok(&left.done)
+        service.close(left)
+
+
+// ---- its readiness ----------------------------------------------------------
+
+
+fn events(t: *Terminal, master: bool) -> u32:
+    if not master:
+        if t.isHungUp():
+            return c.POLLIN | c.POLLOUT | c.POLLERR | c.POLLHUP
+
+        goes = not t.stopped and t.output.left() != 0
+        return select(t.isReadable(), c.POLLIN, 0) | select(goes, c.POLLOUT, 0)
+
+    alone = not t.slaves.any()
+
+    room = block if t.does(c.ICANON):
+        break t.line.size() + t.input.count < inputMax
+    else:
+        break t.input.left() != 0
+
+    return (
+        select(alone or t.output.count != 0, c.POLLIN, 0)
+        | select(room, c.POLLOUT, 0)
+        | select(alone, c.POLLHUP, 0)
+    )
+
+
+fn tell(t: *Terminal, e: *mut Endpoint<Of>):
+    events = t.events(e.of.master)
+
+    if events != e.of.told:
+        e.of.told = events
+        e.tell(events)
+
+
+// Tells every open file what changed of it.
+fn tell(t: *Terminal):
+    if e = t.master.get():
+        t.tell(e)
+
+    for e in t.slaves.each():
+        t.tell(e)
+
+
+// ---- its calls --------------------------------------------------------------
+
+
+// Whether a call is held back, of a group out of the foreground of the session
+// the terminal controls: its answer is the signal that group gets, which the
+// kernel sends. One of no group is not.
+fn holdsBack(t: *Terminal, call: *Call<Of>, signal: u32) -> bool:
+    h = &call.h
+
+    if (
+        call.on.of.master
+        or not h.pgrp
+        or not t.session
+        or t.session != h.sid
+        or not t.foreground
+        or t.foreground == h.pgrp
+    ):
+        return false
+
+    call.where().send(opBackground, signal, [], [])
+    return true
+
+
+fn transfer(t: *mut Terminal, call: *mut Call<Of>, may: bool, kind: u32) throws:
+    if not may:
+        throw c.EBADF
+
+    call.memory()
+
+    if call.io().there:
+        throw c.ESPIPE
+
+    k = Task:
+        kind   = kind
+        memory = call.file()
+        length = call.h.arg
+        since  = uptime()
+
+    t.start(call, &k)
+
+
+// The master's settings are the slave's, and are so at once:
+// what it has to read is no output of its own that could go first, as a slave's
+// TCSADRAIN waits for.
+fn setAttributes(t: *mut Terminal, call: *mut Call<Of>) throws:
+    when = call.take<u32>()
+    settings = call.take<c.termios>()
+    call.end()
+
+    if when > c.TCSAFLUSH:
+        throw c.EINVAL
+
+    if when != c.TCSANOW and not call.on.of.master:
+        k = Task:
+            kind     = Drains
+            sets     = true
+            flushes  = when == c.TCSAFLUSH
+            settings = settings
+
+        t.start(call, &k)
+        return
+
+    if when == c.TCSAFLUSH:
+        t.flushInput()
+
+    t.set(&settings)
+    t.goOn()
+    call.ok()
+
+
+// The input of the master's is what it reads, the slave's output; its output,
+// what it wrote, the slave's input.
+fn flush(t: *mut Terminal, call: *mut Call<Of>) throws:
+    queue = call.take<u32>()
+
+    if queue > c.TCIOFLUSH:
+        throw c.EINVAL
+
+    master = call.on.of.master
+
+    if queue == c.TCIOFLUSH or queue == select(master, c.TCOFLUSH, c.TCIFLUSH):
+        t.flushInput()
+
+    if queue == c.TCIOFLUSH or queue == select(master, c.TCIFLUSH, c.TCOFLUSH):
+        t.output.clear()
+
+    t.goOn()
+    call.ok()
+
+
+fn flow(t: *mut Terminal, call: *mut Call<Of>) throws:
+    action = call.take<u32>()
+
+    if action == c.TCOOFF or action == c.TCOON:
+        t.stopped = action == c.TCOOFF
+    else if action == c.TCIOFF or action == c.TCION:
+        key = t.settings.c_cc[select(action == c.TCIOFF, c.VSTOP, c.VSTART)]
+
+        if key != c._POSIX_VDISABLE:
+            t.output.push(key)
+    else:
+        throw c.EINVAL
+
+    t.goOn()
+    call.ok()
+
+
+fn setSize(t: *mut Terminal, call: *mut Call<Of>) throws:
+    size = call.take<c.winsize>()
+    call.end()
+    changed = not bytesOf(&size).same(bytesOf(&t.size))
+    t.size = size
+    call.ok()
+
+    if changed:
+        signalGroup(t.foreground, c.SIGWINCH)
+
+
+fn sayName(t: *Terminal, call: *mut Call<Of>) throws:
+    peer = call.take<u32>() != 0
+    master = call.on.of.master
+
+    if peer and not master:
+        throw c.ENOTTY
+
+    if master and not peer:
+        call.ok(bytesOf("/dev/ptmx"))
+    else:
+        call.ok(t.path.all())
+
+
+// How the slave's control of the caller's session goes: it takes it, its group
+// in the foreground, or lets go of it, its leader gone or giving it up
+// (TIOCNOTTY); its foreground group hears SIGHUP then, and SIGCONT as the
+// leader gives it up.
+fn control(t: *mut Terminal, call: *mut Call<Of>) throws:
+    how = call.h.arg
+    session = call.h.sid
+
+    if call.on.of.master:
+        throw c.ENOTTY
+
+    if how == cttyTake:
+        if t.session and t.session != session:
+            throw c.EPERM
+
+        t.session = session
+        t.foreground = call.h.pgrp
+    else if how != cttyGone and how != cttyDropped:
+        throw c.EINVAL
+    else if t.session == session and session:
+        signalGroup(t.foreground, c.SIGHUP)
+
+        if how == cttyDropped:
+            signalGroup(t.foreground, c.SIGCONT)
+
+        t.session = 0
+        t.foreground = 0
+
+    call.ok()
+
+
+// The foreground group and the session, for tcgetpgrp and tcgetsid: on a slave,
+// of the caller's session's controlling terminal only.
+fn sayForeground(t: *Terminal, call: *Call<Of>) throws:
+    if not call.on.of.master and t.session != call.h.sid:
+        throw c.ENOTTY
+
+    said: [2]u32 = [t.foreground, t.session]
+    call.ok(said)
+
+
+// tcsetpgrp: of the caller's session's controlling terminal, a group the kernel
+// found in that session.
+fn setForeground(t: *mut Terminal, call: *mut Call<Of>) throws:
+    group = call.take<u32>()
+
+    if call.on.of.master or not t.session or t.session != call.h.sid:
+        throw c.ENOTTY
+
+    if t.holdsBack(call, c.SIGTTOU):
+        return
+
+    t.foreground = group
+    call.ok()
+
+
+// The bytes the slave has to read.
+fn unread(t: *Terminal) -> u32:
+    n: u32 = 0
+
+    for x in t.input.each() if not x.none:
+        n += 1
+
+    return n
+
+
+fn ctl(t: *mut Terminal, call: *mut Call<Of>) throws:
+    ctl = call.take<u32>()
+    master = call.on.of.master
+
+    changes = (
+        ctl == ctlTcsetattr
+        or ctl == ctlTcflush
+        or ctl == ctlTcflow
+        or ctl == ctlTcdrain
+        or ctl == ctlTcsbrk
+        or ctl == ctlSetWinsize
+    )
+
+    if changes and t.holdsBack(call, c.SIGTTOU):
+        return
+
+    if ctl == ctlTcgetattr:
+        call.ok(t.settings)
+    else if ctl == ctlTcsetattr:
+        t.setAttributes(call)
+    else if ctl == ctlTcflush:
+        t.flush(call)
+    else if ctl == ctlTcflow:
+        t.flow(call)
+    else if ctl == ctlTcdrain and not master:
+        k = Task:
+            kind = Drains
+
+        t.start(call, &k)
+    else if ctl == ctlTcdrain or ctl == ctlTcsbrk:
+        call.ok()
+    else if ctl == ctlGetWinsize:
+        call.ok(t.size)
+    else if ctl == ctlSetWinsize:
+        t.setSize(call)
+    else if ctl == ctlInq:
+        call.ok(select(master, t.output.count, t.unread()))
+    else if ctl == ctlOutq:
+        typed = t.input.count + t.line.size()
+        call.ok(select(master, typed, t.output.count))
+    else if ctl == ctlName:
+        t.sayName(call)
+    else if ctl == ctlGetPgrp:
+        t.sayForeground(call)
+    else if ctl == ctlSetPgrp:
+        t.setForeground(call)
+    else:
+        throw c.ENOTTY
+
+
+fn stat(t: *Terminal, master: bool) -> Stat:
+    if master:
+        return ptmx
+
+    return t.st
+
+
+fn answered(t: *mut Terminal, call: *mut Call<Of>) throws:
+    on = call.on
+    master = on.of.master
+    op = call.h.op
+
+    if op == opRead:
+        if not t.holdsBack(call, c.SIGTTIN):
+            t.transfer(call, on.reads, select(master, Shows, Reads))
+    else if op == opWrite:
+        if not t.does(c.TOSTOP) or not t.holdsBack(call, c.SIGTTOU):
+            t.transfer(call, on.writes, select(master, Types, Writes))
+    else if op == opCtl:
+        t.ctl(call)
+    else if op == opSetCtty:
+        t.control(call)
+    else if op == opFstat:
+        call.ok(t.stat(master))
+    else if op == opFsync:
+        call.ok()
+    else if op == opFchmod or op == opFchown or op == opFutimes:
+        throw c.EPERM
+    else:
+        throw unserved(op)
+
+
+// ---- terminals --------------------------------------------------------------
+
+
+// One nobody has yet: its slave is who asks's, and only theirs to open.
+fn newTerminal(h: *Header) throws -> *mut Terminal:
+    number = block free:
+        for i in 0..terminals.size() if not terminals[i].get():
+            break free i
+
+        break free terminals.size()
+
+    if number == terminalsMax:
+        throw c.ENOSPC
+
+    t = new Terminal:
+        settings = newSettings()
+        input    = Ring<Typed>(inputMax + 1)
+        output   = Ring<u8>(16384)
+
+    path: [32]u8
+    count = c.snprintf(path.items, path.count, "/dev/pts/%u", number)
+    t.path.append(path.part(0, u32(count)))
+
+    // 0600
+    at, st = service.enroll(
+        t.path.string().past(5),
+        c.S_IFCHR | 0x180,
+        h.uid,
+        h.gid
+    ) else e:
+        delete(t)
+        throw e
+
+    at.of.terminal = ref(t)
+    t.name = ref(at)
+    t.st = st
+    terminals.resize(max(terminals.size(), number + 1))
+    terminals[number] = ref(t)
+    return t
+
+
+// The one that controls a session, and has its master: whose the slave is, and
+// what they let others do, is not asked.
+fn controlling(session: u32) throws -> *mut Terminal:
+    if session for r in terminals if t = r.get() if t.session == session:
+        if not t.isHungUp():
+            return t
+
+    throw c.ENXIO
+
+
+// Another open file of an end, which says its readiness as the open makes it.
+fn open(t: *mut Terminal, call: *mut Call<Of>, master: bool) throws:
+    st = t.stat(master)
+
+    what = Opened:
+        kind   = openedTerminal
+        dev    = st.dev
+        ino    = st.ino
+        events = t.events(master)
+
+    e = call.open(&what)
+    e.of.terminal = ref(t)
+    e.of.master = master
+    e.of.file = true
+    e.of.told = what.events
+
+    if master:
+        t.master = ref(e)
+    else:
+        t.slaves.add(e)
+
+    t.goOn()
+
+
+// A name is opened.
+fn opened(call: *mut Call<Of>) throws:
+    of = &call.on.of
+
+    if call.h.op != opOpen:
+        throw c.EINVAL
+
+    if of.master:
+        t = newTerminal(&call.h)
+
+        t.open(call, true) else e:
+            delete(t)
+            throw e
+    else if t = of.terminal.get():
+        t.open(call, false)
+    else:
+        controlling(call.h.sid).open(call, false)
+
+
+// The master went: the leader of the session the terminal controls hears SIGHUP
+// and SIGCONT, and its name goes. The reads the slave waits on find the end of
+// it all, as any after them.
+fn hangUp(t: *mut Terminal):
+    if t.session:
+        c.kill(wrap<i32>(t.session), c.SIGHUP)
+        c.kill(wrap<i32>(t.session), c.SIGCONT)
+
+    t.session = 0
+    t.foreground = 0
+    t.unname()
+
+
+fn unname(t: *mut Terminal):
+    if name = t.name.get():
+        service.close(name)
+
+
+fn destroy(t: *mut Terminal):
+    t.unname()
+
+
+// An open file closed: its calls wait no more, and a terminal nobody has open
+// is over.
+fn destroy(o: *mut Of):
+    if not o.file:
+        return
+
+    t = o.terminal.get() else:
+        return
+
+    for w in t.waiting.each() if not w.of.by.get():
+        service.close(w)
+
+    if o.master:
+        t.hangUp()
+
+    t.goOn()
+
+    if t.isHungUp() and not t.slaves.any():
+        delete(t)
+
+
+// ---- what it is asked -------------------------------------------------------
+
+
+fn answered(call: *mut Call<Of>) throws:
+    if not call.on.isFile() and call.h.op != opDue:
+        call.opened()
+        return
+
+    t = call.on.of.terminal.must()
+
+    // The time of a read came.
+    if call.h.op == opDue:
+        t.goOn()
+    else:
+        t.answered(call)
+
+
+fn register(name: cstr, master: bool) throws -> Stat:
+    at, st = service.enroll(name, c.S_IFCHR | 0x1b6) // 0666
+    at.of.master = master
+    return st
+
+
+@export_c(ptyMain)
+fn main(args: []cstr) -> i32:
+    up, first = ready(args)
+
+    if first != args.count:
+        c.dprintf(c.STDERR_FILENO, "usage: pty [-r fd]\n")
+        return 2
+
+    ptmx = register("ptmx", true) else e:
+        fatal("pty: no /dev/ptmx: errno", e)
+
+    register("tty", false) else e:
+        fatal("pty: no /dev/tty: errno", e)
+
+    c.signal(c.SIGPIPE, c.SIG_IGN)
+
+    if up >= 0:
+        c.close(up)
+
+    for call in service.calls():
+        call.answered() else e call.fail(e)
+
+    return 0

@@ -1,0 +1,68 @@
+// Items in the order they came, no more of them than it was made for.
+struct Ring<T>:
+    items: Vec<T>
+    from:  usize // where the first is
+    count: usize
+
+
+fn construct(r: *mut Ring<T>, room: usize):
+    r.items.resize(room)
+
+
+// How many more it takes.
+fn left(r: *Ring<T>) -> usize return r.items.size() - r.count
+
+
+// Where the item i is.
+fn place(r: *Ring<T>, i: usize) -> usize:
+    at = r.from + i
+    return at - select(at < r.items.size(), 0, r.items.size())
+
+
+// Puts one after the others: false when there is no room for it.
+fn push(r: *mut Ring<T>, x: T) -> bool:
+    if not r.left():
+        return false
+
+    r.items[r.place(r.count)] = x
+    r.count += 1
+    return true
+
+
+// Takes the first.
+fn pop(r: *mut Ring<T>) -> ?T:
+    if not r.count:
+        return null
+
+    x = r.items[r.from]
+    r.from = r.place(1)
+    r.count -= 1
+    return x
+
+
+// Takes as many as there are and go there.
+fn pop(r: *mut Ring<T>, to: []mut T) -> usize:
+    count = min(r.count, to.count)
+    head = min(count, r.items.size() - r.from)
+    to.copy(r.items.part(r.from, head))
+    to.rest(head).copy(r.items.part(0, count - head))
+    r.from = select(count == r.count, 0, r.place(count))
+    r.count -= count
+    return count
+
+
+fn last(r: *mut Ring<T>) -> ?*mut T:
+    if not r.count:
+        return null
+
+    return r.items.at(r.place(r.count - 1))
+
+
+fn each(r: *Ring<T>) -> T:
+    for i in 0..r.count:
+        yield r.items[r.place(i)]
+
+
+fn clear(r: *mut Ring<T>):
+    r.from = 0
+    r.count = 0

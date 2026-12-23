@@ -378,7 +378,6 @@ fn open(call: *mut Call<Of>) throws:
 fn open(q: *mut Queue, call: *mut Call<Of>, flags: u32) throws:
     what = Opened:
         kind   = openedFile
-        access = flags & c.O_ACCMODE
         events = q.events()
 
     e = call.open(&what, flags)
