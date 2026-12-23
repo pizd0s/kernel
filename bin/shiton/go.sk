@@ -1,5 +1,6 @@
-// A checked program with a GC as a file of Go, over bin/shiton/rt.go: the
-// compiler itself is made so, where there is none yet. Go is the GC.
+// A checked program with a GC as a file of Go, whose first part is
+// bin/shiton/rt.go: the compiler itself is made so, where there is none yet. Go
+// is the GC.
 //
 // A value is a piece of a line. What takes lines of its own, as a block that
 // gives one, has them before the line it is on; what is before it on the line
@@ -18,11 +19,8 @@ const goWords: [8]cstr = [
     "error byte rune comparable fallthrough bytes fmt os strings ",
     "syscall unsafe main init"
 ]
-// What rt.go has of C's.
-const goOfC: [2]cstr = [
-    "__errno_location dprintf snprintf exit abort strlen atoi abs ",
-    "strerror memchr open close read write"
-]
+// What is before a program in its file, with what there is of C's here.
+const goRuntime = embed("rt.go")
 
 
 // A function of Go's: one of the program's, or one made in another. mine is the
@@ -267,6 +265,7 @@ fn isFixed(v: *Value) -> bool:
         v.known != null
         or is_.asVNull() != null
         or is_.asVText() != null
+        or is_.asVEmbed() != null
         or is_.asVFunction() != null
         or is_.asVSize() != null
         or is_.asVGot() != null
@@ -503,6 +502,10 @@ fn goOf(g: *mut Go, _: *VNull, v: *mut Value) throws -> *Text:
 
 fn goOf(_: *mut Go, x: *VText, _: *mut Value) throws -> *Text:
     return inGo(x.bytes.all())
+
+
+fn goOf(_: *mut Go, x: *VEmbed, _: *mut Value) throws -> *Text:
+    return filled("bytesOf__(%)", [inGo(x.bytes.all())])
 
 
 // A string as Go has it: a byte that is no letter of ASCII is \xNN there.
@@ -1703,15 +1706,11 @@ fn asGo(p: *mut Program, name: *Text) throws -> *Text:
         frame = goFrame(null, true, text("mine__"))
 
     words(&g.words, goWords.all())
-    words(&g.cs, goOfC.all())
-    g.say("//go:build go1.23")
-    g.say("")
-    g.say("// % by bin/shiton/go.sk, over bin/shiton/rt.go.", name)
-    g.say("package main")
-    g.say("")
-    g.say("import \"unsafe\"")
-    g.say("")
-    g.say("var _ unsafe.Pointer")
+
+    for line in goRuntime.split('\n') if of = line.after("func c__"):
+        g.cs.put(text(of.upTo('(')), true)
+
+    g.say("// ---- % ----", name)
     g.say("")
     g.say("func main() { run__(%) }", g.function(first))
     i: usize = 0
@@ -1728,6 +1727,8 @@ fn asGo(p: *mut Program, name: *Text) throws -> *Text:
             g.endOf(t, of.name)
 
     b: Buffer
+    b.append(goRuntime)
+    b.append("\n")
 
     for line in g.lines:
         b.append(line)

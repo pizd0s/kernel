@@ -2,14 +2,16 @@
 """Fetch a Go program's modules, or build the program.
 
     go.py download <go> <source dir> <modules.tar>
+    go.py build <go> <source.go> <output>
     go.py build <go> <source dir> <output> [--cover] [--tags <tags>] [--ldflags <flags>] [--modules <modules.tar>] [--runtime <dir>] [--embed <file>]
     go.py test <go> <source dir> <stamp> [--runtime <dir>] [--embed <file>]
 
 download runs `go mod download` on the directory's go.mod and go.sum, which
 checks every module against go.sum, and keeps the module cache's download
-directory as a deterministic tarball. build compiles a copy of the
-directory's .go and .s files, go.mod and go.sum; its modules come from that
-tarball as the module proxy, with no network. test runs the directory's
+directory as a deterministic tarball. build compiles a file that
+is a program by itself, or a copy of the directory's .go and .s files, go.mod
+and go.sum; its modules come from that tarball as the module proxy, with no
+network. test runs the directory's
 tests, its _test.go files included, and touches the stamp when they pass.
 --runtime builds with a fork of package runtime: the directory's .go files
 join it and its edits.py edits its files, as an overlay. --embed stages a
@@ -131,7 +133,15 @@ def embed(flags, tree):
 def build(go, source, output, *flags, work):
     flags = list(flags)
     tree = work / "src"
-    copy(source, tree)
+    program = "."
+
+    if Path(source).is_file():
+        program = Path(source).name
+        tree.mkdir(parents=True)
+        shutil.copyfile(source, tree / program)
+    else:
+        copy(source, tree)
+
     embed(flags, tree)
     env = environment(work)
     fork = take(flags, "--runtime")
@@ -162,7 +172,7 @@ def build(go, source, output, *flags, work):
     overlay = [runtime_overlay(go, fork, work, env)] if fork else []
     output = Path(output).resolve()
     output.parent.mkdir(parents=True, exist_ok=True)
-    subprocess.run([go, "build", "-trimpath", *options, *overlay, "-o", str(output), "."], cwd=tree, env=env, check=True)
+    subprocess.run([go, "build", "-trimpath", *options, *overlay, "-o", str(output), program], cwd=tree, env=env, check=True)
 
 
 def test(go, source, stamp, *flags, work):

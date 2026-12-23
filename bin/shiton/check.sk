@@ -1028,6 +1028,15 @@ fn isNumber(v: *Value) -> bool return v.t.kind == IS_NUMBER
 // ---- what is said by one word -----------------------------------------------
 
 
+fn string(at: *Token) throws -> *Text:
+    s = literal(at)
+
+    for b in s.all() if not b:
+        throw at.error("a string ends with its first 0: none is in it")
+
+    return s
+
+
 fn valued(
     k: *mut Checker,
     e: *Within,
@@ -1063,12 +1072,7 @@ fn valued(
         return constant(num(s.all()[0]), basic(IS_NUMBER), at)
 
     if at.kind == STRING:
-        s = literal(at)
-
-        for b in s.all() if not b:
-            throw at.error("a string ends with its first 0: none is in it")
-
-        return asValue(new VText(s), basic(IS_CSTR), at)
+        return asValue(new VText(at.string()), basic(IS_CSTR), at)
 
     if at.text.is("null"):
         return asValue(new VNull, basic(IS_NULL), at)

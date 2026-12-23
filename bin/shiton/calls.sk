@@ -939,6 +939,9 @@ fn ofLanguage(k: *mut Checker, e: *Call, at: *Token) throws -> *mut Value:
     if e.name.is("slice"):
         return k.sliced(e, at)
 
+    if e.name.is("embed"):
+        return embedded(e, at)
+
     return k.wrapsOf(e, at)
 
 
@@ -1060,6 +1063,37 @@ fn sliced(k: *mut Checker, e: *Call, at: *Token) throws -> *mut Value:
 
     made = asValue(new VSliced, slice_(t.to(), t.changes), at)
     return made.with(v).with(count).holding(v.holds)
+
+
+// embed("a.txt"): the bytes of a file, which is where the one that says it is.
+fn embedded(e: *Call, at: *Token) throws -> *mut Value:
+    args = &e.args.of
+
+    if args.size() != 1 or e.types.size() or not args[0].isString():
+        throw at.error("embed takes a file's name, a string")
+
+    name = args[0].at.string()
+    path: Buffer
+    path.append(at.path.all().part(0, at.path.all().directory()))
+    path.append(name)
+    of = readAll(path.string()) else:
+        throw args[0].at.error("there is no file %", name)
+
+    return asValue(new VEmbed(text(of.all())), slice_(int(U8), false), at)
+
+
+fn isString(e: *Expr) -> bool:
+    return e.asLiteral() != null and e.at.kind == STRING
+
+
+// How much of a path is where a file is.
+fn directory(path: []u8) -> usize:
+    size: usize = 0
+
+    for i in 0..path.count if path[i] == '/':
+        size = i + 1
+
+    return size
 
 
 fn wrapsOf(k: *mut Checker, e: *Call, at: *Token) throws -> *mut Value:

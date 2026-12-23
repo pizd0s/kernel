@@ -1,8 +1,8 @@
 //go:build go1.23
 
-// What a program of Shiton stands on, as Go: it is compiled with the file
-// bin/shiton/go.sk writes of one. What ends in __ or has c__ before it is ours:
-// no name of a program is so.
+// What a program of Shiton stands on, as Go: it is the first part of each file
+// bin/shiton/go.sk writes. What ends in __ or has c__ before it is ours: no name
+// of a program is so.
 //
 // A *T is a pointer of Go's, nil where a ?*T is none; what else may be none is
 // a maybe__. A []T is a slice, and so is an Array, whose room is all its own. An

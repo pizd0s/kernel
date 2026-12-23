@@ -14,6 +14,8 @@
 "functions": {
 "__errno_location": {"params": [], "result": ["*mut", "i32"]},
 "abort": {"params": [], "result": "void", "never": true},
+"abs": {"params": [["x", "i32"]], "result": "i32"},
+"atoi": {"params": [["text", ["*", "char"]]], "result": "i32"},
 "close": {"params": [["fd", "i32"]], "result": "i32"},
 "dprintf": {"params": [["fd", "i32"], ["form", ["*", "char"]]], "result": "i32", "variadic": true},
 "exit": {"params": [["status", "i32"]], "result": "void", "never": true},

@@ -87,6 +87,8 @@ fn open(dir: *Node, name: []u8) throws -> u64:
   `@export_c(main)` is the name C has it by, `@inline` puts it in all who call
   it, and `@cold` keeps it out of them, as what is done seldom, `Vec`'s `grow`.
   One `-> never` is cold without a word.
+- **`embed("rt.go")`** is the bytes of a file, a `[]u8` that the program has in
+  it. The file is looked for from where the one that says it is.
 
 ## A block that gives a value
 
@@ -296,7 +298,7 @@ do not meet in one operator. `usize` is `u32`. Operators bind as in Python:
 - A `*T`, a `[]T`, a `cstr` and what holds one are short: a parameter's or a
   local's. They are in no global, in nothing `new` makes and in no `Vec`, and
   none is put behind another pointer. One to a local does not leave its block.
-  A `const` may have a `cstr`: it is the program's.
+  A `const` may have a `cstr`, or what an `embed` gives: these are the program's.
 - What is kept is an owner, as a `Vec`, or a `Ref<T>` of what `new` made, whose
   `get()` is none once it was deleted. A type that `new` makes has no values
   elsewhere, so a pointer to it is to no local, and may be returned by who was

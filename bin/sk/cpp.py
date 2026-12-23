@@ -38,10 +38,14 @@ class Frame:
         self.base = around.base if kind == "loop" else self
 
 
+def string(data):
+    return '"%s"' % "".join(chr(c) if 32 <= c < 127 and c not in b'"\\?' else "\\%03o" % c for c in data)
+
+
 class Writer:
     def __init__(self, program, name):
         self.program, self.name = program, name
-        self.structs, self.order, self.used, self.had = set(), [], [], {}
+        self.structs, self.order, self.used, self.had, self.embedded = set(), [], [], {}, {}
         self.seen, self.names, self.taken = set(), {}, set()
         self.count, self.lines, self.deep, self.still = 0, [], 0, False
         self.frame, self.now, self.calls, self.pointed = Frame("function"), None, {}, set()
@@ -165,7 +169,12 @@ class Writer:
         return "nullptr" if v.type.kind == "null" else self.cast(v.type, "nullptr")
 
     def of_text(self, v):
-        return '"%s"' % "".join(chr(c) if 32 <= c < 127 and c not in b'"\\?' else "\\%03o" % c for c in v.data)
+        return string(v.data)
+
+    def of_embed(self, v):
+        """The bytes of a file, which are the program's: a const may have them."""
+        name = self.embedded.setdefault(v.data, "embed%d__" % (len(self.embedded) + 1))
+        return "%s{%s, %du}" % (self.type(v.type), name, len(v.data))
 
     def of_function(self, v):
         t = v.type.to if v.type.kind == "maybe" else v.type
@@ -879,6 +888,9 @@ class Writer:
                 text += ["", "struct %s {" % self.type(t), *("    %s %s;" % (self.type(x), name) for name, x in self.parts(t)), "};"]
 
         text += ["", *self.of_c.values(), "", *heads, *ends, ""]
+
+        for data, name in self.embedded.items():
+            text.append("static constexpr u8 %s[] = %s;" % (name, string(data)))
 
         for g in (g for g in program.globals.values() if g.name in kinds):
             how = "static constexpr " if g.const else "static "

@@ -10,14 +10,15 @@ Python and stays as it is.
 
 `--style` writes a file in the one form a file has; `--check` says what is wrong
 with a program, which is all of its files, and nothing when it is right. `-o`
-makes a program with a GC a file of Go, which is compiled with `rt.go`; one that
-ends its memory by hand, and one for the system, are `bin/sk`'s to make, for now.
+makes a program with a GC a file of Go, which is all there is to compile: `go
+build OUT.go`. One that ends its memory by hand, and one for the system, are
+`bin/sk`'s to make, for now.
 
 It makes itself, and Python and Go are all that takes:
 
     bin/sk, in Python      -> shiton.py
     shiton.py, in Python   -> shiton.go
-    shiton.go and rt.go    -> shiton, by Go
+    shiton.go              -> shiton, by Go
     shiton                 -> shiton.go, the same bytes
 
 - `source.sk` is the tokens of a file, and its errors.
@@ -33,14 +34,16 @@ It makes itself, and Python and Go are all that takes:
   types, its globals and its functions, one of each types they are called with.
   `check.sk` is the values a function has, `calls.sk` is which function a call is
   of, `steps.sk` is its statements.
-- `go.sk` is a checked program as Go, and `rt.go` is what that stands on: numbers
-  that end the program when they do not fit, places, and as much of C as a
+- `go.sk` is a checked program as Go, and `rt.go` is what that stands on, the
+  first part of each file it makes: numbers that end the program when they do not fit, places, and as much of C as a
   compiler asks for. The GC is Go's. An error is a panic with the call it is for;
   a function that yields, a `for` over it, and the end of an owner are functions
   that Go's `range` goes through. It is simple, and slower than it might be: it
   is for the programs of the machine a system is built on.
 - `host.json` is what the compiler has of C, as `bin/sk/c.py` writes such names:
-  no more than `bin/sk/rt.py` and `rt.go` have. No clang is asked for it.
+  what `bin/sk/rt.py` and `rt.go` have. It is what C is where no `--c` says
+  other, and no clang is asked for it. Both files are in the compiler, by
+  `embed`.
 
 `./build shiton` goes all the way, to what the machine runs; `shiton_python` and
 `shiton_go` are the steps, and `shiton_again` is the Go of it that it makes

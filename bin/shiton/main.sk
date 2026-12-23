@@ -6,11 +6,13 @@
 //
 // --style writes the files in the one form a file has. --check says what is
 // wrong with a program, which is all of its files; what bin/sk/c.py wrote of
-// the headers of a library is a --c. --gc is a program whose memory nobody ends
-// by hand. What is made of one is Go, to be compiled with bin/shiton/rt.go; a
-// file that is not in the style is then an error too.
+// the headers of a library is a --c, and with none C is what bin/shiton/rt.go
+// has. --gc is a program whose memory nobody ends by hand. What is made of one
+// is a file of Go, all there is to compile; a file that is not in the style is
+// then an error too.
 
 
+const hostNames = embed("host.json")
 const usage: [3]cstr = [
     "usage: shiton --style FILE.sk...",
     "       shiton --check [--gc] [--c NAMES.json]... FILE.sk...",
@@ -73,6 +75,7 @@ fn style(path: cstr) throws:
 struct Options:
     gc:    bool
     names: *mut NamesOfC
+    given: bool // whether these are of a --c
     items: Vec<Item>
     // What is made, and of which name: none when a program is only looked at.
     name: ?*Text
@@ -106,6 +109,7 @@ fn options(o: *mut Options, args: []cstr) throws:
                 throw e
 
             o.names.add(text(of.all()))
+            o.given = true
         else if arg.is("--name") and i + 1 < args.count:
             i += 1
             o.name = text(args[i])
@@ -141,6 +145,9 @@ fn program(args: []cstr) throws:
         names = noNames()
 
     o.options(args)
+
+    if not o.given:
+        o.names.add(text(hostNames))
 
     p = checked(&o.items, o.names, o.gc) else e:
         saidOf("shiton", e)

@@ -7,9 +7,11 @@ the same Go of itself either way.
     test_shiton.py <shiton.py> <shiton> <shiton.go> <shiton.go again> <tst/sk/gc.sk by way of Go> <names.json of libc> <names.json of tst/sk/c>
 """
 import difflib
+import json
 import os
 import random
 import re
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -94,6 +96,7 @@ WRONG_GO = {
     "fn f():\n    n = node(1)\n    need(sizeof(Vec<u8>) > n.number)": "text 4:3:10: the Go has no size of a Vec<u8>",
     "fn f():\n    need(cast<usize>(c.strerror(1)) > 0)": "text 4:2:10: the Go has no cast of a ?*mut u8 so",
     "fn f():\n    s: c.stat\n    need(s.st_size == 0)": "text 4:2:5: the Go has no c.stat, a struct of C's",
+    "fn f():\n    need(embed(\"told.bin\").count == 8)": None,
     "fn f():\n    need(1  == 1)": "text 4:2:1: not in the style, which has here\n        need(1 == 1)\nshiton --style writes it",
     "fn f():\n    need(true)\nfn g() return": "text 4:3:1: not in the style, which has here\n    an empty line\nshiton --style writes it",
     "fn f():\n    need(true)\n\n": "text 4:3:1: not in the style, which has here\n    nothing\nshiton --style writes it",
@@ -138,6 +141,10 @@ def ran(program, texts, where):
 names = native = shiton = None
 
 
+# What some of the programs have in them, which is by the files of these.
+EMBEDDED = [ROOT / "bin" / "shiton" / "rt.go", ROOT / "bin" / "shiton" / "host.json", ROOT / "tst" / "sk" / "told.bin"]
+
+
 def begin(program, compiled, paths):
     """A process that has read the compiler once: each run is a fork of it."""
     global names, native, shiton
@@ -145,18 +152,25 @@ def begin(program, compiled, paths):
     exec(compile(Path(program).read_text(), program, "exec"), shiton)
 
 
-def checked(gc, texts):
+def checked(gc, texts, where):
     """What bin/sk says of a program."""
+    os.chdir(where)
+
     try:
         check.Program([Parser("text %d" % i, text).file() for i, text in enumerate(texts)], names, gc)
         return ""
     except Error as error:
         return str(error) + "\n"
+    finally:
+        os.chdir(ROOT)
 
 
 def written(texts, where):
     """The files of a program, there."""
     files = ["text %d" % i for i in range(len(texts))]
+
+    for path in EMBEDDED:
+        shutil.copyfile(path, Path(where, path.name))
 
     for path, text in zip(files, texts):
         Path(where, path).write_text(text)
@@ -168,9 +182,8 @@ def options(gc, paths):
     return [*["--gc"] * gc, *(arg for path in paths for arg in ("--c", path))]
 
 
-def says(gc, texts, where):
+def says(gc, files, where):
     """What the compiler says of it as Python, and its status."""
-    files = written(texts, where)
     pid = os.fork()
 
     if not pid:
@@ -188,11 +201,12 @@ def says(gc, texts, where):
 def differs(program):
     """How the two are not of one mind about a program, when they are not."""
     gc, texts, name = program
-    want = checked(gc, texts)
 
     with tempfile.TemporaryDirectory() as where:
-        ends = {"Python": says(gc, texts, where)}
-        ran_ = subprocess.run([native, "--check", *options(gc, shiton["paths"]), *written(texts, where)], cwd=where, stdin=subprocess.DEVNULL, capture_output=True, text=True)
+        files = written(texts, where)
+        want = checked(gc, texts, where)
+        ends = {"Python": says(gc, files, where)}
+        ran_ = subprocess.run([native, "--check", *options(gc, shiton["paths"]), *files], cwd=where, stdin=subprocess.DEVNULL, capture_output=True, text=True)
         ends["Go"] = ran_.returncode, ran_.stdout + ran_.stderr
 
     return "\n".join("---\n%s\n  bin/sk says: %s\n  this says as %s, with status %d: %s" % (name, want.strip(), of, status, said.strip()[-2000:])
@@ -274,6 +288,13 @@ def styles(program):
 # ---- what it makes ----
 
 
+def of_c():
+    """How what a runtime has of C is not what host.json says of it."""
+    said = set(json.loads((ROOT / "bin" / "shiton" / "host.json").read_text())["functions"])
+    has = {path: set(re.findall(r"^(?:func|def) c__(\w+)\(", (ROOT / "bin" / path).read_text(), re.M)) for path in ("shiton/rt.go", "sk/rt.py")}
+    return ["%s and host.json: not in both are %s" % (path, ", ".join(sorted(said ^ of))) for path, of in has.items() if of != said]
+
+
 def made(program, paths):
     """How what the Go has is not what it is to have."""
     others = [*(path.read_text() for path in test_sk.CORE_GC), style.styled("", test_sk.COMMON_GC[:test_sk.COMMON_GC.index("@export_c")] + test_sk.MAIN_PYTHON)]
@@ -300,12 +321,12 @@ def main():
     if len(sys.argv) != 8:
         raise SystemExit(__doc__)
 
-    python, compiled, by_python, by_itself, gc, *paths = sys.argv[1:]
+    python, compiled, by_python, by_itself, gc, *paths = map(os.path.abspath, sys.argv[1:])
     all_ = list(programs())
 
     with ProcessPoolExecutor(PARTS, initializer=begin, initargs=(python, compiled, paths)) as pool:
         ends = pool.map(differs, all_)
-        failed = [*itself(by_python, by_itself), *made(compiled, paths)]
+        failed = [*itself(by_python, by_itself), *of_c(), *made(compiled, paths)]
         failed += [said for case, end in zip(test_sk.RUNS_GC.values(), test_sk.here(gc)) if (said := test_sk.unlike(*case, *end))]
 
         for program in [sys.executable, "-B", python], [compiled]:

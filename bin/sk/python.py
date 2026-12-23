@@ -19,7 +19,7 @@ BYTE = Type("int", "u8")
 # Those that have steps in them, which are lines before the one it is on.
 STEPS = {"lambda", "closure", "block"}
 # Those that are the same whenever they are looked at.
-FIXED = {"const", "null", "text", "function", "c_function", "sizeof"}
+FIXED = {"const", "null", "text", "embed", "function", "c_function", "sizeof"}
 
 
 def own(name):
@@ -197,6 +197,9 @@ class Writer:
 
     def of_text(self, v):
         return repr(v.data)
+
+    def of_embed(self, v):
+        return "bytesOf__(%r)" % v.data
 
     def of_function(self, v):
         self.by_hand(v)

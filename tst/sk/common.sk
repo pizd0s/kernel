@@ -1453,6 +1453,22 @@ fn orders():
     need(why == i32(was + 10) * 100 + 1 and ended == was + 21, 302)
 
 
+// ---- a file in the program --------------------------------------------------
+
+
+const told = embed("told.bin")
+
+
+fn embeds():
+    need(told.count == 8 and told[0] == 'a' and told[3] == '?', 310)
+    need(told[4] == 0 and told[5] == 255 and told[6] == '\n', 311)
+    again = embed("../sk/told.bin")
+    need(again.same(told) and again.rest(7).is("%"), 312)
+    text: Buffer
+    text.append(told)
+    need(text.all().same(told) and embed("told.bin").part(1, 2).is("\"\\"), 313)
+
+
 // What the language ends a program for: n is 5, and the compiler knows not.
 fn ended_by(n: u32, which: u32):
     three: [3]u32
@@ -1502,3 +1518,4 @@ fn common(which: u32):
     dos()
     places()
     orders()
+    embeds()

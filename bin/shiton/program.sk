@@ -754,6 +754,7 @@ fn isOfLanguage(name: *Text) -> bool:
         or name.is("wrap")
         or name.is("cast")
         or name.is("slice")
+        or name.is("embed")
         or wrapping(name) != null
     )
 
@@ -1693,6 +1694,7 @@ fn isConstant(v: *Value) -> bool:
         v.known != null
         or is_.asVNull() != null
         or is_.asVText() != null
+        or is_.asVEmbed() != null
         or is_.asVFunction() != null
         or is_.asVOfC() != null
     ):

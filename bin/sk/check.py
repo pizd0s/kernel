@@ -10,6 +10,7 @@ function is a value with what it goes through: one that is made in a call, of
 what a for gives, is as short as a pointer to what is there. All this ends where
 C is called, and at cast and slice."""
 from dataclasses import dataclass, field, replace
+from pathlib import Path
 
 from kinds import BOOL, CSTR, I32, INTS, LAMBDA, LIST, NAMED, NULL, NUMBER, U32, VOID, Type, article, bits, holds, iter_of, iterated, letters_of, limits, maybe, pointer, \
     replaced, signed, slice_of, widens
@@ -22,10 +23,10 @@ COMPARISONS = {"==", "!=", "<", ">", "<=", ">="}
 WRAPS = {"wrapAdd": "+", "wrapSub": "-", "wrapMul": "*"}
 # Values that are worked out with nothing changed by it: what is before one, or
 # after it, may be.
-QUIET = {"const", "null", "text", "function", "c_function", "sizeof", "local", "global", "field", "deref", "address", "index", "slice", "count", "items",
+QUIET = {"const", "null", "text", "embed", "function", "c_function", "sizeof", "local", "global", "field", "deref", "address", "index", "slice", "count", "items",
          "binary", "wraps", "flip", "not", "logic", "truth", "compare", "widen", "as", "wrap", "to", "select", "make", "tuple", "list", "got"}
 # What the language has as functions.
-SAID = {"select": "say_select", "wrap": "say_wrap", "cast": "say_cast", "slice": "say_slice", **dict.fromkeys(WRAPS, "say_wraps")}
+SAID = {"select": "say_select", "wrap": "say_wrap", "cast": "say_cast", "slice": "say_slice", "embed": "say_embed", **dict.fromkeys(WRAPS, "say_wraps")}
 # What the compiler makes itself for a program that says it, as extern: structs,
 # of so many types, and functions. None of them makes two of an owner.
 MADE = {
@@ -813,7 +814,7 @@ def mentions(of, name):
 
 
 def constant(v):
-    return v.const is not None or v.kind in ("null", "text", "function", "c_function") or v.kind in ("whole", "list", "make", "as") and all(constant(x) for x in v.of)
+    return v.const is not None or v.kind in ("null", "text", "embed", "function", "c_function") or v.kind in ("whole", "list", "make", "as") and all(constant(x) for x in v.of)
 
 
 def numbers(v):
@@ -2306,6 +2307,21 @@ class Body:
             v.token.error("a slice is of what a *T is to, not of a %s" % v.type)
 
         return Value("sliced", slice_of(t.to, t.mut), e.token, [v, count], holds=v.holds)
+
+    def say_embed(self, e):
+        """embed("a.txt"): the bytes of a file, which is where the one that says
+        it is."""
+        if len(e.args) != 1 or e.types or e.args[0].kind != "string":
+            e.token.error("embed takes a file's name, a string")
+
+        name = self.value(e.args[0]).data.decode(errors="replace")
+
+        try:
+            data = (Path(e.token.path).parent / name).read_bytes()
+        except OSError:
+            e.args[0].token.error("there is no file %s" % name)
+
+        return Value("embed", slice_of(NAMED["u8"], False), e.token, data=data)
 
     def say_wraps(self, e):
         if len(e.args) != 2 or e.types:
