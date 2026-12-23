@@ -39,7 +39,7 @@ class Frame:
 class Writer:
     def __init__(self, program, name):
         self.program, self.name = program, name
-        self.structs, self.order, self.used = set(), [], []
+        self.structs, self.order, self.used, self.had = set(), [], [], {}
         self.seen, self.names, self.taken = set(), {}, set()
         self.count, self.lines, self.deep, self.still = 0, [], 0, False
         self.frame, self.now, self.calls, self.pointed = Frame("function"), None, {}, set()
@@ -191,6 +191,7 @@ class Writer:
         return own(v.data.name)
 
     def of_global(self, v):
+        self.had.setdefault(v.data.name, v.data)
         return "sk::%s::%s" % (self.name, own(v.data.name))
 
     def of_field(self, v):
@@ -839,17 +840,19 @@ class Writer:
             self.function(way)
             out.append(self.way(way))
 
-        globals_ = [g for g in program.globals.values() if not (g.const and g.value.const is not None)]
-        self.still = True
-        values = {g.name: self(g.value) for g in globals_ if g.value}
-        kinds = {g.name: self.type(g.type) for g in globals_}
-        self.still = False
-        bodies, i = [], 0
+        bodies, kinds, values = [], {}, {}
 
-        while i < len(self.used):
-            bodies.append((self.used[i], self.body(self.used[i])))
-            i += 1
-            self.ends(i)
+        # What is come to from there, and from that: a library has more.
+        while len(bodies) < len(self.used) or len(kinds) < len(self.had):
+            if len(kinds) < len(self.had):
+                g = list(self.had.values())[len(kinds)]
+                self.still = True
+                kinds[g.name] = self.type(g.type)
+                values[g.name] = self(g.value) if g.value else ""
+                self.still = False
+            else:
+                bodies.append((self.used[len(bodies)], self.body(self.used[len(bodies)])))
+                self.ends(len(bodies))
 
         text = ["// Of %s.sk, by bin/sk/sk.py: not to be edited." % self.name, "#include <bin/sk/rt.h>", "",
                 *('#pragma clang diagnostic ignored "-W%s"' % name for name in ("parentheses-equality", "unused-parameter")), ""]
@@ -866,7 +869,7 @@ class Writer:
 
         text += ["", *self.of_c.values(), "", *heads, *ends, ""]
 
-        for g in globals_:
+        for g in (g for g in program.globals.values() if g.name in kinds):
             how = "static constexpr " if g.const else "static "
             text.append("%s%s %s%s;" % (how, kinds[g.name], own(g.name), " = " + values[g.name] if g.value else "{}"))
 

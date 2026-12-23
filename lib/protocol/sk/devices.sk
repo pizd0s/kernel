@@ -8,6 +8,11 @@ struct Enrolled:
     st: Stat
 
 
+// Where names are registered, open since the first is: pty has another for each
+// terminal.
+var registry: Fd
+
+
 // Registers a name with a mode, of S_IFCHR, S_IFBLK, S_IFREG or S_IFSOCK: what
 // its opens come on, for as long as there is one of it, and its stat.
 fn enroll(
@@ -26,7 +31,8 @@ fn enroll(
     uid: u32,
     gid: u32
 ) throws -> (*mut Endpoint<T>, Stat):
-    registry = Fd(c.open("/dev/init/ctl", c.O_RDWR | c.O_CLOEXEC))
+    if registry.none():
+        registry = Fd(c.open("/dev/init/ctl", c.O_RDWR | c.O_CLOEXEC))
 
     if registry.none():
         throw c.errno
