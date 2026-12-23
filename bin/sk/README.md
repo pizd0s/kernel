@@ -60,6 +60,10 @@ fn open(dir: *Node, name: []u8) throws -> u64:
 - **`tail f(x)`** is the last call, which may have no pointer to a local. It is
   not promised to be a jump yet: bin/aot has no instruction for that.
 - **`block name:`** and `break name` leave any number of loops.
+- **`@name`** on a line above a function is what is said of it:
+  `@export_c(main)` is the name C has it by, `@inline` puts it in all who call
+  it, and `@cold` keeps it out of them, as what is done seldom, `Vec`'s `grow`.
+  One `-> never` is cold without a word.
 
 ## A block of one thing
 

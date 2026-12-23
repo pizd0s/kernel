@@ -152,6 +152,7 @@ fn all(v: *mut Vec<T>) -> []mut T:
 
 // Room for a count: what was there is copied, and there until what is handled
 // is, for who has a pointer into it.
+@cold
 fn grow(v: *mut Vec<T>, count: usize):
     room = max(v.room, max(16 / sizeof(T), 1))
 

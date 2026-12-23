@@ -8,6 +8,9 @@ ASSIGNS = {"=", "+=", "-=", "*=", "/=", "%=", "<<=", ">>=", "&=", "|=", "^="}
 BINARY = {"or": 1, "and": 2, "==": 4, "!=": 4, "<": 4, ">": 4, "<=": 4, ">=": 4,
           "|": 5, "^": 6, "&": 7, "<<": 8, ">>": 8, "+": 9, "-": 9, "*": 10, "/": 10, "%": 10}
 NOT, COMPARES, UNARY = 3, 4, 11
+# What is said of a function above it: the name C has it by; that it is seldom
+# called, and is not in who calls it; that it is in all who do.
+ATTRIBUTES = ("export_c", "cold", "inline")
 # What goes on from any header on its line: where it begins is plain.
 WORDS = {"if", "for", "while", "until", "loop", "block", "return", "throw", "break", "yield", "tail"}
 
@@ -720,39 +723,58 @@ class Parser:
         item.at["first"] = first
         return item
 
-    def thing(self):
-        exported = None
+    def attributes(self):
+        """What is said of a function on lines above it: ATTRIBUTES, as {name:
+        what is in its brackets}."""
+        said = {}
 
-        if self.take("@"):
+        while self.take("@"):
             what = self.name()
 
-            if what.text != "export_c":
+            if what.text not in ATTRIBUTES:
                 what.error("no attribute %s" % what.text)
 
-            self.need("(")
-            exported = self.name().text
-            self.need(")")
+            if what.text in said:
+                what.error("@%s is said twice" % what.text)
+
+            said[what.text] = True
+
+            if what.text == "export_c":
+                self.need("(")
+                said[what.text] = self.name().text
+                self.need(")")
+
             self.ends()
 
+        return said
+
+    def thing(self):
+        said = self.attributes()
         token = self.token
         extern = self.take("extern")
-        inline = self.take("inline")
 
-        if self.take("fn") or inline:
+        if self.take("fn"):
             name = self.name()
             types = self.letters()
             params, throws, result = self.signature()
             under = {"chains": False, "body": None}
+
+            if extern and said:
+                token.error("@%s is of a function that is written here" % next(iter(said)))
+
+            if "cold" in said and "inline" in said:
+                token.error("@cold keeps a function out of who calls it, and @inline puts it there")
 
             if extern:
                 self.ends()
             else:
                 under = self.under(over=True)
 
-            return Node("fn", name, {"name": name.text, "types": types, "params": params, "throws": throws, "result": result, **under, "extern": extern, "inline": inline, "exported": exported})
+            return Node("fn", name, {"name": name.text, "types": types, "params": params, "throws": throws, "result": result, **under, "extern": extern,
+                                     "exported": said.get("export_c"), "cold": "cold" in said, "inline": "inline" in said})
 
-        if exported:
-            token.error("@export_c is of a function")
+        for name in said:
+            token.error("@%s is of a function" % name)
 
         if self.take("struct"):
             name = self.name()

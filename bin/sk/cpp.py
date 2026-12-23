@@ -11,8 +11,6 @@ namespace new noexcept nullptr operator private protected public register reinte
 static_cast struct switch template this thread_local throw true try typedef typeid typename union unsigned using virtual void volatile wchar_t while
 errno stdin stdout stderr environ assert NULL EOF sk tools""".split())
 ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
-# What core.sk does seldom, and is not to be in who calls it.
-SELDOM = {"grow"}
 # What may be none of these is null then.
 NULLS = {"pointer", "function", "cstr"}
 NAMES = {"+": "add", "-": "sub", "*": "mul", "/": "div", "%": "mod", "<<": "shl", ">>": "shr"}
@@ -543,7 +541,8 @@ class Writer:
         params += ["Fn<bool, %s> put__" % self.type(instance.result)] if fn.yields else []
         gone = fn.yields or instance not in self.pointed and any(self.program.functional(t) for t in instance.params)
         inline = fn.item.inline or gone and not self.again(instance)
-        how = "[[noreturn, gnu::cold, gnu::noinline]] " if instance.result == NEVER else "[[gnu::always_inline]] inline " if inline else "[[gnu::cold, gnu::noinline]] " if fn.name in SELDOM and fn.item.token.path == self.program.core else ""
+        how = "[[noreturn]] " * (instance.result == NEVER)
+        how += "[[gnu::cold, gnu::noinline]] " if fn.item.cold or instance.result == NEVER else "[[gnu::always_inline]] inline " if inline else ""
         result = self.result_of(VOID if fn.yields else instance.result, fn.throws)
         return "%sstatic %s %s(%s)" % (how, result, self.names[instance].rsplit("::", 1)[1], ", ".join(params))
 

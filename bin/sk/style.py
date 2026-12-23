@@ -606,7 +606,7 @@ class Styler:
     def large(item):
         if item.kind == "fn" and item.body:
             all_ = goes(named(item), item)
-            return bool(item.exported or all_[Styler.fit(all_, 0) - 1].under)
+            return bool(attributes(item) or all_[Styler.fit(all_, 0) - 1].under)
 
         value = item.at.get("value")
         return item.kind == "enum" or bool(item.at.get("fields")) or isinstance(value, Node) and value.kind == "whole"
@@ -616,8 +616,8 @@ class Styler:
         extern = "extern " * bool(item.at.get("extern"))
 
         if kind == "fn":
-            if item.exported:
-                self.row(line, 0, "@export_c(%s)" % item.exported)
+            for said in attributes(item):
+                self.row(line, 0, said)
                 line = min(first for first in self.ends if first > line)
 
             if item.body:
@@ -722,7 +722,7 @@ class Styler:
 
 def named(fn):
     """What a function's first line says of it."""
-    return ["extern " * fn.extern, "inline " if fn.inline else "fn ", fn.name, lettered(fn), signed(fn)]
+    return ["extern " * fn.extern, "fn ", fn.name, lettered(fn), signed(fn)]
 
 
 def lettered(item):
@@ -783,6 +783,11 @@ def filled(lines, width):
 
 
 # ---- what is asked of it
+
+
+def attributes(fn):
+    """What is said of a function above it, a line each."""
+    return ["@export_c(%s)" % fn.exported] * bool(fn.exported) + ["@cold"] * fn.cold + ["@inline"] * fn.inline
 
 
 def shape(node):

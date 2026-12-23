@@ -104,7 +104,8 @@ fn grow(t: *mut Table<T>):
 
 // Whether what is at j stays there when hole is emptied: its home is in
 // (hole, j], cyclically.
-inline stays(hole: u32, home: u32, j: u32, mask: u32) -> bool:
+@inline
+fn stays(hole: u32, home: u32, j: u32, mask: u32) -> bool:
     return (wrapSub(j, home) & mask) < (wrapSub(j, hole) & mask)
 
 

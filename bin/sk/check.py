@@ -152,8 +152,6 @@ class Program:
         self.closures, self.outside, self.keeps = {}, [], {}
         self.todo, self.done = [], []
         items = [item for file in files for item in file]
-        # The first of the files is core.sk.
-        self.core = items[0].token.path
 
         for item in items:
             for name in [name for name, _ in item.fields] if item.kind == "struct" else [item.token] if item.kind == "fn" else []:
@@ -1301,7 +1299,7 @@ class Body:
             self.program.closures.setdefault(t, v.token)
             return Value("lambda", t, v.token, data=frame, holds=frozenset([("fn", here)]))
 
-        item = Node("fn", v.token, {"name": "unnamed", "types": [], "params": e.params, "inline": False, "extern": False, "exported": None})
+        item = Node("fn", v.token, {"name": "unnamed", "types": [], "params": e.params, "inline": False, "extern": False, "exported": None, "cold": False})
         return Value("function", t, v.token, data=Instance(Fn("unnamed", item, [], list(params), result, throws), {}, list(params), result, vars_, body))
 
     def takes(self, v, of, letters):

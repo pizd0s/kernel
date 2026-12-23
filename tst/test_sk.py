@@ -350,6 +350,18 @@ WRONG = {
     "fn f(v: *mut Buffer) -> *mut usize:\n    return &v.count": "this is a *u32, and a *mut u32 is needed",
     "fn f(n: *mut Node):\n    n.text = Buffer(0, 0, 0)": "none of these takes (a number, a number, a number)",
     "fn f() -> Buffer:\n    v = Buffer:\n        count = 3\n    return v": "a Vec<u8> is what its file makes: nobody else knows of its memory",
+
+    # What is said above a function.
+    "@cold\nfn f(a: u32) -> u32:\n    return a": None,
+    "@cold\nstruct A:\n    n: u32": "@cold is of a function",
+    "@inline\nfn f(a: u32) -> u32:\n    return a": None,
+    "@inline\n@cold\nfn f(a: u32) -> u32:\n    return a": "@cold keeps a function out of who calls it, and @inline puts it there",
+    "@inline\nextern fn f(a: u32)": "@inline is of a function that is written here",
+    "inline f(a: u32) -> u32:\n    return a": "a file is of functions",
+    "fn f(inline: u32) -> u32:\n    return inline": None,
+    "@cold\nextern fn f(a: u32)": "@cold is of a function that is written here",
+    "@cold\n@cold\nfn f():\n    return": "@cold is said twice",
+    "@warm\nfn f():\n    return": "no attribute warm",
 }
 
 # What a file has, and what the style makes of it.
@@ -381,6 +393,35 @@ fn f(  a:u32,b :u32 )->u32 :
     long = a*b // y
     if (a): return x
 """, None),
+    ("""// what it is of
+@cold
+fn f(a: u32) -> u32 return a
+fn g(a: u32) -> u32 return a
+@inline
+fn h(a: u32) -> u32 return a
+// the way in
+@cold
+@export_c( main )
+fn main(args: []cstr) -> i32: // seldom
+    return 0
+""", """// what it is of
+@cold
+fn f(a: u32) -> u32 return a
+
+
+fn g(a: u32) -> u32 return a
+
+
+@inline
+fn h(a: u32) -> u32 return a
+
+
+// the way in
+@export_c(main)
+@cold
+fn main(args: []cstr) -> i32: // seldom
+    return 0
+"""),
     ("""const a=1
 fn f(  a:u32,b :u32 )->u32 :
     x=a+b    //  x
