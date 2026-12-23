@@ -1,10 +1,12 @@
 #!/usr/bin/env python3
 """The compiler of .sk, bin/sk: what it does not let a program say, and in
 which words; the style it wants a file in; and what a program of tst/sk does
-when it runs, the ends of it the language has among that.
+when it runs, the ends of it the language has among that; and what bin/sk/c.py
+says of a header of C's.
 
-    test_sk.py <vm> <rootfs> <runtime>
+    test_sk.py <vm> <rootfs> <runtime> <names.json of tst/sk/c>
 """
+import difflib
 import sys
 from pathlib import Path
 
@@ -618,11 +620,19 @@ def runs(vm, rootfs, program):
     return failed
 
 
+def header(got):
+    """The names of tst/sk/c/include/odd.h are those of tst/sk/c/names.json."""
+    want = Path(__file__).resolve().parent / "sk" / "c" / "names.json"
+    lines = list(difflib.unified_diff(want.read_text().splitlines(), Path(got).read_text().splitlines(), str(want), "got", lineterm="", n=0))
+    print("\n".join(lines), end="\n" * bool(lines))
+    return bool(lines)
+
+
 def main():
     failed = rejections() + styles()
 
     if len(sys.argv) > 1:
-        failed += runs(*sys.argv[1:])
+        failed += runs(*sys.argv[1:4]) + header(sys.argv[4])
 
     print("%d wrong programs, %d styles, %d runs: %s" % (len(WRONG), len(STYLE), len(RUNS) if len(sys.argv) > 1 else 0, "%d failed" % failed if failed else "OK"))
     sys.exit(bool(failed))

@@ -235,6 +235,15 @@ do not meet in one operator. `usize` is `u32`. Operators bind as in Python:
 `extern` is where this ends: what C++ says it is, is so. The types of what is
 extern are compared with C++'s in the build, and no more than the types.
 
+## C's libraries
+
+`c.py` has clang read the headers of a library and writes what they say as JSON:
+its functions, structs with the place of every field, constants, what macros are
+among them, and types. What it has no word for, a macro of arguments or a
+complex number, is in `absent` with the reason. `build.py` makes `names.json` of
+each library in a node of its own, `names("z", ["zlib.h"], libz)`, and
+`./build names` all of them. The compiler does not take them yet.
+
 ## Style
 
 A file has one form, which `--style` writes; a file that is not in it does not

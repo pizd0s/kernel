@@ -1,0 +1,63 @@
+{
+"consts": {
+"BELOW": ["f32", -2.5],
+"Below": ["i32", -1],
+"BitHigh": ["u32", 2147483648],
+"BitLow": ["u32", 1],
+"First": ["i32", 0],
+"IGNORED": [["*mut", ["fn", ["i32"], "void"]], 4294967294],
+"LETTER": ["i32", 120],
+"NOTHING": [["*mut", "void"], 0],
+"NUMBER": ["i32", 16],
+"PI": ["f64", 3.14],
+"Second": ["i32", 1],
+"WIDE": ["u64", 18446744073709551615],
+"WORDS": [["*", "char"], "a\nb\u0001\"A"],
+"Zero": ["i32", 0]
+},
+"values": {
+"MADE": {"call": "made"},
+"OTHER": {"is": "place"},
+"PLACE": {"at": "place"}
+},
+"functions": {
+"die": {"params": [["", "i32"]], "result": "void", "never": true, "symbol": "die_now"},
+"handler": {"params": [["", "i32"], ["", ["*mut", ["fn", ["i32"], "void"]]]], "result": ["*mut", ["fn", ["i32"], "void"]]},
+"leave": {"params": [["", "i32"]], "result": "void", "never": true},
+"made": {"params": [], "result": ["*mut", "void"]},
+"many": {"params": [["", "u32"], ["", "i32"], ["", "u32"], ["", ["struct", "Pair"]], ["", ["*", ["struct", "Node"]]], ["", ["*mut", "i32"]], ["", ["*mut", ["[]", 3, "u8"]]], ["", ["*mut", "void"]]], "result": "i32"},
+"opened": {"params": [["path", ["*", "char"]], ["size", "u32"]], "result": ["*mut", ["struct", "Opaque"]], "variadic": true},
+"place": {"params": [], "result": ["*mut", "i32"]},
+"ruled": {"params": [["rule", ["*", ["struct", "Rule"]]], ["by", ["struct", "Rule"]]], "result": "i32"},
+"same": {"params": [["a", "i32"]], "result": "i32", "inline": true},
+"save": {"params": [["", ["*mut", ["struct", "Saved.item"]]]], "result": "i32", "twice": true}
+},
+"vars": {
+"words": ["[]", 4, ["*", "char"]]
+},
+"structs": {
+"Both": {"size": 4, "align": 4, "fields": [["i", "i32", 0], ["f", "f32", 0]]},
+"Inner": {"size": 16, "align": 8, "fields": [["at", ["struct", "timespec"], 0]]},
+"Node": {"size": 64, "align": 8, "fields": [["in", ["struct", "Node.in"], 0], ["l", "i32", 8], ["h", "i16", 8], ["x", "u32", 96, 3], ["y", "u32", 99, 5], ["z", "bool", 128, 1], ["inner", ["struct", "Inner"], 24], ["next", ["*mut", ["struct", "Node"]], 40], ["names", ["*", ["*", "char"]], 44], ["call", ["*mut", ["fn", [["*mut", ["struct", "Node"]]], "i32", "..."]], 48], ["colors", ["[]", 2, ["[]", 3, ["struct", "Node.colors"]]], 52], ["tail", ["[]", null, "char"], 64]]},
+"Node.colors": {"size": 2, "align": 1, "fields": [["r", "u8", 0], ["g", "u8", 1]]},
+"Node.in": {"size": 8, "align": 4, "fields": [["a", "i32", 0], ["b", "i32", 4], ["c", ["[]", 4, "char"], 4]]},
+"Pair": {"size": 8, "align": 4, "fields": [["quot", "i32", 0], ["rem", "i32", 4]]},
+"Rule": {"size": 4, "align": 4, "fields": [["of", "i32", 0]]},
+"Saved.item": {"size": 16, "align": 4, "fields": [["state", ["[]", 4, "i32"], 0]]}
+},
+"opaque": [
+"Opaque"
+],
+"types": {
+"Order": "u32",
+"Saved": ["[]", 1, ["struct", "Saved.item"]]
+},
+"absent": {
+"HERE": "a macro, and no value",
+"KEYWORD": "a macro, and no value",
+"LATER": "a macro of what is there as it runs",
+"OPEN": "a macro, and no value",
+"TWICE": "a macro of arguments",
+"turned": "its type is of _Complex double"
+}
+}

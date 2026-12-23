@@ -415,6 +415,25 @@ libc = command(
     color="green",
 )
 
+# What the headers of a C library say, for a program of .sk (bin/sk/c.py):
+# its structs, functions and constants, as names.json, made again when a
+# header of it changes; uses are the libraries whose headers its own include.
+def names(name, headers, library=None, uses=()):
+    output = f"$(B)/lib/{name}/names.json"
+    return command(
+        name=f"{name}_names",
+        inputs=[*LIBC_HEADERS, "$(S)/bin/sk/c.py", "$(S)/dev/wasm.py"],
+        outputs=[output],
+        deps=[*([library] if library else []), *uses],
+        cmd=["python3", "$(S)/bin/sk/c.py", CLANG, output, "$(S)/lib/c/include", *(["--of", library.outputs[1]] if library else []),
+             *(arg for used in uses for arg in ("--with", used.outputs[1])), *headers],
+        descr="HD",
+        color="green",
+    )
+
+
+libc_names = names("c", [header.removeprefix("$(S)/lib/c/include/") for header in LIBC_HEADERS])
+
 # lib/c/lite: the C library of a program the kernel runs with its Go alone
 # and no libc.wasm, the compiler: its entry and the forwarders of the
 # kernel's functions it calls, on lib/c's headers.
@@ -1006,6 +1025,15 @@ sk_runtime = executable("sk_runtime_exe", command(
     descr="CC",
     color="cyan",
 ), "$(B)/tst/sk/runtime")
+# Its header of odd things, as bin/sk/c.py reads it.
+sk_names = command(
+    name="sk_names",
+    inputs=[*LIBC_HEADERS, "$(S)/tst/sk/c/include/odd.h", "$(S)/bin/sk/c.py", "$(S)/dev/wasm.py"],
+    outputs=["$(B)/tst/sk/names.json"],
+    cmd=["python3", "$(S)/bin/sk/c.py", CLANG, "$(B)/tst/sk/names.json", "$(S)/lib/c/include", "--of", "$(S)/tst/sk/c", "odd.h"],
+    descr="HD",
+    color="green",
+)
 
 # The program of tst/test_watchdir.py, which hands it to the system.
 watch_dir = executable("watch_dir_exe", command(
@@ -1224,6 +1252,22 @@ libtinfo = library("ncurses", ncurses_tarball, "libtinfo.a", extra=[terminfo_pkg
                    inputs=["$(S)/lib/ncurses/ncurses_cfg.h", "$(S)/dev/pkg.py"])
 libedit = library("edit", libedit_tarball, "libedit.a", extra=[libtinfo.outputs[1]], deps=[libtinfo],
                   inputs=["$(S)/lib/edit/config.h"])
+
+# What .sk has of each library.
+LIBRARY_NAMES = [
+    libc_names,
+    names("z", ["zlib.h"], libz),
+    names("bz2", ["bzlib.h"], libbz2),
+    names("lzma", ["lzma.h"], liblzma),
+    names("zstd", ["zstd.h", "zdict.h", "zstd_errors.h"], libzstd),
+    names("sqlite3", ["sqlite3.h"], libsqlite3),
+    names("mbedtls", ["mbedtls/ssl.h", "mbedtls/x509_crt.h", "mbedtls/x509_csr.h", "mbedtls/pem.h", "mbedtls/entropy.h", "mbedtls/ctr_drbg.h",
+                      "mbedtls/error.h", "mbedtls/version.h", "psa/crypto.h"], libmbedtls),
+    names("picotls", ["picotls.h", "picotls/mbedtls.h"], libpicotls, uses=[libmbedtls]),
+    names("ngtcp2", ["ngtcp2/ngtcp2.h", "ngtcp2/ngtcp2_crypto.h", "ngtcp2/ngtcp2_crypto_picotls.h"], libngtcp2, uses=[libpicotls, libmbedtls]),
+    names("nghttp2", ["nghttp2/nghttp2.h"], libnghttp2),
+    names("nghttp3", ["nghttp3/nghttp3.h"], libnghttp3),
+]
 
 # mc: Midnight Commander on GLib and S-Lang, with bin/mc's patches,
 # mc.wasm, and mc.tar, what it reads as it runs: its configuration, skins,
@@ -1908,7 +1952,7 @@ APPLICATION_TESTED = {
     "net": [vm, net_probe, inet_exe, rootfs, inet_sockets],
     "quic": [vm, rootfs, quic_sockets, quic_certificates],
     "fetch": [vm, rootfs, fetch_certificates, h3_server, quic_certificates],
-    "sk": [vm, rootfs, sk_runtime],
+    "sk": [vm, rootfs, sk_runtime, sk_names],
     "watchdir": [vm, rootfs, watch_dir],
     "unix_sockets": [vm, rootfs, unix_sockets],
     "vfs": [vm, rootfs],
@@ -2107,6 +2151,7 @@ coverage_check = command(
 
 group("install", libcxx, libc_headers, clang, llvm_exe, busybox, busybox_exe, busybox_abi, doom, python, pzd,
       vm, aot_native, aot, aot_aot, wazero, rootfs)
+group("names", *LIBRARY_NAMES)
 group("unit", *unit_tests)
 group("e2e", *e2e_tests, *unit_tests, vm_spec_test, exceptions_test)
 group("test", *tests, *unit_tests, vm_spec_test, exceptions_test)
