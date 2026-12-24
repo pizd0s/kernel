@@ -1,18 +1,17 @@
 // sk:build to_python
 
 
-// A checked program with a GC as a file of Python, whose first part is
-// bin/shiton/rt.py: what bin/sk has of this compiler was made so. Python is the
-// GC.
+// A checked program with a GC as readable, idiomatic Python (over
+// bin/shiton/rt.py), intended for bootstrapping the compiler.
 //
-// A value is a piece of a line. A struct, an [N]T and an Array are things: they
-// are changed where they are, a pointer to one is it, and who is given one is
-// given another. What takes steps, as a function made here or a block, has
-// lines before the one it is on.
+// Structs and unions are dataclasses/subclasses of Struct_/Union_ with their
+// own methods attached directly. Vec<T> is list (bytearray for Buffer), Map is
+// dict, *Text and []u8 are bytes, and throws lowers directly to raise Err(e) /
+// try ... except Err (run before errors.sk's unthrown()).
 
 
-// What a name of a program's is never to be there.
-const pyWords: [31]cstr = [
+// Names a program's identifier must not collide with in Python.
+const pyWords: [34]cstr = [
     "ArithmeticError AssertionError AttributeError BaseException",
     "BaseExceptionGroup BlockingIOError BrokenPipeError BufferError",
     "BytesWarning ChildProcessError ConnectionAbortedError",
@@ -43,23 +42,53 @@ const pyWords: [31]cstr = [
     "map match max memoryview min next nonlocal not object oct open or",
     "ord os pass pow print property quit raise range re repr return",
     "reversed round set setattr slice sorted staticmethod str sum super",
-    "sys threading try tuple type vars while with yield zip"
+    "sys threading try tuple type vars while with yield zip",
+    "dataclass Err G Struct_ Union_ Box_ Field_ Item_ Iter_ run_",
+    "signed_ quot_ rem_ copy_ set_ swap_ take_ swap_box_ take_box_",
+    "filled_ resize_buf_ resize_vec_ added_ only_ only_box_ text_of_ as_type_"
 ]
-// What is before a program in its file, with what there is of C's here.
 const pyRuntime = embed("rt.py")
 
 
-// A loop of Python's, which a block that is left is too: out is the name that
-// says this one is left from a loop in it, and through are those of what is
-// around it, looked at as it is done.
+// ---- planning structures ----------------------------------------------------
+
+
+struct PyClass:
+    name:    *Text
+    t:       *Type
+    fields:  Map<*Text, bool>
+    methods: Vec<*mut PyFn>
+    ctors:   Vec<*mut PyFn>
+    hashFn:  ?*mut PyFn
+    sameFn:  ?*mut PyFn
+
+
+struct PyFn:
+    of:    *mut Instance
+    owner: ?*mut PyClass
+    ctor:  bool
+    name:  *Text
+    poly:  bool
+    insts: Vec<*mut Instance>
+
+
+struct PyGroup:
+    of: Vec<*mut PyFn>
+
+
+struct InstGroup:
+    of: Vec<*mut Instance>
+
+
+// A loop or labeled block. plain is true when a block-if is emitted directly
+// without an enclosing `while True:` loop.
 struct Level:
     label:   ?*mut Label
     out:     ?*Text
     through: Vec<*Text>
+    plain:   bool
 
 
-// A function of Python's: one of the program's, or one made in another. outer
-// are the names of others that it changes.
 struct PyFrame:
     around:   ?*mut PyFrame
     levels:   Vec<*mut Level>
@@ -67,35 +96,33 @@ struct PyFrame:
     yielding: bool
 
 
-// What is to be written yet: a class, what makes another of a type or ends one,
-// or a function.
-struct PyTodo:
-    name:  *Text
-    class: ?*Type
-    copy:  ?*Type
-    end:   ?*Type
-    of:    ?*mut Instance
-
-
 struct Py:
     p:     *mut Program
     words: Map<*Text, bool>
-    cs:    Map<*Text, bool> // of C's
-    // How many there are of a name, and what is known by one.
-    counts:  Map<*Text, u32>
-    classes: Map<*Type, *Text>
-    copiers: Map<*Type, *Text>
+    cs:    Map<*Text, bool>
+    // Reached classes, functions, and globals.
+    classes:    Map<*Text, *mut PyClass>
+    classList:  Vec<*mut PyClass>
+    reached:    Vec<*mut Instance>
+    seenInst:   Map<u32, bool>
+    byInst:     Map<u32, *mut PyFn>
+    freeFns:    Vec<*mut PyFn>
+    globalList: Vec<*mut Global_>
+    seenGlobal: Map<*Text, bool>
+    seenType:   Map<*Type, bool>
+    // Enders (for Defer / types with destroy).
     enders:  Map<*Type, *Text>
-    todo:    Vec<PyTodo>
-    // The globals, and the lines of what is being written.
-    globals: Vec<*Text>
+    endList: Vec<*Type>
+    // Current emission state.
     lines:   Vec<*Text>
+    globals: Vec<*Text>
     deep:    u32
     count:   u32
     frame:   *mut PyFrame
-    // The locals the step that is being written makes, and where it is.
-    fresh: Vec<*mut Var>
-    at:    ?*Token
+    fresh:   Vec<*mut Var>
+    aliased: Map<u32, bool>
+    usedTop: Map<*Text, bool>
+    at:      ?*Token
 
 
 fn noPython(at: *Token, what: cstr, of: []*Text) -> Errno:
@@ -117,17 +144,9 @@ fn say(y: *mut Py, what: cstr, of: *Text) y.say(filled(what, [of]))
 fn say(y: *mut Py, what: cstr, of: []*Text) y.say(filled(what, of))
 
 
-// A name nothing else has.
 fn named(y: *mut Py, name: cstr) -> *Text:
     y.count += 1
-    return filled("%__%", [text(name), said(num(y.count))])
-
-
-// The name of what there is one of, of all that have this one.
-fn once(y: *mut Py, name: *Text) -> *Text:
-    count = y.counts.get(name).orElse(0) + 1
-    y.counts.put(name, count)
-    return filled("%__%", [name, said(num(count))])
+    return filled("_%_%", [text(name), said(num(y.count))])
 
 
 fn own(y: *Py, name: *Text) -> *Text:
@@ -137,19 +156,41 @@ fn own(y: *Py, name: *Text) -> *Text:
     return name
 
 
-// ---- types ------------------------------------------------------------------
+// ---- type classification ----------------------------------------------------
 
 
-// Whether a value of a type is changed where it is.
+fn isByte(t: *Type) -> bool return t == int(U8)
+fn isVec(t: *Type) -> bool return t.kind == IS_STRUCT and t.name.is("Vec")
+fn isBuffer(t: *Type) -> bool return t.isVec() and t.to().isByte()
+fn isMap(t: *Type) -> bool return t.kind == IS_STRUCT and t.name.is("Map")
+fn isText(t: *Type) -> bool return t.kind == IS_STRUCT and t.name.is("Text")
+fn isAny(t: *Type) -> bool return t.kind == IS_STRUCT and t.name.is("Any")
+
+
+fn isArrayStruct(t: *Type) -> bool:
+    return t.kind == IS_STRUCT and t.name.is("Array")
+
+
+fn isOwnRecord(t: *Type) -> bool:
+    return (
+        t.isRecord()
+        and not t.isVec()
+        and not t.isMap()
+        and not t.isText()
+        and not t.isAny()
+        and not t.isArrayStruct()
+    )
+
+
+// Mutable in-place types in Python (Struct_, Union_, list, bytearray, dict).
 fn isThing(t: *Type) -> bool:
     return (
         t.kind == IS_ARRAY
         or t.kind == IS_UNION
-        or t.kind == IS_STRUCT and not t.name.is("Any")
+        or t.kind == IS_STRUCT and not t.isAny() and not t.isText()
     )
 
 
-// Whether there is a thing in a value of a type.
 fn hasThings(t: *Type) -> bool:
     if t.isThing():
         return true
@@ -163,7 +204,6 @@ fn hasThings(t: *Type) -> bool:
     return false
 
 
-// In how many [N] the things of one are.
 fn depth(t: *Type) -> u32:
     if t.kind == IS_ARRAY and t.to().isThing():
         return 1 + t.to().depth()
@@ -171,28 +211,30 @@ fn depth(t: *Type) -> u32:
     return 0
 
 
-fn isByte(t: *Type) -> bool return t == int(U8)
+fn isDouble(t: *Type) -> bool:
+    return t.kind == IS_MAYBE and t.to().kind == IS_MAYBE
 
 
-// The class of a struct.
-fn class(y: *mut Py, t: *Type) throws -> *Text:
-    if t.name.is("Array"):
-        return text("Array__")
+fn isOfBytes(t: *Type) -> bool:
+    return t.kind == IS_POINTER and t.to().isByte()
 
+
+fn whatIs(t: *Type, of: *Text) -> *Text:
+    return filled(select(t.isDouble(), "%[0]", "%"), [of])
+
+
+fn className(y: *mut Py, t: *Type) throws -> *Text:
     if y.p.layout(t):
         at = y.at else fatal("shiton: a struct of C's, nowhere")
         throw at.noPython("has no %, a struct of C's", [said(t)])
 
-    if known_ = y.classes.get(t):
-        return known_
+    if cls = y.classes.get(t.name):
+        return cls.name
 
-    name = y.once(t.name)
-    y.classes.put(t, name)
-    y.todo.pushBack(PyTodo(name, t, null, null, null))
-    return name
+    return y.own(t.name)
 
 
-// A new value of zeros; None of what has none of these.
+// A fresh zero value expression for type t.
 fn zero(y: *mut Py, t: *Type) throws -> *Text:
     kind = t.kind
 
@@ -206,7 +248,7 @@ fn zero(y: *mut Py, t: *Type) throws -> *Text:
         return text("0")
 
     if kind == IS_SLICE:
-        return text("NONE__")
+        return text(select(t.to().isByte(), "b''", "[]"))
 
     if kind == IS_TUPLE:
         all: Vec<*Text>
@@ -225,74 +267,1108 @@ fn zero(y: *mut Py, t: *Type) throws -> *Text:
         form = select(t.to().hasThings(), "[% for _ in range(%)]", "[%] * %")
         return filled(form, [y.zero(t.to()), count])
 
-    if kind == IS_STRUCT and t.name.is("Array"):
-        return text(
-            select(t.to().isByte(), "Array__(bytearray())", "Array__([])")
-        )
+    if t.isBuffer():
+        return text("bytearray()")
 
-    if t.isThing():
-        return filled("%()", [y.class(t)])
+    if t.isVec():
+        return text("[]")
+
+    if t.isMap():
+        return text("{}")
+
+    if t.isArrayStruct():
+        return text(select(t.to().isByte(), "bytearray()", "[]"))
+
+    if t.isOwnRecord():
+        return filled("%()", [y.className(t)])
 
     return text("None")
 
 
-// Another of the same.
+// Deep value copy expression for value types.
 fn another(y: *mut Py, t: *Type, of: *Text) throws -> *Text:
     if not t.hasThings():
         return of
 
-    if t.isRecord():
-        return filled("%.copy__()", [of])
+    if t.isOwnRecord() or t.isBuffer() or t.isMap():
+        return filled("%.copy()", [of])
 
-    return filled("%(%)", [y.copier(t), of])
+    if t.isVec() or t.isArrayStruct():
+        return filled("%.copy()", [of])
 
+    if t.kind == IS_ARRAY:
+        if not t.to().hasThings():
+            return filled("%.copy()", [of])
 
-fn copier(y: *mut Py, t: *Type) throws -> *Text:
-    if t.isRecord():
-        return filled("%.copy__", [y.class(t)])
+        return filled("copy_(%, %)", [of, said(num(t.depth()))])
 
-    if t.kind == IS_ARRAY and not t.to().hasThings():
-        return text("all__")
+    if t.kind == IS_TUPLE:
+        all: Vec<*Text>
 
-    if known_ = y.copiers.get(t):
-        return known_
+        for i in 0..t.of.size():
+            all.pushBack(y.another(t.of[i], filled("%[%]", [of, said(num(i))])))
 
-    name = y.once(text("copy"))
-    y.copiers.put(t, name)
-    y.todo.pushBack(PyTodo(name, null, t, null, null))
-    return name
+        return filled("(%)", [all.all().listed()])
 
+    // IS_MAYBE of a thing
+    inner = y.another(t.to(), whatIs(t, of))
 
-fn ended(y: *mut Py, t: *Type, of: *Text) -> *Text:
-    return filled("%(%)", [y.ender(t), of])
+    if t.isDouble():
+        return filled("None if % is None else (%,)", [of, inner])
 
-
-fn ender(y: *mut Py, t: *Type) -> *Text:
-    if known_ = y.enders.get(t):
-        return known_
-
-    name = y.once(text("end"))
-    y.enders.put(t, name)
-    y.todo.pushBack(PyTodo(name, null, null, t, null))
-    return name
+    return filled("None if % is None else %", [of, inner])
 
 
-// ---- what is looked at before -----------------------------------------------
+// ---- builtin interception (Vec / Map / Text / []T / min / max / hash) -------
 
 
-// Whether there are steps in a value, which are lines before the one it is on.
+// Returns true when a call to `of` is emitted directly as idiomatic Python
+// rather than emitting the library body from vec.sk / map.sk / gc.sk / core.sk.
+fn isBuiltin(of: *Instance) -> bool:
+    f = of.fn_
+
+    if f.foreign:
+        return true
+
+    name = f.name
+    n = of.params.size()
+
+    if n == 0:
+        return false
+
+    p0 = of.params[0]
+    b0 = p0.behind()
+
+    if b0.isVec():
+        if n == 1:
+            if (
+                name.is("size")
+                or name.is("all")
+                or name.is("pop")
+                or name.is("each")
+                or name.is("clear")
+                or name.is("added")
+            ):
+                return true
+
+            return name.is("string") and b0.isBuffer()
+
+        if n == 2:
+            if (
+                name.is("pushBack")
+                or name.is("at")
+                or name.is("cut")
+                or name.is("resize")
+                or name.is("only")
+                or name.is("construct")
+            ):
+                return true
+
+            if name.is("append"):
+                p1 = of.params[1]
+                return (
+                    p1.kind == IS_SLICE
+                    or p1.kind == IS_CSTR
+                    or p1.behind().isText()
+                )
+
+            return false
+
+        if n == 3 and name.is("part"):
+            return of.params[1].kind == IS_INT and of.params[2].kind == IS_INT
+
+        return false
+
+    if b0.isMap():
+        if n == 1:
+            return name.is("size") or name.is("each")
+
+        if n == 2:
+            return name.is("has") or name.is("get")
+
+        return n == 3 and name.is("put")
+
+    if b0.isText():
+        if n == 1:
+            return name.is("all") or name.is("hash")
+
+        if n == 2:
+            return (
+                name.is("is") and of.params[1].kind == IS_CSTR
+                or name.is("same")
+            )
+
+        return false
+
+    if name.is("text") and n == 1 and of.result.behind().isText():
+        return p0.kind == IS_SLICE or p0.kind == IS_CSTR
+
+    if p0.kind == IS_SLICE:
+        if n == 1 and (name.is("all") or name.is("each")):
+            return true
+
+        if n == 2 and name.is("rest") and of.params[1].kind == IS_INT:
+            return true
+
+        if (
+            n == 3
+            and name.is("part")
+            and of.params[1].kind == IS_INT
+            and of.params[2].kind == IS_INT
+        ):
+            return true
+
+        if p0.to().isByte():
+            if n == 1:
+                return name.is("hash")
+
+            if n == 2:
+                p1 = of.params[1]
+                return (
+                    name.is("same") and p1.kind == IS_SLICE
+                    or name.is("is") and p1.kind == IS_CSTR
+                    or name.is("begins") and p1.kind == IS_CSTR
+                    or name.is("ends") and p1.kind == IS_SLICE
+                    or name.is("has") and p1.isByte()
+                )
+
+        return false
+
+    if p0.kind == IS_CSTR and name.is("bytesOf") and n == 1:
+        return true
+
+    if n == 2 and (name.is("min") or name.is("max")) and p0.kind == IS_INT:
+        return true
+
+    if n == 1 and name.is("hash") and p0.kind == IS_INT:
+        return true
+
+    return false
+
+
+// Checks if step[i], step[i + 1] is the throws-else pair from steps.sk:
+//   DoLocal(asked, vCaught(call))
+//   DoOtherwise(value(asked), body, then, cold=true)
+fn isThrowsPair(all: []Act, i: usize) -> bool:
+    if i + 1 >= all.count:
+        return false
+
+    loc = &all[i].is.doLocal else:
+        return false
+
+    v = loc.value else:
+        return false
+
+    if not v.is.vCaught:
+        return false
+
+    other = all[i + 1].is.doOtherwise else:
+        return false
+
+    return other.cold
+
+
+// Checks if body[0] of a throws-else is `e = error(asked)`.
+fn errorBind(body: []Act, asked: *Var) -> ?*mut Var:
+    if not body.count:
+        return null
+
+    loc = &body[0].is.doLocal else:
+        return null
+
+    v = loc.value else:
+        return null
+
+    cal = v.is.vCall else:
+        return null
+
+    if not cal.fn_.name.is("error") or v.of.size() != 1:
+        return null
+
+    arg = v.of[0]
+
+    while arg.is.vWiden or arg.is.vAs or arg.is.vAddress:
+        arg = arg.of[0]
+
+    if x = arg.is.vLocal if x == asked:
+        return loc.named
+
+    return null
+
+
+// ---- pass 1: reachability ---------------------------------------------------
+
+
+fn reachType(y: *mut Py, t: *Type) throws:
+    if y.seenType.has(t):
+        return
+
+    y.seenType.put(t, true)
+
+    if (
+        t.kind == IS_POINTER
+        or t.kind == IS_MAYBE
+        or t.kind == IS_SLICE
+        or t.kind == IS_ARRAY
+    ):
+        y.reachType(t.to())
+        return
+
+    if t.kind == IS_TUPLE or t.kind == IS_FUNCTION:
+        for x in t.of:
+            y.reachType(x)
+
+        return
+
+    if t.isVec() or t.isArrayStruct():
+        y.reachType(t.to())
+        return
+
+    if t.isMap():
+        k = t.of[0]
+        v = t.of[1]
+        y.reachType(k)
+        y.reachType(v)
+
+        // If the map key is a user struct with hash(K) and same(K, K), reach
+        // those methods so we can wire __hash__ and __eq__ on the Python class.
+        if k.isOwnRecord():
+            y.reachMapKey(k)
+
+        return
+
+    if not t.isOwnRecord():
+        return
+
+    if y.p.layout(t):
+        at = y.at else fatal("shiton: a struct of C's, nowhere")
+        throw at.noPython("has no %, a struct of C's", [said(t)])
+
+    if not y.classes.has(t.name):
+        cls = new PyClass:
+            name = y.own(t.name)
+            t    = t
+
+        y.classes.put(t.name, cls)
+        y.classList.pushBack(cls)
+        fields = y.p.fieldsOf(t)
+
+        for name in fields.names:
+            cls.fields.put(y.own(name), true)
+
+        for ft in fields.types:
+            y.reachType(ft)
+
+    if f = y.p.destroyOf(t):
+        for inst in f.instances if inst.params[0].to() == t:
+            y.reachInst(inst)
+
+
+fn reachMapKey(y: *mut Py, k: *Type) throws:
+    if fns = y.p.functions.get(text("hash")):
+        for f in fns.of:
+            for inst in f.instances:
+                if inst.params.size() == 1 and inst.params[0].behind() == k:
+                    y.reachInst(inst)
+
+    if fns = y.p.functions.get(text("same")):
+        for f in fns.of:
+            for inst in f.instances:
+                if (
+                    inst.params.size() == 2
+                    and inst.params[0].behind() == k
+                    and inst.params[1].behind() == k
+                ):
+                    y.reachInst(inst)
+
+
+fn isSimpleDestroy(p: *mut Program, t: *Type) throws -> bool:
+    if not t.isOwnRecord() or t.kind != IS_STRUCT or p.destroyOf(t) == null:
+        return false
+
+    fields = p.fieldsOf(t)
+
+    for ft in fields.types if p.ends(ft):
+        return false
+
+    return true
+
+
+fn reachEnd(y: *mut Py, t: *Type) throws:
+    if not y.p.ends(t):
+        return
+
+    y.reachType(t)
+
+    if y.p.isSimpleDestroy(t) or y.enders.has(t):
+        return
+
+    if t.isOwnRecord():
+        y.enders.put(t, text(""))
+        y.endList.pushBack(t)
+        fields = y.p.fieldsOf(t)
+
+        for ft in fields.types:
+            y.reachEnd(ft)
+    else if t.kind == IS_MAYBE or t.kind == IS_ARRAY:
+        y.enders.put(t, text(""))
+        y.endList.pushBack(t)
+        y.reachEnd(t.to())
+    else if t.kind == IS_TUPLE:
+        y.enders.put(t, text(""))
+        y.endList.pushBack(t)
+
+        for ft in t.of:
+            y.reachEnd(ft)
+
+
+fn reachInst(y: *mut Py, of: *mut Instance) throws:
+    if y.seenInst.has(of.id):
+        return
+
+    y.seenInst.put(of.id, true)
+    y.reached.pushBack(of)
+    was = y.at
+    y.at = of.fn_.at
+
+    for pt in of.params:
+        y.reachType(pt)
+
+    y.reachType(of.result)
+    y.reachSteps(of.body.all())
+    y.at = was
+
+
+fn reachVal(y: *mut Py, v: *mut Value) throws:
+    was = y.at
+    y.at = v.at
+    y.reachType(v.t)
+    is_ = &v.is
+
+    if x = is_.vGlobal:
+        if not y.seenGlobal.has(x.name):
+            y.seenGlobal.put(x.name, true)
+            t = y.p.knownGlobal(x)
+            y.reachType(t)
+
+            if init = x.value:
+                y.reachVal(init)
+
+            y.globalList.pushBack(x)
+    else if x = is_.vFunction:
+        y.reachInst(x)
+    else if x = is_.vCall:
+        for a in v.of:
+            y.reachVal(a)
+
+        if x.isBuiltin():
+            if x.fn_.foreign:
+                if x.letters.types.size() > 0 if lt = x.letters.types[0]:
+                    y.reachType(lt)
+            else if x.params.size() > 0 and x.params[0].behind().isVec():
+                y.reachType(x.params[0].behind().to())
+        else:
+            y.reachInst(x)
+
+        y.at = was
+        return
+    else if x = is_.vConstruct:
+        for a in v.of:
+            y.reachVal(a)
+
+        if not x.isBuiltin():
+            y.reachInst(x)
+
+        y.at = was
+        return
+    else if x = is_.vNewConstruct:
+        for a in v.of:
+            y.reachVal(a)
+
+        if not x.isBuiltin():
+            y.reachInst(x)
+
+        y.at = was
+        return
+    else if x = is_.vLambda:
+        for vr in x.vars:
+            y.reachType(vr.t)
+
+        y.reachSteps(x.body.all())
+    else if x = is_.vClosure:
+        y.reachSteps(x.steps.all())
+    else if x = is_.vBlock:
+        y.reachSteps(x.body.all())
+    else if x = is_.vLater:
+        y.reachVal(x)
+
+    for a in v.of:
+        y.reachVal(a)
+
+    y.at = was
+
+
+fn reachVal(y: *mut Py, v: ?*mut Value) throws:
+    if x = v:
+        y.reachVal(x)
+
+
+fn reachSteps(y: *mut Py, all: []Act) throws:
+    i: usize = 0
+
+    while i < all.count:
+        if all.isThrowsPair(i):
+            loc = &all[i].is.doLocal else fatal("shiton: throws pair")
+            v = loc.value else fatal("shiton: throws pair")
+            other = all[i + 1].is.doOtherwise else fatal("shiton: throws pair")
+            y.reachVal(v.of[0])
+
+            if other.body.all().errorBind(loc.named):
+                y.reachSteps(other.body.all().rest(1))
+            else:
+                y.reachSteps(other.body.all())
+
+            if then = other.then:
+                y.reachAct(&then)
+
+            i += 2
+        else:
+            y.reachAct(&all[i])
+            i += 1
+
+
+fn reachAct(y: *mut Py, act: *Act) throws:
+    was = y.at
+    y.at = act.at
+    is_ = &act.is
+
+    if s = is_.doIf:
+        y.reachVal(s.test)
+
+        if x = s.named:
+            y.reachType(x.t)
+            y.reachEnd(x.t)
+
+        y.reachSteps(s.then.all())
+        y.reachSteps(s.other.all())
+    else if s = is_.doFor:
+        y.reachVal(s.low)
+        y.reachVal(s.high)
+        y.reachSteps(s.body.all())
+    else if s = is_.doEach:
+        y.reachVal(s.of)
+
+        for x in s.named:
+            y.reachType(x.t)
+            y.reachEnd(x.t)
+
+        y.reachSteps(s.body.all())
+    else if s = is_.doLoop:
+        y.reachVal(s.test)
+        y.reachSteps(s.body.all())
+    else if s = is_.doStep:
+        y.reachSteps(s.body.all())
+        y.reachSteps(s.steps.all())
+    else if s = is_.doBlock:
+        y.reachSteps(s.body.all())
+    else if s = is_.doBreak:
+        y.reachVal(s.value)
+    else if s = is_.doYield:
+        y.reachVal(s.value)
+    else if s = &is_.doReturn:
+        y.reachVal(s.value)
+    else if s = &is_.doTail:
+        y.reachVal(s.value)
+    else if s = &is_.doThrow:
+        y.reachVal(s.value)
+    else if s = &is_.doLocal:
+        y.reachType(s.named.t)
+        y.reachEnd(s.named.t)
+        y.reachVal(s.value)
+    else if s = is_.doNames:
+        for x in s.named:
+            y.reachType(x.t)
+            y.reachEnd(x.t)
+
+        y.reachVal(s.value)
+    else if s = &is_.doAssign:
+        y.reachVal(s.to)
+        y.reachVal(s.value)
+        y.reachEnd(s.to.t)
+    else if s = &is_.doChange:
+        y.reachVal(s.to)
+        y.reachVal(s.value)
+    else if s = &is_.doSay:
+        y.reachVal(s.value)
+        y.reachEnd(s.value.t)
+    else if s = is_.doOtherwise:
+        y.reachVal(s.value)
+        y.reachEnd(s.value.t)
+        y.reachSteps(s.body.all())
+
+        if then = s.then:
+            y.reachAct(&then)
+
+    y.at = was
+
+
+// ---- pass 2: assigning classes, methods, and clean Python names -------------
+
+
+fn isReservedMethod(cls: *PyClass, name: *Text) -> bool:
+    if cls.fields.has(name):
+        return true
+
+    if name.is("copy") or name.is("set") or name.is("swap") or name.is("make"):
+        return true
+
+    if cls.t.kind == IS_UNION:
+        return (
+            name.is("tag")
+            or name.is("val")
+            or name.is("get")
+            or name.is("at")
+            or name.is("field")
+            or name.is("take")
+        )
+
+    return false
+
+
+// Which class owns `of` as a method, if any.
+fn ownerOf(y: *Py, of: *Instance) -> ?*mut PyClass:
+    if of.params.size() == 0:
+        return null
+
+    // Keep functions polymorphic in their receiver (e.g. written(o: *mut O,
+    // ...)) as a single free function instead of duplicating per concrete
+    // class.
+    if of.fn_.params[0].behind().kind == IS_LETTER:
+        return null
+
+    b0 = of.params[0].behind()
+
+    if not b0.isOwnRecord():
+        return null
+
+    cls = y.classes.get(b0.name) else:
+        return null
+
+    if of.fn_.name.is("construct"):
+        return cls
+
+    if cls.isReservedMethod(y.own(of.fn_.name)):
+        return null
+
+    return cls
+
+
+// Checks that two instances of the same generic Fn produce identical Python
+// code: same parameter shapes (isDouble / hasThings / isThing) and same call
+// targets (matching method names or identical free functions).
+fn sameSignature(a: *Instance, b: *Instance) -> bool:
+    if a.params.size() != b.params.size():
+        return false
+
+    if a.result.isDouble() != b.result.isDouble():
+        return false
+
+    for i in 0..a.params.size():
+        pa = a.params[i]
+        pb = b.params[i]
+
+        if (
+            pa.isDouble() != pb.isDouble()
+            or pa.isThing() != pb.isThing()
+            or pa.hasThings() != pb.hasThings()
+        ):
+            return false
+
+    return true
+
+
+// Collects call-site signature key for checking if two generic instances call
+// the same method names / free functions.
+fn callsKey(y: *Py, all: []Act, out: *mut Buffer) -> bool:
+    for i in 0..all.count:
+        is_ = &all[i].is
+
+        if s = is_.doIf:
+            if (
+                not y.valCallsKey(s.test, out)
+                or not y.callsKey(s.then.all(), out)
+                or not y.callsKey(s.other.all(), out)
+            ):
+                return false
+        else if s = is_.doFor:
+            if (
+                not y.valCallsKey(s.low, out)
+                or not y.valCallsKey(s.high, out)
+                or not y.callsKey(s.body.all(), out)
+            ):
+                return false
+        else if s = is_.doEach:
+            if (
+                not y.valCallsKey(s.of, out)
+                or not y.callsKey(s.body.all(), out)
+            ):
+                return false
+        else if s = is_.doLoop:
+            if v = s.test if not y.valCallsKey(v, out):
+                return false
+
+            if not y.callsKey(s.body.all(), out):
+                return false
+        else if s = is_.doStep:
+            if (
+                not y.callsKey(s.body.all(), out)
+                or not y.callsKey(s.steps.all(), out)
+            ):
+                return false
+        else if s = is_.doBlock:
+            if not y.callsKey(s.body.all(), out):
+                return false
+        else if s = is_.doBreak:
+            if v = s.value if not y.valCallsKey(v, out):
+                return false
+        else if s = is_.doYield:
+            if not y.valCallsKey(s.value, out):
+                return false
+        else if s = &is_.doReturn:
+            if v = s.value if not y.valCallsKey(v, out):
+                return false
+        else if s = &is_.doTail:
+            if not y.valCallsKey(s.value, out):
+                return false
+        else if s = &is_.doThrow:
+            if not y.valCallsKey(s.value, out):
+                return false
+        else if s = &is_.doLocal:
+            if s.value == null:
+                return false
+
+            if v = s.value if not y.valCallsKey(v, out):
+                return false
+        else if s = is_.doNames:
+            if not y.valCallsKey(s.value, out):
+                return false
+        else if s = &is_.doAssign:
+            if not y.valCallsKey(s.to, out) or not y.valCallsKey(s.value, out):
+                return false
+        else if s = &is_.doChange:
+            if not y.valCallsKey(s.to, out) or not y.valCallsKey(s.value, out):
+                return false
+        else if s = &is_.doSay:
+            if not y.valCallsKey(s.value, out):
+                return false
+        else if s = is_.doOtherwise:
+            if (
+                not y.valCallsKey(s.value, out)
+                or not y.callsKey(s.body.all(), out)
+            ):
+                return false
+
+            if then = s.then if not y.callsKey([then], out):
+                return false
+
+    return true
+
+
+fn valCallsKey(y: *Py, v: *Value, out: *mut Buffer) -> bool:
+    is_ = &v.is
+
+    if is_.vSize or is_.vWhole or is_.vNew or is_.vMake or is_.vCast:
+        return false
+
+    if x = is_.vCall:
+        if x.isBuiltin():
+            name = x.fn_.name
+
+            if (
+                x.fn_.foreign
+                or name.is("resize")
+                or name.is("added")
+                or name.is("get")
+                or name.is("append")
+                or name.is("all")
+                or name.is("part")
+                or name.is("at")
+            ):
+                return false
+
+            out.append("B:")
+            out.append(name)
+            out.pushBack(';')
+        else if f = y.byInst.get(x.id):
+            if f.owner != null:
+                out.append("M:")
+                out.append(f.name)
+                out.pushBack(';')
+            else:
+                out.append("F:")
+                out.append(f.name)
+                out.pushBack(';')
+        else:
+            return false
+    else if x = is_.vConstruct:
+        if f = y.byInst.get(x.id):
+            out.append("C:")
+            out.append(f.name)
+            out.pushBack(';')
+        else:
+            return false
+    else if x = is_.vNewConstruct:
+        if f = y.byInst.get(x.id):
+            out.append("C:")
+            out.append(f.name)
+            out.pushBack(';')
+        else:
+            return false
+    else if x = is_.vLambda:
+        if not y.callsKey(x.body.all(), out):
+            return false
+    else if x = is_.vClosure:
+        if not y.callsKey(x.steps.all(), out):
+            return false
+    else if x = is_.vBlock:
+        if not y.callsKey(x.body.all(), out):
+            return false
+    else if x = is_.vLater:
+        if not y.valCallsKey(x, out):
+            return false
+
+    for a in v.of if not y.valCallsKey(a, out):
+        return false
+
+    return true
+
+
+// Names a group of functions sharing the same base name (either on one class
+// or at module scope). Uses TypeName suffixes when overloads differ cleanly by
+// a record parameter (e.g. does_DoIf, valued_Binary), otherwise base / base_2.
+fn nameGroup(
+    base: *Text,
+    group: []*mut PyFn,
+    argIdx: usize,
+    used: *mut Map<*Text, bool>,
+    isMethod: bool
+):
+    if group.count == 1 and not used.has(base):
+        group[0].name = base
+        used.put(base, true)
+        return
+
+    // Check if every overload has a distinct record type at `argIdx`.
+    distinct = group.count > 1
+    seen: Map<*Text, bool>
+
+    if distinct block done:
+        for f in group:
+            if f.of.params.size() <= argIdx:
+                distinct = false
+                break done
+
+            bt = f.of.params[argIdx].behind()
+
+            if not bt.isOwnRecord() or seen.has(bt.name):
+                distinct = false
+                break done
+
+            seen.put(bt.name, true)
+
+    if distinct:
+        for f in group:
+            tname = f.of.params[argIdx].behind().name
+            cand = filled("%_%", [base, tname])
+            n = 2u32
+
+            while used.has(cand):
+                cand = filled("%_%_%", [base, tname, said(num(n))])
+                n += 1
+
+            f.name = cand
+            used.put(cand, true)
+
+        return
+
+    for i in 0..group.count:
+        cand = base
+        n = 2u32
+
+        if i > 0 or used.has(cand):
+            if not isMethod and used.has(cand) and i == 0:
+                cand = filled("%_1", [base])
+
+            while used.has(cand):
+                cand = filled("%_%", [base, said(num(n))])
+                n += 1
+
+        group[i].name = cand
+        used.put(cand, true)
+
+
+fn plan(y: *mut Py):
+    // First pass: register all non-generic instances so their method names are
+    // settled before we decide which generic instances can be merged.
+    generics: Vec<*mut Instance>
+
+    for inst in y.reached:
+        if inst.fn_.letters.size() > 0:
+            generics.pushBack(inst)
+        else:
+            y.registerOne(inst)
+
+    // Name all non-generic methods on each class.
+    topUsed: Map<*Text, bool>
+
+    for cls in y.classList:
+        topUsed.put(cls.name, true)
+
+    classUsed: Vec<Map<*Text, bool>>
+    classUsed.resize(y.classList.size())
+
+    for i in 0..y.classList.size():
+        cls = y.classList[i]
+
+        for k, _ in cls.fields:
+            classUsed[i].put(k, true)
+
+        y.nameClassMethods(cls, &classUsed[i])
+
+    // Name all non-generic free functions.
+    y.nameFreeFns(&topUsed, 0)
+
+    // Second pass: group generic instances by their Fn and merge compatible
+    // ones into a single polymorphic Python function.
+    byFn: Map<*Text, *mut InstGroup>
+    fnKeys: Vec<*Text>
+
+    for inst in generics:
+        key = filled(
+            "%:%:%",
+            [inst.fn_.name, inst.fn_.at.path, said(num(inst.fn_.at.line))]
+        )
+        grp = block if g = byFn.get(key):
+            break g
+        else:
+            made = new InstGroup
+            byFn.put(key, made)
+            fnKeys.pushBack(key)
+            break made
+
+        grp.of.pushBack(inst)
+
+    freeStart = y.freeFns.size()
+    addedOnClass: Map<*Text, bool>
+
+    for key in fnKeys if grp = byFn.get(key):
+        groups: Vec<*mut PyFn>
+
+        for inst in grp.of:
+            owner = y.ownerOf(inst)
+            ctor = owner != null and inst.fn_.name.is("construct")
+            ck: Buffer
+            hasKey = y.callsKey(inst.body.all(), &ck)
+            merged = false
+
+            if hasKey block done:
+                for g in groups:
+                    if (
+                        g.poly
+                        and g.owner == owner
+                        and g.ctor == ctor
+                        and sameSignature(g.of, inst)
+                    ):
+                        gk: Buffer
+
+                        if (
+                            y.callsKey(g.of.body.all(), &gk)
+                            and gk.all().same(ck.all())
+                        ):
+                            g.insts.pushBack(inst)
+                            y.byInst.put(inst.id, g)
+                            merged = true
+                            break done
+
+            if not merged:
+                pf = new PyFn:
+                    of    = inst
+                    owner = owner
+                    ctor  = ctor
+                    name  = text("")
+                    poly  = hasKey
+
+                pf.insts.pushBack(inst)
+                y.byInst.put(inst.id, pf)
+                groups.pushBack(pf)
+
+                if cls = owner:
+                    if ctor:
+                        cls.ctors.pushBack(pf)
+                    else:
+                        cls.methods.pushBack(pf)
+
+                    addedOnClass.put(cls.name, true)
+                else:
+                    y.freeFns.pushBack(pf)
+
+    // Name newly added generic methods and free functions.
+    for i in 0..y.classList.size():
+        cls = y.classList[i]
+
+        if addedOnClass.has(cls.name):
+            y.nameClassMethods(cls, &classUsed[i])
+
+    y.nameFreeFns(&topUsed, freeStart)
+
+    // Wire __hash__ and __eq__ on classes that have both hash(self) and
+    // same(self, other) methods.
+    for cls in y.classList:
+        for m in cls.methods:
+            if m.of.fn_.name.is("hash") and m.of.params.size() == 1:
+                cls.hashFn = m
+
+            if (
+                m.of.fn_.name.is("same")
+                and m.of.params.size() == 2
+                and m.of.params[1].behind() == cls.t
+            ):
+                cls.sameFn = m
+
+    // Assign names to enders.
+    eCount = 0u32
+
+    for t in y.endList:
+        eCount += 1
+        name = filled("end_%", [said(num(eCount))])
+
+        while topUsed.has(name):
+            eCount += 1
+            name = filled("end_%", [said(num(eCount))])
+
+        topUsed.put(name, true)
+        y.enders.put(t, name)
+
+
+fn registerOne(y: *mut Py, inst: *mut Instance):
+    owner = y.ownerOf(inst)
+    ctor = owner != null and inst.fn_.name.is("construct")
+    pf = new PyFn:
+        of    = inst
+        owner = owner
+        ctor  = ctor
+        name  = text("")
+
+    pf.insts.pushBack(inst)
+    y.byInst.put(inst.id, pf)
+
+    if cls = owner:
+        if ctor:
+            cls.ctors.pushBack(pf)
+        else:
+            cls.methods.pushBack(pf)
+    else:
+        y.freeFns.pushBack(pf)
+
+
+fn nameClassMethods(y: *Py, cls: *mut PyClass, used: *mut Map<*Text, bool>):
+    // Constructors -> make, make_2, ...
+    unnamedCtors: Vec<*mut PyFn>
+
+    for m in cls.ctors if m.name.all().count == 0:
+        unnamedCtors.pushBack(m)
+
+    if unnamedCtors.size() > 0:
+        nameGroup(text("make"), unnamedCtors.all(), 1, used, true)
+
+    // Methods grouped by base name.
+    groups: Map<*Text, *mut PyGroup>
+    order: Vec<*Text>
+
+    for m in cls.methods if m.name.all().count == 0:
+        base = y.own(m.of.fn_.name)
+        g = block if g_ = groups.get(base):
+            break g_
+        else:
+            made = new PyGroup
+            groups.put(base, made)
+            order.pushBack(base)
+            break made
+
+        g.of.pushBack(m)
+
+    for base in order if g = groups.get(base):
+        nameGroup(base, g.of.all(), 1, used, true)
+
+
+fn nameFreeFns(y: *Py, used: *mut Map<*Text, bool>, from: usize):
+    groups: Map<*Text, *mut PyGroup>
+    order: Vec<*Text>
+
+    for i in from..y.freeFns.size():
+        f = y.freeFns[i]
+
+        if f.name.all().count == 0:
+            base = y.own(f.of.fn_.name)
+            g = block if g_ = groups.get(base):
+                break g_
+            else:
+                made = new PyGroup
+                groups.put(base, made)
+                order.pushBack(base)
+                break made
+
+            g.of.pushBack(f)
+
+    for base in order if g = groups.get(base):
+        nameGroup(base, g.of.all(), 0, used, false)
+
+
+// ---- pre-pass per function: boxing & aliasing -------------------------------
+
+
+fn isTernaryBlock(x: *DoBlock) -> bool:
+    label = x.label else:
+        return false
+
+    if x.body.size() != 1:
+        return false
+
+    s = x.body[0].is.doIf else:
+        return false
+
+    if s.named != null or s.test.hasSteps():
+        return false
+
+    if s.then.size() != 1 or s.other.size() != 1:
+        return false
+
+    bt = s.then[0].is.doBreak else:
+        return false
+
+    bo = s.other[0].is.doBreak else:
+        return false
+
+    if bt.label != label or bo.label != label:
+        return false
+
+    vt = bt.value else:
+        return false
+
+    vo = bo.value else:
+        return false
+
+    return not vt.hasSteps() and not vo.hasSteps()
+
+
 fn hasSteps(v: *Value) -> bool:
     is_ = &v.is
 
-    if (
-        is_.vLambda
-        or is_.vClosure
-        or is_.vBlock
-        or is_.vVariant
-        or is_.vVariantAt
-        or is_.vTakeVariant
-    ):
+    if is_.vLambda or is_.vClosure or is_.vCaught:
         return true
+
+    if x = is_.vBlock:
+        return not x.isTernaryBlock()
 
     if x = is_.vLater:
         return x.hasSteps()
@@ -303,27 +1379,42 @@ fn hasSteps(v: *Value) -> bool:
     return false
 
 
-fn hasIndex(v: *Value) -> bool:
-    if v.is.vIndex:
-        return true
-
-    for x in v.of if x.hasIndex():
-        return true
-
-    return false
-
-
-// Whether it is the same whenever it is looked at.
 fn isSame(v: *Value) -> bool:
     return v.isFixed() and not &v.is.vGot and not v.is.vBlock
 
 
-// The locals a pointer is to, of those that are no things, are in boxes.
-fn box(y: *Py, v: *mut Value):
+fn box(y: *mut Py, v: *mut Value):
     is_ = &v.is
 
-    if is_.vAddress if x = v.of[0].is.vLocal if not x.t.isThing():
-        x.boxed = true
+    if is_.vAddress if x = v.of[0].is.vLocal:
+        if x.t.isThing():
+            y.aliased.put(x.number, true)
+        else:
+            x.boxed = true
+
+    if x = is_.vCall:
+        if not x.isBuiltin():
+            if pf = y.byInst.get(x.id) if pf.owner == null:
+                y.usedTop.put(pf.name, true)
+    else if x = is_.vConstruct:
+        if not x.isBuiltin():
+            if pf = y.byInst.get(x.id) if cls = pf.owner:
+                y.usedTop.put(cls.name, true)
+    else if x = is_.vNewConstruct:
+        if not x.isBuiltin():
+            if pf = y.byInst.get(x.id) if cls = pf.owner:
+                y.usedTop.put(cls.name, true)
+    else if x = is_.vFunction:
+        if pf = y.byInst.get(x.id):
+            if cls = pf.owner:
+                y.usedTop.put(cls.name, true)
+            else:
+                y.usedTop.put(pf.name, true)
+    else if is_.vMake or is_.vWhole or is_.vNew:
+        bt = v.t.behind()
+
+        if bt.isOwnRecord():
+            y.usedTop.put(y.own(bt.name), true)
 
     for x in v.of:
         y.box(x)
@@ -341,44 +1432,44 @@ fn box(y: *Py, v: *mut Value):
         y.box(x)
 
 
-fn box(y: *Py, v: ?*mut Value):
+fn box(y: *mut Py, v: ?*mut Value):
     if x = v:
         y.box(x)
 
 
-fn box(y: *Py, steps: []Act):
+fn box(y: *mut Py, steps: []Act):
     for i in 0..steps.count:
         y.box(&steps[i])
 
 
-fn box(y: *Py, s: *DoIf):
+fn box(y: *mut Py, s: *DoIf):
     y.box(s.test)
     y.box(s.then.all())
     y.box(s.other.all())
 
 
-fn box(y: *Py, s: *DoFor):
+fn box(y: *mut Py, s: *DoFor):
     y.box(s.low)
     y.box(s.high)
     y.box(s.body.all())
 
 
-fn box(y: *Py, s: *DoEach):
+fn box(y: *mut Py, s: *DoEach):
     y.box(s.of)
     y.box(s.body.all())
 
 
-fn box(y: *Py, s: *DoLoop):
+fn box(y: *mut Py, s: *DoLoop):
     y.box(s.test)
     y.box(s.body.all())
 
 
-fn box(y: *Py, s: *DoStep):
+fn box(y: *mut Py, s: *DoStep):
     y.box(s.body.all())
     y.box(s.steps.all())
 
 
-fn box(y: *Py, s: *DoOtherwise):
+fn box(y: *mut Py, s: *DoOtherwise):
     y.box(s.value)
     y.box(s.body.all())
 
@@ -386,28 +1477,141 @@ fn box(y: *Py, s: *DoOtherwise):
         y.box(&then)
 
 
-fn box(y: *Py, s: *DoAssign):
+fn box(y: *mut Py, s: *DoAssign):
     y.box(s.to)
     y.box(s.value)
 
 
-fn box(y: *Py, s: *DoChange):
+fn box(y: *mut Py, s: *DoChange):
     y.box(s.to)
     y.box(s.value)
 
 
-fn box(y: *Py, s: *DoBlock) y.box(s.body.all())
-fn box(y: *Py, s: *DoBreak) y.box(s.value)
-fn box(y: *Py, s: *DoYield) y.box(s.value)
-fn box(y: *Py, s: *DoReturn) y.box(s.value)
-fn box(y: *Py, s: *DoTail) y.box(s.value)
-fn box(y: *Py, s: *DoThrow) y.box(s.value)
-fn box(y: *Py, s: *DoLocal) y.box(s.value)
-fn box(y: *Py, s: *DoNames) y.box(s.value)
-fn box(y: *Py, s: *DoSay) y.box(s.value)
+fn box(y: *mut Py, s: *DoBlock) y.box(s.body.all())
+fn box(y: *mut Py, s: *DoBreak) y.box(s.value)
+fn box(y: *mut Py, s: *DoYield) y.box(s.value)
+fn box(y: *mut Py, s: *DoReturn) y.box(s.value)
+fn box(y: *mut Py, s: *DoTail) y.box(s.value)
+fn box(y: *mut Py, s: *DoThrow) y.box(s.value)
+fn box(y: *mut Py, s: *DoLocal) y.box(s.value)
+fn box(y: *mut Py, s: *DoNames) y.box(s.value)
+fn box(y: *mut Py, s: *DoSay) y.box(s.value)
 
 
-// ---- values: one as it is, for who looks at it, and given() for who has it --
+// ---- precedence (to omit redundant parentheses) -----------------------------
+
+
+fn binPrec(op: *Text) -> u32:
+    if op.is("*") or op.is("/") or op.is("%"):
+        return 80
+
+    if op.is("+") or op.is("-"):
+        return 70
+
+    if op.is("<<") or op.is(">>"):
+        return 60
+
+    if op.is("&"):
+        return 55
+
+    if op.is("^"):
+        return 50
+
+    if op.is("|"):
+        return 45
+
+    return 40
+
+
+fn precOf(v: *Value) -> u32:
+    if v.known != null:
+        return 100
+
+    is_ = &v.is
+
+    if is_.vSelect:
+        return 5
+
+    if x = is_.vBlock:
+        return select(x.isTernaryBlock(), 5u32, 100u32)
+
+    if op = is_.vLogic:
+        return select(op.is("and"), 20u32, 10u32)
+
+    if is_.vNot:
+        return 30
+
+    if is_.vCompare or is_.vTruth:
+        return 40
+
+    if op = is_.vBinary:
+        if op.is("<<") and not v.t.isSigned():
+            return 55
+
+        if (op.is("/") or op.is("%")) and v.t.isSigned():
+            return 100
+
+        return binPrec(op)
+
+    if is_.vWraps:
+        return select(v.t.isSigned(), 100u32, 55u32)
+
+    if is_.vWrap:
+        if v.of[0].t == boolean() or v.t.isSigned():
+            return 100
+
+        return 55
+
+    if is_.vFlip:
+        return select(v.t.isSigned(), 90u32, 50u32)
+
+    if is_.vWiden or is_.vTo or is_.vRaise:
+        return precOf(v.of[0])
+
+    if is_.vAs:
+        if v.t.isDouble() and not v.of[0].t.isDouble():
+            return 100
+
+        return precOf(v.of[0])
+
+    if is_.vVariant:
+        return select(v.t.isDouble(), 5u32, 100u32)
+
+    if x = is_.vCall:
+        if x.isBuiltin():
+            name = x.fn_.name
+
+            if x.params.size() > 0:
+                b0 = x.params[0].behind()
+
+                if b0.isVec() and name.is("pop"):
+                    return 5
+
+                if b0.isMap():
+                    if name.is("has"):
+                        return 40
+
+                    if name.is("get") and v.t.isDouble():
+                        return 5
+
+                if b0.isText() and (name.is("is") or name.is("same")):
+                    return 40
+
+                if x.params[0].kind == IS_SLICE and x.params[0].to().isByte():
+                    if name.is("same") or name.is("is") or name.is("has"):
+                        return 40
+
+    return 100
+
+
+fn paren(s: *Text, v: *Value, need: u32) -> *Text:
+    if v.precOf() < need:
+        return filled("(%)", [s])
+
+    return s
+
+
+// ---- values -----------------------------------------------------------------
 
 
 fn py(y: *mut Py, v: *mut Value) throws -> *Text:
@@ -420,6 +1624,10 @@ fn py(y: *mut Py, v: *mut Value) throws -> *Text:
     return said(n)
 
 
+fn pySub(y: *mut Py, v: *mut Value, need: u32) throws -> *Text:
+    return paren(y.py(v), v, need)
+
+
 fn given(y: *mut Py, v: *mut Value) throws -> *Text:
     of = y.py(v)
 
@@ -429,8 +1637,6 @@ fn given(y: *mut Py, v: *mut Value) throws -> *Text:
     return of
 
 
-// Values one after another: where one has lines of its own, those before it are
-// worked out before these. looked says that these are not for another to have.
 fn several(y: *mut Py, values: []*mut Value, looked: bool) throws -> *mut Texts:
     made = new Texts
 
@@ -466,28 +1672,6 @@ fn kept(y: *mut Py, what: *Text, name: cstr) -> *Text:
     return name_
 
 
-// A number, or the end of the program where it is none of its type.
-fn fits(t: *Type, of: *Text, low: bool, high: bool) -> *Text:
-    least = num(0)
-    most = num(0xffff_ffff_ffff_ffffu64 >> 64 - t.count)
-
-    if t.isSigned():
-        half = 1u64 << t.count - 1
-        least = signed(true, half)
-        most = num(half - 1)
-
-    from = text("")
-    upTo_ = text("")
-
-    if low:
-        from = filled("% <= ", [said(least)])
-
-    if high:
-        upTo_ = filled(" <= %", [said(most)])
-
-    return filled("(n__ if %(n__ := %)% else over__())", [from, of, upTo_])
-
-
 fn onConst(_: *mut Py, _: *mut Value) throws -> *Text:
     fatal("shiton: a number nobody knows, in Python")
 
@@ -505,10 +1689,9 @@ fn onText(_: *mut Py, x: *Text, _: *mut Value) throws -> *Text:
 
 
 fn onEmbed(_: *mut Py, x: *Text, _: *mut Value) throws -> *Text:
-    return filled("bytesOf__(%)", [inPython(x.all())])
+    return inPython(x.all())
 
 
-// Bytes as Python says them itself.
 fn inPython(s: []u8) -> *Text:
     quote: u8 = select(s.has('\'') and not s.has('"'), '"', '\'')
     b: Buffer
@@ -538,7 +1721,12 @@ fn inPython(s: []u8) -> *Text:
 
 fn onFunction(y: *mut Py, x: *mut Instance, v: *mut Value) throws -> *Text:
     v.notByHand()
-    return y.function(x)
+    pf = y.byInst.get(x.id) else fatal("shiton: unreached function in Python")
+
+    if cls = pf.owner:
+        return filled("%.%", [cls.name, pf.name])
+
+    return pf.name
 
 
 fn notByHand(v: *Value) throws:
@@ -599,33 +1787,8 @@ fn put(all: *mut Vec<*Text>, name: *Text):
     all.pushBack(name)
 
 
-// A global, which is made before one that has it in what it is.
 fn onGlobal(y: *mut Py, x: *mut Global_, _: *mut Value) throws -> *Text:
-    of = x
-
-    if name = of.called:
-        return name
-
-    name = filled("G__.%", [y.own(of.name)])
-    of.called = name
-    t = y.p.knownGlobal(of)
-    was: Vec<*Text>
-    swap(&was, &y.lines)
-    deep = y.deep
-    frame = y.frame
-    y.deep = 0
-    y.frame = new PyFrame
-    value = block if v = of.value:
-        break y.given(v)
-    else:
-        break y.zero(t)
-
-    y.say("% = %", [name, value])
-    y.globals.append(y.lines.all())
-    y.deep = deep
-    y.frame = frame
-    swap(&was, &y.lines)
-    return name
+    return filled("G.%", [y.own(x.name)])
 
 
 fn onNamed(_: *mut Py, _: *Text, _: *mut Value) throws -> *Text:
@@ -641,65 +1804,92 @@ fn onUntyped(_: *mut Py, _: *Lambda, _: *mut Value) throws -> *Text:
 
 
 fn onField(y: *mut Py, x: *Text, v: *mut Value) throws -> *Text:
-    y.class(v.of[0].t)
-    return filled("%.%", [y.py(v.of[0]), y.own(x)])
+    of = v.of[0]
+
+    if of.t.behind().isVec() and x.is("count"):
+        return filled("len(%)", [y.py(of)])
+
+    y.className(of.t)
+    return filled("%.%", [y.pySub(of, 100), y.own(x)])
+
+
+fn variantTag(y: *Py, t: *Type, idx: u32) throws -> *Text:
+    fields = y.p.fieldsOf(t)
+    return filled("'%'", [fields.names[idx]])
 
 
 fn onVariant(y: *mut Py, x: u32, v: *mut Value) throws -> *Text:
     of = v.of[0]
-    y.class(of.t)
-    u = y.kept(y.py(of), "u")
-    val = y.another(v.t.to(), filled("%.v__", [u]))
+    y.className(of.t)
+    tag = y.variantTag(of.t, x)
 
     if v.t.isDouble():
-        val = filled("(%,)", [val])
+        u = y.kept(y.py(of), "u")
+        val = y.another(v.t.to(), filled("%.val", [u]))
+        return filled("(%,) if %.tag == % else None", [val, u, tag])
 
-    return filled("(% if %.tag__ == % else None)", [val, u, said(num(x))])
+    return filled("%.get(%)", [y.pySub(of, 100), tag])
 
 
 fn onVariantAt(y: *mut Py, x: u32, v: *mut Value) throws -> *Text:
     of = v.of[0]
-    y.class(of.t)
-    u = y.kept(y.py(of), "u")
+    y.className(of.t)
+    tag = y.variantTag(of.t, x)
     tv = v.t.to().to()
-    ptr = select(
-        tv.isThing(),
-        filled("%.v__", [u]),
-        filled("Field__(%, 'v__')", [u])
-    )
-    return filled("(% if %.tag__ == % else None)", [ptr, u, said(num(x))])
+    method = select(tv.isThing(), "at", "field")
+    return filled("%.%(%)", [y.pySub(of, 100), text(method), tag])
 
 
 fn onTakeVariant(y: *mut Py, x: u32, v: *mut Value) throws -> *Text:
     of = v.of[0]
-    class_ = y.class(of.t)
-    u = y.kept(y.py(of), "u")
-    got = y.named("got")
-    y.say("% = None", got)
-    y.say("if %.tag__ == %:", [u, said(num(x))])
-    val = filled("%.v__", [u])
+    y.className(of.t)
+    tag = y.variantTag(of.t, x)
 
     if v.t.isDouble():
-        val = filled("(%,)", [val])
+        u = y.kept(y.py(of), "u")
+        got = y.named("got")
+        y.say("% = None", got)
+        y.say("if %.tag == %:", [u, tag])
+        y.say("    % = (%.take(%),)", [got, u, tag])
+        return got
 
-    y.say("    % = %", [got, val])
-    y.say("    %.set__(%())", [u, class_])
-    return got
+    return filled("%.take(%)", [y.pySub(of, 100), tag])
 
 
 fn onBits(_: *mut Py, x: *Text, v: *mut Value) throws -> *Text:
     throw v.at.noPython("has no %, which is some bits", [x])
 
 
+// Checks if v is `vCall(Vec.at, [vec, idx])`.
+fn isVecAt(v: *Value) -> bool:
+    if x = v.is.vCall:
+        return (
+            x.fn_.name.is("at")
+            and x.params.size() == 2
+            and x.params[0].behind().isVec()
+        )
+
+    return false
+
+
 fn onDeref(y: *mut Py, v: *mut Value) throws -> *Text:
-    return filled(select(v.t.isThing(), "%", "%.v"), [y.py(v.of[0])])
+    of = v.of[0]
+
+    // *vec.at(i) -> vec[i] directly without boxing in Item_.
+    if of.isVecAt():
+        two = y.several(of.of.all(), true)
+        return filled("%[%]", [paren(two.of[0], of.of[0], 100), two.of[1]])
+
+    if v.t.isThing():
+        return y.py(of)
+
+    return filled("%.v", [y.pySub(of, 100)])
 
 
 fn onAddress(y: *mut Py, v: *mut Value) throws -> *Text:
     return y.whereIs(v.of[0])
 
 
-// A pointer to a place: to a thing, it is that.
 fn whereIs(y: *mut Py, of: *mut Value) throws -> *Text:
     is_ = &of.is
 
@@ -707,178 +1897,227 @@ fn whereIs(y: *mut Py, of: *mut Value) throws -> *Text:
         return y.py(of)
 
     if x = is_.vLocal:
-        return y.own(x.name)
+        return x.called.orElse(y.own(x.name))
 
     if x = is_.vGlobal:
-        y.py(of)
-        return filled("Field__(G__, '%')", [y.own(x.name)])
+        return filled("Field_(G, '%')", [y.own(x.name)])
 
     if x = is_.vField:
-        y.class(of.of[0].t)
-        return filled("Field__(%, '%')", [y.py(of.of[0]), y.own(x)])
+        y.className(of.of[0].t)
+        return filled("Field_(%, '%')", [y.py(of.of[0]), y.own(x)])
 
     if is_.vDeref:
         return y.py(of.of[0])
 
     if is_.vIndex:
         two = y.several(of.of.all(), true)
-
-        if of.of[0].t.kind == IS_SLICE:
-            return filled("item__(%, %)", [two.of[0], two.of[1]])
-
-        return filled("Item__(%, %)", [two.of[0], within(two.of[1], of)])
+        return filled("Item_(%, %)", [two.of[0], two.of[1]])
 
     throw of.at.error("the Python has no pointer to that")
 
 
-// An index of an [N]T, looked at.
-fn within(at: *Text, v: *Value) -> *Text:
-    if v.of[1].known:
-        return at
-
-    count = said(num(v.of[0].t.count))
-    return filled(
-        "n__ if (n__ := %) < % else outside__(n__, %)",
-        [at, count, count]
-    )
-
-
-fn isName(s: []u8) -> bool:
-    if s[0].isDigit():
-        return false
-
-    for x in s if not x.isWord():
-        return false
-
-    return true
-
-
 fn onIndex(y: *mut Py, v: *mut Value) throws -> *Text:
     two = y.several(v.of.all(), true)
-    of = two.of[0]
-    at = two.of[1]
-
-    if v.of[0].t.kind == IS_ARRAY:
-        return filled("%[%]", [of, at.within(v)])
-
-    s = of
-    first = of
-
-    if not of.all().isName():
-        s = y.named("s")
-        first = filled("(% := %)", [s, of])
-
-    return filled(
-        "%.a[%.o + (n__ if (n__ := %) < %.n else outside__(n__, %.n))]",
-        [first, s, at, s, s]
-    )
+    return filled("%[%]", [paren(two.of[0], v.of[0], 100), two.of[1]])
 
 
 fn onSlice(y: *mut Py, v: *mut Value) throws -> *Text:
-    return filled("array__(%)", [y.py(v.of[0])])
+    return y.py(v.of[0])
 
 
-// A list where a slice is wanted.
 fn onListed(y: *mut Py, v: *mut Value) throws -> *Text:
-    return filled("array__(%)", [y.py(v.of[0])])
+    return y.py(v.of[0])
 
 
 fn onSliced(y: *mut Py, v: *mut Value) throws -> *Text:
     v.ofNoThings(v.t.to())
     two = y.several(v.of.all())
-    return filled("sliced__(%, %)", [two.of[0], two.of[1]])
+    return filled("%[:%]", [paren(two.of[0], v.of[0], 100), two.of[1]])
 
 
-// A pointer to several is by the place of the first.
 fn ofNoThings(v: *Value, t: *Type) throws:
     if t.isThing():
         throw v.at.noPython("has no pointer to several %", [said(t)])
 
 
 fn onCount(y: *mut Py, v: *mut Value) throws -> *Text:
-    return filled("%.n", [y.py(v.of[0])])
+    return filled("len(%)", [y.py(v.of[0])])
 
 
 fn onItems(y: *mut Py, v: *mut Value) throws -> *Text:
     of = v.of[0]
     v.ofNoThings(of.t.to())
-    form = select(of.t.kind == IS_SLICE, "items__(%)", "Item__(%, 0)")
-    return filled(form, [y.py(of)])
+    return y.py(of)
+
+
+// ---- arithmetic & logic (clean Python; wrap only where explicit) ------------
 
 
 fn onBinary(y: *mut Py, x: *Text, v: *mut Value) throws -> *Text:
     two = y.several(v.of.all())
-    return operated(x, v.t, two.of[0], two.of[1], v.of[1].known)
+    return operated(x, v.t, two.of[0], two.of[1], v.of[0], v.of[1])
 
 
-// a op b, of a type: known is b, when the compiler knows it.
-fn operated(op: *Text, t: *Type, a: *Text, b: *Text, known: ?Num) -> *Text:
-    if op.is("&") or op.is("|") or op.is("^"):
-        return filled("(% % %)", [a, op, b])
+fn operated(
+    op: *Text,
+    t: *Type,
+    a: *Text,
+    b: *Text,
+    va: ?*Value,
+    vb: ?*Value
+) -> *Text:
+    p = binPrec(op)
+    sa = a
 
-    if op.is("+") or op.is("-") or op.is("*"):
-        of = filled("% % %", [a, op, b])
-        less = op.is("-")
-        return t.fits(of, t.isSigned() or less, t.isSigned() or not less)
+    if v_ = va:
+        sa = paren(a, v_, p)
 
-    width_ = said(num(t.count))
+    sb = b
 
-    if op.is("<<") or op.is(">>"):
-        by = select(known == null, filled("by__(%, %)", [b, width_]), b)
-        of = filled("(% % %)", [a, op, by])
+    if v_ = vb:
+        sb = paren(b, v_, p + 1)
 
-        if op.is("<<"):
-            return t.around(of)
+    if op.is("<<"):
+        of = filled("% << %", [sa, sb])
+        return t.around(of)
 
-        return of
+    if op.is("/"):
+        if t.isSigned():
+            return filled("quot_(%, %)", [a, b])
 
-    if t.isSigned():
-        form = select(op.is("/"), "quotient__(%, %, %)", "rest__(%, %, %)")
-        return filled(form, [a, b, width_])
+        return filled("% // %", [sa, sb])
 
-    by = filled("some__(%)", [b])
+    if op.is("%"):
+        if t.isSigned():
+            return filled("rem_(%, %)", [a, b])
 
-    if n = known if not n.isZero():
-        by = b
+        return filled("% % %", [sa, text("%"), sb])
 
-    return filled("(% % %)", [a, text(select(op.is("/"), "//", "%")), by])
+    return filled("% % %", [sa, op, sb])
 
 
-// The low bits of a number.
 fn around(t: *Type, of: *Text) -> *Text:
     if t.isSigned():
-        return filled("signed__(%, %)", [of, said(num(t.count))])
+        return filled("signed_(%, %)", [of, said(num(t.count))])
 
     most = 0xffff_ffff_ffff_ffffu64 >> 64 - t.count
     return filled("(% & %)", [of, said(num(most))])
 
 
+fn aroundExpr(t: *Type, of: *Text, v: *Value) -> *Text:
+    if t.isSigned():
+        return filled("signed_(%, %)", [of, said(num(t.count))])
+
+    most = 0xffff_ffff_ffff_ffffu64 >> 64 - t.count
+    return filled("% & %", [paren(of, v, 55), said(num(most))])
+
+
 fn onWraps(y: *mut Py, x: *Text, v: *mut Value) throws -> *Text:
     two = y.several(v.of.all())
-    return v.t.around(filled("(% % %)", [two.of[0], x, two.of[1]]))
+    p = binPrec(x)
+    sa = paren(two.of[0], v.of[0], p)
+    sb = paren(two.of[1], v.of[1], p + 1)
+    expr = filled("% % %", [sa, x, sb])
+
+    if v.t.isSigned():
+        return filled("signed_(%, %)", [expr, said(num(v.t.count))])
+
+    most = 0xffff_ffff_ffff_ffffu64 >> 64 - v.t.count
+    return filled("(%) & %", [expr, said(num(most))])
 
 
 fn onFlip(y: *mut Py, v: *mut Value) throws -> *Text:
     of = y.py(v.of[0])
 
     if v.t.isSigned():
-        return filled("(~%)", [of])
+        return filled("~%", [paren(of, v.of[0], 90)])
 
     most = 0xffff_ffff_ffff_ffffu64 >> 64 - v.t.count
-    return filled("(% ^ %)", [of, said(num(most))])
+    return filled("% ^ %", [paren(of, v.of[0], 50), said(num(most))])
 
 
 fn onNot(y: *mut Py, v: *mut Value) throws -> *Text:
-    return filled("(not %)", [y.py(v.of[0])])
+    inner = v.of[0]
+
+    // Idiomatic `k not in m`, `b not in s`, `a != b`, `x is None`, `x == 0`.
+    if inner.is.vTruth:
+        of = inner.of[0]
+
+        if idx = of.is.vVariant:
+            u = of.of[0]
+            return filled(
+                "%.tag != %",
+                [y.pySub(u, 100), y.variantTag(u.t, idx)]
+            )
+
+        if idx = of.is.vVariantAt:
+            u = of.of[0]
+            return filled(
+                "%.tag != %",
+                [y.pySub(u, 100), y.variantTag(u.t, idx)]
+            )
+
+        may = of.t.kind == IS_MAYBE
+        return filled(select(may, "% is None", "% == 0"), [y.pySub(of, 41)])
+
+    if x = inner.is.vCall if x.isBuiltin():
+        name = x.fn_.name
+
+        if x.params.size() == 2:
+            b0 = x.params[0].behind()
+
+            if b0.isMap() and name.is("has"):
+                two = y.several(inner.of.all())
+                k = y.mapKey(two.of[1], x.params[1])
+                return filled(
+                    "% not in %",
+                    [
+                        paren(k, inner.of[1], 41),
+                        paren(two.of[0], inner.of[0], 41)
+                    ]
+                )
+
+            if (
+                x.params[0].kind == IS_SLICE
+                and x.params[0].to().isByte()
+                and name.is("has")
+            ):
+                two = y.several(inner.of.all())
+                return filled(
+                    "% not in %",
+                    [
+                        paren(two.of[1], inner.of[1], 41),
+                        paren(two.of[0], inner.of[0], 41)
+                    ]
+                )
+
+            if (
+                (
+                    b0.isText()
+                    or x.params[0].kind == IS_SLICE
+                    and x.params[0].to().isByte()
+                )
+                and (name.is("is") or name.is("same"))
+            ):
+                two = y.several(inner.of.all())
+                return filled(
+                    "% != %",
+                    [
+                        paren(two.of[0], inner.of[0], 41),
+                        paren(two.of[1], inner.of[1], 41)
+                    ]
+                )
+
+    return filled("not %", [y.pySub(inner, 30)])
 
 
-// The second is worked out only when the first does not say.
 fn onLogic(y: *mut Py, x: *Text, v: *mut Value) throws -> *Text:
     a = v.of[0]
     b = v.of[1]
 
     if not b.hasSteps():
-        return filled("(% % %)", [y.py(a), x, y.py(b)])
+        p = select(x.is("and"), 20u32, 10u32)
+        return filled("% % %", [y.pySub(a, p), x, y.pySub(b, p + 1)])
 
     got = y.kept(y.py(a), "t")
     y.say(select(x.is("and"), "if %:", "if not %:"), got)
@@ -889,12 +2128,21 @@ fn onLogic(y: *mut Py, x: *Text, v: *mut Value) throws -> *Text:
 
 
 fn onTruth(y: *mut Py, v: *mut Value) throws -> *Text:
-    may = v.of[0].t.kind == IS_MAYBE
-    return filled(select(may, "(% is not None)", "(% != 0)"), [y.py(v.of[0])])
+    of = v.of[0]
+
+    // `if x.vConst:` or `if &x.vDoIf:` -> `if x.tag == 'vConst':` directly.
+    if idx = of.is.vVariant:
+        u = of.of[0]
+        return filled("%.tag == %", [y.pySub(u, 100), y.variantTag(u.t, idx)])
+
+    if idx = of.is.vVariantAt:
+        u = of.of[0]
+        return filled("%.tag == %", [y.pySub(u, 100), y.variantTag(u.t, idx)])
+
+    may = of.t.kind == IS_MAYBE
+    return filled(select(may, "% is not None", "% != 0"), [y.pySub(of, 41)])
 
 
-// Where two pointers to what is no thing are, is looked at; two to a thing are
-// of one or not.
 fn onCompare(y: *mut Py, x: *Text, v: *mut Value) throws -> *Text:
     a = v.of[0]
     b = v.of[1]
@@ -909,26 +2157,36 @@ fn onCompare(y: *mut Py, x: *Text, v: *mut Value) throws -> *Text:
     ):
         op = text(select(op.is("=="), "is", "is not"))
 
-    return filled("(% % %)", [two.of[0], op, two.of[1]])
+    return filled(
+        "% % %",
+        [paren(two.of[0], a, 41), op, paren(two.of[1], b, 41)]
+    )
 
 
 fn onWiden(y: *mut Py, v: *mut Value) throws -> *Text:
-    return y.given(v.of[0])
+    of = y.given(v.of[0])
+    from = v.of[0].t
+
+    if (
+        from.kind == IS_SLICE
+        and from.to().isByte()
+        and from.changes
+        and not v.t.changes
+    ):
+        return filled("bytes(%)", [of])
+
+    return of
 
 
-// Whether what is there may itself be none: it is a tuple of that then.
-fn isDouble(t: *Type) -> bool:
-    return t.kind == IS_MAYBE and t.to().kind == IS_MAYBE
-
-
-// A ?T is a T that is there.
 fn onAs(y: *mut Py, v: *mut Value) throws -> *Text:
+    if v.of[0].t == nothing():
+        if not v.of[0].is.vUnit:
+            y.say(y.py(v.of[0]))
+
+        return text("()")
+
     double = v.t.isDouble() and not v.of[0].t.isDouble()
     return filled(select(double, "(%,)", "%"), [y.given(v.of[0])])
-
-
-fn whatIs(t: *Type, of: *Text) -> *Text:
-    return filled(select(t.isDouble(), "%[0]", "%"), [of])
 
 
 fn onWrap(y: *mut Py, v: *mut Value) throws -> *Text:
@@ -937,7 +2195,7 @@ fn onWrap(y: *mut Py, v: *mut Value) throws -> *Text:
     if v.of[0].t == boolean():
         return filled("int(%)", [of])
 
-    return v.t.around(of)
+    return v.t.aroundExpr(of, v.of[0])
 
 
 fn onTo(y: *mut Py, v: *mut Value) throws -> *Text:
@@ -946,11 +2204,7 @@ fn onTo(y: *mut Py, v: *mut Value) throws -> *Text:
     if v.of[0].t == boolean():
         return filled("int(%)", [of])
 
-    return v.t.fits(of, true, true)
-
-
-fn isOfBytes(t: *Type) -> bool:
-    return t.kind == IS_POINTER and t.to().isByte()
+    return of
 
 
 fn onCast(y: *mut Py, v: *mut Value) throws -> *Text:
@@ -966,10 +2220,10 @@ fn onCast(y: *mut Py, v: *mut Value) throws -> *Text:
             return of
 
     if t.kind == IS_CSTR and s.isOfBytes():
-        return filled("text__(%)", [of])
+        return filled("text_of_(%)", [of])
 
     if s.kind == IS_CSTR and t.isOfBytes():
-        return filled("Item__(% + b'\\0', 0)", [of])
+        return of
 
     throw v.at.noPython(
         "has no cast of a % to a %",
@@ -980,15 +2234,26 @@ fn onCast(y: *mut Py, v: *mut Value) throws -> *Text:
 fn onSelect(y: *mut Py, v: *mut Value) throws -> *Text:
     if v.of[1].hasSteps() or v.of[2].hasSteps():
         all = y.several(v.of.all())
-        return filled("(% if % else %)", [all.of[1], all.of[0], all.of[2]])
+        return filled(
+            "% if % else %",
+            [
+                paren(all.of[1], v.of[1], 6),
+                paren(all.of[0], v.of[0], 6),
+                paren(all.of[2], v.of[2], 5)
+            ]
+        )
 
     a = y.given(v.of[1])
     test = y.py(v.of[0])
-    return filled("(% if % else %)", [a, test, y.given(v.of[2])])
+    b = y.given(v.of[2])
+    return filled(
+        "% if % else %",
+        [paren(a, v.of[1], 6), paren(test, v.of[0], 6), paren(b, v.of[2], 5)]
+    )
 
 
 fn onMake(y: *mut Py, v: *mut Value) throws -> *Text:
-    class_ = y.class(v.t)
+    class_ = y.className(v.t)
     all = y.several(v.of.all())
     return filled("%(%)", [class_, all.of.all().listed()])
 
@@ -1012,21 +2277,24 @@ fn onNew(y: *mut Py, x: *VNew, v: *mut Value) throws -> *Text:
     return y.whole(v.t.to(), &x.which, all.of.all())
 
 
-// A value whose parts are said, those that are.
 fn whole(y: *mut Py, t: *Type, which: *Vec<Which>, of: []*Text) throws -> *Text:
     if t.kind == IS_UNION:
-        class_ = y.class(t)
+        class_ = y.className(t)
 
         if which.size():
-            return filled("%(%, %)", [class_, said(num(which[0].index)), of[0]])
+            tag = filled("'%'", [which[0].name])
+            return filled("%(%, %)", [class_, tag, of[0]])
 
         return filled("%()", [class_])
+
+    if t.isVec() or t.isMap() or t.isArrayStruct():
+        return y.zero(t)
 
     parts: Vec<*Text>
     first = block if t.kind == IS_ARRAY:
         break y.zero(t)
     else:
-        break y.class(t)
+        break y.className(t)
 
     for i in 0..which.size():
         part_ = which[i]
@@ -1036,7 +2304,7 @@ fn whole(y: *mut Py, t: *Type, which: *Vec<Which>, of: []*Text) throws -> *Text:
         else:
             parts.pushBack(filled("%=%", [y.own(part_.name), of[i]]))
 
-    form = select(t.kind == IS_ARRAY, "filled__(%, %)", "%(%)")
+    form = select(t.kind == IS_ARRAY, "filled_(%, %)", "%(%)")
     return filled(form, [first, parts.all().listed()])
 
 
@@ -1047,6 +2315,22 @@ fn onGot(_: *mut Py, x: *VGot, _: *mut Value) throws -> *Text:
 fn onBlock(y: *mut Py, x: *mut DoBlock, v: *mut Value) throws -> *Text:
     label = x.label else fatal("shiton: a block that gives, and no label")
 
+    if x.isTernaryBlock():
+        s = x.body[0].is.doIf else fatal("shiton: ternary")
+        bt = s.then[0].is.doBreak else fatal("shiton: ternary")
+        bo = s.other[0].is.doBreak else fatal("shiton: ternary")
+        vt = bt.value else fatal("shiton: ternary")
+        vo = bo.value else fatal("shiton: ternary")
+        et = select(vt.isNumber(), vt.numbered(v.t), vt)
+        eo = select(vo.isNumber(), vo.numbered(v.t), vo)
+        a = y.given(et)
+        cond = y.py(s.test)
+        b = y.given(eo)
+        return filled(
+            "% if % else %",
+            [paren(a, et, 6), paren(cond, s.test, 6), paren(b, eo, 5)]
+        )
+
     if label.last:
         y.steps(x.allButLast())
         return y.py(x.lastOf())
@@ -1054,7 +2338,7 @@ fn onBlock(y: *mut Py, x: *mut DoBlock, v: *mut Value) throws -> *Text:
     got = y.named("gives")
     label.into = got
     label.t = v.t
-    does(y, x)
+    y.doBlock(x)
     return got
 
 
@@ -1086,120 +2370,371 @@ fn call(y: *mut Py, v: *mut Value) throws -> *Text:
     return y.called(v, all.of.all())
 
 
-// A call of any kind, of what it is given.
 fn called(y: *mut Py, v: *mut Value, args: []*Text) throws -> *Text:
     if v.is.vThrough:
-        return filled("%(%)", [args[0], args.rest(1).listed()])
+        return filled(
+            "%(%)",
+            [paren(args[0], v.of[0], 100), args.rest(1).listed()]
+        )
 
     if x = &v.is.vCallOfC:
+        if x.name.is("strlen") and args.count == 1:
+            return filled("len(%)", [args[0]])
+
         return filled("%(%)", [y.ofC(x.name, v.at), args.listed()])
 
     if x = v.is.vCall:
-        if x.fn_.foreign:
-            return y.foreign(x, args)
+        if x.isBuiltin():
+            return y.builtin(x, v, args)
 
-        return filled("%(%)", [y.function(x), args.listed()])
+        return y.callFn(x, v.of.all(), args)
 
     if x = v.is.vConstruct:
-        return y.constructed(x, v.t, args)
+        if x.isBuiltin():
+            return y.builtin(x, v, args)
+
+        return y.callCtor(x, args)
 
     if x = v.is.vNewConstruct:
-        return y.constructed(x, v.t.to(), args)
+        if x.isBuiltin():
+            return y.builtin(x, v, args)
+
+        return y.callCtor(x, args)
 
     fatal("shiton: a call of nothing")
 
 
-// A T of zeros, and what a construct makes of it.
-fn constructed(
+fn callFn(
     y: *mut Py,
     of: *mut Instance,
-    t: *Type,
+    argVals: []*mut Value,
     args: []*Text
 ) throws -> *Text:
-    all: Vec<*Text>
-    all.pushBack(y.function(of))
-    all.pushBack(y.zero(t))
-    all.append(args)
-    return filled("made__(%)", [all.all().listed()])
+    pf = y.byInst.get(of.id) else fatal("shiton: unreached call in Python")
+
+    if pf.owner != null:
+        recv = paren(args[0], argVals[0], 100)
+        return filled("%.%(%)", [recv, pf.name, args.rest(1).listed()])
+
+    return filled("%(%)", [pf.name, args.listed()])
 
 
-// What the compiler makes itself.
-fn foreign(y: *mut Py, of: *mut Instance, args: []*Text) throws -> *Text:
-    name = of.fn_.name
+fn callCtor(y: *mut Py, of: *mut Instance, args: []*Text) throws -> *Text:
+    pf = y.byInst.get(of.id) else fatal("shiton: unreached ctor in Python")
+    cls = pf.owner else fatal("shiton: ctor with no class")
+    return filled("%.%(%)", [cls.name, pf.name, args.listed()])
 
-    if name.is("any"):
+
+// Emit idiomatic Python for built-in Vec / Map / Text / []T / foreign calls.
+fn builtin(
+    y: *mut Py,
+    of: *mut Instance,
+    v: *mut Value,
+    args: []*Text
+) throws -> *Text:
+    f = of.fn_
+    name = f.name
+
+    if f.foreign:
+        return y.foreign(of, v, args)
+
+    p0 = of.params[0]
+    b0 = p0.behind()
+
+    if b0.isVec():
+        r0 = paren(args[0], v.of[0], 100)
+        elem = b0.to()
+
+        if name.is("size"):
+            return filled("len(%)", [args[0]])
+
+        if name.is("all"):
+            if b0.isBuffer() and not v.t.changes:
+                return filled("bytes(%)", [args[0]])
+
+            return args[0]
+
+        if name.is("part"):
+            slice_ = filled("%[%:% + %]", [r0, args[1], args[1], args[2]])
+
+            if args[1].is("0"):
+                slice_ = filled("%[:%]", [r0, args[2]])
+
+            if b0.isBuffer() and not v.t.changes:
+                return filled("bytes(%)", [slice_])
+
+            return slice_
+
+        if name.is("pushBack"):
+            return filled("%.append(%)", [r0, args[1]])
+
+        if name.is("pop"):
+            if v.t.isDouble():
+                return filled("(%.pop(),) if % else None", [r0, args[0]])
+
+            return filled("%.pop() if % else None", [r0, args[0]])
+
+        if name.is("append"):
+            if elem.hasThings():
+                cp = y.another(elem, text("_x"))
+                return filled("%.extend(% for _x in %)", [r0, cp, args[1]])
+
+            return filled("%.extend(%)", [r0, args[1]])
+
+        if name.is("at"):
+            if elem.isThing():
+                return filled("%[%]", [r0, args[1]])
+
+            return filled("Item_(%, %)", [args[0], args[1]])
+
+        if name.is("each"):
+            return args[0]
+
+        if name.is("cut"):
+            return filled("del %[%:]", [r0, args[1]])
+
+        if name.is("clear"):
+            return filled("%.clear()", [r0])
+
+        if name.is("resize"):
+            if b0.isBuffer():
+                return filled("resize_buf_(%, %)", [args[0], args[1]])
+
+            return filled(
+                "resize_vec_(%, %, lambda: %)",
+                [args[0], args[1], y.zero(elem)]
+            )
+
+        if name.is("added"):
+            return filled("added_(%, %)", [args[0], y.zero(elem)])
+
+        if name.is("only"):
+            if elem.isThing():
+                return filled("only_(%, %)", [args[0], args[1]])
+
+            return filled("only_box_(%, %)", [args[0], args[1]])
+
+        if name.is("construct"):
+            return filled(
+                select(b0.isBuffer(), "bytearray(%)", "list(%)"),
+                [args[0]]
+            )
+
+        if name.is("string"):
+            return filled("bytes(%)", [args[0]])
+
+    if b0.isMap():
+        r0 = paren(args[0], v.of[0], 100)
+
+        if name.is("size"):
+            return filled("len(%)", [args[0]])
+
+        if name.is("has"):
+            k = y.mapKey(args[1], of.params[1])
+            return filled(
+                "% in %",
+                [paren(k, v.of[1], 41), paren(args[0], v.of[0], 41)]
+            )
+
+        if name.is("get"):
+            k = y.mapKey(args[1], of.params[1])
+
+            if v.t.isDouble():
+                return filled(
+                    "(%[%],) if % in % else None",
+                    [r0, k, k, args[0]]
+                )
+
+            return filled("%.get(%)", [r0, k])
+
+        if name.is("put"):
+            k = y.mapKey(args[1], of.params[1])
+            return filled("%[%] = %", [r0, k, args[2]])
+
+        if name.is("each"):
+            return filled("list(%.items())", [r0])
+
+    if b0.isText():
+        if name.is("all"):
+            return args[0]
+
+        if name.is("is") or name.is("same"):
+            return filled(
+                "% == %",
+                [paren(args[0], v.of[0], 41), paren(args[1], v.of[1], 41)]
+            )
+
+        if name.is("hash"):
+            return filled("hash(%)", [args[0]])
+
+    if name.is("text"):
+        if p0.kind == IS_CSTR:
+            return args[0]
+
+        // Avoid double bytes(bytes(x)) when coming from Buffer.all().
+        if args[0].all().begins("bytes("):
+            return args[0]
+
+        return filled("bytes(%)", [args[0]])
+
+    if p0.kind == IS_SLICE:
+        r0 = paren(args[0], v.of[0], 100)
+
+        if name.is("all") or name.is("each"):
+            return args[0]
+
+        if name.is("part"):
+            if args[1].is("0"):
+                return filled("%[:%]", [r0, args[2]])
+
+            return filled("%[%:% + %]", [r0, args[1], args[1], args[2]])
+
+        if name.is("rest"):
+            return filled("%[%:]", [r0, args[1]])
+
+        if name.is("same") or name.is("is"):
+            return filled(
+                "% == %",
+                [paren(args[0], v.of[0], 41), paren(args[1], v.of[1], 41)]
+            )
+
+        if name.is("begins"):
+            return filled("%.startswith(%)", [r0, args[1]])
+
+        if name.is("ends"):
+            return filled("%.endswith(%)", [r0, args[1]])
+
+        if name.is("has"):
+            return filled(
+                "% in %",
+                [paren(args[1], v.of[1], 41), paren(args[0], v.of[0], 41)]
+            )
+
+        if name.is("hash"):
+            return filled("hash(%)", [args[0]])
+
+    if p0.kind == IS_CSTR and name.is("bytesOf"):
         return args[0]
 
-    if name.is("all"):
-        return filled("array__(%.a)", [args[0]])
+    if name.is("min") or name.is("max"):
+        return filled("%(%, %)", [name, args[0], args[1]])
 
-    all: Vec<*Text>
-    all.append(args)
+    if name.is("hash"):
+        return filled("hash(%)", [args[0]])
 
-    if name.is("part") or name.is("bytesOf"):
-        return filled("%__(%)", [name, args.listed()])
+    fatal("shiton: unhandled builtin in Python")
+
+
+// Ensure []u8 (which may come from a bytearray) is hashable bytes as a dict
+// key.
+fn mapKey(_: *Py, key: *Text, t: *Type) -> *Text:
+    if t.kind == IS_SLICE and t.to().isByte():
+        if (
+            key.all().begins("bytes(")
+            or key.all().begins("b'")
+            or key.all().begins("b\"")
+        ):
+            return key
+
+        return filled("bytes(%)", [key])
+
+    return key
+
+
+fn foreign(
+    y: *mut Py,
+    of: *mut Instance,
+    v: *mut Value,
+    args: []*Text
+) throws -> *Text:
+    name = of.fn_.name
+
+    if name.is("any") or name.is("all") or name.is("bytesOf"):
+        return args[0]
+
+    if name.is("part"):
+        r0 = paren(args[0], v.of[0], 100)
+
+        if args[1].is("0"):
+            return filled("%[:%]", [r0, args[2]])
+
+        return filled("%[%:% + %]", [r0, args[1], args[1], args[2]])
 
     t = of.letters.types[0] else fatal("shiton: a call of no type")
 
     if name.is("as"):
-        all.pushBack(y.class(t))
-        return filled("as__(%)", [all.all().listed()])
+        return filled("as_type_(%, %)", [args[0], y.className(t)])
 
     deep = said(num(t.depth()))
 
     if name.is("copy"):
-        if not t.hasThings():
-            return filled("copy__(%)", [args.listed()])
+        r0 = paren(args[0], v.of[0], 100)
 
-        all.pushBack(y.copier(t))
-        all.pushBack(select(t.isThing(), deep, text("None")))
-        return filled("copyThings__(%)", [all.all().listed()])
+        if not t.hasThings():
+            return filled("%[:len(%)] = %", [r0, args[1], args[1]])
+
+        return filled(
+            "set_(%, %, %)",
+            [args[0], args[1], said(num(t.depth() + 1))]
+        )
 
     if name.is("resize"):
-        if not t.hasThings():
-            all.pushBack(y.zero(t))
-            return filled("resize__(%)", [all.all().listed()])
+        if t.isByte():
+            return filled("resize_buf_(%, %)", [args[0], args[1]])
 
-        all.pushBack(filled("lambda: %", [y.zero(t)]))
-        all.pushBack(y.copier(t))
-        return filled("resizeThings__(%)", [all.all().listed()])
+        return filled(
+            "resize_vec_(%, %, lambda: %)",
+            [args[0], args[1], y.zero(t)]
+        )
 
     if name.is("swap"):
         if not t.isThing():
-            return filled("swapValues__(%)", [args.listed()])
+            return filled("swap_box_(%, %)", [args[0], args[1]])
 
-        all.pushBack(deep)
-        return filled("swap__(%)", [all.all().listed()])
+        if t.depth() == 0:
+            return filled("swap_(%, %)", [args[0], args[1]])
 
-    all.pushBack(y.zero(t))
+        return filled("swap_(%, %, %)", [args[0], args[1], deep])
 
+    // take
     if not t.isThing():
-        return filled("takenValue__(%)", [all.all().listed()])
+        return filled("take_box_(%, %)", [args[0], y.zero(t)])
 
-    all.pushBack(deep)
-    return filled("taken__(%)", [all.all().listed()])
+    if t.depth() == 0:
+        return filled("take_(%, %)", [args[0], y.zero(t)])
 
-
-fn onRaise(_: *mut Py, _: *mut Value) throws -> *Text:
-    fatal("shiton: a call that throws, in Python")
+    return filled("take_(%, %, %)", [args[0], y.zero(t), deep])
 
 
-fn onCaught(_: *mut Py, _: *mut Value) throws -> *Text:
-    fatal("shiton: a call that throws, in Python")
+fn onRaise(y: *mut Py, v: *mut Value) throws -> *Text:
+    return y.py(v.of[0])
 
 
-// ---- functions made in others -----------------------------------------------
+// Fallback when vCaught appears outside a throws-else pair.
+fn onCaught(y: *mut Py, v: *mut Value) throws -> *Text:
+    errClass = y.className(v.t)
+    got = y.named("caught")
+    err = y.named("e")
+    y.say("try:")
+    y.deep += 1
+    val = y.py(v.of[0])
+    y.say("% = %('got', %)", [got, errClass, val])
+    y.deep -= 1
+    y.say("except Err as %:", err)
+    y.say("    % = %('why', %.why)", [got, errClass, err])
+    return got
 
 
-// A function made here, on lines before the step it is made in.
+// ---- nested functions / closures / iterators --------------------------------
+
+
 fn made(
     y: *mut Py,
     vars: []?*mut Var,
     steps: []Act,
-    yielding: bool,
-    givesUnit: bool
+    yielding: bool
 ) throws -> *Text:
-    name = y.named("make")
+    name = y.named("fn")
     was: Vec<*Text>
     fresh: Vec<*mut Var>
     swap(&was, &y.lines)
@@ -1209,12 +2744,8 @@ fn made(
         yielding = yielding
 
     y.deep += 1
-    heads_ = y.heads(vars)
+    heads_ = y.heads(vars, false)
     y.steps(steps)
-
-    if givesUnit:
-        y.say("return ()")
-
     y.framed()
     y.deep -= 1
     swap(&was, &y.lines)
@@ -1225,15 +2756,16 @@ fn made(
     return name
 
 
-// The names of what a function is given: none is of one nobody reads.
-fn heads(y: *mut Py, vars: []?*mut Var) -> *Text:
+fn heads(y: *mut Py, vars: []?*mut Var, isMethod: bool) -> *Text:
     names: Vec<*Text>
 
     for i in 0..vars.count:
-        if x = vars[i]:
+        if i == 0 and isMethod:
+            names.pushBack(text("self"))
+        else if x = vars[i]:
             names.pushBack(y.target(x))
         else:
-            names.pushBack(y.named("unread"))
+            names.pushBack(y.named("u"))
 
     for i in 0..vars.count if x = vars[i]:
         y.boxes(x)
@@ -1241,8 +2773,6 @@ fn heads(y: *mut Py, vars: []?*mut Var) -> *Text:
     return names.all().listed()
 
 
-// The lines of a function, and before them which names of others it changes:
-// that is known when they are written.
 fn framed(y: *mut Py):
     lines: Vec<*Text>
     swap(&lines, &y.lines)
@@ -1263,96 +2793,136 @@ fn onLambda(y: *mut Py, x: *mut Frame, v: *mut Value) throws -> *Text:
     for of in x.vars:
         vars.pushBack(of)
 
-    result = x.result.orElse(nothing())
-    return y.made(
-        vars.all(),
-        x.body.all(),
-        false,
-        result == nothing() and not x.leaves
-    )
+    return y.made(vars.all(), x.body.all(), false)
 
 
 fn onClosure(y: *mut Py, x: *VClosure, _: *mut Value) throws -> *Text:
-    return filled("Iter__(%)", [y.made([], x.steps.all(), true, false)])
+    return filled("Iter_(%)", [y.made([], x.steps.all(), true)])
 
 
-// The call of a function that yields, for later: what it is given is worked out
-// now.
 fn onLater(y: *mut Py, x: *mut Value, _: *mut Value) throws -> *Text:
-    call_ = x
-    of = call_.is.vCall else fatal("shiton: a call for later of nothing")
+    of = x.is.vCall else fatal("shiton: a call for later of nothing")
+
+    if of.isBuiltin():
+        return y.call(x)
+
+    pf = y.byInst.get(of.id) else fatal("shiton: unreached later in Python")
+    args = y.several(x.of.all())
     all: Vec<*Text>
-    name = y.function(of)
-    args = y.several(call_.of.all())
-    all.pushBack(name)
+
+    if cls = pf.owner:
+        all.pushBack(filled("%.%", [cls.name, pf.name]))
+    else:
+        all.pushBack(pf.name)
+
     all.append(args.of.all())
-    return filled("Iter__(%)", [all.all().listed()])
+    return filled("Iter_(%)", [all.all().listed()])
 
 
-// ---- functions --------------------------------------------------------------
+// ---- emitting functions & methods -------------------------------------------
 
 
-fn function(y: *mut Py, of: *mut Instance) -> *Text:
-    if name = of.called:
-        return name
-
-    name = y.once(of.fn_.name)
-    of.called = name
-    y.todo.pushBack(PyTodo(name, null, null, null, of))
-    return name
-
-
-fn body(y: *mut Py, of: *mut Instance, name: *Text) throws:
+fn emitFn(y: *mut Py, pf: *mut PyFn, indent: u32) throws:
+    of = pf.of
     f = of.fn_
     y.at = f.at
-    y.deep = 1
-    y.frame = new PyFrame:
-        yielding = f.yields
-
+    emptyMap: Map<u32, bool>
+    swap(&y.aliased, &emptyMap)
+    emptyTop: Map<*Text, bool>
+    swap(&y.usedTop, &emptyTop)
     y.box(of.body.all())
     vars: Vec<?*mut Var>
 
     for i in 0..of.params.size():
         vars.pushBack(of.given(i))
 
-    heads_ = y.heads(vars.all())
+    isMethod = pf.owner != null and not pf.ctor
+    savedCalled: ?*Text
+
+    if pf.owner != null:
+        if x0 = vars[0]:
+            savedCalled = x0.called
+            x0.called = text("self")
+
+    before: Vec<*Text>
+    swap(&before, &y.lines)
+    y.deep = indent + 1
+    y.frame = new PyFrame:
+        yielding = f.yields
+
+    headStr = block if pf.ctor:
+        params: Vec<*Text>
+        params.pushBack(text("cls"))
+
+        for i in 1..vars.size():
+            if x = vars[i]:
+                params.pushBack(y.target(x))
+            else:
+                params.pushBack(y.named("u"))
+
+        y.say("self = cls()")
+
+        if x0 = vars[0]:
+            x0.home = y.frame.any()
+
+        for i in 1..vars.size() if x = vars[i]:
+            y.boxes(x)
+
+        break params.all().listed()
+    else:
+        break y.heads(vars.all(), isMethod)
+
     y.steps(of.body.all())
 
-    if not f.yields and of.result == nothing() and not of.leaves:
-        y.say("return ()")
+    if pf.ctor:
+        y.say("return self")
 
     y.framed()
+
+    if pf.owner != null:
+        if x0 = vars[0]:
+            x0.called = savedCalled
+
     lines: Vec<*Text>
     swap(&lines, &y.lines)
-    y.deep = 0
-    y.say("# %:%", [fileOf(f.at.path), said(num(f.at.line))])
-    y.say("def %(%):", [name, heads_])
+    swap(&y.lines, &before)
+    y.deep = indent
+
+    if pf.ctor:
+        y.say("@classmethod")
+
+    y.say("def %(%):", [pf.name, headStr])
     y.lines.append(lines.all())
 
 
 // ---- steps ------------------------------------------------------------------
 
 
-// The name a new local has where Python gives it what it is.
 fn target(y: *mut Py, x: *mut Var) -> *Text:
     if not x.name.is("_"):
-        return y.own(x.name)
+        name = y.own(x.name)
 
-    name = y.named("unread")
+        if y.usedTop.has(name):
+            while y.usedTop.has(name):
+                name = filled("%_", [name])
+
+            x.called = name
+
+        return name
+
+    name = y.named("u")
     x.called = name
     return name
 
 
-// A new local that has its value: in a box, when a pointer is to it.
 fn boxes(y: *mut Py, x: *mut Var):
     x.home = y.frame.any()
 
     if x.boxed:
-        name = y.own(x.name)
-        y.say("% = Box__(%)", [name, name])
+        name = x.called.orElse(y.own(x.name))
+        y.say("% = Box_(%)", [name, name])
 
 
-// Steps under a header, where there are new locals of that.
 fn under(y: *mut Py, steps: []Act, vars: []*mut Var) throws:
     y.deep += 1
     before = y.lines.size()
@@ -1372,19 +2942,98 @@ fn within(y: *mut Py, steps: []Act, vars: []*mut Var) throws:
 
 
 fn steps(y: *mut Py, all: []Act) throws:
-    for i in 0..all.count:
+    i: usize = 0
+
+    while i < all.count:
         around: Vec<*mut Var>
         swap(&around, &y.fresh)
         y.at = all[i].at
-        does(y, &all[i])
+
+        if all.isThrowsPair(i):
+            y.throwsElse(&all[i], &all[i + 1])
+            i += 2
+        else:
+            y.doStep(&all[i])
+            i += 1
+
         swap(&around, &y.fresh)
 
         for x in around if y.p.ends(x.t):
-            y.ending(around.all(), all.rest(i + 1))
+            y.ending(around.all(), all.rest(i))
             return
 
 
-// The steps there are once locals are, and the ends of these: the last first.
+// Emit `try: ... except Err: ...` for a throws-else pair.
+fn throwsElse(y: *mut Py, locAct: *Act, otherAct: *Act) throws:
+    loc = &locAct.is.doLocal else fatal("shiton: throwsElse")
+    v = loc.value else fatal("shiton: throwsElse")
+    call = v.of[0]
+    other = otherAct.is.doOtherwise else fatal("shiton: throwsElse")
+    told = &other.got.is.vGot else fatal("shiton: throwsElse")
+    errVar = other.body.all().errorBind(loc.named)
+
+    // Simple case 1: `x = f() else:` (local binding of VGot, not boxed).
+    directLocal: ?*mut Var
+
+    if then = other.then:
+        if dl = &then.is.doLocal:
+            if dv = dl.value if &dv.is.vGot != null and not dl.named.boxed:
+                directLocal = dl.named
+
+    // Simple case 2: `return f() else:` (direct return of VGot).
+    directReturn = false
+
+    if then = other.then:
+        if dr = &then.is.doReturn:
+            if dv = dr.value if &dv.is.vGot != null:
+                directReturn = true
+
+    y.say("try:")
+    y.deep += 1
+    gotName: ?*Text
+
+    if x = directLocal:
+        rhs = y.given(call)
+        y.say("% = %", [y.target(x), rhs])
+        x.home = y.frame.any()
+        y.fresh.pushBack(x)
+    else if directReturn:
+        rhs = y.given(call)
+        y.say("return %", rhs)
+    else if other.then == null:
+        y.say(y.py(call))
+    else:
+        gn = y.named("got")
+        gotName = gn
+        told.text = gn
+        rhs = y.given(call)
+        y.say("% = %", [gn, rhs])
+
+    y.deep -= 1
+
+    if ev = errVar:
+        en = y.named("err")
+        y.say("except Err as %:", en)
+        y.deep += 1
+        y.say(
+            select(ev.boxed, "% = Box_(%.why)", "% = %.why"),
+            [y.target(ev), en]
+        )
+        ev.home = y.frame.any()
+        y.within(other.body.all().rest(1), [])
+        y.deep -= 1
+    else:
+        y.say("except Err:")
+        y.under(other.body.all(), [])
+
+    if gotName != null:
+        if then = other.then:
+            y.say("else:")
+            y.deep += 1
+            y.doStep(&then)
+            y.deep -= 1
+
+
 fn ending(y: *mut Py, vars: []*mut Var, all: []Act) throws:
     ends_: Vec<*Text>
 
@@ -1412,20 +3061,170 @@ fn ending(y: *mut Py, vars: []*mut Var, all: []Act) throws:
         y.say("    %", ends_[i])
 
 
-fn does(y: *mut Py, s: *DoLocal) throws:
+fn ended(y: *mut Py, t: *Type, of: *Text) throws -> *Text:
+    if y.p.isSimpleDestroy(t):
+        if f = y.p.destroyOf(t):
+            for x in f.instances if x.params[0].to() == t:
+                if pf = y.byInst.get(x.id):
+                    if pf.owner != null:
+                        return filled("%.%(%)", [of, pf.name, text("")])
+
+                    return filled("%(%)", [pf.name, of])
+
+    name = y.enders.get(t) else fatal("shiton: missing ender")
+    return filled("%(%)", [name, of])
+
+
+// Dispatch on Act (inline in python.sk to keep plain-block and throws clean).
+fn doStep(y: *mut Py, act: *Act) throws:
+    is_ = &act.is
+
+    if s = is_.doIf:
+        y.conditional(s, "if")
+    else if s = is_.doFor:
+        y.doFor(s)
+    else if s = is_.doEach:
+        y.doEach(s)
+    else if s = is_.doLoop:
+        y.doLoop(s)
+    else if s = is_.doStep:
+        y.steps(s.body.all())
+        y.steps(s.steps.all())
+    else if s = is_.doBlock:
+        y.doBlock(s)
+    else if s = is_.doBreak:
+        y.doBreak(s)
+    else if s = is_.doYield:
+        y.say("yield %", y.given(s.value))
+    else if s = &is_.doReturn:
+        y.doReturn(s)
+    else if s = &is_.doTail:
+        y.say("return %", y.given(s.value))
+    else if s = &is_.doThrow:
+        y.say("raise Err(%)", y.py(s.value))
+    else if s = &is_.doLocal:
+        y.doLocal(s)
+    else if s = is_.doNames:
+        y.doNames(s)
+    else if s = &is_.doAssign:
+        y.doAssign(s)
+    else if s = &is_.doChange:
+        y.doChange(s)
+    else if s = &is_.doSay:
+        y.doSay(s)
+    else if s = is_.doOtherwise:
+        y.doOtherwise(s)
+
+
+// Checks whether a labeled DoBlock's breaks are all tail-position branches of
+// an if/elif/else tree, so it can be emitted directly without `while True:`.
+fn isPlainBlock(steps: []Act, label: *Label) -> bool:
+    if not steps.count:
+        return false
+
+    // None of the earlier steps may mention this label.
+    for i in 0..steps.count - 1:
+        if hasBreakTo(&steps[i], label):
+            return false
+
+    last = &steps[steps.count - 1].is
+
+    if b = last.doBreak:
+        return b.label == label
+
+    if s = last.doIf:
+        if s.other.size() == 0:
+            return false
+
+        return (
+            isPlainBlock(s.then.all(), label)
+            and isPlainBlock(s.other.all(), label)
+        )
+
+    return false
+
+
+fn hasBreakTo(act: *Act, label: *Label) -> bool:
+    is_ = &act.is
+
+    if b = is_.doBreak:
+        return b.label == label
+
+    if s = is_.doIf:
+        return (
+            anyBreakTo(s.then.all(), label) or anyBreakTo(s.other.all(), label)
+        )
+
+    if s = is_.doFor:
+        return anyBreakTo(s.body.all(), label)
+
+    if s = is_.doEach:
+        return anyBreakTo(s.body.all(), label)
+
+    if s = is_.doLoop:
+        return anyBreakTo(s.body.all(), label)
+
+    if s = is_.doStep:
+        return (
+            anyBreakTo(s.body.all(), label) or anyBreakTo(s.steps.all(), label)
+        )
+
+    if s = is_.doBlock:
+        return anyBreakTo(s.body.all(), label)
+
+    if s = is_.doOtherwise:
+        if anyBreakTo(s.body.all(), label):
+            return true
+
+        if then = s.then:
+            return hasBreakTo(&then, label)
+
+    return false
+
+
+fn anyBreakTo(all: []Act, label: *Label) -> bool:
+    for i in 0..all.count if hasBreakTo(&all[i], label):
+        return true
+
+    return false
+
+
+fn doLocal(y: *mut Py, s: *DoLocal) throws:
     x = s.named
+
+    // Emit `x = block if ...:` directly into `x` without `while True:`.
+    if v = s.value if not x.boxed if b = v.is.vBlock if label = b.label:
+        if (
+            not b.isTernaryBlock()
+            and not label.last
+            and isPlainBlock(b.body.all(), label)
+        ):
+            tname = y.target(x)
+            label.into = tname
+            label.t = x.t
+            level_ = new Level:
+                label = label
+                plain = true
+
+            y.frame.levels.pushBack(level_)
+            y.steps(b.body.all())
+            y.frame.levels.pop()
+            x.home = y.frame.any()
+            y.fresh.pushBack(x)
+            return
+
     value = block if v = s.value:
         break y.given(v)
     else:
         break y.zero(x.t)
 
-    form = select(x.boxed, "% = Box__(%)", "% = %")
+    form = select(x.boxed, "% = Box_(%)", "% = %")
     y.say(form, [y.target(x), value])
     x.home = y.frame.any()
     y.fresh.pushBack(x)
 
 
-fn does(y: *mut Py, s: *DoNames) throws:
+fn doNames(y: *mut Py, s: *DoNames) throws:
     value = y.given(s.value)
     names: Vec<*Text>
 
@@ -1440,40 +3239,45 @@ fn does(y: *mut Py, s: *DoNames) throws:
     y.fresh.append(s.named.all())
 
 
-// What a place is given is worked out first, and then which that is.
-fn does(y: *mut Py, s: *DoAssign) throws:
+fn doAssign(y: *mut Py, s: *DoAssign) throws:
     place = s.to
     thing = place.t.isThing()
     ends_ = y.p.ends(place.t)
     v = y.given(s.value)
     local_ = place.is.vLocal
+    unaliasedLocal = false
+
+    if x = local_:
+        unaliasedLocal = not y.aliased.has(x.number)
 
     if (
         ends_
         or place.hasSteps()
         or thing
-        and local_ == null
+        and not unaliasedLocal
         and not (place.isIdle() and s.value.isIdle())
     ):
         v = y.kept(v, "t")
 
     to_ = block if x = local_:
-        break y.local(x, not thing)
+        break y.local(x, not thing or unaliasedLocal)
     else:
         break y.py(place)
 
     if ends_:
         y.say(y.ended(place.t, to_))
 
-    if not thing:
+    if not thing or unaliasedLocal:
         y.say("% = %", [to_, v])
-    else if place.t.isRecord():
-        y.say("%.set__(%)", [to_, v])
+    else if place.t.isOwnRecord():
+        y.say("%.set(%)", [to_, v])
+    else if place.t.depth() == 0:
+        y.say("set_(%, %)", [to_, v])
     else:
-        y.say("put__(%, %, %)", [to_, v, said(num(place.t.depth()))])
+        y.say("set_(%, %, %)", [to_, v, said(num(place.t.depth()))])
 
 
-fn does(y: *mut Py, s: *DoChange) throws:
+fn doChange(y: *mut Py, s: *DoChange) throws:
     place = s.to
     by = y.py(s.value)
 
@@ -1482,15 +3286,36 @@ fn does(y: *mut Py, s: *DoChange) throws:
 
     to_ = block if x = place.is.vLocal:
         break y.local(x, true)
-    else if place.isIdle() and not place.hasIndex():
+    else if place.isIdle():
         break y.py(place)
     else:
         break filled("%.v", [y.kept(y.whereIs(place), "p")])
 
-    y.say("% = %", [to_, operated(s.op, place.t, to_, by, s.value.known)])
+    // Use native Python augmented assignment (+=, -=, *=, &=, |=, ^=, >>=)
+    // whenever it matches Shiton semantics directly.
+    op = s.op
+
+    if (
+        op.is("+")
+        or op.is("-")
+        or op.is("*")
+        or op.is("&")
+        or op.is("|")
+        or op.is("^")
+        or op.is(">>")
+    ):
+        y.say("% %= %", [to_, op, by])
+        return
+
+    if not place.t.isSigned() and (op.is("/") or op.is("%")):
+        pyOp = text(select(op.is("/"), "//", "%"))
+        y.say("% %= %", [to_, pyOp, by])
+        return
+
+    y.say("% = %", [to_, operated(op, place.t, to_, by, null, null)])
 
 
-fn does(y: *mut Py, s: *DoSay) throws:
+fn doSay(y: *mut Py, s: *DoSay) throws:
     t = s.value.t
     of = y.py(s.value)
 
@@ -1498,9 +3323,6 @@ fn does(y: *mut Py, s: *DoSay) throws:
         y.say(y.ended(t, of))
     else:
         y.say(of)
-
-
-fn does(y: *mut Py, s: *DoIf) throws y.conditional(s, "if")
 
 
 fn conditional(y: *mut Py, s: *DoIf, word: cstr) throws:
@@ -1523,7 +3345,6 @@ fn conditional(y: *mut Py, s: *DoIf, word: cstr) throws:
     if not s.other.size():
         return
 
-    // One that is alone there goes on with this, if it has no lines before.
     if s.other.size() == 1 if other = s.other[0].is.doIf:
         if not other.test.hasSteps():
             if other.named == null or not other.test.t.isDouble():
@@ -1534,10 +3355,6 @@ fn conditional(y: *mut Py, s: *DoIf, word: cstr) throws:
     y.under(s.other.all(), [])
 
 
-// A loop, and a block that is left, are loops of Python's: break is of the one
-// it is in, and one that is around that is left after it. first and last are
-// what each turn has before its steps and after them: the loop is left when
-// that is not so.
 fn level(
     y: *mut Py,
     head: *Text,
@@ -1586,11 +3403,11 @@ fn level(
 
 
 fn leaves(y: *mut Py, test: *mut Value) throws:
-    y.say("if not %:", y.py(test))
+    y.say("if not %:", y.pySub(test, 30))
     y.say("    break")
 
 
-fn does(y: *mut Py, s: *DoFor) throws:
+fn doFor(y: *mut Py, s: *DoFor) throws:
     two = y.several([s.low, s.high])
     from = filled("%, ", [two.of[0]])
 
@@ -1601,8 +3418,12 @@ fn does(y: *mut Py, s: *DoFor) throws:
     y.level(head, null, s.body.all(), [s.named], null, null)
 
 
-fn does(y: *mut Py, s: *DoEach) throws:
-    of = y.py(s.of)
+fn doEach(y: *mut Py, s: *DoEach) throws:
+    // Call generator functions directly in `for x in gen(...):` without Iter_.
+    of = block if lat = s.of.is.vLater:
+        break y.call(lat)
+    else:
+        break y.py(s.of)
 
     names: Vec<*Text>
 
@@ -1613,7 +3434,7 @@ fn does(y: *mut Py, s: *DoEach) throws:
     y.level(head, null, s.body.all(), s.named.all(), null, null)
 
 
-fn does(y: *mut Py, s: *DoLoop) throws:
+fn doLoop(y: *mut Py, s: *DoLoop) throws:
     always = text("while True:")
 
     if s.word.is("do"):
@@ -1632,12 +3453,7 @@ fn does(y: *mut Py, s: *DoLoop) throws:
     y.level(head, null, s.body.all(), [], first, null)
 
 
-fn does(y: *mut Py, s: *DoStep) throws:
-    y.steps(s.body.all())
-    y.steps(s.steps.all())
-
-
-fn does(y: *mut Py, s: *DoBlock) throws:
+fn doBlock(y: *mut Py, s: *DoBlock) throws:
     if s.label == null:
         y.steps(s.body.all())
         return
@@ -1645,7 +3461,7 @@ fn does(y: *mut Py, s: *DoBlock) throws:
     y.level(text("while True:"), s.label, s.body.all(), [], null, null)
 
 
-fn does(y: *mut Py, s: *DoBreak) throws:
+fn doBreak(y: *mut Py, s: *DoBreak) throws:
     label = s.label
 
     if v = s.value if into = label.into if t = label.t:
@@ -1663,6 +3479,9 @@ fn does(y: *mut Py, s: *DoBreak) throws:
     while levels[at].label != label:
         at -= 1
 
+    if levels[at].plain:
+        return
+
     if at < last:
         to_ = levels[at]
 
@@ -1678,96 +3497,164 @@ fn does(y: *mut Py, s: *DoBreak) throws:
     y.say("break")
 
 
-fn does(y: *mut Py, s: *DoYield) throws y.say("yield %", y.given(s.value))
-
-
-fn does(y: *mut Py, s: *DoReturn) throws:
+fn doReturn(y: *mut Py, s: *DoReturn) throws:
     if v = s.value:
+        if v.t == nothing():
+            if not v.is.vUnit:
+                y.say(y.py(v))
+
+            y.say("return")
+            return
+
         y.say("return %", y.given(v))
-    else if y.frame.yielding:
-        y.say("return")
     else:
-        y.say("return ()")
+        y.say("return")
 
 
-fn does(y: *mut Py, s: *DoTail) throws y.say("return %", y.given(s.value))
-
-
-fn does(_: *mut Py, _: *DoThrow) throws:
-    fatal("shiton: a throw, in Python")
-
-
-// What is done when there is none, and then what is with what there is.
-fn does(y: *mut Py, s: *DoOtherwise) throws:
+fn doOtherwise(y: *mut Py, s: *DoOtherwise) throws:
     t = s.value.t
-    got = y.kept(y.given(s.value), "got")
     told = &s.got.is.vGot else fatal("shiton: an else of nothing")
+
+    // Idiomatic walrus form: `if (x := expr) is None:` for `x = expr else: ...`
+    if not t.isDouble() and not s.value.hasSteps():
+        if then = s.then if dl = &then.is.doLocal:
+            if dv = dl.value if &dv.is.vGot != null:
+                if not dl.named.boxed and not dl.named.name.is("_"):
+                    tname = y.target(dl.named)
+                    y.say("if (% := %) is None:", [tname, y.given(s.value)])
+                    y.under(s.body.all(), [])
+                    dl.named.home = y.frame.any()
+                    y.fresh.pushBack(dl.named)
+                    return
+
+    got = y.kept(y.given(s.value), "got")
     told.text = whatIs(t, got)
     y.say("if % is None:", got)
     y.under(s.body.all(), [])
 
     if then = s.then:
-        does(y, &then)
+        y.doStep(&then)
     else if y.p.ends(t):
         y.say("else:")
         y.say("    %", y.ended(t, got))
 
 
-// ---- the file ---------------------------------------------------------------
+// ---- emitting classes, enders, and the whole file ---------------------------
 
 
-fn part(b: *mut Buffer, lines: []*Text):
-    if not lines.count:
+fn emitClass(y: *mut Py, cls: *mut PyClass) throws:
+    t = cls.t
+    fields = y.p.fieldsOf(t)
+    count = fields.names.size()
+    y.deep = 0
+
+    if t.kind == IS_UNION:
+        y.say("class %(Union_):", cls.name)
+        y.deep = 1
+        y.say("_tag0 = '%'", fields.names[0])
+        z0 = y.zero(fields.types[0])
+        y.say("_val0 = staticmethod(lambda: %)", z0)
+        vals: Vec<*Text>
+
+        for i in 0..count if fields.types[i].hasThings():
+            vals.pushBack(
+                filled(
+                    "'%': %",
+                    [fields.names[i], said(num(fields.types[i].depth()))]
+                )
+            )
+
+        if vals.size() > 0:
+            y.say("_vals = {%}", vals.all().listed())
+
+        for m in cls.ctors:
+            y.say("")
+            y.emitFn(m, 1)
+
+        for m in cls.methods:
+            y.say("")
+            y.emitFn(m, 1)
+
         return
 
-    b.append("\n\n")
+    y.say("@dataclass(eq=False)")
+    y.say("class %(Struct_):", cls.name)
+    y.deep = 1
+    vals: Vec<*Text>
 
-    for line in lines:
-        b.append(line)
-        b.append("\n")
+    for i in 0..count:
+        of = fields.types[i]
+        fname = y.own(fields.names[i])
 
+        if of.hasThings():
+            vals.pushBack(filled("'%': %", [fname, said(num(of.depth()))]))
 
-// All that is come to from the way in, and from that: a library has more.
-fn asPython(p: *mut Program, name: *Text) throws -> *Text:
-    y = new Py:
-        p     = p
-        frame = new PyFrame
+    if vals.size() > 0:
+        y.say("_vals = {%}", vals.all().listed())
 
-    words(&y.words, pyWords.all())
+    if count == 0 and cls.ctors.size() == 0 and cls.methods.size() == 0:
+        y.say("pass")
+        return
 
-    for line in pyRuntime.split('\n') if of = line.after("def c__"):
-        y.cs.put(text(of.upTo('(')), true)
+    for i in 0..count:
+        of = fields.types[i]
+        fname = y.own(fields.names[i])
+        y.say("%: %", [fname, y.fieldSpec(of)])
 
-    b: Buffer
-    b.append(pyRuntime)
-    b.part([filled("# ---- % ----", [name])])
-    main_ = y.function(p.wayIn(name))
-    i: usize = 0
+    if hf = cls.hashFn if sf = cls.sameFn:
+        y.say("")
+        y.say("def __hash__(self):")
+        y.say("    return self.%()", hf.name)
+        y.say("")
+        y.say("def __eq__(self, o):")
+        y.say("    return self.%(o)", sf.name)
 
-    while i < y.todo.size() step i += 1:
-        of = y.todo[i]
-        y.lines.clear()
+    for m in cls.ctors:
+        y.say("")
+        y.emitFn(m, 1)
 
-        if x = of.of:
-            y.body(x, of.name)
-        else if t = of.class:
-            y.classOf(t, of.name)
-        else if t = of.copy:
-            y.copyOf(t, of.name)
-        else if t = of.end:
-            y.endOf(t, of.name)
-
-        b.part(y.lines.all())
-
-    b.part(y.globals.all())
-    b.part(
-        [text("if __name__ == \"__main__\":"), filled("    run__(%)", [main_])]
-    )
-    return text(b.all())
+    for m in cls.methods:
+        y.say("")
+        y.emitFn(m, 1)
 
 
-// What is done as a value of a type ends.
-fn endOf(y: *mut Py, t: *Type, name: *Text) throws:
+fn fieldSpec(y: *mut Py, t: *Type) throws -> *Text:
+    kind = t.kind
+
+    if kind == IS_BOOL:
+        return text("bool = False")
+
+    if kind == IS_INT:
+        return text("int = 0")
+
+    if kind == IS_VOID:
+        return text("object = ()")
+
+    if kind == IS_SLICE:
+        if t.to().isByte():
+            return text("bytes = b''")
+
+        return text("list = _field(default_factory=list)")
+
+    if t.isBuffer():
+        return text("bytearray = _field(default_factory=bytearray)")
+
+    if t.isVec():
+        return text("list = _field(default_factory=list)")
+
+    if t.isMap():
+        return text("dict = _field(default_factory=dict)")
+
+    if t.hasThings():
+        return filled("object = _field(default_factory=lambda: %)", [y.zero(t)])
+
+    if kind == IS_TUPLE:
+        return filled("tuple = %", [y.zero(t)])
+
+    return text("object = None")
+
+
+fn emitEnd(y: *mut Py, t: *Type, name: *Text) throws:
     y.deep = 0
     y.say("def %(x):", name)
     y.deep = 1
@@ -1784,22 +3671,26 @@ fn endOf(y: *mut Py, t: *Type, name: *Text) throws:
     else if t.kind == IS_UNION:
         if f = y.p.destroyOf(t):
             for x in f.instances if x.params[0].to() == t:
-                y.say("%(x)", y.function(x))
+                y.say(y.callFn(x, [], [text("x")]))
 
         fields = y.p.fieldsOf(t)
         any_ = false
 
         for i in 0..fields.names.size() if y.p.ends(fields.types[i]):
             any_ = true
-            y.say("if x.tag__ == %:", said(num(i)))
-            y.say("    %", y.ended(fields.types[i], text("x.v__")))
+            y.say("if x.tag == '%':", fields.names[i])
+            y.say("    %", y.ended(fields.types[i], text("x.val")))
 
         if not any_ and y.p.destroyOf(t) == null:
             y.say("pass")
     else:
         if f = y.p.destroyOf(t):
             for x in f.instances if x.params[0].to() == t:
-                y.say("%(x)", y.function(x))
+                if pf = y.byInst.get(x.id):
+                    if pf.owner != null:
+                        y.say("x.%()", pf.name)
+                    else:
+                        y.say("%(x)", pf.name)
 
         fields = y.p.fieldsOf(t)
 
@@ -1808,117 +3699,74 @@ fn endOf(y: *mut Py, t: *Type, name: *Text) throws:
             y.say(y.ended(fields.types[i], of))
 
 
-// Another of what has things in it.
-fn copyOf(y: *mut Py, t: *Type, name: *Text) throws:
-    of = block if t.kind == IS_ARRAY:
-        break filled("[% for y in x]", [y.another(t.to(), text("y"))])
-    else if t.kind == IS_TUPLE:
-        all: Vec<*Text>
-
-        for i in 0..t.of.size():
-            all.pushBack(y.another(t.of[i], filled("x[%]", [said(num(i))])))
-
-        break filled("(%)", [all.all().listed()])
-    else:
-        form = select(
-            t.isDouble(),
-            "None if x is None else (%,)",
-            "None if x is None else %"
-        )
-        break filled(form, [y.another(t.to(), whatIs(t, text("x")))])
-
-    y.deep = 0
-    y.say("def %(x):", name)
-    y.say("    return %", of)
-
-
-// A struct: its fields are what they are said to be, or zeros.
-fn classOf(y: *mut Py, t: *Type, name: *Text) throws:
-    fields = y.p.fieldsOf(t)
-    count = fields.names.size()
-
-    if t.kind == IS_UNION:
-        y.deep = 0
-        y.say("class %(Thing__):", name)
-        y.say("    __slots__ = ('tag__', 'v__')")
-        y.say("")
-        y.say("    def __init__(self, tag__=0, v__=UNSET__):")
-        y.say("        self.tag__ = tag__")
-        z = y.zero(fields.types[0])
-        y.say("        self.v__ = % if v__ is UNSET__ else v__", z)
-        y.say("")
-        y.say("    def copy__(self):")
-
-        for i in 0..count if fields.types[i].hasThings():
-            y.say("        if self.tag__ == %:", said(num(i)))
-            cp = y.another(fields.types[i], text("self.v__"))
-            y.say("            return %(%, %)", [name, said(num(i)), cp])
-
-        y.say("        return %(self.tag__, self.v__)", name)
-        y.say("")
-        y.say("    def set__(self, x):")
-        y.say("        self.tag__ = x.tag__")
-        y.say("        self.v__ = x.v__")
+fn part(b: *mut Buffer, lines: []*Text):
+    if not lines.count:
         return
 
-    names: Vec<*Text>
-    zeros: Vec<*Text>
-    params: Vec<*Text>
-    slots: Vec<*Text>
-    things: Vec<*Text>
+    b.append("\n\n")
 
-    for i in 0..count:
-        of = fields.types[i]
-        field = y.own(fields.names[i])
-        zero_ = y.zero(of)
-        names.pushBack(field)
-        zeros.pushBack(zero_)
-        slots.pushBack(filled("'%'", [field]))
-        // A zero that is another each time is made then.
-        none = select(of.hasThings(), text("None"), zero_)
-        params.pushBack(filled("%=%", [field, none]))
+    for line in lines:
+        b.append(line)
+        b.append("\n")
 
-        if of.isThing():
-            things.pushBack(filled("'%': %", [field, said(num(of.depth()))]))
 
-    y.deep = 0
-    y.say("class %(Thing__):", name)
-    y.say("    __slots__ = (%,)", slots.all().listed())
-    y.say("    things__ = {%}", things.all().listed())
-    y.say("")
-    y.say("    def __init__(self, %):", params.all().listed())
+fn asPython(p: *mut Program, name: *Text) throws -> *Text:
+    y = new Py:
+        p     = p
+        frame = new PyFrame
 
-    for i in 0..count:
-        field = names[i]
-        value = field
+    words(&y.words, pyWords.all())
 
-        if fields.types[i].hasThings() and not zeros[i].is("None"):
-            value = filled("% if % is None else %", [zeros[i], field, field])
+    for line in pyRuntime.split('\n') if of = line.after("def c__"):
+        y.cs.put(text(of.upTo('(')), true)
 
-        y.say("        self.% = %", [field, value])
+    // Give every checked Instance a unique id for lookup maps.
+    for i in 0..p.all.size():
+        p.all[i].id = u32(i + 1)
 
-    copies: Vec<*Text>
+    mainInst = p.wayIn(name)
+    y.reachInst(mainInst)
+    y.plan()
+    mainPf = y.byInst.get(mainInst.id) else fatal("shiton: missing main")
 
-    for i in 0..count:
-        of = filled("self.%", [names[i]])
-        copies.pushBack(y.another(fields.types[i], of))
+    b: Buffer
+    b.append(pyRuntime)
+    b.part([filled("# ---- % ----", [name])])
 
-    y.say("")
-    y.say("    def copy__(self):")
-    y.say("        return %(%)", [name, copies.all().listed()])
-    y.say("")
-    y.say("    def set__(self, x):")
+    for cls in y.classList:
+        y.lines.clear()
+        y.emitClass(cls)
+        b.part(y.lines.all())
 
-    for i in 0..count:
-        of = fields.types[i]
-        field = names[i]
+    for t in y.endList if ename = y.enders.get(t):
+        y.lines.clear()
+        y.emitEnd(t, ename)
+        b.part(y.lines.all())
 
-        if not of.isThing():
-            y.say("        self.% = x.%", [field, field])
-        else if of.isRecord():
-            y.say("        self.%.set__(x.%)", [field, field])
+    for pf in y.freeFns:
+        y.lines.clear()
+        y.emitFn(pf, 0)
+        b.part(y.lines.all())
+
+    // Globals in dependency order.
+    for g in y.globalList:
+        y.lines.clear()
+        y.deep = 0
+        y.frame = new PyFrame
+        t = y.p.knownGlobal(g)
+        val = block if v = g.value:
+            break y.given(v)
         else:
-            y.say(
-                "        put__(self.%, x.%, %)",
-                [field, field, said(num(of.depth()))]
-            )
+            break y.zero(t)
+
+        y.say("G.% = %", [y.own(g.name), val])
+        y.globals.append(y.lines.all())
+
+    b.part(y.globals.all())
+    b.part(
+        [
+            text("if __name__ == \"__main__\":"),
+            filled("    run_(%)", [mainPf.name])
+        ]
+    )
+    return text(b.all())

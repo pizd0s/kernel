@@ -1034,7 +1034,7 @@ fn do_(o: *mut O, s: *Act) throws:
         fatal("sk: an Act of none")
 
 
-fn box(o: *O, s: *Act):
+fn box(o: *mut O, s: *Act):
     if x = s.is.doIf:
         o.box(x)
     else if x = s.is.doFor:

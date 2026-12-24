@@ -90,13 +90,14 @@ One that has a single output is made so too, by `SHITON_SEEDS` in `build.py`.
 - `go.sk` is one as Go, over `rt.go`. The GC is Go's. A function that yields, a
   `for` over it, and the end of an owner are functions that Go's `range` goes
   through. It is simple, and slower than it might be.
-- `python.sk` is one as Python, over `rt.py`. Python has no pointer to what is no
-  thing, so a local one is to is in a box, and has none to several things.
-- `rt.go` and `rt.py` are the first part of each file that is made: numbers that
-  end the program when they do not fit, places, and as much of C as a compiler
-  asks for. `host.json` is that, as `c.py` writes
-  such names: it is what C is where no `--c` says other, and no clang is asked
-  for it. All three are in the compiler, by `embed`.
+- `python.sk` is one as idiomatic Python, over `rt.py`, for bootstrapping:
+  structs and unions are classes with their methods attached, `Vec` is `list`
+  (`bytearray` for `Buffer`), `Map` is `dict`, `*Text` is `bytes`, and `throws`
+  uses Python exceptions directly.
+- `rt.go` and `rt.py` are the first part of each file that is made: runtime
+  helpers and as much of C as a compiler asks for. `host.json` is that, as
+  `c.py` writes such names: it is what C is where no `--c` says other, and no
+  clang is asked for it. All three are in the compiler, by `embed`.
 
 What stands beside it is Python: `c.py` has clang read the headers of a library,
 and `kernel.py` picks what the kernel exports for GC programs.

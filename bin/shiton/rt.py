@@ -1,80 +1,44 @@
-# What a program of Shiton stands on, as Python: it is the first part of each
-# file bin/shiton/python.sk writes. What ends in __ or has c__ before it is ours: no
-# name of a program is so.
-#
-# A number is an int, whose operators are looked at where they are written. A
-# struct, an [N]T and an Array are things that are changed where they are, so a
-# pointer to one is it; a pointer to anything else has where that is, and v is
-# what is there. What may be none is None, or itself.
+# Runtime for Shiton compiled to Python (bin/shiton/python.sk), aimed at
+# readable, idiomatic bootstrap code.
+from dataclasses import dataclass, field as _field, fields as _fields
 import os
 import re
 import sys
 import threading
 
 
-# ---- the end of a program ---------------------------------------------------
+class Err(Exception):
+    def __init__(self, why):
+        self.why = why
 
 
-def ended__(status):
+def ended_(status):
     sys.stdout.flush()
     sys.stderr.flush()
     os._exit(status)
 
 
-def stop__(text):
-    """Of what the language does not let be, as a wasm has it: status 134 is an
-    abort's."""
-    os.write(2, b"sk: " + text.encode() + b"\n")
-    ended__(134)
-
-
-def over__(*_):
-    stop__("a number does not fit")
-
-
-def outside__(at, count):
-    stop__("%d of %d" % (at, count))
-
-
-# ---- numbers ----------------------------------------------------------------
-
-
-def signed__(x, bits):
+def signed_(x, bits):
     x &= (1 << bits) - 1
-    return x - (1 << bits) if x >> bits - 1 else x
+    return x - (1 << bits) if x >> (bits - 1) else x
 
 
-def some__(x):
-    return x or stop__("a division by 0")
-
-
-def by__(x, bits):
-    return x if 0 <= x < bits else stop__("a shift by more than there is")
-
-
-def quotient__(a, b, bits):
-    if b == 0 or b == -1 and a == -1 << bits - 1:
-        stop__("a division by 0") if b == 0 else over__()
-
+def quot_(a, b):
     return a // b if (a < 0) == (b < 0) else -(-a // b)
 
 
-def rest__(a, b, bits):
-    return a - quotient__(a, b, bits) * b
+def rem_(a, b):
+    return a - quot_(a, b) * b
 
 
-# ---- pointers to what is changed by being another ---------------------------
-
-
-class Box__:
-    """A local a pointer is to."""
+class Box_:
     __slots__ = ("v",)
 
     def __init__(self, v):
         self.v = v
 
 
-class Field__:
+class Field_:
     __slots__ = ("of", "name")
 
     def __init__(self, of, name):
@@ -88,11 +52,8 @@ class Field__:
     def v(self, value):
         setattr(self.of, self.name, value)
 
-    def __eq__(self, other):
-        return isinstance(other, Field__) and self.of is other.of and self.name == other.name
 
-
-class Item__:
+class Item_:
     __slots__ = ("of", "at")
 
     def __init__(self, of, at):
@@ -106,199 +67,201 @@ class Item__:
     def v(self, value):
         self.of[self.at] = value
 
-    def __eq__(self, other):
-        return isinstance(other, Item__) and self.of is other.of and self.at == other.at
+
+class Struct_:
+    _vals = {}
+    _names = None
+
+    def __init_subclass__(cls):
+        super().__init_subclass__()
+        cls._names = None
+
+    @classmethod
+    def _field_names(cls):
+        if cls._names is None:
+            cls._names = tuple(f.name for f in _fields(cls))
+        return cls._names
+
+    def copy(self):
+        out = self.__class__.__new__(self.__class__)
+        vals = self._vals
+        for name in self._field_names():
+            v = getattr(self, name)
+            setattr(out, name, copy_(v, vals[name]) if name in vals else v)
+        return out
+
+    def set(self, other):
+        vals = self._vals
+        for name in self._field_names():
+            v = getattr(other, name)
+            if name in vals:
+                set_(getattr(self, name), v, vals[name])
+            else:
+                setattr(self, name, v)
+
+    def swap(self, other):
+        if self is other:
+            return
+        vals = self._vals
+        for name in self._field_names():
+            a, b = getattr(self, name), getattr(other, name)
+            if name in vals:
+                swap_(a, b, vals[name])
+            else:
+                setattr(self, name, b)
+                setattr(other, name, a)
 
 
-# ---- things ----------------------------------------------------------------
-#
-# How deep one is, is in how many [N] there are structs.
+_UNSET = object()
 
 
-class Thing__:
-    """A struct: things__ are the names of its fields that are things, and how
-    deep each is."""
-    __slots__ = ()
-    things__ = {}
+class Union_:
+    __slots__ = ("tag", "val")
+    _tag0 = ""
+    _val0 = staticmethod(lambda: None)
+    _vals = {}
+
+    def __init__(self, tag=None, val=_UNSET):
+        if tag is None:
+            self.tag = self._tag0
+            self.val = self._val0()
+        else:
+            self.tag = tag
+            self.val = self._val0() if val is _UNSET else val
+
+    def get(self, tag):
+        if self.tag != tag:
+            return None
+        if tag in self._vals:
+            return copy_(self.val, self._vals[tag])
+        return self.val
+
+    def at(self, tag):
+        return self.val if self.tag == tag else None
+
+    def field(self, tag):
+        return Field_(self, "val") if self.tag == tag else None
+
+    def take(self, tag):
+        if self.tag != tag:
+            return None
+        v = self.val
+        self.tag = self._tag0
+        self.val = self._val0()
+        return v
+
+    def copy(self):
+        v = copy_(self.val, self._vals[self.tag]) if self.tag in self._vals else self.val
+        return self.__class__(self.tag, v)
+
+    def set(self, other):
+        self.tag = other.tag
+        self.val = other.val
+
+    def swap(self, other):
+        self.tag, other.tag = other.tag, self.tag
+        self.val, other.val = other.val, self.val
 
 
-UNSET__ = object()
-
-
-class Array__(Thing__):
-    """An Array<T>: another list as it is made larger."""
-    __slots__ = ("a",)
-
-    def __init__(self, a):
-        self.a = a
-
-    def copy__(self):
-        return Array__(self.a)
-
-    def set__(self, x):
-        self.a = x.a
-
-
-def put__(to, x, deep):
-    """What a thing is, put in another."""
+def copy_(x, deep=0):
     if deep:
-        for a, b in zip(to, x):
-            put__(a, b, deep - 1)
-    elif isinstance(to, Thing__):
-        to.set__(x)
+        return [copy_(e, deep - 1) for e in x]
+    if isinstance(x, (Struct_, Union_, bytearray, list, dict)):
+        return x.copy()
+    if isinstance(x, tuple):
+        return tuple(copy_(e) for e in x)
+    return x
+
+
+def set_(to, src, deep=0):
+    if deep:
+        for a, b in zip(to, src):
+            set_(a, b, deep - 1)
+    elif isinstance(to, (Struct_, Union_)):
+        to.set(src)
+    elif isinstance(to, dict):
+        to.clear()
+        to.update(src)
     else:
-        to[:] = x
+        to[:] = src
 
 
-def swap__(a, b, deep):
+def swap_(a, b, deep=0):
     if a is b:
-        return ()
-
+        return
     if deep:
         for x, y in zip(a, b):
-            swap__(x, y, deep - 1)
-    elif isinstance(a, Thing__):
-        for name in a.__slots__:
-            x, y = getattr(a, name), getattr(b, name)
-
-            if name in a.things__:
-                swap__(x, y, a.things__[name])
-            else:
-                setattr(a, name, y)
-                setattr(b, name, x)
+            swap_(x, y, deep - 1)
+    elif isinstance(a, (Struct_, Union_)):
+        a.swap(b)
+    elif isinstance(a, dict):
+        t = a.copy()
+        a.clear()
+        a.update(b)
+        b.clear()
+        b.update(t)
     else:
         a[:], b[:] = b[:], a[:]
 
-    return ()
 
-
-def taken__(a, zero, deep):
-    swap__(a, zero, deep)
+def take_(a, zero, deep=0):
+    swap_(a, zero, deep)
     return zero
 
 
-def swapValues__(a, b):
+def swap_box_(a, b):
     a.v, b.v = b.v, a.v
-    return ()
 
 
-def takenValue__(a, zero):
+def take_box_(a, zero):
     was, a.v = a.v, zero
     return was
 
 
-def filled__(of, *parts):
+def filled_(of, *parts):
     for at, x in parts:
         of[at] = x
-
     return of
 
 
-def all__(x):
-    return x[:]
+def resize_buf_(b, n):
+    if n < len(b):
+        del b[n:]
+    elif n > len(b):
+        b.extend(bytes(n - len(b)))
 
 
-def made__(construct, x, *args):
-    construct(x, *args)
-    return x
+def resize_vec_(v, n, make):
+    if n < len(v):
+        del v[n:]
+    elif n > len(v):
+        v.extend(make() for _ in range(n - len(v)))
 
 
-# ---- slices -----------------------------------------------------------------
+def added_(v, x):
+    v.append(x)
+    return v[-1]
 
 
-class Slice__:
-    __slots__ = ("a", "o", "n")
-
-    def __init__(self, a, o, n):
-        self.a, self.o, self.n = a, o, n
+def only_(v, pred):
+    v[:] = [x for x in v if pred(x)]
 
 
-NONE__ = Slice__(b"", 0, 0)
+def only_box_(v, pred):
+    v[:] = [v[i] for i in range(len(v)) if pred(Item_(v, i))]
 
 
-def part__(s, off, count):
-    if off + count > s.n:
-        outside__(off + count, s.n)
-
-    return Slice__(s.a, s.o + off, count)
-
-
-def item__(s, at):
-    """Where one is of what is no thing."""
-    return Item__(s.a, s.o + at) if at < s.n else outside__(at, s.n)
-
-
-def items__(s):
-    return Item__(s.a, s.o) if s.a is not NONE__.a and len(s.a) else None
-
-
-def sliced__(p, count):
-    return Slice__(p.of, p.at, count) if p is not None else Slice__(b"", 0, count)
-
-
-def copy__(to, of):
-    if of.n > to.n:
-        outside__(of.n, to.n)
-
-    to.a[to.o:to.o + of.n] = of.a[of.o:of.o + of.n]
-    return ()
-
-
-def copyThings__(to, of, copy, deep):
-    """A thing stays where it is, for who has a pointer to it; deep is None of
-    what only has some in it."""
-    if of.n > to.n:
-        outside__(of.n, to.n)
-
-    new = [copy(x) for x in of.a[of.o:of.o + of.n]]
-
-    if deep is None:
-        to.a[to.o:to.o + of.n] = new
-    else:
-        put__(to.a[to.o:to.o + of.n], new, deep + 1)
-
-    return ()
-
-
-def array__(a):
-    return Slice__(a, 0, len(a))
-
-
-def resize__(array, count, zero):
-    more = count - len(array.a)
-    array.a = array.a[:count]
-
-    if more > 0:
-        array.a.extend(bytes(more) if type(array.a) is bytearray else [zero] * more)
-
-    return ()
-
-
-def resizeThings__(array, count, make, copy):
-    """What is there is another too: a slice may be of what there was."""
-    array.a = [copy(x) for x in array.a[:count]]
-    array.a.extend(make() for _ in range(count - len(array.a)))
-    return ()
-
-
-def bytesOf__(text):
-    return Slice__(text, 0, len(text))
-
-
-def text__(p):
-    """A string of C's from where its first byte is."""
+def text_of_(p):
+    if not isinstance(p, Item_):
+        return bytes(p)
     return bytes(p.of[p.at:p.of.index(0, p.at)])
 
 
-def as__(x, of):
-    return x if type(x) is of else None
+def as_type_(x, cls):
+    return x if type(x) is cls else None
 
 
-# ---- what a for goes through ------------------------------------------------
-
-
-class Iter__:
-    """An Iter<T>: each for begins it anew."""
+class Iter_:
     __slots__ = ("make", "args")
 
     def __init__(self, make, *args):
@@ -313,18 +276,14 @@ class Iter__:
                 return
 
 
-# ---- what is C's: as much as there is here ----------------------------------
-
-
-c__errno = Box__(0)
+c__errno = Box_(0)
 
 
 def c____errno_location():
     return c__errno
 
 
-def tried__(call, *args):
-    """A call of the system's: -1 and why, when it does not."""
+def tried_(call, *args):
     try:
         return call(*args)
     except OSError as error:
@@ -332,14 +291,12 @@ def tried__(call, *args):
         return -1
 
 
-def form__(form, args):
-    """What printf makes of a form: of numbers, strings and characters."""
+def form_(form, args):
     args = iter(args)
 
     def one(m):
         if m[1] == b"%":
             return b"%"
-
         x = next(args)
         return (b"(null)" if x is None else x) if m[1] == b"s" else bytes([x]) if m[1] == b"c" else b"%x" % x if m[1] == b"x" else b"%d" % x
 
@@ -347,25 +304,26 @@ def form__(form, args):
 
 
 def c__dprintf(fd, form, *args):
-    return tried__(os.write, fd, form__(form, args))
+    return tried_(os.write, fd, form_(form, args))
 
 
 def c__snprintf(to, count, form, *args):
-    text = form__(form, args)
-
+    text = form_(form, args)
     if count:
         kept = text[:count - 1] + b"\0"
-        to.of[to.at:to.at + len(kept)] = kept
-
+        if isinstance(to, Item_):
+            to.of[to.at:to.at + len(kept)] = kept
+        else:
+            to[:len(kept)] = kept
     return len(text)
 
 
 def c__exit(status):
-    ended__(status & 0xff)
+    ended_(status & 0xff)
 
 
 def c__abort():
-    ended__(134)
+    ended_(134)
 
 
 def c__strlen(text):
@@ -381,59 +339,58 @@ def c__abs(x):
 
 
 def c__strerror(error):
-    return Item__(bytearray(os.strerror(error).encode() + b"\0"), 0)
+    return os.strerror(error).encode()
 
 
 def c__memchr(p, byte, count):
-    at = p.of.find(byte, p.at, p.at + count) if p else -1
-    return Item__(p.of, at) if at >= 0 else None
+    if p is None:
+        return None
+    buf, off = (p.of, p.at) if isinstance(p, Item_) else (p, 0)
+    at = buf.find(byte, off, off + count)
+    return Item_(buf, at) if at >= 0 else None
 
 
 def c__open(path, flags, *mode):
-    return tried__(os.open, path, flags, *mode)
+    return tried_(os.open, path, flags, *mode)
 
 
 def c__close(fd):
-    return tried__(lambda: os.close(fd) or 0)
+    return tried_(lambda: os.close(fd) or 0)
 
 
 def c__read(fd, to, count):
-    got = tried__(os.read, fd, count)
-
+    got = tried_(os.read, fd, count)
     if got == -1:
-        return got
-
+        return -1
     if got:
-        to.of[to.at:to.at + len(got)] = got
-
+        if isinstance(to, Item_):
+            to.of[to.at:to.at + len(got)] = got
+        else:
+            to[:len(got)] = got
     return len(got)
 
 
 def c__write(fd, of, count):
-    return tried__(os.write, fd, bytes(of.of[of.at:of.at + count]) if count else b"")
+    if not count:
+        return tried_(os.write, fd, b"")
+    data = of.of[of.at:of.at + count] if isinstance(of, Item_) else of[:count]
+    return tried_(os.write, fd, bytes(data))
 
 
-# ---- the program ------------------------------------------------------------
-
-
-class Globals__:
+class G:
     pass
 
 
-G__ = Globals__()
-
-
-def run__(main):
-    """The program: what it calls may be deep in one another."""
-    def run():
+def run_(main):
+    def go():
         try:
-            ended__(main(Slice__([os.fsencode(arg) for arg in sys.argv], 0, len(sys.argv))) & 0xff)
+            ended_(main([os.fsencode(arg) for arg in sys.argv]) & 0xff)
         except BaseException:
             sys.excepthook(*sys.exc_info())
-            ended__(70)
+            ended_(70)
 
     sys.setrecursionlimit(1 << 20)
     threading.stack_size(1 << 28)
-    thread = threading.Thread(target=run)
-    thread.start()
-    thread.join()
+    t = threading.Thread(target=go)
+    t.start()
+    t.join()

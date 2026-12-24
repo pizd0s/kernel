@@ -197,7 +197,7 @@ def says(gc, files, where):
         os.dup2(said, 1)
         os.dup2(said, 2)
         sys.argv = ["shiton", "--check", *options(gc, shiton["paths"]), *files]
-        shiton["run__"](shiton["main__1"])
+        shiton["run_"](shiton["main"])
         os._exit(99)
 
     return os.waitstatus_to_exitcode(os.waitpid(pid, 0)[1]), Path(where, "said").read_text()

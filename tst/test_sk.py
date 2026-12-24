@@ -6,7 +6,7 @@ so too of a program with a GC, in the system, there again with a collection at
 each new, and as Python here; and of the tagged unions in tst/sk/shapes.sk.
 one; and what bin/shiton/c.py says of a header of C's.
 
-    test_sk.py <vm> <vm with chaos> <rootfs> <runtime> <gc> <gc.py> <shiton> <kernel.json> <names.json of libc> <names.json of tst/sk/c>
+    test_sk.py <vm> <vm with chaos> <rootfs> <runtime> <gc> <shiton> <kernel.json> <names.json of libc> <names.json of tst/sk/c>
 """
 import difflib
 import os
@@ -1486,7 +1486,7 @@ def unlike(name, status, says, got, out, err):
     return "%s: status %d, not %d: %r, not %r\n%s" % (name, got, status, first, says, err.decode())
 
 
-def runs(vm, chaos, rootfs, runtime, gc, of_python):
+def runs(vm, chaos, rootfs, runtime, gc):
     programs, want = [], []
 
     for path, name, of in (runtime, "runtime", RUNS), (gc, "gc", RUNS_LESS), (gc, "gc", RUNS_GC):
@@ -1498,13 +1498,12 @@ def runs(vm, chaos, rootfs, runtime, gc, of_python):
     want += [("gc, collected at each new where it is", case) for case in RUNS_GC.values()]
     want += [("gc, --asan", case) for case in RUNS_GC.values()]
     want += [("gc in " + TIGHT, case) for case in RUNS_TIGHT.values()]
-    want += [("gc.py", case) for case in RUNS_GC.values()]
 
     with ThreadPoolExecutor() as pool:
         parts = [pool.submit(system.run, vm, rootfs, programs), pool.submit(system.run, chaos, rootfs, of_gc, by=("env", "PIZDOS_CHAOS=collect@0")),
                  pool.submit(system.run, chaos, rootfs, of_gc, by=("env", "PIZDOS_CHAOS=collect@0,slide@0")),
                  pool.submit(system.run, vm, rootfs, of_gc, flags=["--asan"]),
-                 pool.submit(here, RUNS_TIGHT, vm, "run", "--memory", TIGHT, "--", gc), pool.submit(here, RUNS_GC, sys.executable, "-B", of_python)]
+                 pool.submit(here, RUNS_TIGHT, vm, "run", "--memory", TIGHT, "--", gc)]
         ends = [end for part in parts for end in part.result()]
 
     return ["%s: %s" % (name, said) for (name, case), end in zip(want, ends, strict=True) if (said := unlike(*case, *end))]
@@ -1518,7 +1517,7 @@ def header(got):
 
 
 def main():
-    if len(sys.argv) != 11:
+    if len(sys.argv) != 10:
         raise SystemExit(__doc__)
 
     *of_runs, shiton, kernel, libc, odd = map(os.path.abspath, sys.argv[1:])
@@ -1529,7 +1528,7 @@ def main():
 
     print("\n".join(failed), end="\n" * bool(failed))
     print("%d programs, %d styles, %d runs: %s" % (
-        len(WRONG) + len(FLAGS) + len(ALONE) + len(WRONG_GC), len(list(styles())), len(RUNS) + len(RUNS_LESS) + len(RUNS_TIGHT) + 5 * len(RUNS_GC), "%d failed" % len(failed) if failed else "OK"))
+        len(WRONG) + len(FLAGS) + len(ALONE) + len(WRONG_GC), len(list(styles())), len(RUNS) + len(RUNS_LESS) + len(RUNS_TIGHT) + 4 * len(RUNS_GC), "%d failed" % len(failed) if failed else "OK"))
     sys.exit(bool(failed))
 
 

@@ -1108,7 +1108,6 @@ sk_runtime = executable("sk_runtime_exe", command(
 ), "$(B)/tst/sk/runtime")
 SK_GC = [*SK_CORE, "$(S)/tst/sk/common.sk", "$(S)/tst/sk/gc.sk", "$(S)/tst/sk/shapes.sk"]
 sk_gc = executable("sk_gc_exe", sk_program("gc", SK_GC, "$(B)/tst/sk/gc.wasm", gc=True, embedded=[SK_EMBEDDED]), "$(B)/tst/sk/gc")
-sk_gc_python = sk_program("gc_python", SK_GC, "$(B)/tst/sk/gc.py", gc=True, embedded=[SK_EMBEDDED])
 sk_gc_go = shiton_program("sk_gc_go", command(
     name="gc_go",
     inputs=[*SK_GC, SK_EMBEDDED],
@@ -2082,7 +2081,7 @@ APPLICATION_TESTED = {
     "net": [vm, net_probe, inet_exe, rootfs, inet_sockets],
     "quic": [vm, rootfs, quic_sockets, quic_certificates],
     "fetch": [vm, rootfs, fetch_certificates, h3_server, quic_certificates],
-    "sk": [vm, vm_chaos, rootfs, sk_runtime, sk_gc, sk_gc_python, shiton, libc_kernel, libc_names, sk_names],
+    "sk": [vm, vm_chaos, rootfs, sk_runtime, sk_gc, shiton, libc_kernel, libc_names, sk_names],
     "shiton": [shiton_python, shiton_seed, shiton, shiton_go, shiton_again, sk_gc_go, libc_kernel, libc_names, sk_names],
     "language": [vm, rootfs, language_hand, language_gc, shiton, libc_names],
     "watchdir": [vm, rootfs, watch_dir],
