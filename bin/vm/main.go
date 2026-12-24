@@ -3,6 +3,7 @@ package main
 import (
 	"bufio"
 	"fmt"
+	"io"
 	"os"
 	"path/filepath"
 	"runtime/pprof"
@@ -65,7 +66,7 @@ func linkCommand(args []string) {
 
 	module := throw2(os.ReadFile(args[2]))
 
-	throw(os.WriteFile(args[1], throw2(newKernel(Cred{}, defaultMemory).aot(module, nil, "--link")), 0o644))
+	throw(os.WriteFile(args[1], throw2(newKernel(Cred{}, defaultMemory).aotLink(module)), 0o644))
 }
 
 func compileCommand(args []string) {
@@ -107,21 +108,111 @@ func compileCommand(args []string) {
 
 	defer source.Close()
 
-	destination := throw2(os.CreateTemp(filepath.Dir(output), ".vm-*"))
+	dir := filepath.Dir(output)
+	destination := throw2(os.CreateTemp(dir, ".vm-*"))
 
 	defer destination.Close()
 
 	defer os.Remove(destination.Name())
 
+	prep1 := throw2(os.CreateTemp(dir, ".vm-p1-*"))
+
+	defer prep1.Close()
+
+	defer os.Remove(prep1.Name())
+
+	bodies := throw2(os.CreateTemp(dir, ".vm-bd-*"))
+
+	defer bodies.Close()
+
+	defer os.Remove(bodies.Name())
+
+	prep2 := throw2(os.CreateTemp(dir, ".vm-p2-*"))
+
+	defer prep2.Close()
+
+	defer os.Remove(prep2.Name())
+
 	defer profiled()()
 
-	writer := bufio.NewWriterSize(destination, 64<<10)
-	in := newCompilerStream(source, nil)
-	out := newCompilerStream(nil, writer)
+	info := throw2(source.Stat())
+
+	var saved *os.File
+	var r1 io.Reader = source
+
+	if !info.Mode().IsRegular() {
+		saved = throw2(os.CreateTemp(dir, ".vm-in-*"))
+
+		defer saved.Close()
+
+		defer os.Remove(saved.Name())
+
+		r1 = io.TeeReader(source, saved)
+	}
+
 	options := programOptions(asan)
+	passArgs := append(options.arguments(), "--libc")
+	k := newKernel(Cred{}, defaultMemory)
 	start := time.Now()
-	err := newKernel(Cred{}, defaultMemory).runAot(in, out, append(options.arguments(), "--libc")...)
-	read := throw2(in.result())
+
+	p1Writer := bufio.NewWriterSize(prep1, 64<<10)
+	in1 := newCompilerStream(r1, nil)
+	out1 := newCompilerStream(nil, p1Writer)
+	err := k.runAotPass(
+		[]Object{in1, out1, nil, newMemfd(&LinearMemory{data: libcBlob}, 0, int64(len(libcBlob)))},
+		append([]string{"1"}, passArgs...)...,
+	)
+	read := throw2(in1.result())
+	throw2(out1.result())
+	throw(err)
+	throw(p1Writer.Flush())
+
+	var r2 io.Reader
+
+	if saved != nil {
+		throw2(saved.Seek(0, io.SeekStart))
+		r2 = saved
+	} else {
+		throw2(source.Seek(0, io.SeekStart))
+		r2 = source
+	}
+
+	throw2(prep1.Seek(0, io.SeekStart))
+
+	bdWriter := bufio.NewWriterSize(bodies, 64<<10)
+	p2Writer := bufio.NewWriterSize(prep2, 64<<10)
+	in2 := newCompilerStream(r2, nil)
+	p1In2 := newCompilerStream(bufio.NewReaderSize(prep1, 64<<10), nil)
+	bdOut := newCompilerStream(nil, bdWriter)
+	p2Out := newCompilerStream(nil, p2Writer)
+	err = k.runAotPass(
+		[]Object{in2, bdOut, nil, p1In2, p2Out},
+		append([]string{"2"}, passArgs...)...,
+	)
+	throw2(in2.result())
+	throw2(p1In2.result())
+	throw2(bdOut.result())
+	throw2(p2Out.result())
+	throw(err)
+	throw(bdWriter.Flush())
+	throw(p2Writer.Flush())
+
+	throw2(bodies.Seek(0, io.SeekStart))
+	throw2(prep1.Seek(0, io.SeekStart))
+	throw2(prep2.Seek(0, io.SeekStart))
+
+	writer := bufio.NewWriterSize(destination, 64<<10)
+	bdIn := newCompilerStream(bufio.NewReaderSize(bodies, 64<<10), nil)
+	p1In3 := newCompilerStream(bufio.NewReaderSize(prep1, 64<<10), nil)
+	p2In := newCompilerStream(bufio.NewReaderSize(prep2, 64<<10), nil)
+	out := newCompilerStream(nil, writer)
+	err = k.runAotPass(
+		[]Object{bdIn, out, nil, p1In3, p2In},
+		append([]string{"3"}, passArgs...)...,
+	)
+	throw2(bdIn.result())
+	throw2(p1In3.result())
+	throw2(p2In.result())
 	written := throw2(out.result())
 
 	throw(err)

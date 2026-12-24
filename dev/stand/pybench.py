@@ -1210,13 +1210,7 @@ BENCHMARKS = {
 }
 
 
-def main():
-    if sys.argv[1:] == ["--list"]:
-        print("\n".join(BENCHMARKS))
-
-        return
-
-    name, repeat = sys.argv[1], int(sys.argv[2])
+def run_one(name, repeat):
     work, arg = BENCHMARKS[name]
     digest = hashlib.sha256()
     start = time.perf_counter()
@@ -1224,8 +1218,34 @@ def main():
     for _ in range(repeat):
         digest.update(repr(work(arg)).encode())
 
-    elapsed = time.perf_counter() - start
-    print(digest.hexdigest())
+    return time.perf_counter() - start, digest.hexdigest()
+
+
+def main():
+    if sys.argv[1:] == ["--list"]:
+        print("\n".join(BENCHMARKS))
+
+        return
+
+    if sys.argv[1:] == ["--serve"]:
+        while True:
+            print("@@READY@@", flush=True)
+            line = sys.stdin.readline()
+
+            if not line:
+                return
+
+            parts = line.split()
+
+            if not parts:
+                continue
+
+            elapsed, digest = run_one(parts[0], int(parts[1]))
+            print(f"@@DONE@@ {elapsed:.6f} {digest}", flush=True)
+
+    name, repeat = sys.argv[1], int(sys.argv[2])
+    elapsed, digest = run_one(name, repeat)
+    print(digest)
     print(f"time {elapsed:.6f}", file=sys.stderr)
 
 

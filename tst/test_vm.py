@@ -33,11 +33,12 @@ def main():
         for source in [compiler, fixture]:
             subprocess.run([str(isolated), "link", "-o", str(linked), source], cwd=work, env=env, check=True)
             data = linked.read_bytes()
-            want = subprocess.run([native], input=data, capture_output=True, check=True).stdout
+            flags = []
+            want = subprocess.run([native, *flags], input=data, capture_output=True, check=True).stdout
             subprocess.run([str(isolated), "-o", str(out), source], cwd=work, env=env, check=True)
-            assert out.read_bytes() == want, f"embedded AOT: {source} differs from native C++"
+            assert out.read_bytes() == want, f"embedded AOT: {source} differs from native"
             print(f"embedded AOT: {Path(source).name} -> {len(want)} bytes, identical")
-            self_compiled.append((Path(source).name, data, want))
+            self_compiled.append((Path(source).name, flags, data, want))
 
         # An ignored custom section makes input end exactly on a page boundary.
         # Supplying it through a pipe also exercises partial stdin reads.
@@ -62,11 +63,13 @@ def main():
                                 cwd=work, env=env, check=True, pipesize=4096, timeout=60)
         assert out.read_bytes() == want, "short pipe reads changed the embedded compiler's output"
         assert f"{len(padded)} bytes -> {len(want)} bytes in ".encode() in result.stderr, result.stderr
-        self_compiled.append(("page-aligned stdin", padded, want))
+        self_compiled.append(("page-aligned stdin", [], padded, want))
         program = Path(compiler).read_bytes()
-        results = system.run(vm, rootfs, [("aot", program, [], data) for _, data, _ in self_compiled])
-        for (label, _, want), (status, got, err) in zip(self_compiled, results):
-            assert status == 0 and got == want, f"self-compiled AOT: {label} differs from native C++: {status} {err[-500:]!r}"
+        three_pass = 'aot 1 "$@" < stdin > p1 && aot 2 "$@" < stdin 3< p1 > bd 4> p2 && aot 3 "$@" < bd 3< p1 4< p2'
+        results = system.run(vm, rootfs, [("aot", program, flags, data) for _, flags, data, _ in self_compiled],
+                             by=["sh", "-c", three_pass])
+        for (label, _, _, want), (status, got, err) in zip(self_compiled, results):
+            assert status == 0 and got == want, f"self-compiled AOT: {label} differs from native: {status} {err[-500:]!r}"
             print(f"self-compiled AOT: {label} -> {len(want)} bytes, identical")
         print("page-aligned stdin: native/embedded/self-compiled identical")
 

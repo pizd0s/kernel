@@ -431,14 +431,11 @@ func (i *Instance) symbol(name string) uintptr {
 // memory and the globals' initial values in their slots. The table is the
 // code's (link).
 func (i *Instance) start() {
-	if m := i.obj.meta.memory; m != nil {
-		data := i.obj.data
+	if i.obj.meta.memory != nil {
+		for _, seg := range i.obj.dataSegs {
+			at := uint64(seg.offset)
 
-		for _, r := range m.data {
-			at, n := uint64(r[0]), uint64(r[1]-r[0])
-
-			moveMemory(i.memory.data[at:at+n], data[:n])
-			data = data[n:]
+			moveMemory(i.memory.data[at:at+uint64(len(seg.bytes))], seg.bytes)
 		}
 	}
 

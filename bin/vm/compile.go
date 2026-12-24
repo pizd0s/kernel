@@ -87,14 +87,52 @@ func (o CompileOptions) arguments() []string {
 }
 
 func (k *Kernel) compileObject(module []byte, options CompileOptions) ([]byte, error) {
-	return k.aot(module, objectSize, append(options.arguments(), "--libc")...)
-}
+	args := append(options.arguments(), "--libc")
+	prep1 := newCapture(nil)
 
-func (k *Kernel) aot(module []byte, size func(first []byte) int, arguments ...string) ([]byte, error) {
-	input := newMemfd(&LinearMemory{data: module}, 0, int64(len(module)))
-	out := newCapture(size)
+	if err := k.runAotPass(
+		[]Object{
+			newMemfd(&LinearMemory{data: module}, 0, int64(len(module))),
+			prep1,
+			nil,
+			newMemfd(&LinearMemory{data: libcBlob}, 0, int64(len(libcBlob))),
+		},
+		append([]string{"1"}, args...)...,
+	); err != nil {
+		return nil, err
+	}
 
-	if err := k.runAot(input, out, arguments...); err != nil {
+	p1Bytes := prep1.bytes()
+	bodies := newCapture(nil)
+	prep2 := newCapture(nil)
+
+	if err := k.runAotPass(
+		[]Object{
+			newMemfd(&LinearMemory{data: module}, 0, int64(len(module))),
+			bodies,
+			nil,
+			newMemfd(&LinearMemory{data: p1Bytes}, 0, int64(len(p1Bytes))),
+			prep2,
+		},
+		append([]string{"2"}, args...)...,
+	); err != nil {
+		return nil, err
+	}
+
+	bdBytes := bodies.bytes()
+	p2Bytes := prep2.bytes()
+	out := newCapture(objectSize)
+
+	if err := k.runAotPass(
+		[]Object{
+			newMemfd(&LinearMemory{data: bdBytes}, 0, int64(len(bdBytes))),
+			out,
+			nil,
+			newMemfd(&LinearMemory{data: p1Bytes}, 0, int64(len(p1Bytes))),
+			newMemfd(&LinearMemory{data: p2Bytes}, 0, int64(len(p2Bytes))),
+		},
+		append([]string{"3"}, args...)...,
+	); err != nil {
 		return nil, err
 	}
 
@@ -107,15 +145,54 @@ func (k *Kernel) aot(module []byte, size func(first []byte) int, arguments ...st
 	return b, nil
 }
 
-func (k *Kernel) runAot(input, out Object, arguments ...string) error {
+func (k *Kernel) aotLink(module []byte) ([]byte, error) {
+	out := newCapture(nil)
+
+	if err := k.runAotPass(
+		[]Object{
+			newMemfd(&LinearMemory{data: module}, 0, int64(len(module))),
+			out,
+			nil,
+			newMemfd(&LinearMemory{data: libcBlob}, 0, int64(len(libcBlob))),
+		},
+		"--link",
+	); err != nil {
+		return nil, err
+	}
+
+	b := out.bytes()
+
+	if len(b) != cap(b) {
+		b = bytes.Clone(b)
+	}
+
+	return b, nil
+}
+
+func (k *Kernel) runAotPass(fds []Object, arguments ...string) error {
 	code := k.compiler()
 	p := k.process(0, nil)
 	diagnostic := newCapture(nil)
 
-	p.files.put(0, opened(input, O_RDONLY), false)
-	p.files.put(1, opened(out, O_WRONLY), false)
+	for fd, obj := range fds {
+		if obj == nil {
+			continue
+		}
+
+		mode := O_RDONLY
+
+		if fd == 1 || fd == 4 {
+			mode = O_WRONLY
+
+			if fd == 4 && len(arguments) > 0 && arguments[0] == "3" {
+				mode = O_RDONLY
+			}
+		}
+
+		p.files.put(fd, opened(obj, mode), false)
+	}
+
 	p.files.put(2, opened(diagnostic, O_WRONLY), false)
-	p.files.put(3, opened(newMemfd(&LinearMemory{data: libcBlob}, 0, int64(len(libcBlob))), O_RDONLY), false)
 
 	status := p.run(&ExecImage{code: code, argv: stringsOf(append([]string{"aot"}, arguments...)), envp: stringsOf(compilerEnv())})
 	text := strings.TrimSpace(string(diagnostic.bytes()))
@@ -140,11 +217,11 @@ func (k *Kernel) runAot(input, out Object, arguments ...string) error {
 }
 
 func objectSize(header []byte) int {
-	if len(header) < 16 || !bytes.HasPrefix(header, []byte(objectMagic)) {
+	if len(header) < 120 || !bytes.HasPrefix(header, []byte(objectMagic)) {
 		return 0
 	}
 
-	size := binary.LittleEndian.Uint64(header[8:])
+	size := binary.LittleEndian.Uint64(header[112:]) + 12
 
 	if size > maxObjectHint {
 		return 0

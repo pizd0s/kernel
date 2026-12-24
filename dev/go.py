@@ -172,7 +172,8 @@ def build(go, source, output, *flags, work):
     overlay = [runtime_overlay(go, fork, work, env)] if fork else []
     output = Path(output).resolve()
     output.parent.mkdir(parents=True, exist_ok=True)
-    subprocess.run([go, "build", "-trimpath", *options, *overlay, "-o", str(output), program], cwd=tree, env=env, check=True)
+    targets = [p.name for p in sorted(tree.glob("*.go"))] if program != "." and len(list(tree.glob("*.go"))) > 1 else [program]
+    subprocess.run([go, "build", "-trimpath", *options, *overlay, "-o", str(output), *targets], cwd=tree, env=env, check=True)
 
 
 def test(go, source, stamp, *flags, work):

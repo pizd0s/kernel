@@ -5626,10 +5626,38 @@ fn old(f: *mut Func) -> *mut Old:
     return o
 
 
+// Marks non-entry blocks that must reach a @cold call or trap as cold.
+fn markCold(m: *Module, f: *Func, g: *Graph):
+    n = g.order.size()
+
+    for idx in 1..n:
+        b = g.order[n - idx]
+
+        if not b.cold:
+            if b.end == STOPS:
+                b.cold = true
+            else:
+                for v in b.does:
+                    x = f.vals.at(v)
+
+                    if x.op == OP_CALL and m.funcs[u32(x.n)].cold:
+                        b.cold = true
+
+                if not b.cold and b.to.size():
+                    allCold = true
+
+                    for e in b.to if not e.to.cold:
+                        allCold = false
+
+                    if allCold:
+                        b.cold = true
+
+
 // One turn: whether anything changed that may let more be changed.
 fn remade(m: *mut Module, f: *mut Func) throws -> bool:
     out = anew(f)
     g = graph(f)
+    markCold(m, f, g)
     k = new Maker:
         m   = m
         old = old(f)
@@ -6429,6 +6457,26 @@ fn isFact(k: *Maker, op: u32, a: u32, b: u32) -> bool:
     return false
 
 
+// Notes a < b or a <= b, and for b = min(t, e) also notes both bounds.
+fn notesLess(k: *mut Maker, op: u32, a: u32, b: u32):
+    k.notes(op, a, b)
+    bx = k.f.vals[b]
+
+    if bx.op == OP_SELECT:
+        cond = k.f.vals[bx.args[0]]
+        t = bx.args[1]
+        e = bx.args[2]
+
+        if (
+            (cond.op == OP_LT or cond.op == OP_LE)
+            and not isPointed(k.f.kindOf(t))
+            and cond.args[0] == t
+            and cond.args[1] == e
+        ):
+            k.notes(op, a, t)
+            k.notes(op, a, e)
+
+
 // Notes that a value is one that is so, or is not.
 fn learns(k: *mut Maker, v: u32, is_: bool):
     x = k.f.vals[v]
@@ -6436,7 +6484,10 @@ fn learns(k: *mut Maker, v: u32, is_: bool):
     a = x.args[0]
     b = x.args[1]
 
-    if isPointed(k.f.kindOf(a)):
+    if (
+        (op == OP_EQ or op == OP_NE or op == OP_LT or op == OP_LE)
+        and isPointed(k.f.kindOf(a))
+    ):
         k.notes(either(is_, OP_NE, OP_EQ), v, 0)
         return
 
@@ -6456,7 +6507,7 @@ fn learns(k: *mut Maker, v: u32, is_: bool):
             a = x.args[1]
             b = x.args[0]
 
-        k.notes(u32(x.op), a, b)
+        k.notesLess(u32(x.op), a, b)
         most_ = k.top(b)
 
         if x.op == OP_LT and most_:
@@ -6509,7 +6560,10 @@ fn tells(k: *Maker, v: u32) -> ?bool:
     if op == OP_CONST:
         return x.n != 0
 
-    if isPointed(k.f.kindOf(a)):
+    if (
+        (op == OP_EQ or op == OP_NE or op == OP_LT or op == OP_LE)
+        and isPointed(k.f.kindOf(a))
+    ):
         op = OP_NONE
 
     if op == OP_EQ or op == OP_NE:
@@ -6548,7 +6602,25 @@ fn isLess(k: *Maker, a: u32, b: u32) -> bool:
     if n = k.f.constOf(b) if k.top(a) < n:
         return true
 
-    return k.isFact(OP_LT, a, b)
+    if k.isFact(OP_LT, a, b):
+        return true
+
+    bx = k.f.vals[b]
+
+    if bx.op == OP_SELECT:
+        cond = k.f.vals[bx.args[0]]
+        t = bx.args[1]
+        e = bx.args[2]
+
+        if (
+            (cond.op == OP_LT or cond.op == OP_LE)
+            and not isPointed(k.f.kindOf(t))
+            and cond.args[0] == t
+            and cond.args[1] == e
+        ):
+            return k.isFact(OP_LT, a, t) and k.isFact(OP_LT, a, e)
+
+    return false
 
 
 // ---- the new one ------------------------------------------------------------
@@ -6965,8 +7037,7 @@ fn does(k: *mut Maker, o: *mut Old, v: u32) throws:
     o.map[v] = k.puts(op, of, kind, args.all(), x.n, x.line)
 
 
-// A memcpy or a memset of a few bytes, or a strlen of what is known, with no
-// call.
+// A memcpy or a memset, or a strlen of what is known, with no call.
 fn few(
     k: *mut Maker,
     o: *mut Old,
@@ -6984,20 +7055,15 @@ fn few(
     if args.count != 3:
         return false
 
-    size = k.f.constOf(args[2]) else:
-        return false
-
-    if size > FEW_BYTES:
-        return false
-
     if of.name.is("memcpy"):
         _ = k.puts(OP_COPY, 0, NOTHING, args, 0, line)
-    else if of.name.is("memset") and k.f.isConst(args[1], 0):
+    else if of.name.is("memset"):
         _ = k.puts(OP_FILL, 0, NOTHING, args, 0, line)
     else:
         return false
 
-    o.map[v] = args[0]
+    kind = u32(o.f.vals[v].kind)
+    o.map[v] = select(kind != NOTHING, k.f.kindred(args[0], kind), args[0])
     k.more += 1
     return true
 
@@ -7104,7 +7170,7 @@ fn learnt(k: *mut Maker, op: u32, of: u32, args: []u32, v: u32):
     b = args[args.count - 1]
 
     if op == OP_BOUND:
-        k.notes(OP_LT, a, b)
+        k.notesLess(OP_LT, a, b)
         k.lowers(a, max(k.top(b), 1) - 1)
     else if isSignedIn(of):
         return
@@ -7294,10 +7360,11 @@ const LITTLE = 12 // so much of a function is put wherever it is called
 const MUCH = 400  // and so much where it is called only once
 // values a function may have, for more to be put in it
 const MOST_OF_ALL = 6000
+const MOST_LITTLE = 24000
 
 
 fn isWithin(k: *mut Maker, f: *mut Func, args: []u32) throws -> bool:
-    if not f.known or f.cold or k.f.vals.size() > MOST_OF_ALL:
+    if not f.known or f.cold or k.f.vals.size() > MOST_LITTLE:
         return false
 
     if not f.state:
@@ -7324,7 +7391,7 @@ fn isWithin(k: *mut Maker, f: *mut Func, args: []u32) throws -> bool:
     for s in its.slots:
         frame += s.size
 
-    if its.calls == 1:
+    if its.calls == 1 and k.f.vals.size() <= MOST_OF_ALL:
         return its.cost <= MUCH
 
     // One that is given what to call is less when that is known.
@@ -7353,8 +7420,9 @@ fn within(
         in_.map[g.order[0].params[n]] = args[n]
 
     to_: Vec<*mut Basic>
+    wasCold = k.b.cold
     after = k.f.newBlock()
-    after.cold = k.b.cold
+    after.cold = wasCold
     all: Vec<u32>
 
     for kind in f.shape.gives:
@@ -7365,7 +7433,7 @@ fn within(
     for i in 1..g.order.size():
         was = g.order[i]
         b = k.f.newBlock()
-        b.cold = was.cold
+        b.cold = was.cold or wasCold
         to_.pushBack(b)
 
         for p in was.params:
@@ -7446,7 +7514,7 @@ fn better(m: *mut Module, id: u32) throws:
 
     m.settle(id)
     m.keeping(m.funcs[id])
-    m.funcs[id].cost = costOf(m.funcs[id])
+    m.funcs[id].cost = costOf(m, m.funcs[id])
     m.funcs[id].state = 2
 
 
@@ -7614,6 +7682,7 @@ fn adds(all: *mut Pointers, p: u32):
 // from who asks for it back to where it is made.
 fn saves(k: *mut Saver) throws -> bool:
     f = k.f
+    markCold(k.m, f, k.g)
     k.made.resize(f.vals.size())
     k.at.resize(f.vals.size())
     k.late.resize(f.vals.size())
@@ -8200,20 +8269,33 @@ fn notesPage(k: *mut Saver, p: u32):
 
 
 // How much a function is.
-fn costOf(f: *mut Func) throws -> u32:
+fn costOf(m: *Module, f: *mut Func) throws -> u32:
     g = graph(f)
+    markCold(m, f, g)
     p = placed(g)
     all = 0u32
 
-    for i in 0..g.order.size() for v in p.of[i]:
-        op = u32(f.vals[v].op)
+    for i in 0..g.order.size():
+        b = g.order[i]
 
-        if op == OP_CALL or op == OP_THROUGH:
-            all += 3 + f.argsOf(v).count
-        else if DOES[op].how == CHECKS:
-            all += 3
-        else if not isFree(op) and op != OP_MORE:
+        if b.cold or b.end == STOPS:
             all += 1
+        else:
+            for v in p.of[i]:
+                x = f.vals[v]
+                op = u32(x.op)
+
+                if op == OP_CALL:
+                    if m.funcs[u32(x.n)].cold:
+                        all += 1
+                    else:
+                        all += 3 + f.argsOf(v).count
+                else if op == OP_THROUGH:
+                    all += 3 + f.argsOf(v).count
+                else if DOES[op].how == CHECKS:
+                    all += 2
+                else if not isFree(op) and op != OP_MORE:
+                    all += 1
 
     return all
 

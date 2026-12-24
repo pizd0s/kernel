@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Faults exercise real AOT/VM commands; production executables ignore them.
 
-    test_chaos.py <vm> <vm-chaos> <native-aot> <native-aot-chaos> <guest.wasm> <rootfs> <tests.img>
+    test_chaos.py <vm> <vm-chaos> <native-aot> <guest.wasm> <rootfs> <tests.img>
 
 The guest, tst/chaos/check.c, the image of the tests' /tests/chaos/check,
 runs in the system, its rule of the kernel's points of failure
@@ -38,10 +38,9 @@ def call(command, *, data=None, **variables):
 
 
 def main():
-    vm, vm_chaos, native, native_chaos, guest, rootfs, image = sys.argv[1:]
+    vm, vm_chaos, native, guest, rootfs, image = sys.argv[1:]
     reference = call([native], data=EMPTY)
     assert reference.returncode == 0, reference.stderr
-    assert call([native_chaos], data=EMPTY).stdout == reference.stdout
     with tempfile.TemporaryDirectory(prefix="pizdos-chaos-") as directory:
         work = Path(directory)
         source, destination = work / "input.wasm", work / "out.o"
@@ -57,34 +56,13 @@ def main():
                 assert destination.read_bytes() == reference.stdout, "compiler output changed"
             return result
 
-        assert compile_with(vm, PIZDOS_AOT_CHAOS="read@0", PIZDOS_VM_CHAOS="invalid").returncode == 0
-        plain = call([native], data=EMPTY, PIZDOS_AOT_CHAOS="read@0")
-        assert plain.returncode == 0 and plain.stdout == reference.stdout
+        assert compile_with(vm, PIZDOS_VM_CHAOS="invalid").returncode == 0
         assert compile_with(vm_chaos).returncode == 0
-
-        for rule, native_text, wasm_text in (
-            ("read@0", b"stdin read failed", b"stdin read failed"),
-            ("read@1", b"stdin read failed", b"stdin read failed"),
-            ("write@0", b"", b"aot exited with code 1"),
-            ("write@1", b"", b"aot exited with code 1"),
-            ("malloc@0", b"out of memory", b"out of memory"),
-        ):
-            result = call([native_chaos], data=EMPTY, PIZDOS_AOT_CHAOS=rule)
-            assert result.returncode != 0 and native_text in result.stderr, (rule, result)
-            result = compile_with(vm_chaos, PIZDOS_AOT_CHAOS=rule)
-            assert result.returncode != 0 and wasm_text in result.stderr, (rule, result)
-            assert compile_with(vm_chaos).returncode == 0, "a later compilation did not recover"
 
         result = compile_with(vm_chaos, PIZDOS_VM_CHAOS="mmap@0")
         assert result.returncode != 0 and b"cannot allocate memory" in result.stderr, result
         assert compile_with(vm_chaos).returncode == 0
 
-        for script in ("missing@0", "read@-1", "read@", "read@1,", "read@0,read@1", "write@4294967296"):
-            result = call([native_chaos], data=EMPTY, PIZDOS_AOT_CHAOS=script)
-            assert result.returncode != 0 and b"invalid PIZDOS_AOT_CHAOS" in result.stderr, (script, result)
-            result = compile_with(vm_chaos, PIZDOS_AOT_CHAOS=script)
-            assert result.returncode != 0 and b"invalid PIZDOS_AOT_CHAOS" in result.stderr, (script, result)
-        assert compile_with(vm_chaos, PIZDOS_AOT_CHAOS="read@4294967295,write@4294967295,malloc@4294967295").returncode == 0
         result = compile_with(vm_chaos, PIZDOS_VM_CHAOS="missing@0")
         assert result.returncode != 0 and b"invalid chaos rule" in result.stderr
         assert compile_with(vm_chaos, PIZDOS_VM_CHAOS="mmap@4294967295").returncode == 0

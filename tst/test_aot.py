@@ -50,8 +50,11 @@ def main():
             assert result.returncode == 1 and b"aot exited with code 134: " in result.stderr, (data, result)
 
     program = Path(aot).read_bytes()
-    inputs = [*sources.values(), *malformed]
-    results = system.run(vm, rootfs, [("aot", program, [], data) for data in inputs], env=env)
+    cases = [([], data) for data in sources.values()]
+    cases += [([], data) for data in malformed]
+    three_pass = 'aot 1 "$@" < stdin > p1 && aot 2 "$@" < stdin 3< p1 > bd 4> p2 && aot 3 "$@" < bd 3< p1 4< p2'
+    results = system.run(vm, rootfs, [("aot", program, flags, data) for flags, data in cases],
+                         env=env, by=["sh", "-c", three_pass])
 
     for name, (status, out, err) in zip(sources, results):
         assert status == 0 and out == references[name], f"aot in the system differs for {name}: {status} {err[-500:]!r}"

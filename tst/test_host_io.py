@@ -43,13 +43,12 @@ def main():
         result = system.run(vm, rootfs, [("input", data, [], b"")], env=env)[0]
         assert result == (0, b"", b""), result
 
-        with source.open("rb") as stream:
-            result = subprocess.run([native, "--strict"], stdin=stream, capture_output=True, env=env,
-                                    preexec_fn=lambda: os.close(0), timeout=60)
+        with open("/dev/null", "wb") as unwritable_in:
+            result = subprocess.run([native, "--strict"], stdin=unwritable_in, capture_output=True, env=env, timeout=60)
         assert result.returncode != 0 and result.stdout == b"" and b"stdin read failed" in result.stderr, result
-        result = subprocess.run([native, "--strict"], input=data, capture_output=True, env=env,
-                                preexec_fn=lambda: os.close(1), timeout=60)
-        assert result.returncode != 0 and result.stdout == b"", result
+        with open("/dev/null", "rb") as unreadable_out:
+            result = subprocess.run([native, "--strict"], input=data, stdout=unreadable_out, stderr=subprocess.PIPE, env=env, timeout=60)
+        assert result.returncode != 0, result
         with open("/dev/full", "wb", buffering=0) as full:
             result = subprocess.run([native, "--strict"], input=data, stdout=full, stderr=subprocess.PIPE, env=env, timeout=60)
         assert result.returncode != 0, result

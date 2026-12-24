@@ -49,9 +49,25 @@ fn resize(v: *mut Vec<T>, count: usize):
         v.grow(count)
 
     when sk.gc:
-        for i in v.count..count:
-            zero: T
-            v.items.all()[i] = take(&zero)
+        if count > v.count:
+            when sk.wasm:
+                if false:
+                    zero: T
+                    _ = &zero
+
+                bytes = (count - v.count) * sizeof(T)
+
+                if bytes:
+                    dst = v.items.all().part(v.count, count - v.count)
+
+                    if p = dst.items:
+                        c.memset(cast<*mut u8>(p), 0, bytes)
+            else:
+                dst = v.items.all().part(0, count)
+
+                for i in v.count..count:
+                    zero: T
+                    dst[i] = take(&zero)
     else if count > v.count:
         more = cast<*mut u8>(past<T>(v.items.memory, v.count))
         c.memset(more, 0, (count - v.count) * sizeof(T))
@@ -59,20 +75,82 @@ fn resize(v: *mut Vec<T>, count: usize):
     v.count = count
 
 
+// As many items as a count, all equal to x.
+fn fill(v: *mut Vec<T>, count: usize, x: T):
+    if count > v.room():
+        v.grow(count)
+
+    v.count = count
+    dst = v.all()
+
+    when sk.wasm:
+        if count:
+            when T == u8 or T == bool:
+                if p = dst.items:
+                    c.memset(cast<*mut u8>(p), i32(x), count)
+
+                return
+            else when T == u16:
+                if not x or x == 0xffffu16:
+                    if p = dst.items:
+                        c.memset(cast<*mut u8>(p), i32(x & 0xff), count * 2)
+
+                    return
+            else when T == u32:
+                if not x or x == 0xffff_ffffu32:
+                    if p = dst.items:
+                        c.memset(cast<*mut u8>(p), i32(x & 0xff), count * 4)
+
+                    return
+            else when T == i32:
+                if not x or x == -1:
+                    if p = dst.items:
+                        c.memset(cast<*mut u8>(p), x & 0xff, count * 4)
+
+                    return
+            else when T == u64:
+                if not x or x == 0xffff_ffff_ffff_ffffu64:
+                    if p = dst.items:
+                        c.memset(cast<*mut u8>(p), i32(x & 0xff), count * 8)
+
+                    return
+            else when T == i64:
+                if not x or x == -1:
+                    if p = dst.items:
+                        c.memset(cast<*mut u8>(p), i32(x & 0xff), count * 8)
+
+                    return
+
+    for i in 0..count:
+        dst[i] = x
+
+
 // The first of them, no more than there are.
 fn cut(v: *mut Vec<T>, count: usize):
-    v.count = v.all().part(0, count).count
+    if count > v.count:
+        outside(count, v.count)
+
+    v.count = count
 
 
 fn pushBack(v: *mut Vec<T>, item: T):
+    when sk.gc:
+        items = v.items.all()
+        n = v.count
+
+        if n >= items.count:
+            v.grow(n + 1)
+            v.items.all()[n] = item
+        else:
+            items[n] = item
+
+        v.count = wrapAdd(n, 1) // no more than the room
+        return
+
     if v.count == v.room():
         v.grow(v.count + 1)
 
-    when sk.gc:
-        v.items.all()[v.count] = item
-    else:
-        *cast<*mut T>(past<T>(v.items.memory, v.count)) = item
-
+    *cast<*mut T>(past<T>(v.items.memory, v.count)) = item
     v.count = wrapAdd(v.count, 1) // no more than the room
 
 
@@ -106,8 +184,30 @@ fn append(v: *mut Vec<T>, items: []T):
     v.count = count
 
 
-fn at(v: *Vec<T>, i: usize) -> *T return &v.all()[i]
-fn at(v: *mut Vec<T>, i: usize) -> *mut T return &v.all()[i]
+fn at(v: *Vec<T>, i: usize) -> *T:
+    when sk.gc:
+        items = v.items.all()
+        n = min(v.count, items.count)
+
+        if i >= n:
+            outside(i, v.count)
+
+        return &items[i]
+
+    return &v.all()[i]
+
+
+fn at(v: *mut Vec<T>, i: usize) -> *mut T:
+    when sk.gc:
+        items = v.items.all()
+        n = min(v.count, items.count)
+
+        if i >= n:
+            outside(i, v.count)
+
+        return &items[i]
+
+    return &v.all()[i]
 
 
 fn each(v: *Vec<T>) -> T:

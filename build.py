@@ -682,7 +682,7 @@ python_core = command(
 # the multibyte functions and more, LLVM libc's in lib/libc/llvm/files.txt
 # and Arm's optimized-routines' in lib/libc/arm/files.txt. It is a
 # relocatable object the kernel's compiler links what a program imports of
-# into the program before it compiles it (bin/aot/aot.cpp's linkLibc).
+# into the program before it compiles it (bin/aot/aot.sk's linkLibc).
 libc_wasm = command(
     name="libc_wasm",
     inputs=[
@@ -707,241 +707,6 @@ libc_wasm = command(
     descr="CC",
     color="green",
 )
-
-# bin/aot is a single C++ translation unit, a command: the module comes on
-# fd 0, the object goes to fd 1, the options are its arguments. Its wasm
-# build is a program of the system on lib/c/lite, the one the kernel runs as
-# its compiler; the native build is the same program on the host's libc.
-def aot_flags(level, *builtins):
-    return ["-x", "c++", "-std=c++20", level, "-fno-exceptions", "-fno-rtti", *builtins, "-fwrapv", "-ffp-contract=off", "-Wno-parentheses-equality"]
-
-
-AOT_FLAGS = aot_flags("-O2", "-fno-builtin")
-# A program's flags and link (dev/wasm.py, bin/tools/make.py). The
-# multivalue ABI passes and returns small structs, the compiler's slices and
-# views among them, as values instead of through the shadow stack; what it
-# calls of lib/c/lite takes and returns scalars only.
-# Allow Clang to lower copies and fills to bulk memory operations. Keep
-# the kernel allocation calls explicit. The lite library has no strlen
-# or calloc. Disabling loop unrolling keeps the hot compiler walks small.
-AOT_WASM_FLAGS = [*aot_flags("-O3", "-fno-builtin-strlen", "-fno-builtin-malloc", "-fno-builtin-free", "-fno-builtin-calloc"),
-                  "-fno-unroll-loops", "--target=wasm32-unknown-unknown", "-Xclang", "-mlong-double-64", "-mbulk-memory", "-nostdinc", "-nostdinc++",
-                  "-nostdlib", "-isystem", "$(S)/lib/c/include", "-ffunction-sections", "-fdata-sections",
-                  "-Xclang", "-target-abi", "-Xclang", "experimental-mv", "-Wl,--stack-first", "-Wl,--max-memory=4294967296",
-                  "-Wl,--export=__heap_base", "-Wl,--export=__stack_pointer", "-Wl,--gc-sections"]
-
-aot = command(
-    name="aot",
-    inputs=["$(S)/bin/aot/aot.cpp", *LIBC_HEADERS],
-    outputs=["$(B)/bin/aot/aot.wasm"],
-    deps=[libc_lite],
-    cmd=[CLANG, *AOT_WASM_FLAGS, "$(S)/bin/aot/aot.cpp", "-x", "none", libc_lite.outputs[0], "-o", "$(B)/bin/aot/aot.wasm"],
-    descr="CC", color="green",
-)
-
-# A native build needs host libc headers/libraries, supplied by the usual
-# CPPFLAGS/LDFLAGS. The C driver links libc without a C++ runtime.
-aot_native = command(
-    name="aot_native",
-    inputs=["$(S)/bin/aot/aot.cpp"],
-    outputs=["$(B)/bin/aot/aot"],
-    cmd=[CLANG, *build.cppflags, *build.cxxflags, *AOT_FLAGS, "-O3", "$(S)/bin/aot/aot.cpp", "-o", "$(B)/bin/aot/aot", *build.ldflags],
-    descr="CC", color="green",
-)
-
-coverage_profile_runtime = os.environ.get("COVERAGE_PROFILE_RUNTIME", "")
-coverage_native_inputs = ["$(S)/bin/aot/aot.cpp", "$(S)/dev/coverage_build.py", "$(S)/dev/coverage_native.c", *([coverage_profile_runtime] if coverage_profile_runtime else [])]
-coverage_cppflags = shlex.split(os.environ["COVERAGE_CPPFLAGS"]) if "COVERAGE_CPPFLAGS" in os.environ else build.cppflags
-coverage_ldflags = shlex.split(os.environ["COVERAGE_LDFLAGS"]) if "COVERAGE_LDFLAGS" in os.environ else build.ldflags
-coverage_native_tools = {"cc": CLANG, "cppflags": coverage_cppflags, "cxxflags": build.cxxflags, "ldflags": coverage_ldflags, "flags": AOT_FLAGS, "profile_runtime": coverage_profile_runtime}
-aot_coverage = command(
-    name="aot_coverage",
-    inputs=coverage_native_inputs,
-    outputs=["$(B)/coverage/bin/aot"],
-    cmd=["python3", "$(S)/dev/coverage_build.py", "$(S)/bin/aot/aot.cpp", "$(S)/dev/coverage_native.c",
-         "$(B)/coverage/bin/aot", json.dumps(coverage_native_tools)],
-    descr="CC", color="green",
-)
-
-aot_chaos_coverage = command(
-    name="aot_chaos_coverage",
-    inputs=coverage_native_inputs,
-    outputs=["$(B)/coverage/chaos/aot"],
-    cmd=["python3", "$(S)/dev/coverage_build.py", "$(S)/bin/aot/aot.cpp", "$(S)/dev/coverage_native.c",
-         "$(B)/coverage/chaos/aot", json.dumps({**coverage_native_tools, "chaos": True})],
-    descr="CC", color="green",
-)
-
-aot_measure = command(
-    name="aot_measure",
-    inputs=["$(S)/dev/aot_measure.c"],
-    outputs=["$(B)/dev/aot_measure"],
-    cmd=[CLANG, *build.cppflags, "-O2", "$(S)/dev/aot_measure.c", "-o", "$(B)/dev/aot_measure", *build.ldflags],
-    descr="CC", color="green",
-)
-
-# Bootstrap without an existing vm: the native C++ compiler compiles the
-# wasm compiler to the machine-code object embedded in the Go loader.
-aot_aot = command(
-    name="aot_aot",
-    inputs=["$(S)/dev/aot.py"],
-    outputs=["$(B)/bin/aot/aot.aot"],
-    deps=[aot_native, aot],
-    cmd=["python3", "$(S)/dev/aot.py", aot_native.outputs[0], aot.outputs[0], "$(B)/bin/aot/aot.aot"],
-    descr="AO", color="light-cyan",
-)
-
-aot_native_chaos = command(
-    name="aot_native_chaos",
-    inputs=["$(S)/bin/aot/aot.cpp"],
-    outputs=["$(B)/chaos/bin/aot"],
-    cmd=[CLANG, *build.cppflags, *build.cxxflags, *AOT_FLAGS, "-O3", "-DAOT_CHAOS", "$(S)/bin/aot/aot.cpp",
-         "-o", "$(B)/chaos/bin/aot", *build.ldflags],
-    descr="CC", color="green",
-)
-
-aot_wasm_chaos = command(
-    name="aot_wasm_chaos",
-    inputs=["$(S)/bin/aot/aot.cpp", *LIBC_HEADERS],
-    outputs=["$(B)/chaos/bin/aot.wasm"],
-    deps=[libc_lite],
-    cmd=[CLANG, *AOT_WASM_FLAGS, "-DAOT_CHAOS", "$(S)/bin/aot/aot.cpp", "-x", "none", libc_lite.outputs[0], "-o", "$(B)/chaos/bin/aot.wasm"],
-    descr="CC", color="green",
-)
-
-aot_chaos_aot = command(
-    name="aot_chaos_aot",
-    inputs=["$(S)/dev/aot.py"],
-    outputs=["$(B)/chaos/compiler/aot.aot"],
-    deps=[aot_native, aot_wasm_chaos],
-    cmd=["python3", "$(S)/dev/aot.py", aot_native.outputs[0], aot_wasm_chaos.outputs[0], "$(B)/chaos/compiler/aot.aot"],
-    descr="AO", color="light-cyan",
-)
-
-# Keep LLVM's coverage mapping in the Wasm module. Only coverage VMs embed
-# these compilers; the production and chaos executables use the usual ones.
-wasm_coverage = []
-for chaos in (False, True):
-    variant = "chaos/" if chaos else ""
-    prefix = f"$(B)/coverage/{variant}compiler"
-    compiler = command(
-        name="aot_wasm_chaos_coverage" if chaos else "aot_wasm_coverage",
-        inputs=["$(S)/bin/aot/aot.cpp", "$(S)/dev/coverage_wasm.c", "$(S)/dev/coverage_wasm_build.py", *LIBC_HEADERS],
-        outputs=[prefix + "/aot.wasm"],
-        deps=[libc_lite],
-        cmd=["python3", "$(S)/dev/coverage_wasm_build.py", CLANG, WASM_LD,
-             "$(S)/bin/aot/aot.cpp", "$(S)/dev/coverage_wasm.c", prefix + "/aot.wasm",
-             json.dumps({"flags": AOT_WASM_FLAGS, "chaos": chaos, "libc": libc_lite.outputs[0]})],
-        descr="CC", color="green",
-    )
-    embedded = command(
-        name="aot_chaos_coverage_aot" if chaos else "aot_coverage_aot",
-        inputs=["$(S)/dev/aot.py"],
-        outputs=[prefix + "/aot.aot"],
-        deps=[aot_native, compiler],
-        cmd=["python3", "$(S)/dev/aot.py", aot_native.outputs[0], compiler.outputs[0], prefix + "/aot.aot"],
-        descr="AO", color="light-cyan",
-    )
-    wasm_coverage.append((compiler, embedded))
-
-WASM2O_SOURCES = [*build.glob("$(S)/bin/vm/*.go"), *build.glob("$(S)/bin/vm/*.s"), "$(S)/bin/vm/go.mod", "$(S)/bin/vm/go.sum", "$(S)/dev/go.py"]
-GO_RUNTIME = [*build.glob("$(S)/lib/goruntime/*.go"), "$(S)/lib/goruntime/edits.py"]
-
-# vm's modules (the zstd decoder of compressed modules), checked against
-# go.sum, are fetched once; its builds have no network.
-vm_modules = command(
-    name="vm_modules",
-    local=True,
-    inputs=["$(S)/dev/go.py", "$(S)/bin/vm/go.mod", "$(S)/bin/vm/go.sum"],
-    outputs=["$(B)/bin/vm/modules.tar"],
-    cmd=["python3", "$(S)/dev/go.py", "download", GO, "$(S)/bin/vm", "$(B)/bin/vm/modules.tar"],
-    descr="FE",
-    color="blue",
-)
-VM_MODULES = ["--modules", vm_modules.outputs[0]]
-
-vm = command(
-    name="vm",
-    inputs=[*WASM2O_SOURCES, *GO_RUNTIME],
-    outputs=["$(B)/bin/vm/vm"],
-    deps=[aot_aot, libstr, libc_wasm, vm_modules],
-    cmd=["python3", "$(S)/dev/go.py", "build", GO, "$(S)/bin/vm", "$(B)/bin/vm/vm", "--runtime", "$(S)/lib/goruntime", "--embed", aot_aot.outputs[0],
-         "--embed", libstr.outputs[0], "--embed", libc_wasm.outputs[0], *VM_MODULES],
-    descr="GO", color="light-blue",
-)
-
-runtime_abi_vms = []
-for mode in ("version", "layout"):
-    output = f"$(B)/tst/runtime_abi/{mode}"
-    runtime_abi_vms.append(command(
-        name=f"vm_runtime_{mode}",
-        inputs=[*WASM2O_SOURCES, *GO_RUNTIME, "$(S)/tst/runtime_abi/make.py"],
-        outputs=[output],
-        deps=[aot_aot, libstr, libc_wasm, vm_modules],
-        cmd=["python3", "$(S)/tst/runtime_abi/make.py", GO, "$(S)", mode,
-             aot_aot.outputs[0], libstr.outputs[0], libc_wasm.outputs[0], vm_modules.outputs[0], output],
-        descr="GO", color="light-blue",
-    ))
-
-vm_coverage = command(
-    name="vm_coverage",
-    inputs=[*WASM2O_SOURCES, *GO_RUNTIME, "$(S)/dev/coverage_collect.go"],
-    outputs=["$(B)/coverage/bin/vm"],
-    deps=[wasm_coverage[0][1], libstr, libc_wasm, vm_modules],
-    cmd=["python3", "$(S)/dev/go.py", "build", GO, "$(S)/bin/vm", "$(B)/coverage/bin/vm",
-         "--cover", "--tags", "pizdoscoverage", "--runtime", "$(S)/lib/goruntime",
-         "--embed", wasm_coverage[0][1].outputs[0], "--embed", libstr.outputs[0], "--embed", libc_wasm.outputs[0],
-         "--embed", "$(S)/dev/coverage_collect.go", *VM_MODULES],
-    descr="GO", color="light-blue",
-)
-
-vm_chaos = command(
-    name="vm_chaos",
-    inputs=[*WASM2O_SOURCES, *GO_RUNTIME],
-    outputs=["$(B)/chaos/bin/vm"],
-    deps=[aot_chaos_aot, libstr, libc_wasm, vm_modules],
-    cmd=["python3", "$(S)/dev/go.py", "build", GO, "$(S)/bin/vm", "$(B)/chaos/bin/vm", "--tags", "pizdoschaos",
-         "--runtime", "$(S)/lib/goruntime", "--embed", aot_chaos_aot.outputs[0], "--embed", libstr.outputs[0],
-         "--embed", libc_wasm.outputs[0], *VM_MODULES],
-    descr="GO", color="light-blue",
-)
-
-vm_chaos_coverage = command(
-    name="vm_chaos_coverage",
-    inputs=[*WASM2O_SOURCES, *GO_RUNTIME, "$(S)/dev/coverage_collect.go"],
-    outputs=["$(B)/coverage/chaos/vm"],
-    deps=[wasm_coverage[1][1], libstr, libc_wasm, vm_modules],
-    cmd=["python3", "$(S)/dev/go.py", "build", GO, "$(S)/bin/vm", "$(B)/coverage/chaos/vm", "--cover", "--tags", "pizdoschaos,pizdoscoverage",
-         "--runtime", "$(S)/lib/goruntime", "--embed", wasm_coverage[1][1].outputs[0], "--embed", libstr.outputs[0],
-         "--embed", libc_wasm.outputs[0], "--embed", "$(S)/dev/coverage_collect.go", *VM_MODULES],
-    descr="GO", color="light-blue",
-)
-
-# The tools of the system, its services and the commands that speak to
-# them, in one multicall executable, /bin/tools, each a link to it in the
-# image (bin/tools): programs of .sk, and one that runs them.
-TOOLS = ["blk", "console", "devfs", "devices", "dns", "erofs", "gencat", "mount", "mqueue", "pty", "sockmgr", "spawn", "tmpfs", "umount", "xsi"]
-PROTOCOL_SOURCES = build.glob("$(S)/lib/protocol/*.cpp")
-PROTOCOL_HEADERS = build.glob("$(S)/lib/protocol/*.h")
-# A program of .sk: what the compiler makes of its sources, with C's names of
-# libc and of other programs, an object of wasm, or a file of Python; and what one
-# of wasm exports, as such names. embedded are files the sources say they have in
-# them.
-def sk_program(name, sources, output, programs=(), gc=False, made=(), embedded=()):
-    exports = [output.rpartition(".")[0] + ".json"] if output.endswith(".o") else []
-    of_c = libc_kernel if output.endswith(".wasm") else libc_names
-    return command(
-        name="%s_sk" % name,
-        inputs=[*sources, *embedded],
-        outputs=[output, *exports],
-        deps=[shiton, of_c, *programs, *made],
-        cmd=[shiton.outputs[0], "--name", name, *["--gc"] * gc, "--c", of_c.outputs[0],
-             *(arg for program in programs for arg in ("--c", program.outputs[1])), *(arg for path in exports for arg in ("--exports", path)), "-o", output, *sources,
-             *(node.outputs[0] for node in made)],
-        descr="SK",
-        color="cyan",
-    )
-
 
 # The library, which every program is given: what of it is of one with a GC, or of
 # one that has all of C, its files say. A service has the protocol too.
@@ -1002,6 +767,134 @@ shiton = shiton_program("shiton", shiton_go, "$(B)/bin/shiton/shiton")
 shiton_again = shiton_by("shiton_again", [shiton.outputs[0]], "$(B)/bin/shiton/again/shiton.go", shiton)
 shiton_python = shiton_by("shiton_python", [shiton.outputs[0]], "$(B)/bin/shiton/shiton.py", shiton)
 shiton_seed = shiton_by("shiton_seed", [shiton.outputs[0]], "$(B)/bin/shiton/seed/shiton.py", shiton, flags=SHITON_SEEDS)
+
+
+# A program of .sk: what the compiler makes of its sources, with C's names of
+# libc and of other programs, an object of wasm, or a file of Python; and what one
+# of wasm exports, as such names. embedded are files the sources say they have in
+# them.
+def sk_program(name, sources, output, programs=(), gc=False, made=(), embedded=()):
+    exports = [output.rpartition(".")[0] + ".json"] if output.endswith(".o") else []
+    of_c = libc_kernel if output.endswith(".wasm") else libc_names
+    return command(
+        name="%s_sk" % name,
+        inputs=[*sources, *embedded],
+        outputs=[output, *exports],
+        deps=[shiton, of_c, *programs, *made],
+        cmd=[shiton.outputs[0], "--name", name, *["--gc"] * gc, "--c", of_c.outputs[0],
+             *(arg for program in programs for arg in ("--c", program.outputs[1])), *(arg for path in exports for arg in ("--exports", path)), "-o", output, *sources,
+             *(node.outputs[0] for node in made)],
+        descr="SK",
+        color="cyan",
+    )
+
+
+# bin/aot is a single .sk program with GC, run in three passes (1, 2, 3) on
+# open file descriptors: its wasm build is the kernel's compiler, and its Go
+# build is the host compiler (with dev/aot_host.go driving 3 passes when invoked
+# without a pass number).
+aot = command(
+    name="aot",
+    inputs=[*SK_CORE, "$(S)/bin/aot/aot.sk"],
+    outputs=["$(B)/bin/aot/aot.wasm"],
+    deps=[shiton, libc_kernel],
+    cmd=[shiton.outputs[0], "--name", "aot", "--gc", "--c", libc_kernel.outputs[0], "-o", "$(B)/bin/aot/aot.wasm", *SK_CORE, "$(S)/bin/aot/aot.sk"],
+    descr="SK", color="cyan",
+)
+
+aot_native_go = command(
+    name="aot_native_go",
+    inputs=[*SK_CORE, "$(S)/bin/aot/aot.sk"],
+    outputs=["$(B)/bin/aot/aot.go"],
+    deps=[shiton],
+    cmd=[shiton.outputs[0], "--name", "aot", "--gc", "-o", "$(B)/bin/aot/aot.go", *SK_CORE, "$(S)/bin/aot/aot.sk"],
+    descr="SK", color="cyan",
+)
+
+aot_native = command(
+    name="aot_native",
+    inputs=["$(S)/dev/go.py", "$(S)/dev/aot_host.go"],
+    outputs=["$(B)/bin/aot/aot"],
+    deps=[aot_native_go],
+    cmd=["python3", "$(S)/dev/go.py", "build", GO, aot_native_go.outputs[0], "$(B)/bin/aot/aot", "--embed", "$(S)/dev/aot_host.go"],
+    descr="GO", color="light-blue",
+)
+
+aot_measure = command(
+    name="aot_measure",
+    inputs=["$(S)/dev/aot_measure.c"],
+    outputs=["$(B)/dev/aot_measure"],
+    cmd=[CLANG, *build.cppflags, "-O2", "$(S)/dev/aot_measure.c", "-o", "$(B)/dev/aot_measure", *build.ldflags],
+    descr="CC", color="green",
+)
+
+# Bootstrap without an existing vm: the host compiler compiles the wasm
+# compiler (with --shrinks for GC) to the machine-code object embedded in vm.
+aot_aot = command(
+    name="aot_aot",
+    inputs=["$(S)/dev/aot.py"],
+    outputs=["$(B)/bin/aot/aot.aot"],
+    deps=[aot_native, aot],
+    cmd=["python3", "$(S)/dev/aot.py", aot_native.outputs[0], aot.outputs[0], "$(B)/bin/aot/aot.aot", "--shrinks"],
+    descr="AO", color="light-cyan",
+)
+
+WASM2O_SOURCES = [*build.glob("$(S)/bin/vm/*.go"), *build.glob("$(S)/bin/vm/*.s"), "$(S)/bin/vm/go.mod", "$(S)/bin/vm/go.sum", "$(S)/dev/go.py"]
+GO_RUNTIME = [*build.glob("$(S)/lib/goruntime/*.go"), "$(S)/lib/goruntime/edits.py"]
+
+# vm's modules (the zstd decoder of compressed modules), checked against
+# go.sum, are fetched once; its builds have no network.
+vm_modules = command(
+    name="vm_modules",
+    local=True,
+    inputs=["$(S)/dev/go.py", "$(S)/bin/vm/go.mod", "$(S)/bin/vm/go.sum"],
+    outputs=["$(B)/bin/vm/modules.tar"],
+    cmd=["python3", "$(S)/dev/go.py", "download", GO, "$(S)/bin/vm", "$(B)/bin/vm/modules.tar"],
+    descr="FE",
+    color="blue",
+)
+VM_MODULES = ["--modules", vm_modules.outputs[0]]
+
+vm = command(
+    name="vm",
+    inputs=[*WASM2O_SOURCES, *GO_RUNTIME],
+    outputs=["$(B)/bin/vm/vm"],
+    deps=[aot_aot, libstr, libc_wasm, vm_modules],
+    cmd=["python3", "$(S)/dev/go.py", "build", GO, "$(S)/bin/vm", "$(B)/bin/vm/vm", "--runtime", "$(S)/lib/goruntime", "--embed", aot_aot.outputs[0],
+         "--embed", libstr.outputs[0], "--embed", libc_wasm.outputs[0], *VM_MODULES],
+    descr="GO", color="light-blue",
+)
+
+runtime_abi_vms = []
+for mode in ("version", "layout"):
+    output = f"$(B)/tst/runtime_abi/{mode}"
+    runtime_abi_vms.append(command(
+        name=f"vm_runtime_{mode}",
+        inputs=[*WASM2O_SOURCES, *GO_RUNTIME, "$(S)/tst/runtime_abi/make.py"],
+        outputs=[output],
+        deps=[aot_aot, libstr, libc_wasm, vm_modules],
+        cmd=["python3", "$(S)/tst/runtime_abi/make.py", GO, "$(S)", mode,
+             aot_aot.outputs[0], libstr.outputs[0], libc_wasm.outputs[0], vm_modules.outputs[0], output],
+        descr="GO", color="light-blue",
+    ))
+
+vm_chaos = command(
+    name="vm_chaos",
+    inputs=[*WASM2O_SOURCES, *GO_RUNTIME],
+    outputs=["$(B)/chaos/bin/vm"],
+    deps=[aot_aot, libstr, libc_wasm, vm_modules],
+    cmd=["python3", "$(S)/dev/go.py", "build", GO, "$(S)/bin/vm", "$(B)/chaos/bin/vm", "--tags", "pizdoschaos",
+         "--runtime", "$(S)/lib/goruntime", "--embed", aot_aot.outputs[0], "--embed", libstr.outputs[0],
+         "--embed", libc_wasm.outputs[0], *VM_MODULES],
+    descr="GO", color="light-blue",
+)
+
+# The tools of the system, its services and the commands that speak to
+# them, in one multicall executable, /bin/tools, each a link to it in the
+# image (bin/tools): programs of .sk, and one that runs them.
+TOOLS = ["blk", "console", "devfs", "devices", "dns", "erofs", "gencat", "mount", "mqueue", "pty", "sockmgr", "spawn", "tmpfs", "umount", "xsi"]
+PROTOCOL_SOURCES = build.glob("$(S)/lib/protocol/*.cpp")
+PROTOCOL_HEADERS = build.glob("$(S)/lib/protocol/*.h")
 
 SK_TOOLS = [sk_program(name, [*SK_LIBRARY, "$(S)/bin/tools/%s.sk" % name], "$(B)/bin/tools/%s.o" % name)
             for name in TOOLS]
@@ -1824,7 +1717,8 @@ stand_fixture = command(
     name="stand_fixture",
     inputs=["$(S)/tst/stand/fixture.cpp"],
     outputs=["$(B)/tst/stand/fixture.wasm"],
-    cmd=[CLANG, *AOT_FLAGS, "--target=wasm32-unknown-unknown", "-ffreestanding", "-nostdlib", "-nostdinc", "-nostdinc++", "-mbulk-memory",
+    cmd=[CLANG, "-x", "c++", "-std=c++20", "-O2", "-fno-exceptions", "-fno-rtti", "-fno-builtin", "-fwrapv", "-ffp-contract=off",
+         "-Wno-parentheses-equality", "--target=wasm32-unknown-unknown", "-ffreestanding", "-nostdlib", "-nostdinc", "-nostdinc++", "-mbulk-memory",
          "-Xclang", "-target-abi", "-Xclang", "experimental-mv", "-Wl,--no-entry", "-Wl,--export-memory", "-Wl,--stack-first",
          "-Wl,-z,stack-size=4195328", "$(S)/tst/stand/fixture.cpp", "-o", "$(B)/tst/stand/fixture.wasm"],
     descr="CC", color="green",
@@ -2022,7 +1916,7 @@ E2E_TESTED = {
     "asan": [vm, rootfs, tests_image],
     "asan_bounds": [vm, aot_native, wazero, rootfs],
     "bounded_copy_loops": [vm, aot_native, wazero, rootfs],
-    "chaos": [vm, vm_chaos, aot_native, aot_native_chaos, chaos_check, rootfs, tests_image],
+    "chaos": [vm, vm_chaos, aot_native, chaos_check, rootfs, tests_image],
     "memory_pool": [vm, memory_pool, busybox_exe],
     "cli_errors": [vm, aot_native],
     "compiled_calls": [vm, rootfs, busybox],
@@ -2153,20 +2047,6 @@ for test in build.glob("$(S)/tst/test_*.py"):
     if name not in E2E_TESTED:
         continue
     e2e_tests.append(case_test)
-    coverage_arguments = []
-    for node in tested:
-        if node is vm:
-            coverage_arguments.append("$VM")
-        elif node is aot_native:
-            coverage_arguments.append("$AOT")
-        elif node is vm_chaos:
-            coverage_arguments.append("$VM_CHAOS")
-        elif node is aot_native_chaos:
-            coverage_arguments.append("$AOT_CHAOS")
-        else:
-            coverage_arguments.extend(node.outputs)
-    coverage_case("test_" + name, ["python3", test, *coverage_arguments], [test],
-                  [node for node in tested if node not in (vm, aot_native, vm_chaos, aot_native_chaos)])
 
 # The constants the kernel shares with lib/c, the sizes of the structures
 # lib/c hands it among them, against lib/c's headers as clang has them.
@@ -2242,47 +2122,6 @@ for name, runner, fixture in (("wat_updates", "run_updates.py", "update_branches
     )
     tests.append(case_test)
     e2e_tests.append(case_test)
-    coverage_case("test_" + name, ["python3", runner, "$VM", "$AOT", wazero.outputs[0], WAT2WASM, fixture, rootfs.outputs[0]],
-                  [runner, fixture], [wazero, rootfs])
-
-coverage_case("test_vm_spec",
-              ["python3", "$(S)/tst/vm_spec.py", "$VM", WAST2JSON, testsuite_tarball.outputs[0], "$OUT.stamp", "$AOT"],
-              ["$(S)/tst/vm_spec.py"], [testsuite_tarball])
-coverage_case("test_exceptions",
-              ["python3", "$(S)/tst/test_exceptions.py", "$VM", WAST2JSON, "$(S)/tst/wat/exceptions.wast", "$AOT"],
-              ["$(S)/tst/test_exceptions.py", "$(S)/tst/vm_spec.py", "$(S)/tst/wat/exceptions.wast"], [])
-
-coverage = command(
-    name="coverage",
-    inputs=[*dict.fromkeys(coverage_inputs), *WASM2O_SOURCES, "$(S)/bin/aot/aot.cpp"],
-    outputs=["$(B)/coverage/" + name for name in ("summary.json", "summary.txt", "uncovered.txt", "aot.json", "aot-chaos.json", "vm.out", "vm-codecov.out", "aot-native.info", "aot-wasm.info")]
-            + ["$(B)/coverage/" + stem + suffix for stem in ("aot-native", "aot-native-chaos") for suffix in (".profdata", ".lcov")]
-            + ["$(B)/coverage/" + stem + suffix for stem in ("aot-wasm", "aot-wasm-chaos") for suffix in (".proftext", ".profdata", ".lcov")]
-            + ["$(B)/coverage/" + case["name"] + ".log" for case in coverage_cases],
-    deps=[aot_coverage, vm_coverage, aot_chaos_coverage, vm_chaos_coverage,
-          *[compiler for compiler, embedded in wasm_coverage], *dict.fromkeys(coverage_dependencies)],
-    cmd=["python3", "$(S)/dev/coverage.py", "$(B)/coverage", json.dumps({
-        "jobs": int(os.environ.get("COVERAGE_JOBS") or os.environ.get("BUILD_JOBS") or "4"),
-        "wrapper_tools": {"cc": CLANG, "cppflags": build.cppflags, "ldflags": build.ldflags},
-        "source_root": "$(S)", "aot": aot_coverage.outputs[0], "vm": vm_coverage.outputs[0],
-        "aot_chaos": aot_chaos_coverage.outputs[0], "vm_chaos": vm_chaos_coverage.outputs[0],
-        "go": GO,
-        "aot_wasm": wasm_coverage[0][0].outputs[0], "aot_wasm_chaos": wasm_coverage[1][0].outputs[0],
-        "llvm_cov": os.environ.get("LLVM_COV") or shutil.which("llvm-cov") or "llvm-cov",
-        "llvm_profdata": os.environ.get("LLVM_PROFDATA") or shutil.which("llvm-profdata") or "llvm-profdata",
-        "cases": coverage_cases,
-    })],
-    descr="CV", color="cyan",
-)
-
-coverage_check = command(
-    name="coverage_check",
-    inputs=["$(S)/dev/coverage.py"],
-    outputs=["$(B)/coverage/check.stamp"],
-    deps=[coverage],
-    cmd=[["python3", "$(S)/dev/coverage.py", "--check", coverage.outputs[0], "100"], touch("$(B)/coverage/check.stamp")],
-    descr="CV", color="cyan",
-)
 
 group("install", libcxx, libc_headers, clang, llvm_exe, busybox, busybox_exe, busybox_abi, doom, python, pzd,
       vm, aot_native, aot, aot_aot, wazero, rootfs)

@@ -7,10 +7,15 @@ import (
 )
 
 const (
-	objectMagic  = "PZO3"
+	objectMagic  = "PZO4"
 	objectPage   = 4096
-	objectHeader = 136
+	objectHeader = 120
 )
+
+type DataSeg struct {
+	offset uint32
+	bytes  []byte
+}
 
 type CodeObject struct {
 	image  []byte
@@ -18,9 +23,9 @@ type CodeObject struct {
 	text   []byte
 	rodata []byte
 
-	// data are the active data segments' bytes, one after another, which
-	// start copies to the description's places of them.
-	data []byte
+	// dataSegs are the active data segments streamed at the end of PZO4,
+	// pointing straight into the object buffer.
+	dataSegs []DataSeg
 
 	functions [2]uint32
 	defined   map[string][2]uint32
@@ -33,12 +38,12 @@ type CodeObject struct {
 func readObject(data []byte) *CodeObject {
 	le := binary.LittleEndian
 
-	if len(data) < objectPage || string(data[:4]) != objectMagic || le.Uint64(data[8:]) != uint64(len(data)) {
+	if len(data) < objectPage || string(data[:4]) != objectMagic || le.Uint32(data[4:]) != 1 || string(data[len(data)-4:]) != objectMagic {
 		throwFmt("not an object of this kernel's compiler")
 	}
 
-	head, text, rodata := le.Uint64(data[16:]), le.Uint64(data[24:]), le.Uint64(data[32:])
-	functionsAt, functionsEnd := le.Uint64(data[40:]), le.Uint64(data[48:])
+	head, text, rodata := le.Uint64(data[8:]), le.Uint64(data[16:]), le.Uint64(data[24:])
+	functionsAt, functionsEnd := le.Uint64(data[32:]), le.Uint64(data[40:])
 
 	if head < objectHeader || head%objectPage != 0 || head >= 1<<31 || text >= 1<<31 || rodata >= 1<<31 || functionsAt > functionsEnd || functionsEnd > text {
 		throwFmt("malformed object")
@@ -52,7 +57,7 @@ func readObject(data []byte) *CodeObject {
 	}
 
 	part := func(k int) []byte {
-		at, n := le.Uint64(data[56+16*k:]), le.Uint64(data[64+16*k:])
+		at, n := le.Uint64(data[48+16*k:]), le.Uint64(data[56+16*k:])
 
 		if at < imageEnd || at > uint64(len(data)) || n > uint64(len(data))-at {
 			throwFmt("malformed object")
@@ -77,23 +82,56 @@ func readObject(data []byte) *CodeObject {
 	}
 
 	obj.meta = decodeNote(part(3))
-	obj.data = part(4)
 
-	size := uint64(0)
+	dataAt := le.Uint64(data[112:])
+	dataEnd := uint64(len(data) - 4)
 
-	if m := obj.meta.memory; m != nil {
-		for _, r := range m.data {
-			size += uint64(r[1] - r[0])
-		}
+	if dataAt < imageEnd || dataAt > dataEnd {
+		throwFmt("malformed object")
 	}
 
-	if size != uint64(len(obj.data)) {
-		throwFmt("malformed object")
+	at := dataAt
+	lastEnd := uint64(0)
+
+	for {
+		if at+8 > dataEnd {
+			throwFmt("malformed object")
+		}
+
+		offset := le.Uint32(data[at:])
+		segLen := le.Uint32(data[at+4:])
+		at += 8
+
+		if segLen == 0 {
+			if offset != 0 || at != dataEnd {
+				throwFmt("malformed object")
+			}
+
+			break
+		}
+
+		m := obj.meta.memory
+
+		if m == nil || uint64(offset) < lastEnd || uint64(offset)+uint64(segLen) > m.min*pageSize || at+uint64(segLen) > dataEnd {
+			throwFmt("malformed object")
+		}
+
+		obj.dataSegs = append(obj.dataSegs, DataSeg{offset: offset, bytes: data[at : at+uint64(segLen)]})
+
+		if n := len(m.data); n > 0 && m.data[n-1][1] == offset {
+			m.data[n-1][1] = offset + segLen
+		} else {
+			m.data = append(m.data, [2]uint32{offset, offset + segLen})
+		}
+
+		at += uint64(segLen)
+		lastEnd = uint64(offset) + uint64(segLen)
 	}
 
 	if m := obj.meta; m.functionCount != 0 && (m.functions%descBytes != 0 || uint64(m.functions)+uint64(m.functionCount)*descBytes > uint64(len(obj.rodata))) {
 		throwFmt("invalid function descriptors")
 	}
+
 	obj.defined = obj.meta.defined
 	obj.regions = sync.OnceValue(obj.tables.regions)
 	obj.describe()
