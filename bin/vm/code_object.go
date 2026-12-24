@@ -7,9 +7,11 @@ import (
 )
 
 const (
-	objectMagic  = "PZO4"
-	objectPage   = 4096
-	objectHeader = 120
+	objectMagic   = "PZO4"
+	objectVersion = 2
+	objectPage    = 4096
+	objectHeader  = 48
+	objectTrailer = 84
 )
 
 type DataSeg struct {
@@ -23,7 +25,7 @@ type CodeObject struct {
 	text   []byte
 	rodata []byte
 
-	// dataSegs are the active data segments streamed at the end of PZO4,
+	// dataSegs are the active data segments streamed after the image in PZO4,
 	// pointing straight into the object buffer.
 	dataSegs []DataSeg
 
@@ -38,7 +40,7 @@ type CodeObject struct {
 func readObject(data []byte) *CodeObject {
 	le := binary.LittleEndian
 
-	if len(data) < objectPage || string(data[:4]) != objectMagic || le.Uint32(data[4:]) != 1 || string(data[len(data)-4:]) != objectMagic {
+	if len(data) < objectPage+objectTrailer || string(data[:4]) != objectMagic || le.Uint32(data[4:]) != objectVersion || string(data[len(data)-4:]) != objectMagic {
 		throwFmt("not an object of this kernel's compiler")
 	}
 
@@ -51,15 +53,16 @@ func readObject(data []byte) *CodeObject {
 
 	textEnd := head + (max(text, 1)+objectPage-1)&^(objectPage-1)
 	imageEnd := textEnd + rodata
+	trailerAt := uint64(len(data) - objectTrailer)
 
-	if imageEnd > uint64(len(data)) {
+	if imageEnd > trailerAt {
 		throwFmt("malformed object")
 	}
 
 	part := func(k int) []byte {
-		at, n := le.Uint64(data[48+16*k:]), le.Uint64(data[56+16*k:])
+		at, n := le.Uint64(data[trailerAt+uint64(16*k):]), le.Uint64(data[trailerAt+uint64(16*k+8):])
 
-		if at < imageEnd || at > uint64(len(data)) || n > uint64(len(data))-at {
+		if at < imageEnd || at > trailerAt || n > trailerAt-at {
 			throwFmt("malformed object")
 		}
 
@@ -83,10 +86,10 @@ func readObject(data []byte) *CodeObject {
 
 	obj.meta = decodeNote(part(3))
 
-	dataAt := le.Uint64(data[112:])
-	dataEnd := uint64(len(data) - 4)
+	dataAt := le.Uint64(data[trailerAt+64:])
+	dataEnd := le.Uint64(data[trailerAt+72:])
 
-	if dataAt < imageEnd || dataAt > dataEnd {
+	if dataAt < imageEnd || dataAt > dataEnd || dataEnd > trailerAt {
 		throwFmt("malformed object")
 	}
 

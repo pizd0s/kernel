@@ -1,11 +1,15 @@
 package main
 
 import (
+	"encoding/binary"
 	"fmt"
 	"io"
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
+	"strconv"
+	"sync"
 	"syscall"
 )
 
@@ -91,8 +95,6 @@ func runThreePass(args []string) int {
 	}
 
 	p1Path := filepath.Join(dir, "p1")
-	bdPath := filepath.Join(dir, "bd")
-	p2Path := filepath.Join(dir, "p2")
 
 	var extra1 []extraSpec
 
@@ -104,11 +106,104 @@ func runThreePass(args []string) int {
 		return rc
 	}
 
-	if rc := runPass(exe, "2", args, inPath, bdPath, []extraSpec{{path: p1Path}, {path: p2Path, write: true}}); rc != 0 {
-		return rc
+	shards := hostShardCount(p1Path)
+	bdPaths := make([]string, shards)
+	p2Paths := make([]string, shards)
+
+	for s := 0; s < shards; s++ {
+		bdPaths[s] = filepath.Join(dir, fmt.Sprintf("bd-%d", s))
+		p2Paths[s] = filepath.Join(dir, fmt.Sprintf("p2-%d", s))
 	}
 
-	return runPass(exe, "3", args, bdPath, "", []extraSpec{{path: p1Path}, {path: p2Path}})
+	if shards == 1 {
+		if rc := runPass(exe, "2", args, inPath, bdPaths[0], []extraSpec{{path: p1Path}, {path: p2Paths[0], write: true}}); rc != 0 {
+			return rc
+		}
+	} else {
+		rcs := make([]int, shards)
+		var wg sync.WaitGroup
+		wg.Add(shards)
+
+		for s := 0; s < shards; s++ {
+			go func(idx int) {
+				defer wg.Done()
+
+				shardArgs := make([]string, 0, 2+len(args))
+				shardArgs = append(shardArgs, "--shard", fmt.Sprintf("%d/%d", idx, shards))
+				shardArgs = append(shardArgs, args...)
+				rcs[idx] = runPass(exe, "2", shardArgs, inPath, bdPaths[idx], []extraSpec{{path: p1Path}, {path: p2Paths[idx], write: true}})
+			}(s)
+		}
+
+		wg.Wait()
+
+		for _, rc := range rcs {
+			if rc != 0 {
+				return rc
+			}
+		}
+	}
+
+	extra3 := make([]extraSpec, 0, 3+2*(shards-1))
+	extra3 = append(extra3, extraSpec{path: p1Path}, extraSpec{path: p2Paths[0]}, extraSpec{path: inPath})
+
+	for s := 1; s < shards; s++ {
+		extra3 = append(extra3, extraSpec{path: bdPaths[s]}, extraSpec{path: p2Paths[s]})
+	}
+
+	p3Args := args
+
+	if shards > 1 {
+		p3Args = append([]string{"--shards", strconv.Itoa(shards)}, args...)
+	}
+
+	return runPass(exe, "3", p3Args, bdPaths[0], "", extra3)
+}
+
+func hostShardCount(p1Path string) int {
+	var bodies uint32
+
+	if f, err := os.Open(p1Path); err == nil {
+		var hdr [21]byte
+
+		if n, rerr := io.ReadFull(f, hdr[:]); rerr == nil && n == len(hdr) {
+			bodies = binary.LittleEndian.Uint32(hdr[17:21])
+		}
+
+		f.Close()
+	}
+
+	shards := 1
+
+	if v := os.Getenv("VM_AOT_SHARDS"); v != "" {
+		if n, err := strconv.Atoi(v); err == nil && n >= 1 {
+			if n > 64 {
+				n = 64
+			}
+
+			if bodies > 0 && n > int(bodies) {
+				n = int(bodies)
+			}
+
+			shards = max(1, n)
+		}
+	} else if procs := runtime.GOMAXPROCS(0); procs > 1 && bodies >= 64 {
+		shards = min(procs, 16, int(bodies/32))
+	}
+
+	if shards > 1 {
+		var rlim syscall.Rlimit
+
+		if syscall.Getrlimit(syscall.RLIMIT_NOFILE, &rlim) == nil && rlim.Cur < 256 {
+			if capShards := int(rlim.Cur) - 16; capShards < 6 {
+				shards = 1
+			} else if maxS := capShards / 3; shards > maxS {
+				shards = max(1, maxS)
+			}
+		}
+	}
+
+	return max(1, shards)
 }
 
 type extraSpec struct {

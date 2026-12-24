@@ -45,7 +45,7 @@ def main():
             [compiler, "3", *flags],
             bd,
             output,
-            [(3, os.open(p1, os.O_RDONLY)), (4, os.open(p2, os.O_RDONLY))],
+            [(3, os.open(p1, os.O_RDONLY)), (4, os.open(p2, os.O_RDONLY)), (5, os.open(source, os.O_RDONLY))],
         )
 
 

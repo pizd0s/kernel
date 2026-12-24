@@ -2,6 +2,7 @@ package main
 
 import (
 	"bufio"
+	"encoding/binary"
 	"fmt"
 	"io"
 	"os"
@@ -9,6 +10,8 @@ import (
 	"runtime/pprof"
 	"strconv"
 	"strings"
+	"sync"
+	"syscall"
 	"time"
 )
 
@@ -121,18 +124,6 @@ func compileCommand(args []string) {
 
 	defer os.Remove(prep1.Name())
 
-	bodies := throw2(os.CreateTemp(dir, ".vm-bd-*"))
-
-	defer bodies.Close()
-
-	defer os.Remove(bodies.Name())
-
-	prep2 := throw2(os.CreateTemp(dir, ".vm-p2-*"))
-
-	defer prep2.Close()
-
-	defer os.Remove(prep2.Name())
-
 	defer profiled()()
 
 	info := throw2(source.Stat())
@@ -167,52 +158,197 @@ func compileCommand(args []string) {
 	throw(err)
 	throw(p1Writer.Flush())
 
-	var r2 io.Reader
+	var p1Hdr [21]byte
+	var bodiesCount uint32
+
+	if n, rerr := prep1.ReadAt(p1Hdr[:], 0); rerr == nil && n == len(p1Hdr) {
+		bodiesCount = binary.LittleEndian.Uint32(p1Hdr[17:21])
+	}
+
+	shards := aotShardCount(bodiesCount, defaultMemory)
+
+	if shards > 1 {
+		var rlim syscall.Rlimit
+
+		if syscall.Getrlimit(syscall.RLIMIT_NOFILE, &rlim) == nil && rlim.Cur < 256 {
+			if capShards := int(rlim.Cur) - 16; capShards < 6 {
+				shards = 1
+			} else if maxS := capShards / 3; shards > maxS {
+				shards = max(1, maxS)
+			}
+		}
+	}
+
+	inPath := input
+
+	if saved != nil {
+		inPath = saved.Name()
+	}
+
+	bodyFiles := make([]*os.File, shards)
+	prep2Files := make([]*os.File, shards)
+
+	for s := 0; s < shards; s++ {
+		bf := throw2(os.CreateTemp(dir, ".vm-bd-*"))
+		defer bf.Close()
+		defer os.Remove(bf.Name())
+		bodyFiles[s] = bf
+
+		pf := throw2(os.CreateTemp(dir, ".vm-p2-*"))
+		defer pf.Close()
+		defer os.Remove(pf.Name())
+		prep2Files[s] = pf
+	}
+
+	if shards == 1 {
+		var r2 io.Reader
+
+		if saved != nil {
+			throw2(saved.Seek(0, io.SeekStart))
+			r2 = saved
+		} else {
+			throw2(source.Seek(0, io.SeekStart))
+			r2 = source
+		}
+
+		throw2(prep1.Seek(0, io.SeekStart))
+		bdWriter := bufio.NewWriterSize(bodyFiles[0], 64<<10)
+		p2Writer := bufio.NewWriterSize(prep2Files[0], 64<<10)
+		in2 := newCompilerStream(r2, nil)
+		p1In2 := newCompilerStream(bufio.NewReaderSize(prep1, 64<<10), nil)
+		bdOut := newCompilerStream(nil, bdWriter)
+		p2Out := newCompilerStream(nil, p2Writer)
+		err = k.runAotPass(
+			[]Object{in2, bdOut, nil, p1In2, p2Out},
+			append([]string{"2"}, passArgs...)...,
+		)
+		throw2(in2.result())
+		throw2(p1In2.result())
+		throw2(bdOut.result())
+		throw2(p2Out.result())
+		throw(err)
+		throw(bdWriter.Flush())
+		throw(p2Writer.Flush())
+	} else {
+		_ = k.compiler()
+		p1Bytes := throw2(os.ReadFile(prep1.Name()))
+		errs := make([]error, shards)
+		var wg sync.WaitGroup
+		wg.Add(shards)
+
+		for s := 0; s < shards; s++ {
+			go func(idx int) {
+				defer wg.Done()
+
+				inF, oerr := os.Open(inPath)
+
+				if oerr != nil {
+					errs[idx] = oerr
+					return
+				}
+
+				defer inF.Close()
+
+				bdWriter := bufio.NewWriterSize(bodyFiles[idx], 64<<10)
+				p2Writer := bufio.NewWriterSize(prep2Files[idx], 64<<10)
+				in2 := newCompilerStream(bufio.NewReaderSize(inF, 64<<10), nil)
+				p1In2 := newMemfd(&LinearMemory{data: p1Bytes}, 0, int64(len(p1Bytes)))
+				bdOut := newCompilerStream(nil, bdWriter)
+				p2Out := newCompilerStream(nil, p2Writer)
+				shardArgs := make([]string, 0, 3+len(passArgs))
+				shardArgs = append(shardArgs, "2", "--shard", fmt.Sprintf("%d/%d", idx, shards))
+				shardArgs = append(shardArgs, passArgs...)
+				perr := k.runAotPass([]Object{in2, bdOut, nil, p1In2, p2Out}, shardArgs...)
+
+				if _, rerr := in2.result(); rerr != nil && perr == nil {
+					perr = rerr
+				}
+
+				if _, rerr := bdOut.result(); rerr != nil && perr == nil {
+					perr = rerr
+				}
+
+				if _, rerr := p2Out.result(); rerr != nil && perr == nil {
+					perr = rerr
+				}
+
+				if ferr := bdWriter.Flush(); ferr != nil && perr == nil {
+					perr = ferr
+				}
+
+				if ferr := p2Writer.Flush(); ferr != nil && perr == nil {
+					perr = ferr
+				}
+
+				errs[idx] = perr
+			}(s)
+		}
+
+		wg.Wait()
+
+		for _, serr := range errs {
+			throw(serr)
+		}
+	}
+
+	var r3 io.Reader
 
 	if saved != nil {
 		throw2(saved.Seek(0, io.SeekStart))
-		r2 = saved
+		r3 = saved
 	} else {
 		throw2(source.Seek(0, io.SeekStart))
-		r2 = source
+		r3 = source
 	}
 
 	throw2(prep1.Seek(0, io.SeekStart))
 
-	bdWriter := bufio.NewWriterSize(bodies, 64<<10)
-	p2Writer := bufio.NewWriterSize(prep2, 64<<10)
-	in2 := newCompilerStream(r2, nil)
-	p1In2 := newCompilerStream(bufio.NewReaderSize(prep1, 64<<10), nil)
-	bdOut := newCompilerStream(nil, bdWriter)
-	p2Out := newCompilerStream(nil, p2Writer)
-	err = k.runAotPass(
-		[]Object{in2, bdOut, nil, p1In2, p2Out},
-		append([]string{"2"}, passArgs...)...,
-	)
-	throw2(in2.result())
-	throw2(p1In2.result())
-	throw2(bdOut.result())
-	throw2(p2Out.result())
-	throw(err)
-	throw(bdWriter.Flush())
-	throw(p2Writer.Flush())
-
-	throw2(bodies.Seek(0, io.SeekStart))
-	throw2(prep1.Seek(0, io.SeekStart))
-	throw2(prep2.Seek(0, io.SeekStart))
+	for s := 0; s < shards; s++ {
+		throw2(bodyFiles[s].Seek(0, io.SeekStart))
+		throw2(prep2Files[s].Seek(0, io.SeekStart))
+	}
 
 	writer := bufio.NewWriterSize(destination, 64<<10)
-	bdIn := newCompilerStream(bufio.NewReaderSize(bodies, 64<<10), nil)
 	p1In3 := newCompilerStream(bufio.NewReaderSize(prep1, 64<<10), nil)
-	p2In := newCompilerStream(bufio.NewReaderSize(prep2, 64<<10), nil)
+	in3 := newCompilerStream(bufio.NewReaderSize(r3, 64<<10), nil)
 	out := newCompilerStream(nil, writer)
-	err = k.runAotPass(
-		[]Object{bdIn, out, nil, p1In3, p2In},
-		append([]string{"3"}, passArgs...)...,
-	)
-	throw2(bdIn.result())
+	bdIns := make([]*CompilerStream, shards)
+	p2Ins := make([]*CompilerStream, shards)
+
+	for s := 0; s < shards; s++ {
+		bdIns[s] = newCompilerStream(bufio.NewReaderSize(bodyFiles[s], 64<<10), nil)
+		p2Ins[s] = newCompilerStream(bufio.NewReaderSize(prep2Files[s], 64<<10), nil)
+	}
+
+	fds := make([]Object, 6+2*(shards-1))
+	fds[0] = bdIns[0]
+	fds[1] = out
+	fds[3] = p1In3
+	fds[4] = p2Ins[0]
+	fds[5] = in3
+
+	for s := 1; s < shards; s++ {
+		fds[6+2*(s-1)] = bdIns[s]
+		fds[6+2*(s-1)+1] = p2Ins[s]
+	}
+
+	p3Args := make([]string, 0, 3+len(passArgs))
+	p3Args = append(p3Args, "3")
+
+	if shards > 1 {
+		p3Args = append(p3Args, "--shards", strconv.Itoa(shards))
+	}
+
+	p3Args = append(p3Args, passArgs...)
+	err = k.runAotPass(fds, p3Args...)
+
+	for s := 0; s < shards; s++ {
+		throw2(bdIns[s].result())
+		throw2(p2Ins[s].result())
+	}
+
 	throw2(p1In3.result())
-	throw2(p2In.result())
+	throw2(in3.result())
 	written := throw2(out.result())
 
 	throw(err)

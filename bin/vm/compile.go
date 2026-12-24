@@ -7,6 +7,8 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"runtime"
+	"strconv"
 	"strings"
 	"sync"
 
@@ -86,6 +88,44 @@ func (o CompileOptions) arguments() []string {
 	return nil
 }
 
+func prep1Bodies(p1 []byte) uint32 {
+	if len(p1) < 21 {
+		return 0
+	}
+
+	return binary.LittleEndian.Uint32(p1[17:21])
+}
+
+func aotShardCount(bodies uint32, poolBytes int) int {
+	if v := os.Getenv("VM_AOT_SHARDS"); v != "" {
+		if n, err := strconv.Atoi(v); err == nil && n >= 1 {
+			if n > 64 {
+				n = 64
+			}
+
+			if bodies > 0 && n > int(bodies) {
+				n = int(bodies)
+			}
+
+			return max(1, n)
+		}
+	}
+
+	procs := runtime.GOMAXPROCS(0)
+
+	if procs <= 1 || bodies < 64 {
+		return 1
+	}
+
+	n := min(procs, 16, int(bodies/32))
+
+	if poolBytes > 0 {
+		n = min(n, max(1, poolBytes/(128<<20)))
+	}
+
+	return max(1, n)
+}
+
 func (k *Kernel) compileObject(module []byte, options CompileOptions) ([]byte, error) {
 	args := append(options.arguments(), "--libc")
 	prep1 := newCapture(nil)
@@ -103,36 +143,92 @@ func (k *Kernel) compileObject(module []byte, options CompileOptions) ([]byte, e
 	}
 
 	p1Bytes := prep1.bytes()
-	bodies := newCapture(nil)
-	prep2 := newCapture(nil)
+	shards := aotShardCount(prep1Bodies(p1Bytes), len(k.pool.mem))
+	bodiesCaps := make([]*CompilerStream, shards)
+	prep2Caps := make([]*CompilerStream, shards)
 
-	if err := k.runAotPass(
-		[]Object{
-			newMemfd(&LinearMemory{data: module}, 0, int64(len(module))),
-			bodies,
-			nil,
-			newMemfd(&LinearMemory{data: p1Bytes}, 0, int64(len(p1Bytes))),
-			prep2,
-		},
-		append([]string{"2"}, args...)...,
-	); err != nil {
-		return nil, err
+	if shards == 1 {
+		bodiesCaps[0] = newCapture(nil)
+		prep2Caps[0] = newCapture(nil)
+
+		if err := k.runAotPass(
+			[]Object{
+				newMemfd(&LinearMemory{data: module}, 0, int64(len(module))),
+				bodiesCaps[0],
+				nil,
+				newMemfd(&LinearMemory{data: p1Bytes}, 0, int64(len(p1Bytes))),
+				prep2Caps[0],
+			},
+			append([]string{"2"}, args...)...,
+		); err != nil {
+			return nil, err
+		}
+	} else {
+		// Initialize the compiler object once before spawning parallel shards.
+		_ = k.compiler()
+		errs := make([]error, shards)
+		var wg sync.WaitGroup
+		wg.Add(shards)
+
+		for s := 0; s < shards; s++ {
+			bodiesCaps[s] = newCapture(nil)
+			prep2Caps[s] = newCapture(nil)
+
+			go func(idx int) {
+				defer wg.Done()
+
+				shardArgs := make([]string, 0, 3+len(args))
+				shardArgs = append(shardArgs, "2", "--shard", fmt.Sprintf("%d/%d", idx, shards))
+				shardArgs = append(shardArgs, args...)
+				errs[idx] = k.runAotPass(
+					[]Object{
+						newMemfd(&LinearMemory{data: module}, 0, int64(len(module))),
+						bodiesCaps[idx],
+						nil,
+						newMemfd(&LinearMemory{data: p1Bytes}, 0, int64(len(p1Bytes))),
+						prep2Caps[idx],
+					},
+					shardArgs...,
+				)
+			}(s)
+		}
+
+		wg.Wait()
+
+		for _, err := range errs {
+			if err != nil {
+				return nil, err
+			}
+		}
 	}
 
-	bdBytes := bodies.bytes()
-	p2Bytes := prep2.bytes()
 	out := newCapture(objectSize)
+	bd0 := bodiesCaps[0].bytes()
+	p20 := prep2Caps[0].bytes()
+	fds := make([]Object, 6+2*(shards-1))
+	fds[0] = newMemfd(&LinearMemory{data: bd0}, 0, int64(len(bd0)))
+	fds[1] = out
+	fds[3] = newMemfd(&LinearMemory{data: p1Bytes}, 0, int64(len(p1Bytes)))
+	fds[4] = newMemfd(&LinearMemory{data: p20}, 0, int64(len(p20)))
+	fds[5] = newMemfd(&LinearMemory{data: module}, 0, int64(len(module)))
 
-	if err := k.runAotPass(
-		[]Object{
-			newMemfd(&LinearMemory{data: bdBytes}, 0, int64(len(bdBytes))),
-			out,
-			nil,
-			newMemfd(&LinearMemory{data: p1Bytes}, 0, int64(len(p1Bytes))),
-			newMemfd(&LinearMemory{data: p2Bytes}, 0, int64(len(p2Bytes))),
-		},
-		append([]string{"3"}, args...)...,
-	); err != nil {
+	for s := 1; s < shards; s++ {
+		bds := bodiesCaps[s].bytes()
+		p2s := prep2Caps[s].bytes()
+		fds[6+2*(s-1)] = newMemfd(&LinearMemory{data: bds}, 0, int64(len(bds)))
+		fds[6+2*(s-1)+1] = newMemfd(&LinearMemory{data: p2s}, 0, int64(len(p2s)))
+	}
+
+	p3Args := make([]string, 0, 3+len(args))
+	p3Args = append(p3Args, "3")
+
+	if shards > 1 {
+		p3Args = append(p3Args, "--shards", strconv.Itoa(shards))
+	}
+
+	p3Args = append(p3Args, args...)
+
+	if err := k.runAotPass(fds, p3Args...); err != nil {
 		return nil, err
 	}
 
@@ -217,11 +313,14 @@ func (k *Kernel) runAotPass(fds []Object, arguments ...string) error {
 }
 
 func objectSize(header []byte) int {
-	if len(header) < 120 || !bytes.HasPrefix(header, []byte(objectMagic)) {
+	if len(header) < objectHeader || !bytes.HasPrefix(header, []byte(objectMagic)) {
 		return 0
 	}
 
-	size := binary.LittleEndian.Uint64(header[112:]) + 12
+	head := binary.LittleEndian.Uint64(header[8:])
+	text := binary.LittleEndian.Uint64(header[16:])
+	rodata := binary.LittleEndian.Uint64(header[24:])
+	size := head + ((max(text, 1)+objectPage-1)&^(objectPage-1)) + rodata + (64 << 10)
 
 	if size > maxObjectHint {
 		return 0

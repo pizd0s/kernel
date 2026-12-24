@@ -65,7 +65,7 @@ def main():
         assert f"{len(padded)} bytes -> {len(want)} bytes in ".encode() in result.stderr, result.stderr
         self_compiled.append(("page-aligned stdin", [], padded, want))
         program = Path(compiler).read_bytes()
-        three_pass = 'aot 1 "$@" < stdin > p1 && aot 2 "$@" < stdin 3< p1 > bd 4> p2 && aot 3 "$@" < bd 3< p1 4< p2'
+        three_pass = 'aot 1 "$@" < stdin > p1 && aot 2 "$@" < stdin 3< p1 > bd 4> p2 && aot 3 "$@" < bd 3< p1 4< p2 5< stdin'
         results = system.run(vm, rootfs, [("aot", program, flags, data) for _, flags, data, _ in self_compiled],
                              by=["sh", "-c", three_pass])
         for (label, _, _, want), (status, got, err) in zip(self_compiled, results):

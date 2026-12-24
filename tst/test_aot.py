@@ -52,7 +52,7 @@ def main():
     program = Path(aot).read_bytes()
     cases = [([], data) for data in sources.values()]
     cases += [([], data) for data in malformed]
-    three_pass = 'aot 1 "$@" < stdin > p1 && aot 2 "$@" < stdin 3< p1 > bd 4> p2 && aot 3 "$@" < bd 3< p1 4< p2'
+    three_pass = 'aot 1 "$@" < stdin > p1 && aot 2 "$@" < stdin 3< p1 > bd 4> p2 && aot 3 "$@" < bd 3< p1 4< p2 5< stdin'
     results = system.run(vm, rootfs, [("aot", program, flags, data) for flags, data in cases],
                          env=env, by=["sh", "-c", three_pass])
 

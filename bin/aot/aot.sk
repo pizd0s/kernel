@@ -344,6 +344,16 @@ fn take(s: *mut Source, count: usize) -> []u8:
 
 fn skip(s: *mut Source, count: u64):
     left = count
+    avail = u64(s.have.size() - s.pos)
+
+    if left <= avail:
+        s.pos += usize(left)
+        s.at += left
+        return
+
+    s.pos = s.have.size()
+    s.at += avail
+    left -= avail
 
     while left:
         n = u32(min(left, u64(READ_AHEAD)))
@@ -1079,21 +1089,26 @@ fn before(m: *mut Module, s: *mut Source):
             return
 
         if id == SEC_CUSTOM:
-            m.customFromSource(s, size)
+            m.customFromSource(s, size, true)
         else:
             r = reader(s.take(size))
             m.section(id, &r)
 
 
-// Reads len bytes from Source into a Buffer in bounded chunks.
-fn readIntoBuf(s: *mut Source, dst: *mut Buffer, len: u32):
-    dst.cut(0)
+// Appends len bytes from Source onto a Buffer in bounded chunks.
+fn appendFromSource(s: *mut Source, dst: *mut Buffer, len: u32):
     left = len
 
     while left:
         chunk = min(left, READ_AHEAD)
         dst.append(s.take(chunk))
         left -= chunk
+
+
+// Reads len bytes from Source into a Buffer in bounded chunks.
+fn readIntoBuf(s: *mut Source, dst: *mut Buffer, len: u32):
+    dst.cut(0)
+    s.appendFromSource(dst, len)
 
 
 // Checks RFC 3629 UTF-8 validity for optional debug function names.
@@ -1199,61 +1214,123 @@ fn setFuncName(m: *mut Module, idx: u32, bytes: []u8):
     m.funcNames[idx] = Named(at, bytes.count)
 
 
-// Decodes an optional Wasm "name" custom section, stopping quietly on any
-// error.
-fn readOptionalNames(m: *mut Module, payload: []u8):
-    pos = 0u32
+// Reads an optional LEB128 u32 from Source bounded by endPos without failing.
+fn optSourceU32(s: *mut Source, endPos: u64) -> ?u32:
+    v = 0u32
+    shift = 0u32
 
-    while pos < payload.count:
-        id = payload[pos]
-        pos += 1
+    loop:
+        if s.place() >= endPos or shift >= 35 or s.ended():
+            return null
 
-        size = optU32(payload, &pos) else:
-            return
+        b = s.byte()
 
-        if size > payload.count - pos:
-            return
+        if shift == 28 and b > 15:
+            return null
 
-        sub = payload.part(pos, size)
-        pos += size
+        v |= u32(b & 127) << shift
 
-        if id == 1:
-            sp = 0u32
+        if b & 128 == 0:
+            return v
 
-            count = optU32(sub, &sp) else:
-                return
+        shift += 7
 
-            for _ in 0..count:
-                idx = optU32(sub, &sp) else:
-                    return
 
-                blen = optU32(sub, &sp) else:
-                    return
+// Streams an optional Wasm "name" custom section directly from Source without
+// buffering the whole section, stopping quietly on any error. When onlyKernel
+// is true (Pass 1), only "__kernel_*" function names are recorded.
+fn readOptionalNamesStream(
+    m: *mut Module,
+    s: *mut Source,
+    rem: u32,
+    onlyKernel: bool
+):
+    endPos = s.place() + u64(rem)
+    scratch: Buffer
 
-                if blen > sub.count - sp:
-                    return
+    block done:
+        while s.place() < endPos:
+            if s.ended():
+                break done
 
-                nm = sub.part(sp, blen)
-                sp += blen
+            id = s.byte()
 
-                if not utf8Valid(nm):
-                    return
+            size = optSourceU32(s, endPos) else:
+                break done
 
-                target = idx
+            if u64(size) > endPos - s.place():
+                break done
 
-                if m.funcMap.size():
-                    if idx >= m.funcMap.size():
-                        target = NOWHERE
+            subEnd = s.place() + u64(size)
+
+            if id == 1:
+                count = optSourceU32(s, subEnd) else:
+                    break done
+
+                for _ in 0..count:
+                    idx = optSourceU32(s, subEnd) else:
+                        break done
+
+                    blen = optSourceU32(s, subEnd) else:
+                        break done
+
+                    if u64(blen) > subEnd - s.place():
+                        break done
+
+                    if onlyKernel:
+                        if blen > 9 and blen <= 256:
+                            s.readIntoBuf(&scratch, blen)
+                            nm = scratch.all()
+
+                            if not utf8Valid(nm):
+                                break done
+
+                            if nm.begins("__kernel_"):
+                                target = idx
+
+                                if m.funcMap.size():
+                                    if idx >= m.funcMap.size():
+                                        target = NOWHERE
+                                    else:
+                                        target = m.funcMap[idx]
+
+                                if target < m.funcs.size():
+                                    m.setFuncName(target, nm)
+                        else:
+                            s.skip(u64(blen))
                     else:
-                        target = m.funcMap[idx]
+                        s.readIntoBuf(&scratch, blen)
+                        nm = scratch.all()
 
-                if target < m.funcs.size():
-                    m.setFuncName(target, nm)
+                        if not utf8Valid(nm):
+                            break done
+
+                        target = idx
+
+                        if m.funcMap.size():
+                            if idx >= m.funcMap.size():
+                                target = NOWHERE
+                            else:
+                                target = m.funcMap[idx]
+
+                        if target < m.funcs.size():
+                            m.setFuncName(target, nm)
+
+            if s.place() < subEnd:
+                s.skip(subEnd - s.place())
+
+    if s.place() < endPos:
+        s.skip(endPos - s.place())
 
 
 // Handles a custom section directly from a Source stream without buffering
 // unknown sections (such as .debug_info).
-fn customFromSource(m: *mut Module, s: *mut Source, size: u32):
+fn customFromSource(
+    m: *mut Module,
+    s: *mut Source,
+    size: u32,
+    onlyKernel: bool
+):
     startAt = s.place()
     nameLen = s.u32leb()
     afterLen = s.place()
@@ -1273,14 +1350,15 @@ fn customFromSource(m: *mut Module, s: *mut Source, size: u32):
     nm = nameBuf.all()
 
     if nm.is("vm.code_shift"):
-        buf: Buffer
-        s.readIntoBuf(&buf, rem)
-        r = reader(buf.all())
-        m.codeShift = r.u32leb()
+        if onlyKernel:
+            buf: Buffer
+            s.readIntoBuf(&buf, rem)
+            r = reader(buf.all())
+            m.codeShift = r.u32leb()
+        else:
+            s.skip(u64(rem))
     else if nm.is("name"):
-        buf: Buffer
-        s.readIntoBuf(&buf, rem)
-        m.readOptionalNames(buf.all())
+        m.readOptionalNamesStream(s, rem, onlyKernel)
     else if nm.is(".debug_line"):
         s.readIntoBuf(&m.debugLine, rem)
     else if nm.is(".debug_line_str"):
@@ -1738,7 +1816,7 @@ fn after(m: *mut Module, s: *mut Source, bytes: fn(piece: []u8)):
         if id == SEC_DATA:
             m.dataSection(s, bytes)
         else if id == SEC_CUSTOM:
-            m.customFromSource(s, size)
+            m.customFromSource(s, size, false)
         else:
             fail("unexpected content after last section")
 
@@ -18436,6 +18514,7 @@ fn writes(e: *mut Maker):
     a.logPatches = true
     e.entryCopyMask = 0
     e.entryCopyAt = NOWHERE
+    e.curPos = 0
     e.begins()
 
     bodySize = e.extra + 8 * e.pushed + e.frame
@@ -18477,6 +18556,7 @@ fn writes(e: *mut Maker):
         e.clearFlags()
 
         if b == e.checkAt and e.checkAt != 0:
+            e.curPos = 0
             retry = a.pos()
             a.aluFrom(CMP, 8, RSP, at(G, G_LIMIT))
             e.later(LATE_STACK, CC_BE, RSP, retry, 0, 0)
@@ -20248,31 +20328,32 @@ struct ScratchPool:
 
 // All that makes a function of its body.
 struct Compiler:
-    m:            *Module
-    w:            *mut Front
-    f:            *mut Func
-    o:            *mut Order
-    s:            *mut Same
-    h:            *mut Checks
-    k:            *mut Code
-    l:            *mut Lives
-    r:            *mut Regs
-    p:            *mut Places
-    e:            *mut Maker
-    a:            *mut Asm
-    opt:          *mut OptScratch
-    vr:           *mut ValueRanges
-    pool:         ScratchPool
-    inlineState:  Vec<u8> // 0 unseen, 1 active, 2 done
-    inlineMap:    Vec<u32>
-    inlinePool:   Vec<InlineFunc>
-    inlineConsts: Vec<InlineConst>
-    inlineInsts:  Vec<InlineInst>
-    inlineBlocks: Vec<InlineBlock>
-    inF:          [7]?*mut Func
-    inO:          [7]?*mut Order
-    inS:          [7]?*mut Same
-    inW:          [7]?*mut Front
+    m:               *Module
+    w:               *mut Front
+    f:               *mut Func
+    o:               *mut Order
+    s:               *mut Same
+    h:               *mut Checks
+    k:               *mut Code
+    l:               *mut Lives
+    r:               *mut Regs
+    p:               *mut Places
+    e:               *mut Maker
+    a:               *mut Asm
+    opt:             *mut OptScratch
+    vr:              *mut ValueRanges
+    pool:            ScratchPool
+    inlineState:     Vec<u8> // 0 unseen, 1 active, 2 done
+    inlineMap:       Vec<u32>
+    inlinePool:      Vec<InlineFunc>
+    inlineConsts:    Vec<InlineConst>
+    inlineInsts:     Vec<InlineInst>
+    inlineBlocks:    Vec<InlineBlock>
+    inlineTransient: bool
+    inF:             [33]?*mut Func
+    inO:             [33]?*mut Order
+    inS:             [33]?*mut Same
+    inW:             [33]?*mut Front
 
 
 fn compiler(m: *Module) -> Compiler:
@@ -20860,6 +20941,11 @@ fn getInlineFunc(c_: *mut Compiler, target: u32, depth: u32) -> u32:
         return c_.inlineMap[target]
 
     if st == 1:
+        c_.inlineTransient = true
+        return NOWHERE
+
+    if depth >= 32:
+        c_.inlineTransient = true
         return NOWHERE
 
     slot = select(target < m.inlineSlot.size(), m.inlineSlot[target], NOWHERE)
@@ -20869,8 +20955,7 @@ fn getInlineFunc(c_: *mut Compiler, target: u32, depth: u32) -> u32:
         return NOWHERE
 
     c_.inlineState[target] = 1
-    failState: u8 = select(depth >= 6, 0u8, 2u8)
-    d = min(depth, 6u32)
+    d = depth
 
     tf = block if existing = c_.inF[d]:
         break existing
@@ -20913,8 +20998,19 @@ fn getInlineFunc(c_: *mut Compiler, target: u32, depth: u32) -> u32:
     if m.stackPointer >= 0:
         tf.stackAllocs(to, u32(m.stackPointer))
 
+    prevTrans = c_.inlineTransient
+    c_.inlineTransient = false
     c_.optimizeFunc(tf, to, ts, depth + 1)
-    return c_.recordInline(target, tf, to, failState)
+    subTrans = c_.inlineTransient
+    c_.inlineTransient = prevTrans or subTrans
+    failState: u8 = select(subTrans, 0u8, 2u8)
+    idx = c_.recordInline(target, tf, to, failState)
+
+    if subTrans:
+        c_.inlineState[target] = 0
+        c_.inlineMap[target] = NOWHERE
+
+    return idx
 
 
 fn inlineDecode(
@@ -20953,7 +21049,7 @@ fn inlineCalls(
         return
 
     canInline = (
-        depth <= 6
+        depth <= 32
         and m.tail_
         and not m.asan
         and not m.profile
@@ -21044,10 +21140,7 @@ fn inlineCalls(
                             and inf.constCount <= 32
                             and ninsts <= 48
                             and i32(ninsts) <= budget
-                            and (
-                                nblocks == 0
-                                or (depth <= 2 and f.blocks.size() < 512)
-                            )
+                            and (nblocks == 0 or f.blocks.size() < 512)
                         )
 
                         if okShape:
@@ -31697,7 +31790,9 @@ fn compiles(c_: *mut Compiler, index: u32, body: []u8, base: u32):
 
 
 const OBJ_PAGE = 4096u64
-const PZO4_HEAD = 120u64
+const PZO4_HEAD = 48u64
+const PZO4_VERSION = 2u32
+const PZO4_TRAILER = 84u64
 const PZO4_MAGIC = 0x344f_5a50u32 // "PZO4"
 const PZP1_MAGIC = 0x3150_5a50u32 // "PZP1"
 const PZP2_MAGIC = 0x3250_5a50u32 // "PZP2"
@@ -31721,24 +31816,45 @@ enum:
 
 
 struct Options:
-    run:     u32
-    tail_:   bool
-    ranges:  bool
-    profile: bool
-    asan:    bool
-    shrinks: bool
-    libc:    bool
+    run:        u32
+    tail_:      bool
+    ranges:     bool
+    profile:    bool
+    asan:       bool
+    shrinks:    bool
+    libc:       bool
+    shardIdx:   u32
+    shardCount: u32
+
+
+fn parseU32Arg(bytes: []u8) -> ?u32:
+    if not bytes.count:
+        return null
+
+    v = 0u64
+
+    for ch in bytes:
+        if ch < '0' or ch > '9':
+            return null
+
+        v = v * 10 + u64(ch - '0')
+
+        if v > 0xffff_ffffu64:
+            return null
+
+    return u32(v)
 
 
 fn parseOptions(args: []cstr) -> Options:
     o = Options:
-        tail_  = true
-        ranges = true
+        tail_      = true
+        ranges     = true
+        shardCount = 1
+
+    usage = "usage: aot 1|2|3|--link [--plain|--strict|--asan|--tail-profile] [--shrinks] [--libc] [--shard K/N|--shards N]"
 
     if args.count < 2:
-        fail(
-            "usage: aot 1|2|3|--link [--plain|--strict|--asan|--tail-profile] [--shrinks] [--libc]"
-        )
+        fail(usage)
 
     at = 1u32
     first = args[at].bytesOf()
@@ -31752,43 +31868,101 @@ fn parseOptions(args: []cstr) -> Options:
     else if first.is("--link"):
         o.run = RUN_LINK
     else:
-        fail(
-            "usage: aot 1|2|3|--link [--plain|--strict|--asan|--tail-profile] [--shrinks] [--libc]"
-        )
+        fail(usage)
 
     at += 1
+    modeSet = false
+    shardSet = false
 
-    if at < args.count:
+    while at < args.count:
         a = args[at].bytesOf()
 
         if a.is("--plain"):
+            if modeSet:
+                fail(usage)
+
             o.ranges = false
+            modeSet = true
             at += 1
         else if a.is("--tail-profile"):
+            if modeSet:
+                fail(usage)
+
             o.profile = true
+            modeSet = true
             at += 1
         else if a.is("--asan"):
+            if modeSet:
+                fail(usage)
+
             o.tail_ = false
             o.ranges = false
             o.asan = true
+            modeSet = true
             at += 1
         else if a.is("--strict"):
+            if modeSet:
+                fail(usage)
+
             o.tail_ = false
             o.ranges = false
+            modeSet = true
             at += 1
+        else if a.is("--shrinks"):
+            if o.shrinks:
+                fail(usage)
 
-    if at < args.count and args[at].bytesOf().is("--shrinks"):
-        o.shrinks = true
-        at += 1
+            o.shrinks = true
+            at += 1
+        else if a.is("--libc"):
+            if o.libc:
+                fail(usage)
 
-    if at < args.count and args[at].bytesOf().is("--libc"):
-        o.libc = true
-        at += 1
+            o.libc = true
+            at += 1
+        else if a.is("--shard"):
+            if o.run != RUN_PASS2 or shardSet or at + 1 >= args.count:
+                fail(usage)
 
-    if at != args.count:
-        fail(
-            "usage: aot 1|2|3|--link [--plain|--strict|--asan|--tail-profile] [--shrinks] [--libc]"
-        )
+            spec = args[at + 1].bytesOf()
+            slash = NOWHERE
+
+            block found:
+                for i in 0..spec.count if spec[i] == '/':
+                    slash = i
+                    break found
+
+            if slash == NOWHERE:
+                fail(usage)
+
+            k = parseU32Arg(spec.part(0, slash)) else:
+                fail(usage)
+
+            n = parseU32Arg(spec.part(slash + 1, spec.count - slash - 1)) else:
+                fail(usage)
+
+            if n == 0 or n > 64 or k >= n:
+                fail(usage)
+
+            o.shardIdx = k
+            o.shardCount = n
+            shardSet = true
+            at += 2
+        else if a.is("--shards"):
+            if o.run != RUN_PASS3 or shardSet or at + 1 >= args.count:
+                fail(usage)
+
+            n = parseU32Arg(args[at + 1].bytesOf()) else:
+                fail(usage)
+
+            if n == 0 or n > 64:
+                fail(usage)
+
+            o.shardCount = n
+            shardSet = true
+            at += 2
+        else:
+            fail(usage)
 
     return o
 
@@ -31892,210 +32066,6 @@ fn validateModule(m: *Module):
 
 
 // ---- Prep 1 serialization ---------------------------------------------------
-
-
-fn writePrep1Head(m: *Module, out: *mut Sink):
-    out.putWord(PZP1_MAGIC)
-    out.putByte(m.flagsOf())
-    out.putLong(m.codeAt)
-    out.putWord(m.codeShift)
-    out.putWord(m.bodies)
-    out.putWord(m.kinds.size())
-    out.put(m.kinds.all())
-    out.putWord(m.forms.size())
-
-    for f in m.forms:
-        out.putWord(f.at)
-        out.putWord(f.takes)
-        out.putWord(f.gives)
-
-    out.putWord(m.names.size())
-    out.put(m.names.all())
-    out.putWord(m.imports.size())
-
-    for imp in m.imports:
-        out.putWord(imp.module.at)
-        out.putWord(imp.module.count)
-        out.putWord(imp.name.at)
-        out.putWord(imp.name.count)
-        out.putWord(imp.form)
-
-    out.putWord(m.funcs.size())
-
-    for form in m.funcs:
-        out.putWord(form)
-
-    out.putWord(m.tables)
-    out.putLong(m.table.min)
-    out.putLong(m.table.max)
-    out.putByte(u8(m.table.upper))
-    out.putWord(m.memories)
-    out.putLong(m.memory.min)
-    out.putLong(m.memory.max)
-    out.putByte(u8(m.memory.upper))
-    out.putWord(m.globals.size())
-
-    for g in m.globals:
-        out.putByte(g.kind)
-        out.putByte(u8(g.changes))
-        out.putLong(g.bits)
-
-    out.putWord(m.exports.size())
-
-    for e in m.exports:
-        out.putWord(e.name.at)
-        out.putWord(e.name.count)
-        out.putByte(e.kind)
-        out.putWord(e.of)
-
-    out.putWord(m.elems.size())
-
-    for e in m.elems:
-        out.putWord(e.offset)
-        out.putWord(e.at)
-        out.putWord(e.count)
-
-    out.putWord(m.listed.size())
-
-    for fnIdx in m.listed:
-        out.putWord(fnIdx)
-
-    out.putWord(m.tags.size())
-
-    for tag in m.tags:
-        out.putWord(tag)
-
-    out.putWord(m.progBodies)
-    out.putWord(wrap<u32>(m.stackPointer))
-    out.putWord(m.quiet.size())
-
-    if m.quiet.size():
-        qBytes = (m.quiet.size() + 7) / 8
-
-        for qi in 0..qBytes:
-            byte = 0u8
-
-            for bit in 0..8u32:
-                idx = 8 * qi + bit
-
-                if idx < m.quiet.size() and m.quiet[idx]:
-                    byte |= u8(1u32 << bit)
-
-            out.putByte(byte)
-
-    out.putWord(m.funcMap.size())
-
-    for idx in m.funcMap:
-        out.putWord(idx)
-
-    out.putWord(m.libcBodyAt.size())
-
-    for off in m.libcBodyAt:
-        out.putWord(off)
-
-    out.putWord(m.libcBodies.size())
-
-    if m.libcBodies.size():
-        out.put(m.libcBodies.all())
-
-
-fn readPrep1Head(m: *mut Module, s: *mut Source):
-    if s.word() != PZP1_MAGIC:
-        fail("aot: malformed prep 1")
-
-    m.setFlags(s.byte())
-    m.codeAt = s.long()
-    m.codeShift = s.word()
-    m.bodies = s.word()
-    n = s.word()
-    m.kinds.append(s.take(n))
-
-    for _ in 0..s.word():
-        at = s.word()
-        takes = s.word()
-        gives = s.word()
-        m.forms.pushBack(Form(at, takes, gives))
-
-    n = s.word()
-    m.names.append(s.take(n))
-
-    for _ in 0..s.word():
-        ma = s.word()
-        mc = s.word()
-        na = s.word()
-        nc = s.word()
-        form = s.word()
-        m.imports.pushBack(Import(Named(ma, mc), Named(na, nc), form))
-
-    for _ in 0..s.word():
-        m.funcs.pushBack(s.word())
-
-    m.tables = s.word()
-    m.table.min = s.long()
-    m.table.max = s.long()
-    m.table.upper = s.byte() != 0
-    m.memories = s.word()
-    m.memory.min = s.long()
-    m.memory.max = s.long()
-    m.memory.upper = s.byte() != 0
-
-    for _ in 0..s.word():
-        kind = s.byte()
-        changes = s.byte() != 0
-        bits = s.long()
-        m.globals.pushBack(Global(kind, changes, bits))
-
-    for _ in 0..s.word():
-        na = s.word()
-        nc = s.word()
-        kind = s.byte()
-        of = s.word()
-        m.exports.pushBack(Export(Named(na, nc), kind, of))
-
-    for _ in 0..s.word():
-        off = s.word()
-        at = s.word()
-        count = s.word()
-        m.elems.pushBack(Elem(off, at, count))
-
-    for _ in 0..s.word():
-        m.listed.pushBack(s.word())
-
-    for _ in 0..s.word():
-        m.tags.pushBack(s.word())
-
-    m.progBodies = s.word()
-    m.stackPointer = wrap<i32>(s.word())
-    qCount = s.word()
-
-    if qCount:
-        m.quiet.fill(qCount, false)
-        qBytes = (qCount + 7) / 8
-
-        for qi in 0..qBytes:
-            byte = s.byte()
-
-            for bit in 0..8u32:
-                idx = 8 * qi + bit
-
-                if idx < qCount and byte >> bit & 1:
-                    m.quiet[idx] = true
-
-    for _ in 0..s.word():
-        m.funcMap.pushBack(s.word())
-
-    for _ in 0..s.word():
-        m.libcBodyAt.pushBack(s.word())
-
-    lbLen = s.word()
-
-    if lbLen:
-        left = lbLen
-
-        while left:
-            chunk = min(left, READ_AHEAD)
-            m.libcBodies.append(s.take(chunk))
-            left -= chunk
 
 
 // ---- libc.wasm linker (--libc and --link) -----------------------------------
@@ -34111,27 +34081,35 @@ fn runLink():
     out.flush()
 
 
-struct DataPeek:
-    hasSeg:     bool
-    sawData:    bool
-    remCount:   u32
-    segOff:     u32
-    segLen:     u32
-    minDataOff: u64
+fn findStackPointer(m: *Module, minDataOff: u64) -> i32:
+    if not m.memories:
+        return -1
+
+    for e in m.exports:
+        if e.kind == OF_GLOBAL and m.text(e.name).is("__stack_pointer"):
+            if e.of >= m.globals.size():
+                return -1
+
+            g = m.globals[e.of]
+
+            if g.kind != I32 or not g.changes:
+                return -1
+
+            if minDataOff < g.bits:
+                return -1
+
+            return i32(e.of)
+
+    return -1
 
 
-// Peeks the start of the data section without buffering segment bytes, so Pass
-// 1 knows minDataOff (for moduleStackPointer) before writing the Prep 1 header.
-fn peekFirstData(
-    m: *mut Module,
-    s: *mut Source,
-    libcSegs: *LibcSegs
-) -> DataPeek:
-    p = DataPeek(false, false, 0, 0, 0, 0xffff_ffff_ffff_ffffu64)
-
-    for off in libcSegs.offs:
-        if u64(off) < p.minDataOff:
-            p.minDataOff = u64(off)
+// Validates SEC_DATA (skipping segment payloads without buffering or copying
+// them to Prep 1) and trailing custom sections (recording only "__kernel_*"
+// names and optional .debug_line). Returns minDataOff for findStackPointer.
+fn scanDataAndTail(m: *mut Module, s: *mut Source, libcSegs: *LibcSegs) -> u64:
+    minDataOff = 0xffff_ffff_ffff_ffffu64
+    lastEnd = 0u64
+    sawData = false
 
     block done:
         while m.pendingData or not s.ended():
@@ -34149,7 +34127,7 @@ fn peekFirstData(
                 size = nsize
 
             if id == SEC_DATA:
-                p.sawData = true
+                sawData = true
                 count = s.u32leb()
 
                 if n = m.counted if n != count:
@@ -34202,139 +34180,27 @@ fn peekFirstData(
                             "unsupported: data or the stack in the first KiB of memory"
                         )
 
-                    if u64(offset) < p.minDataOff:
-                        p.minDataOff = u64(offset)
+                    if segLen and u64(offset) < lastEnd:
+                        fail(
+                            "unsupported: data segment",
+                            i,
+                            " before the end of the one before it"
+                        )
+
+                    if u64(offset) < minDataOff:
+                        minDataOff = u64(offset)
 
                     if segLen:
-                        p.hasSeg = true
-                        p.segOff = offset
-                        p.segLen = segLen
-                        p.remCount = count - i - 1
-                        break done
+                        lastEnd = end
+                        s.skip(u64(segLen))
             else if id == SEC_CUSTOM:
-                m.customFromSource(s, size)
-            else:
-                fail("unexpected content after last section")
-
-    return p
-
-
-fn findStackPointer(m: *Module, minDataOff: u64) -> i32:
-    if not m.memories:
-        return -1
-
-    for e in m.exports:
-        if e.kind == OF_GLOBAL and m.text(e.name).is("__stack_pointer"):
-            if e.of >= m.globals.size():
-                return -1
-
-            g = m.globals[e.of]
-
-            if g.kind != I32 or not g.changes:
-                return -1
-
-            if minDataOff < g.bits:
-                return -1
-
-            return i32(e.of)
-
-    return -1
-
-
-// Streams validated active data segments from the module straight into Prep 1.
-fn streamDataToPrep1(
-    m: *mut Module,
-    s: *mut Source,
-    out: *mut Sink,
-    libcSegs: *LibcSegs,
-    peek: DataPeek
-):
-    lastEnd = 0u64
-    sawData = peek.sawData
-
-    if peek.hasSeg:
-        lastEnd = u64(peek.segOff) + u64(peek.segLen)
-        out.putByte(1)
-        out.putWord(peek.segOff)
-        out.putWord(peek.segLen)
-        copyStream(s, out, u64(peek.segLen))
-
-        for i in 0..peek.remCount:
-            kind = s.u32leb()
-
-            if kind > 2:
-                fail("malformed data segment kind")
-
-            if kind != 0:
-                fail("unsupported: passive data segment", i + 1)
-
-            if not m.memories:
-                fail("unknown memory")
-
-            offset = block:
-                op = s.byte()
-
-                if op == 0x23:
-                    fail(
-                        "unsupported: data segment",
-                        i + 1,
-                        " at a computed address"
-                    )
-
-                if op != 0x41:
-                    fail("type mismatch: a constant of another type")
-
-                break wrap<u32>(s.i32leb())
-
-            if s.byte() != 0x0b:
-                fail("constant expression required")
-
-            segLen = s.u32leb()
-            end = u64(offset) + u64(segLen)
-
-            if end > m.memory.min * 65536:
-                fail(
-                    "unsupported: data segment",
-                    i + 1,
-                    " past the memory's initial size"
-                )
-
-            if m.tail_ and u64(offset) < SLACK:
-                fail(
-                    "unsupported: data or the stack in the first KiB of memory"
-                )
-
-            if segLen and u64(offset) < lastEnd:
-                fail(
-                    "unsupported: data segment",
-                    i + 1,
-                    " before the end of the one before it"
-                )
-
-            if segLen:
-                lastEnd = end
-                out.putByte(1)
-                out.putWord(offset)
-                out.putWord(segLen)
-                copyStream(s, out, u64(segLen))
-
-    // Drain any trailing custom sections (or validate section ordering).
-    block done:
-        while not s.ended():
-            id, size = m.nextSection(s) else:
-                break done
-
-            if id == SEC_CUSTOM:
-                m.customFromSource(s, size)
+                m.customFromSource(s, size, true)
             else:
                 fail("unexpected content after last section")
 
     if not sawData:
         if n = m.counted if n != 0:
             fail("data count and data section have inconsistent lengths")
-
-    // Append coalesced libc.wasm data segments after the program's own.
-    segPos = 0u32
 
     for i in 0..libcSegs.offs.size():
         offset = libcSegs.offs[i]
@@ -34358,16 +34224,13 @@ fn streamDataToPrep1(
                 " before the end of the one before it"
             )
 
+        if u64(offset) < minDataOff:
+            minDataOff = u64(offset)
+
         if segLen:
             lastEnd = end
-            out.putByte(1)
-            out.putWord(offset)
-            out.putWord(segLen)
-            out.put(libcSegs.data.part(segPos, segLen))
 
-        segPos += segLen
-
-    out.putByte(0)
+    return minDataOff
 
 
 struct QuietCall:
@@ -34499,33 +34362,143 @@ fn scanQuietBody(
 // ---- Pass 1 -----------------------------------------------------------------
 
 
-// Writes optional debug metadata collected after SEC_CODE/SEC_DATA to the tail
-// of Prep 1 (after the data-segment sentinel 0).
-fn writePrep1Tail(m: *mut Module, out: *mut Sink):
+// Writes compact Prep 1 (PZP1): module metadata, optional libc bodies/segs,
+// sparse libc/__kernel_ function names, optional debug line rows, inline
+// candidates, and forwarding table. Module data segments and full debug names
+// are NOT included (Pass 3 streams them directly from the original .wasm).
+fn writePrep1(m: *mut Module, libcSegs: *LibcSegs, out: *mut Sink):
     m.decodeDebugLines()
+    out.putWord(PZP1_MAGIC)
+    out.putByte(m.flagsOf())
+    out.putLong(m.codeAt)
     out.putWord(m.codeShift)
-    out.putWord(m.funcNameBuf.size())
+    out.putWord(m.bodies) // fixed byte offset 17 (read by sharded drivers)
+    out.putWord(m.kinds.size())
+    out.put(m.kinds.all())
+    out.putWord(m.forms.size())
 
-    if m.funcNameBuf.size():
-        out.put(m.funcNameBuf.all())
+    for f in m.forms:
+        out.putWord(f.at)
+        out.putWord(f.takes)
+        out.putWord(f.gives)
 
-    out.putWord(m.funcNames.size())
+    out.putWord(m.names.size())
+    out.put(m.names.all())
+    out.putWord(m.imports.size())
 
-    for nm in m.funcNames:
-        out.putWord(nm.at)
+    for imp in m.imports:
+        out.putWord(imp.module.at)
+        out.putWord(imp.module.count)
+        out.putWord(imp.name.at)
+        out.putWord(imp.name.count)
+        out.putWord(imp.form)
+
+    out.putWord(m.funcs.size())
+
+    for form in m.funcs:
+        out.putWord(form)
+
+    out.putWord(m.tables)
+    out.putLong(m.table.min)
+    out.putLong(m.table.max)
+    out.putByte(u8(m.table.upper))
+    out.putWord(m.memories)
+    out.putLong(m.memory.min)
+    out.putLong(m.memory.max)
+    out.putByte(u8(m.memory.upper))
+    out.putWord(m.globals.size())
+
+    for g in m.globals:
+        out.putByte(g.kind)
+        out.putByte(u8(g.changes))
+        out.putLong(g.bits)
+
+    out.putWord(m.exports.size())
+
+    for e in m.exports:
+        out.putWord(e.name.at)
+        out.putWord(e.name.count)
+        out.putByte(e.kind)
+        out.putWord(e.of)
+
+    out.putWord(m.elems.size())
+
+    for e in m.elems:
+        out.putWord(e.offset)
+        out.putWord(e.at)
+        out.putWord(e.count)
+
+    out.putWord(m.listed.size())
+
+    for fnIdx in m.listed:
+        out.putWord(fnIdx)
+
+    out.putWord(m.tags.size())
+
+    for tag in m.tags:
+        out.putWord(tag)
+
+    out.putWord(m.progBodies)
+    out.putWord(wrap<u32>(m.stackPointer))
+    out.putWord(m.quiet.size())
+
+    if m.quiet.size():
+        qBytes = (m.quiet.size() + 7) / 8
+
+        for qi in 0..qBytes:
+            byte = 0u8
+
+            for bit in 0..8u32:
+                idx = 8 * qi + bit
+
+                if idx < m.quiet.size() and m.quiet[idx]:
+                    byte |= u8(1u32 << bit)
+
+            out.putByte(byte)
+
+    out.putWord(m.funcMap.size())
+
+    for idx in m.funcMap:
+        out.putWord(idx)
+
+    out.putWord(m.libcBodyAt.size())
+
+    for off in m.libcBodyAt:
+        out.putWord(off)
+
+    out.putWord(m.libcBodies.size())
+
+    if m.libcBodies.size():
+        out.put(m.libcBodies.all())
+
+    // Small libc.wasm coalesced data segments (0 bytes without --libc).
+    out.putWord(libcSegs.offs.size())
+
+    for i in 0..libcSegs.offs.size():
+        out.putWord(libcSegs.offs[i])
+        out.putWord(libcSegs.lens[i])
+
+    out.putWord(libcSegs.data.size())
+
+    if libcSegs.data.size():
+        out.put(libcSegs.data.all())
+
+    // Sparse libc / __kernel_* function names (0..15 KiB).
+    nSparse = 0u32
+
+    for nm in m.funcNames if nm.count:
+        nSparse += 1
+
+    out.putWord(nSparse)
+
+    for i in 0..m.funcNames.size() if m.funcNames[i].count:
+        nm = m.funcNames[i]
+        out.putWord(i)
         out.putWord(nm.count)
+        out.put(m.funcNameBuf.part(nm.at, nm.count))
 
-    out.putWord(m.fileBuf.size())
-
-    if m.fileBuf.size():
-        out.put(m.fileBuf.all())
-
-    out.putWord(m.sourceFiles.size())
-
-    for sf in m.sourceFiles:
-        out.putWord(sf.at)
-        out.putWord(sf.count)
-
+    // Pass 2-only tail: lineRows, inline candidates, forwards (Pass 3 stops
+    // before reading these).
     out.putWord(m.lineRows.size())
 
     for row in m.lineRows:
@@ -34558,23 +34531,141 @@ fn writePrep1Tail(m: *mut Module, out: *mut Sink):
         out.putWord(m.forwards[i])
 
 
-fn readPrep1Tail(m: *mut Module, s: *mut Source):
+fn readPrep1(
+    m: *mut Module,
+    libcSegs: ?*mut LibcSegs,
+    wantPass2: bool,
+    s: *mut Source
+):
+    if s.word() != PZP1_MAGIC:
+        fail("aot: malformed prep 1")
+
+    m.setFlags(s.byte())
+    m.codeAt = s.long()
     m.codeShift = s.word()
-    nbLen = s.word()
-    s.readIntoBuf(&m.funcNameBuf, nbLen)
+    m.bodies = s.word()
+    n = s.word()
+    m.kinds.append(s.take(n))
 
     for _ in 0..s.word():
         at = s.word()
-        cnt = s.word()
-        m.funcNames.pushBack(Named(at, cnt))
+        takes = s.word()
+        gives = s.word()
+        m.forms.pushBack(Form(at, takes, gives))
 
-    fbLen = s.word()
-    s.readIntoBuf(&m.fileBuf, fbLen)
+    n = s.word()
+    m.names.append(s.take(n))
 
     for _ in 0..s.word():
+        ma = s.word()
+        mc = s.word()
+        na = s.word()
+        nc = s.word()
+        form = s.word()
+        m.imports.pushBack(Import(Named(ma, mc), Named(na, nc), form))
+
+    for _ in 0..s.word():
+        m.funcs.pushBack(s.word())
+
+    m.tables = s.word()
+    m.table.min = s.long()
+    m.table.max = s.long()
+    m.table.upper = s.byte() != 0
+    m.memories = s.word()
+    m.memory.min = s.long()
+    m.memory.max = s.long()
+    m.memory.upper = s.byte() != 0
+
+    for _ in 0..s.word():
+        kind = s.byte()
+        changes = s.byte() != 0
+        bits = s.long()
+        m.globals.pushBack(Global(kind, changes, bits))
+
+    for _ in 0..s.word():
+        na = s.word()
+        nc = s.word()
+        kind = s.byte()
+        of = s.word()
+        m.exports.pushBack(Export(Named(na, nc), kind, of))
+
+    for _ in 0..s.word():
+        off = s.word()
         at = s.word()
-        cnt = s.word()
-        m.sourceFiles.pushBack(Named(at, cnt))
+        count = s.word()
+        m.elems.pushBack(Elem(off, at, count))
+
+    for _ in 0..s.word():
+        m.listed.pushBack(s.word())
+
+    for _ in 0..s.word():
+        m.tags.pushBack(s.word())
+
+    m.progBodies = s.word()
+    m.stackPointer = wrap<i32>(s.word())
+    qCount = s.word()
+
+    if qCount:
+        m.quiet.fill(qCount, false)
+        qBytes = (qCount + 7) / 8
+
+        for qi in 0..qBytes:
+            byte = s.byte()
+
+            for bit in 0..8u32:
+                idx = 8 * qi + bit
+
+                if idx < qCount and byte >> bit & 1:
+                    m.quiet[idx] = true
+
+    for _ in 0..s.word():
+        m.funcMap.pushBack(s.word())
+
+    nLba = s.word()
+
+    if wantPass2:
+        for _ in 0..nLba:
+            m.libcBodyAt.pushBack(s.word())
+    else:
+        s.skip(4 * u64(nLba))
+
+    lbLen = s.word()
+
+    if lbLen:
+        if wantPass2:
+            s.readIntoBuf(&m.libcBodies, lbLen)
+        else:
+            s.skip(u64(lbLen))
+
+    nSegs = s.word()
+
+    if dstSegs = libcSegs:
+        for _ in 0..nSegs:
+            dstSegs.offs.pushBack(s.word())
+            dstSegs.lens.pushBack(s.word())
+
+        segBytes = s.word()
+
+        if segBytes:
+            s.readIntoBuf(&dstSegs.data, segBytes)
+    else:
+        s.skip(8 * u64(nSegs))
+        segBytes = s.word()
+
+        if segBytes:
+            s.skip(u64(segBytes))
+
+    nSparse = s.word()
+    nameScratch: Buffer
+
+    for _ in 0..nSparse:
+        fnIdx = s.word()
+        blen = s.word()
+        s.readIntoBuf(&nameScratch, blen)
+        m.setFuncName(fnIdx, nameScratch.all())
+
+    if not wantPass2:
+        return
 
     for i in 0..s.word():
         addr = s.word()
@@ -34993,10 +35084,8 @@ fn pass1(o: Options):
             if wantInline and body.count <= 384:
                 m.recordInlineCandidate(fnIdx, body, 0, false)
 
-    peek = m.peekFirstData(&s, &libcSegs)
-    m.stackPointer = m.findStackPointer(peek.minDataOff)
-    m.writePrep1Head(&out)
-    m.streamDataToPrep1(&s, &out, &libcSegs, peek)
+    minDataOff = m.scanDataAndTail(&s, &libcSegs)
+    m.stackPointer = m.findStackPointer(minDataOff)
     fi = 0u32
 
     while fi + 1 < fwdLater.size():
@@ -35007,7 +35096,7 @@ fn pass1(o: Options):
         if m.kernelLibcName(target).count > 0:
             m.forwards[fnIdx] = target
 
-    m.writePrep1Tail(&out)
+    m.writePrep1(&libcSegs, &out)
     out.flush()
 
 
@@ -35112,6 +35201,7 @@ fn encodePcValues(entries: []SpAt, size: u32, out: *mut Buffer):
 
 
 struct FuncSummary:
+    fnBody:    u32
     codeLen:   u32
     pcspOff:   u32
     pcspLen:   u32
@@ -35206,17 +35296,10 @@ fn addUnique(list: *mut Vec<u32>, x: u32):
     list.pushBack(x)
 
 
-fn pass2():
+fn pass2(o: Options):
     m = new Module
     p1 = source(3)
-    m.readPrep1Head(&p1)
-
-    // Skip streamed data chunks in Prep 1 to read Prep 1's debug tail.
-    while p1.byte() == 1:
-        _ = p1.word()
-        p1.skip(u64(p1.word()))
-
-    m.readPrep1Tail(&p1)
+    m.readPrep1(null, true, &p1)
     m.initTablesAndAllocator()
     s = source(0)
     skipToCode(&s, m.progBodies)
@@ -35233,135 +35316,144 @@ fn pass2():
     usedTramps: Vec<u32>
     gotSeen: Vec<bool>
     trampSeen: Vec<bool>
+    shardIdx = o.shardIdx
+    shardCount = o.shardCount
     c_.w.remap = m.funcMap.size() > 0
 
     for i in 0..m.progBodies:
         bodyLen = s.u32leb()
         bodyStart = s.place()
-        body = s.take(bodyLen)
-        base = wrap<u32>(bodyStart - m.codeAt - u64(m.codeShift))
-        c_.a.reset(0)
-        c_.compiles(m.imports.size() + i, body, base)
-        a = c_.a
-        codeLen = a.code.size()
-        pcOff = pcspBuf.size()
-        encodePcSp(a.sps.all(), codeLen, &pcspBuf)
-        pcLen = pcspBuf.size() - pcOff
-        summaries.pushBack(
-            FuncSummary(
-                codeLen,
-                pcOff,
-                pcLen,
-                select(c_.k.returnsTwice, 0u8, 1u8),
-                c_.e.frameInfo
+
+        if shardCount > 1 and i % shardCount != shardIdx:
+            s.skip(u64(bodyLen))
+        else:
+            body = s.take(bodyLen)
+            base = wrap<u32>(bodyStart - m.codeAt - u64(m.codeShift))
+            c_.a.reset(0)
+            c_.compiles(m.imports.size() + i, body, base)
+            a = c_.a
+            codeLen = a.code.size()
+            pcOff = pcspBuf.size()
+            encodePcSp(a.sps.all(), codeLen, &pcspBuf)
+            pcLen = pcspBuf.size() - pcOff
+            summaries.pushBack(
+                FuncSummary(
+                    i,
+                    codeLen,
+                    pcOff,
+                    pcLen,
+                    select(c_.k.returnsTwice, 0u8, 1u8),
+                    c_.e.frameInfo
+                )
             )
-        )
 
-        if a.keepLines:
-            resolveFuncLines(m.lineRows.all(), a.lines.all(), i, &p2Lines)
+            if a.keepLines:
+                resolveFuncLines(m.lineRows.all(), a.lines.all(), i, &p2Lines)
 
-        for ld in c_.e.landings:
-            p2Landings.pushBack(PrepLanding(i, ld.retPc, ld.landPc))
+            for ld in c_.e.landings:
+                p2Landings.pushBack(PrepLanding(i, ld.retPc, ld.landPc))
 
-        bodies.putWord(codeLen)
-        bodies.put(a.code.all())
-        bodies.putWord(a.calls.size())
+            bodies.putWord(codeLen)
+            bodies.put(a.code.all())
+            bodies.putWord(a.calls.size())
 
-        for call in a.calls:
-            bodies.putWord(call.at)
-            bodies.putWord(call.of)
+            for call in a.calls:
+                bodies.putWord(call.at)
+                bodies.putWord(call.of)
 
-            if call.of >= m.funcs.size():
-                ti = call.of - m.funcs.size()
+                if call.of >= m.funcs.size():
+                    ti = call.of - m.funcs.size()
 
-                if ti >= trampSeen.size():
-                    trampSeen.resize(ti + 1)
+                    if ti >= trampSeen.size():
+                        trampSeen.resize(ti + 1)
 
-                if not trampSeen[ti]:
-                    trampSeen[ti] = true
-                    usedTramps.pushBack(ti)
+                    if not trampSeen[ti]:
+                        trampSeen[ti] = true
+                        usedTramps.pushBack(ti)
 
-        bodies.putWord(a.gots.size())
+            bodies.putWord(a.gots.size())
 
-        for g in a.gots:
-            bodies.putWord(g.at)
-            bodies.putWord(g.more)
-            bodies.putWord(g.of)
+            for g in a.gots:
+                bodies.putWord(g.at)
+                bodies.putWord(g.more)
+                bodies.putWord(g.of)
 
-            if g.of >= gotSeen.size():
-                gotSeen.resize(g.of + 1)
+                if g.of >= gotSeen.size():
+                    gotSeen.resize(g.of + 1)
 
-            if not gotSeen[g.of]:
-                gotSeen[g.of] = true
-                usedGots.pushBack(g.of)
+                if not gotSeen[g.of]:
+                    gotSeen[g.of] = true
+                    usedGots.pushBack(g.of)
 
-        if a.code.room() > 32768:
-            trimVec(&a.code, 32768)
-            trimVec(&a.sps, 4096)
-            trimVec(&a.calls, 2048)
-            trimVec(&a.gots, 2048)
-            trimVec(&a.lines, 4096)
+            if a.code.room() > 32768:
+                trimVec(&a.code, 32768)
+                trimVec(&a.sps, 4096)
+                trimVec(&a.calls, 2048)
+                trimVec(&a.gots, 2048)
+                trimVec(&a.lines, 4096)
 
     c_.w.remap = false
     libcCount = select(m.libcBodyAt.size() > 1, m.libcBodyAt.size() - 1, 0u32)
 
     for j in 0..libcCount:
-        start = m.libcBodyAt[j]
-        end = m.libcBodyAt[j + 1]
-        body = m.libcBodies.part(start, end - start)
-        c_.a.reset(0)
-        c_.compiles(m.imports.size() + m.progBodies + j, body, 0)
-        a = c_.a
-        codeLen = a.code.size()
-        pcOff = pcspBuf.size()
-        encodePcSp(a.sps.all(), codeLen, &pcspBuf)
-        pcLen = pcspBuf.size() - pcOff
-        summaries.pushBack(
-            FuncSummary(
-                codeLen,
-                pcOff,
-                pcLen,
-                select(c_.k.returnsTwice, 0u8, 1u8),
-                c_.e.frameInfo
+        bodyIdx = m.progBodies + j
+
+        if shardCount == 1 or bodyIdx % shardCount == shardIdx:
+            start = m.libcBodyAt[j]
+            end = m.libcBodyAt[j + 1]
+            body = m.libcBodies.part(start, end - start)
+            c_.a.reset(0)
+            c_.compiles(m.imports.size() + bodyIdx, body, 0)
+            a = c_.a
+            codeLen = a.code.size()
+            pcOff = pcspBuf.size()
+            encodePcSp(a.sps.all(), codeLen, &pcspBuf)
+            pcLen = pcspBuf.size() - pcOff
+            summaries.pushBack(
+                FuncSummary(
+                    bodyIdx,
+                    codeLen,
+                    pcOff,
+                    pcLen,
+                    select(c_.k.returnsTwice, 0u8, 1u8),
+                    c_.e.frameInfo
+                )
             )
-        )
 
-        for ld in c_.e.landings:
-            p2Landings.pushBack(
-                PrepLanding(m.progBodies + j, ld.retPc, ld.landPc)
-            )
+            for ld in c_.e.landings:
+                p2Landings.pushBack(PrepLanding(bodyIdx, ld.retPc, ld.landPc))
 
-        bodies.putWord(codeLen)
-        bodies.put(a.code.all())
-        bodies.putWord(a.calls.size())
+            bodies.putWord(codeLen)
+            bodies.put(a.code.all())
+            bodies.putWord(a.calls.size())
 
-        for call in a.calls:
-            bodies.putWord(call.at)
-            bodies.putWord(call.of)
+            for call in a.calls:
+                bodies.putWord(call.at)
+                bodies.putWord(call.of)
 
-            if call.of >= m.funcs.size():
-                ti = call.of - m.funcs.size()
+                if call.of >= m.funcs.size():
+                    ti = call.of - m.funcs.size()
 
-                if ti >= trampSeen.size():
-                    trampSeen.resize(ti + 1)
+                    if ti >= trampSeen.size():
+                        trampSeen.resize(ti + 1)
 
-                if not trampSeen[ti]:
-                    trampSeen[ti] = true
-                    usedTramps.pushBack(ti)
+                    if not trampSeen[ti]:
+                        trampSeen[ti] = true
+                        usedTramps.pushBack(ti)
 
-        bodies.putWord(a.gots.size())
+            bodies.putWord(a.gots.size())
 
-        for g in a.gots:
-            bodies.putWord(g.at)
-            bodies.putWord(g.more)
-            bodies.putWord(g.of)
+            for g in a.gots:
+                bodies.putWord(g.at)
+                bodies.putWord(g.more)
+                bodies.putWord(g.of)
 
-            if g.of >= gotSeen.size():
-                gotSeen.resize(g.of + 1)
+                if g.of >= gotSeen.size():
+                    gotSeen.resize(g.of + 1)
 
-            if not gotSeen[g.of]:
-                gotSeen[g.of] = true
-                usedGots.pushBack(g.of)
+                if not gotSeen[g.of]:
+                    gotSeen[g.of] = true
+                    usedGots.pushBack(g.of)
 
     bodies.flush()
     p2.putWord(PZP2_MAGIC)
@@ -35378,6 +35470,7 @@ fn pass2():
     p2.putWord(summaries.size())
 
     for f in summaries:
+        p2.putWord(f.fnBody)
         p2.putWord(f.codeLen)
         p2.putWord(f.pcspOff)
         p2.putWord(f.pcspLen)
@@ -35393,29 +35486,6 @@ fn pass2():
 
     p2.putWord(pcspBuf.size())
     p2.put(pcspBuf.all())
-    // Forward optional function names and resolved debug lines to Pass 3.
-    p2.putWord(m.funcNameBuf.size())
-
-    if m.funcNameBuf.size():
-        p2.put(m.funcNameBuf.all())
-
-    p2.putWord(m.funcNames.size())
-
-    for nm in m.funcNames:
-        p2.putWord(nm.at)
-        p2.putWord(nm.count)
-
-    p2.putWord(m.fileBuf.size())
-
-    if m.fileBuf.size():
-        p2.put(m.fileBuf.all())
-
-    p2.putWord(m.sourceFiles.size())
-
-    for sf in m.sourceFiles:
-        p2.putWord(sf.at)
-        p2.putWord(sf.count)
-
     p2.putWord(p2Lines.size())
 
     for ln in p2Lines:
@@ -36029,9 +36099,47 @@ struct ExportSym:
     end:     u32
 
 
+fn sortUniqueU32(list: *mut Vec<u32>):
+    n = list.size()
+
+    if n <= 1:
+        return
+
+    for i in 1..n:
+        x = list[i]
+        j = i
+
+        while j > 0 and list[j - 1] > x:
+            list[j] = list[j - 1]
+            j -= 1
+
+        list[j] = x
+
+    out = 1u32
+
+    for i in 1..n:
+        if list[i] != list[out - 1]:
+            list[out] = list[i]
+            out += 1
+
+    list.cut(out)
+
+
 fn gotSlotOffset(gotList: []u32, id: u32) -> i32:
-    for i in 0..gotList.count if gotList[i] == id:
-        return -8 * i32(gotList.count - i)
+    lo = 0u32
+    hi = gotList.count
+
+    while lo < hi:
+        mid = (lo + hi) / 2
+        v = gotList[mid]
+
+        if v == id:
+            return -8 * i32(gotList.count - mid)
+
+        if v < id:
+            lo = mid + 1
+        else:
+            hi = mid
 
     fail("aot: unresolved GOT id", id)
 
@@ -36214,85 +36322,224 @@ fn addRegionName(names: *mut Buffer, text_: []u8) -> u32:
     return off
 
 
-fn pass3():
-    m = new Module
-    p1 = source(3)
-    m.readPrep1Head(&p1)
-    p2 = source(4)
+struct AdapterMeta:
+    start:   u32
+    end:     u32
+    pcspOff: u32
+    pcspLen: u32
+    impIdx:  u32
+    isJump:  bool
 
-    if p2.word() != PZP2_MAGIC:
-        fail("aot: malformed prep 2")
+
+struct TrampMeta:
+    start:   u32
+    end:     u32
+    pcspOff: u32
+    pcspLen: u32
+    kind:    u32
+
+
+struct ThunkMeta:
+    start:   u32
+    end:     u32
+    pcspOff: u32
+    pcspLen: u32
+    expIdx:  u32
+
+
+// Streams module.wasm (fd 5) once in Pass 3: skips sections 1..10, streams
+// SEC_DATA active segments straight into PZO4 (plus libcSegs if --libc), and
+// reads optional "name" and ".debug_line" custom sections.
+fn streamWasmForPass3(
+    m: *mut Module,
+    ws: *mut Source,
+    libcSegs: *LibcSegs,
+    out: *mut Sink
+):
+    _ = ws.take(8)
+
+    while not ws.ended():
+        id = ws.byte()
+        size = ws.u32leb()
+
+        if id == SEC_DATA:
+            count = ws.u32leb()
+
+            for _ in 0..count:
+                _ = ws.u32leb() // kind == 0 (validated in Pass 1)
+                _ = ws.byte()   // 0x41 (i32.const)
+                offset = wrap<u32>(ws.i32leb())
+                _ = ws.byte() // 0x0b (end)
+                segLen = ws.u32leb()
+
+                if segLen:
+                    out.putWord(offset)
+                    out.putWord(segLen)
+                    copyStream(ws, out, u64(segLen))
+        else if id == SEC_CUSTOM:
+            m.customFromSource(ws, size, false)
+        else:
+            ws.skip(u64(size))
+
+    segPos = 0u32
+
+    for i in 0..libcSegs.offs.size():
+        offset = libcSegs.offs[i]
+        segLen = libcSegs.lens[i]
+
+        if segLen:
+            out.putWord(offset)
+            out.putWord(segLen)
+            out.put(libcSegs.data.part(segPos, segLen))
+
+        segPos += segLen
+
+    // End of active data segments sentinel.
+    out.putWord(0)
+    out.putWord(0)
+
+    if m.debugLine.size():
+        m.decodeDebugLines()
+
+
+struct BodyStream:
+    s: Source
+
+
+fn pass3(o: Options):
+    nShards = o.shardCount
+    m = new Module
+    libcSegs: LibcSegs
+    p1 = source(3)
+    m.readPrep1(&libcSegs, false, &p1)
 
     gotList: Vec<u32>
-
-    for _ in 0..p2.word():
-        gotList.pushBack(p2.word())
-
     usedTramps: Vec<u32>
-
-    for _ in 0..p2.word():
-        usedTramps.pushBack(p2.word())
-
     summaries: Vec<FuncSummary>
-
-    for _ in 0..p2.word():
-        codeLen = p2.word()
-        pcspOff = p2.word()
-        pcspLen = p2.word()
-        frameless = p2.byte()
-        frameInfo = p2.word()
-        summaries.pushBack(
-            FuncSummary(codeLen, pcspOff, pcspLen, frameless, frameInfo)
-        )
-
-    p2Landings: Vec<PrepLanding>
-
-    for _ in 0..p2.word():
-        fnBody = p2.word()
-        retPc = p2.word()
-        landPc = p2.word()
-        p2Landings.pushBack(PrepLanding(fnBody, retPc, landPc))
-
+    summaries.resize(m.bodies)
+    bodyOwner: Vec<u32>
+    bodyOwner.fill(m.bodies, NOWHERE)
     p2Pcsp: Buffer
-    p2PcspLen = p2.word()
-    p2.readIntoBuf(&p2Pcsp, p2PcspLen)
-    nbLen = p2.word()
-    p2.readIntoBuf(&m.funcNameBuf, nbLen)
 
-    for _ in 0..p2.word():
-        at = p2.word()
-        cnt = p2.word()
-        m.funcNames.pushBack(Named(at, cnt))
+    shardLandings: Vec<PrepLanding>
+    landAt: Vec<u32>
+    landEnd: Vec<u32>
+    shardLines: Vec<PrepLine>
+    lineAt: Vec<u32>
+    lineEnd: Vec<u32>
+    shardSites: Vec<ProfileSite>
+    siteAt: Vec<u32>
+    siteEnd: Vec<u32>
 
-    fbLen = p2.word()
-    p2.readIntoBuf(&m.fileBuf, fbLen)
+    for k in 0..nShards:
+        p2fd = select(k == 0, 4i32, i32(6 + 2 * (k - 1) + 1))
+        p2 = source(p2fd)
 
-    for _ in 0..p2.word():
-        at = p2.word()
-        cnt = p2.word()
-        m.sourceFiles.pushBack(Named(at, cnt))
+        if p2.word() != PZP2_MAGIC:
+            fail("aot: malformed prep 2")
 
+        for _ in 0..p2.word():
+            gotList.pushBack(p2.word())
+
+        for _ in 0..p2.word():
+            usedTramps.pushBack(p2.word())
+
+        pcspBase = p2Pcsp.size()
+
+        for _ in 0..p2.word():
+            fnBody = p2.word()
+            codeLen = p2.word()
+            pcspOff = p2.word()
+            pcspLen = p2.word()
+            frameless = p2.byte()
+            frameInfo = p2.word()
+
+            if fnBody >= m.bodies or bodyOwner[fnBody] != NOWHERE:
+                fail("aot: malformed prep 2 function index")
+
+            bodyOwner[fnBody] = k
+            summaries[fnBody] = FuncSummary(
+                fnBody,
+                codeLen,
+                pcspBase + pcspOff,
+                pcspLen,
+                frameless,
+                frameInfo
+            )
+
+        landAt.pushBack(shardLandings.size())
+
+        for _ in 0..p2.word():
+            fnBody = p2.word()
+            retPc = p2.word()
+            landPc = p2.word()
+            shardLandings.pushBack(PrepLanding(fnBody, retPc, landPc))
+
+        landEnd.pushBack(shardLandings.size())
+        p2PcspLen = p2.word()
+        p2.appendFromSource(&p2Pcsp, p2PcspLen)
+        lineAt.pushBack(shardLines.size())
+
+        for _ in 0..p2.word():
+            fnBody = p2.word()
+            relPc = p2.word()
+            file = p2.word()
+            line = p2.word()
+            shardLines.pushBack(PrepLine(fnBody, relPc, file, line))
+
+        lineEnd.pushBack(shardLines.size())
+        siteAt.pushBack(shardSites.size())
+
+        for _ in 0..p2.word():
+            fnIdx = p2.word()
+            kind = p2.word()
+            off = p2.word()
+            shardSites.pushBack(ProfileSite(fnIdx, kind, off))
+
+        siteEnd.pushBack(shardSites.size())
+
+    for i in 0..m.bodies:
+        if bodyOwner[i] == NOWHERE:
+            fail("aot: missing compiled body in prep 2")
+
+    // Merge shard landings, lines, and profile sites in canonical function
+    // order.
+    p2Landings: Vec<PrepLanding>
     p2Lines: Vec<PrepLine>
-
-    for _ in 0..p2.word():
-        fnBody = p2.word()
-        relPc = p2.word()
-        file = p2.word()
-        line = p2.word()
-        p2Lines.pushBack(PrepLine(fnBody, relPc, file, line))
-
     p2Sites: Vec<ProfileSite>
 
-    for _ in 0..p2.word():
-        fnIdx = p2.word()
-        kind = p2.word()
-        off = p2.word()
-        p2Sites.pushBack(ProfileSite(fnIdx, kind, off))
+    if nShards == 1:
+        p2Landings = take(&shardLandings)
+        p2Lines = take(&shardLines)
+        p2Sites = take(&shardSites)
+    else:
+        for i in 0..m.bodies:
+            k = bodyOwner[i]
 
-    bodies = source(0)
+            while (
+                landAt[k] < landEnd[k] and shardLandings[landAt[k]].fnBody == i
+            ):
+                p2Landings.pushBack(shardLandings[landAt[k]])
+                landAt[k] += 1
 
-    if bodies.word() != PZBD_MAGIC:
-        fail("aot: malformed bodies stream")
+            while lineAt[k] < lineEnd[k] and shardLines[lineAt[k]].fnBody == i:
+                p2Lines.pushBack(shardLines[lineAt[k]])
+                lineAt[k] += 1
+
+        // Merge profile sites by fnIdx (nimports + i).
+        nimports0 = m.imports.size()
+
+        for i in 0..m.bodies:
+            k = bodyOwner[i]
+            fnIdx = nimports0 + i
+
+            while (
+                siteAt[k] < siteEnd[k] and shardSites[siteAt[k]].fnIdx == fnIdx
+            ):
+                p2Sites.pushBack(shardSites[siteAt[k]])
+                siteAt[k] += 1
+
+    sortUniqueU32(&usedTramps)
 
     // Which imported functions need an internal-ABI adapter (table or export).
     nfuncs = m.funcs.size()
@@ -36312,14 +36559,13 @@ fn pass3():
     hasCode.fill(nfuncs, false)
     trampAt: Vec<u32>
     trampAt.fill(BY_COUNT + nimports, 0)
-    regions: Vec<RegionInfo>
-    namesBuf: Buffer
-    namesBuf.pushBack(0) // Go names table begins with a leading NUL byte
     extraPcsp: Buffer
     adapters: PieceBuf
     tramps: PieceBuf
     thunks: PieceBuf
-    exportSyms: Vec<ExportSym>
+    adapterMetas: Vec<AdapterMeta>
+    trampMetas: Vec<TrampMeta>
+    thunkMetas: Vec<ThunkMeta>
     a = new Asm
     cursor = 0u32
     adapters.base = 0
@@ -36335,24 +36581,16 @@ fn pass3():
             pcOff = extraPcsp.size()
             encodePcSp(a.sps.all(), a.code.size(), &extraPcsp)
             pcLen = extraPcsp.size() - pcOff
-            rname: Buffer
-            rname.append("vm.adapter.")
-            rname.appendSymPart(m.text(m.imports[i].module))
-            rname.pushBack('.')
-            rname.appendSymPart(m.text(m.imports[i].name))
-            nameOff = namesBuf.addRegionName(rname.all())
             funcAt[i] = cursor
             hasCode[i] = true
-            regions.pushBack(
-                RegionInfo(
+            adapterMetas.pushBack(
+                AdapterMeta(
                     cursor,
                     cursor + a.code.size(),
-                    nameOff,
                     pcOff,
                     pcLen,
-                    0,
-                    false,
-                    NOWHERE
+                    i,
+                    false
                 )
             )
             adapters.addPiece(a, &gotList)
@@ -36367,24 +36605,15 @@ fn pass3():
             pcOff = extraPcsp.size()
             encodePcSp(a.sps.all(), a.code.size(), &extraPcsp)
             pcLen = extraPcsp.size() - pcOff
-            rname: Buffer
-            rname.append("vm.adapter.")
-            rname.appendSymPart(m.text(m.imports[i].module))
-            rname.pushBack('.')
-            rname.appendSymPart(m.text(m.imports[i].name))
-            rname.append(".jump")
-            nameOff = namesBuf.addRegionName(rname.all())
             trampAt[BY_COUNT + i] = cursor
-            regions.pushBack(
-                RegionInfo(
+            adapterMetas.pushBack(
+                AdapterMeta(
                     cursor,
                     cursor + a.code.size(),
-                    nameOff,
                     pcOff,
                     pcLen,
-                    0,
-                    false,
-                    NOWHERE
+                    i,
+                    true
                 )
             )
             adapters.addPiece(a, &gotList)
@@ -36395,32 +36624,9 @@ fn pass3():
 
     for i in 0..m.bodies:
         fnIdx = nimports + i
-        s = summaries[i]
-        rname: Buffer
-        rname.pushBack('f')
-        rname.append(fnIdx)
-
-        if fnIdx < m.funcNames.size() and m.funcNames[fnIdx].count:
-            nm = m.funcNames[fnIdx]
-            rname.pushBack(':')
-            rname.appendDisplayName(m.funcNameBuf.part(nm.at, nm.count))
-
-        nameOff = namesBuf.addRegionName(rname.all())
         funcAt[fnIdx] = cursor
         hasCode[fnIdx] = true
-        regions.pushBack(
-            RegionInfo(
-                cursor,
-                cursor + s.codeLen,
-                nameOff,
-                s.pcspOff,
-                s.pcspLen,
-                s.frameless,
-                true,
-                i
-            )
-        )
-        cursor += s.codeLen
+        cursor += summaries[i].codeLen
 
     functionsEnd = select(m.bodies > 0, cursor, 0u32)
 
@@ -36437,19 +36643,9 @@ fn pass3():
         pcOff = extraPcsp.size()
         encodePcSp(a.sps.all(), a.code.size(), &extraPcsp)
         pcLen = extraPcsp.size() - pcOff
-        nameOff = namesBuf.addRegionName(TRAMP_SPECS[kind].name.bytesOf())
         trampAt[kind] = cursor
-        regions.pushBack(
-            RegionInfo(
-                cursor,
-                cursor + a.code.size(),
-                nameOff,
-                pcOff,
-                pcLen,
-                0,
-                false,
-                NOWHERE
-            )
+        trampMetas.pushBack(
+            TrampMeta(cursor, cursor + a.code.size(), pcOff, pcLen, kind)
         )
         tramps.addPiece(a, &gotList)
         cursor += a.code.size()
@@ -36457,33 +36653,263 @@ fn pass3():
     // 4. Export thunks.
     thunks.base = cursor
 
-    for e in m.exports if e.kind == OF_FUNC:
-        a.emitExportThunk(m, e.of)
+    for ei in 0..m.exports.size() if m.exports[ei].kind == OF_FUNC:
+        a.emitExportThunk(m, m.exports[ei].of)
         pcOff = extraPcsp.size()
         encodePcSp(a.sps.all(), a.code.size(), &extraPcsp)
         pcLen = extraPcsp.size() - pcOff
-        ename: Buffer
-        ename.appendExportSym(m, e.name, m.funcs[e.of])
-        nameOff = namesBuf.addRegionName(ename.all())
-        exportSyms.pushBack(
-            ExportSym(nameOff, ename.size(), cursor, cursor + a.code.size())
+        thunkMetas.pushBack(
+            ThunkMeta(cursor, cursor + a.code.size(), pcOff, pcLen, ei)
         )
+        thunks.addPiece(a, &gotList)
+        cursor += a.code.size()
+
+    // Canonicalize GOT list order so N=1 and N>1 produce identical bytes.
+    sortUniqueU32(&gotList)
+
+    // Compute exact image layout before writing byte 0.
+    textSize = u64(cursor)
+    head = aligned(PZO4_HEAD + 8 * u64(gotList.size()), OBJ_PAGE)
+    textPadded = aligned(max(textSize, 1u64), OBJ_PAGE)
+    hasUnwind = throwUnwindPatch != NOWHERE
+    unwindOff = 16 * u64(nfuncs)
+    unwindSize = select(
+        hasUnwind,
+        16 + 8 * u64(p2Landings.size()) + 8 * u64(m.bodies),
+        0u64
+    )
+    rodataSize = unwindOff + unwindSize
+
+    if throwUnwindPatch != NOWHERE:
+        d = (
+            i64(textPadded + unwindOff)
+            - i64(tramps.base + throwUnwindPatch + 4)
+        )
+        tramps.code.all().putWord(throwUnwindPatch, wrap<u32>(d))
+
+    bodyStreams: Vec<*mut BodyStream>
+
+    for k in 0..nShards:
+        bfd = select(k == 0, 0i32, i32(6 + 2 * (k - 1)))
+        bs = new BodyStream:
+            s = source(bfd)
+
+        if bs.s.word() != PZBD_MAGIC:
+            fail("aot: malformed bodies stream")
+
+        bodyStreams.pushBack(bs)
+
+    out = sink(1)
+
+    // Write 48-byte PZO4 v2 front header + padding to head.
+    out.putWord(PZO4_MAGIC)
+    out.putWord(PZO4_VERSION)
+    out.putLong(head)
+    out.putLong(textSize)
+    out.putLong(rodataSize)
+    out.putLong(u64(functionsAt))
+    out.putLong(u64(functionsEnd))
+    out.putZeros(head - PZO4_HEAD)
+
+    // Stream .text: adapters, then compiled bodies merged across shards, then
+    // trampolines & thunks.
+    patchPiece(
+        adapters.code.all(),
+        adapters.base,
+        adapters.calls.all(),
+        adapters.gots.all(),
+        funcAt.all(),
+        trampAt.all(),
+        nfuncs,
+        gotList.all()
+    )
+    out.put(adapters.code.all())
+
+    fnCode: Buffer
+    fnCalls: Vec<CallAt>
+    fnGots: Vec<GotAt>
+
+    for i in 0..m.bodies:
+        fnIdx = nimports + i
+        bs = &bodyStreams[bodyOwner[i]].s
+        codeLen = bs.word()
+        fnCode.cut(0)
+        bs.appendFromSource(&fnCode, codeLen)
+        fnCalls.cut(0)
+
+        for _ in 0..bs.word():
+            cAt = bs.word()
+            cOf = bs.word()
+            fnCalls.pushBack(CallAt(cAt, cOf))
+
+        fnGots.cut(0)
+
+        for _ in 0..bs.word():
+            gAt = bs.word()
+            gMore = bs.word()
+            gOf = bs.word()
+            fnGots.pushBack(GotAt(gAt, gMore, gOf))
+
+        patchPiece(
+            fnCode.all(),
+            funcAt[fnIdx],
+            fnCalls.all(),
+            fnGots.all(),
+            funcAt.all(),
+            trampAt.all(),
+            nfuncs,
+            gotList.all()
+        )
+        out.put(fnCode.all())
+
+    patchPiece(
+        tramps.code.all(),
+        tramps.base,
+        tramps.calls.all(),
+        tramps.gots.all(),
+        funcAt.all(),
+        trampAt.all(),
+        nfuncs,
+        gotList.all()
+    )
+    out.put(tramps.code.all())
+    patchPiece(
+        thunks.code.all(),
+        thunks.base,
+        thunks.calls.all(),
+        thunks.gots.all(),
+        funcAt.all(),
+        trampAt.all(),
+        nfuncs,
+        gotList.all()
+    )
+    out.put(thunks.code.all())
+    out.putZeros(textPadded - textSize)
+
+    // Stream .rodata: function descriptors (16 bytes each), then unwind table.
+    for f in 0..nfuncs:
+        descAt = i64(textPadded) + 16 * i64(f)
+
+        if hasCode[f]:
+            out.putLong(wrap<u64>(i64(funcAt[f]) - descAt))
+            out.putLong(m.formId(m.funcs[f]))
+        else:
+            out.putLong(0)
+            out.putLong(0)
+
+    if hasUnwind:
+        out.putWord(functionsAt)
+        out.putWord(functionsEnd)
+        out.putWord(p2Landings.size())
+        out.putWord(m.bodies)
+
+        for ld in p2Landings:
+            base = funcAt[nimports + ld.fnBody]
+            out.putWord(base + ld.retPc)
+            out.putWord(base + ld.landPc)
+
+        for i in 0..m.bodies:
+            out.putWord(funcAt[nimports + i])
+            out.putWord(summaries[i].frameInfo)
+
+    // Stream active data segments from module.wasm (fd 5) + libcSegs, and
+    // collect full "name" / ".debug_line" metadata along the way.
+    dataPos = aligned(out.place(), 8)
+    out.putZeros(dataPos - out.place())
+    ws = source(5)
+    m.streamWasmForPass3(&ws, &libcSegs, &out)
+    dataEnd = out.place()
+
+    // Build region names, exportSyms, GoTables (.vm.pcln), GOT names, and meta.
+    namesBuf: Buffer
+    namesBuf.pushBack(0) // Go names table begins with a leading NUL byte
+    regions: Vec<RegionInfo>
+    exportSyms: Vec<ExportSym>
+
+    for am in adapterMetas:
+        rname: Buffer
+        rname.append("vm.adapter.")
+        rname.appendSymPart(m.text(m.imports[am.impIdx].module))
+        rname.pushBack('.')
+        rname.appendSymPart(m.text(m.imports[am.impIdx].name))
+
+        if am.isJump:
+            rname.append(".jump")
+
+        nameOff = namesBuf.addRegionName(rname.all())
         regions.pushBack(
             RegionInfo(
-                cursor,
-                cursor + a.code.size(),
+                am.start,
+                am.end,
                 nameOff,
-                pcOff,
-                pcLen,
+                am.pcspOff,
+                am.pcspLen,
                 0,
                 false,
                 NOWHERE
             )
         )
-        thunks.addPiece(a, &gotList)
-        cursor += a.code.size()
 
-    // Build GOT symbol string table.
+    for i in 0..m.bodies:
+        fnIdx = nimports + i
+        s = summaries[i]
+        rname: Buffer
+        rname.pushBack('f')
+        rname.append(fnIdx)
+
+        if fnIdx < m.funcNames.size() and m.funcNames[fnIdx].count:
+            nm = m.funcNames[fnIdx]
+            rname.pushBack(':')
+            rname.appendDisplayName(m.funcNameBuf.part(nm.at, nm.count))
+
+        nameOff = namesBuf.addRegionName(rname.all())
+        regions.pushBack(
+            RegionInfo(
+                funcAt[fnIdx],
+                funcAt[fnIdx] + s.codeLen,
+                nameOff,
+                s.pcspOff,
+                s.pcspLen,
+                s.frameless,
+                true,
+                i
+            )
+        )
+
+    for tm in trampMetas:
+        nameOff = namesBuf.addRegionName(TRAMP_SPECS[tm.kind].name.bytesOf())
+        regions.pushBack(
+            RegionInfo(
+                tm.start,
+                tm.end,
+                nameOff,
+                tm.pcspOff,
+                tm.pcspLen,
+                0,
+                false,
+                NOWHERE
+            )
+        )
+
+    for tk in thunkMetas:
+        e = m.exports[tk.expIdx]
+        ename: Buffer
+        ename.appendExportSym(m, e.name, m.funcs[e.of])
+        nameOff = namesBuf.addRegionName(ename.all())
+        exportSyms.pushBack(ExportSym(nameOff, ename.size(), tk.start, tk.end))
+        regions.pushBack(
+            RegionInfo(
+                tk.start,
+                tk.end,
+                nameOff,
+                tk.pcspOff,
+                tk.pcspLen,
+                0,
+                false,
+                NOWHERE
+            )
+        )
+
     gotBuf: Buffer
 
     for id in gotList:
@@ -36494,9 +36920,7 @@ fn pass3():
 
         gotBuf.pushBack(0)
 
-    // Build GoTables (.vm.pcln): header(32) + pctab + ftab + pcln + buckets.
     nreg = regions.size()
-    textSize = u64(cursor)
     endPc = select(nreg > 0, regions[max(nreg, 1) - 1].end, 0u32)
     pctab: Buffer
     pctab.resize(32)
@@ -36585,160 +37009,8 @@ fn pass3():
         funcAt.all()
     )
 
-    // Compute exact PZO4 layout before writing byte 0.
-    head = aligned(PZO4_HEAD + 8 * u64(gotList.size()), OBJ_PAGE)
-    textPadded = aligned(max(textSize, 1u64), OBJ_PAGE)
-    textEnd = head + textPadded
-    hasUnwind = throwUnwindPatch != NOWHERE
-    unwindOff = 16 * u64(nfuncs)
-    unwindSize = select(
-        hasUnwind,
-        16 + 8 * u64(p2Landings.size()) + 8 * u64(m.bodies),
-        0u64
-    )
-    rodataSize = unwindOff + unwindSize
-
-    if throwUnwindPatch != NOWHERE:
-        d = (
-            i64(textPadded + unwindOff)
-            - i64(tramps.base + throwUnwindPatch + 4)
-        )
-        tramps.code.all().putWord(throwUnwindPatch, wrap<u32>(d))
-
-    at = textEnd + rodataSize
-    pclnPos = aligned(at, 8)
-    at = pclnPos + pclnTotal
-    namesPos = aligned(at, 8)
-    at = namesPos + u64(namesBuf.size())
-    gotPos = aligned(at, 8)
-    at = gotPos + u64(gotBuf.size())
-    metaPos = aligned(at, 8)
-    at = metaPos + u64(metaBuf.size())
-    dataPos = aligned(at, 8)
-
-    out = sink(1)
-
-    // Write 128-byte PZO4 header.
-    out.putWord(PZO4_MAGIC)
-    out.putWord(1)
-    out.putLong(head)
-    out.putLong(textSize)
-    out.putLong(rodataSize)
-    out.putLong(u64(functionsAt))
-    out.putLong(u64(functionsEnd))
-    out.putLong(pclnPos)
-    out.putLong(pclnTotal)
-    out.putLong(namesPos)
-    out.putLong(u64(namesBuf.size()))
-    out.putLong(gotPos)
-    out.putLong(u64(gotBuf.size()))
-    out.putLong(metaPos)
-    out.putLong(u64(metaBuf.size()))
-    out.putLong(dataPos)
-    out.putZeros(head - PZO4_HEAD)
-
-    // Stream .text: adapters, then compiled bodies 1-by-1, then trampolines &
-    // thunks.
-    patchPiece(
-        adapters.code.all(),
-        adapters.base,
-        adapters.calls.all(),
-        adapters.gots.all(),
-        funcAt.all(),
-        trampAt.all(),
-        nfuncs,
-        gotList.all()
-    )
-    out.put(adapters.code.all())
-
-    fnCode: Buffer
-    fnCalls: Vec<CallAt>
-    fnGots: Vec<GotAt>
-
-    for i in 0..m.bodies:
-        fnIdx = nimports + i
-        codeLen = bodies.word()
-        fnCode.cut(0)
-        fnCode.append(bodies.take(codeLen))
-        fnCalls.cut(0)
-
-        for _ in 0..bodies.word():
-            cAt = bodies.word()
-            cOf = bodies.word()
-            fnCalls.pushBack(CallAt(cAt, cOf))
-
-        fnGots.cut(0)
-
-        for _ in 0..bodies.word():
-            gAt = bodies.word()
-            gMore = bodies.word()
-            gOf = bodies.word()
-            fnGots.pushBack(GotAt(gAt, gMore, gOf))
-
-        patchPiece(
-            fnCode.all(),
-            funcAt[fnIdx],
-            fnCalls.all(),
-            fnGots.all(),
-            funcAt.all(),
-            trampAt.all(),
-            nfuncs,
-            gotList.all()
-        )
-        out.put(fnCode.all())
-
-    patchPiece(
-        tramps.code.all(),
-        tramps.base,
-        tramps.calls.all(),
-        tramps.gots.all(),
-        funcAt.all(),
-        trampAt.all(),
-        nfuncs,
-        gotList.all()
-    )
-    out.put(tramps.code.all())
-    patchPiece(
-        thunks.code.all(),
-        thunks.base,
-        thunks.calls.all(),
-        thunks.gots.all(),
-        funcAt.all(),
-        trampAt.all(),
-        nfuncs,
-        gotList.all()
-    )
-    out.put(thunks.code.all())
-
-    out.putZeros(textPadded - textSize)
-
-    // Stream .rodata: function descriptors (16 bytes each), then unwind table.
-    for f in 0..nfuncs:
-        descAt = i64(textPadded) + 16 * i64(f)
-
-        if hasCode[f]:
-            out.putLong(wrap<u64>(i64(funcAt[f]) - descAt))
-            out.putLong(m.formId(m.funcs[f]))
-        else:
-            out.putLong(0)
-            out.putLong(0)
-
-    if hasUnwind:
-        out.putWord(functionsAt)
-        out.putWord(functionsEnd)
-        out.putWord(p2Landings.size())
-        out.putWord(m.bodies)
-
-        for ld in p2Landings:
-            base = funcAt[nimports + ld.fnBody]
-            out.putWord(base + ld.retPc)
-            out.putWord(base + ld.landPc)
-
-        for i in 0..m.bodies:
-            out.putWord(funcAt[nimports + i])
-            out.putWord(summaries[i].frameInfo)
-
     // Stream .vm.pcln (GoTables).
+    pclnPos = aligned(out.place(), 8)
     out.putZeros(pclnPos - out.place())
     out.put(pctab.all())
 
@@ -36784,26 +37056,27 @@ fn pass3():
         out.putWord(0)
 
     // Stream names, got, meta.
+    namesPos = aligned(out.place(), 8)
     out.putZeros(namesPos - out.place())
     out.put(namesBuf.all())
+    gotPos = aligned(out.place(), 8)
     out.putZeros(gotPos - out.place())
     out.put(gotBuf.all())
+    metaPos = aligned(out.place(), 8)
     out.putZeros(metaPos - out.place())
     out.put(metaBuf.all())
 
-    // Stream active data chunks directly from Prep 1 (fd 3) to fd 1.
-    out.putZeros(dataPos - out.place())
-
-    while p1.byte() == 1:
-        offset = p1.word()
-        segLen = p1.word()
-        out.putWord(offset)
-        out.putWord(segLen)
-        copyStream(&p1, &out, u64(segLen))
-
-    // End sentinel: zero offset, zero length, "PZO4".
-    out.putWord(0)
-    out.putWord(0)
+    // Fixed 84-byte PZO4 v2 trailer.
+    out.putLong(pclnPos)
+    out.putLong(pclnTotal)
+    out.putLong(namesPos)
+    out.putLong(u64(namesBuf.size()))
+    out.putLong(gotPos)
+    out.putLong(u64(gotBuf.size()))
+    out.putLong(metaPos)
+    out.putLong(u64(metaBuf.size()))
+    out.putLong(dataPos)
+    out.putLong(dataEnd)
     out.putWord(PZO4_MAGIC)
     out.flush()
 
@@ -36815,9 +37088,9 @@ fn main(args: []cstr) -> i32:
     if o.run == RUN_PASS1:
         pass1(o)
     else if o.run == RUN_PASS2:
-        pass2()
+        pass2(o)
     else if o.run == RUN_PASS3:
-        pass3()
+        pass3(o)
     else:
         runLink()
 
