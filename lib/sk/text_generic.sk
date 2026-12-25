@@ -1,0 +1,22 @@
+// sk:build gc
+
+
+// Bytes nobody changes: a *Text is a string, and is kept as a number is.
+struct Text:
+    bytes: Buffer
+
+
+fn text(bytes: []u8) -> *Text:
+    made = new Text
+
+    made.bytes.append(bytes)
+
+    return made
+
+
+fn text(of: cstr) -> *Text return text(bytesOf(of))
+fn all(t: *Text) -> []u8 return t.bytes.all()
+fn is(t: *Text, of: cstr) -> bool return t.all().is(of)
+fn hash(t: *Text) -> u32 return hash(t.all())
+fn same(a: *Text, b: *Text) -> bool return a == b or a.all().same(b.all())
+fn same(a: *Text, b: []u8) -> bool return a.all().same(b)

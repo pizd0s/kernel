@@ -1,0 +1,46 @@
+// sk:build not gc
+
+
+// Room for so many, one after another, and what it is of: an owner, backed by
+// the alloc_* and mem_* layers. Those that are new are of nothing yet.
+@opaque
+@holds
+struct Array<T>:
+    memory: usize // where they are
+    count:  usize
+
+
+fn destroy(a: *mut Array<T>):
+    letGo(a.memory)
+
+    a.memory = 0
+    a.count  = 0
+
+
+fn all(a: *Array<T>) -> []T return Span(cast<?*T>(a.memory), a.count)
+
+
+fn all(a: *mut Array<T>) -> []mut T:
+    return MutSpan(cast<?*mut T>(a.memory), a.count)
+
+
+fn takeAt(a: *mut Array<T>, i: usize) -> T return take(&a.all()[i])
+
+
+// As many as a count: those there were are copied, and there until what is
+// handled is, for who has a pointer to one.
+fn resize(a: *mut Array<T>, count: usize):
+    if not count:
+        a.destroy()
+
+        return
+
+    p = rawAlloc(count * sizeof(T)) else fatal("out of memory")
+
+    was = a.all()
+
+    rawCopy(p, cast<?*u8>(was.items), min(was.count, count) * sizeof(T))
+    a.destroy()
+
+    a.memory = cast<usize>(p)
+    a.count  = count

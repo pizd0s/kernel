@@ -1,12 +1,8 @@
 // sk:build kernel
 
 
-// What a program with a GC stands on when it is a wasm: the kernel, and nothing
-// of C's. The kernel has the collector (bin/vm/gc.go): what lives is copied
-// where the program is next, one thing after another, and the program is there.
-
-
-// ---- what new makes ---------------------------------------------------------
+// GC bump allocator and stack frames for wasm programs running on the pizdos
+// kernel (bin/vm/gc.go).
 
 
 // How full the heap is, for the kernel too: where the next thing is made, and
@@ -50,7 +46,7 @@ fn newKept(size: usize, map: ?*u8) -> *mut Kept:
 
     made = cast<*mut u8>(at + 8)
 
-    c.memset(made, 0, size)
+    rawZero(made, size)
 
     return cast<*mut Kept>(made)
 
@@ -123,7 +119,7 @@ fn resizedArray(
 
     more = newKept(count * size, map)
 
-    c.memcpy(cast<*mut u8>(more), cast<?*u8>(at), min(count, had) * size)
+    rawCopy(cast<*mut u8>(more), cast<?*u8>(at), min(count, had) * size)
 
     return more
 
@@ -138,60 +134,3 @@ fn started() -> *Heap:
 
 
 fn ended_(status: i32) leave(status)
-
-
-// ---- files ------------------------------------------------------------------
-
-
-// The kernel knows no path: it is asked for by who has the files, from the root
-// or from where the program is.
-const CTL_OPEN = 128
-
-
-fn ofKernel(path: cstr, flags: i32, bits: i32) throws -> i32:
-    s = bytesOf(path)
-
-    if not s.count:
-        throw c.ENOENT
-
-    if s.count >= c.PATH_MAX:
-        throw c.ENAMETOOLONG
-
-    mode = block if flags & c.O_CREAT:
-        break u32(bits) & 0xfff & ~c.getumask()
-    else:
-        break u32(0)
-
-    asked: Buffer
-
-    asked.putWord(CTL_OPEN)
-    asked.putWord(u32(flags & ~c.O_CLOEXEC))
-    asked.putWord(mode)
-    asked.append(s)
-
-    root = c.AT_FDROOT
-
-    fd: i32
-    x: c.ctl
-
-    x.in   = asked.at(0)
-    x.size = asked.size()
-    x.fds  = &root
-    x.nfds = 1
-    x.got  = &fd
-    x.ngot = 1
-
-    at = block if s[0] == '/' break c.AT_FDROOT else break c.AT_FDCWD
-
-    if c.ctl(at, &x, flags & (c.O_CLOEXEC | c.O_NONBLOCK | c.O_NOCTTY)):
-        throw (block if c.errno == c.ENOTTY break c.ENOTDIR else break c.errno)
-
-    if x.ngot != 1:
-        throw c.EIO
-
-    return fd
-
-
-fn putWord(b: *mut Buffer, n: u32):
-    for i in irange(4):
-        b.pushBack(u8(n >> 8 * i & 255))

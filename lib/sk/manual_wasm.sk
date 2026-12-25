@@ -2,7 +2,7 @@
 
 
 // The memory of what new makes in a wasm with no GC: the compiler calls these
-// by name.
+// by name, backed by the alloc_* layer.
 
 
 // Before each of what new makes: the place of a T is one of a T for good. Its
@@ -25,7 +25,7 @@ fn newPlace(list: usize, size: usize) -> usize:
     *free      = place.next
     place.time = wrapAdd(place.time, 1)
 
-    c.memset(cast<*mut u8>(at), 0, size)
+    rawZero(cast<*mut u8>(at), size)
 
     return at
 
@@ -35,7 +35,7 @@ fn morePlaces(free: *mut usize, size: usize):
     room  = sizeof(MadePlace) + (size + 3) / 4 * 4
     count = max(4096 / room, 1)
 
-    from = c.calloc(count, room) else stopped("out of memory")
+    from = rawCalloc(count, room) else stopped("out of memory")
 
     for i in range(count):
         at = cast<usize>(from) + (count - 1 - i) * room
@@ -71,7 +71,7 @@ fn backPlace(p: usize, list: usize):
 // and no pointer of the handling is left.
 struct LetGo:
     what: usize
-    list: usize // of the places it is one of, or it is of c.malloc
+    list: usize // of the places it is one of, or it is of rawAlloc
 
 
 var letGoFrom: usize
@@ -89,7 +89,7 @@ fn afterwards(what: usize, list: usize):
 
         size = letGoRoom * sizeof(LetGo)
 
-        more = c.realloc(cast<?*mut u8>(letGoFrom), size) else:
+        more = rawRealloc(cast<?*mut u8>(letGoFrom), size) else:
             stopped("out of memory")
 
         letGoFrom = cast<usize>(more)
@@ -113,6 +113,6 @@ fn drainLater():
             cast<*mut MadePlace>(x.what).next = *free
             *free                             = x.what
         else:
-            c.free(cast<?*mut u8>(x.what))
+            rawFree(cast<?*mut u8>(x.what))
 
     letGoCount = 0

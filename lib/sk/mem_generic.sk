@@ -1,0 +1,36 @@
+// sk:build not wasm
+
+
+// Pure Shiton bulk memory operations for non-wasm targets and --check.
+fn rawZero(p: *mut u8, count: usize):
+    dst = MutSpan(p, count)
+
+    for i in range(count):
+        dst[i] = 0
+
+
+fn rawFill(p: *mut u8, byte: i32, count: usize):
+    dst = MutSpan(p, count)
+    val = wrap<u8>(byte)
+
+    for i in range(count):
+        dst[i] = val
+
+
+fn rawCopy(to: *mut u8, from: ?*u8, count: usize):
+    if count if src = from:
+        MutSpan(to, count).copy(Span(src, count))
+
+
+fn memSame(a: []u8, b: []u8) -> bool:
+    for i in range(a.count) if a[i] != b[i]:
+        return false
+
+    return true
+
+
+fn memHas(s: []u8, b: u8) -> bool:
+    for item in s if item == b:
+        return true
+
+    return false

@@ -1,0 +1,30 @@
+// sk:build not gc
+
+
+// What is kept of a T that new made: get() gives it, and none once it was
+// deleted; an empty one is of none, and never was.
+@opaque
+@ref
+extern struct Ref<T>
+
+
+extern fn ref(p: *mut T) -> Ref<T>
+extern fn get(r: Ref<T>) -> ?*mut T
+extern fn empty(r: Ref<T>) -> bool
+
+
+// What it is of, that is there.
+fn must(r: Ref<T>) -> *mut T:
+    return r.get() else:
+        fatal("sk: a ref of what is no more")
+
+
+// A T that new made is no more: no ref gives it. Its memory is another's only
+// after what is being handled.
+extern fn delete(p: *mut T)
+
+// So is the memory of what is ended here, of what rawAlloc gave.
+extern fn letGo(memory: usize)
+
+// All of that is memory again: there is no pointer to any of it.
+extern fn drain()

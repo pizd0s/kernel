@@ -1,0 +1,125 @@
+// sk:build kernel
+
+
+// OS primitives for programs running directly on the pizdos kernel (wasm + GC).
+const CTL_OPEN = 128
+
+var errorWords: [64]u8
+
+// The end of the program, with a status.
+fn leave(status: i32) -> Never c._exit(status)
+
+
+// A line for who ran the program.
+fn said(what: cstr, text: cstr):
+    for s in [what, text, "\n"]:
+        c.write(c.STDERR_FILENO, cast<*u8>(s), c.strlen(s))
+
+
+fn saidOf(n: u32):
+    room: [10]u8
+
+    digits = n.digitsIn(room.all())
+
+    c.write(c.STDERR_FILENO, digits.items, digits.count)
+
+
+// The end of the program: its words, and status 1.
+fn fatal(text: cstr) -> Never:
+    said("", text)
+    leave(1)
+
+
+fn fatal(text: cstr, number: i32) -> Never:
+    c.write(c.STDERR_FILENO, cast<*u8>(text), c.strlen(text))
+
+    c.write(
+        c.STDERR_FILENO,
+        cast<*u8>(" -"),
+        block if number < 0 break 2 else break 1
+    )
+
+    saidOf(
+        wrap<u32>(
+            block if number < 0 break wrapSub(0, number) else break number
+        )
+    )
+
+    said("", "")
+    leave(1)
+
+
+// The end of one that is to be past what there is.
+fn outside(at: usize, count: usize) -> Never:
+    // Nothing is made here: a program may end anywhere.
+    c.write(c.STDERR_FILENO, cast<*u8>("sk: "), 4)
+    saidOf(at)
+    c.write(c.STDERR_FILENO, cast<*u8>(" of "), 4)
+    saidOf(count)
+    said("", "")
+    c.abort()
+
+
+// What an error is, in words.
+fn words(e: Errno) -> cstr:
+    c.__kernel_strerror(e, errorWords.items, errorWords.count)
+
+    return cast<cstr>(&errorWords)
+
+
+fn isAgain() -> bool return c.errno == c.EINTR
+
+
+fn onWriteZero() throws:
+    throw c.EIO
+
+
+// The kernel knows no path: it is asked for by who has the files, from the root
+// or from where the program is.
+fn openFile(path: cstr, flags: i32, bits: i32) throws -> i32:
+    s = bytesOf(path)
+
+    if not s.count:
+        throw c.ENOENT
+
+    if s.count >= c.PATH_MAX:
+        throw c.ENAMETOOLONG
+
+    mode = block if flags & c.O_CREAT:
+        break u32(bits) & 0xfff & ~c.getumask()
+    else:
+        break u32(0)
+
+    asked: Buffer
+
+    asked.putWord(CTL_OPEN)
+    asked.putWord(u32(flags & ~c.O_CLOEXEC))
+    asked.putWord(mode)
+    asked.append(s)
+
+    root = c.AT_FDROOT
+
+    fd: i32
+    x: c.ctl
+
+    x.in   = asked.at(0)
+    x.size = asked.size()
+    x.fds  = &root
+    x.nfds = 1
+    x.got  = &fd
+    x.ngot = 1
+
+    at = block if s[0] == '/' break c.AT_FDROOT else break c.AT_FDCWD
+
+    if c.ctl(at, &x, flags & (c.O_CLOEXEC | c.O_NONBLOCK | c.O_NOCTTY)):
+        throw (block if c.errno == c.ENOTTY break c.ENOTDIR else break c.errno)
+
+    if x.ngot != 1:
+        throw c.EIO
+
+    return fd
+
+
+fn putWord(b: *mut Buffer, n: u32):
+    for i in irange(4):
+        b.pushBack(u8(n >> 8 * i & 255))

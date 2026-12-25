@@ -1,0 +1,6 @@
+// sk:build not gc
+
+
+// A Vec is an owner by its Array alone; what was deleted may be looked at until
+// drain(), and has nothing in it.
+fn destroy(v: *mut Vec<T>) v.clear()

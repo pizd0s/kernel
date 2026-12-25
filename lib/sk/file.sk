@@ -4,19 +4,6 @@
 const readSize = 65536
 
 
-// The file of a path, by open's flags; the bits are those of one that is made.
-fn openFile(path: cstr, flags: i32, bits: i32) throws -> i32:
-    when sk.kernel:
-        return ofKernel(path, flags, bits)
-    else:
-        fd = c.open(path, flags, bits)
-
-        if fd < 0:
-            throw c.errno
-
-        return fd
-
-
 // What is read until its end.
 fn readAll(fd: i32) throws -> Buffer:
     got: Buffer
@@ -43,15 +30,10 @@ fn writeAll(fd: i32, bytes: []u8) throws:
     while left.count:
         n = c.write(fd, left.items, left.count)
 
-        when not sk.host if not n:
-            throw c.EIO
+        if not n:
+            onWriteZero()
 
         if n < 0 and not isAgain():
             throw c.errno
 
         left = left.rest(u32(max(n, 0)))
-
-
-// Whether a call was only cut short by a signal, which is nothing where Go or
-// Python makes it.
-fn isAgain() -> bool when sk.host return false else return c.errno == c.EINTR

@@ -75,25 +75,9 @@ fn string(b: *mut Buffer) -> cstr:
     return cast<cstr>(at)
 
 
-// What an error is, in words.
-fn words(e: Errno) -> cstr:
-    when sk.kernel:
-        c.__kernel_strerror(e, errorWords.items, errorWords.count)
-
-        return cast<cstr>(&errorWords)
-    else:
-        text = c.strerror(e) else fatal("sk: an error of no words")
-
-        return cast<cstr>(text)
-
-
-var errorWords: [64]u8
-
-
 // What of a string is after as many bytes.
 fn past(s: cstr, count: usize) -> cstr:
     return cast<cstr>(wrapAdd(cast<usize>(s), count))
 
 
-fn has(s: []u8, b: u8) -> bool:
-    return s.count != 0 and c.memchr(s.items, b, s.count) != null
+fn has(s: []u8, b: u8) -> bool return memHas(s, b)

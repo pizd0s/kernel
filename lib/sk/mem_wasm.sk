@@ -1,0 +1,24 @@
+// sk:build wasm
+
+
+// Bulk memory operations for linear-memory wasm targets.
+@inline
+fn rawZero(p: *mut u8, count: usize) c.memset(p, 0, count)
+
+
+@inline
+fn rawFill(p: *mut u8, byte: i32, count: usize) c.memset(p, byte, count)
+
+
+@inline
+fn rawCopy(to: *mut u8, from: ?*u8, count: usize) c.memcpy(to, from, count)
+
+
+@inline
+fn memSame(a: []u8, b: []u8) -> bool:
+    return c.memcmp(a.items, b.items, a.count) == 0
+
+
+@inline
+fn memHas(s: []u8, b: u8) -> bool:
+    return s.count != 0 and c.memchr(s.items, b, s.count) != null

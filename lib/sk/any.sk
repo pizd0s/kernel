@@ -1,0 +1,9 @@
+// sk:build gc
+
+
+// What new made, of any type: a zero of it is of none. x.as<T>() is there when
+// it is a T.
+extern struct Any
+
+extern fn any(p: *mut T) -> Any
+extern fn as<T>(x: Any) -> ?*mut T

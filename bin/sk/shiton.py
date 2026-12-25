@@ -13438,10 +13438,15 @@ def writeAll(fd, bytes_):
     left = bytes_
     while len(left) != 0:
         n = c__write(fd, left, len(left))
-        n
+        if n == 0:
+            onWriteZero()
         if n < 0 and not isAgain():
             raise Err(c____errno_location().v)
         left = left[max(n, 0):]
+
+
+def onWriteZero():
+    return
 
 
 def orElse(x, other):

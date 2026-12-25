@@ -1,0 +1,19 @@
+// sk:build gc
+
+
+// Items one after another, a zero of it none. It is not copied: take(&x).
+@opaque
+@own
+@holds
+extern struct Array<T>
+
+
+extern fn all(a: *Array<T>) -> []T
+extern fn all(a: *mut Array<T>) -> []mut T
+
+// As many as a count: those there were, and zeros. A slice of it that was
+// taken before is of what was there.
+extern fn resize(a: *mut Array<T>, count: usize)
+
+// Moves item i out and clears its slot.
+extern fn takeAt(a: *mut Array<T>, i: usize) -> T
