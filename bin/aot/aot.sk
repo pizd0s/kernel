@@ -4432,7 +4432,8 @@ struct Front:
     now:      Vec<u32> // what each local is in cur, or 0 when nobody asked
     touched:  Vec<u32> // the locals of those
     // what a local is at the end of a block that is over
-    defs:        HashMap<u64, u32>
+    defs:        HashMap<u32, u32>
+    defsBig:     HashMap<u64, u32>
     denseDefs:   Vec<u32> // bounded flat [b * denseStride + local] table
     denseStride: u32
     denseLimit:  u32
@@ -4609,7 +4610,7 @@ fn goTo(w: *mut Front, b: u32):
                 dst[base + l] = now[l]
                 now[l]        = 0
         else for l in w.touched:
-            w.defs.put(keyOf(w.cur, l), w.now[l])
+            w.putDef(w.cur, l, w.now[l])
 
             w.now[l] = 0
 
@@ -4645,10 +4646,7 @@ fn setLocal(w: *mut Front, l: u32, v: u32) w.noted(l, w.cur, v)
 // A local is a value in a block from here on.
 fn noted(w: *mut Front, l: u32, b: u32, v: u32):
     if b != w.cur:
-        if b < w.denseLimit:
-            w.densePut(b, l, v)
-        else:
-            w.defs.put(keyOf(b, l), v)
+        w.putDef(b, l, v)
 
         return
 
@@ -4661,8 +4659,18 @@ fn noted(w: *mut Front, l: u32, b: u32, v: u32):
 fn putDef(w: *mut Front, b: u32, l: u32, v: u32):
     if b < w.denseLimit:
         w.densePut(b, l, v)
+    else if (b | l) < 65536:
+        w.defs.put(b << 16 | l, v)
     else:
-        w.defs.put(keyOf(b, l), v)
+        w.defsBig.put(keyOf(b, l), v)
+
+
+@inline
+fn getDef(w: *Front, b: u32, l: u32) -> ?u32:
+    if (b | l) < 65536:
+        return w.defs.get(b << 16 | l)
+
+    return w.defsBig.get(keyOf(b, l))
 
 
 // What a local is at the end of a block.
@@ -4686,7 +4694,7 @@ fn valueAt(w: *mut Front, l: u32, b: u32) -> u32:
                     w.putDef(b, l, v)
 
                 return v
-        else if v = w.defs.get(keyOf(cur, l)):
+        else if v = w.getDef(cur, l):
             w.markPhiRead(v)
 
             if hops >= 8:
@@ -4699,7 +4707,8 @@ fn valueAt(w: *mut Front, l: u32, b: u32) -> u32:
         if not blk.sealed or blk.preds != 1:
             v = w.reaches(l, cur)
 
-            w.putDef(cur, l, v)
+            if not blk.sealed or not blk.preds:
+                w.putDef(cur, l, v)
 
             if hops >= 8:
                 w.putDef(b, l, v)
@@ -5196,6 +5205,7 @@ fn build(w: *mut Front, index: u32, body: []u8, base: u32):
 
     w.touched.cut(0)
     w.defs.clear()
+    w.defsBig.clear()
 
     w.base = base
     w.pos  = base
@@ -8233,7 +8243,12 @@ struct Known:
 // One checked (addr, maxEnd) fact in sparse per-block dataflow.
 struct CheckedFact:
     val: u32
-    end: u64
+    end: u32
+
+
+struct FactDedup:
+    from:  [256]u32
+    count: [256]u32
 
 
 struct ValueRanges:
@@ -8263,7 +8278,7 @@ struct Checks:
     curFacts:    Vec<CheckedFact>
     nextFacts:   Vec<CheckedFact>
     bounded:     Vec<u32> // block + 1 if value had a MEM_PROVEN access in block
-    phiPrev:     Vec<u64>
+    phiPrev:     Vec<u32>
     factIdx:     Vec<u32>
     factStamp:   Vec<u32>
     flowUse:     Vec<u32>
@@ -8544,20 +8559,25 @@ fn factPutCur(c_: *mut Checks, v: u32, end: u64):
     if end == 0:
         return
 
+    end32 = block if end > u64(0xffff_ffff):
+        break u32(0xffff_ffff)
+    else:
+        break u32(end)
+
     g = c_.curGen
 
     if v < c_.factStamp.size() and c_.factStamp[v] == g:
         idx = c_.factIdx[v]
 
-        if end > c_.curFacts[idx].end:
-            c_.curFacts[idx].end = end
+        if end32 > c_.curFacts[idx].end:
+            c_.curFacts[idx].end = end32
 
         return
 
     if c_.curFacts.size() < 256:
         idx = c_.curFacts.size()
 
-        c_.curFacts.pushBack(CheckedFact(v, end))
+        c_.curFacts.pushBack(CheckedFact(v, end32))
 
         if v < c_.factStamp.size():
             c_.factStamp[v] = g
@@ -8566,7 +8586,7 @@ fn factPutCur(c_: *mut Checks, v: u32, end: u64):
 
 fn factLookup(facts: []CheckedFact, v: u32) -> u64:
     for i in range(facts.count) if facts[i].val == v:
-        return facts[i].end
+        return u64(facts[i].end)
 
     return 0
 
@@ -8627,7 +8647,7 @@ fn factReachIdx(
     best = u64(0)
 
     if v < c_.factStamp.size() and c_.factStamp[v] == gen:
-        best = facts[c_.factIdx[v]].end
+        best = u64(facts[c_.factIdx[v]].end)
 
     x = f.vals.at(v)
 
@@ -8707,7 +8727,7 @@ fn intersectPredFacts(c_: *mut Checks, p: u32, useNext: bool):
             if pe > 0:
                 c_.curFacts[w] = CheckedFact(
                     c_.curFacts[i].val,
-                    min(c_.curFacts[i].end, pe)
+                    u32(min(u64(c_.curFacts[i].end), pe))
                 )
 
                 w += 1
@@ -8717,7 +8737,7 @@ fn intersectPredFacts(c_: *mut Checks, p: u32, useNext: bool):
         if pe > 0:
             c_.curFacts[w] = CheckedFact(
                 c_.curFacts[i].val,
-                min(c_.curFacts[i].end, pe)
+                u32(min(u64(c_.curFacts[i].end), pe))
             )
 
             w += 1
@@ -8789,43 +8809,50 @@ fn meetPredFacts(c_: *mut Checks, b: u32, useNext: bool) -> u32:
             if (useNext and c_.roundDone[p]) or (not useNext and c_.visited[p]):
                 sharePred = p
     else:
-        firstPred = NOWHERE
-        nVisited  = u32(0)
+        minPred  = NOWHERE
+        minCnt   = ~u32(0)
+        nVisited = u32(0)
 
         for e in f.into(b):
             p = f.edges[e].from
 
             if c_.isPredReady(p, useNext):
-                if firstPred == NOWHERE:
-                    firstPred = p
+                pCnt = block if useNext and c_.roundDone[p]:
+                    break c_.nextCount[p]
+                else:
+                    break c_.outCount[p]
+
+                if pCnt < minCnt:
+                    minCnt  = pCnt
+                    minPred = p
 
                 nVisited += 1
 
-        if firstPred == NOWHERE:
+        if minPred == NOWHERE:
             c_.stampCurFacts()
 
             return NOWHERE
 
-        s0 = c_.predFactSlice(firstPred, useNext)
+        if minCnt > 0:
+            s0 = c_.predFactSlice(minPred, useNext)
 
-        if s0.count:
             c_.curFacts.append(s0)
 
-        if (
-            (useNext and c_.roundDone[firstPred])
-            or (not useNext and c_.visited[firstPred])
-        ):
-            sharePred = firstPred
-
-        if nVisited > 1 and c_.curFacts.size() > 0 for e in f.into(b):
-            p = f.edges[e].from
-
             if (
-                c_.curFacts.size() > 0
-                and p != firstPred
-                and c_.isPredReady(p, useNext)
+                (useNext and c_.roundDone[minPred])
+                or (not useNext and c_.visited[minPred])
             ):
-                c_.intersectPredFacts(p, useNext)
+                sharePred = minPred
+
+            if nVisited > 1 for e in f.into(b):
+                p = f.edges[e].from
+
+                if (
+                    c_.curFacts.size() > 0
+                    and p != minPred
+                    and c_.isPredReady(p, useNext)
+                ):
+                    c_.intersectPredFacts(p, useNext)
 
     c_.stampCurFacts()
 
@@ -8961,7 +8988,7 @@ fn widenPhiFacts(c_: *mut Checks, b: u32, round: u32):
         if (
             vals[fv].op == OP_PHI
             and vals[fv].home == b
-            and c_.phiPrev[fv] != ~u64(0)
+            and c_.phiPrev[fv] != ~u32(0)
             and fe < c_.phiPrev[fv]
         ):
             c_.phiPrev[fv] = 0
@@ -9088,13 +9115,22 @@ fn filterCrossFacts(c_: *mut Checks):
     c_.curFacts.cut(w)
 
 
+fn factsSliceEqual(dstS: []CheckedFact, from: u32, cur: []CheckedFact) -> bool:
+    for i in range(cur.count):
+        if dstS[from + i].val != cur[i].val or dstS[from + i].end != cur[i].end:
+            return false
+
+    return true
+
+
 fn storeBlockFacts(
     dst: *mut Vec<CheckedFact>,
     dstFrom: *mut Vec<u32>,
     dstCount: *mut Vec<u32>,
     cur: []CheckedFact,
     b: u32,
-    sharePred: u32
+    sharePred: u32,
+    dedup: *mut FactDedup
 ):
     if cur.count == 0:
         (*dstFrom)[b]  = 0
@@ -9102,28 +9138,39 @@ fn storeBlockFacts(
 
         return
 
+    dstS = dst.all()
+
     if sharePred != NOWHERE and (*dstCount)[sharePred] == cur.count:
         pFrom = (*dstFrom)[sharePred]
-        dstS  = dst.all()
-        same  = true
 
-        block cmp for i in range(cur.count):
-            if (
-                dstS[pFrom + i].val != cur[i].val
-                or dstS[pFrom + i].end != cur[i].end
-            ):
-                same = false
-
-                break cmp
-
-        if same:
+        if factsSliceEqual(dstS, pFrom, cur):
             (*dstFrom)[b]  = pFrom
             (*dstCount)[b] = cur.count
 
             return
 
-    (*dstFrom)[b]  = dst.size()
-    (*dstCount)[b] = cur.count
+    h = cur.count
+
+    for i in range(cur.count):
+        h = wrapAdd(wrapMul(h, 31), cur[i].val ^ cur[i].end << 1)
+
+    slot = (h ^ h >> 8) & 255
+
+    if (
+        dedup.count[slot] == cur.count
+        and factsSliceEqual(dstS, dedup.from[slot], cur)
+    ):
+        (*dstFrom)[b]  = dedup.from[slot]
+        (*dstCount)[b] = cur.count
+
+        return
+
+    at = dst.size()
+
+    (*dstFrom)[b]     = at
+    (*dstCount)[b]    = cur.count
+    dedup.from[slot]  = at
+    dedup.count[slot] = cur.count
 
     dst.append(cur)
 
@@ -9143,8 +9190,10 @@ fn solveCheckedFlow(c_: *mut Checks) -> bool:
     c_.visited.fill(nb, false)
     c_.factEnsure(f.vals.size())
 
+    dedup: FactDedup
+
     if not o.hasBack:
-        for b in o.blocks.all():
+        for b in o.blocks.all() if f.blocks[b].outs != 0:
             share = c_.meetPredFacts(b, false)
 
             c_.scanBlockFacts(b, minMem)
@@ -9158,22 +9207,29 @@ fn solveCheckedFlow(c_: *mut Checks) -> bool:
                 &c_.outCount,
                 c_.curFacts.all(),
                 b,
-                share
+                share,
+                &dedup
             )
 
         return true
 
     c_.nextFrom.fill(nb, 0)
     c_.nextCount.fill(nb, 0)
-    c_.phiPrev.fill(f.vals.size(), ~u64(0))
+    c_.phiPrev.fill(f.vals.size(), ~u32(0))
 
     for round in irange(16):
         changed = false
 
+        if round == 1 and c_.outFacts.size() > 0:
+            c_.nextFacts.reserve(c_.outFacts.size())
+
         c_.nextFacts.cut(0)
         c_.roundDone.fill(nb, false)
 
-        for b in o.blocks.all():
+        for di in irange(256):
+            dedup.count[di] = 0
+
+        for b in o.blocks.all() if f.blocks[b].outs != 0:
             share = c_.meetPredFacts(b, true)
 
             c_.widenPhiFacts(b, round)
@@ -9191,14 +9247,15 @@ fn solveCheckedFlow(c_: *mut Checks) -> bool:
                 &c_.nextCount,
                 c_.curFacts.all(),
                 b,
-                share
+                share,
+                &dedup
             )
 
         swap(&c_.outFacts, &c_.nextFacts)
         swap(&c_.outFrom, &c_.nextFrom)
         swap(&c_.outCount, &c_.nextCount)
 
-        if round == 0 for b in o.blocks.all():
+        if round == 0 for b in o.blocks.all() if f.blocks[b].outs != 0:
             c_.visited[b] = true
 
         if not changed:
