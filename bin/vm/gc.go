@@ -92,6 +92,9 @@ type Kept struct {
 	// A handler of a signal is running: who it came upon may have pointers
 	// that are in no frame, so nothing moves.
 	shut int
+
+	realEnd uint32
+	debug   *MemDebug
 }
 
 // KeptStack is a piece for frames, from its first byte till where the first is.
@@ -132,6 +135,10 @@ func (p *Process) begin(at, size uint32) {
 	}
 
 	k := &Kept{at: at, low: uint32(low), young: uint32(low)}
+
+	if memDebugOn {
+		k.debug = newMemDebug(p, "gc")
+	}
 
 	p.kept = k
 	p.put32(at+heapItems, items)
@@ -176,6 +183,24 @@ func (p *Process) libc__kernel_gc_new(size, of uint32) uint32 {
 
 	need := keptSize(size)
 
+	if k.debug != nil {
+		at := p.keptTop()
+		end := uint64(at) + need
+
+		if end <= uint64(k.realEnd) {
+			b := p.span(at, uint32(need))
+
+			binary.LittleEndian.PutUint32(b, of)
+			binary.LittleEndian.PutUint32(b[4:], size)
+			clear(b[keptHead:])
+			p.put32(k.at+heapTop, uint32(end))
+			p.put32(k.at+heapEnd, uint32(end))
+			k.debug.allocGC(at, uint32(need), of, p.inst.memory.pages)
+
+			return at + keptHead
+		}
+	}
+
 	p.collect(need, false)
 
 	at := p.keptTop()
@@ -205,6 +230,10 @@ func (p *Process) libc__kernel_gc_new(size, of uint32) uint32 {
 	}
 
 	p.nursery(uint32(end))
+
+	if k.debug != nil {
+		k.debug.allocGC(at, uint32(need), of, p.inst.memory.pages)
+	}
 
 	return at + keptHead
 }
@@ -236,8 +265,15 @@ func (p *Process) nursery(top uint32) {
 		}
 	}
 
+	end32 := uint32(min(end, math.MaxUint32) &^ 7)
+	k.realEnd = end32
 	p.put32(k.at+heapTop, top)
-	p.put32(k.at+heapEnd, uint32(min(end, math.MaxUint32)&^7))
+
+	if k.debug != nil {
+		p.put32(k.at+heapEnd, top)
+	} else {
+		p.put32(k.at+heapEnd, end32)
+	}
 }
 
 // holds notes a thing that is old from now on, and is the last of these.
@@ -389,6 +425,7 @@ type Collection struct {
 	todo         []uint32
 	missed       uint32 // the first of those there was no room for in todo
 	lines        []KeptLine
+	nextObj      map[uint32]MemObj
 }
 
 // KeptLine is of 64 times 8 bytes: which of them live, and how many bytes do that
@@ -433,7 +470,12 @@ func (p *Process) collectYoung(top uint32) {
 	}
 
 	mem := p.mem()
+	oldYoung := k.young
 	m := Collection{p: p, k: k, from: mem, to: *spare, own: mem, least: k.young, top: top, base: k.young, next: k.young, starts: k.starts}
+
+	if k.debug != nil && !k.debug.skip {
+		m.nextObj = make(map[uint32]MemObj, 256)
+	}
 
 	m.chain()
 	m.roots()
@@ -453,6 +495,10 @@ func (p *Process) collectYoung(top uint32) {
 
 	p.keptTrace("the young", m.next-k.young, top-k.young, len(m.frames))
 
+	if k.debug != nil {
+		k.debug.afterYoung(oldYoung, m.nextObj, m.next-k.low, p.inst.memory.pages)
+	}
+
 	k.starts, k.young = m.starts, m.next
 	p.put32(k.at+heapTop, k.young)
 }
@@ -462,6 +508,10 @@ func (p *Process) collectYoung(top uint32) {
 func (p *Process) collectAll(top uint32, need uint64) {
 	k, i := p.kept, p.inst
 	m := Collection{p: p, k: k, from: i.mem, own: i.mem, least: k.low, top: top}
+
+	if k.debug != nil && !k.debug.skip {
+		m.nextObj = make(map[uint32]MemObj, len(k.debug.objs))
+	}
 
 	m.chain()
 
@@ -510,6 +560,10 @@ func (p *Process) collectAll(top uint32, need uint64) {
 	}
 
 	p.keptTrace(fmt.Sprintf("all, %s, in %d pages of %d,", how, i.memory.pages, had), m.next-k.low, top-k.low, len(m.frames))
+
+	if k.debug != nil {
+		k.debug.afterAll(m.nextObj, m.next-k.low, top-k.low, i.memory.pages)
+	}
 
 	k.starts, k.young, k.whole = m.starts, m.next, false
 	k.limit = uint32(min(uint64(m.next)+uint64(max(m.next-k.low, keptLeast)), math.MaxUint32))
@@ -1042,6 +1096,12 @@ func (m *Collection) moved(at uint32) uint32 {
 		m.starts = covers(m.starts, to, to+size)
 	}
 
+	if m.nextObj != nil {
+		if obj, ok := m.k.debug.objs[at]; ok {
+			m.nextObj[to] = obj
+		}
+	}
+
 	m.next += size
 
 	return to
@@ -1241,6 +1301,12 @@ func (m *Collection) down() {
 
 			if next != at {
 				copy(m.from[next:], m.from[at:at+size])
+			}
+
+			if m.nextObj != nil {
+				if obj, ok := m.k.debug.objs[at]; ok {
+					m.nextObj[next] = obj
+				}
 			}
 
 			next += size

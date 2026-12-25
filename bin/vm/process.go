@@ -127,13 +127,14 @@ type Process struct {
 	environAt uint32
 	nameAt    uint32
 
-	heap   *Heap
-	kept   *Kept // of a program with a GC
-	stack  *Stack
-	static uint32
-	seed   uint64
-	limits [RLIM_NLIMITS]Rlimit
-	cred   Cred
+	heap     *Heap
+	kept     *Kept // of a program with a GC
+	memDebug *MemDebug
+	stack    *Stack
+	static   uint32
+	seed     uint64
+	limits   [RLIM_NLIMITS]Rlimit
+	cred     Cred
 
 	chaos     *ChaosRulesOf
 	modes     uint32
@@ -486,7 +487,7 @@ func (p *Process) runImage(img *ExecImage, i *Instance, enter func()) (next *Exe
 
 		i.attach(p)
 		p.heap, p.stack, p.static, p.errnoAt, p.environAt, p.siginfo = nil, nil, 0, 0, 0, 0
-		p.kept, p.nameAt = nil, 0
+		p.kept, p.memDebug, p.nameAt = nil, nil, 0
 		// The maps of what a program makes, which its first of each makes.
 		p.constants, p.iconvs = nil, nil
 		p.syncs, p.nextSync, p.semOpens, p.keys, p.thread = nil, 0, nil, nil, Thread{}
@@ -553,6 +554,7 @@ func (p *Process) runImage(img *ExecImage, i *Instance, enter func()) (next *Exe
 		}
 
 		runtime.KeepAlive(i)
+		p.flushMemDebug()
 		p.unmapAll()
 		p.setInstance(nil)
 		i.release()
@@ -4297,6 +4299,16 @@ func (p *Process) mallocRun(h *Heap, n uint64) uint32 {
 }
 
 func (p *Process) malloc(n uint32) uint32 {
+	at := p.mallocRaw(n)
+
+	if memDebugOn && p.kept == nil && at != 0 {
+		p.memDebugMalloc(at, n)
+	}
+
+	return at
+}
+
+func (p *Process) mallocRaw(n uint32) uint32 {
 	h := p.heap
 
 	if h == nil {
@@ -4422,6 +4434,14 @@ func (p *Process) invalidPointer(what string, ptr uint32) {
 }
 
 func (p *Process) free(ptr uint32) {
+	p.freeRaw(ptr)
+
+	if memDebugOn && p.kept == nil && ptr != 0 && p.memDebug != nil {
+		p.memDebug.freeMalloc(ptr)
+	}
+}
+
+func (p *Process) freeRaw(ptr uint32) {
 	if ptr == 0 {
 		return
 	}
@@ -4572,6 +4592,10 @@ func (p *Process) realloc(ptr, n uint32) uint32 {
 
 			if h.fit.resize(slot, grains) {
 				if p.heapReach(h, ptr+grains*fitGrain) {
+					if memDebugOn && p.kept == nil && p.memDebug != nil {
+						p.memDebug.resizeMalloc(ptr, n, p.inst.memory.pages)
+					}
+
 					return ptr
 				}
 
@@ -4599,11 +4623,19 @@ func (p *Process) realloc(ptr, n uint32) uint32 {
 	if n <= size && !run {
 		p.shadowBlock(ptr, n, size)
 
+		if memDebugOn && p.kept == nil && p.memDebug != nil {
+			p.memDebug.resizeMalloc(ptr, n, p.inst.memory.pages)
+		}
+
 		return ptr
 	}
 
 	if run && n > smallLimit && n <= heapMax && p.resizeRun(page, uint64(n)) {
 		p.shadowBlock(ptr, n, pagesFor(uint64(n))<<heapPageShift)
+
+		if memDebugOn && p.kept == nil && p.memDebug != nil {
+			p.memDebug.resizeMalloc(ptr, n, p.inst.memory.pages)
+		}
 
 		return ptr
 	}
