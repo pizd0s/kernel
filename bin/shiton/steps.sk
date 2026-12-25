@@ -219,7 +219,7 @@ fn step_(k: *mut Checker, s: *For, at: *Token) throws -> Done:
     if x = two.a.known if y = two.b.known if two.a.isNumber():
         // Of two numbers it is of what an index is, if it may be one.
         fits_ = int(U32).holds(x) and int(U32).holds(y)
-        t     = select(fits_, int(U32), int(I32))
+        t     = block if fits_ break int(U32) else break int(I32)
 
         two = Pair(k.given(two.a, t, two.a.at), k.given(two.b, t, two.b.at))
 
@@ -423,7 +423,7 @@ fn step_(k: *mut Checker, s: *Loop, at: *Token) throws -> Done:
     body: Vec<Act>
 
     leaves = k.block_(s.body, &body)
-    never  = select(s.word.is("do"), leaves, test == null)
+    never  = block if s.word.is("do") break leaves else break test == null
 
     return Done(asAct(new DoLoop(s.word, test, take(&body)), at), never)
 
@@ -522,10 +522,7 @@ fn valued(
             "leaves"
         )
 
-    t = block if of = want_:
-        break of
-    else:
-        break k.agreed(at, label)
+    t = block if of = want_ break of else break k.agreed(at, label)
 
     held: ?*Holds
 
@@ -543,7 +540,11 @@ fn valued(
 
             k.lasts(got.holds, i32(label.depth), x.at, what, t)
 
-    name = select(e.name.all().count != 0, e.name, text("block"))
+    name = block if e.name.all().count != 0:
+        break e.name
+    else:
+        break text("block")
+
     made = new DoBlock(name, label, take(&body))
 
     return asValue(kBlock(made), t, at).holding(held)
@@ -815,7 +816,13 @@ fn step_(k: *mut Checker, s: *Return, at: *Token) throws -> Done:
 
     k.gives(at)
 
-    by = u32(select(frame.result == null and frame.named, PENDING, NOBODY))
+    by = u32(
+        block
+        if frame.result == null and frame.named
+        break PENDING
+        else
+        break NOBODY
+    )
 
     return k.returns(k.value(&e, frame.result, by), at)
 
@@ -903,8 +910,11 @@ fn step_(k: *mut Checker, s: *Tail, at: *Token) throws -> Done:
             ]
         )
 
-    by = u32(select(k.frame().result == null, TAKEN_PENDING, TAKEN))
-    v  = k.value(&s.value, null, by)
+    by = u32(
+        block if k.frame().result == null break TAKEN_PENDING else break TAKEN
+    )
+
+    v = k.value(&s.value, null, by)
 
     if f.throws_ and not v.throws_:
         throw at.error("% throws, and what it calls last does not", f.name)
@@ -1009,18 +1019,9 @@ fn apart(k: *mut Checker, s: *Names, at: *Token, v: *mut Value) throws -> Act:
 
 // The place a value is put in. To put one there is not to read it.
 fn target(k: *mut Checker, e: *Expr) throws -> *mut Value:
-    name = rootOf(e)
-
-    x = block if of = name:
-        break k.find(of)
-    else:
-        break null
-
-    was = block if of = x:
-        break of.read
-    else:
-        break false
-
+    name  = rootOf(e)
+    x     = block if of = name break k.find(of) else break null
+    was   = block if of = x break of.read else break false
     place = k.value(e)
 
     own = block:
@@ -1137,17 +1138,13 @@ fn change(
     shifts = op.is("<<") or op.is(">>")
     v      = of.numeric(at)
 
-    v = block if shifts:
-        break k.concrete(v)
-    else:
-        break k.given(v, t, v.at)
+    v = block if shifts break k.concrete(v) else break k.given(v, t, v.at)
 
     if n = v.known:
-        wrong_ = select(
-            shifts,
-            n.below or n.size >= t.count,
-            n.isZero() and (op.is("/") or op.is("%"))
-        )
+        wrong_ = block if shifts:
+            break n.below or n.size >= t.count
+        else:
+            break n.isZero() and (op.is("/") or op.is("%"))
 
         if wrong_:
             throw at.error("% % of a %", [op_, said(n), said(t)])
@@ -1246,17 +1243,9 @@ fn step_(k: *mut Checker, s: *Otherwise, _: *Token) throws -> Done:
 
     ahead: Vec<Act>
 
-    asked = block if may:
-        break k.taken(v)
-    else:
-        break k.aside(v, &ahead)
-
-    test = block if may:
-        break asked
-    else:
-        break k.valueOf(asked, e.at)
-
-    t = select(throws_, v.t, test.t.there())
+    asked = block if may break k.taken(v) else break k.aside(v, &ahead)
+    test  = block if may break asked else break k.valueOf(asked, e.at)
+    t     = block if throws_ break v.t else break test.t.there()
 
     made = new DoOtherwise:
         value = test
@@ -1264,7 +1253,7 @@ fn step_(k: *mut Checker, s: *Otherwise, _: *Token) throws -> Done:
         cold  = throws_
 
     // It is moved out of what gave it, not a place of that.
-    made.got.holds = select(throws_, v.holds, test.holds)
+    made.got.holds = block if throws_ break v.holds else break test.holds
 
     // What leaves with it names nothing the else would see, and says before the
     // else does what a function or a block gives.

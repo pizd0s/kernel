@@ -318,8 +318,8 @@ fn said(f: *Fn) -> *Text:
     b.append(f.name)
     b.append("(")
 
-    for i in select(f.fields, 1, 0)..f.params.size():
-        if i > select(f.fields, 1, 0):
+    for i in (block if f.fields break 1 else break 0)..f.params.size():
+        if i > (block if f.fields break 1 else break 0):
             b.append(", ")
 
         if name = f.names[i]:
@@ -328,7 +328,7 @@ fn said(f: *Fn) -> *Text:
         b.append(": ")
         b.append(f.params[i])
 
-    b.append(select(f.throws_, ") throws", ")"))
+    b.append(block if f.throws_ break ") throws" else break ")")
 
     if f.result != nothing():
         b.append(" -> ")
@@ -755,10 +755,7 @@ fn lately(p: *mut Program) throws:
             todo.pushBack(after)
 
     for l in p.late:
-        near = block if of = l.turns:
-            break of.near
-        else:
-            break true
+        near = block if of = l.turns break of.near else break true
 
         if near and not p.nobodys(l.t):
             e = l.at.error(l.what)
@@ -790,14 +787,14 @@ fn blamed(x: *Instance) -> Errno:
 
         // Who called what another file has is to look at the call.
         far = not error.at.path.same(at.path)
-        by  = select(far, error.at, at)
+        by  = block if far break error.at else break at
 
         where = filled(
             "%:%:%",
             [by.path, said(num(by.line)), said(num(by.column))]
         )
 
-        return select(far, at, error.at).error(
+        return (block if far break at else break error.at).error(
             "%\n    in %, %",
             [error.what, text(b.all()), where]
         )
@@ -911,8 +908,8 @@ fn isMade(p: *Program, at: *Token, of: *Struct) throws:
             "the compiler makes no %%: an extern struct is %",
             [
                 at.text,
-                text(select(p.gc, " with a GC", "")),
-                text(select(p.gc, "Array<T> or Any", "Ref<T>"))
+                text(block if p.gc break " with a GC" else break ""),
+                text(block if p.gc break "Array<T> or Any" else break "Ref<T>")
             ]
         )
 
@@ -1066,8 +1063,7 @@ fn isOneOf(words_: []u8, all: []u8) -> bool:
 // What the language has as functions.
 fn isOfLanguage(name: *Text) -> bool:
     return (
-        name.is("select")
-        or name.is("wrap")
+        name.is("wrap")
         or name.is("cast")
         or name.is("slice")
         or name.is("embed")
@@ -1122,10 +1118,7 @@ fn function(p: *mut Program, at: *Token, of: *mut Function) throws:
 
     f.letters.append(auto.all())
 
-    gives = block if body = of.body:
-        break body.yielding()
-    else:
-        break null
+    gives = block if body = of.body break body.yielding() else break null
 
     f.yields = gives != null
 
@@ -1192,7 +1185,7 @@ fn isMade(p: *Program, f: *Fn) throws:
                 "the compiler makes no %%, which is what extern says: what C ",
                 "has is said by c."
             ],
-            [f.name, text(select(p.gc, " with a GC", ""))]
+            [f.name, text(block if p.gc break " with a GC" else break "")]
         )
 
     l = new Letters
@@ -1433,7 +1426,7 @@ fn typeOf(
     if record = p.records.get(name):
         at.areAll(name, record.types.size(), args.size())
 
-        kind_ = u32(select(record.isUnion, IS_UNION, IS_STRUCT))
+        kind_ = u32(block if record.isUnion break IS_UNION else break IS_STRUCT)
 
         return compound(kind_, name, args.all())
 
@@ -1633,11 +1626,10 @@ fn lacks(p: *mut Program, t: *Type) throws -> ?*Text:
 
     fields = p.fieldsOf(t)
 
-    count = select(
-        t.kind == IS_UNION,
-        min(fields.names.size(), u32(1)),
-        fields.names.size()
-    )
+    count = block if t.kind == IS_UNION:
+        break min(fields.names.size(), u32(1))
+    else:
+        break fields.names.size()
 
     for i in 0..count:
         of = fields.types[i]
@@ -1698,10 +1690,7 @@ fn nobodys(p: *mut Program, t: *Type) throws -> bool:
     if t.kind == IS_SLICE or t.kind == IS_CSTR or t.kind == IS_FUNCTION:
         return false
 
-    all = block if t.isRecord():
-        break &p.fieldsOf(t).types
-    else:
-        break &t.of
+    all = block if t.isRecord() break &p.fieldsOf(t).types else break &t.of
 
     return not all.anyOf(fn(x) return not p.nobodys(x))
 
@@ -1734,7 +1723,7 @@ fn makersOf(p: *mut Program, name: *Text) throws -> *Fns:
     fields.letters.append(record.types.all())
     fields.names.pushBack(null)
 
-    kind_ = u32(select(record.isUnion, IS_UNION, IS_STRUCT))
+    kind_ = u32(block if record.isUnion break IS_UNION else break IS_STRUCT)
 
     fields.params.pushBack(pointer(compound(kind_, name, types.all()), true))
 
@@ -1862,10 +1851,7 @@ fn sound(p: *mut Program, t: *Type, at: *Token, behind: bool) throws:
             [said(t), said(t)]
         )
 
-    known_ = block if behind:
-        break &p.behind
-    else:
-        break &p.known
+    known_ = block if behind break &p.behind else break &p.known
 
     if known_.has(t):
         return
@@ -1971,10 +1957,7 @@ fn keepsSound(p: *mut Program, t: *Type, at: *Token) throws:
                 [p.keeperOf(t, of), said(of), p.why(of)]
             )
 
-        ends_ = block if p.gc:
-            break p.ends(of)
-        else:
-            break p.isOwner(of)
+        ends_ = block if p.gc break p.ends(of) else break p.isOwner(of)
 
         if ends_ and not t.name.is("Ref"):
             name = p.keeperOf(t, of)

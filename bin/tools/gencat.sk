@@ -341,7 +341,7 @@ fn line(s: *mut Source, r: *mut Reading) throws:
         else if s.word("delset", false):
             drop(s.number(c.NL_SETMAX), null)
         else if s.word("quote", true):
-            r.quote = select(s.see().isEnd(), 0, s.see())
+            r.quote = block if s.see().isEnd() break 0 else break s.see()
 
         s.toEnd()
 

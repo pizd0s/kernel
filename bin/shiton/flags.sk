@@ -61,7 +61,10 @@ fn isOf(e: *Expr) throws -> bool:
         left  = of.left.isOf()
         right = of.right.isOf()
 
-        return select(of.op.is("and"), left and right, left or right)
+        if of.op.is("and"):
+            return left and right
+        else:
+            return left or right
 
     if of = &e.is.name if not of.name.all().has('.'):
         flagsAsked.put(of.name, true)

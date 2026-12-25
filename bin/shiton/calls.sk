@@ -102,10 +102,7 @@ fn valued(k: *mut Checker, e: *New, at: *Token, _: ?*Type) throws -> *mut Value:
         for name in fields.names:
             of.which.pushBack(Which(name, 0))
     else:
-        said_ = block if under = e.parts:
-            break under
-        else:
-            break new Parts
+        said_ = block if under = e.parts break under else break new Parts
 
         k.partsOf(said_, t, at, &of.which, &parts)
 
@@ -147,10 +144,7 @@ fn partsOf(
             said(t)
         )
 
-    fields = block if t.isRecord():
-        break k.p.fieldsOf(t)
-    else:
-        break new Fields
+    fields = block if t.isRecord() break k.p.fieldsOf(t) else break new Fields
 
     if t.kind == IS_UNION:
         if not parts.of.size():
@@ -205,7 +199,13 @@ fn partsOf(
 
         values.pushBack(k.given(v, to_, part.value.at))
 
-    for i in 0..select(t.kind == IS_STRUCT, fields.names.size(), t.count):
+    for i in 0..(
+        block
+        if t.kind == IS_STRUCT
+        break fields.names.size()
+        else
+        break t.count
+    ):
         one_ = block if t.kind == IS_STRUCT:
             break Which(fields.names[i], 0)
         else:
@@ -251,7 +251,7 @@ fn madeOf(
     heap: bool
 ) throws -> *mut Value:
     record = k.p.record(name)
-    kind_  = u32(select(record.isUnion, IS_UNION, IS_STRUCT))
+    kind_  = u32(block if record.isUnion break IS_UNION else break IS_STRUCT)
     plain_ = compound(kind_, name, [])
     closed = k.p.isClosed(plain_, at)
     makers = k.p.makersOf(name)
@@ -555,12 +555,8 @@ fn matches(
         return k.matches(v, of.to(), letters, null)
 
     if of.kind == IS_LETTER:
-        was = letters.get(of.name)
-
-        settled = block if x = was:
-            break x.kind != IS_NUMBER
-        else:
-            break false
+        was     = letters.get(of.name)
+        settled = block if x = was break x.kind != IS_NUMBER else break false
 
         if (
             t.kind == IS_NUMBER
@@ -1110,9 +1106,6 @@ fn misgiven(
 
 
 fn ofLanguage(k: *mut Checker, e: *Call, at: *Token) throws -> *mut Value:
-    if e.name.is("select"):
-        return k.selected(e, at)
-
     if e.name.is("wrap"):
         return k.wrapOf(e, at)
 
@@ -1126,40 +1119,6 @@ fn ofLanguage(k: *mut Checker, e: *Call, at: *Token) throws -> *mut Value:
         return embedded(e, at)
 
     return k.wrapsOf(e, at)
-
-
-// select(c, a, b): one of two, the other not worked out.
-fn selected(k: *mut Checker, e: *Call, at: *Token) throws -> *mut Value:
-    args = &e.args.of
-
-    if args.size() != 3 or e.types.size():
-        throw at.error("select takes a condition and two values")
-
-    test = k.value(&args[0]).truth()
-    two  = Pair(k.taken(k.value(&args[1])), k.taken(k.value(&args[2])))
-    s    = two.a.t
-    t    = two.b.t
-
-    if s.isNumeric() and t.isNumeric():
-        two = k.peers(two.a, two.b, at)
-    else if s != t:
-        if v = k.fitted(two.b, s, false):
-            two.b = v
-        else if v = k.fitted(two.a, t, false):
-            two.a = v
-        else:
-            throw at.error(
-                "select is of a % or a %: of which?",
-                [said(s), said(t)]
-            )
-
-    made = asValue(kSelect(), two.a.t, at)
-
-    made.of.append([test, two.a, two.b].all())
-
-    made.holds = both(two.a.holds, two.b.holds)
-
-    return made
 
 
 // The type a call of the language's says, when it is one of one.

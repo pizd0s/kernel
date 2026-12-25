@@ -134,7 +134,7 @@ fn noPython(at: *Token, what: cstr, of: []*Text) -> Errno:
 fn say(y: *mut Py, what: *Text):
     b: Buffer
 
-    for _ in 0..select(what.all().count != 0, y.deep, 0):
+    for _ in 0..(block if what.all().count != 0 break y.deep else break 0):
         b.append("    ")
 
     b.append(what)
@@ -222,7 +222,7 @@ fn isOfBytes(t: *Type) -> bool return t.kind == IS_POINTER and t.to().isByte()
 
 
 fn whatIs(t: *Type, of: *Text) -> *Text:
-    return filled(select(t.isDouble(), "%[0]", "%"), [of])
+    return filled(block if t.isDouble() break "%[0]" else break "%", [of])
 
 
 fn className(y: *mut Py, t: *Type) throws -> *Text:
@@ -251,7 +251,7 @@ fn zero(y: *mut Py, t: *Type) throws -> *Text:
         return text("0")
 
     if kind == IS_SLICE:
-        return text(select(t.to().isByte(), "b''", "[]"))
+        return text(block if t.to().isByte() break "b''" else break "[]")
 
     if kind == IS_TUPLE:
         all: Vec<*Text>
@@ -267,7 +267,10 @@ fn zero(y: *mut Py, t: *Type) throws -> *Text:
         if t.to().isByte():
             return filled("bytearray(%)", [count])
 
-        form = select(t.to().hasThings(), "[% for _ in range(%)]", "[%] * %")
+        form = block if t.to().hasThings():
+            break "[% for _ in range(%)]"
+        else:
+            break "[%] * %"
 
         return filled(form, [y.zero(t.to()), count])
 
@@ -281,7 +284,9 @@ fn zero(y: *mut Py, t: *Type) throws -> *Text:
         return text("{}")
 
     if t.isArrayStruct():
-        return text(select(t.to().isByte(), "bytearray()", "[]"))
+        return text(
+            block if t.to().isByte() break "bytearray()" else break "[]"
+        )
 
     if t.isOwnRecord():
         return filled("%()", [y.className(t)])
@@ -1572,14 +1577,17 @@ fn precOf(v: *Value) -> u32:
 
     is_ = &v.is
 
-    if is_.vSelect:
-        return 5
-
     if x = is_.vBlock:
-        return select(x.isTernaryBlock(), u32(5), u32(100))
+        if x.isTernaryBlock():
+            return u32(5)
+        else:
+            return u32(100)
 
     if op = is_.vLogic:
-        return select(op.is("and"), u32(20), u32(10))
+        if op.is("and"):
+            return u32(20)
+        else:
+            return u32(10)
 
     if is_.vNot:
         return 30
@@ -1597,7 +1605,10 @@ fn precOf(v: *Value) -> u32:
         return binPrec(op)
 
     if is_.vWraps:
-        return select(v.t.isSigned(), u32(100), u32(55))
+        if v.t.isSigned():
+            return u32(100)
+        else:
+            return u32(55)
 
     if is_.vWrap:
         if v.of[0].t == boolean() or v.t.isSigned():
@@ -1606,7 +1617,10 @@ fn precOf(v: *Value) -> u32:
         return 55
 
     if is_.vFlip:
-        return select(v.t.isSigned(), u32(90), u32(50))
+        if v.t.isSigned():
+            return u32(90)
+        else:
+            return u32(50)
 
     if is_.vWiden or is_.vTo or is_.vRaise:
         return precOf(v.of[0])
@@ -1618,7 +1632,10 @@ fn precOf(v: *Value) -> u32:
         return precOf(v.of[0])
 
     if is_.vVariant:
-        return select(v.t.isDouble(), u32(5), u32(100))
+        if v.t.isDouble():
+            return u32(5)
+        else:
+            return u32(100)
 
     if x = is_.vCall if x.isBuiltin():
         name = x.fn_.name
@@ -1661,7 +1678,7 @@ fn py(y: *mut Py, v: *mut Value) throws -> *Text:
         return y.written(&v.is, v)
 
     if v.t.kind == IS_BOOL:
-        return text(select(n.isZero(), "False", "True"))
+        return text(block if n.isZero() break "False" else break "True")
 
     return said(n)
 
@@ -1687,12 +1704,8 @@ fn several(y: *mut Py, values: []*mut Value, looked: bool) throws -> *mut Texts:
 
         swap(&was, &y.lines)
 
-        v = values[i]
-
-        of = block if looked:
-            break y.py(v)
-        else:
-            break y.given(v)
+        v  = values[i]
+        of = block if looked break y.py(v) else break y.given(v)
 
         swap(&was, &y.lines)
 
@@ -1736,7 +1749,9 @@ fn onEmbed(_: *mut Py, x: *Text, _: *mut Value) throws -> *Text:
 
 
 fn inPython(s: []u8) -> *Text:
-    quote = u8(select(s.has('\'') and not s.has('"'), '"', '\''))
+    quote = u8(
+        block if s.has('\'') and not s.has('"') break '"' else break '\''
+    )
 
     b: Buffer
 
@@ -1890,7 +1905,7 @@ fn onVariantAt(y: *mut Py, x: u32, v: *mut Value) throws -> *Text:
 
     tag    = y.variantTag(of.t, x)
     tv     = v.t.to().to()
-    method = select(tv.isThing(), "at", "field")
+    method = block if tv.isThing() break "at" else break "field"
 
     return filled("%.%(%)", [y.pySub(of, 100), text(method), tag])
 
@@ -2130,7 +2145,10 @@ fn onNot(y: *mut Py, v: *mut Value) throws -> *Text:
 
         may = of.t.kind == IS_MAYBE
 
-        return filled(select(may, "% is None", "% == 0"), [y.pySub(of, 41)])
+        return filled(
+            block if may break "% is None" else break "% == 0",
+            [y.pySub(of, 41)]
+        )
 
     if x = inner.is.vCall if x.isBuiltin():
         name = x.fn_.name
@@ -2191,13 +2209,13 @@ fn onLogic(y: *mut Py, x: *Text, v: *mut Value) throws -> *Text:
     b = v.of[1]
 
     if not b.hasSteps():
-        p = select(x.is("and"), u32(20), u32(10))
+        p = block if x.is("and") break u32(20) else break u32(10)
 
         return filled("% % %", [y.pySub(a, p), x, y.pySub(b, p + 1)])
 
     got = y.kept(y.py(a), "t")
 
-    y.say(select(x.is("and"), "if %:", "if not %:"), got)
+    y.say(block if x.is("and") break "if %:" else break "if not %:", got)
 
     y.deep += 1
 
@@ -2224,7 +2242,10 @@ fn onTruth(y: *mut Py, v: *mut Value) throws -> *Text:
 
     may = of.t.kind == IS_MAYBE
 
-    return filled(select(may, "% is not None", "% != 0"), [y.pySub(of, 41)])
+    return filled(
+        block if may break "% is not None" else break "% != 0",
+        [y.pySub(of, 41)]
+    )
 
 
 fn onCompare(y: *mut Py, x: *Text, v: *mut Value) throws -> *Text:
@@ -2239,7 +2260,7 @@ fn onCompare(y: *mut Py, x: *Text, v: *mut Value) throws -> *Text:
         or b.is.vNull != null
         or t.kind == IS_POINTER and t.to().isThing()
     ):
-        op = text(select(op.is("=="), "is", "is not"))
+        op = text(block if op.is("==") break "is" else break "is not")
 
     return filled(
         "% % %",
@@ -2271,7 +2292,10 @@ fn onAs(y: *mut Py, v: *mut Value) throws -> *Text:
 
     double = v.t.isDouble() and not v.of[0].t.isDouble()
 
-    return filled(select(double, "(%,)", "%"), [y.given(v.of[0])])
+    return filled(
+        block if double break "(%,)" else break "%",
+        [y.given(v.of[0])]
+    )
 
 
 fn onWrap(y: *mut Py, v: *mut Value) throws -> *Text:
@@ -2316,29 +2340,6 @@ fn onCast(y: *mut Py, v: *mut Value) throws -> *Text:
     )
 
 
-fn onSelect(y: *mut Py, v: *mut Value) throws -> *Text:
-    if v.of[1].hasSteps() or v.of[2].hasSteps():
-        all = y.several(v.of.all())
-
-        return filled(
-            "% if % else %",
-            [
-                paren(all.of[1], v.of[1], 6),
-                paren(all.of[0], v.of[0], 6),
-                paren(all.of[2], v.of[2], 5)
-            ]
-        )
-
-    a    = y.given(v.of[1])
-    test = y.py(v.of[0])
-    b    = y.given(v.of[2])
-
-    return filled(
-        "% if % else %",
-        [paren(a, v.of[1], 6), paren(test, v.of[0], 6), paren(b, v.of[2], 5)]
-    )
-
-
 fn onMake(y: *mut Py, v: *mut Value) throws -> *Text:
     class_ = y.className(v.t)
     all    = y.several(v.of.all())
@@ -2351,7 +2352,7 @@ fn onTuple(y: *mut Py, v: *mut Value) throws -> *Text:
 
 
 fn onList(y: *mut Py, v: *mut Value) throws -> *Text:
-    form = select(v.t.to().isByte(), "bytearray([%])", "[%]")
+    form = block if v.t.to().isByte() break "bytearray([%])" else break "[%]"
 
     return filled(form, [y.several(v.of.all()).of.all().listed()])
 
@@ -2397,7 +2398,7 @@ fn whole(y: *mut Py, t: *Type, which: *Vec<Which>, of: []*Text) throws -> *Text:
         else:
             parts.pushBack(filled("%=%", [y.own(part_.name), of[i]]))
 
-    form = select(t.kind == IS_ARRAY, "filled_(%, %)", "%(%)")
+    form = block if t.kind == IS_ARRAY break "filled_(%, %)" else break "%(%)"
 
     return filled(form, [first, parts.all().listed()])
 
@@ -2420,8 +2421,8 @@ fn onBlock(y: *mut Py, x: *mut DoBlock, v: *mut Value) throws -> *Text:
 
         vo = bo.value else fatal("shiton: ternary")
 
-        et   = select(vt.isNumber(), vt.numbered(v.t), vt)
-        eo   = select(vo.isNumber(), vo.numbered(v.t), vo)
+        et   = block if vt.isNumber() break vt.numbered(v.t) else break vt
+        eo   = block if vo.isNumber() break vo.numbered(v.t) else break vo
         a    = y.given(et)
         cond = y.py(s.test)
         b    = y.given(eo)
@@ -2625,7 +2626,11 @@ fn builtin(
 
         if name.is("construct"):
             return filled(
-                select(b0.isBuffer(), "bytearray(%)", "list(%)"),
+                block
+                if b0.isBuffer()
+                break "bytearray(%)"
+                else
+                break "list(%)",
                 [args[0]]
             )
 
@@ -3166,7 +3171,7 @@ fn throwsElse(y: *mut Py, locAct: *Act, otherAct: *Act) throws:
         y.deep += 1
 
         y.say(
-            select(ev.boxed, "% = Box_(%.why)", "% = %.why"),
+            block if ev.boxed break "% = Box_(%.why)" else break "% = %.why",
             [y.target(ev), en]
         )
 
@@ -3378,12 +3383,8 @@ fn doLocal(y: *mut Py, s: *DoLocal) throws:
 
             return
 
-    value = block if v = s.value:
-        break y.given(v)
-    else:
-        break y.zero(x.t)
-
-    form = select(x.boxed, "% = Box_(%)", "% = %")
+    value = block if v = s.value break y.given(v) else break y.zero(x.t)
+    form  = block if x.boxed break "% = Box_(%)" else break "% = %"
 
     y.say(form, [y.target(x), value])
 
@@ -3478,7 +3479,7 @@ fn doChange(y: *mut Py, s: *DoChange) throws:
         return
 
     if not place.t.isSigned() and (op.is("/") or op.is("%")):
-        pyOp = text(select(op.is("/"), "//", "%"))
+        pyOp = text(block if op.is("/") break "//" else break "%")
 
         y.say("% %= %", [to_, pyOp, by])
 
@@ -3600,10 +3601,7 @@ fn doFor(y: *mut Py, s: *DoFor) throws:
 
 fn doEach(y: *mut Py, s: *DoEach) throws:
     // Call generator functions directly in `for x in gen(...):` without Iter_.
-    of = block if lat = s.of.is.vLater:
-        break y.call(lat)
-    else:
-        break y.py(s.of)
+    of = block if lat = s.of.is.vLater break y.call(lat) else break y.py(s.of)
 
     names: Vec<*Text>
 
@@ -3649,10 +3647,7 @@ fn doBreak(y: *mut Py, s: *DoBreak) throws:
     label = s.label
 
     if v = s.value if into = label.into if t = label.t:
-        of = block if v.isNumber():
-            break v.numbered(t)
-        else:
-            break v
+        of = block if v.isNumber() break v.numbered(t) else break v
 
         y.say("% = %", [into, y.given(of)])
 
@@ -3962,12 +3957,8 @@ fn asPython(p: *mut Program, name: *Text) throws -> *Text:
         y.deep  = 0
         y.frame = new PyFrame
 
-        t = y.p.knownGlobal(g)
-
-        val = block if v = g.value:
-            break y.given(v)
-        else:
-            break y.zero(t)
+        t   = y.p.knownGlobal(g)
+        val = block if v = g.value break y.given(v) else break y.zero(t)
 
         y.say("G.% = %", [y.own(g.name), val])
         y.globals.append(y.lines.all())

@@ -138,7 +138,9 @@ fn filled(what: cstr, a: []u8, b: []u8, d: []u8) -> *Text:
         if letter != '%':
             made.pushBack(letter)
         else:
-            made.append(select(at == 0, a, select(at == 1, b, d)))
+            made.append(
+                block if at == 0 break a else if at == 1 break b else break d
+            )
 
             at += 1
 
@@ -146,7 +148,7 @@ fn filled(what: cstr, a: []u8, b: []u8, d: []u8) -> *Text:
 
 
 fn quoted(s: []u8) -> *Text:
-    by = select(s.has('\'') and not s.has('"'), "\"", "'")
+    by = block if s.has('\'') and not s.has('"') break "\"" else break "'"
 
     made: Buffer
 
@@ -315,7 +317,7 @@ fn tokenOf(s: []u8) -> Span:
         count = quotedIn(s) else:
             return Span(NONE, 1)
 
-        return Span(select(b == '"', STRING, CHAR), count)
+        return Span(block if b == '"' break STRING else break CHAR, count)
 
     if s.begins("//"):
         return Span(COMMENT, s.count)
@@ -345,8 +347,9 @@ fn while_(s: []u8, right: fn(b: u8) -> bool) -> usize:
 fn quotedIn(s: []u8) -> ?usize:
     i = usize(1)
 
-    while i < s.count step i += select(s[i] == '\\', 2, 1) if s[i] == s[0]:
-        return i + 1
+    while i < s.count step i += (block if s[i] == '\\' break 2 else break 1):
+        if s[i] == s[0]:
+            return i + 1
 
     return null
 
@@ -461,7 +464,12 @@ fn bracket(l: *mut Lexer, t: *Token) throws:
     if b == '(' or b == '[' or b == '{':
         l.brackets.pushBack(t)
     else if b == ')' or b == ']' or b == '}':
-        opens = select(b == ')', "(", select(b == ']', "[", "{"))
+        opens = block if b == ')':
+            break "("
+        else if b == ']':
+            break "["
+        else:
+            break "{"
 
         if open = l.brackets.pop() if open.text.is(opens):
             return

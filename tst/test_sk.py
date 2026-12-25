@@ -337,15 +337,15 @@ WRONG = {
     "fn f(a: u32) -> u32:\n    x = a >> block if a > 9:\n        break 6\n    else if a > 5:\n        break 3\n    else:\n        break 0\n    return x": None,
     "fn f(a: u32) -> u32:\n    x = a + block if a > 9:\n        break 6\n    else:\n        break 3\n    return x": None,
     "fn f(a: u32) -> u32:\n    a_ = a\n    a_ += block if a > 9:\n        break 6\n    else:\n        break 3\n    return a_": None,
-    "fn f(a: u32) -> u64:\n    x = u64(1)\n    x += select(a > 1, 3, 4)\n    return min(x, select(a > 1, 3, 4)) + select(a > 2, select(a > 3, 1, 2), 5) + u8(select(a > 1, 3, 4))": None,
-    "fn g(a: ?u8) -> ?u8 return a\n\nfn f(a: u32) -> ?u8:\n    x = block if a:\n        break select(a > 1, 3, 4)\n    else:\n        break 7\n    return g(select(x == 7, 1, 2))": None,
-    "fn f(a: u32) -> u8:\n    return select(a > 1, 3, 256)": "2:12: 256 is no u8",
-    "fn f(a: u32) -> u8:\n    return select(a > 1, 3, 0) | select(a > 2, 0x80, 0) + 1": None,
-    "fn f(a: u32) -> bool:\n    return select(a > 1, 3, 0) == select(a > 2, 3, 1) or select(a > 1, 3, 0) / 2 > 1": None,
-    "fn f(a: u32) -> u8:\n    return select(a > 1, 3, 0) + select(a > 2, 253, 0)": "2:32: 256 is no u8",
-    "fn f(a: u32) -> u32:\n    return a + select(a > 1, 3, -1)": "2:16: -1 is no u32, which it is with here",
+    "fn f(a: u32) -> u64:\n    x = u64(1)\n    x += block if a > 1 break 3 else break 4\n    return min(x, block if a > 1 break 3 else break 4) + (block if a > 2 break (block if a > 3 break 1 else break 2) else break 5) + u8(block if a > 1 break 3 else break 4)": None,
+    "fn g(a: ?u8) -> ?u8 return a\n\nfn f(a: u32) -> ?u8:\n    x = block if a:\n        break (block if a > 1 break 3 else break 4)\n    else:\n        break 7\n    return g(block if x == 7 break 1 else break 2)": None,
+    "fn f(a: u32) -> u8:\n    return (block if a > 1 break 3 else break 256)": "2:47: 256 is no u8",
+    "fn f(a: u32) -> u8:\n    return (block if a > 1 break 3 else break 0) | (block if a > 2 break 0x80 else break 0) + 1": None,
+    "fn f(a: u32) -> bool:\n    return (block if a > 1 break 3 else break 0) == (block if a > 2 break 3 else break 1) or (block if a > 1 break 3 else break 0) / 2 > 1": None,
+    "fn f(a: u32) -> u8:\n    return (block if a > 1 break 3 else break 0) + (block if a > 2 break 253 else break 0)": "2:50: 256 is no u8",
+    "fn f(a: u32) -> u32:\n    return a + (block if a > 1 break 3 else break -1)": "2:17: -1 is no u32, which it is with here",
     "fn f(a: u32) -> u8:\n    x = block -> u8 if a:\n        break 1\n    else:\n        break 300\n    return x": "5:15: 300 is no u8",
-    "fn f(a: u32) -> u32:\n    return a + -select(a > 1, 3, 4)": "2:14: a u32 and an i32: neither has every value of the other. Say which it is, u32(...)",
+    "fn f(a: u32) -> u32:\n    return a + -(block if a > 1 break 3 else break 4)": "2:14: a u32 and an i32: neither has every value of the other. Say which it is, u32(...)",
     "fn f(a: u32) -> ?u32:\n    x = block -> ?u32:\n        if a:\n            break a\n        break null\n    return x": None,
     "fn f(a: u32) -> ?u32:\n    x = block:\n        if a:\n            break a\n        break null\n    return x": None,
     "fn f(a: u32, n: *Node) -> bool:\n    x = block:\n        if a:\n            break n\n        break null\n    return bool(x)": None,
@@ -387,7 +387,7 @@ WRONG = {
     "fn f(a: u32) -> u32:\n    return block if a:\n        break 1\n    else:\n        break 2": "2:12: each way of a block may return by itself: there is no value for it to give",
     "fn f(a: u32) -> u32:\n    return a + block if a:\n        break 1\n    else:\n        break 2": "2:16: each way of a block may return by itself: there is no value for it to give",
     "fn f(a: u32) -> u32:\n    x = block:\n        break block:\n            break a\n    return x": "3:15: each way of a block may break by itself: there is no value for it to give",
-    "fn f(a: u32) -> u32:\n    x = (block:\n        break a)\n    return x": "2:10: no block is here: one that gives a value is the last of what something is given, x = a + block:",
+    "fn f(a: u32) -> u32:\n    x = (block:\n        break a)\n    return x": "3:9: no block is in brackets: what a function does there goes on from it, fn(x) return x, or it is under the call, f fn(x):",
     "fn f(a: u32) -> u32:\n    if block:\n        return a\n    return 1": "2:8: no block is here: one that gives a value is the last of what something is given, x = a + block:",
     "fn f(a: u32) -> u32:\n    x = block if a:\n        break a\n    else:\n        break true\n    return u32(x)": "2:9: this block gives a u32 and a bool: of which type is it? Say it, block -> T:",
     "fn f(a: u32) -> u32:\n    x = block if a:\n        break a\n    else:\n        break -1\n    return u32(x)": "2:9: this block gives a u32 and a number: of which type is it? Say it, block -> T:",
@@ -534,7 +534,7 @@ WRONG = {
     "fn f() -> i32:\n    n = [1, 2]\n    return n[0]": None,
     "fn f() -> u8:\n    n = [u8(1), 2]\n    return n[1]": None,
     "fn f() -> ?u32:\n    n = [u32(1), null, 3]\n    return n[1]": None,
-    "fn f() -> ?u32:\n    a = ?u32(1)\n    b = ?u32(null)\n    return select(a == null, b, a)": None,
+    "fn f() -> ?u32:\n    a = ?u32(1)\n    b = ?u32(null)\n    return (block if a == null break b else break a)": None,
     "const arr = [u8(1), 2, 3]\nconst opt1 = ?u32(1)\nconst opt0 = ?u32(null)\n\nfn f() -> u32:\n    m = [[u8(1), 2], [3, 4]]\n    a = opt1 else return 0\n    b = block:\n        break opt0 else break 5\n    return u32(arr[2]) + u32(m[1][0]) + a + b": None,
     "fn f():\n    n = [null, null]\n    n = n": "2:9: which type is this list of?",
     "fn f():\n    n = [u32(1), true]\n    n = n": "2:9: this list has a u32 and a bool: of which type is it?",
@@ -567,8 +567,8 @@ WRONG = {
     "fn f(g: fn(n: u32)):\n    g(1, 2)": "2:5: g takes 1, not 2",
     "fn f():\n    g = c.dprintf\n    g(1, \"a\")": "3:5: g takes any arguments: only a function of C's by its name is called so",
     "fn f(n: ?*Node) -> bool:\n    return n.fresh()\n\nfn fresh(n: *Node) -> bool:\n    return n.number == 0": "2:14: this is a ?*Node, which may be none: if x = ..., or an else",
-    "fn f(n: u32) -> u32:\n    return select(n, 1)": "2:12: select takes a condition and two values",
-    "fn f(n: u32, a: *Node, b: []u8):\n    x = select(n, a, b)\n    x = x": "2:9: select is of a *Node or a []u8: of which?",
+    "fn f(n: u32) -> u32:\n    return select(n, 1, 2)": "2:12: no function is named select",
+    "fn f(n: u32) -> u32 if n == 0 return 1 else if n == 1 return 2 else return 3": None,
     "fn f(n: u32) -> *Node:\n    return wrap<*Node>(n)": "2:12: wrap<T>(x) is the bits of a number that a T has",
     "fn f(n: *u8) -> []u8:\n    return slice(n)": "2:12: slice takes a pointer and a count",
     "fn f(n: u32) -> u32:\n    return wrapAdd(n)": "2:12: wrapAdd takes two numbers",
@@ -615,8 +615,9 @@ WRONG = {
     "fn f() -> *u32:\n    n = u32(1)\n    return at(&n) else:\n        fatal(\"none\")\n\nfn at(n: *u32) -> ?*u32:\n    return n": "3:5: a pointer returned: it may be to n, which ends before that",
     "fn f(n: u32) -> u32:\n    return fails(n) else:\n        return 1\n    return 2": "4:5: nothing comes here",
     "fn f(n: u32) -> u32:\n    tail fails(n) else:\n        return 1": "2:19: a line ends here, not with 'else'",
-    "fn f(n: u32) -> u32:\n    if n return fails(n) else return 1\n    return 2": None,
-    "fn f(n: u32) -> u32:\n    if n return n else return 1": "2:17: this neither throws nor may be none: there is no else",
+    "fn f(n: u32) -> u32:\n    if n:\n        return fails(n) else return 1\n    return 2": None,
+    "fn f(n: u32) -> u32:\n    if n return fails(n) else return 1": "2:17: fails throws, and f does not say so: an else takes the error",
+    "fn f(n: u32) -> u32:\n    if n return n else return 1": None,
     "fn f(n: u32) -> u32:\n    x = block:\n        break 1 else:\n            break 2\n    return x": "3:15: this neither throws nor may be none: there is no else",
     "fn f():\n    c.odd_twice()": "2:5: C has no c.odd_twice",
     "fn f(n: u32) -> u32:\n    tail n": "2:5: tail is of a call",
@@ -625,11 +626,11 @@ WRONG = {
     # What a number is of, and where a letter is said by several.
     "fn f(n: u64) -> u32:\n    return n": "2:12: this is a u64, and a u32 is needed: say u32(...)",
     "fn f(n: u32, m: i32) -> i32:\n    return n + m": "2:14: a u32 and an i32: neither has every value of the other. Say which it is, u32(...)",
-    "fn least(a: T, b: T) -> T:\n    return select(a < b, a, b)\n\nfn f(n: u8) -> u8:\n    return least(n, 300)": "5:12: none of these takes (u8, a number)\n    least(items: Iter<T>) -> ?T\n    least(a: T, b: T) -> T",
+    "fn least(a: T, b: T) -> T:\n    if a < b return a else return b\n\nfn f(n: u8) -> u8:\n    return least(n, 300)": "5:12: none of these takes (u8, a number)\n    least(items: Iter<T>) -> ?T\n    least(a: T, b: T) -> T",
     "fn f(n: u8) -> bool:\n    return n == 300": "2:17: 300 is no u8, which it is with here",
     "fn f(n: u32) -> i32:\n    return -n": "2:12: a u32 has no sign",
     "fn f(n: i32) -> i32:\n    return ~n + -1": None,
-    "fn f(n: u32) -> u8:\n    return select(n, 1, 300)": "2:12: 300 is no u8",
+    "fn f(n: u32) -> u8:\n    return (block if n break 1 else break 300)": "2:43: 300 is no u8",
     "fn f(n: u32) -> u8:\n    x = block:\n        if n:\n            break 300\n        break 1\n    return u8(x)": None,
     # Inferred return / yield types on named functions and lambdas.
     "fn add1(a: u32) return a + 1\n\nfn f(a: u32) -> u32 return add1(a)": None,
@@ -1064,10 +1065,7 @@ fn o(a: u32) -> u32 yield a
             break 1
 
     st = Stat:
-        mode = block if a:
-            break 1
-        else:
-            break 2
+        mode = block if a break 1 else break 2
         kind = a
 
     do:
@@ -1118,10 +1116,7 @@ fn f():
         g()
     else h()
 
-    x = block when sizeof(T) == 4:
-        break 1
-    else:
-        break 2
+    x = block when sizeof(T) == 4 break 1 else break 2
 """ % " and not ab and ".join(["a"] * 9)),
     # A comment that has no place after the while of a do is above it.
     ("""fn f():
@@ -1171,8 +1166,8 @@ STYLE_SHORT = {
     # Auto-folding header chains and one-line functions.
     "fn f(a: u32) -> u32:\n    return a + 1\n": "fn f(a: u32) -> u32 return a + 1\n",
     "fn f():\n    if a:\n        g()\n    else:\n        for i in 0..n:\n            if i:\n                h(i)\n": "fn f():\n    if a:\n        g()\n    else for i in 0..n if i:\n        h(i)\n",
-    "fn f() -> u32:\n    x = block:\n        if a:\n            break 1\n        else:\n            break 2\n    return x\n": "fn f() -> u32:\n    x = block if a:\n        break 1\n    else:\n        break 2\n\n    return x\n",
-    "fn f() -> u32:\n    x = block -> u32:\n        if a:\n            break 1\n        else:\n            break 2\n    return x\n": "fn f() -> u32:\n    x = block -> u32 if a:\n        break 1\n    else:\n        break 2\n\n    return x\n",
+    "fn f() -> u32:\n    x = block:\n        if a:\n            break 1\n        else:\n            break 2\n    return x\n": "fn f() -> u32:\n    x = block if a break 1 else break 2\n\n    return x\n",
+    "fn f() -> u32:\n    x = block -> u32:\n        if a:\n            break 1\n        else:\n            break 2\n    return x\n": "fn f() -> u32:\n    x = block -> u32 if a break 1 else break 2\n\n    return x\n",
 }
 UNSTYLED = {
     "fn f()": "1:7: ':' is needed here, not the end of a line",
@@ -1199,7 +1194,7 @@ UNSTYLED = {
     "fn f():\n    x = block a:\n        break\n": "3:9: this block has a name, and its break says it: break a, and what it gives",
     "fn f():\n    x = block a:\n        break 1\n": "3:9: this block has a name, and its break says it: break a, and what it gives",
     "fn f():\n    x = block:\n        break block:\n            break 1\n": "3:15: each way of a block may break by itself: there is no value for it to give",
-    "fn f():\n    x = (block: 1)\n": "2:10: no block is here: one that gives a value is the last of what something is given, x = a + block:",
+    "fn f():\n    x = (block: 1)\n": "2:17: no block is in brackets: what a function does there goes on from it, fn(x) return x, or it is under the call, f fn(x):",
     "fn f():\n    a, b.x = g()\n": "2:10: a value of several is given to names",
     "fn f():\n    for a, b in 1..2:\n        g()\n": "2:12: a range gives one number at a time",
     "fn f():\n    if a if b:\n        g()\n    else:\n        h()\n": "4:5: an else after headers in a row: of which? Give the if a block of its own",

@@ -161,7 +161,10 @@ fn upwards(a: ?*u8, b: ?*u8) -> i32:
 
     p, q = (*cast<*u16>(x), *cast<*u16>(y))
 
-    return select(p < q, -1, i32(p > q))
+    if p < q:
+        return -1
+    else:
+        return i32(p > q)
 
 
 fn opened(path: cstr) throws -> i32:

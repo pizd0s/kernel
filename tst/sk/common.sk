@@ -194,7 +194,7 @@ fn numbers(n: u32):
     need(n & 4 == 4 and n | 2 == 7 and n ^ 1 == 4, 54)
     need(not n == 4 and -7 / 2 == -3 and i32(n) - 12 < 0, 55)
     need((i32(n) - 12) / 2 == -3 and (i32(n) - 12) % 2 == -1, 56)
-    need(select(n > 6, n - 6, 0) == 0 and max(n, 7) == 7, 57)
+    need((block if n > 6 break n - 6 else break 0) == 0 and max(n, 7) == 7, 57)
 
     small = u8(250)
 
@@ -1212,24 +1212,15 @@ fn blocks():
     need(gone == was + 10 and held.by == 100, 231)
 
     pair = Pair<u32>:
-        first = block if gone:
-            break three[0]
-        else:
-            break 0
+        first = block if gone break three[0] else break 0
 
         second = 2
 
-    pair.second += block if gone:
-        break 5
-    else:
-        break 6
+    pair.second += block if gone break 5 else break 6
 
     need(pair.first == 1 and pair.second == 7, 232)
 
-    big = u64(pair.first) << 40 | block if gone:
-        break 3
-    else:
-        break 4
+    big = u64(pair.first) << 40 | block if gone break 3 else break 4
 
     need(big == 0x100_0000_0003, 233)
 
@@ -1288,7 +1279,7 @@ fn dos():
         if x == 5:
             break next
 
-        right = right and at == select(x == 4, 0, 9)
+        right = right and at == (block if x == 4 break 0 else break 9)
 
     need(right and at == 15, 243)
 
@@ -1370,7 +1361,10 @@ fn pairOf(n: u32) -> ??u32:
 
     none: ?u32
 
-    return select(n == 1, none, n)
+    if n == 1:
+        return none
+    else:
+        return n
 
 
 fn turned(p: *mut u32, by: u32) -> u32:
@@ -1907,7 +1901,7 @@ fn elses():
 
     maybe_ = block:
         break halfOf(3) else e:
-            break select(e == 3, null, small(1))
+            break (block if e == 3 break null else break small(1))
 
     need(maybe_ == null, 103)
 

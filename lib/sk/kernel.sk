@@ -181,10 +181,10 @@ fn ofKernel(path: cstr, flags: i32, bits: i32) throws -> i32:
     x.got  = &fd
     x.ngot = 1
 
-    at = select(s[0] == '/', c.AT_FDROOT, c.AT_FDCWD)
+    at = block if s[0] == '/' break c.AT_FDROOT else break c.AT_FDCWD
 
     if c.ctl(at, &x, flags & (c.O_CLOEXEC | c.O_NONBLOCK | c.O_NOCTTY)):
-        throw select(c.errno == c.ENOTTY, c.ENOTDIR, c.errno)
+        throw (block if c.errno == c.ENOTTY break c.ENOTDIR else break c.errno)
 
     if x.ngot != 1:
         throw c.EIO

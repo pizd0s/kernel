@@ -60,7 +60,7 @@ fn read(a: *Area, call: *mut Call<Area>) throws:
 
     io    = call.io()
     to    = call.memory()
-    off   = min(select(io.there, io.off, on.pos), a.length)
+    off   = min(block if io.there break io.off else break on.pos, a.length)
     count = min(u64(call.h.arg), a.length - off)
     done  = copy(disk.get(), a.first + off, to, 0, count)
 
@@ -80,7 +80,7 @@ fn write(a: *Area, call: *mut Call<Area>) throws:
 
     io   = call.io()
     from = call.memory()
-    off  = select(io.there, io.off, on.pos)
+    off  = block if io.there break io.off else break on.pos
 
     if call.h.arg and off >= a.length:
         throw c.ENOSPC
@@ -110,7 +110,13 @@ fn answered(call: *mut Call<Area>) throws:
     else if op == opFsync:
         fd = disk.get()
 
-        if select(call.h.arg != 0, c.fdatasync(fd), c.fsync(fd)):
+        if (
+            block
+            if call.h.arg != 0
+            break c.fdatasync(fd)
+            else
+            break c.fsync(fd)
+        ):
             throw c.errno
 
         call.ok()

@@ -283,7 +283,7 @@ fn declared(k: *mut Checker, at: *Token, given_: *Type) throws -> *mut Var:
     if given_.kind == IS_NEVER:
         throw at.error("this gives nothing to name %", name)
 
-    t = select(given_.kind == IS_NUMBER, int(I32), given_)
+    t = block if given_.kind == IS_NUMBER break int(I32) else break given_
 
     k.p.sound(t, at)
 
@@ -407,7 +407,11 @@ fn outlives(k: *mut Checker, x: *Lasting) throws:
     yielded = x.depth == 0 and x.what.is("yielded")
 
     what = filled(
-        select(calls and not k.p.isShort(x.t), "a function %", "a pointer %"),
+        block
+        if calls and not k.p.isShort(x.t)
+        break "a function %"
+        else
+        break "a pointer %",
         x.what.all()
     )
 
@@ -961,7 +965,7 @@ fn saidOf(k: *mut Checker, of: *Lambda) throws -> *Text:
             b.append(": ")
             b.append(k.p.typeOf(&shape, k.letters))
 
-    b.append(select(of.head.throws_, ") throws", ")"))
+    b.append(block if of.head.throws_ break ") throws" else break ")")
 
     if shape = of.head.result:
         b.append(" -> ")
@@ -1024,12 +1028,9 @@ struct Vec_:
     of: Vec<Num>
 
 
-// The values one is of: what a select chooses from, what a block's breaks give.
+// The values one is of: what a block's breaks give.
 fn ways(v: *Value) -> *mut Value:
-    if v.is.vSelect:
-        yield v.of[1]
-        yield v.of[2]
-    else if of = v.is.vBlock if label = of.label for x in label.gives:
+    if of = v.is.vBlock if label = of.label for x in label.gives:
         if value = x.by.value:
             yield value
 
@@ -1337,7 +1338,7 @@ fn callOfC(
             "% takes %%, not %",
             [
                 name,
-                text(select(any_, "at least ", "")),
+                text(block if any_ break "at least " else break ""),
                 said(num(count)),
                 said(num(args.count))
             ]
@@ -1866,10 +1867,7 @@ fn variantOrAddress(
         of.t.kind == IS_UNION
         or of.t.kind == IS_POINTER and of.t.to().kind == IS_UNION
     ):
-        v = block if of.t.kind == IS_POINTER:
-            break of.behind(at)
-        else:
-            break of
+        v = block if of.t.kind == IS_POINTER break of.behind(at) else break of
 
         if not v.place:
             throw at.error("this is nowhere: name it, and then say where it is")
@@ -2186,7 +2184,10 @@ fn peers(
     if b.isNumber() and not b.suits(s):
         throw b.at.error("%, which it is with here", k.misfit(b, s))
 
-    to_ = select(a.isNumber() or not b.isNumber() and s.widens(t), t, s)
+    to_ = block if a.isNumber() or not b.isNumber() and s.widens(t):
+        break t
+    else:
+        break s
 
     if not a.isNumber() and not b.isNumber():
         if not s.widens(to_) or not t.widens(to_):

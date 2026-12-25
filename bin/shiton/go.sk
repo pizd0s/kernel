@@ -125,7 +125,7 @@ fn typeAs(g: *mut Go, t: *Type) throws -> *Text:
 
     if kind == IS_INT:
         return filled(
-            select(t.isSigned(), "int%", "uint%"),
+            block if t.isSigned() break "int%" else break "uint%",
             [said(num(t.count))]
         )
 
@@ -150,7 +150,10 @@ fn typeAs(g: *mut Go, t: *Type) throws -> *Text:
     if kind == IS_MAYBE:
         of = g.goType(t.to())
 
-        return select(t.isNil(), of, filled("maybe__[%]", [of]))
+        if t.isNil():
+            return of
+        else:
+            return filled("maybe__[%]", [of])
 
     if kind == IS_SLICE:
         return filled("[]%", [g.goType(t.to())])
@@ -164,7 +167,7 @@ fn typeAs(g: *mut Go, t: *Type) throws -> *Text:
         b.append("struct{")
 
         for i in 0..t.of.size():
-            b.append(select(i == 0, "a", "; a"))
+            b.append(block if i == 0 break "a" else break "; a")
             b.append(i)
             b.append(" ")
             b.append(g.goType(t.of[i]))
@@ -190,7 +193,7 @@ fn typeAs(g: *mut Go, t: *Type) throws -> *Text:
         takes_ = t.takes()
 
         for i in 0..takes_.count:
-            b.append(select(i == 0, "", ", "))
+            b.append(block if i == 0 break "" else break ", ")
             b.append(g.goType(takes_[i]))
 
         b.append(") ")
@@ -288,11 +291,10 @@ fn isStillThere(v: *Value) -> bool:
     if is_.vIndex:
         base = v.of[0]
 
-        there_ = select(
-            base.t.kind == IS_SLICE,
-            base.isStill(),
-            base.isStillThere()
-        )
+        there_ = block if base.t.kind == IS_SLICE:
+            break base.isStill()
+        else:
+            break base.isStillThere()
 
         return there_ and v.of[1].isStill()
 
@@ -408,7 +410,7 @@ fn go(g: *mut Go, v: *mut Value) throws -> *Text:
         return of
 
     if v.t.kind == IS_BOOL:
-        return text(select(n.isZero(), "false", "true"))
+        return text(block if n.isZero() break "false" else break "true")
 
     if v.t.kind != IS_INT:
         fatal("shiton: a number of no type, in Go")
@@ -603,13 +605,16 @@ fn onWiden(g: *mut Go, v: *mut Value) throws -> *Text:
 
 
 fn onWrap(g: *mut Go, v: *mut Value) throws -> *Text:
-    form = select(v.of[0].t == boolean(), "bit__[%](%)", "%(%)")
+    form = block if v.of[0].t == boolean() break "bit__[%](%)" else break "%(%)"
 
     return filled(form, [g.goType(v.t), g.go(v.of[0])])
 
 
 fn onTo(g: *mut Go, v: *mut Value) throws -> *Text:
-    form = select(v.of[0].t == boolean(), "bit__[%](%)", "to__[%](%)")
+    form = block if v.of[0].t == boolean():
+        break "bit__[%](%)"
+    else:
+        break "to__[%](%)"
 
     return filled(form, [g.goType(v.t), g.go(v.of[0])])
 
@@ -658,11 +663,14 @@ fn onLogic(g: *mut Go, x: *Text, v: *mut Value) throws -> *Text:
     b     = g.piece(v.of[1])
 
     if not b.lines.size():
-        return filled(select(both_, "(% && %)", "(% || %)"), [a, b.text])
+        return filled(
+            block if both_ break "(% && %)" else break "(% || %)",
+            [a, b.text]
+        )
 
     got = g.kept(a)
 
-    g.say(select(both_, "if % {", "if !% {"), got)
+    g.say(block if both_ break "if % {" else break "if !% {", got)
     g.lines.append(b.lines.all())
     g.say("\t% = %", [got, b.text])
     g.say("}")
@@ -679,12 +687,12 @@ fn onCompare(g: *mut Go, x: *Text, v: *mut Value) throws -> *Text:
 
         return filled("(% % %)", [two.of[0], x, two.of[1]])
 
-    of = select(a.is.vNull == null, a, b)
+    of = block if a.is.vNull == null break a else break b
 
     if of.t.isNil():
         return filled("(% % nil)", [g.go(of), x])
 
-    form = select(x.is("=="), "!%.ok", "%.ok")
+    form = block if x.is("==") break "!%.ok" else break "%.ok"
 
     return filled(form, [g.go(of).within()])
 
@@ -709,7 +717,10 @@ fn worked(
         if op.is("^"):
             return filled("(% != %)", [a, b])
 
-        return filled(select(op.is("&"), "and__(%, %)", "or__(%, %)"), [a, b])
+        return filled(
+            block if op.is("&") break "and__(%, %)" else break "or__(%, %)",
+            [a, b]
+        )
 
     if op.is("<<") or op.is(">>"):
         if n = by.known:
@@ -733,7 +744,7 @@ fn worked(
     else:
         break "rest"
 
-    form = select(t.isSigned(), "%__(%, %)", "%U__(%, %)")
+    form = block if t.isSigned() break "%__(%, %)" else break "%U__(%, %)"
 
     return filled(form, [text(name), a, b])
 
@@ -746,46 +757,6 @@ fn onWraps(g: *mut Go, x: *Text, v: *mut Value) throws -> *Text:
 
 fn onFlip(g: *mut Go, v: *mut Value) throws -> *Text:
     return filled("(^%)", [g.go(v.of[0])])
-
-
-// Whether a value may be worked out where it is not asked for: at no price, and
-// it never ends the program.
-fn isCheap(v: *Value) -> bool:
-    is_ = &v.is
-
-    if is_.vAs or is_.vWiden or is_.vField:
-        return v.of[0].isCheap()
-
-    if is_.vDeref:
-        return v.of[0].is.vLocal != null
-
-    return v.isFixed() and not is_.vBlock or is_.vLocal != null
-
-
-fn onSelect(g: *mut Go, v: *mut Value) throws -> *Text:
-    test = g.go(v.of[0])
-    a    = g.piece(v.of[1])
-    b    = g.piece(v.of[2])
-    t    = g.goType(v.t)
-
-    if v.of[1].isCheap() and v.of[2].isCheap():
-        if not v.of[0].isQuiet():
-            test = g.kept(test)
-
-        return filled("choose__[%](%, %, %)", [t, test, a.text, b.text])
-
-    got = g.named("t")
-
-    g.say("var % %", [got, t])
-    g.say("if % {", test)
-    g.lines.append(a.lines.all())
-    g.say("\t% = %", [got, a.text])
-    g.say("} else {")
-    g.lines.append(b.lines.all())
-    g.say("\t% = %", [got, b.text])
-    g.say("}")
-
-    return got
 
 
 fn onField(g: *mut Go, x: *Text, v: *mut Value) throws -> *Text:
@@ -823,7 +794,7 @@ fn onVariant(g: *mut Go, x: u32, v: *mut Value) throws -> *Text:
     g.say("if %.tag__ == % {", [u, said(num(x))])
 
     val = filled("%.%", [u, fname])
-    of_ = select(v.t.isNil(), val, filled("some__(%)", [val]))
+    of_ = block if v.t.isNil() break val else break filled("some__(%)", [val])
 
     g.say("\t% = %", [got, of_])
     g.say("}")
@@ -861,7 +832,7 @@ fn onTakeVariant(g: *mut Go, x: u32, v: *mut Value) throws -> *Text:
     g.say("if %.tag__ == % {", [p, said(num(x))])
 
     val = filled("%.%", [p, fname])
-    of_ = select(v.t.isNil(), val, filled("some__(%)", [val]))
+    of_ = block if v.t.isNil() break val else break filled("some__(%)", [val])
 
     g.say("\t% = %", [got, of_])
     g.say("\t*% = %{}", [p, ut])
@@ -999,7 +970,7 @@ fn whole(
     for i in 0..which.size():
         part_ = which[i]
 
-        b.append(select(i == 0, "", ", "))
+        b.append(block if i == 0 break "" else break ", ")
 
         if part_.isNamed():
             b.append(g.own(part_.name))
@@ -1219,7 +1190,7 @@ fn heads(g: *mut Go, vars: []?*mut Var, types: []*Type) throws -> *Text:
     b: Buffer
 
     for i in 0..types.count:
-        b.append(select(i == 0, "", ", "))
+        b.append(block if i == 0 break "" else break ", ")
 
         name = text("_")
 
@@ -1460,7 +1431,7 @@ fn ending(g: *mut Go, vars: []*mut Var, all: []Act) throws:
         i -= 1
 
         if g.p.ends(vars[i].t):
-            b.append(select(b.size() == 0, "", "; "))
+            b.append(block if b.size() == 0 break "" else break "; ")
 
             name = g.local(vars[i])
 
@@ -1491,7 +1462,10 @@ fn does(g: *mut Go, s: *DoLocal) throws:
         of   = g.go(v)
         name = g.target(x)
 
-        g.say(select(name.is("_"), "% = %", "% := %"), [name, of])
+        g.say(
+            block if name.is("_") break "% = %" else break "% := %",
+            [name, of]
+        )
     else:
         g.say("var % %", [g.target(x), g.goType(x.t)])
 
@@ -1591,15 +1565,14 @@ fn does(g: *mut Go, s: *DoIf) throws:
     else:
         got = g.named("got")
 
-        form = select(
-            s.test.t.isNil(),
-            "if % := %; % != nil {",
-            "if % := %; %.ok {"
-        )
+        form = block if s.test.t.isNil():
+            break "if % := %; % != nil {"
+        else:
+            break "if % := %; %.ok {"
 
         g.say(form, [got, of, got])
 
-        form = select(name.is("_"), "\t% = %.v", "\t% := %.v")
+        form = block if name.is("_") break "\t% = %.v" else break "\t% := %.v"
 
         if not s.test.t.isNil():
             g.say(form, [name, got])
@@ -1741,10 +1714,7 @@ fn does(g: *mut Go, s: *DoBreak) throws:
     label = s.label
 
     if v = s.value if into = label.into if t = label.t:
-        of = block if v.isNumber():
-            break v.numbered(t)
-        else:
-            break v
+        of = block if v.isNumber() break v.numbered(t) else break v
 
         g.say("% = %", [into, g.go(of)])
 
@@ -1798,9 +1768,9 @@ fn does(g: *mut Go, s: *DoOtherwise) throws:
 
     told = &s.got.is.vGot else fatal("shiton: an else of nothing")
 
-    told.text = select(t.isNil(), got, filled("%.v", [got]))
+    told.text = block if t.isNil() break got else break filled("%.v", [got])
 
-    g.say(select(t.isNil(), "if % == nil {", "if !%.ok {"), got)
+    g.say(block if t.isNil() break "if % == nil {" else break "if !%.ok {", got)
     g.under(s.body.all(), [])
     g.say("}")
 

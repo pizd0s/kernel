@@ -80,7 +80,7 @@ fn put(t: *mut Table<T>, hash: u32, item: Ref<T>):
 
 
 fn grow(t: *mut Table<T>):
-    size = select(t.count != 0, (t.mask + 1) * 2, 16)
+    size = block if t.count != 0 break (t.mask + 1) * 2 else break 16
 
     next = Table<T>:
         mask  = size - 1
@@ -458,7 +458,7 @@ fn stat(n: *Node) -> Stat:
         ino   = n.ino
         dev   = tree.dev
         mode  = n.mode()
-        nlink = select(n.kind == Dir, 2 + n.subdirs, n.links)
+        nlink = block if n.kind == Dir break 2 + n.subdirs else break n.links
         uid   = n.uid
         gid   = n.gid
         atime = n.atime
@@ -596,11 +596,7 @@ fn rename(
     n        = entry.node.must()
     isDir    = n.kind == Dir
     replaced = dst.lookup(newName)
-
-    oldIno = block if r = replaced:
-        break r.node.must().ino
-    else:
-        break 0
+    oldIno   = block if r = replaced break r.node.must().ino else break 0
 
     if oldIno == n.ino:
         return [n.ino, oldIno]
@@ -778,8 +774,8 @@ fn chmod(n: *mut Node, perm: u32, h: *Header) throws:
 
 
 fn chown(n: *mut Node, uid: u32, gid: u32, h: *Header) throws:
-    owner = select(uid == noId, n.uid, uid)
-    group = select(gid == noId, n.gid, gid)
+    owner = block if uid == noId break n.uid else break uid
+    group = block if gid == noId break n.gid else break gid
 
     if (
         h.uid
@@ -809,10 +805,10 @@ fn utimes(n: *mut Node, atime: u64, mtime: u64, how: u32, h: *Header) throws:
     t = now()
 
     if not (how & whenAtimeKept):
-        n.atime = select((how & whenAtimeNow) != 0, t, atime)
+        n.atime = block if (how & whenAtimeNow) != 0 break t else break atime
 
     if not (how & whenMtimeKept):
-        n.mtime = select((how & whenMtimeNow) != 0, t, mtime)
+        n.mtime = block if (how & whenMtimeNow) != 0 break t else break mtime
 
     n.ctime = t
 
@@ -867,11 +863,11 @@ fn open(n: *mut Node, call: *mut Call<Open>, made: bool) throws:
     fifo = n.kind == Fifo
 
     what = Opened:
-        kind   = select(fifo, openedFifo, openedFile)
+        kind   = block if fifo break openedFifo else break openedFile
         access = call.h.arg & c.O_ACCMODE
         dev    = tree.dev
         ino    = n.ino
-        events = select(fifo, n.mode(), c.POLLIN | c.POLLOUT)
+        events = block if fifo break n.mode() else break c.POLLIN | c.POLLOUT
         made   = u32(made)
 
     if fifo:
@@ -886,7 +882,7 @@ fn open(n: *mut Node, call: *mut Call<Open>, made: bool) throws:
     call.open(&what).of = Open(n)
 
 
-fn size(n: *Node) -> u64 return select(n.kind == File, n.bytes.size(), 0)
+fn size(n: *Node) -> u64 if n.kind == File return n.bytes.size() else return 0
 
 
 fn resize(n: *mut Node, size: u64) throws:

@@ -315,7 +315,7 @@ fn unions() throws:
     expected = u32(0)
 
     for i in u32(0)..200:
-        expected += select(i % 3 == 1, i * 2, i)
+        expected += block if i % 3 == 1 break i * 2 else break i
 
     need(total == expected, 355)
 
@@ -402,10 +402,7 @@ fn held(deep: u64, before: []u64) -> u64:
         mine.next  = chain(n, mine.next)
         count     += far[0] + near[0]
 
-    below = block if deep:
-        break held(deep - 1, far)
-    else:
-        break u64(0)
+    below = block if deep break held(deep - 1, far) else break u64(0)
 
     for i in 0..3:
         each(u64(i))
@@ -669,7 +666,7 @@ fn crowded():
     tcount: Counting
 
     for i in u32(0)..trees.all().count:
-        want = select(i % 2 == 0, i * 2, i)
+        want = block if i % 2 == 0 break i * 2 else break i
 
         need(tcount.count(&trees.all()[i], 1) == want, 56)
 

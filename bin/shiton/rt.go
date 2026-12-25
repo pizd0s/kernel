@@ -144,13 +144,6 @@ func bit__[T int__](x bool) T {
 func and__(a, b bool) bool { return a && b }
 func or__(a, b bool) bool  { return a || b }
 
-func choose__[T any](test bool, a, b T) T {
-	if test {
-		return a
-	}
-	return b
-}
-
 // ---- places -----------------------------------------------------------------
 
 func in__(at, count uint32) uint32 {

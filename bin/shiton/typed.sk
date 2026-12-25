@@ -69,7 +69,6 @@ union Kind:
     vBinary:       *Text
     vWraps:        *Text
     vFlip:         Unit
-    vSelect:       Unit
     vField:        *Text
     vVariant:      u32
     vVariantAt:    u32
@@ -250,11 +249,6 @@ fn kWraps(op: *Text) -> Kind:
 fn kFlip() -> Kind:
     return Kind:
         vFlip = Unit()
-
-
-fn kSelect() -> Kind:
-    return Kind:
-        vSelect = Unit()
 
 
 fn kField(name: *Text) -> Kind:
@@ -478,9 +472,6 @@ fn written(o: *mut O, x: *Kind, v: *mut Value) throws -> *Text:
     if x.vFlip:
         return o.onFlip(v)
 
-    if x.vSelect:
-        return o.onSelect(v)
-
     if y = x.vField:
         return o.onField(y, v)
 
@@ -652,9 +643,6 @@ fn low(o: *mut O, x: *Kind, v: *mut Value, to: u32) throws -> u32:
 
     if x.vFlip:
         return o.onFlip(v, to)
-
-    if x.vSelect:
-        return o.onSelect(v, to)
 
     if y = x.vField:
         return o.onField(y, v, to)

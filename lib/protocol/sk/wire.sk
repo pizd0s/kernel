@@ -235,7 +235,7 @@ fn post(to: i32, h: *Header, body: []u8, fds: []i32, how: i32) throws:
 
     m = c.msghdr:
         msg_iov    = parts.items
-        msg_iovlen = select(body.count != 0, 2, 1)
+        msg_iovlen = block if body.count != 0 break 2 else break 1
 
     rights: Rights
 
@@ -301,11 +301,10 @@ fn receive(from: i32, to: []mut u8, rights: *mut Rights) throws -> Came:
 
     return Came:
         bytes = u32(n)
-        fds = select(
-            brings,
-            (rights.head.cmsg_len - sizeof(c.cmsghdr)) / sizeof(i32),
-            0
-        )
+        fds   = block if brings:
+            break (rights.head.cmsg_len - sizeof(c.cmsghdr)) / sizeof(i32)
+        else:
+            break 0
 
 
 // ---- answers ----------------------------------------------------------------

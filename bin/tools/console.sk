@@ -273,16 +273,19 @@ fn asked(fd: i32, events: i16) -> c.pollfd:
 fn turn(t: *mut Terminal, input: *mut bool) -> bool:
     // Once the input ended its descriptor is out of the poll, whose POLLHUP for
     // it would end every poll at once.
-    from = select(*input and t.count < heldMax, c.STDIN_FILENO, -1)
-
-    calls = block if name = system.name.get():
-        break name.fd.get()
+    from = block if *input and t.count < heldMax:
+        break c.STDIN_FILENO
     else:
         break -1
 
+    calls = block if name = system.name.get() break name.fd.get() else break -1
+
     fds = [
         asked(from, c.POLLIN),
-        asked(t.master.get(), c.POLLIN | select(t.count != 0, c.POLLOUT, 0)),
+        asked(
+            t.master.get(),
+            c.POLLIN | (block if t.count != 0 break c.POLLOUT else break 0)
+        ),
         asked(system.terminal.master.get(), c.POLLIN),
         asked(calls, c.POLLIN)
     ]

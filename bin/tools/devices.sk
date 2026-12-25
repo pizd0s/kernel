@@ -54,7 +54,7 @@ fn read(s: *Source, call: *mut Call<Source>) throws:
     call.io()
     call.memory()
 
-    count = select(s.kind == Null, 0, call.h.arg)
+    count = block if s.kind == Null break 0 else break call.h.arg
     at    = u32(0)
 
     while at < count:

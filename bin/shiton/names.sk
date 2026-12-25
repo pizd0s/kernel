@@ -87,7 +87,11 @@ fn read(r: *mut JsonReader) -> *Json:
         if not count:
             fatal("shiton: a file of names that is no JSON")
 
-        j.kind  = select(isDigit(s[0]) or s[0] == '-', J_NUMBER, J_WORD)
+        j.kind = block if isDigit(s[0]) or s[0] == '-':
+            break J_NUMBER
+        else:
+            break J_WORD
+
         j.text  = text(s.part(0, count))
         r.at   += count
 
@@ -315,7 +319,9 @@ fn json(e: *mut Entry) -> *Json:
     s = e.said()
 
     // What is after the ':' of a name; one of a list says nothing.
-    of = json(text(select(s.count > 1, s.rest(1), "0".bytesOf())))
+    of = json(
+        text(block if s.count > 1 break s.rest(1) else break "0".bytesOf())
+    )
 
     e.read = of
 
@@ -516,10 +522,7 @@ fn record(n: *NamesOfC, name: *Text) -> *mut Record:
 
         layout.at.pushBack(field.of[2].count())
 
-        wide = block if some:
-            break field.of[3].count()
-        else:
-            break 0
+        wide = block if some break field.of[3].count() else break 0
 
         layout.wide.pushBack(wide)
 
@@ -531,7 +534,7 @@ fn record(n: *NamesOfC, name: *Text) -> *mut Record:
 
         fits = end == field.of[2].count() and room.size != 0
 
-        end = select(fits, end + room.size, size + 1)
+        end = block if fits break end + room.size else break size + 1
 
     layout.size   = size
     layout.align  = of.must("align").count()

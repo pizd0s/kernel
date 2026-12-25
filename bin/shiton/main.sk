@@ -128,7 +128,7 @@ fn options(o: *mut Options, args: []cstr) throws:
 // The flags that are up: those the compiler knows, and those of a command.
 fn raiseAll(o: *Options) throws:
     own   = ["gc", "go", "python", "wasm", "host", "kernel"]
-    ends_ = ["", ".go", ".py", select(o.gc, ".wasm", ".o")]
+    ends_ = ["", ".go", ".py", block if o.gc break ".wasm" else break ".o"]
     made  = false
 
     if not known.size():

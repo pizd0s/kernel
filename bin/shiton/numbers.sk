@@ -8,7 +8,7 @@ struct Num:
 
 
 fn num(n: T) -> Num return Num(false, u64(n))
-fn num(is_: bool) -> Num return Num(false, select(is_, 1, 0))
+fn num(is_: bool) -> Num return Num(false, block if is_ break 1 else break 0)
 fn isZero(n: Num) -> bool return n.size == 0
 fn signed(below: bool, size: u64) -> Num return Num(below and size != 0, size)
 fn same(a: Num, b: Num) -> bool return a.below == b.below and a.size == b.size
@@ -18,7 +18,10 @@ fn isLess(a: Num, b: Num) -> bool:
     if a.below != b.below:
         return a.below
 
-    return select(a.below, b.size < a.size, a.size < b.size)
+    if a.below:
+        return b.size < a.size
+    else:
+        return a.size < b.size
 
 
 fn append(b: *mut Buffer, n: u64):
@@ -44,7 +47,7 @@ fn holds(t: *Type, n: Num) -> bool:
     if n.below:
         return t.isSigned() and n.size <= u64(1) << t.count - 1
 
-    bits = t.count - select(t.isSigned(), 1, 0)
+    bits = t.count - (block if t.isSigned() break 1 else break 0)
 
     return n.size <= u64(0xffff_ffff_ffff_ffff) >> 64 - bits
 
@@ -81,11 +84,18 @@ fn times(a: Num, b: Num) -> ?Num:
 
 
 // The low 64 bits of a number, as they are with a sign.
-fn bitsOf(n: Num) -> u64 return select(n.below, wrapSub(u64(0), n.size), n.size)
+fn bitsOf(n: Num) -> u64:
+    if n.below:
+        return wrapSub(u64(0), n.size)
+    else:
+        return n.size
 
 
 fn ofBits(below: bool, bits: u64) -> Num:
-    return signed(below, select(below, wrapSub(u64(0), bits), bits))
+    return signed(
+        below,
+        block if below break wrapSub(u64(0), bits) else break bits
+    )
 
 
 // What a type has of the bits of a number.
@@ -126,16 +136,10 @@ fn foldedIn(op: *Text, a: Num, b: Num, at: *Token, t: ?*Type) throws -> ?Num:
         return signed(a.below, a.size % b.size)
 
     if op.is("<<") or op.is(">>"):
-        width_ = block if of = t:
-            break of.count
-        else:
-            break 64
+        width_ = block if of = t break of.count else break 64
 
         if b.below or b.size >= width_:
-            what = block if of = t:
-                break said(of)
-            else:
-                break text("number")
+            what = block if of = t break said(of) else break text("number")
 
             throw at.error("a shift by % of a %", [said(b), what])
 
@@ -190,7 +194,7 @@ fn number(at: *Token) throws -> Num:
         else:
             break 10
 
-    digits  = s.rest(select(base == 10, 0, 2))
+    digits  = s.rest(block if base == 10 break 0 else break 2)
     n       = u64(0)
     octal   = u64(0)
     count   = 0

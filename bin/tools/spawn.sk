@@ -125,18 +125,17 @@ fn main(args: []cstr) -> i32:
 
         break fd
     else:
-        break select(a.traced != 0, c.STDERR_FILENO, -1)
+        break (block if a.traced != 0 break c.STDERR_FILENO else break -1)
 
-    child = block if a.waits:
-        break c.fork()
-    else:
-        break 0
+    child = block if a.waits break c.fork() else break 0
 
     if child < 0:
         failed("fork", c.errno, 1)
 
     if not child:
-        modes = a.modes | select(a.traced != 0, c.EXEC_TRACE, 0)
+        modes = (
+            a.modes | (block if a.traced != 0 break c.EXEC_TRACE else break 0)
+        )
 
         if c.execmode(modes, a.traced, sink):
             failed("execmode", c.errno, 126)
@@ -144,7 +143,7 @@ fn main(args: []cstr) -> i32:
         command = args[a.command]
         e       = exec(command, &args[a.command])
 
-        failed(command, e, select(e == c.ENOENT, 127, 126))
+        failed(command, e, block if e == c.ENOENT break 127 else break 126)
 
     return ended(child) else:
         return 1

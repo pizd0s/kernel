@@ -233,10 +233,7 @@ fn values(h: *Hit, hits: []Hit):
     need(bad == 9)
 
     // And as the last thing of anything that is given.
-    cost = 10 + 2 * block if h.failed():
-        break 5
-    else:
-        break 1
+    cost = 10 + 2 * block if h.failed() break 5 else break 1
 
     need(cost == 20)
 ```
@@ -420,10 +417,7 @@ fn mixed(hits: []Hit):
     h = Hit:
         path   = "/".bytesOf()
         size   = size
-        status = block if passed > 1:
-            break 200
-        else:
-            break 500
+        status = block if passed > 1 break 200 else break 500
 
     need(h.failed())
 
@@ -529,7 +523,7 @@ fn ratio3(a: ?u32, b: ?u32) -> u32:
 |---|---|
 | `break`, `continue` | `break name`, by where `block name` stands |
 | a labelled `break`, a flag, `goto end` | `break name` |
-| `c ? a : b`, `match`, a lambda called in place | `x = block if ...:`, `break a` |
+| `c ? a : b`, `match`, a lambda called in place | `block if c break a else break b` |
 | `for (;; i++)` | `while ... step i += 1:` |
 | `for x in y if z` | `for x in y if z:`, two headers |
 | `try`/`finally`, `defer` | `_ = Defer fn(): ...` |
@@ -805,7 +799,11 @@ fn each(r: Range) -> u32:
         yield i
 
 
-fn at(r: *mut Range, i: u32) -> *mut u32 return select(i == 0, &r.low, &r.high)
+fn at(r: *mut Range, i: u32) -> *mut u32:
+    if i == 0:
+        return &r.low
+
+    return &r.high
 
 
 fn makes():
@@ -874,7 +872,7 @@ fn numbers(n: u32): // 5
     need(wrapSub(n, 6) == 0xffff_ffff)
     need(n & 4 == 4) // (n & 4) == 4
     need(i32(n) - 6 == -1)
-    need(select(n > 3, n, 0) == 5)
+    need((block if n > 3 break n else break 0) == 5)
 ```
 
 A number becomes one of a wider type by itself. Otherwise it is said: `u8(n)` is
@@ -905,10 +903,7 @@ fn width(x: T) -> u32:
 fn chosen():
     need(width(u8(1)) == 1 and width(u64(1)) == 8 and width("a") == 8)
 
-    how = block when sk.gc:
-        break "with a GC"
-    else:
-        break "by hand"
+    how = block when sk.gc break "with a GC" else break "by hand"
 
     when not sk.gc if width(u16(1)) == 4:
         need(how.bytesOf().is("by hand"))
@@ -1221,10 +1216,7 @@ fn report(log: []u8, to: *mut Buffer):
 
         to.put(x.of)
 
-        often = block if x.hits > 1:
-            break " often"
-        else:
-            break " once"
+        often = block if x.hits > 1 break " often" else break " once"
 
         to.put(often)
 

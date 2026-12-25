@@ -699,10 +699,7 @@ fn overs(g: *mut Graph):
             over: ?u32
 
             for j in g.from[i] if known_[j]:
-                over = block if o = over:
-                    break g.meet(j, o)
-                else:
-                    break j
+                over = block if o = over break g.meet(j, o) else break j
 
             now_ = over else fatal("shiton: a block nobody goes to")
 
@@ -1033,7 +1030,7 @@ fn append(b: *mut Buffer, m: *Module):
         b.append(
             "% d% % size % align %",
             [
-                text(select(d.changes, "var", "const")),
+                text(block if d.changes break "var" else break "const"),
                 said(num(i)),
                 d.name,
                 said(num(d.size)),
@@ -1081,14 +1078,14 @@ fn inText(s: []u8) -> *Text:
     return text(b.all())
 
 
-fn hexed(n: u8) -> u8 return select(n < 10, '0', 'a' - 10) + n
+fn hexed(n: u8) -> u8 return (block if n < 10 break '0' else break 'a' - 10) + n
 
 
 fn kindsOf(all: []u8) -> *Text:
     b: Buffer
 
     for i in 0..all.count:
-        b.append(select(i == 0, "", ", "))
+        b.append(block if i == 0 break "" else break ", ")
         b.append(KIND_NAMES[all[i]])
 
     return text(b.all())
@@ -1098,7 +1095,7 @@ fn append(b: *mut Buffer, m: *Module, f: *mut Func):
     b.append(
         "% %(%)",
         [
-            text(select(f.known, "fn", "extern fn")),
+            text(block if f.known break "fn" else break "extern fn"),
             f.name,
             kindsOf(f.shape.takes.all())
         ]
@@ -1145,17 +1142,14 @@ fn append(b: *mut Buffer, m: *Module, f: *mut Func):
         for j in 0..x.params.size():
             v = x.params[j]
 
-            b.append(select(j == 0, "(", ", "))
+            b.append(block if j == 0 break "(" else break ", ")
             b.append("v%: ", [said(num(v))])
             b.append(KIND_NAMES[f.vals[v].kind])
 
-        b.append(select(x.params.size() != 0, ")", ""))
-        b.append(select(x.cold, " cold:\n", ":\n"))
+        b.append(block if x.params.size() != 0 break ")" else break "")
+        b.append(block if x.cold break " cold:\n" else break ":\n")
 
-        all = block if every = of:
-            break every[i].all()
-        else:
-            break x.does.all()
+        all = block if every = of break every[i].all() else break x.does.all()
 
         for v in all:
             b.line(m, f, v)
@@ -1226,10 +1220,16 @@ fn append(b: *mut Buffer, m: *Module, f: *Func, v: u32):
     else:
         break text("")
 
-    b.append(select(first.all().count != 0, " %", ""), [first])
+    b.append(block if first.all().count != 0 break " %" else break "", [first])
 
-    args     = f.named(f.argsOf(v))
-    brackets = select(op == OP_CALL, "(%)", select(x.count != 0, " %", ""))
+    args = f.named(f.argsOf(v))
+
+    brackets = block if op == OP_CALL:
+        break "(%)"
+    else if x.count != 0:
+        break " %"
+    else:
+        break ""
 
     b.append(brackets, [args])
 
@@ -1270,7 +1270,7 @@ fn end(b: *mut Buffer, f: *Func, x: *Basic):
         b.append("return ")
         b.append(f.named(x.gives.all()))
     else:
-        b.append(select(x.end == STOPS, "stop", "no end"))
+        b.append(block if x.end == STOPS break "stop" else break "no end")
 
     b.append("\n")
 
@@ -1579,7 +1579,7 @@ fn kind(l: *Lay) -> u32:
     return STORED[l.of].kind
 
 
-fn either(is_: bool, a: u32, b: u32) -> u32 return select(is_, a, b)
+fn either(is_: bool, a: u32, b: u32) -> u32 if is_ return a else return b
 
 
 // What memory has of a number.
@@ -2264,7 +2264,10 @@ fn mapOf(m: *mut Module, size: u32, all: *Points) -> u32:
 
     b.word(size)
 
-    raw = all.of.size() | select(all.tags.size() != 0, u32(0x8000_0000), 0)
+    raw = (
+        all.of.size()
+        | (block if all.tags.size() != 0 break u32(0x8000_0000) else break 0)
+    )
 
     b.word(raw)
 
@@ -2275,7 +2278,11 @@ fn mapOf(m: *mut Module, size: u32, all: *Points) -> u32:
         b.word(all.tags.size())
 
         for tag in all.tags:
-            b.word(tag.tagAt | select(tag.wide, u32(0x8000_0000), 0))
+            b.word(
+                tag.tagAt
+                | (block if tag.wide break u32(0x8000_0000) else break 0)
+            )
+
             b.word(tag.payAt)
             b.word(tag.variants)
             b.word(tag.table)
@@ -2649,9 +2656,13 @@ fn body(w: *mut Low, of: *Task_) throws:
     w.within.clear()
     w.within.pushBack(x)
 
-    result = select(of.yields, x.gives.orElse(nothing()), x.result)
-    from   = u32(0)
-    away   = u32(0)
+    result = block if of.yields:
+        break x.gives.orElse(nothing())
+    else:
+        break x.result
+
+    from = u32(0)
+    away = u32(0)
 
     if w.isAway(result):
         away = k.entry.params[0]
@@ -2778,7 +2789,14 @@ fn rooted(w: *mut Low) throws:
     all = w.m.datum(text("roots"), 0, 4)
 
     raw = (
-        w.m.roots.size() | select(w.m.tagRoots.size() != 0, u32(0x8000_0000), 0)
+        w.m.roots.size()
+        | (
+            block
+            if w.m.tagRoots.size() != 0
+            break u32(0x8000_0000)
+            else
+            break 0
+        )
     )
 
     all.put(0, 4, u64(raw))
@@ -2800,7 +2818,9 @@ fn rooted(w: *mut Low) throws:
 
             all.put(at1, 4, 0)
 
-            tagMore = t.tagAt | select(t.wide, u32(0x8000_0000), 0)
+            tagMore = (
+                t.tagAt | (block if t.wide break u32(0x8000_0000) else break 0)
+            )
 
             all.links.pushBack(Linked_(at1, false, tr.of, tagMore))
 
@@ -2840,7 +2860,7 @@ fn way(w: *mut Low, by: *Text, of: *mut Instance) throws:
 
         return
 
-    name = select(by.is("main"), text("__main_argc_argv"), by)
+    name = block if by.is("main") break text("__main_argc_argv") else break by
     out  = w.m.func(w.unique(name))
 
     out.given = true
@@ -3222,8 +3242,13 @@ fn onWraps(w: *mut Low, x: *Text, v: *mut Value, _: u32) throws -> u32:
 
 
 fn onFlip(w: *mut Low, v: *mut Value, _: u32) throws -> u32:
-    a     = w.value(v.of[0])
-    all_  = select(v.t.count == 64, u64(0xffff_ffff_ffff_ffff), 0xffff_ffff)
+    a = w.value(v.of[0])
+
+    all_ = block if v.t.count == 64:
+        break u64(0xffff_ffff_ffff_ffff)
+    else:
+        break 0xffff_ffff
+
     kind  = w.lay(v.t).kind()
     ones_ = w.now.f.const_(kind, all_)
 
@@ -3302,7 +3327,7 @@ fn onCompare(w: *mut Low, x: *Text, v: *mut Value, _: u32) throws -> u32:
 
     // null is of what may be none.
     if not w.lay(a.t).one or not w.lay(b.t).one:
-        there_ = w.isThere(select(w.lay(a.t).one, b, a))
+        there_ = w.isThere(block if w.lay(a.t).one break b else break a)
 
         if is_.is("!="):
             return there_
@@ -3406,7 +3431,12 @@ fn onLogic(w: *mut Low, x: *Text, v: *mut Value, _: u32) throws -> u32:
     is_    = x.is("and")
     short_ = f.newBlock()
 
-    w.now.b.branches(a, select(is_, more, short_), select(is_, short_, more))
+    w.now.b.branches(
+        a,
+        block if is_ break more else break short_,
+        block if is_ break short_ else break more
+    )
+
     w.go(short_)
     w.jump(out, [w.number(either(is_, 0, 1))])
     w.go(more)
@@ -3417,46 +3447,6 @@ fn onLogic(w: *mut Low, x: *Text, v: *mut Value, _: u32) throws -> u32:
 
 
 // Whether a value is worked out for nothing: it is there already.
-fn isAtHand(v: *Value) -> bool:
-    return v.isFixed() and not v.is.vBlock or v.is.vLocal != null
-
-
-fn onSelect(w: *mut Low, v: *mut Value, to_: u32) throws -> u32:
-    of   = w.lay(v.t)
-    test = w.value(v.of[0])
-    f    = w.now.f
-
-    if of.one and v.of[1].isAtHand() and v.of[2].isAtHand():
-        a = w.value(v.of[1])
-        b = w.value(v.of[2])
-
-        return w.pure(OP_SELECT, of.kind(), [test, a, b])
-
-    then, other = w.fork(test)
-    out         = f.newBlock()
-    got         = u32(0)
-
-    if of.one:
-        got = f.param(out, of.kind())
-
-    w.go(then)
-
-    if of.one:
-        w.jump(out, [w.value(v.of[1])])
-        w.go(other)
-        w.jump(out, [w.value(v.of[2])])
-    else:
-        w.into(v.of[1], to_)
-        w.jump(out)
-        w.go(other)
-        w.into(v.of[2], to_)
-        w.jump(out)
-
-    w.go(out)
-
-    return got
-
-
 // ---- what is somewhere ------------------------------------------------------
 
 
@@ -3740,10 +3730,7 @@ fn dataAt(w: *mut Low, which_: u32) -> u32:
 
 // The bytes of a string, once for all who say it.
 fn textAt(w: *mut Low, of: *Text, ends_: bool) -> u32:
-    key = block if ends_:
-        break of
-    else:
-        break filled("%embedded", [of])
+    key = block if ends_ break of else break filled("%embedded", [of])
 
     if known_ = w.texts.get(key):
         return known_
@@ -4001,7 +3988,7 @@ fn onBits(w: *mut Low, x: *Text, v: *mut Value, _: u32) throws -> u32:
 fn bitsAt(w: *mut Low, p: u32, b: Bits_, t: *Type) -> u32:
     f       = w.now.f
     kind    = STORED[b.of].kind
-    wide    = select(kind == W64, u32(64), 32)
+    wide    = block if kind == W64 break u32(64) else break 32
     all_    = w.load(p, b.at, b.of)
     up      = f.const_(kind, u64(wide - b.from - b.wide))
     down    = f.const_(kind, u64(wide - b.wide))
@@ -4020,7 +4007,12 @@ fn setBits(w: *mut Low, p: u32, t: *Type, name: *Text, v: u32) throws:
 
     kind  = STORED[b.of].kind
     ones_ = u64(0xffff_ffff_ffff_ffff) >> 64 - b.wide << b.from
-    most  = select(kind == W64, u64(0xffff_ffff_ffff_ffff), 0xffff_ffff)
+
+    most = block if kind == W64:
+        break u64(0xffff_ffff_ffff_ffff)
+    else:
+        break 0xffff_ffff
+
     was   = w.load(p, b.at, b.of)
     kept_ = w.pure(OP_AND, kind, [was, f.const_(kind, ~ones_ & most)])
     up    = w.pure(OP_SHL, kind, [v, f.const_(kind, u64(b.from))])
@@ -4895,7 +4887,10 @@ fn giving(
 
 
 fn onClosure(w: *mut Low, x: *VClosure, v: *mut Value, to_: u32) throws -> u32:
-    result = select(v.t.throws_, w.p.errorOf(nothing()), nothing())
+    result = block if v.t.throws_:
+        break w.p.errorOf(nothing())
+    else:
+        break nothing()
 
     w.giving(x.puts.value.t, result, to_) fn() w.steps(x.steps.all())
 
@@ -4917,7 +4912,10 @@ fn onLater(w: *mut Low, x: *mut Value, v: *mut Value, to_: u32) throws -> u32:
         w.into(arg, p)
         held.pushBack(w.spot(p))
 
-    result = select(v.t.throws_, w.p.errorOf(nothing()), nothing())
+    result = block if v.t.throws_:
+        break w.p.errorOf(nothing())
+    else:
+        break nothing()
 
     w.giving(call.t, result, to_) fn():
         args: Vec<u32>
@@ -4939,8 +4937,12 @@ fn onLater(w: *mut Low, x: *mut Value, v: *mut Value, to_: u32) throws -> u32:
 
         w.giveFrom(&args, put_.v, w.lay(iterOf(call.t).takes()[0]))
 
-        into = select(w.lay(result).size != 0, w.reach(w.turn.into), u32(0))
-        got  = w.called(w.giver(of), args.all(), result, into)
+        into = block if w.lay(result).size != 0:
+            break w.reach(w.turn.into)
+        else:
+            break u32(0)
+
+        got = w.called(w.giver(of), args.all(), result, into)
 
         if got:
             w.putAs(into, result, got)
@@ -5177,7 +5179,7 @@ fn do_(w: *mut Low, s: *DoLoop) throws:
     out   = f.newBlock()
     last  = s.word.is("do")
 
-    w.jump(select(last, body_, head_))
+    w.jump(block if last break body_ else break head_)
     w.go(head_)
 
     if test = s.test:
@@ -5267,10 +5269,7 @@ fn do_(w: *mut Low, s: *DoBreak) throws:
     left_ = s.label.home.as<Left_>() else fatal("shiton: a break of no block")
 
     if v = s.value if into_ = left_.into if t = s.label.t:
-        of = block if v.isNumber():
-            break v.numbered(t)
-        else:
-            break v
+        of = block if v.isNumber() break v.numbered(t) else break v
 
         w.into(of, w.reach(into_))
 
@@ -5537,10 +5536,7 @@ fn givenTo(w: *mut Low, s: *DoEach) throws:
     if maker != w.now:
         fatal("shiton: a body of another")
 
-    result = block if err = s.err:
-        break err.t
-    else:
-        break nothing()
+    result = block if err = s.err break err.t else break nothing()
 
     into = block if err = s.err:
         sp = err.home.as<Spot>() else fatal("shiton: a for error of nowhere")
@@ -5616,7 +5612,10 @@ fn itemed(w: *mut Low, s: *DoEach, k: *mut Made, t: *Type) throws:
 
 // The bits of a kind of number.
 fn bitsOf(kind: u32) -> u64:
-    return select(kind == W64, u64(0xffff_ffff_ffff_ffff), 0xffff_ffff)
+    if kind == W64:
+        return u64(0xffff_ffff_ffff_ffff)
+    else:
+        return 0xffff_ffff
 
 
 // A number with a sign, of its bits.
@@ -5684,7 +5683,10 @@ fn most(f: *Func, v: u32, deep: u32) -> u64:
 
             while bits < 64 and top >> bits block _ bits += 1
 
-            return select(bits == 64, all, (u64(1) << (bits & 63)) - 1)
+            if bits == 64:
+                return all
+            else:
+                return (u64(1) << (bits & 63)) - 1
 
         if p <= all - q:
             return p + q
@@ -5700,7 +5702,8 @@ fn most(f: *Func, v: u32, deep: u32) -> u64:
     return all
 
 
-fn bitsMask(kind: u32) -> u64 return select(kind == W64, u64(63), 31)
+fn bitsMask(kind: u32) -> u64 if kind == W64 return u64(63) else return 31
+
 
 // Whether a value is 0 or 1.
 fn isTruth(f: *Func, v: u32) -> bool return f.most(v, 3) <= 1
@@ -5778,7 +5781,10 @@ fn isPlace(f: *Func, v: u32) -> bool:
 fn less(f: *mut Func, op: u32, kind: u32, args: []u32, n: u64) -> u32:
     if op == OP_SELECT:
         if test = f.constOf(args[0]):
-            return select(test != 0, args[1], args[2])
+            if test != 0:
+                return args[1]
+            else:
+                return args[2]
 
         if args[1] == args[2]:
             return args[1]
@@ -5873,7 +5879,7 @@ fn lessOfOne(f: *mut Func, op: u32, kind: u32, a: u32, n: u64) -> u32:
         if x.op == OP_LONG or x.op == OP_LONGS:
             return x.args[0]
     else if op == OP_SIGN8 or op == OP_SIGN16:
-        bits = select(op == OP_SIGN8, u64(8), 16)
+        bits = block if op == OP_SIGN8 break u64(8) else break 16
 
         if x.op == OP_CONST:
             up  = 64 - bits
@@ -5958,7 +5964,11 @@ fn lessOfAsked(f: *mut Func, op: u32, a: u32, b: u32) -> u32:
     if a == b:
         return f.const_(
             W32,
-            select(op == OP_EQ or op == OP_LE or op == OP_LES, 1, 0)
+            block
+            if op == OP_EQ or op == OP_LE or op == OP_LES
+            break 1
+            else
+            break 0
         )
 
     n = f.constOf(b) else:
@@ -5973,13 +5983,16 @@ fn lessOfAsked(f: *mut Func, op: u32, a: u32, b: u32) -> u32:
         return f.pure(op, W32, [a, b], 0)
 
     if m = f.constOf(a):
-        return f.const_(W32, select(isSo(op, kind, m, n), u64(1), 0))
+        return f.const_(
+            W32,
+            block if isSo(op, kind, m, n) break u64(1) else break 0
+        )
 
     is_ = op == OP_EQ
 
     if n == 0:
         if (is_ or op == OP_NE) and f.isPlace(a):
-            return f.const_(W32, select(is_, u64(0), 1))
+            return f.const_(W32, block if is_ break u64(0) else break 1)
 
         if op == OP_NE and kind == W32 and f.isTruth(a):
             return a
@@ -7626,8 +7639,12 @@ fn few(
 
     kind = u32(o.f.vals[v].kind)
 
-    o.map[v]  = select(kind != NOTHING, k.f.kindred(args[0], kind), args[0])
-    k.more   += 1
+    o.map[v] = block if kind != NOTHING:
+        break k.f.kindred(args[0], kind)
+    else:
+        break args[0]
+
+    k.more += 1
 
     return true
 
@@ -7851,7 +7868,10 @@ fn divided(f: *mut Func, op: u32, kind: u32, a: u32, b: u32) -> ?u32:
         return null
 
     if m = f.constOf(a):
-        return f.const_(kind, select(op == OP_DIV, m / n, m % n))
+        return f.const_(
+            kind,
+            block if op == OP_DIV break m / n else break m % n
+        )
 
     if n & n - 1:
         return null
@@ -7868,7 +7888,10 @@ fn fitting(k: *mut Maker, op: u32, of: u32, kind: u32, a: u32, b: u32) -> ?u32:
     n = f.constOf(b)
 
     if n.orElse(1) == 0:
-        return select(op == OP_TIMES, b, a)
+        if op == OP_TIMES:
+            return b
+        else:
+            return a
 
     if op == OP_TIMES and n.orElse(0) == 1:
         return a
@@ -9342,13 +9365,8 @@ fn delays(w: *mut Writer, i: u32):
 
     for j in 0..all.size() + 1:
         ends_ = j == all.size()
-
-        v = block if ends_:
-            break u32(0)
-        else:
-            break (*all)[j]
-
-        op = u32(f.vals[v].op)
+        v     = block if ends_ break u32(0) else break (*all)[j]
+        op    = u32(f.vals[v].op)
 
         if ends_ or not w.isInline(v) and op != OP_MORE:
             w.delays(v, i, ends_, &open)
@@ -9437,11 +9455,7 @@ fn localOf(w: *mut Writer, v: u32) -> u32:
         return w.local[v] - 1
 
     kind = w.f.kindOf(v)
-
-    n = block if w.far[v]:
-        break w.newLocal(wasmOf(kind))
-    else:
-        break w.temp(kind)
+    n = block if w.far[v] break w.newLocal(wasmOf(kind)) else break w.temp(kind)
 
     w.local[v] = n + 1
 
@@ -9610,10 +9624,7 @@ fn reached(w: *mut Writer, p: u32, count: u32) -> (u32, u32):
 fn memory(w: *mut Writer, op: u32, size: u32, count: u32, of: u32):
     w.byte(op)
 
-    align = block if size == 8:
-        break u32(3)
-    else:
-        break size >> 1
+    align = block if size == 8 break u32(3) else break size >> 1
 
     w.b.leb(align)
 
@@ -9624,7 +9635,9 @@ fn memory(w: *mut Writer, op: u32, size: u32, count: u32, of: u32):
 
 
 fn coded(w: *mut Writer, op: u32, kind: u32):
-    w.byte(select(kind == W64, CODES[op].long_, CODES[op].short_))
+    w.byte(
+        block if kind == W64 break CODES[op].long_ else break CODES[op].short_
+    )
 
 
 // Which of CODES an op is.
@@ -9679,7 +9692,7 @@ fn made(w: *mut Writer, v: u32):
     else if op == OP_LOW:
         w.byte(WASM_WRAP)
     else if op == OP_SIGN8 or op == OP_SIGN16:
-        w.signs(u32(x.kind), select(op == OP_SIGN8, u32(8), 16))
+        w.signs(u32(x.kind), block if op == OP_SIGN8 break u32(8) else break 16)
     else if op == OP_SELECT:
         w.arg(args[1])
         w.arg(args[2])
@@ -9734,7 +9747,7 @@ fn ask(w: *mut Writer, v: u32, not_: bool):
 
                 its = CODES[whichCode(op)]
 
-                w.byte(select(kind == W64, its.not64, its.not_))
+                w.byte(block if kind == W64 break its.not64 else break its.not_)
 
                 return
 
@@ -9860,7 +9873,10 @@ fn chunk(left_: u32) -> u32:
     if left_ >= 4:
         return 4
 
-    return select(left_ >= 2, 2, 1)
+    if left_ >= 2:
+        return 2
+    else:
+        return 1
 
 
 fn storedBy(size: u32) -> u32:
@@ -10217,7 +10233,7 @@ fn fits(w: *mut Writer, v: u32, a: u32, from: u32, of: u32):
 
         w.arg(a)
         w.number(kind, mostIn(of))
-        w.byte(select(kind == W64, le.not64, le.not_))
+        w.byte(block if kind == W64 break le.not64 else break le.not_)
         w.stops(WHY_FITS)
 
     if not w.uses[v]:
@@ -10327,10 +10343,7 @@ fn tree(w: *mut Writer, i: u32):
 
     w.opens(&out)
 
-    stays = block if head:
-        break w.whichStays(i)
-    else:
-        break NOWHERE
+    stays = block if head break w.whichStays(i) else break NOWHERE
 
     // What a loop asks is asked before it, and then at each end of it.
     if stays != NOWHERE:
@@ -10562,14 +10575,14 @@ fn forks(w: *mut Writer, b: *Basic, i: u32):
         w.now = NOWHERE
 
     for j in 0..2:
-        e        = select(j == 0, then, other)
+        e        = block if j == 0 break then else break other
         to_      = w.g.at(e.to)
         isPlain_ = to_ > i or not w.turned[to_]
 
         if w.isFar(e, i) and not e.gives.size() and isPlain_:
             w.ask(b.test, j == 1)
             w.byte(WASM_BR_IF, w.depth(e, i))
-            w.goes(select(j == 0, other, then), i)
+            w.goes(block if j == 0 break other else break then, i)
 
             return
 
@@ -10580,7 +10593,7 @@ fn forks(w: *mut Writer, b: *Basic, i: u32):
     w.byte(WASM_IF)
     w.byte(WASM_NONE)
     w.around.pushBack(Frame_(NOWHERE, false))
-    w.goes(select(turned_, other, then), i)
+    w.goes(block if turned_ break other else break then, i)
 
     way = w.way
 
@@ -10592,7 +10605,7 @@ fn forks(w: *mut Writer, b: *Basic, i: u32):
 
         from = w.b.size()
 
-        w.goes(select(turned_, then, other), i)
+        w.goes(block if turned_ break then else break other, i)
 
         if w.way == way:
             w.way = 0
@@ -10612,7 +10625,7 @@ fn forks(w: *mut Writer, b: *Basic, i: u32):
     w.gone(false)
     w.byte(WASM_END)
     w.around.pop()
-    w.goes(select(turned_, then, other), i)
+    w.goes(block if turned_ break then else break other, i)
 
 
 // Whether there is nothing but ends from here to one of those around.

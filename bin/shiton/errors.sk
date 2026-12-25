@@ -39,7 +39,7 @@ struct Steps:
 // What a function gives that throws, and says it gives this.
 fn errorOf(p: *Program, says_: *Type) -> *Type:
     kind = block if rec = p.records.get(text("Error")):
-        break u32(select(rec.isUnion, IS_UNION, IS_STRUCT))
+        break u32(block if rec.isUnion break IS_UNION else break IS_STRUCT)
     else:
         break u32(IS_UNION)
 
@@ -475,7 +475,10 @@ fn value(e: *mut Errors, v: *mut Value) throws -> *mut Value:
         w = new Thrower:
             throws_ = of_.throws_
             says    = says_
-            gives   = select(of_.throws_, e.p.errorOf(says_), says_)
+            gives   = block if of_.throws_:
+                break e.p.errorOf(says_)
+            else:
+                break says_
 
         of_.result = w.gives
 
@@ -485,7 +488,10 @@ fn value(e: *mut Errors, v: *mut Value) throws -> *mut Value:
         w = new Thrower:
             throws_ = v.t.throws_
             says    = nothing()
-            gives   = select(v.t.throws_, e.p.errorOf(nothing()), nothing())
+            gives   = block if v.t.throws_:
+                break e.p.errorOf(nothing())
+            else:
+                break nothing()
 
         e.under(w, &x.steps, false, v.at)
 

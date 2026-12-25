@@ -386,7 +386,10 @@ fn give(call: *Call<T>, bytes: []u8, past: u64) throws:
 
 
 fn where(call: *Call<T>) -> i32:
-    return select(call.to.none(), call.on.fd.get(), call.to.get())
+    if call.to.none():
+        return call.on.fd.get()
+    else:
+        return call.to.get()
 
 
 fn ok(call: *Call<T>) call.where().ok()
@@ -444,8 +447,8 @@ fn flags(e: *Endpoint<T>) -> u32:
 
     return (
         access
-        | select(e.append, c.O_APPEND, 0)
-        | select(e.nonblock, c.O_NONBLOCK, 0)
+        | (block if e.append break c.O_APPEND else break 0)
+        | (block if e.nonblock break c.O_NONBLOCK else break 0)
     )
 
 

@@ -75,6 +75,8 @@ struct Parser:
     blocks: Vec<Around>
     // How many of the blocks are of who has the function that is read.
     others: usize
+    // Whether we are in the single-line body of a non-chained if/when.
+    inIf: bool
 
 
 fn construct(p: *mut Parser, path: *Text, of: []u8) throws:
@@ -161,16 +163,18 @@ fn over(p: *Parser) -> bool:
     if p.now().kind == NEWLINE:
         return true
 
+    if p.inIf and p.sees("else"):
+        return true
+
     return p.inside > 0 and (p.sees(")") or p.sees("]") or p.sees(","))
 
 
 fn ends(p: *mut Parser) throws:
     if not p.over():
-        what = select(
-            p.inside > 0,
-            "what a function in brackets does",
-            "a line"
-        )
+        what = block if p.inside > 0:
+            break "what a function in brackets does"
+        else:
+            break "a line"
 
         throw p.now().error(
             "% ends here, not with %",
@@ -409,14 +413,14 @@ fn expression(p: *mut Parser, least: u32, gives: bool) throws -> Expr:
 
         op     = p.now()
         shifts = op.says(">") and p.ahead(1).says(">") and touch(op, p.ahead(1))
-        binds  = select(shifts, SHIFTS, op.binds)
+        binds  = block if shifts break SHIFTS else break op.binds
 
         if binds < least:
             return left
 
-        p.i += select(shifts, 2, 1)
+        p.i += block if shifts break 2 else break 1
 
-        word = select(shifts, text(">>"), op.text)
+        word = block if shifts break text(">>") else break op.text
 
         left = asExpr(
             new Binary(word, left, p.expression(binds + 1, gives)),
@@ -605,7 +609,7 @@ fn postfix(p: *mut Parser, first: Expr) throws -> Expr:
             else:
                 left = asExpr(new Field(left, name.text), name)
         else if p.takes("["):
-            index = p.expression()
+            index = p.argument()
 
             p.need("]")
 
@@ -628,10 +632,7 @@ fn called(
     types: *mut Vec<Shape>,
     at: *Token
 ) throws -> Expr:
-    args = block if p.sees("("):
-        break p.args()
-    else:
-        break new Args
+    args = block if p.sees("(") break p.args() else break new Args
 
     return asExpr(new Call(on, name, take(types), args), at)
 
@@ -678,16 +679,17 @@ fn args(p: *mut Parser) throws -> *mut Args:
     return args
 
 
-// A value in brackets, a function among those.
+// A value in brackets, a function or single-line block among those.
 fn argument(p: *mut Parser) throws -> Expr:
-    if not p.sees("fn"):
-        return p.expression()
+    was = p.inIf
 
+    p.inIf    = false
     p.inside += 1
 
-    made = p.made()
+    made = block if p.sees("fn") break p.made() else break p.expression(1, true)
 
     p.inside -= 1
+    p.inIf    = was
 
     return made
 
@@ -700,7 +702,7 @@ fn made(p: *mut Parser) throws -> Expr:
 
     p.others = p.blocks.size()
 
-    body = p.under(true, false)
+    body = p.under(true, true)
 
     p.others = others
 
@@ -771,8 +773,8 @@ fn fields(p: *Parser) -> bool:
 
     if p.ahead(i).says("[") block done while p.ahead(i).kind != NEWLINE:
         step i += 1:
-            deep += select(p.ahead(i).says("["), 1, 0)
-            deep -= select(p.ahead(i).says("]"), 1, 0)
+            deep += block if p.ahead(i).says("[") break 1 else break 0
+            deep -= block if p.ahead(i).says("]") break 1 else break 0
 
             if deep == 0:
                 break done
@@ -808,10 +810,7 @@ fn given(p: *mut Parser, call: Expr) throws -> Expr:
     else if other = call.is.call:
         break other.args
     else if heap = call.is.new_:
-        args = block if some = heap.args:
-            break some
-        else:
-            break new Args
+        args = block if some = heap.args break some else break new Args
 
         heap.args = args
 
@@ -933,7 +932,18 @@ fn isHeader(t: *Token) -> bool:
     return t.text.is("return") or t.text.is("yield") or t.text.is("tail")
 
 
-const headers = "if when for while until loop do step block throw break"
+const headers     = "if when for while until loop do step block throw break"
+const bodyHeaders = "if when for while until loop do step block"
+
+
+fn isBodyHeader(t: *Token) -> bool:
+    if t.kind != IDENT or not t.word:
+        return false
+
+    for word in bodyHeaders.bytesOf().split(' ') if t.text.same(word):
+        return true
+
+    return false
 
 
 // What is under a header; or, when that is one thing, what goes on from it on
@@ -942,10 +952,16 @@ const headers = "if when for while until loop do step block throw break"
 // an if there is this one's.
 fn fill(p: *mut Parser, body: *mut Body, over: bool, other: bool) throws:
     if p.takes(":"):
+        was = p.inIf
+
+        p.inIf = false
+
         p.begins()
 
         while not p.takes(DEDENT):
             body.steps.pushBack(p.statement(false))
+
+        p.inIf = was
 
         return
 
@@ -953,10 +969,12 @@ fn fill(p: *mut Parser, body: *mut Body, over: bool, other: bool) throws:
         throw p.now().error(
             "':' is needed here, not %%",
             said(p.now()).all(),
-            select(
-                p.over(),
-                "",
-                ": what goes on from this begins with a word, as block _ is"
+            (
+                block
+                if p.over()
+                break ""
+                else
+                break ": what goes on from this begins with a word, as block _ is"
             ).bytesOf()
         )
 
@@ -1171,10 +1189,7 @@ fn leaving(p: *mut Parser, at: *Token) throws -> Step:
     else:
         break text("")
 
-    gives = block if of = p.around(name.all()):
-        break of.gives
-    else:
-        break false
+    gives = block if of = p.around(name.all()) break of.gives else break false
 
     if not gives:
         p.ends()
@@ -1189,7 +1204,7 @@ fn leaving(p: *mut Parser, at: *Token) throws -> Step:
 
 // The end of what says a value, or what is done when there is none.
 fn otherwise(p: *mut Parser, of: Step, says: bool) throws -> Step:
-    if not says or p.ended() or not p.takes("else"):
+    if not says or p.ended() or p.inIf or not p.takes("else"):
         p.end()
 
         return of
@@ -1263,8 +1278,13 @@ fn tested(p: *mut Parser, body: *Body) throws -> Step:
 fn condition(p: *mut Parser, at: *Token, chained: bool) throws -> Step:
     body  = new Body
     head_ = p.tested(body)
+    was   = p.inIf
+
+    p.inIf = not chained and not p.sees(":") and not p.now().isBodyHeader()
 
     p.fill(body, false, false)
+
+    p.inIf = was
 
     other = p.now()
 
@@ -1376,7 +1396,7 @@ fn item(p: *mut Parser) throws -> Item:
         if foreign:
             p.ends()
         else:
-            body = p.under(true, false)
+            body = p.under(true, true)
 
         made = new Function(take(&types), head, body, foreign, noted)
 

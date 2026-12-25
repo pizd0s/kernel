@@ -107,7 +107,10 @@ fn compare(a: []u8, b: []u8) -> i32:
     if order:
         return order
 
-    return select(a.count < b.count, -1, i32(a.count > b.count))
+    if a.count < b.count:
+        return -1
+    else:
+        return i32(a.count > b.count)
 
 
 // The node a name of a directory is of.
@@ -149,7 +152,7 @@ fn stat(n: Node) -> Stat:
 
     return Stat:
         ino   = n.at + 1
-        size  = select(row.mode.isDir(), 0, row.size)
+        size  = block if row.mode.isDir() break 0 else break row.size
         mode  = row.mode
         nlink = row.nlink
         uid   = row.uid
@@ -325,7 +328,7 @@ fn load(i: *mut Image):
         end = u64(n.data) + n.size
 
         if (
-            end > select(dir, h.entries, h.size)
+            end > (block if dir break h.entries else break h.size)
             or dir and n.parent >= h.nodes
             or dir and n.entry != noEntry and n.entry >= h.entries
         ):

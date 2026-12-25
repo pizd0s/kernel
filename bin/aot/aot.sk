@@ -1289,11 +1289,10 @@ fn readOptionalNamesStream(
 ):
     endPos = s.place() + u64(rem)
 
-    nameLimit = select(
-        m.funcMap.size() > 0,
-        m.imports.size() + m.progBodies,
-        m.funcs.size()
-    )
+    nameLimit = block if m.funcMap.size() > 0:
+        break m.imports.size() + m.progBodies
+    else:
+        break m.funcs.size()
 
     scratch: Buffer
 
@@ -2042,8 +2041,9 @@ fn instanceSize(m: *Module) -> u32:
 // How far below the memory the block begins.
 fn below(m: *Module) -> u32 return aligned(m.instanceSize() + 8, 4096)
 
+
 // Where the block says where the memory ends for an access.
-fn endAt(m: *Module) -> u32 return select(m.tail_, HEADER, 8)
+fn endAt(m: *Module) -> u32 if m.tail_ return HEADER else return 8
 
 
 // A form as a number, the same for the same types: what a call by the table
@@ -2054,7 +2054,7 @@ fn formId(m: *Module, form: u32) -> u64:
     bits = u32(0)
 
     for part in 0..2:
-        kinds = select(part == 0, m.takes(form), m.gives(form))
+        kinds = block if part == 0 break m.takes(form) else break m.gives(form)
 
         for kind in kinds:
             code = u64(0x80 - u32(kind))
@@ -2072,7 +2072,10 @@ fn formId(m: *Module, form: u32) -> u64:
             if bits <= 60:
                 id <<= 3
 
-    return select(bits > 60, hash | u64(1) << 63, id)
+    if bits > 60:
+        return hash | u64(1) << 63
+    else:
+        return id
 
 
 // Whether that is more than an instruction can say.
@@ -2376,8 +2379,8 @@ fn indirect(a: *mut Asm, reg: u32, m: Mem, more: u32):
 
         a.b(
             scale
-            | (select(index == NO_REG, 4, index & 7)) << 3
-            | select(base == NO_REG, 5, base & 7)
+            | (block if index == NO_REG break 4 else break index & 7) << 3
+            | (block if base == NO_REG break 5 else break base & 7)
         )
     else:
         a.b(how | r | base & 7)
@@ -2428,7 +2431,7 @@ fn op(a: *mut Asm, op: u32):
 
 
 fn mov(a: *mut Asm, size: u32, dst: u32, src: u32):
-    a.rr(size, select(size == 1, 0x88, 0x89), src, dst)
+    a.rr(size, block if size == 1 break 0x88 else break 0x89, src, dst)
 
 
 // A number in a register: of 32 bits it clears the rest, as does one that
@@ -2462,17 +2465,17 @@ fn load(a: *mut Asm, width: u32, size: u32, signed: bool, dst: u32, m: Mem):
     else:
         op = 0x0fb6 + u32(width == 2) + 8 * u32(signed)
 
-        a.rm(select(signed, size, 4), op, dst, m, 0)
+        a.rm(block if signed break size else break 4, op, dst, m, 0)
 
 
 fn store(a: *mut Asm, width: u32, src: u32, m: Mem):
-    a.rm(width, select(width == 1, 0x88, 0x89), src, m, 0)
+    a.rm(width, block if width == 1 break 0x88 else break 0x89, src, m, 0)
 
 
 fn storeImm(a: *mut Asm, width: u32, m: Mem, x: u32):
     more = min(width, 4)
 
-    a.rm(width, select(width == 1, 0xc6, 0xc7), 0, m, more)
+    a.rm(width, block if width == 1 break 0xc6 else break 0xc7, 0, m, more)
     a.imm(more, x)
 
 
@@ -2559,7 +2562,7 @@ fn mulWide(a: *mut Asm, size: u32, by: u32) a.rr(size, 0xf7, 4, by)
 
 
 fn test(a: *mut Asm, size: u32, x: u32, y: u32):
-    a.rr(size, select(size == 1, 0x84, 0x85), y, x)
+    a.rr(size, block if size == 1 break 0x84 else break 0x85, y, x)
 
 
 fn testImm(a: *mut Asm, size: u32, x: u32, mask: u32):
@@ -2608,15 +2611,15 @@ fn cmovFrom(a: *mut Asm, cc: u32, size: u32, dst: u32, m: Mem):
 
 fn shiftImm(a: *mut Asm, kind: u32, size: u32, dst: u32, n: u32):
     if n == 1:
-        a.rr(size, select(size == 1, 0xd0, 0xd1), kind, dst)
+        a.rr(size, block if size == 1 break 0xd0 else break 0xd1, kind, dst)
     else:
-        a.rr(size, select(size == 1, 0xc0, 0xc1), kind, dst)
+        a.rr(size, block if size == 1 break 0xc0 else break 0xc1, kind, dst)
         a.b(n)
 
 
 // By what is in CL.
 fn shift(a: *mut Asm, kind: u32, size: u32, dst: u32):
-    a.rr(size, select(size == 1, 0xd2, 0xd3), kind, dst)
+    a.rr(size, block if size == 1 break 0xd2 else break 0xd3, kind, dst)
 
 
 // A prefix of the instructions that say three registers: which bytes are
@@ -2633,8 +2636,8 @@ fn vex(
     prefix: u32
 ):
     r    = ~reg >> 3 & 1
-    x    = select(index == NO_REG, 1, ~index >> 3 & 1)
-    base = select(rm == NO_REG, 1, ~rm >> 3 & 1)
+    x    = block if index == NO_REG break 1 else break ~index >> 3 & 1
+    base = block if rm == NO_REG break 1 else break ~rm >> 3 & 1
     v    = (~second & 15) << 3 | prefix
 
     if x and base and map == 1 and not wide:
@@ -2702,7 +2705,7 @@ fn unary(a: *mut Asm, kind: u32, size: u32, dst: u32):
         a.b(0x0f)
         a.b(0xc8 | dst & 7)
     else:
-        a.rr(size, 0xf7, select(kind == NEG, 3, 2), dst)
+        a.rr(size, 0xf7, block if kind == NEG break 3 else break 2, dst)
 
 
 // How many bits: zeros from the top, zeros from the bottom, or ones.
@@ -2743,7 +2746,7 @@ fn extend(a: *mut Asm, width: u32, size: u32, dst: u32, src: u32, signed: bool):
 
 // RDX:RAX by a register: what comes of it is in RAX, and the rest in RDX.
 fn divide(a: *mut Asm, signed: bool, size: u32, by: u32):
-    a.rr(size, 0xf7, select(signed, 7, 6), by)
+    a.rr(size, 0xf7, block if signed break 7 else break 6, by)
 
 
 // The sign of RAX all over RDX.
@@ -2922,13 +2925,15 @@ fn nops(a: *mut Asm, count: u32):
 // ---- floats -----------------------------------------------------------------
 
 
-fn prefixOf(size: u32) -> u32 return select(size == 4, 2, 3)
+fn prefixOf(size: u32) -> u32 if size == 4 return 2 else return 3
+
+
 fn fmov(a: *mut Asm, dst: u32, src: u32) a.vexRr(0, 1, false, 0x28, dst, 0, src)
 
 
 fn fload(a: *mut Asm, size: u32, dst: u32, m: Mem):
     a.vexRm(
-        select(size == 16, u32(0), prefixOf(size)),
+        block if size == 16 break u32(0) else break prefixOf(size),
         1,
         false,
         0x10,
@@ -2941,7 +2946,7 @@ fn fload(a: *mut Asm, size: u32, dst: u32, m: Mem):
 
 fn fstore(a: *mut Asm, size: u32, src: u32, m: Mem):
     a.vexRm(
-        select(size == 16, u32(0), prefixOf(size)),
+        block if size == 16 break u32(0) else break prefixOf(size),
         1,
         false,
         0x11,
@@ -2954,13 +2959,13 @@ fn fstore(a: *mut Asm, size: u32, src: u32, m: Mem):
 
 // dst = x op y. The bitwise ones are of all of the register.
 fn falu(a: *mut Asm, op: u32, size: u32, dst: u32, x: u32, y: u32):
-    prefix = select(op >= F_AND, u32(size == 8), prefixOf(size))
+    prefix = block if op >= F_AND break u32(size == 8) else break prefixOf(size)
 
     a.vexRr(prefix, 1, false, u32(F_CODES[op]), dst, x, y)
 
 
 fn faluFrom(a: *mut Asm, op: u32, size: u32, dst: u32, x: u32, m: Mem):
-    prefix = select(op >= F_AND, u32(size == 8), prefixOf(size))
+    prefix = block if op >= F_AND break u32(size == 8) else break prefixOf(size)
 
     a.vexRm(prefix, 1, false, u32(F_CODES[op]), dst, x, m, 0)
 
@@ -2971,7 +2976,16 @@ fn fsqrt(a: *mut Asm, size: u32, dst: u32, src: u32):
 
 // To a whole number, by how: 0 the nearest, 1 down, 2 up, 3 to zero.
 fn fround(a: *mut Asm, size: u32, dst: u32, src: u32, how: u32):
-    a.vexRr(1, 3, false, select(size == 4, 0x0a, 0x0b), dst, src, src)
+    a.vexRr(
+        1,
+        3,
+        false,
+        block if size == 4 break 0x0a else break 0x0b,
+        dst,
+        src,
+        src
+    )
+
     a.b(how | 8)
 
 
@@ -2991,7 +3005,16 @@ fn fcmpMask(a: *mut Asm, size: u32, dst: u32, x: u32, y: u32, asked: u32):
 
 // y where the mask's top bit is set, and x where it is not.
 fn fblend(a: *mut Asm, size: u32, dst: u32, x: u32, y: u32, mask: u32):
-    a.vexRr(1, 3, false, select(size == 4, 0x4a, 0x4b), dst, x, y)
+    a.vexRr(
+        1,
+        3,
+        false,
+        block if size == 4 break 0x4a else break 0x4b,
+        dst,
+        x,
+        y
+    )
+
     a.b((mask & 15) << 4)
 
 
@@ -3044,9 +3067,19 @@ enum:
 
 // How many bits a type of floats keeps of sig, and the least power it has at
 // their top.
-fn precision(kind: u32) -> u32 return select(kind == F32, 24, 53)
-fn lowest(kind: u32) -> i32 return select(kind == F32, -126, -1022)
-fn widthOf(kind: u32) -> u32 return select(kind == F32 or kind == I32, 32, 64)
+fn precision(kind: u32) -> u32 if kind == F32 return 24 else return 53
+
+
+fn lowest(kind: u32) -> i32 if kind == F32 return -126 else return -1022
+
+
+fn widthOf(kind: u32) -> u32:
+    if kind == F32 or kind == I32:
+        return 32
+    else:
+        return 64
+
+
 fn signBit(kind: u32) -> u64 return u64(1) << widthOf(kind) - 1
 
 
@@ -3194,8 +3227,13 @@ fn opened(kind: u32, bits: u64) -> Float:
     if not rest_:
         return Float(minus, F_ZERO, 0, 0)
 
-    if power == select(kind == F32, 0xff, 0x7ff):
-        return Float(minus, u8(select(sig == 0, F_INF, F_NAN)), 0, 0)
+    if power == (block if kind == F32 break 0xff else break 0x7ff):
+        return Float(
+            minus,
+            u8(block if sig == 0 break F_INF else break F_NAN),
+            0,
+            0
+        )
 
     if power:
         sig |= u64(1) << keep
@@ -3220,8 +3258,8 @@ fn opened(kind: u32, bits: u64) -> Float:
 // The nearest of a type, and of two as near the even one.
 fn closed(kind: u32, x: Float) -> u64:
     keep = precision(kind) - 1
-    sign = select(x.minus, signBit(kind), 0)
-    most = select(kind == F32, u64(0xff), 0x7ff) << keep
+    sign = block if x.minus break signBit(kind) else break 0
+    most = (block if kind == F32 break u64(0xff) else break 0x7ff) << keep
 
     if x.kind == F_ZERO:
         return sign
@@ -3262,17 +3300,23 @@ fn sum(x: Float, y: Float) -> ?Float:
         if x.kind == y.kind and x.minus != y.minus:
             return null
 
-        return select(x.kind == F_INF, x, y)
+        if x.kind == F_INF:
+            return x
+        else:
+            return y
 
     if x.kind == F_ZERO and y.kind == F_ZERO:
         return Float(x.minus and y.minus, F_ZERO, 0, 0)
 
     if x.kind == F_ZERO or y.kind == F_ZERO:
-        return select(x.kind == F_ZERO, y, x)
+        if x.kind == F_ZERO:
+            return y
+        else:
+            return x
 
     more  = x.exp > y.exp or (x.exp == y.exp and x.sig >= y.sig)
-    big   = select(more, x, y)
-    small = select(more, y, x)
+    big   = block if more break x else break y
+    small = block if more break y else break x
     other = jammed(small.sig >> 1, u32(min(big.exp - small.exp, 64)))
 
     if big.minus == small.minus:
@@ -3345,13 +3389,22 @@ fn root(x: Float) -> ?Float:
     // Two bits of it for each of the root's: of an odd power the first is
     // alone.
     odd  = x.exp & 1 != 0
-    from = select(odd, x.sig, x.sig >> 1)
-    lost = select(odd, 0, x.sig & 1)
+    from = block if odd break x.sig else break x.sig >> 1
+    lost = block if odd break 0 else break x.sig & 1
     left = u64(0)
     sig  = u64(0)
 
     for i in 0..58:
-        left = left << 2 | select(i < 32, from >> 62 - 2 * min(i, 31) & 3, 0)
+        left = (
+            left << 2
+            | (
+                block
+                if i < 32
+                break from >> 62 - 2 * min(i, 31) & 3
+                else
+                break 0
+            )
+        )
 
         trial = sig << 2 | 1
 
@@ -3379,8 +3432,8 @@ fn less(x: Float, y: Float) -> bool:
     if x.minus != y.minus:
         return x.minus
 
-    a = select(x.minus, y, x)
-    b = select(x.minus, x, y)
+    a = block if x.minus break y else break x
+    b = block if x.minus break x else break y
 
     if a.kind == F_INF or b.kind == F_INF:
         return a.kind != F_INF
@@ -3402,14 +3455,17 @@ fn whole(x: Float, how: u32) -> Float:
 
     // What is below one, of 64 bits; of less than a half only that it is there.
     drop = u32(min(62 - x.exp, 64)) + 1
-    n    = select(drop > 63, 0, x.sig >> min(drop, 63))
-    lost = select(drop > 64, 1, x.sig << 64 - min(drop, 64))
+    n    = block if drop > 63 break 0 else break x.sig >> min(drop, 63)
+    lost = block if drop > 64 break 1 else break x.sig << 64 - min(drop, 64)
     half = u64(1) << 63
 
     up = block if how == TO_NEAREST:
         break lost > half or (lost == half and n & 1 != 0)
     else:
-        break lost != 0 and how == select(x.minus, TO_FLOOR, TO_CEIL)
+        break (
+            lost != 0
+            and how == (block if x.minus break TO_FLOOR else break TO_CEIL)
+        )
 
     return normal(x.minus, 63, n + u64(up))
 
@@ -3418,7 +3474,7 @@ fn whole(x: Float, how: u32) -> Float:
 fn floatOf(n: u64, signed: bool) -> Float:
     minus = signed and n >> 63 != 0
 
-    return normal(minus, 63, select(minus, wrapSub(0, n), n))
+    return normal(minus, 63, block if minus break wrapSub(0, n) else break n)
 
 
 // A float as a whole number of a type, toward zero: null when it has none.
@@ -3431,8 +3487,12 @@ fn wholeOf(x: Float, kind: u32, signed: bool) -> ?u64:
     if t.kind != F_SOME or t.exp > 63:
         return null
 
-    n    = t.sig >> 63 - u32(t.exp)
-    most = select(signed, signBit(kind) - 1, signBit(kind) - 1 << 1 | 1)
+    n = t.sig >> 63 - u32(t.exp)
+
+    most = block if signed:
+        break signBit(kind) - 1
+    else:
+        break signBit(kind) - 1 << 1 | 1
 
     if not t.minus:
         if n > most:
@@ -4054,7 +4114,10 @@ const SITE_FAST_ENTRY = u32(7)
 
 
 fn bitsMask(kind: u32) -> u64:
-    return select(widthOf(kind) == 32, 0xffff_ffff, ~u64(0))
+    if widthOf(kind) == 32:
+        return 0xffff_ffff
+    else:
+        return ~u64(0)
 
 
 // The bits of a number with a sign, as 64 of them.
@@ -4081,7 +4144,7 @@ fn folded(op: u32, kind: u32, from: u32, a: u64, b: u64) -> ?u64:
         return u64(clz(a) - (64 - widthOf(from)))
 
     if op == OP_CTZ:
-        return u64(select(a == 0, widthOf(from), ctz(a)))
+        return u64(block if a == 0 break widthOf(from) else break ctz(a))
 
     if op == OP_POPCNT:
         n    = u64(0)
@@ -4148,7 +4211,7 @@ fn foldedNumbers(op: u32, kind: u32, a: u64, b: u64) -> ?u64:
         return wrap<u64>(signed(kind, a) >> by) & mask
 
     if op == OP_ROTL or op == OP_ROTR:
-        left = select(op == OP_ROTL, by, width - by & width - 1)
+        left = block if op == OP_ROTL break by else break width - by & width - 1
 
         return (a << left | a >> (width - left & width - 1)) & mask
 
@@ -4228,9 +4291,15 @@ fn foldedFloats(op: u32, kind: u32, from: u32, a: u64, b: u64) -> ?u64:
 
     if op == OP_FMIN or op == OP_FMAX:
         if x.kind == F_ZERO and y.kind == F_ZERO:
-            return select(op == OP_FMIN, a | b, a & b)
+            if op == OP_FMIN:
+                return a | b
+            else:
+                return a & b
 
-        return select(less(x, y) == (op == OP_FMIN), a, b)
+        if less(x, y) == (op == OP_FMIN):
+            return a
+        else:
+            return b
 
     if op == OP_TRUNC_S or op == OP_TRUNC_U:
         return wholeOf(x, kind, op == OP_TRUNC_S)
@@ -4241,9 +4310,15 @@ fn foldedFloats(op: u32, kind: u32, from: u32, a: u64, b: u64) -> ?u64:
         return wholeOf(x, kind, s) else:
             // The nearest there is: the least, or the most.
             if x.minus:
-                return select(s, signBit(kind), 0)
+                if s:
+                    return signBit(kind)
+                else:
+                    return 0
 
-            return select(s, signBit(kind) - 1, bitsMask(kind))
+            if s:
+                return signBit(kind) - 1
+            else:
+                return bitsMask(kind)
 
     made = block if op == OP_FADD:
         break sum(x, y)
@@ -4796,7 +4871,7 @@ fn readCatches(w: *mut Front, r: *mut Reader, enclosing: u32) -> (u32, u32):
         if kind > 3:
             fail("malformed catch clause of kind", u32(kind))
 
-        tag   = select(kind < 2, w.tagOf(r), u32(0))
+        tag   = block if kind < 2 break w.tagOf(r) else break u32(0)
         depth = r.u32leb()
 
         if depth >= enclosing:
@@ -4804,7 +4879,7 @@ fn readCatches(w: *mut Front, r: *mut Reader, enclosing: u32) -> (u32, u32):
 
         frameIdx = enclosing - 1 - depth
         fr       = w.frames[frameIdx]
-        want     = select(fr.kind == IN_LOOP, u32(0), fr.gives)
+        want     = block if fr.kind == IN_LOOP break u32(0) else break fr.gives
         hasVal   = kind < 2 and w.m.takes(w.m.tags[tag]).count != 0
         hasRef   = kind == 1 or kind == 3
         got      = u32(hasVal) + u32(hasRef)
@@ -5169,7 +5244,14 @@ fn passes(w: *mut Front, r: *mut Reader, op: u8):
 
         fr = w.opens(
             r,
-            select(op == 0x03, IN_LOOP, select(op == 0x04, IN_IF, IN_BLOCK)),
+            block
+            if op == 0x03
+            break IN_LOOP
+            else
+            if op == 0x04
+            break IN_IF
+            else
+            break IN_BLOCK,
             0
         )
 
@@ -5429,29 +5511,41 @@ fn one(w: *mut Front, r: *mut Reader, op: u8):
     else if op == 0x44:
         w.const_(F64, r.long())
     else if op >= 0x45 and op <= 0x5a:
-        kind = u32(select(op < 0x50, I32, I64))
-        test = u32(INT_TESTS[op - select(op < 0x50, 0x45, 0x50)])
+        kind = u32(block if op < 0x50 break I32 else break I64)
+
+        test = u32(
+            INT_TESTS[op - (block if op < 0x50 break 0x45 else break 0x50)]
+        )
 
         if test == OP_EQZ:
             w.unary(test, I32, kind)
         else:
             w.binary(test, I32, kind)
     else if op >= 0x5b and op <= 0x66:
-        kind = u32(select(op < 0x61, F32, F64))
-        test = u32(FLOAT_TESTS[op - select(op < 0x61, 0x5b, 0x61)])
+        kind = u32(block if op < 0x61 break F32 else break F64)
+
+        test = u32(
+            FLOAT_TESTS[op - (block if op < 0x61 break 0x5b else break 0x61)]
+        )
 
         w.binary(test, I32, kind)
     else if op >= 0x67 and op <= 0x8a:
-        kind = u32(select(op < 0x79, I32, I64))
-        what = u32(INT_OPS[op - select(op < 0x79, 0x67, 0x79)])
+        kind = u32(block if op < 0x79 break I32 else break I64)
+
+        what = u32(
+            INT_OPS[op - (block if op < 0x79 break 0x67 else break 0x79)]
+        )
 
         if what <= OP_POPCNT and what >= OP_CLZ:
             w.unary(what, kind, kind)
         else:
             w.binary(what, kind, kind)
     else if op >= 0x8b and op <= 0xa6:
-        kind = u32(select(op < 0x99, F32, F64))
-        what = u32(FLOAT_OPS[op - select(op < 0x99, 0x8b, 0x99)])
+        kind = u32(block if op < 0x99 break F32 else break F64)
+
+        what = u32(
+            FLOAT_OPS[op - (block if op < 0x99 break 0x8b else break 0x99)]
+        )
 
         if what <= OP_FSQRT and what >= OP_FABS:
             w.unary(what, kind, kind)
@@ -5462,7 +5556,7 @@ fn one(w: *mut Front, r: *mut Reader, op: u8):
 
         w.unary(u32(t.op), u32(t.to), u32(t.from))
     else if op >= 0xc0 and op <= 0xc4:
-        kind = u32(select(op < 0xc2, I32, I64))
+        kind = u32(block if op < 0xc2 break I32 else break I64)
 
         what = block -> u32 if op == 0xc0 or op == 0xc2:
             break OP_EXTEND8
@@ -5544,7 +5638,7 @@ fn table(w: *mut Front, r: *mut Reader):
 
     for _ in 0..count + 1:
         fr    = w.frameOf(r.u32leb())
-        arity = select(fr.kind == IN_LOOP, u32(0), fr.gives)
+        arity = block if fr.kind == IN_LOOP break u32(0) else break fr.gives
 
         if firstArity == NOWHERE:
             firstArity = arity
@@ -5590,7 +5684,16 @@ fn sigIs(takes: []u8, gives: []u8, spec: cstr) -> bool:
         if at >= s.count:
             return false
 
-        want = u8(select(k == I32, 'i', select(k == I64, 'l', '?')))
+        want = u8(
+            block
+            if k == I32
+            break 'i'
+            else
+            if k == I64
+            break 'l'
+            else
+            break '?'
+        )
 
         if s[at] != want:
             return false
@@ -5606,7 +5709,16 @@ fn sigIs(takes: []u8, gives: []u8, spec: cstr) -> bool:
         if at >= s.count:
             return false
 
-        want = u8(select(k == I32, 'i', select(k == I64, 'l', '?')))
+        want = u8(
+            block
+            if k == I32
+            break 'i'
+            else
+            if k == I64
+            break 'l'
+            else
+            break '?'
+        )
 
         if s[at] != want:
             return false
@@ -5826,7 +5938,7 @@ fn emitMem3Intrinsic(w: *mut Front, nm: []u8) -> bool:
         endAt = w.emit(OP_ADD, I32, [d, r], 0)
 
         w.emit(OP_MEM_FILL, 0, [endAt, w.emitC32(0), rest], 0)
-        w.push(select(nm.is("stpncpy"), endAt, d))
+        w.push(block if nm.is("stpncpy") break endAt else break d)
 
         return true
 
@@ -5961,7 +6073,7 @@ fn emitStr2Intrinsic(w: *mut Front, nm: []u8) -> bool:
         len = w.emit(OP_STRLEN, I32, [s], 0)
         r   = w.emit(OP_MEMCHR, I32, [s, ch, len], 0)
 
-        f.vals[r].of = select(nm.is("strchrnul"), u8(2), u8(1))
+        f.vals[r].of = block if nm.is("strchrnul") break u8(2) else break u8(1)
 
         w.push(r)
 
@@ -6149,9 +6261,12 @@ fn prefixed(w: *mut Front, r: *mut Reader):
     sub = r.u32leb()
 
     if sub <= 7:
-        to   = u32(select(sub < 4, I32, I64))
-        from = u32(select(sub & 2 == 0, F32, F64))
-        op   = u32(select(sub & 1 == 0, OP_TRUNC_SAT_S, OP_TRUNC_SAT_U))
+        to   = u32(block if sub < 4 break I32 else break I64)
+        from = u32(block if sub & 2 == 0 break F32 else break F64)
+
+        op = u32(
+            block if sub & 1 == 0 break OP_TRUNC_SAT_S else break OP_TRUNC_SAT_U
+        )
 
         w.unary(op, to, from)
     else if sub == 10:
@@ -6902,7 +7017,7 @@ fn counts(o: *mut Order, f: *Func):
         o.liveWays[b] = max(ways, u32(1))
 
     for b in o.blocks:
-        n = select(b == 0, u32(1024), 0)
+        n = block if b == 0 break u32(1024) else break 0
 
         for e in f.into(b):
             if not o.back[e] and o.at[f.edges[e].from] != NOWHERE:
@@ -6923,7 +7038,10 @@ fn counts(o: *mut Order, f: *Func):
         if isLoopEntry:
             n = min(n, 1 << 24) * 8
 
-        o.often[b] = select(o.cold[b] or f.blocks[b].cold, 0, max(n, 1))
+        o.often[b] = block if o.cold[b] or f.blocks[b].cold:
+            break 0
+        else:
+            break max(n, 1)
 
 
 // Whether a branch condition is a two-comparison AND/OR of integer tests.
@@ -6973,23 +7091,28 @@ fn likelyWay(f: *Func, cVal: u32, holdsIn: u32, failsIn: u32) -> u32:
             a0      = xv.args[0]
             a1      = xv.args[1]
             swapped = f.vals[a0].op == OP_CONST
-            kIdx    = select(swapped, a0, a1)
-            xIdx    = select(swapped, a1, a0)
+            kIdx    = block if swapped break a0 else break a1
+            xIdx    = block if swapped break a1 else break a0
             kv      = f.vals[kIdx]
 
             if kv.op != OP_CONST or f.vals[xIdx].op == OP_CONST:
                 return NOWHERE
 
             if op == OP_AND:
-                bits = select(kv.kind == I32, kv.n & u64(0xffff_ffff), kv.n)
+                bits = block if kv.kind == I32:
+                    break kv.n & u64(0xffff_ffff)
+                else:
+                    break kv.n
 
-                return select(
-                    bits > 1 and (bits & bits - 1) == 0,
-                    fails,
-                    NOWHERE
-                )
+                if bits > 1 and (bits & bits - 1) == 0:
+                    return fails
+                else:
+                    return NOWHERE
 
-            n = select(kv.kind == I32, i64(wrap<i32>(kv.n)), wrap<i64>(kv.n))
+            n = block if kv.kind == I32:
+                break i64(wrap<i32>(kv.n))
+            else:
+                break wrap<i64>(kv.n)
 
             if op == OP_EQ or op == OP_NE:
                 if op == OP_EQ:
@@ -7003,10 +7126,19 @@ fn likelyWay(f: *Func, cVal: u32, holdsIn: u32, failsIn: u32) -> u32:
 
                 cv = xIdx
             else:
-                less       = op == select(swapped, OP_GT_S, OP_LT_S)
-                notLess    = op == select(swapped, OP_LE_S, OP_GE_S)
-                greater    = op == select(swapped, OP_LT_S, OP_GT_S)
-                notGreater = op == select(swapped, OP_GE_S, OP_LE_S)
+                less = op == (block if swapped break OP_GT_S else break OP_LT_S)
+
+                notLess = (
+                    op == (block if swapped break OP_LE_S else break OP_GE_S)
+                )
+
+                greater = (
+                    op == (block if swapped break OP_LT_S else break OP_GT_S)
+                )
+
+                notGreater = (
+                    op == (block if swapped break OP_GE_S else break OP_LE_S)
+                )
 
                 if (less and n == 0) or (notGreater and n == -1):
                     return fails
@@ -7142,7 +7274,7 @@ fn markCaughtWays(ol: *mut OutOfLine):
         work.cut(work.size() - 1)
 
         blk = f.blocks[b]
-        lim = select(blk.end == INVOKES, u32(1), blk.outs)
+        lim = block if blk.end == INVOKES break u32(1) else break blk.outs
 
         for ki in 0..lim:
             to = f.edges[blk.out + ki].to
@@ -7305,7 +7437,7 @@ fn tryRareBranch(ol: *mut OutOfLine, b: u32):
     if lk != s0 and lk != s1:
         return
 
-    rare    = select(lk == s0, s1, s0)
+    rare    = block if lk == s0 break s1 else break s0
     twoSkip = false
 
     if isTwoComp(f, blk.test):
@@ -7497,13 +7629,13 @@ fn frameShape(f: *Func, v: u32) -> FrameShape:
 
     if val.op == OP_ADD:
         for k in 0..2:
-            other = select(k == 0, a1, a0)
+            other = block if k == 0 break a1 else break a0
 
             if f.vals[other].op == OP_CONST:
                 imm = i64(wrap<i32>(f.vals[other].n))
 
                 if imm < 0:
-                    s.top   = select(k == 0, a0, a1)
+                    s.top   = block if k == 0 break a0 else break a1
                     s.bytes = u64(-imm)
 
                     return s
@@ -7511,17 +7643,17 @@ fn frameShape(f: *Func, v: u32) -> FrameShape:
         return s
 
     if val.op == OP_AND for k in 0..2:
-        other = select(k == 0, a1, a0)
+        other = block if k == 0 break a1 else break a0
 
         if f.vals[other].op == OP_CONST:
             imm = i64(wrap<i32>(f.vals[other].n))
 
             if imm < -1 and (-imm & -imm - 1) == 0:
-                inner = f.frameShape(select(k == 0, a0, a1))
+                inner = f.frameShape(block if k == 0 break a0 else break a1)
 
                 if inner.top and not inner.inner:
                     inner.align = u64(-imm)
-                    inner.inner = select(k == 0, a0, a1)
+                    inner.inner = block if k == 0 break a0 else break a1
 
                     return inner
 
@@ -8025,11 +8157,10 @@ fn rangeOf(
 
             comb = u64(ha) | u64(hb)
 
-            hi = select(
-                comb == 0,
-                i64(0),
-                i64((~u64(0) >> clz(comb)) & u64(0xffff_ffff))
-            )
+            hi = block if comb == 0:
+                break i64(0)
+            else:
+                break i64((~u64(0) >> clz(comb)) & u64(0xffff_ffff))
     else if op == OP_SHR_U and f.vals[x.args[1]].op == OP_CONST:
         sh     = wrap<u32>(f.vals[x.args[1]].n) & 31
         la, ha = rangeOf(f, o, vr, x.args[0], depth + 1)
@@ -8384,11 +8515,10 @@ fn propagatePhiFacts(c_: *mut Checks, b: u32, useNext: bool):
                     if pa != v:
                         ps = c_.predFactSlice(p, useNext)
 
-                        pe = select(
-                            ps.count > 0,
-                            factReach(f, ps, pa, 0),
-                            u64(0)
-                        )
+                        pe = block if ps.count > 0:
+                            break factReach(f, ps, pa, 0)
+                        else:
+                            break u64(0)
 
                         if pe == 0:
                             allOk = false
@@ -8536,7 +8666,11 @@ fn scanBlockFacts(c_: *mut Checks, b: u32, minMem: i64):
 
             if not staticOk:
                 at, _, end = c_.normAccess(v)
-                rec        = select(m.tail_ and end <= SLACK, SLACK, end)
+
+                rec = block if m.tail_ and end <= SLACK:
+                    break SLACK
+                else:
+                    break end
 
                 c_.factPutCur(at, rec)
         else if (
@@ -8863,7 +8997,7 @@ fn hasFact(bd: *Bounder, val: u32, need: u64) -> bool:
 fn boundAsan(bd: *mut Bounder):
     c_   = bd.c_
     f    = c_.f
-    kind = select(bd.xOp == OP_STORE, ASAN_STORE, ASAN_LOAD)
+    kind = block if bd.xOp == OP_STORE break ASAN_STORE else break ASAN_LOAD
     tag  = u8(u32(bd.width) | kind << 4)
 
     if f.vals[bd.at].op == OP_CONST:
@@ -9026,7 +9160,7 @@ fn tryCheckSumBase(
 
     f.puts(chkBase, bd.v)
 
-    recBase = select(need <= SLACK, SLACK, need)
+    recBase = block if need <= SLACK break SLACK else break need
     recSum  = u64(max(i64(recBase) - rHi, i64(0)))
 
     bd.recordFact(base, recBase)
@@ -9133,7 +9267,10 @@ fn bound(c_: *mut Checks, b: u32, v: u32, useFlow: bool):
 
         f.puts(check, v)
 
-        rec = select(m.tail_ and checkEnd <= SLACK, SLACK, checkEnd)
+        rec = block if m.tail_ and checkEnd <= SLACK:
+            break SLACK
+        else:
+            break checkEnd
 
         bd.recordFact(checkAt, rec)
 
@@ -9246,7 +9383,9 @@ struct Code:
     returnsTwice: bool
 
 
-fn sizeOf(kind: u32) -> u32 return select(kind == I32 or kind == F32, 4, 8)
+fn sizeOf(kind: u32) -> u32 if kind == I32 or kind == F32 return 4 else return 8
+
+
 fn isTest(op: u32) -> bool return op >= OP_EQZ and op <= OP_GE_U
 fn isFloatTest(op: u32) -> bool return op >= OP_FEQ and op <= OP_FGE
 fn isCall(op: u32) -> bool return op == OP_CALL or op == OP_CALL_BY
@@ -9545,13 +9684,16 @@ fn operand(k: *mut Code, v: u32, how: u32, size: u32, held: bool):
     k.picked[v] = INSIDE
 
     if k.f.vals[v].op == OP_LOAD:
-        k.address(v, select(held, REG_HELD, IN_REG))
+        k.address(v, block if held break REG_HELD else break IN_REG)
 
 
 // How a step takes a value it may read from the stack: a constant in a
 // register.
 fn solid(k: *Code, v: u32) -> u32:
-    return select(k.f.vals[v].op == OP_CONST, IN_REG, IN_ANY)
+    if k.f.vals[v].op == OP_CONST:
+        return IN_REG
+    else:
+        return IN_ANY
 
 
 // What says where a load or a store is: a register, or nothing when its place
@@ -9587,18 +9729,25 @@ fn canDivConst(f: *Func, v: u32) -> bool:
     signedVal = op == OP_DIV_S or op == OP_REM_S
     rem       = op == OP_REM_S or op == OP_REM_U
     is64      = x.kind == I64
-    mask      = select(is64, ~u64(0), u64(0xffff_ffff))
+    mask      = block if is64 break ~u64(0) else break u64(0xffff_ffff)
     bits      = f.vals[b].n & mask
 
     if bits == 0:
         return false
 
-    divisor = select(is64, wrap<i64>(bits), i64(wrap<i32>(wrap<u32>(bits))))
+    divisor = block if is64:
+        break wrap<i64>(bits)
+    else:
+        break i64(wrap<i32>(wrap<u32>(bits)))
 
     if signedVal and divisor == -1 and not rem:
         return false
 
-    mag = select(signedVal and divisor < 0, wrapSub(u64(0), bits) & mask, bits)
+    mag = block if signedVal and divisor < 0:
+        break wrapSub(u64(0), bits) & mask
+    else:
+        break bits
+
     power = (mag & (mag - 1)) == 0
 
     if power:
@@ -9611,7 +9760,12 @@ fn canDivConst(f: *Func, v: u32) -> bool:
 // 2 <= |d| < 2^31.
 fn signedMagic(d: i32) -> (i32, u32):
     two31 = u32(0x8000_0000)
-    ad    = select(d < 0, wrapSub(u32(0), wrap<u32>(d)), wrap<u32>(d))
+
+    ad = block if d < 0:
+        break wrapSub(u32(0), wrap<u32>(d))
+    else:
+        break wrap<u32>(d)
+
     t     = wrapAdd(two31, wrap<u32>(d) >> 31)
     anc   = wrapSub(wrapSub(t, u32(1)), t % ad)
     p     = u32(31)
@@ -9643,7 +9797,7 @@ fn signedMagic(d: i32) -> (i32, u32):
 
     m = wrap<i32>(wrapAdd(q2, u32(1)))
 
-    return (select(d < 0, wrapSub(i32(0), m), m), p - 32)
+    return (block if d < 0 break wrapSub(i32(0), m) else break m, p - 32)
 
 
 // Whether OP_SHR_U(load, const) can be narrowed directly to a smaller load
@@ -9750,15 +9904,18 @@ fn needsDivRem(k: *mut Code, v: u32, op: u32, kind: u32):
     if canDivConst(f, v):
         signedVal = op == OP_DIV_S or op == OP_REM_S
         is64      = kind == I64
-        mask      = select(is64, ~u64(0), u64(0xffff_ffff))
+        mask      = block if is64 break ~u64(0) else break u64(0xffff_ffff)
         bits      = f.vals[b].n & mask
-        divisor = select(is64, wrap<i64>(bits), i64(wrap<i32>(wrap<u32>(bits))))
 
-        mag = select(
-            signedVal and divisor < 0,
-            wrapSub(u64(0), bits) & mask,
-            bits
-        )
+        divisor = block if is64:
+            break wrap<i64>(bits)
+        else:
+            break i64(wrap<i32>(wrap<u32>(bits)))
+
+        mag = block if signedVal and divisor < 0:
+            break wrapSub(u64(0), bits) & mask
+        else:
+            break bits
 
         power = (mag & (mag - 1)) == 0
 
@@ -9778,12 +9935,17 @@ fn needsDivRem(k: *mut Code, v: u32, op: u32, kind: u32):
         k.gives(v, OUT, NO_REG)
     else:
         k.wants(a, IN_MOVE, RAX)
-        k.wants(b, select(f.vals[b].op == OP_CONST, REG_HELD, ANY_HELD))
+
+        k.wants(
+            b,
+            block if f.vals[b].op == OP_CONST break REG_HELD else break ANY_HELD
+        )
+
         k.spoils(u32(1) << RAX | u32(1) << RDX)
 
         rest_ = op == OP_REM_S or op == OP_REM_U
 
-        k.gives(v, OUT_LATE, select(rest_, RDX, RAX))
+        k.gives(v, OUT_LATE, block if rest_ break RDX else break RAX)
 
 
 fn needsShift(k: *mut Code, v: u32, op: u32, kind: u32):
@@ -10049,7 +10211,7 @@ fn stores(k: *mut Code, v: u32):
         if k.picked[op] != RMW_FLAGS:
             k.picked[op] = INSIDE
 
-        lv = select(args[0] == other, args[1], args[0])
+        lv = block if args[0] == other break args[1] else break args[0]
 
         if k.mine(lv):
             k.picked[lv] = INSIDE
@@ -10206,7 +10368,7 @@ fn markRmwBranch(k: *mut Code, b: u32):
 
     found = false
 
-    for i in 0..select(yop == OP_SUB, u32(1), 2):
+    for i in 0..(block if yop == OP_SUB break u32(1) else break 2):
         lv = yv.args[i]
 
         if yv.args[1 - i] != lv and k.isRmwLoadFor(st, y, lv):
@@ -10250,7 +10412,7 @@ fn changed(k: *Code, v: u32) -> ?u32:
     if op != OP_ADD and op != OP_SUB and (op < OP_AND or op > OP_XOR):
         return null
 
-    for i in 0..select(op == OP_SUB, u32(1), 2):
+    for i in 0..(block if op == OP_SUB break u32(1) else break 2):
         lv    = y.args[i]
         other = y.args[1 - i]
 
@@ -10280,11 +10442,10 @@ fn narrowConstLoad(k: *Code, v: u32, cVal: u32) -> bool:
 
     raw = f.vals[cVal].n
 
-    cVal64 = select(
-        x.kind == I32,
-        i64(wrap<i32>(wrap<u32>(raw))),
-        wrap<i64>(raw)
-    )
+    cVal64 = block if x.kind == I32:
+        break i64(wrap<i32>(wrap<u32>(raw)))
+    else:
+        break wrap<i64>(raw)
 
     bits = 8 * lw
 
@@ -10308,11 +10469,10 @@ fn computeTestMask(f: *Func, v: u32, cVal: u32) -> (bool, u64):
     lw    = u32(x.of & 15)
     vsize = sizeOf(u32(x.kind))
 
-    mask = select(
-        x.kind == I32,
-        f.vals[cVal].n & u64(0xffff_ffff),
-        f.vals[cVal].n
-    )
+    mask = block if x.kind == I32:
+        break f.vals[cVal].n & u64(0xffff_ffff)
+    else:
+        break f.vals[cVal].n
 
     if lw < vsize:
         low  = (u64(1) << (8 * lw)) - 1
@@ -10380,8 +10540,8 @@ fn compared(k: *mut Code, t: u32):
         // Less is more the other way round.
         turned = x.op == OP_FLT or x.op == OP_FLE
 
-        k.wants(select(turned, b, a), IN_REG)
-        k.operand(select(turned, a, b), IN_ANY, size, false)
+        k.wants(block if turned break b else break a, IN_REG)
+        k.operand(block if turned break a else break b, IN_ANY, size, false)
     else if x.op == OP_EQZ:
         if f.vals[a].op == OP_AND and k.mine(a):
             k.picked[a] = INSIDE
@@ -10489,10 +10649,16 @@ fn minmaxSelect(f: *Func, v: u32) -> u32:
     b = x.args[2]
 
     if sameValOrConst(f, t.args[0], a) and sameValOrConst(f, t.args[1], b):
-        return select(t.op == OP_FLT, u32(1), u32(2))
+        if t.op == OP_FLT:
+            return u32(1)
+        else:
+            return u32(2)
 
     if sameValOrConst(f, t.args[0], b) and sameValOrConst(f, t.args[1], a):
-        return select(t.op == OP_FLT, u32(2), u32(1))
+        if t.op == OP_FLT:
+            return u32(2)
+        else:
+            return u32(1)
 
     return 0
 
@@ -10539,8 +10705,8 @@ fn selects(k: *mut Code, v: u32):
             // Which is over: of FEQ the second.
             eq = t.op == OP_FEQ
 
-            k.wants(select(eq, b, a), REG_HELD)
-            k.wants(select(eq, a, b), IN_ANY)
+            k.wants(block if eq break b else break a, REG_HELD)
+            k.wants(block if eq break a else break b, IN_ANY)
         else:
             k.wants(a, IN_ANY)
             k.wants(b, IN_ANY)
@@ -10615,18 +10781,23 @@ fn placedByGo(k: *mut Code, kinds: []u8, from: u32) -> u32:
 
 
 // The register of a place, or none.
-fn wished(place: u32) -> u32 return select(place < SLOT, place, NO_REG)
+fn wished(place: u32) -> u32 if place < SLOT return place else return NO_REG
 
 
 // What a call takes and gives.
 fn called(k: *mut Code, v: u32):
-    f     = k.f
-    m     = k.m
-    x     = f.vals[v]
-    by    = x.op == OP_CALL_BY
-    rt    = not by and m.returnsTwice(u32(x.n))
-    ofGo  = not by and u32(x.n) < m.imports.size() and not rt
-    form  = select(by, u32(x.n), m.funcs[select(by, 0, u32(x.n))])
+    f    = k.f
+    m    = k.m
+    x    = f.vals[v]
+    by   = x.op == OP_CALL_BY
+    rt   = not by and m.returnsTwice(u32(x.n))
+    ofGo = not by and u32(x.n) < m.imports.size() and not rt
+
+    form = block if by:
+        break u32(x.n)
+    else:
+        break m.funcs[block if by break 0 else break u32(x.n)]
+
     takes = m.takes(form)
     gives = m.gives(form)
 
@@ -10636,7 +10807,10 @@ fn called(k: *mut Code, v: u32):
     if rt:
         k.returnsTwice = true
 
-    past = select(ofGo, k.placedByGo(takes, 0), k.placed(takes, 0))
+    past = block if ofGo:
+        break k.placedByGo(takes, 0)
+    else:
+        break k.placed(takes, 0)
 
     for i in 0..takes.count:
         k.wants(f.argsOf(v)[i], IN_MOVE, wished(k.places[i]))
@@ -10648,11 +10822,19 @@ fn called(k: *mut Code, v: u32):
         if m.hashes(form):
             k.room(BRIEF, I64)
 
-    all = select(ofGo, k.placedByGo(gives, past), k.placed(gives, past))
+    all = block if ofGo:
+        break k.placedByGo(gives, past)
+    else:
+        break k.placed(gives, past)
 
-    k.outs = max(k.outs, select(ofGo, roomOfGo(takes, all), 8 * all))
+    k.outs = max(
+        k.outs,
+        block if ofGo break roomOfGo(takes, all) else break 8 * all
+    )
 
-    k.spoils(FEW_REGS | FLOAT_REGS | select(ofGo, KEPT_REGS, 0))
+    k.spoils(
+        FEW_REGS | FLOAT_REGS | (block if ofGo break KEPT_REGS else break 0)
+    )
 
     if gives.count == 1:
         if k.uses[v]:
@@ -10674,7 +10856,7 @@ fn roomOfGo(takes: []u8, from: u32) -> u32:
     for kind in takes:
         size = sizeOf(u32(kind))
 
-        if select(isFloat(kind), floats < 15, ints < 9):
+        if (block if isFloat(kind) break floats < 15 else break ints < 9):
             at = (at + size - 1 & ~(size - 1)) + size
 
         ints   += u32(not isFloat(kind))
@@ -11576,8 +11758,8 @@ fn sooner(r: *Regs, a: u32, b: u32) -> bool:
     if x.from != y.from:
         return x.from < y.from
 
-    pa = select(a < r.prio.size(), r.prio[a], u32(0))
-    pb = select(b < r.prio.size(), r.prio[b], u32(0))
+    pa = block if a < r.prio.size() break r.prio[a] else break u32(0)
+    pb = block if b < r.prio.size() break r.prio[b] else break u32(0)
 
     if pa != pb:
         return pa > pb
@@ -11629,7 +11811,7 @@ fn covers(r: *mut Regs, q: u32, at: u32) -> bool:
 // Goes on to a place: who is over there has no register any more.
 fn passes(r: *mut Regs, at: u32):
     scan  = at >= r.nextAsleep
-    nextA = select(scan, FOREVER, r.nextAsleep)
+    nextA = block if scan break FOREVER else break r.nextAsleep
     spans = r.l.spans.all()
 
     moved: [32]u32
@@ -11716,8 +11898,8 @@ fn lastOf(r: *Regs, web: u32) -> u32:
 fn frees(r: *mut Regs, q: u32):
     p     = r.parts[q]
     float = isFloat(r.l.webs[p.web].kind)
-    mask  = u32(select(float, FLOAT_REGS, FEW_REGS | KEPT_REGS))
-    regs  = select(float, ALLOC_XMMS.all(), ALLOC_GPRS.all())
+    mask  = u32(block if float break FLOAT_REGS else break FEW_REGS | KEPT_REGS)
+    regs  = block if float break ALLOC_XMMS.all() else break ALLOC_GPRS.all()
 
     for rb in regs:
         r.barred[u32(rb)] = FOREVER
@@ -11771,7 +11953,10 @@ fn frees(r: *mut Regs, q: u32):
 fn maskOf(r: *Regs, web: u32) -> u32:
     float = isFloat(r.l.webs[web].kind)
 
-    return select(float, FLOAT_REGS, FEW_REGS | KEPT_REGS)
+    if float:
+        return FLOAT_REGS
+    else:
+        return FEW_REGS | KEPT_REGS
 
 
 // The first bar at a place or after it, from one on.
@@ -11797,8 +11982,8 @@ fn prefers(r: *mut Regs, q: u32):
     k     = l.k
     p     = r.parts[q]
     float = isFloat(l.webs[p.web].kind)
-    mask  = u32(select(float, FLOAT_REGS, FEW_REGS | KEPT_REGS))
-    regs  = select(float, ALLOC_XMMS.all(), ALLOC_GPRS.all())
+    mask  = u32(block if float break FLOAT_REGS else break FEW_REGS | KEPT_REGS)
+    regs  = block if float break ALLOC_XMMS.all() else break ALLOC_GPRS.all()
 
     for rb in regs:
         r.likes[u32(rb)] = 0
@@ -11909,7 +12094,7 @@ fn place(r: *mut Regs, q: u32):
     best    = u32(NO_REG)
     longest = u32(NO_REG)
     float   = isFloat(r.l.webs[p.web].kind)
-    regs    = select(float, ALLOC_XMMS.all(), ALLOC_GPRS.all())
+    regs    = block if float break ALLOC_XMMS.all() else break ALLOC_GPRS.all()
 
     for rb in regs:
         i = u32(rb)
@@ -12360,12 +12545,12 @@ fn isBetterEvict(bp: *BlockedPick, i: u32, reg: u32) -> bool:
 fn allocateBlocked(r: *mut Regs, q: u32, minTo: u32, homeReg: u32):
     p     = r.parts[q]
     float = isFloat(r.l.webs[p.web].kind)
-    regs  = select(float, ALLOC_XMMS.all(), ALLOC_GPRS.all())
+    regs  = block if float break ALLOC_XMMS.all() else break ALLOC_GPRS.all()
 
     bp = BlockedPick:
         r    = r
         q    = q
-        mask = select(float, FLOAT_REGS, FEW_REGS | KEPT_REGS)
+        mask = block if float break FLOAT_REGS else break FEW_REGS | KEPT_REGS
 
     for rb in regs:
         i = u32(rb)
@@ -12599,7 +12784,7 @@ fn shortens(r: *mut Regs, q: u32, before: u32):
 
             break upTo
 
-        break select(hi > p.from, hi, before)
+        break (block if hi > p.from break hi else break before)
     else if hi > p.from:
         break r.calmest(p.from, hi)
     else:
@@ -13265,7 +13450,10 @@ fn applyCuts(js: *mut JoinSpiller, w: u32):
             while niEnd < curLast and k.needs[l.list[niEnd]].at < useAt:
                 niEnd += 1
 
-            cur = select(inExtra, js.extra.at(curPi), s.parts.at(curPi))
+            cur = block if inExtra:
+                break js.extra.at(curPi)
+            else:
+                break s.parts.at(curPi)
 
             if curFrom == from and useAt == curTo:
                 cur.loc = SLOT
@@ -13942,7 +14130,10 @@ fn tryWideCopy(s: *mut Places, b: u32, at: u32, live: u32) -> bool:
 
     direct = (l0Off < l1Off) == (s0Off < s1Off)
 
-    if s0Val != select(direct, x, y) or s1Val != select(direct, y, x):
+    if (
+        s0Val != (block if direct break x else break y)
+        or s1Val != (block if direct break y else break x)
+    ):
         return false
 
     avail = FLOAT_REGS & ~live
@@ -14277,11 +14468,10 @@ fn dropBodyStep(dm: *mut DeadMoves, b: u32, at: u32, live0: u32) -> u32:
             if addrLoc < 32:
                 live |= u32(1) << addrLoc
         else:
-            outReg = select(
-                s.wideCopyReg[at] < 32,
-                NO_REG,
-                s.droppableStepOut(at, s.stepBar[at])
-            )
+            outReg = block if s.wideCopyReg[at] < 32:
+                break NO_REG
+            else:
+                break s.droppableStepOut(at, s.stepBar[at])
 
             if outReg < 32 and (live >> outReg & 1) == 0:
                 s.deadStep[at]  = true
@@ -15273,7 +15463,10 @@ fn deadSlotStores(s: *mut Places) -> bool:
         words   = words
         acyclic = acyclic
 
-    converged = select(hasInvokes, d.solveWithInvokes(), d.solveFast())
+    converged = block if hasInvokes:
+        break d.solveWithInvokes()
+    else:
+        break d.solveFast()
 
     if not converged:
         return false
@@ -15791,11 +15984,10 @@ fn crossesTo(s: *mut Places, w: u32, b: u32, pi: u32):
             else:
                 end = k.endOf(pb) - 1
 
-                had = select(
-                    end < p.from or end >= p.to,
-                    s.partAt(w, end).loc,
-                    p.loc
-                )
+                had = block if end < p.from or end >= p.to:
+                    break s.partAt(w, end).loc
+                else:
+                    break p.loc
 
                 if had < SLOT:
                     allSame = false
@@ -16396,16 +16588,28 @@ const CCS = [
 // The other way round: of a <= b, b >= a.
 fn turned(cc: u32) -> u32:
     if cc == CC_L or cc == CC_LE:
-        return select(cc == CC_L, CC_G, CC_GE)
+        if cc == CC_L:
+            return CC_G
+        else:
+            return CC_GE
 
     if cc == CC_G or cc == CC_GE:
-        return select(cc == CC_G, CC_L, CC_LE)
+        if cc == CC_G:
+            return CC_L
+        else:
+            return CC_LE
 
     if cc == CC_B or cc == CC_BE:
-        return select(cc == CC_B, CC_A, CC_AE)
+        if cc == CC_B:
+            return CC_A
+        else:
+            return CC_AE
 
     if cc == CC_A or cc == CC_AE:
-        return select(cc == CC_A, CC_B, CC_BE)
+        if cc == CC_A:
+            return CC_B
+        else:
+            return CC_BE
 
     return cc
 
@@ -16437,7 +16641,7 @@ fn testedAnd(e: *mut Maker, andVal: u32, size: u32):
 
 // Compares two numbers, or tests the bits of one by the other.
 fn pair(e: *mut Maker, a: u32, b: u32, size: u32, bits: bool, eqOnly: bool):
-    op = u32(select(bits, AND, CMP))
+    op = u32(block if bits break AND else break CMP)
 
     if e.f.isShort(b):
         x = e.solid(a)
@@ -16492,7 +16696,7 @@ fn compares(e: *mut Maker, t: u32) -> Asked:
 
         p     = e.next()
         less_ = op == OP_FLT or op == OP_FLE
-        q     = e.floats(e.operand(select(less_, a, b)), size)
+        q     = e.floats(e.operand(block if less_ break a else break b), size)
 
         if q.reg == NO_REG:
             e.a.fcmpFrom(size, p, q.mem)
@@ -16505,7 +16709,10 @@ fn compares(e: *mut Maker, t: u32) -> Asked:
         if op == OP_FNE:
             return Asked(CC_NE, OR_NOT)
 
-        return Asked(select(op == OP_FLT or op == OP_FGT, CC_A, CC_AE), ALONE)
+        return Asked(
+            block if op == OP_FLT or op == OP_FGT break CC_A else break CC_AE,
+            ALONE
+        )
 
     if op == OP_EQZ:
         if e.k.picked[a] == INSIDE and f.vals[a].op == OP_AND:
@@ -16562,7 +16769,11 @@ fn compares(e: *mut Maker, t: u32) -> Asked:
         if ax.reg != NO_REG:
             if ax.reg == e.setccReg and (op == OP_EQ or op == OP_NE):
                 return Asked(
-                    select(op == OP_EQ, negated(e.setccCc), e.setccCc),
+                    block
+                    if op == OP_EQ
+                    break negated(e.setccCc)
+                    else
+                    break e.setccCc,
                     ALONE
                 )
 
@@ -16621,7 +16832,10 @@ fn isSo(e: *mut Maker, t: u32) -> Asked:
     if e.k.picked[t] == RMW_FLAGS:
         op = u32(e.f.vals[t].op)
 
-        return Asked(select(op == OP_EQZ or op == OP_EQ, CC_E, CC_NE), ALONE)
+        return Asked(
+            block if op == OP_EQZ or op == OP_EQ break CC_E else break CC_NE,
+            ALONE
+        )
 
     if e.k.picked[t] == INSIDE:
         op = u32(e.f.vals[t].op)
@@ -16690,7 +16904,7 @@ fn trapIfAt(
 
 fn profileCountN(e: *mut Maker, kind: u32, pos: u32, delta: u32):
     slot = -i32(e.m.below()) - 8 * i32(e.sites.size() + 1)
-    off  = select(pos != 0, wrap<u32>(e.m.codeAt) + pos, u32(0))
+    off  = block if pos != 0 break wrap<u32>(e.m.codeAt) + pos else break u32(0)
 
     e.sites.pushBack(ProfileSite(e.f.index, kind, off))
     e.a.aluToImm(ADD, 8, at(BASE, slot), i32(delta))
@@ -16847,11 +17061,18 @@ fn step_(e: *mut Maker, v: u32):
             op - OP_CLZ + LZCNT,
             size,
             dst,
-            select(p.reg == NO_REG, dst, p.reg)
+            block if p.reg == NO_REG break dst else break p.reg
         )
     else if op >= OP_EXTEND8 and op <= OP_EXTEND32:
         width = u32(
-            select(op == OP_EXTEND8, 1, select(op == OP_EXTEND16, 2, 4))
+            block
+            if op == OP_EXTEND8
+            break 1
+            else
+            if op == OP_EXTEND16
+            break 2
+            else
+            break 4
         )
 
         e.extended(width, size)
@@ -17218,7 +17439,7 @@ fn bitwise(e: *mut Maker, v: u32, size: u32):
             return
 
     if op == AND and y.number and (y.n == 0xff or y.n == 0xffff):
-        width = select(y.n == 0xff, u32(1), 2)
+        width = block if y.n == 0xff break u32(1) else break 2
 
         if p.reg == NO_REG:
             if not p.number:
@@ -17303,11 +17524,20 @@ fn dividesConst(e: *mut Maker, v: u32, size: u32):
     signedVal = op == OP_DIV_S or op == OP_REM_S
     rem       = op == OP_REM_S or op == OP_REM_U
     is64      = x.kind == I64
-    width     = select(is64, u32(64), u32(32))
-    mask      = select(is64, ~u64(0), u64(0xffff_ffff))
+    width     = block if is64 break u32(64) else break u32(32)
+    mask      = block if is64 break ~u64(0) else break u64(0xffff_ffff)
     bits      = e.f.vals[x.args[1]].n & mask
-    divisor   = select(is64, wrap<i64>(bits), i64(wrap<i32>(wrap<u32>(bits))))
-    mag = select(signedVal and divisor < 0, wrapSub(u64(0), bits) & mask, bits)
+
+    divisor = block if is64:
+        break wrap<i64>(bits)
+    else:
+        break i64(wrap<i32>(wrap<u32>(bits)))
+
+    mag = block if signedVal and divisor < 0:
+        break wrapSub(u64(0), bits) & mask
+    else:
+        break bits
+
     power = (mag & (mag - 1)) == 0
 
     if mag == 1:
@@ -17411,7 +17641,7 @@ fn dividesConst(e: *mut Maker, v: u32, size: u32):
     fl    = unit / mag
     remU  = unit - fl * mag
     down  = mag - remU > (u64(1) << k)
-    recip = select(down, fl, fl + 1)
+    recip = block if down break fl else break fl + 1
     zeros = ctz64(recip)
     mult  = recip >> zeros
 
@@ -17490,7 +17720,7 @@ fn divides(e: *mut Maker, v: u32, size: u32):
         a.movImm(4, RDX, 0, false)
 
     if by.reg == NO_REG:
-        a.rm(size, 0xf7, select(signed, 7, 6), by.mem, 0)
+        a.rm(size, 0xf7, block if signed break 7 else break 6, by.mem, 0)
     else:
         a.divide(signed, size, by.reg)
 
@@ -17499,7 +17729,7 @@ fn divides(e: *mut Maker, v: u32, size: u32):
 
     left = x.op == OP_REM_S or x.op == OP_REM_U
 
-    e.s.asks(0, select(left, RDX, RAX), e.next())
+    e.s.asks(0, block if left break RDX else break RAX, e.next())
     e.moves()
 
 
@@ -17607,7 +17837,7 @@ fn testsFloats(e: *mut Maker, v: u32):
         t    = e.next()
         dst  = e.next()
 
-        e.masks(size, t, p, q, select(x.op == OP_FEQ, 0, 4))
+        e.masks(size, t, p, q, block if x.op == OP_FEQ break 0 else break 4)
         a.fromFloat(4, dst, t)
         a.aluImm(AND, 4, dst, 1)
 
@@ -17649,12 +17879,12 @@ fn extremes(e: *mut Maker, most: bool, size: u32):
     none   = a.hopIf(CC_P)
     differ = a.hopIf(CC_NE)
 
-    a.falu(select(most, F_AND, F_OR), size, dst, x, y)
+    a.falu(block if most break F_AND else break F_OR, size, dst, x, y)
 
     over = a.hop()
 
     a.here(differ)
-    a.falu(select(most, F_MAX, F_MIN), size, dst, x, y)
+    a.falu(block if most break F_MAX else break F_MIN, size, dst, x, y)
 
     past = a.hop()
 
@@ -17674,7 +17904,12 @@ fn truncates(e: *mut Maker, v: u32, size: u32):
     if x.of != 0:
         dst = e.next()
 
-        a.wholeOf(select(unsigned and size == 4, u32(8), size), from, dst, src)
+        a.wholeOf(
+            block if unsigned and size == 4 break u32(8) else break size,
+            from,
+            dst,
+            src
+        )
 
         return
 
@@ -17721,7 +17956,7 @@ fn truncates(e: *mut Maker, v: u32, size: u32):
         a.here(done)
 
 
-fn sizeKind(size: u32) -> u32 return select(size == 4, F32, F64)
+fn sizeKind(size: u32) -> u32 if size == 4 return F32 else return F64
 
 
 fn powerOf(kind: u32, n: i32) -> u64:
@@ -17881,8 +18116,12 @@ fn selects(e: *mut Maker, v: u32, size: u32):
         // The one that is put over is the second of an equal, and the first of
         // one that is not.
         over = e.next()
-        base = e.any(x.args[select(q.pair == AND_ORDERED, 1, 2)])
-        dst  = e.next()
+
+        base = e.any(
+            x.args[block if q.pair == AND_ORDERED break 1 else break 2]
+        )
+
+        dst = e.next()
 
         e.brought(size, dst, base)
         a.cmov(CC_NE, size, dst, over)
@@ -17936,7 +18175,7 @@ fn selectsFloats(e: *mut Maker, v: u32, size: u32):
         p   = e.next()
         q   = e.floats(e.operand(x.args[2]), size)
         dst = e.next()
-        op  = u32(select(mm == 1, F_MIN, F_MAX))
+        op  = u32(block if mm == 1 break F_MIN else break F_MAX)
 
         if q.reg == NO_REG:
             a.faluFrom(op, size, dst, p, q.mem)
@@ -17950,7 +18189,12 @@ fn selectsFloats(e: *mut Maker, v: u32, size: u32):
     if e.k.masked(v):
         less_ = t.op == OP_FLT or t.op == OP_FLE
         p     = e.next()
-        q     = e.floats(e.operand(t.args[select(less_, 0, 1)]), size)
+
+        q = e.floats(
+            e.operand(t.args[block if less_ break 0 else break 1]),
+            size
+        )
+
         one_  = e.next()
         other = e.next()
         mask  = e.next()
@@ -18034,7 +18278,10 @@ fn stores(e: *mut Maker, v: u32):
         or e.k.isRmwLoadFor(v, x.args[1], y.args[0])
     )
 
-    other = select(y.op == OP_SUB or a0IsLoad, y.args[1], y.args[0])
+    other = block if y.op == OP_SUB or a0IsLoad:
+        break y.args[1]
+    else:
+        break y.args[0]
 
     op = block -> u32 if y.op == OP_ADD:
         break ADD
@@ -18077,13 +18324,16 @@ fn checks(e: *mut Maker, v: u32):
         else:
             a.aluFrom(CMP, 8, BOUND, p.mem)
 
-        cc = u32(select(p.reg != NO_REG, CC_G, CC_L))
+        cc = u32(block if p.reg != NO_REG break CC_G else break CC_L)
 
         if e.m.tail_:
             e.trapIf(cc, TRAP_MEMORY)
         else:
             // Where the address is, when it is no number.
-            loc = select(p.number, 0, e.k.needs[max(e.need, 1) - 1].loc)
+            loc = block if p.number:
+                break 0
+            else:
+                break e.k.needs[max(e.need, 1) - 1].loc
 
             e.later(LATE_CHECK, cc, e.next(), loc, x.n, x.args[0])
     else:
@@ -18106,7 +18356,11 @@ fn shadows(e: *mut Maker, v: u32):
     disp  = wrap<i32>(x.n)
     width = u32(x.of & 15)
     kind  = u32(x.of >> 4)
-    mem   = select(reg == NO_REG, at(t, disp), at(t, reg, 1, disp))
+
+    mem = block if reg == NO_REG:
+        break at(t, disp)
+    else:
+        break at(t, reg, 1, disp)
 
     a.aluToImm(CMP, width, mem, -1)
     e.trapIfAt(CC_NE, TRAP_ASAN, reg, disp, width, kind)
@@ -18561,11 +18815,14 @@ fn bulk(e: *mut Maker, v: u32):
         a.mov(8, RDX, R8)
 
     tramp = u32(
-        select(
-            copies,
-            select(x.of == 2, u32(BY_MEMCPY), u32(BY_COPY)),
-            u32(BY_FILL)
-        )
+        block
+        if not copies
+        break u32(BY_FILL)
+        else
+        if x.of == 2
+        break u32(BY_MEMCPY)
+        else
+        break u32(BY_COPY)
     )
 
     a.callLater(e.m.funcs.size() + tramp)
@@ -18618,9 +18875,9 @@ fn stackAlloc(e: *mut Maker, v: u32):
     top       = e.next()
     sizeVal   = e.f.vals[x.args[1]]
     constSize = sizeVal.op == OP_CONST
-    sizeReg   = select(constSize, NO_REG, e.next())
+    sizeReg   = block if constSize break NO_REG else break e.next()
     t         = e.next()
-    u         = select(constSize, NO_REG, e.next())
+    u         = block if constSize break NO_REG else break e.next()
     d         = e.next()
     bytes     = u64(wrap<u32>(sizeVal.n))
     align     = x.n
@@ -18713,19 +18970,29 @@ fn stackAlloc(e: *mut Maker, v: u32):
 
 
 fn calls(e: *mut Maker, v: u32):
-    f     = e.f
-    m     = e.m
-    k     = e.k
-    a     = e.a
-    x     = f.vals[v]
-    by    = x.op == OP_CALL_BY
-    rt    = not by and m.returnsTwice(u32(x.n))
-    ofGo  = not by and u32(x.n) < m.imports.size() and not rt
-    form  = select(by, u32(x.n), m.funcs[select(by, 0, u32(x.n))])
+    f    = e.f
+    m    = e.m
+    k    = e.k
+    a    = e.a
+    x    = f.vals[v]
+    by   = x.op == OP_CALL_BY
+    rt   = not by and m.returnsTwice(u32(x.n))
+    ofGo = not by and u32(x.n) < m.imports.size() and not rt
+
+    form = block if by:
+        break u32(x.n)
+    else:
+        break m.funcs[block if by break 0 else break u32(x.n)]
+
     takes = m.takes(form)
     gives = m.gives(form)
     args  = f.argsOf(v)
-    past  = select(ofGo, k.placedByGo(takes, 0), k.placed(takes, 0))
+
+    past = block if ofGo:
+        break k.placedByGo(takes, 0)
+    else:
+        break k.placed(takes, 0)
+
     first = e.need
 
     if by:
@@ -18800,7 +19067,10 @@ fn calls(e: *mut Maker, v: u32):
 
             e.landings.pushBack(LandingAt(retPc, landBlk))
 
-    _ = select(ofGo, k.placedByGo(gives, past), k.placed(gives, past))
+    _ = block if ofGo:
+        break k.placedByGo(gives, past)
+    else:
+        break k.placed(gives, past)
 
     e.givesBack(gives, ofGo)
 
@@ -18832,8 +19102,8 @@ fn passed(
     dirty: *mut bool
 ):
     a     = e.a
-    to    = at(RSP, i32(select(ofGo, slot, 8 * slot)))
-    width = select(ofGo, size, 8)
+    to    = at(RSP, i32(block if ofGo break slot else break 8 * slot))
+    width = block if ofGo break size else break 8
 
     if e.f.vals[v].op == OP_CONST and fitsStoreImm(e.f.vals[v], width):
         a.storeImm(width, to, wrap<u32>(e.f.vals[v].n))
@@ -18851,7 +19121,7 @@ fn passed(
 
             a.fstore(width, SPARE, to)
         else:
-            from = select(x.number, e.constant(x.n), x.mem)
+            from = block if x.number break e.constant(x.n) else break x.mem
 
             a.fload(width, SPARE, from)
             a.fstore(width, SPARE, to)
@@ -18911,7 +19181,7 @@ fn givesBack(e: *mut Maker, gives: []u8, ofGo: bool):
     for i in e.need..step_.first + step_.count:
         n     = k.needs[i]
         x     = e.f.vals[n.v]
-        which = select(x.op == OP_RESULT, u32(x.n), 0)
+        which = block if x.op == OP_RESULT break u32(x.n) else break 0
         from  = k.places[which]
 
         if from < SLOT:
@@ -18925,12 +19195,18 @@ fn givesBack(e: *mut Maker, gives: []u8, ofGo: bool):
     for i in e.need..step_.first + step_.count:
         n     = k.needs[i]
         x     = e.f.vals[n.v]
-        which = select(x.op == OP_RESULT, u32(x.n), 0)
+        which = block if x.op == OP_RESULT break u32(x.n) else break 0
         from  = k.places[which]
 
         if from >= SLOT:
-            size = select(ofGo, sizeOf(u32(gives[which])), 8)
-            m    = at(RSP, i32(select(ofGo, from - SLOT, 8 * (from - SLOT))))
+            size = block if ofGo break sizeOf(u32(gives[which])) else break 8
+
+            m = at(
+                RSP,
+                i32(
+                    block if ofGo break from - SLOT else break 8 * (from - SLOT)
+                )
+            )
 
             if n.loc >= SLOT:
                 e.brings(n.loc, m)
@@ -19153,7 +19429,7 @@ fn writeBlock(e: *mut Maker, b: u32, bodySp: i32):
 
     if e.alignHead[b]:
         pad   = alignPad(a.pos(), 0)
-        width = select(pad != 0, pad, u32(32))
+        width = block if pad != 0 break pad else break u32(32)
 
         a.nops(width)
         e.aligned.pushBack(a.pos())
@@ -19213,11 +19489,10 @@ fn computeHeaderSpans(e: *mut Maker):
     for hk in 0..e.mHeaders.size():
         lb = e.alignLatch[e.mHeaders[hk]]
 
-        endPos = select(
-            lb != NOWHERE,
-            e.mBlockEnd[select(lb != NOWHERE, lb, u32(0))],
-            u32(0)
-        )
+        endPos = block if lb != NOWHERE:
+            break e.mBlockEnd[block if lb != NOWHERE break lb else break u32(0)]
+        else:
+            break u32(0)
 
         if endPos > e.aligned[hk]:
             lo = hk + 1
@@ -19256,7 +19531,7 @@ fn writes(e: *mut Maker):
     e.places.fill(e.f.blocks.size(), 0)
 
     e.frame = k.outs + 8 * e.s.slots
-    e.extra = select(k.returnsTwice, u32(16), u32(0))
+    e.extra = block if k.returnsTwice break u32(16) else break u32(0)
 
     e.lines()
 
@@ -19272,7 +19547,7 @@ fn writes(e: *mut Maker):
     if bodySize >= u32(1) << 26:
         fail("unsupported: a frame of 64 MiB or more")
 
-    pushedBits = select(k.returnsTwice, u32(32), u32(0))
+    pushedBits = block if k.returnsTwice break u32(32) else break u32(0)
 
     for ki in 0..5 if e.kept >> u32(KEEPS[ki]) & 1:
         pushedBits |= u32(1) << ki
@@ -19287,11 +19562,10 @@ fn writes(e: *mut Maker):
     e.mFilled.pushBack(0)
 
     for i in 0..e.line.size():
-        e.after = select(
-            i + 1 < e.line.size(),
-            e.line[min(i + 1, e.line.size() - 1)],
-            NOWHERE
-        )
+        e.after = block if i + 1 < e.line.size():
+            break e.line[min(i + 1, e.line.size() - 1)]
+        else:
+            break NOWHERE
 
         e.writeBlock(e.line[i], bodySp)
 
@@ -19358,8 +19632,8 @@ fn mergeJumpSites(e: *mut Maker):
 
             e.jumpSites.pushBack(
                 JumpSite(
-                    h.at - select(cond, u32(2), u32(1)),
-                    select(cond, u32(6), u32(5)),
+                    h.at - (block if cond break u32(2) else break u32(1)),
+                    block if cond break u32(6) else break u32(5),
                     e.places[h.b],
                     false
                 )
@@ -19372,8 +19646,8 @@ fn mergeJumpSites(e: *mut Maker):
 
             e.jumpSites.pushBack(
                 JumpSite(
-                    t.at - select(cond, u32(2), u32(1)),
-                    select(cond, u32(6), u32(5)),
+                    t.at - (block if cond break u32(2) else break u32(1)),
+                    block if cond break u32(6) else break u32(5),
                     e.trapTo[ti],
                     false
                 )
@@ -19399,9 +19673,9 @@ fn initShortCandidates(e: *mut Maker):
         fr      = e.jumpSites[k].from
         to      = e.jumpSites[k].to
         forward = to > fr
-        lo      = select(forward, fr, to)
-        hiPos   = select(forward, to, fr)
-        target  = select(forward, hiPos, lo)
+        lo      = block if forward break fr else break to
+        hiPos   = block if forward break to else break fr
+        target  = block if forward break hiPos else break lo
         loIdx   = u32(0)
         hiIdx   = ns
 
@@ -19413,8 +19687,8 @@ fn initShortCandidates(e: *mut Maker):
             else:
                 hiIdx = mid
 
-        first = select(forward, k, loIdx)
-        last  = select(forward, loIdx, k)
+        first = block if forward break k else break loIdx
+        last  = block if forward break loIdx else break k
         pads  = i64(0)
 
         if nAligned != 0:
@@ -19465,21 +19739,19 @@ fn relaxShortJumps(e: *mut Maker):
         ah    = u32(0)
 
         for k in 0..ns + 1:
-            next = select(
-                k < ns,
-                e.jumpSites[min(k, ns - 1)].from,
-                u32(0xffff_ffff)
-            )
+            next = block if k < ns:
+                break e.jumpSites[min(k, ns - 1)].from
+            else:
+                break u32(0xffff_ffff)
 
             while ah < nAligned and e.aligned[ah] - e.padded[ah] <= next:
                 step ah += 1:
                     before = i64(e.aligned[ah] - e.padded[ah]) + delta
 
-                    sp = select(
-                        ah < e.spans.size(),
-                        e.spans[min(ah, e.spans.size() - 1)],
-                        u32(0)
-                    )
+                    sp = block if ah < e.spans.size():
+                        break e.spans[min(ah, e.spans.size() - 1)]
+                    else:
+                        break u32(0)
 
                     newPad = i64(alignPad(wrap<u32>(before), sp))
 
@@ -19514,11 +19786,10 @@ fn relaxShortJumps(e: *mut Maker):
                 else:
                     hiIdx = mid
 
-            sh = select(
-                lo != 0,
-                e.mShift[select(lo != 0, lo - 1, u32(0))],
-                i64(0)
-            )
+            sh = block if lo != 0:
+                break e.mShift[block if lo != 0 break lo - 1 else break u32(0)]
+            else:
+                break i64(0)
 
             d = i64(t) + sh - (e.mFromPos[k] + 2)
 
@@ -19613,7 +19884,14 @@ fn rewriteCodeStream(e: *mut Maker):
         if cs.kind == CODE_SITE_JUMP:
             op = src[cs.from]
 
-            a.b(select(op == 0xe9, u32(0xeb), u32(src[cs.from + 1]) - 0x10))
+            a.b(
+                block
+                if op == 0xe9
+                break u32(0xeb)
+                else
+                break u32(src[cs.from + 1]) - 0x10
+            )
+
             a.b(0)
         else:
             pad = alignPad(a.pos(), cs.span)
@@ -19881,7 +20159,7 @@ fn layoutSucc(e: *mut Maker, b: u32, idx: u32) -> u32:
 
                         secondLast = p1 != 0 and (p0 == 0 or p1 < p0)
 
-            fl         = select(secondLast, u32(2), u32(1))
+            fl         = block if secondLast break u32(2) else break u32(1)
             e.mFlip[b] = fl
 
         if fl == 2:
@@ -19977,7 +20255,10 @@ fn lines(e: *mut Maker):
         common = NOWHERE
 
         for b in o.blocks if k.callsIn[b]:
-            common = select(common == NOWHERE, b, o.common(common, b))
+            common = block if common == NOWHERE:
+                break b
+            else:
+                break o.common(common, b)
 
         while common != NOWHERE and common != 0 and o.depth[common] > 0:
             common = o.over[common]
@@ -20026,7 +20307,7 @@ fn lines(e: *mut Maker):
 
             g = nxt
 
-        root = select(e.mState[g] == 1, g, e.goals[g])
+        root = block if e.mState[g] == 1 break g else break e.goals[g]
 
         e.goals[root] = root
 
@@ -20371,7 +20652,10 @@ fn enters(e: *mut Maker, b: u32):
 
 // A place of a call, as who is called sees it.
 fn above(place: u32) -> u32:
-    return select(place < SLOT, place, place - SLOT + ABOVE)
+    if place < SLOT:
+        return place
+    else:
+        return place - SLOT + ABOVE
 
 
 // What the step gave is put where the stack keeps it, when it is to be read
@@ -20818,7 +21102,10 @@ fn kindName(kind: u32) -> cstr:
     if kind == F64:
         return "f64"
 
-    return select(kind == SEVERAL, "several", "")
+    if kind == SEVERAL:
+        return "several"
+    else:
+        return ""
 
 
 fn hex(to: *mut Buffer, n: u64):
@@ -20930,15 +21217,25 @@ fn shown(k: *Code, to: *mut Buffer):
             to.append(" ")
             to.append(DOES[k.f.vals[s.v].op].name)
         else:
-            to.append(select(k.begins[s.b] == i, "begins", "ends"))
+            to.append(
+                block if k.begins[s.b] == i break "begins" else break "ends"
+            )
 
         for n in k.needs.part(s.first, s.count):
             to.append(" ")
-            to.append(select(n.how < OUT, HOWS[min(u32(n.how), ROOM)], "="))
+
+            to.append(
+                block
+                if n.how < OUT
+                break HOWS[min(u32(n.how), ROOM)]
+                else
+                break "="
+            )
+
             to.append(":v")
             to.append(n.v)
             to.append("@")
-            to.append(select(n.loc > 0xffff, 0xffff, n.loc))
+            to.append(block if n.loc > 0xffff break 0xffff else break n.loc)
 
         to.append("\n")
 
@@ -21251,9 +21548,15 @@ fn inlineMemCopy(f: *mut Func, v: u32, total: u32):
     count = memChunks(total, chunks.all())
 
     for i in 0..count:
-        k  = count - 1 - i
-        w  = chunks[k].width
-        ld = f.make(OP_LOAD, select(w == 8, I64, I32), [src], u64(chunks[k].at))
+        k = count - 1 - i
+        w = chunks[k].width
+
+        ld = f.make(
+            OP_LOAD,
+            block if w == 8 break I64 else break I32,
+            [src],
+            u64(chunks[k].at)
+        )
 
         f.vals[ld].of  = w
         f.vals[ld].pos = pos
@@ -21454,7 +21757,7 @@ fn recordInline(
 
     nparams = takes.count
     hasRet  = gives.count == 1
-    retKind = u8(select(hasRet, gives[0], I32))
+    retKind = u8(block if hasRet break gives[0] else break I32)
 
     mapped: Vec<i32>
 
@@ -21775,7 +22078,10 @@ fn getInlineFunc(c_: *mut Compiler, target: u32, depth: u32) -> u32:
 
         return NOWHERE
 
-    slot = select(target < m.inlineSlot.size(), m.inlineSlot[target], NOWHERE)
+    slot = block if target < m.inlineSlot.size():
+        break m.inlineSlot[target]
+    else:
+        break NOWHERE
 
     if slot == NOWHERE:
         c_.inlineState[target] = 2
@@ -21846,7 +22152,7 @@ fn getInlineFunc(c_: *mut Compiler, target: u32, depth: u32) -> u32:
 
     c_.inlineTransient = prevTrans or subTrans
 
-    failState = u8(select(subTrans, u8(0), u8(2)))
+    failState = u8(block if subTrans break u8(0) else break u8(2))
     idx       = c_.recordInline(target, tf, to, failState)
 
     if subTrans:
@@ -21909,7 +22215,7 @@ fn inlineCalls(
 
     s.of.fill(f.vals.size(), 0)
 
-    budget  = select(depth == 0, i32(320), i32(28))
+    budget  = block if depth == 0 break i32(320) else break i32(28)
     changed = false
 
     callArgs: [32]u32
@@ -22036,11 +22342,10 @@ fn inlineCalls(
 
                                     f.puts(nv, v)
 
-                                    f.vals[nv].pos = select(
-                                        ii.pos != 0,
-                                        ii.pos,
-                                        callPos
-                                    )
+                                    f.vals[nv].pos = block if ii.pos != 0:
+                                        break ii.pos
+                                    else:
+                                        break callPos
 
                                     emitted[k] = nv
 
@@ -22087,11 +22392,10 @@ fn inlineCalls(
 
                                 cb.first = tailFirst
 
-                                cb.final = select(
-                                    tailFirst != 0,
-                                    tailFinal,
-                                    u32(0)
-                                )
+                                cb.final = block if tailFirst != 0:
+                                    break tailFinal
+                                else:
+                                    break u32(0)
 
                                 cb.end   = origEnd
                                 cb.test  = origTest
@@ -22131,11 +22435,10 @@ fn inlineCalls(
                                         + k
                                     ].pos
 
-                                    f.blocks[mb[k]].pos = select(
-                                        ibPos != 0,
-                                        ibPos,
-                                        callPos
-                                    )
+                                    f.blocks[mb[k]].pos = block if ibPos != 0:
+                                        break ibPos
+                                    else:
+                                        break callPos
 
                                 phiIds: [4][4]u32
                                 phiArgVal: [4][4][8]u32
@@ -22186,11 +22489,10 @@ fn inlineCalls(
 
                                         f.vals[nv].of = ii.of
 
-                                        f.vals[nv].pos = select(
-                                            ii.pos != 0,
-                                            ii.pos,
-                                            callPos
-                                        )
+                                        f.vals[nv].pos = block if ii.pos != 0:
+                                            break ii.pos
+                                        else:
+                                            break callPos
 
                                         emitted[valOff]  = nv
                                         valOff          += 1
@@ -22327,11 +22629,14 @@ fn inlineCalls(
 
 
 fn kindMask(kind: u32) -> u64:
-    return select(kind == I32, u64(0xffff_ffff), ~u64(0))
+    if kind == I32:
+        return u64(0xffff_ffff)
+    else:
+        return ~u64(0)
 
 
 @inline
-fn ctz64(x: u64) -> u32 return select(x == 0, u32(64), ctz(x))
+fn ctz64(x: u64) -> u32 if x == 0 return u32(64) else return ctz(x)
 
 
 fn popcnt64(x: u64) -> u32:
@@ -22495,12 +22800,12 @@ fn foldIntBin(op: u32, kind: u32, rawA: u64, rawB: u64) -> (u64, bool):
         return (a ^ b, true)
 
     if op == OP_SHL:
-        sh = wrap<u32>(b) & select(is32, u32(31), u32(63))
+        sh = wrap<u32>(b) & (block if is32 break u32(31) else break u32(63))
 
         return ((a << sh) & m, true)
 
     if op == OP_SHR_U:
-        sh = wrap<u32>(b) & select(is32, u32(31), u32(63))
+        sh = wrap<u32>(b) & (block if is32 break u32(31) else break u32(63))
 
         return (a >> sh, true)
 
@@ -22515,7 +22820,7 @@ fn foldIntBin(op: u32, kind: u32, rawA: u64, rawB: u64) -> (u64, bool):
         return (wrap<u64>(wrap<i64>(a) >> sh), true)
 
     if op == OP_ROTL:
-        bits = select(is32, u32(32), u32(64))
+        bits = block if is32 break u32(32) else break u32(64)
         sh   = wrap<u32>(b) & (bits - 1)
 
         if sh == 0:
@@ -22524,7 +22829,7 @@ fn foldIntBin(op: u32, kind: u32, rawA: u64, rawB: u64) -> (u64, bool):
         return (((a << sh) | (a >> (bits - sh))) & m, true)
 
     if op == OP_ROTR:
-        bits = select(is32, u32(32), u32(64))
+        bits = block if is32 break u32(32) else break u32(64)
         sh   = wrap<u32>(b) & (bits - 1)
 
         if sh == 0:
@@ -22639,13 +22944,13 @@ fn foldIntUnary(op: u32, kind: u32, from: u32, rawA: u64) -> u64:
 
     if op == OP_CLZ:
         if from == I32:
-            return u64(select(a == 0, u32(32), clz(a) - 32))
+            return u64(block if a == 0 break u32(32) else break clz(a) - 32)
 
         return u64(clz(a))
 
     if op == OP_CTZ:
         if from == I32:
-            return u64(select(a == 0, u32(32), ctz(a)))
+            return u64(block if a == 0 break u32(32) else break ctz(a))
 
         return u64(ctz64(a))
 
@@ -22715,7 +23020,10 @@ fn valueBitWidth(f: *Func, v: u32) -> u32:
     if op == OP_CONST:
         n = x.n & kindMask(u32(x.kind))
 
-        return select(n == 0, u32(0), 64 - clz(n))
+        if n == 0:
+            return u32(0)
+        else:
+            return 64 - clz(n)
 
     if op == OP_LOAD and x.of & SIGNED == 0:
         return u32(x.of & 15) * 8
@@ -22732,13 +23040,16 @@ fn valueBitWidth(f: *Func, v: u32) -> u32:
         if b.op == OP_CONST:
             n = b.n & kindMask(u32(x.kind))
 
-            return select(n == 0, u32(0), 64 - clz(n))
+            if n == 0:
+                return u32(0)
+            else:
+                return 64 - clz(n)
 
     if op == OP_SHR_U:
         b = f.vals[x.args[1]]
 
         if b.op == OP_CONST:
-            bits = select(x.kind == I32, u32(32), u32(64))
+            bits = block if x.kind == I32 break u32(32) else break u32(64)
             sh   = wrap<u32>(b.n) & (bits - 1)
 
             return bits - sh
@@ -22747,9 +23058,15 @@ fn valueBitWidth(f: *Func, v: u32) -> u32:
         wa = valueBitWidth(f, x.args[1])
         wb = valueBitWidth(f, x.args[2])
 
-        return select(wa > wb, wa, wb)
+        if wa > wb:
+            return wa
+        else:
+            return wb
 
-    return select(x.kind == I32, u32(32), u32(64))
+    if x.kind == I32:
+        return u32(32)
+    else:
+        return u32(64)
 
 
 fn isZext64(f: *Func, v: u32) -> bool:
@@ -23356,7 +23673,10 @@ fn simplifyFunc(
                     hasSame = true
                     changed = true
                 else if f.vals[cond].op == OP_CONST:
-                    s.of[v] = select(f.vals[cond].n != 0, xv, yv)
+                    s.of[v] = block if f.vals[cond].n != 0:
+                        break xv
+                    else:
+                        break yv
 
                     f.out(v)
 
@@ -23374,7 +23694,7 @@ fn simplifyFunc(
             tval = f.vals.at(tv)
 
             if tval.op == OP_CONST:
-                kept = select(tval.n != 0, blk.out, blk.out + 1)
+                kept = block if tval.n != 0 break blk.out else break blk.out + 1
 
                 blk.end    = JUMPS
                 blk.test   = 0
@@ -23505,7 +23825,7 @@ fn simplifyFunc(
             if f.vals[tv].op == OP_CONST:
                 idx  = wrap<u32>(f.vals[tv].n)
                 last = blk.outs - 1
-                pick = select(idx < last, idx, last)
+                pick = block if idx < last break idx else break last
 
                 blk.end    = JUMPS
                 blk.test   = 0
@@ -23692,11 +24012,10 @@ fn cseKeyHash(k: CseKey) -> u64:
     h = wrapMul(h ^ (h >> 33), u64(0xff51_afd7_ed55_8ccd))
 
     for i in 0..u32(k.nargs):
-        w = select(
-            k.args[i] != 0,
-            u64(k.args[i]),
-            k.cvals[i] ^ u64(0x9e37_79b9_7f4a_7c15)
-        )
+        w = block if k.args[i] != 0:
+            break u64(k.args[i])
+        else:
+            break k.cvals[i] ^ u64(0x9e37_79b9_7f4a_7c15)
 
         h = wrapMul(h ^ w, u64(0xc4ce_b9fe_1a85_ec53))
 
@@ -23753,7 +24072,10 @@ fn cseInsert(
     val: u32
 ):
     if entries.size() == heads.size():
-        newSize = select(heads.size() != 0, heads.size() * 2, u32(16))
+        newSize = block if heads.size() != 0:
+            break heads.size() * 2
+        else:
+            break u32(16)
 
         heads.fill(newSize, -1)
 
@@ -23929,10 +24251,15 @@ fn commonExpressions(
             else if op == OP_STACK_ALLOC:
                 hasStackAlloc = true
 
-    trackMem   = memOps >= 2 or (hasStackAlloc and memOps >= 1)
-    asan       = m.asan
-    padded     = m.tail_ and not asan
-    minMem     = select(m.memories > 0, i64(m.memory.min * u64(65536)), i64(0))
+    trackMem = memOps >= 2 or (hasStackAlloc and memOps >= 1)
+    asan     = m.asan
+    padded   = m.tail_ and not asan
+
+    minMem = block if m.memories > 0:
+        break i64(m.memory.min * u64(65536))
+    else:
+        break i64(0)
+
     checkedEnd = &sc.checkedEnd
     checkedLen = u32(0)
 
@@ -24024,8 +24351,8 @@ fn commonExpressions(
                             and f.vals[a1].op != OP_CONST
                         )
 
-                        b0 = select(sw, a1, a0)
-                        k0 = select(sw, a0, a1)
+                        b0 = block if sw break a1 else break a0
+                        k0 = block if sw break a0 else break a1
 
                         if f.vals[k0].op == OP_CONST and stackOfVal[b0] >= 0:
                             si = u32(stackOfVal[b0])
@@ -24272,8 +24599,8 @@ fn commonExpressions(
                             and f.vals[aa1].op != OP_CONST
                         )
 
-                        b0 = select(sw, aa1, aa0)
-                        k0 = select(sw, aa0, aa1)
+                        b0 = block if sw break aa1 else break aa0
+                        k0 = block if sw break aa0 else break aa1
 
                         if (
                             f.vals[k0].op == OP_CONST
@@ -24375,11 +24702,11 @@ fn commonExpressions(
                                                 OP_CONST,
                                                 I32,
                                                 [],
-                                                select(
-                                                    w == 1,
-                                                    u64(255),
-                                                    u64(65535)
-                                                )
+                                                block
+                                                if w == 1
+                                                break u64(255)
+                                                else
+                                                break u64(65535)
                                             )
 
                                             f.puts(arg1, v)
@@ -24396,11 +24723,11 @@ fn commonExpressions(
                                                 OP_CONST,
                                                 I32,
                                                 [],
-                                                select(
-                                                    w == 1,
-                                                    u64(255),
-                                                    u64(65535)
-                                                )
+                                                block
+                                                if w == 1
+                                                break u64(255)
+                                                else
+                                                break u64(65535)
                                             )
 
                                             f.puts(mc, v)
@@ -24417,11 +24744,10 @@ fn commonExpressions(
                                                 [cur, mc]
                                             )
 
-                                        f.vals[v].op = select(
-                                            isSigned,
-                                            u8(OP_EXTEND_S),
-                                            u8(OP_EXTEND_U)
-                                        )
+                                        f.vals[v].op = block if isSigned:
+                                            break u8(OP_EXTEND_S)
+                                        else:
+                                            break u8(OP_EXTEND_U)
 
                                     f.vals[v].of = 0
                                     f.vals[v].n  = 0
@@ -24443,11 +24769,10 @@ fn commonExpressions(
                                 byteSh  = u32((off - ent.off) * 8)
                                 shifted = (f.vals[ev].n >> byteSh) << sh
 
-                                bits = select(
-                                    isSigned,
-                                    wrap<u64>(wrap<i64>(shifted) >> sh),
-                                    shifted >> sh
-                                )
+                                bits = block if isSigned:
+                                    break wrap<u64>(wrap<i64>(shifted) >> sh)
+                                else:
+                                    break shifted >> sh
 
                                 mutateToConst(f, v, u32(lt), bits)
 
@@ -24461,11 +24786,12 @@ fn commonExpressions(
                                 and lt == ent.valKind
                                 and u32(w) < sizeOf(u32(lt))
                             ):
-                                msk = select(
-                                    w == 1,
-                                    u64(255),
-                                    select(w == 2, u64(65535), u64(0xffff_ffff))
-                                )
+                                msk = block if w == 1:
+                                    break u64(255)
+                                else if w == 2:
+                                    break u64(65535)
+                                else:
+                                    break u64(0xffff_ffff)
 
                                 mc = f.make(OP_CONST, u32(lt), [], msk)
 
@@ -24638,22 +24964,22 @@ fn commonExpressions(
                         )
 
                         loadStack = i8(
-                            select(
-                                nStacks > 0 and addr < nOrigVals,
-                                stackOfVal[addr],
-                                i8(-1)
-                            )
+                            block
+                            if nStacks > 0 and addr < nOrigVals
+                            break stackOfVal[addr]
+                            else
+                            break i8(-1)
                         )
 
                         for j in 0..nm if memEntries[j].storeInst != 0:
                             eAddr = memEntries[j].addr
 
                             ek = i8(
-                                select(
-                                    nStacks > 0 and eAddr < nOrigVals,
-                                    stackOfVal[eAddr],
-                                    i8(-1)
-                                )
+                                block
+                                if nStacks > 0 and eAddr < nOrigVals
+                                break stackOfVal[eAddr]
+                                else
+                                break i8(-1)
                             )
 
                             ekPriv = (
@@ -24783,8 +25109,8 @@ fn commonExpressions(
                             and f.vals[aa1].op != OP_CONST
                         )
 
-                        b0 = select(sw, aa1, aa0)
-                        k0 = select(sw, aa0, aa1)
+                        b0 = block if sw break aa1 else break aa0
+                        k0 = block if sw break aa0 else break aa1
 
                         if (
                             f.vals[k0].op == OP_CONST
@@ -24828,11 +25154,11 @@ fn commonExpressions(
                     )
 
                     storeStack = i8(
-                        select(
-                            nStacks > 0 and addr < nOrigVals,
-                            stackOfVal[addr],
-                            i8(-1)
-                        )
+                        block
+                        if nStacks > 0 and addr < nOrigVals
+                        break stackOfVal[addr]
+                        else
+                        break i8(-1)
                     )
 
                     storeProven = proven
@@ -24904,11 +25230,11 @@ fn commonExpressions(
                             eAddr = memEntries[j].addr
 
                             ek = i8(
-                                select(
-                                    nStacks > 0 and eAddr < nOrigVals,
-                                    stackOfVal[eAddr],
-                                    i8(-1)
-                                )
+                                block
+                                if nStacks > 0 and eAddr < nOrigVals
+                                break stackOfVal[eAddr]
+                                else
+                                break i8(-1)
                             )
 
                             ekPriv = (
@@ -25028,11 +25354,11 @@ fn commonExpressions(
                                     eAddr = memEntries[j].addr
 
                                     ek = i8(
-                                        select(
-                                            eAddr < nOrigVals,
-                                            stackOfVal[eAddr],
-                                            i8(-1)
-                                        )
+                                        block
+                                        if eAddr < nOrigVals
+                                        break stackOfVal[eAddr]
+                                        else
+                                        break i8(-1)
                                     )
 
                                     if ek >= 0:
@@ -25119,7 +25445,11 @@ fn commonExpressions(
                     eAddr = memEntries[j].addr
 
                     ek = i8(
-                        select(eAddr < nOrigVals, stackOfVal[eAddr], i8(-1))
+                        block
+                        if eAddr < nOrigVals
+                        break stackOfVal[eAddr]
+                        else
+                        break i8(-1)
                     )
 
                     if ek >= 0:
@@ -25191,8 +25521,8 @@ fn commonExpressions(
                         false,
                         0,
                         0,
-                        select(inherit, childMemFrom, u32(0)),
-                        select(inherit, childMemCount, u32(0))
+                        block if inherit break childMemFrom else break u32(0),
+                        block if inherit break childMemCount else break u32(0)
                     )
                 )
 
@@ -25691,7 +26021,7 @@ fn unrollLoops(
                         e0         = lblk.out
                         e1         = lblk.out + 1
                         backOnTrue = f.edges[e0].to == h
-                        exitEdge   = select(backOnTrue, e1, e0)
+                        exitEdge   = block if backOnTrue break e1 else break e0
                         exitBlk    = f.edges[exitEdge].to
 
                         if (
@@ -25851,11 +26181,10 @@ fn unrollLoops(
 
                                         break simDone
 
-                                    stay = select(
-                                        backOnTrue,
-                                        (cv & u64(0xffff_ffff)) != 0,
-                                        (cv & u64(0xffff_ffff)) == 0
-                                    )
+                                    stay = block if backOnTrue:
+                                        break (cv & u64(0xffff_ffff)) != 0
+                                    else:
+                                        break (cv & u64(0xffff_ffff)) == 0
 
                                     if not stay:
                                         trips = it + 1
@@ -25981,15 +26310,19 @@ fn unrollLoops(
                                                     for a in f.argsOf(v):
                                                         ra = s.is(a)
 
-                                                        ma = select(
-                                                            ra < nOrigVals
-                                                            and sc.loopValMap[
-                                                                ra
-                                                            ]
-                                                            != 0,
-                                                            sc.loopValMap[ra],
-                                                            ra
-                                                        )
+                                                        ma = block:
+                                                            if (
+                                                                ra < nOrigVals
+                                                                and sc.loopValMap[
+                                                                    ra
+                                                                ]
+                                                                != 0
+                                                            ):
+                                                                break sc.loopValMap[
+                                                                    ra
+                                                                ]
+                                                            else:
+                                                                break ra
 
                                                         sc.tmp.pushBack(ma)
 
@@ -26031,15 +26364,19 @@ fn unrollLoops(
                                                 if ob.test != 0:
                                                     rt = s.is(ob.test)
 
-                                                    f.blocks[
-                                                        dstB
-                                                    ].test = select(
-                                                        rt < nOrigVals
-                                                        and sc.loopValMap[rt]
-                                                        != 0,
-                                                        sc.loopValMap[rt],
-                                                        rt
-                                                    )
+                                                    f.blocks[dstB].test = block:
+                                                        if (
+                                                            rt < nOrigVals
+                                                            and sc.loopValMap[
+                                                                rt
+                                                            ]
+                                                            != 0
+                                                        ):
+                                                            break sc.loopValMap[
+                                                                rt
+                                                            ]
+                                                        else:
+                                                            break rt
 
                                                 f.blocks[
                                                     dstB
@@ -26076,13 +26413,19 @@ fn unrollLoops(
                                                         f.argsOf(v)[oldSlot]
                                                     )
 
-                                                    ma = select(
-                                                        oa < nOrigVals
-                                                        and sc.loopValMap[oa]
-                                                        != 0,
-                                                        sc.loopValMap[oa],
-                                                        oa
-                                                    )
+                                                    ma = block:
+                                                        if (
+                                                            oa < nOrigVals
+                                                            and sc.loopValMap[
+                                                                oa
+                                                            ]
+                                                            != 0
+                                                        ):
+                                                            break sc.loopValMap[
+                                                                oa
+                                                            ]
+                                                        else:
+                                                            break oa
 
                                                     f.argsOf(np)[newSlot] = ma
 
@@ -26098,12 +26441,15 @@ fn unrollLoops(
                                                 p  = sc.headerPhis[pi]
                                                 ba = s.is(f.argsOf(p)[backSlot])
 
-                                                sc.nextPhiVals[pi] = select(
-                                                    ba < nOrigVals
-                                                    and sc.loopValMap[ba] != 0,
-                                                    sc.loopValMap[ba],
-                                                    ba
-                                                )
+                                                sc.nextPhiVals[pi] = block:
+                                                    if (
+                                                        ba < nOrigVals
+                                                        and sc.loopValMap[ba]
+                                                        != 0
+                                                    ):
+                                                        break sc.loopValMap[ba]
+                                                    else:
+                                                        break ba
 
                                             for pi in 0..nHPhis:
                                                 sc.loopValMap[
@@ -26188,11 +26534,12 @@ fn disjointOrs(
     for v in 0..nv:
         x = f.vals.at(v)
 
-        sc.tz[v] = select(
-            x.op == OP_PHI,
-            select(x.kind == I32, u8(32), u8(64)),
-            u8(0)
-        )
+        sc.tz[v] = block if x.op != OP_PHI:
+            break u8(0)
+        else if x.kind == I32:
+            break u8(32)
+        else:
+            break u8(64)
 
     acyclic = not o.hasBack
 
@@ -26203,14 +26550,14 @@ fn disjointOrs(
             x = f.vals.at(v)
 
             if not isFloat(x.kind) and (x.kind == I32 or x.kind == I64):
-                bits = select(x.kind == I32, u32(32), u32(64))
+                bits = block if x.kind == I32 break u32(32) else break u32(64)
                 op   = u32(x.op)
                 nt   = u32(0)
 
                 if op == OP_CONST:
                     n = x.n & kindMask(u32(x.kind))
 
-                    nt = select(n == 0, bits, ctz64(n))
+                    nt = block if n == 0 break bits else break ctz64(n)
                 else if op == OP_SHL:
                     a  = s.is(x.args[0])
                     bk = s.is(x.args[1])
@@ -26242,7 +26589,7 @@ fn disjointOrs(
                     a  = s.is(x.args[0])
                     ta = u32(sc.tz[a])
 
-                    nt = select(ta >= 32, u32(64), ta)
+                    nt = block if ta >= 32 break u32(64) else break ta
                 else if op == OP_WRAP:
                     a = s.is(x.args[0])
 
@@ -26587,11 +26934,12 @@ fn selectTriangles(
                         )
                     )
 
-                    budget = select(
-                        isBitTest,
-                        u32(8),
-                        select(cop == OP_FEQ or cop == OP_FNE, u32(4), u32(1))
-                    )
+                    budget = block if isBitTest:
+                        break u32(8)
+                    else if cop == OP_FEQ or cop == OP_FNE:
+                        break u32(4)
+                    else:
+                        break u32(1)
 
                     nArm = u32(0)
                     ok   = true
@@ -26641,8 +26989,8 @@ fn selectTriangles(
                             vd    = s.is(pargs[dirSlot])
 
                             if va != vd:
-                                vt = select(armOnTrue, va, vd)
-                                vf = select(armOnTrue, vd, va)
+                                vt = block if armOnTrue break va else break vd
+                                vf = block if armOnTrue break vd else break va
 
                                 sel = f.make(
                                     OP_SELECT,
@@ -26723,7 +27071,7 @@ fn byteLanes(
             and byteLanes(f, s, typ, x.args[1], input, seen, joins)
         )
 
-    last  = select(typ == I64, u32(56), u32(24))
+    last  = block if typ == I64 break u32(56) else break u32(24)
     shift = v
 
     if op == OP_AND:
@@ -26747,13 +27095,13 @@ fn byteLanes(
     if f.vals[dk].op != OP_CONST:
         return false
 
-    dist = f.vals[dk].n & select(typ == I64, u64(63), u64(31))
+    dist = f.vals[dk].n & (block if typ == I64 break u64(63) else break u64(31))
 
     if dist > u64(last) or (dist & 15) != 8:
         return false
 
     offset  = (last - u32(dist)) / 2
-    fromBit = select(dir == OP_SHL, offset, last - offset)
+    fromBit = block if dir == OP_SHL break offset else break last - offset
     dest    = u64(255) << (last - fromBit)
     src     = s.is(sx.args[0])
 
@@ -26927,7 +27275,7 @@ fn integerPatterns(f: *mut Func, o: *Order, s: *mut Same):
             typ   = u32(x.kind)
             inp   = u32(0)
             seen  = u64(0)
-            joins = select(typ == I64, u32(7), u32(3))
+            joins = block if typ == I64 break u32(7) else break u32(3)
 
             if (
                 byteLanes(f, s, typ, v, &inp, &seen, &joins)
@@ -27118,18 +27466,25 @@ fn threadJumps(
 
                             if f.vals[ca].op == OP_CONST:
                                 ti = block if blk.end == BRANCHES:
-                                    break select(
-                                        (f.vals[ca].n & u64(0xffff_ffff)) != 0,
-                                        u32(0),
-                                        u32(1)
+                                    break (
+                                        block
+                                        if (
+                                            (f.vals[ca].n & u64(0xffff_ffff))
+                                            != 0
+                                        )
+                                        break u32(0)
+                                        else
+                                        break u32(1)
                                     )
                                 else:
                                     xv = wrap<u32>(f.vals[ca].n)
 
-                                    break select(
-                                        xv < blk.outs - 1,
-                                        xv,
-                                        blk.outs - 1
+                                    break (
+                                        block
+                                        if xv < blk.outs - 1
+                                        break xv
+                                        else
+                                        break blk.outs - 1
                                     )
 
                                 target        = outTarget[ti]
@@ -27341,8 +27696,8 @@ fn addLoopAffine(a: LoopAffine, b: LoopAffine) -> LoopAffine:
 
     // Merge up to 2 invariant base terms.
     for ti in 0..2:
-        tb = select(ti == 0, b.base, b.base2)
-        tm = select(ti == 0, b.mul, b.mul2)
+        tb = block if ti == 0 break b.base else break b.base2
+        tm = block if ti == 0 break b.mul else break b.mul2
 
         if tm != 0 and tb != 0:
             if out.mul != 0 and out.base == tb:
@@ -27425,8 +27780,8 @@ fn scaleLoopAffine(a: LoopAffine, k: i64) -> LoopAffine:
     ):
         return badLoopAffine()
 
-    nlo = select(k >= 0, a.loOff * k, a.hiOff * k)
-    nhi = select(k >= 0, a.hiOff * k, a.loOff * k)
+    nlo = block if k >= 0 break a.loOff * k else break a.hiOff * k
+    nhi = block if k >= 0 break a.hiOff * k else break a.loOff * k
 
     return LoopAffine(
         true,
@@ -27542,8 +27897,8 @@ fn matchIndStep(
         a1 = s.is(x.args[1])
 
         for side in 0..2:
-            cur = select(side == 0, a0, a1)
-            oth = select(side == 0, a1, a0)
+            cur = block if side == 0 break a0 else break a1
+            oth = block if side == 0 break a1 else break a0
 
             ok, st, strd = matchIndStep(
                 f,
@@ -27810,8 +28165,15 @@ fn spanFromAffine(af: LoopAffine, off: u64, width: u32) -> LoopSpan:
     // When memarg.offset != 0 and affine terms may be negative, also keep
     // [af.loOff..af.hiOff] inside [lo, hi] so 32-bit `at` cannot underflow
     // below 0 and cancel out with memOff.
-    lo = select(memOff != 0 and signed_, min(af.loOff, baseLo), baseLo)
-    hi = select(memOff != 0 and signed_, max(af.hiOff, baseHi), baseHi)
+    lo = block if memOff != 0 and signed_:
+        break min(af.loOff, baseLo)
+    else:
+        break baseLo
+
+    hi = block if memOff != 0 and signed_:
+        break max(af.hiOff, baseHi)
+    else:
+        break baseHi
 
     return LoopSpan(
         af.base,
@@ -27893,11 +28255,19 @@ fn emitSpanRange(
 
     begin = loC
     end   = hiC
-    extOp = select(sp.signedTerms, u32(OP_EXTEND_S), u32(OP_EXTEND_U))
+
+    extOp = block if sp.signedTerms:
+        break u32(OP_EXTEND_S)
+    else:
+        break u32(OP_EXTEND_U)
 
     for ti in 0..2:
-        tb = mapInvVal(hoistMap, select(ti == 0, sp.base, sp.base2))
-        tm = select(ti == 0, sp.mul, sp.mul2)
+        tb = mapInvVal(
+            hoistMap,
+            block if ti == 0 break sp.base else break sp.base2
+        )
+
+        tm = block if ti == 0 break sp.mul else break sp.mul2
 
         if tm != 0 and tb != 0:
             ext = f.make(extOp, I64, [tb], 0)
@@ -28139,7 +28509,11 @@ fn emitMode3Check(
         f.after(curG, cond)
 
         if limSigned or stepU != 1:
-            bnd  = select(limSigned, u64(0x8000_0000), u64(0x1_0000_0000))
+            bnd = block if limSigned:
+                break u64(0x8000_0000)
+            else:
+                break u64(0x1_0000_0000)
+
             topC = f.make(OP_CONST, I32, [], bnd - stepU)
 
             f.after(curG, topC)
@@ -28162,7 +28536,7 @@ fn emitMode3Check(
 
         return (u32(0), deferDiff, stepU)
 
-    ordOp   = select(limIncl, u32(OP_LE_U), u32(OP_LT_U))
+    ordOp   = block if limIncl break u32(OP_LE_U) else break u32(OP_LT_U)
     ordCond = f.make(ordOp, I32, [startM, limM], 0)
 
     f.after(curG, ordCond)
@@ -28273,8 +28647,14 @@ fn emitMode3Check(
         f.after(cur, beyond)
 
         mostLim = (
-            select(limSigned, u64(0x8000_0000), u64(0x1_0000_0000))
-            - select(limIncl, u64(1), u64(0))
+            (
+                block
+                if limSigned
+                break u64(0x8000_0000)
+                else
+                break u64(0x1_0000_0000)
+            )
+            - (block if limIncl break u64(1) else break u64(0))
         )
 
         mostC = f.make(OP_CONST, I64, [], mostLim)
@@ -28405,7 +28785,7 @@ fn versionMemoryLoops(
                         e0         = lblk.out
                         e1         = lblk.out + 1
                         backOnTrue = f.edges[e0].to == h
-                        exitEdge   = select(backOnTrue, e1, e0)
+                        exitEdge   = block if backOnTrue break e1 else break e0
                         exitBlk    = f.edges[exitEdge].to
 
                         if (
@@ -28840,11 +29220,10 @@ fn versionMemoryLoops(
                                         else if top == OP_EQZ:
                                             lhs = s.is(tcv.args[0])
 
-                                            effOp = select(
-                                                backOnTrue,
-                                                OP_EQ,
-                                                OP_NE
-                                            )
+                                            effOp = block if backOnTrue:
+                                                break OP_EQ
+                                            else:
+                                                break OP_NE
 
                                             rhs   = 0
                                             isCmp = true
@@ -29055,15 +29434,17 @@ fn versionMemoryLoops(
                                                                     == OP_NE
                                                                 ):
                                                                     loopMode = 3
-                                                                    ivIdx    = ii
-                                                                    limVal   = cr
+                                                                    ivIdx  = ii
+                                                                    limVal = cr
 
-                                                                    effStart = select(
-                                                                        bias
-                                                                        != 0,
-                                                                        bias,
-                                                                        ip.start
-                                                                    )
+                                                                    effStart = block:
+                                                                        if (
+                                                                            bias
+                                                                            != 0
+                                                                        ):
+                                                                            break bias
+                                                                        else:
+                                                                            break ip.start
 
                                                                     limSigned = (
                                                                         curOp
@@ -29449,15 +29830,18 @@ fn versionMemoryLoops(
                                                             rs.lo
                                                         )
 
-                                        minTrips = select(
-                                            hasHoistLoad,
-                                            select(
-                                                nProven >= 4,
-                                                u32(8),
-                                                u32(16)
-                                            ),
-                                            select(nProven >= 4, u32(4), u32(8))
-                                        )
+                                        minTrips = block if hasHoistLoad:
+                                            break (
+                                                block
+                                                if nProven >= 4
+                                                break u32(8)
+                                                else
+                                                break u32(16)
+                                            )
+                                        else if nProven >= 4:
+                                            break u32(4)
+                                        else:
+                                            break u32(8)
 
                                         if copyOk:
                                             minTrips = (
@@ -29521,10 +29905,12 @@ fn versionMemoryLoops(
                                                 maxDist = (
                                                     lHi
                                                     - sLo
-                                                    + select(
-                                                        limIncl,
-                                                        i64(1),
-                                                        i64(0)
+                                                    + (
+                                                        block
+                                                        if limIncl
+                                                        break i64(1)
+                                                        else
+                                                        break i64(0)
                                                     )
                                                 )
 
@@ -29593,11 +29979,14 @@ fn versionMemoryLoops(
                                             // are already available before the
                                             // loop.
                                             if mode3Early:
-                                                nextB = select(
-                                                    sc.vmlInvNodes.size() > 0,
-                                                    f.newBlock(),
-                                                    guardMemB
-                                                )
+                                                nextB = block:
+                                                    if (
+                                                        sc.vmlInvNodes.size()
+                                                        > 0
+                                                    ):
+                                                        break f.newBlock()
+                                                    else:
+                                                        break guardMemB
 
                                                 cv3, dd3, ds3 = emitMode3Check(
                                                     f,
@@ -29714,11 +30103,14 @@ fn versionMemoryLoops(
 
                                                     f.after(curG, cond)
 
-                                                nextB = select(
-                                                    sc.vmlInvNodes.size() > 0,
-                                                    f.newBlock(),
-                                                    guardMemB
-                                                )
+                                                nextB = block:
+                                                    if (
+                                                        sc.vmlInvNodes.size()
+                                                        > 0
+                                                    ):
+                                                        break f.newBlock()
+                                                    else:
+                                                        break guardMemB
 
                                                 f.blocks[curG].end  = BRANCHES
                                                 f.blocks[curG].test = cond
@@ -30632,13 +31024,13 @@ fn versionMemoryLoops(
                                                                 0
                                                             )
 
-                                                            nSlots = select(
-                                                                li == 0,
-                                                                u32(2),
-                                                                f.blocks[
-                                                                    origB
-                                                                ].preds
-                                                            )
+                                                            nSlots = block:
+                                                                if li == 0:
+                                                                    break u32(2)
+                                                                else:
+                                                                    break f.blocks[
+                                                                        origB
+                                                                    ].preds
 
                                                             f.room(np, nSlots)
                                                             f.after(dstB, np)
@@ -30696,25 +31088,32 @@ fn versionMemoryLoops(
                                                             for a in f.argsOf(
                                                                 v
                                                             ):
-                                                                ra = select(
-                                                                    argIdx == 0
-                                                                    and foldedBase
-                                                                    != 0,
-                                                                    foldedBase,
-                                                                    s.is(a)
-                                                                )
+                                                                ra = block:
+                                                                    if (
+                                                                        argIdx
+                                                                        == 0
+                                                                        and foldedBase
+                                                                        != 0
+                                                                    ):
+                                                                        break foldedBase
+                                                                    else:
+                                                                        break s.is(
+                                                                            a
+                                                                        )
 
-                                                                ma = select(
-                                                                    ra < nv
-                                                                    and sc.loopValMap[
-                                                                        ra
-                                                                    ]
-                                                                    != 0,
-                                                                    sc.loopValMap[
-                                                                        ra
-                                                                    ],
-                                                                    ra
-                                                                )
+                                                                ma = block:
+                                                                    if (
+                                                                        ra < nv
+                                                                        and sc.loopValMap[
+                                                                            ra
+                                                                        ]
+                                                                        != 0
+                                                                    ):
+                                                                        break sc.loopValMap[
+                                                                            ra
+                                                                        ]
+                                                                    else:
+                                                                        break ra
 
                                                                 sc.tmp.pushBack(
                                                                     ma
@@ -30731,12 +31130,16 @@ fn versionMemoryLoops(
 
                                                             f.vals[
                                                                 nv2
-                                                            ].of = select(
-                                                                sc.vmlProven[v],
-                                                                ov.of
-                                                                | MEM_PROVEN,
-                                                                ov.of
-                                                            )
+                                                            ].of = block:
+                                                                if sc.vmlProven[
+                                                                    v
+                                                                ]:
+                                                                    break (
+                                                                        ov.of
+                                                                        | MEM_PROVEN
+                                                                    )
+                                                                else:
+                                                                    break ov.of
 
                                                             f.vals[
                                                                 nv2
@@ -30774,15 +31177,19 @@ fn versionMemoryLoops(
 
                                                         f.blocks[
                                                             dstB
-                                                        ].test = select(
-                                                            rt < nv
-                                                            and sc.loopValMap[
-                                                                rt
-                                                            ]
-                                                            != 0,
-                                                            sc.loopValMap[rt],
-                                                            rt
-                                                        )
+                                                        ].test = block:
+                                                            if (
+                                                                rt < nv
+                                                                and sc.loopValMap[
+                                                                    rt
+                                                                ]
+                                                                != 0
+                                                            ):
+                                                                break sc.loopValMap[
+                                                                    rt
+                                                                ]
+                                                            else:
+                                                                break rt
 
                                                     f.blocks[
                                                         dstB
@@ -30793,13 +31200,15 @@ fn versionMemoryLoops(
                                                     for oe in f.outOf(origB):
                                                         to_ = f.edges[oe].to
 
-                                                        dstTo = select(
-                                                            sc.inLoop[to_],
-                                                            sc.copyBlks[
-                                                                sc.loopPos[to_]
-                                                            ],
-                                                            to_
-                                                        )
+                                                        dstTo = block:
+                                                            if sc.inLoop[to_]:
+                                                                break sc.copyBlks[
+                                                                    sc.loopPos[
+                                                                        to_
+                                                                    ]
+                                                                ]
+                                                            else:
+                                                                break to_
 
                                                         _ = f.way(dstB, dstTo)
 
@@ -30824,15 +31233,19 @@ fn versionMemoryLoops(
                                                             pargs[backSlot]
                                                         )
 
-                                                        mba = select(
-                                                            ba < nv
-                                                            and sc.loopValMap[
-                                                                ba
-                                                            ]
-                                                            != 0,
-                                                            sc.loopValMap[ba],
-                                                            ba
-                                                        )
+                                                        mba = block:
+                                                            if (
+                                                                ba < nv
+                                                                and sc.loopValMap[
+                                                                    ba
+                                                                ]
+                                                                != 0
+                                                            ):
+                                                                break sc.loopValMap[
+                                                                    ba
+                                                                ]
+                                                            else:
+                                                                break ba
 
                                                         f.argsOf(np)[0] = pa
                                                         f.argsOf(np)[1] = mba
@@ -30867,17 +31280,19 @@ fn versionMemoryLoops(
                                                                     ]
                                                                 )
 
-                                                                ma = select(
-                                                                    oa < nv
-                                                                    and sc.loopValMap[
-                                                                        oa
-                                                                    ]
-                                                                    != 0,
-                                                                    sc.loopValMap[
-                                                                        oa
-                                                                    ],
-                                                                    oa
-                                                                )
+                                                                ma = block:
+                                                                    if (
+                                                                        oa < nv
+                                                                        and sc.loopValMap[
+                                                                            oa
+                                                                        ]
+                                                                        != 0
+                                                                    ):
+                                                                        break sc.loopValMap[
+                                                                            oa
+                                                                        ]
+                                                                    else:
+                                                                        break oa
 
                                                                 f.argsOf(np)[
                                                                     newSlot
@@ -30906,17 +31321,19 @@ fn versionMemoryLoops(
                                                                 eargs[oldSlot]
                                                             )
 
-                                                            ma = select(
-                                                                oa < nv
-                                                                and sc.loopValMap[
-                                                                    oa
-                                                                ]
-                                                                != 0,
-                                                                sc.loopValMap[
-                                                                    oa
-                                                                ],
-                                                                oa
-                                                            )
+                                                            ma = block:
+                                                                if (
+                                                                    oa < nv
+                                                                    and sc.loopValMap[
+                                                                        oa
+                                                                    ]
+                                                                    != 0
+                                                                ):
+                                                                    break sc.loopValMap[
+                                                                        oa
+                                                                    ]
+                                                                else:
+                                                                    break oa
 
                                                             sc.vmlNargs.cut(0)
 
@@ -30995,13 +31412,13 @@ fn versionMemoryLoops(
 
                                                             pa[
                                                                 f.edges[ie].slot
-                                                            ] = select(
-                                                                isFastEdge,
-                                                                sc.loopValMap[
-                                                                    ev
-                                                                ],
-                                                                ev
-                                                            )
+                                                            ] = block:
+                                                                if isFastEdge:
+                                                                    break sc.loopValMap[
+                                                                        ev
+                                                                    ]
+                                                                else:
+                                                                    break ev
 
                                                         if firstEx != 0:
                                                             f.puts(ph, firstEx)
@@ -31274,7 +31691,7 @@ fn optimizeFunc(
 
     if cseCh:
         _      = simplifyFunc(f, o, s, sc, 0)
-        merged = select(single, false, cleanupCfg(f, o, s, sc))
+        merged = block if single break false else break cleanupCfg(f, o, s, sc)
 
         if merged and o.blocks.size() <= 32:
             if commonExpressions(f, o, s, c_.m, sc):
@@ -31362,9 +31779,17 @@ fn floatFloorCeil(kind: u32, bits: u64) -> (bool, i64, i64):
     hasFrac = (fl.sig << (64 - shift)) != 0
 
     if not fl.minus:
-        return (true, intPart, intPart + select(hasFrac, i64(1), i64(0)))
+        return (
+            true,
+            intPart,
+            intPart + (block if hasFrac break i64(1) else break i64(0))
+        )
 
-    return (true, -intPart - select(hasFrac, i64(1), i64(0)), -intPart)
+    return (
+        true,
+        -intPart - (block if hasFrac break i64(1) else break i64(0)),
+        -intPart
+    )
 
 
 fn frClampVal(v: i64) -> i64:
@@ -31410,7 +31835,10 @@ fn noteFloatConstDom(
     if ax.op == OP_CONST and isFloat(ax.kind) and ax.n != 0:
         cur = (*frDom)[a]
 
-        (*frDom)[a] = select(cur == NOWHERE, at, o.common(cur, at))
+        (*frDom)[a] = block if cur == NOWHERE:
+            break at
+        else:
+            break o.common(cur, at)
 
 
 // Hoists non-zero float constants to the lowest common dominator of their uses
@@ -31636,11 +32064,17 @@ fn checkTrunc(rt: *mut RawTruncs, v: u32):
 
     if x.kind == I32:
         if not unsigned:
-            hiLim = select(fromK == F32, i64(2147483520), i64(2147483647))
+            hiLim = block if fromK == F32:
+                break i64(2147483520)
+            else:
+                break i64(2147483647)
 
             raw = sLo >= i64(-2147483648) and sHi <= hiLim
         else:
-            hiLim = select(fromK == F32, i64(4294967040), i64(4294967295))
+            hiLim = block if fromK == F32:
+                break i64(4294967040)
+            else:
+                break i64(4294967295)
 
             raw = sLo >= 0 and sHi <= hiLim
     else if not unsigned:
@@ -31680,8 +32114,8 @@ fn faddSubRange(rt: *RawTruncs, x: Val, isSub: bool) -> (i64, i64, bool):
     ):
         return (FR_MIN, FR_MAX, false)
 
-    lo       = select(isSub, alo - bhi, alo + blo)
-    hi       = select(isSub, ahi - blo, ahi + bhi)
+    lo       = block if isSub break alo - bhi else break alo + blo
+    hi       = block if isSub break ahi - blo else break ahi + bhi
     wlo, whi = frWiden(u32(x.kind), lo, hi)
 
     return (wlo, whi, true)
@@ -31715,8 +32149,15 @@ fn fdivRange(rt: *RawTruncs, x: Val) -> (i64, i64, bool):
         alo = sc.frLo[a]
         ahi = sc.frHi[a]
 
-        qLo = select(alo >= 0, alo / (dv + 1), (alo - dv + 1) / dv)
-        qHi = select(ahi >= 0, (ahi + dv - 1) / dv, ahi / (dv + 1))
+        qLo = block if alo >= 0:
+            break alo / (dv + 1)
+        else:
+            break (alo - dv + 1) / dv
+
+        qHi = block if ahi >= 0:
+            break (ahi + dv - 1) / dv
+        else:
+            break ahi / (dv + 1)
     else if (
         fl.exp >= -20
         and sc.frLo[a] >= i64(-2_000_000_000)
@@ -31729,8 +32170,8 @@ fn fdivRange(rt: *RawTruncs, x: Val) -> (i64, i64, bool):
     else:
         return (FR_MIN, FR_MAX, false)
 
-    lo       = select(fl.minus, -qHi, qLo)
-    hi       = select(fl.minus, -qLo, qHi)
+    lo       = block if fl.minus break -qHi else break qLo
+    hi       = block if fl.minus break -qLo else break qHi
     wlo, whi = frWiden(u32(x.kind), lo, hi)
 
     return (wlo, whi, true)
@@ -31877,23 +32318,27 @@ fn evalFloat(rt: *mut RawTruncs, v: u32, b: u32):
         rLo = i64(0)
 
         if sc.frLo[a] > FR_MIN and sc.frHi[a] < FR_MAX:
-            a0 = select(sc.frLo[a] < 0, -sc.frLo[a], sc.frLo[a])
-            a1 = select(sc.frHi[a] < 0, -sc.frHi[a], sc.frHi[a])
+            a0 = block if sc.frLo[a] < 0 break -sc.frLo[a] else break sc.frLo[a]
+            a1 = block if sc.frHi[a] < 0 break -sc.frHi[a] else break sc.frHi[a]
 
             rHi = max(a0, a1)
     else if op == OP_FNEG:
         a = x.args[0]
 
         rNn = sc.frNoNan[a]
-        rLo = select(sc.frHi[a] >= FR_MAX, FR_MIN, -sc.frHi[a])
-        rHi = select(sc.frLo[a] <= FR_MIN, FR_MAX, -sc.frLo[a])
+        rLo = block if sc.frHi[a] >= FR_MAX break FR_MIN else break -sc.frHi[a]
+        rHi = block if sc.frLo[a] <= FR_MIN break FR_MAX else break -sc.frLo[a]
     else if op == OP_FSQRT:
         a = x.args[0]
 
         if sc.frNoNan[a] and sc.frLo[a] >= 0:
             rNn = true
             rLo = i64(0)
-            rHi = select(sc.frHi[a] < FR_MAX, max(i64(1), sc.frHi[a]), FR_MAX)
+
+            rHi = block if sc.frHi[a] < FR_MAX:
+                break max(i64(1), sc.frHi[a])
+            else:
+                break FR_MAX
     else if op >= OP_FCEIL and op <= OP_FNEAREST:
         a = x.args[0]
 
@@ -32046,7 +32491,10 @@ fn findRawTruncs(f: *mut Func, o: *mut Order, sc: *mut OptScratch):
             if firstCh != NOWHERE:
                 nxt0 = sc.childNext[firstCh]
 
-                rt.stackChild[top] = select(nxt0 != NOWHERE, nxt0, 0xffff_fffe)
+                rt.stackChild[top] = block if nxt0 != NOWHERE:
+                    break nxt0
+                else:
+                    break 0xffff_fffe
 
                 rt.stackB.pushBack(firstCh)
                 rt.stackChild.pushBack(NOWHERE)
@@ -32064,7 +32512,10 @@ fn findRawTruncs(f: *mut Func, o: *mut Order, sc: *mut OptScratch):
         else:
             nxtCh = sc.childNext[ch]
 
-            rt.stackChild[top] = select(nxtCh != NOWHERE, nxtCh, 0xffff_fffe)
+            rt.stackChild[top] = block if nxtCh != NOWHERE:
+                break nxtCh
+            else:
+                break 0xffff_fffe
 
             rt.stackB.pushBack(ch)
             rt.stackChild.pushBack(NOWHERE)
@@ -32350,11 +32801,11 @@ fn versionTailRanges(
                                 sc.tmp.cut(0)
 
                                 for a in f.argsOf(sv):
-                                    ma = select(
-                                        a < nv and sc.tailFastMap[a] != 0,
-                                        sc.tailFastMap[a],
-                                        a
-                                    )
+                                    ma = block:
+                                        if a < nv and sc.tailFastMap[a] != 0:
+                                            break sc.tailFastMap[a]
+                                        else:
+                                            break a
 
                                     sc.tmp.pushBack(ma)
 
@@ -32515,11 +32966,10 @@ fn versionTailRanges(
 
                                 f.after(curG, ok)
 
-                                nextG = select(
-                                    emitted < keptGroups,
-                                    f.newBlock(),
-                                    fastB
-                                )
+                                nextG = block if emitted < keptGroups:
+                                    break f.newBlock()
+                                else:
+                                    break fastB
 
                                 f.blocks[curG].end  = BRANCHES
                                 f.blocks[curG].test = ok
@@ -32562,7 +33012,9 @@ fn insertLoopProfiles(f: *mut Func, o: *Order):
         isFast = f.blocks[h].fastLoop
         lp     = f.make(OP_PROFILE, 0, [], 1)
 
-        f.vals[lp].of = u8(select(isFast, SITE_FAST_LOOP, SITE_LOOP))
+        f.vals[lp].of = u8(
+            block if isFast break SITE_FAST_LOOP else break SITE_LOOP
+        )
 
         firstNonPhi = u32(0)
 
@@ -32582,7 +33034,10 @@ fn insertLoopProfiles(f: *mut Func, o: *Order):
             if o.at[pred] != NOWHERE and f.blocks[pred].end == JUMPS:
                 ep = f.make(OP_PROFILE, 0, [], 1)
 
-                f.vals[ep].of  = u8(select(isFast, SITE_FAST_ENTRY, SITE_ENTRY))
+                f.vals[ep].of = u8(
+                    block if isFast break SITE_FAST_ENTRY else break SITE_ENTRY
+                )
+
                 f.vals[ep].pos = lpos
 
                 f.after(pred, ep)
@@ -32795,7 +33250,7 @@ fn tryNarrowMask(ln: *mut LoadNarrower, v: u32):
     if mask != 255 and mask != 65535:
         return
 
-    mw = select(mask == 255, u8(1), u8(2))
+    mw = block if mask == 255 break u8(1) else break u8(2)
 
     if ln.isSingleUnsignedLoad(a):
         if (f.vals[a].of & 15) > mw:
@@ -33986,7 +34441,7 @@ fn linkImmediates(r: *mut Reader, op: u8):
     else if op == 0x42:
         linkSkip(r, 10)
     else if op == 0x43 or op == 0x44:
-        r.skip(select(op == 0x43, u32(4), u32(8)))
+        r.skip(block if op == 0x43 break u32(4) else break u32(8))
     else if op == 0x08 or op == 0x0a or op == 0x1f:
         if op != 0x0a:
             linkSkip(r, 5)
@@ -34038,7 +34493,7 @@ fn linkExpr(r: *mut Reader, out: ?*mut Buffer, funcs: []u32):
         else if op == 0x42:
             linkSkip(r, 10)
         else if op == 0x43 or op == 0x44:
-            r.skip(select(op == 0x43, u32(4), u32(8)))
+            r.skip(block if op == 0x43 break u32(4) else break u32(8))
         else:
             need(
                 op == 0x6a
@@ -34911,9 +35366,13 @@ fn bindAndCheck(cl: *mut CompileLinker) -> bool:
         "wasm: no constant __heap_base"
     )
 
-    ls.heap      = wrap<u32>(m.globals[u32(cl.heapGlobal)].bits)
-    ls.hasTable  = m.tables > 0
-    ls.tableBase = select(m.tables > 0, u32(m.table.min), u32(1))
+    ls.heap     = wrap<u32>(m.globals[u32(cl.heapGlobal)].bits)
+    ls.hasTable = m.tables > 0
+
+    ls.tableBase = block if m.tables > 0:
+        break u32(m.table.min)
+    else:
+        break u32(1)
 
     ls.linkMarkState()
 
@@ -35267,11 +35726,10 @@ fn linkNameSection(ls: *LinkState, subsections: []u8) -> Buffer:
 
                 isP = fromProg.get(idx) else fail("aot: missing")
 
-                bytes = select(
-                    isP,
-                    body.part(sl.at, sl.count),
-                    lo.raw.partOf(sl)
-                )
+                bytes = block if isP:
+                    break body.part(sl.at, sl.count)
+                else:
+                    break lo.raw.partOf(sl)
 
                 sub.leb(idx)
                 sub.named(bytes)
@@ -35755,17 +36213,15 @@ fn buildCoreSections(wl: *mut WasmLinker):
     wl.impBuf.leb(wl.mergedTyp.size())
 
     for i in 0..wl.mergedTyp.size():
-        modB = select(
-            wl.mergedFromProg[i],
-            wl.prog.partOf(wl.mergedMod[i]),
-            lo.raw.partOf(wl.mergedMod[i])
-        )
+        modB = block if wl.mergedFromProg[i]:
+            break wl.prog.partOf(wl.mergedMod[i])
+        else:
+            break lo.raw.partOf(wl.mergedMod[i])
 
-        namB = select(
-            wl.mergedFromProg[i],
-            wl.prog.partOf(wl.mergedNam[i]),
-            lo.raw.partOf(wl.mergedNam[i])
-        )
+        namB = block if wl.mergedFromProg[i]:
+            break wl.prog.partOf(wl.mergedNam[i])
+        else:
+            break lo.raw.partOf(wl.mergedNam[i])
 
         wl.impBuf.named(modB)
         wl.impBuf.named(namB)
@@ -36750,20 +37206,18 @@ fn safeReadU32Leb(r: *mut Reader) -> (bool, u32):
 
 
 fn inlineCallOk(m: *Module, fnIdx: u32, callee0: u32, remap: bool) -> bool:
-    callee = select(
-        remap and callee0 < m.funcMap.size(),
-        m.funcMap[callee0],
-        callee0
-    )
+    callee = block if remap and callee0 < m.funcMap.size():
+        break m.funcMap[callee0]
+    else:
+        break callee0
 
     if callee >= m.funcs.size() or callee == fnIdx:
         return false
 
-    eff = select(
-        callee < m.forwards.size() and m.forwards[callee] != NOWHERE,
-        m.forwards[callee],
-        callee
-    )
+    eff = block if callee < m.forwards.size() and m.forwards[callee] != NOWHERE:
+        break m.forwards[callee]
+    else:
+        break callee
 
     if eff >= m.imports.size():
         return true
@@ -37025,8 +37479,13 @@ fn pass1(o: Options):
 
     fwdLater: Vec<u32>
 
-    remap     = m.funcMap.size() > 0
-    libcCount = select(m.libcBodyAt.size() > 1, m.libcBodyAt.size() - 1, u32(0))
+    remap = m.funcMap.size() > 0
+
+    libcCount = block if m.libcBodyAt.size() > 1:
+        break m.libcBodyAt.size() - 1
+    else:
+        break u32(0)
+
     wantInline = m.tail_ and not m.asan and not m.profile
 
     if m.tags.size():
@@ -37089,7 +37548,7 @@ fn pass1(o: Options):
 
                 at = calls[at - 1].next
     else:
-        maxScan = select(wantInline, u32(384), u32(264))
+        maxScan = block if wantInline break u32(384) else break u32(264)
 
         for i in 0..m.progBodies:
             len       = s.u32leb()
@@ -37172,9 +37631,13 @@ fn encodePcSp(sps: []SpAt, size: u32, out: *mut Buffer):
     prev = i32(-1)
 
     for k in 0..pcs.size():
-        end = select(k + 1 < pcs.size(), pcs[min(k + 1, pcs.size() - 1)], size)
-        d   = deltas[k] - prev
-        zz  = wrap<u32>(d) << 1 ^ wrap<u32>(d >> 31)
+        end = block if k + 1 < pcs.size():
+            break pcs[min(k + 1, pcs.size() - 1)]
+        else:
+            break size
+
+        d  = deltas[k] - prev
+        zz = wrap<u32>(d) << 1 ^ wrap<u32>(d >> 31)
 
         out.leb(zz)
         out.leb(end - pcs[k])
@@ -37233,9 +37696,13 @@ fn encodePcValues(entries: []SpAt, size: u32, out: *mut Buffer):
     prev = i32(-1)
 
     for k in 0..pcs.size():
-        end = select(k + 1 < pcs.size(), pcs[min(k + 1, pcs.size() - 1)], size)
-        d   = deltas[k] - prev
-        zz  = wrap<u32>(d) << 1 ^ wrap<u32>(d >> 31)
+        end = block if k + 1 < pcs.size():
+            break pcs[min(k + 1, pcs.size() - 1)]
+        else:
+            break size
+
+        d  = deltas[k] - prev
+        zz = wrap<u32>(d) << 1 ^ wrap<u32>(d >> 31)
 
         out.leb(zz)
         out.leb(end - pcs[k])
@@ -37383,7 +37850,7 @@ fn compilePass2Body(
             codeLen,
             pcOff,
             pcLen,
-            select(c_.k.returnsTwice, u8(0), u8(1)),
+            block if c_.k.returnsTwice break u8(0) else break u8(1),
             c_.e.frameInfo
         )
     )
@@ -37456,7 +37923,10 @@ fn pass2(o: Options):
 
     c_.a.keepLines = m.lineRows.size() > 0
 
-    libcCount = select(m.libcBodyAt.size() > 1, m.libcBodyAt.size() - 1, u32(0))
+    libcCount = block if m.libcBodyAt.size() > 1:
+        break m.libcBodyAt.size() - 1
+    else:
+        break u32(0)
 
     if o.pipe:
         hasPrev = false
@@ -37651,8 +38121,8 @@ fn goAssign(takes: []u8, gives: []u8, hasInst: bool) -> GoFrame:
     off = u32(0)
 
     for part in 0..2:
-        kinds  = select(part == 0, takes, gives)
-        ints   = select(part == 0 and hasInst, u32(1), u32(0))
+        kinds  = block if part == 0 break takes else break gives
+        ints   = block if part == 0 and hasInst break u32(1) else break u32(0)
         floats = u32(0)
 
         for kind in kinds:
@@ -37702,7 +38172,7 @@ fn internalAssign(takes: []u8, gives: []u8) -> IntLocs:
     slots = u32(0)
 
     for part in 0..2:
-        kinds  = select(part == 0, takes, gives)
+        kinds  = block if part == 0 break takes else break gives
         ints   = u32(0)
         floats = u32(0)
 
@@ -37925,7 +38395,11 @@ fn emitImportAdapter(a: *mut Asm, m: *Module, impIdx: u32, record: bool):
             a.store(8, R12, at(RSP, i32(incoming + 8 * (r - SLOT))))
         else if r < SLOT and src.reg != NO_REG:
             moves.pushBack(
-                RegMove(r, src.reg, select(gives[i] == I32, u32(4), u32(8)))
+                RegMove(
+                    r,
+                    src.reg,
+                    block if gives[i] == I32 break u32(4) else break u32(8)
+                )
             )
 
     a.emitMoveRegs(&moves, R12)
@@ -37960,7 +38434,7 @@ fn emitImportAdapter(a: *mut Asm, m: *Module, impIdx: u32, record: bool):
     a.ret()
     a.lands(slow, a.pos())
     a.setSp(56)
-    a.push(select(gf.size <= SMALL, u32(RSP), u32(R12)))
+    a.push(block if gf.size <= SMALL break u32(RSP) else break u32(R12))
     a.callAt(inGot(K_MORE_STACK))
     a.lea(8, RSP, at(RSP, 8))
     a.setSp(56)
@@ -38018,7 +38492,11 @@ fn emitExportThunk(a: *mut Asm, m: *Module, fnIdx: u32):
             a.store(8, R12, at(RSP, i32(8 * (p - SLOT))))
         else if p < SLOT and src.reg != NO_REG:
             moves.pushBack(
-                RegMove(p, src.reg, select(takes[i] == I32, u32(4), u32(8)))
+                RegMove(
+                    p,
+                    src.reg,
+                    block if takes[i] == I32 break u32(4) else break u32(8)
+                )
             )
 
     a.emitMoveRegs(&moves, R12)
@@ -38064,7 +38542,7 @@ fn emitExportThunk(a: *mut Asm, m: *Module, fnIdx: u32):
     a.ret()
     a.lands(slow, a.pos())
     a.setSp(0)
-    a.push(select(total <= SMALL, u32(RSP), u32(R12)))
+    a.push(block if total <= SMALL break u32(RSP) else break u32(R12))
     a.callAt(inGot(K_MORE_STACK))
     a.lea(8, RSP, at(RSP, 8))
     a.setSp(0)
@@ -38263,11 +38741,12 @@ fn patchPiece(
     gotList: []u32
 ):
     for call in calls:
-        target = select(
-            call.of < nfuncs,
-            funcAt[min(call.of, max(nfuncs, 1) - 1)],
-            trampAt[select(call.of >= nfuncs, call.of - nfuncs, 0)]
-        )
+        target = block if call.of < nfuncs:
+            break funcAt[min(call.of, max(nfuncs, 1) - 1)]
+        else:
+            break trampAt[
+                block if call.of >= nfuncs break call.of - nfuncs else break 0
+            ]
 
         d = i64(target) - i64(base + call.at + 4)
 
@@ -38307,7 +38786,7 @@ fn encodeMeta(
 
     if m.memories:
         b.leb(m.memory.min)
-        b.leb(select(m.memory.upper, m.memory.max, u64(65536)))
+        b.leb(block if m.memory.upper break m.memory.max else break u64(65536))
 
     b.leb(m.tables)
 
@@ -38593,7 +39072,7 @@ fn readShards(p3: *mut Pass3):
     siteEnd: Vec<u32>
 
     for k in 0..nShards:
-        p2fd = select(k == 0, i32(4), i32(6 + 2 * (k - 1) + 1))
+        p2fd = block if k == 0 break i32(4) else break i32(6 + 2 * (k - 1) + 1)
         p2   = source(p2fd)
 
         if p2.word() != PZP2_MAGIC:
@@ -38769,7 +39248,7 @@ fn layoutCode(p3: *mut Pass3):
         if m.returnsTwice(i):
             p3.emitOneAdapter(a, i, true)
 
-    p3.functionsAt = select(m.bodies > 0, p3.cursor, u32(0))
+    p3.functionsAt = block if m.bodies > 0 break p3.cursor else break u32(0)
 
     for i in 0..m.bodies:
         fnIdx = nimports + i
@@ -38778,8 +39257,8 @@ fn layoutCode(p3: *mut Pass3):
         p3.hasCode[fnIdx]  = true
         p3.cursor         += p3.summaries[i].codeLen
 
-    p3.functionsEnd     = select(m.bodies > 0, p3.cursor, u32(0))
-    p3.tramps.base      = p3.cursor
+    p3.functionsEnd = block if m.bodies > 0 break p3.cursor else break u32(0)
+    p3.tramps.base  = p3.cursor
     p3.throwUnwindPatch = NOWHERE
 
     for kind in p3.usedTramps if kind < BY_COUNT:
@@ -38823,11 +39302,10 @@ fn layoutCode(p3: *mut Pass3):
     p3.hasUnwind  = p3.throwUnwindPatch != NOWHERE
     p3.unwindOff  = 16 * u64(nfuncs)
 
-    unwindSize = select(
-        p3.hasUnwind,
-        16 + 8 * u64(p3.p2Landings.size()) + 8 * u64(m.bodies),
-        u64(0)
-    )
+    unwindSize = block if p3.hasUnwind:
+        break 16 + 8 * u64(p3.p2Landings.size()) + 8 * u64(m.bodies)
+    else:
+        break u64(0)
 
     p3.rodataSize = p3.unwindOff + unwindSize
 
@@ -38863,7 +39341,7 @@ fn writeTextAndRodata(p3: *mut Pass3):
     bodyStreams: Vec<*mut BodyStream>
 
     for k in 0..p3.o.shardCount:
-        bfd = select(k == 0, i32(0), i32(6 + 2 * (k - 1)))
+        bfd = block if k == 0 break i32(0) else break i32(6 + 2 * (k - 1))
 
         bs = new BodyStream:
             s = source(bfd)
@@ -39084,7 +39562,10 @@ fn buildRegionsAndGot(p3: *mut Pass3):
 fn buildPcln(p3: *mut Pass3):
     nreg = p3.regions.size()
 
-    p3.endPc = select(nreg > 0, p3.regions[max(nreg, 1) - 1].end, u32(0))
+    p3.endPc = block if nreg > 0:
+        break p3.regions[max(nreg, 1) - 1].end
+    else:
+        break u32(0)
 
     p3.pctab.resize(32)
     p3.pctab.pushBack(0) // offset 0 in pctab is reserved
@@ -39123,7 +39604,10 @@ fn buildPcln(p3: *mut Pass3):
                 lineCursor += 1
 
                 if e.relPc < sz:
-                    pc = select(fileVals.size() > 0, e.relPc, u32(0))
+                    pc = block if fileVals.size() > 0:
+                        break e.relPc
+                    else:
+                        break u32(0)
 
                     fileVals.pushBack(SpAt(pc, i32(e.file + 1)))
                     lineVals.pushBack(SpAt(pc, i32(e.line)))
@@ -39161,8 +39645,12 @@ fn buildPcln(p3: *mut Pass3):
     pclnSize  = 52 * nreg
     bucketsAt = aligned(pclnAt + pclnSize, 8)
 
-    p3.bucketCount = select(p3.endPc > 0, (p3.endPc + 4095) / 4096, u32(0))
-    p3.pclnTotal   = u64(bucketsAt) + 20 * u64(p3.bucketCount)
+    p3.bucketCount = block if p3.endPc > 0:
+        break (p3.endPc + 4095) / 4096
+    else:
+        break u32(0)
+
+    p3.pclnTotal = u64(bucketsAt) + 20 * u64(p3.bucketCount)
 
     p3.pctab.all().putWord(0, nreg)
     p3.pctab.all().putWord(4, p3.endPc)
@@ -39199,7 +39687,7 @@ fn writePclnAndTrailer(p3: *mut Pass3):
 
     for idx in 0..nreg:
         r  = p3.regions[idx]
-        id = select(r.frameless != 0, FUNC_ID_FRAMELESS, u32(0))
+        id = block if r.frameless != 0 break FUNC_ID_FRAMELESS else break u32(0)
 
         p3.out.putWord(r.start)
         p3.out.putWord(r.nameOff)

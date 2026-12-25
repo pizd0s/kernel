@@ -214,7 +214,7 @@ fn functionOfC(result: *Type, takes: []*Type, any: bool) -> *Type:
     t = new Type:
         kind  = IS_FUNCTION
         name  = text("c.fn")
-        count = select(any, 1, 0)
+        count = block if any break 1 else break 0
 
     t.of.pushBack(result)
     t.of.append(takes)
@@ -339,10 +339,10 @@ fn append(b: *mut Buffer, t: *Text) b.append(t.all())
 
 fn append(b: *mut Buffer, t: *Type):
     if t.kind == IS_POINTER:
-        b.append(select(t.changes, "*mut ", "*"))
+        b.append(block if t.changes break "*mut " else break "*")
         b.append(t.to())
     else if t.kind == IS_SLICE:
-        b.append(select(t.changes, "[]mut ", "[]"))
+        b.append(block if t.changes break "[]mut " else break "[]")
         b.append(t.to())
     else if t.kind == IS_ARRAY:
         b.append("[")
@@ -357,17 +357,17 @@ fn append(b: *mut Buffer, t: *Type):
         b.listed(t.of.all())
         b.append(")")
     else if item = t.iterated():
-        b.append(select(t.throws_, "TryIter<", "Iter<"))
+        b.append(block if t.throws_ break "TryIter<" else break "Iter<")
         b.append(item)
         b.append(">")
     else if t.kind == IS_FUNCTION:
-        b.append(select(t.isFnOfC(), "c.fn(", "fn("))
+        b.append(block if t.isFnOfC() break "c.fn(" else break "fn(")
         b.listed(t.takes())
 
         if t.count:
-            b.append(select(t.of.size() > 1, ", ...", "..."))
+            b.append(block if t.of.size() > 1 break ", ..." else break "...")
 
-        b.append(select(t.throws_, ") throws", ")"))
+        b.append(block if t.throws_ break ") throws" else break ")")
 
         if t.to() != nothing():
             b.append(" -> ")

@@ -123,7 +123,10 @@ fn remove(n: *mut Node):
     if isDir:
         n.notice(noticeGone, [])
 
-    dir.notice(watchRemoved | select(isDir, noticeDirectory, 0), n.name.all())
+    dir.notice(
+        watchRemoved | (block if isDir break noticeDirectory else break 0),
+        n.name.all()
+    )
 
     dir.changed = now()
 
@@ -253,7 +256,7 @@ fn open(n: *mut Node, call: *mut Call<End>, made: bool) throws:
     at = to.fd.get()
 
     at.post(&h, bytesOf(&perm), [call.where()], c.MSG_DONTWAIT) else e:
-        throw select(e == c.EAGAIN, c.EAGAIN, c.ENXIO)
+        throw (block if e == c.EAGAIN break c.EAGAIN else break c.ENXIO)
 
 
 // A name goes with its service, and with nothing else.

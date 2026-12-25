@@ -54,8 +54,4 @@ fn writeAll(fd: i32, bytes: []u8) throws:
 
 // Whether a call was only cut short by a signal, which is nothing where Go or
 // Python makes it.
-fn isAgain() -> bool:
-    when sk.host:
-        return false
-    else:
-        return c.errno == c.EINTR
+fn isAgain() -> bool when sk.host return false else return c.errno == c.EINTR

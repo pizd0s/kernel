@@ -190,7 +190,9 @@ fn appendHalf(m: *mut Buffer, x: u32):
 
 // A byte a name may have: no space and no control.
 fn isOfName(b: u8) -> bool return b > ' ' and b != 0x7f
-fn lowered(b: u8) -> u8 return select(b >= 'A' and b <= 'Z', b | 0x20, b)
+
+
+fn lowered(b: u8) -> u8 if b >= 'A' and b <= 'Z' return b | 0x20 else return b
 
 
 // The question of a name's addresses, of the internet, that wants all of the
@@ -235,13 +237,16 @@ fn nameAt(m: []u8, from: usize, name: *mut Buffer) throws -> usize:
         at += 1
 
         if not length:
-            return select(end != 0, end, at)
+            if end != 0:
+                return end
+            else:
+                return at
 
         if length >= 0xc0:
             if at == m.count or jumps == 32:
                 throw c.EBADMSG
 
-            end    = select(end != 0, end, at + 1)
+            end    = block if end != 0 break end else break at + 1
             at     = (length & 0x3f) << 8 | m[at]
             jumps += 1
         else:
@@ -408,7 +413,7 @@ fn ask(q: *mut Query):
 
     q.answer = take(&q.failed)
 
-    q.finish(select(q.answer.size() != 0, 0, c.ETIMEDOUT))
+    q.finish(block if q.answer.size() != 0 break 0 else break c.ETIMEDOUT)
 
 
 fn askNext(q: *mut Query):
@@ -498,7 +503,7 @@ fn answered(q: *mut Query, m: []u8) throws:
         text.append("\n")
 
         // One past the half is none (RFC 2181, 8).
-        ttl = min(ttl, select(r.ttl > c.INT_MAX, 0, r.ttl))
+        ttl = min(ttl, block if r.ttl > c.INT_MAX break 0 else break r.ttl)
 
     if not found:
         q.finish(c.ENOENT)
@@ -596,7 +601,7 @@ fn ask(q: *mut Query, call: *mut Call<Of>) throws:
 
     // The dot after the last label is the root's.
     end    -= 2
-    end    -= select(end > 1 and text[end - 1] == '.', 1, 0)
+    end    -= block if end > 1 and text[end - 1] == '.' break 1 else break 0
     q.name  = Buffer(text.part(0, end))
 
     q.name.lower()

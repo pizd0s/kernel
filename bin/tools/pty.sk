@@ -227,7 +227,10 @@ fn after(t: *Terminal, column: usize, b: u8) -> usize:
     if b == '\t':
         return wrapAdd(column | 7, 1)
 
-    return wrapAdd(column, select(b.isControl() or t.goesOn(b), 0, 1))
+    return wrapAdd(
+        column,
+        block if b.isControl() or t.goesOn(b) break 0 else break 1
+    )
 
 
 // Puts a byte through the output processing to what the master reads: false
@@ -310,7 +313,10 @@ fn end(t: *Terminal) -> usize:
 
     for b in t.line.all():
         column = block if b != '\t' and b.isControl():
-            break wrapAdd(column, select(t.does(c.ECHOCTL), 2, 0))
+            break wrapAdd(
+                column,
+                block if t.does(c.ECHOCTL) break 2 else break 0
+            )
         else:
             break t.after(column, b)
 
@@ -435,7 +441,7 @@ fn raise(t: *mut Terminal, key: u8, signal: i32):
 // A byte the master wrote, through the slave's input processing: false when it
 // found no room, and nothing of it was taken.
 fn type_(t: *mut Terminal, byte: u8) -> bool:
-    b = select(t.takes(c.ISTRIP), byte & 0x7f, byte)
+    b = block if t.takes(c.ISTRIP) break byte & 0x7f else break byte
 
     if t.literal:
         t.literal = false
@@ -557,7 +563,10 @@ fn isReadable(t: *Terminal) -> bool:
 
     timed = t.settings.c_cc[c.VTIME] != 0
 
-    return t.input.count >= select(timed, 1, u32(t.settings.c_cc[c.VMIN]))
+    return (
+        t.input.count
+        >= (block if timed break 1 else break u32(t.settings.c_cc[c.VMIN]))
+    )
 
 
 // When a read of the slave is over with what there is, by VTIME: of the time
@@ -572,7 +581,10 @@ fn due(t: *Terminal, k: *Task) -> u64:
     if not t.settings.c_cc[c.VMIN]:
         return k.since + time
 
-    return select(t.input.count != 0, max(t.typed, k.since) + time, 0)
+    if t.input.count != 0:
+        return max(t.typed, k.since) + time
+    else:
+        return 0
 
 
 fn isOver(t: *Terminal, k: *Task) -> bool:
@@ -583,7 +595,11 @@ fn isOver(t: *Terminal, k: *Task) -> bool:
         return t.lines != 0
 
     timed = t.settings.c_cc[c.VTIME] != 0
-    want  = max(u32(t.settings.c_cc[c.VMIN]), select(timed, 1, 0))
+
+    want = max(
+        u32(t.settings.c_cc[c.VMIN]),
+        block if timed break 1 else break 0
+    )
 
     if t.input.count >= want:
         return true
@@ -776,7 +792,10 @@ fn events(t: *Terminal, master: bool) -> u32:
 
         goes = not t.stopped and t.output.left() != 0
 
-        return select(t.isReadable(), c.POLLIN, 0) | select(goes, c.POLLOUT, 0)
+        return (
+            (block if t.isReadable() break c.POLLIN else break 0)
+            | (block if goes break c.POLLOUT else break 0)
+        )
 
     alone = not t.slaves.any()
 
@@ -786,9 +805,9 @@ fn events(t: *Terminal, master: bool) -> u32:
         break t.input.left() != 0
 
     return (
-        select(alone or t.output.count != 0, c.POLLIN, 0)
-        | select(room, c.POLLOUT, 0)
-        | select(alone, c.POLLHUP, 0)
+        (block if alone or t.output.count != 0 break c.POLLIN else break 0)
+        | (block if room break c.POLLOUT else break 0)
+        | (block if alone break c.POLLHUP else break 0)
     )
 
 
@@ -893,10 +912,16 @@ fn flush(t: *mut Terminal, call: *mut Call<Of>) throws:
 
     master = call.on.of.master
 
-    if queue == c.TCIOFLUSH or queue == select(master, c.TCOFLUSH, c.TCIFLUSH):
+    if (
+        queue == c.TCIOFLUSH
+        or queue == (block if master break c.TCOFLUSH else break c.TCIFLUSH)
+    ):
         t.flushInput()
 
-    if queue == c.TCIOFLUSH or queue == select(master, c.TCIFLUSH, c.TCOFLUSH):
+    if (
+        queue == c.TCIOFLUSH
+        or queue == (block if master break c.TCIFLUSH else break c.TCOFLUSH)
+    ):
         t.output.clear()
 
     t.goOn()
@@ -909,7 +934,9 @@ fn flow(t: *mut Terminal, call: *mut Call<Of>) throws:
     if action == c.TCOOFF or action == c.TCOON:
         t.stopped = action == c.TCOOFF
     else if action == c.TCIOFF or action == c.TCION:
-        key = t.settings.c_cc[select(action == c.TCIOFF, c.VSTOP, c.VSTART)]
+        key = t.settings.c_cc[
+            block if action == c.TCIOFF break c.VSTOP else break c.VSTART
+        ]
 
         if key != c._POSIX_VDISABLE:
             t.output.push(key)
@@ -1052,11 +1079,11 @@ fn ctl(t: *mut Terminal, call: *mut Call<Of>) throws:
     else if ctl == ctlSetWinsize:
         t.setSize(call)
     else if ctl == ctlInq:
-        call.ok(select(master, t.output.count, t.unread()))
+        call.ok(block if master break t.output.count else break t.unread())
     else if ctl == ctlOutq:
         typed = t.input.count + t.line.size()
 
-        call.ok(select(master, typed, t.output.count))
+        call.ok(block if master break typed else break t.output.count)
     else if ctl == ctlName:
         t.sayName(call)
     else if ctl == ctlGetPgrp:
@@ -1081,10 +1108,18 @@ fn answered(t: *mut Terminal, call: *mut Call<Of>) throws:
 
     if op == opRead:
         if not t.holdsBack(call, c.SIGTTIN):
-            t.transfer(call, on.reads, select(master, Shows, Reads))
+            t.transfer(
+                call,
+                on.reads,
+                block if master break Shows else break Reads
+            )
     else if op == opWrite:
         if not t.does(c.TOSTOP) or not t.holdsBack(call, c.SIGTTOU):
-            t.transfer(call, on.writes, select(master, Types, Writes))
+            t.transfer(
+                call,
+                on.writes,
+                block if master break Types else break Writes
+            )
     else if op == opCtl:
         t.ctl(call)
     else if op == opSetCtty:

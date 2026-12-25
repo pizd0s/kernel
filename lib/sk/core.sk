@@ -55,8 +55,19 @@ fn fatal(text: cstr) -> Never:
 fn fatal(text: cstr, number: i32) -> Never:
     when sk.kernel:
         c.write(c.STDERR_FILENO, cast<*u8>(text), c.strlen(text))
-        c.write(c.STDERR_FILENO, cast<*u8>(" -"), select(number < 0, 2, 1))
-        saidOf(wrap<u32>(select(number < 0, wrapSub(0, number), number)))
+
+        c.write(
+            c.STDERR_FILENO,
+            cast<*u8>(" -"),
+            block if number < 0 break 2 else break 1
+        )
+
+        saidOf(
+            wrap<u32>(
+                block if number < 0 break wrapSub(0, number) else break number
+            )
+        )
+
         said("", "")
     else:
         c.dprintf(c.STDERR_FILENO, "%s %d\n", text, number)
@@ -118,8 +129,10 @@ fn leave(status: i32) -> Never:
         c.exit(status)
 
 
-fn min(a: T, b: T) -> T return select(b < a, b, a)
-fn max(a: T, b: T) -> T return select(a < b, b, a)
+fn min(a: T, b: T) -> T if b < a return b else return a
+
+
+fn max(a: T, b: T) -> T if a < b return b else return a
 
 
 // ---- what a for goes through ------------------------------------------------
@@ -143,10 +156,7 @@ fn least(items: Iter<T>) -> ?T:
     found: ?T
 
     for x in items:
-        found = block if y = found:
-            break min(y, x)
-        else:
-            break x
+        found = block if y = found break min(y, x) else break x
 
     return found
 
