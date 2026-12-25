@@ -107,7 +107,7 @@ fn erase(t: *mut Table<T>, hash: u32, item: *T):
 
     i = hash & t.mask
 
-    until t.cells[i & t.mask].item.get() == item step i += 1:
+    while t.cells[i & t.mask].item.get() != item step i += 1:
         if t.cells[i & t.mask].item.empty():
             fatal("tmpfs: no such item in a table")
 
@@ -115,7 +115,7 @@ fn erase(t: *mut Table<T>, hash: u32, item: *T):
 
     i = hole + 1
 
-    until t.cells[i & t.mask].item.empty() step i += 1:
+    while not t.cells[i & t.mask].item.empty() step i += 1:
         at = i & t.mask
 
         if not stays(hole, t.cells[at].hash & t.mask, at, t.mask):
@@ -723,7 +723,7 @@ fn entries(n: *mut Node, after: u64) throws -> Named:
 fn wayUp(n: *Node) throws -> []u8:
     at = n
 
-    until at.isRoot() step at = at.parent.must():
+    while not at.isRoot() step at = at.parent.must():
         entry = at.entry.get() else:
             throw c.ENOENT
 

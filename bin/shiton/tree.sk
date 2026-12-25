@@ -597,10 +597,6 @@ struct Otherwise:
     body:  *Body
 
 
-struct Put:
-    value: Expr
-
-
 union StepIs:
     if_:        *mut If
     for_:       *For
@@ -617,7 +613,6 @@ union StepIs:
     assign_:    *Assign
     say_:       Say
     otherwise_: *Otherwise
-    put_:       Put
 
 
 // A statement; first is what its line begins with.
@@ -717,12 +712,6 @@ fn asStep(of: *Otherwise, at: *Token, first: *Token) -> Step:
             otherwise_ = of
 
 
-fn asStep(of: Put, at: *Token, first: *Token) -> Step:
-    return Step(at, first):
-        StepIs:
-            put_ = of
-
-
 fn simple(o: *mut O, s: *Step):
     if x = s.is.if_:
         o.simple(x)
@@ -753,8 +742,6 @@ fn simple(o: *mut O, s: *Step):
     else if x = &s.is.say_:
         o.simple(x)
     else if x = s.is.otherwise_:
-        o.simple(x)
-    else if x = &s.is.put_:
         o.simple(x)
     else:
         fatal("sk: a Step of none")
@@ -806,9 +793,6 @@ fn inner(s: *Step, look: Look) -> bool:
     if x = s.is.otherwise_:
         return x.inner(look)
 
-    if x = &s.is.put_:
-        return x.inner(look)
-
     fatal("sk: a Step of none")
 
 
@@ -856,9 +840,6 @@ fn step_(k: *mut Checker, s: *Step, at: *Token) throws -> Done:
         return k.step_(x, at)
 
     if x = s.is.otherwise_:
-        return k.step_(x, at)
-
-    if x = &s.is.put_:
         return k.step_(x, at)
 
     fatal("sk: a Step of none")

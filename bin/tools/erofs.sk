@@ -229,7 +229,7 @@ fn wayUp(n: Node) throws -> []u8:
 
     at = n
 
-    until at.row().entry == noEntry step at = at.up():
+    while at.row().entry != noEntry step at = at.up():
         yield image.entries[at.row().entry].text()
 
 

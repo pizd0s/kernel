@@ -70,7 +70,7 @@ fn headers(rows: []u32) -> u32:
     while n > 100:
         n /= 2
 
-    until n % 7 == 0:
+    while n % 7 != 0:
         n += 1
 
     do:
@@ -84,9 +84,11 @@ fn headers(rows: []u32) -> u32:
         n += 5
 ```
 
-Headers are `if`, `else`, `for`, `while`, `until`, `loop`, `do`, `when`, `step`,
-`block`, `fn`, a value `T:` and a call `f(x):`. There are four things to do with
-a block, and each works with every header, in any mix:
+Headers are `if`, `else`, `for`, `while`, `loop`, `do`, `when`, `step`,
+`block`, `fn`, a value `T:` and a call `f(x):`. `step` runs its updates at the
+end of its block, and variables updated by `step` are not modified inside its
+body. A nameless `block:` opens a scope without a label. There are four things
+to do with a block, and each works with every header, in any mix:
 
 1. **leave** it, from any depth;
 2. put it **under** another on the same line;

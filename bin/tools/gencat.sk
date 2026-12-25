@@ -213,7 +213,7 @@ fn blanks(s: *mut Source):
 
 
 fn toEnd(s: *mut Source):
-    until s.see().isEnd():
+    while not s.see().isEnd():
         s.at += 1
 
 
@@ -261,7 +261,7 @@ fn message(s: *mut Source, quote: u8, out: *mut Buffer):
     if quoted:
         s.at += 1
 
-    until s.see().isEnd():
+    while not s.see().isEnd():
         b = s.see()
 
         if quoted and b == quote:
@@ -374,13 +374,15 @@ fn parse(name: cstr, text: []u8) -> bool:
         set = c.NL_SETD
 
     // Each line, and the end of it.
-    while s.at < text.count step s.at += 1:
+    while s.at < text.count:
         start = s.at
 
         s.line(&r) else:
             tell(name, text, start)
 
             return false
+
+        s.at += 1
 
     return true
 

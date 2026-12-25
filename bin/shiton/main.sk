@@ -92,7 +92,7 @@ fn parsed(o: *mut Options, path: cstr) throws:
 fn options(o: *mut Options, args: []cstr) throws:
     i = usize(0)
 
-    while i < args.count step i += 1:
+    while i < args.count:
         arg = args[i].bytesOf()
 
         if arg.is("--gc"):
@@ -123,6 +123,8 @@ fn options(o: *mut Options, args: []cstr) throws:
             o.to  = text(args[i])
         else:
             o.files.pushBack(i)
+
+        i += 1
 
 
 // The flags that are up: those the compiler knows, and those of a command.

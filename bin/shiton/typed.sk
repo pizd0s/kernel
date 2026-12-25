@@ -16,11 +16,6 @@ struct VMade:
     of: ?*Type
 
 
-struct VClosure:
-    steps: Vec<Act>
-    puts:  *mut DoYield
-
-
 struct VWhole:
     which: Vec<Which>
 
@@ -51,7 +46,6 @@ union Kind:
     vMade:     VMade
     vUntyped:  *Lambda
     vLambda:   *mut Frame
-    vClosure:  *mut VClosure
     vLater:    *mut Value
     // What a call that throws comes to: its error goes on, or this is an Error
     // of it, for who asks that. errors.sk leaves neither.
@@ -169,11 +163,6 @@ fn kUntyped(of: *Lambda) -> Kind:
 fn kLambda(of: *mut Frame) -> Kind:
     return Kind:
         vLambda = of
-
-
-fn kClosure(of: *mut VClosure) -> Kind:
-    return Kind:
-        vClosure = of
 
 
 fn kLater(of: *mut Value) -> Kind:
@@ -424,9 +413,6 @@ fn written(o: *mut O, x: *Kind, v: *mut Value) throws -> *Text:
     if y = x.vLambda:
         return o.onLambda(y, v)
 
-    if y = x.vClosure:
-        return o.onClosure(y, v)
-
     if y = x.vLater:
         return o.onLater(y, v)
 
@@ -595,9 +581,6 @@ fn low(o: *mut O, x: *Kind, v: *mut Value, to: u32) throws -> u32:
 
     if y = x.vLambda:
         return o.onLambda(y, v, to)
-
-    if y = x.vClosure:
-        return o.onClosure(y, v, to)
 
     if y = x.vLater:
         return o.onLater(y, v, to)

@@ -588,7 +588,7 @@ fn gathered(p: *mut Parser, item: Expr) throws -> Expr:
         under = body
 
     if last = under:
-        last.steps.pushBack(asStep(Put(item), token, token))
+        last.steps.pushBack(asStep(Yield(item), token, token))
 
     return asExpr(all, token)
 
@@ -854,13 +854,16 @@ fn giving(p: *mut Parser, at: *Token) throws -> Expr:
 
 // What is under a block, whose name is said by the breaks there.
 fn within(p: *mut Parser, name: *Text, gives: bool) throws -> *Body:
-    p.blocks.pushBack(Around(name, gives))
+    if gives or name.all().count and not name.is("_"):
+        p.blocks.pushBack(Around(name, gives))
 
-    body = p.under(true, gives)
+        body = p.under(true, gives)
 
-    p.blocks.pop()
+        p.blocks.pop()
 
-    return body
+        return body
+
+    return p.under(true, false)
 
 
 // What an expression ends with: a block, when one is in it.
@@ -932,8 +935,8 @@ fn isHeader(t: *Token) -> bool:
     return t.text.is("return") or t.text.is("yield") or t.text.is("tail")
 
 
-const headers     = "if when for while until loop do step block throw break"
-const bodyHeaders = "if when for while until loop do step block"
+const headers     = "if when for while loop do step block throw break"
+const bodyHeaders = "if when for while loop do step block"
 
 
 fn isBodyHeader(t: *Token) -> bool:
@@ -1042,7 +1045,7 @@ fn statement(p: *mut Parser, chained: bool) throws -> Step:
 
         return head_
 
-    if p.takes("while") or p.takes("until"):
+    if p.takes("while"):
         test  = p.expression()
         loop_ = new Loop(at.text, test, p.under(false, false), null)
 
@@ -1069,7 +1072,10 @@ fn statement(p: *mut Parser, chained: bool) throws -> Step:
         return asStep(new Stepping(take(&steps), body), at, at)
 
     if p.takes("block"):
-        name = p.name().text
+        name = block if p.sees(":") or p.now().isHeader():
+            break text("")
+        else:
+            break p.name().text
 
         return asStep(Block(name, p.within(name, false)), at, at)
 

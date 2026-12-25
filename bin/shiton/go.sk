@@ -254,7 +254,7 @@ fn ender(g: *mut Go, t: *Type) -> *Text:
 fn isStill(v: *Value) -> bool:
     is_ = &v.is
 
-    if v.isFixed() or is_.vLambda or is_.vClosure:
+    if v.isFixed() or is_.vLambda:
         return true
 
     if x = is_.vLocal:
@@ -425,7 +425,6 @@ fn isMade(v: *Value) -> bool:
         is_.vFunction != null
         or is_.vLambda != null
         or &is_.vOfC != null
-        or is_.vClosure != null
         or is_.vLater != null
     )
 
@@ -1213,6 +1212,34 @@ fn resulting(g: *mut Go, t: *Type) throws -> *Text:
 
 
 fn onLambda(g: *mut Go, x: *mut Frame, v: *mut Value) throws -> *Text:
+    if x.gather:
+        item = v.t.iterated() else fatal("shiton: a for that gives nothing")
+
+        head = filled("func(yield__ func(%) bool)", [g.goType(item)])
+        was  = g.yielding
+        wasE = g.yieldErr
+
+        g.yielding = true
+        g.yieldErr = null
+
+        if v.t.throws_:
+            g.yieldErr = text("res__")
+
+        got = g.made(head, x.body.all(), basic(IS_NEVER), [])
+
+        g.yielding = was
+        g.yieldErr = wasE
+
+        if v.t.throws_:
+            errT = g.goType(g.p.errorOf(nothing()))
+
+            return filled(
+                "func(res__ *%) func(func(%) bool) { return % }",
+                [errT, g.goType(item), got]
+            )
+
+        return got
+
     t      = v.t.there()
     result = x.result.orElse(nothing())
 
@@ -1236,35 +1263,6 @@ fn onLambda(g: *mut Go, x: *mut Frame, v: *mut Value) throws -> *Text:
 
     g.yielding = was
     g.yieldErr = wasE
-
-    return got
-
-
-fn onClosure(g: *mut Go, x: *VClosure, v: *mut Value) throws -> *Text:
-    item = v.t.iterated() else fatal("shiton: a for that gives nothing")
-
-    head = filled("func(yield__ func(%) bool)", [g.goType(item)])
-    was  = g.yielding
-    wasE = g.yieldErr
-
-    g.yielding = true
-    g.yieldErr = null
-
-    if v.t.throws_:
-        g.yieldErr = text("res__")
-
-    got = g.made(head, x.steps.all(), basic(IS_NEVER), [])
-
-    g.yielding = was
-    g.yieldErr = wasE
-
-    if v.t.throws_:
-        errT = g.goType(g.p.errorOf(nothing()))
-
-        return filled(
-            "func(res__ *%) func(func(%) bool) { return % }",
-            [errT, g.goType(item), got]
-        )
 
     return got
 

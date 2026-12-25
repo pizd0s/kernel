@@ -542,14 +542,17 @@ fn matches(
     if e = v.is.vUntyped:
         return k.takes(v, e, of, letters)
 
-    if closure = v.is.vClosure if item = t.iterated() if item.kind == IS_NUMBER:
-        if t.throws_ != of.throws_:
-            return false
+    if lam = v.is.vLambda if lam.gather if item = t.iterated():
+        if item.kind == IS_NUMBER:
+            if t.throws_ != of.throws_:
+                return false
 
-        to_ = of.iterated() else:
-            return false
+            to_ = of.iterated() else:
+                return false
 
-        return k.matches(closure.puts.value, to_, letters, null)
+            puts = lam.puts else fatal("shiton: a for that gives nothing")
+
+            return k.matches(puts.value, to_, letters, null)
 
     if of.kind == IS_MAYBE and (t.kind == IS_NUMBER or t.kind == IS_LIST):
         return k.matches(v, of.to(), letters, null)

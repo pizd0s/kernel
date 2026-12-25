@@ -150,9 +150,6 @@ fn inner(s: *Otherwise, look: Look) -> bool:
     return walk(&s.of, look) or walk(s.body, look)
 
 
-fn inner(s: *Put, look: Look) -> bool return walk(&s.value, look)
-
-
 // ---- what is looked for -----------------------------------------------------
 
 
@@ -167,7 +164,7 @@ fn yielding(b: *Body) -> ?*Token:
 
             return FOUND
 
-        if of = e if of.is.lambda:
+        if of = e if of.is.lambda or of.is.gather:
             return SKIP
 
         return GO

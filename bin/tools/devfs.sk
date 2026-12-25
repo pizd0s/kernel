@@ -226,7 +226,7 @@ fn entries(n: *mut Node, after: u64) throws -> Named:
 fn wayUp(n: *mut Node) throws -> []u8:
     at = n
 
-    until at.isRoot() step at = at.parent.must():
+    while not at.isRoot() step at = at.parent.must():
         yield at.name.all()
 
 

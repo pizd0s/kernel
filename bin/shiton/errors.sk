@@ -484,17 +484,6 @@ fn value(e: *mut Errors, v: *mut Value) throws -> *mut Value:
 
         e.under(w, &of_.body, of_.leaves, v.at)
 
-    if x = is_.vClosure:
-        w = new Thrower:
-            throws_ = v.t.throws_
-            says    = nothing()
-            gives   = block if v.t.throws_:
-                break e.p.errorOf(nothing())
-            else:
-                break nothing()
-
-        e.under(w, &x.steps, false, v.at)
-
     return v
 
 

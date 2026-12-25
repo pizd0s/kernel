@@ -793,7 +793,6 @@ fn simple(o: *mut Pieces, s: *Assign):
 
 
 fn simple(_: *mut Pieces, _: *Say) return
-fn simple(_: *mut Pieces, _: *Put) return
 fn simple(_: *mut Pieces, _: *If) return
 fn simple(_: *mut Pieces, _: *For) return
 fn simple(_: *mut Pieces, _: *Loop) return

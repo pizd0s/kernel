@@ -107,7 +107,7 @@ fn string(r: *mut JsonReader) -> *Text:
 
     i = usize(0)
 
-    while s[i] != '"' step i += 1:
+    while s[i] != '"':
         if s[i] != '\\':
             made.pushBack(s[i])
         else:
@@ -125,6 +125,8 @@ fn string(r: *mut JsonReader) -> *Text:
                 i += 4
             else:
                 made.pushBack(unescaped(s[i]))
+
+        i += 1
 
     r.at += i + 1
 

@@ -728,16 +728,18 @@ fn fitted(
 
         return got.as_(t)
 
-    if of = v.is.vClosure if item = t.iterated():
+    if of = v.is.vLambda if of.gather if item = t.iterated():
         if s.throws_ != t.throws_:
             return null
 
-        got_ = k.fitted(of.puts.value, item, widen)
+        puts = of.puts else fatal("shiton: a for that gives nothing")
+
+        got_ = k.fitted(puts.value, item, widen)
 
         got = got_ else:
             return null
 
-        of.puts.value = got
+        puts.value = got
 
         made = v.copied()
 
@@ -1573,10 +1575,11 @@ fn valued(
 
     puts = frame.puts else fatal("shiton: a for that gives nothing")
 
-    t  = iterOf(puts.value.t, frame.throws_)
-    of = new VClosure(take(&steps), puts)
+    frame.body = take(&steps)
 
-    return asValue(kClosure(of), t, at).holding(holding(FN, here_))
+    t = iterOf(puts.value.t, frame.throws_)
+
+    return asValue(kLambda(frame), t, at).holding(holding(FN, here_))
 
 
 // ---- a function of no name --------------------------------------------------

@@ -70,7 +70,7 @@ fn asked(args: []cstr) -> ?Asked:
 
     at = usize(1)
 
-    until at >= args.count or bytesOf(args[at]).is("--") step at += 1:
+    while at < args.count and not bytesOf(args[at]).is("--"):
         said = bytesOf(args[at])
 
         if said.is("--asan"):
@@ -96,6 +96,8 @@ fn asked(args: []cstr) -> ?Asked:
             a.waits = true
         else:
             return null
+
+        at += 1
 
     a.command = at + 1
 

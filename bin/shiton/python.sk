@@ -720,8 +720,6 @@ fn reachVal(y: *mut Py, v: *mut Value) throws:
             y.reachType(vr.t)
 
         y.reachSteps(x.body.all())
-    else if x = is_.vClosure:
-        y.reachSteps(x.steps.all())
     else if x = is_.vBlock:
         y.reachSteps(x.body.all())
     else if x = is_.vLater:
@@ -1057,9 +1055,6 @@ fn valCallsKey(y: *Py, v: *Value, out: *mut Buffer) -> bool:
             return false
     else if x = is_.vLambda:
         if not y.callsKey(x.body.all(), out):
-            return false
-    else if x = is_.vClosure:
-        if not y.callsKey(x.steps.all(), out):
             return false
     else if x = is_.vBlock:
         if not y.callsKey(x.body.all(), out):
@@ -1415,7 +1410,7 @@ fn isTernaryBlock(x: *DoBlock) -> bool:
 fn hasSteps(v: *Value) -> bool:
     is_ = &v.is
 
-    if is_.vLambda or is_.vClosure or is_.vCaught:
+    if is_.vLambda or is_.vCaught:
         return true
 
     if x = is_.vBlock:
@@ -1469,9 +1464,6 @@ fn box(y: *mut Py, v: *mut Value):
 
     if x = is_.vLambda:
         y.box(x.body.all())
-
-    if x = is_.vClosure:
-        y.box(x.steps.all())
 
     if x = is_.vBlock:
         y.box(x.body.all())
@@ -2902,6 +2894,9 @@ fn framed(y: *mut Py):
 
 
 fn onLambda(y: *mut Py, x: *mut Frame, v: *mut Value) throws -> *Text:
+    if x.gather:
+        return filled("Iter_(%)", [y.made([], x.body.all(), true)])
+
     v.notByHand()
 
     vars: Vec<?*mut Var>
@@ -2910,10 +2905,6 @@ fn onLambda(y: *mut Py, x: *mut Frame, v: *mut Value) throws -> *Text:
         vars.pushBack(of)
 
     return y.made(vars.all(), x.body.all(), false)
-
-
-fn onClosure(y: *mut Py, x: *VClosure, _: *mut Value) throws -> *Text:
-    return filled("Iter_(%)", [y.made([], x.steps.all(), true)])
 
 
 fn onLater(y: *mut Py, x: *mut Value, _: *mut Value) throws -> *Text:

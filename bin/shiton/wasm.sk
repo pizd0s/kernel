@@ -4833,9 +4833,17 @@ fn inner(
 
 fn onLambda(w: *mut Low, x: *mut Frame, v: *mut Value, to_: u32) throws -> u32:
     of     = x
-    t      = v.t.there()
     result = of.result.orElse(nothing())
-    form   = w.formOf(true, t.takes(), result, false)
+
+    if of.gather:
+        puts = of.puts else fatal("shiton: a for that gives nothing")
+
+        w.giving(puts.value.t, result, to_) fn() w.steps(of.body.all())
+
+        return 0
+
+    t    = v.t.there()
+    form = w.formOf(true, t.takes(), result, false)
 
     w.inner("fn", form, to_) fn(k):
         from  = u32(1)
@@ -4884,17 +4892,6 @@ fn giving(
 
         rule()
         w.over(w.turn)
-
-
-fn onClosure(w: *mut Low, x: *VClosure, v: *mut Value, to_: u32) throws -> u32:
-    result = block if v.t.throws_:
-        break w.p.errorOf(nothing())
-    else:
-        break nothing()
-
-    w.giving(x.puts.value.t, result, to_) fn() w.steps(x.steps.all())
-
-    return 0
 
 
 // The call of a function that yields, for later: what it is given is worked out

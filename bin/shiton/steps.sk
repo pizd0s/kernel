@@ -260,7 +260,173 @@ fn step_(k: *mut Checker, s: *Stepping, at: *Token) throws -> Done:
 
         steps.pushBack(done.act)
 
+    changed: Vec<StepTarget>
+
+    collectStepMut(steps.all(), &changed)
+
+    if changed.size():
+        forbidStepMut(body.all(), changed.all())
+
     return done(asAct(new DoStep(take(&body), take(&steps)), at))
+
+
+struct StepTarget:
+    var_:  *mut Var
+    field: ?*Text
+
+
+fn stepTarget(v: *Value) -> ?StepTarget:
+    if x = v.is.vLocal:
+        return StepTarget(x, null)
+
+    if f = v.is.vField:
+        if x = v.of[0].is.vLocal:
+            return StepTarget(x, f)
+
+        if inner = stepTarget(v.of[0]):
+            return StepTarget(inner.var_, inner.field)
+
+        return null
+
+    if v.is.vIndex or v.is.vVariant != null:
+        return stepTarget(v.of[0])
+
+    return null
+
+
+fn conflicts(a: StepTarget, b: StepTarget) -> bool:
+    if a.var_ != b.var_:
+        return false
+
+    if fa = a.field if fb = b.field:
+        return fa.same(fb)
+
+    return true
+
+
+fn hasTarget(targets: []StepTarget, t: StepTarget) -> bool:
+    for y in targets if y.var_ == t.var_:
+        if y.field == null and t.field == null:
+            return true
+
+        if fy = y.field if ft = t.field if fy.same(ft):
+            return true
+
+    return false
+
+
+fn hasConflict(targets: []StepTarget, t: StepTarget) -> bool:
+    for y in targets if conflicts(y, t):
+        return true
+
+    return false
+
+
+fn collectStepMut(acts: []Act, out: *mut Vec<StepTarget>):
+    for act in acts:
+        is_ = &act.is
+
+        if a = is_.doAssign:
+            if t = stepTarget(a.to) if not hasTarget(out.all(), t):
+                out.pushBack(t)
+        else if ch = is_.doChange:
+            if t = stepTarget(ch.to) if not hasTarget(out.all(), t):
+                out.pushBack(t)
+        else if b = is_.doBlock:
+            collectStepMut(b.body.all(), out)
+        else if o = is_.doOtherwise:
+            collectStepMut(o.body.all(), out)
+
+            if then = o.then:
+                collectStepMut([then], out)
+
+
+fn forbidStepMutVal(v: *Value, targets: []StepTarget) throws:
+    if v.is.vAddress and v.t.changes if t = stepTarget(v.of[0]):
+        if hasConflict(targets, t):
+            throw v.at.error(
+                "% is changed by step: not inside its block",
+                t.var_.name
+            )
+
+    for arg in v.of:
+        forbidStepMutVal(arg, targets)
+
+    if blk = v.is.vBlock:
+        forbidStepMut(blk.body.all(), targets)
+
+    if lam = v.is.vLambda:
+        forbidStepMut(lam.body.all(), targets)
+
+
+fn forbidStepMut(acts: []Act, targets: []StepTarget) throws:
+    for act in acts:
+        is_ = &act.is
+
+        if a = is_.doAssign:
+            if t = stepTarget(a.to) if hasConflict(targets, t):
+                throw act.at.error(
+                    "% is changed by step: not inside its block",
+                    t.var_.name
+                )
+
+            forbidStepMutVal(a.to, targets)
+            forbidStepMutVal(a.value, targets)
+        else if ch = is_.doChange:
+            if t = stepTarget(ch.to) if hasConflict(targets, t):
+                throw act.at.error(
+                    "% is changed by step: not inside its block",
+                    t.var_.name
+                )
+
+            forbidStepMutVal(ch.to, targets)
+            forbidStepMutVal(ch.value, targets)
+        else if l = &is_.doLocal:
+            if v = l.value:
+                forbidStepMutVal(v, targets)
+        else if n = is_.doNames:
+            forbidStepMutVal(n.value, targets)
+        else if s = is_.doSay:
+            forbidStepMutVal(s.value, targets)
+        else if i = is_.doIf:
+            forbidStepMutVal(i.test, targets)
+            forbidStepMut(i.then.all(), targets)
+            forbidStepMut(i.other.all(), targets)
+        else if f = is_.doFor:
+            forbidStepMutVal(f.low, targets)
+            forbidStepMutVal(f.high, targets)
+            forbidStepMut(f.body.all(), targets)
+        else if e = is_.doEach:
+            forbidStepMutVal(e.of, targets)
+            forbidStepMut(e.body.all(), targets)
+        else if lp = is_.doLoop:
+            if t = lp.test:
+                forbidStepMutVal(t, targets)
+
+            forbidStepMut(lp.body.all(), targets)
+        else if st = is_.doStep:
+            forbidStepMut(st.body.all(), targets)
+            forbidStepMut(st.steps.all(), targets)
+        else if b = is_.doBlock:
+            forbidStepMut(b.body.all(), targets)
+        else if br = is_.doBreak:
+            if v = br.value:
+                forbidStepMutVal(v, targets)
+        else if y = is_.doYield:
+            forbidStepMutVal(y.value, targets)
+        else if r = is_.doReturn:
+            if v = r.value:
+                forbidStepMutVal(v, targets)
+        else if t = is_.doTail:
+            forbidStepMutVal(t.value, targets)
+        else if th = is_.doThrow:
+            forbidStepMutVal(th.value, targets)
+        else if o = is_.doOtherwise:
+            forbidStepMutVal(o.value, targets)
+            forbidStepMut(o.body.all(), targets)
+
+            if then = o.then:
+                forbidStepMut([then], targets)
 
 
 // A for of what a function yields; of anything else, of what its each() does. A
@@ -357,28 +523,34 @@ fn each(k: *mut Checker, s: *For, at: *Token) throws -> Act:
     return asAct(made, at)
 
 
-fn step_(k: *mut Checker, s: *Put, at: *Token) throws -> Done:
-    frame = k.frame()
-    v     = k.taken(k.value(&s.value))
-
-    if not v.isNumber():
-        v = k.concrete(v)
-
-    if here_ = frame.here:
-        here_.holds.add(v.holds)
-
-        if k.p.isHolding(v.t):
-            k.lasts(v.holds, i32(here_.depth), at, text("given by a for"), v.t)
-
-    made = new DoYield(v, null)
-
-    frame.puts = made
-
-    return done(asAct(made, at))
-
-
 fn step_(k: *mut Checker, s: *Yield, at: *Token) throws -> Done:
-    return k.yields(k.value(&s.value, k.frame().result), at)
+    frame = k.frame()
+
+    if frame.gather:
+        v = k.taken(k.value(&s.value))
+
+        if not v.isNumber():
+            v = k.concrete(v)
+
+        if here_ = frame.here:
+            here_.holds.add(v.holds)
+
+            if k.p.isHolding(v.t):
+                k.lasts(
+                    v.holds,
+                    i32(here_.depth),
+                    at,
+                    text("given by a for"),
+                    v.t
+                )
+
+        made = new DoYield(v, null)
+
+        frame.puts = made
+
+        return done(asAct(made, at))
+
+    return k.yields(k.value(&s.value, frame.result), at)
 
 
 fn yields(k: *mut Checker, of: *mut Value, at: *Token) throws -> Done:
@@ -413,12 +585,7 @@ fn step_(k: *mut Checker, s: *Loop, at: *Token) throws -> Done:
     test: ?*mut Value
 
     if e = s.test:
-        v = k.value(&e).truth()
-
-        if s.word.is("until"):
-            v = asValue(kNot(), boolean(), at).with(v)
-
-        test = v
+        test = k.value(&e).truth()
 
     body: Vec<Act>
 
@@ -432,7 +599,7 @@ fn step_(k: *mut Checker, s: *Block, at: *Token) throws -> Done:
     body: Vec<Act>
 
     // One of no name is left by nothing: it is what says where it begins.
-    if s.name.is("_"):
+    if s.name.is("_") or not s.name.all().count:
         leaves = k.block_(s.body, &body)
 
         return Done(asAct(new DoBlock(s.name, null, take(&body)), at), leaves)
