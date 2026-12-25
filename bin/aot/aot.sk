@@ -4618,10 +4618,19 @@ fn goTo(w: *mut Front, b: u32):
     w.cur = b
 
 
+fn markPhiRead(w: *mut Front, v: u32):
+    if v < w.f.vals.size() and w.f.vals[v].op == OP_PHI and w.f.vals[v].of == 1:
+        w.f.vals[v].of = 2
+
+
 // What a local is where the body is read.
 fn local(w: *mut Front, l: u32) -> u32:
     if w.now[l]:
-        return w.now[l]
+        v = w.now[l]
+
+        w.markPhiRead(v)
+
+        return v
 
     v = w.reaches(l, w.cur)
 
@@ -4671,11 +4680,15 @@ fn valueAt(w: *mut Front, l: u32, b: u32) -> u32:
             if idx < w.denseDefs.size() and w.denseDefs[idx] != 0:
                 v = w.denseDefs[idx]
 
+                w.markPhiRead(v)
+
                 if hops >= 8:
                     w.putDef(b, l, v)
 
                 return v
         else if v = w.defs.get(keyOf(cur, l)):
+            w.markPhiRead(v)
+
             if hops >= 8:
                 w.putDef(b, l, v)
 
@@ -4710,7 +4723,8 @@ fn valueAt(w: *mut Front, l: u32, b: u32) -> u32:
 
 // What a local is where a block begins: what comes into it.
 fn reaches(w: *mut Front, l: u32, b: u32) -> u32:
-    blk = w.f.blocks[b]
+    f   = w.f
+    blk = f.blocks[b]
 
     if not blk.sealed:
         return w.phi(b, l)
@@ -4719,13 +4733,47 @@ fn reaches(w: *mut Front, l: u32, b: u32) -> u32:
         return w.initial(l)
 
     if blk.preds == 1:
-        return w.valueAt(l, w.f.edges[blk.ins - 1].from)
+        return w.valueAt(l, f.edges[blk.ins - 1].from)
 
     // It is noted before it is filled: a way in may come round to it.
-    p = w.phi(b, l)
+    oldMore = f.more.size()
+    preds   = blk.preds
+    p       = w.phi(b, l)
+
+    f.vals[p].of = 1
 
     w.noted(l, b, p)
-    w.fill(p)
+    f.room(p, preds)
+
+    same = u32(0)
+    triv = true
+
+    for e in f.into(b):
+        v = w.valueAt(l, f.edges[e].from)
+
+        f.argsOf(p)[f.edges[e].slot] = v
+
+        if v != p:
+            if same == 0:
+                same = v
+            else if same != v:
+                triv = false
+
+    wasRead = f.vals[p].of == 2
+
+    f.vals[p].of = 0
+
+    if not wasRead and triv and same != 0:
+        f.out(p)
+        w.noted(l, b, same)
+
+        if f.vals.size() == p + 1:
+            if preds > FEW and f.more.size() == oldMore + preds:
+                f.more.cut(oldMore)
+
+            f.vals.cut(p)
+
+        return same
 
     return p
 
@@ -32172,6 +32220,169 @@ fn deadCode(f: *mut Func, o: *Order, sc: *mut OptScratch):
             v = next
 
 
+// Compacts unlinked dead values out of f.vals in place so downstream stages
+// size their per-value arrays to live values instead of the build peak.
+fn compactVals(f: *mut Func, o: *mut Order, s: *mut Same, sc: *mut OptScratch):
+    oldNv = f.vals.size()
+
+    if oldNv < 512:
+        return
+
+    o.ensure(f)
+
+    vals   = f.vals.all()
+    blocks = f.blocks.all()
+    linked = u32(1)
+
+    for b in o.blocks.all():
+        v = blocks[b].first
+
+        while v:
+            linked += 1
+            v       = vals[v].next
+
+    if linked * 5 >= oldNv * 4:
+        return
+
+    if s.of.size() > 0:
+        inlineGrowSame(s, oldNv)
+        s.renames(f, o)
+
+    sc.uses.fill(oldNv, 0)
+
+    remap = sc.uses.all()
+    more  = f.more.all()
+
+    for b in o.blocks.all():
+        blk = &blocks[b]
+        v   = blk.first
+
+        while v:
+            remap[v] = 1
+
+            x   = &vals[v]
+            cnt = x.count
+
+            if cnt <= FEW:
+                for i in range(cnt):
+                    a = x.args[i]
+
+                    if a != 0 and remap[a] == 0:
+                        remap[a] = 2
+            else:
+                base = x.args[0]
+
+                for i in range(cnt):
+                    a = more[base + i]
+
+                    if a != 0 and remap[a] == 0:
+                        remap[a] = 2
+
+            v = x.next
+
+        if blk.end == BRANCHES or blk.end == SWITCHES:
+            if blk.test != 0 and remap[blk.test] == 0:
+                remap[blk.test] = 2
+        else:
+            blk.test = 0
+
+        if blk.end == RETURNS:
+            for i in range(blk.count):
+                a = more[blk.code + i]
+
+                if a != 0 and remap[a] == 0:
+                    remap[a] = 2
+        else if blk.count != 0:
+            blk.count = 0
+
+    nextId = u32(1)
+
+    f.opLo     = 0
+    f.opHi     = 0
+    f.hasFloat = false
+
+    for v in range(1, oldNv):
+        tag = remap[v]
+
+        if tag != 0:
+            nid = nextId
+
+            nextId   += 1
+            remap[v]  = nid
+
+            if nid != v:
+                vals[nid] = vals[v]
+
+            if tag == 2:
+                vals[nid].next  = 0
+                vals[nid].last  = 0
+                vals[nid].count = 0
+
+            f.noteOp(u32(vals[nid].op))
+
+            if vals[nid].kind >= F32:
+                f.hasFloat = true
+
+    f.vals.cut(nextId)
+
+    vals = f.vals.all()
+
+    for b in range(blocks.count) if o.at[b] == NOWHERE:
+        blk = &blocks[b]
+
+        blk.first = 0
+        blk.final = 0
+        blk.test  = 0
+        blk.count = 0
+
+    for b in o.blocks.all():
+        blk = &blocks[b]
+
+        blk.first = remap[blk.first]
+        blk.final = remap[blk.final]
+
+        if blk.end == BRANCHES or blk.end == SWITCHES:
+            blk.test = remap[blk.test]
+
+        if blk.end == RETURNS for i in range(blk.count):
+            idx = blk.code + i
+            raw = more[idx]
+
+            if (raw & 0x8000_0000) == 0:
+                more[idx] = remap[raw] | 0x8000_0000
+
+        v = blk.first
+
+        while v:
+            x = &vals[v]
+
+            x.next = remap[x.next]
+            x.last = remap[x.last]
+
+            cnt = x.count
+
+            if cnt <= FEW:
+                for i in range(cnt):
+                    x.args[i] = remap[x.args[i]]
+            else:
+                base = x.args[0]
+
+                for i in range(cnt):
+                    idx = base + i
+                    raw = more[idx]
+
+                    if (raw & 0x8000_0000) == 0:
+                        more[idx] = remap[raw] | 0x8000_0000
+
+            v = x.next
+
+    for i in range(more.count):
+        more[i] = more[i] & 0x7fff_ffff
+
+    if s.of.size() > 0:
+        s.of.fill(nextId, 0)
+
+
 fn optimizeFunc(
     c_: *mut Compiler,
     f: *mut Func,
@@ -32188,10 +32399,13 @@ fn optimizeFunc(
 
     single = o.blocks.size() <= 1 and not o.hasBack and not o.dirty
 
-    block simp1 for _ in irange(3):
+    block simp1 for round in irange(3):
         ch = simplifyFunc(f, o, s, sc, 0)
 
         if not single:
+            if depth == 0 and round == 0:
+                compactVals(f, o, s, sc)
+
             ch = threadJumps(f, o, s, sc) or ch
             ch = cleanupCfg(f, o, s, sc) or ch
 
@@ -32199,6 +32413,8 @@ fn optimizeFunc(
             break simp1
 
     if depth == 0:
+        compactVals(f, o, s, sc)
+
         if not single and (o.hasBack or o.dirty) and unrollLoops(f, o, s, sc):
             block simpUnroll for _ in irange(3):
                 ch = simplifyFunc(f, o, s, sc, 0)
@@ -32267,6 +32483,7 @@ fn optimizeFunc(
 
     integerPatterns(f, o, s)
     deadCode(f, o, sc)
+    compactVals(f, o, s, sc)
 
     if f.hasFloat:
         placeFloatConstants(f, o, sc)
