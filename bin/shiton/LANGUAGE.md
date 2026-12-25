@@ -1416,7 +1416,28 @@ string and its bytes.
 It adds nothing to a program: `lib/sk` is given to it as any file, and another
 may be in its place. It looks for `destroy`, `construct`, `at`, `each`, a type
 `fn(put: fn(x: T) -> bool)` and `CPtr<T>` where the form that needs one is used.
-What it makes itself is `extern` there. By hand:
+`lib/sk` is layered by target and memory model using `// sk:build`:
+
+- **Layer 0 (core):** `core.sk`, `core_generic.sk` / `core_python.sk`, `wasm.sk`.
+- **Layer 1 (OS, raw memory, allocator):** `os_kernel.sk` / `os_posix.sk` /
+  `os_host.sk`, `mem_wasm.sk` / `mem_generic.sk`, `alloc_libc.sk`,
+  `gc_kernel.sk`, `manual_wasm.sk`.
+- **Layer 2 (memory model & `Array`):** `any.sk`, `ref.sk`, `array_gc.sk`
+  (wasm GC), `array_manual.sk` (manual over `alloc_*`), `array_vec.sk`
+  (Go / Python over native `Vec`).
+- **Layer 3 (`Span` / `MutSpan`):** `span_generic.sk` (wasm), `span_go.sk`
+  (native Go `[]T`), `span_python.sk` (native Python), `span_ops.sk`,
+  `span_common.sk`.
+- **Layer 4 (containers):** `vec_generic.sk` / `vec_go.sk` / `vec_python.sk` /
+  `vec_manual.sk` / `vec_ops.sk` / `vec_common.sk`, `map_generic.sk` /
+  `map_python.sk`, `hash_generic.sk` / `hash_python.sk`, `text_generic.sk` /
+  `text_python.sk`, `ring.sk`, `cptr.sk`, `refs.sk`.
+- **Layer 5 (OS services):** `file.sk`, `dir.sk`, `net.sk`, `process.sk`,
+  `time.sk`.
+
+What a target makes itself is declared explicitly as `extern` (`extern struct`
+may list interface fields such as `items`/`count` on `Span<T>`). Generic / wasm
+by hand:
 
 ```sk library
 @opaque
@@ -1435,7 +1456,8 @@ extern fn letGo(memory: usize)
 extern fn drain()
 ```
 
-With a GC:
+Generic / wasm with a GC (Go and Python declare their own native `extern`
+slices/containers in `*_go.sk` and `*_python.sk` instead of `Array` / `offset`):
 
 ```sk library
 @opaque

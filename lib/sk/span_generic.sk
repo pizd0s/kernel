@@ -1,4 +1,4 @@
-// sk:build not go
+// sk:build not go and not python
 
 
 // Pointer i elements past p, for generic linear-memory slices.

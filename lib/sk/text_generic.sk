@@ -1,4 +1,4 @@
-// sk:build gc
+// sk:build gc and not python
 
 
 // Bytes nobody changes: a *Text is a string, and is kept as a number is.

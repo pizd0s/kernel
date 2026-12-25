@@ -60,12 +60,6 @@ fn digitsIn(n: u32, room: []mut u8) -> []u8:
             return room.rest(at)
 
 
-fn min(a: T, b: T) -> T if b < a return b else return a
-
-
-fn max(a: T, b: T) -> T if a < b return b else return a
-
-
 // ---- what a for goes through ------------------------------------------------
 
 
@@ -80,46 +74,6 @@ fn iter(next: fn() -> ?T) -> T:
     loop:
         yield next() else:
             return
-
-
-// Integers from low up to (not including) high.
-fn range(low: T, high: T) -> T:
-    i = low
-
-    while i < high:
-        yield i
-
-        i += 1
-
-
-// Integers from 0 up to (not including) high.
-fn range(high: T) -> T:
-    i: T
-
-    while i < high:
-        yield i
-
-        i += 1
-
-
-// Indices (usize) from low up to (not including) high.
-fn irange(low: usize, high: usize) -> usize:
-    i = low
-
-    while i < high:
-        yield i
-
-        i += 1
-
-
-// Indices (usize) from 0 up to (not including) high.
-fn irange(high: usize) -> usize:
-    i = usize(0)
-
-    while i < high:
-        yield i
-
-        i += 1
 
 
 // The least of what there is.

@@ -1,60 +1,8 @@
 // Vec<T> and Buffer helpers built on top of Vec<T>, common to all targets.
 
 
-fn each(v: *Vec<T>) -> T:
-    for i in range(v.size()):
-        yield v[i]
-
-
-fn part(v: *Vec<T>, off: usize, count: usize) -> []T:
-    return v.all().part(off, count)
-
-
-fn part(v: *mut Vec<T>, off: usize, count: usize) -> []mut T:
-    return v.all().part(off, count)
-
-
-fn construct(v: *mut Vec<T>, items: []T) v.append(items)
-
-
-fn construct(v: *mut Vec<T>, items: Iter<T>):
-    for x in items:
-        v.pushBack(x)
-
-
-fn construct(v: *mut Vec<T>, items: TryIter<T>) throws:
-    for x in items:
-        v.pushBack(x)
-
-
-// Leaves those that are right, in the order they are in.
-fn only(v: *mut Vec<T>, right: fn(x: *T) -> bool):
-    count = usize(0)
-
-    for i in range(v.size()) if right(v.at(i)) step count += 1:
-        v[count] = v[i]
-
-    v.cut(count)
-
-
-fn append(b: *mut Buffer, text: cstr) b.append(bytesOf(text))
-
-
 // The digits of a number.
 fn append(b: *mut Buffer, n: u32):
     room: [10]u8
 
     b.append(n.digitsIn(room.all()))
-
-
-// The bytes as a string of C's: the 0 after them is none of theirs. It is there
-// until something is put after them.
-fn string(b: *mut Buffer) -> cstr:
-    count = b.size()
-
-    b.pushBack(0)
-    b.resize(count)
-
-    at = b.part(0, 0).items else fatal("sk: a string of no bytes")
-
-    return cast<cstr>(at)

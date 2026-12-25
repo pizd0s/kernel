@@ -1,0 +1,8 @@
+// sk:build python
+
+
+// Native Python hashing and generic equality.
+extern fn hash(bytes: []u8) -> u32
+extern fn hash(n: u32) -> u32
+extern fn hash(x: u64) -> u32
+fn same(a: T, b: T) -> bool return a == b

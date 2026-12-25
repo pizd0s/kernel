@@ -1,0 +1,37 @@
+// sk:build python
+
+
+// Native Python list / bytearray-backed Vec<T>.
+@opaque
+@own
+@holds
+extern struct Vec<T>
+
+
+extern fn size(v: *Vec<T>) -> usize
+extern fn all(v: *Vec<T>) -> []T
+extern fn all(v: *mut Vec<T>) -> []mut T
+extern fn part(v: *Vec<T>, off: usize, count: usize) -> []T
+extern fn part(v: *mut Vec<T>, off: usize, count: usize) -> []mut T
+extern fn at(v: *Vec<T>, i: usize) -> *T
+extern fn at(v: *mut Vec<T>, i: usize) -> *mut T
+extern fn pushBack(v: *mut Vec<T>, item: T)
+extern fn pop(v: *mut Vec<T>) -> ?T
+extern fn append(v: *mut Vec<T>, items: []T)
+extern fn append(b: *mut Buffer, text: cstr)
+extern fn resize(v: *mut Vec<T>, count: usize)
+extern fn cut(v: *mut Vec<T>, count: usize)
+extern fn clear(v: *mut Vec<T>)
+extern fn added(v: *mut Vec<T>) -> *mut T
+extern fn each(v: *Vec<T>) -> Iter<T>
+extern fn only(v: *mut Vec<T>, right: fn(x: *T) -> bool)
+extern fn construct(v: *mut Vec<T>, items: []T)
+extern fn construct(v: *mut Vec<T>, items: Iter<T>)
+extern fn construct(v: *mut Vec<T>, items: TryIter<T>) throws
+extern fn string(b: *mut Buffer) -> cstr
+fn room(v: *Vec<T>) -> usize return v.size()
+
+
+fn fill(v: *mut Vec<T>, count: usize, x: T):
+    v.resize(count)
+    fillSlice(v.all(), x)

@@ -908,7 +908,7 @@ fn isMade(p: *Program, at: *Token, of: *Struct) throws:
     right = block if p.gc:
         break (
             name.is("Any") and not n
-            or not go and name.is("Array") and n == 1
+            or not go and not python and name.is("Array") and n == 1
             or (go or python)
             and (
                 (name.is("Span") or name.is("MutSpan") or name.is("Vec"))
@@ -1015,12 +1015,22 @@ fn madeAs(p: *Program, name: *Text) -> ?cstr:
     if name.is("copy"):
         return "fn([]mut T, []T)"
 
-    if not isRaised("go".bytesOf()) and name.is("offset"):
-        return "fn(*T, u32) -> *T or fn(*mut T, u32) -> *mut T"
+    if not isRaised("go".bytesOf()) and not isRaised("python".bytesOf()):
+        if name.is("offset"):
+            return "fn(*T, u32) -> *T or fn(*mut T, u32) -> *mut T"
 
     if p.gc:
-        if isRaised("python".bytesOf()) if made = madeForPython(name):
-            return made
+        if isRaised("python".bytesOf()):
+            if made = madeForPython(name):
+                return made
+
+            if name.is("any"):
+                return "fn(*mut T) -> Any"
+
+            if name.is("as"):
+                return "fn(Any) -> ?*mut T"
+
+            return null
 
         if isRaised("go".bytesOf()):
             if made = madeForGo(name):
@@ -1143,7 +1153,10 @@ fn madeForPython(name: *Text) -> ?cstr:
         return "fn(cstr) -> []u8"
 
     if name.is("same"):
-        return "fn([]u8, []u8) -> bool or fn(*Text, *Text) -> bool"
+        return "fn([]u8, []u8) -> bool or fn(*Text, *Text) -> bool or fn(*Text, []u8) -> bool"
+
+    if name.is("is"):
+        return "fn([]u8, cstr) -> bool or fn(*Text, cstr) -> bool"
 
     if name.is("begins"):
         return "fn([]u8, cstr) -> bool"
@@ -1161,7 +1174,7 @@ fn madeForPython(name: *Text) -> ?cstr:
         return "fn(*Vec<T>) -> u32 or fn(*Map<T, U>) -> u32"
 
     if name.is("all"):
-        return "fn(*Vec<T>) -> []T or fn(*mut Vec<T>) -> []mut T or fn(*Text) -> []u8 or fn(*Array<T>) -> []T or fn(*mut Array<T>) -> []mut T"
+        return "fn([]T) -> []T or fn([]mut T) -> []mut T or fn(*Vec<T>) -> []T or fn(*mut Vec<T>) -> []mut T or fn(*Text) -> []u8"
 
     if name.is("at"):
         return "fn(*Vec<T>, u32) -> *T or fn(*mut Vec<T>, u32) -> *mut T"
@@ -1173,10 +1186,10 @@ fn madeForPython(name: *Text) -> ?cstr:
         return "fn(*mut Vec<T>) -> ?T"
 
     if name.is("append"):
-        return "fn(*mut Vec<T>, []T) or fn(*mut Vec<u8>, cstr) or fn(*mut Vec<u8>, *Text)"
+        return "fn(*mut Vec<T>, []T) or fn(*mut Vec<u8>, cstr)"
 
     if name.is("resize"):
-        return "fn(*mut Vec<T>, u32) or fn(*mut Array<T>, u32)"
+        return "fn(*mut Vec<T>, u32)"
 
     if name.is("cut"):
         return "fn(*mut Vec<T>, u32)"
@@ -1209,7 +1222,7 @@ fn madeForPython(name: *Text) -> ?cstr:
         return "fn([]u8) -> *Text or fn(cstr) -> *Text"
 
     if name.is("hash"):
-        return "fn([]u8) -> u32 or fn(u32) -> u32 or fn(u64) -> u32"
+        return "fn([]u8) -> u32 or fn(u32) -> u32 or fn(u64) -> u32 or fn(*Text) -> u32"
 
     return null
 
@@ -1299,6 +1312,10 @@ fn function(p: *mut Program, at: *Token, of: *mut Function) throws:
 
     if f.foreign:
         p.isMade(f)
+
+        if p.gc and f.result.kind == IS_POINTER if f.result.to().isRecord():
+            if p.record(f.result.to().name).foreign:
+                p.news.put(f.result.to().name, true)
 
     if yields = gives:
         if not f.inferred:

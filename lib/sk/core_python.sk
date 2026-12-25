@@ -1,0 +1,10 @@
+// sk:build python
+
+
+// Native Python builtins for min, max, range, and irange.
+extern fn min(a: T, b: T) -> T
+extern fn max(a: T, b: T) -> T
+extern fn range(low: T, high: T) -> Iter<T>
+extern fn range(high: T) -> Iter<T>
+extern fn irange(low: usize, high: usize) -> Iter<usize>
+extern fn irange(high: usize) -> Iter<usize>

@@ -1,0 +1,27 @@
+// sk:build python
+
+
+// Native Python slices (bytes / bytearray / list).
+extern struct Span<T>:
+    items: ?*T
+    count: usize
+
+
+extern struct MutSpan<T>:
+    items: ?*mut T
+    count: usize
+
+
+extern fn all(s: []T) -> []T
+extern fn all(s: []mut T) -> []mut T
+extern fn part(s: []T, off: usize, count: usize) -> []T
+extern fn part(s: []mut T, off: usize, count: usize) -> []mut T
+extern fn rest(s: []T, off: usize) -> []T
+extern fn rest(s: []mut T, off: usize) -> []mut T
+extern fn bytesOf(text: cstr) -> []u8
+extern fn same(a: []u8, b: []u8) -> bool
+extern fn is(s: []u8, text: cstr) -> bool
+extern fn each(s: []T) -> Iter<T>
+extern fn begins(s: []u8, with: cstr) -> bool
+extern fn ends(s: []u8, with: []u8) -> bool
+extern fn has(s: []u8, b: u8) -> bool

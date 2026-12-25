@@ -1,4 +1,4 @@
-// sk:build not go
+// sk:build not go and not python
 
 
 // Generic growable vector implemented on top of Array<T>.

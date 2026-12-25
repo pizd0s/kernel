@@ -1,46 +1,7 @@
-// What is found by a key. A key of any type has a hash(key) and is same(key,
-// another): what asks for one may be of another type that has these with it, as
-// the bytes of a Text.
+// sk:build not python
 
 
-// ---- keys -------------------------------------------------------------------
-
-
-fn hash(bytes: []u8) -> u32:
-    h = u32(0x811c_9dc5)
-
-    for b in bytes:
-        h = wrapMul(h ^ b, 0x100_0193)
-
-    return h
-
-
-fn hash(n: u32) -> u32:
-    h = wrapMul(n ^ n >> 16, 0x9e37_79b1)
-
-    return h ^ h >> 15
-
-
-// The bits of a 64-bit number folded to 32, each output bit depending on all
-// (murmur3's finalizer).
-fn hash(x: u64) -> u32:
-    h = x
-
-    h ^= h >> 33
-    h  = wrapMul(h, u64(0xff51_afd7_ed55_8ccd))
-    h ^= h >> 33
-    h  = wrapMul(h, u64(0xc4ce_b9fe_1a85_ec53))
-    h ^= h >> 33
-
-    return wrap<u32>(h)
-
-
-fn same(a: T, b: T) -> bool return a == b
-
-
-// ---- Map --------------------------------------------------------------------
-
-
+// Insertion-ordered open-addressed hash table implemented on top of Vec<T>.
 struct Keyed<K, V>:
     key:   K
     value: V

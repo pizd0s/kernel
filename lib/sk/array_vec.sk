@@ -1,27 +1,54 @@
-// sk:build go
+// sk:build go or python
 
 
 // Array<T> built on top of native Vec<T> on targets whose native resizable
-// container is Vec<T>.
+// container is Vec<T>. Each resize allocates a fresh backing Vec so slices
+// previously taken via all() remain valid.
+struct ArrayBuf<T>:
+    items: Vec<T>
+
+
 @opaque
 @own
 @holds
 struct Array<T>:
-    items: Vec<T>
+    buf: ?*mut ArrayBuf<T>
 
 
-fn all(a: *Array<T>) -> []T return a.items.all()
-fn all(a: *mut Array<T>) -> []mut T return a.items.all()
-fn takeAt(a: *mut Array<T>, i: usize) -> T return take(&a.items.all()[i])
+fn all(a: *Array<T>) -> []T:
+    if b = a.buf:
+        return b.items.all()
+
+    return []
+
+
+fn all(a: *mut Array<T>) -> []mut T:
+    if b = a.buf:
+        return b.items.all()
+
+    b = new ArrayBuf<T>
+
+    a.buf = b
+
+    return b.items.all()
+
+
+fn takeAt(a: *mut Array<T>, i: usize) -> T return take(&a.all()[i])
 
 
 fn resize(a: *mut Array<T>, count: usize):
-    more: Vec<T>
+    if not count:
+        a.buf = null
 
-    more.resize(count)
+        return
 
-    n = min(a.items.size(), count)
+    more = new ArrayBuf<T>
 
-    more.all().part(0, n).copy(a.items.all().part(0, n))
+    if b = a.buf:
+        n = min(b.items.size(), count)
 
-    a.items = take(&more)
+        more.items.append(b.items.all().part(0, n))
+
+    more.items.resize(count)
+
+    a.buf = more

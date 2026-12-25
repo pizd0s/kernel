@@ -1,4 +1,4 @@
-// sk:build gc and not go
+// sk:build gc and not go and not python
 
 
 // Items one after another, a zero of it none. It is not copied: take(&x).

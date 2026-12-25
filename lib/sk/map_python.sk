@@ -1,0 +1,17 @@
+// sk:build python
+
+
+// Native Python dict-backed Map<K, V> (insertion-ordered).
+@opaque
+@own
+@holds
+extern struct Map<K, V>
+
+
+extern fn size(m: *Map<K, V>) -> usize
+extern fn has(m: *Map<K, V>, key: Q) -> bool
+extern fn get(m: *Map<K, V>, key: Q) -> ?V
+extern fn find(m: *Map<K, V>, key: Q) -> ?*V
+extern fn find(m: *mut Map<K, V>, key: Q) -> ?*mut V
+extern fn put(m: *mut Map<K, V>, key: K, value: V)
+extern fn each(m: *Map<K, V>) -> Iter<(K, V)>

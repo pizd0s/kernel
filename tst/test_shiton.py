@@ -88,6 +88,38 @@ WRONG_PYTHON = {
     "fn f() need(cast<usize>(c.strerror(1)) > 0)": "text:1:13: the Python has no cast of a ?*mut u8 to a u32",
     "fn f():\n    s: c.stat\n\n    need(s.st_size == 0)": "text:2:5: the Python has no c.stat, a struct of C's",
     "struct Two:\n    a: u32\n\n\nfn f():\n    row: [2]Two\n\n    need(row.items.a == 0)": "text:8:14: the Python has no pointer to several Two",
+    (
+        "fn f():\n"
+        "    m: Map<u32, u32>\n\n"
+        "    m.put(1, 42)\n"
+        "    m.put(2, 99)\n\n"
+        "    if p = m.find(u32(1)):\n"
+        "        *p += 8\n\n"
+        "    v1 = m.get(u32(1)) else fatal(\"no v1\")\n\n"
+        "    t2 = take(m.find(u32(2))) else fatal(\"no t2\")\n\n"
+        "    v2 = m.get(u32(2)) else fatal(\"no v2\")\n\n"
+        "    need(v1 == 50 and t2 == 99 and v2 == 0 and m.find(u32(3)) == null)\n\n"
+        "    a: Array<u32>\n\n"
+        "    a.resize(3)\n\n"
+        "    a.all()[1] = 20\n\n"
+        "    old = a.all()\n\n"
+        "    a.resize(5)\n"
+        "    need(old.count == 3 and old[1] == 20 and a.all().count == 5)\n"
+        "    need(a.takeAt(1) == 20 and a.all()[1] == 0)\n\n"
+        "    v: Vec<u32>\n\n"
+        "    v.fill(4, 7)\n"
+        "    need(v.size() == 4 and v.room() >= 4 and v[3] == 7)\n\n"
+        "    it  = Iter<u32>(irange(2, 5))\n"
+        "    sum = u32(0)\n\n"
+        "    for x in it:\n"
+        "        sum += x\n\n"
+        "    need(sum == 9)\n\n"
+        "    direct = u32(0)\n\n"
+        "    it fn(x):\n"
+        "        direct += x\n\n"
+        "        return x == 3\n\n"
+        "    need(direct == 5)"
+    ): None,
 }
 WRONG_WASM = {
     "@export_c(main)\nfn main() -> i32 return 0": "text:2:4: @export_c is of a main(args: []cstr) -> i32",
@@ -293,6 +325,11 @@ def made(program, kernel, paths):
 
                 if (got.returncode, got.stderr) != (bool(want), want + "\n" if want else "") or got.stdout or Path(where, output).exists() == bool(want):
                     failed.append("---\n%s\n  as %s, want: %s\n  says, with status %d: %s" % (text, output, want, got.returncode, got.stderr))
+                elif not want and output == "it.py":
+                    ran = subprocess.run([sys.executable, "-B", "it.py"], cwd=where, stdin=subprocess.DEVNULL, capture_output=True, text=True)
+
+                    if ran.returncode or ran.stdout or ran.stderr:
+                        failed.append("---\n%s\n  running it.py: status %d: %s%s" % (text, ran.returncode, ran.stdout, ran.stderr))
 
     return failed
 

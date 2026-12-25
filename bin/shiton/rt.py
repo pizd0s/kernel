@@ -251,6 +251,10 @@ def only_box_(v, pred):
     v[:] = [v[i] for i in range(len(v)) if pred(Item_(v, i))]
 
 
+def find_(m, k):
+    return Item_(m, k) if k in m else None
+
+
 def text_of_(p):
     if not isinstance(p, Item_):
         return bytes(p)
