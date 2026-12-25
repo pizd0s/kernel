@@ -1,0 +1,27 @@
+// sk:build go
+
+
+// Array<T> built on top of native Vec<T> on targets whose native resizable
+// container is Vec<T>.
+@opaque
+@own
+@holds
+struct Array<T>:
+    items: Vec<T>
+
+
+fn all(a: *Array<T>) -> []T return a.items.all()
+fn all(a: *mut Array<T>) -> []mut T return a.items.all()
+fn takeAt(a: *mut Array<T>, i: usize) -> T return take(&a.items.all()[i])
+
+
+fn resize(a: *mut Array<T>, count: usize):
+    more: Vec<T>
+
+    more.resize(count)
+
+    n = min(a.items.size(), count)
+
+    more.all().part(0, n).copy(a.items.all().part(0, n))
+
+    a.items = take(&more)

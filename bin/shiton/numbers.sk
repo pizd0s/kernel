@@ -223,10 +223,6 @@ fn number(at: *Token) throws -> Num:
     return num(n)
 
 
-fn ends(s: []u8, with: []u8) -> bool:
-    return s.count >= with.count and s.rest(s.count - with.count).same(with)
-
-
 fn hexed(n: u64) -> *Text:
     digits: Buffer
 

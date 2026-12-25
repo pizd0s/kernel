@@ -908,7 +908,7 @@ fn isMade(p: *Program, at: *Token, of: *Struct) throws:
     right = block if p.gc:
         break (
             name.is("Any") and not n
-            or name.is("Array") and n == 1
+            or not go and name.is("Array") and n == 1
             or (go or python)
             and (
                 (name.is("Span") or name.is("MutSpan") or name.is("Vec"))
@@ -1015,15 +1015,24 @@ fn madeAs(p: *Program, name: *Text) -> ?cstr:
     if name.is("copy"):
         return "fn([]mut T, []T)"
 
-    if name.is("offset"):
+    if not isRaised("go".bytesOf()) and name.is("offset"):
         return "fn(*T, u32) -> *T or fn(*mut T, u32) -> *mut T"
 
     if p.gc:
         if isRaised("python".bytesOf()) if made = madeForPython(name):
             return made
 
-        if isRaised("go".bytesOf()) if made = madeForGo(name):
-            return made
+        if isRaised("go".bytesOf()):
+            if made = madeForGo(name):
+                return made
+
+            if name.is("any"):
+                return "fn(*mut T) -> Any"
+
+            if name.is("as"):
+                return "fn(Any) -> ?*mut T"
+
+            return null
 
         return madeWithGC(name)
 
@@ -1081,8 +1090,11 @@ fn madeForGo(name: *Text) -> ?cstr:
     if name.is("size"):
         return "fn(*Vec<T>) -> u32"
 
+    if name.is("room"):
+        return "fn(*Vec<T>) -> u32"
+
     if name.is("all"):
-        return "fn(*Vec<T>) -> []T or fn(*mut Vec<T>) -> []mut T or fn(*Array<T>) -> []T or fn(*mut Array<T>) -> []mut T"
+        return "fn(*Vec<T>) -> []T or fn(*mut Vec<T>) -> []mut T"
 
     if name.is("at"):
         return "fn(*Vec<T>, u32) -> *T or fn(*mut Vec<T>, u32) -> *mut T"
@@ -1097,7 +1109,7 @@ fn madeForGo(name: *Text) -> ?cstr:
         return "fn(*mut Vec<T>, []T)"
 
     if name.is("resize"):
-        return "fn(*mut Vec<T>, u32) or fn(*mut Array<T>, u32)"
+        return "fn(*mut Vec<T>, u32)"
 
     if name.is("cut"):
         return "fn(*mut Vec<T>, u32)"

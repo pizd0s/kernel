@@ -34,3 +34,19 @@ fn memHas(s: []u8, b: u8) -> bool:
         return true
 
     return false
+
+
+@inline
+fn minRoom<T>() -> usize return 4
+
+
+fn zeroSlice(dst: []mut T):
+    for i in range(dst.count):
+        zero: T
+
+        dst[i] = take(&zero)
+
+
+fn fillSlice(dst: []mut T, x: T):
+    for i in range(dst.count):
+        dst[i] = x

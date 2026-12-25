@@ -22,3 +22,61 @@ fn memSame(a: []u8, b: []u8) -> bool:
 @inline
 fn memHas(s: []u8, b: u8) -> bool:
     return s.count != 0 and c.memchr(s.items, b, s.count) != null
+
+
+@inline
+fn minRoom<T>() -> usize return max(16 / sizeof(T), 4)
+
+
+@inline
+fn zeroSlice(dst: []mut T):
+    if false:
+        zero: T
+
+        _ = &zero
+
+    bytes = dst.count * sizeof(T)
+
+    if bytes if p = dst.items:
+        rawZero(cast<*mut u8>(p), bytes)
+
+
+fn fillSlice(dst: []mut T, x: T):
+    if dst.count:
+        when T == u8 or T == bool:
+            if p = dst.items:
+                rawFill(cast<*mut u8>(p), i32(x), dst.count)
+
+            return
+        else when T == u16:
+            if not x or x == u16(0xffff):
+                if p = dst.items:
+                    rawFill(cast<*mut u8>(p), i32(x & 0xff), dst.count * 2)
+
+                return
+        else when T == u32:
+            if not x or x == u32(0xffff_ffff):
+                if p = dst.items:
+                    rawFill(cast<*mut u8>(p), i32(x & 0xff), dst.count * 4)
+
+                return
+        else when T == i32:
+            if not x or x == -1:
+                if p = dst.items:
+                    rawFill(cast<*mut u8>(p), x & 0xff, dst.count * 4)
+
+                return
+        else when T == u64:
+            if not x or x == u64(0xffff_ffff_ffff_ffff):
+                if p = dst.items:
+                    rawFill(cast<*mut u8>(p), i32(x & 0xff), dst.count * 8)
+
+                return
+        else when T == i64 if not x or x == -1:
+            if p = dst.items:
+                rawFill(cast<*mut u8>(p), i32(x & 0xff), dst.count * 8)
+
+            return
+
+    for i in range(dst.count):
+        dst[i] = x

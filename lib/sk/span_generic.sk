@@ -1,0 +1,56 @@
+// sk:build not go
+
+
+// Pointer i elements past p, for generic linear-memory slices.
+extern fn offset(p: *T, i: usize) -> *T
+extern fn offset(p: *mut T, i: usize) -> *mut T
+
+
+// A view of count items starting at items: []T is Span<T> and []mut T is
+// MutSpan<T>.
+struct Span<T>:
+    items: ?*T
+    count: usize
+
+
+struct MutSpan<T>:
+    items: ?*mut T
+    count: usize
+
+
+@inline
+fn part(s: []T, off: usize, count: usize) -> []T:
+    if off > s.count or count > s.count - off:
+        outside(wrapAdd(off, count), s.count)
+
+    if not off:
+        return Span(s.items, count)
+
+    if not count:
+        return Span<T>(null, 0)
+
+    if p = s.items:
+        return Span(offset(p, off), count)
+
+    outside(off, s.count)
+
+
+@inline
+fn part(s: []mut T, off: usize, count: usize) -> []mut T:
+    if off > s.count or count > s.count - off:
+        outside(wrapAdd(off, count), s.count)
+
+    if not off:
+        return MutSpan(s.items, count)
+
+    if not count:
+        return MutSpan<T>(null, 0)
+
+    if p = s.items:
+        return MutSpan(offset(p, off), count)
+
+    outside(off, s.count)
+
+
+// The bytes of a string, without the 0 after them.
+fn bytesOf(text: cstr) -> []u8 return Span(cast<*u8>(text), c.strlen(text))

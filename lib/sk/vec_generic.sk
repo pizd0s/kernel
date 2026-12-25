@@ -1,0 +1,126 @@
+// sk:build not go
+
+
+// Generic growable vector implemented on top of Array<T>.
+@opaque
+struct Vec<T>:
+    items: Array<T> // and room for more, where what was there may be yet
+    count: usize
+
+
+fn size(v: *Vec<T>) -> usize return v.count
+
+// No more than there is room for: with no GC nobody looks at that again.
+fn all(v: *Vec<T>) -> []T return v.items.all().part(0, v.count)
+fn all(v: *mut Vec<T>) -> []mut T return v.items.all().part(0, v.count)
+
+// How many there is room for.
+fn room(v: *Vec<T>) -> usize return v.items.all().count
+
+
+// Room for a count, and for more to come.
+@cold
+fn grow(v: *mut Vec<T>, count: usize):
+    room_ = max(v.room(), minRoom<T>())
+
+    while room_ < count block _ room_ *= 2
+
+    v.items.resize(room_)
+
+
+// As many items as a count: those past what there was are zeros.
+fn resize(v: *mut Vec<T>, count: usize):
+    if count > v.room():
+        v.grow(count)
+
+    if count > v.count:
+        zeroSlice(v.items.all().part(v.count, count - v.count))
+
+    v.count = count
+
+
+// As many items as a count, all equal to x.
+fn fill(v: *mut Vec<T>, count: usize, x: T):
+    if count > v.room():
+        v.grow(count)
+
+    v.count = count
+
+    fillSlice(v.all(), x)
+
+
+// The first of them, no more than there are.
+fn cut(v: *mut Vec<T>, count: usize):
+    if count > v.count:
+        outside(count, v.count)
+
+    v.count = count
+
+
+fn pushBack(v: *mut Vec<T>, item: T):
+    items = v.items.all()
+    n     = v.count
+
+    if n >= items.count:
+        v.grow(n + 1)
+
+        v.items.all()[n] = item
+    else:
+        items[n] = item
+
+    v.count = wrapAdd(n, 1) // no more than the room
+
+
+// One more, of zeros: where it is.
+fn added(v: *mut Vec<T>) -> *mut T:
+    v.resize(v.count + 1)
+
+    return v.at(v.count - 1)
+
+
+// The last of them, taken from there.
+fn pop(v: *mut Vec<T>) -> ?T:
+    if not v.count:
+        return null
+
+    v.count -= 1
+
+    return v.items.takeAt(v.count)
+
+
+fn append(v: *mut Vec<T>, items: []T):
+    count = v.count + items.count
+
+    if count > v.room():
+        v.grow(count)
+
+    v.items.all().part(v.count, items.count).copy(items)
+
+    v.count = count
+
+
+fn at(v: *Vec<T>, i: usize) -> *T:
+    items = v.items.all()
+    n     = min(v.count, items.count)
+
+    if i >= n:
+        outside(i, v.count)
+
+    return &items[i]
+
+
+fn at(v: *mut Vec<T>, i: usize) -> *mut T:
+    items = v.items.all()
+    n     = min(v.count, items.count)
+
+    if i >= n:
+        outside(i, v.count)
+
+    return &items[i]
+
+
+// No items, and no memory.
+fn clear(v: *mut Vec<T>):
+    v.items.resize(0)
+
+    v.count = 0

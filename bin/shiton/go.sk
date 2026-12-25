@@ -229,7 +229,7 @@ fn structAs(g: *mut Go, t: *Type) throws -> *Text:
     if t.name.is("Any"):
         return text("any")
 
-    if t.name.is("Array"):
+    if t.name.is("Vec"):
         return filled("[]%", [g.goType(t.to())])
 
     if g.p.layout(t):
@@ -1151,8 +1151,26 @@ fn foreign(
 ) throws -> *Text:
     name = of.fn_.name
 
+    if name.is("size"):
+        return filled("uint32(len(*%))", [args[0]])
+
+    if name.is("room"):
+        return filled("uint32(cap(*%))", [args[0]])
+
     if name.is("all"):
-        return g.behind(v.of[0])
+        return filled("(*%)", [args[0]])
+
+    if name.is("at"):
+        return filled("atVec__(%, %)", [args[0], args[1]])
+
+    if name.is("resize"):
+        return filled("resizeVec__(%, %)", [args[0], args[1]])
+
+    if name.is("pop"):
+        if v.t.isNil():
+            return filled("popNil__(%)", [args[0]])
+
+        return filled("popMaybe__(%)", [args[0]])
 
     if name.is("as"):
         t = of.letters.types[0] else fatal("shiton: as<T>() of no T")

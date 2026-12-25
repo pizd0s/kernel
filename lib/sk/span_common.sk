@@ -1,4 +1,29 @@
-// Bytes that are words.
+// Slice helpers built on top of Span<T> / MutSpan<T>, common to all targets.
+
+
+// All of them: an array is a slice so.
+fn all(s: []T) -> []T return s
+fn all(s: []mut T) -> []mut T return s
+
+// Those from one on.
+fn rest(s: []T, off: usize) -> []T return s.part(off, s.count - off)
+fn rest(s: []mut T, off: usize) -> []mut T return s.part(off, s.count - off)
+
+
+fn same(a: []u8, b: []u8) -> bool:
+    if a.count != b.count:
+        return false
+
+    return memSame(a, b)
+
+
+fn is(s: []u8, text: cstr) -> bool return s.same(bytesOf(text))
+
+
+// What a for goes through, in for x in s: the items there were at its start.
+fn each(s: []T) -> T:
+    for i in range(s.count):
+        yield s[i]
 
 
 // The bytes before the first of a kind, or all of them.
@@ -28,22 +53,16 @@ fn begins(s: []u8, with: cstr) -> bool:
     return s.count >= head.count and s.part(0, head.count).same(head)
 
 
+fn ends(s: []u8, with: []u8) -> bool:
+    return s.count >= with.count and s.rest(s.count - with.count).same(with)
+
+
 // What is after a beginning, when that is one.
 fn after(s: []u8, start: cstr) -> ?[]u8:
     if not s.begins(start):
         return null
 
     return s.rest(c.strlen(start))
-
-
-fn append(b: *mut Buffer, text: cstr) b.append(bytesOf(text))
-
-
-// The digits of a number.
-fn append(b: *mut Buffer, n: u32):
-    room: [10]u8
-
-    b.append(n.digitsIn(room.all()))
 
 
 // The number that digits are: none of what is no number, or too great a one.
@@ -60,19 +79,6 @@ fn number(s: []u8) -> ?u32:
         return null
 
     return u32(n)
-
-
-// The bytes as a string of C's: the 0 after them is none of theirs. It is there
-// until something is put after them.
-fn string(b: *mut Buffer) -> cstr:
-    count = b.size()
-
-    b.pushBack(0)
-    b.resize(count)
-
-    at = b.part(0, 0).items else fatal("sk: a string of no bytes")
-
-    return cast<cstr>(at)
 
 
 // What of a string is after as many bytes.

@@ -163,15 +163,67 @@ func at__[T any](s []T, at uint32) *T {
 // Where the first is, or would be: of none of what there is room for, too.
 func items__[T any](s []T) *T { return unsafe.SliceData(s) }
 
-func offset__[T any](p *T, i uint32) *T {
-	return (*T)(unsafe.Add(unsafe.Pointer(p), uintptr(i)*unsafe.Sizeof(*p)))
+func part__[T any](s []T, off, count uint32) []T {
+	if uint64(off) > uint64(len(s)) || uint64(count) > uint64(len(s))-uint64(off) {
+		outside__(int(uint64(off)+uint64(count)), len(s))
+	}
+	return s[off : off+count]
 }
 
-func takeAt__[T any](a *[]T, i uint32) T {
+func atVec__[T any](v *[]T, i uint32) *T { return at__(*v, i) }
+
+func pushBack__[T any](v *[]T, item T) struct{} {
+	*v = append(*v, item)
+	return struct{}{}
+}
+
+func append__[T any](v *[]T, items []T) struct{} {
+	*v = append(*v, items...)
+	return struct{}{}
+}
+
+func popNil__[T any](v *[]T) T {
 	var zero T
-	x := (*a)[i]
-	(*a)[i] = zero
+	n := len(*v)
+	if n == 0 {
+		return zero
+	}
+	x := (*v)[n-1]
+	(*v)[n-1] = zero
+	*v = (*v)[:n-1]
 	return x
+}
+
+func popMaybe__[T any](v *[]T) maybe__[T] {
+	n := len(*v)
+	if n == 0 {
+		return maybe__[T]{}
+	}
+	var zero T
+	x := (*v)[n-1]
+	(*v)[n-1] = zero
+	*v = (*v)[:n-1]
+	return some__(x)
+}
+
+func cut__[T any](v *[]T, count uint32) struct{} {
+	if uint64(count) > uint64(len(*v)) {
+		outside__(int(count), len(*v))
+	}
+	clear((*v)[count:])
+	*v = (*v)[:count]
+	return struct{}{}
+}
+
+func clear__[T any](v *[]T) struct{} {
+	*v = nil
+	return struct{}{}
+}
+
+func added__[T any](v *[]T) *T {
+	var zero T
+	*v = append(*v, zero)
+	return &(*v)[len(*v)-1]
 }
 
 func copy__[T any](to, of []T) struct{} {
@@ -182,11 +234,22 @@ func copy__[T any](to, of []T) struct{} {
 	return struct{}{}
 }
 
-// A slice of what there was stays of that.
-func resize__[T any](a *[]T, count uint32) struct{} {
-	made := make([]T, count)
-	copy(made, *a)
-	*a = made
+func resizeVec__[T any](v *[]T, count uint32) struct{} {
+	n := int(count)
+	if n <= len(*v) {
+		clear((*v)[n:])
+		*v = (*v)[:n]
+		return struct{}{}
+	}
+	if n <= cap(*v) {
+		old := len(*v)
+		*v = (*v)[:n]
+		clear((*v)[old:])
+		return struct{}{}
+	}
+	more := make([]T, n, max(cap(*v)*2, n))
+	copy(more, *v)
+	*v = more
 	return struct{}{}
 }
 

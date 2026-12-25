@@ -1,0 +1,17 @@
+// sk:build go
+
+
+// Native Go slices: []T and []mut T map directly to Go []T.
+extern struct Span<T>:
+    items: ?*T
+    count: usize
+
+
+extern struct MutSpan<T>:
+    items: ?*mut T
+    count: usize
+
+
+extern fn part(s: []T, off: usize, count: usize) -> []T
+extern fn part(s: []mut T, off: usize, count: usize) -> []mut T
+extern fn bytesOf(text: cstr) -> []u8
