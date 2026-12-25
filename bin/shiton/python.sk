@@ -11,7 +11,7 @@
 
 
 // Names a program's identifier must not collide with in Python.
-const pyWords: [34]cstr = [
+const pyWords = [
     "ArithmeticError AssertionError AttributeError BaseException",
     "BaseExceptionGroup BlockingIOError BrokenPipeError BufferError",
     "BytesWarning ChildProcessError ConnectionAbortedError",
@@ -734,7 +734,7 @@ fn reachVal(y: *mut Py, v: ?*mut Value) throws:
 
 
 fn reachSteps(y: *mut Py, all: []Act) throws:
-    i: usize = 0
+    i = usize(0)
 
     while i < all.count:
         if all.isThrowsPair(i):
@@ -1109,7 +1109,7 @@ fn nameGroup(
         for f in group:
             tname = f.of.params[argIdx].behind().name
             cand  = filled("%_%", [base, tname])
-            n     = 2u32
+            n     = u32(2)
 
             while used.has(cand):
                 cand  = filled("%_%_%", [base, tname, said(num(n))])
@@ -1123,7 +1123,7 @@ fn nameGroup(
 
     for i in 0..group.count:
         cand = base
-        n    = 2u32
+        n    = u32(2)
 
         if i > 0 or used.has(cand):
             if not isMethod and used.has(cand) and i == 0:
@@ -1274,7 +1274,7 @@ fn plan(y: *mut Py):
             cls.sameFn = m
 
     // Assign names to enders.
-    eCount = 0u32
+    eCount = u32(0)
 
     for t in y.endList:
         eCount += 1
@@ -1576,10 +1576,10 @@ fn precOf(v: *Value) -> u32:
         return 5
 
     if x = is_.vBlock:
-        return select(x.isTernaryBlock(), 5u32, 100u32)
+        return select(x.isTernaryBlock(), u32(5), u32(100))
 
     if op = is_.vLogic:
-        return select(op.is("and"), 20u32, 10u32)
+        return select(op.is("and"), u32(20), u32(10))
 
     if is_.vNot:
         return 30
@@ -1597,7 +1597,7 @@ fn precOf(v: *Value) -> u32:
         return binPrec(op)
 
     if is_.vWraps:
-        return select(v.t.isSigned(), 100u32, 55u32)
+        return select(v.t.isSigned(), u32(100), u32(55))
 
     if is_.vWrap:
         if v.of[0].t == boolean() or v.t.isSigned():
@@ -1606,7 +1606,7 @@ fn precOf(v: *Value) -> u32:
         return 55
 
     if is_.vFlip:
-        return select(v.t.isSigned(), 90u32, 50u32)
+        return select(v.t.isSigned(), u32(90), u32(50))
 
     if is_.vWiden or is_.vTo or is_.vRaise:
         return precOf(v.of[0])
@@ -1618,7 +1618,7 @@ fn precOf(v: *Value) -> u32:
         return precOf(v.of[0])
 
     if is_.vVariant:
-        return select(v.t.isDouble(), 5u32, 100u32)
+        return select(v.t.isDouble(), u32(5), u32(100))
 
     if x = is_.vCall if x.isBuiltin():
         name = x.fn_.name
@@ -1736,7 +1736,8 @@ fn onEmbed(_: *mut Py, x: *Text, _: *mut Value) throws -> *Text:
 
 
 fn inPython(s: []u8) -> *Text:
-    quote: u8 = select(s.has('\'') and not s.has('"'), '"', '\'')
+    quote = u8(select(s.has('\'') and not s.has('"'), '"', '\''))
+
     b: Buffer
 
     b.pushBack('b')
@@ -2064,7 +2065,7 @@ fn around(t: *Type, of: *Text) -> *Text:
     if t.isSigned():
         return filled("signed_(%, %)", [of, said(num(t.count))])
 
-    most = 0xffff_ffff_ffff_ffffu64 >> 64 - t.count
+    most = u64(0xffff_ffff_ffff_ffff) >> 64 - t.count
 
     return filled("(% & %)", [of, said(num(most))])
 
@@ -2073,7 +2074,7 @@ fn aroundExpr(t: *Type, of: *Text, v: *Value) -> *Text:
     if t.isSigned():
         return filled("signed_(%, %)", [of, said(num(t.count))])
 
-    most = 0xffff_ffff_ffff_ffffu64 >> 64 - t.count
+    most = u64(0xffff_ffff_ffff_ffff) >> 64 - t.count
 
     return filled("% & %", [paren(of, v, 55), said(num(most))])
 
@@ -2088,7 +2089,7 @@ fn onWraps(y: *mut Py, x: *Text, v: *mut Value) throws -> *Text:
     if v.t.isSigned():
         return filled("signed_(%, %)", [expr, said(num(v.t.count))])
 
-    most = 0xffff_ffff_ffff_ffffu64 >> 64 - v.t.count
+    most = u64(0xffff_ffff_ffff_ffff) >> 64 - v.t.count
 
     return filled("(%) & %", [expr, said(num(most))])
 
@@ -2099,7 +2100,7 @@ fn onFlip(y: *mut Py, v: *mut Value) throws -> *Text:
     if v.t.isSigned():
         return filled("~%", [paren(of, v.of[0], 90)])
 
-    most = 0xffff_ffff_ffff_ffffu64 >> 64 - v.t.count
+    most = u64(0xffff_ffff_ffff_ffff) >> 64 - v.t.count
 
     return filled("% ^ %", [paren(of, v.of[0], 50), said(num(most))])
 
@@ -2190,7 +2191,7 @@ fn onLogic(y: *mut Py, x: *Text, v: *mut Value) throws -> *Text:
     b = v.of[1]
 
     if not b.hasSteps():
-        p = select(x.is("and"), 20u32, 10u32)
+        p = select(x.is("and"), u32(20), u32(10))
 
         return filled("% % %", [y.pySub(a, p), x, y.pySub(b, p + 1)])
 
@@ -3089,7 +3090,7 @@ fn within(y: *mut Py, steps: []Act, vars: []*mut Var) throws:
 
 
 fn steps(y: *mut Py, all: []Act) throws:
-    i: usize = 0
+    i = usize(0)
 
     while i < all.count:
         around: Vec<*mut Var>

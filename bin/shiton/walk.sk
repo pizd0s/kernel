@@ -101,6 +101,7 @@ fn inner(e: *Whole, look: Look) -> bool return walk(e.parts, look)
 fn inner(_: *Name, _: Look) -> bool return false
 fn inner(_: *Literal, _: Look) -> bool return false
 fn inner(e: *Giving, look: Look) -> bool return walk(e.body, look)
+fn inner(e: *Maybe, look: Look) -> bool return walk(&e.value, look)
 
 
 fn inner(s: *If, look: Look) -> bool:
@@ -134,7 +135,7 @@ fn inner(s: *Yield, look: Look) -> bool return walk(&s.value, look)
 fn inner(s: *Return, look: Look) -> bool return walk(s.value, look)
 fn inner(s: *Tail, look: Look) -> bool return walk(&s.value, look)
 fn inner(s: *Throw, look: Look) -> bool return walk(&s.value, look)
-fn inner(s: *Local, look: Look) -> bool return walk(s.value, look)
+fn inner(_: *Local, _: Look) -> bool return false
 fn inner(s: *Names, look: Look) -> bool return walk(&s.value, look)
 
 
@@ -202,9 +203,6 @@ fn valueOf(s: *Step) -> ?Expr:
 
     if break_ = &s.is.break_:
         return break_.value
-
-    if local = s.is.local_:
-        return local.value
 
     if yield_ = &s.is.yield_:
         return yield_.value

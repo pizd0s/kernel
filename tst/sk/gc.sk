@@ -89,7 +89,7 @@ fn pointers():
 
     need(of.count == 1 and of[0] == two and one.of.size() == 2, 6)
 
-    sum = 0u32
+    sum = u32(0)
 
     for l in listed(5).each():
         sum = sum * 10 + l.item
@@ -110,7 +110,7 @@ fn vectors():
     v.cut(3)
     v.resize(6)
     need(v.size() == 6 and v[2] == 4 and v[3] + v[4] + v[5] == 0, 12)
-    v.append([7u32, 8])
+    v.append([u32(7), 8])
 
     last = v.pop() else fatal("no last")
 
@@ -151,7 +151,7 @@ fn maps():
 
         flat[turned(i)] = i + 1
 
-    count = 0u32
+    count = u32(0)
 
     for i in 0..700:
         if x = m.get(i):
@@ -168,7 +168,7 @@ fn maps():
 
     seen.resize(700)
 
-    at = 0u32
+    at = u32(0)
 
     for key, _ in m:
         while seen[turned(at)] step at += 1:
@@ -195,11 +195,11 @@ fn maps():
 
     wide: Map<u64, u64>
 
-    wide.put(1u64 << 32, 1)
-    wide.put(2u64 << 32, 2)
+    wide.put(u64(1) << 32, 1)
+    wide.put(u64(2) << 32, 2)
     wide.put(0, 3)
 
-    x = wide.get(2u64 << 32) else fatal("no wide")
+    x = wide.get(u64(2) << 32) else fatal("no wide")
 
     need(x == 2 and wide.size() == 3, 28)
 
@@ -221,7 +221,7 @@ fn unions() throws:
 
     sum = new Sum
 
-    for i in 0u32..4:
+    for i in u32(0)..4:
         sum.of.pushBack:
             Tree:
                 leaf = i
@@ -279,7 +279,7 @@ fn unions() throws:
 
     forest: Vec<Tree>
 
-    for i in 0u32..200:
+    for i in u32(0)..200:
         if i % 3 == 0:
             s = new Sum
 
@@ -302,19 +302,19 @@ fn unions() throws:
                     leaf = i
 
     // Force collections while forest, tree, and keptTree are live.
-    for i in 0u64..1000:
+    for i in u64(0)..1000:
         need(new Few(i).n == i, 353)
 
     need(all.count(&keptTree, 1) == 246 and all.count(&tree, 1) == 246, 354)
 
-    total = 0u32
+    total = u32(0)
 
     for i in 0..forest.size():
         total += all.count(&forest[i], 1)
 
-    expected = 0u32
+    expected = u32(0)
 
-    for i in 0u32..200:
+    for i in u32(0)..200:
         expected += select(i % 3 == 1, i * 2, i)
 
     need(total == expected, 355)
@@ -396,7 +396,7 @@ fn held(deep: u64, before: []u64) -> u64:
 
     near  = room.all().part(1, 2)
     far   = mine.words.all().part(7, 9)
-    count = 0u64
+    count = u64(0)
 
     each = fn(n: u64):
         mine.next  = chain(n, mine.next)
@@ -405,14 +405,14 @@ fn held(deep: u64, before: []u64) -> u64:
     below = block if deep:
         break held(deep - 1, far)
     else:
-        break 0u64
+        break u64(0)
 
     for i in 0..3:
         each(u64(i))
         need(chain(1, null).words.all()[7] == 1, 41)
 
     x   = mine.next
-    sum = 0u64
+    sum = u64(0)
 
     for _ in 0..3:
         of = x else fatal("a short chain")
@@ -478,21 +478,21 @@ fn changed():
     other.resize(3000)
 
     for turn in 0..4:
-        for n in 0u32..428:
+        for n in u32(0)..428:
             i = n * 7
 
-            all.all()[i] = new Few(turn * 10000u64 + i)
+            all.all()[i] = new Few(turn * u64(10000) + i)
 
-        for n in 0u32..428:
+        for n in u32(0)..428:
             i = n * 7
 
             x = all.all()[i] else fatal("none of what was put")
 
-            need(x.n == turn * 10000u64 + i, 47)
+            need(x.n == turn * u64(10000) + i, 47)
 
         other.all().part(1, 2999).copy(all.all().part(0, 2999))
 
-        for n in 0u32..428:
+        for n in u32(0)..428:
             i = n * 7
 
             all.all()[i] = null
@@ -500,12 +500,12 @@ fn changed():
         for i in 0..20:
             need(new Few(u64(i)).n == u64(i), 48)
 
-        for n in 0u32..428:
+        for n in u32(0)..428:
             i = n * 7
 
             x = other.all()[i + 1] else fatal("none of what was copied")
 
-            need(x.n == turn * 10000u64 + i, 49)
+            need(x.n == turn * u64(10000) + i, 49)
 
 
 // ---- less memory ------------------------------------------------------------
@@ -576,8 +576,8 @@ fn staleBoth(at: usize) -> u32:
 
 @cold
 fn staleAll(at: usize, count: u32) -> u32:
-    sum = 0u32
-    i   = 0u32
+    sum = u32(0)
+    i   = u32(0)
 
     while i != count step i = wrapAdd(i, 1):
         p = cast<*mut u32>(wrapAdd(at, wrapMul(i, 4)))
@@ -637,7 +637,7 @@ fn crowded():
 
     first: ?*mut Crowd
 
-    for i in 0u32..trees.all().count:
+    for i in u32(0)..trees.all().count:
         if i % 2 == 0:
             trees.all()[i] = Tree:
                 twice = new Twice:
@@ -647,8 +647,8 @@ fn crowded():
             trees.all()[i] = Tree:
                 leaf = i
 
-    for turn in 0u64..6:
-        for i in 0u32..all.all().count if (i + turn) % 3 == 0 or not turn:
+    for turn in u64(0)..6:
+        for i in u32(0)..all.all().count if (i + turn) % 3 == 0 or not turn:
             all.all()[i] = new Crowd(new Few(turn + i), first, turn)
 
             if i % 1000 == 0:
@@ -661,14 +661,14 @@ fn crowded():
 
         need(deeper(turn % 2 * 20_000 + 1, own.all().part(1, 1)) > 0, 51)
 
-        for i in 0u32..all.all().count:
+        for i in u32(0)..all.all().count:
             x = all.all()[i] else fatal("none of what was put")
 
             need(x.few.n == x.n + i, 52)
 
     tcount: Counting
 
-    for i in 0u32..trees.all().count:
+    for i in u32(0)..trees.all().count:
         want = select(i % 2 == 0, i * 2, i)
 
         need(tcount.count(&trees.all()[i], 1) == want, 56)

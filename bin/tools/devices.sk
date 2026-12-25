@@ -32,7 +32,7 @@ const names = [5]cstr:
     [4] = "urandom"
 
 
-const kinds: [5]u32 = [Null, Zero, Full, Random, Random]
+const kinds = [u32(Null), Zero, Full, Random, Random]
 
 var service: Service<Source>
 var zeros: [65536]u8
@@ -55,8 +55,7 @@ fn read(s: *Source, call: *mut Call<Source>) throws:
     call.memory()
 
     count = select(s.kind == Null, 0, call.h.arg)
-
-    at: u32 = 0
+    at    = u32(0)
 
     while at < count:
         some = min(count - at, zeros.count)
@@ -106,7 +105,8 @@ fn answered(call: *mut Call<Source>) throws:
     else if op == opFchmod or op == opFchown or op == opFutimes:
         throw c.EPERM
     else if op == opSeek:
-        call.ok(0u64) // it has no position: every seek is at 0, as Linux's are
+        // it has no position: every seek is at 0, as Linux's are
+        call.ok(u64(0))
     else:
         throw unserved(op)
 

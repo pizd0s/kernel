@@ -223,7 +223,13 @@ struct Literal:
 struct Giving:
     word: *Token
     name: *Text
+    of:   ?Shape
     body: *Body
+
+
+struct Maybe:
+    of:    Shape
+    value: Expr
 
 
 union ExprIs:
@@ -243,6 +249,7 @@ union ExprIs:
     name:    Name
     literal: Literal
     giving:  Giving
+    maybe:   *Maybe
 
 
 // An expression.
@@ -347,6 +354,12 @@ fn asExpr(of: Giving, at: *Token) -> Expr:
             giving = of
 
 
+fn asExpr(of: *Maybe, at: *Token) -> Expr:
+    return Expr(at):
+        ExprIs:
+            maybe = of
+
+
 fn express(o: *mut O, e: *Expr):
     if x = e.is.binary:
         o.express(x)
@@ -379,6 +392,8 @@ fn express(o: *mut O, e: *Expr):
     else if x = &e.is.literal:
         o.express(x)
     else if x = &e.is.giving:
+        o.express(x)
+    else if x = e.is.maybe:
         o.express(x)
     else:
         fatal("sk: an Expr of none")
@@ -431,6 +446,9 @@ fn inner(e: *Expr, look: Look) -> bool:
         return x.inner(look)
 
     if x = &e.is.giving:
+        return x.inner(look)
+
+    if x = e.is.maybe:
         return x.inner(look)
 
     fatal("sk: an Expr of none")
@@ -488,6 +506,9 @@ fn valued(
         return k.valued(x, at, want)
 
     if x = &e.is.giving:
+        return k.valued(x, at, want)
+
+    if x = e.is.maybe:
         return k.valued(x, at, want)
 
     fatal("sk: an Expr of none")
@@ -551,9 +572,8 @@ struct Throw:
 
 
 struct Local:
-    name:  *Token
-    of:    Shape
-    value: ?Expr
+    name: *Token
+    of:   Shape
 
 
 struct Names:

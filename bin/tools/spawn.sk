@@ -17,7 +17,7 @@ struct Class:
     bit:  u32
 
 
-const classes: [5]Class = [
+const classes = [
     Class("system", c.TRACE_SYSTEM),
     Class("library", c.TRACE_LIBRARY),
     Class("process", c.TRACE_PROCESS),
@@ -44,7 +44,7 @@ fn usage() -> i32:
 
 // The classes a list names, 0 for one that names what is none.
 fn classesOf(list: []u8) -> u32:
-    all: u32 = 0
+    all = u32(0)
 
     for name in list.split(','):
         all |= block:
@@ -67,7 +67,8 @@ struct Asked:
 
 fn asked(args: []cstr) -> ?Asked:
     a: Asked
-    at: usize = 1
+
+    at = usize(1)
 
     until at >= args.count or bytesOf(args[at]).is("--") step at += 1:
         said = bytesOf(args[at])

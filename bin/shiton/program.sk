@@ -1150,7 +1150,7 @@ fn typeOf(
     if record = p.records.get(name):
         at.areAll(name, record.types.size(), args.size())
 
-        kind_: u32 = select(record.isUnion, IS_UNION, IS_STRUCT)
+        kind_ = u32(select(record.isUnion, IS_UNION, IS_STRUCT))
 
         return compound(kind_, name, args.all())
 
@@ -1352,7 +1352,7 @@ fn lacks(p: *mut Program, t: *Type) throws -> ?*Text:
 
     count = select(
         t.kind == IS_UNION,
-        min(fields.names.size(), 1u32),
+        min(fields.names.size(), u32(1)),
         fields.names.size()
     )
 
@@ -1451,7 +1451,7 @@ fn makersOf(p: *mut Program, name: *Text) throws -> *Fns:
     fields.letters.append(record.types.all())
     fields.names.pushBack(null)
 
-    kind_: u32 = select(record.isUnion, IS_UNION, IS_STRUCT)
+    kind_ = u32(select(record.isUnion, IS_UNION, IS_STRUCT))
 
     fields.params.pushBack(pointer(compound(kind_, name, types.all()), true))
 
@@ -1772,8 +1772,12 @@ fn knownGlobal(p: *mut Program, g: *mut Global_) throws -> *Type:
 
     if value = g.given:
         got = checker.value(&value, g.t)
-        t   = g.t.orElse(got.t)
-        v   = checker.given(got, t, value.at)
+
+        if g.t == null and got.t.kind == IS_LIST:
+            got = checker.concrete(got)
+
+        t = g.t.orElse(got.t)
+        v = checker.given(got, t, value.at)
 
         g.value = v
         g.t     = t
@@ -1786,7 +1790,10 @@ fn knownGlobal(p: *mut Program, g: *mut Global_) throws -> *Type:
     t = g.t.orElse(nothing())
 
     if t.kind == IS_NULL or t.kind == IS_LIST or t.kind == IS_NAME:
-        throw g.at.error("% is given its type: %: T = ...", [g.name, g.name])
+        throw g.at.error(
+            "which type is % of? Say it, % = T(...)",
+            [g.name, g.name]
+        )
 
     // A const is of what the compiler knows: of the strings of the program.
     if p.isShort(t) and t.kind != IS_CSTR and not g.fixed:

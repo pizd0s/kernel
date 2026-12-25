@@ -15,8 +15,8 @@
 // the services of the file systems get too.
 
 
-const sector: u64 = 512
-const pathMax     = 128
+const sector  = u64(512)
+const pathMax = 128
 
 
 // A block device, by its name and as it is open: the disk's bytes from the
@@ -33,7 +33,7 @@ var service: Service<Area>
 
 // Copies bytes of a file to another's: how many it did, an error when none.
 fn copy(from: i32, at: u64, to: i32, there: u64, count: u64) throws -> u64:
-    done: u64 = 0
+    done = u64(0)
 
     while done < count:
         off  = i64(at + done)

@@ -80,8 +80,7 @@ fn saidOf(n: u32):
 
 // The digits of a number, at the end of the room there is.
 fn digitsIn(n: u32, room: []mut u8) -> []u8:
-    at: usize = room.count
-
+    at   = room.count
     left = n
 
     loop:

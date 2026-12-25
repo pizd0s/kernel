@@ -7,7 +7,7 @@
 
 
 fn hash(bytes: []u8) -> u32:
-    h = 0x811c_9dc5u32
+    h = u32(0x811c_9dc5)
 
     for b in bytes:
         h = wrapMul(h ^ b, 0x100_0193)
@@ -27,9 +27,9 @@ fn hash(x: u64) -> u32:
     h = x
 
     h ^= h >> 33
-    h  = wrapMul(h, 0xff51_afd7_ed55_8ccdu64)
+    h  = wrapMul(h, u64(0xff51_afd7_ed55_8ccd))
     h ^= h >> 33
-    h  = wrapMul(h, 0xc4ce_b9fe_1a85_ec53u64)
+    h  = wrapMul(h, u64(0xc4ce_b9fe_1a85_ec53))
     h ^= h >> 33
 
     return wrap<u32>(h)

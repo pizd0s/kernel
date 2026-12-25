@@ -31,10 +31,12 @@
 // when it has been.
 
 
-const answerTime: u64 = 2_000_000_000 // what a server has to answer
-const longest: u32    = 86400         // an answer is kept no longer, in seconds
-const nameMax         = 253
-const questionMax     = 512
+const answerTime = u64(2_000_000_000) // what a server has to answer
+
+// an answer is kept no longer, in seconds
+const longest     = u32(86400)
+const nameMax     = 253
+const questionMax = 512
 
 
 // A card that has a name server, and the socket that asks it.
@@ -221,10 +223,9 @@ fn ask(m: *mut Buffer, name: []u8) throws:
 // The name at a place of a message, its pointers followed, in lower case where
 // it is to be so: where it ends there, and an error for what is none.
 fn nameAt(m: []u8, from: usize, name: *mut Buffer) throws -> usize:
-    at = from
-
-    end: usize = 0 // where the first of the pointers does
-    jumps: u32 = 0
+    at    = from
+    end   = usize(0) // where the first of the pointers does
+    jumps = u32(0)
 
     name.clear()
 
@@ -281,7 +282,8 @@ struct Record:
 // The records of a message's answer, of the internet, until one that is not
 // whole: an error for one whose questions are not.
 fn records(m: []u8) throws -> *Record:
-    at: usize = 12
+    at = usize(12)
+
     record: Record
 
     for _ in 0..m.half(4):
@@ -333,7 +335,7 @@ fn keepAnswer(q: *Query, ttl: u32):
     if not ttl:
         return
 
-    first: u32 = 0
+    first = u32(0)
 
     for i in 1..kept.count if kept[i].over < kept[first].over:
         first = i
@@ -374,7 +376,7 @@ fn asks(q: *mut Query, server: *Server) -> bool:
 
     to = c.sockaddr_in:
         sin_family = c.AF_INET
-        sin_port   = network(53u16)
+        sin_port   = network(u16(53))
 
     to.sin_addr.s_addr = server.address
 
@@ -534,7 +536,8 @@ fn received(e: *mut Endpoint<Of>) throws:
 
     while card.socket.get() == e:
         from: c.sockaddr_in
-        size: u32 = sizeof(c.sockaddr_in)
+
+        size = sizeof(c.sockaddr_in)
 
         n = c.recvfrom(
             e.fd.get(),
@@ -554,7 +557,7 @@ fn received(e: *mut Endpoint<Of>) throws:
         m = got.part(0, u32(n))
 
         block next if n >= 12 and (m[2] & 0x80) != 0:
-            if from.sin_port != network(53u16):
+            if from.sin_port != network(u16(53)):
                 break next
 
             m.nameAt(12, &name) else:

@@ -118,11 +118,11 @@ fn nothing() -> *Type return basic(IS_VOID)
 fn boolean() -> *Type return basic(IS_BOOL)
 
 // The name of a type of each kind, when it has one of its own.
-const KINDS: cstr = "||bool|Unit|cstr||||||||||a number|null|a list|||Never"
+const KINDS = "||bool|Unit|cstr||||||||||a number|null|a list|||Never"
 
 
 fn knowTypes():
-    kind_ = 0u32
+    kind_ = u32(0)
 
     for name in KINDS.bytesOf().split('|') step kind_ += 1:
         basics.pushBack(named(kind_, text(name)))

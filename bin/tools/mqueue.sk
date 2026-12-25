@@ -17,12 +17,12 @@
 // when it has been.
 
 
-const defaultLimit: u32 = 10
-const defaultSize: u32  = 8192
-const limitMax: u32     = 65536
-const sizeMax: u32      = 32768
-const bytesMax: u64     = 1 << 26
-const prioMax: u32      = 32768
+const defaultLimit = u32(10)
+const defaultSize  = u32(8192)
+const limitMax     = u32(65536)
+const sizeMax      = u32(32768)
+const bytesMax     = u64(1 << 26)
+const prioMax      = u32(32768)
 
 
 struct Message:
@@ -315,8 +315,8 @@ fn unask(q: *mut Queue, call: *mut Call<Of>) throws:
 
 
 fn attributes(q: *Queue, call: *mut Call<Of>):
-    flags: u32   = select(call.on.nonblock, c.O_NONBLOCK, 0)
-    said: [4]u32 = [q.limit, q.size, q.count, flags]
+    flags = u32(select(call.on.nonblock, c.O_NONBLOCK, 0))
+    said  = [u32(q.limit), q.size, q.count, flags]
 
     call.ok(said)
 
@@ -351,7 +351,7 @@ fn open(call: *mut Call<Of>) throws:
         throw c.ENAMETOOLONG
 
     if q = named(name):
-        want: u32 = block if access == c.O_RDONLY:
+        want = block -> u32 if access == c.O_RDONLY:
             break Read
         else if access == c.O_WRONLY:
             break Write

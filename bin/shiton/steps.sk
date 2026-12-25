@@ -48,7 +48,8 @@ fn step_(k: *mut Checker, s: *If, at: *Token) throws -> Done:
     named_: ?*mut Var
     then: Vec<Act>
     other: Vec<Act>
-    test: *mut Value = k.value(&s.test)
+
+    test = k.value(&s.test)
 
     leaves = block if name = s.name:
         v = k.taken(test)
@@ -270,7 +271,8 @@ fn each(k: *mut Checker, s: *For, at: *Token) throws -> Act:
     of    = k.value(&s.of, null, BY_FOR).some()
 
     if of.t.kind == IS_LIST for i in 0..of.of.size():
-        of.of[i] = k.concrete(of.of[i])
+        if not of.of[i].isNumber() and of.of[i].t.kind != IS_NULL:
+            of.of[i] = k.concrete(of.of[i])
 
     if of.t.iterated():
         of = k.concrete(of)
@@ -479,9 +481,18 @@ fn valued(
             ]
         )
 
+    want_ = want
+
+    if of = e.of:
+        t_ = k.p.typeOf(&of, k.letters)
+
+        k.p.sound(t_, at)
+
+        want_ = t_
+
     label = new Label:
         giving = true
-        want   = want
+        want   = want_
         depth  = k.depth()
 
     body: Vec<Act>
@@ -497,7 +508,7 @@ fn valued(
             "leaves"
         )
 
-    t = block if of = want:
+    t = block if of = want_:
         break of
     else:
         break k.agreed(at, label)
@@ -538,6 +549,15 @@ fn goes(v: *mut Value, t: *Type) throws -> bool:
         return v.suits(t)
 
     if s.kind == IS_INT and t.kind == IS_INT and s.widens(t):
+        return true
+
+    if s.kind == IS_LIST:
+        if t.kind != IS_ARRAY or t.count != v.of.size():
+            return false
+
+        for item in v.of if not item.goes(t.to()):
+            return false
+
         return true
 
     return s.kind != IS_NULL and s.relaxed(t, new Letters)
@@ -583,7 +603,7 @@ fn agreed(_: *mut Checker, at: *Token, label: *Label) throws -> *Type:
             return t
 
     if not count:
-        throw at.error("which type is null of here? Say it: x: ?T = block")
+        throw at.error("which type is null of here? Say it: block -> ?T:")
 
     b: Buffer
 
@@ -594,7 +614,7 @@ fn agreed(_: *mut Checker, at: *Token, label: *Label) throws -> *Type:
         b.append(article(types[i]))
 
     throw at.error(
-        "this block gives %: of which type is it? Say it, x: T = block",
+        "this block gives %: of which type is it? Say it, block -> T:",
         text(b.all())
     )
 
@@ -765,9 +785,6 @@ fn throws_(k: *mut Checker, of: *mut Value, at: *Token) throws -> Done:
 
 fn step_(k: *mut Checker, s: *Local, at: *Token) throws -> Done:
     t = k.p.typeOf(&s.of, k.letters)
-
-    if e = s.value:
-        return done(k.new_(at, t, k.given(k.value(&e, t), t, e.at)))
 
     k.p.zeroed(t, at, filled("% is given no value", at.text.all()))
 
@@ -995,10 +1012,7 @@ fn functionOf(k: *mut Checker, v: *mut Value) throws -> *mut Value:
         throw v.at.error("% yields: it is what a for goes through", name)
 
     if fns.of.size() != 1 or fns.of[0].letters.size():
-        throw v.at.error(
-            "which % is this? Name its type, f: fn(...) = %",
-            [name, name]
-        )
+        throw v.at.error("which % is this? Give it a type", name)
 
     f = fns.of[0]
 
@@ -1263,11 +1277,6 @@ fn afterElse(k: *mut Checker, s: *Otherwise, made: *mut DoOtherwise) throws:
     if names = of.is.names_:
         made.then = k.apart(names, of.at, got)
 
-    if local = of.is.local_:
-        t = k.p.typeOf(&local.of, k.letters)
-
-        made.then = k.new_(of.at, t, k.given(got, t, at))
-
     if x = of.is.assign_:
         if not x.op.is("="):
             made.then = k.change(k.target(&x.to), x.op, got, of.at)
@@ -1292,9 +1301,6 @@ fn afterElse(k: *mut Checker, s: *Otherwise, made: *mut DoOtherwise) throws:
 fn nameIn(s: *Step) -> *Text:
     if names = s.is.names_:
         return names.names[0].text
-
-    if local = s.is.local_:
-        return local.name.text
 
     if assign = s.is.assign_ if assign.op.is("=") if name = &assign.to.is.name:
         return name.name

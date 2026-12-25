@@ -12,7 +12,7 @@ fn upTo(s: []u8, b: u8) -> []u8:
 // What is between the bytes of a kind, and after the last of them when anything
 // is.
 fn split(s: []u8, by: u8) -> []u8:
-    at: usize = 0
+    at = usize(0)
 
     while at < s.count:
         item = s.rest(at).upTo(by)
@@ -48,7 +48,7 @@ fn append(b: *mut Buffer, n: u32):
 
 // The number that digits are: none of what is no number, or too great a one.
 fn number(s: []u8) -> ?u32:
-    n: u64 = 0
+    n = u64(0)
 
     for b in s:
         if b < '0' or b > '9' or n > 0xffff_ffff:

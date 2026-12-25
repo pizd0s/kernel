@@ -42,11 +42,11 @@ fn said(n: Num) -> *Text:
 // Whether a number is one of a type.
 fn holds(t: *Type, n: Num) -> bool:
     if n.below:
-        return t.isSigned() and n.size <= 1u64 << t.count - 1
+        return t.isSigned() and n.size <= u64(1) << t.count - 1
 
     bits = t.count - select(t.isSigned(), 1, 0)
 
-    return n.size <= 0xffff_ffff_ffff_ffffu64 >> 64 - bits
+    return n.size <= u64(0xffff_ffff_ffff_ffff) >> 64 - bits
 
 
 // ---- what is done to them ---------------------------------------------------
@@ -81,21 +81,21 @@ fn times(a: Num, b: Num) -> ?Num:
 
 
 // The low 64 bits of a number, as they are with a sign.
-fn bitsOf(n: Num) -> u64 return select(n.below, wrapSub(0u64, n.size), n.size)
+fn bitsOf(n: Num) -> u64 return select(n.below, wrapSub(u64(0), n.size), n.size)
 
 
 fn ofBits(below: bool, bits: u64) -> Num:
-    return signed(below, select(below, wrapSub(0u64, bits), bits))
+    return signed(below, select(below, wrapSub(u64(0), bits), bits))
 
 
 // What a type has of the bits of a number.
 fn wrapped(t: *Type, n: Num) -> Num:
-    bits = n.bitsOf() & 0xffff_ffff_ffff_ffffu64 >> 64 - t.count
+    bits = n.bitsOf() & u64(0xffff_ffff_ffff_ffff) >> 64 - t.count
 
     if not t.isSigned() or bits >> t.count - 1 == 0:
         return num(bits)
 
-    return ofBits(true, bits | 0xffff_ffff_ffff_fffeu64 << t.count - 1)
+    return ofBits(true, bits | u64(0xffff_ffff_ffff_fffe) << t.count - 1)
 
 
 // What an operator makes of two numbers; t is their type, when they have one.
@@ -142,7 +142,7 @@ fn foldedIn(op: *Text, a: Num, b: Num, at: *Token, t: ?*Type) throws -> ?Num:
         by = wrap<u32>(b.size)
 
         if op.is("<<"):
-            return a.times(num(1u64 << by))
+            return a.times(num(u64(1) << by))
 
         if a.below:
             // Down, as the bits of one with a sign go.
@@ -165,11 +165,6 @@ fn foldedIn(op: *Text, a: Num, b: Num, at: *Token, t: ?*Type) throws -> ?Num:
 // ---- as a program says them -------------------------------------------------
 
 
-struct Numeral:
-    value: Num
-    of:    ?*Type // the type it says
-
-
 fn digit(b: u8) -> u32:
     if isDigit(b):
         return b - '0'
@@ -183,19 +178,9 @@ fn digit(b: u8) -> u32:
     return 99
 
 
-fn number(at: *Token) throws -> Numeral:
-    s = at.text.all()
-
-    of: ?*Type
-
-    block found for name, t in plain:
-        if s.count > name.all().count and s.ends(name.all()):
-            of = t
-            s  = s.part(0, s.count - name.all().count)
-
-            break found
-
-    base: u32 = 10
+fn number(at: *Token) throws -> Num:
+    s    = at.text.all()
+    base = u32(10)
 
     if s.count > 2 and s[0] == '0':
         base = block if s[1] == 'x' or s[1] == 'X':
@@ -205,11 +190,9 @@ fn number(at: *Token) throws -> Numeral:
         else:
             break 10
 
-    digits = s.rest(select(base == 10, 0, 2))
-
-    n: u64     = 0
-    octal: u64 = 0
-
+    digits  = s.rest(select(base == 10, 0, 2))
+    n       = u64(0)
+    octal   = u64(0)
     count   = 0
     isOctal = true
 
@@ -219,7 +202,7 @@ fn number(at: *Token) throws -> Numeral:
         if x >= base:
             throw at.error("% is no number", at.text)
 
-        if n > (0xffff_ffff_ffff_ffffu64 - x) / base:
+        if n > (u64(0xffff_ffff_ffff_ffff) - x) / base:
             throw at.error("a number too large for the compiler")
 
         n        = n * base + x
@@ -233,7 +216,7 @@ fn number(at: *Token) throws -> Numeral:
 
         throw at.error("a number of base 8 is written in hex: %", hexed(octal))
 
-    return Numeral(num(n), of)
+    return num(n)
 
 
 fn ends(s: []u8, with: []u8) -> bool:
@@ -263,7 +246,7 @@ fn hexed(n: u64) -> *Text:
     return text(made.all())
 
 
-const escapes: cstr = "a\ab\bf\fn\nr\rt\tv\v\\\\''\"\""
+const escapes = "a\ab\bf\fn\nr\rt\tv\v\\\\''\"\""
 
 
 // The bytes of a string or a character.
@@ -271,7 +254,8 @@ fn literal(at: *Token) throws -> *Text:
     s = at.text.all().part(1, at.text.all().count - 2)
 
     made: Buffer
-    i: usize = 0
+
+    i = usize(0)
 
     while i < s.count:
         if s[i] != '\\':
@@ -298,8 +282,7 @@ fn escaped(at: *Token, letter: u8) throws -> u8:
         return 0
 
     of = escapes.bytesOf()
-
-    i: usize = 0
+    i  = usize(0)
 
     while i < of.count step i += 2 if of[i] == letter:
         return of[i + 1]

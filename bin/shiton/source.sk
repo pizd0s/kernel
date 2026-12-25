@@ -114,7 +114,8 @@ fn filled(what: cstr, of: []*Text) -> *Text return filled([what], of)
 
 fn filled(what: []cstr, of: []*Text) -> *Text:
     made: Buffer
-    at: usize = 0
+
+    at = usize(0)
 
     for part in what for letter in part.bytesOf():
         if letter != '%':
@@ -215,7 +216,7 @@ fn isSpace(b: u8) -> bool return b == ' ' or b >= '\t' and b <= '\r'
 
 // How many characters some bytes are: those that go on with one are none.
 fn width(s: []u8) -> usize:
-    count: usize = 0
+    count = usize(0)
 
     for b in s if b & 0xc0 != 0x80 block _ count += 1
 
@@ -329,7 +330,7 @@ fn tokenOf(s: []u8) -> Span:
     return Span(NONE, 1)
 
 
-const marks: cstr = "<<= >>= .. -> <= >= == != << += -= *= /= %= &= |= ^="
+const marks = "<<= >>= .. -> <= >= == != << += -= *= /= %= &= |= ^="
 
 
 // How many of the first bytes are right.
@@ -342,7 +343,7 @@ fn while_(s: []u8, right: fn(b: u8) -> bool) -> usize:
 
 // How long a string or a character is that begins here, if it ends.
 fn quotedIn(s: []u8) -> ?usize:
-    i: usize = 1
+    i = usize(1)
 
     while i < s.count step i += select(s[i] == '\\', 2, 1) if s[i] == s[0]:
         return i + 1
@@ -407,7 +408,7 @@ fn read(l: *mut Lexer, line: []u8) throws:
         l.indented(at)
 
     // How many bytes of what was before are no characters of their own.
-    more: usize = 0
+    more = usize(0)
 
     while at < line.count:
         s           = line.rest(at)

@@ -55,7 +55,7 @@ fn any(l: *Refs<T>) -> bool:
 
 
 fn count(l: *Refs<T>) -> usize:
-    count: usize = 0
+    count = usize(0)
 
     for _ in l.each():
         count += 1

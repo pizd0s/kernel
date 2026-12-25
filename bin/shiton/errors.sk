@@ -75,7 +75,7 @@ fn unthrown(p: *mut Program) throws:
 
     e.fly()
 
-    i: usize = 0
+    i = usize(0)
 
     // What is asked of an Error is a function too, and is to be checked.
     while i < p.all.size():

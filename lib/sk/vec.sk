@@ -94,13 +94,13 @@ fn fill(v: *mut Vec<T>, count: usize, x: T):
 
             return
         else when T == u16:
-            if not x or x == 0xffffu16:
+            if not x or x == u16(0xffff):
                 if p = dst.items:
                     c.memset(cast<*mut u8>(p), i32(x & 0xff), count * 2)
 
                 return
         else when T == u32:
-            if not x or x == 0xffff_ffffu32:
+            if not x or x == u32(0xffff_ffff):
                 if p = dst.items:
                     c.memset(cast<*mut u8>(p), i32(x & 0xff), count * 4)
 
@@ -112,7 +112,7 @@ fn fill(v: *mut Vec<T>, count: usize, x: T):
 
                 return
         else when T == u64:
-            if not x or x == 0xffff_ffff_ffff_ffffu64:
+            if not x or x == u64(0xffff_ffff_ffff_ffff):
                 if p = dst.items:
                     c.memset(cast<*mut u8>(p), i32(x & 0xff), count * 8)
 
@@ -240,7 +240,7 @@ fn construct(v: *mut Vec<T>, items: Iter<T>):
 
 // Leaves those that are right, in the order they are in.
 fn only(v: *mut Vec<T>, right: fn(x: *T) -> bool):
-    count: usize = 0
+    count = usize(0)
 
     for i in 0..v.size() if right(v.at(i)) step count += 1:
         v[count] = v[i]

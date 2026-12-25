@@ -39,7 +39,7 @@
 // on of readonly.sk.
 
 
-const blockSize: u64 = 4096
+const blockSize = u64(4096)
 
 
 // What who asks may want of a node.
@@ -97,7 +97,7 @@ fn admit(n: N, call: *Call<T>, made: bool) throws:
 
     changes = access != c.O_RDONLY or (flags & c.O_TRUNC) != 0
 
-    want: u32 = (
+    want = u32(
         select(access != c.O_WRONLY, Read, 0) | select(changes, Write, 0)
     )
 
@@ -259,7 +259,7 @@ fn list(n: N, call: *mut Call<T>) throws:
     out.resize(0)
 
     block full for e in n.entries(after):
-        need = (19 + e.name.count + 1 + 7) & ~7u32
+        need = (19 + e.name.count + 1 + 7) & ~u32(7)
 
         if need > room:
             break full
@@ -277,7 +277,7 @@ fn list(n: N, call: *mut Call<T>) throws:
 
 // The path of a node from the root of the file system.
 fn path(n: N, call: *mut Call<T>) throws:
-    size: usize = 0
+    size = usize(0)
 
     for name in n.wayUp():
         size += name.count + 1

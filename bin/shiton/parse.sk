@@ -524,6 +524,17 @@ fn primary(p: *mut Parser) throws -> Expr:
 
         return asExpr(list, at)
 
+    if p.sees("?"):
+        of = p.shape()
+
+        p.need("(")
+
+        arg = p.argument()
+
+        p.need(")")
+
+        return asExpr(new Maybe(of, arg), at)
+
     if p.sees("c"):
         return asExpr(Name(p.ofC()), at)
 
@@ -755,8 +766,7 @@ fn fields(p: *Parser) -> bool:
     if p.ahead(1).kind != NEWLINE or p.ahead(2).kind != INDENT:
         return true
 
-    i: usize = 3
-
+    i    = usize(3)
     deep = 0
 
     if p.ahead(i).says("[") block done while p.ahead(i).kind != NEWLINE:
@@ -830,12 +840,17 @@ fn given(p: *mut Parser, call: Expr) throws -> Expr:
 // A block that is a value: what a break gives, in each of its ways. One that
 // goes on with an if may have the else of that.
 fn giving(p: *mut Parser, at: *Token) throws -> Expr:
-    name = block if p.sees(":") or p.now().isHeader():
+    name = block if p.sees(":") or p.sees("->") or p.now().isHeader():
         break text("")
     else:
         break p.name().text
 
-    return asExpr(Giving(at, name, p.within(name, true)), at)
+    of: ?Shape
+
+    if p.takes("->"):
+        of = p.shape()
+
+    return asExpr(Giving(at, name, of, p.within(name, true)), at)
 
 
 // What is under a block, whose name is said by the breaks there.
@@ -918,7 +933,7 @@ fn isHeader(t: *Token) -> bool:
     return t.text.is("return") or t.text.is("yield") or t.text.is("tail")
 
 
-const headers: cstr = "if when for while until loop do step block throw break"
+const headers = "if when for while until loop do step block throw break"
 
 
 // What is under a header; or, when that is one thing, what goes on from it on
@@ -970,7 +985,7 @@ fn isAssign(t: *Token) -> bool:
     return false
 
 
-const assigns: cstr = "= += -= *= /= %= <<= >>= &= |= ^="
+const assigns = "= += -= *= /= %= <<= >>= &= |= ^="
 
 
 // What a step says: what is given a value, or a call, one after another.
@@ -1074,15 +1089,12 @@ fn statement(p: *mut Parser, chained: bool) throws -> Step:
 
         of = p.shape()
 
-        value: ?Expr
+        if p.sees("="):
+            throw p.now().error("no type is said with =: say x = T(...)")
 
-        if p.takes("="):
-            value = p.value()
+        p.ends()
 
-        return p.otherwise(
-            asStep(new Local(name, of, value), name, at),
-            value != null
-        )
+        return asStep(new Local(name, of), name, at)
 
     left = p.given(p.expression())
 
@@ -1414,13 +1426,24 @@ fn item(p: *mut Parser) throws -> Item:
         return asItem(new Alias(take(&types), of), name, first)
 
     if p.takes("const") or p.takes("var"):
-        name   = p.name()
-        global = new Global(at.says("const"), null, null)
+        constant = at.says("const")
+        name     = p.name()
+        global   = new Global(constant, null, null)
 
         if p.takes(":"):
+            if constant:
+                throw p.tokens[p.i - 1].error(
+                    "a const has no : T: say const X = T(...)"
+                )
+
             global.of = p.shape()
 
         if p.takes("="):
+            if global.of:
+                throw p.tokens[p.i - 1].error(
+                    "no type is said with =: say var x = T(...)"
+                )
+
             global.value = p.value()
 
             p.end()

@@ -78,7 +78,7 @@ fn chains():
     first.next  = ref(second)
     second.next = ref(third)
 
-    all: u64 = 0
+    all = u64(0)
 
     for t in first.chain():
         all = all * 10 + t.number
@@ -90,8 +90,7 @@ fn chains():
 
     need(second.number == 5, 87)
 
-    kept: [2]Ref<Thing> = [ref(first), ref(second)]
-
+    kept     = [ref(first), ref(second)]
     numbers_ = Vec(t.number for r in kept if t = r.get())
 
     need(numbers_.size() == 2 and numbers_[1] == 5, 93)
@@ -128,8 +127,7 @@ fn construct(t: *mut Thing, number: u64, text: []u8):
 
 
 fn news():
-    why: i32 = 0
-
+    why  = i32(0)
     gone = 0
 
     // What is half made ends too.
@@ -261,14 +259,14 @@ fn ofC():
 
     text: [32]u8
 
-    many = 1u64 << 40
+    many = u64(1) << 40
     n    = c.snprintf(&text[0], text.count, "%s %d %llu", "ab", 'c', many)
 
     need(n == 19, 182)
     need(slice(text.items, 19).is("ab 99 1099511627776"), 183)
     need(c.strlen(cast<cstr>(&text)) == 19, 184)
 
-    numbers: [4]u16 = [9, 2, 7, 1]
+    numbers = [u16(9), 2, 7, 1]
 
     c.qsort(cast<*mut u8>(&numbers), numbers.count, sizeof(u16), upwards)
     need(numbers[0] == 1 and numbers[1] == 2 and numbers[3] == 9, 185)

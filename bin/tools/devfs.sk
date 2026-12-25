@@ -386,15 +386,7 @@ fn start(name: cstr, every: []cstr, own: []cstr):
     c._exit(127)
 
 
-const services: [7]cstr = [
-    "devices",
-    "pty",
-    "sockmgr",
-    "dns",
-    "quic",
-    "mqueue",
-    "xsi"
-]
+const services = ["devices", "pty", "sockmgr", "dns", "quic", "mqueue", "xsi"]
 
 
 @export_c(devfsMain)

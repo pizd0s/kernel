@@ -17,7 +17,7 @@ fn maskOf(prefix: u32) -> u32:
     if not prefix:
         return 0
 
-    return network(0xffff_ffffu32 << 32 - min(prefix, 32))
+    return network(u32(0xffff_ffff) << 32 - min(prefix, 32))
 
 
 // The address that is said as a.b.c.d: 0.0.0.0, which is nobody's, of what is

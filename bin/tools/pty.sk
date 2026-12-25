@@ -595,7 +595,7 @@ fn isOver(t: *Terminal, k: *Task) -> bool:
 
 // What a read of the slave gets: to the end of a line, where there are lines.
 fn read(t: *mut Terminal, to: []mut u8) -> usize:
-    n: usize = 0
+    n = usize(0)
 
     block line while n < to.count:
         x = t.input.pop() else:
@@ -739,8 +739,7 @@ fn goOn(t: *mut Terminal):
 fn start(t: *mut Terminal, call: *mut Call<Of>, k: *mut Task) throws:
     on    = call.on
     waits = not on.nonblock or k.kind == Drains
-
-    done: u32 = 0
+    done  = u32(0)
 
     if t.isDone(k, &done, call.where()):
         t.goOn()
@@ -986,7 +985,7 @@ fn sayForeground(t: *Terminal, call: *Call<Of>) throws:
     if not call.on.of.master and t.session != call.h.sid:
         throw c.ENOTTY
 
-    said: [2]u32 = [t.foreground, t.session]
+    said = [u32(t.foreground), t.session]
 
     call.ok(said)
 
@@ -1009,7 +1008,7 @@ fn setForeground(t: *mut Terminal, call: *mut Call<Of>) throws:
 
 // The bytes the slave has to read.
 fn unread(t: *Terminal) -> u32:
-    n: u32 = 0
+    n = u32(0)
 
     for x in t.input.each() if not x.none:
         n += 1

@@ -27,7 +27,7 @@
 // with.
 
 
-const noEntry: u32 = 0xffffffff
+const noEntry = u32(0xffffffff)
 
 
 // ---- the image --------------------------------------------------------------

@@ -353,7 +353,19 @@ fn express(_: *mut Pieces, _: *Whole):
 
 fn express(o: *mut Pieces, e: *Name) o.add(e.name)
 fn express(o: *mut Pieces, e: *Literal) o.add(e.text)
-fn express(o: *mut Pieces, e: *Giving) o.block_(e.name)
+
+
+fn express(o: *mut Pieces, e: *Giving):
+    o.block_(e.name)
+
+    if of = e.of:
+        o.add(" -> ")
+        o.add(typed(&of))
+
+
+fn express(o: *mut Pieces, e: *Maybe):
+    o.add(typed(&e.of))
+    o.listed("(", 1, ")") fn(_) o.operand(&e.value)
 
 
 fn block_(o: *mut Pieces, name: *Text):
@@ -631,9 +643,6 @@ fn simple(o: *mut Pieces, s: *Local):
     o.add(s.name.text)
     o.add(": ")
     o.add(typed(&s.of))
-
-    if s.value:
-        o.add(" = ")
 
 
 fn simple(o: *mut Pieces, s: *Names):
@@ -951,7 +960,7 @@ fn construct(y: *mut Styler, path: *Text, of: []u8) throws:
     y.begins.resize(count)
     y.full.resize(count)
 
-    first = 0u32
+    first = u32(0)
 
     for t in p.tokens:
         if t.kind == NEWLINE:
@@ -1017,8 +1026,7 @@ fn isEmpty(y: *Styler, line: u32) -> bool:
 
 // First comment at or after a line.
 fn commentAt(y: *Styler, line: u32) -> usize:
-    low: usize = 0
-
+    low  = usize(0)
     high = y.comments.size()
 
     while low < high:
@@ -1362,10 +1370,6 @@ fn putAligned(y: *mut Styler, s: *Step, depth: usize, line: u32):
         op = a.op
     else if n = s.is.names_:
         ko.names(&n.names)
-    else if l = s.is.local_:
-        ko.add(l.name.text)
-        ko.add(": ")
-        ko.add(typed(&l.of))
 
     key = ko.flat()
 
@@ -1391,8 +1395,7 @@ fn putAligned(y: *mut Styler, s: *Step, depth: usize, line: u32):
 // The rows of what is under a header.
 fn blockOf(y: *mut Styler, b: *Body, depth: usize):
     column = b.steps[0].first.column
-
-    prev: u32 = STEP_NONE
+    prev   = u32(STEP_NONE)
 
     for i in 0..b.steps.size():
         s    = b.steps[i]
@@ -1413,11 +1416,7 @@ fn blockOf(y: *mut Styler, b: *Body, depth: usize):
 
         y.leadBlock(line, depth, column, wants, i == 0)
 
-        aligns = (
-            kind == STEP_BIND
-            or kind == STEP_ASSIGN
-            or kind == STEP_LOCAL and valueOf(&s) != null
-        )
+        aligns = kind == STEP_BIND or kind == STEP_ASSIGN
 
         if aligns:
             y.putAligned(&s, depth, line)
@@ -1498,7 +1497,8 @@ fn lastLine(e: *Expr, line: u32) -> u32:
 
 fn partsOf(y: *mut Styler, p: *Parts, depth: usize):
     keys: Vec<*Text>
-    room: usize = 0
+
+    room = usize(0)
 
     for part in p.of:
         o: Pieces
@@ -1555,9 +1555,8 @@ fn argsOf(y: *mut Styler, a: *Args, depth: usize):
 // How many of the links there are fit on the first line: none that leaves, when
 // something is under that.
 fn fit(all: *Links, depth: usize) -> usize:
-    count: usize = 1
-
-    used = depth
+    count = usize(1)
+    used  = depth
 
     for i in 0..all.size():
         used += all[i].text.flat().all().width() + select(i == 0, 0, 1)
@@ -1728,7 +1727,8 @@ fn itemKind(item: *Item) -> u32:
 fn file(y: *mut Styler) throws -> *Text:
     // Whether what was before was large, when there was anything.
     large: ?bool
-    prevKind: u32 = ITEM_NONE
+
+    prevKind = u32(ITEM_NONE)
 
     y.enterScope()
 
@@ -2121,7 +2121,7 @@ fn spread(y: *mut Styler, made: *mut Buffer) -> ?usize:
 
 
 fn most(all: Iter<usize>) -> usize:
-    found: usize = 0
+    found = usize(0)
 
     for x in all block _ found = max(found, x)
 
@@ -2152,7 +2152,8 @@ fn beside(lines: *mut Vec<*Text>, comment: *Text, column: usize) -> bool:
 // Where rows of one depth that have a thing are one after another.
 fn runs(y: *Styler, has_: fn(r: *Row, i: usize) -> bool) -> Range:
     start: ?usize
-    depth: usize = 0
+
+    depth = usize(0)
 
     for i in 0..y.rows.size() + 1:
         goes = false
@@ -2181,10 +2182,9 @@ fn align(y: *Styler, texts: *mut Vec<Vec<*Text>>, run: Range):
     start = run.from
 
     while start < run.to:
-        width_: usize  = 0
-        opWidth: usize = 0
-
-        stop = start
+        width_  = usize(0)
+        opWidth = usize(0)
+        stop    = start
 
         block done while stop < run.to step stop += 1:
             r = y.rows[stop] else:
@@ -2350,9 +2350,8 @@ fn wordsOf(l: *Lexer) -> *Text:
 fn inStyle(path: *Text, was: []u8) throws:
     made   = styled(path, was)
     want   = made.all()
-    number = 0u32
-
-    at: usize = 0
+    number = u32(0)
+    at     = usize(0)
 
     if want.same(was):
         return

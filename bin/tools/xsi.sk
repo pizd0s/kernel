@@ -423,8 +423,7 @@ fn semop(call: *mut Call<Of>, id: i32, w: *mut Wait) throws -> bool:
     nsec  = call.take<i64>()
     pid   = call.take<u32>()
     s     = sets.of(id)
-
-    want: u32 = Read
+    want  = u32(Read)
 
     if not count:
         throw c.EINVAL
@@ -499,7 +498,7 @@ fn give(s: *mut Set, num: u32, value: i32, pid: u32):
 
 
 fn waitingFor(s: *Set, num: u32, zero: bool) -> i32:
-    count: i32 = 0
+    count = i32(0)
 
     for e in waiting.each():
         w = &e.of.wait

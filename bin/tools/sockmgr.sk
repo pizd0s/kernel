@@ -188,9 +188,7 @@ fn hand(s: *Socket, card: *Card, h: *Header, body: []u8, fds: []i32) throws:
     )
 
     nonblock = u32(s.end.must().nonblock)
-
-    said: [6]u32 = [c.AF_INET, s.kind, s.protocol, nonblock, h.arg, bound.count]
-
+    said  = [u32(c.AF_INET), s.kind, s.protocol, nonblock, h.arg, bound.count]
     count = s.options.size()
     out   = &service.out
 
@@ -324,7 +322,7 @@ fn is(s: *Socket, ready: u32) -> bool:
 
 // What poll finds of a socket that listens.
 fn tell(s: *mut Socket):
-    events: u32 = select(s.is(Ready), c.POLLIN, 0)
+    events = u32(select(s.is(Ready), c.POLLIN, 0))
 
     if events != s.told:
         s.told = events
@@ -396,7 +394,7 @@ fn make(s: *mut Socket, call: *mut Call<Of>) throws:
     if protocol and protocol != c.IPPROTO_TCP and protocol != c.IPPROTO_UDP:
         throw c.EPROTONOSUPPORT
 
-    own: u32 = select(kind == c.SOCK_STREAM, c.IPPROTO_TCP, c.IPPROTO_UDP)
+    own = u32(select(kind == c.SOCK_STREAM, c.IPPROTO_TCP, c.IPPROTO_UDP))
 
     if protocol and protocol != own:
         throw c.EPROTOTYPE
@@ -435,7 +433,7 @@ fn isTaken(s: *Socket, at: *c.sockaddr_in) -> bool:
     return false
 
 
-const firstFree: u32 = 49152 // IANA's dynamic ports
+const firstFree = u32(49152) // IANA's dynamic ports
 
 var nextFree: u32
 
@@ -661,8 +659,8 @@ fn setOption(s: *mut Socket, call: *mut Call<Of>) throws:
     call.ok()
 
 
-const zeros: [9]u32 = [
-    c.SO_ERROR,
+const zeros = [
+    u32(c.SO_ERROR),
     c.SO_DEBUG,
     c.SO_REUSEADDR,
     c.SO_REUSEPORT,
@@ -705,7 +703,7 @@ fn getOption(s: *Socket, call: *mut Call<Of>) throws:
 
         return
 
-    value: u32 = block if name == c.SO_TYPE:
+    value = block -> u32 if name == c.SO_TYPE:
         break s.kind
     else if name == c.SO_ACCEPTCONN:
         break u32(s.listening)

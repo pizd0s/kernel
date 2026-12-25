@@ -27,7 +27,7 @@
 const hostNames = embed("host.json")
 
 
-const usage: [7]cstr = [
+const usage = [
     "usage: shiton --style FILE.sk...",
     "       shiton --check [--gc] [--flag NAME]... [--c NAMES.json]...",
     "           FILE.sk...",
@@ -90,7 +90,7 @@ fn parsed(o: *mut Options, path: cstr) throws:
 
 // What there is after a command: names of C's, and files.
 fn options(o: *mut Options, args: []cstr) throws:
-    i: usize = 0
+    i = usize(0)
 
     while i < args.count step i += 1:
         arg = args[i].bytesOf()
@@ -127,10 +127,9 @@ fn options(o: *mut Options, args: []cstr) throws:
 
 // The flags that are up: those the compiler knows, and those of a command.
 fn raiseAll(o: *Options) throws:
-    own: [6]cstr   = ["gc", "go", "python", "wasm", "host", "kernel"]
-    ends_: [4]cstr = ["", ".go", ".py", select(o.gc, ".wasm", ".o")]
-
-    made = false
+    own   = ["gc", "go", "python", "wasm", "host", "kernel"]
+    ends_ = ["", ".go", ".py", select(o.gc, ".wasm", ".o")]
+    made  = false
 
     if not known.size():
         knowAll()

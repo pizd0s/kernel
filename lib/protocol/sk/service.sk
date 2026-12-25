@@ -100,10 +100,10 @@ fn close(s: *mut Service<T>, e: *mut Endpoint<T>):
 
 
 // No packet's: the time of the endpoint it is on came.
-const opDue: u32 = 0
+const opDue = u32(0)
 
 // Nor is this: something came on a raw one. It is not answered.
-const opRaw: u32 = 1
+const opRaw = u32(1)
 
 
 // Keeps a call to answer it later, on the endpoint this gives, which is closed
@@ -435,7 +435,7 @@ fn tell(e: *Endpoint<T>, events: u32) e.fd.get().send(opReady, events, [], [])
 
 
 fn flags(e: *Endpoint<T>) -> u32:
-    access: u32 = block if not e.writes:
+    access = block -> u32 if not e.writes:
         break c.O_RDONLY
     else if e.reads:
         break c.O_RDWR
@@ -461,7 +461,7 @@ fn io(call: *mut Call<T>) throws -> Io:
 
     call.end()
 
-    if flags & ~4u32 or off > c.INT64_MAX:
+    if flags & ~u32(4) or off > c.INT64_MAX:
         throw c.EINVAL
 
     return Io(off, flags != 0)
@@ -473,7 +473,7 @@ fn seek(call: *mut Call<T>, size: u64) throws -> u64:
 
     call.end()
 
-    from: i64 = block if call.h.arg == c.SEEK_SET:
+    from = block -> i64 if call.h.arg == c.SEEK_SET:
         break 0
     else if call.h.arg == c.SEEK_CUR:
         break i64(call.on.pos)

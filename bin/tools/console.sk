@@ -33,7 +33,7 @@ fn onEnd(_: i32) childEnded = true
 
 
 fn onKey(signal: i32):
-    which: u32 = block if signal == c.SIGINT:
+    which = block -> u32 if signal == c.SIGINT:
         break 0
     else if signal == c.SIGQUIT:
         break 1
@@ -87,7 +87,8 @@ fn typeKeys(t: *mut Terminal):
         return
 
     mode: c.termios
-    which: [3]u32 = [c.VINTR, c.VQUIT, c.VSUSP]
+
+    which = [u32(c.VINTR), c.VQUIT, c.VSUSP]
 
     if c.tcgetattr(t.master.get(), &mode):
         return
@@ -279,7 +280,7 @@ fn turn(t: *mut Terminal, input: *mut bool) -> bool:
     else:
         break -1
 
-    fds: [4]c.pollfd = [
+    fds = [
         asked(from, c.POLLIN),
         asked(t.master.get(), c.POLLIN | select(t.count != 0, c.POLLOUT, 0)),
         asked(system.terminal.master.get(), c.POLLIN),

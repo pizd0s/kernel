@@ -59,12 +59,12 @@ header, a colon, and a block under it:**
 
 ```sk
 fn headers(rows: []u32) -> u32:
-    n = 0u32
+    n = u32(0)
 
     for x in rows:
         n += x
 
-    for i in 0..4u32: // 0, 1, 2, 3
+    for i in 0..4: // 0, 1, 2, 3
         n += i
 
     while n > 100:
@@ -105,7 +105,7 @@ fn leaves():
 
     grid[1][2] = 7
 
-    before = 0u32
+    before = u32(0)
 
     block found: // around the loops: both are left
         for row in grid for x in row:
@@ -116,9 +116,9 @@ fn leaves():
 
     need(before == 6)
 
-    odd = 0u32
+    odd = u32(0)
 
-    for i in 0..10u32:
+    for i in 0..10:
         block next: // inside the loop: this turn is left
             if i % 2 == 0:
                 break next
@@ -147,7 +147,7 @@ fn leavesToo():
 
     grid[1][2] = 7
 
-    before = 0u32
+    before = u32(0)
 
     block found for row in grid for x in row:
         if x:
@@ -157,9 +157,9 @@ fn leavesToo():
 
     need(before == 6)
 
-    odd = 0u32
+    odd = u32(0)
 
-    for i in 0..10u32 block next:
+    for i in 0..10 block next:
         if i % 2 == 0:
             break next
 
@@ -167,9 +167,9 @@ fn leavesToo():
 
     need(odd == 25)
 
-    even = 0u32
+    even = u32(0)
 
-    for i in 0..10u32 if i % 2 == 0:
+    for i in 0..10 if i % 2 == 0:
         even += i
 
     need(even == 20)
@@ -214,7 +214,7 @@ fn values(h: *Hit, hits: []Hit):
     need(kind.bytesOf().is("theirs"))
 
     largest = block:
-        n = 0u32
+        n = u32(0)
 
         for x in hits:
             n = max(n, x.size)
@@ -253,8 +253,8 @@ and not when it is left:
 
 ```sk
 fn steps(line: []u8):
-    n = 0u32
-    i = 0u32
+    n = u32(0)
+    i = u32(0)
 
     while i < 5 step i += 1:
         n += i
@@ -262,8 +262,8 @@ fn steps(line: []u8):
     need(n == 10)
 
     // For each turn, or only for some: it depends on where it stands.
-    all    = 0u32
-    spaces = 0u32
+    all    = u32(0)
+    spaces = u32(0)
 
     for b in line step all += 1 if b == ' ' step spaces += 1:
         need(b != 0)
@@ -271,8 +271,8 @@ fn steps(line: []u8):
     need(all == 5 and spaces == 2)
 
     // The block is inside the step, so a turn that is left counts.
-    seen   = 0u32
-    others = 0u32
+    seen   = u32(0)
+    others = u32(0)
 
     for b in line step seen += 1 block next:
         if b == ' ':
@@ -298,7 +298,7 @@ fn sizeOf(text: []u8) -> u32:
 
 
 fn sumOf(words: []cstr) -> u32:
-    n = 0u32
+    n = u32(0)
 
     for word in words block next:
         n += word.bytesOf().number() else: // n is as it was
@@ -325,7 +325,7 @@ fn elses(text: []u8):
 
     need(size == 7 and sizeOf(text) == 0)
 
-    words: [3]cstr = ["1", "x", "3"]
+    words = ["1", "x", "3"]
 
     need(sumOf(words.all()) == 4)
     need(total(numbersOf(words.all())) == 4)
@@ -372,7 +372,7 @@ fn late() throws -> u32:
 
 
 fn ownHeaders():
-    depth = 0u32
+    depth = u32(0)
 
     deeper(&depth) fn() deeper(&depth) fn():
         need(depth == 2)
@@ -393,7 +393,7 @@ fn halves(n: u32) -> u32:
     now = n
 
     loop:
-        next: ?u32 = block if now > 1:
+        next = block if now > 1:
             yield now
 
             break now / 2
@@ -405,7 +405,7 @@ fn halves(n: u32) -> u32:
 
 
 fn mixed(hits: []Hit):
-    passed = 0u32
+    passed = u32(0)
 
     // Left with a value from a for, an if and a step at once.
     size = block found:
@@ -443,9 +443,9 @@ a flag and an index:
 
 ```sk
 fn firstBad1(hits: []Hit) -> u32:
-    size  = 1u32
+    size  = u32(1)
     found = false
-    i     = 0u32
+    i     = u32(0)
 
     while i < hits.count:
         if not found:
@@ -568,9 +568,8 @@ fn lengthOf(path: ?[]u8) -> usize:
 fn maybes():
     need(lengthOf(null) == 0 and lengthOf("/a".bytesOf()) == 2)
 
-    row: [3]?u32 = [1, null, 3]
-
-    n = 0u32
+    row = [u32(1), null, 3]
+    n   = u32(0)
 
     for x in row if y = x:
         n += y
@@ -590,7 +589,7 @@ passes the error on, or takes it with an `else`:
 fn parsed(line: []u8) throws -> Hit:
     words: [4][]u8
 
-    count = 0u32
+    count = u32(0)
 
     for word in line.split(' ') if count < 4 step count += 1:
         words[count] = word
@@ -679,12 +678,12 @@ fn sort(s: []mut T, before: fn(a: T, b: T) -> bool):
 
 
 fn functions():
-    row: [5]u32 = [5, 2, 9, 4, 1]
+    row = [u32(5), 2, 9, 4, 1]
 
     row.sort fn(a, b) return a < b
     need(row[0] == 1 and row[4] == 9)
 
-    turns = 0u32
+    turns = u32(0)
 
     row.sort fn(a, b): // the odd first
         turns += 1
@@ -726,7 +725,7 @@ fn hitsOf(log: []u8) -> Hit:
 
 
 fn total(items: Iter<u32>) -> u32:
-    n = 0u32
+    n = u32(0)
 
     for x in items:
         n += x
@@ -747,7 +746,7 @@ fn sequences():
 
     need(sizes.size() == 2 and sizes[1] == 64)
 
-    pairs = Vec(x * 10 + y for x in 0..3u32 for y in 0..x)
+    pairs = Vec(x * 10 + y for x in 0..3 for y in 0..x)
 
     need(pairs.size() == 3 and pairs[2] == 21)
 ```
@@ -778,8 +777,7 @@ fn both(a: Iter<T>, b: Iter<T>) -> T:
 
 
 fn onSequences():
-    row: [3]u32 = [1, 2, 3]
-
+    row    = [u32(1), 2, 3]
     threes = (x * 3 for x in row)
 
     need(total(threes) == 18 and total(threes) == 18) // each time anew
@@ -818,14 +816,14 @@ fn makes():
 
     need(r[1] == 4 and s[0] == 2) // *at(&r, 1)
 
-    n = 0u32
+    n = u32(0)
 
     for x in r for y in s: // r.each(), s.each()
         n += x * y
 
     need(n == 30)
 
-    three = Vec([1u32, 2, 3]) // T of Vec<T> is said by what it is given
+    three = Vec([u32(1), 2, 3]) // T of Vec<T> is said by what it is given
 
     need(three.size() == 3)
 ```
@@ -905,14 +903,14 @@ fn width(x: T) -> u32:
 
 
 fn chosen():
-    need(width(1u8) == 1 and width(1u64) == 8 and width("a") == 8)
+    need(width(u8(1)) == 1 and width(u64(1)) == 8 and width("a") == 8)
 
     how = block when sk.gc:
         break "with a GC"
     else:
         break "by hand"
 
-    when not sk.gc if width(1u16) == 4:
+    when not sk.gc if width(u16(1)) == 4:
         need(how.bytesOf().is("by hand"))
 ```
 
@@ -972,7 +970,7 @@ what it is to:
 ```sk wrong
 // a pointer returned: it may be to n, which ends before that
 fn dangling() -> *u32:
-    n = 1u32
+    n = u32(1)
     return &n
 ```
 
@@ -1169,7 +1167,7 @@ fn ofC():
 
     need(file.get() != null)
 
-    row: [3]i32 = [3, 1, 2]
+    row = [3, 1, 2]
 
     c.qsort(cast<*mut u8>(&row), 3, sizeof(i32), upwards)
     need(row[0] == 1)
@@ -1216,7 +1214,7 @@ fn counted(items: Iter<u32>) -> Vec<Count>:
 
 fn report(log: []u8, to: *mut Buffer):
     counts = counted(h.status for h in hitsOf(log))
-    n      = 0u32
+    n      = u32(0)
 
     for x in counts step n += 1:
         if n block _ to.put(", ")
@@ -1233,7 +1231,7 @@ fn report(log: []u8, to: *mut Buffer):
 
 @export_c(main)
 fn main(args: []cstr) -> i32:
-    hits: [3]Hit = [
+    hits = [
         Hit("GET".bytesOf(), "/".bytesOf(), 200, 512),
         Hit("GET".bytesOf(), "/a".bytesOf(), 404, 9),
         Hit("POST".bytesOf(), "/b".bytesOf(), 200, 900)
@@ -1241,7 +1239,7 @@ fn main(args: []cstr) -> i32:
 
     need(args.count == 1)
     first()
-    need(headers([1u32, 2]) == 15)
+    need(headers([1, 2]) == 15)
     leaves()
     leavesToo()
 
@@ -1308,9 +1306,11 @@ fn main(args: []cstr) -> i32:
 
 ### Blocks
 
-- The type of a block's value is that of its place, `x: ?u32 = block:`. Without
-  one it is that of the `break` that takes all the others: `n` and `null` are a
-  `?*T`.
+- Numeric literals have no type and fit any integer type they are in range of;
+  use `u32(1)`, `?u32(1)` or `block -> u32:` to state a type explicitly.
+- The type of a block's value is that of its place, or said with `block -> ?u32:`.
+  Without one it is that of the `break` that takes all the others: `n` and
+  `null` are a `?*T`.
 - What is made in a block ends in it. A pointer to it is not given; an owner is
   given by `break take(&x)`.
 - An `else` of a call that throws is for the error alone: of `throws -> ?T`

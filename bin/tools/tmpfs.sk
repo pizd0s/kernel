@@ -23,8 +23,8 @@
 // order of their positions.
 
 
-const capacity: u64 = 1 << 30
-const nodesMax: u64 = capacity / blockSize
+const capacity = u64(1 << 30)
+const nodesMax = u64(capacity / blockSize)
 
 
 // ---- a table ----------------------------------------------------------------
@@ -216,10 +216,10 @@ fn name(e: *Entry) -> []u8 return e.text.all()
 
 // FNV-1a over the directory and the name.
 fn hash(key: NameKey) -> u32:
-    h = 0xcbf2_9ce4_8422_2325u64 ^ key.dir.ino
+    h = u64(0xcbf2_9ce4_8422_2325) ^ key.dir.ino
 
     for byte in key.name:
-        h = wrapMul(h ^ byte, 0x100_0000_01b3u64)
+        h = wrapMul(h ^ byte, u64(0x100_0000_01b3))
 
     return h.hash()
 
@@ -321,8 +321,7 @@ fn release(n: *mut Node):
 
 // The first slot past a position.
 fn firstAfter(slots: *Vec<Slot>, pos: u64) -> usize:
-    lo: usize = 0
-
+    lo = usize(0)
     hi = slots.size()
 
     while lo < hi:

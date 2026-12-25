@@ -24,7 +24,7 @@ fn count(all: *mut Counting, t: *Tree, by: u32) -> u32:
         return n * by
 
     if s = t.sum:
-        total = 0u32
+        total = u32(0)
 
         for i in 0..s.of.size():
             total += all.count(&s.of[i], by)

@@ -100,7 +100,8 @@ fn string(r: *mut JsonReader) -> *Text:
     s = r.of.all().rest(r.at)
 
     made: Buffer
-    i: usize = 0
+
+    i = usize(0)
 
     while s[i] != '"' step i += 1:
         if s[i] != '\\':
@@ -109,7 +110,7 @@ fn string(r: *mut JsonReader) -> *Text:
             i += 1
 
             if s[i] == 'u':
-                n: u32 = 0
+                n = u32(0)
 
                 for b in s.part(i + 1, 4):
                     n = n * 16 + digit(b)
@@ -128,8 +129,7 @@ fn string(r: *mut JsonReader) -> *Text:
 
 fn unescaped(letter: u8) -> u8:
     of = escapes.bytesOf()
-
-    i: usize = 0
+    i  = usize(0)
 
     while i < of.count step i += 2 if of[i] == letter:
         return of[i + 1]
@@ -160,8 +160,7 @@ fn count(j: *Json) -> u32:
 fn numeral(j: *Json) -> Num:
     s     = j.text.all()
     below = s[0] == '-'
-
-    n: u64 = 0
+    n     = u64(0)
 
     for b in s if b != '-':
         n = n * 10 + digit(b)
@@ -185,7 +184,7 @@ enum:
     C_GROUPS
 
 
-const cGroups: cstr = "functions consts values vars types structs opaque absent"
+const cGroups = "functions consts values vars types structs opaque absent"
 
 
 // What is said of a name, which is read when it is asked for.
@@ -226,7 +225,8 @@ fn noNames() -> *mut NamesOfC:
 // The names of a file: a line of it says one, and all that is said of it.
 fn add(n: *mut NamesOfC, file: *Text):
     group: ?u32
-    at: usize = 0
+
+    at = usize(0)
 
     for line in file.all().split('\n') step at += line.count + 1:
         s = line.trimmed()
@@ -248,7 +248,7 @@ fn add(n: *mut NamesOfC, file: *Text):
 
 
 fn groupOf(name: []u8) -> ?u32:
-    i = 0u32
+    i = u32(0)
 
     for word in cGroups.bytesOf().split(' ') step i += 1 if word.same(name):
         return i
@@ -501,9 +501,8 @@ fn record(n: *NamesOfC, name: *Text) -> *mut Record:
         return made
 
     size = of.must("size").count()
-
-    end: u32  = 0
-    most: u32 = 1
+    end  = u32(0)
+    most = u32(1)
 
     for field in fields.of:
         room = n.room(field.of[1]) else:

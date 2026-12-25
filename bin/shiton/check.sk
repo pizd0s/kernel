@@ -249,7 +249,7 @@ fn declared(k: *mut Checker, at: *Token, given_: *Type) throws -> *mut Var:
         throw at.error("% is the name of a block around this", name)
 
     if given_.kind == IS_NULL or given_.kind == IS_LIST:
-        throw at.error("% is given its type: %: T = ...", [name, name])
+        throw at.error("which type is % of? Say it, % = T(...)", [name, name])
 
     if given_.kind == IS_NEVER:
         throw at.error("this gives nothing to name %", name)
@@ -1102,15 +1102,7 @@ fn valued(
     _: ?*Type
 ) throws -> *mut Value:
     if at.kind == NUMBER:
-        n = number(at)
-
-        if t = n.of:
-            if not t.holds(n.value):
-                throw at.error("% is no %", [said(n.value), said(t)])
-
-            return constant(n.value, t, at)
-
-        return constant(n.value, basic(IS_NUMBER), at)
+        return constant(number(at), basic(IS_NUMBER), at)
 
     if at.kind == CHAR:
         s = literal(at)
@@ -1446,12 +1438,76 @@ fn concrete(k: *mut Checker, v: *mut Value) throws -> *mut Value:
     if of = v.is.vUntyped:
         return k.unplaced(v, of)
 
-    if v.t.kind == IS_NULL or v.t.kind == IS_LIST or v.t.kind == IS_NAME:
-        throw v.at.error(
-            "which type is this of? Name it, x: T = ..., before it is given"
-        )
+    if v.t.kind == IS_LIST:
+        return k.listConcrete(v)
+
+    if v.t.kind == IS_NULL or v.t.kind == IS_NAME:
+        throw v.at.error("which type is this of? Say it, T(...)")
 
     return v
+
+
+fn listConcrete(k: *mut Checker, v: *mut Value) throws -> *mut Value:
+    if not v.of.size():
+        throw v.at.error("an empty list has no type here")
+
+    types: Vec<*Type>
+
+    for item in v.of:
+        there_ = false
+
+        for t in types:
+            there_ = there_ or t == item.t
+
+        if not there_:
+            types.pushBack(item.t)
+
+    if types.size() == 1 and types[0].kind == IS_NUMBER:
+        return k.given(v, array(int(I32), v.of.size()), v.at)
+
+    if types.size() == 1 and types[0].kind == IS_LIST:
+        first = k.listConcrete(v.of[0])
+
+        return k.given(v, array(first.t, v.of.size()), v.at)
+
+    ways_: Vec<*Type>
+
+    for t in types:
+        if (
+            t.kind != IS_NUMBER
+            and t.kind != IS_NULL
+            and t.kind != IS_LIST
+            and t.kind != IS_NAME
+            and t.kind != IS_LAMBDA
+        ):
+            ways_.pushBack(t)
+
+    count = ways_.size()
+
+    for i in 0..count if ways_[i].kind != IS_MAYBE:
+        ways_.pushBack(maybe(ways_[i]))
+
+    for t in ways_:
+        right = true
+
+        for item in v.of:
+            right = right and item.goes(t)
+
+        if right:
+            return k.given(v, array(t, v.of.size()), v.at)
+
+    if not count:
+        throw v.at.error("which type is this list of?")
+
+    b: Buffer
+
+    for i in 0..types.size():
+        if i:
+            b.append(" and ")
+
+        b.append(article(types[i]))
+
+    throw v.at.error("this list has %: of which type is it?", text(b.all()))
 
 
 fn valued(

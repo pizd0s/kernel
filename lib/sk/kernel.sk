@@ -160,7 +160,7 @@ fn ofKernel(path: cstr, flags: i32, bits: i32) throws -> i32:
     mode = block if flags & c.O_CREAT:
         break u32(bits) & 0xfff & ~c.getumask()
     else:
-        break 0u32
+        break u32(0)
 
     asked: Buffer
 

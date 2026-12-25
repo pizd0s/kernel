@@ -12,7 +12,7 @@
 
 
 // What a line of Go is never to have for a name of a program's.
-const goWords: [8]cstr = [
+const goWords = [
     "break case chan const continue default defer else for func go ",
     "goto if import interface map package range return select ",
     "struct switch type var any bool string true false nil iota len ",
@@ -1753,7 +1753,7 @@ fn asGo(p: *mut Program, name: *Text) throws -> *Text:
     g.say("")
     g.say("func main() { run__(%) }", g.function(p.wayIn(name)))
 
-    i: usize = 0
+    i = usize(0)
 
     while i < g.todo.size() step i += 1:
         of = g.todo[i]

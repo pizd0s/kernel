@@ -7,6 +7,19 @@
 
 fn valued(
     k: *mut Checker,
+    e: *Maybe,
+    at: *Token,
+    _: ?*Type
+) throws -> *mut Value:
+    t = k.p.typeOf(&e.of, k.letters)
+
+    k.p.sound(t, at)
+
+    return k.given(k.value(&e.value, t), t, e.value.at)
+
+
+fn valued(
+    k: *mut Checker,
     e: *Whole,
     at: *Token,
     _: ?*Type
@@ -241,9 +254,7 @@ fn madeOf(
     heap: bool
 ) throws -> *mut Value:
     record = k.p.record(name)
-
-    kind_: u32 = select(record.isUnion, IS_UNION, IS_STRUCT)
-
+    kind_  = u32(select(record.isUnion, IS_UNION, IS_STRUCT))
     plain_ = compound(kind_, name, [])
     closed = k.p.isClosed(plain_, at)
     makers = k.p.makersOf(name)
@@ -374,6 +385,9 @@ fn valued(
             return k.ofLanguage(e, at)
 
         if t = plain.get(name):
+            if e.types.size():
+                throw at.error("no % is made so", said(t))
+
             return k.casting(e, t, at)
 
         if p.records.has(name) or p.aliases.has(name):
@@ -383,10 +397,20 @@ fn valued(
 
             t = k.saidIn(e, at)
 
-            if not t.isRecord():
-                throw at.error("no % is made so", said(t))
+            if t.isRecord():
+                return k.madeOf(t.name, t, e.args, at, false)
 
-            return k.madeOf(t.name, t, e.args, at, false)
+            if t.kind == IS_INT or t.kind == IS_BOOL or t == nothing():
+                return k.casting(e, t, at)
+
+            if e.args.of.size() == 1:
+                p.sound(t, at)
+
+                arg = &e.args.of[0]
+
+                return k.given(k.value(arg, t), t, arg.at)
+
+            throw at.error("no % is made so", said(t))
 
     if not p.functions.has(name):
         throw at.error("no function is named %", name)
@@ -975,7 +999,7 @@ fn misgiven(
     if f.params.size() != given_.count:
         more = block:
             if given_.count if &given_[0].is.vMade:
-                break 1u32
+                break u32(1)
 
             break 0
 
@@ -1201,7 +1225,7 @@ fn isString(e: *Expr) -> bool:
 
 // How much of a path is where a file is.
 fn directory(path: []u8) -> usize:
-    size: usize = 0
+    size = usize(0)
 
     for i in 0..path.count if path[i] == '/':
         size = i + 1
@@ -1232,16 +1256,12 @@ fn casting(
     at: *Token
 ) throws -> *mut Value:
     if t == nothing():
-        if e.args.of.size() or e.types.size():
+        if e.args.of.size():
             throw at.error("Unit() takes nothing")
 
         return asValue(kUnit(), nothing(), at)
 
-    if (
-        e.args.of.size() != 1
-        or e.types.size()
-        or t.kind != IS_INT and t.kind != IS_BOOL
-    ):
+    if e.args.of.size() != 1 or t.kind != IS_INT and t.kind != IS_BOOL:
         throw at.error("no % is made so", said(t))
 
     v = k.value(&e.args.of[0]).some()

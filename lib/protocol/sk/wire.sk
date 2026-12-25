@@ -86,24 +86,24 @@ enum:
 
 
 // A uid or a gid a change of owner keeps.
-const noId: u32 = 0xffff_ffff
+const noId = u32(0xffff_ffff)
 
 // What a file system says of itself: it changes by itself, and rootfs is to
 // keep nothing of what it answers.
-const fsNocache: u32 = 1
+const fsNocache = u32(1)
 
 // What a NOTICE tells of a directory: a name came or went, of a directory with
 // noticeDirectory, or it is gone itself.
-const watchAdded: u32      = 3
-const watchRemoved: u32    = 4
-const noticeGone: u32      = 5
-const noticeDirectory: u32 = 0x80
+const watchAdded      = u32(3)
+const watchRemoved    = u32(4)
+const noticeGone      = u32(5)
+const noticeDirectory = u32(0x80)
 
 // What a change of times says of each: it is now, or stays.
-const whenAtimeNow: u32  = 2
-const whenMtimeNow: u32  = 4
-const whenAtimeKept: u32 = 8
-const whenMtimeKept: u32 = 16
+const whenAtimeNow  = u32(2)
+const whenMtimeNow  = u32(4)
+const whenAtimeKept = u32(8)
+const whenMtimeKept = u32(16)
 
 
 // What a packet begins with: what is asked, or answered, and who asks.

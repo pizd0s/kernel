@@ -16,9 +16,9 @@
 // catfile.tmp and renamed over it.
 
 
-const magic: u32 = 0xff88ff89
-const headSize   = 20 // of a catalog, and of each set and message in it
-const rowSize    = 12
+const magic    = u32(0xff88ff89)
+const headSize = 20 // of a catalog, and of each set and message in it
+const rowSize  = 12
 
 
 // ---- the messages -----------------------------------------------------------
@@ -170,7 +170,7 @@ fn catalog() -> Buffer:
         out.putWord(end - sets[i])
         out.putWord(sets[i])
 
-    at: u32 = 0
+    at = u32(0)
 
     for m in messages step at += m.length + 1:
         out.putWord(m.number)
@@ -237,7 +237,7 @@ fn word(s: *mut Source, name: cstr, alone: bool) -> bool:
 
 // A number of 1 to the most.
 fn number(s: *mut Source, most: u32) throws -> u32:
-    n: u32 = 0
+    n = u32(0)
 
     while s.see() >= '0' and s.see() <= '9' step s.at += 1:
         n = n * 10 + (s.see() - '0')
@@ -305,7 +305,7 @@ fn escape(s: *mut Source, out: *mut Buffer):
     b = s.see()
 
     if b.isOctal():
-        n: u32 = 0
+        n = u32(0)
 
         for _ in 0..3 if s.see().isOctal() step s.at += 1:
             n = n * 8 + (s.see() - '0')
@@ -386,7 +386,7 @@ fn parse(name: cstr, text: []u8) -> bool:
 
 
 fn tell(name: cstr, text: []u8, start: usize):
-    number: i32 = 1
+    number = i32(1)
 
     for b in text.part(0, start) if b == '\n':
         number += 1
