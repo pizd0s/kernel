@@ -198,7 +198,7 @@ fn function(e: *mut Errors, x: *mut Instance) throws:
         gives   = x.result
 
     if f.yields:
-        w.says = nothing()
+        w.says  = nothing()
         w.gives = nothing()
 
         if f.throws_:
@@ -206,11 +206,13 @@ fn function(e: *mut Errors, x: *mut Instance) throws:
             why = e.local("why", pointer(int(I32), true), f.at)
 
             w.why = why
+
             x.params.pushBack(why.t)
             x.vars.pushBack(why)
+
             x.why = why
     else if f.throws_:
-        w.gives = errorOf(x.result)
+        w.gives  = errorOf(x.result)
         x.result = w.gives
 
     e.under(w, &x.body, x.leaves, f.at)
@@ -277,10 +279,10 @@ fn local(e: *mut Errors, name: cstr, t: *Type, at: *Token) -> *mut Var:
     e.count += 1
 
     name_ = filled("%__%", [text(name), said(num(e.count))])
-    x = variable(name_, t, at, 0)
+    x     = variable(name_, t, at, 0)
 
     x.changed = true
-    x.shared = true
+    x.shared  = true
 
     return x
 
@@ -288,9 +290,9 @@ fn local(e: *mut Errors, name: cstr, t: *Type, at: *Token) -> *mut Var:
 fn of(x: *mut Var, at: *Token) -> *mut Value:
     v = asValue(kLocal(x), x.t, at)
 
-    v.place = true
+    v.place   = true
     v.changes = true
-    v.root = x
+    v.root    = x
 
     return v
 
@@ -303,7 +305,7 @@ fn there(x: *mut Var, at: *Token) -> *mut Value:
 fn behind_(x: *mut Var, at: *Token) -> *mut Value:
     v = asValue(kDeref(), x.t.to(), at).with(x.of(at))
 
-    v.place = true
+    v.place   = true
     v.changes = true
 
     return v
@@ -311,7 +313,7 @@ fn behind_(x: *mut Var, at: *Token) -> *mut Value:
 
 // An Error of a value, or of Unit.
 fn right(t: *Type, v: ?*mut Value, at: *Token) -> *mut Value:
-    of_ = v.orElse(asValue(kUnit(), nothing(), at))
+    of_  = v.orElse(asValue(kUnit(), nothing(), at))
     made = new VWhole
 
     made.which.pushBack(Which(text("got"), 1))
@@ -342,7 +344,7 @@ fn ofLibrary(
     fns = e.p.functions.get(text(name)) else:
         throw x.at.error("the library has no %", text(name))
 
-    f = fns.of[0]
+    f       = fns.of[0]
     letters = new Letters
 
     letters.put(f.letters[0], t)
@@ -366,10 +368,10 @@ fn asks(e: *mut Errors, x: *mut Var, at: *Token) throws -> *Asks:
     if known_ = e.asked.get(x.t):
         return known_
 
-    k = e.p.nobody()
+    k      = e.p.nobody()
     value_ = k.valueOf(x.of(at), at)
     error_ = k.errorOf(x.of(at), at)
-    made = new Asks(value_.callee_(), error_.callee_())
+    made   = new Asks(value_.callee_(), error_.callee_())
 
     e.asked.put(x.t, made)
 
@@ -396,7 +398,7 @@ fn counted(e: *mut Errors, at: *Token) -> *mut Value:
 
     v = asValue(kGlobal(of_), int(U32), at)
 
-    v.place = true
+    v.place   = true
     v.changes = true
 
     return v
@@ -622,7 +624,7 @@ fn raised(
 
         s.put(DoLocal(x, null))
 
-        made = x
+        made  = x
         tried = constructs(of_, x.there(s.at), v)
 
     // What it is given is worked out before that: one that throws makes
@@ -632,18 +634,19 @@ fn raised(
             v.of[i] = e.aside("given", v.of[i], s).of(s.at)
 
         x = e.aside("made", asValue(kNew(new VNew), says_, s.at), s)
-        made = x
-        held = x
+
+        made  = x
+        held  = x
         tried = constructs(of_, x.of(s.at), v)
 
-    tried.t = errorOf(tried.t)
+    tried.t       = errorOf(tried.t)
     tried.throws_ = false
 
     of_ = e.local("tried", tried.t, s.at)
 
     e.done(tried, of_, held, s)
 
-    got = asValue(kGot(), says_, s.at)
+    got   = asValue(kGot(), says_, s.at)
     asked = e.asks(of_, s.at)
 
     to_ = new DoOtherwise:
@@ -710,7 +713,8 @@ fn caught(e: *mut Errors, v: *mut Value) throws -> *mut Value:
         return e.raised(of_, v.t, begun(v.at))
 
     e.parts(of_)
-    of_.t = v.t
+
+    of_.t       = v.t
     of_.throws_ = false
 
     return e.passed(of_)
@@ -748,6 +752,7 @@ fn value(e: *mut Errors, v: *mut Value) throws -> *mut Value:
             gives   = select(of_.throws_, errorOf(says_), says_)
 
         of_.result = w.gives
+
         e.under(w, &of_.body, of_.leaves, v.at)
 
     if x = is_.vClosure:
@@ -818,14 +823,16 @@ fn alone(e: *mut Errors, s: *mut Act) throws -> Act:
 
 fn step_(e: *mut Errors, s: *mut DoIf, at: *Token, to_: *mut Vec<Act>) throws:
     s.test = e.value(s.test)
+
     e.steps(&s.then)
     e.steps(&s.other)
     to_.pushBack(asAct(s, at))
 
 
 fn step_(e: *mut Errors, s: *mut DoFor, at: *Token, to_: *mut Vec<Act>) throws:
-    s.low = e.value(s.low)
+    s.low  = e.value(s.low)
     s.high = e.value(s.high)
+
     e.steps(&s.body)
     to_.pushBack(asAct(s, at))
 
@@ -855,6 +862,7 @@ fn step_(e: *mut Errors, s: *mut DoEach, at: *Token, to_: *mut Vec<Act>) throws:
 
     if x = why:
         s.of.of.pushBack(x.there(at))
+
         s.of.throws_ = false
 
     e.steps(&s.body)
@@ -915,6 +923,7 @@ fn step_(
     to_: *mut Vec<Act>
 ) throws:
     s.value = e.value(s.value)
+
     to_.pushBack(asAct(s, at))
 
 
@@ -925,7 +934,7 @@ fn step_(
     at: *Token,
     to_: *mut Vec<Act>
 ) throws:
-    w = e.frame()
+    w    = e.frame()
     more = w.gives != w.says
 
     v = s.value else:
@@ -958,7 +967,7 @@ fn step_(e: *mut Errors, s: *mut DoTail, at: *Token, to_: *mut Vec<Act>) throws:
     e.parts(v)
 
     if v.throws_:
-        v.t = errorOf(v.t)
+        v.t       = errorOf(v.t)
         v.throws_ = false
 
     to_.pushBack(asAct(*s, at))
@@ -992,6 +1001,7 @@ fn step_(
     to_: *mut Vec<Act>
 ) throws:
     s.value = e.value(s.value)
+
     to_.pushBack(asAct(s, at))
 
 
@@ -1002,7 +1012,8 @@ fn step_(
     to_: *mut Vec<Act>
 ) throws:
     s.value = e.value(s.value)
-    s.to = e.value(s.to)
+    s.to    = e.value(s.to)
+
     to_.pushBack(asAct(*s, at))
 
 
@@ -1013,15 +1024,16 @@ fn step_(
     to_: *mut Vec<Act>
 ) throws:
     s.value = e.value(s.value)
-    s.to = e.value(s.to)
+    s.to    = e.value(s.to)
+
     to_.pushBack(asAct(*s, at))
 
 
 // A call that gives nothing is all its steps.
 fn step_(e: *mut Errors, s: *mut DoSay, at: *Token, to_: *mut Vec<Act>) throws:
-    v = s.value
+    v    = s.value
     none = v.t == nothing() or v.t.kind == IS_NEVER
-    of_ = begun(at)
+    of_  = begun(at)
 
     if none and v.is.vRaise != null:
         _ = e.raised(v.of[0], null, of_)
@@ -1030,6 +1042,7 @@ fn step_(e: *mut Errors, s: *mut DoSay, at: *Token, to_: *mut Vec<Act>) throws:
         e.done(v, null, null, of_)
     else:
         s.value = e.value(v)
+
         to_.pushBack(asAct(*s, at))
 
         return
@@ -1046,6 +1059,7 @@ fn step_(
     to_: *mut Vec<Act>
 ) throws:
     s.value = e.value(s.value)
+
     e.steps(&s.body)
 
     if then = s.then:

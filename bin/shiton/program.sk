@@ -470,6 +470,7 @@ fn lately(p: *mut Program) throws:
 
         for after in x.after if not after.near:
             after.near = true
+
             todo.pushBack(after)
 
     for l in p.late:
@@ -508,7 +509,7 @@ fn blamed(x: *Instance) -> Errno:
 
         // Who called what another file has is to look at the call.
         far = not error.at.path.same(at.path)
-        by = select(far, error.at, at)
+        by  = select(far, error.at, at)
 
         where = filled(
             "%:%:%",
@@ -813,7 +814,7 @@ fn function(p: *mut Program, at: *Token, of: *mut Function) throws:
     if p.isThere(name) or isOfLanguage(name):
         throw at.error("% is there already", name)
 
-    head = of.head
+    head    = of.head
     letters = of.types.asLetters()
 
     auto: Vec<*Text>
@@ -948,7 +949,7 @@ fn takesAll(p: *Program, f: *Fn, g: *Fn) -> bool:
 fn apart(p: *mut Program) throws:
     for name, record in p.records for i in 0..record.fields.size():
         part = record.fields[i].name
-        fns = p.functions.get(part.text).orElse(new Fns)
+        fns  = p.functions.get(part.text).orElse(new Fns)
 
         for f in fns.of if f.params.size():
             to_ = f.params[0].behind()
@@ -1072,7 +1073,7 @@ fn typeOf(
     letters: *Letters,
     auto: ?*mut Vec<*Text>
 ) throws -> *Type:
-    of = p.typeOf(&s.of, letters, auto)
+    of    = p.typeOf(&s.of, letters, auto)
     count = p.nobody().value(&s.count)
 
     if n = count.known if count.t.isNumeric():
@@ -1261,7 +1262,7 @@ fn fieldsOf(p: *mut Program, t: *Type) throws -> *Fields:
     if known_ = p.fielded.get(t):
         return known_
 
-    record = p.record(t.name)
+    record  = p.record(t.name)
     letters = new Letters
 
     for i in 0..record.types.size():
@@ -1275,7 +1276,7 @@ fn fieldsOf(p: *mut Program, t: *Type) throws -> *Fields:
 
     for i in 0..record.fields.size():
         field = &record.fields[i]
-        name = field.name.text
+        name  = field.name.text
 
         if found.get(name):
             throw field.name.error("% has a % already", [t.name, name])
@@ -1428,9 +1429,9 @@ fn makersOf(p: *mut Program, name: *Text) throws -> *Fns:
     if known_ = p.makes.get(name):
         return known_
 
-    record = p.record(name)
+    record  = p.record(name)
     letters = record.types.asLetters()
-    of = new Fns
+    of      = new Fns
 
     if fns = p.functions.get(text("construct")) for f in fns.of:
         if f.params[0].to().name.same(name):
@@ -1653,11 +1654,11 @@ fn sound(p: *mut Program, t: *Type, at: *Token, behind: bool) throws:
 // and not of the Array which that has in it.
 fn keeperOf(p: *Program, t: *Type, of: *Type) -> *Text:
     name = t.name
-    i = p.within.size()
+    i    = p.within.size()
 
     block out while i step i -= 1:
         around = p.within[i - 1]
-        has_ = false
+        has_   = false
 
         for x in around.of:
             has_ = has_ or x == of
@@ -1673,7 +1674,7 @@ fn keeperOf(p: *Program, t: *Type, of: *Type) -> *Text:
 // What a struct keeps by where it is.
 fn keepsSound(p: *mut Program, t: *Type, at: *Token) throws:
     record = p.record(t.name)
-    kept = p.keptBy(record)
+    kept   = p.keptBy(record)
 
     for i in 0..t.of.size() if kept.has(record.types[i]):
         of = t.of[i]
@@ -1713,7 +1714,7 @@ fn keptBy(p: *mut Program, of: *mut Record) throws -> *Letters:
         return known_
 
     letters = of.types.asLetters()
-    kept = new Letters
+    kept    = new Letters
 
     for name in of.types:
         said_ = false
@@ -1771,11 +1772,11 @@ fn knownGlobal(p: *mut Program, g: *mut Global_) throws -> *Type:
 
     if value = g.given:
         got = checker.value(&value, g.t)
-        t = g.t.orElse(got.t)
-        v = checker.given(got, t, value.at)
+        t   = g.t.orElse(got.t)
+        v   = checker.given(got, t, value.at)
 
         g.value = v
-        g.t = t
+        g.t     = t
 
         if not v.isConstant():
             throw value.at.error("a global's value is one the compiler knows")
@@ -1795,6 +1796,7 @@ fn knownGlobal(p: *mut Program, g: *mut Global_) throws -> *Type:
         p.zeroed(t, g.at, filled("% is given no value", g.name.all()))
 
     p.sound(t, g.at)
+
     g.open = false
 
     return t

@@ -47,10 +47,15 @@ fn catch():
     action: c.sigaction
 
     action.__sa_handler.sa_handler = onResize
+
     c.sigaction(c.SIGWINCH, &action, null)
+
     action.__sa_handler.sa_handler = onEnd
+
     c.sigaction(c.SIGCHLD, &action, null)
+
     action.__sa_handler.sa_handler = onKey
+
     c.sigaction(c.SIGINT, &action, null)
     c.sigaction(c.SIGQUIT, &action, null)
     c.sigaction(c.SIGTSTP, &action, null)
@@ -71,8 +76,8 @@ struct Terminal:
 
 fn hold(t: *mut Terminal, b: u8):
     if t.count < heldMax:
-        t.held[t.count] = b
-        t.count += 1
+        t.held[t.count]  = b
+        t.count         += 1
 
 
 // The characters of the keys the host's signals were, after what the console
@@ -127,7 +132,7 @@ fn inputEnded(t: *mut Terminal):
 // no more to give.
 fn fill(t: *mut Terminal) -> bool:
     room = t.held.rest(t.count)
-    n = c.read(c.STDIN_FILENO, room.items, room.count)
+    n    = c.read(c.STDIN_FILENO, room.items, room.count)
 
     if n > 0:
         t.count += u32(n)
@@ -143,6 +148,7 @@ fn drainHeld(t: *mut Terminal):
 
     if n > 0:
         t.count -= u32(n)
+
         t.held.copy(t.held.part(u32(n), t.count))
 
 
@@ -195,6 +201,7 @@ fn open(t: *mut Terminal, path: ?*mut u8, size: ?*c.winsize) throws -> Fd:
         throw c.errno
 
     t.master = Fd(master)
+
     c.fcntl(master, c.F_SETFD, c.FD_CLOEXEC)
     c.fcntl(master, c.F_SETFL, c.O_NONBLOCK)
 
@@ -203,6 +210,7 @@ fn open(t: *mut Terminal, path: ?*mut u8, size: ?*c.winsize) throws -> Fd:
 
 fn register(s: *mut System) throws:
     s.slave = s.terminal.open(s.path.items, null)
+
     c.fcntl(s.slave.get(), c.F_SETFD, c.FD_CLOEXEC)
 
     at, _ = service.enroll("console", c.S_IFCHR | 0x192) // 0622
@@ -217,8 +225,8 @@ fn answered(call: *mut Call<bool>) throws:
         throw c.EINVAL
 
     flags = call.h.arg & (c.O_ACCMODE | c.O_NONBLOCK | c.O_APPEND)
-    how = i32(flags | c.O_NOCTTY | c.O_CLOEXEC)
-    file = Fd(c.open(cast<cstr>(system.path.items), how))
+    how   = i32(flags | c.O_NOCTTY | c.O_CLOEXEC)
+    file  = Fd(c.open(cast<cstr>(system.path.items), how))
 
     if file.none():
         throw c.errno
@@ -283,6 +291,7 @@ fn turn(t: *mut Terminal, input: *mut bool) -> bool:
 
     if fds[0].revents and not t.fill():
         *input = false
+
         t.inputEnded()
 
     if t.count and fds[1].revents & c.POLLOUT:

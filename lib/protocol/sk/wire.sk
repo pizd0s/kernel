@@ -94,14 +94,14 @@ const fsNocache: u32 = 1
 
 // What a NOTICE tells of a directory: a name came or went, of a directory with
 // noticeDirectory, or it is gone itself.
-const watchAdded: u32 = 3
-const watchRemoved: u32 = 4
-const noticeGone: u32 = 5
+const watchAdded: u32      = 3
+const watchRemoved: u32    = 4
+const noticeGone: u32      = 5
 const noticeDirectory: u32 = 0x80
 
 // What a change of times says of each: it is now, or stays.
-const whenAtimeNow: u32 = 2
-const whenMtimeNow: u32 = 4
+const whenAtimeNow: u32  = 2
+const whenMtimeNow: u32  = 4
 const whenAtimeKept: u32 = 8
 const whenMtimeKept: u32 = 16
 
@@ -151,9 +151,9 @@ struct Statfs:
 
 
 const statfsSize = 52 // of a Statfs as it is sent, to the end of its fields
-const packetMax = 65536
-const bodyMax = packetMax - 24
-const rightsMax = 32
+const packetMax  = 65536
+const bodyMax    = packetMax - 24
+const rightsMax  = 32
 
 
 // ---- descriptors ------------------------------------------------------------
@@ -229,9 +229,9 @@ fn post(to: i32, h: *Header, body: []u8, fds: []i32, how: i32) throws:
     parts: [2]c.iovec
 
     parts[0].iov_base = cast<*mut u8>(h)
-    parts[0].iov_len = sizeof(Header)
+    parts[0].iov_len  = sizeof(Header)
     parts[1].iov_base = cast<?*mut u8>(body.items)
-    parts[1].iov_len = body.count
+    parts[1].iov_len  = body.count
 
     m = c.msghdr:
         msg_iov    = parts.items
@@ -246,7 +246,8 @@ fn post(to: i32, h: *Header, body: []u8, fds: []i32, how: i32) throws:
             cmsg_type  = c.SCM_RIGHTS
 
         rights.fds.copy(fds)
-        m.msg_control = cast<*mut u8>(&rights)
+
+        m.msg_control    = cast<*mut u8>(&rights)
         m.msg_controllen = rights.head.cmsg_len
 
     if c.sendmsg(to, &m, how | c.MSG_NOSIGNAL) < 0:
@@ -279,7 +280,7 @@ fn receive(from: i32, to: []mut u8, rights: *mut Rights) throws -> Came:
     parts: [1]c.iovec
 
     parts[0].iov_base = to.items
-    parts[0].iov_len = to.count
+    parts[0].iov_len  = to.count
 
     m = c.msghdr:
         msg_iov        = parts.items

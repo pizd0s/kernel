@@ -39,8 +39,8 @@ const usage: [7]cstr = [
 
 
 fn readFile(path: cstr) throws -> Buffer:
-    fd = openFile(path, c.O_RDONLY | c.O_CLOEXEC, 0)
-    _ = Defer fn() c.close(fd)
+    fd  = openFile(path, c.O_RDONLY | c.O_CLOEXEC, 0)
+    _   = Defer fn() c.close(fd)
     all = readAll(fd)
 
     return take(&all)
@@ -48,8 +48,8 @@ fn readFile(path: cstr) throws -> Buffer:
 
 fn writeFile(path: cstr, of: []u8) throws:
     flags = c.O_WRONLY | c.O_CREAT | c.O_TRUNC | c.O_CLOEXEC
-    fd = openFile(path, flags, 0x1b6)
-    _ = Defer fn() c.close(fd)
+    fd    = openFile(path, flags, 0x1b6)
+    _     = Defer fn() c.close(fd)
 
     writeAll(fd, of)
 
@@ -81,7 +81,7 @@ fn parsed(o: *mut Options, path: cstr) throws:
     when not sk.style if not built:
         return
 
-    p = Parser(text(path), all.all())
+    p     = Parser(text(path), all.all())
     items = p.file()
 
     if built:
@@ -99,6 +99,7 @@ fn options(o: *mut Options, args: []cstr) throws:
             o.gc = true
         else if arg.is("--flag") and i + 1 < args.count:
             i += 1
+
             o.flags.pushBack(text(args[i]))
         else if arg.is("--c") and i + 1 < args.count:
             i += 1
@@ -109,23 +110,24 @@ fn options(o: *mut Options, args: []cstr) throws:
                 throw e
 
             o.names.add(text(of.all()))
+
             o.given = true
         else if arg.is("--name") and i + 1 < args.count:
-            i += 1
-            o.name = text(args[i])
+            i      += 1
+            o.name  = text(args[i])
         else if arg.is("--exports") and i + 1 < args.count:
-            i += 1
-            o.exports = text(args[i])
+            i         += 1
+            o.exports  = text(args[i])
         else if arg.is("-o") and i + 1 < args.count:
-            i += 1
-            o.to = text(args[i])
+            i    += 1
+            o.to  = text(args[i])
         else:
             o.files.pushBack(i)
 
 
 // The flags that are up: those the compiler knows, and those of a command.
 fn raiseAll(o: *Options) throws:
-    own: [6]cstr = ["gc", "go", "python", "wasm", "host", "kernel"]
+    own: [6]cstr   = ["gc", "go", "python", "wasm", "host", "kernel"]
     ends_: [4]cstr = ["", ".go", ".py", select(o.gc, ".wasm", ".o")]
 
     made = false

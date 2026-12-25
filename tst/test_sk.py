@@ -488,9 +488,9 @@ WRONG = {
     # What C made, and its owner.
     "fn free(f: *mut c.FILE):\n    c.fclose(f)\n\nfn f() -> CPtr<c.FILE>:\n    return CPtr(c.fopen(\"x\", \"r\"))": None,
     "fn free(f: *mut c.FILE):\n    c.fclose(f)\n\nvar log: CPtr<c.FILE>\n\nstruct Log:\n    file: CPtr<c.FILE>\n\nfn f():\n    l = new Log:\n        file = take(&log)\n    delete(l)": None,
-    "fn f():\n    x = CPtr(c.fopen(\"x\", \"r\"))\n    x.get()": "2:9: this is a *mut c.__sFILE, and a *mut c.__dirstream is needed, by free(dir: *mut c.__dirstream)\n    in destroy of T = c.__sFILE, cptr.sk:13:14",
-    "struct Log:\n    file: CPtr<c.FILE>\n\nfn f(l: *Log):\n    l.file.get()": "2:5: this is a *mut c.__sFILE, and a *mut c.__dirstream is needed, by free(dir: *mut c.__dirstream)\n    in destroy of T = c.__sFILE, cptr.sk:13:14",
-    "fn free(f: *mut c.FILE) throws:\n    throw 1\n\nfn f():\n    x = CPtr(c.fopen(\"x\", \"r\"))\n    x.get()": "5:9: free throws, and destroy does not say so: an else takes the error\n    in destroy of T = c.__sFILE, cptr.sk:13:9",
+    "fn f():\n    x = CPtr(c.fopen(\"x\", \"r\"))\n    x.get()": "2:9: this is a *mut c.__sFILE, and a *mut c.__dirstream is needed, by free(dir: *mut c.__dirstream)\n    in destroy of T = c.__sFILE, cptr.sk:14:14",
+    "struct Log:\n    file: CPtr<c.FILE>\n\nfn f(l: *Log):\n    l.file.get()": "2:5: this is a *mut c.__sFILE, and a *mut c.__dirstream is needed, by free(dir: *mut c.__dirstream)\n    in destroy of T = c.__sFILE, cptr.sk:14:14",
+    "fn free(f: *mut c.FILE) throws:\n    throw 1\n\nfn f():\n    x = CPtr(c.fopen(\"x\", \"r\"))\n    x.get()": "5:9: free throws, and destroy does not say so: an else takes the error\n    in destroy of T = c.__sFILE, cptr.sk:14:9",
     "fn free(f: *mut c.FILE):\n    c.fclose(f)\n\nfn f(a: *CPtr<c.FILE>):\n    b = *a\n    b.get()": "5:9: a CPtr<c.__sFILE> is not copied: say where it is, &x, or take it from there, take(&x)",
     "fn free(f: *mut c.FILE):\n    c.fclose(f)\n\nfn f(a: *mut CPtr<c.FILE>):\n    a.at = 3": "5:7: at is what a CPtr<c.__sFILE> knows of its memory: only its file changes it",
     "fn free(f: *mut c.FILE):\n    c.fclose(f)\n\nfn f() -> ?*mut c.FILE:\n    x = CPtr(c.fopen(\"x\", \"r\"))\n    return x.get()": "6:5: a pointer returned: it may be to x, which ends before that",
@@ -697,7 +697,7 @@ fn g(first: *mut Node, second: []u8, third: *Header, fourth: u32) throws -> (u64
 
 
 fn f(a: u32, b: u32) -> u32:
-    x = a + b    //  x
+    x    = a + b //  x
     long = a * b // y
 
     if a:
@@ -1084,7 +1084,7 @@ STYLE_SHORT = {
     "\n\n\n": "",
     "fn f() return\n\n": "fn f() return\n",
     "fn f():\n  return\n": "fn f() return\n",
-    "// один\nconst a = \"два\" // три\nconst bc = 'ч' // четыре\n": "// один\nconst a = \"два\" // три\nconst bc = 'ч'  // четыре\n",
+    "// один\nconst a = \"два\" // три\nconst bc = 'ч' // четыре\n": "// один\nconst a  = \"два\" // три\nconst bc = 'ч'   // четыре\n",
     "const a = 1 // слово слово слово слово слово слово слово слово слово слово слово слово слово слово слово слово слово слово слово слово слово слово слово слово слово слово слово слово слово слово \n": "// слово слово слово слово слово слово слово слово слово слово слово слово слово\n// слово слово слово слово слово слово слово слово слово слово слово слово слово\n// слово слово слово слово\nconst a = 1\n",
     "//x\n//  y\n//\n// z\n": "// x\n//  y\n//\n// z\n",
     "// ---- a title ---- of two ----\n": "// ---- a title ---- of two ----------------------------------------------------\n",
@@ -1102,8 +1102,8 @@ STYLE_SHORT = {
     "fn f():\n    g(1):\n        2\n        fn(x):\n            return x\n        new A:\n            b = 3\n            cd = 4\n": "fn f():\n    g(1):\n        2\n        fn(x):\n            return x\n\n        new A:\n            b  = 3\n            cd = 4\n",
     "fn f():\n    x = A:\n        [B] = 1\n        [B + 1] = fn() return 1\n": "fn f():\n    x = A:\n        [B]     = 1\n        [B + 1] = fn() return 1\n",
     "fn f():\n    x: ?(u32, *mut fn(a: u32) throws -> [4]u8) = null\n": "fn f() x: ?(u32, *mut fn(a: u32) throws -> [4]u8) = null\n",
-    # Implicit blocks and canonical blank lines inside a block.
-    "fn f():\n    a: u32 = 0\n    b: u32\n    x = 1\n\n    y = 2\n    g(x)\n    x.v = y\n    yield x\n    yield y\n    z = 3\n    return z\n": "fn f():\n    a: u32 = 0\n    b: u32\n\n    x = 1\n    y = 2\n\n    g(x)\n    x.v = y\n\n    yield x\n    yield y\n\n    z = 3\n\n    return z\n",
+    # Implicit blocks, = alignment, scope-aware reassignment, and canonical blank lines.
+    "fn f():\n    a: u32 = 0\n    b: u32\n    x = 1\n\n    long = 2\n    g(x)\n    x.v = long\n    x = 3\n    x.count += 1\n    yield x\n    yield long\n    z = 3\n    return z\n": "fn f():\n    a: u32 = 0\n    b: u32\n\n    x    = 1\n    long = 2\n\n    g(x)\n\n    x.v      = long\n    x        = 3\n    x.count += 1\n\n    yield x\n    yield long\n\n    z = 3\n\n    return z\n",
     # Auto-folding header chains and one-line functions.
     "fn f(a: u32) -> u32:\n    return a + 1\n": "fn f(a: u32) -> u32 return a + 1\n",
     "fn f():\n    if a:\n        g()\n    else:\n        for i in 0..n:\n            if i:\n                h(i)\n": "fn f():\n    if a:\n        g()\n    else for i in 0..n if i:\n        h(i)\n",

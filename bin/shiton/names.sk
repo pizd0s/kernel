@@ -81,15 +81,15 @@ fn read(r: *mut JsonReader) -> *Json:
         j.kind = J_STRING
         j.text = r.string()
     else:
-        s = r.of.all().rest(r.at)
+        s     = r.of.all().rest(r.at)
         count = s.while_ fn(b) return isWord(b) or "-+.".bytesOf().has(b)
 
         if not count:
             fatal("shiton: a file of names that is no JSON")
 
-        j.kind = select(isDigit(s[0]) or s[0] == '-', J_NUMBER, J_WORD)
-        j.text = text(s.part(0, count))
-        r.at += count
+        j.kind  = select(isDigit(s[0]) or s[0] == '-', J_NUMBER, J_WORD)
+        j.text  = text(s.part(0, count))
+        r.at   += count
 
     return j
 
@@ -116,6 +116,7 @@ fn string(r: *mut JsonReader) -> *Text:
 
                 // Bytes of C's are written as letters of as great a number.
                 made.pushBack(u8(n))
+
                 i += 4
             else:
                 made.pushBack(unescaped(s[i]))
@@ -157,7 +158,7 @@ fn count(j: *Json) -> u32:
 
 
 fn numeral(j: *Json) -> Num:
-    s = j.text.all()
+    s     = j.text.all()
     below = s[0] == '-'
 
     n: u64 = 0
@@ -231,7 +232,7 @@ fn add(n: *mut NamesOfC, file: *Text):
         s = line.trimmed()
 
         block next if s.count > 2 and s[0] == '"':
-            name = s.rest(1).upTo('"')
+            name  = s.rest(1).upTo('"')
             rest_ = s.rest(name.count + 2)
 
             if rest_.count and rest_[rest_.count - 1] == ',':
@@ -263,7 +264,7 @@ fn put(
     from: usize,
     count: usize
 ):
-    e = new Entry(file, from, count, null)
+    e  = new Entry(file, from, count, null)
     of = &n.of[group]
 
     if was = of.get(name):
@@ -373,7 +374,7 @@ fn typeOfC(j: *Json) -> *Type:
         return plain.get(s) else fatal("shiton: a type of C's nobody knows")
 
     kind = j.of[0].text
-    of = j.of[1]
+    of   = j.of[1]
 
     if kind.is("struct"):
         return structOfC(of.text)
@@ -493,7 +494,7 @@ fn record(n: *NamesOfC, name: *Text) -> *mut Record:
     e = n.of[C_STRUCTS].get(name.all().rest(2)) else:
         return made
 
-    of = e.json()
+    of     = e.json()
     fields = of.must("fields")
 
     for field in fields.of if n.room(field.of[1]) == null:
@@ -501,7 +502,7 @@ fn record(n: *NamesOfC, name: *Text) -> *mut Record:
 
     size = of.must("size").count()
 
-    end: u32 = 0
+    end: u32  = 0
     most: u32 = 1
 
     for field in fields.of:
@@ -527,12 +528,14 @@ fn record(n: *NamesOfC, name: *Text) -> *mut Record:
             layout.bits.pushBack(field.of[0].text)
 
         most = max(most, room.align)
-        end = (end + room.align - 1) / room.align * room.align
+        end  = (end + room.align - 1) / room.align * room.align
+
         fits = end == field.of[2].count() and room.size != 0
+
         end = select(fits, end + room.size, size + 1)
 
-    layout.size = size
-    layout.align = of.must("align").count()
+    layout.size   = size
+    layout.align  = of.must("align").count()
     layout.opaque = false
 
     layout.plain = (

@@ -87,8 +87,8 @@ fn asked(args: []cstr) -> ?Asked:
             if not a.traced:
                 return null
         else if said.is("--out") and at + 1 < args.count:
-            at += 1
-            a.out = args[at]
+            at    += 1
+            a.out  = args[at]
         else if said.is("--exec"):
             a.waits = false
         else if said.is("--wait"):
@@ -117,7 +117,7 @@ fn main(args: []cstr) -> i32:
 
     sink = block if out = a.out:
         how = c.O_WRONLY | c.O_CREAT | c.O_APPEND | c.O_CLOEXEC
-        fd = c.open(out, how, 0x1a4) // 0644
+        fd  = c.open(out, how, 0x1a4) // 0644
 
         if fd < 0:
             failed(out, c.errno, 1)
@@ -141,7 +141,7 @@ fn main(args: []cstr) -> i32:
             failed("execmode", c.errno, 126)
 
         command = args[a.command]
-        e = exec(command, &args[a.command])
+        e       = exec(command, &args[a.command])
 
         failed(command, e, select(e == c.ENOENT, 127, 126))
 

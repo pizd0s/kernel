@@ -31,7 +31,7 @@
 
 
 const terminalsMax = 4096
-const ttyGroup = 5 // tty's, of /etc/group: nobody is of it by themselves
+const ttyGroup     = 5 // tty's, of /etc/group: nobody is of it by themselves
 
 // What the slave is to read and the line being edited are at most this. A byte
 // more of the line is lost; the end of one always has room, but after as many
@@ -197,10 +197,11 @@ fn set(t: *mut Terminal, settings: *c.termios):
             t.input.push(Typed(b))
 
         t.line.resize(0)
+
         t.lines = 0
     else if last = t.input.last():
         last.ends = true
-        t.lines = 1
+        t.lines   = 1
 
 
 // ---- the output -------------------------------------------------------------
@@ -241,6 +242,7 @@ fn show(t: *mut Terminal, b: u8) -> bool:
 
         t.output.push('\r')
         t.output.push('\n')
+
         t.column = 0
 
         return true
@@ -350,7 +352,7 @@ fn rub(t: *mut Terminal, was: u8, key: u8, word: bool):
 
 // Takes off its end what VERASE, VWERASE or VKILL does.
 fn erase(t: *mut Terminal, key: u8):
-    all = t.isKey(key, c.VKILL)
+    all  = t.isKey(key, c.VKILL)
     word = not all and not t.isKey(key, c.VERASE)
     rubs = t.does(c.ECHO) and t.does(c.ECHOK) and t.does(c.ECHOKE)
 
@@ -395,9 +397,12 @@ fn endLine(t: *mut Terminal, last: Typed):
         t.input.push(Typed(b))
 
     t.input.push(last)
-    t.typed = 0
+
+    t.typed  = 0
     t.lines += 1
+
     t.line.resize(0)
+
     t.began = t.column
 
 
@@ -406,8 +411,11 @@ fn endLine(t: *mut Terminal, last: Typed):
 
 fn flushInput(t: *mut Terminal):
     t.input.clear()
+
     t.lines = 0
+
     t.line.resize(0)
+
     t.literal = false
 
 
@@ -418,7 +426,9 @@ fn raise(t: *mut Terminal, key: u8, signal: i32):
         t.output.clear()
 
     t.echo(key)
+
     t.began = t.column
+
     signalGroup(t.foreground, signal)
 
 
@@ -429,6 +439,7 @@ fn type_(t: *mut Terminal, byte: u8) -> bool:
 
     if t.literal:
         t.literal = false
+
         t.edit(b)
 
         return true
@@ -476,6 +487,7 @@ fn type_(t: *mut Terminal, byte: u8) -> bool:
         return false
 
     t.typed = 0
+
     t.echo(key)
 
     return true
@@ -506,6 +518,7 @@ fn typeLine(t: *mut Terminal, key: u8) -> bool:
         if t.does(c.ECHO):
             t.echo(key)
             t.show('\n')
+
             t.began = t.column
 
             for b in t.line.all():
@@ -570,7 +583,7 @@ fn isOver(t: *Terminal, k: *Task) -> bool:
         return t.lines != 0
 
     timed = t.settings.c_cc[c.VTIME] != 0
-    want = max(u32(t.settings.c_cc[c.VMIN]), select(timed, 1, 0))
+    want  = max(u32(t.settings.c_cc[c.VMIN]), select(timed, 1, 0))
 
     if t.input.count >= want:
         return true
@@ -603,7 +616,7 @@ fn read(t: *mut Terminal, to: []mut u8) -> usize:
 fn move(t: *mut Terminal, k: *Task, done: *mut u32) -> bool:
     while *done < k.length and (k.kind == Types or not t.stopped):
         room = some.part(0, min(k.length - *done, some.count))
-        n = c.pread(k.memory.get(), room.items, room.count, i64(*done))
+        n    = c.pread(k.memory.get(), room.items, room.count, i64(*done))
 
         if n <= 0:
             return true
@@ -643,6 +656,7 @@ fn goesOn(t: *mut Terminal, k: *mut Task, done: *mut u32) throws -> bool:
             break t.read(room)
 
         c.pwrite(k.memory.get(), room.items, n, 0)
+
         *done = n
 
         return true
@@ -723,7 +737,7 @@ fn goOn(t: *mut Terminal):
 
 // A call that may wait, unless its open file is not to.
 fn start(t: *mut Terminal, call: *mut Call<Of>, k: *mut Task) throws:
-    on = call.on
+    on    = call.on
     waits = not on.nonblock or k.kind == Drains
 
     done: u32 = 0
@@ -736,12 +750,13 @@ fn start(t: *mut Terminal, call: *mut Call<Of>, k: *mut Task) throws:
     if not waits and not done:
         throw c.EAGAIN
 
-    w = call.keep()
+    w  = call.keep()
     at = ref(w)
 
-    w.done = done
+    w.done        = done
     w.of.terminal = ref(t)
-    w.of.by = ref(on)
+    w.of.by       = ref(on)
+
     swap(&w.of.task, k)
     t.waiting.add(w)
     t.goOn()
@@ -783,6 +798,7 @@ fn tell(t: *Terminal, e: *mut Endpoint<Of>):
 
     if events != e.of.told:
         e.of.told = events
+
         e.tell(events)
 
 
@@ -841,7 +857,7 @@ fn transfer(t: *mut Terminal, call: *mut Call<Of>, may: bool, kind: u32) throws:
 // what it has to read is no output of its own that could go first, as a slave's
 // TCSADRAIN waits for.
 fn setAttributes(t: *mut Terminal, call: *mut Call<Of>) throws:
-    how = call.take<u32>()
+    how      = call.take<u32>()
     settings = call.take<c.termios>()
 
     call.end()
@@ -913,6 +929,7 @@ fn setSize(t: *mut Terminal, call: *mut Call<Of>) throws:
     changed = not bytesOf(&size).same(bytesOf(&t.size))
 
     t.size = size
+
     call.ok()
 
     if changed:
@@ -920,7 +937,7 @@ fn setSize(t: *mut Terminal, call: *mut Call<Of>) throws:
 
 
 fn sayName(t: *Terminal, call: *mut Call<Of>) throws:
-    peer = call.take<u32>() != 0
+    peer   = call.take<u32>() != 0
     master = call.on.of.master
 
     if peer and not master:
@@ -937,7 +954,7 @@ fn sayName(t: *Terminal, call: *mut Call<Of>) throws:
 // (TIOCNOTTY); its foreground group hears SIGHUP then, and SIGCONT as the
 // leader gives it up.
 fn control(t: *mut Terminal, call: *mut Call<Of>) throws:
-    how = call.h.arg
+    how     = call.h.arg
     session = call.h.sid
 
     if call.on.of.master:
@@ -947,7 +964,7 @@ fn control(t: *mut Terminal, call: *mut Call<Of>) throws:
         if t.session and t.session != session:
             throw c.EPERM
 
-        t.session = session
+        t.session    = session
         t.foreground = call.h.pgrp
     else if how != cttyGone and how != cttyDropped:
         throw c.EINVAL
@@ -957,7 +974,7 @@ fn control(t: *mut Terminal, call: *mut Call<Of>) throws:
         if how == cttyDropped:
             signalGroup(t.foreground, c.SIGCONT)
 
-        t.session = 0
+        t.session    = 0
         t.foreground = 0
 
     call.ok()
@@ -986,6 +1003,7 @@ fn setForeground(t: *mut Terminal, call: *mut Call<Of>) throws:
         return
 
     t.foreground = group
+
     call.ok()
 
 
@@ -1000,7 +1018,7 @@ fn unread(t: *Terminal) -> u32:
 
 
 fn ctl(t: *mut Terminal, call: *mut Call<Of>) throws:
-    ctl = call.take<u32>()
+    ctl    = call.take<u32>()
     master = call.on.of.master
 
     changes = (
@@ -1058,9 +1076,9 @@ fn stat(t: *Terminal, master: bool) -> Stat:
 
 
 fn answered(t: *mut Terminal, call: *mut Call<Of>) throws:
-    on = call.on
+    on     = call.on
     master = on.of.master
-    op = call.h.op
+    op     = call.h.op
 
     if op == opRead:
         if not t.holdsBack(call, c.SIGTTIN):
@@ -1119,9 +1137,11 @@ fn newTerminal(h: *Header) throws -> *mut Terminal:
         throw e
 
     at.of.terminal = ref(t)
-    t.name = ref(at)
-    t.st = st
+    t.name         = ref(at)
+    t.st           = st
+
     terminals.resize(max(terminals.size(), number + 1))
+
     terminals[number] = ref(t)
 
     return t
@@ -1150,9 +1170,9 @@ fn open(t: *mut Terminal, call: *mut Call<Of>, master: bool) throws:
     e = call.open(&what)
 
     e.of.terminal = ref(t)
-    e.of.master = master
-    e.of.file = true
-    e.of.told = what.events
+    e.of.master   = master
+    e.of.file     = true
+    e.of.told     = what.events
 
     if master:
         t.master = ref(e)
@@ -1190,8 +1210,9 @@ fn hangUp(t: *mut Terminal):
         c.kill(wrap<i32>(t.session), c.SIGHUP)
         c.kill(wrap<i32>(t.session), c.SIGCONT)
 
-    t.session = 0
+    t.session    = 0
     t.foreground = 0
+
     t.unname()
 
 

@@ -49,7 +49,7 @@ fn find(t: *Table<T>, key: K) -> ?*mut T:
         return null
 
     hash = key.hash()
-    i = hash & t.mask
+    i    = hash & t.mask
 
     loop step i += 1:
         cell = &t.cells[i & t.mask]
@@ -66,6 +66,7 @@ fn insert(t: *mut Table<T>, hash: u32, item: *mut T):
         t.grow()
 
     t.put(hash, ref(item))
+
     t.count += 1
 
 
@@ -111,6 +112,7 @@ fn erase(t: *mut Table<T>, hash: u32, item: *T):
             fatal("tmpfs: no such item in a table")
 
     hole = i & t.mask
+
     i = hole + 1
 
     until t.cells[i & t.mask].item.empty() step i += 1:
@@ -118,10 +120,10 @@ fn erase(t: *mut Table<T>, hash: u32, item: *T):
 
         if not stays(hole, t.cells[at].hash & t.mask, at, t.mask):
             t.cells[hole] = t.cells[at]
-
-            hole = at
+            hole          = at
 
     take(&t.cells[hole])
+
     t.count -= 1
 
 
@@ -253,7 +255,7 @@ fn newNode(kind: u32, perm: u32, uid: u32, gid: u32) -> *mut Node:
     if not tree.dev:
         tree.dev = device()
 
-    tree.nodes += 1
+    tree.nodes  += 1
     tree.inodes += 1
 
     t = now()
@@ -302,11 +304,13 @@ fn release(n: *mut Node):
     if not n.released:
         if n.kind == File:
             tree.used -= n.bytes.size()
+
             n.bytes.clear()
 
         tree.byIno.erase(n.ino.hash(), n)
+
         tree.nodes -= 1
-        n.released = true
+        n.released  = true
 
     if n.dead():
         n.bury()
@@ -345,12 +349,13 @@ fn place(dir: *mut Node, name: []u8, n: *mut Node, t: u64):
     e.text.append(name)
     tree.byName.insert(e.hash, e)
     dir.order.pushBack(Slot(e.pos, ref(e)))
+
     dir.names += 1
-    n.links += 1
+    n.links   += 1
 
     if n.kind == Dir:
         dir.subdirs += 1
-        n.entry = ref(e)
+        n.entry      = ref(e)
 
         if n.parent.get() != dir:
             dir.holds += 1
@@ -362,7 +367,7 @@ fn place(dir: *mut Node, name: []u8, n: *mut Node, t: u64):
 
     dir.mtime = t
     dir.ctime = t
-    n.ctime = t
+    n.ctime   = t
 
 
 // Takes a name out of a directory: the node it named, one link fewer.
@@ -377,22 +382,26 @@ fn unplace(dir: *mut Node, e: *mut Entry, t: u64) -> *mut Node:
         fatal("tmpfs: an entry out of its directory's order")
 
     take(&dir.order[at].entry)
+
     dir.holes += 1
+
     delete(e)
 
     if usize(dir.holes) * 2 > dir.order.size():
         dir.order.only fn(s) return not s.entry.empty()
+
         dir.holes = 0
 
     if n.kind == Dir:
         dir.subdirs -= 1
+
         take(&n.entry)
 
     dir.names -= 1
-    n.links -= 1
-    dir.mtime = t
-    dir.ctime = t
-    n.ctime = t
+    n.links   -= 1
+    dir.mtime  = t
+    dir.ctime  = t
+    n.ctime    = t
 
     return n
 
@@ -585,8 +594,8 @@ fn rename(
     entry = src.lookup(oldName) else:
         throw c.ENOENT
 
-    n = entry.node.must()
-    isDir = n.kind == Dir
+    n        = entry.node.must()
+    isDir    = n.kind == Dir
     replaced = dst.lookup(newName)
 
     oldIno = block if r = replaced:
@@ -765,7 +774,7 @@ fn chmod(n: *mut Node, perm: u32, h: *Header) throws:
     if not n.owned(h):
         throw c.EPERM
 
-    n.perm = perm & 0xfff
+    n.perm  = perm & 0xfff
     n.ctime = now()
 
 
@@ -783,8 +792,8 @@ fn chown(n: *mut Node, uid: u32, gid: u32, h: *Header) throws:
     ):
         throw c.EPERM
 
-    n.uid = owner
-    n.gid = group
+    n.uid   = owner
+    n.gid   = group
     n.ctime = now()
 
 
@@ -837,13 +846,14 @@ struct Open:
 
 
 fn construct(o: *mut Open, n: *mut Node):
-    o.node = ref(n)
+    o.node   = ref(n)
     n.opens += 1
 
 
 fn destroy(o: *mut Open):
     if n = o.node.get():
         n.opens -= 1
+
         n.release()
 
 
@@ -901,7 +911,7 @@ fn write(n: *mut Node, off: u64, count: u32) throws -> []mut u8:
         throw c.EINVAL
 
     size = n.size()
-    end = max(size + capacity - tree.used, off)
+    end  = max(size + capacity - tree.used, off)
     some = min(u64(count), end - off)
 
     if count and not some:

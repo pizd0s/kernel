@@ -17,7 +17,7 @@ fn isRaised(flag: []u8) -> bool return flagsUp.has(flag)
 
 // Whether a file is of the program that is made now.
 fn isBuilt(path: *Text, of: []u8) throws -> bool:
-    line = of.upTo('\n')
+    line  = of.upTo('\n')
     count = building.bytesOf().count
 
     if not line.begins(building.bytesOf()):
@@ -58,7 +58,7 @@ fn isOf(e: *Expr) throws -> bool:
         return not of.of.isOf()
 
     if of = e.is.binary if of.op.is("and") or of.op.is("or"):
-        left = of.left.isOf()
+        left  = of.left.isOf()
         right = of.right.isOf()
 
         return select(of.op.is("and"), left and right, left or right)

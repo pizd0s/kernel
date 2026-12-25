@@ -18,11 +18,11 @@
 
 
 const defaultLimit: u32 = 10
-const defaultSize: u32 = 8192
-const limitMax: u32 = 65536
-const sizeMax: u32 = 32768
-const bytesMax: u64 = 1 << 26
-const prioMax: u32 = 32768
+const defaultSize: u32  = 8192
+const limitMax: u32     = 65536
+const sizeMax: u32      = 32768
+const bytesMax: u64     = 1 << 26
+const prioMax: u32      = 32768
 
 
 struct Message:
@@ -32,6 +32,7 @@ struct Message:
 
 fn construct(m: *mut Message, prio: u32, bytes: []u8):
     m.prio = prio
+
     m.bytes.append(bytes)
 
 
@@ -129,6 +130,7 @@ fn tell(q: *Queue):
 
 fn put(q: *mut Queue, m: *mut Message):
     q.messages.add(m, fn(x) return x.prio < m.prio)
+
     q.count += 1
 
 
@@ -157,6 +159,7 @@ fn notify(q: *mut Queue, pid: u32, uid: u32):
         si_uid   = uid
 
     info.si_value.sival_int = wrap<i32>(n.value)
+
     c.sigqueueinfo(i32(n.pid), i32(n.signo), &info)
 
 
@@ -172,7 +175,7 @@ struct Until:
 
 fn term(call: *mut Call<Of>) throws -> Until:
     timed = call.take<u32>()
-    sec = call.take<i64>()
+    sec   = call.take<i64>()
 
     return Until(timed != 0, sec, call.take<i64>())
 
@@ -182,7 +185,7 @@ fn due(u: *Until) throws -> u64:
     if not u.timed:
         return 0
 
-    at = nanoseconds(u.sec, u.nsec)
+    at    = nanoseconds(u.sec, u.nsec)
     since = now()
 
     if at <= since:
@@ -198,10 +201,11 @@ fn wait(
     due: u64
 ) -> *mut Endpoint<Of>:
     on = call.on
-    e = call.keep()
+    e  = call.keep()
 
     e.of.queue = on.of.queue
-    e.of.by = ref(on)
+    e.of.by    = ref(on)
+
     list.add(e)
     service.wake(e, due)
 
@@ -212,10 +216,10 @@ fn send(q: *mut Queue, call: *mut Call<Of>) throws:
     if not call.on.writes:
         throw c.EBADF
 
-    prio = call.take<u32>()
-    pid = call.take<u32>()
-    uid = call.take<u32>()
-    term = call.term()
+    prio  = call.take<u32>()
+    pid   = call.take<u32>()
+    uid   = call.take<u32>()
+    term  = call.term()
     bytes = call.rest()
 
     if bytes.count > q.size:
@@ -273,6 +277,7 @@ fn receive(q: *mut Queue, call: *mut Call<Of>) throws:
         return
 
     call.where().give(m)
+
     q.count -= 1
 
     // There is room for what waits to be sent.
@@ -288,8 +293,8 @@ fn receive(q: *mut Queue, call: *mut Call<Of>) throws:
 // Asks to be told, by one process at a time while it lives: which, how, the
 // signal and its value.
 fn ask(q: *mut Queue, call: *mut Call<Of>) throws:
-    pid = call.take<u32>()
-    how = call.take<u32>()
+    pid   = call.take<u32>()
+    how   = call.take<u32>()
     signo = call.take<u32>()
     value = call.take<u32>()
 
@@ -298,6 +303,7 @@ fn ask(q: *mut Queue, call: *mut Call<Of>) throws:
             throw c.EBUSY
 
     q.notice = Notice(ref(call.on), pid, how, signo, value)
+
     call.ok()
 
 
@@ -309,7 +315,7 @@ fn unask(q: *mut Queue, call: *mut Call<Of>) throws:
 
 
 fn attributes(q: *Queue, call: *mut Call<Of>):
-    flags: u32 = select(call.on.nonblock, c.O_NONBLOCK, 0)
+    flags: u32   = select(call.on.nonblock, c.O_NONBLOCK, 0)
     said: [4]u32 = [q.limit, q.size, q.count, flags]
 
     call.ok(said)
@@ -331,11 +337,11 @@ fn stat(q: *Queue) -> Stat:
 
 
 fn open(call: *mut Call<Of>) throws:
-    flags = call.take<u32>()
-    perm = call.take<u32>()
-    limit = call.take<u32>()
-    size = call.take<u32>()
-    name = call.text()
+    flags  = call.take<u32>()
+    perm   = call.take<u32>()
+    limit  = call.take<u32>()
+    size   = call.take<u32>()
+    name   = call.text()
     access = flags & c.O_ACCMODE
 
     if not name.count or name.has('/') or access == c.O_ACCMODE:
@@ -366,7 +372,7 @@ fn open(call: *mut Call<Of>) throws:
         throw c.ENOENT
 
     limit = select(limit == 0, defaultLimit, limit)
-    size = select(size == 0, defaultSize, size)
+    size  = select(size == 0, defaultSize, size)
 
     if limit > limitMax or size > sizeMax or u64(limit) * size > bytesMax:
         throw c.EINVAL
@@ -396,6 +402,7 @@ fn open(q: *mut Queue, call: *mut Call<Of>, flags: u32) throws:
     e = call.open(&what, flags)
 
     e.of.queue = ref(q)
+
     q.opens.add(e)
 
 

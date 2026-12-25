@@ -85,9 +85,9 @@ fn digitsIn(n: u32, room: []mut u8) -> []u8:
     left = n
 
     loop:
-        at -= 1
-        room[at] = '0' + u8(left % 10)
-        left /= 10
+        at       -= 1
+        room[at]  = '0' + u8(left % 10)
+        left     /= 10
 
         if not left:
             return room.rest(at)

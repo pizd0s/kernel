@@ -34,10 +34,11 @@ fn thing(number: u64) -> *mut Thing:
 
 fn refs():
     first = thing(1)
-    kept = ref(first)
-    copy = kept
+    kept  = ref(first)
+    copy  = kept
 
     first.next = kept
+
     need(kept.get() == first and not kept.empty(), 10)
     delete(first)
     need(kept.get() == null and copy.get() == null and not kept.empty(), 11)
@@ -70,11 +71,11 @@ fn chain(t: *mut Thing) -> *mut Thing:
 
 
 fn chains():
-    first = thing(1)
+    first  = thing(1)
     second = thing(2)
-    third = thing(3)
+    third  = thing(3)
 
-    first.next = ref(second)
+    first.next  = ref(second)
     second.next = ref(third)
 
     all: u64 = 0
@@ -98,9 +99,10 @@ fn chains():
 
 fn circles():
     head = new Head
-    end = Tail(ref(head), 3)
+    end  = Tail(ref(head), 3)
 
     head.end = end
+
     head.name.append(bytesOf("x"))
     need(end.at.must().end.count == 3, 381)
     need(head.end.at.get() == head and head.name.size() == 1, 382)
@@ -116,11 +118,12 @@ struct Kept:
 
 fn construct(k: *mut Kept, n: u32) throws:
     k.of.by = 1
-    k.n = half(n)
+    k.n     = half(n)
 
 
 fn construct(t: *mut Thing, number: u64, text: []u8):
     t.number = number
+
     t.text.append(text)
 
 
@@ -187,11 +190,13 @@ var freed: u32
 
 fn free(f: *mut c.FILE):
     freed += 1
+
     c.fclose(f)
 
 
 fn free(v: *mut c.iovec):
     freed += 10
+
     c.free(v.iov_base)
     c.free(cast<*mut u8>(v))
 
@@ -200,7 +205,7 @@ fn vector(size: usize) -> CPtr<c.iovec>:
     v = CPtr(cast<?*mut c.iovec>(c.calloc(1, sizeof(c.iovec))))
 
     v.must().iov_base = c.malloc(size)
-    v.must().iov_len = size
+    v.must().iov_len  = size
 
     return take(&v)
 
@@ -222,7 +227,9 @@ fn ofCPtr():
     l = newLog("/dev/null") else fatal("no /dev/null")
 
     need(c.fprintf(l.file.get(), "%d", 512) == 3 and freed == 0, 199)
+
     l.of = vector(9)
+
     need(l.of.must().iov_len == 9 and freed == 10, 200)
 
     other: CPtr<c.iovec>
@@ -255,7 +262,7 @@ fn ofC():
     text: [32]u8
 
     many = 1u64 << 40
-    n = c.snprintf(&text[0], text.count, "%s %d %llu", "ab", 'c', many)
+    n    = c.snprintf(&text[0], text.count, "%s %d %llu", "ab", 'c', many)
 
     need(n == 19, 182)
     need(slice(text.items, 19).is("ab 99 1099511627776"), 183)
@@ -275,6 +282,7 @@ fn ofC():
     these = slice(cast<*mut u32>(p), 4)
 
     these[3] = 5
+
     need(these[0] == 0 and *cast<*u32>(cast<usize>(p) + 12) == 5, 187)
     c.free(p)
 
@@ -282,25 +290,31 @@ fn ofC():
     then = c.timespec(5, 6)
 
     then.tv_nsec += 1
+
     need(then.tv_sec == 5 and then.tv_nsec == 7, 188)
 
     ev = c.epoll_event:
         events = c.EPOLLIN | c.EPOLLOUT
 
     need(ev.data.u64 == 0, 189)
+
     ev.data.fd = -1
+
     need(ev.data.u32 == 0xffff_ffff and ev.data.ptr != null, 190)
 
     head = c.HEADER:
         id     = 0xabcd
         opcode = 5
 
-    head.qr = 1
+    head.qr      = 1
     head.ancount = 0xffff
+
     need(head.id == 0xabcd and head.opcode == 5 and head.qr == 1, 191)
     need(head.rcode == 0 and head.qdcount == 0, 192)
     need(head.ancount == 0xffff and head.nscount == 0, 193)
+
     head.opcode = 0
+
     need(head.opcode == 0 and head.qr == 1 and head.rd == 0, 194)
 
     at = c.environ else fatal("no environ")
@@ -450,6 +464,7 @@ fn main(args: []cstr) -> i32:
         head: c.HEADER
 
         head.opcode = 11 + which - 16
+
         need(head.opcode == 0, 72)
 
     common(which)

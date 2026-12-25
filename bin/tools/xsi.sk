@@ -165,8 +165,8 @@ fn permOf(h: *Header, key: i32, flags: u32) -> Perm:
 
 // Changes whose it is: uid, gid and mode, as the call has them.
 fn change(p: *mut Perm, call: *mut Call<Of>) throws:
-    p.uid = call.take<u32>()
-    p.gid = call.take<u32>()
+    p.uid  = call.take<u32>()
+    p.gid  = call.take<u32>()
     p.mode = call.take<u32>() & 0x1ff // 0777
 
 
@@ -199,16 +199,17 @@ fn msgget(call: *mut Call<Of>, key: i32, out: *mut Buffer) throws:
         changed = seconds()
 
     queueIds += 1
+
     queues.add(q)
     out.put(q.id)
 
 
 fn msgsnd(call: *mut Call<Of>, id: i32) throws -> bool:
     flags = call.take<u32>()
-    pid = call.take<u32>()
-    kind = call.take<i32>()
+    pid   = call.take<u32>()
+    kind  = call.take<i32>()
     bytes = call.rest()
-    q = queues.of(id)
+    q     = queues.of(id)
 
     if bytes.count > c.MSGMAX or kind < 1:
         throw c.EINVAL
@@ -227,10 +228,11 @@ fn msgsnd(call: *mut Call<Of>, id: i32) throws -> bool:
 
     m.bytes.append(bytes)
     q.texts.add(m)
-    q.count += 1
-    q.used += bytes.count
-    q.sender = pid
-    q.sent = seconds()
+
+    q.count  += 1
+    q.used   += bytes.count
+    q.sender  = pid
+    q.sent    = seconds()
 
     return true
 
@@ -255,10 +257,10 @@ fn first(q: *Queue, kind: i32) -> ?*mut Text:
 
 
 fn msgrcv(call: *mut Call<Of>, id: i32, out: *mut Buffer) throws -> bool:
-    room = call.take<i32>()
-    kind = call.take<i32>()
+    room  = call.take<i32>()
+    kind  = call.take<i32>()
     flags = call.take<u32>()
-    pid = call.take<u32>()
+    pid   = call.take<u32>()
 
     call.end()
 
@@ -283,19 +285,21 @@ fn msgrcv(call: *mut Call<Of>, id: i32, out: *mut Buffer) throws -> bool:
 
     out.put(m.kind)
     out.append(m.bytes.part(0, min(size, u32(room))))
-    q.count -= 1
-    q.used -= size
-    q.receiver = pid
-    q.received = seconds()
+
+    q.count    -= 1
+    q.used     -= size
+    q.receiver  = pid
+    q.received  = seconds()
+
     delete(m)
 
     return true
 
 
 fn msgctl(call: *mut Call<Of>, id: i32, out: *mut Buffer) throws:
-    h = &call.h
+    h       = &call.h
     command = call.take<u32>()
-    set = call.rest()
+    set     = call.rest()
 
     if set.count != 4 * sizeof(u32):
         throw c.EINVAL
@@ -330,8 +334,8 @@ fn msgctl(call: *mut Call<Of>, id: i32, out: *mut Buffer) throws:
         if room > q.room and room > c.MSGMNB and h.uid:
             throw c.EPERM
 
-        q.perm = asked
-        q.room = room
+        q.perm    = asked
+        q.room    = room
         q.changed = seconds()
     else if command == c.IPC_RMID:
         if not q.perm.owned(h):
@@ -382,7 +386,9 @@ fn semget(call: *mut Call<Of>, key: i32, out: *mut Buffer) throws:
         changed = seconds()
 
     s.sems.resize(u32(count))
+
     setIds += 1
+
     sets.add(s)
     out.put(s.id)
 
@@ -413,10 +419,10 @@ fn undo(p: *mut Of, s: *mut Set) -> *mut Undo:
 fn semop(call: *mut Call<Of>, id: i32, w: *mut Wait) throws -> bool:
     count = call.take<u32>()
     timed = call.take<u32>()
-    sec = call.take<i64>()
-    nsec = call.take<i64>()
-    pid = call.take<u32>()
-    s = sets.of(id)
+    sec   = call.take<i64>()
+    nsec  = call.take<i64>()
+    pid   = call.take<u32>()
+    s     = sets.of(id)
 
     want: u32 = Read
 
@@ -464,7 +470,7 @@ fn semop(call: *mut Call<Of>, id: i32, w: *mut Wait) throws -> bool:
 
                 w.due = uptime() + nanoseconds(sec, nsec)
 
-            w.num = o.num
+            w.num  = o.num
             w.zero = not o.by
 
             return false
@@ -476,7 +482,7 @@ fn semop(call: *mut Call<Of>, id: i32, w: *mut Wait) throws -> bool:
 
         if (o.flags & c.SEM_UNDO) != 0 and o.by if p = call.process():
             p.of.undo(s).by[o.num] -= o.by
-            p.of.pid = pid
+            p.of.pid                = pid
 
     s.operated = seconds()
 
@@ -486,7 +492,7 @@ fn semop(call: *mut Call<Of>, id: i32, w: *mut Wait) throws -> bool:
 // Gives a semaphore a value, which no process takes back.
 fn give(s: *mut Set, num: u32, value: i32, pid: u32):
     s.sems[num] = Sem(value, pid)
-    s.changed = seconds()
+    s.changed   = seconds()
 
     for p in processes.each() for u in p.of.undos.each() if u.set.get() == s:
         u.by[num] = 0
@@ -505,13 +511,13 @@ fn waitingFor(s: *Set, num: u32, zero: bool) -> i32:
 
 
 fn semctl(call: *mut Call<Of>, id: i32, out: *mut Buffer) throws:
-    h = &call.h
-    num = call.take<i32>()
+    h       = &call.h
+    num     = call.take<i32>()
     command = call.take<u32>()
-    pid = call.take<u32>()
-    value = call.take<i32>()
-    s = sets.of(id)
-    asked = s.perm
+    pid     = call.take<u32>()
+    value   = call.take<i32>()
+    s       = sets.of(id)
+    asked   = s.perm
 
     asked.change(call)
 
@@ -546,7 +552,7 @@ fn semctl(call: *mut Call<Of>, id: i32, out: *mut Buffer) throws:
             throw c.EPERM
 
         if command == c.IPC_SET:
-            s.perm = asked
+            s.perm    = asked
             s.changed = seconds()
         else:
             s.remove()
@@ -617,11 +623,12 @@ fn remove(s: *mut Set):
 // service's out.
 fn done(call: *mut Call<Of>, w: *mut Wait) throws -> bool:
     ctl = call.take<u32>()
-    id = call.take<i32>() // or a key
+    id  = call.take<i32>() // or a key
     out = &service.out
 
     out.resize(0)
-    w.id = id
+
+    w.id  = id
     w.sem = ctl == ctlSemop
 
     if ctl == ctlMsgsnd:
@@ -668,12 +675,15 @@ fn answered(call: *mut Call<Of>) throws:
         return
 
     by = ref(call.on)
-    e = call.keep()
+    e  = call.keep()
 
     e.of.by = by
-    e.of.h = call.h
+    e.of.h  = call.h
+
     e.of.body.append(call.body)
+
     e.of.wait = wait
+
     waiting.add(e)
     service.wake(e, wait.due)
 
@@ -721,8 +731,7 @@ fn destroy(o: *mut Of):
             value = min(max(s.sems[i].value + u.by[i], 0), c.SEMVMX)
 
             s.sems[i] = Sem(i32(value), o.pid)
-
-            changed = true
+            changed   = true
 
         delete(u)
 

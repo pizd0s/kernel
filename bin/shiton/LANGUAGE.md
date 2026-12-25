@@ -35,7 +35,9 @@ fn first():
 
     need(h.size == 0 and h.verb.count == 0)
     need(h.failed()) // failed(&h)
+
     h.status = 200
+
     need(not h.failed())
 
     other = Hit("GET".bytesOf(), h.path, 200, 512) // or all of them
@@ -260,7 +262,7 @@ fn steps(line: []u8):
     need(n == 10)
 
     // For each turn, or only for some: it depends on where it stands.
-    all = 0u32
+    all    = 0u32
     spaces = 0u32
 
     for b in line step all += 1 if b == ' ' step spaces += 1:
@@ -269,7 +271,7 @@ fn steps(line: []u8):
     need(all == 5 and spaces == 2)
 
     // The block is inside the step, so a turn that is left counts.
-    seen = 0u32
+    seen   = 0u32
     others = 0u32
 
     for b in line step seen += 1 block next:
@@ -441,16 +443,16 @@ a flag and an index:
 
 ```sk
 fn firstBad1(hits: []Hit) -> u32:
-    size = 1u32
+    size  = 1u32
     found = false
-    i = 0u32
+    i     = 0u32
 
     while i < hits.count:
         if not found:
             h = hits[i]
 
             if h.failed():
-                size = h.size
+                size  = h.size
                 found = true
 
         i += 1
@@ -947,6 +949,7 @@ fn owners():
     need(closed == 1) // its name ended
 
     b = File(4)
+
     b = File(5) // another in its place
 
     need(closed == 2)
@@ -1159,6 +1162,7 @@ fn ofC():
         events = c.EPOLLIN
 
     event.data.fd = 3
+
     need(event.data.u32 == 3)
 
     file = CPtr(c.fopen("/dev/null", "r")) // an owner: free() is how it ends
@@ -1212,7 +1216,7 @@ fn counted(items: Iter<u32>) -> Vec<Count>:
 
 fn report(log: []u8, to: *mut Buffer):
     counts = counted(h.status for h in hitsOf(log))
-    n = 0u32
+    n      = 0u32
 
     for x in counts step n += 1:
         if n block _ to.put(", ")

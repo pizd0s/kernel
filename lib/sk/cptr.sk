@@ -10,6 +10,7 @@ fn construct(p: *mut CPtr<T>, made: ?*mut T) p.at = cast<usize>(made)
 fn destroy(p: *mut CPtr<T>):
     if made = p.get():
         p.at = 0
+
         free(made)
 
 

@@ -12,7 +12,7 @@
 
 
 const WIDTH = 80
-const STEP = 4
+const STEP  = 4
 
 
 // ---- a text that is on one line, or goes on over several --------------------
@@ -90,8 +90,7 @@ fn fits(o: *Pieces, from: usize, most: usize) -> bool:
             deep += 1
         else if p.kind == CLOSE:
             deep -= select(flat, 1, 0)
-
-            flat = flat and deep > 0
+            flat  = flat and deep > 0
         else if p.kind == GAP and not flat:
             return true
         else if not flat or p.kind != MARK:
@@ -149,8 +148,7 @@ fn laid(o: *Pieces, from: usize, before: []u8) -> Vec<*Text>:
             if not flat and used <= WIDTH and o.fits(i, WIDTH - used):
                 flat = deep
         else if p.kind == CLOSE:
-            flat = select(flat == deep, 0, flat)
-
+            flat  = select(flat == deep, 0, flat)
             deep -= 1
 
     lines.pushBack(text(line.all()))
@@ -470,6 +468,7 @@ struct Link:
     args:   ?*Args
     leaves: bool
     open:   ?Step
+    names:  Vec<*Text>
 
 
 type Links = Vec<*mut Link>
@@ -702,6 +701,8 @@ fn links(all: *mut Links, y: ?*Styler, s: *Step, inside: bool):
         if isOpen(s):
             open = *s
 
+        from = all.size()
+
         all.goes(
             y,
             &o,
@@ -714,6 +715,12 @@ fn links(all: *mut Links, y: ?*Styler, s: *Step, inside: bool):
             inside,
             false
         )
+
+        if for_ = s.is.for_ for tok in for_.names:
+            all[from].names.pushBack(tok.text)
+
+        if if_ = s.is.if_ if name = if_.name:
+            all[from].names.pushBack(name.text)
     else if other = s.is.otherwise_:
         o.simple(&other.of)
 
@@ -729,6 +736,8 @@ fn links(all: *mut Links, y: ?*Styler, s: *Step, inside: bool):
             o.add(" ")
             o.add(error.text)
 
+        from = all.size()
+
         all.goes(
             y,
             &o,
@@ -741,6 +750,9 @@ fn links(all: *mut Links, y: ?*Styler, s: *Step, inside: bool):
             inside,
             false
         )
+
+        if error = other.error:
+            all[from].names.pushBack(error.text)
     else:
         o.simple(s)
 
@@ -755,6 +767,7 @@ fn links(all: *mut Links, y: ?*Styler, s: *Step, inside: bool):
                 all[from].text.express(&value)
 
             all.begin(from, &o)
+
             all[from].leaves = leaves(s, false)
         else:
             all.link(&o).leaves = leaves(s, false)
@@ -768,6 +781,8 @@ fn links(all: *mut Links, y: ?*Styler, e: *Expr, inside: bool):
         o.add("fn")
         o.signed(lambda.head)
 
+        from = all.size()
+
         all.goes(
             y,
             &o,
@@ -780,6 +795,9 @@ fn links(all: *mut Links, y: ?*Styler, e: *Expr, inside: bool):
             inside,
             false
         )
+
+        for param in lambda.head.params if name = param.name:
+            all[from].names.pushBack(name.text)
 
         return
 
@@ -803,6 +821,7 @@ fn links(all: *mut Links, y: ?*Styler, e: *Expr, inside: bool):
 
     if value = &e.is.whole:
         o.add(typed(&value.of))
+
         all.link(&o).parts = value.parts
 
         return
@@ -813,6 +832,7 @@ fn links(all: *mut Links, y: ?*Styler, e: *Expr, inside: bool):
         if parts = made.parts:
             o.add("new ")
             o.add(typed(&made.of))
+
             all.link(&o).parts = parts
 
             return
@@ -828,6 +848,7 @@ fn links(all: *mut Links, y: ?*Styler, e: *Expr, inside: bool):
 
     if call = e.is.call if call.args.under:
         args = call.args
+
         first = call.args.of.size() - call.args.under
 
         if first:
@@ -861,6 +882,7 @@ struct Row:
     depth:      usize
     rest:       Pieces
     key:        *Text
+    op:         *Text
     comment:    *Text
     own:        bool
     inside:     bool // a comment too long for the line goes under it
@@ -868,14 +890,30 @@ struct Row:
     sepComment: bool // a moved comment above this row gets an empty line first
 
 
-fn lines(r: *Row, width_: usize) -> Vec<*Text>:
+fn lines(r: *Row, width_: usize, opWidth: usize) -> Vec<*Text>:
     before: Buffer
 
     key = r.key.all()
 
     if key.count:
         before.append(key)
-        before.spaces(max(width_, key.width()) - key.width() + 1)
+
+        op = r.op.all()
+
+        if op.count:
+            pad = (
+                max(width_, key.width())
+                - key.width()
+                + 1
+                + max(opWidth, op.width())
+                - op.width()
+            )
+
+            before.spaces(pad)
+            before.append(op)
+            before.pushBack(' ')
+        else:
+            before.spaces(max(width_, key.width()) - key.width() + 1)
 
     return r.rest.laid(r.depth, before.all())
 
@@ -897,12 +935,16 @@ struct Styler:
     begins: Vec<u32>
     full:   Vec<bool>
 
+    // Names bound in the enclosing scopes, to tell new bindings from assigns.
+    bound: Vec<*Text>
+    marks: Vec<usize>
+
 
 const FAR = 0x7fff_ffff
 
 
 fn construct(y: *mut Styler, path: *Text, of: []u8) throws:
-    p = Parser(path, of)
+    p     = Parser(path, of)
     count = p.tokens[p.tokens.size() - 1].line + 1
 
     y.ends.resize(count)
@@ -916,7 +958,7 @@ fn construct(y: *mut Styler, path: *Text, of: []u8) throws:
             y.ends[first] = t.line
 
             for line in first..t.line + 1:
-                y.full[line] = true
+                y.full[line]   = true
                 y.begins[line] = first
 
             first = 0
@@ -927,6 +969,7 @@ fn construct(y: *mut Styler, path: *Text, of: []u8) throws:
         y.full[comment.token.line] = true
 
     y.items = p.file()
+
     swap(&y.comments, &p.comments)
 
 
@@ -992,7 +1035,7 @@ fn commentAt(y: *Styler, line: u32) -> usize:
 // Whether a statement line has a trailing comment on its end line.
 fn hasBeside(y: *Styler, line: u32) -> bool:
     end = y.ends[y.begins[line]]
-    i = y.commentAt(end)
+    i   = y.commentAt(end)
 
     while i < y.comments.size() and y.comments[i].token.line == end step i += 1:
         if not y.comments[i].own:
@@ -1004,7 +1047,7 @@ fn hasBeside(y: *Styler, line: u32) -> bool:
 // Whether any comment lies strictly between outerLine's end and innerLine.
 fn hasBetween(y: *Styler, outerLine: u32, innerLine: u32) -> bool:
     afterOuter = y.ends[y.begins[outerLine]]
-    i = y.commentAt(afterOuter + 1)
+    i          = y.commentAt(afterOuter + 1)
 
     return i < y.comments.size() and y.comments[i].token.line < innerLine
 
@@ -1036,12 +1079,12 @@ fn bodyColumn(s: *Step) -> u32:
 
 // Whether a body of one step has a trailing comment of its own after that step.
 fn hasAfterStep(y: *Styler, s: *Step) -> bool:
-    end = lastLine(s)
-    endLine = y.ends[y.begins[end]]
+    end      = lastLine(s)
+    endLine  = y.ends[y.begins[end]]
     nextLine = y.after(end)
-    col = s.first.column
+    col      = s.first.column
     innerCol = bodyColumn(s)
-    i = y.commentAt(endLine + 1)
+    i        = y.commentAt(endLine + 1)
 
     while i < y.comments.size() and y.comments[i].token.line < nextLine:
         step i += 1:
@@ -1069,6 +1112,7 @@ fn row(depth: usize) -> *mut Row:
     return new Row:
         depth   = depth
         key     = text("")
+        op      = text("")
         comment = text("")
 
 
@@ -1080,6 +1124,7 @@ fn addLines(rows: *mut Vec<?*mut Row>, lines: *Vec<*Text>, depth: usize):
         r = row(depth)
 
         r.own = true
+
         r.rest.add(line)
         rows.pushBack(r)
 
@@ -1217,7 +1262,8 @@ enum:
     STEP_TALL
     STEP_LOCAL
     STEP_BIND
-    STEP_ACTION
+    STEP_ASSIGN
+    STEP_CALL
     STEP_YIELD
     STEP_LEAVE
 
@@ -1232,8 +1278,47 @@ fn isWrapped(all: *Links, count: usize, depth: usize) -> bool:
     return ls.size() > 1
 
 
+fn enterScope(y: *mut Styler) y.marks.pushBack(y.bound.size())
+
+
+fn leaveScope(y: *mut Styler):
+    if at = y.marks.pop():
+        y.bound.cut(at)
+
+
+fn hasName(y: *Styler, name: *Text) -> bool:
+    for n in y.bound if n.same(name):
+        return true
+
+    return false
+
+
+fn bindName(y: *mut Styler, name: *Text):
+    if not name.is("_") and not y.hasName(name):
+        y.bound.pushBack(name)
+
+
+fn bindStep(y: *mut Styler, s: *Step):
+    if l = s.is.local_:
+        y.bindName(l.name.text)
+    else if n = s.is.names_:
+        for tok in n.names:
+            y.bindName(tok.text)
+    else if a = s.is.assign_:
+        if a.op.is("=") if nm = &a.to.is.name:
+            y.bindName(nm.name)
+    else if other = s.is.otherwise_:
+        y.bindStep(&other.of)
+
+
 // Implicit block class of a statement inside a Body.
-fn stepKind(s: *Step, all: *Links, count: usize, depth: usize) -> u32:
+fn stepKind(
+    y: *Styler,
+    s: *Step,
+    all: *Links,
+    count: usize,
+    depth: usize
+) -> u32:
     if (
         all[0].open != null
         or all[count - 1].isUnder()
@@ -1255,10 +1340,52 @@ fn stepKind(s: *Step, all: *Links, count: usize, depth: usize) -> u32:
     if s.is.names_ != null:
         return STEP_BIND
 
-    if a = s.is.assign_ if a.op.is("=") and &a.to.is.name != null:
-        return STEP_BIND
+    if a = s.is.assign_:
+        if a.op.is("=") if nm = &a.to.is.name if not y.hasName(nm.name):
+            return STEP_BIND
 
-    return STEP_ACTION
+        return STEP_ASSIGN
+
+    return STEP_CALL
+
+
+// Emits an aligned assignment row (key, op, rhs) for a 1-line
+// bind/assign/local.
+fn putAligned(y: *mut Styler, s: *Step, depth: usize, line: u32):
+    ko: Pieces
+
+    op = text("=")
+
+    if a = s.is.assign_:
+        ko.express(&a.to)
+
+        op = a.op
+    else if n = s.is.names_:
+        ko.names(&n.names)
+    else if l = s.is.local_:
+        ko.add(l.name.text)
+        ko.add(": ")
+        ko.add(typed(&l.of))
+
+    key = ko.flat()
+
+    val = valueOf(s) else:
+        return
+
+    restAll: Links
+
+    restAll.links(y, &val, false)
+
+    r = row(depth)
+
+    r.rest.joined(&restAll, restAll.fit(depth))
+
+    r.key        = key
+    r.op         = op
+    r.sepComment = true
+    r.comment    = y.beside(line)
+
+    y.rows.pushBack(r)
 
 
 // The rows of what is under a header.
@@ -1268,7 +1395,7 @@ fn blockOf(y: *mut Styler, b: *Body, depth: usize):
     prev: u32 = STEP_NONE
 
     for i in 0..b.steps.size():
-        s = b.steps[i]
+        s    = b.steps[i]
         line = s.first.line
 
         all: Links
@@ -1276,7 +1403,7 @@ fn blockOf(y: *mut Styler, b: *Body, depth: usize):
         all.links(y, &s, false)
 
         count = all.fit(depth)
-        kind = stepKind(&s, &all, count, depth)
+        kind  = y.stepKind(&s, &all, count, depth)
 
         wants = (
             prev == STEP_TALL
@@ -1285,7 +1412,19 @@ fn blockOf(y: *mut Styler, b: *Body, depth: usize):
         )
 
         y.leadBlock(line, depth, column, wants, i == 0)
-        y.linked(&all, depth, line, text(""), 0, false, true)
+
+        aligns = (
+            kind == STEP_BIND
+            or kind == STEP_ASSIGN
+            or kind == STEP_LOCAL and valueOf(&s) != null
+        )
+
+        if aligns:
+            y.putAligned(&s, depth, line)
+        else:
+            y.linked(&all, depth, line, text(""), 0, false, true)
+
+        y.bindStep(&s)
 
         prev = kind
 
@@ -1449,19 +1588,27 @@ fn linked(
     sepComment: bool
 ) -> bool:
     count = all.fit(depth + room)
-    last = all[count - 1]
-    r = row(depth)
+    last  = all[count - 1]
+    r     = row(depth)
 
     r.rest.joined(all, count)
     r.rest.add(select(last.isUnder(), ":", ""))
-    r.key = key
-    r.inside = inside
+
+    r.key        = key
+    r.inside     = inside
     r.sepComment = sepComment
-    r.comment = y.beside(line)
+    r.comment    = y.beside(line)
+
     y.rows.pushBack(r)
 
     if body = last.body:
+        y.enterScope()
+
+        for k in 0..count for nm in all[k].names:
+            y.bindName(nm)
+
         y.blockOf(body, depth + STEP)
+        y.leaveScope()
 
     if parts = last.parts:
         y.partsOf(parts, depth + STEP)
@@ -1470,7 +1617,7 @@ fn linked(
         y.argsOf(args, depth + STEP)
 
     opened = false
-    i = count
+    i      = count
 
     while i > 0:
         i -= 1
@@ -1499,8 +1646,10 @@ fn closed(y: *mut Styler, s: *Step, depth: usize):
 
         r.rest.add("while ")
         r.rest.whole(&test)
-        r.closes = true
+
+        r.closes  = true
         r.comment = y.beside(close.line)
+
         y.rows.pushBack(r)
 
     if if_ = s.is.if_:
@@ -1581,13 +1730,18 @@ fn file(y: *mut Styler) throws -> *Text:
     large: ?bool
     prevKind: u32 = ITEM_NONE
 
+    y.enterScope()
+
+    for it in y.items if it.is.global != null:
+        y.bindName(it.at.text)
+
     for i in 0..y.items.size():
-        item = y.items[i]
-        line = item.first.line
+        item  = y.items[i]
+        line  = item.first.line
         group = y.groups(line, &large, not y.isEmpty(line))
-        was = large
-        now = y.isLarge(&item)
-        kind = itemKind(&item)
+        was   = large
+        now   = y.isLarge(&item)
+        kind  = itemKind(&item)
 
         if before = was:
             if before or now:
@@ -1597,7 +1751,7 @@ fn file(y: *mut Styler) throws -> *Text:
             else:
                 y.gap(0)
 
-        large = now
+        large    = now
         prevKind = kind
 
         y.said(group)
@@ -1621,7 +1775,8 @@ fn groups(y: *mut Styler, line: u32, large: *mut ?bool, of: bool) -> Range:
         if group.from < group.to and y.isEmpty(comment.token.line):
             y.gap(2)
             y.said(group)
-            *large = true
+
+            *large     = true
             group.from = group.to
 
         group.to = y.next + 1
@@ -1629,14 +1784,15 @@ fn groups(y: *mut Styler, line: u32, large: *mut ?bool, of: bool) -> Range:
     if group.from < group.to and not of:
         y.gap(2)
         y.said(group)
-        *large = true
+
+        *large     = true
         group.from = group.to
 
     return group
 
 
 fn said(y: *mut Styler, group: Range):
-    of = y.comments.part(group.from, group.to - group.from)
+    of    = y.comments.part(group.from, group.to - group.from)
     lines = Vec(saidBy(comment.token) for comment in of)
 
     y.rows.addLines(&lines, 0)
@@ -1730,8 +1886,10 @@ fn line(y: *mut Styler, line: u32, o: *mut Pieces, sepComment: bool):
     r = row(0)
 
     swap(&r.rest, o)
+
     r.sepComment = sepComment
-    r.comment = y.beside(line)
+    r.comment    = y.beside(line)
+
     y.rows.pushBack(r)
 
 
@@ -1765,6 +1923,9 @@ fn item(y: *mut Styler, item: *Item, small: bool):
                 true
             )
 
+            for param in f.head.params if name = param.name:
+                all[0].names.pushBack(name.text)
+
             y.linked(&all, 0, line, text(""), 0, false, small)
         else:
             y.line(line, &o, small)
@@ -1793,7 +1954,7 @@ fn item(y: *mut Styler, item: *Item, small: bool):
 
         for i in 0..e.members.size():
             member = e.members[i]
-            key = text("")
+            key    = text("")
 
             if value = member.value:
                 key = member.name.text
@@ -1809,12 +1970,23 @@ fn item(y: *mut Styler, item: *Item, small: bool):
             y.columned(e.members[e.members.size() - 1].name)
 
     if alias = item.is.alias:
-        o.add("type ")
-        o.add(item.at.text)
-        o.lettered(&alias.types)
-        o.add(" = ")
+        ko: Pieces
+
+        ko.add("type ")
+        ko.add(item.at.text)
+        ko.lettered(&alias.types)
         o.add(typed(&alias.of))
-        y.line(line, &o, small)
+
+        r = row(0)
+
+        swap(&r.rest, &o)
+
+        r.key        = ko.flat()
+        r.op         = text("=")
+        r.sepComment = small
+        r.comment    = y.beside(line)
+
+        y.rows.pushBack(r)
 
     if global = item.is.global:
         o.add(select(global.constant, "const ", "var "))
@@ -1825,13 +1997,31 @@ fn item(y: *mut Styler, item: *Item, small: bool):
             o.add(typed(&of))
 
         if value = global.value:
-            o.add(" = ")
+            if small:
+                key = o.flat()
 
-            all: Links
+                all: Links
 
-            all.links(y, &value, false)
-            all.begin(0, &o)
-            y.linked(&all, 0, line, text(""), 0, false, small)
+                all.links(y, &value, false)
+
+                r = row(0)
+
+                r.rest.joined(&all, all.fit(0))
+
+                r.key        = key
+                r.op         = text("=")
+                r.sepComment = true
+                r.comment    = y.beside(line)
+
+                y.rows.pushBack(r)
+            else:
+                o.add(" = ")
+
+                all: Links
+
+                all.links(y, &value, false)
+                all.begin(0, &o)
+                y.linked(&all, 0, line, text(""), 0, false, false)
         else:
             y.line(line, &o, small)
 
@@ -1843,8 +2033,10 @@ fn column(y: *mut Styler, t: *Token, key: *Text, o: *mut Pieces, first: bool):
     r = row(STEP)
 
     swap(&r.rest, o)
-    r.key = key
+
+    r.key     = key
     r.comment = y.beside(t.line)
+
     y.rows.pushBack(r)
 
 
@@ -1872,6 +2064,7 @@ fn styled(y: *mut Styler) throws -> *Text:
         lines: Vec<*Text>
 
         lines.pushBack(r.comment)
+
         r.comment = text("")
 
         rows: Vec<?*mut Row>
@@ -1896,7 +2089,7 @@ fn spread(y: *mut Styler, made: *mut Buffer) -> ?usize:
         y.align(&texts, run)
 
     for i in 0..y.rows.size() if r = y.rows[i] if not texts[i].size():
-        texts[i] = r.lines(0)
+        texts[i] = r.lines(0, 0)
 
     // What is on several lines is a run of its own.
     for i in 0..y.rows.size() if r = y.rows[i]:
@@ -1988,7 +2181,8 @@ fn align(y: *Styler, texts: *mut Vec<Vec<*Text>>, run: Range):
     start = run.from
 
     while start < run.to:
-        width_: usize = 0
+        width_: usize  = 0
+        opWidth: usize = 0
 
         stop = start
 
@@ -1996,20 +2190,22 @@ fn align(y: *Styler, texts: *mut Vec<Vec<*Text>>, run: Range):
             r = y.rows[stop] else:
                 return
 
-            wide = max(width_, r.key.all().width())
+            wide   = max(width_, r.key.all().width())
+            opWide = max(opWidth, r.op.all().width())
 
             for i in start..stop + 1 if one = y.rows[i]:
-                lines = one.lines(wide)
+                lines = one.lines(wide, opWide)
 
                 if lines.size() > 1:
                     break done
 
-            width_ = wide
+            width_  = wide
+            opWidth = opWide
 
         stop = max(stop, start + 1)
 
         for i in start..stop if r = y.rows[i]:
-            texts[i] = r.lines(width_)
+            texts[i] = r.lines(width_, opWidth)
 
         start = stop
 
@@ -2104,10 +2300,10 @@ fn prosed(out: *mut Vec<*Text>, prose: *mut Vec<*Text>, most: usize):
 
 // The text a file has in the style: the same program.
 fn styled(path: *Text, of: []u8) throws -> *Text:
-    first = Styler(path, of)
-    out = first.file()
+    first  = Styler(path, of)
+    out    = first.file()
     second = Styler(path, out.all())
-    again = second.file()
+    again  = second.file()
 
     if not again.all().same(out.all()) or not sameWords(path, of, out.all()):
         fatal(
@@ -2119,7 +2315,7 @@ fn styled(path: *Text, of: []u8) throws -> *Text:
 
 // Whether two texts are of the same words.
 fn sameWords(path: *Text, a: []u8, b: []u8) throws -> bool:
-    one = Vec(t for t in lex(path, a).wordsOf())
+    one   = Vec(t for t in lex(path, a).wordsOf())
     other = Vec(t for t in lex(path, b).wordsOf())
 
     if one.size() != other.size():
@@ -2152,8 +2348,8 @@ fn wordsOf(l: *Lexer) -> *Text:
 
 // An error where a file is not in the style.
 fn inStyle(path: *Text, was: []u8) throws:
-    made = styled(path, was)
-    want = made.all()
+    made   = styled(path, was)
+    want   = made.all()
     number = 0u32
 
     at: usize = 0

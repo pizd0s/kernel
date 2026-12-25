@@ -49,9 +49,9 @@ fn unwrap(call: *mut Call<T>):
     if head[0] < ctlBind or head[0] > ctlShutdown:
         return
 
-    call.h.op = head[0]
+    call.h.op  = head[0]
     call.h.arg = head[1]
-    call.body = call.body.rest(size)
+    call.body  = call.body.rest(size)
 
 
 // mqueue's: the first two of an open of ipc/mq, the others of a queue.

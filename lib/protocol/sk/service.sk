@@ -90,7 +90,9 @@ fn watch(s: *mut Service<T>, fd: *mut Fd) -> *mut Endpoint<T>:
 // An endpoint is closed: no event is of it any more.
 fn close(s: *mut Service<T>, e: *mut Endpoint<T>):
     c.epoll_ctl(s.epoll.get(), c.EPOLL_CTL_DEL, e.fd.get(), null)
+
     s.count -= 1
+
     delete(e)
 
 
@@ -124,6 +126,7 @@ fn wake(s: *mut Service<T>, e: *mut Endpoint<T>, at: u64):
 
     if at and not e.listed:
         e.listed = true
+
         s.timed.add(e)
 
 
@@ -167,7 +170,7 @@ fn wait(s: *mut Service<T>, last: *mut Fd, time: i32) -> *mut Endpoint<T>:
     now = uptime()
 
     for e in s.timed.each() if e.due and e.due <= now:
-        e.due = 0
+        e.due  = 0
         e.late = true
 
         yield e
@@ -212,13 +215,13 @@ fn next(s: *mut Service<T>, e: *mut Endpoint<T>) -> *mut Call<T>:
 
     if came.fds and not e.answers:
         call.brought -= 1
-        call.to = Fd(s.rights.fds[call.brought])
+        call.to       = Fd(s.rights.fds[call.brought])
 
     call.h = call.take<Header>() else:
         return
 
     call.body = call.rest()
-    call.at = 0
+    call.at   = 0
 
     if call.h.op >= opOk and call.h.op <= opMove:
         return
@@ -241,8 +244,9 @@ fn next(s: *mut Service<T>, e: *mut Endpoint<T>) -> *mut Call<T>:
             return
 
         if call.h.op == opSetfl:
-            e.append = (call.h.arg & c.O_APPEND) != 0
+            e.append   = (call.h.arg & c.O_APPEND) != 0
             e.nonblock = (call.h.arg & c.O_NONBLOCK) != 0
+
             call.ok()
 
             return
@@ -310,6 +314,7 @@ fn take<T>(call: *mut Call<U>) throws -> T:
     x: T
 
     c.memcpy(cast<*mut u8>(&x), call.body.part(call.at, size).items, size)
+
     call.at += size
 
     return x
@@ -400,18 +405,19 @@ fn open(call: *Call<T>, what: *Opened) throws -> *mut Endpoint<T>:
 
 // The same, to read and write as an open's flags say.
 fn open(call: *Call<T>, what: *Opened, flags: u32) throws -> *mut Endpoint<T>:
-    ends = pair()
+    ends   = pair()
     access = flags & c.O_ACCMODE
-    e = call.service.watch(&ends.ours)
+    e      = call.service.watch(&ends.ours)
 
-    e.reads = access != c.O_WRONLY
-    e.writes = access != c.O_RDONLY
-    e.append = (flags & c.O_APPEND) != 0
+    e.reads    = access != c.O_WRONLY
+    e.writes   = access != c.O_RDONLY
+    e.append   = (flags & c.O_APPEND) != 0
     e.nonblock = (flags & c.O_NONBLOCK) != 0
 
     said = *what
 
     said.access = access
+
     call.where().opened(&said, &ends.theirs)
 
     return e
@@ -450,7 +456,7 @@ struct Io:
 
 
 fn io(call: *mut Call<T>) throws -> Io:
-    off = call.take<u64>()
+    off   = call.take<u64>()
     flags = call.take<u32>()
 
     call.end()

@@ -12,8 +12,9 @@ struct Refs<T>:
 fn add(l: *mut Refs<T>, p: *mut T):
     if l.items.size() >= l.room:
         l.items.only fn(at) return bool(at.get())
+
         l.first = 0
-        l.room = 2 * l.items.size() + 8
+        l.room  = 2 * l.items.size() + 8
 
     l.items.pushBack(ref(p))
 

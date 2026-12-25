@@ -47,7 +47,7 @@ struct Card:
     router:  u32
 
 
-const valueMax = 64
+const valueMax   = 64
 const optionsMax = 64
 
 
@@ -192,7 +192,7 @@ fn hand(s: *Socket, card: *Card, h: *Header, body: []u8, fds: []i32) throws:
     said: [6]u32 = [c.AF_INET, s.kind, s.protocol, nonblock, h.arg, bound.count]
 
     count = s.options.size()
-    out = &service.out
+    out   = &service.out
 
     out.resize(0)
     out.append(bytesOf(&said))
@@ -206,7 +206,7 @@ fn hand(s: *Socket, card: *Card, h: *Header, body: []u8, fds: []i32) throws:
 
     asked = *h
 
-    asked.op = opHand
+    asked.op  = opHand
     asked.arg = h.op
 
     to.fd.get().post(&asked, out.all(), fds, c.MSG_DONTWAIT) else e:
@@ -228,8 +228,10 @@ fn go(s: *mut Socket, call: *mut Call<Of>, card: *Card) throws:
     fds: [rightsMax]i32
 
     fds.copy(call.service.rights.fds.part(0, count))
-    fds[count] = s.end.must().fd.get()
+
+    fds[count]     = s.end.must().fd.get()
     fds[count + 1] = call.where()
+
     s.hand(card, &call.h, call.body, fds.part(0, count + 2))
     service.close(s.end.must())
 
@@ -290,12 +292,13 @@ fn listenOn(s: *mut Socket, card: *mut Card) throws:
         return
 
     end = Fd(rights.fds[0])
-    e = service.watch(&end)
+    e   = service.watch(&end)
 
-    e.answers = true
-    e.of.kind = Listens
+    e.answers   = true
+    e.of.kind   = Listens
     e.of.socket = ref(s)
-    e.of.card = ref(card)
+    e.of.card   = ref(card)
+
     s.listeners.add(e)
 
 
@@ -303,6 +306,7 @@ fn listenOn(s: *mut Socket, card: *mut Card) throws:
 fn accept(s: *mut Socket, to: i32, flags: u32) -> bool:
     for l in s.listeners.each() if l.of.ready == Ready:
         l.of.ready = Asked
+
         s.tell() // before the answer, after which a poll may come
         l.fd.get().send(ctlAccept, flags, [], [to])
 
@@ -324,6 +328,7 @@ fn tell(s: *mut Socket):
 
     if events != s.told:
         s.told = events
+
         s.end.must().tell(events)
 
 
@@ -350,7 +355,7 @@ fn isBound(s: *Socket) -> bool return s.bound.sin_family != 0
 // The address a call has next, none when it has none.
 fn address(call: *mut Call<Of>) throws -> ?c.sockaddr_in:
     length = call.take<u32>()
-    given = call.rest()
+    given  = call.rest()
 
     if not length:
         return null
@@ -375,8 +380,8 @@ fn make(s: *mut Socket, call: *mut Call<Of>) throws:
     if call.take<u32>() != ctlSocket:
         throw c.ENOTTY
 
-    kind = call.take<u32>() & 0xf // less SOCK_NONBLOCK and SOCK_CLOEXEC
-    family = call.take<u32>()
+    kind     = call.take<u32>() & 0xf // less SOCK_NONBLOCK and SOCK_CLOEXEC
+    family   = call.take<u32>()
     protocol = call.take<u32>()
 
     if s.kind:
@@ -396,8 +401,9 @@ fn make(s: *mut Socket, call: *mut Call<Of>) throws:
     if protocol and protocol != own:
         throw c.EPROTOTYPE
 
-    s.kind = kind
+    s.kind     = kind
     s.protocol = protocol
+
     call.ok()
 
 
@@ -405,7 +411,7 @@ fn make(s: *mut Socket, call: *mut Call<Of>) throws:
 // port, by the rules of a stack's bind: that of all addresses is each of them,
 // but where SO_REUSEADDR lets it not be.
 fn clashes(s: *Socket, x: *Socket, address: u32) -> bool:
-    its = x.bound.sin_addr.s_addr
+    its    = x.bound.sin_addr.s_addr
     shares = s.has(c.SO_REUSEPORT)
 
     if s.device.size() and x.device.size():
@@ -479,6 +485,7 @@ fn bind(s: *mut Socket, call: *mut Call<Of>) throws:
         throw c.EADDRINUSE
 
     s.bound = a
+
     call.ok()
 
 
@@ -552,7 +559,7 @@ fn listen(s: *mut Socket, call: *mut Call<Of>) throws:
 
     if not s.isBound():
         s.bound.sin_family = c.AF_INET
-        s.bound.sin_port = s.freePort()
+        s.bound.sin_port   = s.freePort()
 
     for x in stacks() if s.isFor(x):
         s.listenOn(x) else e:
@@ -567,6 +574,7 @@ fn listen(s: *mut Socket, call: *mut Call<Of>) throws:
         throw c.EADDRNOTAVAIL
 
     s.listening = true
+
     s.tell()
     call.ok()
 
@@ -581,13 +589,14 @@ fn accept(s: *mut Socket, call: *mut Call<Of>) throws:
     if not s.accepts.any() and s.accept(call.where(), call.h.arg):
         return
 
-    once = call.on.nonblock
+    once  = call.on.nonblock
     flags = call.h.arg
-    w = call.keep()
+    w     = call.keep()
 
-    w.of.kind = Accepts
+    w.of.kind  = Accepts
     w.of.flags = flags
-    w.of.once = once
+    w.of.once  = once
+
     s.accepts.add(w)
     s.goOn()
 
@@ -617,13 +626,14 @@ fn has(s: *Socket, name: u32) -> bool:
 
 
 fn setOption(s: *mut Socket, call: *mut Call<Of>) throws:
-    body = call.body
+    body  = call.body
     level = call.take<u32>()
-    name = call.take<u32>()
+    name  = call.take<u32>()
     value = call.rest()
 
     if level == c.SOL_SOCKET and name == c.SO_BINDTODEVICE:
         s.device = Buffer(value.upTo(0))
+
         call.ok()
 
         return
@@ -669,7 +679,7 @@ const zeros: [9]u32 = [
 // low-water mark of a byte to read and of a cluster, 2048 bytes, to write.
 fn getOption(s: *Socket, call: *mut Call<Of>) throws:
     level = call.take<u32>()
-    name = call.take<u32>()
+    name  = call.take<u32>()
 
     if i = s.option(level, name):
         o = s.options.at(i)
@@ -743,6 +753,7 @@ fn answered(s: *mut Socket, call: *mut Call<Of>) throws:
         name = s.bound
 
         name.sin_family = c.AF_INET
+
         call.ok(name)
     else if op == ctlSockname or op == ctlShutdown:
         throw c.ENOTCONN
@@ -776,7 +787,7 @@ fn path(card: *Card, file: cstr) -> Buffer:
 
 // Watches a directory: none when it is not there.
 fn watched(path: cstr, kind: u32) -> ?*mut Endpoint<Of>:
-    dir = Fd(c.open(path, c.O_RDONLY | c.O_DIRECTORY | c.O_CLOEXEC))
+    dir   = Fd(c.open(path, c.O_RDONLY | c.O_DIRECTORY | c.O_CLOEXEC))
     names = Fd(c.watchdir(dir.get(), c.O_NONBLOCK | c.O_CLOEXEC))
 
     if names.none():
@@ -784,7 +795,7 @@ fn watched(path: cstr, kind: u32) -> ?*mut Endpoint<Of>:
 
     e = service.watch(&names)
 
-    e.raw = true
+    e.raw     = true
     e.of.kind = kind
 
     return e
@@ -809,6 +820,7 @@ fn names(e: *Endpoint<Of>) throws -> []u8:
         while left.count:
             kind = left[0]
             name = left.rest(1).upTo(0)
+
             left = left.rest(name.count + 2)
 
             if kind == c.WATCH_EXISTING or kind == c.WATCH_ADDED:
@@ -845,6 +857,7 @@ fn cardCame(name: []u8):
         return
 
     e.of.card = ref(card)
+
     cards.add(card)
 
     if c.fnmatch(pattern.string(), card.name.string(), 0) == 0:
@@ -875,9 +888,9 @@ fn connect(card: *mut Card):
 
     e = service.watch(&to)
 
-    e.answers = true
-    e.of.kind = OfStack
-    e.of.card = ref(card)
+    e.answers  = true
+    e.of.kind  = OfStack
+    e.of.card  = ref(card)
     card.stack = ref(e)
 
 
@@ -912,7 +925,7 @@ fn said(card: *mut Card, text: []u8):
     for line in text.split('\n'):
         if x = line.after("inet "):
             address = x.upTo('/')
-            bits = x.rest(min(address.count + 1, x.count))
+            bits    = x.rest(min(address.count + 1, x.count))
 
             card.address = addressOf(address)
 
@@ -944,8 +957,9 @@ fn openSocket(call: *mut Call<Of>) throws:
         end  = ref(e)
         told = c.POLLOUT
 
-    e.of.kind = OfSocket
+    e.of.kind   = OfSocket
     e.of.socket = ref(s)
+
     sockets.add(s)
 
 
@@ -1015,9 +1029,9 @@ fn ctl(call: *mut Call<Of>) throws:
 
 
 fn answered(call: *mut Call<Of>) throws:
-    e = call.on
+    e    = call.on
     kind = e.of.kind
-    op = call.h.op
+    op   = call.h.op
 
     if kind == OfSocket:
         e.of.socket.must().answered(call)
@@ -1037,6 +1051,7 @@ fn answered(call: *mut Call<Of>) throws:
     else if kind == Listens:
         if op == opReady:
             e.of.ready = select((call.h.arg & c.POLLIN) != 0, Ready, Nothing)
+
             e.of.socket.must().goOn()
     else if op == opRaw:
         e.changed() else service.close(e)

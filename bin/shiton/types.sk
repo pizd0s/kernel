@@ -85,6 +85,7 @@ fn theOne(made: *mut Type) -> *Type:
         return t
 
     made.id = formed.size()
+
     formed.put(Form(made), made)
 
     return made

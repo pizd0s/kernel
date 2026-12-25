@@ -91,10 +91,11 @@ fn add(dir: ?*mut Node, name: []u8, mode: u32, uid: u32, gid: u32) -> *mut Node:
         changed = now()
 
     n.name.append(name)
+
     n.parent = ref(n)
 
     if d = dir:
-        n.parent = ref(d)
+        n.parent  = ref(d)
         d.changed = n.made
 
     tree.nodes.add(n)
@@ -116,14 +117,16 @@ fn notice(dir: *Node, kind: u32, name: []u8):
 
 // Takes a name out of its directory, and the directory with its last.
 fn remove(n: *mut Node):
-    dir = n.parent.must()
+    dir   = n.parent.must()
     isDir = n.bits.isDir()
 
     if isDir:
         n.notice(noticeGone, [])
 
     dir.notice(watchRemoved | select(isDir, noticeDirectory, 0), n.name.all())
+
     dir.changed = now()
+
     delete(n)
 
     if dir.isRoot():
@@ -231,11 +234,12 @@ fn open(n: *mut Node, call: *mut Call<End>, made: bool) throws:
 
     to = n.to.get() else:
         ends = pair()
-        e = call.service.watch(&ends.ours)
+        e    = call.service.watch(&ends.ours)
 
         e.of.kind = Registry
         e.answers = true
-        e.writes = (call.h.arg & c.O_ACCMODE) != c.O_RDONLY
+        e.writes  = (call.h.arg & c.O_ACCMODE) != c.O_RDONLY
+
         call.handed(&ends.theirs)
 
         return
@@ -295,7 +299,7 @@ fn register(call: *mut Call<End>) throws:
     ):
         throw c.EINVAL
 
-    end = call.file()
+    end  = call.file()
     path = call.text()
 
     if not path.count or path[path.count - 1] == '/':
@@ -321,11 +325,12 @@ fn register(call: *mut Call<End>) throws:
         throw c.EEXIST
 
     mode = call.h.arg & (c.S_IFMT | 0xfff) // 07777
-    n = dir.add(name, mode, call.h.uid, call.h.gid)
-    e = call.service.watch(&end)
+    n    = dir.add(name, mode, call.h.uid, call.h.gid)
+    e    = call.service.watch(&end)
 
     e.of = End(File, ref(n))
     n.to = ref(e)
+
     dir.notice(watchAdded, name)
     call.ok(n.stat())
 
@@ -420,8 +425,7 @@ fn main(args: []cstr) -> i32:
     at = service.watch(&asked)
 
     at.of.kind = Channel
-
-    channel = ref(at)
+    channel    = ref(at)
 
     c.signal(c.SIGCHLD, c.SIG_IGN)
 

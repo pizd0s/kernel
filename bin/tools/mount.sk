@@ -13,7 +13,7 @@ fn main(args: []cstr) -> i32:
         return 2
 
     if c.mount(args[2], args[1], null, 0, null):
-        why = c.errno.words()
+        why   = c.errno.words()
         words = "mount: %s on %s: %s\n"
 
         c.dprintf(c.STDERR_FILENO, words, args[2], args[1], why)

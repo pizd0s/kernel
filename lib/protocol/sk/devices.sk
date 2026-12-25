@@ -91,7 +91,7 @@ fn opens(call: *mut Call<T>) throws -> bool:
 // call) answers.
 fn read(text: *Buffer, off: u64, count: u32) throws -> []u8:
     size = text.size()
-    at = u32(min(off, u64(size)))
+    at   = u32(min(off, u64(size)))
 
     return text.part(at, min(count, size - at))
 

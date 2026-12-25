@@ -112,12 +112,12 @@ fn compare(a: []u8, b: []u8) -> i32:
 
 // The node a name of a directory is of.
 fn child(dir: Node, name: []u8) -> ?Node:
-    low = dir.row().data
+    low  = dir.row().data
     high = low + dir.row().size
 
     while low < high:
-        mid = low + (high - low) / 2
-        e = &image.entries[mid]
+        mid   = low + (high - low) / 2
+        e     = &image.entries[mid]
         order = compare(e.text(), name)
 
         if not order:
@@ -242,8 +242,8 @@ fn open(n: Node, call: *mut Call<bool>, made: bool) throws:
     if (call.h.arg & (c.O_ACCMODE | c.O_TRUNC)) != c.O_RDONLY:
         throw c.EROFS
 
-    row = n.row()
-    said = Said(n.stat(), image.digests[n.at])
+    row   = n.row()
+    said  = Said(n.stat(), image.digests[n.at])
     space = n.statfs()
 
     file = Fd(
@@ -320,7 +320,7 @@ fn load(i: *mut Image):
         fatal("erofs: the image's root is no directory")
 
     for at in 0..h.nodes:
-        n = &i.nodes[at]
+        n   = &i.nodes[at]
         dir = n.mode.isDir()
         end = u64(n.data) + n.size
 

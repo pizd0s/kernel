@@ -86,6 +86,7 @@ fn pointers():
     of = one.of.all()
 
     one.of = Vec(n for _, n in byName)
+
     need(of.count == 1 and of[0] == two and one.of.size() == 2, 6)
 
     sum = 0u32
@@ -147,6 +148,7 @@ fn maps():
 
     for i in 0..3000:
         m.put(turned(i), i)
+
         flat[turned(i)] = i + 1
 
     count = 0u32
@@ -154,6 +156,7 @@ fn maps():
     for i in 0..700:
         if x = m.get(i):
             need(x + 1 == flat[i], 21)
+
             count += 1
         else:
             need(flat[i] == 0, 22)
@@ -172,6 +175,7 @@ fn maps():
             need(at < 3000, 24)
 
         need(turned(at) == key, 25)
+
         seen[key] = true
 
     words: Map<*Text, u32>
@@ -252,6 +256,7 @@ fn unions() throws:
     leaf = &sum.of[3].leaf else fatal("no leaf")
 
     *leaf = 100
+
     need(all.count(&tree, 1) == 246, 34)
 
     // Zero-initialized union is variant 0 (nothing: Unit).
@@ -374,6 +379,7 @@ fn chain(n: u64, next: ?*mut Chain) -> *mut Chain:
         next = next
 
     made.words.resize(500)
+
     made.words.all()[7] = n
 
     return made
@@ -388,13 +394,13 @@ fn held(deep: u64, before: []u64) -> u64:
 
     room[1] = deep
 
-    near = room.all().part(1, 2)
-    far = mine.words.all().part(7, 9)
+    near  = room.all().part(1, 2)
+    far   = mine.words.all().part(7, 9)
     count = 0u64
 
     each = fn(n: u64):
-        mine.next = chain(n, mine.next)
-        count += far[0] + near[0]
+        mine.next  = chain(n, mine.next)
+        count     += far[0] + near[0]
 
     below = block if deep:
         break held(deep - 1, far)
@@ -405,17 +411,17 @@ fn held(deep: u64, before: []u64) -> u64:
         each(u64(i))
         need(chain(1, null).words.all()[7] == 1, 41)
 
-    x = mine.next
+    x   = mine.next
     sum = 0u64
 
     for _ in 0..3:
         of = x else fatal("a short chain")
 
         sum += of.words.all()[7]
-
-        x = of.next
+        x    = of.next
 
     need(sum == 3 and x == null and count == 6 * deep, 42)
+
     nearAll += near[0]
 
     return below + far[0] + before[0]
@@ -428,6 +434,7 @@ fn collected():
 
     for _ in 0..3:
         nearAll = 0
+
         sum = held(100, first.all())
 
         need(sum == 5050 + 5050 + 1000 and nearAll == 5050, 43)
@@ -452,7 +459,7 @@ fn deeper(n: u64, first: []u64) -> u64:
     if not n:
         return 0
 
-    sum = deeper(n - 1, own.all().part(1, 1))
+    sum   = deeper(n - 1, own.all().part(1, 1))
     after = new Few(sum)
 
     need(mine.n == n and own[1] == 1000, 46)
@@ -537,13 +544,14 @@ fn stale(which: u32) -> u32:
         if which == 24:
             return staleAll(far(), 8)
 
-        p = cast<*u8>(far())
+        p   = cast<*u8>(far())
         sum = u32(*p)
 
         if which == 21:
             lessens()
         else if sum == 0:
             lessens()
+
             sum += 1
 
         return sum + *p
@@ -553,7 +561,7 @@ fn stale(which: u32) -> u32:
 
 @cold
 fn staleBoth(at: usize) -> u32:
-    p = cast<*u8>(at)
+    p   = cast<*u8>(at)
     sum = u32(*p)
 
     lessens()
@@ -569,12 +577,13 @@ fn staleBoth(at: usize) -> u32:
 @cold
 fn staleAll(at: usize, count: u32) -> u32:
     sum = 0u32
-    i = 0u32
+    i   = 0u32
 
     while i != count step i = wrapAdd(i, 1):
         p = cast<*mut u32>(wrapAdd(at, wrapMul(i, 4)))
 
         *p = i
+
         lessens()
 
         sum = wrapAdd(sum, *p)
@@ -649,6 +658,7 @@ fn crowded():
         own: [2]u64
 
         own[1] = 1000
+
         need(deeper(turn % 2 * 20_000 + 1, own.all().part(1, 1)) > 0, 51)
 
         for i in 0u32..all.all().count:
@@ -670,8 +680,7 @@ fn crowded():
             break done
 
         count += 1
-
-        first = x.last
+        first  = x.last
 
     need(count == 400, 53)
 

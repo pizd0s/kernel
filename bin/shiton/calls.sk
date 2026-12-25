@@ -11,7 +11,7 @@ fn valued(
     at: *Token,
     _: ?*Type
 ) throws -> *mut Value:
-    t = k.p.typeOf(&e.of, k.letters)
+    t  = k.p.typeOf(&e.of, k.letters)
     of = new VWhole
 
     parts: Vec<*mut Value>
@@ -24,6 +24,7 @@ fn valued(
     made = asValue(kWhole(of), t, at)
 
     made.of.append(parts.all())
+
     made.holds = heldBy(parts.all())
 
     return made
@@ -81,6 +82,7 @@ fn valued(k: *mut Checker, e: *New, at: *Token, _: ?*Type) throws -> *mut Value:
             got = asValue(kNewConstruct(x), pointer(t, true), at)
 
             got.of.append(made.of.all())
+
             got.throws_ = made.throws_
 
             return got
@@ -245,7 +247,7 @@ fn madeOf(
     plain_ = compound(kind_, name, [])
     closed = k.p.isClosed(plain_, at)
     makers = k.p.makersOf(name)
-    fns = new Fns
+    fns    = new Fns
 
     for f in makers.of if not f.fields or not closed:
         fns.of.pushBack(f)
@@ -279,13 +281,15 @@ fn madeOf(
     values: Vec<*mut Value>
 
     letters = new Letters
-    f = first
+    f       = first
 
     of: ?*Type
 
     if alone and (said_ != null or not first.letters.size()):
         t = said_.orElse(plain_)
+
         of = t
+
         fields = k.p.fieldsOf(t)
 
         for i in 0..count:
@@ -294,7 +298,8 @@ fn madeOf(
             values.pushBack(k.given(v, fields.types[i], v.at))
     else:
         one_ = k.choice(name, at, fns, given_.all(), null, [])
-        f = one_.f
+
+        f       = one_.f
         letters = one_.letters
 
         values.append(one_.values.all().rest(1))
@@ -317,8 +322,9 @@ fn madeOf(
     got = asValue(kConstruct(k.p.instance(f, letters, at)), made, at)
 
     got.of.append(values.all())
+
     got.throws_ = f.throws_
-    got.holds = k.heldIn(values.all())
+    got.holds   = k.heldIn(values.all())
 
     return got
 
@@ -342,12 +348,13 @@ fn valued(
     _: ?*Type
 ) throws -> *mut Value:
     name = e.name
-    p = k.p
+    p    = k.p
 
     on: ?*mut Value
 
     if of = e.on:
         v = k.value(&of).some()
+
         on = v
 
         t = block if v.t.kind == IS_POINTER or v.t.kind == IS_MAYBE:
@@ -405,7 +412,7 @@ fn valued(
 
             p.zeroed(u.t, at, text("take leaves zeros"))
 
-            to_ = maybe(args[0].t.to().to())
+            to_   = maybe(args[0].t.to().to())
             made_ = asValue(kTakeVariant(var_), to_, at).with(u)
 
             return made_.holding(u.holds)
@@ -475,7 +482,7 @@ fn through(
         )
 
     takes_ = v.t.takes()
-    count = e.args.of.size()
+    count  = e.args.of.size()
 
     if takes_.count != count:
         throw at.error(
@@ -490,7 +497,7 @@ fn through(
 
         made.of.pushBack(k.given(k.value(arg), takes_[i], arg.at, false))
 
-    made.holds = k.heldIn(made.of.all())
+    made.holds   = k.heldIn(made.of.all())
     made.throws_ = v.t.throws_
 
     return made
@@ -610,14 +617,13 @@ fn isNamedSo(
     fits_: ?*Letters
 
     count = 0
-    fns = k.p.functions.get(name).orElse(new Fns)
+    fns   = k.p.functions.get(name).orElse(new Fns)
 
     for f in fns.of if not f.letters.size() and not f.yields:
         as__ = known_.copied()
 
         if function(f.result, f.params.all(), f.throws_).unified(of, as__):
-            fits_ = as__
-
+            fits_  = as__
             count += 1
 
     if count != 1:
@@ -653,7 +659,7 @@ fn received(on: *mut Value, of: *Type) throws -> ?*mut Value:
             return null
 
         to_ = array_.address(on.at)
-        s = slice_(array_.t.to(), array_.changes)
+        s   = slice_(array_.t.to(), array_.changes)
 
         return asValue(kSlice(), s, on.at).with(array_).holding(to_.holds)
 
@@ -675,9 +681,9 @@ fn chosen(
     on: ?*mut Value,
     types: []*Type
 ) throws -> *mut Value:
-    fns = k.p.functions.get(name).orElse(new Fns)
+    fns  = k.p.functions.get(name).orElse(new Fns)
     one_ = k.choice(name, at, fns, args, on, types)
-    f = one_.f
+    f    = one_.f
 
     k.sure(f, one_.letters, one_.values.all(), at)
 
@@ -700,8 +706,9 @@ fn chosen(
     made = asValue(kCall(instance), instance.result, at)
 
     made.of.append(one_.values.all())
+
     made.throws_ = f.throws_
-    made.holds = k.heldIn(one_.values.all())
+    made.holds   = k.heldIn(one_.values.all())
 
     return made
 
@@ -752,8 +759,7 @@ fn choice(
             least_ = false
 
         if least_:
-            best = one_
-
+            best   = one_
             count += 1
 
     if count != 1:
@@ -873,7 +879,7 @@ fn sure(
         return
 
     for i in 0..letters.names.size() if t = letters.types[i]:
-        name = letters.names[i]
+        name   = letters.names[i]
         writes = false
 
         for of in f.params:
@@ -988,10 +994,10 @@ fn misgiven(
     letters = new Letters
 
     for i in 0..given_.count:
-        v = given_[i]
-        of = f.params[i]
+        v     = given_[i]
+        of    = f.params[i]
         first = i == 0 and on
-        as__ = v
+        as__  = v
 
         if first:
             as_is = received(v, of)
@@ -1051,9 +1057,9 @@ fn selected(k: *mut Checker, e: *Call, at: *Token) throws -> *mut Value:
         throw at.error("select takes a condition and two values")
 
     test = k.value(&args[0]).truth()
-    two = Pair(k.taken(k.value(&args[1])), k.taken(k.value(&args[2])))
-    s = two.a.t
-    t = two.b.t
+    two  = Pair(k.taken(k.value(&args[1])), k.taken(k.value(&args[2])))
+    s    = two.a.t
+    t    = two.b.t
 
     if s.isNumeric() and t.isNumeric():
         two = k.peers(two.a, two.b, at)
@@ -1071,6 +1077,7 @@ fn selected(k: *mut Checker, e: *Call, at: *Token) throws -> *mut Value:
     made = asValue(kSelect(), two.a.t, at)
 
     made.of.append([test, two.a, two.b].all())
+
     made.holds = both(two.a.holds, two.b.holds)
 
     return made
@@ -1108,7 +1115,7 @@ fn isAddress(s: *Type) -> bool:
 // cast<*mut T>(p): a pointer as one to a T, a number as where one is, or
 // cast<usize>(p) that number. That it is so is on who says it.
 fn pointed(k: *mut Checker, e: *Call, at: *Token) throws -> *mut Value:
-    t = k.typeIn(e)
+    t    = k.typeIn(e)
     size = int(U32)
 
     if not t.isAddress() and t != size or e.args.of.size() != 1:
@@ -1156,9 +1163,9 @@ fn sliced(k: *mut Checker, e: *Call, at: *Token) throws -> *mut Value:
     if e.args.of.size() != 2 or e.types.size():
         throw at.error("slice takes a pointer and a count")
 
-    v = k.value(&e.args.of[0]).some()
+    v     = k.value(&e.args.of[0]).some()
     count = k.given(k.value(&e.args.of[1]), int(U32), e.args.of[1].at)
-    t = v.t.there()
+    t     = v.t.there()
 
     if t.kind != IS_POINTER:
         throw v.at.error("a slice is of what a *T is to, not of a %", said(v.t))
@@ -1206,10 +1213,10 @@ fn wrapsOf(k: *mut Checker, e: *Call, at: *Token) throws -> *mut Value:
     if e.args.of.size() != 2 or e.types.size():
         throw at.error("% takes two numbers", e.name)
 
-    op = wrapping(e.name).orElse(text("+"))
+    op  = wrapping(e.name).orElse(text("+"))
     two = k.peers(k.value(&e.args.of[0]), k.value(&e.args.of[1]), at)
-    a = k.concrete(two.a)
-    b = k.concrete(two.b)
+    a   = k.concrete(two.a)
+    b   = k.concrete(two.b)
 
     if x = a.known if y = b.known:
         return constant(a.t.wrapped(folded(op, x, y, at, null)), a.t, at)

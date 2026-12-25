@@ -335,7 +335,7 @@ fn isBuiltin(of: *Instance) -> bool:
         return true
 
     name = f.name
-    n = of.params.size()
+    n    = of.params.size()
 
     if n == 0:
         return false
@@ -647,6 +647,7 @@ fn reachInst(y: *mut Py, of: *mut Instance) throws:
 
     y.reachType(of.result)
     y.reachSteps(of.body.all())
+
     y.at = was
 
 
@@ -654,6 +655,7 @@ fn reachVal(y: *mut Py, v: *mut Value) throws:
     was = y.at
 
     y.at = v.at
+
     y.reachType(v.t)
 
     is_ = &v.is
@@ -755,6 +757,7 @@ fn reachSteps(y: *mut Py, all: []Act) throws:
             i += 2
         else:
             y.reachAct(&all[i])
+
             i += 1
 
 
@@ -1077,6 +1080,7 @@ fn nameGroup(
 ):
     if group.count == 1 and not used.has(base):
         group[0].name = base
+
         used.put(base, true)
 
         return
@@ -1104,33 +1108,33 @@ fn nameGroup(
     if distinct:
         for f in group:
             tname = f.of.params[argIdx].behind().name
-            cand = filled("%_%", [base, tname])
-            n = 2u32
+            cand  = filled("%_%", [base, tname])
+            n     = 2u32
 
             while used.has(cand):
-                cand = filled("%_%_%", [base, tname, said(num(n))])
-
-                n += 1
+                cand  = filled("%_%_%", [base, tname, said(num(n))])
+                n    += 1
 
             f.name = cand
+
             used.put(cand, true)
 
         return
 
     for i in 0..group.count:
         cand = base
-        n = 2u32
+        n    = 2u32
 
         if i > 0 or used.has(cand):
             if not isMethod and used.has(cand) and i == 0:
                 cand = filled("%_1", [base])
 
             while used.has(cand):
-                cand = filled("%_%", [base, said(num(n))])
-
-                n += 1
+                cand  = filled("%_%", [base, said(num(n))])
+                n    += 1
 
         group[i].name = cand
+
         used.put(cand, true)
 
 
@@ -1198,7 +1202,7 @@ fn plan(y: *mut Py):
 
         for inst in grp.of:
             owner = y.ownerOf(inst)
-            ctor = owner != null and inst.fn_.name.is("construct")
+            ctor  = owner != null and inst.fn_.name.is("construct")
 
             ck: Buffer
 
@@ -1279,8 +1283,7 @@ fn plan(y: *mut Py):
 
         while topUsed.has(name):
             eCount += 1
-
-            name = filled("end_%", [said(num(eCount))])
+            name    = filled("end_%", [said(num(eCount))])
 
         topUsed.put(name, true)
         y.enders.put(t, name)
@@ -1288,7 +1291,7 @@ fn plan(y: *mut Py):
 
 fn registerOne(y: *mut Py, inst: *mut Instance):
     owner = y.ownerOf(inst)
-    ctor = owner != null and inst.fn_.name.is("construct")
+    ctor  = owner != null and inst.fn_.name.is("construct")
 
     pf = new PyFn:
         of    = inst
@@ -1871,7 +1874,7 @@ fn onVariant(y: *mut Py, x: u32, v: *mut Value) throws -> *Text:
     tag = y.variantTag(of.t, x)
 
     if v.t.isDouble():
-        u = y.kept(y.py(of), "u")
+        u   = y.kept(y.py(of), "u")
         val = y.another(v.t.to(), filled("%.val", [u]))
 
         return filled("(%,) if %.tag == % else None", [val, u, tag])
@@ -1884,8 +1887,8 @@ fn onVariantAt(y: *mut Py, x: u32, v: *mut Value) throws -> *Text:
 
     y.className(of.t)
 
-    tag = y.variantTag(of.t, x)
-    tv = v.t.to().to()
+    tag    = y.variantTag(of.t, x)
+    tv     = v.t.to().to()
     method = select(tv.isThing(), "at", "field")
 
     return filled("%.%(%)", [y.pySub(of, 100), text(method), tag])
@@ -1899,7 +1902,7 @@ fn onTakeVariant(y: *mut Py, x: u32, v: *mut Value) throws -> *Text:
     tag = y.variantTag(of.t, x)
 
     if v.t.isDouble():
-        u = y.kept(y.py(of), "u")
+        u   = y.kept(y.py(of), "u")
         got = y.named("got")
 
         y.say("% = None", got)
@@ -2026,7 +2029,7 @@ fn operated(
     va: ?*Value,
     vb: ?*Value
 ) -> *Text:
-    p = binPrec(op)
+    p  = binPrec(op)
     sa = a
 
     if v_ = va:
@@ -2076,10 +2079,10 @@ fn aroundExpr(t: *Type, of: *Text, v: *Value) -> *Text:
 
 
 fn onWraps(y: *mut Py, x: *Text, v: *mut Value) throws -> *Text:
-    two = y.several(v.of.all())
-    p = binPrec(x)
-    sa = paren(two.of[0], v.of[0], p)
-    sb = paren(two.of[1], v.of[1], p + 1)
+    two  = y.several(v.of.all())
+    p    = binPrec(x)
+    sa   = paren(two.of[0], v.of[0], p)
+    sb   = paren(two.of[1], v.of[1], p + 1)
     expr = filled("% % %", [sa, x, sb])
 
     if v.t.isSigned():
@@ -2136,7 +2139,7 @@ fn onNot(y: *mut Py, v: *mut Value) throws -> *Text:
 
             if b0.isMap() and name.is("has"):
                 two = y.several(inner.of.all())
-                k = y.mapKey(two.of[1], x.params[1])
+                k   = y.mapKey(two.of[1], x.params[1])
 
                 return filled(
                     "% not in %",
@@ -2194,8 +2197,11 @@ fn onLogic(y: *mut Py, x: *Text, v: *mut Value) throws -> *Text:
     got = y.kept(y.py(a), "t")
 
     y.say(select(x.is("and"), "if %:", "if not %:"), got)
+
     y.deep += 1
+
     y.say("% = %", [got, y.py(b)])
+
     y.deep -= 1
 
     return got
@@ -2221,11 +2227,11 @@ fn onTruth(y: *mut Py, v: *mut Value) throws -> *Text:
 
 
 fn onCompare(y: *mut Py, x: *Text, v: *mut Value) throws -> *Text:
-    a = v.of[0]
-    b = v.of[1]
+    a   = v.of[0]
+    b   = v.of[1]
     two = y.several(v.of.all(), true)
-    t = a.t.there()
-    op = x
+    t   = a.t.there()
+    op  = x
 
     if (
         a.is.vNull != null
@@ -2241,7 +2247,7 @@ fn onCompare(y: *mut Py, x: *Text, v: *mut Value) throws -> *Text:
 
 
 fn onWiden(y: *mut Py, v: *mut Value) throws -> *Text:
-    of = y.given(v.of[0])
+    of   = y.given(v.of[0])
     from = v.of[0].t
 
     if (
@@ -2286,8 +2292,8 @@ fn onTo(y: *mut Py, v: *mut Value) throws -> *Text:
 
 
 fn onCast(y: *mut Py, v: *mut Value) throws -> *Text:
-    s = v.of[0].t.there()
-    t = v.t.there()
+    s  = v.of[0].t.there()
+    t  = v.t.there()
     of = y.py(v.of[0])
 
     if s == t:
@@ -2322,9 +2328,9 @@ fn onSelect(y: *mut Py, v: *mut Value) throws -> *Text:
             ]
         )
 
-    a = y.given(v.of[1])
+    a    = y.given(v.of[1])
     test = y.py(v.of[0])
-    b = y.given(v.of[2])
+    b    = y.given(v.of[2])
 
     return filled(
         "% if % else %",
@@ -2334,7 +2340,7 @@ fn onSelect(y: *mut Py, v: *mut Value) throws -> *Text:
 
 fn onMake(y: *mut Py, v: *mut Value) throws -> *Text:
     class_ = y.className(v.t)
-    all = y.several(v.of.all())
+    all    = y.several(v.of.all())
 
     return filled("%(%)", [class_, all.of.all().listed()])
 
@@ -2413,11 +2419,11 @@ fn onBlock(y: *mut Py, x: *mut DoBlock, v: *mut Value) throws -> *Text:
 
         vo = bo.value else fatal("shiton: ternary")
 
-        et = select(vt.isNumber(), vt.numbered(v.t), vt)
-        eo = select(vo.isNumber(), vo.numbered(v.t), vo)
-        a = y.given(et)
+        et   = select(vt.isNumber(), vt.numbered(v.t), vt)
+        eo   = select(vo.isNumber(), vo.numbered(v.t), vo)
+        a    = y.given(et)
         cond = y.py(s.test)
-        b = y.given(eo)
+        b    = y.given(eo)
 
         return filled(
             "% if % else %",
@@ -2432,7 +2438,8 @@ fn onBlock(y: *mut Py, x: *mut DoBlock, v: *mut Value) throws -> *Text:
     got = y.named("gives")
 
     label.into = got
-    label.t = v.t
+    label.t    = v.t
+
     y.doBlock(x)
 
     return got
@@ -2532,7 +2539,7 @@ fn builtin(
     v: *mut Value,
     args: []*Text
 ) throws -> *Text:
-    f = of.fn_
+    f    = of.fn_
     name = f.name
 
     if f.foreign:
@@ -2542,7 +2549,7 @@ fn builtin(
     b0 = p0.behind()
 
     if b0.isVec():
-        r0 = paren(args[0], v.of[0], 100)
+        r0   = paren(args[0], v.of[0], 100)
         elem = b0.to()
 
         if name.is("size"):
@@ -2815,16 +2822,19 @@ fn onRaise(y: *mut Py, v: *mut Value) throws -> *Text return y.py(v.of[0])
 // Fallback when vCaught appears outside a throws-else pair.
 fn onCaught(y: *mut Py, v: *mut Value) throws -> *Text:
     errClass = y.className(v.t)
-    got = y.named("caught")
-    err = y.named("e")
+    got      = y.named("caught")
+    err      = y.named("e")
 
     y.say("try:")
+
     y.deep += 1
 
     val = y.py(v.of[0])
 
     y.say("% = %('got', %)", [got, errClass, val])
+
     y.deep -= 1
+
     y.say("except Err as %:", err)
     y.say("    % = %('why', %.why)", [got, errClass, err])
 
@@ -2858,7 +2868,9 @@ fn made(
 
     y.steps(steps)
     y.framed()
+
     y.deep -= 1
+
     swap(&was, &y.lines)
     swap(&fresh, &y.fresh)
 
@@ -2943,7 +2955,7 @@ fn onLater(y: *mut Py, x: *mut Value, _: *mut Value) throws -> *Text:
 
 fn emitFn(y: *mut Py, pf: *mut PyFn, indent: u32) throws:
     of = pf.of
-    f = of.fn_
+    f  = of.fn_
 
     y.at = f.at
 
@@ -2967,12 +2979,12 @@ fn emitFn(y: *mut Py, pf: *mut PyFn, indent: u32) throws:
 
     if pf.owner != null if x0 = vars[0]:
         savedCalled = x0.called
-
-        x0.called = text("self")
+        x0.called   = text("self")
 
     before: Vec<*Text>
 
     swap(&before, &y.lines)
+
     y.deep = indent + 1
 
     y.frame = new PyFrame:
@@ -3015,6 +3027,7 @@ fn emitFn(y: *mut Py, pf: *mut PyFn, indent: u32) throws:
 
     swap(&lines, &y.lines)
     swap(&y.lines, &before)
+
     y.deep = indent
 
     if pf.ctor:
@@ -3082,13 +3095,16 @@ fn steps(y: *mut Py, all: []Act) throws:
         around: Vec<*mut Var>
 
         swap(&around, &y.fresh)
+
         y.at = all[i].at
 
         if all.isThrowsPair(i):
             y.throwsElse(&all[i], &all[i + 1])
+
             i += 2
         else:
             y.doStep(&all[i])
+
             i += 1
 
         swap(&around, &y.fresh)
@@ -3128,6 +3144,7 @@ fn throwsElse(y: *mut Py, locAct: *Act, otherAct: *Act) throws:
             directReturn = true
 
     y.say("try:")
+
     y.deep += 1
 
     gotName: ?*Text
@@ -3136,7 +3153,9 @@ fn throwsElse(y: *mut Py, locAct: *Act, otherAct: *Act) throws:
         rhs = y.given(call)
 
         y.say("% = %", [y.target(x), rhs])
+
         x.home = y.frame.any()
+
         y.fresh.pushBack(x)
     else if directReturn:
         rhs = y.given(call)
@@ -3146,8 +3165,8 @@ fn throwsElse(y: *mut Py, locAct: *Act, otherAct: *Act) throws:
         y.say(y.py(call))
     else:
         gn = y.named("got")
-        gotName = gn
 
+        gotName   = gn
         told.text = gn
 
         rhs = y.given(call)
@@ -3160,6 +3179,7 @@ fn throwsElse(y: *mut Py, locAct: *Act, otherAct: *Act) throws:
         en = y.named("err")
 
         y.say("except Err as %:", en)
+
         y.deep += 1
 
         y.say(
@@ -3168,7 +3188,9 @@ fn throwsElse(y: *mut Py, locAct: *Act, otherAct: *Act) throws:
         )
 
         ev.home = y.frame.any()
+
         y.within(other.body.all().rest(1), [])
+
         y.deep -= 1
     else:
         y.say("except Err:")
@@ -3176,8 +3198,11 @@ fn throwsElse(y: *mut Py, locAct: *Act, otherAct: *Act) throws:
 
     if gotName != null if then = other.then:
         y.say("else:")
+
         y.deep += 1
+
         y.doStep(&then)
+
         y.deep -= 1
 
 
@@ -3193,6 +3218,7 @@ fn ending(y: *mut Py, vars: []*mut Var, all: []Act) throws:
         return
 
     y.say("try:")
+
     y.deep += 1
 
     before = y.lines.size()
@@ -3203,12 +3229,14 @@ fn ending(y: *mut Py, vars: []*mut Var, all: []Act) throws:
         y.say("pass")
 
     y.deep -= 1
+
     y.say("finally:")
 
     i = ends_.size()
 
     while i:
         i -= 1
+
         y.say("    %", ends_[i])
 
 
@@ -3351,7 +3379,7 @@ fn doLocal(y: *mut Py, s: *DoLocal) throws:
             tname = y.target(x)
 
             label.into = tname
-            label.t = x.t
+            label.t    = x.t
 
             level_ = new Level:
                 label = label
@@ -3360,7 +3388,9 @@ fn doLocal(y: *mut Py, s: *DoLocal) throws:
             y.frame.levels.pushBack(level_)
             y.steps(b.body.all())
             y.frame.levels.pop()
+
             x.home = y.frame.any()
+
             y.fresh.pushBack(x)
 
             return
@@ -3373,7 +3403,9 @@ fn doLocal(y: *mut Py, s: *DoLocal) throws:
     form = select(x.boxed, "% = Box_(%)", "% = %")
 
     y.say(form, [y.target(x), value])
+
     x.home = y.frame.any()
+
     y.fresh.pushBack(x)
 
 
@@ -3394,11 +3426,11 @@ fn doNames(y: *mut Py, s: *DoNames) throws:
 
 
 fn doAssign(y: *mut Py, s: *DoAssign) throws:
-    place = s.to
-    thing = place.t.isThing()
-    ends_ = y.p.ends(place.t)
-    v = y.given(s.value)
-    local_ = place.is.vLocal
+    place          = s.to
+    thing          = place.t.isThing()
+    ends_          = y.p.ends(place.t)
+    v              = y.given(s.value)
+    local_         = place.is.vLocal
     unaliasedLocal = false
 
     if x = local_:
@@ -3433,7 +3465,7 @@ fn doAssign(y: *mut Py, s: *DoAssign) throws:
 
 fn doChange(y: *mut Py, s: *DoChange) throws:
     place = s.to
-    by = y.py(s.value)
+    by    = y.py(s.value)
 
     if not s.value.isIdle():
         by = y.kept(by, "t")
@@ -3473,7 +3505,7 @@ fn doChange(y: *mut Py, s: *DoChange) throws:
 
 
 fn doSay(y: *mut Py, s: *DoSay) throws:
-    t = s.value.t
+    t  = s.value.t
     of = y.py(s.value)
 
     if t != nothing() and t.kind != IS_NEVER and y.p.ends(t):
@@ -3532,6 +3564,7 @@ fn level(
     swap(&was, &y.lines)
     y.say(head)
     y.frame.levels.pushBack(level_)
+
     y.deep += 1
 
     before = y.lines.size()
@@ -3551,6 +3584,7 @@ fn level(
         y.say("pass")
 
     y.deep -= 1
+
     y.frame.levels.pop()
     swap(&was, &y.lines)
 
@@ -3570,7 +3604,7 @@ fn leaves(y: *mut Py, test: *mut Value) throws:
 
 
 fn doFor(y: *mut Py, s: *DoFor) throws:
-    two = y.several([s.low, s.high])
+    two  = y.several([s.low, s.high])
     from = filled("%, ", [two.of[0]])
 
     if two.of[0].is("0"):
@@ -3640,8 +3674,8 @@ fn doBreak(y: *mut Py, s: *DoBreak) throws:
         y.say("% = %", [into, y.given(of)])
 
     levels = &y.frame.levels
-    last = levels.size() - 1
-    at = last
+    last   = levels.size() - 1
+    at     = last
 
     while levels[at].label != label:
         at -= 1
@@ -3693,7 +3727,9 @@ fn doOtherwise(y: *mut Py, s: *DoOtherwise) throws:
 
                 y.say("if (% := %) is None:", [tname, y.given(s.value)])
                 y.under(s.body.all(), [])
+
                 dl.named.home = y.frame.any()
+
                 y.fresh.pushBack(dl.named)
 
                 return
@@ -3701,6 +3737,7 @@ fn doOtherwise(y: *mut Py, s: *DoOtherwise) throws:
     got = y.kept(y.given(s.value), "got")
 
     told.text = whatIs(t, got)
+
     y.say("if % is None:", got)
     y.under(s.body.all(), [])
 
@@ -3715,15 +3752,17 @@ fn doOtherwise(y: *mut Py, s: *DoOtherwise) throws:
 
 
 fn emitClass(y: *mut Py, cls: *mut PyClass) throws:
-    t = cls.t
+    t      = cls.t
     fields = y.p.fieldsOf(t)
-    count = fields.names.size()
+    count  = fields.names.size()
 
     y.deep = 0
 
     if t.kind == IS_UNION:
         y.say("class %(Union_):", cls.name)
+
         y.deep = 1
+
         y.say("_tag0 = '%'", fields.names[0])
 
         z0 = y.zero(fields.types[0])
@@ -3755,12 +3794,13 @@ fn emitClass(y: *mut Py, cls: *mut PyClass) throws:
 
     y.say("@dataclass(eq=False)")
     y.say("class %(Struct_):", cls.name)
+
     y.deep = 1
 
     vals: Vec<*Text>
 
     for i in 0..count:
-        of = fields.types[i]
+        of    = fields.types[i]
         fname = y.own(fields.names[i])
 
         if of.hasThings():
@@ -3775,7 +3815,7 @@ fn emitClass(y: *mut Py, cls: *mut PyClass) throws:
         return
 
     for i in 0..count:
-        of = fields.types[i]
+        of    = fields.types[i]
         fname = y.own(fields.names[i])
 
         y.say("%: %", [fname, y.fieldSpec(of)])
@@ -3835,7 +3875,9 @@ fn fieldSpec(y: *mut Py, t: *Type) throws -> *Text:
 
 fn emitEnd(y: *mut Py, t: *Type, name: *Text) throws:
     y.deep = 0
+
     y.say("def %(x):", name)
+
     y.deep = 1
 
     if t.kind == IS_MAYBE:
@@ -3852,7 +3894,7 @@ fn emitEnd(y: *mut Py, t: *Type, name: *Text) throws:
             y.say(y.callFn(x, [], [text("x")]))
 
         fields = y.p.fieldsOf(t)
-        any_ = false
+        any_   = false
 
         for i in 0..fields.names.size() if y.p.ends(fields.types[i]):
             any_ = true
@@ -3933,7 +3975,8 @@ fn asPython(p: *mut Program, name: *Text) throws -> *Text:
     // Globals in dependency order.
     for g in y.globalList:
         y.lines.clear()
-        y.deep = 0
+
+        y.deep  = 0
         y.frame = new PyFrame
 
         t = y.p.knownGlobal(g)

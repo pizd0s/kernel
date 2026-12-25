@@ -23,8 +23,8 @@ fn push(r: *mut Ring<T>, x: T) -> bool:
     if not r.left():
         return false
 
-    r.items[r.place(r.count)] = x
-    r.count += 1
+    r.items[r.place(r.count)]  = x
+    r.count                   += 1
 
     return true
 
@@ -36,7 +36,7 @@ fn pop(r: *mut Ring<T>) -> ?T:
 
     x = r.items[r.from]
 
-    r.from = r.place(1)
+    r.from   = r.place(1)
     r.count -= 1
 
     return x
@@ -45,11 +45,12 @@ fn pop(r: *mut Ring<T>) -> ?T:
 // Takes as many as there are and go there.
 fn pop(r: *mut Ring<T>, to: []mut T) -> usize:
     count = min(r.count, to.count)
-    head = min(count, r.items.size() - r.from)
+    head  = min(count, r.items.size() - r.from)
 
     to.copy(r.items.part(r.from, head))
     to.rest(head).copy(r.items.part(0, count - head))
-    r.from = select(count == r.count, 0, r.place(count))
+
+    r.from   = select(count == r.count, 0, r.place(count))
     r.count -= count
 
     return count
@@ -68,5 +69,5 @@ fn each(r: *Ring<T>) -> T:
 
 
 fn clear(r: *mut Ring<T>):
-    r.from = 0
+    r.from  = 0
     r.count = 0

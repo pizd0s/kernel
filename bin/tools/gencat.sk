@@ -17,8 +17,8 @@
 
 
 const magic: u32 = 0xff88ff89
-const headSize = 20 // of a catalog, and of each set and message in it
-const rowSize = 12
+const headSize   = 20 // of a catalog, and of each set and message in it
+const rowSize    = 12
 
 
 // ---- the messages -----------------------------------------------------------
@@ -48,7 +48,7 @@ fn place(set: u32, number: u32) -> usize:
 
 
 fn put(set: u32, number: u32, text: []u8):
-    m = Message(set, number, texts.size(), text.count)
+    m  = Message(set, number, texts.size(), text.count)
     at = place(set, number)
 
     texts.append(text)
@@ -114,7 +114,7 @@ fn load(s: []u8) throws:
         throw c.EINVAL
 
     for i in 0..sets:
-        set = headSize + i * rowSize
+        set   = headSize + i * rowSize
         first = s.wordAt(set + 8)
 
         for k in 0..s.wordAt(set + 4):
@@ -146,7 +146,7 @@ fn catalog() -> Buffer:
             sets.pushBack(i)
 
     rows = sets.size() * rowSize
-    all = rows + messages.size() * rowSize
+    all  = rows + messages.size() * rowSize
     size = all
 
     for m in messages:
@@ -229,6 +229,7 @@ fn word(s: *mut Source, name: cstr, alone: bool) -> bool:
         return false
 
     s.at += bytesOf(name).count
+
     s.blanks()
 
     return true
@@ -360,6 +361,7 @@ fn line(s: *mut Source, r: *mut Reading) throws:
         throw c.EINVAL
 
     s.at += 1
+
     s.message(r.quote, &r.text)
     put(r.set, n, r.text.all())
 
@@ -433,8 +435,8 @@ fn save(path: cstr, bytes: []u8) throws:
     name.append(bytesOf(".tmp"))
 
     beside = name.string()
-    how = c.O_WRONLY | c.O_CREAT | c.O_TRUNC | c.O_CLOEXEC
-    fd = Fd(c.open(beside, how, 0x1b6)) // 0666
+    how    = c.O_WRONLY | c.O_CREAT | c.O_TRUNC | c.O_CLOEXEC
+    fd     = Fd(c.open(beside, how, 0x1b6)) // 0666
 
     if fd.none():
         throw c.errno

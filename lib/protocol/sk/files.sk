@@ -85,9 +85,9 @@ fn may(h: *Header, want: u32, mode: u32, uid: u32, gid: u32) -> bool:
 // ENOTDIR with O_DIRECTORY; a directory is rootfs's to open, EISDIR here. made:
 // who asks made it now.
 fn admit(n: N, call: *Call<T>, made: bool) throws:
-    flags = call.h.arg
+    flags  = call.h.arg
     access = flags & c.O_ACCMODE
-    mode = n.mode()
+    mode   = n.mode()
 
     if (flags & c.O_DIRECTORY) != 0 and not mode.isDir():
         throw c.ENOTDIR
@@ -123,7 +123,7 @@ struct Root:
 // Answers rootfs, which asks by node.
 fn answer(fs: *mut F, call: *mut Call<T>) throws:
     op = call.h.op
-    h = &call.h
+    h  = &call.h
 
     if op == fsRoot:
         root = Root(fs.top().stat(), select(fs.changes(), fsNocache, 0))
@@ -146,7 +146,7 @@ fn answer(fs: *mut F, call: *mut Call<T>) throws:
     else if op == fsOpen:
         n.open(call, false)
     else if op == fsCreate:
-        perm = call.take<u32>()
+        perm       = call.take<u32>()
         file, made = n.create(call.rest(), perm, h.arg, h)
 
         file.open(call, made)
@@ -253,8 +253,8 @@ fn space(n: N, call: *mut Call<T>) throws:
 // what it does of a struct dirent64 there.
 fn list(n: N, call: *mut Call<T>) throws:
     after = call.take<u64>()
-    room = min(call.h.arg, bodyMax)
-    out = &call.service.out
+    room  = min(call.h.arg, bodyMax)
+    out   = &call.service.out
 
     out.resize(0)
 
@@ -265,6 +265,7 @@ fn list(n: N, call: *mut Call<T>) throws:
             break full
 
         room -= need
+
         out.append(bytesOf(&e.ino))
         out.append(bytesOf(&e.pos))
         out.pushBack(u8(e.mode >> 12 & 0xf)) // DT_* are S_IF*'s bits
@@ -287,11 +288,13 @@ fn path(n: N, call: *mut Call<T>) throws:
     out = &call.service.out
 
     out.resize(max(size, 1))
+
     (*out)[0] = '/'
 
     for name in n.wayUp():
-        size -= name.count + 1
-        (*out)[size] = '/'
+        size         -= name.count + 1
+        (*out)[size]  = '/'
+
         out.part(size + 1, name.count).copy(name)
 
     call.ok(out.all())
@@ -304,7 +307,7 @@ fn reads(n: N, call: *mut Call<T>) throws:
     if not on.reads:
         throw c.EBADF
 
-    from = select(io.there, io.off, on.pos)
+    from  = select(io.there, io.off, on.pos)
     bytes = n.read(from, call.h.arg)
 
     call.give(bytes, 0)
@@ -322,9 +325,9 @@ fn writes(n: N, call: *mut Call<T>) throws:
     if not on.writes:
         throw c.EBADF
 
-    to = select(io.there, io.off, select(on.append, n.size(), on.pos))
+    to     = select(io.there, io.off, select(on.append, n.size(), on.pos))
     memory = call.memory()
-    bytes = n.write(to, call.h.arg)
+    bytes  = n.write(to, call.h.arg)
 
     if bytes.count:
         got = c.pread(memory, bytes.items, bytes.count, 0)

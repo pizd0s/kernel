@@ -121,6 +121,7 @@ fn filled(what: []cstr, of: []*Text) -> *Text:
             made.pushBack(letter)
         else:
             made.append(of[at].all())
+
             at += 1
 
     return text(made.all())
@@ -137,6 +138,7 @@ fn filled(what: cstr, a: []u8, b: []u8, d: []u8) -> *Text:
             made.pushBack(letter)
         else:
             made.append(select(at == 0, a, select(at == 1, b, d)))
+
             at += 1
 
     return text(made.all())
@@ -239,9 +241,9 @@ fn begins(s: []u8, with: []u8) -> bool:
 // comparison; 0 of any other.
 var known: Map<*Text, u32>
 
-const NOT = 3
+const NOT      = 3
 const COMPARES = 4
-const SHIFTS = 8
+const SHIFTS   = 8
 
 
 fn bindsOf(op: *Text) -> u32:
@@ -358,7 +360,7 @@ fn token(l: *Lexer, kind: u32, of: []u8, column: usize) -> *Token:
 
     if kind == IDENT or kind == PUNCT if binds = known.get(of):
         t.binds = binds
-        t.word = kind == IDENT
+        t.word  = kind == IDENT
 
     return t
 
@@ -408,9 +410,9 @@ fn read(l: *mut Lexer, line: []u8) throws:
     more: usize = 0
 
     while at < line.count:
-        s = line.rest(at)
-        column = at + 1 - more
-        of = tokenOf(s)
+        s           = line.rest(at)
+        column      = at + 1 - more
+        of          = tokenOf(s)
         kind, count = (of.kind, of.count)
 
         if s[0] == '#':
@@ -484,6 +486,7 @@ fn lex(path: *Text, of: []u8) throws -> *mut Lexer:
 
     for line in of.split('\n'):
         l.line += 1
+
         l.read(line)
 
     if open = l.brackets.pop():

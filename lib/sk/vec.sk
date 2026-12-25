@@ -138,10 +138,11 @@ fn cut(v: *mut Vec<T>, count: usize):
 fn pushBack(v: *mut Vec<T>, item: T):
     when sk.gc:
         items = v.items.all()
-        n = v.count
+        n     = v.count
 
         if n >= items.count:
             v.grow(n + 1)
+
             v.items.all()[n] = item
         else:
             items[n] = item
@@ -154,7 +155,9 @@ fn pushBack(v: *mut Vec<T>, item: T):
         v.grow(v.count + 1)
 
     *cast<*mut T>(past<T>(v.items.memory, v.count)) = item
-    v.count = wrapAdd(v.count, 1) // no more than the room
+
+    // no more than the room
+    v.count = wrapAdd(v.count, 1)
 
 
 // One more, of zeros: where it is.
@@ -184,13 +187,14 @@ fn append(v: *mut Vec<T>, items: []T):
         v.grow(count)
 
     v.items.all().part(v.count, items.count).copy(items)
+
     v.count = count
 
 
 fn at(v: *Vec<T>, i: usize) -> *T:
     when sk.gc:
         items = v.items.all()
-        n = min(v.count, items.count)
+        n     = min(v.count, items.count)
 
         if i >= n:
             outside(i, v.count)
@@ -203,7 +207,7 @@ fn at(v: *Vec<T>, i: usize) -> *T:
 fn at(v: *mut Vec<T>, i: usize) -> *mut T:
     when sk.gc:
         items = v.items.all()
-        n = min(v.count, items.count)
+        n     = min(v.count, items.count)
 
         if i >= n:
             outside(i, v.count)
@@ -247,4 +251,5 @@ fn only(v: *mut Vec<T>, right: fn(x: *T) -> bool):
 // No items, and no memory.
 fn clear(v: *mut Vec<T>):
     v.items.resize(0)
+
     v.count = 0

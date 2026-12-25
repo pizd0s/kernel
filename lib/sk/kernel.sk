@@ -39,13 +39,13 @@ struct Kept:
 // only when there is no room.
 @inline
 fn newKept(size: usize, map: ?*u8) -> *mut Kept:
-    at = keptHeap.top
+    at  = keptHeap.top
     all = wrapAdd(size, 15) & 0xffff_fff8
 
     if wrapSub(keptHeap.end, at) < all or size > 0x4000_0000:
         return moreKept(size, map)
 
-    keptHeap.top = at + all
+    keptHeap.top         = at + all
     *cast<*mut Kept>(at) = Kept(cast<usize>(map), size)
 
     made = cast<*mut u8>(at + 8)
@@ -86,7 +86,7 @@ fn pushed(map: *KeptMap) -> *mut u8:
     at = wrapSub(keptHeap.stack, map.each)
 
     *cast<*mut KeptFrame>(at) = KeptFrame(cast<usize>(map), last)
-    keptHeap.stack = at
+    keptHeap.stack            = at
 
     return cast<*mut u8>(at)
 
@@ -174,11 +174,11 @@ fn ofKernel(path: cstr, flags: i32, bits: i32) throws -> i32:
     fd: i32
     x: c.ctl
 
-    x.in = asked.at(0)
+    x.in   = asked.at(0)
     x.size = asked.size()
-    x.fds = &root
+    x.fds  = &root
     x.nfds = 1
-    x.got = &fd
+    x.got  = &fd
     x.ngot = 1
 
     at = select(s[0] == '/', c.AT_FDROOT, c.AT_FDCWD)

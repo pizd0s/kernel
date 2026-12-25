@@ -201,6 +201,7 @@ fn numbers(n: u32):
     small: u8 = 250
 
     small += 5
+
     need(small == 255 and primes[n - 2] == 7 and primes[2] == 0, 58)
     need(primes.count == 4 and sizeof(u64) == 8, 59)
 
@@ -210,7 +211,7 @@ fn numbers(n: u32):
 
 fn word(line: *mut Line) -> []u8:
     from = line.at
-    at = from
+    at   = from
 
     block done while at < line.words.count step at += 1:
         if line.words[at] == ' ':
@@ -233,7 +234,9 @@ fn loops():
         words = bytesOf("one three")
 
     need(line.word().is("one") and line.at == 3, 60)
+
     line.at += 1
+
     need(line.word().count == 5 and line.word().is(""), 61)
     need(gcd(48, 36) == 12, 62)
 
@@ -241,8 +244,8 @@ fn loops():
     n: u32 = 0
 
     block found for i in 0..3 for j in 0..4:
-        grid[i][j] = n
-        n += 1
+        grid[i][j]  = n
+        n          += 1
 
         if n == 7:
             break found
@@ -427,6 +430,7 @@ fn lists():
 
     for x in got:
         total += x
+
         got.clear()
         got.resize(4)
 
@@ -463,6 +467,7 @@ fn construct(b: *mut Bag, r: Range) construct(b, r.each())
 
 fn construct(b: *mut Bag, n: u32) throws:
     b.of.by = 1
+
     b.items.pushBack(half(n))
 
 
@@ -495,7 +500,7 @@ fn makes():
     need(why == 33 and gone == 2, 103)
 
     three = Vec([1, 2, 3])
-    text = Vec("abc".bytesOf())
+    text  = Vec("abc".bytesOf())
 
     need(three.size() == 3 and three[2] == 3 and text[1] == 'b', 108)
 
@@ -564,9 +569,10 @@ fn throwsBy(row: []u32) throws -> u32:
 
 fn keeps(row: []u32, kept: *mut Vec<u32>) throws:
     held = Counted(100)
-    v = Vec(half(x) for x in row)
+    v    = Vec(half(x) for x in row)
 
     swap(&v, kept)
+
     held.by = held.by - 99
 
 
@@ -678,7 +684,7 @@ fn wordOf(n: u32) -> ?Buffer:
 fn functions():
     row: [4]u32 = [2, 4, 6, 8]
     odd: [4]u32 = [2, 4, 5, 6]
-    add: u32 = 3
+    add: u32    = 3
 
     it = (x + add for x in row)
 
@@ -706,6 +712,7 @@ fn functions():
         fatal("it throws")
 
     need(got == 4 and rules_.second == null, 126)
+
     rules_.second = fails
 
     // An error of what a for gives is of where that is written: who goes
@@ -762,7 +769,7 @@ fn functions():
 
     need(why == 36 and gone == 34, 136)
 
-    gone = 0
+    gone  = 0
     still = 5
 
     need(total(iter(oneLess)) == 10 and still == 0, 137)
@@ -904,7 +911,7 @@ fn thrower(row: []u32, n: u32) throws -> u32:
 
 fn sort2(s: []u32, less: fn(a: u32, b: u32) -> bool) -> u32:
     held = Counted(1)
-    n = held.by
+    n    = held.by
 
     for x in s if less(x, 3) block _ n += 1
 
@@ -930,7 +937,7 @@ const ofOne = [2]fn(n: i32) -> i32:
 
 fn unnamed():
     theirs = ofOne[0]
-    ours = ofOne[1]
+    ours   = ofOne[1]
 
     need(theirs(-3) == 3 and ours(-3) == -2, 385)
 
@@ -953,6 +960,7 @@ fn unnamed():
     low: u32 = 3
 
     big = Vec(row.where(fn(x) return x > low))
+
     low = 100
 
     need(big.size() == 3, 162)
@@ -1014,7 +1022,7 @@ fn unnamed():
     gone = 0
 
     evens: [3]u32 = [2, 4, 8]
-    odds: [3]u32 = [2, 3, 6]
+    odds: [3]u32  = [2, 3, 6]
 
     six = evens.thrower(4) else fatal("it throws")
 
@@ -1031,6 +1039,7 @@ fn unnamed():
     ten = evens.firstBad() else fatal("it throws")
 
     need(ten == 13 and gone == 5, 177)
+
     evens[1] = 60
     evens[2] = 6
 
@@ -1134,12 +1143,18 @@ fn blocks():
     need(orElse(firstOf(three.all(), 1), fn() return 9) == 5, 221)
     need(orElse(firstOf(three.all(), 40), fn() return 9) == 9, 222)
     need(deepIn(three.all()) == 46, 223)
+
     three[1] = 77
+
     need(deepIn(three.all()) == 78, 224)
+
     three[1] = 99
+
     need(deepIn(three.all()) == 1, 225)
+
     three[1] = 5
     three[2] = 6
+
     need(deepIn(three.all()) == 7, 226)
 
     one = named(1) else fatal("named", 1)
@@ -1165,7 +1180,7 @@ fn blocks():
     was = gone
 
     held = block:
-        _ = Counted(10)
+        _      = Counted(10)
         second = Counted(100)
 
         break take(&second)
@@ -1254,7 +1269,7 @@ fn dos():
 
     need(right and at == 15, 243)
 
-    sum: u32 = 0
+    sum: u32  = 0
     down: u32 = 9
 
     for i in 1..4 step sum += i, down -= 1:
@@ -1286,7 +1301,7 @@ fn dos():
 
     need(n == 10 and odds == 1 + 3 + 5 + 7 + 9, 249)
 
-    n = 0
+    n    = 0
     odds = 0
 
     while n < 10 step n += 1 block next if n % 2 step odds += n if n == 5:
@@ -1348,26 +1363,33 @@ fn places():
     corner, side = corners(&s)
 
     corner.first = 1
-    *side = 2
+    *side        = 2
 
     t = s
 
     corner.first += 10
-    *side *= 3
+    *side        *= 3
+
     need(t.corner.first == 1 and t.sides[1].second == 2, 260)
     need(s.corner.first == 11 and s.sides[1].second == 6, 261)
+
     s.corner = t.corner
+
     need(corner.first == 1 and corner == &s.corner, 262)
+
     s.sides = t.sides
+
     need(*side == 2 and side != &s.corner.first, 263)
 
     next = grown(s.corner)
 
     need(next.first == 2 and s.corner.first == 1, 264)
-    squares[1] = s
-    squares[1].corner.second = 7
-    s.sides[0] = squares[1].corner
+
+    squares[1]                = s
+    squares[1].corner.second  = 7
+    s.sides[0]                = squares[1].corner
     squares[1].corner.second += 1
+
     need(s.sides[0].second == 7 and squares[1].corner.second == 8, 265)
     swap(&squares[0], &squares[1])
     need(squares[0].corner.second == 8 and squares[1].corner.second == 0, 266)
@@ -1377,8 +1399,7 @@ fn places():
     need(was[1].second == 2 and squares[0].sides[1].second == 0, 267)
 
     // What may be there, and what is of several, is given so too.
-    found = s.corner
-
+    found          = s.corner
     s.corner.first = 9
 
     if p = found:
@@ -1404,10 +1425,13 @@ fn places():
     n: u32 = 1
 
     at = &n
+
     n = 4
 
     need(turned(at, 2) == 42 and n == 42, 271)
+
     *at += turned(&n, 1)
+
     need(n == 842, 272)
 
     row: [3]u32 = [1, 2, 3]
@@ -1425,6 +1449,7 @@ fn places():
     line = rows[1]
 
     rows[1][0] = 5
+
     need(line[0] == 3 and rows[1][0] == 5, 275)
 
     all = rows[1].all()
@@ -1432,7 +1457,7 @@ fn places():
     all.copy([6u32, 7])
     need(rows[1][1] == 7 and line[1] == 4, 276)
 
-    many = Vec(Pair(i, i) for i in 0..3u32)
+    many  = Vec(Pair(i, i) for i in 0..3u32)
     first = many.at(0)
 
     first.second = 5
@@ -1440,12 +1465,16 @@ fn places():
     copy = *first
 
     many[0] = many[2]
+
     need(first.first == 2 and copy.second == 5, 277)
+
     many[2].first = 1
+
     need(many[0].first == 2, 278)
 
     // One is worked out after another, and only what is asked for.
     n = 0
+
     sum = last(turned(&n, 1), turned(&n, 2), turned(&n, 3))
 
     need(sum == 123 and n == 123, 279)
@@ -1579,7 +1608,7 @@ fn orders():
     need(p.first * 10 + p.moved(1) == 23, 291)
     need(three(p.moved(1), p.first, p.moved(1)) == 445, 292)
 
-    row = (p.first, p.moved(1), p.first)
+    row     = (p.first, p.moved(1), p.first)
     a, b, d = row
 
     need(three(a, b, d) == 566, 293)
@@ -1589,11 +1618,17 @@ fn orders():
     v: Vec<u32>
 
     v.pushBack(1)
+
     v[0] = v.filledTo(9)
+
     need(v[0] == 9 and v.size() == 9, 295)
+
     v[v.size() - 1] += v.filledTo(40)
+
     need(v[8] == 0 and v[39] == 40, 296)
+
     v[p.moved(1)] = p.first
+
     need(v[8] == 7, 297)
     need(twice(down(3)) == 12 and twice(x * 2 for x in down(2)) == 12, 298)
     need(sumOf(0) == 6 and sumOf(1) == 500 and sumOf(2) == 1044, 299)
@@ -1652,7 +1687,9 @@ fn add(f: *mut Far, by: u32) f.last += by
 // By its name and by a pointer it is one place.
 fn isFar():
     farOne.add(5)
+
     farOne.last += 2
+
     need(farOne.last == 7 and farOne.row[19] == 0, 303)
 
 
@@ -1803,6 +1840,7 @@ fn elses():
         fatal("half", 101)
 
     need(row[1] == 15, 101)
+
     row[1] = 3
 
     before = row[2]

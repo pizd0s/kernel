@@ -16,7 +16,7 @@
 
 
 const sector: u64 = 512
-const pathMax = 128
+const pathMax     = 128
 
 
 // A block device, by its name and as it is open: the disk's bytes from the
@@ -36,9 +36,9 @@ fn copy(from: i32, at: u64, to: i32, there: u64, count: u64) throws -> u64:
     done: u64 = 0
 
     while done < count:
-        off = i64(at + done)
+        off  = i64(at + done)
         off2 = i64(there + done)
-        n = c.copy_file_range(from, &off, to, &off2, u32(count - done), 0)
+        n    = c.copy_file_range(from, &off, to, &off2, u32(count - done), 0)
 
         if n < 0 and not done:
             throw c.errno
@@ -58,11 +58,11 @@ fn read(a: *Area, call: *mut Call<Area>) throws:
     if not on.reads:
         throw c.EBADF
 
-    io = call.io()
-    to = call.memory()
-    off = min(select(io.there, io.off, on.pos), a.length)
+    io    = call.io()
+    to    = call.memory()
+    off   = min(select(io.there, io.off, on.pos), a.length)
     count = min(u64(call.h.arg), a.length - off)
-    done = copy(disk.get(), a.first + off, to, 0, count)
+    done  = copy(disk.get(), a.first + off, to, 0, count)
 
     if not io.there:
         on.pos += done
@@ -78,15 +78,15 @@ fn write(a: *Area, call: *mut Call<Area>) throws:
     if not on.writes:
         throw c.EBADF
 
-    io = call.io()
+    io   = call.io()
     from = call.memory()
-    off = select(io.there, io.off, on.pos)
+    off  = select(io.there, io.off, on.pos)
 
     if call.h.arg and off >= a.length:
         throw c.ENOSPC
 
     count = min(u64(call.h.arg), a.length - min(off, a.length))
-    done = copy(from, 0, disk.get(), a.first + off, count)
+    done  = copy(from, 0, disk.get(), a.first + off, count)
 
     if not io.there:
         on.pos += done
@@ -95,7 +95,7 @@ fn write(a: *Area, call: *mut Call<Area>) throws:
 
 
 fn answered(call: *mut Call<Area>) throws:
-    a = &call.on.of
+    a  = &call.on.of
     op = call.h.op
 
     if call.opens():
@@ -127,7 +127,7 @@ fn register(name: cstr, first: u64, length: u64) throws:
     at, st = service.enroll(name, c.S_IFBLK | 0x1b0) // 0660
 
     st.size = length
-    at.of = Area(first, length, st)
+    at.of   = Area(first, length, st)
 
 
 // The same, and whether it is there: what is not is told.
@@ -256,7 +256,9 @@ fn main(args: []cstr) -> i32:
         return 2
 
     name = args[at]
+
     disk = Fd(c.atoi(args[at + 1]))
+
     size = c.lseek(disk.get(), 0, c.SEEK_END)
 
     if size < 0 or c.fcntl(disk.get(), c.F_SETFD, c.FD_CLOEXEC):

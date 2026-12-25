@@ -69,6 +69,7 @@ fn read(s: *Source, call: *mut Call<Source>) throws:
             break zeros.part(0, some)
 
         call.give(bytes, u64(at))
+
         at += some
 
     call.ok(count)
@@ -88,7 +89,7 @@ fn write(s: *Source, call: *mut Call<Source>) throws:
 
 
 fn answered(call: *mut Call<Source>) throws:
-    s = &call.on.of
+    s  = &call.on.of
     op = call.h.op
 
     if call.opens():

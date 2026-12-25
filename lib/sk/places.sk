@@ -20,10 +20,11 @@ fn newPlace(list: usize, size: usize) -> usize:
         morePlaces(free, size)
 
     place = cast<*mut MadePlace>(*free)
-    at = *free + sizeof(MadePlace)
+    at    = *free + sizeof(MadePlace)
 
-    *free = place.next
+    *free      = place.next
     place.time = wrapAdd(place.time, 1)
+
     c.memset(cast<*mut u8>(at), 0, size)
 
     return at
@@ -31,7 +32,7 @@ fn newPlace(list: usize, size: usize) -> usize:
 
 @cold
 fn morePlaces(free: *mut usize, size: usize):
-    room = sizeof(MadePlace) + (size + 3) / 4 * 4
+    room  = sizeof(MadePlace) + (size + 3) / 4 * 4
     count = max(4096 / room, 1)
 
     from = c.calloc(count, room) else stopped("out of memory")
@@ -40,7 +41,7 @@ fn morePlaces(free: *mut usize, size: usize):
         at = cast<usize>(from) + (count - 1 - i) * room
 
         cast<*mut MadePlace>(at).next = *free
-        *free = at
+        *free                         = at
 
 
 fn madePlaceOf(p: usize) -> *mut MadePlace:
@@ -85,6 +86,7 @@ fn letGoAt(i: usize) -> *mut LetGo:
 fn afterwards(what: usize, list: usize):
     if letGoCount == letGoRoom:
         letGoRoom = max(2 * letGoRoom, 64)
+
         size = letGoRoom * sizeof(LetGo)
 
         more = c.realloc(cast<?*mut u8>(letGoFrom), size) else:
@@ -92,8 +94,8 @@ fn afterwards(what: usize, list: usize):
 
         letGoFrom = cast<usize>(more)
 
-    *letGoAt(letGoCount) = LetGo(what, list)
-    letGoCount += 1
+    *letGoAt(letGoCount)  = LetGo(what, list)
+    letGoCount           += 1
 
 
 fn letGoLater(memory: usize):
@@ -109,7 +111,7 @@ fn drainLater():
             free = cast<*mut usize>(x.list)
 
             cast<*mut MadePlace>(x.what).next = *free
-            *free = x.what
+            *free                             = x.what
         else:
             c.free(cast<?*mut u8>(x.what))
 

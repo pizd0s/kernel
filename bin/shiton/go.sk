@@ -314,7 +314,9 @@ fn piece(g: *mut Go, v: *mut Value) throws -> *mut GoPiece:
         text = text("")
 
     swap(&made.lines, &g.lines)
+
     made.text = g.go(v)
+
     swap(&made.lines, &g.lines)
 
     return made
@@ -344,7 +346,7 @@ fn several(g: *mut Go, values: []*mut Value) throws -> *mut Texts:
         pieces.pushBack(g.piece(v))
 
     lined = values.count
-    acts = values.count
+    acts  = values.count
 
     while lined and not pieces[lined - 1].lines.size():
         lined -= 1
@@ -358,7 +360,7 @@ fn several(g: *mut Go, values: []*mut Value) throws -> *mut Texts:
     before.resize(values.count)
 
     kept_ = false
-    left = values.count
+    left  = values.count
 
     while left:
         left -= 1
@@ -576,8 +578,8 @@ fn onCaught(_: *mut Go, _: *mut Value) throws -> *Text:
 
 // A ?T is a T that is there, or none.
 fn onAs(g: *mut Go, v: *mut Value) throws -> *Text:
-    s = v.of[0].t
-    t = v.t
+    s  = v.of[0].t
+    t  = v.t
     of = g.go(v.of[0])
 
     if g.goType(s).same(g.goType(t)):
@@ -606,8 +608,8 @@ fn onTo(g: *mut Go, v: *mut Value) throws -> *Text:
 
 
 fn onCast(g: *mut Go, v: *mut Value) throws -> *Text:
-    s = v.of[0].t.there()
-    t = v.t.there()
+    s  = v.of[0].t.there()
+    t  = v.t.there()
     of = g.go(v.of[0])
 
     if g.goType(v.of[0].t).same(g.goType(v.t)):
@@ -645,8 +647,8 @@ fn onNot(g: *mut Go, v: *mut Value) throws -> *Text:
 // The second is worked out only when the first does not say.
 fn onLogic(g: *mut Go, x: *Text, v: *mut Value) throws -> *Text:
     both_ = x.is("and")
-    a = g.go(v.of[0])
-    b = g.piece(v.of[1])
+    a     = g.go(v.of[0])
+    b     = g.piece(v.of[1])
 
     if not b.lines.size():
         return filled(select(both_, "(% && %)", "(% || %)"), [a, b.text])
@@ -755,9 +757,9 @@ fn isCheap(v: *Value) -> bool:
 
 fn onSelect(g: *mut Go, v: *mut Value) throws -> *Text:
     test = g.go(v.of[0])
-    a = g.piece(v.of[1])
-    b = g.piece(v.of[2])
-    t = g.goType(v.t)
+    a    = g.piece(v.of[1])
+    b    = g.piece(v.of[2])
+    t    = g.goType(v.t)
 
     if v.of[1].isCheap() and v.of[2].isCheap():
         if not v.of[0].isQuiet():
@@ -806,9 +808,9 @@ fn onVariant(g: *mut Go, x: u32, v: *mut Value) throws -> *Text:
     g.goType(of.t)
 
     fields = g.p.fieldsOf(of.t)
-    fname = g.own(fields.names[x])
-    u = g.kept(g.go(of))
-    got = g.named("t")
+    fname  = g.own(fields.names[x])
+    u      = g.kept(g.go(of))
+    got    = g.named("t")
 
     g.say("var % %", [got, g.goType(v.t)])
     g.say("if %.tag__ == % {", [u, said(num(x))])
@@ -828,9 +830,9 @@ fn onVariantAt(g: *mut Go, x: u32, v: *mut Value) throws -> *Text:
     g.goType(of.t)
 
     fields = g.p.fieldsOf(of.t)
-    fname = g.own(fields.names[x])
-    p = g.kept(g.placeOf(of))
-    got = g.named("t")
+    fname  = g.own(fields.names[x])
+    p      = g.kept(g.placeOf(of))
+    got    = g.named("t")
 
     g.say("var % %", [got, g.goType(v.t)])
     g.say("if %.tag__ == % {", [p, said(num(x))])
@@ -841,12 +843,12 @@ fn onVariantAt(g: *mut Go, x: u32, v: *mut Value) throws -> *Text:
 
 
 fn onTakeVariant(g: *mut Go, x: u32, v: *mut Value) throws -> *Text:
-    of = v.of[0]
-    ut = g.goType(of.t)
+    of     = v.of[0]
+    ut     = g.goType(of.t)
     fields = g.p.fieldsOf(of.t)
-    fname = g.own(fields.names[x])
-    p = g.kept(g.placeOf(of))
-    got = g.named("t")
+    fname  = g.own(fields.names[x])
+    p      = g.kept(g.placeOf(of))
+    got    = g.named("t")
 
     g.say("var % %", [got, g.goType(v.t)])
     g.say("if %.tag__ == % {", [p, said(num(x))])
@@ -1028,7 +1030,8 @@ fn onBlock(g: *mut Go, x: *mut DoBlock, v: *mut Value) throws -> *Text:
     got = g.named("gives")
 
     label.into = got
-    label.t = v.t
+    label.t    = v.t
+
     g.say("var % %", [got, g.goType(v.t)])
     g.blockOf(x)
 
@@ -1147,10 +1150,14 @@ fn made(
 
     swap(&was, &g.lines)
     swap(&fresh, &g.fresh)
+
     g.deep += 1
+
     g.ending(vars, steps)
     g.lastly(t)
+
     g.deep -= 1
+
     swap(&fresh, &g.fresh)
     swap(&was, &g.lines)
 
@@ -1220,7 +1227,7 @@ fn resulting(g: *mut Go, t: *Type) throws -> *Text:
 
 
 fn onLambda(g: *mut Go, x: *mut Frame, v: *mut Value) throws -> *Text:
-    t = v.t.there()
+    t      = v.t.there()
     result = x.result.orElse(nothing())
 
     vars: Vec<?*mut Var>
@@ -1248,7 +1255,7 @@ fn onClosure(g: *mut Go, x: *VClosure, v: *mut Value) throws -> *Text:
     item = v.t.iterated() else fatal("shiton: a for that gives nothing")
 
     head = filled("func(yield__ func(%) bool)", [g.goType(item)])
-    was = g.yielding
+    was  = g.yielding
 
     g.yielding = true
 
@@ -1275,6 +1282,7 @@ fn function(g: *mut Go, of: *mut Instance) -> *Text:
     name = g.once(of.fn_.name)
 
     of.called = name
+
     g.todo.pushBack(Todo(name, null, null, of))
 
     return name
@@ -1305,11 +1313,13 @@ fn body(g: *mut Go, of: *mut Instance, name: *Text) throws:
 
     g.say("// %:%", [fileOf(f.at.path), said(num(f.at.line))])
     g.say("func %(%)% {", [name, head, result])
+
     g.deep += 1
 
     // Each for begins it anew.
     if f.yields:
         g.say("return func(yield__ func(%) bool) {", g.goType(of.result))
+
         g.deep += 1
 
         for x in named_ if x.changed:
@@ -1318,6 +1328,7 @@ fn body(g: *mut Go, of: *mut Instance, name: *Text) throws:
     was = g.yielding
 
     g.yielding = f.yields
+
     g.ending(named_.all(), of.body.all())
 
     if not f.yields:
@@ -1327,9 +1338,11 @@ fn body(g: *mut Go, of: *mut Instance, name: *Text) throws:
 
     if f.yields:
         g.deep -= 1
+
         g.say("}")
 
     g.deep -= 1
+
     g.say("}")
 
 
@@ -1353,9 +1366,13 @@ fn under(g: *mut Go, steps: []Act, vars: []*mut Var) throws:
     fresh: Vec<*mut Var>
 
     swap(&fresh, &g.fresh)
+
     g.deep += 1
+
     g.ending(vars, steps)
+
     g.deep -= 1
+
     swap(&fresh, &g.fresh)
 
 
@@ -1364,7 +1381,9 @@ fn steps(g: *mut Go, all: []Act) throws:
         around: Vec<*mut Var>
 
         swap(&around, &g.fresh)
+
         g.at = all[i].at
+
         does(g, &all[i])
         swap(&around, &g.fresh)
 
@@ -1396,9 +1415,13 @@ fn ending(g: *mut Go, vars: []*mut Var, all: []Act) throws:
         return
 
     g.say("for range ending__(func() { % }) {", text(b.all()))
+
     g.deep += 1
+
     g.steps(all)
+
     g.deep -= 1
+
     g.say("}")
 
 
@@ -1408,7 +1431,7 @@ fn does(g: *mut Go, s: *DoLocal) throws:
     g.fresh.pushBack(x)
 
     if v = s.value:
-        of = g.go(v)
+        of   = g.go(v)
         name = g.target(x)
 
         g.say(select(name.is("_"), "% = %", "% := %"), [name, of])
@@ -1424,7 +1447,7 @@ fn does(g: *mut Go, s: *DoNames) throws:
     got = g.kept(g.go(s.value))
 
     for i in 0..s.named.size():
-        x = s.named[i]
+        x    = s.named[i]
         name = g.target(x)
 
         if not name.is("_"):
@@ -1437,8 +1460,8 @@ fn does(g: *mut Go, s: *DoNames) throws:
 fn does(g: *mut Go, s: *DoAssign) throws:
     place = s.to
     ends_ = g.p.ends(place.t)
-    v = g.go(s.value)
-    to_ = g.piece(place)
+    v     = g.go(s.value)
+    to_   = g.piece(place)
 
     if (
         ends_
@@ -1458,7 +1481,7 @@ fn does(g: *mut Go, s: *DoAssign) throws:
 
 fn does(g: *mut Go, s: *DoChange) throws:
     place = s.to
-    by = g.go(s.value)
+    by    = g.go(s.value)
 
     if not s.value.isQuiet():
         by = g.kept(by)
@@ -1479,7 +1502,7 @@ fn does(g: *mut Go, s: *DoChange) throws:
 
 
 fn does(g: *mut Go, s: *DoSay) throws:
-    t = s.value.t
+    t  = s.value.t
     of = g.go(s.value)
 
     if (
@@ -1501,7 +1524,7 @@ fn does(g: *mut Go, s: *DoIf) throws:
 
         return
 
-    of = g.go(s.test)
+    of   = g.go(s.test)
     name = g.target(x)
 
     if s.test.t.isNil() and not name.is("_"):
@@ -1535,7 +1558,7 @@ fn otherwise(g: *mut Go, s: *DoIf) throws:
 
 
 fn does(g: *mut Go, s: *DoFor) throws:
-    two = g.several([s.low, s.high])
+    two  = g.several([s.low, s.high])
     name = g.target(s.named)
 
     if name.is("_"):
@@ -1644,6 +1667,7 @@ fn blockOf(g: *mut Go, s: *DoBlock) throws:
     name = g.named("out")
 
     label.called = name
+
     g.say("%:", name)
     g.say("switch {")
     g.say("default:")
@@ -1695,12 +1719,13 @@ fn does(_: *mut Go, _: *DoThrow) throws fatal("shiton: a throw, in Go")
 
 // What is done when there is none, and then what is with what there is.
 fn does(g: *mut Go, s: *DoOtherwise) throws:
-    t = s.value.t
+    t   = s.value.t
     got = g.kept(g.go(s.value))
 
     told = &s.got.is.vGot else fatal("shiton: an else of nothing")
 
     told.text = select(t.isNil(), got, filled("%.v", [got]))
+
     g.say(select(t.isNil(), "if % == nil {", "if !%.ok {"), got)
     g.under(s.body.all(), [])
     g.say("}")
@@ -1779,6 +1804,7 @@ fn structOf(g: *mut Go, t: *Type, name: *Text) throws:
 // What is done as a value of a type ends.
 fn endOf(g: *mut Go, t: *Type, name: *Text) throws:
     g.say("func %(x *%) {", [name, g.goType(t)])
+
     g.deep += 1
 
     if t.kind == IS_MAYBE:
@@ -1821,4 +1847,5 @@ fn endOf(g: *mut Go, t: *Type, name: *Text) throws:
             g.say("%(&x.%)", [of, g.own(fields.names[i])])
 
     g.deep -= 1
+
     g.say("}")

@@ -479,6 +479,7 @@ fn put(
 
     if args.count > FEW:
         v.args[0] = f.more.size()
+
         f.more.append(args)
     else for i in 0..args.count:
         v.args[i] = args[i]
@@ -530,18 +531,21 @@ fn edge(to: *mut Basic, gives: []u32) -> *mut Edge:
 
 fn jumps(b: *mut Basic, to_: *mut Basic, gives: []u32):
     b.end = JUMPS
+
     b.to.pushBack(edge(to_, gives))
 
 
 fn branches(b: *mut Basic, test: u32, then: *mut Basic, other: *mut Basic):
-    b.end = BRANCHES
+    b.end  = BRANCHES
     b.test = test
+
     b.to.pushBack(edge(then, []))
     b.to.pushBack(edge(other, []))
 
 
 fn returns(b: *mut Basic, gives: []u32):
     b.end = RETURNS
+
     b.gives.append(gives)
 
 
@@ -629,6 +633,7 @@ fn ordered(g: *mut Graph):
 
     stack.pushBack(g.f.blocks[0])
     gone.pushBack(0)
+
     seen[0] = true
 
     while stack.size():
@@ -647,6 +652,7 @@ fn ordered(g: *mut Graph):
 
             if not seen[next.id]:
                 seen[next.id] = true
+
                 stack.pushBack(next)
                 gone.pushBack(0)
 
@@ -654,6 +660,7 @@ fn ordered(g: *mut Graph):
         b = last[last.size() - 1 - i]
 
         g.order.pushBack(b)
+
         g.place[b.id] = i + 1
 
 
@@ -677,7 +684,9 @@ fn overs(g: *mut Graph):
     known_: Vec<bool>
 
     known_.resize(count)
+
     known_[0] = true
+
     g.over.resize(count)
     g.deep.resize(count)
 
@@ -700,8 +709,7 @@ fn overs(g: *mut Graph):
             if not known_[i] or g.over[i] != now_:
                 known_[i] = true
                 g.over[i] = now_
-
-                more = true
+                more      = true
 
     for i in 1..count:
         g.deep[i] = g.deep[g.over[i]] + 1
@@ -802,8 +810,8 @@ fn loopsOf(g: *Graph) -> Vec<u32>:
             todo.pushBack(j)
 
         if todo.size():
-            seen[i] = i + 1
-            out[i] += 1
+            seen[i]  = i + 1
+            out[i]  += 1
 
         while todo.size():
             j = todo[todo.size() - 1]
@@ -811,8 +819,8 @@ fn loopsOf(g: *Graph) -> Vec<u32>:
             todo.pop()
 
             if seen[j] != i + 1:
-                seen[j] = i + 1
-                out[j] += 1
+                seen[j]  = i + 1
+                out[j]  += 1
 
                 for x in g.from[j]:
                     todo.pushBack(x)
@@ -823,8 +831,8 @@ fn loopsOf(g: *Graph) -> Vec<u32>:
 // Puts what is of no block as late as it may be, but in no more loops than it
 // has to be in.
 fn sinks(p: *mut Placed):
-    g = p.g
-    f = g.f
+    g      = p.g
+    f      = g.f
     loops_ = g.loopsOf()
 
     p.low.resize(f.vals.size())
@@ -850,17 +858,17 @@ fn sinks(p: *mut Placed):
         p.free[i].clear()
 
     for n in 0..p.all.size():
-        v = p.all[p.all.size() - 1 - n]
-        at = p.low[v] - 1
-        top = p.home[v] - 1
+        v    = p.all[p.all.size() - 1 - n]
+        at   = p.low[v] - 1
+        top  = p.home[v] - 1
         spot = p.first[v]
-        i = at
+        i    = at
 
         while i != top:
             i = g.over[i]
 
             if loops_[i] < loops_[at]:
-                at = i
+                at   = i
                 spot = g.order[i].does.size()
 
         // What a call gives is there right after it.
@@ -881,14 +889,14 @@ fn sinks(p: *mut Placed, v: u32, at: u32, spot: u32):
         return
 
     if not p.low[v]:
-        p.low[v] = at + 1
+        p.low[v]   = at + 1
         p.first[v] = spot
 
         return
 
     was = p.low[v] - 1
-    a = was
-    b = at
+    a   = was
+    b   = at
 
     // Of two blocks, the one that is later by the order is over none.
     while a != b:
@@ -945,6 +953,7 @@ fn asked(p: *mut Placed, v: u32) throws:
 
     p.home[v] = home
     p.spot[v] = spot
+
     p.all.pushBack(v)
 
 
@@ -970,8 +979,8 @@ fn line(p: *mut Placed, at: u32):
     for v in p.free[at]:
         spot = p.spot[v]
 
-        of[begins_[spot]] = v
-        begins_[spot] += 1
+        of[begins_[spot]]  = v
+        begins_[spot]     += 1
 
     // Each of these ends now where the next begins.
     i: usize = 0
@@ -1194,7 +1203,7 @@ fn isTyped(op: u32) -> bool:
 
 
 fn append(b: *mut Buffer, m: *Module, f: *Func, v: u32):
-    x = f.vals[v]
+    x  = f.vals[v]
     op = u32(x.op)
 
     if x.kind != NOTHING:
@@ -1219,7 +1228,7 @@ fn append(b: *mut Buffer, m: *Module, f: *Func, v: u32):
 
     b.append(select(first.all().count != 0, " %", ""), [first])
 
-    args = f.named(f.argsOf(v))
+    args     = f.named(f.argsOf(v))
     brackets = select(op == OP_CALL, "(%)", select(x.count != 0, " %", ""))
 
     b.append(brackets, [args])
@@ -1378,8 +1387,8 @@ fn isPointer(kind: u32) -> bool return kind == PTR or kind == REF
 
 // Whether a value takes what its op does, and gives that.
 fn args(c_: *Verifier, v: u32) throws:
-    f = c_.f
-    x = f.vals[v]
+    f   = c_.f
+    x   = f.vals[v]
     all = f.argsOf(v)
     who = DOES[x.op].name
 
@@ -1410,7 +1419,7 @@ fn args(c_: *Verifier, v: u32) throws:
     takes_ = DOES[x.op].takes.bytesOf()
 
     number: u32 = NOTHING
-    any: u32 = NOTHING
+    any: u32    = NOTHING
 
     if all.count != takes_.count:
         throw c_.error(
@@ -1419,7 +1428,7 @@ fn args(c_: *Verifier, v: u32) throws:
         )
 
     for i in 0..all.count:
-        its = c_.kind(all[i])
+        its    = c_.kind(all[i])
         letter = takes_[i]
 
         right = block if letter == 'w':
@@ -1430,11 +1439,13 @@ fn args(c_: *Verifier, v: u32) throws:
             break isPointer(its)
         else if letter == 'x':
             same_ = number == NOTHING or number == its
+
             number = its
 
             break isNumber(its) and same_
         else if letter == 'a':
             same_ = any == NOTHING or any == its
+
             any = its
 
             break its != NOTHING and same_
@@ -1575,7 +1586,7 @@ fn either(is_: bool, a: u32, b: u32) -> u32 return select(is_, a, b)
 // What memory has of a number.
 fn storedOf(t: *Type) -> u32:
     size = t.count / 8
-    n = either(t.isSigned(), IN_I8, IN_U8)
+    n    = either(t.isSigned(), IN_I8, IN_U8)
 
     while 1u32 << (n & 3) < size block _ n += 1
 
@@ -1617,11 +1628,11 @@ fn lay(w: *mut Low, t: *Type) throws -> *mut Lay:
         of = w.lay(t.to())
 
         l.align = of.align
-        l.size = of.size * u32(t.count)
+        l.size  = of.size * u32(t.count)
     else if kind == IS_UNION:
         w.unionParts(l)
     else if kind == IS_VOID:
-        l.few = true
+        l.few   = true
         l.split = true
     else if kind != IS_NEVER:
         w.parts(l)
@@ -1670,24 +1681,25 @@ fn hasPointer(w: *mut Low, t: *Type) throws -> bool:
 
 
 fn unionParts(w: *mut Low, l: *mut Lay) throws:
-    t = l.t
+    t      = l.t
     fields = w.p.fieldsOf(t)
-    count = fields.types.size()
+    count  = fields.types.size()
 
     l.tagOf = either(count <= 256, IN_U8, IN_U16)
 
-    tagSize = STORED[l.tagOf].size
-    paySize = 0u32
+    tagSize  = STORED[l.tagOf].size
+    paySize  = 0u32
     payAlign = 1u32
 
     for ft in fields.types:
         fl = w.lay(ft)
-        paySize = max(paySize, fl.size)
+
+        paySize  = max(paySize, fl.size)
         payAlign = max(payAlign, fl.align)
 
     l.payAt = rounded(tagSize, payAlign)
     l.align = max(tagSize, payAlign)
-    l.size = rounded(l.payAt + paySize, l.align)
+    l.size  = rounded(l.payAt + paySize, l.align)
 
     for ft in fields.types:
         l.at.pushBack(l.payAt)
@@ -1700,8 +1712,10 @@ fn unionParts(w: *mut Low, l: *mut Lay) throws:
 
     if paySize == 0:
         l.every.pushBack(Leaf(0, l.tagOf))
+
         l.split = true
-        l.few = true
+        l.few   = true
+
         l.leaves.pushBack(Leaf(0, l.tagOf))
 
         return
@@ -1726,17 +1740,19 @@ fn unionParts(w: *mut Low, l: *mut Lay) throws:
         return
 
     l.split = true
-    l.few = true
+    l.few   = true
+
     l.leaves.append(l.every.all())
 
 
 fn ones(l: *mut Lay, of: u32):
-    l.one = true
-    l.of = of
-    l.size = STORED[of].size
+    l.one   = true
+    l.of    = of
+    l.size  = STORED[of].size
     l.align = l.size
-    l.few = true
+    l.few   = true
     l.split = true
+
     l.leaves.pushBack(Leaf(0, of))
     l.every.pushBack(Leaf(0, of))
 
@@ -1750,8 +1766,9 @@ fn laidAs(w: *mut Low, l: *mut Lay, t: *Type) throws:
 
         return
 
-    l.size = of.size
+    l.size  = of.size
     l.align = of.align
+
     l.at.append(of.at.all())
     l.types.append(of.types.all())
     w.leaves(l)
@@ -1763,19 +1780,21 @@ fn has(l: *mut Lay, w: *mut Low, t: *Type) throws:
 
     l.at.pushBack(at)
     l.types.pushBack(t)
-    l.size = at + of.size
+
+    l.size  = at + of.size
     l.align = max(l.align, of.align)
 
 
 fn parts(w: *mut Low, l: *mut Lay) throws:
-    t = l.t
+    t    = l.t
     size = int(U32)
-    any = pointer(int(U8), true)
+    any  = pointer(int(U8), true)
 
     if layout = w.p.layout(t):
         l.at.append(layout.at.all())
         l.types.append(w.p.fieldsOf(t).types.all())
-        l.size = layout.size
+
+        l.size  = layout.size
         l.align = layout.align
 
         return
@@ -1830,6 +1849,7 @@ fn leaves(w: *mut Low, l: *mut Lay) throws:
 
     if l.every.size() <= MOST:
         l.few = true
+
         l.leaves.append(l.every.all())
 
 
@@ -1855,7 +1875,7 @@ fn formOf(
     gives: *Type,
     yields: bool
 ) throws -> *mut Shape_:
-    s = new Shape_
+    s  = new Shape_
     of = w.lay(gives)
 
     if through:
@@ -1934,11 +1954,12 @@ fn formOfC(
 // C gives.
 fn sized(s: *mut Shape_, sizes: *Json):
     kinds = take(&s.takes)
-    k = 0u32
+    k     = 0u32
 
     for i in 0..kinds.size() + 1:
         while k < sizes.of.size() and sizes.of[k].of[0].count() == i:
             s.takes.pushBack(W32)
+
             k += 1
 
         if i < kinds.size():
@@ -2070,9 +2091,9 @@ fn number(w: *mut Low, n: u32) -> u32 return w.now.f.const_(W32, u64(n))
 
 
 fn load(w: *mut Low, p: u32, at: u32, of: u32) -> u32:
-    f = w.now.f
+    f   = w.now.f
     to_ = f.past(p, at)
-    v = f.vals[to_]
+    v   = f.vals[to_]
 
     if v.op == OP_AT:
         return w.op(OP_LOAD, of, STORED[of].kind, [v.args[0]], v.n)
@@ -2081,9 +2102,9 @@ fn load(w: *mut Low, p: u32, at: u32, of: u32) -> u32:
 
 
 fn store(w: *mut Low, p: u32, at: u32, of: u32, what: u32):
-    f = w.now.f
+    f   = w.now.f
     to_ = f.past(p, at)
-    v = f.vals[to_]
+    v   = f.vals[to_]
 
     if v.op == OP_AT:
         w.op(OP_STORE, of, NOTHING, [v.args[0], what], v.n)
@@ -2121,8 +2142,8 @@ fn unionTable(w: *mut Low, t: *Type) throws -> u32:
         return known_
 
     fields = w.p.fieldsOf(t)
-    count = u32(fields.types.size())
-    d = w.m.datum(text("union"), count * 4, 4)
+    count  = u32(fields.types.size())
+    d      = w.m.datum(text("union"), count * 4, 4)
     which_ = w.m.data.size() - 1
 
     w.unionTables.put(t, which_)
@@ -2172,14 +2193,14 @@ fn points(w: *mut Low, t: *Type, at: u32, to_: *mut Points) throws:
         // number: whoever has it there has it nowhere else.
         return
     else if t.kind == IS_ARRAY:
-        size = w.lay(t.to()).size
-        from = to_.of.size()
+        size     = w.lay(t.to()).size
+        from     = to_.of.size()
         fromTags = to_.tags.size()
 
         if t.count:
             w.points(t.to(), at, to_)
 
-        count = to_.of.size() - from
+        count    = to_.of.size() - from
         tagCount = to_.tags.size() - fromTags
 
         for i in 1..u32(t.count):
@@ -2274,6 +2295,7 @@ fn mapOf(m: *mut Module, size: u32, all: *Points) -> u32:
 
         for tag in all.tags:
             d.link(at + 12, false, tag.table)
+
             at += 16
 
     m.maps.put(key, m.data.size() - 1)
@@ -2330,8 +2352,8 @@ fn go(w: *mut Low, to_: *mut Basic) w.now.b = to_
 
 // The blocks of two ways, by whether something is so.
 fn fork(w: *mut Low, test: u32) -> (*mut Basic, *mut Basic):
-    f = w.now.f
-    then = f.newBlock()
+    f     = w.now.f
+    then  = f.newBlock()
     other = f.newBlock()
 
     w.now.b.branches(test, then, other)
@@ -2452,11 +2474,11 @@ fn function(w: *mut Low, of: *mut Instance) throws -> *mut Func:
     f = w.m.func(w.unique(of.fn_.name))
 
     f.shape = w.formOf(false, of.params.all(), of.result, false)
-    f.file = fileOf(of.fn_.at.path)
-    f.cold = of.result.kind == IS_NEVER
+    f.file  = fileOf(of.fn_.at.path)
+    f.cold  = of.result.kind == IS_NEVER
 
     if item = of.fn_.of:
-        f.cold = f.cold or item.said.cold
+        f.cold   = f.cold or item.said.cold
         f.inline = item.said.inline
 
     w.funcs.put(of.id, f)
@@ -2473,7 +2495,8 @@ fn giver(w: *mut Low, of: *mut Instance) throws -> *mut Func:
     f = w.m.func(w.unique(filled("%.each", [of.fn_.name])))
 
     f.shape = w.formOf(false, of.params.all(), nothing(), true)
-    f.file = fileOf(of.fn_.at.path)
+    f.file  = fileOf(of.fn_.at.path)
+
     w.givers.put(of.id, f)
     w.todo.pushBack(Task_(of, f, true))
 
@@ -2521,7 +2544,7 @@ fn helpOf(w: *mut Low, name: cstr, which_: usize) throws -> u32:
 // An error when a program does what is made with a function that it has not.
 fn needs(m: *Module) throws:
     for f in m.funcs if f.known for x in f.vals if DOES[x.op].how == CHECKS:
-        op = u32(x.op)
+        op      = u32(x.op)
         isTimes = op == OP_TIMES and x.kind == W64
 
         why = block if op == OP_SURE:
@@ -2542,15 +2565,15 @@ fn needs(m: *Module) throws:
 // What a function takes, put where its names are: from the param that is so
 // many.
 fn taken(w: *mut Low, x: *mut Var, from: u32) throws -> u32:
-    of = w.lay(x.t)
+    of     = w.lay(x.t)
     params = &w.now.entry.params
-    n = from
+    n      = from
 
     if of.few:
         p = w.room(x.t, "")
 
         w.now.f.slots[w.now.f.slots.size() - 1].name = x.name
-        x.home = w.spot(p).any()
+        x.home                                       = w.spot(p).any()
 
         was = w.now.b
 
@@ -2558,6 +2581,7 @@ fn taken(w: *mut Low, x: *mut Var, from: u32) throws -> u32:
 
         for leaf in of.leaves:
             w.store(p, leaf.at, leaf.of, params[n])
+
             n += 1
 
         w.now.b = was
@@ -2622,12 +2646,13 @@ fn body(w: *mut Low, of: *Task_) throws:
     k = made(of.f, null)
 
     w.now = k
+
     w.within.clear()
     w.within.pushBack(x)
 
     result = select(of.yields, nothing(), x.result)
-    from = 0u32
-    away = 0u32
+    from   = 0u32
+    away   = 0u32
 
     if w.isAway(result):
         away = k.entry.params[0]
@@ -2647,6 +2672,7 @@ fn body(w: *mut Low, of: *Task_) throws:
 
         w.store(put_, 0, IN_U32, k.entry.params[from])
         w.store(put_, 4, IN_PTR, k.entry.params[from + 1])
+
         w.turn.put = w.spot(put_)
 
     w.steps(x.body.all())
@@ -2666,8 +2692,8 @@ fn lowered(p: *mut Program, name: *Text) throws -> *mut Module:
 
     m.funcs.clear()
 
-    k = made(none, null)
-    s = new Spot(k, 0)
+    k   = made(none, null)
+    s   = new Spot(k, 0)
     out = new Exit(k, k.b, 0)
 
     t = new Turn:
@@ -2708,9 +2734,11 @@ fn lowered(p: *mut Program, name: *Text) throws -> *mut Module:
             of = w.todo[i]
 
             w.body(&of)
+
             i += 1
         else:
             w.ender(w.ending[j])
+
             j += 1
 
     if m.whole:
@@ -2725,14 +2753,16 @@ fn heaped(w: *mut Low) throws:
     fns = w.p.functions.get("newKept".bytesOf()) else:
         throw noneOf("newKept")
 
-    f = fns.of[0]
+    f     = fns.of[0]
     made_ = f.instances[0]
 
     w.kept = made_.result
+
     w.p.heap.put(made_.result.to(), f.at)
-    w.m.made = w.function(made_).id + 1
-    w.m.more = w.ofLibrary("moreKept").id
-    w.m.room = w.ofLibrary("moreRoom").id
+
+    w.m.made   = w.function(made_).id + 1
+    w.m.more   = w.ofLibrary("moreKept").id
+    w.m.room   = w.ofLibrary("moreRoom").id
     w.m.pushed = w.ofLibrary("pushed").id
     w.m.marked = w.ofLibrary("marked").id
 
@@ -2745,7 +2775,7 @@ fn rooted(w: *mut Low) throws:
 
     w.m.heapAt = u32(w.now.f.vals[w.global(g)].n)
 
-    d = w.m.data[w.m.heapAt]
+    d   = w.m.data[w.m.heapAt]
     all = w.m.datum(text("roots"), 0, 4)
     raw = w.m.roots.size() | select(w.m.tagRoots.size() != 0, 0x8000_0000u32, 0)
 
@@ -2763,7 +2793,7 @@ fn rooted(w: *mut Low) throws:
         all.put(at0, 4, u64(w.m.tagRoots.size()))
 
         for tr in w.m.tagRoots:
-            t = tr.tag
+            t   = tr.tag
             at1 = all.bytes.size()
 
             all.put(at1, 4, 0)
@@ -2787,6 +2817,7 @@ fn rooted(w: *mut Low) throws:
             all.links.pushBack(Linked_(at4, false, t.table, 0))
 
     all.size = all.bytes.size()
+
     d.link(HEAP_ROOTS, false, w.m.data.size() - 1)
 
 
@@ -2808,17 +2839,19 @@ fn way(w: *mut Low, by: *Text, of: *mut Instance) throws:
         return
 
     name = select(by.is("main"), text("__main_argc_argv"), by)
-    out = w.m.func(w.unique(name))
+    out  = w.m.func(w.unique(name))
 
     out.given = true
+
     out.shape.takes.pushBack(W32)
     out.shape.takes.pushBack(PTR)
     out.shape.gives.pushBack(W32)
+
     w.now = made(out, null)
 
     params = &w.now.entry.params
-    id = u64(w.function(of).id)
-    got = w.op(OP_CALL, 0, W32, [params[1], params[0]], id)
+    id     = u64(w.function(of).id)
+    got    = w.op(OP_CALL, 0, W32, [params[1], params[0]], id)
 
     w.now.b.returns([got])
     w.now.entry.jumps(w.now.b, [])
@@ -2830,14 +2863,16 @@ fn starts(w: *mut Low, of: *mut Instance) throws:
     out = w.m.func(w.unique(text("_start")))
 
     out.given = true
+
     out.shape.gives.clear()
+
     w.now = made(out, null)
 
-    args = w.op(OP_CALL, 0, PTR, [], u64(w.ofLibrary("started").id))
+    args   = w.op(OP_CALL, 0, PTR, [], u64(w.ofLibrary("started").id))
     items_ = w.load(args, HEAP_ITEMS, IN_PTR)
-    count = w.load(args, HEAP_COUNT, IN_U32)
-    id = u64(w.function(of).id)
-    got = w.op(OP_CALL, 0, W32, [items_, count], id)
+    count  = w.load(args, HEAP_COUNT, IN_U32)
+    id     = u64(w.function(of).id)
+    got    = w.op(OP_CALL, 0, W32, [items_, count], id)
 
     w.op(OP_CALL, 0, NOTHING, [got], u64(w.ofLibrary("ended_").id))
     w.now.b.returns([])
@@ -2878,8 +2913,8 @@ fn ender(w: *mut Low, t: *Type) throws:
 
     w.now = made(f, null)
 
-    p = w.now.entry.params[0]
-    of = w.lay(t)
+    p   = w.now.entry.params[0]
+    of  = w.lay(t)
     out = w.now.f.newBlock()
 
     if x = w.p.destroyer(t):
@@ -2903,7 +2938,7 @@ fn ender(w: *mut Low, t: *Type) throws:
         tag = w.load(p, 0, of.tagOf)
 
         for i in 0..of.types.size() if w.p.ends(of.types[i]):
-            eq = w.pure(OP_EQ, W32, [tag, w.number(u32(i))])
+            eq          = w.pure(OP_EQ, W32, [tag, w.number(u32(i))])
             then, other = w.fork(eq)
 
             w.go(then)
@@ -3014,7 +3049,7 @@ fn place(w: *mut Low, v: *mut Value) throws -> u32:
         return w.value(v.of[0])
 
     if x = is_.vField:
-        p = w.where(v.of[0])
+        p     = w.where(v.of[0])
         at, _ = w.fieldIn(v.of[0].t, x)
 
         return w.past(p, at)
@@ -3034,8 +3069,8 @@ fn place(w: *mut Low, v: *mut Value) throws -> u32:
 
 // The place of an item, which there is.
 fn item(w: *mut Low, v: *mut Value) throws -> u32:
-    of = v.of[0]
-    p = w.where(of)
+    of   = v.of[0]
+    p    = w.where(of)
     size = w.lay(v.t).size
 
     if of.t.kind == IS_ARRAY:
@@ -3050,7 +3085,7 @@ fn item(w: *mut Low, v: *mut Value) throws -> u32:
 
     items = w.load(p, 0, IN_PTR)
     count = w.load(p, 4, IN_U32)
-    i = w.index(v.of[1])
+    i     = w.index(v.of[1])
 
     w.op(OP_BOUND, 0, NOTHING, [i, count], 0)
 
@@ -3082,8 +3117,8 @@ fn numbered(w: *mut Low, v: u32, from: *Type, to_: *Type) throws -> u32:
     if from == to_:
         return v
 
-    a = w.lay(from).kind()
-    b = w.lay(to_).kind()
+    a       = w.lay(from).kind()
+    b       = w.lay(to_).kind()
     signed_ = from.kind == IS_INT and from.isSigned()
 
     if b == W64:
@@ -3112,8 +3147,8 @@ fn worked(
     t: *Type,
     by: *Value
 ) throws -> u32:
-    kind = w.lay(t).kind()
-    of = w.lay(t).of
+    kind    = w.lay(t).kind()
+    of      = w.lay(t).of
     signed_ = t.kind == IS_INT and t.isSigned()
 
     if op_.is("+"):
@@ -3144,10 +3179,10 @@ fn worked(
 
     // A shift is by a number of any type.
     width_ = u64(max(t.count, 8))
-    its = w.lay(by.t).kind()
+    its    = w.lay(by.t).kind()
 
     if not by.known:
-        wide = w.now.f.const_(its, width_)
+        wide  = w.now.f.const_(its, width_)
         right = w.pure(OP_LT, W32, [b, wide])
 
         w.op(OP_SURE, 0, NOTHING, [right], WHY_SHIFT)
@@ -3185,9 +3220,9 @@ fn onWraps(w: *mut Low, x: *Text, v: *mut Value, _: u32) throws -> u32:
 
 
 fn onFlip(w: *mut Low, v: *mut Value, _: u32) throws -> u32:
-    a = w.value(v.of[0])
-    all_ = select(v.t.count == 64, 0xffff_ffff_ffff_ffffu64, 0xffff_ffff)
-    kind = w.lay(v.t).kind()
+    a     = w.value(v.of[0])
+    all_  = select(v.t.count == 64, 0xffff_ffff_ffff_ffffu64, 0xffff_ffff)
+    kind  = w.lay(v.t).kind()
     ones_ = w.now.f.const_(kind, all_)
 
     return w.narrowed(w.pure(OP_XOR, kind, [a, ones_]), v.t)
@@ -3213,8 +3248,8 @@ fn onWrap(w: *mut Low, v: *mut Value, _: u32) throws -> u32:
 
 fn onTo(w: *mut Low, v: *mut Value, _: u32) throws -> u32:
     from = w.lay(v.of[0].t)
-    a = w.value(v.of[0])
-    of = w.lay(v.t)
+    a    = w.value(v.of[0])
+    of   = w.lay(v.t)
 
     return w.op(OP_FIT, of.of, of.kind(), [a], u64(from.of))
 
@@ -3259,8 +3294,8 @@ fn onTruth(w: *mut Low, v: *mut Value, _: u32) throws -> u32:
 
 
 fn onCompare(w: *mut Low, x: *Text, v: *mut Value, _: u32) throws -> u32:
-    a = v.of[0]
-    b = v.of[1]
+    a   = v.of[0]
+    b   = v.of[1]
     is_ = x
 
     // null is of what may be none.
@@ -3292,8 +3327,8 @@ fn onCompare(w: *mut Low, x: *Text, v: *mut Value, _: u32) throws -> u32:
         q = w.asNumber(q)
 
     signed_ = a.t.kind == IS_INT and a.t.isSigned()
-    less = either(signed_, OP_LTS, OP_LT)
-    most = either(signed_, OP_LES, OP_LE)
+    less    = either(signed_, OP_LTS, OP_LT)
+    most    = either(signed_, OP_LES, OP_LE)
 
     if is_.is("<"):
         return w.pure(less, W32, [p, q])
@@ -3361,12 +3396,12 @@ fn ask(w: *mut Low, v: *mut Value, then: *mut Basic, other: *mut Basic) throws:
 
 
 fn onLogic(w: *mut Low, x: *Text, v: *mut Value, _: u32) throws -> u32:
-    f = w.now.f
-    more = f.newBlock()
-    out = f.newBlock()
-    got = f.param(out, W32)
-    a = w.value(v.of[0])
-    is_ = x.is("and")
+    f      = w.now.f
+    more   = f.newBlock()
+    out    = f.newBlock()
+    got    = f.param(out, W32)
+    a      = w.value(v.of[0])
+    is_    = x.is("and")
     short_ = f.newBlock()
 
     w.now.b.branches(a, select(is_, more, short_), select(is_, short_, more))
@@ -3385,9 +3420,9 @@ fn isAtHand(v: *Value) -> bool:
 
 
 fn onSelect(w: *mut Low, v: *mut Value, to_: u32) throws -> u32:
-    of = w.lay(v.t)
+    of   = w.lay(v.t)
     test = w.value(v.of[0])
-    f = w.now.f
+    f    = w.now.f
 
     if of.one and v.of[1].isAtHand() and v.of[2].isAtHand():
         a = w.value(v.of[1])
@@ -3396,8 +3431,8 @@ fn onSelect(w: *mut Low, v: *mut Value, to_: u32) throws -> u32:
         return w.pure(OP_SELECT, of.kind(), [test, a, b])
 
     then, other = w.fork(test)
-    out = f.newBlock()
-    got = 0u32
+    out         = f.newBlock()
+    got         = 0u32
 
     if of.one:
         got = f.param(out, of.kind())
@@ -3452,15 +3487,15 @@ fn onUnit(_: *mut Low, _: *mut Value, _: u32) throws -> u32 return 0
 
 
 fn onVariant(w: *mut Low, x: u32, v: *mut Value, to_: u32) throws -> u32:
-    of = v.of[0]
-    ul = w.lay(of.t)
-    ml = w.lay(v.t)
-    tv = v.t.to()
-    p = w.where(of)
-    tag = w.load(p, 0, ul.tagOf)
-    same = w.pure(OP_EQ, W32, [tag, w.number(x)])
+    of          = v.of[0]
+    ul          = w.lay(of.t)
+    ml          = w.lay(v.t)
+    tv          = v.t.to()
+    p           = w.where(of)
+    tag         = w.load(p, 0, ul.tagOf)
+    same        = w.pure(OP_EQ, W32, [tag, w.number(x)])
     then, other = w.fork(same)
-    out = w.now.f.newBlock()
+    out         = w.now.f.newBlock()
 
     if ml.one:
         got = w.now.f.param(out, ml.kind())
@@ -3492,27 +3527,27 @@ fn onVariant(w: *mut Low, x: u32, v: *mut Value, to_: u32) throws -> u32:
 
 
 fn onVariantAt(w: *mut Low, x: u32, v: *mut Value, _: u32) throws -> u32:
-    of = v.of[0]
-    ul = w.lay(of.t)
-    ml = w.lay(v.t)
-    p = w.place(of)
-    tag = w.load(p, 0, ul.tagOf)
+    of   = v.of[0]
+    ul   = w.lay(of.t)
+    ml   = w.lay(v.t)
+    p    = w.place(of)
+    tag  = w.load(p, 0, ul.tagOf)
     same = w.pure(OP_EQ, W32, [tag, w.number(x)])
-    at = w.kindred(w.past(p, ul.payAt), ml.kind())
+    at   = w.kindred(w.past(p, ul.payAt), ml.kind())
 
     return w.pure(OP_SELECT, ml.kind(), [same, at, w.null_(ml.kind())])
 
 
 fn onTakeVariant(w: *mut Low, x: u32, v: *mut Value, to_: u32) throws -> u32:
-    of = v.of[0]
-    ul = w.lay(of.t)
-    ml = w.lay(v.t)
-    tv = v.t.to()
-    p = w.place(of)
-    tag = w.load(p, 0, ul.tagOf)
-    same = w.pure(OP_EQ, W32, [tag, w.number(x)])
+    of          = v.of[0]
+    ul          = w.lay(of.t)
+    ml          = w.lay(v.t)
+    tv          = v.t.to()
+    p           = w.place(of)
+    tag         = w.load(p, 0, ul.tagOf)
+    same        = w.pure(OP_EQ, W32, [tag, w.number(x)])
     then, other = w.fork(same)
-    out = w.now.f.newBlock()
+    out         = w.now.f.newBlock()
 
     if ml.one:
         got = w.now.f.param(out, ml.kind())
@@ -3560,7 +3595,7 @@ fn onAddress(w: *mut Low, v: *mut Value, _: u32) throws -> u32:
 
 fn onItems(w: *mut Low, v: *mut Value, _: u32) throws -> u32:
     of = v.of[0]
-    p = w.where(of)
+    p  = w.where(of)
 
     if of.t.kind == IS_ARRAY:
         return p
@@ -3579,7 +3614,7 @@ fn onCount(w: *mut Low, v: *mut Value, _: u32) throws -> u32:
 
 fn onSlice(w: *mut Low, v: *mut Value, to_: u32) throws -> u32:
     of = v.of[0]
-    p = w.where(of)
+    p  = w.where(of)
 
     w.store(to_, 0, IN_PTR, p)
     w.store(to_, 4, IN_U32, w.number(u32(of.t.count)))
@@ -3588,7 +3623,7 @@ fn onSlice(w: *mut Low, v: *mut Value, to_: u32) throws -> u32:
 
 
 fn onSliced(w: *mut Low, v: *mut Value, to_: u32) throws -> u32:
-    p = w.asPointer(w.value(v.of[0]))
+    p     = w.asPointer(w.value(v.of[0]))
     count = w.value(v.of[1])
 
     w.store(to_, 0, IN_PTR, p)
@@ -3600,7 +3635,7 @@ fn onSliced(w: *mut Low, v: *mut Value, to_: u32) throws -> u32:
 // A list where a slice is wanted: it has a place of its own.
 fn onListed(w: *mut Low, v: *mut Value, to_: u32) throws -> u32:
     of = v.of[0]
-    p = w.null_(PTR)
+    p  = w.null_(PTR)
 
     if of.of.size():
         p = w.room(of.t, "list")
@@ -3620,8 +3655,8 @@ fn onListed(w: *mut Low, v: *mut Value, to_: u32) throws -> u32:
 // to what is not to be changed.
 fn onAs(w: *mut Low, v: *mut Value, to_: u32) throws -> u32:
     of = v.of[0]
-    a = w.lay(of.t)
-    b = w.lay(v.t)
+    a  = w.lay(of.t)
+    b  = w.lay(v.t)
 
     if b.one:
         got = w.value(of)
@@ -3641,7 +3676,7 @@ fn onAs(w: *mut Low, v: *mut Value, to_: u32) throws -> u32:
 
 // How many times a type says that it may be none.
 fn maybes(t: *Type) -> u32:
-    n = 0u32
+    n  = 0u32
     of = t
 
     while of.kind == IS_MAYBE step of = of.to() block _ n += 1
@@ -3662,7 +3697,7 @@ fn asInto(w: *mut Low, of: *mut Value, t: *Type, to_: u32) throws:
     if of.t.kind == IS_NULL:
         w.zero(to_, b.size)
     else if t.isMore(of.t):
-        p = w.past(to_, b.at[1])
+        p      = w.past(to_, b.at[1])
         inner_ = w.lay(t.to())
 
         if inner_.one:
@@ -3712,7 +3747,7 @@ fn textAt(w: *mut Low, of: *Text, ends_: bool) -> u32:
         return known_
 
     size = of.all().count + either(ends_, 1, 0)
-    d = w.m.datum(text("text"), size, 1)
+    d    = w.m.datum(text("text"), size, 1)
 
     d.bytes.append(of.all())
     w.texts.put(key, w.m.data.size() - 1)
@@ -3737,12 +3772,13 @@ fn global(w: *mut Low, g: *mut Global_) throws -> u32:
     if known_ = w.texts.get(key):
         return w.dataAt(known_)
 
-    t = w.p.knownGlobal(g)
-    of = w.lay(t)
-    d = w.m.datum(g.name, of.size, of.align)
+    t      = w.p.knownGlobal(g)
+    of     = w.lay(t)
+    d      = w.m.datum(g.name, of.size, of.align)
     which_ = w.m.data.size() - 1
 
     d.changes = not g.fixed
+
     w.texts.put(key, which_)
 
     if v = g.value:
@@ -3771,6 +3807,7 @@ fn dataOfC(w: *mut Low, name: *Text, t: *Type) throws -> u32:
     d = w.m.datum(name, w.lay(t).size, w.lay(t).align)
 
     d.foreign = true
+
     w.texts.put(key, w.m.data.size() - 1)
 
     return w.dataAt(w.m.data.size() - 1)
@@ -3784,8 +3821,7 @@ fn put(d: *mut Datum, at: u32, size: u32, n: u64):
 
     for i in 0..size:
         d.bytes[at + i] = wrap<u8>(left_)
-
-        left_ = left_ >> 8
+        left_           = left_ >> 8
 
 
 fn link(d: *mut Datum, at: u32, code: bool, of: u32):
@@ -3796,7 +3832,7 @@ fn link(d: *mut Datum, at: u32, code: bool, of: u32):
 // What a global is from the start.
 fn written(w: *mut Low, d: *mut Datum, at: u32, v: *mut Value) throws:
     is_ = &v.is
-    of = w.lay(v.t)
+    of  = w.lay(v.t)
 
     if n = v.known:
         d.put(at, of.size, n.bitsOf())
@@ -3813,11 +3849,12 @@ fn written(w: *mut Low, d: *mut Datum, at: u32, v: *mut Value) throws:
         d.link(at, true, w.thunkOf(f, w.p.closes(v.t.there())).id)
     else if is_.vAs:
         inner_ = v.of[0]
-        p = at
-        t = v.t
+        p      = at
+        t      = v.t
 
         while t.isMore(inner_.t) and inner_.t.kind != IS_NULL step t = t.to():
             d.put(p, 1, 1)
+
             p += w.lay(t).at[1]
 
         if inner_.t.kind != IS_NULL:
@@ -3945,9 +3982,9 @@ fn bitsOf(w: *mut Low, t: *Type, name: *Text) throws -> Bits_:
 
     layout = w.p.layout(t) else fatal("shiton: bits of no struct of C's")
 
-    of = w.lay(fields.types[i])
+    of   = w.lay(fields.types[i])
     size = of.size * 8
-    at = layout.at[i]
+    at   = layout.at[i]
 
     return Bits_(of.of, at / size * of.size, at % size, layout.wide[i], size)
 
@@ -3960,32 +3997,32 @@ fn onBits(w: *mut Low, x: *Text, v: *mut Value, _: u32) throws -> u32:
 
 
 fn bitsAt(w: *mut Low, p: u32, b: Bits_, t: *Type) -> u32:
-    f = w.now.f
-    kind = STORED[b.of].kind
-    wide = select(kind == W64, 64u32, 32)
-    all_ = w.load(p, b.at, b.of)
-    up = f.const_(kind, u64(wide - b.from - b.wide))
-    down = f.const_(kind, u64(wide - b.wide))
-    high = w.pure(OP_SHL, kind, [all_, up])
+    f       = w.now.f
+    kind    = STORED[b.of].kind
+    wide    = select(kind == W64, 64u32, 32)
+    all_    = w.load(p, b.at, b.of)
+    up      = f.const_(kind, u64(wide - b.from - b.wide))
+    down    = f.const_(kind, u64(wide - b.wide))
+    high    = w.pure(OP_SHL, kind, [all_, up])
     signed_ = t.kind == IS_INT and t.isSigned()
 
     return w.pure(either(signed_, OP_SAR, OP_SHR), kind, [high, down])
 
 
 fn setBits(w: *mut Low, p: u32, t: *Type, name: *Text, v: u32) throws:
-    f = w.now.f
-    b = w.bitsOf(t, name)
+    f      = w.now.f
+    b      = w.bitsOf(t, name)
     fields = w.p.fieldsOf(t)
 
     of = fields.get(name) else fatal("shiton: bits of no field")
 
-    kind = STORED[b.of].kind
+    kind  = STORED[b.of].kind
     ones_ = 0xffff_ffff_ffff_ffffu64 >> 64 - b.wide << b.from
-    most = select(kind == W64, 0xffff_ffff_ffff_ffffu64, 0xffff_ffff)
-    was = w.load(p, b.at, b.of)
+    most  = select(kind == W64, 0xffff_ffff_ffff_ffffu64, 0xffff_ffff)
+    was   = w.load(p, b.at, b.of)
     kept_ = w.pure(OP_AND, kind, [was, f.const_(kind, ~ones_ & most)])
-    up = w.pure(OP_SHL, kind, [v, f.const_(kind, u64(b.from))])
-    new_ = w.pure(OP_AND, kind, [up, f.const_(kind, ones_)])
+    up    = w.pure(OP_SHL, kind, [v, f.const_(kind, u64(b.from))])
+    new_  = w.pure(OP_AND, kind, [up, f.const_(kind, ones_)])
 
     w.store(p, b.at, b.of, w.pure(OP_OR, kind, [kept_, new_]))
 
@@ -4045,6 +4082,7 @@ fn thunkOf(w: *mut Low, of: *mut Func, through: bool) -> *mut Func:
 
     k.b.returns(w.gives(got, of.shape).of.all())
     k.entry.jumps(k.b, [])
+
     w.now = was
 
     return f
@@ -4094,8 +4132,9 @@ fn functionOfC(
     if w.m.whole if sizes = of.get("import"):
         f.shape.sized(sizes)
 
-    f.cold = of.has("never")
+    f.cold  = of.has("never")
     f.given = true
+
     w.cs.put(key, f)
 
     return f
@@ -4104,7 +4143,7 @@ fn functionOfC(
 // A function's number, or a function that goes through nothing.
 fn code(w: *mut Low, f: *mut Func, t: *Type, to_: u32) throws -> u32:
     through = w.p.closes(t.there())
-    n = w.now.f.pure(OP_CODE, W32, [], u64(w.thunkOf(f, through).id))
+    n       = w.now.f.pure(OP_CODE, W32, [], u64(w.thunkOf(f, through).id))
 
     if not through:
         return n
@@ -4204,6 +4243,7 @@ fn called(
 
     if t.kind == IS_NEVER:
         w.now.b.end = STOPS
+
         w.lost()
 
     return w.answer(got, f.shape, t, to_)
@@ -4231,8 +4271,8 @@ fn onCall(w: *mut Low, x: *mut Instance, v: *mut Value, to_: u32) throws -> u32:
 
 
 fn onThrough(w: *mut Low, _: *Text, v: *mut Value, to_: u32) throws -> u32:
-    first_ = v.of[0]
-    t = first_.t
+    first_  = v.of[0]
+    t       = first_.t
     closes_ = w.p.closes(t)
 
     args: Vec<u32>
@@ -4265,7 +4305,7 @@ fn through(
     t: *Type,
     to_: u32
 ) throws -> u32:
-    n = w.m.shape(form.takes.all(), form.gives.all())
+    n    = w.m.shape(form.takes.all(), form.gives.all())
     kind = 0u32
 
     if form.gives.size():
@@ -4279,7 +4319,7 @@ fn through(
 // What a function of C's is given after those it says is one after another in
 // the frame, and it is given where that is.
 fn onCallOfC(w: *mut Low, x: *VOfC, v: *mut Value, _: u32) throws -> u32:
-    f = w.functionOfC(x.name, x.of, v.at)
+    f     = w.functionOfC(x.name, x.of, v.at)
     count = x.of.takesOfC().of.size()
 
     args: Vec<u32>
@@ -4305,11 +4345,13 @@ fn onCallOfC(w: *mut Low, x: *VOfC, v: *mut Value, _: u32) throws -> u32:
         at = 0
 
         for i in 0..more.size():
-            t = v.of[count + i].t
+            t    = v.of[count + i].t
             size = w.sizeInC(t)
+
             at = rounded(at, size)
 
             w.store(p, at, w.inC(t), more[i])
+
             at += size
 
         args.pushBack(p)
@@ -4325,6 +4367,7 @@ fn onCallOfC(w: *mut Low, x: *VOfC, v: *mut Value, _: u32) throws -> u32:
         for i in 0..args.size() + 1:
             while k < sizes.of.size() and sizes.of[k].of[0].count() == i:
                 given_.pushBack(w.number(sizes.of[k].of[1].count()))
+
                 k += 1
 
             if i < args.size():
@@ -4367,6 +4410,7 @@ fn placesOf(w: *mut Low, t: *Type) -> u32:
     d = w.m.datum(text("places"), 4, 4)
 
     d.changes = true
+
     w.places.put(t, w.m.data.size() - 1)
 
     return w.dataAt(w.m.data.size() - 1)
@@ -4528,7 +4572,7 @@ fn foreign(
     to_: u32
 ) throws -> u32:
     name = of.fn_.name
-    t = v.t
+    t    = v.t
 
     args: Vec<u32>
 
@@ -4540,7 +4584,7 @@ fn foreign(
 
     if name.is("swap"):
         of_ = v.of[0].t.to()
-        p = w.room(of_, "was")
+        p   = w.room(of_, "was")
 
         w.move(p, args[0], of_)
         w.move(args[0], args[1], of_)
@@ -4549,17 +4593,17 @@ fn foreign(
         return 0
 
     if name.is("copy"):
-        size = w.lay(v.of[0].t.to()).size
-        to__ = w.load(args[0], 0, IN_PTR)
+        size  = w.lay(v.of[0].t.to()).size
+        to__  = w.load(args[0], 0, IN_PTR)
         room_ = w.load(args[0], 4, IN_U32)
-        from = w.load(args[1], 0, IN_PTR)
+        from  = w.load(args[1], 0, IN_PTR)
         count = w.load(args[1], 4, IN_U32)
-        lib = w.ofLibrary("insidePart")
+        lib   = w.ofLibrary("insidePart")
 
         w.op(OP_CALL, 0, NOTHING, [w.number(0), count, room_], u64(lib.id))
 
         bytes = w.pure(OP_MUL, W32, [count, w.number(size)])
-        refs = w.refsIn(v.of[0].t.to())
+        refs  = w.refsIn(v.of[0].t.to())
 
         w.op(OP_COPY, refs, NOTHING, [to__, from, bytes], 0)
 
@@ -4569,9 +4613,9 @@ fn foreign(
         return w.foreignWithGC(of, v, args.all(), to_)
 
     if name.is("ref"):
-        ref_ = w.kindred(args[0], REF)
-        time = w.load(w.header(ref_), 0, IN_U32)
-        odd = w.pure(OP_AND, W32, [time, w.number(1)])
+        ref_  = w.kindred(args[0], REF)
+        time  = w.load(w.header(ref_), 0, IN_U32)
+        odd   = w.pure(OP_AND, W32, [time, w.number(1)])
         kept_ = w.pure(OP_SELECT, W32, [odd, time, w.number(0)])
 
         w.store(to_, 0, IN_REF, ref_)
@@ -4640,16 +4684,16 @@ fn header(w: *mut Low, p: u32) -> u32:
 
 // What a ref is of: it is there while its time is the one the ref has.
 fn gotten(w: *mut Low, from: u32, kind: u32) -> u32:
-    f = w.now.f
-    p = w.load(from, 0, IN_REF)
-    time = w.load(from, 4, IN_U32)
-    out = f.newBlock()
-    got = f.param(out, REF)
+    f           = w.now.f
+    p           = w.load(from, 0, IN_REF)
+    time        = w.load(from, 4, IN_U32)
+    out         = f.newBlock()
+    got         = f.param(out, REF)
     then, other = w.fork(w.pure(OP_NE, W32, [p, w.null_(REF)]))
 
     w.go(then)
 
-    now_ = w.load(w.header(p), 0, IN_U32)
+    now_  = w.load(w.header(p), 0, IN_U32)
     same_ = w.pure(OP_EQ, W32, [now_, time])
 
     w.jump(out, [w.pure(OP_SELECT, REF, [same_, p, w.null_(REF)])])
@@ -4669,7 +4713,7 @@ fn foreignWithGC(
     to_: u32
 ) throws -> u32:
     name = of.fn_.name
-    f = w.now.f
+    f    = w.now.f
 
     if name.is("all"):
         w.move(to_, args[0], v.t)
@@ -4677,9 +4721,9 @@ fn foreignWithGC(
         return 0
 
     if name.is("resize"):
-        t = v.of[0].t.to().of[0]
+        t    = v.of[0].t.to().of[0]
         size = w.number(w.lay(t).size)
-        lib = w.ofLibrary("resizedArray")
+        lib  = w.ofLibrary("resizedArray")
 
         given_: Vec<u32>
 
@@ -4697,10 +4741,10 @@ fn foreignWithGC(
         return 0
 
     if name.is("part"):
-        size = w.lay(v.t.to()).size
+        size  = w.lay(v.t.to()).size
         items = w.load(args[0], 0, IN_PTR)
         count = w.load(args[0], 4, IN_U32)
-        lib = w.ofLibrary("insidePart")
+        lib   = w.ofLibrary("insidePart")
 
         w.op(OP_CALL, 0, NOTHING, [args[1], args[2], count], u64(lib.id))
 
@@ -4717,7 +4761,7 @@ fn foreignWithGC(
 
     if name.is("bytesOf"):
         lib = w.ofLibrary("lengthOf")
-        n = w.op(OP_CALL, 0, W32, [args[0]], u64(lib.id))
+        n   = w.op(OP_CALL, 0, W32, [args[0]], u64(lib.id))
 
         w.store(to_, 0, IN_PTR, args[0])
         w.store(to_, 4, IN_U32, n)
@@ -4733,8 +4777,8 @@ fn foreignWithGC(
         return 0
 
     if name.is("as"):
-        t = v.t.there().to()
-        p = w.load(args[0], 0, IN_PTR)
+        t   = v.t.there().to()
+        p   = w.load(args[0], 0, IN_PTR)
         its = w.load(args[0], 4, IN_U32)
         is_ = w.pure(OP_EQ, W32, [its, w.number(t.id + 1)])
         got = w.pure(OP_SELECT, PTR, [is_, p, w.null_(PTR)])
@@ -4774,40 +4818,44 @@ fn inner(
     f = w.m.func(w.unique(filled("%.%", [w.now.f.name, text(name)])))
 
     f.shape = form
-    f.file = w.now.f.file
+    f.file  = w.now.f.file
 
-    was = w.now
+    was   = w.now
     turn_ = w.turn
-    k = made(f, was)
+    k     = made(f, was)
 
     k.with = k.entry.params[0]
     k.line = was.line
-    w.now = k
+    w.now  = k
+
     rule(k)
-    w.now = was
+
+    w.now  = was
     w.turn = turn_
+
     w.store(to_, 0, IN_U32, w.now.f.pure(OP_CODE, W32, [], u64(f.id)))
     w.store(to_, 4, IN_PTR, w.through(k))
 
 
 fn onLambda(w: *mut Low, x: *mut Frame, v: *mut Value, to_: u32) throws -> u32:
-    of = x
-    t = v.t.there()
+    of     = x
+    t      = v.t.there()
     result = of.result.orElse(nothing())
-    form = w.formOf(true, t.takes(), result, false)
+    form   = w.formOf(true, t.takes(), result, false)
 
     w.inner("fn", form, to_) fn(k):
-        from = 1u32
+        from  = 1u32
         away_ = 0u32
 
         if w.isAway(result):
             away_ = k.entry.params[1]
-            from = 2
+            from  = 2
 
         for var_ in of.vars:
             from = w.taken(var_, from)
 
         w.turn = w.turned(result, away_)
+
         w.steps(of.body.all())
         w.over(w.turn)
 
@@ -4823,8 +4871,10 @@ fn giving(w: *mut Low, item: *Type, to_: u32, rule: fn() throws) throws:
 
         w.store(put_, 0, IN_U32, k.entry.params[1])
         w.store(put_, 4, IN_PTR, k.entry.params[2])
-        w.turn = w.turned(nothing(), 0)
+
+        w.turn     = w.turned(nothing(), 0)
         w.turn.put = w.spot(put_)
+
         rule()
         w.over(w.turn)
 
@@ -4854,8 +4904,8 @@ fn onLater(w: *mut Low, x: *mut Value, _: *mut Value, to_: u32) throws -> u32:
         args: Vec<u32>
 
         for i in 0..held.size():
-            p = w.reach(held[i])
-            t = call.of[i].t
+            p   = w.reach(held[i])
+            t   = call.of[i].t
             of_ = w.lay(t)
 
             if not of_.few and of_.size:
@@ -4885,6 +4935,7 @@ fn steps(w: *mut Low, all: []Act) throws:
 
     for i in 0..all.count:
         w.now.line = all[i].at.line
+
         w.do_(&all[i])
 
     w.close(left_)
@@ -4895,7 +4946,7 @@ fn local(w: *mut Low, x: *mut Var) throws -> u32:
     p = w.room(x.t, "")
 
     w.now.f.slots[w.now.f.slots.size() - 1].name = x.name
-    x.home = w.spot(p).any()
+    x.home                                       = w.spot(p).any()
 
     return p
 
@@ -4960,7 +5011,7 @@ fn do_(w: *mut Low, s: *DoNames) throws:
 
 fn do_(w: *mut Low, s: *DoAssign) throws:
     if x = s.to.is.vBits:
-        v = w.value(s.value)
+        v  = w.value(s.value)
         of = s.to.of[0]
 
         w.setBits(w.where(of), of.t, x, v)
@@ -4980,27 +5031,27 @@ fn puts(w: *mut Low, p: u32, t: *Type, held: u32) throws:
 
 // The place is what it is after the value is there.
 fn do_(w: *mut Low, s: *DoChange) throws:
-    b = w.value(s.value)
-    t = s.to.t
+    b  = w.value(s.value)
+    t  = s.to.t
     of = w.lay(t)
 
     if x = s.to.is.vBits:
-        on = s.to.of[0]
-        p = w.where(on)
+        on  = s.to.of[0]
+        p   = w.where(on)
         was = w.bitsAt(p, w.bitsOf(on.t, x), t)
 
         w.setBits(p, on.t, x, w.worked(s.op, was, b, t, s.value))
 
         return
 
-    p = w.place(s.to)
+    p   = w.place(s.to)
     was = w.load(p, 0, of.of)
 
     w.store(p, 0, of.of, w.worked(s.op, was, b, t, s.value))
 
 
 fn do_(w: *mut Low, s: *DoSay) throws:
-    v = s.value
+    v  = s.value
     of = w.lay(v.t)
 
     if of.one or not of.size:
@@ -5015,10 +5066,10 @@ fn do_(w: *mut Low, s: *DoSay) throws:
 
 
 fn do_(w: *mut Low, s: *DoIf) throws:
-    f = w.now.f
-    then = f.newBlock()
+    f     = w.now.f
+    then  = f.newBlock()
     other = f.newBlock()
-    out = f.newBlock()
+    out   = f.newBlock()
 
     then.cold = s.cold
 
@@ -5064,30 +5115,30 @@ fn inside(w: *mut Low, held: u32, t: *Type) throws -> u32:
 
 
 fn do_(w: *mut Low, s: *DoFor) throws:
-    f = w.now.f
-    t = s.named.t
-    of = w.lay(t)
+    f    = w.now.f
+    t    = s.named.t
+    of   = w.lay(t)
     low_ = w.value(s.low)
     high = w.value(s.high)
-    p = w.local(s.named)
+    p    = w.local(s.named)
 
     w.store(p, 0, of.of, low_)
 
     head_ = f.newBlock()
     body_ = f.newBlock()
-    out = f.newBlock()
+    out   = f.newBlock()
 
     w.jump(head_)
     w.go(head_)
 
-    i = w.load(p, 0, of.of)
+    i    = w.load(p, 0, of.of)
     less = either(t.kind == IS_INT and t.isSigned(), OP_LTS, OP_LT)
 
     w.now.b.branches(w.pure(less, W32, [i, high]), body_, out)
     w.go(body_)
     w.steps(s.body.all())
 
-    was = w.load(p, 0, of.of)
+    was  = w.load(p, 0, of.of)
     next = w.pure(OP_ADD, of.kind(), [was, f.const_(of.kind(), 1)])
 
     w.store(p, 0, of.of, w.narrowed(next, t))
@@ -5096,11 +5147,11 @@ fn do_(w: *mut Low, s: *DoFor) throws:
 
 
 fn do_(w: *mut Low, s: *DoLoop) throws:
-    f = w.now.f
+    f     = w.now.f
     head_ = f.newBlock()
     body_ = f.newBlock()
-    out = f.newBlock()
-    last = s.word.is("do")
+    out   = f.newBlock()
+    last  = s.word.is("do")
 
     w.jump(select(last, body_, head_))
     w.go(head_)
@@ -5133,9 +5184,11 @@ fn do_(w: *mut Low, s: *DoBlock) throws:
     out = w.now.f.newBlock()
 
     label.home = new Left_(w.exit(out), null).any()
+
     w.steps(s.body.all())
     w.jump(out)
     w.go(out)
+
     label.home = was
 
 
@@ -5160,19 +5213,23 @@ fn onBlock(w: *mut Low, x: *mut DoBlock, v: *mut Value, to_: u32) throws -> u32:
 
         return 0
 
-    of = w.lay(v.t)
-    p = w.room(v.t, "gives")
-    was = label.home
+    of   = w.lay(v.t)
+    p    = w.room(v.t, "gives")
+    was  = label.home
     was_ = label.t
-    out = w.now.f.newBlock()
+    out  = w.now.f.newBlock()
 
     label.home = new Left_(w.exit(out), w.spot(p)).any()
-    label.t = v.t
+    label.t    = v.t
+
     w.steps(x.body.all())
+
     w.now.b.end = STOPS
+
     w.go(out)
+
     label.home = was
-    label.t = was_
+    label.t    = was_
 
     if of.one:
         return w.load(p, 0, of.of)
@@ -5225,8 +5282,8 @@ fn do_(_: *mut Low, _: *DoThrow) throws fatal("shiton: a throw, in the wasm")
 
 // What is done when there is none, and then what is with what there is.
 fn do_(w: *mut Low, s: *DoOtherwise) throws:
-    v = s.value
-    t = v.t
+    v  = s.value
+    t  = v.t
     of = w.lay(t)
 
     told = &s.got.is.vGot else fatal("shiton: an else of nothing")
@@ -5239,13 +5296,15 @@ fn do_(w: *mut Low, s: *DoOtherwise) throws:
         break w.thereAt(held, t)
 
     on, other = w.fork(is_)
-    out = w.now.f.newBlock()
+    out       = w.now.f.newBlock()
 
     other.cold = s.cold
+
     w.go(other)
     w.steps(s.body.all())
     w.jump(out)
     w.go(on)
+
     told.home = new Got_(w.inside(held, t)).any()
 
     if then = s.then:
@@ -5331,7 +5390,7 @@ fn gone(w: *mut Low, s: *DoEach, x: *mut Instance) throws:
         w.putAs(w.local(var_), v.of[i].t, held[i])
 
     around = w.turn
-    out = w.exit(f.newBlock())
+    out    = w.exit(f.newBlock())
 
     w.turn = new Turn:
         around = around
@@ -5345,9 +5404,13 @@ fn gone(w: *mut Low, s: *DoEach, x: *mut Instance) throws:
     line = w.now.line
 
     w.steps(x.body.all())
+
     w.now.line = line
+
     w.within.pop()
+
     w.turn = around
+
     w.jump(out.to)
 
     for i in 0..x.vars.size():
@@ -5363,21 +5426,23 @@ fn do_(w: *mut Low, s: *DoYield) throws:
         around = t.around else fatal("shiton: a yield of nobody")
 
         left_ = w.now.ends.size()
-        held = w.hold(s.value)
-        line = w.now.line
+        held  = w.hold(s.value)
+        line  = w.now.line
 
         w.turn = around
+
         w.keeps(&each_.named, s.value.t, held)
         w.steps(each_.body.all())
         w.close(left_)
-        w.turn = t
+
+        w.turn     = t
         w.now.line = line
 
         return
 
     put_ = t.put else fatal("shiton: a yield to nobody")
 
-    p = w.reach(put_)
+    p     = w.reach(put_)
     put_t = iterOf(s.value.t).takes()[0]
 
     args: Vec<u32>
@@ -5385,7 +5450,7 @@ fn do_(w: *mut Low, s: *DoYield) throws:
     w.giveFrom(&args, p, w.lay(put_t))
     w.give(&args, s.value)
 
-    form = w.formOf(true, put_t.takes(), boolean(), false)
+    form     = w.formOf(true, put_t.takes(), boolean(), false)
     then, on = w.fork(w.through(form, args.all(), boolean(), 0))
 
     w.go(then)
@@ -5396,16 +5461,16 @@ fn do_(w: *mut Low, s: *DoYield) throws:
 // The body as a function, given to what the for goes through: it is given an
 // item, and returns whether it was enough.
 fn givenTo(w: *mut Low, s: *DoEach) throws:
-    v = s.of
+    v      = s.of
     given_ = v.t.iterated()
-    t = given_.orElse(v.t)
-    put_t = iterOf(t).takes()[0]
-    body_ = w.now.f.slot(text("body"), 8, 4, w.pointAt(4, 1))
-    out = w.now.f.slot(text("out"), 4, 4)
+    t      = given_.orElse(v.t)
+    put_t  = iterOf(t).takes()[0]
+    body_  = w.now.f.slot(text("body"), 8, 4, w.pointAt(4, 1))
+    out    = w.now.f.slot(text("out"), 4, 4)
 
     args: Vec<u32>
 
-    from = 0u32
+    from  = 0u32
     maker = w.now
 
     outs: Vec<*mut Exit>
@@ -5424,6 +5489,7 @@ fn givenTo(w: *mut Low, s: *DoEach) throws:
 
     w.inner("body", form, body_) fn(k):
         k.out = out_
+
         w.itemed(s, k, t)
         w.steps(s.body.all())
         w.endTo(0)
@@ -5463,9 +5529,9 @@ fn givenTo(w: *mut Low, s: *DoEach) throws:
 
 // What the body of a for is given, as its names.
 fn itemed(w: *mut Low, s: *DoEach, k: *mut Made, t: *Type) throws:
-    of = w.lay(t)
+    of     = w.lay(t)
     params = &k.entry.params
-    held = 0u32
+    held   = 0u32
 
     if of.one:
         held = params[1]
@@ -5524,10 +5590,10 @@ fn isConst(f: *Func, v: u32, n: u64) -> bool:
 
 // The most a number is, as one with no sign.
 fn most(f: *Func, v: u32, deep: u32) -> u64:
-    x = f.vals[v]
-    op = u32(x.op)
+    x    = f.vals[v]
+    op   = u32(x.op)
     kind = u32(x.kind)
-    all = bitsOf(kind)
+    all  = bitsOf(kind)
 
     if op == OP_CONST:
         return x.n
@@ -5559,7 +5625,7 @@ fn most(f: *Func, v: u32, deep: u32) -> u64:
 
         // As many bits have room for either.
         if op != OP_ADD:
-            top = max(p, q)
+            top  = max(p, q)
             bits = 0u64
 
             while bits < 64 and top >> bits block _ bits += 1
@@ -5716,7 +5782,7 @@ fn lessOfChoice(f: *mut Func, kind: u32, test: u32, a: u32, b: u32) -> u32:
 
 
 fn lessOfOne(f: *mut Func, op: u32, kind: u32, a: u32, n: u64) -> u32:
-    x = f.vals[a]
+    x   = f.vals[a]
     its = u32(x.kind)
 
     if op == OP_AT:
@@ -5756,7 +5822,7 @@ fn lessOfOne(f: *mut Func, op: u32, kind: u32, a: u32, n: u64) -> u32:
         bits = select(op == OP_SIGN8, 8u64, 16)
 
         if x.op == OP_CONST:
-            up = 64 - bits
+            up  = 64 - bits
             all = wrap<i64>(wrapMul(x.n, 1u64 << up)) >> up
 
             return f.const_(its, wrap<u64>(all) & bitsOf(its))
@@ -5769,7 +5835,7 @@ fn lessOfOne(f: *mut Func, op: u32, kind: u32, a: u32, n: u64) -> u32:
 
 fn lessOfTwo(f: *mut Func, op: u32, kind: u32, a: u32, b: u32) -> u32:
     its = f.kindOf(a)
-    x = f.vals[a]
+    x   = f.vals[a]
 
     if op >= OP_EQ and op <= OP_LES:
         return f.lessOfAsked(op, a, b)
@@ -5830,7 +5896,7 @@ fn powerOf(n: u64) -> u64:
 // Whether something is so.
 fn lessOfAsked(f: *mut Func, op: u32, a: u32, b: u32) -> u32:
     kind = f.kindOf(a)
-    x = f.vals[a]
+    x    = f.vals[a]
 
     if kind == F32 or kind == F64:
         return f.pure(op, W32, [a, b], 0)
@@ -5866,8 +5932,8 @@ fn lessOfAsked(f: *mut Func, op: u32, a: u32, b: u32) -> u32:
 
         // It is not so that it is so.
         if is_ and x.op >= OP_EQ and x.op <= OP_LES:
-            p = x.args[0]
-            q = x.args[1]
+            p   = x.args[0]
+            q   = x.args[1]
             its = f.kindOf(p)
 
             if x.op == OP_EQ or x.op == OP_NE:
@@ -6033,7 +6099,7 @@ fn markCold(m: *Module, f: *Func, g: *Graph):
 // One turn: whether anything changed that may let more be changed.
 fn remade(m: *mut Module, f: *mut Func) throws -> bool:
     out = anew(f)
-    g = graph(f)
+    g   = graph(f)
 
     markCold(m, f, g)
 
@@ -6050,6 +6116,7 @@ fn remade(m: *mut Module, f: *mut Func) throws -> bool:
     k.places()
     k.owns()
     k.all()
+
     m.funcs[f.id] = out
 
     return k.more != 0
@@ -6107,6 +6174,7 @@ fn lives(k: *mut Maker):
 fn lives(k: *mut Maker, todo: *mut Vec<u32>, v: u32):
     if not k.live[v]:
         k.live[v] = true
+
         todo.pushBack(v)
 
 
@@ -6123,8 +6191,8 @@ fn sames(k: *mut Maker):
             b = k.g.order[i]
 
             for n in 0..b.params.size() if not k.same[b.params[n]]:
-                p = b.params[n]
-                one = 0u32
+                p        = b.params[n]
+                one      = 0u32
                 several_ = false
 
                 for e in k.g.waysTo(i):
@@ -6132,12 +6200,11 @@ fn sames(k: *mut Maker):
 
                     if v != p:
                         several_ = several_ or one and one != v
-                        one = v
+                        one      = v
 
                 if one and not several_:
                     k.same[p] = one
-
-                    more = true
+                    more      = true
 
 
 fn sameAs(k: *Maker, v: u32) -> u32:
@@ -6214,8 +6281,8 @@ fn takes(k: *mut Maker, v: u32):
 
 
 fn asks(k: *mut Maker, v: u32):
-    f = k.old.f
-    x = f.vals[v]
+    f    = k.old.f
+    x    = f.vals[v]
     args = f.argsOf(v)
 
     if x.op == OP_AT:
@@ -6288,7 +6355,7 @@ fn regAt(k: *Maker, v: u32, more: u64) -> u32:
 // Which blocks are given a reg: those two ways meet at with one put on one of
 // them, if it is read after that.
 fn places(k: *mut Maker):
-    g = k.g
+    g     = k.g
     count = g.order.size()
 
     puts_: Vec<Vec<u32>>
@@ -6323,9 +6390,11 @@ fn places(k: *mut Maker):
 
             if r and last[r - 1] != i + 1:
                 last[r - 1] = i + 1
+
                 puts_[r - 1].pushBack(i)
         else if x.op == OP_FILL for r in k.zeroed(v) if last[r] != i + 1:
             last[r] = i + 1
+
             puts_[r].pushBack(i)
 
     edges_ = g.edges()
@@ -6347,6 +6416,7 @@ fn places(k: *mut Maker):
 
         for i in needs[r]:
             read[i] = r + 1
+
             todo.pushBack(i)
 
         while todo.size():
@@ -6356,6 +6426,7 @@ fn places(k: *mut Maker):
 
             for j in g.from[i] if puts_in[j] != r + 1 and read[j] != r + 1:
                 read[j] = r + 1
+
                 todo.pushBack(j)
 
         todo.append(puts_[r].all())
@@ -6367,14 +6438,15 @@ fn places(k: *mut Maker):
 
             for j in edges_[i] if read[j] == r + 1 and is_[j] != r + 1:
                 is_[j] = r + 1
+
                 k.given[j].pushBack(r)
                 todo.pushBack(j)
 
 
 // The regs that some zeros are put in.
 fn zeroed(k: *Maker, v: u32) -> u32:
-    f = k.old.f
-    args = f.argsOf(v)
+    f        = k.old.f
+    args     = f.argsOf(v)
     slot, at = k.slotAt(args[0])
 
     if slot and not k.bad[slot - 1]:
@@ -6476,7 +6548,7 @@ fn leaks(m: *Module, f: *Func, g: *Graph) -> Vec<bool>:
     out.resize(f.vals.size())
 
     for v in 1..f.vals.size():
-        x = f.vals[v]
+        x  = f.vals[v]
         op = u32(x.op)
 
         if x.place == NOWHERE and not (op >= OP_EQ and op <= OP_LES):
@@ -6499,8 +6571,8 @@ fn leaks(m: *Module, f: *Func, g: *Graph) -> Vec<bool>:
 
 
 fn leaks(m: *Module, f: *Func, v: u32, out: *mut Vec<bool>):
-    x = f.vals[v]
-    op = u32(x.op)
+    x    = f.vals[v]
+    op   = u32(x.op)
     args = f.argsOf(v)
 
     for i in 0..args.count:
@@ -6519,7 +6591,7 @@ fn leaks(m: *Module, f: *Func, v: u32, out: *mut Vec<bool>):
 
 // Notes which of what a function is given it keeps.
 fn keeping(m: *mut Module, f: *mut Func):
-    g = graph(f)
+    g   = graph(f)
     out = m.leaks(f, g)
 
     f.keeps.clear()
@@ -6529,7 +6601,7 @@ fn keeping(m: *mut Module, f: *mut Func):
 
 
 fn owns(k: *mut Maker):
-    f = k.old.f
+    f   = k.old.f
     out = k.m.leaks(f, k.g)
 
     for _ in f.slots:
@@ -6558,18 +6630,18 @@ struct Cell:
     value: u32 // or 0, of zeros
 
 
-const CELLS = 48   // so many are known at once
+const CELLS   = 48 // so many are known at once
 const IN_NONE = 99 // of a cell that is zeros
 
 
 fn whereOf(k: *mut Maker, v: u32, more: u64) -> Where_:
-    f = k.old.f
-    a = k.sameAs(v)
+    f  = k.old.f
+    a  = k.sameAs(v)
     at = wrap<u32>(more)
 
     while f.vals[a].op == OP_AT:
         at = wrapAdd(at, wrap<u32>(f.vals[a].n))
-        a = k.sameAs(f.vals[a].args[0])
+        a  = k.sameAs(f.vals[a].args[0])
 
     if f.vals[a].op == OP_SLOT:
         return Where_(u32(f.vals[a].n) + 1, 0, at)
@@ -6597,8 +6669,8 @@ fn isOwn(k: *Maker, slot: u32) -> bool return slot != 0 and k.own[slot - 1]
 
 // Whether what is written somewhere may be of a cell.
 fn isMet(k: *Maker, its_: *Cell, w: Where_, size: u32) -> bool:
-    a = its_.where
-    end = u64(w.at) + size
+    a       = its_.where
+    end     = u64(w.at) + size
     isApart = w.at >= u64(a.at) + its_.size or end <= a.at
 
     if a.slot != w.slot:
@@ -6632,9 +6704,9 @@ fn isFixed(k: *Maker, base: u32) -> bool:
 
 // Forgets what is changed by something of the old function.
 fn forgets(k: *mut Maker, all: *mut Vec<Cell>, v: u32):
-    f = k.old.f
-    x = f.vals[v]
-    op = u32(x.op)
+    f    = k.old.f
+    x    = f.vals[v]
+    op   = u32(x.op)
     args = f.argsOf(v)
 
     if op == OP_STORE:
@@ -6651,8 +6723,8 @@ fn forgets(k: *mut Maker, all: *mut Vec<Cell>, v: u32):
             its_ = (*all)[i]
 
             if k.stays(&its_, args):
-                (*all)[n] = its_
-                n += 1
+                (*all)[n]  = its_
+                n         += 1
 
         all.resize(n)
 
@@ -6675,8 +6747,8 @@ fn forgets(k: *mut Maker, all: *mut Vec<Cell>, w: Where_, size: u32):
         its_ = (*all)[i]
 
         if not k.isMet(&its_, w, size):
-            (*all)[n] = its_
-            n += 1
+            (*all)[n]  = its_
+            n         += 1
 
     all.resize(n)
 
@@ -6697,7 +6769,7 @@ fn cellAt(k: *mut Maker, w: Where_, of: u32) -> ?u32:
                 ):
                     return k.f.const_(STORED[of].kind, 0)
             else if its_.where.at == w.at and its_.size == size:
-                its = STORED[its_.of].kind
+                its  = STORED[its_.of].kind
                 kind = STORED[of].kind
 
                 if its == kind or isPlain(its) and isPlain(kind):
@@ -6729,6 +6801,7 @@ fn between(k: *mut Maker, i: u32) -> Vec<u32>:
 
     for j in k.g.from[i] if j != over and not seen[j]:
         seen[j] = true
+
         out.pushBack(j)
 
     n = 0u32
@@ -6736,6 +6809,7 @@ fn between(k: *mut Maker, i: u32) -> Vec<u32>:
     while n < out.size() step n += 1 for j in k.g.from[out[n]]:
         if j != over and not seen[j]:
             seen[j] = true
+
             out.pushBack(j)
 
     return take(&out)
@@ -6759,7 +6833,7 @@ fn recalls(k: *mut Maker, i: u32):
 
 // Reads before a loop what is the same in all of it.
 fn readsFirst(k: *mut Maker, i: u32) throws:
-    f = k.old.f
+    f   = k.old.f
     all = k.between(i)
 
     writing: Vec<u32>
@@ -6792,15 +6866,16 @@ fn readsFirst(
     always: bool,
     by: *Vec<u32>
 ) throws -> bool:
-    x = k.old.f.vals[v]
+    x  = k.old.f.vals[v]
     of = u32(x.of)
-    w = k.whereOf(x.args[0], x.n)
+    w  = k.whereOf(x.args[0], x.n)
 
     if w.base == NOWHERE or k.cellAt(w, of) != null:
         return false
 
     // Nothing may be there, when it is not asked for.
     isThere = w.slot and not w.base or k.f.vals[w.base].op == OP_DATA
+
     isThere = isThere or always
 
     for its_ in k.cells:
@@ -6820,8 +6895,9 @@ fn readsFirst(
             return false
 
     k.reads(k.old, v)
-    k.old.map[v] = 0
-    k.more += 1
+
+    k.old.map[v]  = 0
+    k.more       += 1
 
     return true
 
@@ -6842,7 +6918,7 @@ fn notes(k: *mut Maker, op: u32, a: u32, b: u32):
 
 fn isFact(k: *Maker, op: u32, a: u32, b: u32) -> bool:
     key = fact(op, a, b)
-    i = k.at
+    i   = k.at
 
     for _ in 0..64:
         if k.facts[i].has(key):
@@ -6864,8 +6940,8 @@ fn notesLess(k: *mut Maker, op: u32, a: u32, b: u32):
 
     if bx.op == OP_SELECT:
         cond = k.f.vals[bx.args[0]]
-        t = bx.args[1]
-        e = bx.args[2]
+        t    = bx.args[1]
+        e    = bx.args[2]
 
         if (
             (cond.op == OP_LT or cond.op == OP_LE)
@@ -6879,10 +6955,10 @@ fn notesLess(k: *mut Maker, op: u32, a: u32, b: u32):
 
 // Notes that a value is one that is so, or is not.
 fn learns(k: *mut Maker, v: u32, is_: bool):
-    x = k.f.vals[v]
+    x  = k.f.vals[v]
     op = u32(x.op)
-    a = x.args[0]
-    b = x.args[1]
+    a  = x.args[0]
+    b  = x.args[1]
 
     if (
         (op == OP_EQ or op == OP_NE or op == OP_LT or op == OP_LE)
@@ -6906,9 +6982,8 @@ fn learns(k: *mut Maker, v: u32, is_: bool):
     else if op == OP_LT or op == OP_LE:
         if not is_:
             x.op = u8(either(op == OP_LT, OP_LE, OP_LT))
-
-            a = x.args[1]
-            b = x.args[0]
+            a    = x.args[1]
+            b    = x.args[0]
 
         k.notesLess(u32(x.op), a, b)
 
@@ -6932,9 +7007,9 @@ fn lowers(k: *mut Maker, v: u32, to_: u64):
 
 
 fn top(k: *Maker, v: u32) -> u64:
-    x = k.f.vals[v]
+    x     = k.f.vals[v]
     most_ = k.f.most(v, 3)
-    i = k.at
+    i     = k.at
 
     if x.op == OP_CONST:
         return x.n
@@ -6956,10 +7031,10 @@ fn top(k: *Maker, v: u32) -> u64:
 
 // Whether a value is so, if that is known.
 fn tells(k: *Maker, v: u32) -> ?bool:
-    x = k.f.vals[v]
+    x  = k.f.vals[v]
     op = u32(x.op)
-    a = x.args[0]
-    b = x.args[1]
+    a  = x.args[0]
+    b  = x.args[1]
 
     if op == OP_CONST:
         return x.n != 0
@@ -7013,8 +7088,8 @@ fn isLess(k: *Maker, a: u32, b: u32) -> bool:
 
     if bx.op == OP_SELECT:
         cond = k.f.vals[bx.args[0]]
-        t = bx.args[1]
-        e = bx.args[2]
+        t    = bx.args[1]
+        e    = bx.args[2]
 
         if (
             (cond.op == OP_LT or cond.op == OP_LE)
@@ -7052,9 +7127,9 @@ fn blockOf(k: *mut Maker, i: u32) -> *mut Basic:
         return known_
 
     was = k.g.order[i]
-    b = k.f.newBlock()
+    b   = k.f.newBlock()
 
-    b.cold = was.cold
+    b.cold  = was.cold
     k.to[i] = b
 
     for p in was.params if k.isGiven(p):
@@ -7074,7 +7149,8 @@ fn line(k: *mut Maker, from: u32) throws:
         b = k.g.order[i]
 
         k.done[i] = true
-        k.at = i
+        k.at      = i
+
         k.starts(i)
 
         for v in b.does:
@@ -7121,10 +7197,13 @@ fn ends(k: *mut Maker, b: *Basic) throws -> ?u32:
 
         if is_ = k.tells(test):
             k.b.end = JUMPS
+
             k.goes(b.to[either(is_, 0, 1)])
+
             k.more += 1
         else if not k.chooses(test, k.farther(b.to[0]), k.farther(b.to[1])):
             k.b.test = test
+
             k.goes(b.to[0])
             k.goes(b.to[1])
     else if b.end == RETURNS for v in b.gives:
@@ -7195,12 +7274,12 @@ fn chooses(k: *mut Maker, test: u32, a: *Edge, b: *Edge) throws -> bool:
     if cost > FEW_MADE or many > 2:
         return false
 
-    i = k.g.at(a.to)
+    i   = k.g.at(a.to)
     out = edge(k.blockOf(i), [])
 
     for n in 0..a.gives.size() if k.isGiven(a.to.params[n]):
-        p = k.value(k.old, a.gives[n])
-        q = k.value(k.old, b.gives[n])
+        p    = k.value(k.old, a.gives[n])
+        q    = k.value(k.old, b.gives[n])
         kind = k.f.kindOf(p)
 
         out.gives.pushBack(k.f.less(OP_SELECT, kind, [test, p, q], 0))
@@ -7209,7 +7288,9 @@ fn chooses(k: *mut Maker, test: u32, a: *Edge, b: *Edge) throws -> bool:
         out.gives.pushBack(k.held(r, k.at))
 
     k.b.end = JUMPS
+
     k.b.to.pushBack(out)
+
     k.more += 1
 
     return true
@@ -7236,8 +7317,8 @@ fn costOf(k: *mut Maker, v: u32, deep: u32) -> u32:
 
 
 fn goes(k: *mut Maker, to_: *Edge) throws:
-    e = k.farther(to_)
-    i = k.g.at(e.to)
+    e   = k.farther(to_)
+    i   = k.g.at(e.to)
     out = edge(k.blockOf(i), [])
 
     for n in 0..e.gives.size() if k.isGiven(e.to.params[n]):
@@ -7288,6 +7369,7 @@ fn value(k: *mut Maker, o: *mut Old, v: u32) throws -> u32:
 fn slotOf(k: *mut Maker, o: *mut Old, n: u32) -> u32:
     if not o.slots[n]:
         k.f.slots.pushBack(o.f.slots[n])
+
         o.slots[n] = k.f.slots.size()
 
     return o.slots[n] - 1
@@ -7336,11 +7418,11 @@ fn kindred(f: *mut Func, v: u32, kind: u32) -> u32:
 
 
 fn does(k: *mut Maker, o: *mut Old, v: u32) throws:
-    x = o.f.vals[v]
-    op = u32(x.op)
-    of = u32(x.of)
+    x    = o.f.vals[v]
+    op   = u32(x.op)
+    of   = u32(x.of)
     kind = u32(x.kind)
-    own = o == k.old
+    own  = o == k.old
 
     args: Vec<u32>
 
@@ -7353,8 +7435,8 @@ fn does(k: *mut Maker, o: *mut Old, v: u32) throws:
         if r:
             its = k.regs[r - 1].of
 
-            o.map[v] = k.f.asOf(k.held(r - 1, k.at), its, of)
-            k.more += 1
+            o.map[v]  = k.f.asOf(k.held(r - 1, k.at), its, of)
+            k.more   += 1
 
             return
 
@@ -7362,10 +7444,11 @@ fn does(k: *mut Maker, o: *mut Old, v: u32) throws:
         r = k.regAt(x.args[0], x.n)
 
         if r:
-            its = k.regs[r - 1].of
+            its  = k.regs[r - 1].of
             what = k.value(o, x.args[1])
 
             k.now[k.at].put(r - 1, k.f.asOf(what, of, its))
+
             k.more += 1
 
             return
@@ -7424,7 +7507,7 @@ fn does(k: *mut Maker, o: *mut Old, v: u32) throws:
         its = k.f.vals[args[0]]
 
         if its.op == OP_CODE:
-            to_ = k.m.funcs[u32(its.n)]
+            to_  = k.m.funcs[u32(its.n)]
             form = k.m.shapes[u32(x.n)]
 
             if to_.shape.isAs(form):
@@ -7454,7 +7537,7 @@ fn does(k: *mut Maker, o: *mut Old, v: u32) throws:
     if op == OP_STORE:
         p, at = k.f.passed(args[0], x.n)
 
-        args[0] = p
+        args[0]  = p
         o.map[v] = k.puts(op, of, kind, args.all(), at, x.line)
 
         return
@@ -7472,8 +7555,8 @@ fn few(
     line: u32
 ) -> bool:
     if args.count == 1 and of.name.is("strlen") if n = k.lengthAt(args[0]):
-        o.map[v] = k.f.const_(W32, u64(n))
-        k.more += 1
+        o.map[v]  = k.f.const_(W32, u64(n))
+        k.more   += 1
 
         return true
 
@@ -7489,8 +7572,8 @@ fn few(
 
     kind = u32(o.f.vals[v].kind)
 
-    o.map[v] = select(kind != NOTHING, k.f.kindred(args[0], kind), args[0])
-    k.more += 1
+    o.map[v]  = select(kind != NOTHING, k.f.kindred(args[0], kind), args[0])
+    k.more   += 1
 
     return true
 
@@ -7507,8 +7590,8 @@ fn passed(f: *Func, p: u32, n: u64) -> (u32, u64):
 
 // What is read, unless it is known.
 fn reads(k: *mut Maker, o: *mut Old, v: u32) throws:
-    x = o.f.vals[v]
-    of = u32(x.of)
+    x     = o.f.vals[v]
+    of    = u32(x.of)
     p, at = k.f.passed(k.value(o, x.args[0]), x.n)
 
     if o != k.old:
@@ -7519,8 +7602,8 @@ fn reads(k: *mut Maker, o: *mut Old, v: u32) throws:
     w = k.whereOf(x.args[0], x.n)
 
     if known_ = k.cellAt(w, of):
-        o.map[v] = known_
-        k.more += 1
+        o.map[v]  = known_
+        k.more   += 1
 
         return
 
@@ -7530,6 +7613,7 @@ fn reads(k: *mut Maker, o: *mut Old, v: u32) throws:
         return
 
     o.map[v] = k.puts(OP_LOAD, of, u32(x.kind), [p], at, x.line)
+
     k.knows(w, STORED[of].size, of, o.map[v])
 
 
@@ -7565,6 +7649,7 @@ fn written(k: *mut Maker, p: u32, at: u64, of: u32) -> ?u32:
 
     if isSignedIn(of) and size < 4:
         up = 64 - 8 * size
+
         n = wrap<u64>(wrap<i64>(n << up) >> up) & bitsOf(kind)
 
     return k.f.const_(kind, n)
@@ -7638,9 +7723,9 @@ fn isAs(a: *Shape_, b: *Shape_) -> bool:
 
 // The value of what may end the program: without that, when it never does.
 fn checked(k: *mut Maker, x: Val, args: []u32) -> u32:
-    f = k.f
-    op = u32(x.op)
-    of = u32(x.of)
+    f    = k.f
+    op   = u32(x.op)
+    of   = u32(x.of)
     kind = u32(x.kind)
 
     if op == OP_SURE:
@@ -7671,11 +7756,11 @@ fn checked(k: *mut Maker, x: Val, args: []u32) -> u32:
 
 // A number of one type as one of another, when it is known to be one.
 fn fitted(k: *mut Maker, a: u32, from: u32, of: u32) -> ?u32:
-    f = k.f
-    kind = STORED[from].kind
-    to_ = STORED[of].kind
+    f       = k.f
+    kind    = STORED[from].kind
+    to_     = STORED[of].kind
     signed_ = isSignedIn(from)
-    top = k.top(a)
+    top     = k.top(a)
 
     if n = f.constOf(a) if signed_:
         its = signedOf(kind, n)
@@ -7787,9 +7872,9 @@ fn fitting(k: *mut Maker, op: u32, of: u32, kind: u32, a: u32, b: u32) -> ?u32:
 // ---- functions where they are called ----------------------------------------
 
 
-const TINY = 3    // so much of a function is no more than a call of it
-const LITTLE = 12 // so much of a function is put wherever it is called
-const MUCH = 400  // and so much where it is called only once
+const TINY   = 3   // so much of a function is no more than a call of it
+const LITTLE = 12  // so much of a function is put wherever it is called
+const MUCH   = 400 // and so much where it is called only once
 
 // values a function may have, for more to be put in it
 const MOST_OF_ALL = 6000
@@ -7844,9 +7929,9 @@ fn within(
     args: []u32,
     of: *mut Func
 ) throws:
-    f = k.m.funcs[of.id]
+    f   = k.m.funcs[of.id]
     in_ = old(f)
-    g = graph(f)
+    g   = graph(f)
 
     k.more += 1
 
@@ -7856,7 +7941,7 @@ fn within(
     to_: Vec<*mut Basic>
 
     wasCold = k.b.cold
-    after = k.f.newBlock()
+    after   = k.f.newBlock()
 
     after.cold = wasCold
 
@@ -7869,9 +7954,10 @@ fn within(
 
     for i in 1..g.order.size():
         was = g.order[i]
-        b = k.f.newBlock()
+        b   = k.f.newBlock()
 
         b.cold = was.cold or wasCold
+
         to_.pushBack(b)
 
         for p in was.params:
@@ -7955,7 +8041,8 @@ fn better(m: *mut Module, id: u32) throws:
 
     m.settle(id)
     m.keeping(m.funcs[id])
-    m.funcs[id].cost = costOf(m, m.funcs[id])
+
+    m.funcs[id].cost  = costOf(m, m.funcs[id])
     m.funcs[id].state = 2
 
 
@@ -8006,7 +8093,7 @@ const FRAME_SPARE = 4096
 // A page of what is noted, and how many of these there are: another is as one
 // so many before it.
 const MARK_BITS = 12
-const MARKS = 65536
+const MARKS     = 65536
 
 
 struct Saver:
@@ -8098,8 +8185,8 @@ fn pointersOf(k: *mut Saver, v: u32) -> *Pointers:
     if known_ = k.made[v]:
         return known_
 
-    all = new Pointers
-    x = k.f.vals[v]
+    all      = new Pointers
+    x        = k.f.vals[v]
     isPlaced = x.place != NOWHERE or x.op == OP_MORE
 
     if isPlaced:
@@ -8141,7 +8228,6 @@ fn saves(k: *mut Saver) throws -> bool:
         x = f.vals.at(v)
 
         k.has = k.has or k.m.isCollecting(x)
-
         isPut = isPut or k.isMarked(x)
 
         // Two of 64 bits are one by what is of the library.
@@ -8181,7 +8267,7 @@ fn isOften(k: *Saver) -> bool:
 
 fn finds(k: *mut Saver):
     count = k.g.order.size()
-    f = k.f
+    f     = k.f
 
     asks: Map<u32, *mut Pointers> // of a pointer, the blocks it is needed in
     ends: Vec<Vec<u32>>           // of a block, the pointers needed after it
@@ -8293,6 +8379,7 @@ fn crosses(k: *mut Saver, b: *Basic, ends: *Vec<u32>):
             for p, is_ in live if is_ and p:
                 all.of.pushBack(p)
                 k.keeps(p)
+
                 k.late[p] = k.late[p] and b.cold
 
             k.after.put(v, all)
@@ -8309,8 +8396,8 @@ fn needs(k: *mut Saver, live: *mut Map<u32, bool>, v: u32):
 // A place in the frame for a pointer.
 fn keeps(k: *mut Saver, p: u32):
     if not k.at[p]:
-        k.at[p] = k.size
-        k.size += 4
+        k.at[p]  = k.size
+        k.size  += 4
 
 
 fn inFrame(k: *Saver, p: u32) -> u32:
@@ -8321,6 +8408,7 @@ fn inFrame(k: *Saver, p: u32) -> u32:
 fn lays(k: *mut Saver):
     for s in k.f.slots:
         k.size = rounded(k.size, s.align)
+
         k.slots.pushBack(k.size)
 
         if points = s.points:
@@ -8343,7 +8431,7 @@ fn lays(k: *mut Saver):
 
         k.size += s.size
 
-    k.size = rounded(k.size, 8)
+    k.size  = rounded(k.size, 8)
     k.alone = k.alone and k.size <= FRAME_SPARE
 
 
@@ -8451,7 +8539,7 @@ fn rewrites(k: *mut Saver):
 
     for v in 1..k.at.size() if k.at[v] and f.vals[v].op == OP_MORE:
         call = f.vals[v].args[0]
-        all = more.get(call).orElse(new Pointers)
+        all  = more.get(call).orElse(new Pointers)
 
         all.of.pushBack(v)
         more.put(call, all)
@@ -8459,10 +8547,10 @@ fn rewrites(k: *mut Saver):
     for i in 0..k.g.order.size():
         b = k.g.order[i]
 
-        k.b = b
+        k.b    = b
         k.last = 0
 
-        _ = take(&k.now)
+        _    = take(&k.now)
         old_ = take(&b.does)
 
         if not i and k.framed:
@@ -8476,7 +8564,7 @@ fn rewrites(k: *mut Saver):
 
             for n in 0..f.argsOf(v).count:
                 now_ = k.value(f.argsOf(v)[n])
-                x = f.vals.at(v)
+                x    = f.vals.at(v)
 
                 if x.count > FEW:
                     f.more[x.args[0] + n] = now_
@@ -8485,6 +8573,7 @@ fn rewrites(k: *mut Saver):
 
             if all = k.after.get(v):
                 k.around(v, all)
+
                 k.last = v
             else:
                 b.does.pushBack(v)
@@ -8555,7 +8644,7 @@ fn around(k: *mut Saver, v: u32, all: *Pointers):
     for i in 0..all.of.size():
         points.of.pushBack(Leaf(FRAME_FROM + i * 4, k.inFrame(all.of[i])))
 
-    size = rounded(FRAME_FROM + all.of.size() * 4, 8)
+    size  = rounded(FRAME_FROM + all.of.size() * 4, 8)
     frame = k.put(OP_CALL, 0, PTR, [k.map(size, points)], k.m.pushed)
 
     for i in 0..all.of.size():
@@ -8565,7 +8654,7 @@ fn around(k: *mut Saver, v: u32, all: *Pointers):
 
     k.b.does.pushBack(v)
 
-    _ = take(&k.now)
+    _     = take(&k.now)
     again = k.reads(k.heap(), HEAP_STACK, IN_PTR)
 
     for i in 0..all.of.size():
@@ -8582,7 +8671,7 @@ fn map(k: *mut Saver, size: u32, points: *Points) -> u32:
 
 // The start of a function, when there is room for its frame.
 fn begins(k: *mut Saver):
-    f = k.f
+    f    = k.f
     size = f.const_(W32, u64(k.size))
 
     if k.alone:
@@ -8594,17 +8683,17 @@ fn begins(k: *mut Saver):
 
         return
 
-    b = k.b
+    b   = k.b
     pre = f.newBlock()
-    on = f.newBlock()
+    on  = f.newBlock()
 
     k.pre = pre
-    k.on = on
-    k.b = pre
+    k.on  = on
+    k.b   = pre
     k.was = k.reads(k.heap(), HEAP_STACK, IN_U32)
-    k.b = b
+    k.b   = b
 
-    at = f.pure(OP_SUB, W32, [f.param(on, W32), size], 0)
+    at    = f.pure(OP_SUB, W32, [f.param(on, W32), size], 0)
     frame = f.pure(OP_POINTER, PTR, [at], 0)
 
     k.writes(frame, FRAME_LAST, IN_U32, k.was)
@@ -8640,12 +8729,12 @@ fn enters(k: *mut Saver):
     f = k.f
     b = f.blocks[0]
 
-    on.does = take(&b.does)
-    on.end = b.end
-    on.test = b.test
+    on.does  = take(&b.does)
+    on.end   = b.end
+    on.test  = b.test
     on.gives = take(&b.gives)
-    on.to = take(&b.to)
-    b.does = take(&pre.does)
+    on.to    = take(&b.to)
+    b.does   = take(&pre.does)
 
     for v in on.does:
         f.vals.at(v).place = on.id
@@ -8656,13 +8745,15 @@ fn enters(k: *mut Saver):
     k.b = b
 
     limit = k.reads(k.heap(), HEAP_LIMIT, IN_U32)
-    size = f.const_(W32, u64(k.size))
+    size  = f.const_(W32, u64(k.size))
     least = f.pure(OP_ADD, W32, [limit, size], 0)
     cold_ = f.newBlock()
 
     cold_.cold = true
+
     b.branches(f.pure(OP_LT, W32, [k.was, least], 0), cold_, on)
     b.to[1].gives.pushBack(k.was)
+
     k.b = cold_
 
     _ = k.put(OP_CALL, 0, NOTHING, [size], k.m.room)
@@ -8687,7 +8778,7 @@ fn isMarked(k: *Saver, x: *Val) -> bool:
         return false
 
     root = f.rootOf(x.args[0])
-    to_ = f.vals[root]
+    to_  = f.vals[root]
 
     if to_.op == OP_SLOT or to_.op == OP_DATA:
         return false
@@ -8747,10 +8838,10 @@ fn notesPut(k: *mut Saver, v: u32):
 
 
 fn notesPage(k: *mut Saver, p: u32):
-    f = k.f
+    f    = k.f
     bits = f.const_(W32, u64(MARK_BITS))
     page = f.pure(OP_SHR, W32, [f.pure(OP_NUMBER, W32, [p], 0), bits], 0)
-    at = f.pure(OP_AND, W32, [page, f.const_(W32, u64(MARKS) - 1)], 0)
+    at   = f.pure(OP_AND, W32, [page, f.const_(W32, u64(MARKS) - 1)], 0)
 
     k.writes(f.pure(OP_POINTER, PTR, [at], 0), 0, IN_U8, f.const_(W32, 1))
 
@@ -8761,7 +8852,7 @@ fn costOf(m: *Module, f: *mut Func) throws -> u32:
 
     markCold(m, f, g)
 
-    p = placed(g)
+    p   = placed(g)
     all = 0u32
 
     for i in 0..g.order.size():
@@ -8770,7 +8861,7 @@ fn costOf(m: *Module, f: *mut Func) throws -> u32:
         if b.cold or b.end == STOPS:
             all += 1
         else for v in p.of[i]:
-            x = f.vals[v]
+            x  = f.vals[v]
             op = u32(x.op)
 
             if op == OP_CALL:
@@ -8861,7 +8952,7 @@ fn leb(b: *mut Buffer, n: u32) b.leb(u64(n))
 
 // One with a sign, of its bits.
 fn signedLeb(b: *mut Buffer, bits: u64):
-    n = wrap<i64>(bits)
+    n    = wrap<i64>(bits)
     low_ = u8(bits & 127)
 
     if n >= -64 and n < 64:
@@ -8994,8 +9085,8 @@ const CODES: [15]Coded = [
 ]
 
 
-const WASM_MORE_S = 0x4a // of two of 32 bits with a sign
-const WASM_MORE_S64 = 0x55
+const WASM_MORE_S     = 0x4a // of two of 32 bits with a sign
+const WASM_MORE_S64   = 0x55
 const DIVIDES: [8]u32 = [0x6e, 0x6d, 0x70, 0x6f, 0x80, 0x7f, 0x82, 0x81]
 
 
@@ -9189,7 +9280,7 @@ fn isInline(w: *Writer, v: u32) -> bool:
 
 // Finds what a block reads for one that is before it writes anything.
 fn delays(w: *mut Writer, i: u32):
-    f = w.f
+    f   = w.f
     all = &w.p.of[i]
 
     // The number of what was read last, by what was written before it.
@@ -9307,6 +9398,7 @@ fn localOf(w: *mut Writer, v: u32) -> u32:
 fn released(w: *mut Writer):
     for v in w.done_ if w.local[v]:
         w.given(w.local[v] - 1)
+
         w.local[v] = 0
 
     w.done_.clear()
@@ -9322,8 +9414,8 @@ fn lasts(w: *mut Writer, v: u32, at: u32):
 
 
 fn lasts(w: *mut Writer, i: u32):
-    f = w.f
-    b = w.g.order[i]
+    f   = w.f
+    b   = w.g.order[i]
     all = &w.p.of[i]
 
     for j in 0..all.size():
@@ -9381,9 +9473,9 @@ fn arg(w: *mut Writer, v: u32):
 
         return
 
-    f = w.f
-    x = f.vals[v]
-    op = u32(x.op)
+    f    = w.f
+    x    = f.vals[v]
+    op   = u32(x.op)
     kind = u32(x.kind)
 
     if op == OP_CONST:
@@ -9412,7 +9504,7 @@ fn arg(w: *mut Writer, v: u32):
 
 // What is read, on the stack.
 fn loads(w: *mut Writer, v: u32):
-    x = w.f.vals[v]
+    x         = w.f.vals[v]
     count, of = w.reached(x.args[0], u32(x.n))
 
     w.memory(LOADS[x.of], STORED[x.of].size, count, of)
@@ -9432,6 +9524,7 @@ fn at(w: *mut Writer, p: u32, count: u32):
 
     if x.op == OP_SLOT:
         w.byte(WASM_GET, w.base)
+
         n += w.slots[u32(x.n)]
     else:
         w.arg(p)
@@ -9491,9 +9584,9 @@ fn whichCode(op: u32) -> u32:
 
 // What an op gives, of what it is of.
 fn made(w: *mut Writer, v: u32):
-    f = w.f
-    x = f.vals[v]
-    op = u32(x.op)
+    f    = w.f
+    x    = f.vals[v]
+    op   = u32(x.op)
     args = f.argsOf(v)
 
     if op == OP_ITEM:
@@ -9563,13 +9656,13 @@ fn signs(w: *mut Writer, kind: u32, bits: u32):
 
 // Whether something is so, or is not.
 fn ask(w: *mut Writer, v: u32, not_: bool):
-    f = w.f
-    x = f.vals[v]
+    f  = w.f
+    x  = f.vals[v]
     op = u32(x.op)
 
     if w.isInline(v) and op >= OP_EQ and op <= OP_LES:
         args = f.argsOf(v)
-        a = args[0]
+        a    = args[0]
         kind = f.kindOf(a)
 
         if kind != F32 and kind != F64:
@@ -9626,9 +9719,9 @@ fn kept(w: *mut Writer, v: u32):
 
 
 fn does(w: *mut Writer, v: u32):
-    f = w.f
-    x = f.vals[v]
-    op = u32(x.op)
+    f    = w.f
+    x    = f.vals[v]
+    op   = u32(x.op)
     args = f.argsOf(v)
 
     if DOES[op].how == PURE:
@@ -9745,16 +9838,17 @@ fn copies(w: *mut Writer, args: []u32):
         return
 
     size = u32(w.f.vals[args[2]].n)
-    at = 0u32
+    at   = 0u32
 
     while at < size:
-        its = chunk(size - at)
-        of = storedBy(its)
+        its         = chunk(size - at)
+        of          = storedBy(its)
         count, data = w.reached(args[0], at)
-        from, its_ = w.reached(args[1], at)
+        from, its_  = w.reached(args[1], at)
 
         w.memory(LOADS[of], 1, from, its_)
         w.memory(STORES[of], 1, count, data)
+
         at += its
 
 
@@ -9770,14 +9864,15 @@ fn fills(w: *mut Writer, args: []u32):
         return
 
     size = u32(w.f.vals[args[2]].n)
-    at = 0u32
+    at   = 0u32
 
     while at < size:
-        its = chunk(size - at)
+        its         = chunk(size - at)
         count, data = w.reached(args[0], at)
 
         w.number(either(its == 8, W64, W32), 0)
         w.memory(STORES[storedBy(its)], 1, count, data)
+
         at += its
 
 
@@ -9813,7 +9908,9 @@ fn tee(w: *mut Writer, local: u32) w.byte(WASM_TEE, local)
 fn set(w: *mut Writer, local: u32):
     w.put_ = local
     w.from = w.b.size()
+
     w.byte(WASM_SET, local)
+
     w.to = w.b.size()
 
 
@@ -9837,8 +9934,8 @@ fn get(w: *mut Writer, local: u32, only: bool):
 
 
 fn checks(w: *mut Writer, v: u32):
-    x = w.f.vals[v]
-    op = u32(x.op)
+    x    = w.f.vals[v]
+    op   = u32(x.op)
     args = w.f.argsOf(v)
 
     if op == OP_FIT:
@@ -9859,13 +9956,13 @@ fn checks(w: *mut Writer, v: u32):
 
 
 fn sums(w: *mut Writer, v: u32, a: u32, b: u32, less: bool):
-    x = w.f.vals[v]
-    of = u32(x.of)
+    x    = w.f.vals[v]
+    of   = u32(x.of)
     kind = u32(x.kind)
-    to_ = w.localOf(v)
+    to_  = w.localOf(v)
     bits = bitsIn(of)
-    lt = whichCode(OP_LT)
-    lts = whichCode(OP_LTS)
+    lt   = whichCode(OP_LT)
+    lts  = whichCode(OP_LTS)
 
     // With no sign it is less than what was, or is taken from more.
     if less and not isSignedIn(of):
@@ -9942,12 +10039,12 @@ fn sums(w: *mut Writer, v: u32, a: u32, b: u32, less: bool):
 
 
 fn timesOf(w: *mut Writer, v: u32, a: u32, b: u32):
-    x = w.f.vals[v]
-    of = u32(x.of)
-    to_ = w.localOf(v)
-    bits = bitsIn(of)
+    x       = w.f.vals[v]
+    of      = u32(x.of)
+    to_     = w.localOf(v)
+    bits    = bitsIn(of)
     signed_ = isSignedIn(of)
-    ne = whichCode(OP_NE)
+    ne      = whichCode(OP_NE)
 
     if bits == 64:
         w.arg(a)
@@ -9988,7 +10085,7 @@ fn timesOf(w: *mut Writer, v: u32, a: u32, b: u32):
         return
 
     // Twice as many bits have room for any.
-    all = w.temp(W64)
+    all   = w.temp(W64)
     longs = either(signed_, WASM_LONGS, WASM_LONG)
 
     w.arg(a)
@@ -10007,12 +10104,12 @@ fn timesOf(w: *mut Writer, v: u32, a: u32, b: u32):
 
 
 fn divides(w: *mut Writer, v: u32, a: u32, b: u32):
-    x = w.f.vals[v]
-    op = u32(x.op)
-    kind = u32(x.kind)
+    x       = w.f.vals[v]
+    op      = u32(x.op)
+    kind    = u32(x.kind)
     signed_ = op == OP_DIVS or op == OP_REMS
-    by = w.knownOf(b)
-    eq = whichCode(OP_EQ)
+    by      = w.knownOf(b)
+    eq      = whichCode(OP_EQ)
 
     if by.orElse(0) == 0:
         w.arg(b)
@@ -10038,9 +10135,9 @@ fn divides(w: *mut Writer, v: u32, a: u32, b: u32):
 
 // A number of one type as one of another, when it is one of that.
 fn fits(w: *mut Writer, v: u32, a: u32, from: u32, of: u32):
-    kind = STORED[from].kind
-    bits = bitsIn(of)
-    its = bitsIn(from)
+    kind    = STORED[from].kind
+    bits    = bitsIn(of)
+    its     = bitsIn(from)
     signed_ = isSignedIn(from)
 
     if signed_ and isSignedIn(of):
@@ -10088,7 +10185,7 @@ fn fits(w: *mut Writer, v: u32, a: u32, from: u32, of: u32):
 // Which blocks more than one goes to, the loops, and how much there is under
 // each.
 fn shaped(w: *mut Writer):
-    g = w.g
+    g     = w.g
     count = g.order.size()
 
     w.merges.resize(count)
@@ -10097,7 +10194,7 @@ fn shaped(w: *mut Writer):
     w.sizes.resize(count)
 
     for j in 0..count:
-        i = count - 1 - j
+        i     = count - 1 - j
         ahead = 0u32
 
         w.sizes[i] += 1
@@ -10126,6 +10223,7 @@ fn looped(w: *mut Writer, head: u32, from: u32):
     todo: Vec<u32>
 
     todo.pushBack(from)
+
     w.loops[head] = head + 1
 
     while todo.size():
@@ -10141,8 +10239,7 @@ fn looped(w: *mut Writer, head: u32, from: u32):
         if not at:
             w.loops[i] = head + 1
         else if at != head + 1:
-            i = at - 1
-
+            i          = at - 1
             w.outer[i] = head + 1
 
         if at != head + 1 for x in w.g.from[i]:
@@ -10184,6 +10281,7 @@ fn tree(w: *mut Writer, i: u32):
     // What a loop asks is asked before it, and then at each end of it.
     if stays != NOWHERE:
         w.turned[i] = stays + 1
+
         w.asksOut(i, stays)
 
     if head:
@@ -10247,7 +10345,7 @@ fn whichStays(w: *mut Writer, i: u32) -> u32:
 fn asksOut(w: *mut Writer, i: u32, stays: u32):
     w.makes(i)
 
-    b = w.g.order[i]
+    b   = w.g.order[i]
     out = b.to[1 - stays]
 
     if not out.gives.size():
@@ -10272,12 +10370,13 @@ fn asksBack(w: *mut Writer, i: u32, depth_: u32):
 
     w.makes(i)
 
-    b = w.g.order[i]
+    b     = w.g.order[i]
     stays = w.turned[i] - 1
 
     w.ask(b.test, stays == 1)
     w.byte(WASM_BR_IF, depth_)
     w.goes(b.to[1 - stays], i)
+
     w.now = now
 
 
@@ -10365,9 +10464,9 @@ fn isFar(w: *Writer, e: *Edge, from: u32) -> bool:
 
 // How many blocks of wasm are to be left on the way.
 fn depth(w: *Writer, e: *Edge, from: u32) -> u32:
-    to_ = w.g.at(e.to)
+    to_  = w.g.at(e.to)
     back = to_ <= from
-    n = 0u32
+    n    = 0u32
 
     loop:
         x = w.around[w.around.size() - 1 - n]
@@ -10401,7 +10500,7 @@ fn goes(w: *mut Writer, e: *Edge, from: u32):
 
 
 fn forks(w: *mut Writer, b: *Basic, i: u32):
-    then = b.to[0]
+    then  = b.to[0]
     other = b.to[1]
 
     // What both ways are given is asked for twice: nothing is free before that.
@@ -10409,8 +10508,8 @@ fn forks(w: *mut Writer, b: *Basic, i: u32):
         w.now = NOWHERE
 
     for j in 0..2:
-        e = select(j == 0, then, other)
-        to_ = w.g.at(e.to)
+        e        = select(j == 0, then, other)
+        to_      = w.g.at(e.to)
         isPlain_ = to_ > i or not w.turned[to_]
 
         if w.isFar(e, i) and not e.gives.size() and isPlain_:
@@ -10434,6 +10533,7 @@ fn forks(w: *mut Writer, b: *Basic, i: u32):
     // Both go on after the end, if that is where the first goes.
     if w.isAfter(way):
         w.way = 0
+
         w.byte(WASM_ELSE)
 
         from = w.b.size()
@@ -10450,6 +10550,7 @@ fn forks(w: *mut Writer, b: *Basic, i: u32):
 
         w.byte(WASM_END)
         w.around.pop()
+
         w.way = way
 
         return
@@ -10514,7 +10615,9 @@ fn written(o: *mut Object, f: *mut Func) throws:
 
     for s in f.slots:
         w.frame = rounded(w.frame, s.align)
+
         w.slots.pushBack(w.frame)
+
         w.frame += s.size
 
     w.frame = rounded(w.frame, 16)
@@ -10523,6 +10626,7 @@ fn written(o: *mut Object, f: *mut Func) throws:
 
     if w.frame:
         w.base = w.newLocal(WASM_I32)
+
         w.byte(WASM_GET_GLOBAL)
         o.fixed(&w.b, FIX_GLOBAL, 0, 0)
         w.number(w.frame)
@@ -10549,7 +10653,7 @@ fn written(o: *mut Object, f: *mut Func) throws:
 
     many = 0u32
     from = f.shape.takes.size()
-    i = from
+    i    = from
 
     while i < w.kinds.size():
         j = i
@@ -10558,9 +10662,9 @@ fn written(o: *mut Object, f: *mut Func) throws:
 
         kinds.leb(j - i)
         kinds.pushBack(w.kinds[i])
-        many += 1
 
-        i = j
+        many += 1
+        i     = j
 
     head: Buffer
 
@@ -10601,6 +10705,7 @@ enum:
 fn asks(o: *mut Object, f: u32):
     if not o.asked[f]:
         o.codes.pushBack(f)
+
         o.asked[f] = o.codes.size()
 
 
@@ -10608,6 +10713,7 @@ fn part(o: *mut Object, to_: *mut Buffer, kind: u32, of: *Buffer):
     to_.pushBack(u8(kind))
     to_.leb(of.size())
     to_.append(of.all())
+
     o.parts += 1
 
 
@@ -10695,7 +10801,7 @@ fn fixesOf(fixes: *Vec<Fix>, part_: u32) -> Buffer:
     return take(&b)
 
 
-const LOCAL = 2 // what a name is for the linker
+const LOCAL     = 2 // what a name is for the linker
 const ELSEWHERE = 0x10
 
 
@@ -10731,6 +10837,7 @@ fn namesTo(o: *Object) -> Buffer:
             b.leb(n)
             b.leb(0u32)
             b.leb(d.size)
+
             n += 1
 
     return take(&b)
@@ -10801,7 +10908,7 @@ fn formsTo(m: *Module) -> Buffer:
 // Below what there is in memory nothing is, for a null to be past nothing; and
 // then there is the stack.
 // Where data starts. What is before it is the notes of where refs were put.
-const DATA_FROM = 65536
+const DATA_FROM  = 65536
 const MOST_PAGES = 65536
 
 fn isThere(o: *Object, f: *Func) -> bool return not o.whole or o.funcs[f.id]
@@ -10866,10 +10973,9 @@ fn laid(o: *mut Object) -> u32:
         d = o.m.data[i]
 
         if isEmpty(d) == (empty == 1):
-            end_ = rounded(end_, d.align)
-
-            o.places[i] = end_
-            end_ += d.size
+            end_         = rounded(end_, d.align)
+            o.places[i]  = end_
+            end_        += d.size
 
     return rounded(end_, 16)
 
@@ -10941,8 +11047,8 @@ fn wordsTo(o: *Object) -> Buffer:
 
 // The file of a whole program, whose functions are written.
 fn finished(o: *mut Object, known_: *Buffer) -> *Text:
-    m = o.m
-    data = o.dataTo()
+    m     = o.m
+    data  = o.dataTo()
     codes = o.codesTo()
     forms = m.formsTo()
     from_ = o.imported()
@@ -11019,11 +11125,13 @@ fn object(m: *mut Module, name: *Text) throws -> *Text:
         name = name
 
     o.whole = m.whole
+
     o.funcs.resize(m.funcs.size())
     o.data.resize(m.data.size())
 
     if o.whole:
         o.finds()
+
         m.heap = o.laid()
 
     o.asked.resize(m.funcs.size())
@@ -11033,8 +11141,8 @@ fn object(m: *mut Module, name: *Text) throws -> *Text:
 
     for here in 0..2 for f in m.funcs:
         if f.known == (here == 1) and o.isThere(f):
-            o.which[f.id] = count
-            count += 1
+            o.which[f.id]  = count
+            count         += 1
 
             _ = m.formOf(f)
 
@@ -11061,6 +11169,7 @@ fn object(m: *mut Module, name: *Text) throws -> *Text:
     data: Buffer
 
     many = 0
+
     place = 0u32
 
     for d in m.data if not d.foreign:
@@ -11081,6 +11190,7 @@ fn object(m: *mut Module, name: *Text) throws -> *Text:
 
         data.append(d.bytes.all())
         data.resize(from + d.size)
+
         place += d.size
 
         for x in d.links:
