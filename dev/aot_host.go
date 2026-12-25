@@ -1,7 +1,9 @@
 package main
 
 import (
+	"bufio"
 	"encoding/binary"
+	"errors"
 	"fmt"
 	"io"
 	"os"
@@ -106,7 +108,7 @@ func runThreePass(args []string) int {
 		return rc
 	}
 
-	shards := hostShardCount(p1Path)
+	shards, totalBodies := hostShardCount(p1Path)
 	bdPaths := make([]string, shards)
 	p2Paths := make([]string, shards)
 
@@ -120,6 +122,31 @@ func runThreePass(args []string) int {
 			return rc
 		}
 	} else {
+		jobs := make(chan []byte, 2*shards)
+		stop := make(chan struct{})
+		var stopOnce sync.Once
+		cancel := func() { stopOnce.Do(func() { close(stop) }) }
+
+		var prodErr error
+		var prodWg sync.WaitGroup
+		prodWg.Add(1)
+
+		go func() {
+			defer prodWg.Done()
+			defer close(jobs)
+
+			inF, oerr := os.Open(inPath)
+
+			if oerr != nil {
+				prodErr = oerr
+				return
+			}
+
+			defer inF.Close()
+
+			prodErr = hostStreamBatches(bufio.NewReaderSize(inF, 256<<10), totalBodies, shards, jobs, stop)
+		}()
+
 		rcs := make([]int, shards)
 		var wg sync.WaitGroup
 		wg.Add(shards)
@@ -128,19 +155,31 @@ func runThreePass(args []string) int {
 			go func(idx int) {
 				defer wg.Done()
 
-				shardArgs := make([]string, 0, 2+len(args))
-				shardArgs = append(shardArgs, "--shard", fmt.Sprintf("%d/%d", idx, shards))
-				shardArgs = append(shardArgs, args...)
-				rcs[idx] = runPass(exe, "2", shardArgs, inPath, bdPaths[idx], []extraSpec{{path: p1Path}, {path: p2Paths[idx], write: true}})
+				pipeArgs := make([]string, 0, 1+len(args))
+				pipeArgs = append(pipeArgs, "--pipe")
+				pipeArgs = append(pipeArgs, args...)
+				rc := runPassPipe(exe, "2", pipeArgs, jobs, bdPaths[idx], []extraSpec{{path: p1Path}, {path: p2Paths[idx], write: true}})
+				rcs[idx] = rc
+
+				if rc != 0 {
+					cancel()
+				}
 			}(s)
 		}
 
 		wg.Wait()
+		cancel()
+		prodWg.Wait()
 
 		for _, rc := range rcs {
 			if rc != 0 {
 				return rc
 			}
+		}
+
+		if prodErr != nil {
+			fmt.Fprintf(os.Stderr, "aot: %v\n", prodErr)
+			return 1
 		}
 	}
 
@@ -160,7 +199,7 @@ func runThreePass(args []string) int {
 	return runPass(exe, "3", p3Args, bdPaths[0], "", extra3)
 }
 
-func hostShardCount(p1Path string) int {
+func hostShardCount(p1Path string) (int, uint32) {
 	var bodies uint32
 
 	if f, err := os.Open(p1Path); err == nil {
@@ -203,7 +242,180 @@ func hostShardCount(p1Path string) int {
 		}
 	}
 
-	return max(1, shards)
+	return max(1, shards), bodies
+}
+
+func hostReadU32Leb(r *bufio.Reader) (uint32, int, error) {
+	var v uint32
+
+	for shift := uint(0); ; shift += 7 {
+		b, err := r.ReadByte()
+
+		if err != nil {
+			return 0, 0, err
+		}
+
+		if shift > 28 || (shift == 28 && b > 15) {
+			return 0, 0, errors.New("malformed module: a number too long")
+		}
+
+		v |= uint32(b&0x7f) << shift
+
+		if b < 0x80 {
+			return v, int(shift/7) + 1, nil
+		}
+	}
+}
+
+func hostStreamBatches(r *bufio.Reader, totalBodies uint32, shards int, jobs chan<- []byte, stop <-chan struct{}) error {
+	var hdr [8]byte
+
+	if _, err := io.ReadFull(r, hdr[:]); err != nil {
+		return err
+	}
+
+	send := func(b []byte) bool {
+		if len(b) == 0 {
+			return true
+		}
+
+		select {
+		case jobs <- b:
+			return true
+		case <-stop:
+			return false
+		}
+	}
+
+	var progBodies uint32
+
+	for {
+		id, err := r.ReadByte()
+
+		if err == io.EOF {
+			break
+		}
+
+		if err != nil {
+			return err
+		}
+
+		size, _, err := hostReadU32Leb(r)
+
+		if err != nil {
+			return err
+		}
+
+		if id != 10 {
+			if _, err := io.CopyN(io.Discard, r, int64(size)); err != nil {
+				return err
+			}
+
+			continue
+		}
+
+		cnt, n, err := hostReadU32Leb(r)
+
+		if err != nil {
+			return err
+		}
+
+		progBodies = cnt
+		bodyRelOff := uint32(n)
+		targetBytes := min(32<<10, max(4<<10, int(size)/(shards*32)))
+		maxFuncs := 64
+
+		if targetBytes <= 8<<10 {
+			maxFuncs = 32
+		}
+
+		var batch []byte
+
+		batchFuncs := 0
+
+		for i := uint32(0); i < progBodies; i++ {
+			bodyLen, ln, err := hostReadU32Leb(r)
+
+			if err != nil {
+				return err
+			}
+
+			bodyRelOff += uint32(ln)
+			bodyOff := bodyRelOff
+			bodyRelOff += bodyLen
+			itemLen := 12 + int(bodyLen)
+
+			if batchFuncs > 0 && (len(batch)+itemLen > targetBytes || batchFuncs >= maxFuncs) {
+				if !send(batch) {
+					return nil
+				}
+
+				batch = nil
+				batchFuncs = 0
+			}
+
+			if batch == nil {
+				batch = make([]byte, 0, max(targetBytes, itemLen))
+			}
+
+			at := len(batch)
+			batch = batch[:at+itemLen]
+			binary.LittleEndian.PutUint32(batch[at:], i)
+			binary.LittleEndian.PutUint32(batch[at+4:], bodyOff)
+			binary.LittleEndian.PutUint32(batch[at+8:], bodyLen)
+
+			if _, err := io.ReadFull(r, batch[at+12:]); err != nil {
+				return err
+			}
+
+			batchFuncs++
+
+			if len(batch) >= targetBytes || batchFuncs >= maxFuncs {
+				if !send(batch) {
+					return nil
+				}
+
+				batch = nil
+				batchFuncs = 0
+			}
+		}
+
+		if !send(batch) {
+			return nil
+		}
+
+		break
+	}
+
+	if progBodies < totalBodies {
+		var batch []byte
+
+		batchFuncs := 0
+
+		for fnBody := progBodies; fnBody < totalBodies; fnBody++ {
+			if batch == nil {
+				batch = make([]byte, 0, 8*12)
+			}
+
+			batch = binary.LittleEndian.AppendUint32(batch, fnBody)
+			batch = binary.LittleEndian.AppendUint32(batch, 0)
+			batch = binary.LittleEndian.AppendUint32(batch, 0)
+			batchFuncs++
+
+			if batchFuncs >= 8 {
+				if !send(batch) {
+					return nil
+				}
+
+				batch = nil
+				batchFuncs = 0
+			}
+		}
+
+		send(batch)
+	}
+
+	return nil
 }
 
 type extraSpec struct {
@@ -315,6 +527,95 @@ func runPass(exe, pass string, args []string, stdinPath, stdoutPath string, extr
 	cmd.ExtraFiles = files
 
 	if err := cmd.Run(); err != nil {
+		if ee, ok := err.(*exec.ExitError); ok {
+			if ws, ok := ee.Sys().(syscall.WaitStatus); ok && ws.Signaled() {
+				return 128 + int(ws.Signal())
+			}
+
+			return ee.ExitCode()
+		}
+
+		fmt.Fprintf(os.Stderr, "aot: %v\n", err)
+		return 1
+	}
+
+	return 0
+}
+
+func runPassPipe(exe, pass string, args []string, jobs <-chan []byte, stdoutPath string, extra []extraSpec) int {
+	outFile := os.Stdout
+
+	if stdoutPath != "" {
+		f, err := os.Create(stdoutPath)
+
+		if err != nil {
+			fmt.Fprintf(os.Stderr, "aot: %v\n", err)
+			return 1
+		}
+
+		defer f.Close()
+		outFile = f
+	}
+
+	var files []*os.File
+
+	for _, spec := range extra {
+		var f *os.File
+		var err error
+
+		if spec.write {
+			f, err = os.Create(spec.path)
+		} else {
+			f, err = os.Open(spec.path)
+		}
+
+		if err != nil {
+			for _, o := range files {
+				o.Close()
+			}
+
+			fmt.Fprintf(os.Stderr, "aot: %v\n", err)
+			return 1
+		}
+
+		files = append(files, f)
+	}
+
+	defer func() {
+		for _, o := range files {
+			o.Close()
+		}
+	}()
+
+	cmdArgs := make([]string, 0, 1+len(args))
+	cmdArgs = append(cmdArgs, pass)
+	cmdArgs = append(cmdArgs, args...)
+	cmd := exec.Command(exe, cmdArgs...)
+	stdin, err := cmd.StdinPipe()
+
+	if err != nil {
+		fmt.Fprintf(os.Stderr, "aot: %v\n", err)
+		return 1
+	}
+
+	cmd.Stdout = outFile
+	cmd.Stderr = os.Stderr
+	cmd.ExtraFiles = files
+
+	if err := cmd.Start(); err != nil {
+		fmt.Fprintf(os.Stderr, "aot: %v\n", err)
+		return 1
+	}
+
+	for batch := range jobs {
+		if _, werr := stdin.Write(batch); werr != nil {
+			break
+		}
+	}
+
+	stdin.Close()
+
+	if err := cmd.Wait(); err != nil {
 		if ee, ok := err.(*exec.ExitError); ok {
 			if ws, ok := ee.Sys().(syscall.WaitStatus); ok && ws.Signaled() {
 				return 128 + int(ws.Signal())

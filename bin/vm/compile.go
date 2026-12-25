@@ -1,11 +1,13 @@
 package main
 
 import (
+	"bufio"
 	"bytes"
 	_ "embed"
 	"encoding/binary"
 	"errors"
 	"fmt"
+	"io"
 	"os"
 	"runtime"
 	"strconv"
@@ -126,6 +128,205 @@ func aotShardCount(bodies uint32, poolBytes int) int {
 	return max(1, n)
 }
 
+type BatchReader struct {
+	jobs <-chan []byte
+	cur  []byte
+}
+
+func (r *BatchReader) Read(p []byte) (int, error) {
+	return r.read(p)
+}
+
+func (r *BatchReader) read(p []byte) (int, error) {
+	for len(r.cur) == 0 {
+		b, ok := <-r.jobs
+
+		if !ok {
+			return 0, io.EOF
+		}
+
+		r.cur = b
+	}
+
+	n := copy(p, r.cur)
+	r.cur = r.cur[n:]
+
+	return n, nil
+}
+
+func readU32Leb(r *bufio.Reader) (uint32, int, error) {
+	var v uint32
+
+	for shift := uint(0); ; shift += 7 {
+		b, err := r.ReadByte()
+
+		if err != nil {
+			return 0, 0, err
+		}
+
+		if shift > 28 || (shift == 28 && b > 15) {
+			return 0, 0, errors.New("malformed module: a number too long")
+		}
+
+		v |= uint32(b&0x7f) << shift
+
+		if b < 0x80 {
+			return v, int(shift/7) + 1, nil
+		}
+	}
+}
+
+func streamWasmBatches(r *bufio.Reader, totalBodies uint32, shards int, jobs chan<- []byte, stop <-chan struct{}) error {
+	var hdr [8]byte
+
+	if _, err := io.ReadFull(r, hdr[:]); err != nil {
+		return err
+	}
+
+	send := func(b []byte) bool {
+		if len(b) == 0 {
+			return true
+		}
+
+		select {
+		case jobs <- b:
+			return true
+		case <-stop:
+			return false
+		}
+	}
+
+	var progBodies uint32
+
+	for {
+		id, err := r.ReadByte()
+
+		if err == io.EOF {
+			break
+		}
+
+		if err != nil {
+			return err
+		}
+
+		size, _, err := readU32Leb(r)
+
+		if err != nil {
+			return err
+		}
+
+		if id != 10 {
+			if _, err := io.CopyN(io.Discard, r, int64(size)); err != nil {
+				return err
+			}
+
+			continue
+		}
+
+		cnt, n, err := readU32Leb(r)
+
+		if err != nil {
+			return err
+		}
+
+		progBodies = cnt
+		bodyRelOff := uint32(n)
+		targetBytes := min(32<<10, max(4<<10, int(size)/(shards*32)))
+		maxFuncs := 64
+
+		if targetBytes <= 8<<10 {
+			maxFuncs = 32
+		}
+
+		var batch []byte
+
+		batchFuncs := 0
+
+		for i := uint32(0); i < progBodies; i++ {
+			bodyLen, ln, err := readU32Leb(r)
+
+			if err != nil {
+				return err
+			}
+
+			bodyRelOff += uint32(ln)
+			bodyOff := bodyRelOff
+			bodyRelOff += bodyLen
+			itemLen := 12 + int(bodyLen)
+
+			if batchFuncs > 0 && (len(batch)+itemLen > targetBytes || batchFuncs >= maxFuncs) {
+				if !send(batch) {
+					return nil
+				}
+
+				batch = nil
+				batchFuncs = 0
+			}
+
+			if batch == nil {
+				batch = make([]byte, 0, max(targetBytes, itemLen))
+			}
+
+			at := len(batch)
+			batch = batch[:at+itemLen]
+			binary.LittleEndian.PutUint32(batch[at:], i)
+			binary.LittleEndian.PutUint32(batch[at+4:], bodyOff)
+			binary.LittleEndian.PutUint32(batch[at+8:], bodyLen)
+
+			if _, err := io.ReadFull(r, batch[at+12:]); err != nil {
+				return err
+			}
+
+			batchFuncs++
+
+			if len(batch) >= targetBytes || batchFuncs >= maxFuncs {
+				if !send(batch) {
+					return nil
+				}
+
+				batch = nil
+				batchFuncs = 0
+			}
+		}
+
+		if !send(batch) {
+			return nil
+		}
+
+		break
+	}
+
+	if progBodies < totalBodies {
+		var batch []byte
+
+		batchFuncs := 0
+
+		for fnBody := progBodies; fnBody < totalBodies; fnBody++ {
+			if batch == nil {
+				batch = make([]byte, 0, 8*12)
+			}
+
+			batch = binary.LittleEndian.AppendUint32(batch, fnBody)
+			batch = binary.LittleEndian.AppendUint32(batch, 0)
+			batch = binary.LittleEndian.AppendUint32(batch, 0)
+			batchFuncs++
+
+			if batchFuncs >= 8 {
+				if !send(batch) {
+					return nil
+				}
+
+				batch = nil
+				batchFuncs = 0
+			}
+		}
+
+		send(batch)
+	}
+
+	return nil
+}
+
 func (k *Kernel) compileObject(module []byte, options CompileOptions) ([]byte, error) {
 	args := append(options.arguments(), "--libc")
 	prep1 := newCapture(nil)
@@ -143,7 +344,8 @@ func (k *Kernel) compileObject(module []byte, options CompileOptions) ([]byte, e
 	}
 
 	p1Bytes := prep1.bytes()
-	shards := aotShardCount(prep1Bodies(p1Bytes), len(k.pool.mem))
+	totalBodies := prep1Bodies(p1Bytes)
+	shards := aotShardCount(totalBodies, len(k.pool.mem))
 	bodiesCaps := make([]*CompilerStream, shards)
 	prep2Caps := make([]*CompilerStream, shards)
 
@@ -164,10 +366,33 @@ func (k *Kernel) compileObject(module []byte, options CompileOptions) ([]byte, e
 			return nil, err
 		}
 	} else {
-		// Initialize the compiler object once before spawning parallel shards.
+		// Initialize the compiler object once before spawning parallel workers.
 		_ = k.compiler()
+		jobs := make(chan []byte, 2*shards)
+		stop := make(chan struct{})
+
+		var stopOnce sync.Once
+
+		cancel := func() {
+			stopOnce.Do(func() { close(stop) })
+		}
+
+		var prodErr error
+		var prodWg sync.WaitGroup
+
+		prodWg.Add(1)
+
+		go func() {
+			defer prodWg.Done()
+			defer close(jobs)
+
+			prodErr = streamWasmBatches(bufio.NewReaderSize(bytes.NewReader(module), 64<<10), totalBodies, shards, jobs, stop)
+		}()
+
 		errs := make([]error, shards)
+
 		var wg sync.WaitGroup
+
 		wg.Add(shards)
 
 		for s := 0; s < shards; s++ {
@@ -177,28 +402,39 @@ func (k *Kernel) compileObject(module []byte, options CompileOptions) ([]byte, e
 			go func(idx int) {
 				defer wg.Done()
 
-				shardArgs := make([]string, 0, 3+len(args))
-				shardArgs = append(shardArgs, "2", "--shard", fmt.Sprintf("%d/%d", idx, shards))
-				shardArgs = append(shardArgs, args...)
-				errs[idx] = k.runAotPass(
+				pipeArgs := make([]string, 0, 2+len(args))
+				pipeArgs = append(pipeArgs, "2", "--pipe")
+				pipeArgs = append(pipeArgs, args...)
+				perr := k.runAotPass(
 					[]Object{
-						newMemfd(&LinearMemory{data: module}, 0, int64(len(module))),
+						newCompilerStream(&BatchReader{jobs: jobs}, nil),
 						bodiesCaps[idx],
 						nil,
 						newMemfd(&LinearMemory{data: p1Bytes}, 0, int64(len(p1Bytes))),
 						prep2Caps[idx],
 					},
-					shardArgs...,
+					pipeArgs...,
 				)
+				errs[idx] = perr
+
+				if perr != nil {
+					cancel()
+				}
 			}(s)
 		}
 
 		wg.Wait()
+		cancel()
+		prodWg.Wait()
 
 		for _, err := range errs {
 			if err != nil {
 				return nil, err
 			}
+		}
+
+		if prodErr != nil {
+			return nil, prodErr
 		}
 	}
 
@@ -320,7 +556,7 @@ func objectSize(header []byte) int {
 	head := binary.LittleEndian.Uint64(header[8:])
 	text := binary.LittleEndian.Uint64(header[16:])
 	rodata := binary.LittleEndian.Uint64(header[24:])
-	size := head + ((max(text, 1)+objectPage-1)&^(objectPage-1)) + rodata + (64 << 10)
+	size := head + ((max(text, 1) + objectPage - 1) &^ (objectPage - 1)) + rodata + (64 << 10)
 
 	if size > maxObjectHint {
 		return 0

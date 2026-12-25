@@ -1246,6 +1246,11 @@ fn readOptionalNamesStream(
     onlyKernel: bool
 ):
     endPos = s.place() + u64(rem)
+    nameLimit = select(
+        m.funcMap.size() > 0,
+        m.imports.size() + m.progBodies,
+        m.funcs.size()
+    )
     scratch: Buffer
 
     block done:
@@ -1294,7 +1299,7 @@ fn readOptionalNamesStream(
                                     else:
                                         target = m.funcMap[idx]
 
-                                if target < m.funcs.size():
+                                if target < nameLimit:
                                     m.setFuncName(target, nm)
                         else:
                             s.skip(u64(blen))
@@ -1313,7 +1318,7 @@ fn readOptionalNamesStream(
                             else:
                                 target = m.funcMap[idx]
 
-                        if target < m.funcs.size():
+                        if target < nameLimit:
                             m.setFuncName(target, nm)
 
             if s.place() < subEnd:
@@ -31823,6 +31828,7 @@ struct Options:
     asan:       bool
     shrinks:    bool
     libc:       bool
+    pipe:       bool
     shardIdx:   u32
     shardCount: u32
 
@@ -31851,7 +31857,7 @@ fn parseOptions(args: []cstr) -> Options:
         ranges     = true
         shardCount = 1
 
-    usage = "usage: aot 1|2|3|--link [--plain|--strict|--asan|--tail-profile] [--shrinks] [--libc] [--shard K/N|--shards N]"
+    usage = "usage: aot 1|2|3|--link [--plain|--strict|--asan|--tail-profile] [--shrinks] [--libc] [--shard K/N|--pipe|--shards N]"
 
     if args.count < 2:
         fail(usage)
@@ -31948,6 +31954,13 @@ fn parseOptions(args: []cstr) -> Options:
             o.shardCount = n
             shardSet = true
             at += 2
+        else if a.is("--pipe"):
+            if o.run != RUN_PASS2 or shardSet:
+                fail(usage)
+
+            o.pipe = true
+            shardSet = true
+            at += 1
         else if a.is("--shards"):
             if o.run != RUN_PASS3 or shardSet or at + 1 >= args.count:
                 fail(usage)
@@ -35296,180 +35309,183 @@ fn addUnique(list: *mut Vec<u32>, x: u32):
     list.pushBack(x)
 
 
+struct Pass2Out:
+    bodies:     Sink
+    summaries:  Vec<FuncSummary>
+    landings:   Vec<PrepLanding>
+    lines:      Vec<PrepLine>
+    pcsp:       Buffer
+    usedGots:   Vec<u32>
+    usedTramps: Vec<u32>
+    gotSeen:    Vec<bool>
+    trampSeen:  Vec<bool>
+
+
+fn compilePass2Body(
+    out: *mut Pass2Out,
+    c_: *mut Compiler,
+    m: *Module,
+    fnBody: u32,
+    body: []u8,
+    base: u32,
+    resolveLines: bool
+):
+    c_.a.reset(0)
+    c_.compiles(m.imports.size() + fnBody, body, base)
+    a = c_.a
+    codeLen = a.code.size()
+    pcOff = out.pcsp.size()
+    encodePcSp(a.sps.all(), codeLen, &out.pcsp)
+    pcLen = out.pcsp.size() - pcOff
+    out.summaries.pushBack(
+        FuncSummary(
+            fnBody,
+            codeLen,
+            pcOff,
+            pcLen,
+            select(c_.k.returnsTwice, 0u8, 1u8),
+            c_.e.frameInfo
+        )
+    )
+
+    if resolveLines and a.keepLines:
+        resolveFuncLines(m.lineRows.all(), a.lines.all(), fnBody, &out.lines)
+
+    for ld in c_.e.landings:
+        out.landings.pushBack(PrepLanding(fnBody, ld.retPc, ld.landPc))
+
+    out.bodies.putWord(codeLen)
+    out.bodies.put(a.code.all())
+    out.bodies.putWord(a.calls.size())
+
+    for call in a.calls:
+        out.bodies.putWord(call.at)
+        out.bodies.putWord(call.of)
+
+        if call.of >= m.funcs.size():
+            ti = call.of - m.funcs.size()
+
+            if ti >= out.trampSeen.size():
+                out.trampSeen.resize(ti + 1)
+
+            if not out.trampSeen[ti]:
+                out.trampSeen[ti] = true
+                out.usedTramps.pushBack(ti)
+
+    out.bodies.putWord(a.gots.size())
+
+    for g in a.gots:
+        out.bodies.putWord(g.at)
+        out.bodies.putWord(g.more)
+        out.bodies.putWord(g.of)
+
+        if g.of >= out.gotSeen.size():
+            out.gotSeen.resize(g.of + 1)
+
+        if not out.gotSeen[g.of]:
+            out.gotSeen[g.of] = true
+            out.usedGots.pushBack(g.of)
+
+    if a.code.room() > 32768:
+        trimVec(&a.code, 32768)
+        trimVec(&a.sps, 4096)
+        trimVec(&a.calls, 2048)
+        trimVec(&a.gots, 2048)
+        trimVec(&a.lines, 4096)
+
+
 fn pass2(o: Options):
     m = new Module
     p1 = source(3)
     m.readPrep1(null, true, &p1)
     m.initTablesAndAllocator()
     s = source(0)
-    skipToCode(&s, m.progBodies)
-    bodies = sink(1)
+    out = Pass2Out:
+        bodies = sink(1)
+
     p2 = sink(4)
-    bodies.putWord(PZBD_MAGIC)
+    out.bodies.putWord(PZBD_MAGIC)
     c_ = compiler(m)
     c_.a.keepLines = m.lineRows.size() > 0
-    summaries: Vec<FuncSummary>
-    p2Landings: Vec<PrepLanding>
-    p2Lines: Vec<PrepLine>
-    pcspBuf: Buffer
-    usedGots: Vec<u32>
-    usedTramps: Vec<u32>
-    gotSeen: Vec<bool>
-    trampSeen: Vec<bool>
-    shardIdx = o.shardIdx
-    shardCount = o.shardCount
-    c_.w.remap = m.funcMap.size() > 0
-
-    for i in 0..m.progBodies:
-        bodyLen = s.u32leb()
-        bodyStart = s.place()
-
-        if shardCount > 1 and i % shardCount != shardIdx:
-            s.skip(u64(bodyLen))
-        else:
-            body = s.take(bodyLen)
-            base = wrap<u32>(bodyStart - m.codeAt - u64(m.codeShift))
-            c_.a.reset(0)
-            c_.compiles(m.imports.size() + i, body, base)
-            a = c_.a
-            codeLen = a.code.size()
-            pcOff = pcspBuf.size()
-            encodePcSp(a.sps.all(), codeLen, &pcspBuf)
-            pcLen = pcspBuf.size() - pcOff
-            summaries.pushBack(
-                FuncSummary(
-                    i,
-                    codeLen,
-                    pcOff,
-                    pcLen,
-                    select(c_.k.returnsTwice, 0u8, 1u8),
-                    c_.e.frameInfo
-                )
-            )
-
-            if a.keepLines:
-                resolveFuncLines(m.lineRows.all(), a.lines.all(), i, &p2Lines)
-
-            for ld in c_.e.landings:
-                p2Landings.pushBack(PrepLanding(i, ld.retPc, ld.landPc))
-
-            bodies.putWord(codeLen)
-            bodies.put(a.code.all())
-            bodies.putWord(a.calls.size())
-
-            for call in a.calls:
-                bodies.putWord(call.at)
-                bodies.putWord(call.of)
-
-                if call.of >= m.funcs.size():
-                    ti = call.of - m.funcs.size()
-
-                    if ti >= trampSeen.size():
-                        trampSeen.resize(ti + 1)
-
-                    if not trampSeen[ti]:
-                        trampSeen[ti] = true
-                        usedTramps.pushBack(ti)
-
-            bodies.putWord(a.gots.size())
-
-            for g in a.gots:
-                bodies.putWord(g.at)
-                bodies.putWord(g.more)
-                bodies.putWord(g.of)
-
-                if g.of >= gotSeen.size():
-                    gotSeen.resize(g.of + 1)
-
-                if not gotSeen[g.of]:
-                    gotSeen[g.of] = true
-                    usedGots.pushBack(g.of)
-
-            if a.code.room() > 32768:
-                trimVec(&a.code, 32768)
-                trimVec(&a.sps, 4096)
-                trimVec(&a.calls, 2048)
-                trimVec(&a.gots, 2048)
-                trimVec(&a.lines, 4096)
-
-    c_.w.remap = false
     libcCount = select(m.libcBodyAt.size() > 1, m.libcBodyAt.size() - 1, 0u32)
 
-    for j in 0..libcCount:
-        bodyIdx = m.progBodies + j
+    if o.pipe:
+        hasPrev = false
+        prevFn = 0u32
 
-        if shardCount == 1 or bodyIdx % shardCount == shardIdx:
-            start = m.libcBodyAt[j]
-            end = m.libcBodyAt[j + 1]
-            body = m.libcBodies.part(start, end - start)
-            c_.a.reset(0)
-            c_.compiles(m.imports.size() + bodyIdx, body, 0)
-            a = c_.a
-            codeLen = a.code.size()
-            pcOff = pcspBuf.size()
-            encodePcSp(a.sps.all(), codeLen, &pcspBuf)
-            pcLen = pcspBuf.size() - pcOff
-            summaries.pushBack(
-                FuncSummary(
-                    bodyIdx,
-                    codeLen,
-                    pcOff,
-                    pcLen,
-                    select(c_.k.returnsTwice, 0u8, 1u8),
-                    c_.e.frameInfo
-                )
-            )
+        while not s.ended():
+            fnBody = s.word()
+            bodyOff = s.word()
+            bodyLen = s.word()
 
-            for ld in c_.e.landings:
-                p2Landings.pushBack(PrepLanding(bodyIdx, ld.retPc, ld.landPc))
+            if fnBody >= m.bodies or (hasPrev and fnBody <= prevFn):
+                fail("aot: malformed pipe work item")
 
-            bodies.putWord(codeLen)
-            bodies.put(a.code.all())
-            bodies.putWord(a.calls.size())
+            hasPrev = true
+            prevFn = fnBody
 
-            for call in a.calls:
-                bodies.putWord(call.at)
-                bodies.putWord(call.of)
+            if fnBody < m.progBodies:
+                c_.w.remap = m.funcMap.size() > 0
+                body = s.take(bodyLen)
+                base = wrap<u32>(bodyOff - m.codeShift)
+                out.compilePass2Body(&c_, m, fnBody, body, base, true)
+            else:
+                if bodyLen != 0:
+                    fail("aot: malformed pipe work item")
 
-                if call.of >= m.funcs.size():
-                    ti = call.of - m.funcs.size()
+                j = fnBody - m.progBodies
 
-                    if ti >= trampSeen.size():
-                        trampSeen.resize(ti + 1)
+                if j >= libcCount:
+                    fail("aot: malformed pipe work item")
 
-                    if not trampSeen[ti]:
-                        trampSeen[ti] = true
-                        usedTramps.pushBack(ti)
+                c_.w.remap = false
+                start = m.libcBodyAt[j]
+                end = m.libcBodyAt[j + 1]
+                body = m.libcBodies.part(start, end - start)
+                out.compilePass2Body(&c_, m, fnBody, body, 0, false)
+    else:
+        skipToCode(&s, m.progBodies)
+        shardIdx = o.shardIdx
+        shardCount = o.shardCount
+        c_.w.remap = m.funcMap.size() > 0
 
-            bodies.putWord(a.gots.size())
+        for i in 0..m.progBodies:
+            bodyLen = s.u32leb()
+            bodyStart = s.place()
 
-            for g in a.gots:
-                bodies.putWord(g.at)
-                bodies.putWord(g.more)
-                bodies.putWord(g.of)
+            if shardCount > 1 and i % shardCount != shardIdx:
+                s.skip(u64(bodyLen))
+            else:
+                body = s.take(bodyLen)
+                base = wrap<u32>(bodyStart - m.codeAt - u64(m.codeShift))
+                out.compilePass2Body(&c_, m, i, body, base, true)
 
-                if g.of >= gotSeen.size():
-                    gotSeen.resize(g.of + 1)
+        c_.w.remap = false
 
-                if not gotSeen[g.of]:
-                    gotSeen[g.of] = true
-                    usedGots.pushBack(g.of)
+        for j in 0..libcCount:
+            bodyIdx = m.progBodies + j
 
-    bodies.flush()
+            if shardCount == 1 or bodyIdx % shardCount == shardIdx:
+                start = m.libcBodyAt[j]
+                end = m.libcBodyAt[j + 1]
+                body = m.libcBodies.part(start, end - start)
+                out.compilePass2Body(&c_, m, bodyIdx, body, 0, false)
+
+    out.bodies.flush()
     p2.putWord(PZP2_MAGIC)
-    p2.putWord(usedGots.size())
+    p2.putWord(out.usedGots.size())
 
-    for g in usedGots:
+    for g in out.usedGots:
         p2.putWord(g)
 
-    p2.putWord(usedTramps.size())
+    p2.putWord(out.usedTramps.size())
 
-    for t in usedTramps:
+    for t in out.usedTramps:
         p2.putWord(t)
 
-    p2.putWord(summaries.size())
+    p2.putWord(out.summaries.size())
 
-    for f in summaries:
+    for f in out.summaries:
         p2.putWord(f.fnBody)
         p2.putWord(f.codeLen)
         p2.putWord(f.pcspOff)
@@ -35477,18 +35493,18 @@ fn pass2(o: Options):
         p2.putByte(f.frameless)
         p2.putWord(f.frameInfo)
 
-    p2.putWord(p2Landings.size())
+    p2.putWord(out.landings.size())
 
-    for ld in p2Landings:
+    for ld in out.landings:
         p2.putWord(ld.fnBody)
         p2.putWord(ld.retPc)
         p2.putWord(ld.landPc)
 
-    p2.putWord(pcspBuf.size())
-    p2.put(pcspBuf.all())
-    p2.putWord(p2Lines.size())
+    p2.putWord(out.pcsp.size())
+    p2.put(out.pcsp.all())
+    p2.putWord(out.lines.size())
 
-    for ln in p2Lines:
+    for ln in out.lines:
         p2.putWord(ln.fnBody)
         p2.putWord(ln.relPc)
         p2.putWord(ln.file)

@@ -232,33 +232,57 @@ func compileCommand(args []string) {
 	} else {
 		_ = k.compiler()
 		p1Bytes := throw2(os.ReadFile(prep1.Name()))
+		jobs := make(chan []byte, 2*shards)
+		stop := make(chan struct{})
+
+		var stopOnce sync.Once
+
+		cancel := func() {
+			stopOnce.Do(func() { close(stop) })
+		}
+
+		var prodErr error
+		var prodWg sync.WaitGroup
+
+		prodWg.Add(1)
+
+		go func() {
+			defer prodWg.Done()
+			defer close(jobs)
+
+			inF, oerr := os.Open(inPath)
+
+			if oerr != nil {
+				prodErr = oerr
+
+				return
+			}
+
+			defer inF.Close()
+
+			prodErr = streamWasmBatches(bufio.NewReaderSize(inF, 256<<10), bodiesCount, shards, jobs, stop)
+		}()
+
 		errs := make([]error, shards)
+
 		var wg sync.WaitGroup
+
 		wg.Add(shards)
 
 		for s := 0; s < shards; s++ {
 			go func(idx int) {
 				defer wg.Done()
 
-				inF, oerr := os.Open(inPath)
-
-				if oerr != nil {
-					errs[idx] = oerr
-					return
-				}
-
-				defer inF.Close()
-
 				bdWriter := bufio.NewWriterSize(bodyFiles[idx], 64<<10)
 				p2Writer := bufio.NewWriterSize(prep2Files[idx], 64<<10)
-				in2 := newCompilerStream(bufio.NewReaderSize(inF, 64<<10), nil)
+				in2 := newCompilerStream(&BatchReader{jobs: jobs}, nil)
 				p1In2 := newMemfd(&LinearMemory{data: p1Bytes}, 0, int64(len(p1Bytes)))
 				bdOut := newCompilerStream(nil, bdWriter)
 				p2Out := newCompilerStream(nil, p2Writer)
-				shardArgs := make([]string, 0, 3+len(passArgs))
-				shardArgs = append(shardArgs, "2", "--shard", fmt.Sprintf("%d/%d", idx, shards))
-				shardArgs = append(shardArgs, passArgs...)
-				perr := k.runAotPass([]Object{in2, bdOut, nil, p1In2, p2Out}, shardArgs...)
+				pipeArgs := make([]string, 0, 2+len(passArgs))
+				pipeArgs = append(pipeArgs, "2", "--pipe")
+				pipeArgs = append(pipeArgs, passArgs...)
+				perr := k.runAotPass([]Object{in2, bdOut, nil, p1In2, p2Out}, pipeArgs...)
 
 				if _, rerr := in2.result(); rerr != nil && perr == nil {
 					perr = rerr
@@ -281,14 +305,22 @@ func compileCommand(args []string) {
 				}
 
 				errs[idx] = perr
+
+				if perr != nil {
+					cancel()
+				}
 			}(s)
 		}
 
 		wg.Wait()
+		cancel()
+		prodWg.Wait()
 
 		for _, serr := range errs {
 			throw(serr)
 		}
+
+		throw(prodErr)
 	}
 
 	var r3 io.Reader
