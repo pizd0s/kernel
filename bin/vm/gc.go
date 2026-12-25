@@ -275,7 +275,7 @@ func (p *Process) nursery(top uint32) {
 
 	if end < uint64(top)+keptYoung/4 {
 		if k.manual {
-			step := min(max(uint64(top-k.young)/2, uint64(keptYoung)), uint64(keptYoungMost))
+			step := min(max(uint64(top-k.young)/4, uint64(keptYoung)), 512<<10)
 			end = uint64(top) + step
 		} else {
 			end = uint64(top) + keptYoung/4

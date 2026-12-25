@@ -1145,6 +1145,7 @@ fn appendFromSource(s: *mut Source, dst: *mut Buffer, len: u32):
 // Reads len bytes from Source into a Buffer in bounded chunks.
 fn readIntoBuf(s: *mut Source, dst: *mut Buffer, len: u32):
     dst.cut(0)
+    dst.reserve(len)
     s.appendFromSource(dst, len)
 
 
@@ -4648,31 +4649,63 @@ fn noted(w: *mut Front, l: u32, b: u32, v: u32):
     w.now[l] = v
 
 
+fn putDef(w: *mut Front, b: u32, l: u32, v: u32):
+    if b < w.denseLimit:
+        w.densePut(b, l, v)
+    else:
+        w.defs.put(keyOf(b, l), v)
+
+
 // What a local is at the end of a block.
 fn valueAt(w: *mut Front, l: u32, b: u32) -> u32:
-    if b == w.cur:
-        return w.local(l)
+    cur  = b
+    hops = u32(0)
 
-    if b < w.denseLimit:
-        idx = b * w.denseStride + l
+    while true:
+        if cur == w.cur:
+            return w.local(l)
 
-        if idx < w.denseDefs.size() and w.denseDefs[idx] != 0:
-            return w.denseDefs[idx]
+        if cur < w.denseLimit:
+            idx = cur * w.denseStride + l
 
-        v = w.reaches(l, b)
+            if idx < w.denseDefs.size() and w.denseDefs[idx] != 0:
+                v = w.denseDefs[idx]
 
-        w.densePut(b, l, v)
+                if hops >= 8:
+                    w.putDef(b, l, v)
 
-        return v
+                return v
+        else if v = w.defs.get(keyOf(cur, l)):
+            if hops >= 8:
+                w.putDef(b, l, v)
 
-    if v = w.defs.get(keyOf(b, l)):
-        return v
+            return v
 
-    v = w.reaches(l, b)
+        blk = w.f.blocks[cur]
 
-    w.defs.put(keyOf(b, l), v)
+        if not blk.sealed or blk.preds != 1:
+            v = w.reaches(l, cur)
 
-    return v
+            w.putDef(cur, l, v)
+
+            if hops >= 8:
+                w.putDef(b, l, v)
+
+            return v
+
+        pred = w.f.edges[blk.ins - 1].from
+
+        if pred == cur:
+            v = w.reaches(l, cur)
+
+            w.putDef(cur, l, v)
+
+            return v
+
+        cur   = pred
+        hops += 1
+
+    return 0
 
 
 // What a local is where a block begins: what comes into it.
@@ -5101,6 +5134,9 @@ fn build(w: *mut Front, index: u32, body: []u8, base: u32):
     f    = w.f
     form = m.funcs[index]
 
+    f.vals.reserve(body.count / 3 + 8)
+    f.blocks.reserve(body.count / 32 + 4)
+    f.edges.reserve(body.count / 24 + 4)
     f.reset(index, form)
     w.stack.cut(0)
     w.frames.cut(0)
@@ -5136,9 +5172,9 @@ fn build(w: *mut Front, index: u32, body: []u8, base: u32):
 
     nLocals = f.kinds.size()
 
-    if nLocals > 0 and nLocals <= 256:
+    if nLocals > 0 and nLocals <= 64:
         w.denseStride = nLocals
-        w.denseLimit  = 262144 / nLocals
+        w.denseLimit  = 4096 / nLocals
     else:
         w.denseStride = 0
         w.denseLimit  = 0
@@ -8182,11 +8218,14 @@ struct Checks:
     phiPrev:     Vec<u64>
     factIdx:     Vec<u32>
     factStamp:   Vec<u32>
+    flowUse:     Vec<u32>
     factGen:     u32
     curGen:      u32
     checkCount:  u32
 
 
+const FLOW_MULTI     = u32(0xffff_fffe)
+const FLOW_PHI_DONE  = u32(0xffff_ffff)
 const RANGE_REACH    = i64(1) << 40
 const RANGE_EMPTY_LO = i64(1) << 42
 const RANGE_EMPTY_HI = -(i64(1) << 42)
@@ -8198,6 +8237,11 @@ fn rangeWithin(lo: i64, hi: i64) -> bool:
 
 fn vrReset(vr: *mut ValueRanges, nv: u32):
     if vr.gen == 0 or vr.gen >= 0xffff_fffa:
+        cap = nv + nv / 16
+
+        vr.lo.reserve(cap)
+        vr.hi.reserve(cap)
+        vr.stamp.reserve(cap)
         vr.lo.resize(nv)
         vr.hi.resize(nv)
         vr.stamp.fill(nv, 0)
@@ -8639,7 +8683,12 @@ fn propagatePhiFacts(c_: *mut Checks, b: u32, useNext: bool):
     for v in f.valsOf(b):
         vp = f.vals.at(v)
 
-        if vp.op == OP_PHI and vp.kind == I32:
+        if (
+            vp.op == OP_PHI
+            and vp.kind == I32
+            and v < c_.flowUse.size()
+            and c_.flowUse[v] >= FLOW_MULTI
+        ):
             pargs  = f.argsOf(v)
             minEnd = ~u64(0)
             allOk  = true
@@ -8667,7 +8716,7 @@ fn propagatePhiFacts(c_: *mut Checks, b: u32, useNext: bool):
                 c_.factPutCur(v, minEnd)
 
 
-fn meetPredFacts(c_: *mut Checks, b: u32, useNext: bool):
+fn meetPredFacts(c_: *mut Checks, b: u32, useNext: bool) -> u32:
     f = c_.f
 
     c_.curFacts.cut(0)
@@ -8675,9 +8724,10 @@ fn meetPredFacts(c_: *mut Checks, b: u32, useNext: bool):
     if b == 0:
         c_.stampCurFacts()
 
-        return
+        return NOWHERE
 
-    blk = f.blocks[b]
+    blk       = f.blocks[b]
+    sharePred = NOWHERE
 
     if blk.preds == 1 and blk.ins:
         p = f.edges[blk.ins - 1].from
@@ -8687,6 +8737,9 @@ fn meetPredFacts(c_: *mut Checks, b: u32, useNext: bool):
 
             if s0.count:
                 c_.curFacts.append(s0)
+
+            if (useNext and c_.roundDone[p]) or (not useNext and c_.visited[p]):
+                sharePred = p
     else:
         firstPred = NOWHERE
         nVisited  = u32(0)
@@ -8703,12 +8756,18 @@ fn meetPredFacts(c_: *mut Checks, b: u32, useNext: bool):
         if firstPred == NOWHERE:
             c_.stampCurFacts()
 
-            return
+            return NOWHERE
 
         s0 = c_.predFactSlice(firstPred, useNext)
 
         if s0.count:
             c_.curFacts.append(s0)
+
+        if (
+            (useNext and c_.roundDone[firstPred])
+            or (not useNext and c_.visited[firstPred])
+        ):
+            sharePred = firstPred
 
         if nVisited > 1 and c_.curFacts.size() > 0 for e in f.into(b):
             p = f.edges[e].from
@@ -8724,6 +8783,8 @@ fn meetPredFacts(c_: *mut Checks, b: u32, useNext: bool):
 
     if c_.blockHasPhi[b]:
         c_.propagatePhiFacts(b, useNext)
+
+    return sharePred
 
 
 // Computes normalized (at, n, end) for a load/store without mutating f.
@@ -8889,6 +8950,136 @@ fn factsMatchOut(c_: *Checks, b: u32) -> bool:
     return true
 
 
+fn markFlowUse(
+    f: *Func,
+    flowUse: []mut u32,
+    u: u32,
+    tag: u32,
+    work: *mut Vec<u32>,
+    depth: u32
+):
+    if u == 0 or u >= flowUse.count or depth > 64:
+        return
+
+    cur = flowUse[u]
+
+    if cur >= FLOW_MULTI or cur == tag:
+        return
+
+    next = block if cur == 0 break tag else break FLOW_MULTI
+
+    flowUse[u] = next
+
+    x = f.vals.at(u)
+
+    if x.op == OP_PHI and x.kind == I32:
+        flowUse[u] = FLOW_MULTI
+
+        work.pushBack(u)
+
+        return
+
+    if (x.op == OP_ADD or x.op == OP_AND) and x.kind == I32:
+        markFlowUse(f, flowUse, x.args[0], next, work, depth + 1)
+        markFlowUse(f, flowUse, x.args[1], next, work, depth + 1)
+
+
+fn computeFlowUse(c_: *mut Checks):
+    f = c_.f
+    o = c_.o
+
+    c_.flowUse.fill(f.vals.size(), 0)
+
+    flowUse = c_.flowUse.all()
+    vals    = f.vals.all()
+
+    work: Vec<u32>
+
+    for b in o.blocks.all():
+        tag = b + 1
+        v   = f.blocks[b].first
+
+        while v:
+            x = &vals[v]
+
+            if (
+                (x.op == OP_LOAD or x.op == OP_STORE)
+                and (x.of & MEM_PROVEN) == 0
+            ):
+                markFlowUse(f, flowUse, x.args[0], tag, &work, 0)
+
+            v = x.next
+
+    while work.size():
+        last = work.size() - 1
+        pv   = work[last]
+
+        work.cut(last)
+
+        if flowUse[pv] != FLOW_PHI_DONE:
+            flowUse[pv] = FLOW_PHI_DONE
+
+            for pa in f.argsOf(pv) if pa != pv:
+                markFlowUse(f, flowUse, pa, FLOW_MULTI, &work, 0)
+
+
+fn filterCrossFacts(c_: *mut Checks):
+    flowUse = c_.flowUse.all()
+    cur     = c_.curFacts.all()
+    w       = u32(0)
+
+    for i in range(cur.count):
+        fv = cur[i].val
+
+        if fv < flowUse.count and flowUse[fv] >= FLOW_MULTI:
+            if w != i:
+                cur[w] = cur[i]
+
+            w += 1
+
+    c_.curFacts.cut(w)
+
+
+fn storeBlockFacts(
+    dst: *mut Vec<CheckedFact>,
+    dstFrom: *mut Vec<u32>,
+    dstCount: *mut Vec<u32>,
+    cur: []CheckedFact,
+    b: u32,
+    sharePred: u32
+):
+    if cur.count == 0:
+        (*dstFrom)[b]  = 0
+        (*dstCount)[b] = 0
+
+        return
+
+    if sharePred != NOWHERE and (*dstCount)[sharePred] == cur.count:
+        pFrom = (*dstFrom)[sharePred]
+        dstS  = dst.all()
+        same  = true
+
+        block cmp for i in range(cur.count):
+            if (
+                dstS[pFrom + i].val != cur[i].val
+                or dstS[pFrom + i].end != cur[i].end
+            ):
+                same = false
+
+                break cmp
+
+        if same:
+            (*dstFrom)[b]  = pFrom
+            (*dstCount)[b] = cur.count
+
+            return
+
+    (*dstFrom)[b]  = dst.size()
+    (*dstCount)[b] = cur.count
+
+    dst.append(cur)
+
+
 // Runs global sparse meet-over-paths checked-address dataflow for functions up
 // to 16384 blocks. Returns true iff the analysis reached a sound fixed point.
 fn solveCheckedFlow(c_: *mut Checks) -> bool:
@@ -8897,6 +9088,7 @@ fn solveCheckedFlow(c_: *mut Checks) -> bool:
     nb     = f.blocks.size()
     minMem = i64(c_.m.memory.min) * 65536
 
+    c_.computeFlowUse()
     c_.outFrom.fill(nb, 0)
     c_.outCount.fill(nb, 0)
     c_.outFacts.cut(0)
@@ -8905,15 +9097,21 @@ fn solveCheckedFlow(c_: *mut Checks) -> bool:
 
     if not o.hasBack:
         for b in o.blocks.all():
-            c_.meetPredFacts(b, false)
+            share = c_.meetPredFacts(b, false)
+
             c_.scanBlockFacts(b, minMem)
+            c_.filterCrossFacts()
 
-            c_.visited[b]  = true
-            c_.outFrom[b]  = c_.outFacts.size()
-            c_.outCount[b] = c_.curFacts.size()
+            c_.visited[b] = true
 
-            if c_.curFacts.size():
-                c_.outFacts.append(c_.curFacts.all())
+            storeBlockFacts(
+                &c_.outFacts,
+                &c_.outFrom,
+                &c_.outCount,
+                c_.curFacts.all(),
+                b,
+                share
+            )
 
         return true
 
@@ -8928,19 +9126,25 @@ fn solveCheckedFlow(c_: *mut Checks) -> bool:
         c_.roundDone.fill(nb, false)
 
         for b in o.blocks.all():
-            c_.meetPredFacts(b, true)
+            share = c_.meetPredFacts(b, true)
+
             c_.widenPhiFacts(b, round)
             c_.scanBlockFacts(b, minMem)
+            c_.filterCrossFacts()
 
             if not c_.factsMatchOut(b):
                 changed = true
 
             c_.roundDone[b] = true
-            c_.nextFrom[b]  = c_.nextFacts.size()
-            c_.nextCount[b] = c_.curFacts.size()
 
-            if c_.curFacts.size():
-                c_.nextFacts.append(c_.curFacts.all())
+            storeBlockFacts(
+                &c_.nextFacts,
+                &c_.nextFrom,
+                &c_.nextCount,
+                c_.curFacts.all(),
+                b,
+                share
+            )
 
         swap(&c_.outFacts, &c_.nextFacts)
         swap(&c_.outFrom, &c_.nextFrom)
@@ -9040,7 +9244,7 @@ fn bounds(c_: *mut Checks):
         c_.turn += 1
 
         if useFlow:
-            c_.meetPredFacts(b, false)
+            _ = c_.meetPredFacts(b, false)
 
         // Pre-scan MEM_PROVEN accesses in block b so proven sums of a bounded
         // base + const can be addressed directly from the base (0bc5685).
@@ -9656,6 +9860,8 @@ fn plans(k: *mut Code):
     k.steps.cut(0)
     k.needs.cut(0)
     k.bars.cut(0)
+    k.steps.reserve(f.vals.size() / 3 + f.blocks.size())
+    k.needs.reserve(f.vals.size() / 2 + 16)
 
     k.outs  = 0
     k.calls = false
@@ -11118,10 +11324,11 @@ struct Lives:
     sums:  Vec<u64> // how often what is needed before each in the list is
     from:  Vec<u32> // of each value or web, its first in the list
     // the last value that was seen to come into a block alive
-    seen:     Vec<u32>
-    kept:     Vec<u32> // and the span of it there
-    work:     Vec<u32>
-    meetings: Vec<Meeting>
+    seen:      Vec<u32>
+    kept:      Vec<u32> // and the span of it there
+    work:      Vec<u32>
+    meetings:  Vec<Meeting>
+    deadSpans: u32
 
 
 // Puts the needs of each value (uses only when not byWeb), or of each web,
@@ -11206,6 +11413,8 @@ fn finds(l: *mut Lives):
     l.gathers(count, false)
     l.webs.cut(0)
     l.spans.cut(0)
+    l.webs.reserve(k.steps.size() / 2 + 8)
+    l.spans.reserve(k.steps.size() / 2 + k.o.blocks.size())
     l.of.fill(count, NOWHERE)
     l.seen.fill(f.blocks.size(), 0)
     l.kept.fill(f.blocks.size(), 0)
@@ -11597,6 +11806,77 @@ fn rootOf(l: *Lives, w: u32) -> u32:
     return at
 
 
+// Compacts dead span holes out of l.spans in place so coalescing many webs
+// never grows l.spans quadratically.
+fn compactSpans(l: *mut Lives):
+    l.work.cut(0)
+
+    webs_ = l.webs.all()
+
+    for i in range(webs_.count) if webs_[i].spans:
+        l.work.pushBack(i)
+
+    n = l.work.size()
+
+    if n > 1:
+        s = l.work.all()
+
+        for k in range(n / 2):
+            i = n / 2 - 1 - k
+
+            block down while 2 * i + 1 < n:
+                j = 2 * i + 1
+
+                if j + 1 < n and webs_[s[j + 1]].span > webs_[s[j]].span:
+                    j += 1
+
+                if webs_[s[j]].span <= webs_[s[i]].span:
+                    break down
+
+                swap(&s[i], &s[j])
+
+                i = j
+
+        for k in range(1, n):
+            lim = n - k
+
+            swap(&s[0], &s[lim])
+
+            i = u32(0)
+
+            block down2 while 2 * i + 1 < lim:
+                j = 2 * i + 1
+
+                if j + 1 < lim and webs_[s[j + 1]].span > webs_[s[j]].span:
+                    j += 1
+
+                if webs_[s[j]].span <= webs_[s[i]].span:
+                    break down2
+
+                swap(&s[i], &s[j])
+
+                i = j
+
+    spans_ = l.spans.all()
+    write  = u32(0)
+
+    for idx in l.work.all():
+        w   = l.webs.at(idx)
+        src = w.span
+        cnt = w.spans
+
+        if write != src for m in range(cnt):
+            spans_[write + m] = spans_[src + m]
+
+        w.span  = write
+        write  += cnt
+
+    l.spans.cut(write)
+    l.work.cut(0)
+
+    l.deadSpans = 0
+
+
 // Puts the second web in the first, when they are never alive at once.
 fn joined(l: *mut Lives, w: u32, other: u32) -> bool:
     a = l.webs[w]
@@ -11617,6 +11897,20 @@ fn joined(l: *mut Lives, w: u32, other: u32) -> bool:
             j += 1
         else:
             return false
+
+    need = a.spans + b.spans
+
+    if (
+        l.deadSpans >= 256
+        and l.spans.size() + need > l.spans.room()
+        and l.deadSpans * 3 >= l.spans.size()
+    ):
+        l.compactSpans()
+
+        a     = l.webs[w]
+        b     = l.webs[other]
+        lastA = a.span + a.spans
+        lastB = b.span + b.spans
 
     first = l.spans.size()
 
@@ -11649,8 +11943,9 @@ fn joined(l: *mut Lives, w: u32, other: u32) -> bool:
 
     y = l.webs.at(other)
 
-    y.span  = w
-    y.spans = 0
+    y.span       = w
+    y.spans      = 0
+    l.deadSpans += need
 
     return true
 
@@ -11731,6 +12026,7 @@ fn gives(r: *mut Regs):
     l = r.l
 
     r.parts.cut(0)
+    r.parts.reserve(l.webs.size() + l.webs.size() / 4)
     r.waits.cut(0)
     r.active.cut(0)
     r.asleep.cut(0)
@@ -13160,6 +13456,8 @@ fn settles(s: *mut Places):
     s.slotted()
     s.steps.cut(0)
     s.edges.cut(0)
+    s.steps.reserve(k.steps.size() / 2 + 8)
+    s.edges.reserve(k.f.blocks.size() + 8)
 
     for w in range(l.webs.size()):
         x  = l.webs[w]
@@ -19762,6 +20060,7 @@ fn writes(e: *mut Maker):
     e.spans.cut(0)
     e.trapTo.cut(0)
     e.places.fill(e.f.blocks.size(), 0)
+    a.code.reserve(k.steps.size() * 4 + 32)
 
     e.frame = k.outs + 8 * e.s.slots
     e.extra = block if k.returnsTwice break u32(16) else break u32(0)
@@ -21652,7 +21951,7 @@ struct Compiler:
     m:               *Module
     keepLines:       bool
     sites:           *mut ProfileSites
-    inlineState:     Vec<u8> // 0 unseen, 1 active, 2 done
+    inlineState:     Vec<u8> // 0 unseen, 1 active, 2 done, 3 root-only done
     inlineMap:       Vec<u32>
     inlinePool:      Vec<InlineFunc>
     inlineConsts:    Vec<InlineConst>
@@ -22244,7 +22543,7 @@ fn getInlineFunc(c_: *mut Compiler, target: u32, depth: u32) -> u32:
 
     st = c_.inlineState[target]
 
-    if st == 2:
+    if st == 2 or (st == 3 and depth == 0):
         return c_.inlineMap[target]
 
     if st == 1:
@@ -22266,6 +22565,9 @@ fn getInlineFunc(c_: *mut Compiler, target: u32, depth: u32) -> u32:
         c_.inlineState[target] = 2
 
         return NOWHERE
+
+    prevSt  = st
+    prevMap = c_.inlineMap[target]
 
     c_.inlineState[target] = 1
 
@@ -22294,7 +22596,7 @@ fn getInlineFunc(c_: *mut Compiler, target: u32, depth: u32) -> u32:
 
     c_.inlineTransient = false
 
-    c_.optimizeFunc(tf, to, ts, depth + 1)
+    c_.optimizeFunc(tf, to, ts, new ValueRanges, depth + 1)
 
     subTrans = c_.inlineTransient
 
@@ -22304,8 +22606,12 @@ fn getInlineFunc(c_: *mut Compiler, target: u32, depth: u32) -> u32:
     idx       = c_.recordInline(target, tf, to, failState)
 
     if subTrans:
-        c_.inlineState[target] = 0
-        c_.inlineMap[target]   = NOWHERE
+        if depth == 0:
+            c_.inlineState[target] = 3
+            c_.inlineMap[target]   = idx
+        else:
+            c_.inlineState[target] = prevSt
+            c_.inlineMap[target]   = prevMap
 
     return idx
 
@@ -27563,6 +27869,17 @@ fn threadJumps(
     any    = false
     rounds = u32(0)
 
+    phiIdx: Vec<u32>
+    bypOf: Vec<u32>
+    memo: Vec<u32>
+    hPhis: Vec<u32>
+    outTarget: Vec<u32>
+    outSlot: Vec<u32>
+    inEdges: Vec<u32>
+    bypBlocks: Vec<u32>
+    bypPred: Vec<u32>
+    bypArgs: Vec<u32>
+
     block threadDone while rounds < 32:
         didOne = false
 
@@ -27584,13 +27901,33 @@ fn threadJumps(
                     if vop != OP_PHI and vop != OP_CONST:
                         onlyPhis = false
 
-                if onlyPhis:
+                hasConst = false
+
+                if onlyPhis for ie in f.into(h):
+                    pred = f.edges[ie].from
+
+                    if (
+                        pred != h
+                        and o.at[pred] != NOWHERE
+                        and f.blocks[pred].end != INVOKES
+                    ):
+                        ca = s.is(f.argsOf(cond)[f.edges[ie].slot])
+
+                        if f.vals[ca].op == OP_CONST:
+                            hasConst = true
+
+                if hasConst:
                     origNv = f.vals.size()
 
-                    hPhis: Vec<u32>
-                    phiIdx: Vec<u32>
+                    if phiIdx.size() < origNv:
+                        oldSz = phiIdx.size()
 
-                    phiIdx.fill(origNv, NOWHERE)
+                        phiIdx.resize(origNv)
+
+                        for pi in range(oldSz, origNv):
+                            phiIdx[pi] = NOWHERE
+
+                    hPhis.cut(0)
 
                     for q in f.valsOf(h):
                         phiIdx[q] = hPhis.size()
@@ -27599,8 +27936,8 @@ fn threadJumps(
 
                     kPhis = hPhis.size()
 
-                    outTarget: Vec<u32>
-                    outSlot: Vec<u32>
+                    outTarget.cut(0)
+                    outSlot.cut(0)
 
                     for ti in range(blk.outs):
                         eo = blk.out + ti
@@ -27608,14 +27945,14 @@ fn threadJumps(
                         outTarget.pushBack(f.edges[eo].to)
                         outSlot.pushBack(f.edges[eo].slot)
 
-                    inEdges: Vec<u32>
+                    inEdges.cut(0)
 
                     for ie in f.into(h):
                         inEdges.pushBack(ie)
 
-                    bypBlocks: Vec<u32>
-                    bypPred: Vec<u32>
-                    bypArgs: Vec<u32>
+                    bypBlocks.cut(0)
+                    bypPred.cut(0)
+                    bypArgs.cut(0)
 
                     for ie in inEdges:
                         pred = f.edges[ie].from
@@ -27716,14 +28053,21 @@ fn threadJumps(
                                             dstArgs[pi] = nargs[pi]
 
                     if bypBlocks.size() > 0:
-                        bypOf: Vec<u32>
+                        nb = f.blocks.size()
 
-                        bypOf.fill(f.blocks.size(), NOWHERE)
+                        if bypOf.size() < nb:
+                            oldB = bypOf.size()
+
+                            bypOf.resize(nb)
+
+                            for bi in range(oldB, nb):
+                                bypOf[bi] = NOWHERE
 
                         for bi in range(bypBlocks.size()):
                             bypOf[bypBlocks[bi]] = bi
 
                         rebuildPredsAndPhis(f, o, sc)
+                        memo.cut(0)
 
                         ctx = ThreadRepair:
                             f       = f
@@ -27736,6 +28080,7 @@ fn threadJumps(
                             bypOf   = &bypOf
                             bypPred = &bypPred
                             bypArgs = &bypArgs
+                            memo    = take(&memo)
 
                         ctx.memoAt.fill(kPhis, NOWHERE)
 
@@ -27794,6 +28139,14 @@ fn threadJumps(
                                             phiIdx[rv]
                                         )
 
+                        memo = take(&ctx.memo)
+
+                        for bi in bypBlocks:
+                            bypOf[bi] = NOWHERE
+
+                        for q in hPhis:
+                            phiIdx[q] = NOWHERE
+
                         inlineGrowSame(s, f.vals.size())
                         s.renames(f, o)
                         s.unites(f, o)
@@ -27803,6 +28156,9 @@ fn threadJumps(
                         didOne  = true
 
                         break pickBlock
+
+                    for q in hPhis:
+                        phiIdx[q] = NOWHERE
 
         if not didOne:
             break threadDone
@@ -31821,10 +32177,11 @@ fn optimizeFunc(
     f: *mut Func,
     o: *mut Order,
     s: *mut Same,
+    vr: *mut ValueRanges,
     depth: u32
 ):
     sc = new OptScratch:
-        vr = new ValueRanges
+        vr = vr
 
     s.unites(f, o)
     c_.inlineCalls(f, o, s, depth)
@@ -33514,12 +33871,12 @@ fn buildStage(
     return f
 
 
-fn checkStage(m: *Module, f: *mut Func, o: *Order) -> u32:
+fn checkStage(m: *Module, f: *mut Func, o: *Order, vr: *mut ValueRanges) -> u32:
     h = new Checks:
         m  = m
         f  = f
         o  = o
-        vr = new ValueRanges
+        vr = vr
 
     h.bounds()
 
@@ -33534,16 +33891,17 @@ fn tailStage(f: *mut Func, o: *mut Order, s: *mut Same, m: *Module) -> bool:
 
 
 fn optAndCheckStage(c_: *mut Compiler, f: *mut Func, o: *mut Order):
-    s = new Same
+    s  = new Same
+    vr = new ValueRanges
 
-    c_.optimizeFunc(f, o, s, 0)
+    c_.optimizeFunc(f, o, s, vr, 0)
 
     if f.splits():
         o.order(f)
     else:
         o.ensure(f)
 
-    checkCount = checkStage(c_.m, f, o)
+    checkCount = checkStage(c_.m, f, o, vr)
 
     if c_.m.tail_ and c_.m.ranges and not c_.m.asan and checkCount >= 2:
         tailCh = tailStage(f, o, s, c_.m)
@@ -36766,7 +37124,11 @@ fn readPrep1(
 
         m.imports.pushBack(Import(Named(ma, mc), Named(na, nc), form))
 
-    for _ in range(s.word()):
+    nFuncs = s.word()
+
+    m.funcs.reserve(nFuncs)
+
+    for _ in range(nFuncs):
         m.funcs.pushBack(s.word())
 
     m.tables       = s.word()
@@ -36800,7 +37162,11 @@ fn readPrep1(
 
         m.elems.pushBack(Elem(off, at, count))
 
-    for _ in range(s.word()):
+    nListed = s.word()
+
+    m.listed.reserve(nListed)
+
+    for _ in range(nListed):
         m.listed.pushBack(s.word())
 
     for _ in range(s.word()):
@@ -36825,12 +37191,18 @@ fn readPrep1(
                 if idx < qCount and byte >> bit & 1:
                     m.quiet[idx] = true
 
-    for _ in range(s.word()):
+    nMap = s.word()
+
+    m.funcMap.reserve(nMap)
+
+    for _ in range(nMap):
         m.funcMap.pushBack(s.word())
 
     nLba = s.word()
 
     if wantPass2:
+        m.libcBodyAt.reserve(nLba)
+
         for _ in range(nLba):
             m.libcBodyAt.pushBack(s.word())
     else:
@@ -36877,7 +37249,11 @@ fn readPrep1(
     if not wantPass2:
         return
 
-    for i in range(s.word()):
+    nLines = s.word()
+
+    m.lineRows.reserve(nLines)
+
+    for i in range(nLines):
         addr = s.word()
         file = s.word()
         line = s.word()
@@ -36888,6 +37264,9 @@ fn readPrep1(
     nIn = s.word()
 
     if nIn:
+        m.inlineIdx.reserve(nIn)
+        m.inlineBase.reserve(nIn)
+        m.inlineOff.reserve(nIn + 1)
         m.inlineOff.pushBack(0)
 
         for _ in range(nIn):
@@ -37633,6 +38012,7 @@ fn compilePass2Body(
             out.usedGots.pushBack(g.of)
 
 
+@cold
 fn loadPass2Module() -> *mut Module:
     m  = new Module
     p1 = source(3)

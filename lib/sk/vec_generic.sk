@@ -28,10 +28,22 @@ fn grow(v: *mut Vec<T>, count: usize):
     v.items.resize(room_)
 
 
+// Reserves room for at least count items without changing size.
+fn reserve(v: *mut Vec<T>, count: usize):
+    if count > v.room():
+        if v.room() == 0:
+            v.items.resize(max(count, minRoom<T>()))
+        else:
+            v.grow(count)
+
+
 // As many items as a count: those past what there was are zeros.
 fn resize(v: *mut Vec<T>, count: usize):
     if count > v.room():
-        v.grow(count)
+        if v.room() == 0:
+            v.items.resize(max(count, minRoom<T>()))
+        else:
+            v.grow(count)
 
     if count > v.count:
         zeroSlice(v.items.all().part(v.count, count - v.count))
@@ -42,7 +54,10 @@ fn resize(v: *mut Vec<T>, count: usize):
 // As many items as a count, all equal to x.
 fn fill(v: *mut Vec<T>, count: usize, x: T):
     if count > v.room():
-        v.grow(count)
+        if v.room() == 0:
+            v.items.resize(max(count, minRoom<T>()))
+        else:
+            v.grow(count)
 
     v.count = count
 
@@ -73,9 +88,16 @@ fn pushBack(v: *mut Vec<T>, item: T):
 
 // One more, of zeros: where it is.
 fn added(v: *mut Vec<T>) -> *mut T:
-    v.resize(v.count + 1)
+    n = v.count
 
-    return v.at(v.count - 1)
+    if n >= v.room():
+        v.grow(n + 1)
+
+    v.count = n + 1
+
+    zeroSlice(v.items.all().part(n, 1))
+
+    return v.at(n)
 
 
 // The last of them, taken from there.

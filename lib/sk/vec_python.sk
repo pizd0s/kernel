@@ -32,6 +32,11 @@ extern fn string(b: *mut Buffer) -> cstr
 fn room(v: *Vec<T>) -> usize return v.size()
 
 
+fn reserve(v: *mut Vec<T>, count: usize):
+    _ = v
+    _ = count
+
+
 fn fill(v: *mut Vec<T>, count: usize, x: T):
     v.resize(count)
     fillSlice(v.all(), x)
