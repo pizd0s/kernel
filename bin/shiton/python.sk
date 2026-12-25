@@ -167,6 +167,7 @@ fn isVec(t: *Type) -> bool return t.kind == IS_STRUCT and t.name.is("Vec")
 fn isBuffer(t: *Type) -> bool return t.isVec() and t.to().isByte()
 fn isMap(t: *Type) -> bool return t.kind == IS_STRUCT and t.name.is("Map")
 fn isText(t: *Type) -> bool return t.kind == IS_STRUCT and t.name.is("Text")
+fn isStr(t: *Type) -> bool return t.kind == IS_STRUCT and t.name.is("Str")
 fn isAny(t: *Type) -> bool return t.kind == IS_STRUCT and t.name.is("Any")
 
 
@@ -177,6 +178,7 @@ fn isOwnRecord(t: *Type) -> bool:
         and not t.isVec()
         and not t.isMap()
         and not t.isText()
+        and not t.isStr()
         and not t.isAny()
     )
 
@@ -190,6 +192,7 @@ fn isThing(t: *Type) -> bool:
         and not t.isSlice()
         and not t.isAny()
         and not t.isText()
+        and not t.isStr()
     )
 
 
@@ -281,6 +284,9 @@ fn zero(y: *mut Py, t: *Type) throws -> *Text:
 
     if t.isMap():
         return text("{}")
+
+    if t.isStr():
+        return text("b''")
 
     if t.isOwnRecord():
         return filled("%()", [y.className(t)])
@@ -1506,7 +1512,10 @@ fn precOf(v: *Value) -> u32:
                 if name.is("get") and v.t.isDouble():
                     return 5
 
-            if b0.isText() and (name.is("is") or name.is("same")):
+            if (
+                (b0.isText() or b0.isStr())
+                and (name.is("is") or name.is("same"))
+            ):
                 return 40
 
             if x.params[0].isSlice() and x.params[0].to().isByte():
@@ -2035,6 +2044,7 @@ fn onNot(y: *mut Py, v: *mut Value) throws -> *Text:
             if (
                 (
                     b0.isText()
+                    or b0.isStr()
                     or x.params[0].isSlice() and x.params[0].to().isByte()
                 )
                 and (name.is("is") or name.is("same"))
@@ -2238,7 +2248,7 @@ fn whole(y: *mut Py, t: *Type, which: *Vec<Which>, of: []*Text) throws -> *Text:
 
         return filled("%()", [class_])
 
-    if t.isVec() or t.isMap():
+    if t.isVec() or t.isMap() or t.isStr():
         return y.zero(t)
 
     parts: Vec<*Text>
@@ -2617,6 +2627,35 @@ fn foreignOf(
                 return items
 
             return filled("Iter_(iter, %)", [items])
+
+    if b0.isStr():
+        if name.is("construct"):
+            if of.params[1].kind == IS_CSTR:
+                return args[0]
+
+            if (
+                args[0].all().begins("bytes(")
+                or args[0].all().begins("b'")
+                or args[0].all().begins("b\"")
+            ):
+                return args[0]
+
+            return filled("bytes(%)", [args[0]])
+
+        if name.is("size"):
+            return filled("len(%)", [args[0]])
+
+        if name.is("all"):
+            return args[0]
+
+        if name.is("is") or name.is("same"):
+            return filled(
+                "% == %",
+                [paren(args[0], v.of[0], 41), paren(args[1], v.of[1], 41)]
+            )
+
+        if name.is("hash"):
+            return filled("hash(%)", [args[0]])
 
     if b0.isText():
         if name.is("all"):
@@ -3729,6 +3768,9 @@ fn fieldSpec(y: *mut Py, t: *Type) throws -> *Text:
 
     if t.isMap():
         return text("dict = _field(default_factory=dict)")
+
+    if t.isStr():
+        return text("bytes = b''")
 
     if t.hasThings():
         return filled("object = _field(default_factory=lambda: %)", [y.zero(t)])

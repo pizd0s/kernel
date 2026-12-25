@@ -907,7 +907,7 @@ fn isMade(p: *Program, at: *Token, of: *Struct) throws:
 
     right = block if p.gc:
         break (
-            name.is("Any") and not n
+            (name.is("Any") or name.is("Str")) and not n
             or not go and not python and name.is("Array") and n == 1
             or (go or python)
             and (
@@ -1076,10 +1076,16 @@ fn madeWithGC(name: *Text) -> ?cstr:
         return "fn(*mut Array<T>, u32)"
 
     if name.is("all"):
-        return "fn(*Array<T>) -> []T or fn(*mut Array<T>) -> []mut T"
+        return "fn(*Array<T>) -> []T or fn(*mut Array<T>) -> []mut T or fn(Str) -> []u8"
 
     if name.is("takeAt"):
         return "fn(*mut Array<T>, u32) -> T"
+
+    if name.is("construct"):
+        return "fn(*mut Str, []u8)"
+
+    if name.is("size"):
+        return "fn(Str) -> u32"
 
     if name.is("any"):
         return "fn(*mut T) -> Any"
@@ -1097,14 +1103,23 @@ fn madeForGo(name: *Text) -> ?cstr:
     if name.is("bytesOf"):
         return "fn(cstr) -> []u8"
 
+    if name.is("construct"):
+        return "fn(*mut Str, []u8) or fn(*mut Str, cstr)"
+
     if name.is("size"):
-        return "fn(*Vec<T>) -> u32"
+        return "fn(*Vec<T>) -> u32 or fn(Str) -> u32"
 
     if name.is("room"):
         return "fn(*Vec<T>) -> u32"
 
     if name.is("all"):
-        return "fn(*Vec<T>) -> []T or fn(*mut Vec<T>) -> []mut T"
+        return "fn(*Vec<T>) -> []T or fn(*mut Vec<T>) -> []mut T or fn(Str) -> []u8"
+
+    if name.is("is"):
+        return "fn(Str, cstr) -> bool"
+
+    if name.is("same"):
+        return "fn(Str, Str) -> bool or fn(Str, []u8) -> bool"
 
     if name.is("at"):
         return "fn(*Vec<T>, u32) -> *T or fn(*mut Vec<T>, u32) -> *mut T"
@@ -1153,10 +1168,10 @@ fn madeForPython(name: *Text) -> ?cstr:
         return "fn(cstr) -> []u8"
 
     if name.is("same"):
-        return "fn([]u8, []u8) -> bool or fn(*Text, *Text) -> bool or fn(*Text, []u8) -> bool"
+        return "fn([]u8, []u8) -> bool or fn(*Text, *Text) -> bool or fn(*Text, []u8) -> bool or fn(Str, Str) -> bool or fn(Str, []u8) -> bool"
 
     if name.is("is"):
-        return "fn([]u8, cstr) -> bool or fn(*Text, cstr) -> bool"
+        return "fn([]u8, cstr) -> bool or fn(*Text, cstr) -> bool or fn(Str, cstr) -> bool"
 
     if name.is("begins"):
         return "fn([]u8, cstr) -> bool"
@@ -1171,10 +1186,10 @@ fn madeForPython(name: *Text) -> ?cstr:
         return "fn([]T) -> Iter<T> or fn(*Vec<T>) -> Iter<T> or fn(*Map<T, U>) -> Iter<(T, U)>"
 
     if name.is("size"):
-        return "fn(*Vec<T>) -> u32 or fn(*Map<T, U>) -> u32"
+        return "fn(*Vec<T>) -> u32 or fn(*Map<T, U>) -> u32 or fn(Str) -> u32"
 
     if name.is("all"):
-        return "fn([]T) -> []T or fn([]mut T) -> []mut T or fn(*Vec<T>) -> []T or fn(*mut Vec<T>) -> []mut T or fn(*Text) -> []u8"
+        return "fn([]T) -> []T or fn([]mut T) -> []mut T or fn(*Vec<T>) -> []T or fn(*mut Vec<T>) -> []mut T or fn(*Text) -> []u8 or fn(Str) -> []u8"
 
     if name.is("at"):
         return "fn(*Vec<T>, u32) -> *T or fn(*mut Vec<T>, u32) -> *mut T"
@@ -1204,7 +1219,7 @@ fn madeForPython(name: *Text) -> ?cstr:
         return "fn(*mut Vec<T>, fn(*T) -> bool)"
 
     if name.is("construct"):
-        return "fn(*mut Vec<T>, []T) or fn(*mut Vec<T>, Iter<T>) or fn(*mut Vec<T>, TryIter<T>) throws"
+        return "fn(*mut Vec<T>, []T) or fn(*mut Vec<T>, Iter<T>) or fn(*mut Vec<T>, TryIter<T>) throws or fn(*mut Str, []u8) or fn(*mut Str, cstr)"
 
     if name.is("string"):
         return "fn(*mut Vec<u8>) -> cstr"
@@ -1222,7 +1237,7 @@ fn madeForPython(name: *Text) -> ?cstr:
         return "fn([]u8) -> *Text or fn(cstr) -> *Text"
 
     if name.is("hash"):
-        return "fn([]u8) -> u32 or fn(u32) -> u32 or fn(u64) -> u32 or fn(*Text) -> u32"
+        return "fn([]u8) -> u32 or fn(u32) -> u32 or fn(u64) -> u32 or fn(*Text) -> u32 or fn(Str) -> u32"
 
     return null
 

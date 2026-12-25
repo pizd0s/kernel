@@ -4581,6 +4581,9 @@ fn onConstruct(
     v: *mut Value,
     to_: u32
 ) throws -> u32:
+    if x.fn_.foreign:
+        return w.foreign(x, v, to_)
+
     p = w.room(v.t, "made")
 
     w.zero(p, w.lay(v.t).size)
@@ -4608,6 +4611,17 @@ fn onNewConstruct(
     _: u32
 ) throws -> u32:
     t = v.t.to()
+
+    if x.fn_.foreign:
+        tmp = w.room(t, "made")
+
+        w.foreign(x, v, tmp)
+
+        p = w.fresh(t)
+
+        w.move(w.kindred(p, PTR), tmp, t)
+
+        return w.kindred(p, w.lay(v.t).kind())
 
     more: Vec<u32>
 
@@ -4797,6 +4811,21 @@ fn foreignWithGC(
 
     if name.is("all"):
         w.move(to_, args[0], v.t)
+
+        return 0
+
+    if name.is("size"):
+        return w.load(args[0], 4, IN_U32)
+
+    if name.is("construct"):
+        from  = w.load(args[0], 0, IN_PTR)
+        count = w.load(args[0], 4, IN_U32)
+        lib   = w.ofLibrary("copiedBytes")
+        made_ = w.op(OP_CALL, 0, REF, [from, count], u64(lib.id))
+
+        if to_:
+            w.store(to_, 0, IN_REF, made_)
+            w.store(to_, 4, IN_U32, count)
 
         return 0
 

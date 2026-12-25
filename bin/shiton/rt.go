@@ -311,6 +311,8 @@ func madeNew__[T any](construct func(x *T)) *T {
 	return x
 }
 
+func ptr__[T any](x T) *T { return &x }
+
 // A for of one turn, whose steps are those of a block: whatever leaves it, the
 // end is come to.
 func ending__(end func()) func(func() bool) {

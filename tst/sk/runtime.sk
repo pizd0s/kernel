@@ -452,6 +452,61 @@ fn ofUnions():
     need(why == c.ENOENT, 227)
 
 
+struct Labeled:
+    label: Str
+
+
+fn ofStr():
+    empty: Str
+
+    need(empty.size() == 0 and empty.all().count == 0 and empty.is(""), 230)
+    need(empty.same("".bytesOf()) and empty.hash() == hash("".bytesOf()), 231)
+
+    buf: Buffer
+
+    buf.append("hello")
+
+    s = Str(buf.all())
+
+    buf[0] = 'X'
+
+    need(s.is("hello") and s.size() == 5 and s.same("hello".bytesOf()), 232)
+
+    dup = s.clone()
+
+    need(s.same(&dup) and s.hash() == dup.hash(), 233)
+
+    out: Buffer
+
+    out.append(&s)
+    out.pushBack(' ')
+
+    other = Str("world")
+
+    out.append(&other)
+    need(out.all().is("hello world"), 234)
+
+    moved = take(&s)
+
+    need(s.size() == 0 and s.is("") and moved.is("hello"), 235)
+    swap(&moved, &other)
+    need(moved.is("world") and other.is("hello"), 236)
+
+    pair: [2]Str
+
+    pair[0] = take(&moved)
+    pair[1] = take(&other)
+
+    need(pair[0].is("world") and pair[1].is("hello"), 237)
+
+    p = new Labeled:
+        label = Str("heap")
+
+    need(p.label.is("heap"), 238)
+    delete(p)
+    drain()
+
+
 @export_c(main)
 fn main(args: []cstr) -> i32:
     which = u32(c.atoi(args[1]))
@@ -483,5 +538,6 @@ fn main(args: []cstr) -> i32:
     ofC()
     ofCPtr()
     ofUnions()
+    ofStr()
 
     return 0

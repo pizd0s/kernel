@@ -1,0 +1,5 @@
+// sk:build gc
+
+
+// Str helpers shared by all GC targets (Wasm GC, Go, Python).
+fn append(b: *mut Buffer, s: Str) b.append(s.all())

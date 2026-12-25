@@ -1,0 +1,16 @@
+// sk:build python
+
+
+// Native Python bytes-backed immutable Str.
+@opaque
+extern struct Str
+
+
+extern fn construct(s: *mut Str, bytes: []u8)
+extern fn construct(s: *mut Str, of: cstr)
+extern fn size(s: Str) -> usize
+extern fn all(s: Str) -> []u8
+extern fn is(s: Str, of: cstr) -> bool
+extern fn same(a: Str, b: Str) -> bool
+extern fn same(a: Str, b: []u8) -> bool
+extern fn hash(s: Str) -> u32

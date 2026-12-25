@@ -124,6 +124,18 @@ fn resizedArray(
     return more
 
 
+// A GC-managed copy of bytes for an immutable Str (single allocation).
+fn copiedBytes(from: ?*u8, count: usize) -> ?*mut Kept:
+    if not count:
+        return null
+
+    made = newKept(count, null)
+
+    rawCopy(cast<*mut u8>(made), from, count)
+
+    return made
+
+
 // ---- the way in, and out ----------------------------------------------------
 
 

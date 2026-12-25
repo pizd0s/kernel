@@ -153,7 +153,7 @@ WRONG = {
     "struct Tree:\n    left: Tree": "2:5: a Tree has a Tree in it, which has no end: a Ref is of another",
     "struct A:\n    b: B\n\nstruct B:\n    a: [2]A": "2:5: a B has a B in it, which has no end: a Ref is of another",
     "struct Other:\n    a: u32\n\nfn destroy(o: *mut Other) throws:\n    throw i32(o.a)": "4:4: destroy gives nothing and throws nothing: nobody is there to take it",
-    "fn g() -> Buffer:\n    b: Buffer\n    return take(&b)\n\nfn f() -> usize:\n    return g().all().count": "6:16: none of these takes (Vec<u8>)\n    all(a: *Array<T>) -> []T\n    all(a: *mut Array<T>) -> []mut T\n    all(s: []T) -> []T\n    all(s: []mut T) -> []mut T\n    all(v: *Vec<T>) -> []T\n    all(v: *mut Vec<T>) -> []mut T",
+    "fn g() -> Buffer:\n    b: Buffer\n    return take(&b)\n\nfn f() -> usize:\n    return g().all().count": "6:16: none of these takes (Vec<u8>)\n    all(a: *Array<T>) -> []T\n    all(a: *mut Array<T>) -> []mut T\n    all(s: []T) -> []T\n    all(s: []mut T) -> []mut T\n    all(s: *Str) -> []u8\n    all(v: *Vec<T>) -> []T\n    all(v: *mut Vec<T>) -> []mut T",
     # Calls.
     "fn f(a: u32):\n    return\n\nfn f(a: u64):\n    return\n\nfn g():\n    f(0)": "8:5: each of these takes (a number), and none is of less than the others\n    f(a: u32)\n    f(a: u64)",
     "fn f(a: u32):\n    return\n\nfn f(b: u32):\n    return": "4:4: f(b: u32) is there already, at text:1",

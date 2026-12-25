@@ -1,0 +1,16 @@
+// sk:build gc and not go and not python
+
+
+// Immutable GC-managed byte string (single allocation, value type).
+@opaque
+extern struct Str
+
+
+extern fn construct(s: *mut Str, bytes: []u8)
+extern fn size(s: Str) -> usize
+extern fn all(s: Str) -> []u8
+fn construct(s: *mut Str, of: cstr) *s = Str(of.bytesOf())
+fn is(s: Str, of: cstr) -> bool return s.all().is(of)
+fn hash(s: Str) -> u32 return hash(s.all())
+fn same(a: Str, b: Str) -> bool return a.all().same(b.all())
+fn same(a: Str, b: []u8) -> bool return a.all().same(b)

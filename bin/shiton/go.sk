@@ -229,6 +229,9 @@ fn structAs(g: *mut Go, t: *Type) throws -> *Text:
     if t.name.is("Any"):
         return text("any")
 
+    if t.name.is("Str"):
+        return text("string")
+
     if t.name.is("Vec"):
         return filled("[]%", [g.goType(t.to())])
 
@@ -326,13 +329,13 @@ fn isCall(v: *Value) -> bool:
     if call = is_.vCall:
         return not call.fn_.foreign or call.fn_.name.is("take")
 
-    return (
-        &is_.vCallOfC != null
-        or is_.vThrough != null
-        or is_.vConstruct != null
-        or is_.vNewConstruct != null
-        or is_.vLater != null
-    )
+    if ctor = is_.vConstruct:
+        return not ctor.fn_.foreign
+
+    if ctor = is_.vNewConstruct:
+        return not ctor.fn_.foreign
+
+    return &is_.vCallOfC != null or is_.vThrough != null or is_.vLater != null
 
 
 fn piece(g: *mut Go, v: *mut Value) throws -> *mut GoPiece:
@@ -1113,9 +1116,15 @@ fn called(g: *mut Go, v: *mut Value, args: []*Text) throws -> *Text:
         return filled("%(%)", [g.function(x), args.listed()])
 
     if x = v.is.vConstruct:
+        if x.fn_.foreign:
+            return g.foreign(x, v, args)
+
         return g.constructed(x, v.t, args, "made__(%)")
 
     if x = v.is.vNewConstruct:
+        if x.fn_.foreign:
+            return filled("ptr__(%)", [g.foreign(x, v, args)])
+
         return g.constructed(x, v.t.to(), args, "madeNew__(%)")
 
     fatal("shiton: a call of nothing")
@@ -1151,14 +1160,32 @@ fn foreign(
 ) throws -> *Text:
     name = of.fn_.name
 
+    if name.is("construct"):
+        if of.params[1].kind == IS_CSTR:
+            return args[0]
+
+        return filled("string(%)", [args[0]])
+
     if name.is("size"):
-        return filled("uint32(len(*%))", [args[0]])
+        if of.params[0].kind == IS_POINTER:
+            return filled("uint32(len(*%))", [args[0]])
+
+        return filled("uint32(len(%))", [args[0]])
 
     if name.is("room"):
         return filled("uint32(cap(*%))", [args[0]])
 
     if name.is("all"):
-        return filled("(*%)", [args[0]])
+        if of.params[0].kind == IS_POINTER:
+            return filled("(*%)", [args[0]])
+
+        return filled("bytesOf__(%)", [args[0]])
+
+    if name.is("is") or name.is("same"):
+        if of.params[1].isSlice():
+            return filled("(% == string(%))", [args[0], args[1]])
+
+        return filled("(% == %)", [args[0], args[1]])
 
     if name.is("at"):
         return filled("atVec__(%, %)", [args[0], args[1]])

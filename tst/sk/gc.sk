@@ -204,6 +204,88 @@ fn maps():
     need(x == 2 and wide.size() == 3, 28)
 
 
+// ---- Str --------------------------------------------------------------------
+
+
+fn strings():
+    when sk.wasm:
+        need(sizeof(Str) == 8, 290)
+
+    empty: Str
+
+    need(empty.size() == 0 and empty.all().count == 0 and empty.is(""), 291)
+    need(empty.same(Str("")) and empty.hash() == hash("".bytesOf()), 292)
+
+    buf: Buffer
+
+    buf.append("hello world")
+
+    s1 = Str(buf.all())
+    s2 = s1
+
+    buf[0] = 'X'
+
+    need(s1.is("hello world") and s2.is("hello world") and s1.size() == 11, 293)
+    need(s1.same(s2) and s1.same("hello world".bytesOf()), 294)
+    need(not s1.is("Xello world") and not s1.same(buf.all()), 295)
+
+    opt: ?Str
+
+    need(opt == null and not opt, 296)
+
+    opt = Str("")
+
+    need(opt != null and opt, 297)
+
+    if got = opt:
+        need(got.size() == 0 and got.is(""), 298)
+    else:
+        fatal("empty ?Str was null")
+
+    out: Buffer
+
+    out.append(s1)
+    out.pushBack('!')
+    out.append(Str(" ok"))
+    need(out.all().is("hello world! ok"), 299)
+
+    counts: Map<Str, u32>
+
+    for word in "one two one three two one".bytesOf().split(' '):
+        if p = counts.find(word):
+            *p += 1
+        else:
+            counts.put(Str(word), 1)
+
+    c1 = counts.get("one".bytesOf()) else fatal("no one")
+
+    c2 = counts.get(Str("two")) else fatal("no two")
+
+    need(c1 == 3 and c2 == 2 and counts.size() == 3, 306)
+
+    need(
+        counts.has("three".bytesOf()) and not counts.has("four".bytesOf()),
+        307
+    )
+
+    // Exercise GC allocation & interior-pointer slice copy into Str.
+    src: Buffer
+
+    src.append("0123456789abcdef0123456789abcdef")
+
+    kept: Vec<Str>
+
+    for i in irange(4000):
+        off = i % 16
+
+        kept.pushBack(Str(src.all().part(off, 16)))
+
+    need(
+        kept[0].is("0123456789abcdef") and kept[3999].is("f0123456789abcde"),
+        308
+    )
+
+
 // ---- unions -----------------------------------------------------------------
 
 
@@ -707,6 +789,7 @@ fn main(args: []cstr) -> i32:
     pointers()
     vectors()
     maps()
+    strings()
     collected()
     changed()
 

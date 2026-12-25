@@ -17,6 +17,9 @@ fn same(a: []u8, b: []u8) -> bool:
     if a.count != b.count:
         return false
 
+    if not a.count or a.items == b.items:
+        return true
+
     return memSame(a, b)
 
 
