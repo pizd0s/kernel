@@ -1935,12 +1935,115 @@ fn elses():
 
     need(gone == ended + 2 + 3 + 60 + 4, 105)
 
-    // The type of a function with no name is that of its first return.
+    // A function with no name infers its result from all its returns.
     of = fn(x: u32):
         return halfOf(x) else:
             return 0
 
     need(of(6) == 3 and of(7) == 0, 106)
+
+    optOf = fn(x: u32):
+        if x == 0:
+            return null
+
+        return x
+
+    need(optOf(0) == null and orElse(optOf(5), fn() return 9) == 5, 107)
+
+
+// ---- inferred return and yield types ----------------------------------------
+
+
+fn infUnit(p: *mut u32) *p += 1
+fn infReturnUnit(p: *mut u32) return infUnit(p)
+fn infReturnUnitExplicit(p: *mut u32) -> Unit return infUnit(p)
+
+
+fn infDownUnit(p: *mut u32, n: u32):
+    if n == 0:
+        return
+
+    *p += n
+
+    return infDownUnit(p, n - 1)
+
+
+fn infMutTailA(p: *mut u32, n: u32):
+    *p += 1
+
+    if n > 0:
+        tail infMutTailB(p, n - 1)
+
+
+fn infMutTailB(p: *mut u32, n: u32):
+    *p += 10
+
+    if n > 0:
+        tail infMutTailA(p, n - 1)
+
+
+fn infGcd(a: u32, b: u32):
+    if b == 0:
+        return a
+
+    tail infGcd(b, a % b)
+
+
+fn infWidenA(n: u32):
+    if n == 0:
+        return u32(7)
+
+    return infWidenB(n - 1)
+
+
+fn infWidenB(n: u32):
+    if n == 0:
+        return u64(11)
+
+    return infWidenA(n - 1)
+
+
+fn infMaybe(a: u32):
+    if a == 0:
+        return null
+
+    return a
+
+
+fn infYield(n: u32):
+    for i in 0..n:
+        if i == 1:
+            yield null
+
+        yield i
+
+
+fn inferred():
+    n = u32(0)
+
+    infReturnUnit(&n)
+    infReturnUnitExplicit(&n)
+    need(n == 2, 108)
+    infDownUnit(&n, 4)
+    need(n == 12, 109)
+
+    m = u32(0)
+
+    infMutTailA(&m, 3)
+    need(m == 22, 110)
+    need(infGcd(48, 18) == 6, 111)
+    need(infWidenA(2) == 7 and infWidenA(3) == 11, 112)
+    need(infMaybe(0) == null and orElse(infMaybe(4), fn() return 9) == 4, 113)
+
+    got = u32(0)
+
+    for x in infYield(3):
+        if v = x:
+            got = got * 10 + v + 1
+        else:
+            got = got * 10 + 9
+
+    need(got == 1923, 114)
 
 
 // What the language ends a program for: n is 5, and the compiler knows not.
@@ -1996,4 +2099,5 @@ fn common(which: u32):
     embeds()
     whens()
     elses()
+    inferred()
     isFar()

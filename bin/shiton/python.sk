@@ -801,7 +801,7 @@ fn reachAct(y: *mut Py, act: *Act) throws:
         y.reachVal(s.value)
     else if s = is_.doYield:
         y.reachVal(s.value)
-    else if s = &is_.doReturn:
+    else if s = is_.doReturn:
         y.reachVal(s.value)
     else if s = &is_.doTail:
         y.reachVal(s.value)
@@ -960,7 +960,7 @@ fn callsKey(y: *Py, all: []Act, out: *mut Buffer) -> bool:
         else if s = is_.doYield:
             if not y.valCallsKey(s.value, out):
                 return false
-        else if s = &is_.doReturn:
+        else if s = is_.doReturn:
             if v = s.value if not y.valCallsKey(v, out):
                 return false
         else if s = &is_.doTail:
@@ -3140,7 +3140,7 @@ fn throwsElse(y: *mut Py, locAct: *Act, otherAct: *Act) throws:
     // Simple case 2: `return f() else:` (direct return of VGot).
     directReturn = false
 
-    if then = other.then if dr = &then.is.doReturn if dv = dr.value:
+    if then = other.then if dr = then.is.doReturn if dv = dr.value:
         if &dv.is.vGot != null:
             directReturn = true
 
@@ -3275,7 +3275,7 @@ fn doStep(y: *mut Py, act: *Act) throws:
         y.doBreak(s)
     else if s = is_.doYield:
         y.say("yield %", y.given(s.value))
-    else if s = &is_.doReturn:
+    else if s = is_.doReturn:
         y.doReturn(s)
     else if s = &is_.doTail:
         y.say("return %", y.given(s.value))

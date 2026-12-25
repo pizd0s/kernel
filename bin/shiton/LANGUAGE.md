@@ -1298,8 +1298,10 @@ fn main(args: []cstr) -> i32:
   promised to be a jump yet.
 - `@export_c(main)` gives a function its name in C, `@inline` puts it where it
   is called, and `@cold` keeps it out of there. One `-> Never` is cold.
-- A function with no `-> T` returns `Unit` (0 bytes, constructed with `Unit()`).
-  `Never` is the type of functions that do not return.
+- A function with no `-> T` infers its return (or yielded) type from all its
+  `return`/`tail` (or `yield`) statements, or `Unit` (0 bytes, constructed with
+  `Unit()`) when it has none. Recursive functions whose result is used before
+  they finish state `-> T`, and `-> Never` is always written explicitly.
 - `fn f() throws -> T` returns `Error<T>`, a tagged `union` in `core.sk` with
   `value(&e) -> ?T` and `error(&e) -> Errno`. Any type with `value` (and
   `error`, when named) works with `else`.
@@ -1320,8 +1322,9 @@ fn main(args: []cstr) -> i32:
 
 ### Functions with no name
 
-- `return` is its own. The result has the type of the first `return`. Where the
-  place says no types, the function does: `fn(a: u32) -> u32`.
+- `return` is its own. Without `-> T`, the result is the common type of all its
+  `return` statements (or `Unit` when there are none). Where the place says no
+  types, the function does: `fn(a: u32) -> u32`.
 - One that sees a local is as short as a pointer to it. One that does not may be
   kept anywhere.
 - An error in it is its own when its type `throws`. Otherwise it is thrown where

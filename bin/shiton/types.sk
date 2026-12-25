@@ -23,9 +23,10 @@ enum:
     IS_NUMBER
     IS_NULL
     IS_LIST
-    IS_NAME   // of functions
-    IS_LAMBDA // a function of none
-    IS_NEVER  // what gives nothing, as nothing is there after it
+    IS_NAME    // of functions
+    IS_LAMBDA  // a function of none
+    IS_NEVER   // what gives nothing, as nothing is there after it
+    IS_PENDING // a recursive call whose inferred return type is not yet known
 
 
 struct Type:
@@ -118,7 +119,7 @@ fn nothing() -> *Type return basic(IS_VOID)
 fn boolean() -> *Type return basic(IS_BOOL)
 
 // The name of a type of each kind, when it has one of its own.
-const KINDS = "||bool|Unit|cstr||||||||||a number|null|a list|||Never"
+const KINDS = "||bool|Unit|cstr||||||||||a number|null|a list|||Never|pending"
 
 
 fn knowTypes():

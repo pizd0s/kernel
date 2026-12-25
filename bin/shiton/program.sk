@@ -112,6 +112,10 @@ struct Frame:
     body:    Vec<Act>
     leaves:  bool // whether its end is not come to
     puts:    ?*mut DoYield
+    bare:    ?*Token
+    returns: Vec<Returns>
+    yields:  Vec<Yields>
+    tails:   Vec<Tails>
 
 
 // A function made in a call: its type, or what gives a for's items, and what it
@@ -141,6 +145,21 @@ struct Label:
 struct Gives:
     at: *Token
     by: *mut DoBreak
+
+
+struct Returns:
+    at: *Token
+    by: *mut DoReturn
+
+
+struct Yields:
+    at: *Token
+    by: *mut DoYield
+
+
+struct Tails:
+    at:    *Token
+    value: *mut Value
 
 
 // Which part of a value is said: a field, or an index.
@@ -251,11 +270,35 @@ struct Fn:
     yields:    bool
     fields:    bool
     foreign:   bool
+    inferred:  bool
     instances: Vec<*mut Instance>
 
 
 struct Fns:
     of: Vec<*mut Fn>
+
+
+enum:
+    INST_NONE
+    INST_CHECKING
+    INST_WAITING
+    INST_DONE
+
+
+// An inferred function whose body is checked, waiting for a cycle of mutual
+// returns or tail calls to close.
+struct Waiting:
+    x:      *mut Instance
+    k:      *mut Checker
+    first:  *mut Frame
+    leaves: bool
+    cur:    ?*Type
+
+
+// A call statement whose inferred callee was still checking.
+struct PendingCall:
+    value:  *mut Value
+    target: *mut Instance
 
 
 // A function of the types its letters are: what is compiled.
@@ -270,10 +313,12 @@ struct Instance:
     why:     ?*mut Var // where one that yields puts its error: its last param
     at:      ?*Token   // where it is first called
     // It yields what is its own, and is there for a turn of the for.
-    near:   bool
-    after:  Vec<*mut Instance> // the ones that yield what this does
-    id:     u32
-    called: ?*Text // in what is made of the program
+    near:    bool
+    after:   Vec<*mut Instance> // the ones that yield what this does
+    id:      u32
+    state:   u32
+    waiting: ?*mut Waiting
+    called:  ?*Text // in what is made of the program
 
 
 fn said(f: *Fn) -> *Text:
@@ -364,6 +409,8 @@ struct Program:
     closed:   Vec<*Closed>
     all:      Vec<*mut Instance>
     late:     Vec<Late>
+    waiting:  Vec<*mut Waiting>
+    pending:  Vec<PendingCall>
     checked:  usize // so many of all are
     count:    u32
 
@@ -429,14 +476,258 @@ fn checked(
     return p
 
 
+fn pendingOf(v: *Value) -> ?*mut Instance:
+    if v.t.kind != IS_PENDING:
+        return null
+
+    if of = v.callOf():
+        return of
+
+    if v.is.vRaise != null if of = v.of[0].callOf():
+        return of
+
+    return null
+
+
+fn patchPending(v: *mut Value, t: *Type):
+    v.t = t
+
+    if v.is.vRaise != null:
+        v.of[0].t = t
+
+
+// Checks an instance once, on demand. Mutual cycles stay in INST_WAITING until
+// no member of the closed set depends on an active INST_CHECKING function.
+fn ensure(p: *mut Program, x: *mut Instance) throws:
+    if x.state != INST_NONE:
+        return
+
+    x.state = INST_CHECKING
+
+    w = p.runBody(x) else:
+        throw x.blamed()
+
+    waiting = w else:
+        x.state = INST_DONE
+
+        return
+
+    if x.fn_.inferred and p.patchFrame(waiting):
+        x.state   = INST_WAITING
+        x.waiting = waiting
+
+        p.waiting.pushBack(waiting)
+    else:
+        p.finishOne(waiting) else:
+            throw x.blamed()
+
+    p.drainWaiting()
+    p.patchCalls()
+
+
+fn ensureResolved(p: *mut Program, x: *mut Instance, at: *Token) throws:
+    p.ensure(x)
+
+    if x.state != INST_DONE:
+        throw at.error("% calls itself: say its return type, -> T", x.fn_.name)
+
+
+// Patches already-resolved pending calls in w's returns/tails; returns whether
+// any pending dependency still remains.
+fn patchFrame(p: *mut Program, w: *mut Waiting) throws -> bool:
+    still = false
+
+    for r in w.first.returns if v = r.by.value if of = pendingOf(v):
+        if of.state == INST_DONE:
+            patchPending(v, of.result)
+            p.sound(of.result, v.at)
+        else:
+            still = true
+
+    for tl in w.first.tails if of = pendingOf(tl.value):
+        if of.state == INST_DONE:
+            patchPending(tl.value, of.result)
+            p.sound(of.result, tl.value.at)
+        else:
+            still = true
+
+    return still
+
+
+fn patchCalls(p: *mut Program) throws:
+    if not p.pending.size():
+        return
+
+    kept: Vec<PendingCall>
+
+    for call in p.pending:
+        if call.target.state == INST_DONE:
+            patchPending(call.value, call.target.result)
+            p.sound(call.target.result, call.value.at)
+        else:
+            kept.pushBack(call)
+
+    p.pending = take(&kept)
+
+
+// Resolves any closed subset of p.waiting that does not reach an INST_CHECKING
+// function.
+fn drainWaiting(p: *mut Program) throws:
+    if not p.waiting.size():
+        return
+
+    blocked: Vec<bool>
+
+    for i in 0..p.waiting.size():
+        w  = p.waiting[i]
+        is = false
+
+        for r in w.first.returns if v = r.by.value if of = pendingOf(v):
+            if of.state == INST_CHECKING:
+                is = true
+
+        for tl in w.first.tails if of = pendingOf(tl.value):
+            if of.state == INST_CHECKING:
+                is = true
+
+        blocked.pushBack(is)
+
+    more = true
+
+    while more:
+        more = false
+
+        for i in 0..p.waiting.size() if not blocked[i]:
+            w = p.waiting[i]
+
+            for r in w.first.returns if v = r.by.value if of = pendingOf(v):
+                if of.state == INST_WAITING for j in 0..p.waiting.size():
+                    if p.waiting[j].x == of and blocked[j]:
+                        blocked[i] = true
+                        more       = true
+
+            for tl in w.first.tails if of = pendingOf(tl.value):
+                if of.state == INST_WAITING for j in 0..p.waiting.size():
+                    if p.waiting[j].x == of and blocked[j]:
+                        blocked[i] = true
+                        more       = true
+
+    ready: Vec<*mut Waiting>
+    kept: Vec<*mut Waiting>
+
+    for i in 0..p.waiting.size():
+        if blocked[i]:
+            kept.pushBack(p.waiting[i])
+        else:
+            ready.pushBack(p.waiting[i])
+
+    if not ready.size():
+        return
+
+    p.waiting = take(&kept)
+
+    p.resolveReady(ready.all())
+
+
+fn propagateReady(ready: []*mut Waiting) throws:
+    more = true
+
+    while more:
+        more = false
+
+        for w in ready:
+            values: Vec<*mut Value>
+
+            for r in w.first.returns if v = r.by.value:
+                if of = pendingOf(v):
+                    if of.state == INST_DONE:
+                        values.pushBack(asValue(kGot(), of.result, v.at))
+                    else if tw = of.waiting if t = tw.cur:
+                        values.pushBack(asValue(kGot(), t, v.at))
+                else:
+                    values.pushBack(v)
+
+            for tl in w.first.tails:
+                v = tl.value
+
+                if of = pendingOf(v):
+                    if of.state == INST_DONE:
+                        values.pushBack(asValue(kGot(), of.result, v.at))
+                    else if tw = of.waiting if t = tw.cur:
+                        values.pushBack(asValue(kGot(), t, v.at))
+                else:
+                    values.pushBack(v)
+
+            if values.size():
+                got = agreedReady(w.x.fn_.at, values.all()) else:
+                    throw w.x.blamed()
+
+                if w.cur != got:
+                    w.cur = got
+                    more  = true
+
+
+fn resolveReady(p: *mut Program, ready: []*mut Waiting) throws:
+    for w in ready:
+        _ = p.patchFrame(w)
+
+    propagateReady(ready)
+
+    seeded = false
+
+    for w in ready if not w.cur:
+        if w.first.bare != null or not w.leaves and not w.x.fn_.yields:
+            w.cur  = nothing()
+            seeded = true
+
+    if seeded:
+        propagateReady(ready)
+
+    for w in ready:
+        t = w.cur else:
+            _ = w.x.fn_.at.error(
+                "% calls itself: say its return type, -> T",
+                w.x.fn_.name
+            )
+
+            throw w.x.blamed()
+
+        if t.kind == IS_NULL:
+            _ = w.x.fn_.at.error("which type is null of here? Say it: -> ?T")
+
+            throw w.x.blamed()
+
+        if t.kind == IS_NUMBER:
+            w.cur = int(I32)
+
+    for w in ready:
+        t = w.cur else fatal("shiton: ready type")
+
+        w.x.result  = t
+        w.x.state   = INST_DONE
+        w.x.waiting = null
+
+        if not w.x.fn_.letters.size():
+            w.x.fn_.result = t
+
+    for w in ready:
+        _ = p.patchFrame(w)
+
+        p.finishOne(w) else:
+            throw w.x.blamed()
+
+
 // The steps of all the functions there are, of those they call, and of what
 // these do.
 fn checkAll(p: *mut Program) throws:
     while p.checked < p.all.size() step p.checked += 1:
         instance = p.all[p.checked]
 
-        p.run(instance) else:
-            throw instance.blamed()
+        if instance.state == INST_NONE:
+            p.ensure(instance)
+
+    if p.waiting.size() or p.pending.size():
+        fatal("shiton: pending left")
 
     p.lately()
 
@@ -822,12 +1113,13 @@ fn function(p: *mut Program, at: *Token, of: *mut Function) throws:
     auto.append(of.types.all())
 
     f = new Fn:
-        name    = name
-        at      = at
-        of      = of
-        result  = nothing()
-        throws_ = head.throws_
-        foreign = of.foreign
+        name     = name
+        at       = at
+        of       = of
+        result   = nothing()
+        throws_  = head.throws_
+        foreign  = of.foreign
+        inferred = head.result == null and not of.foreign
 
     for param in head.params:
         f.names.pushBack(param.name)
@@ -851,11 +1143,12 @@ fn function(p: *mut Program, at: *Token, of: *mut Function) throws:
         p.isMade(f)
 
     if yields = gives:
-        if f.result == nothing() or f.result == basic(IS_NEVER):
-            throw yields.error(
-                "% says what it yields: fn %(...) -> T",
-                [name, name]
-            )
+        if not f.inferred:
+            if f.result == nothing() or f.result == basic(IS_NEVER):
+                throw yields.error(
+                    "% says what it yields: fn %(...) -> T",
+                    [name, name]
+                )
 
         if of.said.exported or name.is("destroy"):
             throw yields.error(

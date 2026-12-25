@@ -70,7 +70,7 @@ fn nobody(p: *mut Program) -> *mut Checker:
     return k
 
 
-fn run(p: *mut Program, x: *mut Instance) throws:
+fn runBody(p: *mut Program, x: *mut Instance) throws -> ?*mut Waiting:
     f = x.fn_
 
     k = new Checker:
@@ -78,7 +78,12 @@ fn run(p: *mut Program, x: *mut Instance) throws:
         of      = x
         letters = x.letters
 
-    first = frameOf(f.name, x.result, f.throws_)
+    want: ?*Type
+
+    if not f.inferred:
+        want = x.result
+
+    first = frameOf(f.name, want, f.throws_)
 
     first.named = true
 
@@ -89,10 +94,10 @@ fn run(p: *mut Program, x: *mut Instance) throws:
     k.scopes.pushBack(scope)
 
     of = f.of else:
-        return
+        return null
 
     body = of.body else:
-        return
+        return null
 
     constructs = f.name.is("construct")
 
@@ -111,14 +116,43 @@ fn run(p: *mut Program, x: *mut Instance) throws:
     if constructs:
         k.wholeOf(x.params[0].to(), body)
 
-    p.sound(x.result, f.at)
+    if not f.inferred:
+        p.sound(x.result, f.at)
+
     x.vars.append(scope.of.all())
 
     leaves = k.block_(body, &x.body)
 
-    x.leaves = leaves
+    return new Waiting(x, k, first, leaves, null)
 
-    if not leaves and x.result != nothing() and not f.yields:
+
+fn finishOne(_: *mut Program, w: *mut Waiting) throws:
+    x = w.x
+    f = x.fn_
+    k = w.k
+
+    if f.inferred:
+        x.result = k.finishFrame(w.first, f.at, f.yields)
+
+        if f.name.is("construct") and x.result != nothing():
+            throw f.at.error(
+                [
+                    "construct makes what is behind its first parameter: fn ",
+                    "construct(x: *mut T, ...), and gives nothing"
+                ]
+            )
+
+        if f.name.is("destroy") and x.result != nothing():
+            throw f.at.error(
+                [
+                    "destroy gives nothing and throws nothing: nobody is ",
+                    "there to take it"
+                ]
+            )
+
+    x.leaves = w.leaves
+
+    if not w.leaves and x.result != nothing() and not f.yields:
         throw f.at.error(
             "% ends without the % it gives",
             [f.name, said(x.result)]
@@ -129,6 +163,12 @@ fn run(p: *mut Program, x: *mut Instance) throws:
 
     for call in k.calls:
         k.called(&call)
+
+    x.state   = INST_DONE
+    x.waiting = null
+
+    if not f.letters.size():
+        f.result = x.result
 
 
 fn isParameter(p: *mut Program, t: *Type, name: *Token) throws:
@@ -545,6 +585,8 @@ enum:
     NOBODY
     TAKEN
     BY_FOR
+    PENDING
+    TAKEN_PENDING
 
 
 fn value(k: *mut Checker, e: *Expr) throws -> *mut Value:
@@ -555,10 +597,22 @@ fn value(k: *mut Checker, e: *Expr, want: ?*Type) throws -> *mut Value:
     return k.value(e, want, NOBODY)
 
 
+fn resolved(_: *Checker, v: *Value) throws:
+    if of = pendingOf(v):
+        throw v.at.error(
+            "% calls itself: say its return type, -> T",
+            of.fn_.name
+        )
+
+
 // What an expression gives. A call that throws is raised here, unless what is
 // around it takes the error; one that yields is a for's.
 fn value(k: *mut Checker, e: *Expr, want: ?*Type, by: u32) throws -> *mut Value:
-    v = k.valued(e, e.at, want)
+    v       = k.valued(e, e.at, want)
+    mayPend = by == PENDING or by == TAKEN_PENDING
+
+    if pendingOf(v) != null if not mayPend or v.isYielding():
+        k.resolved(v)
 
     if v.isYielding():
         if by == BY_FOR:
@@ -566,7 +620,7 @@ fn value(k: *mut Checker, e: *Expr, want: ?*Type, by: u32) throws -> *mut Value:
 
         return k.later(v)
 
-    if v.throws_ and by != TAKEN:
+    if v.throws_ and by != TAKEN and by != TAKEN_PENDING:
         k.passes(v)
 
         return asValue(kRaise(), v.t, v.at).with(v).holding(v.holds)
@@ -851,10 +905,20 @@ fn nameFitted(
         return null
 
     for f in fns.of if not f.letters.size() and not f.yields:
-        if function(f.result, f.params.all(), f.throws_) == as__:
-            of = k.p.instance(f, new Letters, null)
+        if f.throws_ == as__.throws_ and f.params.size() == as__.takes().count:
+            sameParams = true
 
-            return asValue(kFunction(of), t, v.at)
+            for i in 0..f.params.size() if f.params[i] != as__.takes()[i]:
+                sameParams = false
+
+            if sameParams:
+                if f.inferred if f.instances.size():
+                    k.p.ensureResolved(f.instances[0], v.at)
+
+                if f.result == as__.to():
+                    of = k.p.instance(f, new Letters, null)
+
+                    return asValue(kFunction(of), t, v.at)
 
     return null
 
@@ -1613,14 +1677,7 @@ fn unplaced(k: *mut Checker, v: *mut Value, e: *Lambda) throws -> *mut Value:
 
         params.pushBack(t)
 
-    throws_ = e.head.throws_
-
-    result = block if t = says_.types[0]:
-        break t
-    else:
-        break k.lambda(v, e, params.all(), null, throws_).t.to()
-
-    return k.lambda(v, e, params.all(), result, throws_)
+    return k.lambda(v, e, params.all(), says_.types[0], e.head.throws_)
 
 
 // One of these types: its result is what it returns when that is none. It is
@@ -1664,14 +1721,17 @@ fn lambda(
 
     leaves = k.block_(e.body, &frame.body)
 
+    result = block if of = says_:
+        break of
+    else:
+        break k.finishFrame(frame, v.at, false)
+
     k.leave()
     swap(&labels, &k.labels)
 
     k.within = within
 
     k.frames.pop()
-
-    result = frame.result.orElse(nothing())
 
     if not leaves and result != nothing():
         throw v.at.error(
@@ -2058,6 +2118,8 @@ fn valued(
         index = k.given(index, int(U32), e.index.at)
 
     got = k.chosen(text("at"), at, [index], v, [])
+
+    k.resolved(got)
 
     if got.isYielding() or got.throws_:
         throw at.error(

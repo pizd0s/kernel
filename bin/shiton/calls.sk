@@ -619,7 +619,7 @@ fn matches(
         return true
 
     if named_ = v.is.vNamed:
-        return k.isNamedSo(named_, of.there(), letters)
+        return k.isNamedSo(named_, of.there(), letters, v.at)
 
     return t.relaxed(of, letters)
 
@@ -630,7 +630,8 @@ fn isNamedSo(
     k: *mut Checker,
     name: *Text,
     of: *Type,
-    letters: *mut Letters
+    letters: *mut Letters,
+    at: *Token
 ) throws -> bool:
     known_ = new Letters
 
@@ -646,7 +647,36 @@ fn isNamedSo(
     for f in fns.of if not f.letters.size() and not f.yields:
         as__ = known_.copied()
 
-        if function(f.result, f.params.all(), f.throws_).unified(of, as__):
+        if f.inferred:
+            if of.kind == IS_FUNCTION:
+                if (
+                    f.throws_ == of.throws_
+                    and f.params.size() == of.takes().count
+                ):
+                    paramsOk = true
+
+                    for i in 0..f.params.size():
+                        paramsOk = (
+                            paramsOk
+                            and f.params[i].unified(of.takes()[i], as__)
+                        )
+
+                    if paramsOk if f.instances.size():
+                        k.p.ensureResolved(f.instances[0], at)
+
+                        if f.result.unified(of.to(), as__):
+                            fits_  = as__
+                            count += 1
+            else if of.kind == IS_LETTER and f.instances.size():
+                k.p.ensureResolved(f.instances[0], at)
+
+                if function(f.result, f.params.all(), f.throws_).unified(
+                    of,
+                    as__
+                ):
+                    fits_  = as__
+                    count += 1
+        else if function(f.result, f.params.all(), f.throws_).unified(of, as__):
             fits_  = as__
             count += 1
 
@@ -712,8 +742,19 @@ fn chosen(
     k.sure(f, one_.letters, one_.values.all(), at)
 
     instance = k.p.instance(f, one_.letters, at)
+    result   = instance.result
 
-    k.p.sound(instance.result, at)
+    if f.inferred:
+        k.p.ensure(instance)
+
+        if instance.state == INST_DONE:
+            result = instance.result
+
+            k.p.sound(result, at)
+        else:
+            result = basic(IS_PENDING)
+    else:
+        k.p.sound(result, at)
 
     if name.is("construct"):
         first = one_.values[0]
@@ -727,7 +768,7 @@ fn chosen(
 
         k.put(to_, asValue(kGot(), nothing(), at).holding(held), at)
 
-    made = asValue(kCall(instance), instance.result, at)
+    made = asValue(kCall(instance), result, at)
 
     made.of.append(one_.values.all())
 

@@ -838,7 +838,7 @@ union Do:
     doBlock:     *mut DoBlock
     doBreak:     *mut DoBreak
     doYield:     *mut DoYield
-    doReturn:    DoReturn
+    doReturn:    *mut DoReturn
     doTail:      DoTail
     doThrow:     DoThrow
     doLocal:     DoLocal
@@ -903,7 +903,7 @@ fn asAct(of: *mut DoYield, at: *Token) -> Act:
             doYield = of
 
 
-fn asAct(of: DoReturn, at: *Token) -> Act:
+fn asAct(of: *mut DoReturn, at: *Token) -> Act:
     return Act(at):
         Do:
             doReturn = of
@@ -974,7 +974,7 @@ fn does(o: *mut O, s: *Act) throws:
         o.does(x)
     else if x = s.is.doYield:
         o.does(x)
-    else if x = &s.is.doReturn:
+    else if x = s.is.doReturn:
         o.does(x)
     else if x = &s.is.doTail:
         o.does(x)
@@ -1013,7 +1013,7 @@ fn do_(o: *mut O, s: *Act) throws:
         o.do_(x)
     else if x = s.is.doYield:
         o.do_(x)
-    else if x = &s.is.doReturn:
+    else if x = s.is.doReturn:
         o.do_(x)
     else if x = &s.is.doTail:
         o.do_(x)
@@ -1052,7 +1052,7 @@ fn box(o: *mut O, s: *Act):
         o.box(x)
     else if x = s.is.doYield:
         o.box(x)
-    else if x = &s.is.doReturn:
+    else if x = s.is.doReturn:
         o.box(x)
     else if x = &s.is.doTail:
         o.box(x)
@@ -1091,7 +1091,7 @@ fn step_(e: *mut Errors, s: *mut Act, at: *Token, to_: *mut Vec<Act>) throws:
         e.step_(x, at, to_)
     else if x = s.is.doYield:
         e.step_(x, at, to_)
-    else if x = &s.is.doReturn:
+    else if x = s.is.doReturn:
         e.step_(x, at, to_)
     else if x = &s.is.doTail:
         e.step_(x, at, to_)

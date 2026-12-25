@@ -296,6 +296,8 @@ fn each(k: *mut Checker, s: *For, at: *Token) throws -> Act:
 
         of = k.chosen(text("each"), first, [], of, [])
 
+        k.resolved(of)
+
         if not of.isYielding():
             what = block if by = of.callOf():
                 break said(by.fn_)
@@ -376,23 +378,35 @@ fn step_(k: *mut Checker, s: *Put, at: *Token) throws -> Done:
 
 
 fn step_(k: *mut Checker, s: *Yield, at: *Token) throws -> Done:
-    x = k.of else fatal("shiton: a yield of nobody")
-
-    return k.yields(k.value(&s.value, x.result), at)
+    return k.yields(k.value(&s.value, k.frame().result), at)
 
 
 fn yields(k: *mut Checker, of: *mut Value, at: *Token) throws -> Done:
-    x = k.of else fatal("shiton: a yield of nobody")
-
     if not k.frame().named:
         throw at.error("what yields has a name: fn f(...) -> T")
 
-    v = k.given(of, x.result, of.at)
+    frame = k.frame()
 
-    if k.p.isHolding(v.t):
-        k.lasts(v.holds, 0, at, text("yielded"), v.t)
+    if t = frame.result:
+        v = k.given(of, t, of.at)
 
-    return done(asAct(new DoYield(v), at))
+        if k.p.isHolding(v.t):
+            k.lasts(v.holds, 0, at, text("yielded"), v.t)
+
+        return done(asAct(new DoYield(v), at))
+
+    v = k.taken(of)
+
+    if v.t.kind == IS_NAME:
+        v = k.functionOf(v)
+    else if v.t.kind != IS_NUMBER and v.t.kind != IS_NULL:
+        v = k.concrete(v)
+
+    made = new DoYield(v)
+
+    frame.yields.pushBack(Yields(at, made))
+
+    return done(asAct(made, at))
 
 
 fn step_(k: *mut Checker, s: *Loop, at: *Token) throws -> Done:
@@ -563,15 +577,19 @@ fn goes(v: *mut Value, t: *Type) throws -> bool:
     return s.kind != IS_NULL and s.relaxed(t, new Letters)
 
 
-// The type every way of a block gives one of: none that numbers which say none
-// have, for its place to say it.
-fn agreed(_: *mut Checker, at: *Token, label: *Label) throws -> *Type:
+// The type every way gives one of: none that numbers which say none have, for
+// its place to say it.
+fn agreedValues(
+    at: *Token,
+    values: []*mut Value,
+    what: cstr,
+    nullHint: cstr,
+    mixHint: cstr,
+    deferNull: bool
+) throws -> *Type:
     types: Vec<*Type>
-    values: Vec<*mut Value>
 
-    for x in label.gives if v = x.by.value:
-        values.pushBack(v)
-
+    for v in values:
         there_ = false
 
         for t in types:
@@ -603,7 +621,10 @@ fn agreed(_: *mut Checker, at: *Token, label: *Label) throws -> *Type:
             return t
 
     if not count:
-        throw at.error("which type is null of here? Say it: block -> ?T:")
+        if deferNull:
+            return basic(IS_NULL)
+
+        throw at.error(nullHint)
 
     b: Buffer
 
@@ -614,9 +635,129 @@ fn agreed(_: *mut Checker, at: *Token, label: *Label) throws -> *Type:
         b.append(article(types[i]))
 
     throw at.error(
-        "this block gives %: of which type is it? Say it, block -> T:",
-        text(b.all())
+        "% %: of which type is it? Say it, %",
+        [text(what), text(b.all()), text(mixHint)]
     )
+
+
+fn agreedReady(at: *Token, values: []*mut Value) throws -> *Type:
+    return agreedValues(
+        at,
+        values,
+        "this function gives",
+        "which type is null of here? Say it: -> ?T",
+        "-> T",
+        true
+    )
+
+
+fn agreed(_: *mut Checker, at: *Token, label: *Label) throws -> *Type:
+    values: Vec<*mut Value>
+
+    for x in label.gives if v = x.by.value:
+        values.pushBack(v)
+
+    return agreedValues(
+        at,
+        values.all(),
+        "this block gives",
+        "which type is null of here? Say it: block -> ?T:",
+        "block -> T:",
+        false
+    )
+
+
+// Resolves the inferred return or yield type of a function or lambda frame.
+fn finishFrame(
+    k: *mut Checker,
+    frame: *mut Frame,
+    at: *Token,
+    yields: bool
+) throws -> *Type:
+    if yields:
+        if not frame.yields.size():
+            throw at.error(
+                "% says what it yields: fn %(...) -> T",
+                [frame.name, frame.name]
+            )
+
+        values: Vec<*mut Value>
+
+        for y in frame.yields:
+            values.pushBack(y.by.value)
+
+        t = agreedValues(
+            at,
+            values.all(),
+            "this function yields",
+            "which type is null of here? Say it: -> ?T",
+            "-> T",
+            false
+        )
+
+        if t.kind == IS_NUMBER:
+            t = int(I32)
+
+        if t == nothing() or t == basic(IS_NEVER):
+            throw at.error(
+                "% says what it yields: fn %(...) -> T",
+                [frame.name, frame.name]
+            )
+
+        for y in frame.yields:
+            got = k.given(y.by.value, t, y.by.value.at)
+
+            y.by.value = got
+
+            if k.p.isHolding(t):
+                k.lasts(got.holds, 0, y.at, text("yielded"), t)
+
+        k.p.sound(t, at)
+
+        return t
+
+    if not frame.returns.size() and not frame.tails.size():
+        return nothing()
+
+    values: Vec<*mut Value>
+
+    for r in frame.returns if v = r.by.value:
+        values.pushBack(v)
+
+    for tl in frame.tails:
+        values.pushBack(tl.value)
+
+    t = agreedValues(
+        at,
+        values.all(),
+        "this function gives",
+        "which type is null of here? Say it: -> ?T",
+        "-> T",
+        false
+    )
+
+    if t.kind == IS_NUMBER:
+        t = int(I32)
+
+    if bare = frame.bare if t != nothing():
+        throw bare.error("% gives a %", [frame.name, said(t)])
+
+    for r in frame.returns if v = r.by.value:
+        got = k.given(v, t, v.at)
+
+        r.by.value = got
+
+        k.returned(got, r.at)
+
+    for tl in frame.tails if tl.value.t != t:
+        throw tl.at.error(
+            "a tail call gives what % does, a %: this is a %",
+            [frame.name, said(t), said(tl.value.t)]
+        )
+
+    k.p.sound(t, at)
+
+    return t
 
 
 // The block a break leaves.
@@ -667,14 +808,16 @@ fn step_(k: *mut Checker, s: *Return, at: *Token) throws -> Done:
         if t = frame.result if t != nothing() and not k.isYielding():
             throw at.error("% gives a %", [frame.name, said(t)])
 
-        if not frame.result:
-            frame.result = nothing()
+        if not frame.result and not frame.bare:
+            frame.bare = at
 
-        return Done(asAct(DoReturn(null), at), true)
+        return Done(asAct(new DoReturn(null), at), true)
 
     k.gives(at)
 
-    return k.returns(k.value(&e, frame.result), at)
+    by = u32(select(frame.result == null and frame.named, PENDING, NOBODY))
+
+    return k.returns(k.value(&e, frame.result, by), at)
 
 
 // Whether what is looked at is what yields, and no function made in it.
@@ -702,16 +845,29 @@ fn gives(k: *mut Checker, at: *Token) throws:
 fn returns(k: *mut Checker, v: *mut Value, at: *Token) throws -> Done:
     frame = k.frame()
 
-    got = block if t = frame.result:
-        break k.given(v, t, v.at)
-    else:
-        break k.concrete(k.taken(v))
+    if t = frame.result:
+        got = k.given(v, t, v.at)
 
-    frame.result = got.t
+        k.returned(got, at)
 
-    k.returned(got, at)
+        return Done(asAct(new DoReturn(got), at), true)
 
-    return Done(asAct(DoReturn(got), at), true)
+    got = k.taken(v)
+
+    if got.t.kind == IS_NAME:
+        got = k.functionOf(got)
+    else if (
+        got.t.kind != IS_NUMBER
+        and got.t.kind != IS_NULL
+        and got.t.kind != IS_PENDING
+    ):
+        got = k.concrete(got)
+
+    made = new DoReturn(got)
+
+    frame.returns.pushBack(Returns(at, made))
+
+    return Done(asAct(made, at), true)
 
 
 fn returned(k: *mut Checker, v: *Value, at: *Token) throws:
@@ -747,16 +903,23 @@ fn step_(k: *mut Checker, s: *Tail, at: *Token) throws -> Done:
             ]
         )
 
-    v = k.value(&s.value, null, TAKEN)
-
-    if v.t != x.result or v.throws_ and not f.throws_:
-        throw at.error(
-            "a tail call gives what % does, a %: this is a %",
-            [f.name, said(x.result), said(v.t)]
-        )
+    by = u32(select(k.frame().result == null, TAKEN_PENDING, TAKEN))
+    v  = k.value(&s.value, null, by)
 
     if f.throws_ and not v.throws_:
         throw at.error("% throws, and what it calls last does not", f.name)
+
+    if v.throws_ and not f.throws_:
+        k.passes(v)
+
+    if t = k.frame().result:
+        if v.t != t:
+            throw at.error(
+                "a tail call gives what % does, a %: this is a %",
+                [f.name, said(t), said(v.t)]
+            )
+    else:
+        k.frame().tails.pushBack(Tails(at, v))
 
     for arg in v.of if k.p.isHolding(arg.t):
         k.lasts(arg.holds, 0, at, text("given to a tail call"), arg.t)
@@ -1016,6 +1179,9 @@ fn functionOf(k: *mut Checker, v: *mut Value) throws -> *mut Value:
 
     f = fns.of[0]
 
+    if f.inferred if f.instances.size():
+        k.p.ensureResolved(f.instances[0], v.at)
+
     return k.given(v, function(f.result, f.params.all(), f.throws_), v.at)
 
 
@@ -1058,7 +1224,7 @@ fn isMaking(k: *Checker, of: *Value) -> bool:
 
 
 fn step_(k: *mut Checker, s: *Say, at: *Token) throws -> Done:
-    v = k.value(&s.value)
+    v = k.value(&s.value, null, PENDING)
 
     if (
         not v.is.vCall
@@ -1067,6 +1233,9 @@ fn step_(k: *mut Checker, s: *Say, at: *Token) throws -> Done:
         and not v.is.vRaise
     ):
         throw at.error("this says nothing by itself")
+
+    if of = pendingOf(v):
+        k.p.pending.pushBack(PendingCall(v, of))
 
     return Done(asAct(DoSay(v), at), v.t.kind == IS_NEVER)
 
@@ -1199,7 +1368,11 @@ fn asks(k: *mut Checker, name: cstr, x: *mut Value) throws -> ?*mut Value:
     if not fit.size():
         return null
 
-    return k.chosen(text(name), x.at, [], x, [])
+    got = k.chosen(text(name), x.at, [], x, [])
+
+    k.resolved(got)
+
+    return got
 
 
 fn valueOf(k: *mut Checker, x: *mut Value, at: *Token) throws -> *mut Value:

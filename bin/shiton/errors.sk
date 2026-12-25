@@ -231,7 +231,7 @@ fn under(
     e.within.pop()
 
     if not leaves and w.gives != w.says:
-        of.pushBack(asAct(DoReturn(right(w.gives, null, at)), at))
+        of.pushBack(asAct(new DoReturn(right(w.gives, null, at)), at))
 
     if mine = w.mine:
         all: Vec<Act>
@@ -441,14 +441,14 @@ fn zeros(e: *mut Errors, to_: *mut Vec<Act>, at: *Token) throws:
     t = e.frame().gives
 
     if t == nothing():
-        to_.pushBack(asAct(DoReturn(null), at))
+        to_.pushBack(asAct(new DoReturn(null), at))
 
         return
 
     x = e.local("zeros", t, at)
 
     to_.pushBack(asAct(DoLocal(x, null), at))
-    to_.pushBack(asAct(DoReturn(e.moved(x, at)), at))
+    to_.pushBack(asAct(new DoReturn(e.moved(x, at)), at))
 
 
 // An error goes out of here.
@@ -463,9 +463,9 @@ fn throws_(
     if w.throws_:
         if place = w.why:
             to_.pushBack(asAct(DoAssign(place.behind_(at), why), at))
-            to_.pushBack(asAct(DoReturn(null), at))
+            to_.pushBack(asAct(new DoReturn(null), at))
         else:
-            to_.pushBack(asAct(DoReturn(wrong_(w.gives, why, at)), at))
+            to_.pushBack(asAct(new DoReturn(wrong_(w.gives, why, at)), at))
 
         return
 
@@ -941,7 +941,7 @@ fn step_(
         if more:
             s.value = right(w.gives, null, at)
 
-        to_.pushBack(asAct(*s, at))
+        to_.pushBack(asAct(s, at))
 
         return
 
@@ -952,7 +952,7 @@ fn step_(
     else:
         s.value = right(w.gives, e.value(v), at)
 
-    to_.pushBack(asAct(*s, at))
+    to_.pushBack(asAct(s, at))
 
 
 // Whether a call is of a function, and makes nothing.
