@@ -12,7 +12,6 @@ enum:
     IS_UNION
     IS_POINTER
     IS_MAYBE
-    IS_SLICE
     IS_ARRAY
     IS_TUPLE
     // One C is given is named c.fn, and is of a count when it takes any
@@ -119,7 +118,7 @@ fn nothing() -> *Type return basic(IS_VOID)
 fn boolean() -> *Type return basic(IS_BOOL)
 
 // The name of a type of each kind, when it has one of its own.
-const KINDS = "||bool|Unit|cstr||||||||||a number|null|a list|||Never|pending"
+const KINDS = "||bool|Unit|cstr|||||||||a number|null|a list|||Never|pending"
 
 
 fn knowTypes():
@@ -171,7 +170,26 @@ fn pointer(to: *Type, changes: bool) -> *Type:
     return one(IS_POINTER, to, changes)
 
 
-fn slice_(of: *Type, changes: bool) -> *Type return one(IS_SLICE, of, changes)
+fn isSlice(t: *Type) -> bool:
+    return (
+        t.kind == IS_STRUCT
+        and t.of.size() == 1
+        and (t.name.is("Span") or t.name.is("MutSpan"))
+    )
+
+
+fn sliceMut(t: *Type) -> bool:
+    return t.kind == IS_STRUCT and t.of.size() == 1 and t.name.is("MutSpan")
+
+
+fn slice_(of: *Type, changes: bool) -> *Type:
+    return compound(
+        IS_STRUCT,
+        text(block if changes break "MutSpan" else break "Span"),
+        [of]
+    )
+
+
 fn maybe(of: *Type) -> *Type return one(IS_MAYBE, of, false)
 
 
@@ -341,8 +359,8 @@ fn append(b: *mut Buffer, t: *Type):
     if t.kind == IS_POINTER:
         b.append(block if t.changes break "*mut " else break "*")
         b.append(t.to())
-    else if t.kind == IS_SLICE:
-        b.append(block if t.changes break "[]mut " else break "[]")
+    else if t.isSlice():
+        b.append(block if t.sliceMut() break "[]mut " else break "[]")
         b.append(t.to())
     else if t.kind == IS_ARRAY:
         b.append("[")
@@ -473,8 +491,14 @@ fn relaxed(t: *Type, of: *Type, l: *mut Letters) -> bool:
     if of.kind == IS_MAYBE:
         return t.to().relaxed(of.to(), l)
 
-    if of.kind == t.kind and (t.kind == IS_POINTER or t.kind == IS_SLICE):
+    if of.kind == t.kind and t.kind == IS_POINTER:
         if of.changes and not t.changes:
+            return false
+
+        return t.to().unified(of.to(), l)
+
+    if t.isSlice() and of.isSlice():
+        if of.sliceMut() and not t.sliceMut():
             return false
 
         return t.to().unified(of.to(), l)

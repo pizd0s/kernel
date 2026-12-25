@@ -64,7 +64,6 @@ fn isIdle(v: *Value) -> bool:
         is_.vCast
         or is_.vWhole
         or is_.vNew
-        or is_.vSliced
         or is_.vListed
         or is_.vLambda
         or &is_.vPlaceOfC

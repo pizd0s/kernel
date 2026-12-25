@@ -46,6 +46,3 @@ fn times64(a: i64, b: i64) -> i64:
 fn insidePart(off: usize, count: usize, of: usize):
     if off > of or count > of - off:
         outside(off + count, of)
-
-
-fn lengthOf(text: cstr) -> usize return c.strlen(text)

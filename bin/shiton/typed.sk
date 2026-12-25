@@ -72,9 +72,7 @@ union Kind:
     vDeref:        Unit
     vAddress:      Unit
     vItems:        Unit
-    vCount:        Unit
     vSlice:        Unit
-    vSliced:       Unit
     vListed:       Unit
     vList:         Unit
     vTuple:        Unit
@@ -285,19 +283,9 @@ fn kItems() -> Kind:
         vItems = Unit()
 
 
-fn kCount() -> Kind:
-    return Kind:
-        vCount = Unit()
-
-
 fn kSlice() -> Kind:
     return Kind:
         vSlice = Unit()
-
-
-fn kSliced() -> Kind:
-    return Kind:
-        vSliced = Unit()
 
 
 fn kListed() -> Kind:
@@ -485,14 +473,8 @@ fn written(o: *mut O, x: *Kind, v: *mut Value) throws -> *Text:
     if x.vItems:
         return o.onItems(v)
 
-    if x.vCount:
-        return o.onCount(v)
-
     if x.vSlice:
         return o.onSlice(v)
-
-    if x.vSliced:
-        return o.onSliced(v)
 
     if x.vListed:
         return o.onListed(v)
@@ -654,14 +636,8 @@ fn low(o: *mut O, x: *Kind, v: *mut Value, to: u32) throws -> u32:
     if x.vItems:
         return o.onItems(v, to)
 
-    if x.vCount:
-        return o.onCount(v, to)
-
     if x.vSlice:
         return o.onSlice(v, to)
-
-    if x.vSliced:
-        return o.onSliced(v, to)
 
     if x.vListed:
         return o.onListed(v, to)

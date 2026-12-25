@@ -1684,7 +1684,7 @@ fn lay(w: *mut Low, t: *Type) throws -> *mut Lay:
 fn hasPointer(w: *mut Low, t: *Type) throws -> bool:
     kind = t.kind
 
-    if kind == IS_POINTER or kind == IS_CSTR or kind == IS_SLICE:
+    if kind == IS_POINTER or kind == IS_CSTR:
         return true
 
     if kind == IS_FUNCTION:
@@ -1844,9 +1844,6 @@ fn parts(w: *mut Low, l: *mut Lay) throws:
     if t.kind == IS_MAYBE:
         l.has(w, boolean())
         l.has(w, t.to())
-    else if t.kind == IS_SLICE:
-        l.has(w, any)
-        l.has(w, size)
     else if t.kind == IS_FUNCTION:
         l.has(w, size)
         l.has(w, any)
@@ -3634,22 +3631,7 @@ fn onAddress(w: *mut Low, v: *mut Value, _: u32) throws -> u32:
 
 
 fn onItems(w: *mut Low, v: *mut Value, _: u32) throws -> u32:
-    of = v.of[0]
-    p  = w.where(of)
-
-    if of.t.kind == IS_ARRAY:
-        return p
-
-    return w.load(p, 0, IN_PTR)
-
-
-fn onCount(w: *mut Low, v: *mut Value, _: u32) throws -> u32:
-    of = v.of[0]
-
-    if of.t.kind == IS_ARRAY:
-        return w.number(u32(of.t.count))
-
-    return w.load(w.where(of), 4, IN_U32)
+    return w.where(v.of[0])
 
 
 fn onSlice(w: *mut Low, v: *mut Value, to_: u32) throws -> u32:
@@ -3658,16 +3640,6 @@ fn onSlice(w: *mut Low, v: *mut Value, to_: u32) throws -> u32:
 
     w.store(to_, 0, IN_PTR, p)
     w.store(to_, 4, IN_U32, w.number(u32(of.t.count)))
-
-    return 0
-
-
-fn onSliced(w: *mut Low, v: *mut Value, to_: u32) throws -> u32:
-    p     = w.asPointer(w.value(v.of[0]))
-    count = w.value(v.of[1])
-
-    w.store(to_, 0, IN_PTR, p)
-    w.store(to_, 4, IN_U32, count)
 
     return 0
 
@@ -4651,6 +4623,16 @@ fn foreign(
 
         return 0
 
+    if name.is("offset"):
+        size = w.lay(v.t.to()).size
+
+        return w.now.f.pure(
+            OP_ITEM,
+            PTR,
+            [w.asPointer(args[0]), args[1]],
+            u64(size)
+        )
+
     if w.p.gc:
         return w.foreignWithGC(of, v, args.all(), to_)
 
@@ -4762,6 +4744,18 @@ fn foreignWithGC(
 
         return 0
 
+    if name.is("takeAt"):
+        p     = w.load(args[0], 0, IN_REF)
+        count = w.load(args[0], 4, IN_U32)
+        i     = args[1]
+        size  = w.lay(v.t).size
+
+        w.op(OP_BOUND, 0, NOTHING, [i, count], 0)
+
+        at = f.pure(OP_ITEM, PTR, [p, i], u64(size))
+
+        return w.taken(at, v.t, to_)
+
     if name.is("resize"):
         t    = v.of[0].t.to().of[0]
         size = w.number(w.lay(t).size)
@@ -4779,34 +4773,6 @@ fn foreignWithGC(
 
         w.store(args[0], 0, IN_REF, made_)
         w.store(args[0], 4, IN_U32, args[1])
-
-        return 0
-
-    if name.is("part"):
-        size  = w.lay(v.t.to()).size
-        items = w.load(args[0], 0, IN_PTR)
-        count = w.load(args[0], 4, IN_U32)
-        lib   = w.ofLibrary("insidePart")
-
-        w.op(OP_CALL, 0, NOTHING, [args[1], args[2], count], u64(lib.id))
-
-        w.store(
-            to_,
-            0,
-            IN_PTR,
-            f.pure(OP_ITEM, PTR, [items, args[1]], u64(size))
-        )
-
-        w.store(to_, 4, IN_U32, args[2])
-
-        return 0
-
-    if name.is("bytesOf"):
-        lib = w.ofLibrary("lengthOf")
-        n   = w.op(OP_CALL, 0, W32, [args[0]], u64(lib.id))
-
-        w.store(to_, 0, IN_PTR, args[0])
-        w.store(to_, 4, IN_U32, n)
 
         return 0
 

@@ -266,7 +266,7 @@ fn ofC():
     n    = c.snprintf(&text[0], text.count, "%s %d %llu", "ab", 'c', many)
 
     need(n == 19, 182)
-    need(slice(text.items, 19).is("ab 99 1099511627776"), 183)
+    need(Span(text.items, 19).is("ab 99 1099511627776"), 183)
     need(c.strlen(cast<cstr>(&text)) == 19, 184)
 
     numbers = [u16(9), 2, 7, 1]
@@ -280,7 +280,7 @@ fn ofC():
 
     p = c.calloc(4, sizeof(u32)) else fatal("no memory")
 
-    these = slice(cast<*mut u32>(p), 4)
+    these = MutSpan(cast<*mut u32>(p), 4)
 
     these[3] = 5
 

@@ -403,6 +403,8 @@ struct Program:
     pending:  Vec<PendingCall>
     checked:  usize // so many of all are
     count:    u32
+    spanOk:   bool
+    mspanOk:  bool
 
 
 fn checked(
@@ -998,6 +1000,9 @@ fn madeAs(p: *Program, name: *Text) -> ?cstr:
     if name.is("copy"):
         return "fn([]mut T, []T)"
 
+    if name.is("offset"):
+        return "fn(*T, u32) -> *T or fn(*mut T, u32) -> *mut T"
+
     if p.gc:
         return madeWithGC(name)
 
@@ -1029,11 +1034,8 @@ fn madeWithGC(name: *Text) -> ?cstr:
     if name.is("all"):
         return "fn(*Array<T>) -> []T or fn(*mut Array<T>) -> []mut T"
 
-    if name.is("part"):
-        return "fn([]T, u32, u32) -> []T or fn([]mut T, u32, u32) -> []mut T"
-
-    if name.is("bytesOf"):
-        return "fn(cstr) -> []u8"
+    if name.is("takeAt"):
+        return "fn(*mut Array<T>, u32) -> T"
 
     if name.is("any"):
         return "fn(*mut T) -> Any"
@@ -1065,7 +1067,6 @@ fn isOfLanguage(name: *Text) -> bool:
     return (
         name.is("wrap")
         or name.is("cast")
-        or name.is("slice")
         or name.is("embed")
         or wrapping(name) != null
     )
@@ -1301,7 +1302,7 @@ fn typeOf(p: *mut Program, s: *Shape, letters: *Letters) throws -> *Type:
 // The type of a field, which C's have.
 fn typeOf(p: *mut Program, field: *Column, letters: *Letters) throws -> *Type:
     if t = field.of:
-        return t
+        return t.replaced(letters)
 
     shape = field.said else fatal("shiton: a field of no type")
 
@@ -1333,14 +1334,73 @@ fn typeOf(
     return pointer(p.typeOf(&s.of, letters, auto), s.changes)
 
 
+fn defaultSpan(p: *mut Program, name: *Text, changes: bool):
+    letter = text("T")
+
+    r = new Record:
+        name = name
+        at   = nowhere(name)
+
+    r.types.pushBack(letter)
+
+    r.fields.pushBack(
+        Column(
+            nowhere(text("items")),
+            null,
+            maybe(pointer(named(IS_LETTER, letter), changes))
+        )
+    )
+
+    r.fields.pushBack(Column(nowhere(text("count")), null, int(U32)))
+    p.records.put(name, r)
+
+
+fn spanOf(p: *mut Program, of: *Type, changes: bool, _: *Token) throws -> *Type:
+    name = text(block if changes break "MutSpan" else break "Span")
+    ok   = block if changes break p.mspanOk else break p.spanOk
+
+    if not ok:
+        if not p.records.has(name):
+            p.defaultSpan(name, changes)
+
+        record = p.record(name)
+
+        if record.isUnion or record.foreign or record.types.size() != 1:
+            throw record.at.error("% is struct %<T>", [name, name])
+
+        letter = record.types[0]
+        made   = compound(IS_STRUCT, name, [named(IS_LETTER, letter)])
+        fields = p.fieldsOf(made)
+        wantP  = maybe(pointer(named(IS_LETTER, letter), changes))
+
+        if (
+            fields.names.size() != 2
+            or not fields.names[0].is("items")
+            or fields.types[0] != wantP
+            or not fields.names[1].is("count")
+            or fields.types[1] != int(U32)
+        ):
+            throw record.at.error(
+                "% has fields items: % and count: usize",
+                [name, said(wantP)]
+            )
+
+        if changes:
+            p.mspanOk = true
+        else:
+            p.spanOk = true
+
+    return slice_(of, changes)
+
+
 fn typeOf(
     p: *mut Program,
     s: *SliceOf,
-    _: *Token,
+    at: *Token,
     letters: *Letters,
     auto: ?*mut Vec<*Text>
 ) throws -> *Type:
-    return slice_(p.typeOf(&s.of, letters, auto), s.changes)
+    return p.spanOf(p.typeOf(&s.of, letters, auto), s.changes, at)
 
 
 fn typeOf(
@@ -1580,7 +1640,7 @@ fn isAround(t: *Type) -> bool:
 
 // Whether a type is a pointer, or holds one, that is kept nowhere.
 fn isShort(p: *mut Program, t: *Type) throws -> bool:
-    if t.kind == IS_SLICE or t.kind == IS_CSTR:
+    if t.isSlice() or t.kind == IS_CSTR:
         return true
 
     if t.kind == IS_POINTER:
@@ -1688,7 +1748,7 @@ fn nobodys(p: *mut Program, t: *Type) throws -> bool:
     if t.kind == IS_POINTER:
         return p.heap.has(t.to())
 
-    if t.kind == IS_SLICE or t.kind == IS_CSTR or t.kind == IS_FUNCTION:
+    if t.isSlice() or t.kind == IS_CSTR or t.kind == IS_FUNCTION:
         return false
 
     all = block if t.isRecord() break &p.fieldsOf(t).types else break &t.of
@@ -1752,13 +1812,16 @@ fn makersOf(p: *mut Program, name: *Text) throws -> *Fns:
 
 // What makes a type short: the field that is a pointer.
 fn why(p: *mut Program, t: *Type) throws -> *Text:
+    if t.isSlice():
+        return filled("% is one", said(t).all())
+
     if t.isRecord():
         fields = p.fieldsOf(t)
 
         for i in range(fields.names.size()) if p.isShort(fields.types[i]):
             inner = p.why(fields.types[i])
 
-            if fields.types[i].isRecord():
+            if fields.types[i].isRecord() and not fields.types[i].isSlice():
                 return inner
 
             return filled(

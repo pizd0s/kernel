@@ -173,7 +173,7 @@ fn typeAs(g: *mut Go, t: *Type) throws -> *Text:
         else:
             return filled("maybe__[%]", [of])
 
-    if kind == IS_SLICE:
+    if t.isSlice():
         return filled("[]%", [g.goType(t.to())])
 
     if kind == IS_ARRAY:
@@ -284,7 +284,7 @@ fn isStill(v: *Value) -> bool:
     if is_.vGlobal or is_.vDeref or not v.isQuiet():
         return false
 
-    if is_.vIndex and v.of[0].t.kind == IS_SLICE:
+    if is_.vIndex and v.of[0].t.isSlice():
         return false
 
     for x in v.of if not x.isStill():
@@ -309,7 +309,7 @@ fn isStillThere(v: *Value) -> bool:
     if is_.vIndex:
         base = v.of[0]
 
-        there_ = block if base.t.kind == IS_SLICE:
+        there_ = block if base.t.isSlice():
             break base.isStill()
         else:
             break base.isStillThere()
@@ -777,9 +777,17 @@ fn onFlip(g: *mut Go, v: *mut Value) throws -> *Text:
 
 
 fn onField(g: *mut Go, x: *Text, v: *mut Value) throws -> *Text:
-    g.goType(v.of[0].t)
+    of = v.of[0]
 
-    return filled("%.%", [g.base(v.of[0]), g.own(x)])
+    if of.t.isSlice():
+        if x.is("count"):
+            return filled("uint32(len(%))", [g.go(of)])
+
+        return filled("items__(%)", [g.go(of)])
+
+    g.goType(of.t)
+
+    return filled("%.%", [g.base(of), g.own(x)])
 
 
 fn onUnit(_: *mut Go, _: *mut Value) throws -> *Text return text("struct{}{}")
@@ -789,7 +797,7 @@ fn placeOf(g: *mut Go, of: *mut Value) throws -> *Text:
     if of.is.vDeref:
         return g.go(of.of[0])
 
-    if of.is.vIndex and of.of[0].t.kind == IS_SLICE:
+    if of.is.vIndex and of.of[0].t.isSlice():
         two = g.several(of.of.all())
 
         return filled("at__(%, %)", [two.of[0], two.of[1]])
@@ -866,7 +874,7 @@ fn onIndex(g: *mut Go, v: *mut Value) throws -> *Text:
     of = v.of[0]
     at = v.of[1]
 
-    if of.t.kind == IS_SLICE:
+    if of.t.isSlice():
         two = g.several(v.of.all())
 
         return filled("(*at__(%, %))", [two.of[0], two.of[1]])
@@ -901,7 +909,7 @@ fn onAddress(g: *mut Go, v: *mut Value) throws -> *Text:
     if of.is.vDeref:
         return g.go(of.of[0])
 
-    if of.is.vIndex and of.of[0].t.kind == IS_SLICE:
+    if of.is.vIndex and of.of[0].t.isSlice():
         two = g.several(of.of.all())
 
         return filled("at__(%, %)", [two.of[0], two.of[1]])
@@ -910,26 +918,11 @@ fn onAddress(g: *mut Go, v: *mut Value) throws -> *Text:
 
 
 fn onItems(g: *mut Go, v: *mut Value) throws -> *Text:
-    of = v.of[0]
-
-    if of.t.kind == IS_SLICE:
-        return filled("items__(%)", [g.go(of)])
-
-    return filled("&%[0]", [g.base(of)])
-
-
-fn onCount(g: *mut Go, v: *mut Value) throws -> *Text:
-    return filled("uint32(len(%))", [g.go(v.of[0])])
+    return filled("&%[0]", [g.base(v.of[0])])
 
 
 fn onSlice(g: *mut Go, v: *mut Value) throws -> *Text:
     return filled("%[:]", [g.base(v.of[0])])
-
-
-fn onSliced(g: *mut Go, v: *mut Value) throws -> *Text:
-    two = g.several(v.of.all())
-
-    return filled("unsafe.Slice(%, %)", [two.of[0], two.of[1]])
 
 
 // A list where a slice is wanted.
@@ -954,6 +947,9 @@ fn onTuple(g: *mut Go, v: *mut Value) throws -> *Text:
 fn onMake(g: *mut Go, v: *mut Value) throws -> *Text:
     all = g.several(v.of.all())
 
+    if v.t.isSlice():
+        return filled("unsafe.Slice(%, %)", [all.of[0], all.of[1]])
+
     return filled("(%{%})", [g.goType(v.t), all.of.all().listed()])
 
 
@@ -965,6 +961,21 @@ fn whole(
     v: *mut Value
 ) throws -> *Text:
     all = g.several(v.of.all())
+
+    if t.isSlice():
+        if not which.size():
+            return filled("(%)(nil)", [g.goType(t)])
+
+        items = filled("(*%)(nil)", [g.goType(t.to())])
+        count = text("uint32(0)")
+
+        for i in range(which.size()):
+            if which[i].name.is("items"):
+                items = all.of[i]
+            else:
+                count = all.of[i]
+
+        return filled("unsafe.Slice(%, %)", [items, count])
 
     b: Buffer
 

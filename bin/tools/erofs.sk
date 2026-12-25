@@ -287,7 +287,7 @@ fn load(i: *Image, table: *mut Vec<T>, at: u32, count: u32, end: u32):
 
     rows = table.all()
 
-    i.read(slice(cast<?*mut u8>(rows.items), u32(size)), at) else:
+    i.read(MutSpan(cast<?*mut u8>(rows.items), u32(size)), at) else:
         fatal("erofs: the image's tables: errno", c.errno)
 
 

@@ -217,10 +217,10 @@ struct Rights:
 
 
 // The bytes something is, as a packet has them.
-fn bytesOf(x: *T) -> []u8 return slice(cast<*u8>(x), sizeof(T))
+fn bytesOf(x: *T) -> []u8 return Span(cast<*u8>(x), sizeof(T))
 
 // The same, to be filled: nothing in it is a pointer or an owner.
-fn bytesIn(x: *mut T) -> []mut u8 return slice(cast<*mut u8>(x), sizeof(T))
+fn bytesIn(x: *mut T) -> []mut u8 return MutSpan(cast<*mut u8>(x), sizeof(T))
 
 
 // Sends a packet: a header, what is under it, and descriptors. how: sendmsg's

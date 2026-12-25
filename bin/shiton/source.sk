@@ -290,42 +290,42 @@ struct Lexer:
     line:     u32
 
 
-struct Span:
+struct TokSpan:
     kind:  u32
     count: usize
 
 
 // What a line goes on with: its kind, and how long it is. A >> is two of >: it
 // ends two types too.
-fn tokenOf(s: []u8) -> Span:
+fn tokenOf(s: []u8) -> TokSpan:
     b = s[0]
 
     if isSpace(b):
-        return Span(SPACE, s.while_(isSpace))
+        return TokSpan(SPACE, s.while_(isSpace))
 
     if isDigit(b):
-        return Span(NUMBER, s.while_(isWord))
+        return TokSpan(NUMBER, s.while_(isWord))
 
     if isWord(b):
-        return Span(IDENT, s.while_(isWord))
+        return TokSpan(IDENT, s.while_(isWord))
 
     if b == '"' or b == '\'':
         count = quotedIn(s) else:
-            return Span(NONE, 1)
+            return TokSpan(NONE, 1)
 
-        return Span(block if b == '"' break STRING else break CHAR, count)
+        return TokSpan(block if b == '"' break STRING else break CHAR, count)
 
     if s.begins("//"):
-        return Span(COMMENT, s.count)
+        return TokSpan(COMMENT, s.count)
 
     if s.count > 1 and "=<>.".bytesOf().has(s[1]):
         for mark in marks.bytesOf().split(' ') if s.begins(mark):
-            return Span(PUNCT, mark.count)
+            return TokSpan(PUNCT, mark.count)
 
     if "{}[]();,:?~!+*/%&|^<>=.@-".bytesOf().has(b):
-        return Span(PUNCT, 1)
+        return TokSpan(PUNCT, 1)
 
-    return Span(NONE, 1)
+    return TokSpan(NONE, 1)
 
 
 const marks = "<<= >>= -> <= >= == != << += -= *= /= %= &= |= ^="

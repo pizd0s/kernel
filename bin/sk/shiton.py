@@ -419,7 +419,7 @@ class Type(Struct_):
         return self
 
     def article(self):
-        if self.kind < 14 or self.kind == 19:
+        if self.kind < 13 or self.kind == 18:
             return filled_2(b'a %', self.said())
         return self.said()
 
@@ -433,22 +433,28 @@ class Type(Struct_):
     def to(self):
         return self.of[0]
 
+    def isSlice(self):
+        return self.kind == 5 and len(self.of) == 1 and (self.name == b'Span' or self.name == b'MutSpan')
+
+    def sliceMut(self):
+        return self.kind == 5 and len(self.of) == 1 and self.name == b'MutSpan'
+
     def iterated(self):
-        if self.kind != 12 or len(self.of) != 2:
+        if self.kind != 11 or len(self.of) != 2:
             return None
         put = self.of[1]
-        if self.to() is not nothing() or put.kind != 12 or put.throws_ or len(put.of) != 2 or put.to() is not boolean() or self.isFnOfC() or put.isFnOfC():
+        if self.to() is not nothing() or put.kind != 11 or put.throws_ or len(put.of) != 2 or put.to() is not boolean() or self.isFnOfC() or put.isFnOfC():
             return None
         return put.of[1]
 
     def isFnOfC(self):
-        return self.kind == 12 and self.name == b'c.fn'
+        return self.kind == 11 and self.name == b'c.fn'
 
     def takes(self):
         return self.of[1:]
 
     def isNumeric(self):
-        return self.kind == 0 or self.kind == 14
+        return self.kind == 0 or self.kind == 13
 
     def holds(self, n):
         if n.below:
@@ -465,22 +471,43 @@ class Type(Struct_):
     def pointer(self, changes):
         return one(7, self, changes)
 
-    def slice_(self, changes):
-        return one(9, self, changes)
-
     def array(self, count):
-        t = Type(kind=10, name=b'', count=count)
+        t = Type(kind=9, name=b'', count=count)
         t.of.append(self)
         return t.theOne()
 
-    def function(self, takes, throws_):
-        t = Type(kind=12, name=b'', throws_=throws_)
+    def functionOfC(self, takes, any_):
+        t = Type(kind=11, name=b'c.fn', count=1 if any_ else 0)
         t.of.append(self)
         t.of.extend(takes)
         return t.theOne()
 
-    def functionOfC(self, takes, any_):
-        t = Type(kind=12, name=b'c.fn', count=1 if any_ else 0)
+    def replaced(self, l):
+        if self.kind == 12:
+            _got_1 = l.get(self.name)
+            if _got_1 is None:
+                return self
+            return _got_1
+        if not self.isOpen():
+            return self
+        made = Type(kind=self.kind, name=self.name, changes=self.changes, throws_=self.throws_, count=self.count)
+        for x in self.of:
+            made.of.append(x.replaced(l))
+        return made.theOne()
+
+    def isOpen(self):
+        if self.kind == 12:
+            return True
+        for x in self.of:
+            if x.isOpen():
+                return True
+        return False
+
+    def slice_(self, changes):
+        return compound(5, b'MutSpan' if changes else b'Span', [self])
+
+    def function(self, takes, throws_):
+        t = Type(kind=11, name=b'', throws_=throws_)
         t.of.append(self)
         t.of.extend(takes)
         return t.theOne()
@@ -494,7 +521,7 @@ class Type(Struct_):
         return t.isSigned() and self.count < t.count
 
     def isAround(self):
-        return self.kind == 8 or self.kind == 10 or self.kind == 11
+        return self.kind == 8 or self.kind == 9 or self.kind == 10
 
     def isRecord(self):
         return self.kind == 5 or self.kind == 6
@@ -504,16 +531,8 @@ class Type(Struct_):
             return self.to()
         return self
 
-    def isOpen(self):
-        if self.kind == 13:
-            return True
-        for x in self.of:
-            if x.isOpen():
-                return True
-        return False
-
     def unified(self, of, l):
-        if of.kind == 13:
+        if of.kind == 12:
             if (was := l.get(of.name)) is not None:
                 return was is self
             l.put(of.name, self)
@@ -532,32 +551,23 @@ class Type(Struct_):
             return self.relaxed(of.to(), l)
         if of.kind == 8:
             return self.to().relaxed(of.to(), l)
-        if of.kind == self.kind and (self.kind == 7 or self.kind == 9):
+        if of.kind == self.kind and self.kind == 7:
             if of.changes and not self.changes:
+                return False
+            return self.to().unified(of.to(), l)
+        if self.isSlice() and of.isSlice():
+            if of.sliceMut() and not self.sliceMut():
                 return False
             return self.to().unified(of.to(), l)
         return self.unified(of, l)
 
     def says(self, letter):
-        if self.kind == 13:
+        if self.kind == 12:
             return self.name == letter
         for x in self.of:
             if x.says(letter):
                 return True
         return False
-
-    def replaced(self, l):
-        if self.kind == 13:
-            _got_1 = l.get(self.name)
-            if _got_1 is None:
-                return self
-            return _got_1
-        if not self.isOpen():
-            return self
-        made = Type(kind=self.kind, name=self.name, changes=self.changes, throws_=self.throws_, count=self.count)
-        for x in self.of:
-            made.of.append(x.replaced(l))
-        return made.theOne()
 
     def iterOf(self, throws_):
         put = boolean().function([self], False)
@@ -569,19 +579,21 @@ class Type(Struct_):
         return self
 
     def lettersOf(self):
-        if self.kind == 13:
+        if self.kind == 12:
             yield self.name
         for x in self.of:
             for name in x.lettersOf():
                 yield name
 
     def mayChange(self, name):
-        if self.kind != 7 and self.kind != 9:
-            return False
-        return self.changes and self.says(name)
+        if self.kind == 7:
+            return self.changes and self.says(name)
+        if self.isSlice():
+            return self.sliceMut() and self.says(name)
+        return False
 
     def typeKnown(self):
-        if self.kind == 14:
+        if self.kind == 13:
             return None
         return self
 
@@ -611,7 +623,7 @@ class Type(Struct_):
         return self.kind == 5 and self.name == b'Map'
 
     def isOwnRecord(self):
-        return self.isRecord() and not self.isVec() and not self.isMap() and not self.isText() and not self.isAny() and not self.isArrayStruct()
+        return self.isRecord() and not self.isSlice() and not self.isVec() and not self.isMap() and not self.isText() and not self.isAny() and not self.isArrayStruct()
 
     def isText(self):
         return self.kind == 5 and self.name == b'Text'
@@ -629,12 +641,12 @@ class Type(Struct_):
         return self.kind == 8 and self.to().kind == 8
 
     def isThing(self):
-        return self.kind == 10 or self.kind == 6 or self.kind == 5 and not self.isAny() and not self.isText()
+        return self.kind == 9 or self.kind == 6 or self.kind == 5 and not self.isSlice() and not self.isAny() and not self.isText()
 
     def hasThings(self):
         if self.isThing():
             return True
-        if self.kind != 8 and self.kind != 11:
+        if self.kind != 8 and self.kind != 10:
             return False
         for x in self.of:
             if x.hasThings():
@@ -642,7 +654,7 @@ class Type(Struct_):
         return False
 
     def depth(self):
-        if self.kind == 10 and self.to().isThing():
+        if self.kind == 9 and self.to().isThing():
             return 1 + self.to().depth()
         return 0
 
@@ -810,28 +822,6 @@ class NamesOfC(Struct_):
                 self.twice[bytes(name)] = True
         of[bytes(name)] = e
 
-    def typeNamed(self, name, at):
-        got_ = self.find(name, 4, 7, at)
-        if (got := None if got_ is None else got_.copy()) is None:
-            return self.none(name, at).of.typeOfC()
-        if got.group == 4:
-            return got.of.typeOfC()
-        return structOfC(bytes(name[2:]))
-
-    def find(self, name, from_, until_, at):
-        s = name[2:]
-        for group in range(from_, until_):
-            if (e := self.of[group].get(bytes(s))) is not None:
-                if bytes(s) in self.twice:
-                    raise Err(at.error_8(b'two libraries have a c.%, and each its own', bytes(s)))
-                return Found(group, e.json())
-        return None
-
-    def none(self, name, at):
-        if (e := self.of[7].get(bytes(name[2:]))) is not None:
-            raise Err(at.error_9(b'% is %', [name, e.json().text]))
-        raise Err(at.error_8(b'C has no %', name))
-
     def record(self, name):
         made = Record(name=name, at=nowhere(name))
         layout = Layout(align=1, opaque=True)
@@ -889,6 +879,28 @@ class NamesOfC(Struct_):
             return Room(of.size * j.of[1].countOf(), of.align)
         return Room(4, 4)
 
+    def typeNamed(self, name, at):
+        got_ = self.find(name, 4, 7, at)
+        if (got := None if got_ is None else got_.copy()) is None:
+            return self.none(name, at).of.typeOfC()
+        if got.group == 4:
+            return got.of.typeOfC()
+        return structOfC(bytes(name[2:]))
+
+    def find(self, name, from_, until_, at):
+        s = name[2:]
+        for group in range(from_, until_):
+            if (e := self.of[group].get(bytes(s))) is not None:
+                if bytes(s) in self.twice:
+                    raise Err(at.error_8(b'two libraries have a c.%, and each its own', bytes(s)))
+                return Found(group, e.json())
+        return None
+
+    def none(self, name, at):
+        if (e := self.of[7].get(bytes(name[2:]))) is not None:
+            raise Err(at.error_9(b'% is %', [name, e.json().text]))
+        raise Err(at.error_8(b'C has no %', name))
+
     def value(self, name, at):
         got_ = self.find(name, 0, 4, at)
         _got_3 = None if got_ is None else got_.copy()
@@ -924,6 +936,18 @@ class Json(Struct_):
     keys: list = _field(default_factory=list)
     of: list = _field(default_factory=list)
 
+    def must(self, key):
+        _got_4 = self.get(key)
+        if _got_4 is None:
+            fatal(key)
+        return _got_4
+
+    def get(self, key):
+        for i in range(len(self.keys)):
+            if self.keys[i] == key:
+                return self.of[i]
+        return None
+
     def typeOfC(self):
         if self.kind == 2:
             s = self.text
@@ -933,10 +957,10 @@ class Json(Struct_):
                 return nothing()
             if s == b'f32' or s == b'f64':
                 return named(1, s)
-            _got_4 = G.plain.get(s)
-            if _got_4 is None:
+            _got_5 = G.plain.get(s)
+            if _got_5 is None:
                 fatal(b"shiton: a type of C's nobody knows")
-            return _got_4
+            return _got_5
         kind = self.of[0].text
         of = self.of[1]
         if kind == b'struct':
@@ -951,7 +975,7 @@ class Json(Struct_):
         if kind == b'*' and of.text == b'char':
             return basic(4).maybe()
         to_ = of.typeOfC()
-        if to_.kind == 12:
+        if to_.kind == 11:
             return to_.maybe()
         return to_.pointer(kind == b'*mut').maybe()
 
@@ -961,22 +985,10 @@ class Json(Struct_):
         return 0
 
     def count(self):
-        _got_5 = number(self.text)
-        if _got_5 is None:
-            fatal(b'shiton: a size that is no number')
-        return _got_5
-
-    def must(self, key):
-        _got_6 = self.get(key)
+        _got_6 = number(self.text)
         if _got_6 is None:
-            fatal(key)
+            fatal(b'shiton: a size that is no number')
         return _got_6
-
-    def get(self, key):
-        for i in range(len(self.keys)):
-            if self.keys[i] == key:
-                return self.of[i]
-        return None
 
     def isCallable(self, name, at):
         if self.has(b'twice'):
@@ -1117,11 +1129,11 @@ class Token(Struct_):
                 there_ = there_ or t is v.t
             if not there_:
                 types.append(v.t)
-        if len(types) == 1 and types[0].kind == 14:
+        if len(types) == 1 and types[0].kind == 13:
             return types[0]
         ways_ = []
         for t in types:
-            if t.kind != 14 and t.kind != 15:
+            if t.kind != 13 and t.kind != 14:
                 ways_.append(t)
         count = len(ways_)
         for i in range(count):
@@ -1135,7 +1147,7 @@ class Token(Struct_):
                 return t
         if count == 0:
             if deferNull:
-                return basic(15)
+                return basic(14)
             raise Err(self.error_4(nullHint))
         b = bytearray()
         for i in range(len(types)):
@@ -2225,7 +2237,7 @@ class Comment(Struct_):
 
 
 @dataclass(eq=False)
-class Span(Struct_):
+class TokSpan(Struct_):
     kind: int = 0
     count: int = 0
 
@@ -3090,6 +3102,8 @@ class Program(Struct_):
     pending: list = _field(default_factory=list)
     checked: int = 0
     count: int = 0
+    spanOk: bool = False
+    mspanOk: bool = False
 
     def enumerated(self, of):
         after = num_1(0)
@@ -3106,7 +3120,7 @@ class Program(Struct_):
                     raise Err(value.at.error_4(b'a member of an enum is a number the compiler knows'))
                     break
                 after = _gives_31
-            g = Global_(name=member.name.text, at=member.name, fixed=True, t=basic(14), value=after.copy().constant(basic(14), member.name))
+            g = Global_(name=member.name.text, at=member.name, fixed=True, t=basic(13), value=after.copy().constant(basic(13), member.name))
             self.globals_[g.name] = g
             after = orElse_2(after.copy().plus(num_1(1)), num_1(0))
 
@@ -3136,18 +3150,18 @@ class Program(Struct_):
         if (x := s.is_.get('sliceOf')) is not None:
             return self.typeOf_6(x, at, letters, auto)
         if (x := s.is_.get('arrayOf')) is not None:
-            return self.typeOf_7(x, at, letters, auto)
-        if (x := s.is_.get('tupleOf')) is not None:
             return self.typeOf_8(x, at, letters, auto)
-        if (x := s.is_.at('fnOf')) is not None:
+        if (x := s.is_.get('tupleOf')) is not None:
             return self.typeOf_9(x, at, letters, auto)
-        if (x := s.is_.get('named')) is not None:
+        if (x := s.is_.at('fnOf')) is not None:
             return self.typeOf_10(x, at, letters, auto)
+        if (x := s.is_.get('named')) is not None:
+            return self.typeOf_11(x, at, letters, auto)
         fatal(b'sk: a Shape of none')
 
     def typeOf_3(self, s, at, letters, auto):
         of = self.typeOf_4(s.of, letters, auto)
-        if of.kind == 19:
+        if of.kind == 18:
             raise Err(at.error_4(b'a ? is of what may be there: nothing is a Never'))
         return of.maybe()
 
@@ -3157,10 +3171,73 @@ class Program(Struct_):
     def typeOf_5(self, s, _u_32, letters, auto):
         return self.typeOf_4(s.of, letters, auto).pointer(s.changes)
 
-    def typeOf_6(self, s, _u_33, letters, auto):
-        return self.typeOf_4(s.of, letters, auto).slice_(s.changes)
+    def typeOf_6(self, s, at, letters, auto):
+        return self.spanOf(self.typeOf_4(s.of, letters, auto), s.changes, at)
 
-    def typeOf_7(self, s, at, letters, auto):
+    def spanOf(self, of, changes, _u_33):
+        name = b'MutSpan' if changes else b'Span'
+        ok = self.mspanOk if changes else self.spanOk
+        if not ok:
+            if name not in self.records:
+                self.defaultSpan(name, changes)
+            record = self.record(name)
+            if record.isUnion or record.foreign or len(record.types) != 1:
+                raise Err(record.at.error_9(b'% is struct %<T>', [name, name]))
+            letter = record.types[0]
+            made = compound(5, name, [named(12, letter)])
+            fields = self.fieldsOf(made)
+            wantP = named(12, letter).pointer(changes).maybe()
+            if len(fields.names) != 2 or fields.names[0] != b'items' or fields.types[0] is not wantP or fields.names[1] != b'count' or fields.types[1] is not int_(6):
+                raise Err(record.at.error_9(b'% has fields items: % and count: usize', [name, wantP.said()]))
+            if changes:
+                self.mspanOk = True
+            else:
+                self.spanOk = True
+        return of.slice_(changes)
+
+    def defaultSpan(self, name, changes):
+        letter = b'T'
+        r = Record(name=name, at=nowhere(name))
+        r.types.append(letter)
+        r.fields.append(Column(nowhere(b'items'), None, named(12, letter).pointer(changes).maybe()))
+        r.fields.append(Column(nowhere(b'count'), None, int_(6)))
+        self.records[name] = r
+
+    def record(self, name):
+        if (record := self.records.get(name)) is not None:
+            return record
+        made = self.names.record(name)
+        self.records[name] = made
+        return made
+
+    def fieldsOf(self, t):
+        if (known_ := self.fielded.get(t)) is not None:
+            return known_
+        record = self.record(t.name)
+        letters = Letters()
+        for i in range(len(record.types)):
+            letters.put(record.types[i], t.of[i])
+        made = Fields()
+        self.fielded[t] = made
+        found = Fields()
+        for i in range(len(record.fields)):
+            field = record.fields[i]
+            name = field.name.text
+            if found.get(name) is not None:
+                raise Err(field.name.error_9(b'% has a % already', [t.name, name]))
+            found.names.append(name)
+            found.types.append(self.typeOf_7(field, letters))
+        self.fielded[t] = found
+        return found
+
+    def typeOf_7(self, field, letters):
+        if (t := field.of) is not None:
+            return t.replaced(letters)
+        if (shape := None if field.said is None else field.said.copy()) is None:
+            fatal(b'shiton: a field of no type')
+        return self.typeOf(shape, letters)
+
+    def typeOf_8(self, s, at, letters, auto):
         of = self.typeOf_4(s.of, letters, auto)
         count = self.nobody().value(s.count)
         if (n := None if count.known is None else count.known.copy()) is not None:
@@ -3169,13 +3246,13 @@ class Program(Struct_):
                     return of.array(n.size & 4294967295)
         raise Err(at.error_4(b'an array is of a number the compiler knows'))
 
-    def typeOf_8(self, s, _u_34, letters, auto):
+    def typeOf_9(self, s, _u_34, letters, auto):
         of = []
         for x in s.items:
             of.append(self.typeOf_4(x, letters, auto))
-        return compound(11, b'', of)
+        return compound(10, b'', of)
 
-    def typeOf_9(self, s, _u_35, letters, auto):
+    def typeOf_10(self, s, _u_35, letters, auto):
         if (shape := None if s.head.result is None else s.head.result.copy()) is not None:
             result = self.typeOf_4(shape, letters, auto)
         else:
@@ -3186,7 +3263,7 @@ class Program(Struct_):
                 takes_.append(self.typeOf_4(shape, letters, auto))
         return result.function(takes_, s.head.throws_)
 
-    def typeOf_10(self, s, at, letters, auto):
+    def typeOf_11(self, s, at, letters, auto):
         name = s.name
         if name.startswith(b'c.'):
             return self.names.typeNamed(name, at)
@@ -3196,7 +3273,7 @@ class Program(Struct_):
             if says(new_, name) or self.isLetter(name):
                 if not says(new_, name):
                     new_.append(name)
-                return named(13, name)
+                return named(12, name)
         args = []
         for x in s.args:
             args.append(self.typeOf_4(x, letters, auto))
@@ -3264,40 +3341,6 @@ class Program(Struct_):
                     if to_.to().name == t.name:
                         return f
         return None
-
-    def fieldsOf(self, t):
-        if (known_ := self.fielded.get(t)) is not None:
-            return known_
-        record = self.record(t.name)
-        letters = Letters()
-        for i in range(len(record.types)):
-            letters.put(record.types[i], t.of[i])
-        made = Fields()
-        self.fielded[t] = made
-        found = Fields()
-        for i in range(len(record.fields)):
-            field = record.fields[i]
-            name = field.name.text
-            if found.get(name) is not None:
-                raise Err(field.name.error_9(b'% has a % already', [t.name, name]))
-            found.names.append(name)
-            found.types.append(self.typeOf_11(field, letters))
-        self.fielded[t] = found
-        return found
-
-    def record(self, name):
-        if (record := self.records.get(name)) is not None:
-            return record
-        made = self.names.record(name)
-        self.records[name] = made
-        return made
-
-    def typeOf_11(self, field, letters):
-        if (t := field.of) is not None:
-            return t
-        if (shape := None if field.said is None else field.said.copy()) is None:
-            fatal(b'shiton: a field of no type')
-        return self.typeOf(shape, letters)
 
     def ensureResolved(self, x, at):
         self.ensure(x)
@@ -3378,16 +3421,16 @@ class Program(Struct_):
                 raise Err(at.error_8(b'C does not say what is in a %: it is only behind a pointer', t.said()))
             return
         if not t.isRecord():
-            if t.kind == 12:
+            if t.kind == 11:
                 self.sound_2(t.of[0], at, True)
                 for i in range(1, len(t.of)):
-                    if t.of[i].kind == 19:
+                    if t.of[i].kind == 18:
                         raise Err(at.error_4(b'nothing is a Never'))
                     self.sound_2(t.of[i], at, False)
                 return
             inner = t.kind == 7
             for of in t.of:
-                if of.kind == 19:
+                if of.kind == 18:
                     raise Err(at.error_4(b'nothing is a Never'))
                 self.sound_2(of, at, inner)
             return
@@ -3400,7 +3443,7 @@ class Program(Struct_):
         self.within.append(t)
         fields = self.fieldsOf(t)
         for of in fields.types:
-            if of.kind == 19:
+            if of.kind == 18:
                 raise Err(at.error_4(b'nothing is a Never'))
             self.sound(of, at)
         swap_(around, self.within)
@@ -3437,14 +3480,14 @@ class Program(Struct_):
         for name in of.types:
             said_ = False
             for i in range(len(of.fields)):
-                said_ = said_ or self.typeOf_11(of.fields[i], letters).says(name)
+                said_ = said_ or self.typeOf_7(of.fields[i], letters).says(name)
             if not said_:
                 kept.put(name, None)
         self.keeps[of.name] = kept
         return kept
 
     def isShort(self, t):
-        if t.kind == 9 or t.kind == 4:
+        if t.isSlice() or t.kind == 4:
             return True
         if t.kind == 7:
             return not self.lives(t.to())
@@ -3489,12 +3532,14 @@ class Program(Struct_):
         return name
 
     def why(self, t):
+        if t.isSlice():
+            return filled_2(b'% is one', t.said())
         if t.isRecord():
             fields = self.fieldsOf(t)
             for i in range(len(fields.names)):
                 if self.isShort(fields.types[i]):
                     inner = self.why(fields.types[i])
-                    if fields.types[i].isRecord():
+                    if fields.types[i].isRecord() and not fields.types[i].isSlice():
                         return inner
                     return filled_5(b'%.% is %', [t.name, fields.names[i], fields.types[i].said()])
         if t.isAround():
@@ -3550,11 +3595,11 @@ class Program(Struct_):
         return False
 
     def lacks(self, t):
-        if t.kind == 19:
+        if t.kind == 18:
             return b'Never has none'
-        if t.kind == 7 or t.kind == 12 or t.kind == 4:
+        if t.kind == 7 or t.kind == 11 or t.kind == 4:
             return filled_2(b'% is one', t.said())
-        if t.kind == 10 or t.kind == 11:
+        if t.kind == 9 or t.kind == 10:
             for x in t.of:
                 if (why := self.lacks(x)) is not None:
                     return why
@@ -3579,7 +3624,7 @@ class Program(Struct_):
         return self.isShort(t) or self.isFunctional(t)
 
     def isFunctional(self, t):
-        if t.kind == 12:
+        if t.kind == 11:
             return True
         if t.isAround():
             _t_53 = t.of
@@ -3747,10 +3792,10 @@ class Program(Struct_):
             if (t := w.cur) is None:
                 _u_58 = w.x.fn_.at.error_8(b'% calls itself: say its return type, -> T', w.x.fn_.name)
                 raise Err(w.x.blamed())
-            if t.kind == 15:
+            if t.kind == 14:
                 _u_59 = w.x.fn_.at.error_4(b'which type is null of here? Say it: -> ?T')
                 raise Err(w.x.blamed())
-            if t.kind == 14:
+            if t.kind == 13:
                 w.cur = int_(2)
         for w in ready:
             if (t := w.cur) is None:
@@ -3802,7 +3847,7 @@ class Program(Struct_):
         for i in range(len(record.fields)):
             field = record.fields[i]
             fields.names.append(field.name)
-            fields.params.append(self.typeOf_11(field, letters))
+            fields.params.append(self.typeOf_7(field, letters))
         right = not record.foreign and not record.isUnion
         if (layout := record.layout) is not None:
             right = layout.plain
@@ -3826,7 +3871,7 @@ class Program(Struct_):
             g.t = self.typeOf(shape, Letters())
         if (value := None if g.given is None else g.given.copy()) is not None:
             got = checker.value_3(value, g.t)
-            if g.t is None and got.t.kind == 16:
+            if g.t is None and got.t.kind == 15:
                 got = checker.concrete(got)
             t = orElse(g.t, got.t)
             v = checker.given(got, t, value.at)
@@ -3837,7 +3882,7 @@ class Program(Struct_):
         elif g.fixed:
             raise Err(g.at.error_4(b'a const is given its value'))
         t = orElse(g.t, nothing())
-        if t.kind == 15 or t.kind == 16 or t.kind == 17:
+        if t.kind == 14 or t.kind == 15 or t.kind == 16:
             raise Err(g.at.error_9(b'which type is % of? Say it, % = T(...)', [g.name, g.name]))
         if self.isShort(t) and t.kind != 4 and not g.fixed:
             raise Err(g.at.error_8(b'a global keeps no pointer: %', self.why(t)))
@@ -3923,7 +3968,7 @@ class Program(Struct_):
             self.isMade_Fn(f)
         if (yields := gives) is not None:
             if not f.inferred:
-                if f.result is nothing() or f.result is basic(19):
+                if f.result is nothing() or f.result is basic(18):
                     raise Err(yields.error_9(b'% says what it yields: fn %(...) -> T', [name, name]))
             if of.said.exported is not None or name == b'destroy':
                 raise Err(yields.error_8(b'% is called, and is in no for: it yields nothing', name))
@@ -3956,7 +4001,7 @@ class Program(Struct_):
             raise Err(f.at.error_10([b'the compiler makes no %%, which is what extern says: what C ', b'has is said by c.'], [f.name, b' with a GC' if self.gc else b'']))
         l = Letters()
         for name in f.letters:
-            l.put(name, named(13, b'T'))
+            l.put(name, named(12, b'T'))
         said_ = f.result.function(f.params, f.throws_).replaced(l).said()
         if not isOneOf(said_, made):
             raise Err(f.at.error_9(b'% is %, as the compiler makes it, not %', [f.name, made, said_]))
@@ -3968,6 +4013,8 @@ class Program(Struct_):
             return b'fn(*mut T) -> T'
         if name == b'copy':
             return b'fn([]mut T, []T)'
+        if name == b'offset':
+            return b'fn(*T, u32) -> *T or fn(*mut T, u32) -> *mut T'
         if self.gc:
             return madeWithGC(name)
         if name == b'ref':
@@ -4037,7 +4084,7 @@ class Program(Struct_):
     def nobodys(self, t):
         if t.kind == 7:
             return t.to() in self.heap
-        if t.kind == 9 or t.kind == 4 or t.kind == 12:
+        if t.isSlice() or t.kind == 4 or t.kind == 11:
             return False
         all_ = self.fieldsOf(t).types if t.isRecord() else t.of
         _t_65 = all_
@@ -4251,7 +4298,7 @@ class Value(Struct_):
         raise Err(self.at.error_8(b'a condition is a bool, a number or what may be none, not %', self.t.article()))
 
     def some(self):
-        if self.t.kind == 19:
+        if self.t.kind == 18:
             raise Err(self.at.error_4(b'this gives nothing'))
         return self
 
@@ -4266,7 +4313,7 @@ class Value(Struct_):
         return self
 
     def isNumber(self):
-        return self.t.kind == 14
+        return self.t.kind == 13
 
     def suits(self, t):
         if t.kind != 0:
@@ -4322,7 +4369,7 @@ class Value(Struct_):
         made = self.copied()
         made.t = t
         for i in range(len(made.of)):
-            if made.of[i].t.kind == 14:
+            if made.of[i].t.kind == 13:
                 made.of[i] = made.of[i].numbered(t)
         return made
 
@@ -4331,20 +4378,20 @@ class Value(Struct_):
         if s is t:
             return True
         if t.kind == 8:
-            if s.kind == 15 or self.goes(t.to()):
+            if s.kind == 14 or self.goes(t.to()):
                 return True
-        if s.kind == 14:
+        if s.kind == 13:
             return self.suits(t)
         if s.kind == 0 and t.kind == 0 and s.widens(t):
             return True
-        if s.kind == 16:
-            if t.kind != 10 or t.count != len(self.of):
+        if s.kind == 15:
+            if t.kind != 9 or t.count != len(self.of):
                 return False
             for item in self.of:
                 if not item.goes(t.to()):
                     return False
             return True
-        return s.kind != 15 and s.relaxed(t, Letters())
+        return s.kind != 14 and s.relaxed(t, Letters())
 
     def isYielding(self):
         if (of := self.callOf()) is not None:
@@ -4358,15 +4405,15 @@ class Value(Struct_):
 
     def received(self, of):
         t = self.t
-        if of.kind == 13 or t.kind == 8:
+        if of.kind == 12 or t.kind == 8:
             return self
         if of.kind == 7 and t.kind != 7:
             if self.place and (self.changes or not of.changes):
                 return self.address(self.at)
             return None
-        if of.kind == 9 and (t.kind == 10 or t.kind == 7):
+        if of.isSlice() and (t.kind == 9 or t.kind == 7):
             array_ = self.behind(self.at) if t.kind == 7 else self
-            if array_.t.kind != 10 or not array_.place:
+            if array_.t.kind != 9 or not array_.place:
                 return None
             to_ = array_.address(self.at)
             s = array_.t.to().slice_(array_.changes)
@@ -4409,7 +4456,7 @@ class Value(Struct_):
         return kDeref().asValue(self.t.to(), at).with_(self)
 
     def pendingOf(self):
-        if self.t.kind != 20:
+        if self.t.kind != 19:
             return None
         if (of := self.callOf()) is not None:
             return of
@@ -4470,9 +4517,6 @@ class Value(Struct_):
             self.of[0].t = t
 
     def items(self, at):
-        if self.t.kind == 9:
-            t = self.t.to().pointer(self.t.changes).maybe()
-            return kItems().asValue(t, at).with_(self).holding(self.holds)
         t = self.t.to().pointer(self.changes)
         return kItems().asValue(t, at).with_(self).holding(self.address(at).holds)
 
@@ -4516,7 +4560,7 @@ class Value(Struct_):
             return self.of[0].isStillThere()
         if is_.tag == 'vGlobal' or is_.tag == 'vDeref' or not self.isQuiet():
             return False
-        if is_.tag == 'vIndex' and self.of[0].t.kind == 9:
+        if is_.tag == 'vIndex' and self.of[0].t.isSlice():
             return False
         for x in self.of:
             if not x.isStill():
@@ -4533,7 +4577,7 @@ class Value(Struct_):
             return self.of[0].isStill()
         if is_.tag == 'vIndex':
             base = self.of[0]
-            there_ = base.isStill() if base.t.kind == 9 else base.isStillThere()
+            there_ = base.isStill() if base.t.isSlice() else base.isStillThere()
             return there_ and self.of[1].isStill()
         return self.isStill()
 
@@ -4626,7 +4670,7 @@ class Value(Struct_):
                             return 5
                     if b0.isText() and (name == b'is' or name == b'same'):
                         return 40
-                    if x.params[0].kind == 9 and x.params[0].to().isByte():
+                    if x.params[0].isSlice() and x.params[0].to().isByte():
                         if name == b'same' or name == b'is' or name == b'has':
                             return 40
         return 100
@@ -4644,18 +4688,18 @@ class Value(Struct_):
                 return True
         return False
 
+    def ofNoThings(self, t):
+        if t.isThing():
+            raise Err(self.at.noPython(b'has no pointer to several %', [t.said()]))
+
     def isVecAt(self):
         if (x := self.is_.get('vCall')) is not None:
             return x.fn_.name == b'at' and len(x.params) == 2 and x.params[0].behind().isVec()
         return False
 
-    def ofNoThings(self, t):
-        if t.isThing():
-            raise Err(self.at.noPython(b'has no pointer to several %', [t.said()]))
-
     def isIdle(self):
         is_ = self.is_
-        if is_.tag == 'vCast' or is_.tag == 'vWhole' or is_.tag == 'vNew' or is_.tag == 'vSliced' or is_.tag == 'vListed' or is_.tag == 'vLambda' or is_.tag == 'vPlaceOfC' or is_.tag == 'vBits':
+        if is_.tag == 'vCast' or is_.tag == 'vWhole' or is_.tag == 'vNew' or is_.tag == 'vListed' or is_.tag == 'vLambda' or is_.tag == 'vPlaceOfC' or is_.tag == 'vBits':
             return False
         if not self.isQuiet():
             return False
@@ -4760,7 +4804,7 @@ class Instance(Struct_):
                     return True
                 if name == b'append':
                     p1 = self.params[1]
-                    return p1.kind == 9 or p1.kind == 4 or p1.behind().isText()
+                    return p1.isSlice() or p1.kind == 4 or p1.behind().isText()
                 return False
             if n == 3 and name == b'part':
                 return self.params[1].kind == 0 and self.params[2].kind == 0
@@ -4778,8 +4822,8 @@ class Instance(Struct_):
                 return name == b'is' and self.params[1].kind == 4 or name == b'same'
             return False
         if name == b'text' and n == 1 and self.result.behind().isText():
-            return p0.kind == 9 or p0.kind == 4
-        if p0.kind == 9:
+            return p0.isSlice() or p0.kind == 4
+        if p0.isSlice():
             if n == 1 and (name == b'all' or name == b'each'):
                 return True
             if n == 2 and name == b'rest' and self.params[1].kind == 0:
@@ -4791,7 +4835,7 @@ class Instance(Struct_):
                     return name == b'hash'
                 if n == 2:
                     p1 = self.params[1]
-                    return name == b'same' and p1.kind == 9 or name == b'is' and p1.kind == 4 or name == b'begins' and p1.kind == 4 or name == b'ends' and p1.kind == 9 or name == b'has' and p1.isByte()
+                    return name == b'same' and p1.isSlice() or name == b'is' and p1.kind == 4 or name == b'begins' and p1.kind == 4 or name == b'ends' and p1.isSlice() or name == b'has' and p1.isByte()
             return False
         if p0.kind == 4 and name == b'bytesOf' and n == 1:
             return True
@@ -4857,10 +4901,12 @@ class Letters(Struct_):
     names: list = _field(default_factory=list)
     types: list = _field(default_factory=list)
 
-    def get(self, name):
-        if (i := self.which(name)) is None:
-            return None
-        return self.types[i]
+    def put(self, name, t):
+        if (i := self.which(name)) is not None:
+            self.types[i] = t
+        else:
+            self.names.append(name)
+            self.types.append(t)
 
     def which(self, name):
         for i in range(len(self.names)):
@@ -4868,12 +4914,10 @@ class Letters(Struct_):
                 return i
         return None
 
-    def put(self, name, t):
-        if (i := self.which(name)) is not None:
-            self.types[i] = t
-        else:
-            self.names.append(name)
-            self.types.append(t)
+    def get(self, name):
+        if (i := self.which(name)) is None:
+            return None
+        return self.types[i]
 
     def has(self, name):
         return self.which(name) is not None
@@ -5301,7 +5345,7 @@ class Checker(Struct_):
         if op == b'==' or op == b'!=':
             s = a.t.there()
             t = b.t.there()
-            nulls = (s.kind == 15 or t.kind == 15) and s is not t and (a.t.kind == 8 or a.t.kind == 15) and (b.t.kind == 8 or b.t.kind == 15)
+            nulls = (s.kind == 14 or t.kind == 14) and s is not t and (a.t.kind == 8 or a.t.kind == 14) and (b.t.kind == 8 or b.t.kind == 14)
             pointers = s.kind == 7 and t.kind == 7 and s.to() is t.to()
             if pointers or nulls or s is t and s.isFnOfC() or a.t is boolean() and b.t is boolean():
                 return kCompare(op).asValue(boolean(), at).with_(a).with_(b)
@@ -5326,7 +5370,7 @@ class Checker(Struct_):
 
     def misfit(self, v, t):
         s = v.t
-        if s.kind == 14 and t.kind == 0:
+        if s.kind == 13 and t.kind == 0:
             return filled_5(b'% is no %', [v.numbers().leastOut(t).said(), t.said()])
         if s.kind == 0 and t.kind == 0:
             return filled_5(b'this is a %, and a % is needed: say %(...)', [s.said(), t.said(), t.said()])
@@ -5370,7 +5414,7 @@ class Checker(Struct_):
             return self.taken(v)
         if v.is_.tag == 'vMade':
             return v
-        if t.kind == 8 and s.kind != 8 and s.kind != 15 and s.kind != 17:
+        if t.kind == 8 and s.kind != 8 and s.kind != 14 and s.kind != 16:
             got_ = self.fitted(v, t.to(), widen)
             if (got := got_) is None:
                 return None
@@ -5389,15 +5433,15 @@ class Checker(Struct_):
                     made = v.copied()
                     made.t = t
                     return made
-        if s.kind == 14:
+        if s.kind == 13:
             if v.suits(t):
                 return v.numbered(t)
             return None
-        if s.kind == 15:
+        if s.kind == 14:
             if t.kind == 8:
                 return kNull().asValue(t, v.at)
             return None
-        if s.kind == 16:
+        if s.kind == 15:
             return self.listFitted(v, t, widen)
         if (of := v.is_.get('vUntyped')) is not None:
             to_ = t.there()
@@ -5437,12 +5481,12 @@ class Checker(Struct_):
         return v
 
     def listFitted(self, v, t, widen):
-        if t.kind == 9 and not t.changes:
+        if t.isSlice() and not t.sliceMut():
             of_ = self.fitted(v, t.to().array(len(v.of)), widen)
             if (of := of_) is None:
                 return None
             return kListed().asValue(t, v.at).with_(of).holding(both(v.holds, holding(0, self.here(v.at))))
-        if t.kind != 10 or t.count != len(v.of):
+        if t.kind != 9 or t.count != len(v.of):
             return None
         made = kList().asValue(t, v.at).holding(v.holds)
         for item in v.of:
@@ -5462,9 +5506,9 @@ class Checker(Struct_):
         of = to_.there()
         says_ = self.saysOf(e)
         count = len(says_.types)
-        if of.kind == 13:
+        if of.kind == 12:
             if (t := letters.get(of.name)) is not None:
-                if t.kind != 14:
+                if t.kind != 13:
                     return self.takes(v, e, t, letters)
             all_ = []
             for x in says_.types:
@@ -5475,7 +5519,7 @@ class Checker(Struct_):
             t = all_[0].function(all_[1:], e.head.throws_)
             as__ = kAs().asValue(t, v.at)
             return self.matches(as__, of, letters, None)
-        if of.kind != 12 or count != len(of.of) or e.head.throws_ and not of.throws_:
+        if of.kind != 11 or count != len(of.of) or e.head.throws_ and not of.throws_:
             return False
         for i in range(count):
             if (t := says_.types[i]) is not None:
@@ -5507,7 +5551,7 @@ class Checker(Struct_):
         if (lam := v.is_.get('vLambda')) is not None:
             if lam.gather:
                 if (item := t.iterated()) is not None:
-                    if item.kind == 14:
+                    if item.kind == 13:
                         if t.throws_ != of.throws_:
                             return False
                         if (to_ := of.iterated()) is None:
@@ -5515,19 +5559,19 @@ class Checker(Struct_):
                         if (puts := lam.puts) is None:
                             fatal(b'shiton: a for that gives nothing')
                         return self.matches(puts.value, to_, letters, None)
-        if of.kind == 8 and (t.kind == 14 or t.kind == 16):
+        if of.kind == 8 and (t.kind == 13 or t.kind == 15):
             return self.matches(v, of.to(), letters, None)
-        if of.kind == 13:
+        if of.kind == 12:
             was = letters.get(of.name)
             if (x := was) is not None:
-                settled = x.kind != 14
+                settled = x.kind != 13
             else:
                 settled = False
-            if t.kind == 14 or t.kind == 15 or t.kind == 16 or t.kind == 17:
+            if t.kind == 13 or t.kind == 14 or t.kind == 15 or t.kind == 16:
                 if (x := was) is not None:
                     if settled:
                         return self.fitted(v, x, False) is not None
-                is_ = t.kind == 14 and (was is not None or not letters.has(of.name))
+                is_ = t.kind == 13 and (was is not None or not letters.has(of.name))
                 letters.put(of.name, None)
                 if is_:
                     letters.put(of.name, t)
@@ -5542,13 +5586,13 @@ class Checker(Struct_):
                 if (names := said_) is not None:
                     if says(names, of.name):
                         return t.relaxed(x, Letters())
-        if t.kind == 14:
+        if t.kind == 13:
             return v.suits(of)
-        if t.kind == 15:
+        if t.kind == 14:
             return of.kind == 8
-        if t.kind == 16:
-            array_ = of.kind == 10 and of.count == len(v.of)
-            if not array_ and (of.kind != 9 or of.changes):
+        if t.kind == 15:
+            array_ = of.kind == 9 and of.count == len(v.of)
+            if not array_ and (not of.isSlice() or of.sliceMut()):
                 return False
             for item in v.of:
                 if not self.matches(item, of.to(), letters, None):
@@ -5562,7 +5606,7 @@ class Checker(Struct_):
         known_ = Letters()
         for i in range(len(letters.names)):
             if (t := letters.types[i]) is not None:
-                if t.kind != 14:
+                if t.kind != 13:
                     known_.put(letters.names[i], t)
         fits_ = None
         count = 0
@@ -5571,7 +5615,7 @@ class Checker(Struct_):
             if len(f.letters) == 0 and not f.yields:
                 as__ = known_.copied()
                 if f.inferred:
-                    if of.kind == 12:
+                    if of.kind == 11:
                         if f.throws_ == of.throws_ and len(f.params) == len(of.takes()):
                             paramsOk = True
                             for i in range(len(f.params)):
@@ -5582,7 +5626,7 @@ class Checker(Struct_):
                                     if f.result.unified(of.to(), as__):
                                         fits_ = as__
                                         count += 1
-                    elif of.kind == 13 and len(f.instances) != 0:
+                    elif of.kind == 12 and len(f.instances) != 0:
                         self.p.ensureResolved(f.instances[0], at)
                         if f.result.function(f.params, f.throws_).unified(of, as__):
                             fits_ = as__
@@ -5610,11 +5654,11 @@ class Checker(Struct_):
             raise Err(at.error_8(b"% is a global's name", name))
         if self.labelOf(name) is not None:
             raise Err(at.error_8(b'% is the name of a block around this', name))
-        if given_.kind == 15 or given_.kind == 16:
+        if given_.kind == 14 or given_.kind == 15:
             raise Err(at.error_9(b'which type is % of? Say it, % = T(...)', [name, name]))
-        if given_.kind == 19:
+        if given_.kind == 18:
             raise Err(at.error_8(b'this gives nothing to name %', name))
-        t = int_(2) if given_.kind == 14 else given_
+        t = int_(2) if given_.kind == 13 else given_
         self.p.sound(t, at)
         self.count += 1
         made = variable(name, t, at, self.depth())
@@ -5861,15 +5905,15 @@ class Checker(Struct_):
     def each(self, s, at):
         first = s.of.at
         of = self.value_2(s.of, None, 2).some()
-        if of.t.kind == 16:
+        if of.t.kind == 15:
             for i in range(len(of.of)):
-                if not of.of[i].isNumber() and of.of[i].t.kind != 15:
+                if not of.of[i].isNumber() and of.of[i].t.kind != 14:
                     of.of[i] = self.concrete(of.of[i])
         if of.t.iterated() is not None:
             of = self.concrete(of)
         elif not of.isYielding():
             kind = of.t.behind().kind
-            if not of.t.behind().isRecord() and kind != 10 and kind != 9 and kind != 16 or b'each' not in self.p.functions:
+            if not of.t.behind().isRecord() and kind != 9 and kind != 15 or b'each' not in self.p.functions:
                 raise Err(first.error_7([b'a for goes through what a function yields, or what has ', b'an each(): not %'], of.t.article()))
             of = self.chosen(b'each', first, [], of, [])
             self.resolved(of)
@@ -5885,7 +5929,7 @@ class Checker(Struct_):
         types = []
         if len(s.names) == 1:
             types.append(item)
-        elif item.kind == 11:
+        elif item.kind == 10:
             types.extend(item.of)
         if len(types) != len(s.names):
             raise Err(s.names[0].error_9(b'a for is given a % here, not % values', [item.said(), num_3(len(s.names)).said()]))
@@ -5912,13 +5956,13 @@ class Checker(Struct_):
         if v.isNumber():
             return self.given(v, int_(2), v.at)
         if (item := v.t.iterated()) is not None:
-            if item.kind == 14:
+            if item.kind == 13:
                 return self.given(v, int_(2).iterOf(v.t.throws_), v.at)
         if (of := v.is_.get('vUntyped')) is not None:
             return self.unplaced(v, of)
-        if v.t.kind == 16:
+        if v.t.kind == 15:
             return self.listConcrete(v)
-        if v.t.kind == 15 or v.t.kind == 17:
+        if v.t.kind == 14 or v.t.kind == 16:
             raise Err(v.at.error_4(b'which type is this of? Say it, T(...)'))
         return v
 
@@ -5984,9 +6028,9 @@ class Checker(Struct_):
             for y in frame.yields:
                 values.append(y.by.value)
             t = at.agreedValues(values, b'this function yields', b'which type is null of here? Say it: -> ?T', b'-> T', False)
-            if t.kind == 14:
+            if t.kind == 13:
                 t = int_(2)
-            if t is nothing() or t is basic(19):
+            if t is nothing() or t is basic(18):
                 raise Err(at.error_9(b'% says what it yields: fn %(...) -> T', [frame.name, frame.name]))
             for y in frame.yields:
                 got = self.given(y.by.value, t, y.by.value.at)
@@ -6004,7 +6048,7 @@ class Checker(Struct_):
         for tl in frame.tails:
             values.append(tl.value)
         t = at.agreedValues(values, b'this function gives', b'which type is null of here? Say it: -> ?T', b'-> T', False)
-        if t.kind == 14:
+        if t.kind == 13:
             t = int_(2)
         if (bare := frame.bare) is not None:
             if t is not nothing():
@@ -6053,14 +6097,14 @@ class Checker(Struct_):
                 there_ = there_ or t is item.t
             if not there_:
                 types.append(item.t)
-        if len(types) == 1 and types[0].kind == 14:
+        if len(types) == 1 and types[0].kind == 13:
             return self.given(v, int_(2).array(len(v.of)), v.at)
-        if len(types) == 1 and types[0].kind == 16:
+        if len(types) == 1 and types[0].kind == 15:
             first = self.listConcrete(v.of[0])
             return self.given(v, first.t.array(len(v.of)), v.at)
         ways_ = []
         for t in types:
-            if t.kind != 14 and t.kind != 15 and t.kind != 16 and t.kind != 17 and t.kind != 18:
+            if t.kind != 13 and t.kind != 14 and t.kind != 15 and t.kind != 16 and t.kind != 17:
                 ways_.append(t)
         count = len(ways_)
         for i in range(count):
@@ -6094,7 +6138,7 @@ class Checker(Struct_):
                 result = instance.result
                 self.p.sound(result, at)
             else:
-                result = basic(20)
+                result = basic(19)
         else:
             self.p.sound(result, at)
         if name == b'construct':
@@ -6176,7 +6220,7 @@ class Checker(Struct_):
             names.append(f.letters[i])
         for i in range(len(values)):
             of = f.params[i]
-            if of.kind == 7 or of.kind == 9:
+            if of.kind == 7 or of.isSlice():
                 if values[i].is_.tag != 'vMade':
                     for name in of.lettersOf():
                         names.append(name)
@@ -6196,7 +6240,7 @@ class Checker(Struct_):
                     return None
         for i in range(len(letters.types)):
             if (t := letters.types[i]) is not None:
-                if t.kind == 14:
+                if t.kind == 13:
                     letters.types[i] = int_(2)
         return Choice(f=f, letters=letters, values=take_(values, []))
 
@@ -6259,7 +6303,7 @@ class Checker(Struct_):
             if (e := values[i].is_.get('vUntyped')) is not None:
                 v = values[i]
                 of = f.params[i].there()
-                if of.kind == 12:
+                if of.kind == 11:
                     params = []
                     for t in of.takes():
                         params.append(t.replaced(letters))
@@ -6295,7 +6339,7 @@ class Checker(Struct_):
                 writes = False
                 for of in f.params:
                     writes = writes or of.mayChange(name)
-                if writes and p.isShort(t) and f.name != b'take':
+                if writes and p.isShort(t) and f.name != b'take' and f.name != b'offset':
                     raise Err(at.error_10([b"% would keep a %: a pointer is a parameter's or a ", b"local's, and %"], [f.name, t.said(), p.why(t)]))
                 if f.name == b'ref' or f.name == b'delete':
                     if t not in p.refs:
@@ -6328,7 +6372,7 @@ class Checker(Struct_):
 
     def isMaking(self, of):
         place = of
-        while place.is_.tag == 'vField' or place.is_.tag == 'vIndex' and place.of[0].t.kind == 10:
+        while place.is_.tag == 'vField' or place.is_.tag == 'vIndex' and place.of[0].t.kind == 9:
             place = place.of[0]
         if (x := self.of) is not None:
             if x.fn_.name == b'construct':
@@ -6427,9 +6471,9 @@ class Checker(Struct_):
         v = self.taken(of)
         if (t := label.want) is not None:
             v = self.given(v, t, v.at)
-        elif v.t.kind == 17:
+        elif v.t.kind == 16:
             v = self.functionOf(v)
-        elif v.t.kind != 14 and v.t.kind != 15:
+        elif v.t.kind != 13 and v.t.kind != 14:
             v = self.concrete(v)
         made = DoBreak(label=label, value=v)
         label.used = True
@@ -6476,9 +6520,9 @@ class Checker(Struct_):
                 self.lasts(v.holds, 0, at, b'yielded', v.t)
             return DoYield(value=v, stop=None).asAct(at).done()
         v = self.taken(of)
-        if v.t.kind == 17:
+        if v.t.kind == 16:
             v = self.functionOf(v)
-        elif v.t.kind != 14 and v.t.kind != 15:
+        elif v.t.kind != 13 and v.t.kind != 14:
             v = self.concrete(v)
         made = DoYield(value=v, stop=None)
         frame.yields.append(Yields(at, made))
@@ -6507,7 +6551,7 @@ class Checker(Struct_):
         if self.isYielding():
             raise Err(at.error_8(b'% yields what it gives: its return has no value', frame.name))
         if (t := frame.result) is not None:
-            if t.kind == 19:
+            if t.kind == 18:
                 raise Err(at.error_8(b'% gives nothing', frame.name))
 
     def returns(self, v, at):
@@ -6517,9 +6561,9 @@ class Checker(Struct_):
             self.returned(got, at)
             return Done(DoReturn(value=got).asAct(at), True)
         got = self.taken(v)
-        if got.t.kind == 17:
+        if got.t.kind == 16:
             got = self.functionOf(got)
-        elif got.t.kind != 14 and got.t.kind != 15 and got.t.kind != 20:
+        elif got.t.kind != 13 and got.t.kind != 14 and got.t.kind != 19:
             got = self.concrete(got)
         made = DoReturn(value=got)
         frame.returns.append(Returns(at, made))
@@ -6582,7 +6626,7 @@ class Checker(Struct_):
         return self.apart(s, at, self.value(s.value).some()).done()
 
     def apart(self, s, at, v):
-        if v.t.kind != 11 or len(v.t.of) != len(s.names):
+        if v.t.kind != 10 or len(v.t.of) != len(s.names):
             raise Err(at.error_9(b'this is a %, and is given to % names', [v.t.said(), num_3(len(s.names)).said()]))
         made = DoNames(value=v)
         for i in range(len(s.names)):
@@ -6602,7 +6646,7 @@ class Checker(Struct_):
             if (name := s.to.is_.at('name')) is not None:
                 if self.isNew(name.name):
                     v = self.taken(self.value(e))
-                    v = self.functionOf(v) if v.t.kind == 17 else self.concrete(v)
+                    v = self.functionOf(v) if v.t.kind == 16 else self.concrete(v)
                     return self.new_(s.to.at, v.t, v).done()
                 if name.name == b'_':
                     v = self.concrete(self.taken(self.value(e).some()))
@@ -6690,7 +6734,7 @@ class Checker(Struct_):
             raise Err(at.error_4(b'this says nothing by itself'))
         if (of := v.pendingOf()) is not None:
             self.p.pending.append(PendingCall(v, of))
-        return Done(DoSay(v).asAct(at), v.t.kind == 19)
+        return Done(DoSay(v).asAct(at), v.t.kind == 18)
 
     def step__Otherwise(self, s, _u_82):
         if (e := s.of.valueOf()) is None:
@@ -6881,7 +6925,7 @@ class Checker(Struct_):
 
     def nameFitted(self, v, name, t):
         to_ = t.there()
-        if to_.kind != 12:
+        if to_.kind != 11:
             return None
         self.lasting(to_, v.at)
         as__ = to_.to().function(to_.takes(), to_.throws_)
@@ -6973,10 +7017,8 @@ class Checker(Struct_):
         v = of.behind(at) if of.t.kind == 7 or of.t.kind == 8 else of
         t = v.t
         if name == b'count' and t.kind == 9:
-            return kCount().asValue(int_(6), at).with_(v)
-        if name == b'count' and t.kind == 10:
             return num_3(t.count).constant(int_(6), at)
-        if name == b'items' and (t.kind == 9 or t.kind == 10 and v.place):
+        if name == b'items' and t.kind == 9 and v.place:
             return v.items(at)
         if t.kind == 6:
             fields = self.p.fieldsOf(t)
@@ -7005,7 +7047,7 @@ class Checker(Struct_):
         got.root = v.root
         got.holds = v.holds
         got.changes = v.changes and not self.p.isClosed(t, at)
-        if to_.kind == 10 and to_.count == 0 and v.place:
+        if to_.kind == 9 and to_.count == 0 and v.place:
             return got.items(at)
         return got
 
@@ -7019,7 +7061,7 @@ class Checker(Struct_):
             v = self.concrete(self.taken(self.value(e.items[i])))
             items.append(v)
             types.append(v.t)
-        made = kTuple().asValue(compound(11, b'', types), at)
+        made = kTuple().asValue(compound(10, b'', types), at)
         made.holds = heldBy(items)
         made.of.extend(items)
         return made
@@ -7027,9 +7069,9 @@ class Checker(Struct_):
     def valued_Listed(self, e, at, want):
         item = None
         if (t := want) is not None:
-            if t.kind == 10:
+            if t.kind == 9:
                 item = t.to()
-        made = kList().asValue(basic(16), at)
+        made = kList().asValue(basic(15), at)
         for i in range(len(e.items)):
             made.of.append(self.value_3(e.items[i], item))
         made.holds = heldBy(made.of)
@@ -7060,7 +7102,7 @@ class Checker(Struct_):
         v = self.value(e.of).some()
         index = self.value(e.index)
         t = v.t
-        if t.kind == 10:
+        if t.kind == 9:
             i = self.given(index, int_(6), e.index.at)
             if (n := None if i.known is None else i.known.copy()) is not None:
                 if n.size >= t.count:
@@ -7071,11 +7113,11 @@ class Checker(Struct_):
             made.root = v.root
             made.holds = v.holds
             return made
-        if t.kind == 9:
+        if t.isSlice():
             i = self.given(index, int_(6), e.index.at)
             made = kIndex().asValue(t.to(), at).with_(v).with_(i)
             made.place = True
-            made.changes = t.changes
+            made.changes = t.sliceMut()
             made.holds = v.holds
             return made
         to_ = t.there().behind()
@@ -7151,7 +7193,7 @@ class Checker(Struct_):
     def through(self, v, e, at):
         if v.t.kind == 8:
             raise Err(at.error_9(b'% may be none: if f = %, or an else', [e.name, e.name]))
-        if v.t.kind != 12:
+        if v.t.kind != 11:
             raise Err(at.error_8(b'a % is not called', v.t.said()))
         if v.t.count != 0:
             raise Err(at.error_7([b"% takes any arguments: only a function of C's by its name is ", b'called so'], e.name))
@@ -7215,7 +7257,7 @@ class Checker(Struct_):
         if t is boolean():
             return num(value.text == b'true' or value.text == b'1').constant(t, at)
         if t.kind == 0:
-            return value.numeral().constant(basic(14), at)
+            return value.numeral().constant(basic(13), at)
         if value.kind == 2:
             return kText(value.text).asValue(basic(4), at)
         return kCast().asValue(t, at).with_(value.numeral().constant(int_(6), at))
@@ -7240,7 +7282,7 @@ class Checker(Struct_):
                 given_.append(self.given(v, params.of[i], v.at))
             else:
                 given_.append(self.anything(name, v))
-        t = basic(19) if what.has(b'never') else what.must(b'result').typeOfC()
+        t = basic(18) if what.has(b'never') else what.must(b'result').typeOfC()
         self.p.sound(t, at)
         symbol = what.symbolOf(bytes(name[2:]))
         made = kCallOfC(symbol, what).asValue(t, at)
@@ -7252,16 +7294,16 @@ class Checker(Struct_):
     def anything(self, name, v):
         v.some()
         t = v.t.there()
-        if t.kind == 14:
+        if t.kind == 13:
             for name_ in split(b'i32 u32 i64', 32):
                 if (of := G.plain.get(bytes(name_))) is not None:
                     if v.suits(of):
                         return self.given(v, of, v.at)
             return self.given(v, int_(7), v.at)
-        if t.kind == 15:
+        if t.kind == 14:
             return self.given(v, int_(4).pointer(False).maybe(), v.at)
         if t.kind == 7:
-            of = t.to().to() if t.to().kind == 10 else t.to()
+            of = t.to().to() if t.to().kind == 9 else t.to()
             if self.p.lives(of):
                 raise Err(v.at.error_9(b'C is given no % as a %: a GC has it, and moves it', [t.said(), int_(4).pointer(False).said()]))
             return kCast().asValue(int_(4).pointer(False).maybe(), v.at).with_(v)
@@ -7354,7 +7396,7 @@ class Checker(Struct_):
             v.changes = not g.fixed
             return v
         if name in self.p.functions:
-            return kNamed(name).asValue(named(17, name), at)
+            return kNamed(name).asValue(named(16, name), at)
         raise Err(at.error_8(b'nothing is named %', name))
 
     def ofLanguage(self, e, at):
@@ -7362,8 +7404,6 @@ class Checker(Struct_):
             return self.wrapOf(e, at)
         if e.name == b'cast':
             return self.pointed(e, at)
-        if e.name == b'slice':
-            return self.sliced(e, at)
         if e.name == b'embed':
             return e.embedded(at)
         return self.wrapsOf(e, at)
@@ -7404,17 +7444,6 @@ class Checker(Struct_):
             made.holds = v.holds
         return made
 
-    def sliced(self, e, at):
-        if len(e.args.of) != 2 or len(e.types) != 0:
-            raise Err(at.error_4(b'slice takes a pointer and a count'))
-        v = self.value(e.args.of[0]).some()
-        count = self.given(self.value(e.args.of[1]), int_(6), e.args.of[1].at)
-        t = v.t.there()
-        if t.kind != 7:
-            raise Err(v.at.error_8(b'a slice is of what a *T is to, not of a %', v.t.said()))
-        made = kSliced().asValue(t.to().slice_(t.changes), at)
-        return made.with_(v).with_(count).holding(v.holds)
-
     def wrapsOf(self, e, at):
         if len(e.args.of) != 2 or len(e.types) != 0:
             raise Err(at.error_8(b'% takes two numbers', e.name))
@@ -7449,12 +7478,12 @@ class Checker(Struct_):
         return kTo().asValue(t, at).with_(v)
 
     def valued_Lambda(self, e, at, _u_92):
-        return e.kUntyped().asValue(basic(18), at)
+        return e.kUntyped().asValue(basic(17), at)
 
     def valued_SizeOf(self, e, at, _u_93):
         t = self.p.typeOf(e.of, self.letters)
         self.p.sound_2(t, at, True)
-        if self.p.isOpaque(t) or t.kind == 19:
+        if self.p.isOpaque(t) or t.kind == 18:
             raise Err(at.error_8(b'nobody says how large a % is', t.said()))
         made = t.kSize().asValue(int_(6), at)
         if t is nothing():
@@ -7506,7 +7535,7 @@ class Checker(Struct_):
         return made
 
     def partsOf(self, parts, t, at, which, values):
-        if not t.isRecord() and t.kind != 10:
+        if not t.isRecord() and t.kind != 9:
             raise Err(at.error_8(b'a % has no parts', t.said()))
         if self.p.isClosed(t, at):
             raise Err(at.error_8(b'a % is what its file makes: nobody else knows of its memory', t.said()))
@@ -7566,7 +7595,7 @@ class Checker(Struct_):
 
     def partAt(self, t, index, at):
         i = self.given(self.value(index), int_(6), index.at)
-        if t.kind != 10:
+        if t.kind != 9:
             raise Err(at.error_8(b'a % has no index', t.said()))
         if (n := None if i.known is None else i.known.copy()) is not None:
             if n.size < t.count:
@@ -7588,16 +7617,16 @@ class Checker(Struct_):
 
     def valued_Literal(self, _u_100, at, _u_101):
         if at.kind == 2:
-            return at.number().constant(basic(14), at)
+            return at.number().constant(basic(13), at)
         if at.kind == 4:
             s = at.literal()
             if len(s) != 1:
                 raise Err(at.error_4(b'a character is one byte'))
-            return num_4(s[0]).constant(basic(14), at)
+            return num_4(s[0]).constant(basic(13), at)
         if at.kind == 3:
             return kText(at.string()).asValue(basic(4), at)
         if at.text == b'null':
-            return kNull().asValue(basic(15), at)
+            return kNull().asValue(basic(14), at)
         return num(at.text == b'true').constant(boolean(), at)
 
     def valued_Giving(self, e, _u_102, want):
@@ -7623,7 +7652,7 @@ class Checker(Struct_):
         held = None
         for x in label.gives:
             if (v := x.by.value) is not None:
-                got = v if t.kind == 14 else self.given(v, t, v.at)
+                got = v if t.kind == 13 else self.given(v, t, v.at)
                 x.by.value = got
                 held = both(held, got.holds)
                 if self.p.isHolding(t):
@@ -7899,12 +7928,6 @@ class Vec_(Struct_):
 
 
 @dataclass(eq=False)
-class Found(Struct_):
-    group: int = 0
-    of: object = None
-
-
-@dataclass(eq=False)
 class JsonReader(Struct_):
     of: object = None
     at: int = 0
@@ -7981,6 +8004,12 @@ class JsonReader(Struct_):
 class Room(Struct_):
     size: int = 0
     align: int = 0
+
+
+@dataclass(eq=False)
+class Found(Struct_):
+    group: int = 0
+    of: object = None
 
 
 @dataclass(eq=False)
@@ -8366,7 +8395,7 @@ class Errors(Struct_):
 
     def step__DoSay(self, s, at, to_):
         v = s.value
-        none = v.t is nothing() or v.t.kind == 19
+        none = v.t is nothing() or v.t.kind == 18
         if none and v.is_.get('vRaise') is not None:
             of_ = at.begun()
             _u_104 = self.raised(v.of[0], None, of_)
@@ -8571,7 +8600,7 @@ class Go(Struct_):
             return b'string'
         if kind == 3:
             return b'struct{}'
-        if kind == 19:
+        if kind == 18:
             return b''
         if kind == 7:
             return filled_5(b'*%', [self.goType(t.to())])
@@ -8581,11 +8610,11 @@ class Go(Struct_):
                 return of
             else:
                 return filled_5(b'maybe__[%]', [of])
-        if kind == 9:
+        if t.isSlice():
             return filled_5(b'[]%', [self.goType(t.to())])
-        if kind == 10:
+        if kind == 9:
             return filled_5(b'[%]%', [num_3(t.count).said(), self.goType(t.to())])
-        if kind == 11:
+        if kind == 10:
             b = bytearray()
             b.extend(b'struct{')
             for i in range(len(t.of)):
@@ -8595,7 +8624,7 @@ class Go(Struct_):
                 b.extend(self.goType(t.of[i]))
             b.extend(b'}')
             return bytes(b)
-        if kind == 12:
+        if kind == 11:
             if (item := t.iterated()) is not None:
                 if t.throws_:
                     return filled_5(b'func(*%) func(func(%) bool)', [self.goType(self.p.errorOf(nothing())), self.goType(item)])
@@ -8628,7 +8657,7 @@ class Go(Struct_):
         return name
 
     def resulting(self, t):
-        if t.kind == 19:
+        if t.kind == 18:
             return b''
         return filled_5(b' %', [self.goType(t)])
 
@@ -8781,7 +8810,7 @@ class Go(Struct_):
             self.yieldErr = None
             if v.t.throws_:
                 self.yieldErr = b'res__'
-            got = self.made(head, x.body, basic(19), [])
+            got = self.made(head, x.body, basic(18), [])
             self.yielding = was
             self.yieldErr = wasE
             if v.t.throws_:
@@ -8827,7 +8856,7 @@ class Go(Struct_):
         return bytes(b)
 
     def lastly(self, t):
-        if t.kind == 19:
+        if t.kind == 18:
             return
         if len(self.lines) != 0:
             last = self.lines[len(self.lines) - 1]
@@ -9003,8 +9032,13 @@ class Go(Struct_):
         return filled_5(b'(^%)', [self.go(v.of[0])])
 
     def onField(self, x, v):
-        self.goType(v.of[0].t)
-        return filled_5(b'%.%', [self.base(v.of[0]), self.own(x)])
+        of = v.of[0]
+        if of.t.isSlice():
+            if x == b'count':
+                return filled_5(b'uint32(len(%))', [self.go(of)])
+            return filled_5(b'items__(%)', [self.go(of)])
+        self.goType(of.t)
+        return filled_5(b'%.%', [self.base(of), self.own(x)])
 
     def base(self, v):
         if v.is_.tag == 'vDeref':
@@ -9045,7 +9079,7 @@ class Go(Struct_):
     def placeOf(self, of):
         if of.is_.tag == 'vDeref':
             return self.go(of.of[0])
-        if of.is_.tag == 'vIndex' and of.of[0].t.kind == 9:
+        if of.is_.tag == 'vIndex' and of.of[0].t.isSlice():
             two = self.several(of.of)
             return filled_5(b'at__(%, %)', [two.of[0], two.of[1]])
         return filled_5(b'&%', [self.go(of)])
@@ -9072,7 +9106,7 @@ class Go(Struct_):
     def onIndex(self, v):
         of = v.of[0]
         at = v.of[1]
-        if of.t.kind == 9:
+        if of.t.isSlice():
             two = self.several(v.of)
             return filled_5(b'(*at__(%, %))', [two.of[0], two.of[1]])
         index = self.piece(at)
@@ -9101,26 +9135,16 @@ class Go(Struct_):
         of = v.of[0]
         if of.is_.tag == 'vDeref':
             return self.go(of.of[0])
-        if of.is_.tag == 'vIndex' and of.of[0].t.kind == 9:
+        if of.is_.tag == 'vIndex' and of.of[0].t.isSlice():
             two = self.several(of.of)
             return filled_5(b'at__(%, %)', [two.of[0], two.of[1]])
         return filled_5(b'&%', [self.go(of)])
 
     def onItems(self, v):
-        of = v.of[0]
-        if of.t.kind == 9:
-            return filled_5(b'items__(%)', [self.go(of)])
-        return filled_5(b'&%[0]', [self.base(of)])
-
-    def onCount(self, v):
-        return filled_5(b'uint32(len(%))', [self.go(v.of[0])])
+        return filled_5(b'&%[0]', [self.base(v.of[0])])
 
     def onSlice(self, v):
         return filled_5(b'%[:]', [self.base(v.of[0])])
-
-    def onSliced(self, v):
-        two = self.several(v.of)
-        return filled_5(b'unsafe.Slice(%, %)', [two.of[0], two.of[1]])
 
     def onListed(self, v):
         all_ = self.several(v.of[0].of)
@@ -9139,6 +9163,17 @@ class Go(Struct_):
 
     def whole(self, t, which, v):
         all_ = self.several(v.of)
+        if t.isSlice():
+            if len(which) == 0:
+                return filled_5(b'(%)(nil)', [self.goType(t)])
+            items = filled_5(b'(*%)(nil)', [self.goType(t.to())])
+            count = b'uint32(0)'
+            for i in range(len(which)):
+                if which[i].name == b'items':
+                    items = all_.of[i]
+                else:
+                    count = all_.of[i]
+            return filled_5(b'unsafe.Slice(%, %)', [items, count])
         b = bytearray()
         b.extend(self.goType(t))
         b.extend(b'{')
@@ -9169,6 +9204,8 @@ class Go(Struct_):
 
     def onMake(self, v):
         all_ = self.several(v.of)
+        if v.t.isSlice():
+            return filled_5(b'unsafe.Slice(%, %)', [all_.of[0], all_.of[1]])
         return filled_5(b'(%{%})', [self.goType(v.t), listed_2(all_.of)])
 
     def onConstruct(self, _u_125, v):
@@ -9483,7 +9520,7 @@ class Go(Struct_):
             self.say_3(b'return struct{}{}')
 
     def does_DoTail(self, s):
-        if s.value.t.kind == 19:
+        if s.value.t.kind == 18:
             self.say_2(self.go(s.value))
             self.say_3(b'return')
         else:
@@ -9501,7 +9538,7 @@ class Go(Struct_):
             self.say_4(b'% = %' if name == b'_' else b'% := %', [name, of])
         else:
             self.say_4(b'var % %', [self.target(x), self.goType(x.t)])
-        if x.t.kind == 10:
+        if x.t.kind == 9:
             self.say(b'_ = %', self.local(x))
 
     def does_DoNames(self, s):
@@ -9542,7 +9579,7 @@ class Go(Struct_):
     def does_DoSay(self, s):
         t = s.value.t
         of = self.go(s.value)
-        if t.kind == 19 or s.value.is_.get('vThrough') is not None and s.value.of[0].t.iterated() is not None and not s.value.of[0].t.throws_:
+        if t.kind == 18 or s.value.is_.get('vThrough') is not None and s.value.of[0].t.iterated() is not None and not s.value.of[0].t.throws_:
             self.say_2(of)
         elif self.p.ends(t):
             self.say_4(b'%(&%)', [self.ender(t), self.kept(of)])
@@ -9580,11 +9617,11 @@ class Go(Struct_):
             self.say_3(b'if x.ok {')
             self.say(b'\t%(&x.v)', self.ender(t.to()))
             self.say_3(b'}')
-        elif t.kind == 10:
+        elif t.kind == 9:
             self.say_3(b'for i := range x {')
             self.say(b'\t%(&x[i])', self.ender(t.to()))
             self.say_3(b'}')
-        elif t.kind == 11:
+        elif t.kind == 10:
             for i in range(len(t.of)):
                 if self.p.ends(t.of[i]):
                     self.say_4(b'%(&x.a%)', [self.ender(t.of[i]), num_3(i).said()])
@@ -9699,10 +9736,10 @@ class Py(Struct_):
         if t in self.seenType:
             return
         self.seenType[t] = True
-        if t.kind == 7 or t.kind == 8 or t.kind == 9 or t.kind == 10:
+        if t.kind == 7 or t.kind == 8 or t.isSlice() or t.kind == 9:
             self.reachType(t.to())
             return
-        if t.kind == 11 or t.kind == 12:
+        if t.kind == 10 or t.kind == 11:
             for x in t.of:
                 self.reachType(x)
             return
@@ -9905,11 +9942,11 @@ class Py(Struct_):
             fields = self.p.fieldsOf(t)
             for ft in fields.types:
                 self.reachEnd(ft)
-        elif t.kind == 8 or t.kind == 10:
+        elif t.kind == 8 or t.kind == 9:
             self.enders[t] = b''
             self.endList.append(t)
             self.reachEnd(t.to())
-        elif t.kind == 11:
+        elif t.kind == 10:
             self.enders[t] = b''
             self.endList.append(t)
             for ft in t.of:
@@ -10026,7 +10063,7 @@ class Py(Struct_):
     def ownerOf(self, of):
         if len(of.params) == 0:
             return None
-        if of.fn_.params[0].behind().kind == 13:
+        if of.fn_.params[0].behind().kind == 12:
             return None
         b0 = of.params[0].behind()
         if not b0.isOwnRecord():
@@ -10272,14 +10309,14 @@ class Py(Struct_):
             return b'()'
         if kind == 0:
             return b'0'
-        if kind == 9:
+        if t.isSlice():
             return b"b''" if t.to().isByte() else b'[]'
-        if kind == 11:
+        if kind == 10:
             all_ = []
             for x in t.of:
                 all_.append(self.zero(x))
             return filled_5(b'(%)', [listed_2(all_)])
-        if kind == 10:
+        if kind == 9:
             count = num_3(t.count).said()
             if t.to().isByte():
                 return filled_5(b'bytearray(%)', [count])
@@ -10785,14 +10822,14 @@ class Py(Struct_):
             if name == b'size':
                 return filled_5(b'len(%)', [args[0]])
             if name == b'all':
-                if b0.isBuffer() and not v.t.changes:
+                if b0.isBuffer() and not v.t.sliceMut():
                     return filled_5(b'bytes(%)', [args[0]])
                 return args[0]
             if name == b'part':
                 slice_ = filled_5(b'%[%:% + %]', [r0, args[1], args[1], args[2]])
                 if args[1] == b'0':
                     slice_ = filled_5(b'%[:%]', [r0, args[2]])
-                if b0.isBuffer() and not v.t.changes:
+                if b0.isBuffer() and not v.t.sliceMut():
                     return filled_5(b'bytes(%)', [slice_])
                 return slice_
             if name == b'pushBack':
@@ -10860,7 +10897,7 @@ class Py(Struct_):
             if args[0].startswith(b'bytes('):
                 return args[0]
             return filled_5(b'bytes(%)', [args[0]])
-        if p0.kind == 9:
+        if p0.isSlice():
             r0 = paren(args[0], v.of[0], 100)
             if name == b'all' or name == b'each':
                 return args[0]
@@ -10894,13 +10931,8 @@ class Py(Struct_):
 
     def foreign(self, of, v, args):
         name = of.fn_.name
-        if name == b'any' or name == b'all' or name == b'bytesOf':
+        if name == b'any' or name == b'all':
             return args[0]
-        if name == b'part':
-            r0 = paren(args[0], v.of[0], 100)
-            if args[1] == b'0':
-                return filled_5(b'%[:%]', [r0, args[2]])
-            return filled_5(b'%[%:% + %]', [r0, args[1], args[1], args[2]])
         if (t := of.letters.types[0]) is None:
             fatal(b'shiton: a call of no type')
         if name == b'as':
@@ -10934,11 +10966,11 @@ class Py(Struct_):
             return filled_5(b'%.copy()', [of])
         if t.isVec() or t.isArrayStruct():
             return filled_5(b'%.copy()', [of])
-        if t.kind == 10:
+        if t.kind == 9:
             if not t.to().hasThings():
                 return filled_5(b'%.copy()', [of])
             return filled_5(b'copy_(%, %)', [of, num_3(t.depth()).said()])
-        if t.kind == 11:
+        if t.kind == 10:
             all_ = []
             for i in range(len(t.of)):
                 all_.append(self.another(t.of[i], filled_5(b'%[%]', [of, num_3(i).said()])))
@@ -10949,7 +10981,7 @@ class Py(Struct_):
         return filled_5(b'None if % is None else %', [of, inner])
 
     def mapKey(self, key, t):
-        if t.kind == 9 and t.to().isByte():
+        if t.isSlice() and t.to().isByte():
             if key.startswith(b'bytes(') or key.startswith(b"b'") or key.startswith(b'b"'):
                 return key
             return filled_5(b'bytes(%)', [key])
@@ -10987,7 +11019,7 @@ class Py(Struct_):
     def onWiden(self, v):
         of = self.given(v.of[0])
         from_ = v.of[0].t
-        if from_.kind == 9 and from_.to().isByte() and from_.changes and not v.t.changes:
+        if from_.isSlice() and from_.to().isByte() and from_.sliceMut() and not v.t.sliceMut():
             return filled_5(b'bytes(%)', [of])
         return of
 
@@ -11057,10 +11089,10 @@ class Py(Struct_):
                         two = self.several(inner.of)
                         k = self.mapKey(two.of[1], x.params[1])
                         return filled_5(b'% not in %', [paren(k, inner.of[1], 41), paren(two.of[0], inner.of[0], 41)])
-                    if x.params[0].kind == 9 and x.params[0].to().isByte() and name == b'has':
+                    if x.params[0].isSlice() and x.params[0].to().isByte() and name == b'has':
                         two = self.several(inner.of)
                         return filled_5(b'% not in %', [paren(two.of[1], inner.of[1], 41), paren(two.of[0], inner.of[0], 41)])
-                    if (b0.isText() or x.params[0].kind == 9 and x.params[0].to().isByte()) and (name == b'is' or name == b'same'):
+                    if (b0.isText() or x.params[0].isSlice() and x.params[0].to().isByte()) and (name == b'is' or name == b'same'):
                         two = self.several(inner.of)
                         return filled_5(b'% != %', [paren(two.of[0], inner.of[0], 41), paren(two.of[1], inner.of[1], 41)])
         return filled_5(b'not %', [self.pySub(inner, 30)])
@@ -11112,6 +11144,11 @@ class Py(Struct_):
 
     def onField(self, x, v):
         of = v.of[0]
+        if of.t.isSlice():
+            if x == b'count':
+                return filled_5(b'len(%)', [self.py(of)])
+            v.ofNoThings(of.t.to())
+            return self.py(of)
         if of.t.behind().isVec() and x == b'count':
             return filled_5(b'len(%)', [self.py(of)])
         self.className(of.t)
@@ -11190,16 +11227,8 @@ class Py(Struct_):
         v.ofNoThings(of.t.to())
         return self.py(of)
 
-    def onCount(self, v):
-        return filled_5(b'len(%)', [self.py(v.of[0])])
-
     def onSlice(self, v):
         return self.py(v.of[0])
-
-    def onSliced(self, v):
-        v.ofNoThings(v.t.to())
-        two = self.several(v.of)
-        return filled_5(b'%[:%]', [paren(two.of[0], v.of[0], 100), two.of[1]])
 
     def onListed(self, v):
         return self.py(v.of[0])
@@ -11225,14 +11254,14 @@ class Py(Struct_):
         if t.isVec() or t.isMap() or t.isArrayStruct():
             return self.zero(t)
         parts = []
-        first = self.zero(t) if t.kind == 10 else self.className(t)
+        first = self.zero(t) if t.kind == 9 else self.className(t)
         for i in range(len(which)):
             part_ = which[i].copy()
-            if t.kind == 10:
+            if t.kind == 9:
                 parts.append(filled_5(b'(%, %)', [num_3(part_.index).said(), of[i]]))
             else:
                 parts.append(filled_5(b'%=%', [self.own(part_.name), of[i]]))
-        form = b'filled_(%, %)' if t.kind == 10 else b'%(%)'
+        form = b'filled_(%, %)' if t.kind == 9 else b'%(%)'
         return filled_5(form, [first, listed_2(parts)])
 
     def onNew(self, x, v):
@@ -11240,6 +11269,12 @@ class Py(Struct_):
         return self.whole(v.t.to(), x.which, all_.of)
 
     def onMake(self, v):
+        if v.t.isSlice():
+            v.ofNoThings(v.t.to())
+            if v.of[0].is_.tag == 'vNull':
+                return self.zero(v.t)
+            two = self.several(v.of)
+            return filled_5(b'%[:%]', [paren(two.of[0], v.of[0], 100), two.of[1]])
         class_ = self.className(v.t)
         all_ = self.several(v.of)
         return filled_5(b'%(%)', [class_, listed_2(all_.of)])
@@ -11586,7 +11621,7 @@ class Py(Struct_):
     def doSay(self, s):
         t = s.value.t
         of = self.py(s.value)
-        if t is not nothing() and t.kind != 19 and self.p.ends(t):
+        if t is not nothing() and t.kind != 18 and self.p.ends(t):
             self.say_2(self.ended(t, of))
         else:
             self.say_2(of)
@@ -11625,7 +11660,7 @@ class Py(Struct_):
             return b'int = 0'
         if kind == 3:
             return b'object = ()'
-        if kind == 9:
+        if t.isSlice():
             if t.to().isByte():
                 return b"bytes = b''"
             return b'list = _field(default_factory=list)'
@@ -11637,7 +11672,7 @@ class Py(Struct_):
             return b'dict = _field(default_factory=dict)'
         if t.hasThings():
             return filled_5(b'object = _field(default_factory=lambda: %)', [self.zero(t)])
-        if kind == 11:
+        if kind == 10:
             return filled_5(b'tuple = %', [self.zero(t)])
         return b'object = None'
 
@@ -11648,10 +11683,10 @@ class Py(Struct_):
         if t.kind == 8:
             self.say_3(b'if x is not None:')
             self.say(b'    %', self.ended(t.to(), t.whatIs(b'x')))
-        elif t.kind == 10:
+        elif t.kind == 9:
             for i in range(t.count):
                 self.say_2(self.ended(t.to(), filled_5(b'x[%]', [num_3(i).said()])))
-        elif t.kind == 11:
+        elif t.kind == 10:
             for i in range(len(t.of)):
                 if self.p.ends(t.of[i]):
                     self.say_2(self.ended(t.of[i], filled_5(b'x[%]', [num_3(i).said()])))
@@ -11824,7 +11859,7 @@ def knowTypes():
     G.plain[b'isize'] = int_(2)
     G.plain[b'bool'] = boolean()
     G.plain[b'Unit'] = nothing()
-    G.plain[b'Never'] = basic(19)
+    G.plain[b'Never'] = basic(18)
     G.plain[b'cstr'] = basic(4)
 
 
@@ -12151,24 +12186,24 @@ def unnamed_2(b):
 def tokenOf(s):
     b = s[0]
     if isSpace(b):
-        return Span(6, while_(s, isSpace))
+        return TokSpan(6, while_(s, isSpace))
     if isDigit(b):
-        return Span(2, while_(s, isWord))
+        return TokSpan(2, while_(s, isWord))
     if isWord(b):
-        return Span(1, while_(s, isWord))
+        return TokSpan(1, while_(s, isWord))
     if b == 34 or b == 39:
         if (count := quotedIn(s)) is None:
-            return Span(0, 1)
-        return Span(3 if b == 34 else 4, count)
+            return TokSpan(0, 1)
+        return TokSpan(3 if b == 34 else 4, count)
     if s.startswith(b'//'):
-        return Span(7, len(s))
+        return TokSpan(7, len(s))
     if len(s) > 1 and s[1] in b'=<>.':
         for mark in split(G.marks, 32):
             if begins(s, mark):
-                return Span(5, len(mark))
+                return TokSpan(5, len(mark))
     if b in b'{}[]();,:?~!+*/%&|^<>=.@-':
-        return Span(5, 1)
-    return Span(0, 1)
+        return TokSpan(5, 1)
+    return TokSpan(0, 1)
 
 
 def quotedIn(s):
@@ -12255,7 +12290,7 @@ def checked(items, names, gc):
         if len(record.types) == 0:
             for i in range(len(record.fields)):
                 field = record.fields[i]
-                p.sound(p.typeOf_11(field, Letters()), field.name)
+                p.sound(p.typeOf_7(field, Letters()), field.name)
     p.checkAll()
     return p
 
@@ -12276,10 +12311,10 @@ def append_3(b, t):
     if t.kind == 7:
         b.extend(b'*mut ' if t.changes else b'*')
         append_3(b, t.to())
-    elif t.kind == 9:
-        b.extend(b'[]mut ' if t.changes else b'[]')
+    elif t.isSlice():
+        b.extend(b'[]mut ' if t.sliceMut() else b'[]')
         append_3(b, t.to())
-    elif t.kind == 10:
+    elif t.kind == 9:
         b.extend(b'[')
         append_2(b, t.count)
         b.extend(b']')
@@ -12287,7 +12322,7 @@ def append_3(b, t):
     elif t.kind == 8:
         b.extend(b'?')
         append_3(b, t.to())
-    elif t.kind == 11:
+    elif t.kind == 10:
         b.extend(b'(')
         listed(b, t.of)
         b.extend(b')')
@@ -12295,7 +12330,7 @@ def append_3(b, t):
         b.extend(b'TryIter<' if t.throws_ else b'Iter<')
         append_3(b, item)
         b.extend(b'>')
-    elif t.kind == 12:
+    elif t.kind == 11:
         b.extend(b'c.fn(' if t.isFnOfC() else b'fn(')
         listed(b, t.takes())
         if t.count != 0:
@@ -12304,7 +12339,7 @@ def append_3(b, t):
         if t.to() is not nothing():
             b.extend(b' -> ')
             append_3(b, t.to())
-    elif t.kind == 18:
+    elif t.kind == 17:
         b.extend(b'a function')
     else:
         b.extend(t.name)
@@ -12410,10 +12445,8 @@ def one(kind, of, changes):
     return t.theOne()
 
 
-def compound(kind, name, of):
-    t = Type(kind=kind, name=name)
-    t.of.extend(of)
-    return t.theOne()
+def nowhere(name):
+    return Token(kind=1, text=name, path=b'<none>', line=1, column=1)
 
 
 def json(of):
@@ -12449,6 +12482,12 @@ def structOfC(name):
     return compound(5, filled_2(b'c.%', name), [])
 
 
+def compound(kind, name, of):
+    t = Type(kind=kind, name=name)
+    t.of.extend(of)
+    return t.theOne()
+
+
 def says(all_, name):
     for x in all_:
         if x == name:
@@ -12461,10 +12500,6 @@ def anyOf(all_, right):
         if right(t):
             return True
     return False
-
-
-def nowhere(name):
-    return Token(kind=1, text=name, path=b'<none>', line=1, column=1)
 
 
 def kAs():
@@ -12527,7 +12562,7 @@ def kList():
 def asLetters(types):
     l = Letters()
     for name in types:
-        l.put(name, named(13, name))
+        l.put(name, named(12, name))
     return l
 
 
@@ -12750,10 +12785,6 @@ def kVariantAt(tag):
     return Kind('vVariantAt', tag)
 
 
-def kCount():
-    return Kind('vCount', ())
-
-
 def kItems():
     return Kind('vItems', ())
 
@@ -12823,7 +12854,7 @@ def kNamed(name):
 
 
 def isOfLanguage(name):
-    return name == b'wrap' or name == b'cast' or name == b'slice' or name == b'embed' or wrapping(name) is not None
+    return name == b'wrap' or name == b'cast' or name == b'embed' or wrapping(name) is not None
 
 
 def wrapping(name):
@@ -12838,10 +12869,6 @@ def wrapping(name):
 
 def kWrap():
     return Kind('vWrap', ())
-
-
-def kSliced():
-    return Kind('vSliced', ())
 
 
 def directory(path):
@@ -12898,10 +12925,8 @@ def madeWithGC(name):
         return b'fn(*mut Array<T>, u32)'
     if name == b'all':
         return b'fn(*Array<T>) -> []T or fn(*mut Array<T>) -> []mut T'
-    if name == b'part':
-        return b'fn([]T, u32, u32) -> []T or fn([]mut T, u32, u32) -> []mut T'
-    if name == b'bytesOf':
-        return b'fn(cstr) -> []u8'
+    if name == b'takeAt':
+        return b'fn(*mut Array<T>, u32) -> T'
     if name == b'any':
         return b'fn(*mut T) -> Any'
     if name == b'as':
@@ -13407,12 +13432,8 @@ def written(o, x, v):
         return o.onAddress(v)
     if x.tag == 'vItems':
         return o.onItems(v)
-    if x.tag == 'vCount':
-        return o.onCount(v)
     if x.tag == 'vSlice':
         return o.onSlice(v)
-    if x.tag == 'vSliced':
-        return o.onSliced(v)
     if x.tag == 'vListed':
         return o.onListed(v)
     if x.tag == 'vList':
@@ -13479,7 +13500,7 @@ def box(o, s):
         fatal(b'sk: an Act of none')
 
 
-G.KINDS = b'||bool|Unit|cstr||||||||||a number|null|a list|||Never|pending'
+G.KINDS = b'||bool|Unit|cstr|||||||||a number|null|a list|||Never|pending'
 G.basics = []
 G.formed = {}
 G.ints = []
@@ -13497,7 +13518,7 @@ G.flagsAsked = {}
 G.hostNames = b'{\n"consts": {\n"EINVAL": ["i32", 22],\n"O_CLOEXEC": ["i32", 524288],\n"O_CREAT": ["i32", 64],\n"O_RDONLY": ["i32", 0],\n"O_TRUNC": ["i32", 512],\n"O_WRONLY": ["i32", 1],\n"STDERR_FILENO": ["i32", 2]\n},\n"values": {\n"errno": {"at": "__errno_location"}\n},\n"functions": {\n"__errno_location": {"params": [], "result": ["*mut", "i32"]},\n"abort": {"params": [], "result": "void", "never": true},\n"abs": {"params": [["x", "i32"]], "result": "i32"},\n"atoi": {"params": [["text", ["*", "char"]]], "result": "i32"},\n"close": {"params": [["fd", "i32"]], "result": "i32"},\n"dprintf": {"params": [["fd", "i32"], ["form", ["*", "char"]]], "result": "i32", "variadic": true},\n"exit": {"params": [["status", "i32"]], "result": "void", "never": true},\n"memchr": {"params": [["of", ["*", "u8"]], ["byte", "i32"], ["count", "u32"]], "result": ["*mut", "u8"]},\n"open": {"params": [["path", ["*", "char"]], ["flags", "i32"]], "result": "i32", "variadic": true},\n"read": {"params": [["fd", "i32"], ["to", ["*mut", "u8"]], ["count", "u32"]], "result": "i32"},\n"snprintf": {"params": [["to", ["*mut", "char"]], ["count", "u32"], ["form", ["*", "char"]]], "result": "i32", "variadic": true},\n"strerror": {"params": [["error", "i32"]], "result": ["*mut", "char"]},\n"strlen": {"params": [["text", ["*", "char"]]], "result": "u32"},\n"write": {"params": [["fd", "i32"], ["of", ["*", "u8"]], ["count", "u32"]], "result": "i32"}\n},\n"vars": {\n\n},\n"structs": {\n\n},\n"opaque": [\n\n],\n"types": {\n\n},\n"absent": {\n\n}\n}\n'
 G.escapes = b'a\x07b\x08f\x0cn\nr\rt\tv\x0b\\\\\'\'""'
 G.goWords = [b'break case chan const continue default defer else for func go ', b'goto if import interface map package range return select ', b'struct switch type var any bool string true false nil iota len ', b'cap append copy make new min max clear close complex delete ', b'imag panic print println real recover int uint int8 int16 ', b'int32 int64 uint8 uint16 uint32 uint64 uintptr float32 float64 ', b'error byte rune comparable fallthrough bytes fmt os strings ', b'syscall unsafe main init']
-G.goRuntime = b'//go:build go1.23\n\n// What a program of Shiton stands on, as Go: it is the first part of each file\n// bin/shiton/go.sk writes. What ends in __ or has c__ before it is ours: no name\n// of a program is so.\n//\n// A *T is a pointer of Go\'s, nil where a ?*T is none; what else may be none is\n// a maybe__. A []T is a slice, and so is an Array, whose room is all its own. An\n// error is a panic, for the first who has an else.\npackage main\n\nimport (\n\t"bytes"\n\t"fmt"\n\t"os"\n\t"runtime/debug"\n\t"strings"\n\t"syscall"\n\t"unsafe"\n)\n\ntype signed__ interface {\n\t~int8 | ~int16 | ~int32 | ~int64\n}\n\ntype unsigned__ interface {\n\t~uint8 | ~uint16 | ~uint32 | ~uint64\n}\n\ntype int__ interface{ signed__ | unsigned__ }\n\ntype maybe__[T any] struct {\n\tv  T\n\tok bool\n}\n\nfunc some__[T any](x T) maybe__[T] { return maybe__[T]{x, true} }\n\n// ---- the end of a program ---------------------------------------------------\n\n// Of what the language does not let be, as a wasm has it: status 134 is an\n// abort\'s.\nfunc stop__(text string) {\n\tos.Stderr.WriteString("sk: " + text + "\\n")\n\tos.Exit(134)\n}\n\nfunc over__() { stop__("a number does not fit") }\n\nfunc outside__(at, count int) { stop__(fmt.Sprintf("%d of %d", at, count)) }\n\n// ---- numbers ----------------------------------------------------------------\n\nfunc add__[T signed__](a, b T) T {\n\tc := a + b\n\tif (c < a) != (b < 0) {\n\t\tover__()\n\t}\n\treturn c\n}\n\nfunc addU__[T unsigned__](a, b T) T {\n\tc := a + b\n\tif c < a {\n\t\tover__()\n\t}\n\treturn c\n}\n\nfunc sub__[T signed__](a, b T) T {\n\tc := a - b\n\tif (c > a) != (b < 0) {\n\t\tover__()\n\t}\n\treturn c\n}\n\nfunc subU__[T unsigned__](a, b T) T {\n\tif b > a {\n\t\tover__()\n\t}\n\treturn a - b\n}\n\nfunc mul__[T signed__](a, b T) T {\n\tc := a * b\n\tif b != 0 && (c/b != a || b == -1 && a < 0 && c < 0) {\n\t\tover__()\n\t}\n\treturn c\n}\n\nfunc mulU__[T unsigned__](a, b T) T {\n\tc := a * b\n\tif b != 0 && c/b != a {\n\t\tover__()\n\t}\n\treturn c\n}\n\nfunc quotient__[T signed__](a, b T) T {\n\tif b == 0 {\n\t\tstop__("a division by 0")\n\t}\n\tif b == -1 && a < 0 && -a < 0 {\n\t\tover__()\n\t}\n\treturn a / b\n}\n\nfunc quotientU__[T unsigned__](a, b T) T {\n\tif b == 0 {\n\t\tstop__("a division by 0")\n\t}\n\treturn a / b\n}\n\nfunc rest__[T signed__](a, b T) T { return a - quotient__(a, b)*b }\n\nfunc restU__[T unsigned__](a, b T) T { return a - quotientU__(a, b)*b }\n\nfunc by__[T int__](x T, width uint64) uint64 {\n\tif x < 0 || uint64(x) >= width {\n\t\tstop__("a shift by more than there is")\n\t}\n\treturn uint64(x)\n}\n\nfunc to__[T, S int__](x S) T {\n\ty := T(x)\n\tif S(y) != x || (y < 0) != (x < 0) {\n\t\tover__()\n\t}\n\treturn y\n}\n\nfunc bit__[T int__](x bool) T {\n\tif x {\n\t\treturn 1\n\t}\n\treturn 0\n}\n\nfunc and__(a, b bool) bool { return a && b }\nfunc or__(a, b bool) bool  { return a || b }\n\n// ---- places -----------------------------------------------------------------\n\nfunc in__(at, count uint32) uint32 {\n\tif at >= count {\n\t\toutside__(int(at), int(count))\n\t}\n\treturn at\n}\n\nfunc at__[T any](s []T, at uint32) *T {\n\tif uint64(at) >= uint64(len(s)) {\n\t\toutside__(int(at), len(s))\n\t}\n\treturn &s[at]\n}\n\nfunc part__[T any](s []T, off, count uint32) []T {\n\tend := uint64(off) + uint64(count)\n\tif end > uint64(len(s)) {\n\t\toutside__(int(end), len(s))\n\t}\n\treturn s[off:end]\n}\n\n// Where the first is, or would be: of none of what there is room for, too.\nfunc items__[T any](s []T) *T { return unsafe.SliceData(s) }\n\nfunc copy__[T any](to, of []T) struct{} {\n\tif len(of) > len(to) {\n\t\toutside__(len(of), len(to))\n\t}\n\tcopy(to, of)\n\treturn struct{}{}\n}\n\n// A slice of what there was stays of that.\nfunc resize__[T any](a *[]T, count uint32) struct{} {\n\tmade := make([]T, count)\n\tcopy(made, *a)\n\t*a = made\n\treturn struct{}{}\n}\n\nfunc take__[T any](from *T) T {\n\tvar zero T\n\tx := *from\n\t*from = zero\n\treturn x\n}\n\nfunc swap__[T any](a, b *T) struct{} { *a, *b = *b, *a; return struct{}{} }\n\nfunc bytesOf__(text string) []byte { return unsafe.Slice(unsafe.StringData(text), len(text)) }\n\n// A string of C\'s from where its first byte is, and where that of one is.\nfunc text__(p *uint8) string {\n\tcount := 0\n\tfor *(*uint8)(unsafe.Add(unsafe.Pointer(p), count)) != 0 {\n\t\tcount++\n\t}\n\treturn string(unsafe.Slice(p, count))\n}\n\nfunc ofText__(text string) *uint8 { return &append([]byte(text), 0)[0] }\n\nfunc as__[T any](x any) *T {\n\tp, _ := x.(*T)\n\treturn p\n}\n\n// ---- what is made, and what ends --------------------------------------------\n\nfunc made__[T any](construct func(x *T)) T {\n\tvar x T\n\tconstruct(&x)\n\treturn x\n}\n\nfunc madeNew__[T any](construct func(x *T)) *T {\n\tx := new(T)\n\tconstruct(x)\n\treturn x\n}\n\n// A for of one turn, whose steps are those of a block: whatever leaves it, the\n// end is come to.\nfunc ending__(end func()) func(func() bool) {\n\treturn func(steps func() bool) {\n\t\tdefer end()\n\t\tsteps()\n\t}\n}\n\n// ---- what is C\'s: as much as there is here ----------------------------------\n\nvar c__errno int32\n\nfunc c____errno_location() *int32 { return &c__errno }\n\n// What a call of the system\'s gives: -1 and why, when it does not.\nfunc tried__(call func() (int, error)) int32 {\n\tfor {\n\t\tgot, err := call()\n\t\tif err == syscall.EINTR {\n\t\t\tcontinue\n\t\t}\n\t\tif err != nil {\n\t\t\tc__errno = int32(err.(syscall.Errno))\n\t\t\treturn -1\n\t\t}\n\t\treturn int32(got)\n\t}\n}\n\n// What printf makes of a form: of numbers, strings and characters.\nfunc form__(form string, args []any) []byte {\n\tvar made []byte\n\tfor i := 0; i < len(form); i++ {\n\t\tif form[i] != \'%\' {\n\t\t\tmade = append(made, form[i])\n\t\t\tcontinue\n\t\t}\n\t\tfor i++; strings.IndexByte("lzh*", form[i]) >= 0; i++ {\n\t\t}\n\t\tif form[i] == \'%\' {\n\t\t\tmade = append(made, \'%\')\n\t\t\tcontinue\n\t\t}\n\t\tx := args[0]\n\t\targs = args[1:]\n\t\tif m, is := x.(maybe__[string]); is {\n\t\t\tx = m.v\n\t\t\tif !m.ok {\n\t\t\t\tx = "(null)"\n\t\t\t}\n\t\t}\n\t\tswitch form[i] {\n\t\tcase \'x\':\n\t\t\tmade = fmt.Appendf(made, "%x", x)\n\t\tcase \'c\':\n\t\t\tmade = append(made, fmt.Sprintf("%c", x)...)\n\t\tdefault:\n\t\t\tmade = fmt.Append(made, x)\n\t\t}\n\t}\n\treturn made\n}\n\nfunc c__dprintf(fd int32, form maybe__[string], args ...any) int32 {\n\treturn tried__(func() (int, error) { return syscall.Write(int(fd), form__(form.v, args)) })\n}\n\nfunc c__snprintf(to *uint8, count uint32, form maybe__[string], args ...any) int32 {\n\ttext := form__(form.v, args)\n\tif count != 0 {\n\t\tkept := text[:min(len(text), int(count)-1)]\n\t\tcopy(unsafe.Slice(to, count), kept)\n\t\tunsafe.Slice(to, count)[len(kept)] = 0\n\t}\n\treturn int32(len(text))\n}\n\nfunc c__exit(status int32) { os.Exit(int(status & 0xff)) }\nfunc c__abort()            { os.Exit(134) }\n\nfunc c__strlen(text maybe__[string]) uint32 { return uint32(len(text.v)) }\n\nfunc c__atoi(text maybe__[string]) int32 {\n\tvar n int32\n\tfmt.Sscanf(text.v, "%d", &n)\n\treturn n\n}\n\nfunc c__abs(x int32) int32 { return max(x, -x) }\n\nfunc c__strerror(error int32) *uint8 {\n\ttext := syscall.Errno(error).Error()\n\treturn ofText__(strings.ToUpper(text[:1]) + text[1:])\n}\n\nfunc c__memchr(of *uint8, b int32, count uint32) *uint8 {\n\tat := bytes.IndexByte(unsafe.Slice(of, count), byte(b))\n\tif at < 0 {\n\t\treturn nil\n\t}\n\treturn (*uint8)(unsafe.Add(unsafe.Pointer(of), at))\n}\n\nfunc c__open(path maybe__[string], flags int32, mode ...any) int32 {\n\tbits := uint32(0)\n\tif len(mode) != 0 {\n\t\tfmt.Sscan(fmt.Sprint(mode[0]), &bits)\n\t}\n\treturn tried__(func() (int, error) { return syscall.Open(path.v, int(flags), bits) })\n}\n\nfunc c__close(fd int32) int32 {\n\treturn tried__(func() (int, error) { return 0, syscall.Close(int(fd)) })\n}\n\nfunc c__read(fd int32, to *uint8, count uint32) int32 {\n\treturn tried__(func() (int, error) { return syscall.Read(int(fd), unsafe.Slice(to, count)) })\n}\n\nfunc c__write(fd int32, of *uint8, count uint32) int32 {\n\treturn tried__(func() (int, error) { return syscall.Write(int(fd), unsafe.Slice(of, count)) })\n}\n\n// ---- the program ------------------------------------------------------------\n\n// A program is a compiler, mostly, which is done before it has filled the memory:\n// the collector may come later than Go has it, unless GOGC says when.\nfunc run__(main func(args []string) int32) {\n\tif os.Getenv("GOGC") == "" {\n\t\tdebug.SetGCPercent(400)\n\t}\n\tc__exit(main(os.Args))\n}\n'
+G.goRuntime = b'//go:build go1.23\n\n// What a program of Shiton stands on, as Go: it is the first part of each file\n// bin/shiton/go.sk writes. What ends in __ or has c__ before it is ours: no name\n// of a program is so.\n//\n// A *T is a pointer of Go\'s, nil where a ?*T is none; what else may be none is\n// a maybe__. A []T is a slice, and so is an Array, whose room is all its own. An\n// error is a panic, for the first who has an else.\npackage main\n\nimport (\n\t"bytes"\n\t"fmt"\n\t"os"\n\t"runtime/debug"\n\t"strings"\n\t"syscall"\n\t"unsafe"\n)\n\ntype signed__ interface {\n\t~int8 | ~int16 | ~int32 | ~int64\n}\n\ntype unsigned__ interface {\n\t~uint8 | ~uint16 | ~uint32 | ~uint64\n}\n\ntype int__ interface{ signed__ | unsigned__ }\n\ntype maybe__[T any] struct {\n\tv  T\n\tok bool\n}\n\nfunc some__[T any](x T) maybe__[T] { return maybe__[T]{x, true} }\n\n// ---- the end of a program ---------------------------------------------------\n\n// Of what the language does not let be, as a wasm has it: status 134 is an\n// abort\'s.\nfunc stop__(text string) {\n\tos.Stderr.WriteString("sk: " + text + "\\n")\n\tos.Exit(134)\n}\n\nfunc over__() { stop__("a number does not fit") }\n\nfunc outside__(at, count int) { stop__(fmt.Sprintf("%d of %d", at, count)) }\n\n// ---- numbers ----------------------------------------------------------------\n\nfunc add__[T signed__](a, b T) T {\n\tc := a + b\n\tif (c < a) != (b < 0) {\n\t\tover__()\n\t}\n\treturn c\n}\n\nfunc addU__[T unsigned__](a, b T) T {\n\tc := a + b\n\tif c < a {\n\t\tover__()\n\t}\n\treturn c\n}\n\nfunc sub__[T signed__](a, b T) T {\n\tc := a - b\n\tif (c > a) != (b < 0) {\n\t\tover__()\n\t}\n\treturn c\n}\n\nfunc subU__[T unsigned__](a, b T) T {\n\tif b > a {\n\t\tover__()\n\t}\n\treturn a - b\n}\n\nfunc mul__[T signed__](a, b T) T {\n\tc := a * b\n\tif b != 0 && (c/b != a || b == -1 && a < 0 && c < 0) {\n\t\tover__()\n\t}\n\treturn c\n}\n\nfunc mulU__[T unsigned__](a, b T) T {\n\tc := a * b\n\tif b != 0 && c/b != a {\n\t\tover__()\n\t}\n\treturn c\n}\n\nfunc quotient__[T signed__](a, b T) T {\n\tif b == 0 {\n\t\tstop__("a division by 0")\n\t}\n\tif b == -1 && a < 0 && -a < 0 {\n\t\tover__()\n\t}\n\treturn a / b\n}\n\nfunc quotientU__[T unsigned__](a, b T) T {\n\tif b == 0 {\n\t\tstop__("a division by 0")\n\t}\n\treturn a / b\n}\n\nfunc rest__[T signed__](a, b T) T { return a - quotient__(a, b)*b }\n\nfunc restU__[T unsigned__](a, b T) T { return a - quotientU__(a, b)*b }\n\nfunc by__[T int__](x T, width uint64) uint64 {\n\tif x < 0 || uint64(x) >= width {\n\t\tstop__("a shift by more than there is")\n\t}\n\treturn uint64(x)\n}\n\nfunc to__[T, S int__](x S) T {\n\ty := T(x)\n\tif S(y) != x || (y < 0) != (x < 0) {\n\t\tover__()\n\t}\n\treturn y\n}\n\nfunc bit__[T int__](x bool) T {\n\tif x {\n\t\treturn 1\n\t}\n\treturn 0\n}\n\nfunc and__(a, b bool) bool { return a && b }\nfunc or__(a, b bool) bool  { return a || b }\n\n// ---- places -----------------------------------------------------------------\n\nfunc in__(at, count uint32) uint32 {\n\tif at >= count {\n\t\toutside__(int(at), int(count))\n\t}\n\treturn at\n}\n\nfunc at__[T any](s []T, at uint32) *T {\n\tif uint64(at) >= uint64(len(s)) {\n\t\toutside__(int(at), len(s))\n\t}\n\treturn &s[at]\n}\n\n// Where the first is, or would be: of none of what there is room for, too.\nfunc items__[T any](s []T) *T { return unsafe.SliceData(s) }\n\nfunc offset__[T any](p *T, i uint32) *T {\n\treturn (*T)(unsafe.Add(unsafe.Pointer(p), uintptr(i)*unsafe.Sizeof(*p)))\n}\n\nfunc takeAt__[T any](a *[]T, i uint32) T {\n\tvar zero T\n\tx := (*a)[i]\n\t(*a)[i] = zero\n\treturn x\n}\n\nfunc copy__[T any](to, of []T) struct{} {\n\tif len(of) > len(to) {\n\t\toutside__(len(of), len(to))\n\t}\n\tcopy(to, of)\n\treturn struct{}{}\n}\n\n// A slice of what there was stays of that.\nfunc resize__[T any](a *[]T, count uint32) struct{} {\n\tmade := make([]T, count)\n\tcopy(made, *a)\n\t*a = made\n\treturn struct{}{}\n}\n\nfunc take__[T any](from *T) T {\n\tvar zero T\n\tx := *from\n\t*from = zero\n\treturn x\n}\n\nfunc swap__[T any](a, b *T) struct{} { *a, *b = *b, *a; return struct{}{} }\n\nfunc bytesOf__(text string) []byte { return unsafe.Slice(unsafe.StringData(text), len(text)) }\n\n// A string of C\'s from where its first byte is, and where that of one is.\nfunc text__(p *uint8) string {\n\tcount := 0\n\tfor *(*uint8)(unsafe.Add(unsafe.Pointer(p), count)) != 0 {\n\t\tcount++\n\t}\n\treturn string(unsafe.Slice(p, count))\n}\n\nfunc ofText__(text string) *uint8 { return &append([]byte(text), 0)[0] }\n\nfunc as__[T any](x any) *T {\n\tp, _ := x.(*T)\n\treturn p\n}\n\n// ---- what is made, and what ends --------------------------------------------\n\nfunc made__[T any](construct func(x *T)) T {\n\tvar x T\n\tconstruct(&x)\n\treturn x\n}\n\nfunc madeNew__[T any](construct func(x *T)) *T {\n\tx := new(T)\n\tconstruct(x)\n\treturn x\n}\n\n// A for of one turn, whose steps are those of a block: whatever leaves it, the\n// end is come to.\nfunc ending__(end func()) func(func() bool) {\n\treturn func(steps func() bool) {\n\t\tdefer end()\n\t\tsteps()\n\t}\n}\n\n// ---- what is C\'s: as much as there is here ----------------------------------\n\nvar c__errno int32\n\nfunc c____errno_location() *int32 { return &c__errno }\n\n// What a call of the system\'s gives: -1 and why, when it does not.\nfunc tried__(call func() (int, error)) int32 {\n\tfor {\n\t\tgot, err := call()\n\t\tif err == syscall.EINTR {\n\t\t\tcontinue\n\t\t}\n\t\tif err != nil {\n\t\t\tc__errno = int32(err.(syscall.Errno))\n\t\t\treturn -1\n\t\t}\n\t\treturn int32(got)\n\t}\n}\n\n// What printf makes of a form: of numbers, strings and characters.\nfunc form__(form string, args []any) []byte {\n\tvar made []byte\n\tfor i := 0; i < len(form); i++ {\n\t\tif form[i] != \'%\' {\n\t\t\tmade = append(made, form[i])\n\t\t\tcontinue\n\t\t}\n\t\tfor i++; strings.IndexByte("lzh*", form[i]) >= 0; i++ {\n\t\t}\n\t\tif form[i] == \'%\' {\n\t\t\tmade = append(made, \'%\')\n\t\t\tcontinue\n\t\t}\n\t\tx := args[0]\n\t\targs = args[1:]\n\t\tif m, is := x.(maybe__[string]); is {\n\t\t\tx = m.v\n\t\t\tif !m.ok {\n\t\t\t\tx = "(null)"\n\t\t\t}\n\t\t}\n\t\tswitch form[i] {\n\t\tcase \'x\':\n\t\t\tmade = fmt.Appendf(made, "%x", x)\n\t\tcase \'c\':\n\t\t\tmade = append(made, fmt.Sprintf("%c", x)...)\n\t\tdefault:\n\t\t\tmade = fmt.Append(made, x)\n\t\t}\n\t}\n\treturn made\n}\n\nfunc c__dprintf(fd int32, form maybe__[string], args ...any) int32 {\n\treturn tried__(func() (int, error) { return syscall.Write(int(fd), form__(form.v, args)) })\n}\n\nfunc c__snprintf(to *uint8, count uint32, form maybe__[string], args ...any) int32 {\n\ttext := form__(form.v, args)\n\tif count != 0 {\n\t\tkept := text[:min(len(text), int(count)-1)]\n\t\tcopy(unsafe.Slice(to, count), kept)\n\t\tunsafe.Slice(to, count)[len(kept)] = 0\n\t}\n\treturn int32(len(text))\n}\n\nfunc c__exit(status int32) { os.Exit(int(status & 0xff)) }\nfunc c__abort()            { os.Exit(134) }\n\nfunc c__strlen(text maybe__[string]) uint32 { return uint32(len(text.v)) }\n\nfunc c__atoi(text maybe__[string]) int32 {\n\tvar n int32\n\tfmt.Sscanf(text.v, "%d", &n)\n\treturn n\n}\n\nfunc c__abs(x int32) int32 { return max(x, -x) }\n\nfunc c__strerror(error int32) *uint8 {\n\ttext := syscall.Errno(error).Error()\n\treturn ofText__(strings.ToUpper(text[:1]) + text[1:])\n}\n\nfunc c__memchr(of *uint8, b int32, count uint32) *uint8 {\n\tat := bytes.IndexByte(unsafe.Slice(of, count), byte(b))\n\tif at < 0 {\n\t\treturn nil\n\t}\n\treturn (*uint8)(unsafe.Add(unsafe.Pointer(of), at))\n}\n\nfunc c__open(path maybe__[string], flags int32, mode ...any) int32 {\n\tbits := uint32(0)\n\tif len(mode) != 0 {\n\t\tfmt.Sscan(fmt.Sprint(mode[0]), &bits)\n\t}\n\treturn tried__(func() (int, error) { return syscall.Open(path.v, int(flags), bits) })\n}\n\nfunc c__close(fd int32) int32 {\n\treturn tried__(func() (int, error) { return 0, syscall.Close(int(fd)) })\n}\n\nfunc c__read(fd int32, to *uint8, count uint32) int32 {\n\treturn tried__(func() (int, error) { return syscall.Read(int(fd), unsafe.Slice(to, count)) })\n}\n\nfunc c__write(fd int32, of *uint8, count uint32) int32 {\n\treturn tried__(func() (int, error) { return syscall.Write(int(fd), unsafe.Slice(of, count)) })\n}\n\n// ---- the program ------------------------------------------------------------\n\n// A program is a compiler, mostly, which is done before it has filled the memory:\n// the collector may come later than Go has it, unless GOGC says when.\nfunc run__(main func(args []string) int32) {\n\tif os.Getenv("GOGC") == "" {\n\t\tdebug.SetGCPercent(400)\n\t}\n\tc__exit(main(os.Args))\n}\n'
 G.pyWords = [b'ArithmeticError AssertionError AttributeError BaseException', b'BaseExceptionGroup BlockingIOError BrokenPipeError BufferError', b'BytesWarning ChildProcessError ConnectionAbortedError', b'ConnectionError ConnectionRefusedError ConnectionResetError', b'DeprecationWarning EOFError Ellipsis EncodingWarning', b'EnvironmentError Exception ExceptionGroup False FileExistsError', b'FileNotFoundError FloatingPointError FutureWarning GeneratorExit', b'IOError ImportError ImportWarning IndentationError IndexError', b'InterruptedError IsADirectoryError KeyError KeyboardInterrupt', b'LookupError MemoryError ModuleNotFoundError NameError None', b'NotADirectoryError NotImplemented NotImplementedError OSError', b'OverflowError PendingDeprecationWarning PermissionError', b'ProcessLookupError PythonFinalizationError RecursionError', b'ReferenceError ResourceWarning RuntimeError RuntimeWarning', b'StopAsyncIteration StopIteration SyntaxError SyntaxWarning', b'SystemError SystemExit TabError TimeoutError True TypeError', b'UnboundLocalError UnicodeDecodeError UnicodeEncodeError', b'UnicodeError UnicodeTranslateError UnicodeWarning UserWarning', b'ValueError Warning ZeroDivisionError _ _IncompleteInputError', b'__build_class__ __debug__ __doc__ __import__ __loader__ __name__', b'__package__ __spec__ abs aiter all and anext any as ascii assert', b'async await bin bool break breakpoint bytearray bytes callable', b'case chr class classmethod compile complex continue copyright', b'credits def del delattr dict dir divmod elif else enumerate eval', b'except exec exit filter finally float for format from frozenset', b'getattr global globals hasattr hash help hex id if import in input', b'int is isinstance issubclass iter lambda len license list locals', b'map match max memoryview min next nonlocal not object oct open or', b'ord os pass pow print property quit raise range re repr return', b'reversed round set setattr slice sorted staticmethod str sum super', b'sys threading try tuple type vars while with yield zip', b'dataclass Err G Struct_ Union_ Box_ Field_ Item_ Iter_ run_', b'signed_ quot_ rem_ copy_ set_ swap_ take_ swap_box_ take_box_', b'filled_ resize_buf_ resize_vec_ added_ only_ only_box_ text_of_ as_type_']
 G.pyRuntime = b'# Runtime for Shiton compiled to Python (bin/shiton/python.sk), aimed at\n# readable, idiomatic bootstrap code.\nfrom dataclasses import dataclass, field as _field, fields as _fields\nimport os\nimport re\nimport sys\nimport threading\n\n\nclass Err(Exception):\n    def __init__(self, why):\n        self.why = why\n\n\ndef ended_(status):\n    sys.stdout.flush()\n    sys.stderr.flush()\n    os._exit(status)\n\n\ndef signed_(x, bits):\n    x &= (1 << bits) - 1\n    return x - (1 << bits) if x >> (bits - 1) else x\n\n\ndef quot_(a, b):\n    return a // b if (a < 0) == (b < 0) else -(-a // b)\n\n\ndef rem_(a, b):\n    return a - quot_(a, b) * b\n\n\nclass Box_:\n    __slots__ = ("v",)\n\n    def __init__(self, v):\n        self.v = v\n\n\nclass Field_:\n    __slots__ = ("of", "name")\n\n    def __init__(self, of, name):\n        self.of, self.name = of, name\n\n    @property\n    def v(self):\n        return getattr(self.of, self.name)\n\n    @v.setter\n    def v(self, value):\n        setattr(self.of, self.name, value)\n\n\nclass Item_:\n    __slots__ = ("of", "at")\n\n    def __init__(self, of, at):\n        self.of, self.at = of, at\n\n    @property\n    def v(self):\n        return self.of[self.at]\n\n    @v.setter\n    def v(self, value):\n        self.of[self.at] = value\n\n\nclass Struct_:\n    _vals = {}\n    _names = None\n\n    def __init_subclass__(cls):\n        super().__init_subclass__()\n        cls._names = None\n\n    @classmethod\n    def _field_names(cls):\n        if cls._names is None:\n            cls._names = tuple(f.name for f in _fields(cls))\n        return cls._names\n\n    def copy(self):\n        out = self.__class__.__new__(self.__class__)\n        vals = self._vals\n        for name in self._field_names():\n            v = getattr(self, name)\n            setattr(out, name, copy_(v, vals[name]) if name in vals else v)\n        return out\n\n    def set(self, other):\n        vals = self._vals\n        for name in self._field_names():\n            v = getattr(other, name)\n            if name in vals:\n                set_(getattr(self, name), v, vals[name])\n            else:\n                setattr(self, name, v)\n\n    def swap(self, other):\n        if self is other:\n            return\n        vals = self._vals\n        for name in self._field_names():\n            a, b = getattr(self, name), getattr(other, name)\n            if name in vals:\n                swap_(a, b, vals[name])\n            else:\n                setattr(self, name, b)\n                setattr(other, name, a)\n\n\n_UNSET = object()\n\n\nclass Union_:\n    __slots__ = ("tag", "val")\n    _tag0 = ""\n    _val0 = staticmethod(lambda: None)\n    _vals = {}\n\n    def __init__(self, tag=None, val=_UNSET):\n        if tag is None:\n            self.tag = self._tag0\n            self.val = self._val0()\n        else:\n            self.tag = tag\n            self.val = self._val0() if val is _UNSET else val\n\n    def get(self, tag):\n        if self.tag != tag:\n            return None\n        if tag in self._vals:\n            return copy_(self.val, self._vals[tag])\n        return self.val\n\n    def at(self, tag):\n        return self.val if self.tag == tag else None\n\n    def field(self, tag):\n        return Field_(self, "val") if self.tag == tag else None\n\n    def take(self, tag):\n        if self.tag != tag:\n            return None\n        v = self.val\n        self.tag = self._tag0\n        self.val = self._val0()\n        return v\n\n    def copy(self):\n        v = copy_(self.val, self._vals[self.tag]) if self.tag in self._vals else self.val\n        return self.__class__(self.tag, v)\n\n    def set(self, other):\n        self.tag = other.tag\n        self.val = other.val\n\n    def swap(self, other):\n        self.tag, other.tag = other.tag, self.tag\n        self.val, other.val = other.val, self.val\n\n\ndef copy_(x, deep=0):\n    if deep:\n        return [copy_(e, deep - 1) for e in x]\n    if isinstance(x, (Struct_, Union_, bytearray, list, dict)):\n        return x.copy()\n    if isinstance(x, tuple):\n        return tuple(copy_(e) for e in x)\n    return x\n\n\ndef set_(to, src, deep=0):\n    if deep:\n        for a, b in zip(to, src):\n            set_(a, b, deep - 1)\n    elif isinstance(to, (Struct_, Union_)):\n        to.set(src)\n    elif isinstance(to, dict):\n        to.clear()\n        to.update(src)\n    else:\n        to[:] = src\n\n\ndef swap_(a, b, deep=0):\n    if a is b:\n        return\n    if deep:\n        for x, y in zip(a, b):\n            swap_(x, y, deep - 1)\n    elif isinstance(a, (Struct_, Union_)):\n        a.swap(b)\n    elif isinstance(a, dict):\n        t = a.copy()\n        a.clear()\n        a.update(b)\n        b.clear()\n        b.update(t)\n    else:\n        a[:], b[:] = b[:], a[:]\n\n\ndef take_(a, zero, deep=0):\n    swap_(a, zero, deep)\n    return zero\n\n\ndef swap_box_(a, b):\n    a.v, b.v = b.v, a.v\n\n\ndef take_box_(a, zero):\n    was, a.v = a.v, zero\n    return was\n\n\ndef filled_(of, *parts):\n    for at, x in parts:\n        of[at] = x\n    return of\n\n\ndef resize_buf_(b, n):\n    if n < len(b):\n        del b[n:]\n    elif n > len(b):\n        b.extend(bytes(n - len(b)))\n\n\ndef resize_vec_(v, n, make):\n    if n < len(v):\n        del v[n:]\n    elif n > len(v):\n        v.extend(make() for _ in range(n - len(v)))\n\n\ndef added_(v, x):\n    v.append(x)\n    return v[-1]\n\n\ndef only_(v, pred):\n    v[:] = [x for x in v if pred(x)]\n\n\ndef only_box_(v, pred):\n    v[:] = [v[i] for i in range(len(v)) if pred(Item_(v, i))]\n\n\ndef text_of_(p):\n    if not isinstance(p, Item_):\n        return bytes(p)\n    return bytes(p.of[p.at:p.of.index(0, p.at)])\n\n\ndef as_type_(x, cls):\n    return x if type(x) is cls else None\n\n\nclass Iter_:\n    __slots__ = ("make", "args")\n\n    def __init__(self, make, *args):\n        self.make, self.args = make, args\n\n    def __iter__(self):\n        return self.make(*self.args)\n\n    def __call__(self, put):\n        for x in self:\n            if put(x):\n                return\n\n\nc__errno = Box_(0)\n\n\ndef c____errno_location():\n    return c__errno\n\n\ndef tried_(call, *args):\n    try:\n        return call(*args)\n    except OSError as error:\n        c__errno.v = error.errno\n        return -1\n\n\ndef form_(form, args):\n    args = iter(args)\n\n    def one(m):\n        if m[1] == b"%":\n            return b"%"\n        x = next(args)\n        return (b"(null)" if x is None else x) if m[1] == b"s" else bytes([x]) if m[1] == b"c" else b"%x" % x if m[1] == b"x" else b"%d" % x\n\n    return re.sub(rb"%[lzh]*([%scdux])", one, form)\n\n\ndef c__dprintf(fd, form, *args):\n    return tried_(os.write, fd, form_(form, args))\n\n\ndef c__snprintf(to, count, form, *args):\n    text = form_(form, args)\n    if count:\n        kept = text[:count - 1] + b"\\0"\n        if isinstance(to, Item_):\n            to.of[to.at:to.at + len(kept)] = kept\n        else:\n            to[:len(kept)] = kept\n    return len(text)\n\n\ndef c__exit(status):\n    ended_(status & 0xff)\n\n\ndef c__abort():\n    ended_(134)\n\n\ndef c__strlen(text):\n    return len(text)\n\n\ndef c__atoi(text):\n    return int(text)\n\n\ndef c__abs(x):\n    return abs(x)\n\n\ndef c__strerror(error):\n    return os.strerror(error).encode()\n\n\ndef c__memchr(p, byte, count):\n    if p is None:\n        return None\n    buf, off = (p.of, p.at) if isinstance(p, Item_) else (p, 0)\n    at = buf.find(byte, off, off + count)\n    return Item_(buf, at) if at >= 0 else None\n\n\ndef c__open(path, flags, *mode):\n    return tried_(os.open, path, flags, *mode)\n\n\ndef c__close(fd):\n    return tried_(lambda: os.close(fd) or 0)\n\n\ndef c__read(fd, to, count):\n    got = tried_(os.read, fd, count)\n    if got == -1:\n        return -1\n    if got:\n        if isinstance(to, Item_):\n            to.of[to.at:to.at + len(got)] = got\n        else:\n            to[:len(got)] = got\n    return len(got)\n\n\ndef c__write(fd, of, count):\n    if not count:\n        return tried_(os.write, fd, b"")\n    data = of.of[of.at:of.at + count] if isinstance(of, Item_) else of[:count]\n    return tried_(os.write, fd, bytes(data))\n\n\nclass G:\n    pass\n\n\ndef run_(main):\n    def go():\n        try:\n            ended_(main([os.fsencode(arg) for arg in sys.argv]) & 0xff)\n        except BaseException:\n            sys.excepthook(*sys.exc_info())\n            ended_(70)\n\n    sys.setrecursionlimit(1 << 20)\n    threading.stack_size(1 << 28)\n    t = threading.Thread(target=go)\n    t.start()\n    t.join()\n'
 G.usage = [b'usage: shiton --style FILE.sk...', b'       shiton --check [--gc] [--flag NAME]... [--c NAMES.json]...', b'           FILE.sk...', b'       shiton --name NAME --gc [--flag NAME]... [--c NAMES.json]...', b'           -o OUT.wasm|OUT.go|OUT.py FILE.sk...', b'       shiton --name NAME [--flag NAME]... [--c NAMES.json]...', b'           [--exports NAMES.json] -o OUT.o FILE.sk...']

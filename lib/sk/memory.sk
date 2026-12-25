@@ -34,32 +34,6 @@ extern fn letGo(memory: usize)
 extern fn drain()
 
 
-// ---- slices -----------------------------------------------------------------
-
-
-fn part(s: []T, off: usize, count: usize) -> []T:
-    if off > s.count or count > s.count - off:
-        outside(off + count, s.count)
-
-    return slice(cast<?*T>(past<T>(cast<usize>(s.items), off)), count)
-
-
-fn part(s: []mut T, off: usize, count: usize) -> []mut T:
-    if off > s.count or count > s.count - off:
-        outside(off + count, s.count)
-
-    return slice(cast<?*mut T>(past<T>(cast<usize>(s.items), off)), count)
-
-
-// Where the item i of a T is, of those that begin at a place.
-fn past<T>(at: usize, i: usize) -> usize:
-    return wrapAdd(at, wrapMul(i, sizeof(T)))
-
-
-// The bytes of a string, without the 0 after them.
-fn bytesOf(text: cstr) -> []u8 return slice(cast<*u8>(text), c.strlen(text))
-
-
 // ---- Array ------------------------------------------------------------------
 
 
@@ -80,11 +54,14 @@ fn destroy(a: *mut Array<T>):
 // A Vec is an owner by that alone; but what was deleted may be looked at until
 // what is handled is, and has nothing in it.
 fn destroy(v: *mut Vec<T>) v.clear()
-fn all(a: *Array<T>) -> []T return slice(cast<?*T>(a.memory), a.count)
+fn all(a: *Array<T>) -> []T return Span(cast<?*T>(a.memory), a.count)
 
 
 fn all(a: *mut Array<T>) -> []mut T:
-    return slice(cast<?*mut T>(a.memory), a.count)
+    return MutSpan(cast<?*mut T>(a.memory), a.count)
+
+
+fn takeAt(a: *mut Array<T>, i: usize) -> T return take(&a.all()[i])
 
 
 // As many as a count: those there were are copied, and there until what is

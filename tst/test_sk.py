@@ -450,7 +450,6 @@ WRONG = {
     "var a: c.iovec": "1:5: a global keeps no pointer: c.iovec.iov_base is ?*mut u8",
     "fn f(e: *mut c.inotify_event) -> *mut u8:\n    return e.name": None,
     "fn f() -> ?*mut u8:\n    a: [4]u8\n    return c.memchr(a.items, 0, 4)": "3:5: a pointer returned: it may be to a, which ends before that",
-    "fn slice(a: u32):\n    return": "1:4: slice is there already",
 
     # Where the safety of memory ends.
     "fn f(p: ?*u8) -> *u8:\n    return cast<*u8>(p)": "2:22: this is a ?*u8, which may be none: if x = ..., or an else",
@@ -459,8 +458,8 @@ WRONG = {
     "fn f(p: *u8) -> i32:\n    return cast<i32>(p)": "2:12: cast<*T>(p) is of a pointer, and cast<usize>(p) is where it is to",
     "fn f(p: *u8) -> *u32:\n    return cast<*u32>(cast<usize>(p) + 4)": None,
     "fn f() -> *u8:\n    a = u32(0)\n    return cast<*u8>(&a)": "3:5: a pointer returned: it may be to a, which ends before that",
-    "fn f(p: *u8) -> []mut u8:\n    return slice(p, 4)": "2:12: this is a []u8, and a []mut u8 is needed",
-    "fn f() -> []u32:\n    a = u32(0)\n    return slice(&a, 1)": "3:5: a pointer returned: it may be to a, which ends before that",
+    "fn f(p: *u8) -> []mut u8:\n    return Span(p, 4)": "2:12: this is a []u8, and a []mut u8 is needed",
+    "fn f() -> []u32:\n    a = u32(0)\n    return Span(&a, 1)": "3:5: a pointer returned: it may be to a, which ends before that",
     "fn f() -> *u8:\n    a: [4]u8\n    return a.items": "3:5: a pointer returned: it may be to a, which ends before that",
     "fn f(s: []u8) -> *u8:\n    return s.items": "2:14: this is a ?*u8, which may be none, and a *u8 is needed: if x = ..., or an else",
 
@@ -573,7 +572,7 @@ WRONG = {
     "fn f(n: u32) -> u32:\n    return select(n, 1, 2)": "2:12: no function is named select",
     "fn f(n: u32) -> u32 if n == 0 return 1 else if n == 1 return 2 else return 3": None,
     "fn f(n: u32) -> *Node:\n    return wrap<*Node>(n)": "2:12: wrap<T>(x) is the bits of a number that a T has",
-    "fn f(n: *u8) -> []u8:\n    return slice(n)": "2:12: slice takes a pointer and a count",
+    "fn f(n: *u8) -> []u8:\n    return Span(n)": "2:12: Span has 2 fields, not 1",
     "fn f(n: u32) -> u32:\n    return wrapAdd(n)": "2:12: wrapAdd takes two numbers",
     "fn f() -> []u8:\n    return embed()": "2:12: embed takes a file's name, a string",
     "fn f() -> []u8:\n    return embed(\"a\", \"b\")": "2:12: embed takes a file's name, a string",
@@ -1289,6 +1288,14 @@ ALONE = {
     """
 extern fn take(what: *mut A) -> A
 
+struct Span<T>:
+    items: ?*T
+    count: usize
+
+struct MutSpan<T>:
+    items: ?*mut T
+    count: usize
+
 type Each<A> = fn(give: fn(x: A) -> bool)
 
 fn notFits() -> Never c.abort()
@@ -1305,7 +1312,7 @@ fn construct(v: *mut Vec<A>, items: Each<A>):
     for x in items:
         v.at = cast<usize>(c.realloc(cast<?*mut u8>(v.at), (v.n + 1) * sizeof(A)))
         v.n += 1
-        slice(cast<?*mut A>(v.at), v.n)[v.n - 1] = x
+        MutSpan(cast<?*mut A>(v.at), v.n)[v.n - 1] = x
 
 fn range(high: u32) -> u32:
     i = u32(0)
@@ -1317,7 +1324,7 @@ fn range(high: u32) -> u32:
 
 fn each(v: *Vec<A>) -> A:
     for i in range(v.n):
-        yield slice(cast<?*A>(v.at), v.n)[i]
+        yield Span(cast<?*A>(v.at), v.n)[i]
 
 fn sum(n: u32) -> u32:
     v = Vec(x * x for x in range(n))
@@ -1330,6 +1337,7 @@ fn sum(n: u32) -> u32:
     return all
 """: None,
     "fn f(a: []u8) -> u32:\n    n = u32(0)\n    for x in a:\n        n += x\n    return n": "3:14: a for goes through what a function yields, or what has an each(): not a []u8",
+    "struct Span<T>:\n    items: u32\n    count: usize\n\nfn f(a: []u8) -> usize return a.count": "1:8: Span has fields items: ?*T and count: usize",
     "fn f(a: *mut u32) -> u32:\n    return take(a)": "2:12: no function is named take",
     "fn f(a: Vec<u32>):\n    return": "1:9: no type is named Vec",
     """
@@ -1415,7 +1423,8 @@ WRONG_GC = {
     "fn f(v: *Vec<u8>):\n    w = *v\n    w.clear()": "2:9: a Vec<u8> is not copied: say where it is, &x, or take it from there, take(&x)",
     "fn f(n: *Node):\n    v = n.of\n    v.clear()": "2:11: a Vec<*Node> is not copied: say where it is, &x, or take it from there, take(&x)",
     "fn f(a: []mut Vec<u8>, b: []Vec<u8>):\n    a.copy(b)": "2:7: a Vec<u8> is not copied: say where it is, &x, or take it from there, take(&x)",
-    "fn f(v: *mut Vec<*Node>):\n    v.resize(4)": "2:7: zero is given no value: there is no *Node of zeros, *Node is one\n    in resize of T = *Node, vec.sk:70:21",
+    "fn f(v: *mut Vec<*Node>):\n    v.resize(4)": "2:7: zero is given no value: there is no *Node of zeros, *Node is one\n    in resize of T = *Node, vec.sk:53:17",
+    "fn f(v: *mut Vec<*Node>) -> ?*Node:\n    return v.pop()": None,
     "fn f(v: *mut Vec<u8>):\n    v.count = 1": "2:7: count is what a Vec<u8> knows of its memory: only its file changes it",
     "extern fn delete(p: *mut T)": "1:11: the compiler makes no delete with a GC, which is what extern says: what C has is said by c.",
     "extern struct Ref<T>": "1:15: the compiler makes no Ref with a GC: an extern struct is Array<T> or Any",

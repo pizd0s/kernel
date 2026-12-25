@@ -19,17 +19,15 @@ extern fn all(a: *mut Array<T>) -> []mut T
 // taken before is of what was there.
 extern fn resize(a: *mut Array<T>, count: usize)
 
+// Moves item i out and clears its slot.
+extern fn takeAt(a: *mut Array<T>, i: usize) -> T
+
 // What new made, of any type: a zero of it is of none. x.as<T>() is there when
 // it is a T.
 extern struct Any
 
 extern fn any(p: *mut T) -> Any
 extern fn as<T>(x: Any) -> ?*mut T
-extern fn part(s: []T, off: usize, count: usize) -> []T
-extern fn part(s: []mut T, off: usize, count: usize) -> []mut T
-
-// The bytes of a string, without the 0 after them.
-extern fn bytesOf(text: cstr) -> []u8
 
 
 // ---- Text -------------------------------------------------------------------

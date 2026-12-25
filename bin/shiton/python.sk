@@ -177,6 +177,7 @@ fn isArrayStruct(t: *Type) -> bool:
 fn isOwnRecord(t: *Type) -> bool:
     return (
         t.isRecord()
+        and not t.isSlice()
         and not t.isVec()
         and not t.isMap()
         and not t.isText()
@@ -190,7 +191,10 @@ fn isThing(t: *Type) -> bool:
     return (
         t.kind == IS_ARRAY
         or t.kind == IS_UNION
-        or t.kind == IS_STRUCT and not t.isAny() and not t.isText()
+        or t.kind == IS_STRUCT
+        and not t.isSlice()
+        and not t.isAny()
+        and not t.isText()
     )
 
 
@@ -250,7 +254,7 @@ fn zero(y: *mut Py, t: *Type) throws -> *Text:
     if kind == IS_INT:
         return text("0")
 
-    if kind == IS_SLICE:
+    if t.isSlice():
         return text(block if t.to().isByte() break "b''" else break "[]")
 
     if kind == IS_TUPLE:
@@ -377,9 +381,7 @@ fn isBuiltin(of: *Instance) -> bool:
                 p1 = of.params[1]
 
                 return (
-                    p1.kind == IS_SLICE
-                    or p1.kind == IS_CSTR
-                    or p1.behind().isText()
+                    p1.isSlice() or p1.kind == IS_CSTR or p1.behind().isText()
                 )
 
             return false
@@ -411,9 +413,9 @@ fn isBuiltin(of: *Instance) -> bool:
         return false
 
     if name.is("text") and n == 1 and of.result.behind().isText():
-        return p0.kind == IS_SLICE or p0.kind == IS_CSTR
+        return p0.isSlice() or p0.kind == IS_CSTR
 
-    if p0.kind == IS_SLICE:
+    if p0.isSlice():
         if n == 1 and (name.is("all") or name.is("each")):
             return true
 
@@ -436,10 +438,10 @@ fn isBuiltin(of: *Instance) -> bool:
                 p1 = of.params[1]
 
                 return (
-                    name.is("same") and p1.kind == IS_SLICE
+                    name.is("same") and p1.isSlice()
                     or name.is("is") and p1.kind == IS_CSTR
                     or name.is("begins") and p1.kind == IS_CSTR
-                    or name.is("ends") and p1.kind == IS_SLICE
+                    or name.is("ends") and p1.isSlice()
                     or name.is("has") and p1.isByte()
                 )
 
@@ -527,7 +529,7 @@ fn reachType(y: *mut Py, t: *Type) throws:
     if (
         t.kind == IS_POINTER
         or t.kind == IS_MAYBE
-        or t.kind == IS_SLICE
+        or t.isSlice()
         or t.kind == IS_ARRAY
     ):
         y.reachType(t.to())
@@ -1639,7 +1641,7 @@ fn precOf(v: *Value) -> u32:
             if b0.isText() and (name.is("is") or name.is("same")):
                 return 40
 
-            if x.params[0].kind == IS_SLICE and x.params[0].to().isByte():
+            if x.params[0].isSlice() and x.params[0].to().isByte():
                 if name.is("same") or name.is("is") or name.is("has"):
                     return 40
 
@@ -1851,6 +1853,14 @@ fn onUntyped(_: *mut Py, _: *Lambda, _: *mut Value) throws -> *Text:
 fn onField(y: *mut Py, x: *Text, v: *mut Value) throws -> *Text:
     of = v.of[0]
 
+    if of.t.isSlice():
+        if x.is("count"):
+            return filled("len(%)", [y.py(of)])
+
+        v.ofNoThings(of.t.to())
+
+        return y.py(of)
+
     if of.t.behind().isVec() and x.is("count"):
         return filled("len(%)", [y.py(of)])
 
@@ -1986,21 +1996,9 @@ fn onSlice(y: *mut Py, v: *mut Value) throws -> *Text return y.py(v.of[0])
 fn onListed(y: *mut Py, v: *mut Value) throws -> *Text return y.py(v.of[0])
 
 
-fn onSliced(y: *mut Py, v: *mut Value) throws -> *Text:
-    v.ofNoThings(v.t.to())
-
-    two = y.several(v.of.all())
-
-    return filled("%[:%]", [paren(two.of[0], v.of[0], 100), two.of[1]])
-
-
 fn ofNoThings(v: *Value, t: *Type) throws:
     if t.isThing():
         throw v.at.noPython("has no pointer to several %", [said(t)])
-
-
-fn onCount(y: *mut Py, v: *mut Value) throws -> *Text:
-    return filled("len(%)", [y.py(v.of[0])])
 
 
 fn onItems(y: *mut Py, v: *mut Value) throws -> *Text:
@@ -2152,7 +2150,7 @@ fn onNot(y: *mut Py, v: *mut Value) throws -> *Text:
                 )
 
             if (
-                x.params[0].kind == IS_SLICE
+                x.params[0].isSlice()
                 and x.params[0].to().isByte()
                 and name.is("has")
             ):
@@ -2169,8 +2167,7 @@ fn onNot(y: *mut Py, v: *mut Value) throws -> *Text:
             if (
                 (
                     b0.isText()
-                    or x.params[0].kind == IS_SLICE
-                    and x.params[0].to().isByte()
+                    or x.params[0].isSlice() and x.params[0].to().isByte()
                 )
                 and (name.is("is") or name.is("same"))
             ):
@@ -2256,10 +2253,10 @@ fn onWiden(y: *mut Py, v: *mut Value) throws -> *Text:
     from = v.of[0].t
 
     if (
-        from.kind == IS_SLICE
+        from.isSlice()
         and from.to().isByte()
-        and from.changes
-        and not v.t.changes
+        and from.sliceMut()
+        and not v.t.sliceMut()
     ):
         return filled("bytes(%)", [of])
 
@@ -2324,6 +2321,16 @@ fn onCast(y: *mut Py, v: *mut Value) throws -> *Text:
 
 
 fn onMake(y: *mut Py, v: *mut Value) throws -> *Text:
+    if v.t.isSlice():
+        v.ofNoThings(v.t.to())
+
+        if v.of[0].is.vNull:
+            return y.zero(v.t)
+
+        two = y.several(v.of.all())
+
+        return filled("%[:%]", [paren(two.of[0], v.of[0], 100), two.of[1]])
+
     class_ = y.className(v.t)
     all    = y.several(v.of.all())
 
@@ -2541,7 +2548,7 @@ fn builtin(
             return filled("len(%)", [args[0]])
 
         if name.is("all"):
-            if b0.isBuffer() and not v.t.changes:
+            if b0.isBuffer() and not v.t.sliceMut():
                 return filled("bytes(%)", [args[0]])
 
             return args[0]
@@ -2552,7 +2559,7 @@ fn builtin(
             if args[1].is("0"):
                 slice_ = filled("%[:%]", [r0, args[2]])
 
-            if b0.isBuffer() and not v.t.changes:
+            if b0.isBuffer() and not v.t.sliceMut():
                 return filled("bytes(%)", [slice_])
 
             return slice_
@@ -2676,7 +2683,7 @@ fn builtin(
 
         return filled("bytes(%)", [args[0]])
 
-    if p0.kind == IS_SLICE:
+    if p0.isSlice():
         r0 = paren(args[0], v.of[0], 100)
 
         if name.is("all") or name.is("each"):
@@ -2733,7 +2740,7 @@ fn builtin(
 // Ensure []u8 (which may come from a bytearray) is hashable bytes as a dict
 // key.
 fn mapKey(_: *Py, key: *Text, t: *Type) -> *Text:
-    if t.kind == IS_SLICE and t.to().isByte():
+    if t.isSlice() and t.to().isByte():
         if (
             key.all().begins("bytes(")
             or key.all().begins("b'")
@@ -2754,16 +2761,8 @@ fn foreign(
 ) throws -> *Text:
     name = of.fn_.name
 
-    if name.is("any") or name.is("all") or name.is("bytesOf"):
+    if name.is("any") or name.is("all"):
         return args[0]
-
-    if name.is("part"):
-        r0 = paren(args[0], v.of[0], 100)
-
-        if args[1].is("0"):
-            return filled("%[:%]", [r0, args[2]])
-
-        return filled("%[%:% + %]", [r0, args[1], args[1], args[2]])
 
     t = of.letters.types[0] else fatal("shiton: a call of no type")
 
@@ -3801,7 +3800,7 @@ fn fieldSpec(y: *mut Py, t: *Type) throws -> *Text:
     if kind == IS_VOID:
         return text("object = ()")
 
-    if kind == IS_SLICE:
+    if t.isSlice():
         if t.to().isByte():
             return text("bytes = b''")
 

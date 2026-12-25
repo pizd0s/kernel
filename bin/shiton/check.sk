@@ -509,10 +509,13 @@ fn turn(k: *mut Checker, by: *mut Instance, at: *Token, what: *Text, t: *Type):
 // Whether a type has a letter of what a function may change behind a parameter
 // of a type.
 fn mayChange(t: *Type, name: *Text) -> bool:
-    if t.kind != IS_POINTER and t.kind != IS_SLICE:
-        return false
+    if t.kind == IS_POINTER:
+        return t.changes and t.says(name)
 
-    return t.changes and t.says(name)
+    if t.isSlice():
+        return t.sliceMut() and t.says(name)
+
+    return false
 
 
 // Whether a parameter's type is of a letter of what this function may change:
@@ -814,7 +817,7 @@ fn listFitted(
     t: *Type,
     widen: bool
 ) throws -> ?*mut Value:
-    if t.kind == IS_SLICE and not t.changes:
+    if t.isSlice() and not t.sliceMut():
         // A list has a place of this block's when who is given it wants one.
         of_ = k.fitted(v, array(t.to(), v.of.size()), widen)
 
@@ -1912,16 +1915,10 @@ fn fieldOf(
 
     t = v.t
 
-    if name.is("count") and t.kind == IS_SLICE:
-        return asValue(kCount(), int(U32), at).with(v)
-
     if name.is("count") and t.kind == IS_ARRAY:
         return constant(num(t.count), int(U32), at)
 
-    if (
-        name.is("items")
-        and (t.kind == IS_SLICE or t.kind == IS_ARRAY and v.place)
-    ):
+    if name.is("items") and t.kind == IS_ARRAY and v.place:
         return v.items(at)
 
     if t.kind == IS_UNION:
@@ -1991,14 +1988,8 @@ fn fieldOf(
     return got
 
 
-// Where the first is of what is in a slice, which may be nowhere, or in an
-// array.
+// Where the first is of what is in an array.
 fn items(v: *mut Value, at: *Token) throws -> *mut Value:
-    if v.t.kind == IS_SLICE:
-        t = maybe(pointer(v.t.to(), v.t.changes))
-
-        return asValue(kItems(), t, at).with(v).holding(v.holds)
-
     t = pointer(v.t.to(), v.changes)
 
     return asValue(kItems(), t, at).with(v).holding(v.address(at).holds)
@@ -2029,12 +2020,12 @@ fn valued(
 
         return made
 
-    if t.kind == IS_SLICE:
+    if t.isSlice():
         i    = k.given(index, int(U32), e.index.at)
         made = asValue(kIndex(), t.to(), at).with(v).with(i)
 
         made.place   = true
-        made.changes = t.changes
+        made.changes = t.sliceMut()
         made.holds   = v.holds
 
         return made

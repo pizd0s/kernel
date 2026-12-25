@@ -424,7 +424,6 @@ fn each(k: *mut Checker, s: *For, at: *Token) throws -> Act:
         if (
             not of.t.behind().isRecord()
             and kind != IS_ARRAY
-            and kind != IS_SLICE
             and kind != IS_LIST
             or not k.p.functions.has(text("each"))
         ):

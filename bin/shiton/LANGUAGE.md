@@ -1180,7 +1180,7 @@ fn asked(p: ?*u8) -> i32:
     return *cast<*i32>(at)
 ```
 
-A pointer from C may be null, so it is a `?*T`. `cast`, `slice(p, n)` and calls
+A pointer from C may be null, so it is a `?*T`. `cast`, `Span(p, n)`/`MutSpan(p, n)` and calls
 of C are where the compiler takes your word.
 
 ## All of it together
@@ -1357,7 +1357,7 @@ fn main(args: []cstr) -> i32:
 ### Memory, by hand
 
 - The compiler takes your word for four things: `cast<*mut T>(p)` and
-  `cast<usize>(p)`; `slice(p, n)`; a call of C; and a `drain()` while there are
+  `cast<usize>(p)`; `Span(p, n)` / `MutSpan(p, n)` / `offset(p, i)`; a call of C; and a `drain()` while there are
   pointers, as a `*T` taken before a `for` over the calls of a service and used
   in it.
 - A type that `new` makes has no values elsewhere, so a pointer to it is to no

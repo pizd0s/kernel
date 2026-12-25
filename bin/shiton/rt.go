@@ -160,16 +160,19 @@ func at__[T any](s []T, at uint32) *T {
 	return &s[at]
 }
 
-func part__[T any](s []T, off, count uint32) []T {
-	end := uint64(off) + uint64(count)
-	if end > uint64(len(s)) {
-		outside__(int(end), len(s))
-	}
-	return s[off:end]
-}
-
 // Where the first is, or would be: of none of what there is room for, too.
 func items__[T any](s []T) *T { return unsafe.SliceData(s) }
+
+func offset__[T any](p *T, i uint32) *T {
+	return (*T)(unsafe.Add(unsafe.Pointer(p), uintptr(i)*unsafe.Sizeof(*p)))
+}
+
+func takeAt__[T any](a *[]T, i uint32) T {
+	var zero T
+	x := (*a)[i]
+	(*a)[i] = zero
+	return x
+}
 
 func copy__[T any](to, of []T) struct{} {
 	if len(of) > len(to) {

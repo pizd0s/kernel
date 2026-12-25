@@ -606,7 +606,7 @@ fn matches(
     if t.kind == IS_LIST:
         array_ = of.kind == IS_ARRAY and of.count == v.of.size()
 
-        if not array_ and (of.kind != IS_SLICE or of.changes):
+        if not array_ and (not of.isSlice() or of.sliceMut()):
             return false
 
         for item in v.of if not k.matches(item, of.to(), letters, null):
@@ -699,7 +699,7 @@ fn received(on: *mut Value, of: *Type) throws -> ?*mut Value:
 
         return null
 
-    if of.kind == IS_SLICE and (t.kind == IS_ARRAY or t.kind == IS_POINTER):
+    if of.isSlice() and (t.kind == IS_ARRAY or t.kind == IS_POINTER):
         array_ = block if t.kind == IS_POINTER:
             break on.behind(on.at)
         else:
@@ -902,8 +902,8 @@ fn fits(
     for i in range(values.size()):
         of = f.params[i]
 
-        if of.kind == IS_POINTER or of.kind == IS_SLICE:
-            if not &values[i].is.vMade for name in of.lettersOf():
+        if of.kind == IS_POINTER or of.isSlice() if not &values[i].is.vMade:
+            for name in of.lettersOf():
                 names.pushBack(name)
 
     for i in range(values.size()):
@@ -965,7 +965,12 @@ fn sure(
             writes = writes or of.mayChange(name)
 
         // What take leaves is zeros: who has the pointer then is who called it.
-        if writes and p.isShort(t) and not f.name.is("take"):
+        if (
+            writes
+            and p.isShort(t)
+            and not f.name.is("take")
+            and not f.name.is("offset")
+        ):
             throw at.error(
                 [
                     "% would keep a %: a pointer is a parameter's or a ",
@@ -1116,9 +1121,6 @@ fn ofLanguage(k: *mut Checker, e: *Call, at: *Token) throws -> *mut Value:
     if e.name.is("cast"):
         return k.pointed(e, at)
 
-    if e.name.is("slice"):
-        return k.sliced(e, at)
-
     if e.name.is("embed"):
         return embedded(e, at)
 
@@ -1197,24 +1199,6 @@ fn pointed(k: *mut Checker, e: *Call, at: *Token) throws -> *mut Value:
         made.holds = v.holds
 
     return made
-
-
-// slice(p, count): the items there are from where a pointer is to, as many as
-// who says it knows.
-fn sliced(k: *mut Checker, e: *Call, at: *Token) throws -> *mut Value:
-    if e.args.of.size() != 2 or e.types.size():
-        throw at.error("slice takes a pointer and a count")
-
-    v     = k.value(&e.args.of[0]).some()
-    count = k.given(k.value(&e.args.of[1]), int(U32), e.args.of[1].at)
-    t     = v.t.there()
-
-    if t.kind != IS_POINTER:
-        throw v.at.error("a slice is of what a *T is to, not of a %", said(v.t))
-
-    made = asValue(kSliced(), slice_(t.to(), t.changes), at)
-
-    return made.with(v).with(count).holding(v.holds)
 
 
 // embed("a.txt"): the bytes of a file, which is where the one that says it is.

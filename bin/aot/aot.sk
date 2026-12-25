@@ -11092,7 +11092,7 @@ fn leaves(k: *mut Code, b: u32):
 // Values that share a place are a web: a phi, and those of its args that are
 // not there at the same time with it. A web lives in spans, one after another,
 // from what gives a value to the last step that needs it.
-struct Span:
+struct LiveSpan:
     from: u32
     to:   u32 // past the last place
 
@@ -11119,7 +11119,7 @@ struct Lives:
     k:     *mut Code
     webs:  Vec<Web>
     of:    Vec<u32> // the web of each value
-    spans: Vec<Span>
+    spans: Vec<LiveSpan>
     list:  Vec<u32> // the needs of each web, in their order
     sums:  Vec<u64> // how often what is needed before each in the list is
     from:  Vec<u32> // of each value or web, its first in the list
@@ -11226,7 +11226,7 @@ fn finds(l: *mut Lives):
                 k.needs[j].web = l.webs.size()
 
                 l.webs.pushBack(webOf(0, n.kind, l.spans.size(), 1))
-                l.spans.pushBack(Span(n.at, untilOf(n)))
+                l.spans.pushBack(LiveSpan(n.at, untilOf(n)))
             else if n.how >= OUT:
                 l.of[n.v] = l.webs.size()
 
@@ -11291,11 +11291,11 @@ fn lives(l: *mut Lives, v: u32, home: u32, at: u32):
     hi    = l.from[v + 1]
 
     if lo == hi:
-        l.spans.pushBack(Span(at, at + 1))
+        l.spans.pushBack(LiveSpan(at, at + 1))
 
         return
 
-    l.spans.pushBack(Span(at, at + 1))
+    l.spans.pushBack(LiveSpan(at, at + 1))
 
     list_  = l.list.all()
     needs_ = k.needs.all()
@@ -11404,11 +11404,11 @@ fn reaches(l: *mut Lives, v: u32, home: u32, first: u32, b: u32, to: u32):
     l.seen[top] = v
     l.kept[top] = l.spans.size()
 
-    l.spans.pushBack(Span(k.beginOf(top), upTo))
+    l.spans.pushBack(LiveSpan(k.beginOf(top), upTo))
     l.work.pushBack(top)
 
 
-fn sortSpans(s: []mut Span):
+fn sortSpans(s: []mut LiveSpan):
     n = s.count
 
     if n <= 1:
