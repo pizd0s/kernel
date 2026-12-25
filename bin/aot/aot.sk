@@ -34421,10 +34421,10 @@ fn validateModule(m: *Module):
         for fnIdx in m.listedOf(&e) if fnIdx >= m.funcs.size():
             fail("unknown function", fnIdx)
 
-    seen: Map<*Text, bool>
+    seen: Map<Str, bool>
 
     for e in m.exports:
-        name = text(m.text(e.name))
+        name = Str(m.text(e.name))
 
         if seen.has(name):
             fail("duplicate export name")
@@ -34534,7 +34534,7 @@ struct LinkObject:
     segRelocs:     Vec<LinkReloc>
     symbols:       Vec<LinkSymbol>
     names:         Vec<LinkSlice>
-    kernel:        Map<*Text, u32>
+    kernel:        Map<Str, u32>
     exportedNames: Vec<LinkSlice>
     exportedFuncs: Vec<u32>
 
@@ -35090,7 +35090,7 @@ fn buildObjectSymbols(lr: *mut LinkObjReader):
 
     lo.names.fill(allFuncs, LinkSlice(0, 0))
 
-    expSeen: Map<*Text, u32>
+    expSeen: Map<Str, u32>
 
     for sym in lo.symbols if sym.kind == LINKED_FUNCTION and sym.name.count:
         sname = lo.raw.partOf(sym.name)
@@ -35109,7 +35109,7 @@ fn buildObjectSymbols(lr: *mut LinkObjReader):
 
         if not sym.flags & (LINKED_UNDEFINED | LINKED_LOCAL):
             if sym.flags & LINKED_EXPORTED:
-                key = text(sname)
+                key = Str(sname)
 
                 if idx = expSeen.get(key):
                     lo.exportedFuncs[idx] = sym.index
@@ -35120,7 +35120,7 @@ fn buildObjectSymbols(lr: *mut LinkObjReader):
 
             if isKern:
                 short = sname.rest(9)
-                kkey  = text(short)
+                kkey  = Str(short)
 
                 if lo.kernel.has(kkey):
                     linkFail("libc.wasm: kernel function ", short, " twice")
@@ -35234,7 +35234,7 @@ struct LinkState:
     tableBase: u32
     slots:     Map<u32, u32>
     slotFuncs: Vec<u32>
-    typeAt:    Map<*Text, u32>
+    typeAt:    Map<Str, u32>
     typeBuf:   Buffer
     types:     Vec<LinkSlice>
 
@@ -35371,7 +35371,7 @@ fn linkPlaceSegs(ls: *mut LinkState):
 
 fn linkTypeIndex(ls: *mut LinkState, t: u32, m: ?*mut Module) -> u32:
     raw = ls.lo.raw.partOf(ls.lo.types[t])
-    key = text(raw)
+    key = Str(raw)
 
     if have = ls.typeAt.get(key):
         return have
@@ -35584,7 +35584,7 @@ fn bindAndCheck(cl: *mut CompileLinker) -> bool:
         imp = m.imports[i]
 
         if m.text(imp.module).is("kernel"):
-            if f = lo.kernel.get(text(m.text(imp.name))):
+            if f = lo.kernel.get(m.text(imp.name)):
                 ls.bound[i] = f
                 anyBound    = true
 
@@ -35598,7 +35598,7 @@ fn bindAndCheck(cl: *mut CompileLinker) -> bool:
         ls.typeBuf.append(raw.all())
         ls.types.pushBack(LinkSlice(off, raw.size()))
 
-        k = text(raw.all())
+        k = Str(raw.all())
 
         if not ls.typeAt.has(k):
             ls.typeAt.put(k, i)
@@ -35667,7 +35667,7 @@ fn layoutCompileFuncs(cl: *mut CompileLinker):
     ls.funcMap.fill(cl.oldImports + cl.oldBodies, 0)
     ls.objMap.fill(loImported + lo.funcs.size(), UNLINKED)
 
-    haveImp: Map<*Text, u32>
+    haveImp: Map<Str, u32>
 
     for i in range(cl.oldImports) if ls.bound[i] == UNLINKED:
         imp = m.imports[i]
@@ -35679,7 +35679,7 @@ fn layoutCompileFuncs(cl: *mut CompileLinker):
         kb.append(m.text(imp.module))
         kb.pushBack(0)
         kb.append(m.text(imp.name))
-        haveImp.put(text(kb.all()), ls.funcMap[i])
+        haveImp.put(Str(kb.all()), ls.funcMap[i])
         cl.newImports.pushBack(imp)
 
     for i in range(loImported) if ls.used[i]:
@@ -35687,7 +35687,7 @@ fn layoutCompileFuncs(cl: *mut CompileLinker):
         modB = lo.raw.partOf(imp.module)
         namB = lo.raw.partOf(imp.name)
 
-        if not modB.is("kernel") or lo.kernel.has(text(namB)):
+        if not modB.is("kernel") or lo.kernel.has(namB):
             linkFail("libc.wasm: ", namB, " is undefined")
 
         need(imp.typ < lo.types.size(), "libc.wasm: an import of no type")
@@ -35698,7 +35698,7 @@ fn layoutCompileFuncs(cl: *mut CompileLinker):
         kb.pushBack(0)
         kb.append(namB)
 
-        kkey = text(kb.all())
+        kkey = Str(kb.all())
 
         if at = haveImp.get(kkey):
             t = cl.newImports[at].form
@@ -35838,18 +35838,18 @@ fn finishCompileModule(cl: *mut CompileLinker):
         if nm.count:
             m.setFuncName(ls.objMap[loImported + f], nm)
 
-    expHave: Map<*Text, bool>
+    expHave: Map<Str, bool>
 
     for i in range(m.exports.size()):
         if m.exports[i].kind == OF_FUNC:
             m.exports[i].of = m.funcMap[m.exports[i].of]
 
-        expHave.put(text(m.text(m.exports[i].name)), true)
+        expHave.put(Str(m.text(m.exports[i].name)), true)
 
     for i in range(lo.exportedNames.size()):
         nm = lo.raw.partOf(lo.exportedNames[i])
 
-        if expHave.has(text(nm)):
+        if expHave.has(nm):
             linkFail("wasm: ", nm, " is the module's export and libc.wasm's")
 
         m.exports.pushBack(
@@ -36192,7 +36192,7 @@ fn bindAndReadMeta(wl: *mut WasmLinker) -> bool:
         imp = wl.progImports[i]
 
         if imp.kind == 0 and wl.prog.partOf(imp.module).is("kernel"):
-            if f = lo.kernel.get(text(wl.prog.partOf(imp.name))):
+            if f = lo.kernel.get(wl.prog.partOf(imp.name)):
                 ls.bound[i] = f
                 anyBound    = true
 
@@ -36224,7 +36224,7 @@ fn bindAndReadMeta(wl: *mut WasmLinker) -> bool:
 
             ls.types.pushBack(LinkSlice(off, raw.count))
 
-            k = text(raw)
+            k = Str(raw)
 
             if not ls.typeAt.has(k):
                 ls.typeAt.put(k, idx)
@@ -36317,7 +36317,7 @@ fn layoutLinkedFuncs(wl: *mut WasmLinker):
     ls.funcMap.fill(wl.progImports.size() + wl.progFuncs.size(), 0)
     ls.objMap.fill(loImported + lo.funcs.size(), UNLINKED)
 
-    haveImp: Map<*Text, u32>
+    haveImp: Map<Str, u32>
 
     for i in range(wl.progImports.size()) if ls.bound[i] == UNLINKED:
         imp = wl.progImports[i]
@@ -36329,7 +36329,7 @@ fn layoutLinkedFuncs(wl: *mut WasmLinker):
         kb.append(wl.prog.partOf(imp.module))
         kb.pushBack(0)
         kb.append(wl.prog.partOf(imp.name))
-        haveImp.put(text(kb.all()), ls.funcMap[i])
+        haveImp.put(Str(kb.all()), ls.funcMap[i])
         wl.mergedMod.pushBack(imp.module)
         wl.mergedNam.pushBack(imp.name)
         wl.mergedFromProg.pushBack(true)
@@ -36340,7 +36340,7 @@ fn layoutLinkedFuncs(wl: *mut WasmLinker):
         modB = lo.raw.partOf(imp.module)
         namB = lo.raw.partOf(imp.name)
 
-        if not modB.is("kernel") or lo.kernel.has(text(namB)):
+        if not modB.is("kernel") or lo.kernel.has(namB):
             linkFail("libc.wasm: ", namB, " is undefined")
 
         need(imp.typ < lo.types.size(), "libc.wasm: an import of no type")
@@ -36351,7 +36351,7 @@ fn layoutLinkedFuncs(wl: *mut WasmLinker):
         kb.pushBack(0)
         kb.append(namB)
 
-        kkey = text(kb.all())
+        kkey = Str(kb.all())
 
         if at = haveImp.get(kkey):
             t = wl.mergedTyp[at]
@@ -36592,7 +36592,7 @@ fn buildAuxSections(wl: *mut WasmLinker):
     ls = wl.ls
 
     expEntries: Buffer
-    expHave: Map<*Text, bool>
+    expHave: Map<Str, bool>
 
     if eSec = findProgSec(wl.secs.all(), 7):
         sr = reader(wl.prog.partOf(eSec))
@@ -36608,14 +36608,14 @@ fn buildAuxSections(wl: *mut WasmLinker):
             expEntries.named(nm)
             expEntries.pushBack(kind)
             expEntries.leb(idx)
-            expHave.put(text(nm), true)
+            expHave.put(Str(nm), true)
 
             wl.expCount += 1
 
     for i in range(lo.exportedNames.size()):
         nm = lo.raw.partOf(lo.exportedNames[i])
 
-        if expHave.has(text(nm)):
+        if expHave.has(nm):
             linkFail("wasm: ", nm, " is the module's export and libc.wasm's")
 
         expEntries.named(nm)

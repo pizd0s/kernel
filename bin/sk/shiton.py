@@ -407,7 +407,7 @@ def run_(main):
 class Type(Struct_):
     _vals = {'of': 0}
     kind: int = 0
-    name: object = None
+    name: bytes = b''
     of: list = _field(default_factory=list)
     changes: bool = False
     throws_: bool = False
@@ -624,10 +624,7 @@ class Type(Struct_):
         return self.kind == 5 and self.name == b'Map'
 
     def isOwnRecord(self):
-        return self.isRecord() and not self.isSlice() and not self.isVec() and not self.isMap() and not self.isText() and not self.isStr() and not self.isAny()
-
-    def isText(self):
-        return self.kind == 5 and self.name == b'Text'
+        return self.isRecord() and not self.isSlice() and not self.isVec() and not self.isMap() and not self.isStr() and not self.isAny()
 
     def isStr(self):
         return self.kind == 5 and self.name == b'Str'
@@ -639,7 +636,7 @@ class Type(Struct_):
         return self.kind == 8 and self.to().kind == 8
 
     def isThing(self):
-        return self.kind == 9 or self.kind == 6 or self.kind == 5 and not self.isSlice() and not self.isAny() and not self.isText() and not self.isStr()
+        return self.kind == 9 or self.kind == 6 or self.kind == 5 and not self.isSlice() and not self.isAny() and not self.isStr()
 
     def hasThings(self):
         if self.isThing():
@@ -915,7 +912,7 @@ class NamesOfC(Struct_):
 
 @dataclass(eq=False)
 class Entry(Struct_):
-    of: object = None
+    of: bytes = b''
     from_: int = 0
     count: int = 0
     read: object = None
@@ -936,7 +933,7 @@ class Entry(Struct_):
 class Json(Struct_):
     _vals = {'keys': 0, 'of': 0}
     kind: int = 0
-    text: object = None
+    text: bytes = b''
     keys: list = _field(default_factory=list)
     of: list = _field(default_factory=list)
 
@@ -1035,8 +1032,8 @@ class Item(Struct_):
 @dataclass(eq=False)
 class Token(Struct_):
     kind: int = 0
-    text: object = None
-    path: object = None
+    text: bytes = b''
+    path: bytes = b''
     line: int = 0
     column: int = 0
     binds: int = 0
@@ -1442,7 +1439,7 @@ class ExprIs(Union_):
 @dataclass(eq=False)
 class Binary(Struct_):
     _vals = {'left': 0, 'right': 0}
-    op: object = None
+    op: bytes = b''
     left: object = _field(default_factory=lambda: Expr())
     right: object = _field(default_factory=lambda: Expr())
 
@@ -1456,7 +1453,7 @@ class Binary(Struct_):
 @dataclass(eq=False)
 class Unary(Struct_):
     _vals = {'of': 0}
-    op: object = None
+    op: bytes = b''
     of: object = _field(default_factory=lambda: Expr())
 
     def asExpr(self, at):
@@ -1611,7 +1608,7 @@ class StepIs(Union_):
 @dataclass(eq=False)
 class If(Struct_):
     _vals = {'test': 0}
-    word: object = None
+    word: bytes = b''
     name: object = None
     test: object = _field(default_factory=lambda: Expr())
     body: object = None
@@ -1675,7 +1672,7 @@ class For(Struct_):
 @dataclass(eq=False)
 class Loop(Struct_):
     _vals = {'test': 0}
-    word: object = None
+    word: bytes = b''
     test: object = _field(default_factory=lambda: None)
     body: object = None
     close: object = None
@@ -1705,7 +1702,7 @@ class Stepping(Struct_):
 
 @dataclass(eq=False)
 class Block(Struct_):
-    name: object = None
+    name: bytes = b''
     body: object = None
 
     def asStep(self, at, first):
@@ -1718,7 +1715,7 @@ class Block(Struct_):
 @dataclass(eq=False)
 class Break(Struct_):
     _vals = {'value': 0}
-    name: object = None
+    name: bytes = b''
     value: object = _field(default_factory=lambda: None)
 
     def asStep(self, at, first):
@@ -1805,7 +1802,7 @@ class Names(Struct_):
 @dataclass(eq=False)
 class Assign(Struct_):
     _vals = {'to': 0, 'value': 0}
-    op: object = None
+    op: bytes = b''
     to: object = _field(default_factory=lambda: Expr())
     value: object = _field(default_factory=lambda: Expr())
 
@@ -1846,7 +1843,7 @@ class Otherwise(Struct_):
 class Field(Struct_):
     _vals = {'of': 0}
     of: object = _field(default_factory=lambda: Expr())
-    name: object = None
+    name: bytes = b''
 
     def asExpr(self, at):
         return Expr(at, ExprIs('field', self))
@@ -1872,7 +1869,7 @@ class Index(Struct_):
 class Call(Struct_):
     _vals = {'on': 0, 'types': 0}
     on: object = _field(default_factory=lambda: None)
-    name: object = None
+    name: bytes = b''
     types: list = _field(default_factory=list)
     args: object = None
 
@@ -1966,7 +1963,7 @@ class Parts(Struct_):
 class Part(Struct_):
     _vals = {'index': 0, 'value': 0}
     first: object = None
-    name: object = None
+    name: bytes = b''
     index: object = _field(default_factory=lambda: None)
     value: object = _field(default_factory=lambda: Expr())
 
@@ -1986,7 +1983,7 @@ class Whole(Struct_):
 
 @dataclass(eq=False)
 class Name(Struct_):
-    name: object = None
+    name: bytes = b''
 
     def asExpr(self, at):
         return Expr(at, ExprIs('name', self.copy()))
@@ -1997,7 +1994,7 @@ class Name(Struct_):
 
 @dataclass(eq=False)
 class Literal(Struct_):
-    text: object = None
+    text: bytes = b''
 
     def asExpr(self, at):
         return Expr(at, ExprIs('literal', self.copy()))
@@ -2010,7 +2007,7 @@ class Literal(Struct_):
 class Giving(Struct_):
     _vals = {'of': 0}
     word: object = None
-    name: object = None
+    name: bytes = b''
     of: object = _field(default_factory=lambda: None)
     body: object = None
 
@@ -2054,7 +2051,7 @@ class FnOf(Struct_):
 @dataclass(eq=False)
 class Named(Struct_):
     _vals = {'args': 0}
-    name: object = None
+    name: bytes = b''
     args: list = _field(default_factory=list)
 
     def asShape(self, at):
@@ -2161,13 +2158,13 @@ class Defer(Struct_):
 @dataclass(eq=False)
 class Wrong(Struct_):
     at: object = None
-    what: object = None
+    what: bytes = b''
 
 
 @dataclass(eq=False)
 class Lexer(Struct_):
     _vals = {'tokens': 0, 'comments': 0, 'depths': 0, 'brackets': 0}
-    path: object = None
+    path: bytes = b''
     tokens: list = _field(default_factory=list)
     comments: list = _field(default_factory=list)
     depths: list = _field(default_factory=list)
@@ -3113,7 +3110,7 @@ class Parser(Struct_):
 
 @dataclass(eq=False)
 class Around(Struct_):
-    name: object = None
+    name: bytes = b''
     gives: bool = False
 
 
@@ -3943,7 +3940,7 @@ class Program(Struct_):
         n = len(of.types)
         go = isRaised(b'go')
         python = isRaised(b'python')
-        right = (name == b'Any' or name == b'Str') and n == 0 or not go and not python and name == b'Array' and n == 1 or (go or python) and ((name == b'Span' or name == b'MutSpan' or name == b'Vec') and n == 1) or python and (name == b'Map' and n == 2 or name == b'Text' and n == 0) if self.gc else name == b'Ref' and n == 1
+        right = (name == b'Any' or name == b'Str') and n == 0 or not go and not python and name == b'Array' and n == 1 or (go or python) and ((name == b'Span' or name == b'MutSpan' or name == b'Vec') and n == 1) or python and name == b'Map' and n == 2 if self.gc else name == b'Ref' and n == 1
         if not right:
             raise Err(at.error_9(b'the compiler makes no %%: an extern struct is %', [at.text, b' with a GC' if self.gc else b'', b'Array<T> or Any' if self.gc else b'Ref<T>']))
 
@@ -3991,10 +3988,6 @@ class Program(Struct_):
         f.yields = gives is not None
         if f.foreign:
             self.isMade_Fn(f)
-            if self.gc and f.result.kind == 7:
-                if f.result.to().isRecord():
-                    if self.record(f.result.to().name).foreign:
-                        self.news[f.result.to().name] = True
         if (yields := gives) is not None:
             if not f.inferred:
                 if f.result is nothing() or f.result is basic(18):
@@ -4246,7 +4239,7 @@ class Program(Struct_):
 @dataclass(eq=False)
 class Record(Struct_):
     _vals = {'types': 0, 'fields': 0}
-    name: object = None
+    name: bytes = b''
     at: object = None
     types: list = _field(default_factory=list)
     fields: list = _field(default_factory=list)
@@ -4288,7 +4281,7 @@ class Layout(Struct_):
 @dataclass(eq=False)
 class Aliased(Struct_):
     _vals = {'types': 0, 'of': 0}
-    name: object = None
+    name: bytes = b''
     at: object = None
     types: list = _field(default_factory=list)
     of: object = _field(default_factory=lambda: Shape())
@@ -4298,7 +4291,7 @@ class Aliased(Struct_):
 @dataclass(eq=False)
 class Global_(Struct_):
     _vals = {'said': 0, 'given': 0}
-    name: object = None
+    name: bytes = b''
     at: object = None
     fixed: bool = False
     said: object = _field(default_factory=lambda: None)
@@ -4714,7 +4707,7 @@ class Value(Struct_):
                             return 40
                         if name == b'get' and self.t.isDouble():
                             return 5
-                    if (b0.isText() or b0.isStr()) and (name == b'is' or name == b'same'):
+                    if b0.isStr() and (name == b'is' or name == b'same'):
                         return 40
                     if x.params[0].isSlice() and x.params[0].to().isByte():
                         if name == b'same' or name == b'is' or name == b'has':
@@ -4846,7 +4839,7 @@ class Instance(Struct_):
 @dataclass(eq=False)
 class Fn(Struct_):
     _vals = {'names': 0, 'letters': 0, 'params': 0, 'instances': 0}
-    name: object = None
+    name: bytes = b''
     at: object = None
     names: list = _field(default_factory=list)
     of: object = None
@@ -4923,7 +4916,7 @@ class Letters(Struct_):
 @dataclass(eq=False)
 class Var(Struct_):
     _vals = {'holds': 0}
-    name: object = None
+    name: bytes = b''
     t: object = None
     at: object = None
     depth: int = 0
@@ -5025,7 +5018,7 @@ class DoEach(Struct_):
 @dataclass(eq=False)
 class DoLoop(Struct_):
     _vals = {'body': 0}
-    word: object = None
+    word: bytes = b''
     test: object = None
     body: list = _field(default_factory=list)
 
@@ -5046,7 +5039,7 @@ class DoStep(Struct_):
 @dataclass(eq=False)
 class DoBlock(Struct_):
     _vals = {'body': 0}
-    name: object = None
+    name: bytes = b''
     label: object = None
     body: list = _field(default_factory=list)
 
@@ -5187,7 +5180,7 @@ class DoAssign(Struct_):
 class DoChange(Struct_):
     to: object = None
     value: object = None
-    op: object = None
+    op: bytes = b''
 
     def asAct(self, at):
         return Act(at, Do('doChange', self.copy()))
@@ -7678,7 +7671,7 @@ class Scope(Struct_):
 
 @dataclass(eq=False)
 class Labelled(Struct_):
-    name: object = None
+    name: bytes = b''
     label: object = None
 
 
@@ -7688,7 +7681,7 @@ class Lasting(Struct_):
     held: object = None
     depth: int = 0
     at: object = None
-    what: object = None
+    what: bytes = b''
     t: object = None
     within: list = _field(default_factory=list)
 
@@ -7709,7 +7702,7 @@ class Holds(Struct_):
 @dataclass(eq=False)
 class Frame(Struct_):
     _vals = {'vars_': 0, 'body': 0, 'returns': 0, 'yields': 0, 'tails': 0}
-    name: object = None
+    name: bytes = b''
     result: object = None
     throws_: bool = False
     gather: bool = False
@@ -7749,7 +7742,7 @@ class Tails(Struct_):
 
 @dataclass(eq=False)
 class VOfC(Struct_):
-    name: object = None
+    name: bytes = b''
     of: object = None
 
 
@@ -7769,7 +7762,7 @@ class VWhole(Struct_):
 
 @dataclass(eq=False)
 class Which(Struct_):
-    name: object = None
+    name: bytes = b''
     index: int = 0
 
     def said(self):
@@ -7883,7 +7876,7 @@ class Late(Struct_):
     turns: object = None
     of: object = None
     at: object = None
-    what: object = None
+    what: bytes = b''
 
 
 @dataclass(eq=False)
@@ -7915,7 +7908,7 @@ class Vec_(Struct_):
 
 @dataclass(eq=False)
 class JsonReader(Struct_):
-    of: object = None
+    of: bytes = b''
     at: int = 0
 
     def read(self):
@@ -8623,7 +8616,7 @@ class Go(Struct_):
                 append_4(b, self.goType(takes_[i]))
             b.extend(b') ')
             append_4(b, self.goType(self.p.gives(t)))
-            return bytes(trimmed(bytes(b)))
+            return bytes(trimmed(b))
         if t.isRecord():
             return self.structAs(t)
         fatal(b'shiton: a type Go is not to come to')
@@ -9676,7 +9669,7 @@ class Go(Struct_):
 
 @dataclass(eq=False)
 class Todo(Struct_):
-    name: object = None
+    name: bytes = b''
     struct_: object = None
     end: object = None
     of: object = None
@@ -9696,7 +9689,7 @@ class GoEach(Struct_):
 @dataclass(eq=False)
 class GoPiece(Struct_):
     _vals = {'lines': 0}
-    text: object = None
+    text: bytes = b''
     lines: list = _field(default_factory=list)
 
 
@@ -10898,7 +10891,7 @@ class Py(Struct_):
                     if x.params[0].isSlice() and x.params[0].to().isByte() and name == b'has':
                         two = self.several(inner.of)
                         return filled_5(b'% not in %', [paren(two.of[1], inner.of[1], 41), paren(two.of[0], inner.of[0], 41)])
-                    if (b0.isText() or b0.isStr() or x.params[0].isSlice() and x.params[0].to().isByte()) and (name == b'is' or name == b'same'):
+                    if (b0.isStr() or x.params[0].isSlice() and x.params[0].to().isByte()) and (name == b'is' or name == b'same'):
                         two = self.several(inner.of)
                         return filled_5(b'% != %', [paren(two.of[0], inner.of[0], 41), paren(two.of[1], inner.of[1], 41)])
         return filled_5(b'not %', [self.pySub(inner, 30)])
@@ -11285,19 +11278,6 @@ class Py(Struct_):
                 return filled_5(b'% == %', [paren(args[0], v.of[0], 41), paren(args[1], v.of[1], 41)])
             if name == b'hash':
                 return filled_5(b'hash(%)', [args[0]])
-        if b0.isText():
-            if name == b'all':
-                return args[0]
-            if name == b'is' or name == b'same':
-                return filled_5(b'% == %', [paren(args[0], v.of[0], 41), paren(args[1], v.of[1], 41)])
-            if name == b'hash':
-                return filled_5(b'hash(%)', [args[0]])
-        if name == b'text':
-            if p0.kind == 4:
-                return args[0]
-            if args[0].startswith(b'bytes('):
-                return args[0]
-            return filled_5(b'bytes(%)', [args[0]])
         if p0.isSlice():
             r0 = paren(args[0], v.of[0], 100)
             if name == b'all':
@@ -11802,7 +11782,7 @@ class Py(Struct_):
 @dataclass(eq=False)
 class PyClass(Struct_):
     _vals = {'fields': 0, 'methods': 0, 'ctors': 0}
-    name: object = None
+    name: bytes = b''
     t: object = None
     fields: dict = _field(default_factory=dict)
     methods: list = _field(default_factory=list)
@@ -11826,7 +11806,7 @@ class PyFn(Struct_):
     of: object = None
     owner: object = None
     ctor: bool = False
-    name: object = None
+    name: bytes = b''
     poly: bool = False
     insts: list = _field(default_factory=list)
 
@@ -12435,8 +12415,8 @@ def listed(b, all_):
         append_3(b, all_[i])
 
 
-def append_4(b, t):
-    b.extend(t)
+def append_4(b, s):
+    b.extend(s)
 
 
 def kLogic(op):
@@ -13009,9 +12989,9 @@ def madeForPython(name):
     if name == b'bytesOf':
         return b'fn(cstr) -> []u8'
     if name == b'same':
-        return b'fn([]u8, []u8) -> bool or fn(*Text, *Text) -> bool or fn(*Text, []u8) -> bool or fn(Str, Str) -> bool or fn(Str, []u8) -> bool'
+        return b'fn([]u8, []u8) -> bool or fn(Str, Str) -> bool or fn(Str, []u8) -> bool'
     if name == b'is':
-        return b'fn([]u8, cstr) -> bool or fn(*Text, cstr) -> bool or fn(Str, cstr) -> bool'
+        return b'fn([]u8, cstr) -> bool or fn(Str, cstr) -> bool'
     if name == b'begins':
         return b'fn([]u8, cstr) -> bool'
     if name == b'ends':
@@ -13023,7 +13003,7 @@ def madeForPython(name):
     if name == b'size':
         return b'fn(*Vec<T>) -> u32 or fn(*Map<T, U>) -> u32 or fn(Str) -> u32'
     if name == b'all':
-        return b'fn([]T) -> []T or fn([]mut T) -> []mut T or fn(*Vec<T>) -> []T or fn(*mut Vec<T>) -> []mut T or fn(*Text) -> []u8 or fn(Str) -> []u8'
+        return b'fn([]T) -> []T or fn([]mut T) -> []mut T or fn(*Vec<T>) -> []T or fn(*mut Vec<T>) -> []mut T or fn(Str) -> []u8'
     if name == b'at':
         return b'fn(*Vec<T>, u32) -> *T or fn(*mut Vec<T>, u32) -> *mut T'
     if name == b'pushBack':
@@ -13052,10 +13032,8 @@ def madeForPython(name):
         return b'fn(*Map<T, U>, V) -> ?*U or fn(*mut Map<T, U>, V) -> ?*mut U'
     if name == b'put':
         return b'fn(*mut Map<T, U>, T, U)'
-    if name == b'text':
-        return b'fn([]u8) -> *Text or fn(cstr) -> *Text'
     if name == b'hash':
-        return b'fn([]u8) -> u32 or fn(u32) -> u32 or fn(u64) -> u32 or fn(*Text) -> u32 or fn(Str) -> u32'
+        return b'fn([]u8) -> u32 or fn(u32) -> u32 or fn(u64) -> u32 or fn(Str) -> u32'
     return None
 
 

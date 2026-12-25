@@ -17,17 +17,17 @@ enum:
 
 struct Json:
     kind: u32
-    text: *Text
-    keys: Vec<*Text>
+    text: Str
+    keys: Vec<Str>
     of:   Vec<*Json>
 
 
 struct JsonReader:
-    of: *Text
+    of: Str
     at: usize
 
 
-fn json(of: *Text) -> *Json:
+fn json(of: Str) -> *Json:
     r = JsonReader(of, 0)
 
     return r.read()
@@ -61,7 +61,7 @@ fn need(r: *mut JsonReader, b: u8):
 
 fn read(r: *mut JsonReader) -> *Json:
     j = new Json:
-        text = text("")
+        text = Str("")
 
     if r.takes('['):
         j.kind = J_LIST
@@ -92,13 +92,13 @@ fn read(r: *mut JsonReader) -> *Json:
         else:
             break J_WORD
 
-        j.text  = text(s.part(0, count))
+        j.text  = Str(s.part(0, count))
         r.at   += count
 
     return j
 
 
-fn string(r: *mut JsonReader) -> *Text:
+fn string(r: *mut JsonReader) -> Str:
     r.need('"')
 
     s = r.of.all().rest(r.at)
@@ -130,7 +130,7 @@ fn string(r: *mut JsonReader) -> *Text:
 
     r.at += i + 1
 
-    return text(made.all())
+    return Str(made.all())
 
 
 fn unescaped(letter: u8) -> u8:
@@ -195,15 +195,15 @@ const cGroups = "functions consts values vars types structs opaque absent"
 
 // What is said of a name, which is read when it is asked for.
 struct Entry:
-    of:    *Text // a file
+    of:    Str // a file
     from:  usize
     count: usize
     read:  ?*Json
 
 
 struct NamesOfC:
-    of:    Vec<Map<*Text, *mut Entry>> // by group
-    twice: Map<*Text, bool>
+    of:    Vec<Map<Str, *mut Entry>> // by group
+    twice: Map<Str, bool>
 
 
 // Where the fields of a struct of C's are: at bytes, or at which bits and how
@@ -211,7 +211,7 @@ struct NamesOfC:
 struct Layout:
     size:  u32
     align: u32
-    bits:  Vec<*Text> // the names of those that are some bits
+    bits:  Vec<Str> // the names of those that are some bits
     // Where each field is, at bytes; or at which bits, and how many.
     at:     Vec<u32>
     wide:   Vec<u32>
@@ -229,7 +229,7 @@ fn noNames() -> *mut NamesOfC:
 
 
 // The names of a file: a line of it says one, and all that is said of it.
-fn add(n: *mut NamesOfC, file: *Text):
+fn add(n: *mut NamesOfC, file: Str):
     group: ?u32
 
     at = usize(0)
@@ -266,7 +266,7 @@ fn put(
     n: *mut NamesOfC,
     group: u32,
     name: []u8,
-    file: *Text,
+    file: Str,
     from: usize,
     count: usize
 ):
@@ -275,15 +275,15 @@ fn put(
 
     if was = of.get(name):
         if not was.said().same(e.said()) and group != C_ABSENT:
-            n.twice.put(text(name), true)
+            n.twice.put(Str(name), true)
 
-    of.put(text(name), e)
+    of.put(Str(name), e)
 
 
 fn said(e: *Entry) -> []u8 return e.of.part(e.from, e.count)
 
 
-fn part(t: *Text, off: usize, count: usize) -> []u8:
+fn part(t: Str, off: usize, count: usize) -> []u8:
     return t.all().part(off, count)
 
 
@@ -295,7 +295,7 @@ struct Found:
 // What a c.NAME is among some groups, from one to another.
 fn find(
     n: *NamesOfC,
-    name: *Text,
+    name: Str,
     from: u32,
     until_: u32,
     at: *Token
@@ -304,10 +304,7 @@ fn find(
 
     for group in range(from, until_) if e = n.of[group].get(s):
         if n.twice.has(s):
-            throw at.error(
-                "two libraries have a c.%, and each its own",
-                text(s)
-            )
+            throw at.error("two libraries have a c.%, and each its own", Str(s))
 
         return Found(group, e.json())
 
@@ -322,7 +319,7 @@ fn json(e: *mut Entry) -> *Json:
 
     // What is after the ':' of a name; one of a list says nothing.
     of = json(
-        text(block if s.count > 1 break s.rest(1) else break "0".bytesOf())
+        Str(block if s.count > 1 break s.rest(1) else break "0".bytesOf())
     )
 
     e.read = of
@@ -331,14 +328,14 @@ fn json(e: *mut Entry) -> *Json:
 
 
 // The error of a name that is not there.
-fn none(n: *NamesOfC, name: *Text, at: *Token) throws -> Found:
+fn none(n: *NamesOfC, name: Str, at: *Token) throws -> Found:
     if e = n.of[C_ABSENT].get(name.all().rest(2)):
         throw at.error("% is %", [name, e.json().text])
 
     throw at.error("C has no %", name)
 
 
-fn value(n: *NamesOfC, name: *Text, at: *Token) throws -> Found:
+fn value(n: *NamesOfC, name: Str, at: *Token) throws -> Found:
     got_ = n.find(name, C_FUNCTIONS, C_TYPES, at)
 
     return got_ else:
@@ -348,12 +345,12 @@ fn value(n: *NamesOfC, name: *Text, at: *Token) throws -> Found:
 // ---- types ------------------------------------------------------------------
 
 
-fn structOfC(name: *Text) -> *Type:
+fn structOfC(name: Str) -> *Type:
     return compound(IS_STRUCT, filled("c.%", name.all()), [])
 
 
 // The type a c.NAME is.
-fn typeNamed(n: *NamesOfC, name: *Text, at: *Token) throws -> *Type:
+fn typeNamed(n: *NamesOfC, name: Str, at: *Token) throws -> *Type:
     got_ = n.find(name, C_TYPES, C_ABSENT, at)
 
     got = got_ else:
@@ -362,7 +359,7 @@ fn typeNamed(n: *NamesOfC, name: *Text, at: *Token) throws -> *Type:
     if got.group == C_TYPES:
         return typeOfC(got.of)
 
-    return structOfC(text(name.all().rest(2)))
+    return structOfC(Str(name.all().rest(2)))
 
 
 // A type of C's: of a struct only its name is looked at.
@@ -468,9 +465,9 @@ struct Column:
 
 // A struct of a program's or of C's: the letters it is of, and its fields.
 struct Record:
-    name:    *Text
+    name:    Str
     at:      *Token
-    types:   Vec<*Text>
+    types:   Vec<Str>
     fields:  Vec<Column>
     foreign: bool
     isUnion: bool
@@ -481,18 +478,18 @@ struct Record:
     layout:  ?*Layout
 
 
-fn nowhere(name: *Text) -> *Token:
+fn nowhere(name: Str) -> *Token:
     return new Token:
         kind   = IDENT
         text   = name
-        path   = text("<none>")
+        path   = Str("<none>")
         line   = 1
         column = 1
 
 
 // A struct of C's as the program's are, and its layout. One of a library whose
 // names are not given says nothing.
-fn record(n: *NamesOfC, name: *Text) -> *mut Record:
+fn record(n: *NamesOfC, name: Str) -> *mut Record:
     made = new Record:
         name = name
         at   = nowhere(name)
@@ -555,7 +552,7 @@ fn record(n: *NamesOfC, name: *Text) -> *mut Record:
     return made
 
 
-fn hasBits(l: *Layout, name: *Text) -> bool:
+fn hasBits(l: *Layout, name: Str) -> bool:
     for x in l.bits if x.same(name):
         return true
 

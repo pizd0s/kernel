@@ -107,7 +107,7 @@ fn valued(k: *mut Checker, e: *New, at: *Token, _: ?*Type) throws -> *mut Value:
         k.partsOf(said_, t, at, &of.which, &parts)
 
     for v in parts if p.isFunctional(v.t):
-        k.lasts(v.holds, -1, v.at, text("kept in what new makes"), v.t)
+        k.lasts(v.holds, -1, v.at, Str("kept in what new makes"), v.t)
 
     made = asValue(kNew(of), pointer(t, true), at)
 
@@ -119,7 +119,7 @@ fn valued(k: *mut Checker, e: *New, at: *Token, _: ?*Type) throws -> *mut Value:
 fn isNamed(w: Which) -> bool return w.name.all().count != 0
 
 
-fn said(w: Which) -> *Text:
+fn said(w: Which) -> Str:
     if w.isNamed():
         return w.name
 
@@ -148,7 +148,7 @@ fn partsOf(
 
     if t.kind == IS_UNION:
         if not parts.of.size():
-            k.p.zeroed(t, at, text("this is given no variant"))
+            k.p.zeroed(t, at, Str("this is given no variant"))
 
             return
 
@@ -209,7 +209,7 @@ fn partsOf(
         one_ = block if t.kind == IS_STRUCT:
             break Which(fields.names[i], 0)
         else:
-            break Which(text(""), i)
+            break Which(Str(""), i)
 
         block next:
             for x in *which if x.name.same(one_.name) and x.index == one_.index:
@@ -244,7 +244,7 @@ fn partAt(k: *mut Checker, t: *Type, index: *Expr, at: *Token) throws -> u32:
 // the types T is of are not said.
 fn madeOf(
     k: *mut Checker,
-    name: *Text,
+    name: Str,
     said_: ?*Type,
     args: *Args,
     at: *Token,
@@ -513,7 +513,7 @@ fn matches(
     v: *mut Value,
     of: *Type,
     letters: *mut Letters,
-    said_: ?*Vec<*Text>
+    said_: ?*Vec<Str>
 ) throws -> bool:
     t = v.t
 
@@ -608,7 +608,7 @@ fn matches(
 // says.
 fn isNamedSo(
     k: *mut Checker,
-    name: *Text,
+    name: Str,
     of: *Type,
     letters: *mut Letters,
     at: *Token
@@ -709,7 +709,7 @@ fn received(on: *mut Value, of: *Type) throws -> ?*mut Value:
 // is, or what it points to.
 fn chosen(
     k: *mut Checker,
-    name: *Text,
+    name: Str,
     at: *Token,
     args: []*mut Value,
     on: ?*mut Value,
@@ -781,7 +781,7 @@ struct Choice:
 // what it is given.
 fn choice(
     k: *mut Checker,
-    name: *Text,
+    name: Str,
     at: *Token,
     fns: *Fns,
     args: []*mut Value,
@@ -886,7 +886,7 @@ fn fits(
 
     letters = new Letters
 
-    names: Vec<*Text>
+    names: Vec<Str>
 
     for i in range(types.count):
         letters.put(f.letters[i], types[i])
@@ -1010,14 +1010,14 @@ fn sure(
 
         if f.name.is("take"):
             if values[0].is.vVariantAt != null:
-                p.zeroed(values[0].of[0].t, at, text("take leaves zeros"))
+                p.zeroed(values[0].of[0].t, at, Str("take leaves zeros"))
             else:
-                p.zeroed(t, at, text("take leaves zeros"))
+                p.zeroed(t, at, Str("take leaves zeros"))
 
 
 fn unchosen(
     k: *mut Checker,
-    name: *Text,
+    name: Str,
     at: *Token,
     given_: []*mut Value,
     on: bool,
@@ -1044,7 +1044,7 @@ fn unchosen(
 
         b.append(v.t)
 
-    said_ = text(b.all())
+    said_ = Str(b.all())
 
     b.clear()
 
@@ -1055,16 +1055,16 @@ fn unchosen(
     if fit.size():
         throw at.error(
             "each of these takes (%), and none is of less than the others%",
-            [said_, text(b.all())]
+            [said_, Str(b.all())]
         )
 
-    throw at.error("none of these takes (%)%", [said_, text(b.all())])
+    throw at.error("none of these takes (%)%", [said_, Str(b.all())])
 
 
 // What is wrong with what the one function there is of a name is given.
 fn misgiven(
     k: *mut Checker,
-    name: *Text,
+    name: Str,
     at: *Token,
     given_: []*mut Value,
     on: bool,
@@ -1232,7 +1232,7 @@ fn embedded(e: *Call, at: *Token) throws -> *mut Value:
     of = readFile(path.string()) else:
         throw args[0].at.error("there is no file %", name)
 
-    return asValue(kEmbed(text(of.all())), slice_(int(U8), false), at)
+    return asValue(kEmbed(Str(of.all())), slice_(int(U8), false), at)
 
 
 fn isString(e: *Expr) -> bool:
@@ -1253,7 +1253,7 @@ fn wrapsOf(k: *mut Checker, e: *Call, at: *Token) throws -> *mut Value:
     if e.args.of.size() != 2 or e.types.size():
         throw at.error("% takes two numbers", e.name)
 
-    op  = wrapping(e.name).orElse(text("+"))
+    op  = wrapping(e.name).orElse(Str("+"))
     two = k.peers(k.value(&e.args.of[0]), k.value(&e.args.of[1]), at)
     a   = k.concrete(two.a)
     b   = k.concrete(two.b)

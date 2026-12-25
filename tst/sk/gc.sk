@@ -4,10 +4,10 @@
 
 // Kept by who finds it, and of others of its type.
 struct Node:
-    name:  *Text
+    name:  Str
     next:  ?*Node
     of:    Vec<*Node>
-    marks: Map<*Text, Mark>
+    marks: Map<Str, Mark>
 
 
 // A value of pointers to what new makes, which is kept as they are.
@@ -26,12 +26,12 @@ struct Counting:
 
 
 var newest: ?*Node
-var byName: Map<*Text, *Node>
+var byName: Map<Str, *Node>
 
 
 fn node(name: cstr) -> *mut Node:
     n = new Node:
-        name = text(name)
+        name = Str(name)
         next = newest
 
     newest = n
@@ -178,17 +178,17 @@ fn maps():
 
         seen[key] = true
 
-    words: Map<*Text, u32>
+    words: Map<Str, u32>
 
     for word in "a bb a ccc bb a".bytesOf().split(' '):
         if n = words.find(word):
             *n += 1
         else:
-            words.put(text(word), 1)
+            words.put(Str(word), 1)
 
     a = words.get("a".bytesOf()) else fatal("no a")
 
-    bb = words.get(text("bb")) else fatal("no bb")
+    bb = words.get(Str("bb")) else fatal("no bb")
 
     need(a == 3 and bb == 2 and words.size() == 3, 26)
     need(words.has("ccc".bytesOf()) and not words.has("cc".bytesOf()), 27)
@@ -407,12 +407,12 @@ fn unions() throws:
     marks: Vec<Mark>
 
     marks.pushBack:
-        Mark(1, text("four")):
+        Mark(1, Str("four")):
             MarkIs:
                 begin = 4
 
     marks.pushBack:
-        Mark(2, text("end")):
+        Mark(2, Str("end")):
             MarkIs:
                 end = Unit()
 
@@ -433,7 +433,7 @@ fn unions() throws:
 
     need(four.line == 1 and deep == 4, 37)
 
-    more = Mark(3, text("ten")):
+    more = Mark(3, Str("ten")):
         MarkIs:
             begin = 10
 

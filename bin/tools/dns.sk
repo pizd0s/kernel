@@ -41,7 +41,7 @@ const questionMax = 512
 
 // A card that has a name server, and the socket that asks it.
 struct Card:
-    name:   Buffer
+    name:   Str
     server: u32
     socket: Ref<Endpoint<Of>>
 
@@ -79,7 +79,7 @@ struct Of:
 
 // An answer that is kept until its time.
 struct Kept:
-    name:   Buffer
+    name:   Str
     answer: Buffer
     over:   u64
 
@@ -105,7 +105,7 @@ fn cardOf(name: []u8) -> *mut Card:
         return x
 
     card = new Card:
-        name = Buffer(name)
+        name = Str(name)
 
     cards.add(card, fn(x) return x.name.all().isAfter(name))
 
@@ -346,7 +346,7 @@ fn keepAnswer(q: *Query, ttl: u32):
         first = i
 
     kept[first] = Kept:
-        name   = Buffer(q.name.all())
+        name   = Str(q.name.all())
         answer = Buffer(q.answer.all())
         over   = uptime() + u64(ttl) * 1_000_000_000
 

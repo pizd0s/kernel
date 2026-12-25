@@ -44,7 +44,7 @@ union MarkIs:
 
 struct Mark:
     line: u32
-    name: *Text
+    name: Str
     is:   MarkIs
 
 

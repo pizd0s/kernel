@@ -31,7 +31,7 @@ fn append(b: *mut Buffer, n: u64):
     b.pushBack('0' + u8(n % 10))
 
 
-fn said(n: Num) -> *Text:
+fn said(n: Num) -> Str:
     b: Buffer
 
     if n.below:
@@ -39,7 +39,7 @@ fn said(n: Num) -> *Text:
 
     b.append(n.size)
 
-    return text(b.all())
+    return Str(b.all())
 
 
 // Whether a number is one of a type.
@@ -109,14 +109,14 @@ fn wrapped(t: *Type, n: Num) -> Num:
 
 
 // What an operator makes of two numbers; t is their type, when they have one.
-fn folded(op: *Text, a: Num, b: Num, at: *Token, t: ?*Type) throws -> Num:
+fn folded(op: Str, a: Num, b: Num, at: *Token, t: ?*Type) throws -> Num:
     got_ = foldedIn(op, a, b, at, t)
 
     return got_ else:
         throw at.error("a number too large for the compiler")
 
 
-fn foldedIn(op: *Text, a: Num, b: Num, at: *Token, t: ?*Type) throws -> ?Num:
+fn foldedIn(op: Str, a: Num, b: Num, at: *Token, t: ?*Type) throws -> ?Num:
     if op.is("+"):
         return a.plus(b)
 
@@ -139,7 +139,7 @@ fn foldedIn(op: *Text, a: Num, b: Num, at: *Token, t: ?*Type) throws -> ?Num:
         width_ = block if of = t break of.count else break 64
 
         if b.below or b.size >= width_:
-            what = block if of = t break said(of) else break text("number")
+            what = block if of = t break said(of) else break Str("number")
 
             throw at.error("a shift by % of a %", [said(b), what])
 
@@ -223,7 +223,7 @@ fn number(at: *Token) throws -> Num:
     return num(n)
 
 
-fn hexed(n: u64) -> *Text:
+fn hexed(n: u64) -> Str:
     digits: Buffer
 
     left = n
@@ -243,14 +243,14 @@ fn hexed(n: u64) -> *Text:
 
         made.pushBack(digit_)
 
-    return text(made.all())
+    return Str(made.all())
 
 
 const escapes = "a\ab\bf\fn\nr\rt\tv\v\\\\''\"\""
 
 
 // The bytes of a string or a character.
-fn literal(at: *Token) throws -> *Text:
+fn literal(at: *Token) throws -> Str:
     s = at.text.all().part(1, at.text.all().count - 2)
 
     made: Buffer
@@ -274,7 +274,7 @@ fn literal(at: *Token) throws -> *Text:
 
             i += 2
 
-    return text(made.all())
+    return Str(made.all())
 
 
 fn escaped(at: *Token, letter: u8) throws -> u8:
@@ -287,4 +287,4 @@ fn escaped(at: *Token, letter: u8) throws -> u8:
     while i < of.count step i += 2 if of[i] == letter:
         return of[i + 1]
 
-    throw at.error("no escape \\%", text([letter].all()))
+    throw at.error("no escape \\%", Str([letter].all()))

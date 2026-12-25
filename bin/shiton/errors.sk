@@ -38,12 +38,12 @@ struct Steps:
 
 // What a function gives that throws, and says it gives this.
 fn errorOf(p: *Program, says_: *Type) -> *Type:
-    kind = block if rec = p.records.get(text("Error")):
+    kind = block if rec = p.records.get(Str("Error")):
         break u32(block if rec.isUnion break IS_UNION else break IS_STRUCT)
     else:
         break u32(IS_UNION)
 
-    return compound(kind, text("Error"), [says_])
+    return compound(kind, Str("Error"), [says_])
 
 
 // What one of a function's type gives.
@@ -130,7 +130,7 @@ fn frame(e: *Errors) -> *mut Thrower return e.within[e.within.size() - 1]
 fn local(e: *mut Errors, name: cstr, t: *Type, at: *Token) -> *mut Var:
     e.count += 1
 
-    name_ = filled("%__%", [text(name), said(num(e.count))])
+    name_ = filled("%__%", [Str(name), said(num(e.count))])
     x     = variable(name_, t, at, 0)
 
     x.changed = true
@@ -155,7 +155,7 @@ fn there(x: *mut Var, at: *Token) -> *mut Value:
 
 
 fn errorOkFn(e: *Errors, ptr: bool, at: *Token) throws -> *mut Fn:
-    fns = e.p.functions.get(text("errorOk")) else:
+    fns = e.p.functions.get(Str("errorOk")) else:
         throw at.error("the library has no errorOk")
 
     for f in fns.of if f.params.size() == 1:
@@ -200,7 +200,7 @@ fn wrong_(
 ) throws -> *mut Value:
     says_ = t.of[0]
 
-    fns = e.p.functions.get(text("errorWhy")) else:
+    fns = e.p.functions.get(Str("errorWhy")) else:
         throw at.error("the library has no errorWhy")
 
     f       = fns.of[0]
@@ -222,8 +222,8 @@ fn ofLibrary(
     t: *Type,
     x: *mut Value
 ) throws -> *mut Value:
-    fns = e.p.functions.get(text(name)) else:
-        throw x.at.error("the library has no %", text(name))
+    fns = e.p.functions.get(Str(name)) else:
+        throw x.at.error("the library has no %", Str(name))
 
     f       = fns.of[0]
     letters = new Letters
@@ -286,7 +286,7 @@ fn gives(s: *mut Steps, v: *mut Value, last: bool) -> *mut Value:
 fn asValue(s: *mut Steps, t: *Type, last: bool) -> *mut Value:
     s.label.last = last
 
-    made = new DoBlock(text("block"), s.label, take(&s.of))
+    made = new DoBlock(Str("block"), s.label, take(&s.of))
 
     return asValue(kBlock(made), t, s.at)
 
@@ -508,7 +508,7 @@ fn alone(e: *mut Errors, s: *mut Act) throws -> Act:
     if all.size() == 1:
         return all[0]
 
-    return asAct(new DoBlock(text("_"), null, take(&all)), s.at)
+    return asAct(new DoBlock(Str("_"), null, take(&all)), s.at)
 
 
 fn step_(e: *mut Errors, s: *mut DoIf, at: *Token, to_: *mut Vec<Act>) throws:
@@ -721,7 +721,7 @@ fn step_(e: *mut Errors, s: *mut DoSay, at: *Token, to_: *mut Vec<Act>) throws:
     if none and v.is.vRaise != null:
         of_  = begun(at)
         _    = e.raised(v.of[0], null, of_)
-        made = new DoBlock(text("_"), null, take(&of_.of))
+        made = new DoBlock(Str("_"), null, take(&of_.of))
 
         to_.pushBack(asAct(made, at))
 

@@ -19,8 +19,8 @@ enum:
 
 struct Token:
     kind:   u32
-    text:   *Text
-    path:   *Text
+    text:   Str
+    path:   Str
     line:   u32
     column: u32
     binds:  u32  // how an operator does, 0 of what is none
@@ -39,20 +39,20 @@ struct Comment:
 // Why a text is no program: where, and in which words.
 struct Wrong:
     at:   *Token
-    what: *Text
+    what: Str
 
 
 var wrong: ?*Wrong
 
 
 // The error of a place, which who finds it throws.
-fn error(at: *Token, what: *Text) -> Errno:
+fn error(at: *Token, what: Str) -> Errno:
     wrong = new Wrong(at, what)
 
     return c.EINVAL
 
 
-fn error(at: *Token, what: cstr) -> Errno return at.error(text(what))
+fn error(at: *Token, what: cstr) -> Errno return at.error(Str(what))
 
 
 // Words that go on: more is in the place of the %.
@@ -77,42 +77,42 @@ fn error(at: *Token, what: cstr, a: []u8, b: []u8, d: []u8) -> Errno:
 
 
 // Where a file begins, or a line of it.
-fn placeOf(path: *Text, line: u32) -> *Token:
+fn placeOf(path: Str, line: u32) -> *Token:
     return new Token:
-        text   = text("")
+        text   = Str("")
         path   = path
         line   = line
         column = 1
 
 
-fn filled(what: cstr, a: []u8) -> *Text return filled(what, a, a, a)
-fn filled(what: cstr, a: []u8, b: []u8) -> *Text return filled(what, a, b, b)
+fn filled(what: cstr, a: []u8) -> Str return filled(what, a, a, a)
+fn filled(what: cstr, a: []u8, b: []u8) -> Str return filled(what, a, b, b)
 
 
 // Of as many as there are places; words too long for a line are several.
-fn error(at: *Token, what: cstr, of: *Text) -> Errno:
+fn error(at: *Token, what: cstr, of: Str) -> Errno:
     return at.error(filled([what], [of]))
 
 
-fn error(at: *Token, what: cstr, of: []*Text) -> Errno:
+fn error(at: *Token, what: cstr, of: []Str) -> Errno:
     return at.error(filled([what], of))
 
 
-fn error(at: *Token, what: []cstr) -> Errno return at.error(what, "".text())
+fn error(at: *Token, what: []cstr) -> Errno return at.error(what, Str(""))
 
 
-fn error(at: *Token, what: []cstr, of: *Text) -> Errno:
+fn error(at: *Token, what: []cstr, of: Str) -> Errno:
     return at.error(filled(what, [of]))
 
 
-fn error(at: *Token, what: []cstr, of: []*Text) -> Errno:
+fn error(at: *Token, what: []cstr, of: []Str) -> Errno:
     return at.error(filled(what, of))
 
 
-fn filled(what: cstr, of: []*Text) -> *Text return filled([what], of)
+fn filled(what: cstr, of: []Str) -> Str return filled([what], of)
 
 
-fn filled(what: []cstr, of: []*Text) -> *Text:
+fn filled(what: []cstr, of: []Str) -> Str:
     made: Buffer
 
     at = usize(0)
@@ -125,11 +125,11 @@ fn filled(what: []cstr, of: []*Text) -> *Text:
 
             at += 1
 
-    return text(made.all())
+    return Str(made.all())
 
 
 // Words with others in the place of each %.
-fn filled(what: cstr, a: []u8, b: []u8, d: []u8) -> *Text:
+fn filled(what: cstr, a: []u8, b: []u8, d: []u8) -> Str:
     made: Buffer
 
     at = 0
@@ -144,10 +144,10 @@ fn filled(what: cstr, a: []u8, b: []u8, d: []u8) -> *Text:
 
             at += 1
 
-    return text(made.all())
+    return Str(made.all())
 
 
-fn quoted(s: []u8) -> *Text:
+fn quoted(s: []u8) -> Str:
     by = block if s.has('\'') and not s.has('"') break "\"" else break "'"
 
     made: Buffer
@@ -156,7 +156,7 @@ fn quoted(s: []u8) -> *Text:
     made.append(s)
     made.append(by)
 
-    return text(made.all())
+    return Str(made.all())
 
 
 // What is said of an error. A type's name is put after an article without a
@@ -242,21 +242,21 @@ fn begins(s: []u8, with: []u8) -> bool:
 
 // How each binds that is an operator, as in Python: of bits before a
 // comparison; 0 of any other.
-var known: Map<*Text, u32>
+var known: Map<Str, u32>
 
 const NOT      = 3
 const COMPARES = 4
 const SHIFTS   = 8
 
 
-fn bindsOf(op: *Text) -> u32:
+fn bindsOf(op: Str) -> u32:
     return known.get(op) else:
         return 0
 
 
 fn know(all: cstr, binds: u32):
     for word in all.bytesOf().split(' '):
-        known.put(text(word), binds)
+        known.put(Str(word), binds)
 
 
 fn knowAll():
@@ -282,7 +282,7 @@ fn knowAll():
 
 
 struct Lexer:
-    path:     *Text
+    path:     Str
     tokens:   Vec<*Token>
     comments: Vec<Comment>
     depths:   Vec<usize>
@@ -353,7 +353,7 @@ fn quotedIn(s: []u8) -> ?usize:
 fn token(l: *Lexer, kind: u32, of: []u8, column: usize) -> *Token:
     t = new Token:
         kind   = kind
-        text   = text(of)
+        text   = Str(of)
         path   = l.path
         line   = l.line
         column = column
@@ -474,7 +474,7 @@ fn bracket(l: *mut Lexer, t: *Token) throws:
 
 
 // What reads a file whose lines begin at so many bytes.
-fn lexer(path: *Text, depth: usize) -> *mut Lexer:
+fn lexer(path: Str, depth: usize) -> *mut Lexer:
     if not known.size():
         knowAll()
 
@@ -486,7 +486,7 @@ fn lexer(path: *Text, depth: usize) -> *mut Lexer:
     return l
 
 
-fn lex(path: *Text, of: []u8) throws -> *mut Lexer:
+fn lex(path: Str, of: []u8) throws -> *mut Lexer:
     l = lexer(path, 0)
 
     for line in of.split('\n'):

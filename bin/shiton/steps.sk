@@ -111,7 +111,7 @@ fn choice(k: *mut Checker, s: *If, at: *Token) throws -> Done:
         else:
             leaves = k.block_(other, &body)
 
-    made = new DoBlock(text("_"), null, take(&body))
+    made = new DoBlock(Str("_"), null, take(&body))
 
     return Done(asAct(made, at), leaves)
 
@@ -252,7 +252,7 @@ fn step_(k: *mut Checker, s: *Stepping, at: *Token) throws -> Done:
 
 struct StepTarget:
     var_:  *mut Var
-    field: ?*Text
+    field: ?Str
 
 
 fn stepTarget(v: *Value) -> ?StepTarget:
@@ -425,7 +425,7 @@ fn each(k: *mut Checker, s: *For, at: *Token) throws -> Act:
             not of.t.behind().isRecord()
             and kind != IS_ARRAY
             and kind != IS_LIST
-            or not k.p.functions.has(text("each"))
+            or not k.p.functions.has(Str("each"))
         ):
             throw first.error(
                 [
@@ -435,7 +435,7 @@ fn each(k: *mut Checker, s: *For, at: *Token) throws -> Act:
                 article(of.t)
             )
 
-        of = k.chosen(text("each"), first, [], of, [])
+        of = k.chosen(Str("each"), first, [], of, [])
 
         k.resolved(of)
 
@@ -443,7 +443,7 @@ fn each(k: *mut Checker, s: *For, at: *Token) throws -> Act:
             what = block if by = of.callOf():
                 break said(by.fn_)
             else:
-                break text("")
+                break Str("")
 
             throw first.error("% yields nothing", what)
 
@@ -483,7 +483,7 @@ fn each(k: *mut Checker, s: *For, at: *Token) throws -> Act:
         x.holds.add(of.holds)
 
         if by = of.callOf():
-            turn_ = variable(text("a turn"), nothing(), at, x.depth)
+            turn_ = variable(Str("a turn"), nothing(), at, x.depth)
 
             turn_.turns = by
 
@@ -511,7 +511,7 @@ fn step_(k: *mut Checker, s: *Yield, at: *Token) throws -> Done:
                     v.holds,
                     i32(here_.depth),
                     at,
-                    text("given by a for"),
+                    Str("given by a for"),
                     v.t
                 )
 
@@ -534,7 +534,7 @@ fn yields(k: *mut Checker, of: *mut Value, at: *Token) throws -> Done:
         v = k.given(of, t, of.at)
 
         if k.p.isHolding(v.t):
-            k.lasts(v.holds, 0, at, text("yielded"), v.t)
+            k.lasts(v.holds, 0, at, Str("yielded"), v.t)
 
         return done(asAct(new DoYield(v, null), at))
 
@@ -591,7 +591,7 @@ fn step_(k: *mut Checker, s: *Block, at: *Token) throws -> Done:
 
 fn labelled(
     k: *mut Checker,
-    name: *Text,
+    name: Str,
     b: *Body,
     at: *Token,
     label: *mut Label,
@@ -674,15 +674,11 @@ fn valued(
         held       = both(held, got.holds)
 
         if k.p.isHolding(t):
-            what = text("given by this block")
+            what = Str("given by this block")
 
             k.lasts(got.holds, i32(label.depth), x.at, what, t)
 
-    name = block if e.name.all().count != 0:
-        break e.name
-    else:
-        break text("block")
-
+    name = block if e.name.all().count != 0 break e.name else break Str("block")
     made = new DoBlock(name, label, take(&body))
 
     return asValue(kBlock(made), t, at).holding(held)
@@ -775,7 +771,7 @@ fn agreedValues(
 
     throw at.error(
         "% %: of which type is it? Say it, %",
-        [text(what), text(b.all()), text(mixHint)]
+        [Str(what), Str(b.all()), Str(mixHint)]
     )
 
 
@@ -849,7 +845,7 @@ fn finishFrame(
             y.by.value = got
 
             if k.p.isHolding(t):
-                k.lasts(got.holds, 0, y.at, text("yielded"), t)
+                k.lasts(got.holds, 0, y.at, Str("yielded"), t)
 
         k.p.sound(t, at)
 
@@ -1019,7 +1015,7 @@ fn returned(k: *mut Checker, v: *Value, at: *Token) throws:
     if not k.p.isHolding(v.t):
         return
 
-    what = text("returned")
+    what = Str("returned")
 
     if here_ = k.frame().here:
         k.lasts(v.holds, i32(here_.depth), at, what, v.t, k.frames.size() - 1)
@@ -1059,7 +1055,7 @@ fn step_(k: *mut Checker, s: *Tail, at: *Token) throws -> Done:
     else:
         frame.tails.pushBack(Tails(at, v))
 
-    what = text("given to a tail call")
+    what = Str("given to a tail call")
 
     for arg in v.of if k.p.isHolding(arg.t):
         if here_ = frame.here:
@@ -1197,13 +1193,13 @@ fn target(k: *mut Checker, e: *Expr) throws -> *mut Value:
         if of = name if own or not x:
             break of
 
-        break text("what is behind a *T, with no mut,")
+        break Str("what is behind a *T, with no mut,")
 
     throw e.at.error("% is not to be changed", what)
 
 
 // The name a place is of.
-fn rootOf(e: *Expr) -> ?*Text:
+fn rootOf(e: *Expr) -> ?Str:
     if field = e.is.field:
         return rootOf(&field.of)
 
@@ -1260,7 +1256,7 @@ fn step_(k: *mut Checker, s: *Assign, at: *Token) throws -> Done:
 fn change(
     k: *mut Checker,
     place: *mut Value,
-    op_: *Text,
+    op_: Str,
     of: *mut Value,
     at: *Token
 ) throws -> Act:
@@ -1270,7 +1266,7 @@ fn change(
     place.numeric(at)
 
     t      = place.t
-    op     = text(op_.all().part(0, op_.all().count - 1))
+    op     = Str(op_.all().part(0, op_.all().count - 1))
     shifts = op.is("<<") or op.is(">>")
     v      = of.numeric(at)
 
@@ -1289,7 +1285,7 @@ fn change(
 
 
 // Whether what is given a value is a new local.
-fn isNew(k: *Checker, name: *Text) -> bool:
+fn isNew(k: *Checker, name: Str) -> bool:
     return (
         not name.is("_")
         and not name.all().begins("c.")
@@ -1329,9 +1325,9 @@ fn put(k: *mut Checker, place: *Value, v: *Value, at: *Token) throws:
 
         k.lasts(v.holds, i32(root.depth), at, what, place.t)
     else if k.isMaking(place):
-        k.lasts(v.holds, 0, at, text("in what construct makes"), place.t)
+        k.lasts(v.holds, 0, at, Str("in what construct makes"), place.t)
     else:
-        k.lasts(v.holds, -1, at, text("kept behind a pointer"), place.t)
+        k.lasts(v.holds, -1, at, Str("kept behind a pointer"), place.t)
 
 
 // Whether a place is in what a construct makes, which is its caller's: what
@@ -1475,7 +1471,7 @@ fn aside(
 // What the function of a name gives of a value, x.name(): none when there is no
 // such function of it.
 fn asks(k: *mut Checker, name: cstr, x: *mut Value) throws -> ?*mut Value:
-    fns = k.p.functions.get(text(name)) else:
+    fns = k.p.functions.get(Str(name)) else:
         return null
 
     fit: Vec<*mut Choice>
@@ -1486,7 +1482,7 @@ fn asks(k: *mut Checker, name: cstr, x: *mut Value) throws -> ?*mut Value:
     if not fit.size():
         return null
 
-    got = k.chosen(text(name), x.at, [], x, [])
+    got = k.chosen(Str(name), x.at, [], x, [])
 
     k.resolved(got)
 
@@ -1589,11 +1585,11 @@ fn afterElse(k: *mut Checker, s: *Otherwise, made: *mut DoOtherwise) throws:
 
 
 // What a statement gives a value to, as an error says it.
-fn nameIn(s: *Step) -> *Text:
+fn nameIn(s: *Step) -> Str:
     if names = s.is.names_:
         return names.names[0].text
 
     if assign = s.is.assign_ if assign.op.is("=") if name = &assign.to.is.name:
         return name.name
 
-    return text("value")
+    return Str("value")

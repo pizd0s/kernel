@@ -75,7 +75,7 @@ fn contains(all: *Vec<Hold>, h: Hold) -> bool:
 // A parameter or a local: how deep its block is, whether it is read, and whose
 // places what it holds may be of.
 struct Var:
-    name:   *Text
+    name:   Str
     t:      *Type
     at:     *Token
     depth:  u32
@@ -90,7 +90,7 @@ struct Var:
     // that may be while something else is called.
     changed: bool
     shared:  bool
-    called:  ?*Text // in what is made of the program
+    called:  ?Str // in what is made of the program
     // As Python: whether it is in a box, and the function it is a local of.
     boxed: bool
     home:  Any
@@ -100,7 +100,7 @@ struct Var:
 // or what gives a for's items, which says no result. here is what one made in a
 // call goes through, and near whether that is of this call.
 struct Frame:
-    name:    *Text
+    name:    Str
     result:  ?*Type
     throws_: bool
     gather:  bool
@@ -127,8 +127,8 @@ struct Label:
     gives:  Vec<Gives>
     want:   ?*Type
     depth:  u32
-    called: ?*Text // in what is made of the program, and what it gives there
-    into:   ?*Text
+    called: ?Str // in what is made of the program, and what it gives there
+    into:   ?Str
     t:      ?*Type
     home:   Any // as wasm, where a break of it goes
 
@@ -155,7 +155,7 @@ struct Tails:
 
 // Which part of a value is said: a field, or an index.
 struct Which:
-    name:  *Text
+    name:  Str
     index: u32
 
 
@@ -228,7 +228,7 @@ fn heldBy(all: []*mut Value) -> ?*Holds:
 
 
 struct Global_:
-    name:   *Text
+    name:   Str
     at:     *Token
     fixed:  bool
     said:   ?Shape
@@ -236,13 +236,13 @@ struct Global_:
     t:      ?*Type
     value:  ?*mut Value
     open:   bool
-    called: ?*Text
+    called: ?Str
 
 
 struct Aliased:
-    name:  *Text
+    name:  Str
     at:    *Token
-    types: Vec<*Text>
+    types: Vec<Str>
     of:    Shape
     open:  bool
 
@@ -250,11 +250,11 @@ struct Aliased:
 // A function as it is written: its types may have letters. One of all the
 // fields of a T is T(a, b): its names are those of the fields.
 struct Fn:
-    name:      *Text
+    name:      Str
     at:        *Token
     names:     Vec<?*Token>
     of:        ?*Function
-    letters:   Vec<*Text>
+    letters:   Vec<Str>
     params:    Vec<*Type>
     result:    *Type
     throws_:   bool
@@ -309,10 +309,10 @@ struct Instance:
     id:      u32
     state:   u32
     waiting: ?*mut Waiting
-    called:  ?*Text // in what is made of the program
+    called:  ?Str // in what is made of the program
 
 
-fn said(f: *Fn) -> *Text:
+fn said(f: *Fn) -> Str:
     b: Buffer
 
     b.append(f.name)
@@ -334,7 +334,7 @@ fn said(f: *Fn) -> *Text:
         b.append(" -> ")
         b.append(f.result)
 
-    return text(b.all())
+    return Str(b.all())
 
 
 // ---- a program --------------------------------------------------------------
@@ -347,23 +347,23 @@ struct Late:
     turns: ?*mut Instance
     of:    ?*mut Instance // in whose steps it is
     at:    *Token
-    what:  *Text
+    what:  Str
 
 
 // The fields of a struct of its types.
 struct Fields:
-    names: Vec<*Text>
+    names: Vec<Str>
     types: Vec<*Type>
 
 
-fn which(f: *Fields, name: *Text) -> ?usize:
+fn which(f: *Fields, name: Str) -> ?usize:
     for i in range(f.names.size()) if f.names[i].same(name):
         return i
 
     return null
 
 
-fn get(f: *Fields, name: *Text) -> ?*Type:
+fn get(f: *Fields, name: Str) -> ?*Type:
     i = f.which(name) else:
         return null
 
@@ -373,20 +373,20 @@ fn get(f: *Fields, name: *Text) -> ?*Type:
 struct Program:
     gc:        bool
     names:     *mut NamesOfC
-    records:   Map<*Text, *mut Record>
-    aliases:   Map<*Text, *mut Aliased>
-    globals:   Map<*Text, *mut Global_>
-    functions: Map<*Text, *mut Fns>
+    records:   Map<Str, *mut Record>
+    aliases:   Map<Str, *mut Aliased>
+    globals:   Map<Str, *mut Global_>
+    functions: Map<Str, *mut Fns>
     // The structs that new makes, by name: a program says it anywhere.
-    news: Map<*Text, bool>
+    news: Map<Str, bool>
     // What is known of types.
     fielded: Map<*Type, *Fields>
     shorts:  Map<*Type, bool>
     owners:  Map<*Type, bool>
     ending:  Map<*Type, bool>
-    zeros:   Map<*Type, ?*Text>
+    zeros:   Map<*Type, ?Str>
     calls:   Map<*Type, bool>
-    makes:   Map<*Text, *Fns>
+    makes:   Map<Str, *Fns>
     known:   Map<*Type, bool>
     behind:  Map<*Type, bool>
     within:  Vec<*Type>
@@ -797,7 +797,7 @@ fn blamed(x: *Instance) -> Errno:
 
         return (block if far break at else break error.at).error(
             "%\n    in %, %",
-            [error.what, text(b.all()), where]
+            [error.what, Str(b.all()), where]
         )
 
     return c.EINVAL
@@ -820,7 +820,7 @@ fn free(p: *Program, at: *Token) throws:
         throw at.error("% is there already", at.text)
 
 
-fn isThere(p: *Program, name: *Text) -> bool:
+fn isThere(p: *Program, name: Str) -> bool:
     return (
         plain.has(name)
         or p.records.has(name)
@@ -832,7 +832,7 @@ fn isThere(p: *Program, name: *Text) -> bool:
 // Whether a name is a global variable's, which a local may not have. It may
 // have a const's: one of a program's is not to change what a function of
 // another file says.
-fn isVariable(p: *Program, name: *Text) -> bool:
+fn isVariable(p: *Program, name: Str) -> bool:
     if g = p.globals.get(name):
         return not g.fixed
 
@@ -878,7 +878,7 @@ fn named(p: *mut Program, item: *Item) throws:
         p.records.put(at.text, record)
 
     if of = item.is.alias:
-        types: Vec<*Text>
+        types: Vec<Str>
 
         types.append(of.types.all())
 
@@ -914,8 +914,7 @@ fn isMade(p: *Program, at: *Token, of: *Struct) throws:
                 (name.is("Span") or name.is("MutSpan") or name.is("Vec"))
                 and n == 1
             )
-            or python
-            and (name.is("Map") and n == 2 or name.is("Text") and not n)
+            or python and name.is("Map") and n == 2
         )
     else:
         break name.is("Ref") and n == 1
@@ -925,8 +924,8 @@ fn isMade(p: *Program, at: *Token, of: *Struct) throws:
             "the compiler makes no %%: an extern struct is %",
             [
                 at.text,
-                text(block if p.gc break " with a GC" else break ""),
-                text(block if p.gc break "Array<T> or Any" else break "Ref<T>")
+                Str(block if p.gc break " with a GC" else break ""),
+                Str(block if p.gc break "Array<T> or Any" else break "Ref<T>")
             ]
         )
 
@@ -991,7 +990,7 @@ fn enumerated(p: *mut Program, of: *Enum) throws:
         after = after.plus(num(1)).orElse(num(0))
 
 
-fn asLetters(types: *Vec<*Text>) -> *mut Letters:
+fn asLetters(types: *Vec<Str>) -> *mut Letters:
     l = new Letters
 
     for name in *types:
@@ -1005,7 +1004,7 @@ fn asLetters(types: *Vec<*Text>) -> *mut Letters:
 
 // What the compiler makes itself, for a program that says it, as extern: of
 // which types. None of these makes two of an owner.
-fn madeAs(p: *Program, name: *Text) -> ?cstr:
+fn madeAs(p: *Program, name: Str) -> ?cstr:
     if name.is("swap"):
         return "fn(*mut T, *mut T)"
 
@@ -1049,7 +1048,7 @@ fn madeAs(p: *Program, name: *Text) -> ?cstr:
     return madeManual(name)
 
 
-fn madeManual(name: *Text) -> ?cstr:
+fn madeManual(name: Str) -> ?cstr:
     if name.is("ref"):
         return "fn(*mut T) -> Ref<T>"
 
@@ -1071,7 +1070,7 @@ fn madeManual(name: *Text) -> ?cstr:
     return null
 
 
-fn madeWithGC(name: *Text) -> ?cstr:
+fn madeWithGC(name: Str) -> ?cstr:
     if name.is("resize"):
         return "fn(*mut Array<T>, u32)"
 
@@ -1096,7 +1095,7 @@ fn madeWithGC(name: *Text) -> ?cstr:
     return null
 
 
-fn madeForGo(name: *Text) -> ?cstr:
+fn madeForGo(name: Str) -> ?cstr:
     if name.is("part"):
         return "fn([]T, u32, u32) -> []T or fn([]mut T, u32, u32) -> []mut T"
 
@@ -1148,7 +1147,7 @@ fn madeForGo(name: *Text) -> ?cstr:
     return null
 
 
-fn madeForPython(name: *Text) -> ?cstr:
+fn madeForPython(name: Str) -> ?cstr:
     if name.is("min") or name.is("max"):
         return "fn(T, T) -> T"
 
@@ -1168,10 +1167,10 @@ fn madeForPython(name: *Text) -> ?cstr:
         return "fn(cstr) -> []u8"
 
     if name.is("same"):
-        return "fn([]u8, []u8) -> bool or fn(*Text, *Text) -> bool or fn(*Text, []u8) -> bool or fn(Str, Str) -> bool or fn(Str, []u8) -> bool"
+        return "fn([]u8, []u8) -> bool or fn(Str, Str) -> bool or fn(Str, []u8) -> bool"
 
     if name.is("is"):
-        return "fn([]u8, cstr) -> bool or fn(*Text, cstr) -> bool or fn(Str, cstr) -> bool"
+        return "fn([]u8, cstr) -> bool or fn(Str, cstr) -> bool"
 
     if name.is("begins"):
         return "fn([]u8, cstr) -> bool"
@@ -1189,7 +1188,7 @@ fn madeForPython(name: *Text) -> ?cstr:
         return "fn(*Vec<T>) -> u32 or fn(*Map<T, U>) -> u32 or fn(Str) -> u32"
 
     if name.is("all"):
-        return "fn([]T) -> []T or fn([]mut T) -> []mut T or fn(*Vec<T>) -> []T or fn(*mut Vec<T>) -> []mut T or fn(*Text) -> []u8 or fn(Str) -> []u8"
+        return "fn([]T) -> []T or fn([]mut T) -> []mut T or fn(*Vec<T>) -> []T or fn(*mut Vec<T>) -> []mut T or fn(Str) -> []u8"
 
     if name.is("at"):
         return "fn(*Vec<T>, u32) -> *T or fn(*mut Vec<T>, u32) -> *mut T"
@@ -1233,11 +1232,8 @@ fn madeForPython(name: *Text) -> ?cstr:
     if name.is("put"):
         return "fn(*mut Map<T, U>, T, U)"
 
-    if name.is("text"):
-        return "fn([]u8) -> *Text or fn(cstr) -> *Text"
-
     if name.is("hash"):
-        return "fn([]u8) -> u32 or fn(u32) -> u32 or fn(u64) -> u32 or fn(*Text) -> u32 or fn(Str) -> u32"
+        return "fn([]u8) -> u32 or fn(u32) -> u32 or fn(u64) -> u32 or fn(Str) -> u32"
 
     return null
 
@@ -1265,7 +1261,7 @@ fn isOneOf(words_: []u8, all: []u8) -> bool:
 
 
 // What the language has as functions.
-fn isOfLanguage(name: *Text) -> bool:
+fn isOfLanguage(name: Str) -> bool:
     return (
         name.is("wrap")
         or name.is("cast")
@@ -1275,15 +1271,15 @@ fn isOfLanguage(name: *Text) -> bool:
 
 
 // What is done by one of those that go around.
-fn wrapping(name: *Text) -> ?*Text:
+fn wrapping(name: Str) -> ?Str:
     if name.is("wrapAdd"):
-        return text("+")
+        return Str("+")
 
     if name.is("wrapSub"):
-        return text("-")
+        return Str("-")
 
     if name.is("wrapMul"):
-        return text("*")
+        return Str("*")
 
     return null
 
@@ -1297,7 +1293,7 @@ fn function(p: *mut Program, at: *Token, of: *mut Function) throws:
     head    = of.head
     letters = of.types.asLetters()
 
-    auto: Vec<*Text>
+    auto: Vec<Str>
 
     auto.append(of.types.all())
 
@@ -1327,10 +1323,6 @@ fn function(p: *mut Program, at: *Token, of: *mut Function) throws:
 
     if f.foreign:
         p.isMade(f)
-
-        if p.gc and f.result.kind == IS_POINTER if f.result.to().isRecord():
-            if p.record(f.result.to().name).foreign:
-                p.news.put(f.result.to().name, true)
 
     if yields = gives:
         if not f.inferred:
@@ -1392,7 +1384,7 @@ fn isMade(p: *Program, f: *Fn) throws:
                 "the compiler makes no %%, which is what extern says: what C ",
                 "has is said by c."
             ],
-            [f.name, text(block if p.gc break " with a GC" else break "")]
+            [f.name, Str(block if p.gc break " with a GC" else break "")]
         )
 
     l     = new Letters
@@ -1401,14 +1393,14 @@ fn isMade(p: *Program, f: *Fn) throws:
     for i in range(f.letters.size()):
         letter = block if i < names.count break names[i] else break "T"
 
-        l.put(f.letters[i], named(IS_LETTER, text(letter)))
+        l.put(f.letters[i], named(IS_LETTER, Str(letter)))
 
     said_ = said(function(f.result, f.params.all(), f.throws_).replaced(l))
 
     if not isOneOf(said_.all(), made.bytesOf()):
         throw f.at.error(
             "% is %, as the compiler makes it, not %",
-            [f.name, text(made), said_]
+            [f.name, Str(made), said_]
         )
 
 
@@ -1499,7 +1491,7 @@ fn typeOf(
     p: *mut Program,
     s: *Shape,
     letters: *Letters,
-    auto: ?*mut Vec<*Text>
+    auto: ?*mut Vec<Str>
 ) throws -> *Type:
     return p.typeOf(s, s.at, letters, auto)
 
@@ -1523,7 +1515,7 @@ fn typeOf(
     s: *MaybeOf,
     at: *Token,
     letters: *Letters,
-    auto: ?*mut Vec<*Text>
+    auto: ?*mut Vec<Str>
 ) throws -> *Type:
     of = p.typeOf(&s.of, letters, auto)
 
@@ -1538,13 +1530,13 @@ fn typeOf(
     s: *PointerTo,
     _: *Token,
     letters: *Letters,
-    auto: ?*mut Vec<*Text>
+    auto: ?*mut Vec<Str>
 ) throws -> *Type:
     return pointer(p.typeOf(&s.of, letters, auto), s.changes)
 
 
-fn defaultSpan(p: *mut Program, name: *Text, changes: bool):
-    letter = text("T")
+fn defaultSpan(p: *mut Program, name: Str, changes: bool):
+    letter = Str("T")
 
     r = new Record:
         name = name
@@ -1554,18 +1546,18 @@ fn defaultSpan(p: *mut Program, name: *Text, changes: bool):
 
     r.fields.pushBack(
         Column(
-            nowhere(text("items")),
+            nowhere(Str("items")),
             null,
             maybe(pointer(named(IS_LETTER, letter), changes))
         )
     )
 
-    r.fields.pushBack(Column(nowhere(text("count")), null, int(U32)))
+    r.fields.pushBack(Column(nowhere(Str("count")), null, int(U32)))
     p.records.put(name, r)
 
 
 fn spanOf(p: *mut Program, of: *Type, changes: bool, _: *Token) throws -> *Type:
-    name = text(block if changes break "MutSpan" else break "Span")
+    name = Str(block if changes break "MutSpan" else break "Span")
     ok   = block if changes break p.mspanOk else break p.spanOk
 
     if not ok:
@@ -1607,7 +1599,7 @@ fn typeOf(
     s: *SliceOf,
     at: *Token,
     letters: *Letters,
-    auto: ?*mut Vec<*Text>
+    auto: ?*mut Vec<Str>
 ) throws -> *Type:
     return p.spanOf(p.typeOf(&s.of, letters, auto), s.changes, at)
 
@@ -1617,7 +1609,7 @@ fn typeOf(
     s: *ArrayOf,
     at: *Token,
     letters: *Letters,
-    auto: ?*mut Vec<*Text>
+    auto: ?*mut Vec<Str>
 ) throws -> *Type:
     of    = p.typeOf(&s.of, letters, auto)
     count = p.nobody().value(&s.count)
@@ -1634,14 +1626,14 @@ fn typeOf(
     s: *TupleOf,
     _: *Token,
     letters: *Letters,
-    auto: ?*mut Vec<*Text>
+    auto: ?*mut Vec<Str>
 ) throws -> *Type:
     of: Vec<*Type>
 
     for x in s.items:
         of.pushBack(p.typeOf(&x, letters, auto))
 
-    return compound(IS_TUPLE, text(""), of.all())
+    return compound(IS_TUPLE, Str(""), of.all())
 
 
 fn typeOf(
@@ -1649,7 +1641,7 @@ fn typeOf(
     s: *FnOf,
     _: *Token,
     letters: *Letters,
-    auto: ?*mut Vec<*Text>
+    auto: ?*mut Vec<Str>
 ) throws -> *Type:
     result = block if shape = s.head.result:
         break p.typeOf(&shape, letters, auto)
@@ -1669,7 +1661,7 @@ fn typeOf(
     s: *Named,
     at: *Token,
     letters: *Letters,
-    auto: ?*mut Vec<*Text>
+    auto: ?*mut Vec<Str>
 ) throws -> *Type:
     name = s.name
 
@@ -1708,7 +1700,7 @@ fn typeOf(
     throw at.error("no type is named %", name)
 
 
-fn areAll(at: *Token, name: *Text, count: usize, given_: usize) throws:
+fn areAll(at: *Token, name: Str, count: usize, given_: usize) throws:
     if count != given_:
         throw at.error(
             "% is of % types, not of %",
@@ -1716,14 +1708,14 @@ fn areAll(at: *Token, name: *Text, count: usize, given_: usize) throws:
         )
 
 
-fn says(all: *Vec<*Text>, name: *Text) -> bool:
+fn says(all: *Vec<Str>, name: Str) -> bool:
     for x in *all if x.same(name):
         return true
 
     return false
 
 
-fn isLetter(p: *Program, name: *Text) -> bool:
+fn isLetter(p: *Program, name: Str) -> bool:
     s = name.all()
 
     return (
@@ -1777,7 +1769,7 @@ fn aliased(
 
 
 // A struct of a program's, or of C's, whose names are asked for it once.
-fn record(p: *mut Program, name: *Text) -> *mut Record:
+fn record(p: *mut Program, name: Str) -> *mut Record:
     if record = p.records.get(name):
         return record
 
@@ -1875,9 +1867,9 @@ fn isShort(p: *mut Program, t: *Type) throws -> bool:
 
 // What keeps a T of zeros from being a T, a *T that is to nothing or a function
 // that is none; none when it is one.
-fn lacks(p: *mut Program, t: *Type) throws -> ?*Text:
+fn lacks(p: *mut Program, t: *Type) throws -> ?Str:
     if t.kind == IS_NEVER:
-        return text("Never has none")
+        return Str("Never has none")
 
     if t.kind == IS_POINTER or t.kind == IS_FUNCTION or t.kind == IS_CSTR:
         return filled("% is one", said(t).all())
@@ -1918,7 +1910,7 @@ fn lacks(p: *mut Program, t: *Type) throws -> ?*Text:
 
 
 // An error where a T is of zeros, and there is none of these.
-fn zeroed(p: *mut Program, t: *Type, at: *Token, what: *Text) throws:
+fn zeroed(p: *mut Program, t: *Type, at: *Token, what: Str) throws:
     if why = p.lacks(t):
         throw at.error("%: there is no % of zeros, %", [what, said(t), why])
 
@@ -1967,7 +1959,7 @@ fn nobodys(p: *mut Program, t: *Type) throws -> bool:
 
 // What makes a T of T(a, b): the functions construct of it, and the one of all
 // its fields, unless one of those takes the same.
-fn makersOf(p: *mut Program, name: *Text) throws -> *Fns:
+fn makersOf(p: *mut Program, name: Str) throws -> *Fns:
     if known_ = p.makes.get(name):
         return known_
 
@@ -1975,7 +1967,7 @@ fn makersOf(p: *mut Program, name: *Text) throws -> *Fns:
     letters = record.types.asLetters()
     of      = new Fns
 
-    if fns = p.functions.get(text("construct")) for f in fns.of:
+    if fns = p.functions.get(Str("construct")) for f in fns.of:
         if f.params[0].to().name.same(name):
             of.of.pushBack(f)
 
@@ -2022,7 +2014,7 @@ fn makersOf(p: *mut Program, name: *Text) throws -> *Fns:
 
 
 // What makes a type short: the field that is a pointer.
-fn why(p: *mut Program, t: *Type) throws -> *Text:
+fn why(p: *mut Program, t: *Type) throws -> Str:
     if t.isSlice():
         return filled("% is one", said(t).all())
 
@@ -2095,7 +2087,7 @@ fn ends(p: *mut Program, t: *Type) throws -> bool:
 
 
 fn destroyOf(p: *Program, t: *Type) -> ?*mut Fn:
-    fns = p.functions.get(text("destroy")) else:
+    fns = p.functions.get(Str("destroy")) else:
         return null
 
     for f in fns.of if f.params.size() == 1:
@@ -2193,7 +2185,7 @@ fn sound(p: *mut Program, t: *Type, at: *Token, behind: bool) throws:
 
 // The name a program has for what keeps one of a type: that of the Vec it says,
 // and not of the Array which that has in it.
-fn keeperOf(p: *Program, t: *Type, of: *Type) -> *Text:
+fn keeperOf(p: *Program, t: *Type, of: *Type) -> Str:
     name = t.name
     i    = p.within.size()
 

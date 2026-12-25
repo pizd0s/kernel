@@ -1019,7 +1019,7 @@ With `--gc` a pointer to what `new` made may be kept anywhere, and there is no
 
 ```sk gc
 struct Page:
-    path: *Text
+    path: Str
     hits: u32
     last: ?*Page
 
@@ -1027,10 +1027,10 @@ struct Page:
 var newest: ?*Page
 
 
-fn seen(pages: *mut Map<*Text, *mut Page>, path: []u8):
+fn seen(pages: *mut Map<Str, *mut Page>, path: []u8):
     p = pages.get(path) else:
         made = new Page:
-            path = text(path)
+            path = Str(path)
             last = newest
 
         newest = made
@@ -1043,7 +1043,7 @@ fn seen(pages: *mut Map<*Text, *mut Page>, path: []u8):
 
 
 fn collected():
-    pages: Map<*Text, *mut Page>
+    pages: Map<Str, *mut Page>
 
     for h in hitsOf("GET /a 200 1\nGET /b 200 1\nGET /a 200 1".bytesOf()):
         pages.seen(h.path)
@@ -1081,7 +1081,7 @@ struct Both:
 
 union Rule:
     over:  u32
-    under: *Text
+    under: Str
     both:  *Both
 
 
@@ -1102,7 +1102,7 @@ fn takes(r: *Rule, h: *Hit) -> bool:
 
 fn ruled():
     under = Rule:
-        under = text("/a")
+        under = Str("/a")
 
     over = Rule:
         over = 100

@@ -6,17 +6,17 @@
 
 const building = "// sk:build"
 
-var flagsUp: Map<*Text, bool>
+var flagsUp: Map<Str, bool>
 
 // Those a program asks for, raised or not.
-var flagsAsked: Map<*Text, bool>
+var flagsAsked: Map<Str, bool>
 
-fn raise(flag: *Text) flagsUp.put(flag, true)
+fn raise(flag: Str) flagsUp.put(flag, true)
 fn isRaised(flag: []u8) -> bool return flagsUp.has(flag)
 
 
 // Whether a file is of the program that is made now.
-fn isBuilt(path: *Text, of: []u8) throws -> bool:
+fn isBuilt(path: Str, of: []u8) throws -> bool:
     line  = of.upTo('\n')
     count = building.bytesOf().count
 

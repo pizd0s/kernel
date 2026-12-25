@@ -65,7 +65,7 @@ struct Socket:
     kind:      u32 // none until it is said what it is
     protocol:  u32
     options:   Vec<Option>
-    device:    Buffer        // the card it is for, when it says one
+    device:    Str           // the card it is for, when it says one
     bound:     c.sockaddr_in // of no family until it is
     listening: bool
     backlog:   u32
@@ -636,7 +636,7 @@ fn setOption(s: *mut Socket, call: *mut Call<Of>) throws:
     value = call.rest()
 
     if level == c.SOL_SOCKET and name == c.SO_BINDTODEVICE:
-        s.device = Buffer(value.upTo(0))
+        s.device = Str(value.upTo(0))
 
         call.ok()
 

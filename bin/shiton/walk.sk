@@ -173,7 +173,7 @@ fn yielding(b: *Body) -> ?*Token:
 
 
 // Whether what is looked at is a name, or, of none, a return.
-fn isMention(s: ?*Step, e: ?*Expr, name: ?*Text) -> u32:
+fn isMention(s: ?*Step, e: ?*Expr, name: ?Str) -> u32:
     if of = name:
         if x = e if named_ = &x.is.name if named_.name.same(of):
             return FOUND
@@ -184,11 +184,11 @@ fn isMention(s: ?*Step, e: ?*Expr, name: ?*Text) -> u32:
 
 
 // Whether a part of a function says a name, or, of none, a return.
-fn mentions(of: *Step, name: ?*Text) -> bool:
+fn mentions(of: *Step, name: ?Str) -> bool:
     return of.walk fn(s, e) return isMention(s, e, name)
 
 
-fn mentions(of: *Expr, name: ?*Text) -> bool:
+fn mentions(of: *Expr, name: ?Str) -> bool:
     return of.walk fn(s, e) return isMention(s, e, name)
 
 

@@ -266,7 +266,7 @@ struct Basic:
 
 // A part of a function's frame, and where pointers are in it.
 struct Slot_:
-    name:   *Text
+    name:   Str
     size:   u32
     align:  u32
     points: ?*Points
@@ -279,7 +279,7 @@ struct Shape_:
 
 
 struct Func:
-    name:   *Text
+    name:   Str
     id:     u32
     shape:  *mut Shape_
     known:  bool // whether its blocks are here, or it is C's
@@ -291,7 +291,7 @@ struct Func:
     blocks: Vec<*mut Basic>
     slots:  Vec<Slot_>
     once:   Map<Val, u32>
-    file:   *Text
+    file:   Str
     state:  u32       // whether it is being made better, 1, or was, 2
     cost:   u32       // how much of it there is
     calls:  u32       // how many times it is called
@@ -303,7 +303,7 @@ struct Func:
 // What a program has in memory from the start: some bytes, and zeros up to its
 // size. In their places are the addresses of others, and functions.
 struct Datum:
-    name:    *Text
+    name:    Str
     bytes:   Buffer
     size:    u32
     align:   u32
@@ -355,7 +355,7 @@ struct Module:
     // 1, and when there is no room for it; what makes room for a frame, or a
     // frame; what notes where refs were put; and which functions may come to a
     // collection.
-    maps:     Map<*Text, u32>
+    maps:     Map<Str, u32>
     roots:    Vec<Linked_>
     tagRoots: Vec<TagRoot>
     heapAt:   u32
@@ -370,12 +370,12 @@ struct Module:
 // ---- making one -------------------------------------------------------------
 
 
-fn func(m: *mut Module, name: *Text) -> *mut Func:
+fn func(m: *mut Module, name: Str) -> *mut Func:
     f = new Func:
         name  = name
         id    = m.funcs.size()
         shape = new Shape_
-        file  = text("")
+        file  = Str("")
 
     // The value 0 is none.
     f.vals.added()
@@ -393,13 +393,13 @@ fn newBlock(f: *mut Func) -> *mut Basic:
     return b
 
 
-fn slot(f: *mut Func, name: *Text, size: u32, align: u32) -> u32:
+fn slot(f: *mut Func, name: Str, size: u32, align: u32) -> u32:
     return f.slot(name, size, align, null)
 
 
 fn slot(
     f: *mut Func,
-    name: *Text,
+    name: Str,
     size: u32,
     align: u32,
     points: ?*Points
@@ -565,7 +565,7 @@ fn tailsBy(b: *mut Basic, form: u32, gives: []u32):
     b.gives.append(gives)
 
 
-fn datum(m: *mut Module, name: *Text, size: u32, align: u32) -> *mut Datum:
+fn datum(m: *mut Module, name: Str, size: u32, align: u32) -> *mut Datum:
     d = new Datum:
         name  = name
         size  = size
@@ -1011,7 +1011,7 @@ fn wrongOf(p: *Placed, v: u32, what: cstr) -> Errno:
 
     return placeOf(f.file, f.vals[v].line).error(
         "IR: v% of % %",
-        [said(num(v)), f.name, text(what)]
+        [said(num(v)), f.name, Str(what)]
     )
 
 
@@ -1036,7 +1036,7 @@ fn wrongOf(p: *Placed, v: u32, what: cstr) -> Errno:
 //         return v6
 
 
-fn append(b: *mut Buffer, what: cstr, of: []*Text) b.append(filled(what, of))
+fn append(b: *mut Buffer, what: cstr, of: []Str) b.append(filled(what, of))
 
 
 fn append(b: *mut Buffer, m: *Module):
@@ -1046,7 +1046,7 @@ fn append(b: *mut Buffer, m: *Module):
         b.append(
             "% d% % size % align %",
             [
-                text(block if d.changes break "var" else break "const"),
+                Str(block if d.changes break "var" else break "const"),
                 said(num(i)),
                 d.name,
                 said(num(d.size)),
@@ -1076,7 +1076,7 @@ fn append(b: *mut Buffer, m: *Module):
         b.append(m, f)
 
 
-fn inText(s: []u8) -> *Text:
+fn inText(s: []u8) -> Str:
     b: Buffer
 
     b.append("\"")
@@ -1091,27 +1091,27 @@ fn inText(s: []u8) -> *Text:
 
     b.append("\"")
 
-    return text(b.all())
+    return Str(b.all())
 
 
 fn hexed(n: u8) -> u8 return (block if n < 10 break '0' else break 'a' - 10) + n
 
 
-fn kindsOf(all: []u8) -> *Text:
+fn kindsOf(all: []u8) -> Str:
     b: Buffer
 
     for i in range(all.count):
         b.append(block if i == 0 break "" else break ", ")
         b.append(KIND_NAMES[all[i]])
 
-    return text(b.all())
+    return Str(b.all())
 
 
 fn append(b: *mut Buffer, m: *Module, f: *mut Func):
     b.append(
         "% %(%)",
         [
-            text(block if f.known break "fn" else break "extern fn"),
+            Str(block if f.known break "fn" else break "extern fn"),
             f.name,
             kindsOf(f.shape.takes.all())
         ]
@@ -1183,7 +1183,7 @@ fn line(b: *mut Buffer, m: *Module, f: *Func, v: u32):
 
 
 // A value where it is used: a const is itself there.
-fn named(f: *Func, v: u32) -> *Text:
+fn named(f: *Func, v: u32) -> Str:
     x = f.vals[v]
 
     if x.op != OP_CONST:
@@ -1195,11 +1195,11 @@ fn named(f: *Func, v: u32) -> *Text:
     if x.kind == W64:
         return filled("%:w64", [said(int(I64).wrapped(num(x.n)))])
 
-    return filled("%:%", [said(num(x.n)), text(KIND_NAMES[x.kind])])
+    return filled("%:%", [said(num(x.n)), Str(KIND_NAMES[x.kind])])
 
 
-fn named(f: *Func, all: []u32) -> *Text:
-    of: Vec<*Text>
+fn named(f: *Func, all: []u32) -> Str:
+    of: Vec<Str>
 
     for v in all:
         of.pushBack(f.named(v))
@@ -1234,7 +1234,7 @@ fn append(b: *mut Buffer, m: *Module, f: *Func, v: u32):
     else if op == OP_DATA:
         break filled("d%", [n])
     else:
-        break text("")
+        break Str("")
 
     b.append(block if first.all().count != 0 break " %" else break "", [first])
 
@@ -1256,9 +1256,9 @@ fn append(b: *mut Buffer, m: *Module, f: *Func, v: u32):
     else if op == OP_AT or isTyped(op) and op != OP_FIT and x.n:
         b.append(" + %", [said(int(I32).wrapped(num(x.n)))])
     else if op == OP_FIT:
-        b.append(" from %", [text(STORED[u32(x.n)].name)])
+        b.append(" from %", [Str(STORED[u32(x.n)].name)])
     else if op == OP_SURE:
-        b.append(", %", [text(HELPS[u32(x.n)])])
+        b.append(", %", [Str(HELPS[u32(x.n)])])
 
     if x.line:
         b.append(" // %", [said(num(x.line))])
@@ -1318,8 +1318,8 @@ fn verify(m: *mut Module) throws:
         m.verify(f)
 
 
-fn error(c_: *Verifier, what: cstr, of: []*Text) -> Errno:
-    all: Vec<*Text>
+fn error(c_: *Verifier, what: cstr, of: []Str) -> Errno:
+    all: Vec<Str>
 
     all.pushBack(c_.f.name)
     all.append(of)
@@ -1376,17 +1376,17 @@ fn kinds(c_: *Verifier, all: []u32, want: []u8, who: cstr) throws:
     if all.count != want.count:
         throw c_.error(
             "% takes % values, and is given %",
-            [text(who), said(num(want.count)), said(num(all.count))]
+            [Str(who), said(num(want.count)), said(num(all.count))]
         )
 
     for i in range(all.count) if c_.kind(all[i]) != want[i]:
         throw c_.error(
             "% takes (%), and v% is a %",
             [
-                text(who),
+                Str(who),
                 kindsOf(want),
                 said(num(all[i])),
-                text(KIND_NAMES[c_.kind(all[i])])
+                Str(KIND_NAMES[c_.kind(all[i])])
             ]
         )
 
@@ -1445,10 +1445,7 @@ fn args(c_: *Verifier, v: u32) throws:
     any    = u32(NOTHING)
 
     if all.count != takes_.count:
-        throw c_.error(
-            "v%: % of too many or too few",
-            [said(num(v)), text(who)]
-        )
+        throw c_.error("v%: % of too many or too few", [said(num(v)), Str(who)])
 
     for i in range(all.count):
         its    = c_.kind(all[i])
@@ -1480,9 +1477,9 @@ fn args(c_: *Verifier, v: u32) throws:
                 "v%: % is given v%, a %",
                 [
                     said(num(v)),
-                    text(who),
+                    Str(who),
                     said(num(all[i])),
-                    text(KIND_NAMES[its])
+                    Str(KIND_NAMES[its])
                 ]
             )
 
@@ -1506,7 +1503,7 @@ fn args(c_: *Verifier, v: u32) throws:
         break STORED[x.of].kind
 
     if x.kind != want or gives.count and want == NOTHING:
-        throw c_.error("v%: % gives another kind", [said(num(v)), text(who)])
+        throw c_.error("v%: % gives another kind", [said(num(v)), Str(who)])
 
 
 // The first of what a call gives is the call.
@@ -1891,7 +1888,7 @@ fn leaves(w: *mut Low, l: *mut Lay) throws:
 
 
 // Where a field is in its struct, and which it is.
-fn fieldIn(w: *mut Low, t: *Type, name: *Text) throws -> (u32, *Type):
+fn fieldIn(w: *mut Low, t: *Type, name: Str) throws -> (u32, *Type):
     fields = w.p.fieldsOf(t)
 
     i = fields.which(name) else fatal("shiton: a field of no struct")
@@ -2088,12 +2085,12 @@ struct Low:
     funcs: Map<u32, *mut Func>
     // Those that yield, as functions.
     givers:      Map<u32, *mut Func>
-    cs:          Map<*Text, *mut Func>
-    texts:       Map<*Text, u32>
+    cs:          Map<Str, *mut Func>
+    texts:       Map<Str, u32>
     enders:      Map<*Type, *mut Func>
     places:      Map<*Type, u32>
     unionTables: Map<*Type, u32>
-    named:       Map<*Text, u32>
+    named:       Map<Str, u32>
     todo:        Vec<Task_>
     ending:      Vec<*Type>
     // Those whose steps are being put where a for is.
@@ -2163,7 +2160,7 @@ fn past(w: *mut Low, p: u32, at: u32) -> u32 return w.now.f.past(p, at)
 fn room(w: *mut Low, t: *Type, name: cstr) throws -> u32:
     of = w.lay(t)
 
-    return w.now.f.slot(text(name), of.size, of.align, w.pointsOf(t))
+    return w.now.f.slot(Str(name), of.size, of.align, w.pointsOf(t))
 
 
 // Where pointers are in one of a type, for who moves what they are to.
@@ -2187,7 +2184,7 @@ fn unionTable(w: *mut Low, t: *Type) throws -> u32:
 
     fields = w.p.fieldsOf(t)
     count  = u32(fields.types.size())
-    d      = w.m.datum(text("union"), count * 4, 4)
+    d      = w.m.datum(Str("union"), count * 4, 4)
     which_ = w.m.data.size() - 1
 
     w.unionTables.put(t, which_)
@@ -2332,12 +2329,12 @@ fn mapOf(m: *mut Module, size: u32, all: *Points) -> u32:
             b.word(tag.variants)
             b.word(tag.table)
 
-    key = text(b.all())
+    key = Str(b.all())
 
     if known_ = m.maps.get(key):
         return known_
 
-    d = m.datum(text("map"), b.size(), 4)
+    d = m.datum(Str("map"), b.size(), 4)
 
     d.bytes.append(b.all())
 
@@ -2443,7 +2440,7 @@ fn through(w: *mut Low, of: *mut Made) -> u32:
     if not count:
         return w.now.f.const_(PTR, 0)
 
-    p = w.now.f.slot(text("through"), count * 4, 4, w.pointAt(0, count))
+    p = w.now.f.slot(Str("through"), count * 4, 4, w.pointAt(0, count))
 
     for i in range(count):
         w.store(p, i * 4, IN_PTR, w.now.reach(of.of[i]))
@@ -2507,7 +2504,7 @@ fn leave(w: *mut Low, x: *mut Exit) throws:
 
 
 // A name no other function has.
-fn unique(w: *mut Low, name: *Text) -> *Text:
+fn unique(w: *mut Low, name: Str) -> Str:
     n = w.named.get(name).orElse(0)
 
     w.named.put(name, n + 1)
@@ -2568,14 +2565,14 @@ fn ofLibrary(w: *mut Low, name: cstr, which_: usize) throws -> *mut Func:
 
 
 fn noneOf(name: cstr) -> Errno:
-    return nowhere(text(name)).error(
+    return nowhere(Str(name)).error(
         "a wasm is made with a %, which is of lib/sk",
         name
     )
 
 
 fn maybeOf(w: *mut Low, name: cstr, which_: usize) throws -> ?*mut Func:
-    if fns = w.p.functions.get(text(name)) if which_ < fns.of.size():
+    if fns = w.p.functions.get(Str(name)) if which_ < fns.of.size():
         for x in fns.of[which_].instances:
             return w.function(x)
 
@@ -2723,7 +2720,7 @@ fn body(w: *mut Low, of: *Task_) throws:
     w.turn = w.turned(result, away)
 
     if of.yields:
-        put_ = w.now.f.slot(text("put"), 8, 4, w.pointAt(4, 1))
+        put_ = w.now.f.slot(Str("put"), 8, 4, w.pointAt(4, 1))
 
         w.store(put_, 0, IN_U32, k.entry.params[from])
         w.store(put_, 4, IN_PTR, k.entry.params[from + 1])
@@ -2738,12 +2735,12 @@ fn body(w: *mut Low, of: *Task_) throws:
 
 
 // All that is come to from the ways in, and from that.
-fn lowered(p: *mut Program, name: *Text) throws -> *mut Module:
+fn lowered(p: *mut Program, name: Str) throws -> *mut Module:
     m = new Module
 
     m.whole = isRaised("kernel".bytesOf())
 
-    none = m.func(text("none"))
+    none = m.func(Str("none"))
 
     m.funcs.clear()
 
@@ -2831,7 +2828,7 @@ fn rooted(w: *mut Low) throws:
     w.m.heapAt = u32(w.now.f.vals[w.global(g)].n)
 
     d   = w.m.data[w.m.heapAt]
-    all = w.m.datum(text("roots"), 0, 4)
+    all = w.m.datum(Str("roots"), 0, 4)
 
     raw = (
         w.m.roots.size()
@@ -2889,7 +2886,7 @@ fn rooted(w: *mut Low) throws:
 
 
 // main(args: []cstr) -> i32 as C has it, which calls it by another name.
-fn way(w: *mut Low, by: *Text, of: *mut Instance) throws:
+fn way(w: *mut Low, by: Str, of: *mut Instance) throws:
     f = of.fn_
 
     if (
@@ -2905,7 +2902,7 @@ fn way(w: *mut Low, by: *Text, of: *mut Instance) throws:
 
         return
 
-    name = block if by.is("main") break text("__main_argc_argv") else break by
+    name = block if by.is("main") break Str("__main_argc_argv") else break by
     out  = w.m.func(w.unique(name))
 
     out.given = true
@@ -2927,7 +2924,7 @@ fn way(w: *mut Low, by: *Text, of: *mut Instance) throws:
 // The way into a whole program: the library asks the kernel what main is given,
 // and gives it what main gives.
 fn starts(w: *mut Low, of: *mut Instance) throws:
-    out = w.m.func(w.unique(text("_start")))
+    out = w.m.func(w.unique(Str("_start")))
 
     out.given = true
 
@@ -2968,11 +2965,11 @@ fn end(w: *mut Low, t: *Type, p: u32) throws:
     w.op(OP_CALL, 0, NOTHING, [p], u64(f.id))
 
 
-fn fnNameOf(t: *Type) -> *Text:
+fn fnNameOf(t: *Type) -> Str:
     if t.isRecord():
         return t.name
 
-    return text("some")
+    return Str("some")
 
 
 fn ender(w: *mut Low, t: *Type) throws:
@@ -3208,7 +3205,7 @@ fn numbered(w: *mut Low, v: u32, from: *Type, to_: *Type) throws -> u32:
 // What an operator makes of two numbers of a type.
 fn worked(
     w: *mut Low,
-    op_: *Text,
+    op_: Str,
     a: u32,
     b: u32,
     t: *Type,
@@ -3267,14 +3264,14 @@ fn worked(
     return w.pure(either(signed_, OP_SAR, OP_SHR), kind, [a, n])
 
 
-fn onBinary(w: *mut Low, x: *Text, v: *mut Value, _: u32) throws -> u32:
+fn onBinary(w: *mut Low, x: Str, v: *mut Value, _: u32) throws -> u32:
     a = w.value(v.of[0])
     b = w.value(v.of[1])
 
     return w.worked(x, a, b, v.t, v.of[1])
 
 
-fn onWraps(w: *mut Low, x: *Text, v: *mut Value, _: u32) throws -> u32:
+fn onWraps(w: *mut Low, x: Str, v: *mut Value, _: u32) throws -> u32:
     a = w.value(v.of[0])
     b = w.value(v.of[1])
 
@@ -3365,7 +3362,7 @@ fn onTruth(w: *mut Low, v: *mut Value, _: u32) throws -> u32:
     return w.isThere(v.of[0])
 
 
-fn onCompare(w: *mut Low, x: *Text, v: *mut Value, _: u32) throws -> u32:
+fn onCompare(w: *mut Low, x: Str, v: *mut Value, _: u32) throws -> u32:
     a   = v.of[0]
     b   = v.of[1]
     is_ = x
@@ -3467,7 +3464,7 @@ fn ask(w: *mut Low, v: *mut Value, then: *mut Basic, other: *mut Basic) throws:
     w.lost()
 
 
-fn onLogic(w: *mut Low, x: *Text, v: *mut Value, _: u32) throws -> u32:
+fn onLogic(w: *mut Low, x: Str, v: *mut Value, _: u32) throws -> u32:
     f      = w.now.f
     more   = f.newBlock()
     out    = f.newBlock()
@@ -3516,7 +3513,7 @@ fn onDeref(w: *mut Low, v: *mut Value, to_: u32) throws -> u32:
     return w.read(w.place(v), v.t, to_)
 
 
-fn onField(w: *mut Low, _: *Text, v: *mut Value, to_: u32) throws -> u32:
+fn onField(w: *mut Low, _: Str, v: *mut Value, to_: u32) throws -> u32:
     return w.read(w.place(v), v.t, to_)
 
 
@@ -3798,14 +3795,14 @@ fn dataAt(w: *mut Low, which_: u32) -> u32:
 
 
 // The bytes of a string, once for all who say it.
-fn textAt(w: *mut Low, of: *Text, ends_: bool) -> u32:
+fn textAt(w: *mut Low, of: Str, ends_: bool) -> u32:
     key = block if ends_ break of else break filled("%embedded", [of])
 
     if known_ = w.texts.get(key):
         return known_
 
     size = of.all().count + either(ends_, 1, 0)
-    d    = w.m.datum(text("text"), size, 1)
+    d    = w.m.datum(Str("text"), size, 1)
 
     d.bytes.append(of.all())
     w.texts.put(key, w.m.data.size() - 1)
@@ -3813,11 +3810,11 @@ fn textAt(w: *mut Low, of: *Text, ends_: bool) -> u32:
     return w.m.data.size() - 1
 
 
-fn onText(w: *mut Low, x: *Text, _: *mut Value, _: u32) throws -> u32:
+fn onText(w: *mut Low, x: Str, _: *mut Value, _: u32) throws -> u32:
     return w.dataAt(w.textAt(x, true))
 
 
-fn onEmbed(w: *mut Low, x: *Text, _: *mut Value, to_: u32) throws -> u32:
+fn onEmbed(w: *mut Low, x: Str, _: *mut Value, to_: u32) throws -> u32:
     w.store(to_, 0, IN_PTR, w.dataAt(w.textAt(x, false)))
     w.store(to_, 4, IN_U32, w.number(x.all().count))
 
@@ -3856,7 +3853,7 @@ fn global(w: *mut Low, g: *mut Global_) throws -> u32:
 
 
 // A variable of C's, which is there.
-fn dataOfC(w: *mut Low, name: *Text, t: *Type) throws -> u32:
+fn dataOfC(w: *mut Low, name: Str, t: *Type) throws -> u32:
     key = filled("c.%", [name])
 
     if known_ = w.texts.get(key):
@@ -4033,7 +4030,7 @@ struct Bits_:
     size: u32
 
 
-fn bitsOf(w: *mut Low, t: *Type, name: *Text) throws -> Bits_:
+fn bitsOf(w: *mut Low, t: *Type, name: Str) throws -> Bits_:
     fields = w.p.fieldsOf(t)
 
     i = fields.which(name) else fatal("shiton: bits of no field")
@@ -4047,7 +4044,7 @@ fn bitsOf(w: *mut Low, t: *Type, name: *Text) throws -> Bits_:
     return Bits_(of.of, at / size * of.size, at % size, layout.wide[i], size)
 
 
-fn onBits(w: *mut Low, x: *Text, v: *mut Value, _: u32) throws -> u32:
+fn onBits(w: *mut Low, x: Str, v: *mut Value, _: u32) throws -> u32:
     p = w.where(v.of[0])
     b = w.bitsOf(v.of[0].t, x)
 
@@ -4067,7 +4064,7 @@ fn bitsAt(w: *mut Low, p: u32, b: Bits_, t: *Type) -> u32:
     return w.pure(either(signed_, OP_SAR, OP_SHR), kind, [high, down])
 
 
-fn setBits(w: *mut Low, p: u32, t: *Type, name: *Text, v: u32) throws:
+fn setBits(w: *mut Low, p: u32, t: *Type, name: Str, v: u32) throws:
     f      = w.now.f
     b      = w.bitsOf(t, name)
     fields = w.p.fieldsOf(t)
@@ -4172,7 +4169,7 @@ fn gives(w: *mut Low, call: u32, s: *Shape_) -> *mut Several_:
 
 fn functionOfC(
     w: *mut Low,
-    name: *Text,
+    name: Str,
     of: *Json,
     at: *Token
 ) throws -> *mut Func:
@@ -4333,7 +4330,7 @@ fn onCall(w: *mut Low, x: *mut Instance, v: *mut Value, to_: u32) throws -> u32:
     return w.called(f, args.all(), v.t, p)
 
 
-fn onThrough(w: *mut Low, _: *Text, v: *mut Value, to_: u32) throws -> u32:
+fn onThrough(w: *mut Low, _: Str, v: *mut Value, to_: u32) throws -> u32:
     first_  = v.of[0]
     t       = first_.t
     closes_ = w.p.closes(t)
@@ -4403,7 +4400,7 @@ fn onCallOfC(w: *mut Low, x: *VOfC, v: *mut Value, _: u32) throws -> u32:
         p = w.null_(PTR)
 
         if at:
-            p = w.now.f.slot(text("more"), at, 8)
+            p = w.now.f.slot(Str("more"), at, 8)
 
         at = 0
 
@@ -4470,7 +4467,7 @@ fn placesOf(w: *mut Low, t: *Type) -> u32:
     if known_ = w.places.get(t):
         return w.dataAt(known_)
 
-    d = w.m.datum(text("places"), 4, 4)
+    d = w.m.datum(Str("places"), 4, 4)
 
     d.changes = true
 
@@ -4884,7 +4881,7 @@ fn foreignWithGC(
 // ---- what is there before the wasm ------------------------------------------
 
 
-fn onNamed(_: *mut Low, _: *Text, _: *mut Value, _: u32) throws -> u32:
+fn onNamed(_: *mut Low, _: Str, _: *mut Value, _: u32) throws -> u32:
     fatal("shiton: functions of a name, in the wasm")
 
 
@@ -4908,7 +4905,7 @@ fn inner(
     to_: u32,
     rule: fn(k: *mut Made) throws
 ) throws:
-    f = w.m.func(w.unique(filled("%.%", [w.now.f.name, text(name)])))
+    f = w.m.func(w.unique(filled("%.%", [w.now.f.name, Str(name)])))
 
     f.shape = form
     f.file  = w.now.f.file
@@ -4981,7 +4978,7 @@ fn giving(
             away_ = k.entry.params[1]
             from  = 2
 
-        put_ = w.now.f.slot(text("put"), 8, 4, w.pointAt(4, 1))
+        put_ = w.now.f.slot(Str("put"), 8, 4, w.pointAt(4, 1))
 
         w.store(put_, 0, IN_U32, k.entry.params[from])
         w.store(put_, 4, IN_PTR, k.entry.params[from + 1])
@@ -5647,8 +5644,8 @@ fn givenTo(w: *mut Low, s: *DoEach) throws:
     given_ = v.t.iterated()
     t      = given_.orElse(v.t)
     put_t  = iterOf(t).takes()[0]
-    body_  = w.now.f.slot(text("body"), 8, 4, w.pointAt(4, 1))
-    out    = w.now.f.slot(text("out"), 4, 4)
+    body_  = w.now.f.slot(Str("body"), 8, 4, w.pointAt(4, 1))
+    out    = w.now.f.slot(Str("out"), 4, 4)
 
     args: Vec<u32>
 
@@ -8867,10 +8864,10 @@ fn rewrites(k: *mut Saver):
     f = k.f
 
     if k.framed:
-        k.var0 = f.slot(text("frame"), 4, 4)
+        k.var0 = f.slot(Str("frame"), 4, 4)
 
     for v in range(1, k.at.size()) if k.at[v]:
-        k.var_[v] = f.slot(text("moved"), 4, 4)
+        k.var_[v] = f.slot(Str("moved"), 4, 4)
 
     more: Map<u32, *mut Pointers> // of a call, what of it is kept
 
@@ -9253,7 +9250,7 @@ struct Fix:
 
 
 struct Object:
-    name:  *Text // of the program, before that of each function no other calls
+    name:  Str // of the program, before that of each function no other calls
     m:     *mut Module
     b:     Buffer
     fixes: Vec<Fix>
@@ -11215,7 +11212,7 @@ fn placesTo(o: *Object) -> Buffer:
         else:
             break ".rodata."
 
-        b.named(filled("%%", [text(kind), d.name]).all())
+        b.named(filled("%%", [Str(kind), d.name]).all())
 
         power = u32(0)
 
@@ -11402,7 +11399,7 @@ fn wordsTo(o: *Object) -> Buffer:
 
 
 // The file of a whole program, whose functions are written.
-fn finished(o: *mut Object, known_: *Buffer) -> *Text:
+fn finished(o: *mut Object, known_: *Buffer) -> Str:
     m     = o.m
     data  = o.dataTo()
     codes = o.codesTo()
@@ -11471,11 +11468,11 @@ fn finished(o: *mut Object, known_: *Buffer) -> *Text:
 
     o.part(&b, "name", &words_)
 
-    return text(b.all())
+    return Str(b.all())
 
 
 // The file of a program.
-fn object(m: *mut Module, name: *Text) throws -> *Text:
+fn object(m: *mut Module, name: Str) throws -> Str:
     o = new Object:
         m    = m
         name = name
@@ -11607,11 +11604,11 @@ fn object(m: *mut Module, name: *Text) throws -> *Text:
 
     o.part(&b, "reloc.DATA", &data_)
 
-    return text(b.all())
+    return Str(b.all())
 
 
 // A program as a file for the linker, or as text for who looks at it.
-fn asWasm(p: *mut Program, name: *Text, said_: bool) throws -> *Text:
+fn asWasm(p: *mut Program, name: Str, said_: bool) throws -> Str:
     m = lowered(p, name)
 
     m.better()
@@ -11624,7 +11621,7 @@ fn asWasm(p: *mut Program, name: *Text, said_: bool) throws -> *Text:
 
         b.append(m)
 
-        return text(b.all())
+        return Str(b.all())
 
     verify(m)
     m.needs()

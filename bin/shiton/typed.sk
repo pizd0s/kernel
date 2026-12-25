@@ -8,7 +8,7 @@
 
 
 struct VOfC:
-    name: *Text
+    name: Str
     of:   *Json
 
 
@@ -25,7 +25,7 @@ struct VNew:
 
 
 struct VGot:
-    text: ?*Text
+    text: ?Str
     home: Any
 
 
@@ -34,15 +34,15 @@ union Kind:
     vConst:    Unit
     vUnit:     Unit
     vNull:     Unit
-    vText:     *Text
-    vEmbed:    *Text
+    vText:     Str
+    vEmbed:    Str
     vFunction: *mut Instance
     vOfC:      VOfC
     vPlaceOfC: VOfC
     vSize:     *Type
     vLocal:    *mut Var
     vGlobal:   *mut Global_
-    vNamed:    *Text
+    vNamed:    Str
     vMade:     VMade
     vUntyped:  *Lambda
     vLambda:   *mut Frame
@@ -58,15 +58,15 @@ union Kind:
     vCast:         Unit
     vTruth:        Unit
     vNot:          Unit
-    vLogic:        *Text
-    vCompare:      *Text
-    vBinary:       *Text
-    vWraps:        *Text
+    vLogic:        Str
+    vCompare:      Str
+    vBinary:       Str
+    vWraps:        Str
     vFlip:         Unit
-    vField:        *Text
+    vField:        Str
     vVariant:      u32
     vVariantAt:    u32
-    vBits:         *Text
+    vBits:         Str
     vIndex:        Unit
     vDeref:        Unit
     vAddress:      Unit
@@ -82,7 +82,7 @@ union Kind:
     vNewConstruct: *mut Instance
     vCall:         *mut Instance
     vCallOfC:      VOfC
-    vThrough:      *Text
+    vThrough:      Str
     vBlock:        *mut DoBlock
     vGot:          VGot
 
@@ -102,12 +102,12 @@ fn kNull() -> Kind:
         vNull = Unit()
 
 
-fn kText(bytes: *Text) -> Kind:
+fn kText(bytes: Str) -> Kind:
     return Kind:
         vText = bytes
 
 
-fn kEmbed(bytes: *Text) -> Kind:
+fn kEmbed(bytes: Str) -> Kind:
     return Kind:
         vEmbed = bytes
 
@@ -117,12 +117,12 @@ fn kFunction(of: *mut Instance) -> Kind:
         vFunction = of
 
 
-fn kOfC(name: *Text, of: *Json) -> Kind:
+fn kOfC(name: Str, of: *Json) -> Kind:
     return Kind:
         vOfC = VOfC(name, of)
 
 
-fn kPlaceOfC(name: *Text, of: *Json) -> Kind:
+fn kPlaceOfC(name: Str, of: *Json) -> Kind:
     return Kind:
         vPlaceOfC = VOfC(name, of)
 
@@ -142,7 +142,7 @@ fn kGlobal(of: *mut Global_) -> Kind:
         vGlobal = of
 
 
-fn kNamed(name: *Text) -> Kind:
+fn kNamed(name: Str) -> Kind:
     return Kind:
         vNamed = name
 
@@ -212,22 +212,22 @@ fn kNot() -> Kind:
         vNot = Unit()
 
 
-fn kLogic(op: *Text) -> Kind:
+fn kLogic(op: Str) -> Kind:
     return Kind:
         vLogic = op
 
 
-fn kCompare(op: *Text) -> Kind:
+fn kCompare(op: Str) -> Kind:
     return Kind:
         vCompare = op
 
 
-fn kBinary(op: *Text) -> Kind:
+fn kBinary(op: Str) -> Kind:
     return Kind:
         vBinary = op
 
 
-fn kWraps(op: *Text) -> Kind:
+fn kWraps(op: Str) -> Kind:
     return Kind:
         vWraps = op
 
@@ -237,7 +237,7 @@ fn kFlip() -> Kind:
         vFlip = Unit()
 
 
-fn kField(name: *Text) -> Kind:
+fn kField(name: Str) -> Kind:
     return Kind:
         vField = name
 
@@ -252,7 +252,7 @@ fn kVariantAt(tag: u32) -> Kind:
         vVariantAt = tag
 
 
-fn kBits(name: *Text) -> Kind:
+fn kBits(name: Str) -> Kind:
     return Kind:
         vBits = name
 
@@ -327,12 +327,12 @@ fn kCall(of: *mut Instance) -> Kind:
         vCall = of
 
 
-fn kCallOfC(name: *Text, of: *Json) -> Kind:
+fn kCallOfC(name: Str, of: *Json) -> Kind:
     return Kind:
         vCallOfC = VOfC(name, of)
 
 
-fn kThrough(name: *Text) -> Kind:
+fn kThrough(name: Str) -> Kind:
     return Kind:
         vThrough = name
 
@@ -349,7 +349,7 @@ fn kGot() -> Kind:
         vGot = got
 
 
-fn written(o: *mut O, x: *Kind, v: *mut Value) throws -> *Text:
+fn written(o: *mut O, x: *Kind, v: *mut Value) throws -> Str:
     if x.vConst:
         return o.onConst(v)
 
@@ -688,7 +688,7 @@ struct DoEach:
 
 
 struct DoLoop:
-    word: *Text
+    word: Str
     test: ?*mut Value
     body: Vec<Act>
 
@@ -699,7 +699,7 @@ struct DoStep:
 
 
 struct DoBlock:
-    name:  *Text
+    name:  Str
     label: ?*mut Label
     body:  Vec<Act>
 
@@ -744,7 +744,7 @@ struct DoAssign:
 struct DoChange:
     to:    *mut Value
     value: *mut Value
-    op:    *Text
+    op:    Str
 
 
 struct DoSay:

@@ -7,7 +7,7 @@ struct Scope:
 
 
 struct Labelled:
-    name:  *Text
+    name:  Str
     label: *mut Label
 
 
@@ -19,7 +19,7 @@ struct Lasting:
     held:   ?*Holds
     depth:  i32
     at:     *Token
-    what:   *Text
+    what:   Str
     t:      *Type
     within: Vec<*mut Var>
 
@@ -38,7 +38,7 @@ struct Checker:
     frames: Vec<*mut Frame>
 
 
-fn frameOf(name: *Text, result: ?*Type, throws_: bool) -> *mut Frame:
+fn frameOf(name: Str, result: ?*Type, throws_: bool) -> *mut Frame:
     return new Frame:
         name    = name
         result  = result
@@ -51,7 +51,7 @@ fn nobody(p: *mut Program) -> *mut Checker:
         p       = p
         letters = new Letters
 
-    first = frameOf(text("nothing here"), nothing(), false)
+    first = frameOf(Str("nothing here"), nothing(), false)
 
     first.named = true
 
@@ -181,7 +181,7 @@ fn wholeOf(k: *mut Checker, t: *Type, body: *Body) throws:
     name   = first.text
     fields = k.p.fieldsOf(t)
 
-    left: Vec<*Text>
+    left: Vec<Str>
 
     for i in range(fields.names.size()) if k.p.lacks(fields.types[i]):
         left.pushBack(fields.names[i])
@@ -198,7 +198,7 @@ fn wholeOf(k: *mut Checker, t: *Type, body: *Body) throws:
             [said(t), left[0]]
         )
 
-    lacks_ = k.p.lacks(t).orElse(text(""))
+    lacks_ = k.p.lacks(t).orElse(Str(""))
 
     for i in range(body.steps.size()) if left.size():
         s = &body.steps[i]
@@ -230,7 +230,7 @@ fn wholeOf(k: *mut Checker, t: *Type, body: *Body) throws:
 // ---- locals -----------------------------------------------------------------
 
 
-fn find(k: *Checker, name: *Text) -> ?*mut Var:
+fn find(k: *Checker, name: Str) -> ?*mut Var:
     i = k.scopes.size()
 
     while i:
@@ -246,7 +246,7 @@ fn frame(k: *Checker) -> *mut Frame return k.frames[k.frames.size() - 1]
 fn depth(k: *Checker) -> u32 return k.scopes.size()
 
 
-fn variable(name: *Text, t: *Type, at: *Token, depth_: u32) -> *mut Var:
+fn variable(name: Str, t: *Type, at: *Token, depth_: u32) -> *mut Var:
     return new Var:
         name  = name
         t     = t
@@ -339,7 +339,7 @@ fn bound(
     return leaves
 
 
-fn labelOf(k: *Checker, name: *Text) -> ?*mut Label:
+fn labelOf(k: *Checker, name: Str) -> ?*mut Label:
     i = k.labels.size()
 
     while i:
@@ -359,7 +359,7 @@ fn lasts(
     held: ?*Holds,
     depth_: i32,
     at: *Token,
-    what: *Text,
+    what: Str,
     t: *Type
 ):
     k.lasts(held, depth_, at, what, t, k.frames.size())
@@ -371,7 +371,7 @@ fn lasts(
     held: ?*Holds,
     depth_: i32,
     at: *Token,
-    what: *Text,
+    what: Str,
     t: *Type,
     count: usize
 ):
@@ -491,7 +491,7 @@ fn isWithin(x: *Lasting, of: *Var) -> bool:
 
 // An error when what a function yields is its own, there for a turn of the for,
 // and is kept for longer; what new made is nobody's own.
-fn turn(k: *mut Checker, by: *mut Instance, at: *Token, what: *Text, t: *Type):
+fn turn(k: *mut Checker, by: *mut Instance, at: *Token, what: Str, t: *Type):
     k.p.late.pushBack(
         Late(
             t,
@@ -508,7 +508,7 @@ fn turn(k: *mut Checker, by: *mut Instance, at: *Token, what: *Text, t: *Type):
 
 // Whether a type has a letter of what a function may change behind a parameter
 // of a type.
-fn mayChange(t: *Type, name: *Text) -> bool:
+fn mayChange(t: *Type, name: Str) -> bool:
     if t.kind == IS_POINTER:
         return t.changes and t.says(name)
 
@@ -605,7 +605,7 @@ fn isYielding(v: *Value) -> bool:
 
 // What a function made here goes through: it is of this block.
 fn here(k: *Checker, at: *Token) -> *mut Var:
-    return variable(text("what is here"), nothing(), at, k.depth())
+    return variable(Str("what is here"), nothing(), at, k.depth())
 
 
 // The call of a function that yields as a value: what a for may go through, or
@@ -634,7 +634,7 @@ fn passes(k: *mut Checker, v: *Value) throws:
 
 
 // The name of what a value is a call of.
-fn callee(v: *Value) -> *Text:
+fn callee(v: *Value) -> Str:
     if v.is.vConstruct:
         return v.t.name
 
@@ -653,7 +653,7 @@ fn callee(v: *Value) -> *Text:
     if of = v.is.vLocal:
         return of.name
 
-    return text("this")
+    return Str("this")
 
 
 // Whether an error may leave the current frame; a comprehension marks itself
@@ -848,7 +848,7 @@ fn listFitted(
 fn nameFitted(
     k: *mut Checker,
     v: *mut Value,
-    name: *Text,
+    name: Str,
     t: *Type
 ) throws -> ?*mut Value:
     to_ = t.there()
@@ -920,7 +920,7 @@ fn given(
         throw at.error(k.misfit(v, t))
 
 
-fn misfit(k: *mut Checker, v: *Value, t: *Type) throws -> *Text:
+fn misfit(k: *mut Checker, v: *Value, t: *Type) throws -> Str:
     s = v.t
 
     if s.kind == IS_NUMBER and t.kind == IS_INT:
@@ -948,11 +948,11 @@ fn misfit(k: *mut Checker, v: *Value, t: *Type) throws -> *Text:
 
 
 // How a value of a type is said when it is not of another.
-fn article(_: *Type, s: *Type) -> *Text return article(s)
+fn article(_: *Type, s: *Type) -> Str return article(s)
 
 
 // A function of no name as it says itself.
-fn saidOf(k: *mut Checker, of: *Lambda) throws -> *Text:
+fn saidOf(k: *mut Checker, of: *Lambda) throws -> Str:
     b: Buffer
 
     b.append("fn(")
@@ -974,7 +974,7 @@ fn saidOf(k: *mut Checker, of: *Lambda) throws -> *Text:
         b.append(" -> ")
         b.append(k.p.typeOf(&shape, k.letters))
 
-    return text(b.all())
+    return Str(b.all())
 
 
 // A value as a condition.
@@ -1097,7 +1097,7 @@ fn isNumber(v: *Value) -> bool return v.t.kind == IS_NUMBER
 // ---- what is said by one word -----------------------------------------------
 
 
-fn string(at: *Token) throws -> *Text:
+fn string(at: *Token) throws -> Str:
     s = literal(at)
 
     for b in s.all() if not b:
@@ -1173,7 +1173,7 @@ fn valued(
     return k.nameOf(e.name, at)
 
 
-fn nameOf(k: *mut Checker, name: *Text, at: *Token) throws -> *mut Value:
+fn nameOf(k: *mut Checker, name: Str, at: *Token) throws -> *mut Value:
     if name.all().begins("c."):
         return k.ofC(name, at)
 
@@ -1221,10 +1221,10 @@ fn nameOf(k: *mut Checker, name: *Text, at: *Token) throws -> *mut Value:
 
 
 // The value a c.NAME is, or the place of one.
-fn ofC(k: *mut Checker, name: *Text, at: *Token) throws -> *mut Value:
+fn ofC(k: *mut Checker, name: Str, at: *Token) throws -> *mut Value:
     names  = k.p.names
     got    = names.value(name, at)
-    short_ = text(name.all().rest(2))
+    short_ = Str(name.all().rest(2))
     what   = got.of
 
     if got.group == C_FUNCTIONS:
@@ -1296,7 +1296,7 @@ fn takesOfC(what: *Json) -> *Types:
     return all
 
 
-fn symbolOf(what: *Json, name: *Text) -> *Text:
+fn symbolOf(what: *Json, name: Str) -> Str:
     if of = what.get("symbol"):
         return of.text
 
@@ -1304,7 +1304,7 @@ fn symbolOf(what: *Json, name: *Text) -> *Text:
 
 
 // An error for a function of C's the language has no call of.
-fn isCallable(what: *Json, name: *Text, at: *Token) throws:
+fn isCallable(what: *Json, name: Str, at: *Token) throws:
     if what.has("twice"):
         throw at.error("% comes back twice: no function here does", name)
 
@@ -1316,7 +1316,7 @@ fn isCallable(what: *Json, name: *Text, at: *Token) throws:
 // pointer where one that may be null is.
 fn callOfC(
     k: *mut Checker,
-    name: *Text,
+    name: Str,
     args: []*mut Value,
     at: *Token
 ) throws -> *mut Value:
@@ -1341,7 +1341,7 @@ fn callOfC(
             "% takes %%, not %",
             [
                 name,
-                text(block if any_ break "at least " else break ""),
+                Str(block if any_ break "at least " else break ""),
                 said(num(count)),
                 said(num(args.count))
             ]
@@ -1364,7 +1364,7 @@ fn callOfC(
 
     k.p.sound(t, at)
 
-    symbol = what.symbolOf(text(name.all().rest(2)))
+    symbol = what.symbolOf(Str(name.all().rest(2)))
     made   = asValue(kCallOfC(symbol, what), t, at)
 
     made.of.append(given_.all())
@@ -1376,7 +1376,7 @@ fn callOfC(
 
 
 // What a function of any arguments is given as one of those.
-fn anything(k: *mut Checker, name: *Text, v: *mut Value) throws -> *mut Value:
+fn anything(k: *mut Checker, name: Str, v: *mut Value) throws -> *mut Value:
     v.some()
 
     t = v.t.there()
@@ -1438,7 +1438,7 @@ fn valued(
         items.pushBack(v)
         types.pushBack(v.t)
 
-    made = asValue(kTuple(), compound(IS_TUPLE, text(""), types.all()), at)
+    made = asValue(kTuple(), compound(IS_TUPLE, Str(""), types.all()), at)
 
     made.holds = heldBy(items.all())
 
@@ -1527,7 +1527,7 @@ fn listConcrete(k: *mut Checker, v: *mut Value) throws -> *mut Value:
 
         b.append(article(types[i]))
 
-    throw v.at.error("this list has %: of which type is it?", text(b.all()))
+    throw v.at.error("this list has %: of which type is it?", Str(b.all()))
 
 
 fn valued(
@@ -1559,7 +1559,7 @@ fn valued(
     _: ?*Type
 ) throws -> *mut Value:
     here_ = k.here(at)
-    frame = frameOf(text("what a for gives"), nothing(), false)
+    frame = frameOf(Str("what a for gives"), nothing(), false)
 
     frame.here   = here_
     frame.gather = true
@@ -1648,7 +1648,7 @@ fn lambda(
     throws_: bool
 ) throws -> *mut Value:
     here_ = k.here(v.at)
-    frame = frameOf(text("this function"), says_, throws_)
+    frame = frameOf(Str("this function"), says_, throws_)
 
     frame.here = here_
 
@@ -1701,7 +1701,7 @@ fn lambda(
         return asValue(kLambda(frame), t, v.at).holding(holding(FN, here_))
 
     f = new Fn:
-        name    = text("unnamed")
+        name    = Str("unnamed")
         at      = v.at
         result  = result
         throws_ = throws_
@@ -1903,7 +1903,7 @@ fn valued(
 fn fieldOf(
     k: *mut Checker,
     of: *mut Value,
-    name: *Text,
+    name: Str,
     at: *Token
 ) throws -> *mut Value:
     of.some()
@@ -2035,7 +2035,7 @@ fn valued(
     if t.kind == IS_MAYBE:
         to_ = t.to()
 
-    if not to_.isRecord() or not k.p.functions.has(text("at")):
+    if not to_.isRecord() or not k.p.functions.has(Str("at")):
         if t.kind == IS_POINTER:
             throw at.error(
                 [
@@ -2049,7 +2049,7 @@ fn valued(
     if index.t.isNumeric():
         index = k.given(index, int(U32), e.index.at)
 
-    got = k.chosen(text("at"), at, [index], v, [])
+    got = k.chosen(Str("at"), at, [index], v, [])
 
     k.resolved(got)
 
@@ -2102,7 +2102,7 @@ fn valued(
 
         zero = constant(num(0), v.t, at)
 
-        return asValue(kBinary(text("-")), v.t, at).with(zero).with(v)
+        return asValue(kBinary(Str("-")), v.t, at).with(zero).with(v)
 
     if n = v.known:
         // -1 - n is what has all its bits the other way.
@@ -2237,7 +2237,7 @@ fn valued(
 
 fn shift(
     k: *mut Checker,
-    op: *Text,
+    op: Str,
     a: *mut Value,
     b: *mut Value,
     at: *Token
@@ -2256,7 +2256,7 @@ fn shift(
 
 fn comparison(
     k: *mut Checker,
-    op: *Text,
+    op: Str,
     a: *mut Value,
     b: *mut Value,
     at: *Token
@@ -2297,7 +2297,7 @@ fn comparison(
     throw at.error("no % of % and %", [op, article(a.t), article(b.t)])
 
 
-fn isRight(op: *Text, a: Num, b: Num) -> bool:
+fn isRight(op: Str, a: Num, b: Num) -> bool:
     if op.is("=="):
         return a.same(b)
 

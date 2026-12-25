@@ -47,7 +47,7 @@ struct Notice:
 
 struct Queue:
     ino:       u64
-    name:      Buffer // none once it is unlinked
+    name:      Str // none once it is unlinked
     perm:      u32
     uid:       u32
     gid:       u32
@@ -384,6 +384,7 @@ fn open(call: *mut Call<Of>) throws:
 
     q = new Queue:
         ino   = made
+        name  = Str(name)
         perm  = perm & 0x1ff // 0777
         uid   = call.h.uid
         gid   = call.h.gid
@@ -391,7 +392,6 @@ fn open(call: *mut Call<Of>) throws:
         size  = size
         made  = now()
 
-    q.name.append(name)
     queues.add(q)
     q.open(call, flags)
 
@@ -416,7 +416,8 @@ fn unlink(call: *mut Call<Of>) throws:
     if call.h.uid and call.h.uid != q.uid:
         throw c.EACCES
 
-    q.name.clear()
+    _ = take(&q.name)
+
     q.release()
     call.ok()
 

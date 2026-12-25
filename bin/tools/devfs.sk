@@ -33,7 +33,7 @@ struct Node:
     gid:     u32
     made:    u64
     changed: u64
-    name:    Buffer
+    name:    Str
     parent:  Ref<Node>          // the directory it is in; the root's is itself
     to:      Ref<Endpoint<End>> // a file's: where its opens go on
 
@@ -89,8 +89,7 @@ fn add(dir: ?*mut Node, name: []u8, mode: u32, uid: u32, gid: u32) -> *mut Node:
         gid     = gid
         made    = now()
         changed = now()
-
-    n.name.append(name)
+        name    = Str(name)
 
     n.parent = ref(n)
 

@@ -39,7 +39,7 @@ struct Parts:
 // name = value, or [index] = value.
 struct Part:
     first: *Token
-    name:  *Text
+    name:  Str
     index: ?Expr
     value: Expr
 
@@ -54,7 +54,7 @@ struct Args:
 // What is said of a function above it: the name C has it by; that it is seldom
 // called, and is not in who calls it; that it is in all who do.
 struct Said:
-    exported: ?*Text
+    exported: ?Str
     cold:     bool
     inline:   bool
     opaque:   bool
@@ -66,7 +66,7 @@ struct Said:
 // A block around what is read, and whether it gives a value: one that does need
 // have no name.
 struct Around:
-    name:  *Text
+    name:  Str
     gives: bool
 
 
@@ -83,7 +83,7 @@ struct Parser:
     inIf: bool
 
 
-fn construct(p: *mut Parser, path: *Text, of: []u8) throws:
+fn construct(p: *mut Parser, path: Str, of: []u8) throws:
     p.takeOver(lex(path, of))
 
     for x in p.comments if x.token.line > 1:
@@ -197,18 +197,18 @@ fn ended(p: *Parser) -> bool:
     return kind == NEWLINE or kind == DEDENT
 
 
-fn said(t: *Token) -> *Text:
+fn said(t: *Token) -> Str:
     if t.kind == NEWLINE:
-        return text("the end of a line")
+        return Str("the end of a line")
 
     if t.kind == INDENT:
-        return text("a deeper line")
+        return Str("a deeper line")
 
     if t.kind == DEDENT:
-        return text("the end of a block")
+        return Str("the end of a block")
 
     if t.kind == END:
-        return text("the end")
+        return Str("the end")
 
     return quoted(t.text.all())
 
@@ -242,7 +242,7 @@ fn member(p: *mut Parser) throws -> *Token:
 
 
 // c.NAME, one of C's.
-fn ofC(p: *mut Parser) throws -> *Text:
+fn ofC(p: *mut Parser) throws -> Str:
     if not p.ahead(1).says("."):
         p.name()
 
@@ -252,7 +252,7 @@ fn ofC(p: *mut Parser) throws -> *Text:
 
 
 // sk.NAME, a flag of the compilation.
-fn flag(p: *mut Parser) throws -> *Text:
+fn flag(p: *mut Parser) throws -> Str:
     if not p.ahead(1).says("."):
         throw p.now().error(
             "sk is what the flags of the compiler are said by, sk.gc"
@@ -424,7 +424,7 @@ fn expression(p: *mut Parser, least: u32, gives: bool) throws -> Expr:
 
         p.i += block if shifts break 2 else break 1
 
-        word = block if shifts break text(">>") else break op.text
+        word = block if shifts break Str(">>") else break op.text
 
         left = asExpr(
             new Binary(word, left, p.expression(binds + 1, gives)),
@@ -632,7 +632,7 @@ fn postfix(p: *mut Parser, first: Expr) throws -> Expr:
 fn called(
     p: *mut Parser,
     on: ?Expr,
-    name: *Text,
+    name: Str,
     types: *mut Vec<Shape>,
     at: *Token
 ) throws -> Expr:
@@ -844,7 +844,7 @@ fn given(p: *mut Parser, call: Expr) throws -> Expr:
 // goes on with an if may have the else of that.
 fn giving(p: *mut Parser, at: *Token) throws -> Expr:
     name = block if p.sees(":") or p.sees("->") or p.now().isHeader():
-        break text("")
+        break Str("")
     else:
         break p.name().text
 
@@ -857,7 +857,7 @@ fn giving(p: *mut Parser, at: *Token) throws -> Expr:
 
 
 // What is under a block, whose name is said by the breaks there.
-fn within(p: *mut Parser, name: *Text, gives: bool) throws -> *Body:
+fn within(p: *mut Parser, name: Str, gives: bool) throws -> *Body:
     if gives or name.all().count and not name.is("_"):
         p.blocks.pushBack(Around(name, gives))
 
@@ -907,7 +907,7 @@ fn parts(p: *mut Parser) throws -> *Parts:
 
     while not p.takes(DEDENT):
         first = p.now()
-        name  = text("")
+        name  = Str("")
 
         index: ?Expr
 
@@ -1077,7 +1077,7 @@ fn statement(p: *mut Parser, chained: bool) throws -> Step:
 
     if p.takes("block"):
         name = block if p.sees(":") or p.now().isHeader():
-            break text("")
+            break Str("")
         else:
             break p.name().text
 
@@ -1194,11 +1194,7 @@ fn leaving(p: *mut Parser, at: *Token) throws -> Step:
                 "and what it gives".bytesOf()
             )
 
-    name = block if named or not nameless:
-        break p.name().text
-    else:
-        break text("")
-
+    name = block if named or not nameless break p.name().text else break Str("")
     gives = block if of = p.around(name.all()) break of.gives else break false
 
     if not gives:
@@ -1331,7 +1327,7 @@ fn file(p: *mut Parser) throws -> Vec<Item>:
 
 
 // What is said of a function or a struct on lines above it.
-fn attributes(p: *mut Parser, last: *mut ?*Text) throws -> Said:
+fn attributes(p: *mut Parser, last: *mut ?Str) throws -> Said:
     noted: Said
 
     while p.takes("@"):
@@ -1378,31 +1374,31 @@ fn attributes(p: *mut Parser, last: *mut ?*Text) throws -> Said:
     return noted
 
 
-fn fnAttr(s: Said) -> ?*Text:
+fn fnAttr(s: Said) -> ?Str:
     if s.exported != null:
-        return text("export_c")
+        return Str("export_c")
 
     if s.cold:
-        return text("cold")
+        return Str("cold")
 
     if s.inline:
-        return text("inline")
+        return Str("inline")
 
     return null
 
 
-fn typeAttr(s: Said) -> ?*Text:
+fn typeAttr(s: Said) -> ?Str:
     if s.opaque:
-        return text("opaque")
+        return Str("opaque")
 
     if s.own:
-        return text("own")
+        return Str("own")
 
     if s.holds:
-        return text("holds")
+        return Str("holds")
 
     if s.ref_:
-        return text("ref")
+        return Str("ref")
 
     return null
 
@@ -1410,7 +1406,7 @@ fn typeAttr(s: Said) -> ?*Text:
 fn item(p: *mut Parser) throws -> Item:
     first = p.now()
 
-    attribute: ?*Text
+    attribute: ?Str
 
     noted   = p.attributes(&attribute)
     at      = p.now()
@@ -1574,8 +1570,8 @@ fn struct_(
 
 
 // The types a function or a struct is of: a letter each.
-fn letters(p: *mut Parser) throws -> Vec<*Text>:
-    types: Vec<*Text>
+fn letters(p: *mut Parser) throws -> Vec<Str>:
+    types: Vec<Str>
 
     if not p.takes("<"):
         return take(&types)

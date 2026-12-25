@@ -3,17 +3,17 @@
 
 
 struct Texts:
-    of: Vec<*Text>
+    of: Vec<Str>
 
 
-fn listed(all: []*Text) -> *Text:
+fn listed(all: []Str) -> Str:
     b: Buffer
 
     for i in range(all.count):
         b.append(block if i == 0 break "" else break ", ")
         b.append(all[i])
 
-    return text(b.all())
+    return Str(b.all())
 
 
 // Whether nothing is changed by a value, nor is there an end or an error in it
@@ -85,23 +85,23 @@ fn areIdle(all: []*mut Value) -> bool:
 
 // A file's name with no directory: what is made is the same wherever it is
 // made.
-fn fileOf(path: *Text) -> *Text:
+fn fileOf(path: Str) -> Str:
     name: []u8
 
     for part_ in path.all().split('/'):
         name = part_
 
-    return text(name)
+    return Str(name)
 
 
 // The names of a list, which a program's are not to be.
-fn words(of: *mut Map<*Text, bool>, all: []cstr):
+fn words(of: *mut Map<Str, bool>, all: []cstr):
     for line in all for word in line.bytesOf().split(' '):
-        of.put(text(word), true)
+        of.put(Str(word), true)
 
 
 // The main of a program, whose name this is.
-fn wayIn(p: *mut Program, name: *Text) throws -> *mut Instance:
+fn wayIn(p: *mut Program, name: Str) throws -> *mut Instance:
     for _, fns in p.functions for f in fns.of if of = f.of:
         if by = of.said.exported if by.is("main") if f.instances.size():
             return f.instances[0]
@@ -109,7 +109,7 @@ fn wayIn(p: *mut Program, name: *Text) throws -> *mut Instance:
     throw name.noWayIn()
 
 
-fn noWayIn(name: *Text) -> Errno:
+fn noWayIn(name: Str) -> Errno:
     return placeOf(name, 1).error(
         "no way in: a program has an @export_c(main) before its main"
     )
@@ -166,14 +166,14 @@ fn destroyer(p: *Program, t: *Type) -> ?*mut Instance:
 
 
 // The names C has a program's functions by, and each of these.
-fn exported(p: *mut Program) -> (*Text, *mut Fn):
+fn exported(p: *mut Program) -> (Str, *mut Fn):
     for _, fns in p.functions for f in fns.of if of = f.of:
         if by = of.said.exported:
             yield (by, f)
 
 
 // What C has of a program, as what a program has of C is written.
-fn namesOf(p: *mut Program) -> *Text:
+fn namesOf(p: *mut Program) -> Str:
     b: Buffer
 
     b.append("{\n")
@@ -211,4 +211,4 @@ fn namesOf(p: *mut Program) -> *Text:
 
     b.append("\n}\n")
 
-    return text(b.all())
+    return Str(b.all())

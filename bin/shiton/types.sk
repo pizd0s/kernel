@@ -30,13 +30,13 @@ enum:
 
 struct Type:
     kind:    u32
-    name:    *Text
+    name:    Str
     of:      Vec<*Type>
     changes: bool // a *mut, a []mut
     throws_: bool
     count:   usize // of an array; of a number, its bits
     id:      u32
-    text:    ?*Text
+    text:    ?Str
 
 
 // A type by what it is of, for the one there is of it to be found.
@@ -110,7 +110,7 @@ var basics: Vec<*Type>
 var ints: Vec<*Type>
 
 // By name: a size is a u32, by another one, as there is one target, wasm32.
-var plain: Map<*Text, *Type>
+var plain: Map<Str, *Type>
 
 fn basic(kind: u32) -> *Type return basics[kind]
 fn int(which: u32) -> *Type return ints[which]
@@ -125,29 +125,29 @@ fn knowTypes():
     kind_ = u32(0)
 
     for name in KINDS.bytesOf().split('|') step kind_ += 1:
-        basics.pushBack(named(kind_, text(name)))
+        basics.pushBack(named(kind_, Str(name)))
 
     for name in "i8 i16 i32 i64 u8 u16 u32 u64".bytesOf().split(' '):
         t = new Type:
             kind  = IS_INT
-            name  = text(name)
+            name  = Str(name)
             count = number(name.rest(1)).orElse(0)
 
         ints.pushBack(t.theOne())
         plain.put(t.name, t.theOne())
 
-    plain.put(text("usize"), int(U32))
-    plain.put(text("isize"), int(I32))
-    plain.put(text("bool"), boolean())
-    plain.put(text("Unit"), nothing())
-    plain.put(text("Never"), basic(IS_NEVER))
-    plain.put(text("cstr"), basic(IS_CSTR))
+    plain.put(Str("usize"), int(U32))
+    plain.put(Str("isize"), int(I32))
+    plain.put(Str("bool"), boolean())
+    plain.put(Str("Unit"), nothing())
+    plain.put(Str("Never"), basic(IS_NEVER))
+    plain.put(Str("cstr"), basic(IS_CSTR))
 
 
 // ---- one of others ----------------------------------------------------------
 
 
-fn named(kind: u32, name: *Text) -> *Type:
+fn named(kind: u32, name: Str) -> *Type:
     t = new Type:
         kind = kind
         name = name
@@ -158,7 +158,7 @@ fn named(kind: u32, name: *Text) -> *Type:
 fn one(kind: u32, of: *Type, changes: bool) -> *Type:
     t = new Type:
         kind    = kind
-        name    = text("")
+        name    = Str("")
         changes = changes
 
     t.of.pushBack(of)
@@ -185,7 +185,7 @@ fn sliceMut(t: *Type) -> bool:
 fn slice_(of: *Type, changes: bool) -> *Type:
     return compound(
         IS_STRUCT,
-        text(block if changes break "MutSpan" else break "Span"),
+        Str(block if changes break "MutSpan" else break "Span"),
         [of]
     )
 
@@ -196,7 +196,7 @@ fn maybe(of: *Type) -> *Type return one(IS_MAYBE, of, false)
 fn array(of: *Type, count: usize) -> *Type:
     t = new Type:
         kind  = IS_ARRAY
-        name  = text("")
+        name  = Str("")
         count = count
 
     t.of.pushBack(of)
@@ -205,7 +205,7 @@ fn array(of: *Type, count: usize) -> *Type:
 
 
 // A struct or a tuple.
-fn compound(kind: u32, name: *Text, of: []*Type) -> *Type:
+fn compound(kind: u32, name: Str, of: []*Type) -> *Type:
     t = new Type:
         kind = kind
         name = name
@@ -218,7 +218,7 @@ fn compound(kind: u32, name: *Text, of: []*Type) -> *Type:
 fn function(result: *Type, takes: []*Type, throws_: bool) -> *Type:
     t = new Type:
         kind    = IS_FUNCTION
-        name    = text("")
+        name    = Str("")
         throws_ = throws_
 
     t.of.pushBack(result)
@@ -231,7 +231,7 @@ fn function(result: *Type, takes: []*Type, throws_: bool) -> *Type:
 fn functionOfC(result: *Type, takes: []*Type, any: bool) -> *Type:
     t = new Type:
         kind  = IS_FUNCTION
-        name  = text("c.fn")
+        name  = Str("c.fn")
         count = block if any break 1 else break 0
 
     t.of.pushBack(result)
@@ -310,7 +310,7 @@ fn widens(s: *Type, t: *Type) -> bool:
 
 
 // The letters there are in a type, as many times as they are.
-fn lettersOf(t: *Type) -> *Text:
+fn lettersOf(t: *Type) -> Str:
     if t.kind == IS_LETTER:
         yield t.name
 
@@ -328,7 +328,7 @@ fn isOpen(t: *Type) -> bool:
     return false
 
 
-fn says(t: *Type, letter: *Text) -> bool:
+fn says(t: *Type, letter: Str) -> bool:
     if t.kind == IS_LETTER:
         return t.name.same(letter)
 
@@ -341,7 +341,7 @@ fn says(t: *Type, letter: *Text) -> bool:
 // ---- how one is said --------------------------------------------------------
 
 
-fn said(t: *Type) -> *Text:
+fn said(t: *Type) -> Str:
     if known_ = t.text:
         return known_
 
@@ -349,10 +349,7 @@ fn said(t: *Type) -> *Text:
 
     b.append(t)
 
-    return text(b.all())
-
-
-fn append(b: *mut Buffer, t: *Text) b.append(t.all())
+    return Str(b.all())
 
 
 fn append(b: *mut Buffer, t: *Type):
@@ -410,7 +407,7 @@ fn listed(b: *mut Buffer, all: []*Type):
 
 
 // With an article, but for what is none of a type.
-fn article(t: *Type) -> *Text:
+fn article(t: *Type) -> Str:
     if t.kind < IS_NUMBER or t.kind == IS_NEVER:
         return filled("a %", said(t).all())
 
@@ -422,28 +419,28 @@ fn article(t: *Type) -> *Text:
 
 // The types letters are: none of one that something else is to say.
 struct Letters:
-    names: Vec<*Text>
+    names: Vec<Str>
     types: Vec<?*Type>
 
 
-fn which(l: *Letters, name: *Text) -> ?usize:
+fn which(l: *Letters, name: Str) -> ?usize:
     for i in range(l.names.size()) if l.names[i].same(name):
         return i
 
     return null
 
 
-fn has(l: *Letters, name: *Text) -> bool return l.which(name) != null
+fn has(l: *Letters, name: Str) -> bool return l.which(name) != null
 
 
-fn get(l: *Letters, name: *Text) -> ?*Type:
+fn get(l: *Letters, name: Str) -> ?*Type:
     i = l.which(name) else:
         return null
 
     return l.types[i]
 
 
-fn put(l: *mut Letters, name: *Text, t: ?*Type):
+fn put(l: *mut Letters, name: Str, t: ?*Type):
     if i = l.which(name):
         l.types[i] = t
     else:

@@ -57,31 +57,31 @@ fn writeFile(path: cstr, of: []u8) throws:
 // What a command says of a program.
 struct Options:
     gc:    bool
-    flags: Vec<*Text>
+    flags: Vec<Str>
     names: *mut NamesOfC
     given: bool       // whether these are of a --c
     files: Vec<usize> // which of the arguments they are
     items: Vec<Item>
     // What is made, and of which name: none when a program is only looked at.
-    name:    ?*Text
-    to:      ?*Text
-    exports: ?*Text // where the names it exports are written
+    name:    ?Str
+    to:      ?Str
+    exports: ?Str // where the names it exports are written
 
 
 fn parsed(o: *mut Options, path: cstr) throws:
     all = readFile(path)
 
     when sk.style if o.to:
-        inStyle(text(path), all.all())
+        inStyle(Str(path), all.all())
 
-    built = isBuilt(text(path), all.all())
+    built = isBuilt(Str(path), all.all())
 
     // A file of another program is read all the same: it is to be right, and a
     // flag may be asked for there only.
     when not sk.style if not built:
         return
 
-    p     = Parser(text(path), all.all())
+    p     = Parser(Str(path), all.all())
     items = p.file()
 
     if built:
@@ -100,7 +100,7 @@ fn options(o: *mut Options, args: []cstr) throws:
         else if arg.is("--flag") and i + 1 < args.count:
             i += 1
 
-            o.flags.pushBack(text(args[i]))
+            o.flags.pushBack(Str(args[i]))
         else if arg.is("--c") and i + 1 < args.count:
             i += 1
 
@@ -109,18 +109,18 @@ fn options(o: *mut Options, args: []cstr) throws:
 
                 throw e
 
-            o.names.add(text(of.all()))
+            o.names.add(Str(of.all()))
 
             o.given = true
         else if arg.is("--name") and i + 1 < args.count:
             i      += 1
-            o.name  = text(args[i])
+            o.name  = Str(args[i])
         else if arg.is("--exports") and i + 1 < args.count:
             i         += 1
-            o.exports  = text(args[i])
+            o.exports  = Str(args[i])
         else if arg.is("-o") and i + 1 < args.count:
             i    += 1
-            o.to  = text(args[i])
+            o.to  = Str(args[i])
         else:
             o.files.pushBack(i)
 
@@ -137,20 +137,20 @@ fn raiseAll(o: *Options) throws:
         knowAll()
 
     if o.gc:
-        raise(text(own[0]))
+        raise(Str(own[0]))
 
     if not o.given:
-        raise(text(own[4]))
+        raise(Str(own[4]))
 
     if to_ = o.to:
         for i in irange(1, 4) if to_.all().ends(ends_[i].bytesOf()):
-            raise(text(own[i]))
+            raise(Str(own[i]))
 
             made = true
 
         // The same as text, for who looks at it.
         when sk.to_wasm if to_.all().ends(".ir".bytesOf()):
-            raise(text("wasm"))
+            raise(Str("wasm"))
 
             made = true
 
@@ -161,7 +161,7 @@ fn raiseAll(o: *Options) throws:
             )
 
     if o.gc and isRaised("wasm".bytesOf()):
-        raise(text(own[5]))
+        raise(Str(own[5]))
 
     for flag in o.flags:
         for name in own if flag.is(name):
@@ -173,11 +173,11 @@ fn raiseAll(o: *Options) throws:
         raise(flag)
 
 
-fn wrongFlag(flag: *Text, what: cstr) -> Errno:
+fn wrongFlag(flag: Str, what: cstr) -> Errno:
     return placeOf(filled("--flag %", flag.all()), 0).error(what)
 
 
-fn isFlag(flag: *Text) -> bool:
+fn isFlag(flag: Str) -> bool:
     s = flag.all()
 
     for b in s if not isWord(b):
@@ -209,7 +209,7 @@ fn saidOf(path: cstr, e: Errno):
     wrong = null
 
 
-fn writeAs(path: *Text, of: *Text) throws:
+fn writeAs(path: Str, of: Str) throws:
     b: Buffer
 
     b.append(path)
@@ -247,7 +247,7 @@ fn program(args: []cstr) throws:
             throw e
 
     if not o.given:
-        o.names.add(text(hostNames))
+        o.names.add(Str(hostNames))
 
     p = checked(&o.items, o.names, o.gc) else e:
         saidOf("shiton", e)
@@ -263,7 +263,7 @@ fn program(args: []cstr) throws:
 
             throw e
 
-    made = p.madeAs(o.name.orElse(text("program")), to_) else e:
+    made = p.madeAs(o.name.orElse(Str("program")), to_) else e:
         saidOf("shiton", e)
 
         throw e
@@ -276,7 +276,7 @@ fn program(args: []cstr) throws:
 
 // A program as the file of a name. Which outputs there are is for who made the
 // compiler to say: all of them, but in the one it is first made by.
-fn madeAs(p: *mut Program, name: *Text, to_: *Text) throws -> *Text:
+fn madeAs(p: *mut Program, name: Str, to_: Str) throws -> Str:
     when sk.to_go if isRaised("go".bytesOf()):
         return asGo(p, name)
 

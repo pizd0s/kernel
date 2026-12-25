@@ -32,7 +32,7 @@ struct FnOf:
 
 
 struct Named:
-    name: *Text
+    name: Str
     args: Vec<Shape>
 
 
@@ -118,7 +118,7 @@ fn typeOf(
     s: *Shape,
     at: *Token,
     letters: *Letters,
-    auto: ?*mut Vec<*Text>
+    auto: ?*mut Vec<Str>
 ) throws -> *Type:
     if x = s.is.maybeOf:
         return p.typeOf(x, at, letters, auto)
@@ -148,13 +148,13 @@ fn typeOf(
 
 
 struct Binary:
-    op:    *Text
+    op:    Str
     left:  Expr
     right: Expr
 
 
 struct Unary:
-    op: *Text
+    op: Str
     of: Expr
 
 
@@ -177,7 +177,7 @@ struct Gather:
 
 struct Field:
     of:   Expr
-    name: *Text
+    name: Str
 
 
 struct Index:
@@ -187,7 +187,7 @@ struct Index:
 
 struct Call:
     on:    ?Expr
-    name:  *Text
+    name:  Str
     types: Vec<Shape>
     args:  *mut Args
 
@@ -213,16 +213,16 @@ struct Whole:
 
 
 struct Name:
-    name: *Text
+    name: Str
 
 
 struct Literal:
-    text: *Text
+    text: Str
 
 
 struct Giving:
     word: *Token
-    name: *Text
+    name: Str
     of:   ?Shape
     body: *Body
 
@@ -518,7 +518,7 @@ fn valued(
 
 
 struct If:
-    word:      *Text
+    word:      Str
     name:      ?*Token
     test:      Expr
     body:      *Body
@@ -533,7 +533,7 @@ struct For:
 
 
 struct Loop:
-    word:  *Text
+    word:  Str
     test:  ?Expr
     body:  *Body
     close: ?*Token
@@ -545,12 +545,12 @@ struct Stepping:
 
 
 struct Block:
-    name: *Text
+    name: Str
     body: *Body
 
 
 struct Break:
-    name:  *Text
+    name:  Str
     value: ?Expr
 
 
@@ -581,7 +581,7 @@ struct Names:
 
 
 struct Assign:
-    op:    *Text
+    op:    Str
     to:    Expr
     value: Expr
 
@@ -848,7 +848,7 @@ fn step_(k: *mut Checker, s: *Step, at: *Token) throws -> Done:
 
 
 struct Function:
-    types:   Vec<*Text>
+    types:   Vec<Str>
     head:    *Head
     body:    ?*Body
     foreign: bool
@@ -856,7 +856,7 @@ struct Function:
 
 
 struct Struct:
-    types:   Vec<*Text>
+    types:   Vec<Str>
     fields:  Vec<Slot>
     foreign: bool
     isUnion: bool
@@ -868,7 +868,7 @@ struct Enum:
 
 
 struct Alias:
-    types: Vec<*Text>
+    types: Vec<Str>
     of:    Shape
 
 
