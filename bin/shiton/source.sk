@@ -242,7 +242,7 @@ fn begins(s: []u8, with: []u8) -> bool:
 
 // How each binds that is an operator, as in Python: of bits before a
 // comparison; 0 of any other.
-var known: Map<Str, u32>
+var known: HashMap<Str, u32>
 
 const NOT      = 3
 const COMPARES = 4

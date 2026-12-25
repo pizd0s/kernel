@@ -110,7 +110,7 @@ var basics: Vec<*Type>
 var ints: Vec<*Type>
 
 // By name: a size is a u32, by another one, as there is one target, wasm32.
-var plain: Map<Str, *Type>
+var plain: HashMap<Str, *Type>
 
 fn basic(kind: u32) -> *Type return basics[kind]
 fn int(which: u32) -> *Type return ints[which]

@@ -1381,8 +1381,13 @@ fn main(args: []cstr) -> i32:
   `v.added()` is one more.
 - There is no `cast` of a pointer to what `new` made, no `drain` and no `Ref`. C
   is given `v.all().items`, for its call.
+- `Str` is an immutable byte string (`Str(bytes)` or `Str("...")`): a value
+  type under `--gc` (a single GC allocation on wasm, native `string` in Go,
+  `bytes` in Python) and an owned buffer without `--gc` (`s.clone()` copies it).
 - A key of a `Map` has a `hash(key)` and a `same(key, another)`. A `for` goes
-  through a map in the order its keys came.
+  through a `Map` in the order its keys came; `HashMap<K, V>` is an unordered
+  hash table (`size`, `has`, `get`, `put`, `remove`, `clear`, no `each` or
+  `find`) lowered to native `map` in Go and `dict` in Python.
 - The code looks at each address anew after a call, for there may be less memory
   by then: `aot --shrinks`, which the kernel says for what imports
   `__kernel_gc_new`.

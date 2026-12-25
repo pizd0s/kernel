@@ -6,10 +6,10 @@
 
 const building = "// sk:build"
 
-var flagsUp: Map<Str, bool>
+var flagsUp: HashMap<Str, bool>
 
 // Those a program asks for, raised or not.
-var flagsAsked: Map<Str, bool>
+var flagsAsked: HashMap<Str, bool>
 
 fn raise(flag: Str) flagsUp.put(flag, true)
 fn isRaised(flag: []u8) -> bool return flagsUp.has(flag)

@@ -100,20 +100,20 @@ struct PyFrame:
 
 struct Py:
     p:     *mut Program
-    words: Map<Str, bool>
-    cs:    Map<Str, bool>
+    words: HashMap<Str, bool>
+    cs:    HashMap<Str, bool>
     // Reached classes, functions, and globals.
-    classes:    Map<Str, *mut PyClass>
+    classes:    HashMap<Str, *mut PyClass>
     classList:  Vec<*mut PyClass>
     reached:    Vec<*mut Instance>
-    seenInst:   Map<u32, bool>
-    byInst:     Map<u32, *mut PyFn>
+    seenInst:   HashMap<u32, bool>
+    byInst:     HashMap<u32, *mut PyFn>
     freeFns:    Vec<*mut PyFn>
     globalList: Vec<*mut Global_>
-    seenGlobal: Map<Str, bool>
-    seenType:   Map<*Type, bool>
+    seenGlobal: HashMap<Str, bool>
+    seenType:   HashMap<*Type, bool>
     // Enders (for Defer / types with destroy).
-    enders:  Map<*Type, Str>
+    enders:  HashMap<*Type, Str>
     endList: Vec<*Type>
     // Current emission state.
     lines:   Vec<Str>
@@ -122,8 +122,8 @@ struct Py:
     count:   u32
     frame:   *mut PyFrame
     fresh:   Vec<*mut Var>
-    aliased: Map<u32, bool>
-    usedTop: Map<Str, bool>
+    aliased: HashMap<u32, bool>
+    usedTop: HashMap<Str, bool>
     at:      ?*Token
 
 
@@ -945,7 +945,7 @@ fn nameGroup(
     base: Str,
     group: []*mut PyFn,
     argIdx: usize,
-    used: *mut Map<Str, bool>,
+    used: *mut HashMap<Str, bool>,
     isMethod: bool
 ):
     if group.count == 1 and not used.has(base):
@@ -958,7 +958,7 @@ fn nameGroup(
     // Check if every overload has a distinct record type at `argIdx`.
     distinct = group.count > 1
 
-    seen: Map<Str, bool>
+    seen: HashMap<Str, bool>
 
     if distinct block done for f in group:
         if f.of.params.size() <= argIdx:
@@ -1020,12 +1020,12 @@ fn plan(y: *mut Py):
             y.registerOne(inst)
 
     // Name all non-generic methods on each class.
-    topUsed: Map<Str, bool>
+    topUsed: HashMap<Str, bool>
 
     for cls in y.classList:
         topUsed.put(cls.name, true)
 
-    classUsed: Vec<Map<Str, bool>>
+    classUsed: Vec<HashMap<Str, bool>>
 
     classUsed.resize(y.classList.size())
 
@@ -1042,7 +1042,7 @@ fn plan(y: *mut Py):
 
     // Second pass: group generic instances by their Fn and merge compatible
     // ones into a single polymorphic Python function.
-    byFn: Map<Str, *mut InstGroup>
+    byFn: HashMap<Str, *mut InstGroup>
     fnKeys: Vec<Str>
 
     for inst in generics:
@@ -1065,7 +1065,7 @@ fn plan(y: *mut Py):
 
     freeStart = y.freeFns.size()
 
-    addedOnClass: Map<Str, bool>
+    addedOnClass: HashMap<Str, bool>
 
     for key in fnKeys if grp = byFn.get(key):
         groups: Vec<*mut PyFn>
@@ -1181,7 +1181,7 @@ fn registerOne(y: *mut Py, inst: *mut Instance):
         y.freeFns.pushBack(pf)
 
 
-fn nameClassMethods(y: *Py, cls: *mut PyClass, used: *mut Map<Str, bool>):
+fn nameClassMethods(y: *Py, cls: *mut PyClass, used: *mut HashMap<Str, bool>):
     // Constructors -> make, make_2, ...
     unnamedCtors: Vec<*mut PyFn>
 
@@ -1192,7 +1192,7 @@ fn nameClassMethods(y: *Py, cls: *mut PyClass, used: *mut Map<Str, bool>):
         nameGroup(Str("make"), unnamedCtors.all(), 1, used, true)
 
     // Methods grouped by base name.
-    groups: Map<Str, *mut PyGroup>
+    groups: HashMap<Str, *mut PyGroup>
     order: Vec<Str>
 
     for m in cls.methods if m.name.all().count == 0:
@@ -1214,8 +1214,8 @@ fn nameClassMethods(y: *Py, cls: *mut PyClass, used: *mut Map<Str, bool>):
         nameGroup(base, g.of.all(), 1, used, true)
 
 
-fn nameFreeFns(y: *Py, used: *mut Map<Str, bool>, from: usize):
-    groups: Map<Str, *mut PyGroup>
+fn nameFreeFns(y: *Py, used: *mut HashMap<Str, bool>, from: usize):
+    groups: HashMap<Str, *mut PyGroup>
     order: Vec<Str>
 
     for i in range(from, y.freeFns.size()):
@@ -2846,13 +2846,8 @@ fn emitFn(y: *mut Py, pf: *mut PyFn, indent: u32) throws:
 
     y.at = f.at
 
-    emptyMap: Map<u32, bool>
-
-    swap(&y.aliased, &emptyMap)
-
-    emptyTop: Map<Str, bool>
-
-    swap(&y.usedTop, &emptyTop)
+    y.aliased.clear()
+    y.usedTop.clear()
     y.box(of.body.all())
 
     vars: Vec<?*mut Var>

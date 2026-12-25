@@ -10446,10 +10446,8 @@ class Py(Struct_):
         of = pf.of
         f = of.fn_
         self.at = f.at
-        emptyMap = {}
-        swap_(self.aliased, emptyMap)
-        emptyTop = {}
-        swap_(self.usedTop, emptyTop)
+        self.aliased.clear()
+        self.usedTop.clear()
         self.box(of.body)
         vars_ = []
         for i in range(len(of.params)):

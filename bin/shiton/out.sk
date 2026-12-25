@@ -95,7 +95,7 @@ fn fileOf(path: Str) -> Str:
 
 
 // The names of a list, which a program's are not to be.
-fn words(of: *mut Map<Str, bool>, all: []cstr):
+fn words(of: *mut HashMap<Str, bool>, all: []cstr):
     for line in all for word in line.bytesOf().split(' '):
         of.put(Str(word), true)
 

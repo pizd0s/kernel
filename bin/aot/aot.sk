@@ -4431,7 +4431,7 @@ struct Front:
     now:      Vec<u32> // what each local is in cur, or 0 when nobody asked
     touched:  Vec<u32> // the locals of those
     // what a local is at the end of a block that is over
-    defs:        Map<u64, u32>
+    defs:        HashMap<u64, u32>
     denseDefs:   Vec<u32> // bounded flat [b * denseStride + local] table
     denseStride: u32
     denseLimit:  u32
@@ -5111,13 +5111,7 @@ fn build(w: *mut Front, index: u32, body: []u8, base: u32):
     w.handler = 0
 
     w.touched.cut(0)
-    w.defs.entries.cut(0)
-
-    if w.defs.slots.size() <= 4096:
-        for i in range(w.defs.slots.size()):
-            w.defs.slots[i] = 0
-    else:
-        w.defs.slots.clear()
+    w.defs.clear()
 
     w.base = base
     w.pos  = base
@@ -34024,8 +34018,6 @@ fn trimLarge(c_: *mut Compiler):
     trimVec(&c_.w.results, 16384)
     trimVec(&c_.w.catches, 4096)
     trimVec(&c_.w.handlers, 4096)
-    trimVec(&c_.w.defs.entries, 8192)
-    trimVec(&c_.w.defs.slots, 16384)
     trimVec(&c_.h.known, 8192)
     trimVec(&c_.h.outFacts, 16384)
     trimVec(&c_.h.curFacts, 8192)
@@ -34421,7 +34413,7 @@ fn validateModule(m: *Module):
         for fnIdx in m.listedOf(&e) if fnIdx >= m.funcs.size():
             fail("unknown function", fnIdx)
 
-    seen: Map<Str, bool>
+    seen: HashMap<Str, bool>
 
     for e in m.exports:
         name = Str(m.text(e.name))
@@ -34534,7 +34526,7 @@ struct LinkObject:
     segRelocs:     Vec<LinkReloc>
     symbols:       Vec<LinkSymbol>
     names:         Vec<LinkSlice>
-    kernel:        Map<Str, u32>
+    kernel:        HashMap<Str, u32>
     exportedNames: Vec<LinkSlice>
     exportedFuncs: Vec<u32>
 
@@ -35090,7 +35082,7 @@ fn buildObjectSymbols(lr: *mut LinkObjReader):
 
     lo.names.fill(allFuncs, LinkSlice(0, 0))
 
-    expSeen: Map<Str, u32>
+    expSeen: HashMap<Str, u32>
 
     for sym in lo.symbols if sym.kind == LINKED_FUNCTION and sym.name.count:
         sname = lo.raw.partOf(sym.name)
@@ -35232,9 +35224,9 @@ struct LinkState:
     hasTable:  bool
     needTable: bool
     tableBase: u32
-    slots:     Map<u32, u32>
+    slots:     HashMap<u32, u32>
     slotFuncs: Vec<u32>
-    typeAt:    Map<Str, u32>
+    typeAt:    HashMap<Str, u32>
     typeBuf:   Buffer
     types:     Vec<LinkSlice>
 
@@ -35667,7 +35659,7 @@ fn layoutCompileFuncs(cl: *mut CompileLinker):
     ls.funcMap.fill(cl.oldImports + cl.oldBodies, 0)
     ls.objMap.fill(loImported + lo.funcs.size(), UNLINKED)
 
-    haveImp: Map<Str, u32>
+    haveImp: HashMap<Str, u32>
 
     for i in range(cl.oldImports) if ls.bound[i] == UNLINKED:
         imp = m.imports[i]
@@ -35838,7 +35830,7 @@ fn finishCompileModule(cl: *mut CompileLinker):
         if nm.count:
             m.setFuncName(ls.objMap[loImported + f], nm)
 
-    expHave: Map<Str, bool>
+    expHave: HashMap<Str, bool>
 
     for i in range(m.exports.size()):
         if m.exports[i].kind == OF_FUNC:
@@ -35962,8 +35954,8 @@ fn linkNameSection(ls: *LinkState, subsections: []u8) -> Buffer:
             out.append(body)
         else if id == 1:
             sub: Buffer
-            named: Map<u32, LinkSlice>
-            fromProg: Map<u32, bool>
+            named: HashMap<u32, LinkSlice>
+            fromProg: HashMap<u32, bool>
             order: Vec<u32>
 
             sr = reader(body)
@@ -36018,7 +36010,7 @@ fn linkNameSection(ls: *LinkState, subsections: []u8) -> Buffer:
             out.append(sub.all())
         else:
             sub: Buffer
-            nested: Map<u32, LinkSlice>
+            nested: HashMap<u32, LinkSlice>
             order: Vec<u32>
 
             sr = reader(body)
@@ -36317,7 +36309,7 @@ fn layoutLinkedFuncs(wl: *mut WasmLinker):
     ls.funcMap.fill(wl.progImports.size() + wl.progFuncs.size(), 0)
     ls.objMap.fill(loImported + lo.funcs.size(), UNLINKED)
 
-    haveImp: Map<Str, u32>
+    haveImp: HashMap<Str, u32>
 
     for i in range(wl.progImports.size()) if ls.bound[i] == UNLINKED:
         imp = wl.progImports[i]
@@ -36592,7 +36584,7 @@ fn buildAuxSections(wl: *mut WasmLinker):
     ls = wl.ls
 
     expEntries: Buffer
-    expHave: Map<Str, bool>
+    expHave: HashMap<Str, bool>
 
     if eSec = findProgSec(wl.secs.all(), 7):
         sr = reader(wl.prog.partOf(eSec))

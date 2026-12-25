@@ -378,24 +378,24 @@ struct Program:
     globals:   Map<Str, *mut Global_>
     functions: Map<Str, *mut Fns>
     // The structs that new makes, by name: a program says it anywhere.
-    news: Map<Str, bool>
+    news: HashMap<Str, bool>
     // What is known of types.
-    fielded: Map<*Type, *Fields>
-    shorts:  Map<*Type, bool>
-    owners:  Map<*Type, bool>
-    ending:  Map<*Type, bool>
-    zeros:   Map<*Type, ?Str>
-    calls:   Map<*Type, bool>
-    makes:   Map<Str, *Fns>
-    known:   Map<*Type, bool>
-    behind:  Map<*Type, bool>
+    fielded: HashMap<*Type, *Fields>
+    shorts:  HashMap<*Type, bool>
+    owners:  HashMap<*Type, bool>
+    ending:  HashMap<*Type, bool>
+    zeros:   HashMap<*Type, ?Str>
+    calls:   HashMap<*Type, bool>
+    makes:   HashMap<Str, *Fns>
+    known:   HashMap<*Type, bool>
+    behind:  HashMap<*Type, bool>
     within:  Vec<*Type>
     // Types new makes, those there is a value of, and those a ref is of: where.
-    heap:   Map<*Type, *Token>
+    heap:   HashMap<*Type, *Token>
     values: Map<*Type, *Token>
     refs:   Map<*Type, *Token>
     // The types there are functions made in a call of.
-    closures: Map<*Type, *Token>
+    closures: HashMap<*Type, *Token>
     all:      Vec<*mut Instance>
     late:     Vec<Late>
     waiting:  Vec<*mut Waiting>

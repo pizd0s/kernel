@@ -39,12 +39,12 @@ struct Todo:
 
 struct Go:
     p:     *mut Program
-    words: Map<Str, bool>
-    cs:    Map<Str, bool> // of C's
+    words: HashMap<Str, bool>
+    cs:    HashMap<Str, bool> // of C's
     // How many there are of a name, and what a type is there.
-    counts: Map<Str, u32>
-    types:  Map<*Type, Str>
-    enders: Map<*Type, Str>
+    counts: HashMap<Str, u32>
+    types:  HashMap<*Type, Str>
+    enders: HashMap<*Type, Str>
     todo:   Vec<Todo>
     // The globals, and the lines of what is being written.
     globals: Vec<Str>

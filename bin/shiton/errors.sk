@@ -20,9 +20,9 @@ struct Thrower:
 
 struct Errors:
     p:      *mut Program
-    asked:  Map<*Type, *Asks>
+    asked:  HashMap<*Type, *Asks>
     within: Vec<*mut Thrower>
-    made:   Map<u32, bool>
+    made:   HashMap<u32, bool>
     count:  u32
 
 

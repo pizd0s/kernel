@@ -355,7 +355,7 @@ struct Module:
     // 1, and when there is no room for it; what makes room for a frame, or a
     // frame; what notes where refs were put; and which functions may come to a
     // collection.
-    maps:     Map<Str, u32>
+    maps:     HashMap<Str, u32>
     roots:    Vec<Linked_>
     tagRoots: Vec<TagRoot>
     heapAt:   u32
@@ -2081,16 +2081,16 @@ struct Task_:
 struct Low:
     p:     *mut Program
     m:     *mut Module
-    lays:  Map<*Type, *mut Lay>
-    funcs: Map<u32, *mut Func>
+    lays:  HashMap<*Type, *mut Lay>
+    funcs: HashMap<u32, *mut Func>
     // Those that yield, as functions.
-    givers:      Map<u32, *mut Func>
-    cs:          Map<Str, *mut Func>
-    texts:       Map<Str, u32>
-    enders:      Map<*Type, *mut Func>
-    places:      Map<*Type, u32>
-    unionTables: Map<*Type, u32>
-    named:       Map<Str, u32>
+    givers:      HashMap<u32, *mut Func>
+    cs:          HashMap<Str, *mut Func>
+    texts:       HashMap<Str, u32>
+    enders:      HashMap<*Type, *mut Func>
+    places:      HashMap<*Type, u32>
+    unionTables: HashMap<*Type, u32>
+    named:       HashMap<Str, u32>
     todo:        Vec<Task_>
     ending:      Vec<*Type>
     // Those whose steps are being put where a for is.
@@ -6214,8 +6214,8 @@ struct Zeros:
 struct Old:
     f:     *mut Func
     map:   Vec<u32>
-    slots: Vec<u32>                // and 1
-    gives: Map<u32, *mut Several_> // of a call that is no more
+    slots: Vec<u32>                    // and 1
+    gives: HashMap<u32, *mut Several_> // of a call that is no more
 
 
 struct Maker:
@@ -6234,7 +6234,7 @@ struct Maker:
     // By the place of a block in the order: the regs that are its params, and
     // what each reg is at its end.
     given: Vec<Vec<u32>>
-    now:   Vec<Map<u32, u32>>
+    now:   Vec<HashMap<u32, u32>>
     to:    Vec<?*mut Basic>
     done:  Vec<bool>
     at:    u32
@@ -6244,8 +6244,8 @@ struct Maker:
     // and how much its numbers are at most.
     cells:   Vec<Cell>
     cellsAt: Vec<Vec<Cell>>
-    facts:   Vec<Map<u64, bool>>
-    tops:    Vec<Map<u32, u64>>
+    facts:   Vec<HashMap<u64, bool>>
+    tops:    Vec<HashMap<u32, u64>>
 
 
 fn anew(of: *Func) -> *mut Func:
@@ -8440,7 +8440,7 @@ struct Saver:
     late:  Vec<bool>
     var_:  Vec<u32>
     slots: Vec<u32>
-    after: Map<u32, *mut Pointers> // what is needed after each such call
+    after: HashMap<u32, *mut Pointers> // what is needed after each such call
     // whether anything here may come to a collection
     has:      bool
     framed:   bool // whether it has a frame from its start to its end
@@ -8449,7 +8449,7 @@ struct Saver:
     points:   *mut Points // those of the slots
     tagSlots: Vec<Leaf>   // (at, size) of slots that hold a tagged union
     // What each is as a value now: 0 is the frame.
-    now:  Map<u32, u32>
+    now:  HashMap<u32, u32>
     var0: u32
     pre:  ?*mut Basic // what is done before the look whether there is room
     on:   ?*mut Basic
@@ -8869,7 +8869,7 @@ fn rewrites(k: *mut Saver):
     for v in range(1, k.at.size()) if k.at[v]:
         k.var_[v] = f.slot(Str("moved"), 4, 4)
 
-    more: Map<u32, *mut Pointers> // of a call, what of it is kept
+    more: HashMap<u32, *mut Pointers> // of a call, what of it is kept
 
     for v in range(1, k.at.size()) if k.at[v] and f.vals[v].op == OP_MORE:
         call = f.vals[v].args[0]
@@ -9499,7 +9499,7 @@ struct Writer:
     whole:  Vec<bool>
     last:   Vec<u32> // of one that is not far: by which of its block, the last
     local:  Vec<u32> // of a value, and 1
-    more:   Map<u64, u32>
+    more:   HashMap<u64, u32>
     kinds:  Buffer // of the locals
     free:   [4]Vec<u32>
     done_:  Vec<u32> // locals' values that end with what is written now

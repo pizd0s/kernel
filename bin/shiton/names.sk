@@ -202,8 +202,8 @@ struct Entry:
 
 
 struct NamesOfC:
-    of:    Vec<Map<Str, *mut Entry>> // by group
-    twice: Map<Str, bool>
+    of:    Vec<HashMap<Str, *mut Entry>> // by group
+    twice: HashMap<Str, bool>
 
 
 // Where the fields of a struct of C's are: at bytes, or at which bits and how
