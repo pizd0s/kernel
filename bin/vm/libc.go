@@ -24,6 +24,14 @@ func libc__kernel_gc_room(at, size uint32) {
 	proc().libc__kernel_gc_room(at, size)
 }
 
+func libc__kernel_gc_collect(whole uint32) {
+	proc().libc__kernel_gc_collect(whole)
+}
+
+func libc__kernel_gc_manual(on uint32) {
+	proc().libc__kernel_gc_manual(on)
+}
+
 func libc__kernel_program(buf, size uint32) uint32 {
 	return proc().libc__kernel_program(buf, size)
 }

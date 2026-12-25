@@ -538,6 +538,8 @@ func (k *Kernel) functionTable() map[string]any {
 		"__kernel_strerror":                libc__kernel_strerror,
 		"__kernel_gc_new":                  libc__kernel_gc_new,
 		"__kernel_gc_room":                 libc__kernel_gc_room,
+		"__kernel_gc_collect":              libc__kernel_gc_collect,
+		"__kernel_gc_manual":               libc__kernel_gc_manual,
 		"read":                             libcRead,
 		"write":                            libcWrite,
 		"readv":                            libcReadv,

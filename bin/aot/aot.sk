@@ -16462,7 +16462,7 @@ struct Maker:
     at:        u32 // the step that is written
     // current wasm instruction offset for debug lines
     curPos: u32
-    sites:  Vec<ProfileSite> // tail-profile counters across Pass 2
+    sites:  *mut ProfileSites // tail-profile counters across Pass 2
     // reg whose value matches current ZF/SF, or NO_REG
     flagsReg:     u32
     flagsSize:    u32
@@ -17074,10 +17074,10 @@ fn trapIfAt(
 
 
 fn profileCountN(e: *mut Maker, kind: u32, pos: u32, delta: u32):
-    slot = -i32(e.m.below()) - 8 * i32(e.sites.size() + 1)
+    slot = -i32(e.m.below()) - 8 * i32(e.sites.of.size() + 1)
     off  = block if pos != 0 break wrap<u32>(e.m.codeAt) + pos else break u32(0)
 
-    e.sites.pushBack(ProfileSite(e.f.index, kind, off))
+    e.sites.of.pushBack(ProfileSite(e.f.index, kind, off))
     e.a.aluToImm(ADD, 8, at(BASE, slot), i32(delta))
 
 
@@ -21635,30 +21635,23 @@ struct OptScratch:
     frDom:         Vec<u32>
 
 
-struct ScratchPool:
-    u32s:  Vec<Vec<u32>>
-    bools: Vec<Vec<bool>>
-    i64s:  Vec<Vec<i64>>
-    u64s:  Vec<Vec<u64>>
+struct ProfileSites:
+    of: Vec<ProfileSite>
 
 
-// All that makes a function of its body.
+struct CompiledBody:
+    a:            *mut Asm
+    returnsTwice: bool
+    frameInfo:    u32
+    landings:     Vec<LandingAt>
+
+
+// Persistent cross-function state for Pass 2; per-stage state lives on the
+// nursery and dies immediately when each stage returns.
 struct Compiler:
     m:               *Module
-    w:               *mut Front
-    f:               *mut Func
-    o:               *mut Order
-    s:               *mut Same
-    h:               *mut Checks
-    k:               *mut Code
-    l:               *mut Lives
-    r:               *mut Regs
-    p:               *mut Places
-    e:               *mut Maker
-    a:               *mut Asm
-    opt:             *mut OptScratch
-    vr:              *mut ValueRanges
-    pool:            ScratchPool
+    keepLines:       bool
+    sites:           *mut ProfileSites
     inlineState:     Vec<u8> // 0 unseen, 1 active, 2 done
     inlineMap:       Vec<u32>
     inlinePool:      Vec<InlineFunc>
@@ -21666,37 +21659,9 @@ struct Compiler:
     inlineInsts:     Vec<InlineInst>
     inlineBlocks:    Vec<InlineBlock>
     inlineTransient: bool
-    inF:             [33]?*mut Func
-    inO:             [33]?*mut Order
-    inS:             [33]?*mut Same
-    inW:             [33]?*mut Front
 
 
 fn compiler(m: *Module) -> Compiler:
-    f  = new Func
-    o  = new Order
-    a  = new Asm
-    vr = new ValueRanges
-
-    k = new Code:
-        m = m
-        f = f
-        o = o
-
-    l = new Lives:
-        k = k
-
-    r = new Regs:
-        l = l
-
-    p = new Places:
-        r = r
-        k = k
-        l = l
-
-    opt = new OptScratch:
-        vr = vr
-
     inState: Vec<u8>
     inMap: Vec<u32>
 
@@ -21706,35 +21671,10 @@ fn compiler(m: *Module) -> Compiler:
 
     return Compiler:
         m           = m
-        f           = f
-        o           = o
-        a           = a
-        k           = k
-        l           = l
-        r           = r
-        p           = p
-        s           = new Same
-        opt         = opt
-        vr          = vr
+        keepLines   = m.lineRows.size() > 0
+        sites       = new ProfileSites
         inlineState = take(&inState)
         inlineMap   = take(&inMap)
-
-        w = new Front:
-            m = m
-            f = f
-
-        h = new Checks:
-            m  = m
-            f  = f
-            o  = o
-            vr = vr
-
-        e = new Maker:
-            a = a
-            s = p
-            k = k
-            f = f
-            m = m
 
 
 struct MemChunk:
@@ -22008,7 +21948,7 @@ fn recordInline(
     consts: Vec<InlineConst>
     insts: Vec<InlineInst>
 
-    keepLines = c_.a.keepLines
+    keepLines = c_.keepLines
 
     if liveBlocks == 1:
         b0  = co.blocks[0]
@@ -22329,47 +22269,16 @@ fn getInlineFunc(c_: *mut Compiler, target: u32, depth: u32) -> u32:
 
     c_.inlineState[target] = 1
 
-    d = depth
+    tf = new Func
+    to = new Order
+    ts = new Same
 
-    tf = block if existing = c_.inF[d]:
-        break existing
-    else:
-        made = new Func
-
-        c_.inF[d] = made
-
-        break made
-
-    to = block if existing = c_.inO[d]:
-        break existing
-    else:
-        made = new Order
-
-        c_.inO[d] = made
-
-        break made
-
-    ts = block if existing = c_.inS[d]:
-        break existing
-    else:
-        made = new Same
-
-        c_.inS[d] = made
-
-        break made
-
-    tw = block if existing = c_.inW[d]:
-        break existing
-    else:
-        made = new Front:
-            m = m
-            f = tf
-
-        c_.inW[d] = made
-
-        break made
-
-    tw.remap = target < m.imports.size() + m.progBodies and m.funcMap.size() > 0
+    tw = new Front:
+        m = m
+        f = tf
+        remap = (
+            target < m.imports.size() + m.progBodies and m.funcMap.size() > 0
+        )
 
     bodyStart = m.inlineOff[slot]
     bodyEnd   = m.inlineOff[slot + 1]
@@ -31914,7 +31823,8 @@ fn optimizeFunc(
     s: *mut Same,
     depth: u32
 ):
-    sc = c_.opt
+    sc = new OptScratch:
+        vr = new ValueRanges
 
     s.unites(f, o)
     c_.inlineCalls(f, o, s, depth)
@@ -31986,16 +31896,9 @@ fn optimizeFunc(
 
         return
 
-    c_.takeVr()
-
     if o.hasBack or o.dirty:
         unversioned = f.blocks.size()
-
-        c_.takeVml()
-
-        vmlChanged = versionMemoryLoops(f, o, s, c_.m, sc)
-
-        c_.giveVml()
+        vmlChanged  = versionMemoryLoops(f, o, s, c_.m, sc)
 
         if vmlChanged block simpVer for _ in irange(2):
             ch = simplifyFunc(f, o, s, sc, unversioned)
@@ -32017,9 +31920,7 @@ fn optimizeFunc(
             or f.hasOp(OP_TRUNC_SAT_S)
             or f.hasOp(OP_TRUNC_SAT_U)
         ):
-            c_.takeFr()
             findRawTruncs(f, o, sc)
-            c_.giveFr()
 
 
 const FR_MIN = i64(-4_000_000_000_000_000_000)
@@ -33570,7 +33471,7 @@ fn applyRepls(ln: *mut LoadNarrower):
 // loads (e.g. `load16_u >> 8` -> `load8_u` at offset + 1) and single-use low
 // byte/halfword masks of unsigned loads and load-fed phis (e.g. Python's
 // dispatch `word & 255` -> `load8_u`), keeping every original-width OP_CHECK.
-fn narrowLoads(f: *mut Func, o: *Order, k: *mut Code, pool: *mut ScratchPool):
+fn narrowLoads(f: *mut Func, o: *Order, k: *mut Code):
     if f.hasOp(OP_LOAD) and f.hasOp(OP_SHR_U) for b in o.blocks.all():
         for v in f.valsOf(b):
             f.tryNarrowShift(b, v)
@@ -33585,580 +33486,146 @@ fn narrowLoads(f: *mut Func, o: *Order, k: *mut Code, pool: *mut ScratchPool):
         o     = o
         k     = k
         origN = f.vals.size()
-        repl  = takeBuf(&pool.u32s)
 
     for b in o.blocks.all() for v in f.valsOf(b):
         ln.tryNarrowMask(v)
 
     if ln.anyRepl:
         ln.applyRepls()
-
-    giveBuf(&pool.u32s, &ln.repl)
-
-    if ln.anyRepl:
         k.sweeps()
 
 
-fn takeBuf(pool: *mut Vec<Vec<T>>) -> Vec<T>:
-    n = pool.size()
+fn buildStage(
+    m: *Module,
+    index: u32,
+    body: []u8,
+    base: u32,
+    remap: bool
+) -> *mut Func:
+    f = new Func
 
-    if n:
-        out = take(&(*pool)[n - 1])
+    w = new Front:
+        m     = m
+        f     = f
+        remap = remap
 
-        pool.cut(n - 1)
+    w.build(index, body, base)
 
-        return take(&out)
-
-    empty: Vec<T>
-
-    return take(&empty)
-
-
-fn giveBuf(pool: *mut Vec<Vec<T>>, v: *mut Vec<T>):
-    if v.room():
-        v.cut(0)
-
-        *pool.added() = take(v)
+    return f
 
 
-fn trimVec(v: *mut Vec<T>, limit: u32):
-    if v.room() > limit:
-        v.clear()
+fn checkStage(m: *Module, f: *mut Func, o: *Order) -> u32:
+    h = new Checks:
+        m  = m
+        f  = f
+        o  = o
+        vr = new ValueRanges
+
+    h.bounds()
+
+    return h.checkCount
+
+
+fn tailStage(f: *mut Func, o: *mut Order, s: *mut Same, m: *Module) -> bool:
+    sc = new OptScratch:
+        vr = new ValueRanges
+
+    return versionTailRanges(f, o, s, m, sc)
+
+
+fn optAndCheckStage(c_: *mut Compiler, f: *mut Func, o: *mut Order):
+    s = new Same
+
+    c_.optimizeFunc(f, o, s, 0)
+
+    if f.splits():
+        o.order(f)
     else:
-        v.cut(0)
-
-
-fn trimBufPool(pool: *mut Vec<Vec<T>>, limit: u32):
-    w = u32(0)
-
-    for i in range(pool.size()):
-        if (*pool)[i].room() <= limit:
-            if w != i:
-                (*pool)[w] = take(&(*pool)[i])
-
-            w += 1
-        else:
-            (*pool)[i].clear()
-
-    pool.cut(w)
-
-
-fn takeFront(c_: *mut Compiler):
-    w = c_.w
-    p = &c_.pool
-
-    w.stack     = takeBuf(&p.u32s)
-    w.now       = takeBuf(&p.u32s)
-    w.touched   = takeBuf(&p.u32s)
-    w.denseDefs = takeBuf(&p.u32s)
-
-
-fn giveFront(c_: *mut Compiler):
-    w = c_.w
-    p = &c_.pool
-
-    giveBuf(&p.u32s, &w.stack)
-    giveBuf(&p.u32s, &w.now)
-    giveBuf(&p.u32s, &w.touched)
-    giveBuf(&p.u32s, &w.denseDefs)
-
-
-fn takeOpt(c_: *mut Compiler):
-    sc = c_.opt
-    p  = &c_.pool
-
-    c_.s.of          = takeBuf(&p.u32s)
-    sc.uses          = takeBuf(&p.u32s)
-    sc.work          = takeBuf(&p.u32s)
-    sc.oldSlots      = takeBuf(&p.u32s)
-    sc.tmp           = takeBuf(&p.u32s)
-    sc.childFirst    = takeBuf(&p.u32s)
-    sc.childNext     = takeBuf(&p.u32s)
-    sc.firstEscape   = takeBuf(&p.u32s)
-    sc.postWork      = takeBuf(&p.u32s)
-    sc.sinkVals      = takeBuf(&p.u32s)
-    sc.reached       = takeBuf(&p.bools)
-    sc.liveEdge      = takeBuf(&p.bools)
-    sc.escapedInPred = takeBuf(&p.bools)
-    sc.liveBlock     = takeBuf(&p.bools)
-    sc.liveOut       = takeBuf(&p.bools)
-    sc.domByD        = takeBuf(&p.bools)
-    sc.postSeen      = takeBuf(&p.bools)
-    sc.checkedEnd    = takeBuf(&p.i64s)
-
-
-fn giveOpt(c_: *mut Compiler):
-    sc = c_.opt
-    p  = &c_.pool
-
-    giveBuf(&p.u32s, &sc.uses)
-    giveBuf(&p.u32s, &sc.work)
-    giveBuf(&p.u32s, &sc.oldSlots)
-    giveBuf(&p.u32s, &sc.tmp)
-    giveBuf(&p.u32s, &sc.childFirst)
-    giveBuf(&p.u32s, &sc.childNext)
-    giveBuf(&p.u32s, &sc.firstEscape)
-    giveBuf(&p.u32s, &sc.postWork)
-    giveBuf(&p.u32s, &sc.sinkVals)
-    giveBuf(&p.bools, &sc.reached)
-    giveBuf(&p.bools, &sc.liveEdge)
-    giveBuf(&p.bools, &sc.escapedInPred)
-    giveBuf(&p.bools, &sc.liveBlock)
-    giveBuf(&p.bools, &sc.liveOut)
-    giveBuf(&p.bools, &sc.domByD)
-    giveBuf(&p.bools, &sc.postSeen)
-    giveBuf(&p.i64s, &sc.checkedEnd)
-
-
-fn takeVr(c_: *mut Compiler):
-    vr = c_.vr
-    p  = &c_.pool
-
-    vr.gen   = 0
-    vr.lo    = takeBuf(&p.i64s)
-    vr.hi    = takeBuf(&p.i64s)
-    vr.stamp = takeBuf(&p.u32s)
-
-
-fn giveVr(c_: *mut Compiler):
-    vr = c_.vr
-    p  = &c_.pool
-
-    vr.gen = 0
-
-    giveBuf(&p.i64s, &vr.lo)
-    giveBuf(&p.i64s, &vr.hi)
-    giveBuf(&p.u32s, &vr.stamp)
-
-
-fn takeVml(c_: *mut Compiler):
-    sc = c_.opt
-    p  = &c_.pool
-
-    sc.vmlInvGen   = 0
-    sc.vmlInvStamp = takeBuf(&p.u32s)
-    sc.vmlDomOrder = takeBuf(&p.u32s)
-    sc.vmlEscPhiOf = takeBuf(&p.u32s)
-    sc.vmlHoistMap = takeBuf(&p.u32s)
-    sc.vmlEscVals  = takeBuf(&p.u32s)
-    sc.vmlInvLoads = takeBuf(&p.u32s)
-    sc.vmlExPhis   = takeBuf(&p.u32s)
-    sc.vmlNargs    = takeBuf(&p.u32s)
-    sc.vmlInvNodes = takeBuf(&p.u32s)
-    sc.vmlEmitted  = takeBuf(&p.u32s)
-    sc.vmlHeadList = takeBuf(&p.u32s)
-    sc.loopBlks    = takeBuf(&p.u32s)
-    sc.loopPos     = takeBuf(&p.u32s)
-    sc.loopValMap  = takeBuf(&p.u32s)
-    sc.inLoop      = takeBuf(&p.bools)
-    sc.vmlEscMark  = takeBuf(&p.bools)
-    sc.vmlProven   = takeBuf(&p.bools)
-
-
-fn giveVml(c_: *mut Compiler):
-    sc = c_.opt
-    p  = &c_.pool
-
-    sc.vmlInvGen = 0
-
-    giveBuf(&p.u32s, &sc.vmlInvStamp)
-    giveBuf(&p.u32s, &sc.vmlDomOrder)
-    giveBuf(&p.u32s, &sc.vmlEscPhiOf)
-    giveBuf(&p.u32s, &sc.vmlHoistMap)
-    giveBuf(&p.u32s, &sc.vmlEscVals)
-    giveBuf(&p.u32s, &sc.vmlInvLoads)
-    giveBuf(&p.u32s, &sc.vmlExPhis)
-    giveBuf(&p.u32s, &sc.vmlNargs)
-    giveBuf(&p.u32s, &sc.vmlInvNodes)
-    giveBuf(&p.u32s, &sc.vmlEmitted)
-    giveBuf(&p.u32s, &sc.vmlHeadList)
-    giveBuf(&p.u32s, &sc.loopBlks)
-    giveBuf(&p.u32s, &sc.loopPos)
-    giveBuf(&p.u32s, &sc.loopValMap)
-    giveBuf(&p.bools, &sc.inLoop)
-    giveBuf(&p.bools, &sc.vmlEscMark)
-    giveBuf(&p.bools, &sc.vmlProven)
-
-
-fn takeFr(c_: *mut Compiler):
-    sc = c_.opt
-    p  = &c_.pool
-
-    sc.frLo    = takeBuf(&p.i64s)
-    sc.frHi    = takeBuf(&p.i64s)
-    sc.frDom   = takeBuf(&p.u32s)
-    sc.frNoNan = takeBuf(&p.bools)
-
-
-fn giveFr(c_: *mut Compiler):
-    sc = c_.opt
-    p  = &c_.pool
-
-    giveBuf(&p.i64s, &sc.frLo)
-    giveBuf(&p.i64s, &sc.frHi)
-    giveBuf(&p.u32s, &sc.frDom)
-    giveBuf(&p.bools, &sc.frNoNan)
-
-
-fn takeChecks(c_: *mut Compiler):
-    h = c_.h
-    p = &c_.pool
-
-    h.factGen     = 0
-    h.of          = takeBuf(&p.u32s)
-    h.outFrom     = takeBuf(&p.u32s)
-    h.outCount    = takeBuf(&p.u32s)
-    h.nextFrom    = takeBuf(&p.u32s)
-    h.nextCount   = takeBuf(&p.u32s)
-    h.bounded     = takeBuf(&p.u32s)
-    h.factIdx     = takeBuf(&p.u32s)
-    h.factStamp   = takeBuf(&p.u32s)
-    h.visited     = takeBuf(&p.bools)
-    h.roundDone   = takeBuf(&p.bools)
-    h.blockHasPhi = takeBuf(&p.bools)
-    h.phiPrev     = takeBuf(&p.u64s)
-
-
-fn giveChecks(c_: *mut Compiler):
-    h = c_.h
-    p = &c_.pool
-
-    h.factGen = 0
-
-    giveBuf(&p.u32s, &h.of)
-    giveBuf(&p.u32s, &h.outFrom)
-    giveBuf(&p.u32s, &h.outCount)
-    giveBuf(&p.u32s, &h.nextFrom)
-    giveBuf(&p.u32s, &h.nextCount)
-    giveBuf(&p.u32s, &h.bounded)
-    giveBuf(&p.u32s, &h.factIdx)
-    giveBuf(&p.u32s, &h.factStamp)
-    giveBuf(&p.bools, &h.visited)
-    giveBuf(&p.bools, &h.roundDone)
-    giveBuf(&p.bools, &h.blockHasPhi)
-    giveBuf(&p.u64s, &h.phiPrev)
-
-
-fn takeTail(c_: *mut Compiler):
-    sc = c_.opt
-    p  = &c_.pool
-
-    sc.tmp          = takeBuf(&p.u32s)
-    sc.tailFastMap  = takeBuf(&p.u32s)
-    sc.tailPhiOf    = takeBuf(&p.u32s)
-    sc.tailSegVals  = takeBuf(&p.u32s)
-    sc.tailPosOf    = takeBuf(&p.u32s)
-    sc.tailOrigList = takeBuf(&p.u32s)
-    sc.tailGrouped  = takeBuf(&p.bools)
-    sc.tailInSeg    = takeBuf(&p.bools)
-    sc.tailUsedOut  = takeBuf(&p.bools)
-
-
-fn giveTail(c_: *mut Compiler):
-    sc = c_.opt
-    p  = &c_.pool
-
-    giveBuf(&p.u32s, &sc.tmp)
-    giveBuf(&p.u32s, &sc.tailFastMap)
-    giveBuf(&p.u32s, &sc.tailPhiOf)
-    giveBuf(&p.u32s, &sc.tailSegVals)
-    giveBuf(&p.u32s, &sc.tailPosOf)
-    giveBuf(&p.u32s, &sc.tailOrigList)
-    giveBuf(&p.bools, &sc.tailGrouped)
-    giveBuf(&p.bools, &sc.tailInSeg)
-    giveBuf(&p.bools, &sc.tailUsedOut)
-
-
-fn takeRegs(c_: *mut Compiler):
-    r = c_.r
-    p = &c_.pool
-
-    r.waits     = takeBuf(&p.u32s)
-    r.last      = takeBuf(&p.u32s)
-    r.firstReg  = takeBuf(&p.u32s)
-    r.home      = takeBuf(&p.u32s)
-    r.prio      = takeBuf(&p.u32s)
-    r.invDepth  = takeBuf(&p.u32s)
-    r.active    = takeBuf(&p.u32s)
-    r.asleep    = takeBuf(&p.u32s)
-    r.shallower = takeBuf(&p.u32s)
-
-
-fn giveRegs(c_: *mut Compiler):
-    r = c_.r
-    p = &c_.pool
-
-    giveBuf(&p.u32s, &r.waits)
-    giveBuf(&p.u32s, &r.last)
-    giveBuf(&p.u32s, &r.firstReg)
-    giveBuf(&p.u32s, &r.home)
-    giveBuf(&p.u32s, &r.prio)
-    giveBuf(&p.u32s, &r.invDepth)
-    giveBuf(&p.u32s, &r.active)
-    giveBuf(&p.u32s, &r.asleep)
-
-
-fn takePlaces(c_: *mut Compiler):
-    s = c_.p
-    p = &c_.pool
-
-    s.stepBar   = takeBuf(&p.u32s)
-    s.dmLiveIn  = takeBuf(&p.u32s)
-    s.dmKill    = takeBuf(&p.u32s)
-    s.dmGen     = takeBuf(&p.u32s)
-    s.moveCur   = takeBuf(&p.u32s)
-    s.dssLiveIn = takeBuf(&p.u64s)
-    s.dssKill   = takeBuf(&p.u64s)
-    s.dssGen    = takeBuf(&p.u64s)
-    s.dssCur    = takeBuf(&p.u64s)
-    s.dssWBits  = takeBuf(&p.u64s)
-    s.dssRBits  = takeBuf(&p.u64s)
-
-
-fn givePlaces(c_: *mut Compiler):
-    s = c_.p
-    p = &c_.pool
-
-    giveBuf(&p.u32s, &c_.r.shallower)
-    giveBuf(&p.u32s, &s.stepBar)
-    giveBuf(&p.u32s, &s.dmLiveIn)
-    giveBuf(&p.u32s, &s.dmKill)
-    giveBuf(&p.u32s, &s.dmGen)
-    giveBuf(&p.u32s, &s.moveCur)
-    giveBuf(&p.u64s, &s.dssLiveIn)
-    giveBuf(&p.u64s, &s.dssKill)
-    giveBuf(&p.u64s, &s.dssGen)
-    giveBuf(&p.u64s, &s.dssCur)
-    giveBuf(&p.u64s, &s.dssWBits)
-    giveBuf(&p.u64s, &s.dssRBits)
-
-
-fn takeMaker(c_: *mut Compiler):
-    e = c_.e
-    p = &c_.pool
-
-    e.line       = takeBuf(&p.u32s)
-    e.goals      = takeBuf(&p.u32s)
-    e.places     = takeBuf(&p.u32s)
-    e.targets    = takeBuf(&p.u32s)
-    e.trapTo     = takeBuf(&p.u32s)
-    e.alignLatch = takeBuf(&p.u32s)
-    e.tableFirst = takeBuf(&p.u32s)
-    e.aligned    = takeBuf(&p.u32s)
-    e.padded     = takeBuf(&p.u32s)
-    e.spans      = takeBuf(&p.u32s)
-    e.mTrail     = takeBuf(&p.u32s)
-    e.mFullRpo   = takeBuf(&p.u32s)
-    e.mHotRpo    = takeBuf(&p.u32s)
-    e.mLineIdx   = takeBuf(&p.u32s)
-    e.mStkB      = takeBuf(&p.u32s)
-    e.mStkI      = takeBuf(&p.u32s)
-    e.mPost      = takeBuf(&p.u32s)
-    e.mBlockEnd  = takeBuf(&p.u32s)
-    e.mHeaders   = takeBuf(&p.u32s)
-    e.mFilled    = takeBuf(&p.u32s)
-    e.mPadOf     = takeBuf(&p.u32s)
-    e.mAt        = takeBuf(&p.u32s)
-    e.mState     = takeBuf(&p.u32s)
-    e.mFlip      = takeBuf(&p.u32s)
-    e.mShift     = takeBuf(&p.i64s)
-    e.mFromPos   = takeBuf(&p.i64s)
-    e.mPadsTo    = takeBuf(&p.i64s)
-    e.dispatches = takeBuf(&p.bools)
-    e.shortRet   = takeBuf(&p.bools)
-    e.alignHead  = takeBuf(&p.bools)
-    e.mSeen      = takeBuf(&p.bools)
-
-
-fn giveMaker(c_: *mut Compiler):
-    e = c_.e
-    p = &c_.pool
-
-    giveBuf(&p.u32s, &e.line)
-    giveBuf(&p.u32s, &e.goals)
-    giveBuf(&p.u32s, &e.places)
-    giveBuf(&p.u32s, &e.targets)
-    giveBuf(&p.u32s, &e.trapTo)
-    giveBuf(&p.u32s, &e.alignLatch)
-    giveBuf(&p.u32s, &e.tableFirst)
-    giveBuf(&p.u32s, &e.aligned)
-    giveBuf(&p.u32s, &e.padded)
-    giveBuf(&p.u32s, &e.spans)
-    giveBuf(&p.u32s, &e.mTrail)
-    giveBuf(&p.u32s, &e.mFullRpo)
-    giveBuf(&p.u32s, &e.mHotRpo)
-    giveBuf(&p.u32s, &e.mLineIdx)
-    giveBuf(&p.u32s, &e.mStkB)
-    giveBuf(&p.u32s, &e.mStkI)
-    giveBuf(&p.u32s, &e.mPost)
-    giveBuf(&p.u32s, &e.mBlockEnd)
-    giveBuf(&p.u32s, &e.mHeaders)
-    giveBuf(&p.u32s, &e.mFilled)
-    giveBuf(&p.u32s, &e.mPadOf)
-    giveBuf(&p.u32s, &e.mAt)
-    giveBuf(&p.u32s, &e.mState)
-    giveBuf(&p.u32s, &e.mFlip)
-    giveBuf(&p.i64s, &e.mShift)
-    giveBuf(&p.i64s, &e.mFromPos)
-    giveBuf(&p.i64s, &e.mPadsTo)
-    giveBuf(&p.bools, &e.dispatches)
-    giveBuf(&p.bools, &e.shortRet)
-    giveBuf(&p.bools, &e.alignHead)
-    giveBuf(&p.bools, &e.mSeen)
-
-
-fn trimLarge(c_: *mut Compiler):
-    p = &c_.pool
-
-    trimBufPool(&p.u32s, 32768)
-    trimBufPool(&p.bools, 32768)
-    trimBufPool(&p.i64s, 16384)
-    trimBufPool(&p.u64s, 16384)
-    trimVec(&c_.w.frames, 4096)
-    trimVec(&c_.w.results, 16384)
-    trimVec(&c_.w.catches, 4096)
-    trimVec(&c_.w.handlers, 4096)
-    trimVec(&c_.h.known, 8192)
-    trimVec(&c_.h.outFacts, 16384)
-    trimVec(&c_.h.curFacts, 8192)
-    trimVec(&c_.h.nextFacts, 16384)
-    trimVec(&c_.opt.stackOfVal, 16384)
-    trimVec(&c_.opt.stackOffVal, 16384)
-    trimVec(&c_.opt.heads, 16384)
-    trimVec(&c_.opt.entries, 16384)
-    trimVec(&c_.opt.stack, 8192)
-    trimVec(&c_.opt.tz, 16384)
-    trimVec(&c_.f.vals, 16384)
-    trimVec(&c_.f.more, 32768)
-    trimVec(&c_.f.blocks, 8192)
-    trimVec(&c_.f.edges, 16384)
-    trimVec(&c_.o.blocks, 8192)
-    trimVec(&c_.o.at, 8192)
-    trimVec(&c_.o.depth, 8192)
-    trimVec(&c_.o.loop_, 8192)
-    trimVec(&c_.o.around, 8192)
-    trimVec(&c_.o.ends, 8192)
-    trimVec(&c_.o.heads, 8192)
-    trimVec(&c_.o.back, 16384)
-    trimVec(&c_.o.cold, 8192)
-    trimVec(&c_.o.outCold, 8192)
-    trimVec(&c_.o.isLanding, 8192)
-    trimVec(&c_.o.often, 8192)
-    trimVec(&c_.o.over, 8192)
-    trimVec(&c_.o.first, 8192)
-    trimVec(&c_.o.under, 8192)
-    trimVec(&c_.o.state, 8192)
-    trimVec(&c_.o.waits, 8192)
-    trimVec(&c_.o.left, 8192)
-    trimVec(&c_.o.work, 8192)
-    trimVec(&c_.o.rpo, 8192)
-    trimVec(&c_.o.liveWays, 8192)
-    trimVec(&c_.o.molHasCall, 8192)
-    trimVec(&c_.o.molSeen, 8192)
-    trimVec(&c_.k.picked, 16384)
-    trimVec(&c_.k.begins, 8192)
-    trimVec(&c_.k.ends, 8192)
-    trimVec(&c_.k.steps, 32768)
-    trimVec(&c_.k.needs, 65536)
-    trimVec(&c_.k.bars, 16384)
-    trimVec(&c_.k.callsIn, 8192)
-    trimVec(&c_.l.webs, 16384)
-    trimVec(&c_.l.spans, 65536)
-    trimVec(&c_.l.list, 65536)
-    trimVec(&c_.l.sums, 65536)
-    trimVec(&c_.r.parts, 32768)
-    trimVec(&c_.p.parts, 32768)
-    trimVec(&c_.p.steps, 32768)
-    trimVec(&c_.p.edges, 16384)
-    trimVec(&c_.p.onStep, 32768)
-    trimVec(&c_.p.onEdge, 32768)
-    trimVec(&c_.p.deadStep, 32768)
-    trimVec(&c_.p.deadSave, 32768)
-    trimVec(&c_.p.wideCopyReg, 32768)
-    trimVec(&c_.p.wideCopyDisp, 32768)
-    trimVec(&c_.p.moveTmp, 32768)
-    trimVec(&c_.l.meetings, 8192)
-    trimVec(&c_.e.hops, 16384)
-    trimVec(&c_.e.traps, 16384)
-    trimVec(&c_.e.lates, 16384)
-    trimVec(&c_.e.tables, 8192)
-    trimVec(&c_.e.jumpSites, 16384)
-    trimVec(&c_.e.codeSites, 16384)
-    trimVec(&c_.e.codeCopy, 65536)
-    trimVec(&c_.a.patches, 32768)
+        o.ensure(f)
+
+    checkCount = checkStage(c_.m, f, o)
+
+    if c_.m.tail_ and c_.m.ranges and not c_.m.asan and checkCount >= 2:
+        tailCh = tailStage(f, o, s, c_.m)
+
+        if tailCh and f.splits():
+            o.order(f)
+
+
+fn emitStage(
+    m: *Module,
+    f: *mut Func,
+    o: *mut Order,
+    keepLines: bool,
+    sites: *mut ProfileSites
+) -> CompiledBody:
+    a = new Asm:
+        keepLines = keepLines
+
+    k = new Code:
+        m = m
+        f = f
+        o = o
+
+    narrowLoads(f, o, k)
+    k.plans()
+
+    l = new Lives:
+        k = k
+
+    l.finds()
+
+    r = new Regs:
+        l = l
+
+    r.gives()
+
+    p = new Places:
+        r = r
+        k = k
+        l = l
+
+    p.settles()
+
+    e = new Maker:
+        a     = a
+        s     = p
+        k     = k
+        f     = f
+        m     = m
+        sites = sites
+
+    e.writes()
+
+    return CompiledBody(a, k.returnsTwice, e.frameInfo, take(&e.landings))
 
 
 // Makes the code of a function.
-fn compiles(c_: *mut Compiler, index: u32, body: []u8, base: u32):
-    c_.takeFront()
-    c_.w.build(index, body, base)
-    c_.giveFront()
+fn compiles(
+    c_: *mut Compiler,
+    index: u32,
+    body: []u8,
+    base: u32,
+    remap: bool
+) -> CompiledBody:
+    f = buildStage(c_.m, index, body, base, remap)
+    o = new Order
 
-    large = c_.f.vals.size() > 8192
+    o.order(f)
 
-    c_.o.order(c_.f)
+    if c_.m.stackPointer >= 0 and f.hasSpSet:
+        f.stackAllocs(o, u32(c_.m.stackPointer))
 
-    if c_.m.stackPointer >= 0 and c_.f.hasSpSet:
-        c_.f.stackAllocs(c_.o, u32(c_.m.stackPointer))
-
-    c_.takeOpt()
-    c_.optimizeFunc(c_.f, c_.o, c_.s, 0)
-    c_.giveOpt()
-
-    if c_.f.splits():
-        c_.o.order(c_.f)
-    else:
-        c_.o.ensure(c_.f)
-
-    c_.takeChecks()
-    c_.h.bounds()
-    c_.giveChecks()
-    c_.giveVr()
-
-    if c_.m.tail_ and c_.m.ranges and not c_.m.asan and c_.h.checkCount >= 2:
-        c_.takeTail()
-
-        tailCh = versionTailRanges(c_.f, c_.o, c_.s, c_.m, c_.opt)
-
-        c_.giveTail()
-
-        if tailCh and c_.f.splits():
-            c_.o.order(c_.f)
-
-    giveBuf(&c_.pool.u32s, &c_.s.of)
-
-    large = large or c_.f.vals.size() > 8192
-
-    c_.o.orderFinal(c_.f)
+    c_.optAndCheckStage(f, o)
+    o.orderFinal(f)
 
     if c_.m.profile:
-        insertLoopProfiles(c_.f, c_.o)
+        insertLoopProfiles(f, o)
 
-    c_.o.counts(c_.f)
-    c_.o.markOutOfLine(c_.f, c_.m)
+    o.counts(f)
+    o.markOutOfLine(f, c_.m)
 
-    c_.k.uses   = takeBuf(&c_.pool.u32s)
-    c_.k.epochs = takeBuf(&c_.pool.u32s)
-    c_.k.work   = takeBuf(&c_.pool.u32s)
-
-    narrowLoads(c_.f, c_.o, c_.k, &c_.pool)
-    giveBuf(&c_.pool.u32s, &c_.k.work)
-    c_.k.plans()
-    giveBuf(&c_.pool.u32s, &c_.k.epochs)
-    c_.l.finds()
-    c_.takeRegs()
-    c_.r.gives()
-    c_.giveRegs()
-    c_.takePlaces()
-    c_.p.settles()
-    c_.givePlaces()
-    c_.takeMaker()
-    c_.e.writes()
-    c_.giveMaker()
-    giveBuf(&c_.pool.u32s, &c_.k.uses)
-
-    if large or c_.k.needs.size() > 65536:
-        c_.trimLarge()
+    return emitStage(c_.m, f, o, c_.keepLines, c_.sites)
 
 
 // ---- three passes and object output -----------------------------------------
@@ -38102,12 +37569,11 @@ fn compilePass2Body(
     fnBody: u32,
     body: []u8,
     base: u32,
+    remap: bool,
     resolveLines: bool
 ):
-    c_.a.reset(0)
-    c_.compiles(m.imports.size() + fnBody, body, base)
-
-    a       = c_.a
+    res     = c_.compiles(m.imports.size() + fnBody, body, base, remap)
+    a       = res.a
     codeLen = a.code.size()
     pcOff   = out.pcsp.size()
 
@@ -38121,15 +37587,15 @@ fn compilePass2Body(
             codeLen,
             pcOff,
             pcLen,
-            block if c_.k.returnsTwice break u8(0) else break u8(1),
-            c_.e.frameInfo
+            block if res.returnsTwice break u8(0) else break u8(1),
+            res.frameInfo
         )
     )
 
     if resolveLines and a.keepLines:
         resolveFuncLines(m.lineRows.all(), a.lines.all(), fnBody, &out.lines)
 
-    for ld in c_.e.landings:
+    for ld in res.landings:
         out.landings.pushBack(PrepLanding(fnBody, ld.retPc, ld.landPc))
 
     out.bodies.putWord(codeLen)
@@ -38166,21 +37632,19 @@ fn compilePass2Body(
 
             out.usedGots.pushBack(g.of)
 
-    if a.code.room() > 32768:
-        trimVec(&a.code, 32768)
-        trimVec(&a.sps, 4096)
-        trimVec(&a.calls, 2048)
-        trimVec(&a.gots, 2048)
-        trimVec(&a.lines, 4096)
 
-
-fn pass2(o: Options):
+fn loadPass2Module() -> *mut Module:
     m  = new Module
     p1 = source(3)
 
     m.readPrep1(null, true, &p1)
     m.initTablesAndAllocator()
 
+    return m
+
+
+fn pass2(o: Options):
+    m = loadPass2Module()
     s = source(0)
 
     out = Pass2Out:
@@ -38192,7 +37656,8 @@ fn pass2(o: Options):
 
     c_ = compiler(m)
 
-    c_.a.keepLines = m.lineRows.size() > 0
+    gcCollectAll()
+    gcManual(true)
 
     libcCount = block if m.libcBodyAt.size() > 1:
         break m.libcBodyAt.size() - 1
@@ -38215,12 +37680,18 @@ fn pass2(o: Options):
             prevFn  = fnBody
 
             if fnBody < m.progBodies:
-                c_.w.remap = m.funcMap.size() > 0
-
                 body = s.take(bodyLen)
                 base = wrap<u32>(bodyOff - m.codeShift)
 
-                out.compilePass2Body(&c_, m, fnBody, body, base, true)
+                out.compilePass2Body(
+                    &c_,
+                    m,
+                    fnBody,
+                    body,
+                    base,
+                    m.funcMap.size() > 0,
+                    true
+                )
             else:
                 if bodyLen != 0:
                     fail("aot: malformed pipe work item")
@@ -38230,20 +37701,18 @@ fn pass2(o: Options):
                 if j >= libcCount:
                     fail("aot: malformed pipe work item")
 
-                c_.w.remap = false
-
                 start = m.libcBodyAt[j]
                 end   = m.libcBodyAt[j + 1]
                 body  = m.libcBodies.part(start, end - start)
 
-                out.compilePass2Body(&c_, m, fnBody, body, 0, false)
+                out.compilePass2Body(&c_, m, fnBody, body, 0, false, false)
+
+            gcCollectIf(256 << 10)
     else:
         skipToCode(&s, m.progBodies)
 
         shardIdx   = o.shardIdx
         shardCount = o.shardCount
-
-        c_.w.remap = m.funcMap.size() > 0
 
         for i in range(m.progBodies):
             bodyLen   = s.u32leb()
@@ -38255,9 +37724,17 @@ fn pass2(o: Options):
                 body = s.take(bodyLen)
                 base = wrap<u32>(bodyStart - m.codeAt - u64(m.codeShift))
 
-                out.compilePass2Body(&c_, m, i, body, base, true)
+                out.compilePass2Body(
+                    &c_,
+                    m,
+                    i,
+                    body,
+                    base,
+                    m.funcMap.size() > 0,
+                    true
+                )
 
-        c_.w.remap = false
+                gcCollectIf(256 << 10)
 
         for j in range(libcCount):
             bodyIdx = m.progBodies + j
@@ -38267,8 +37744,10 @@ fn pass2(o: Options):
                 end   = m.libcBodyAt[j + 1]
                 body  = m.libcBodies.part(start, end - start)
 
-                out.compilePass2Body(&c_, m, bodyIdx, body, 0, false)
+                out.compilePass2Body(&c_, m, bodyIdx, body, 0, false, false)
+                gcCollectIf(256 << 10)
 
+    gcManual(false)
     out.bodies.flush()
     p2.putWord(PZP2_MAGIC)
     p2.putWord(out.usedGots.size())
@@ -38308,9 +37787,9 @@ fn pass2(o: Options):
         p2.putWord(ln.file)
         p2.putWord(ln.line)
 
-    p2.putWord(c_.e.sites.size())
+    p2.putWord(c_.sites.of.size())
 
-    for st in c_.e.sites:
+    for st in c_.sites.of:
         p2.putWord(st.fnIdx)
         p2.putWord(st.kind)
         p2.putWord(st.offset)

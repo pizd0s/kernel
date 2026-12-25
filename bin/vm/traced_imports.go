@@ -26,7 +26,7 @@ var libraryCalls = func() map[string]bool {
 var untracedCalls = map[string]bool{
 	"setjmp": true, "_setjmp": true, "sigsetjmp": true, "longjmp": true, "_longjmp": true, "siglongjmp": true,
 	"vfork": true, "_Fork": true, "__kernel_begin": true, "__errno_location": true, "__kernel_program": true, "__kernel_name": true, "__kernel_strerror": true,
-	"__kernel_gc_new": true, "__kernel_gc_room": true, "__assert_fail": true,
+	"__kernel_gc_new": true, "__kernel_gc_room": true, "__kernel_gc_collect": true, "__kernel_gc_manual": true, "__assert_fail": true,
 }
 
 var callFormats = func() map[string]string {

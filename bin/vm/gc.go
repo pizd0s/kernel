@@ -93,6 +93,7 @@ type Kept struct {
 	// that are in no frame, so nothing moves.
 	shut int
 
+	manual  bool
 	realEnd uint32
 	debug   *MemDebug
 }
@@ -201,7 +202,9 @@ func (p *Process) libc__kernel_gc_new(size, of uint32) uint32 {
 		}
 	}
 
-	p.collect(need, false)
+	if !k.manual {
+		p.collect(need, false)
+	}
 
 	at := p.keptTop()
 	end := uint64(at) + need
@@ -224,7 +227,7 @@ func (p *Process) libc__kernel_gc_new(size, of uint32) uint32 {
 	binary.LittleEndian.PutUint32(b[4:], size)
 	clear(b[keptHead:])
 
-	if at == k.young && need > keptYoung/4 {
+	if !k.manual && at == k.young && need > keptYoung/4 {
 		// It is not moved soon.
 		k.holds(at, uint32(end))
 	}
@@ -236,6 +239,26 @@ func (p *Process) libc__kernel_gc_new(size, of uint32) uint32 {
 	}
 
 	return at + keptHead
+}
+
+func (p *Process) libc__kernel_gc_collect(whole uint32) {
+	k := p.keeper()
+	p.collect(0, whole != 0)
+
+	if k.manual {
+		want := (uint64(k.young) + uint64(keptMost(k.young-k.low)) + pageSize - 1) / pageSize
+		if p.inst.memory.pages > want+8 {
+			p.inst.cut(want)
+			p.inst.pool.less(p.inst.extent, uint64(len(p.inst.region)))
+		}
+	}
+
+	p.nursery(k.young)
+}
+
+func (p *Process) libc__kernel_gc_manual(on uint32) {
+	k := p.keeper()
+	k.manual = on != 0
 }
 
 // keptMost is how much is made between two collections, when there is so much of
@@ -251,7 +274,12 @@ func (p *Process) nursery(top uint32) {
 	end := uint64(k.young) + uint64(most)
 
 	if end < uint64(top)+keptYoung/4 {
-		end = uint64(top) + keptYoung/4
+		if k.manual {
+			step := min(max(uint64(top-k.young)/2, uint64(keptYoung)), uint64(keptYoungMost))
+			end = uint64(top) + step
+		} else {
+			end = uint64(top) + keptYoung/4
+		}
 	}
 
 	if each, often := p.chaosCollects(); often {
@@ -465,8 +493,8 @@ func (p *Process) collectYoung(top uint32) {
 	k := p.kept
 	spare := keptSpares.Get().(*[]byte)
 
-	if uint32(len(*spare)) < top-k.young {
-		*spare = make([]byte, max(top-k.young, keptYoung))
+	if len(*spare) < keptYoung {
+		*spare = make([]byte, keptYoung)
 	}
 
 	mem := p.mem()
@@ -481,13 +509,20 @@ func (p *Process) collectYoung(top uint32) {
 	m.roots()
 
 	for _, f := range m.frames {
-		m.points(mem, get32(mem, f), f, get32(mem, get32(mem, f)))
+		m.points(&m.from, get32(mem, f), f, get32(mem, get32(mem, f)))
 	}
 
 	m.noted()
 	m.lives()
-	copy(mem[k.young:], (*spare)[:m.next-k.young])
-	clear(mem[:keptMarks])
+
+	if m.next > k.young {
+		copy(mem[k.young:], m.to[:m.next-k.young])
+	}
+
+	marks := min((uint64(len(mem))+1<<keptPage-1)>>keptPage, keptMarks)
+	clear(mem[:marks])
+
+	*spare = m.to
 
 	if len(*spare) <= keptYoungMost {
 		keptSpares.Put(spare)
@@ -700,7 +735,7 @@ func (m *Collection) settle(room uint64) {
 		size := get32(m.own, get32(m.to, now))
 
 		put32(m.to, now+4, now+size)
-		m.points(m.to, get32(m.to, now), now, size)
+		m.points(&m.to, get32(m.to, now), now, size)
 	}
 
 	k.stacks = []KeptStack{{k.low + keptHead, uint32(end)}}
@@ -736,7 +771,7 @@ func (m *Collection) roots() {
 			m.p.keptBroken()
 		}
 
-		m.point(m.own, x&^1, x&1 != 0)
+		m.point(&m.own, x&^1, x&1 != 0)
 	}
 
 	if raw&keptTagged == 0 {
@@ -760,7 +795,7 @@ func (m *Collection) roots() {
 
 	for i := 0; i < len(tags); i += 4 {
 		if sub, subAt := m.tagged(m.own, 0, m.k.low, tags[i:i+4]); sub != 0 {
-			m.points(m.own, sub, subAt, get32(m.own, sub))
+			m.points(&m.own, sub, subAt, get32(m.own, sub))
 		}
 	}
 }
@@ -829,7 +864,7 @@ func (m *Collection) part(of, at, size, from, end uint32) {
 			}
 
 			if at+off >= from && at+off < end {
-				m.point(m.from, at+off, x&1 != 0)
+				m.point(&m.from, at+off, x&1 != 0)
 			}
 		}
 
@@ -855,7 +890,7 @@ func (m *Collection) lives() {
 		size := get32(m.to, at-m.base+4)
 
 		if of := get32(m.to, at-m.base); of != 0 {
-			m.points(m.to, of, at-m.base+keptHead, size)
+			m.points(&m.to, of, at-m.base+keptHead, size)
 		}
 
 		at += uint32(keptSize(size))
@@ -950,7 +985,7 @@ func (m *Collection) tagged(in []byte, at, each uint32, d []uint32) (uint32, uin
 }
 
 // points moves what is pointed to from so many bytes, by a map.
-func (m *Collection) points(in []byte, of, at, size uint32) {
+func (m *Collection) points(in *[]byte, of, at, size uint32) {
 	each, leaves, tags := m.leaves(of)
 
 	for ; size >= each; size -= each {
@@ -962,13 +997,13 @@ func (m *Collection) points(in []byte, of, at, size uint32) {
 			}
 
 			// Mostly it is to nothing here.
-			if to := get32(in, at+off); to-m.least <= m.top-m.least {
+			if to := get32(*in, at+off); to-m.least <= m.top-m.least {
 				m.point(in, at+off, x&1 != 0)
 			}
 		}
 
 		for i := 0; i < len(tags); i += 4 {
-			if sub, subAt := m.tagged(in, at, each, tags[i:i+4]); sub != 0 {
+			if sub, subAt := m.tagged(*in, at, each, tags[i:i+4]); sub != 0 {
 				m.points(in, sub, subAt, get32(m.own, sub))
 			}
 		}
@@ -977,15 +1012,15 @@ func (m *Collection) points(in []byte, of, at, size uint32) {
 	}
 }
 
-func (m *Collection) point(in []byte, at uint32, anywhere bool) {
-	to := get32(in, at)
+func (m *Collection) point(in *[]byte, at uint32, anywhere bool) {
+	to := get32(*in, at)
 
 	if to < m.least+keptHead || to > m.top {
 		return
 	}
 
 	if m.tells {
-		put32(in, at, m.now(to))
+		put32(*in, at, m.now(to))
 
 		return
 	}
@@ -999,7 +1034,7 @@ func (m *Collection) point(in []byte, at uint32, anywhere bool) {
 	} else {
 		if m.went != nil {
 			if n := m.framed(to); n >= 0 {
-				put32(in, at, to+m.went[n])
+				put32(*in, at, to+m.went[n])
 
 				return
 			}
@@ -1014,7 +1049,8 @@ func (m *Collection) point(in []byte, at uint32, anywhere bool) {
 		return
 	}
 
-	put32(in, at, m.moved(thing)+to-thing)
+	dst := m.moved(thing) + to - thing
+	put32(*in, at, dst)
 }
 
 // framed is in which of the pieces for frames a pointer is to.
@@ -1085,7 +1121,14 @@ func (m *Collection) moved(at uint32) uint32 {
 	size, to := m.sizeAt(at), m.next
 
 	if uint64(to-m.base)+uint64(size) > uint64(len(m.to)) {
-		m.p.keptBroken()
+		if m.base == 0 {
+			m.p.keptBroken()
+		}
+
+		grow := max(uint64(to-m.base)+uint64(size), uint64(len(m.to))*2, keptYoung)
+		buf := make([]byte, grow)
+		copy(buf, m.to[:to-m.base])
+		m.to = buf
 	}
 
 	copy(m.to[to-m.base:], m.from[at:at+size])
@@ -1124,7 +1167,7 @@ func (m *Collection) slide(room uint64) {
 
 	for _, f := range m.frames {
 		of := get32(m.own, f)
-		m.points(m.own, of, f, get32(m.own, of))
+		m.points(&m.own, of, f, get32(m.own, of))
 	}
 
 	m.look()
@@ -1156,7 +1199,7 @@ func (m *Collection) slide(room uint64) {
 			last = m.frames[n+1]
 		}
 
-		m.points(m.own, of, f, size)
+		m.points(&m.own, of, f, size)
 		put32(m.own, f+4, m.now(last))
 	}
 
@@ -1222,7 +1265,7 @@ func (m *Collection) mark(at uint32) {
 
 func (m *Collection) looks(at uint32) {
 	m.sizeAt(at)
-	m.points(m.from, get32(m.from, at)&^1, at+keptHead, get32(m.from, at+4))
+	m.points(&m.from, get32(m.from, at)&^1, at+keptHead, get32(m.from, at+4))
 }
 
 func (m *Collection) look() {
@@ -1296,7 +1339,7 @@ func (m *Collection) down() {
 			put32(m.from, at, of-1)
 
 			if of != 1 {
-				m.points(m.from, of-1, at+keptHead, get32(m.from, at+4))
+				m.points(&m.from, of-1, at+keptHead, get32(m.from, at+4))
 			}
 
 			if next != at {

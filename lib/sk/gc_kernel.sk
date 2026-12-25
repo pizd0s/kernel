@@ -136,6 +136,33 @@ fn copiedBytes(from: ?*u8, count: usize) -> ?*mut Kept:
     return made
 
 
+var gcMark: usize
+
+
+fn gcManual(on: bool):
+    c.__kernel_gc_manual(block if on break u32(1) else break u32(0))
+
+
+@cold
+fn gcCollect():
+    c.__kernel_gc_collect(0)
+
+    gcMark = keptHeap.top
+
+
+@cold
+fn gcCollectAll():
+    c.__kernel_gc_collect(1)
+
+    gcMark = keptHeap.top
+
+
+@inline
+fn gcCollectIf(bytes: usize):
+    if keptHeap.top < gcMark or keptHeap.top - gcMark >= bytes:
+        gcCollect()
+
+
 // ---- the way in, and out ----------------------------------------------------
 
 

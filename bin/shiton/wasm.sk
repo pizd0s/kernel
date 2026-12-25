@@ -8465,8 +8465,15 @@ struct Pointers:
 fn collecting(m: *mut Module):
     m.collects.resize(m.funcs.size())
 
-    for f in m.funcs if not f.known and f.name.is("__kernel_gc_new"):
-        m.collects[f.id] = true
+    for f in m.funcs:
+        if (
+            not f.known
+            and (
+                f.name.is("__kernel_gc_new")
+                or f.name.is("__kernel_gc_collect")
+            )
+        ):
+            m.collects[f.id] = true
 
     more = true
 

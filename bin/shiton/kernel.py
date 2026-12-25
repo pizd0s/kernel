@@ -27,6 +27,8 @@ NUMBER, PLACE, TEXT = "i32", ["*mut", "u8"], ["*", "char"]
 OWN = {
     "__kernel_gc_new": (["u32", ["*", "u8"]], PLACE),
     "__kernel_gc_room": ([PLACE, "u32"], "void"),
+    "__kernel_gc_collect": (["u32"], "void"),
+    "__kernel_gc_manual": (["u32"], "void"),
     "__kernel_strerror": ([NUMBER, PLACE, "u32"], "void"),
 }
 
