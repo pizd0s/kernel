@@ -208,6 +208,7 @@ extern fn swap(a: *mut T, b: *mut T)
 
 // What is in a place, which is left with zeros.
 extern fn take(from: *mut T) -> T
+extern fn take(from: ?*mut T) -> ?T
 
 // Puts items where others are: there is as much room, or the program ends.
 extern fn copy(to: []mut T, from: []T)

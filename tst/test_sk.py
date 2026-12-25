@@ -466,8 +466,15 @@ WRONG = {
     # What a struct has by where it is.
     "fn f(a: []mut *Node, b: []*Node):\n    a.copy(b)": "2:7: copy would keep a *Node: a pointer is a parameter's or a local's, and *Node is one",
     "fn f(a: []mut Buffer, b: []Buffer):\n    a.copy(b)": "2:7: a Vec<u8> is not copied: say where it is, &x, or take it from there, take(&x)",
-    "struct Box<T>:\n    at: usize\n\nfn f(b: *mut Box<*Node>):\n    return": "4:6: a Box keeps no *Node: a pointer is a parameter's or a local's, and *Node is one",
-    "struct Box<T>:\n    at: usize\n\nfn f(b: *mut Box<Buffer>):\n    return": "4:6: a Box destroys none of what is in it: no Box of Vec<u8>, which is an owner",
+    "@holds\nstruct Box<T>:\n    at: usize\n\nfn f(b: *mut Box<*Node>):\n    return": "5:6: a Box keeps no *Node: a pointer is a parameter's or a local's, and *Node is one",
+    "@holds\nstruct Box<T>:\n    at: usize\n\nfn f(b: *mut Box<Buffer>):\n    return": "5:6: a Box destroys none of what is in it: no Box of Vec<u8>, which is an owner",
+    "struct Tag<T>:\n    id: u32\n\nfn f(a: *Tag<*Node>, b: *Tag<Buffer>) -> u32:\n    return a.id + b.id": None,
+    "@ref\nstruct Handle<T>:\n    at: usize\n\nfn f(a: *Handle<Buffer>, b: *Handle<c.FILE>) -> usize:\n    return a.at + b.at": None,
+    "@ref\nstruct Handle<T>:\n    at: usize\n\nfn f(a: *Handle<*Node>):\n    return": "5:6: a Handle keeps no *Node: a pointer is a parameter's or a local's, and *Node is one",
+    "@own\nstruct Token:\n    id: u32\n\nfn f(a: *Token):\n    b = *a\n    _ = b.id": "6:9: a Token is not copied: say where it is, &x, or take it from there, take(&x)",
+    "@opaque\nfn f():\n    return": "2:1: @opaque is of a struct",
+    "@own\nconst X = 1": "2:1: @own is of a struct",
+    "@opaque\n@opaque\nstruct A:\n    n: u32": "2:2: @opaque is said twice",
     "struct Box<T>:\n    at: usize\n\nfn put(b: *mut Box<T>, x: T):\n    *cast<*mut T>(b.at) = x\n\nfn f(b: *mut Box<fn() -> u32>, n: u32):\n    b.put(fn() return n)": "8:7: a function kept by put: it goes through what is of this block, which ends before that",
     "struct Box<T>:\n    at: usize\n\nfn put(b: *mut Box<T>, x: T):\n    *cast<*mut T>(b.at) = x\n\nfn f(b: *mut Box<fn() -> u32>):\n    b.put(fn() return 1)": None,
     "struct On:\n    f: fn()\n\nfn keep(v: *mut Vec<T>, x: T, o: *mut On, g: fn()):\n    v.pushBack(x)\n    o.f = g\n\nfn f(v: *mut Vec<u32>, o: *mut On):\n    v.keep(u32(1), o, fn() return)": "6:9: a function kept behind a pointer: it is one that g was given with, and is not kept past the call\n    in keep of T = u32, text:9:7",
@@ -489,7 +496,7 @@ WRONG = {
     # What the compiler makes itself is what it says it does.
     "extern fn f(a: u32)": "1:11: the compiler makes no f, which is what extern says: what C has is said by c.",
     "extern fn drain(a: u32)": "1:11: drain is fn(), as the compiler makes it, not fn(u32)",
-    "extern fn take(from: *X) -> X": "1:11: take is fn(*mut T) -> T, as the compiler makes it, not fn(*T) -> T",
+    "extern fn take(from: *X) -> X": "1:11: take is fn(*mut T) -> T or fn(?*mut T) -> ?T, as the compiler makes it, not fn(*T) -> T",
     "extern struct Pool<T>": "1:15: the compiler makes no Pool: an extern struct is Ref<T>",
     "extern const Big = 1": "1:1: extern is a function or a struct",
     "@inline\nextern fn f(a: u32)": "2:1: @inline is of a function that is written here",
@@ -502,9 +509,9 @@ WRONG = {
     # What C made, and its owner.
     "fn free(f: *mut c.FILE):\n    c.fclose(f)\n\nfn f() -> CPtr<c.FILE>:\n    return CPtr(c.fopen(\"x\", \"r\"))": None,
     "fn free(f: *mut c.FILE):\n    c.fclose(f)\n\nvar log: CPtr<c.FILE>\n\nstruct Log:\n    file: CPtr<c.FILE>\n\nfn f():\n    l = new Log:\n        file = take(&log)\n    delete(l)": None,
-    "fn f():\n    x = CPtr(c.fopen(\"x\", \"r\"))\n    x.get()": "2:9: this is a *mut c.__sFILE, and a *mut c.__dirstream is needed, by free(dir: *mut c.__dirstream)\n    in destroy of T = c.__sFILE, cptr.sk:14:14",
-    "struct Log:\n    file: CPtr<c.FILE>\n\nfn f(l: *Log):\n    l.file.get()": "2:5: this is a *mut c.__sFILE, and a *mut c.__dirstream is needed, by free(dir: *mut c.__dirstream)\n    in destroy of T = c.__sFILE, cptr.sk:14:14",
-    "fn free(f: *mut c.FILE) throws:\n    throw 1\n\nfn f():\n    x = CPtr(c.fopen(\"x\", \"r\"))\n    x.get()": "5:9: free throws, and destroy does not say so: an else takes the error\n    in destroy of T = c.__sFILE, cptr.sk:14:9",
+    "fn f():\n    x = CPtr(c.fopen(\"x\", \"r\"))\n    x.get()": "2:9: this is a *mut c.__sFILE, and a *mut c.__dirstream is needed, by free(dir: *mut c.__dirstream)\n    in destroy of T = c.__sFILE, cptr.sk:17:14",
+    "struct Log:\n    file: CPtr<c.FILE>\n\nfn f(l: *Log):\n    l.file.get()": "2:5: this is a *mut c.__sFILE, and a *mut c.__dirstream is needed, by free(dir: *mut c.__dirstream)\n    in destroy of T = c.__sFILE, cptr.sk:17:14",
+    "fn free(f: *mut c.FILE) throws:\n    throw 1\n\nfn f():\n    x = CPtr(c.fopen(\"x\", \"r\"))\n    x.get()": "5:9: free throws, and destroy does not say so: an else takes the error\n    in destroy of T = c.__sFILE, cptr.sk:17:9",
     "fn free(f: *mut c.FILE):\n    c.fclose(f)\n\nfn f(a: *CPtr<c.FILE>):\n    b = *a\n    b.get()": "5:9: a CPtr<c.__sFILE> is not copied: say where it is, &x, or take it from there, take(&x)",
     "fn free(f: *mut c.FILE):\n    c.fclose(f)\n\nfn f(a: *mut CPtr<c.FILE>):\n    a.at = 3": "5:7: at is what a CPtr<c.__sFILE> knows of its memory: only its file changes it",
     "fn free(f: *mut c.FILE):\n    c.fclose(f)\n\nfn f() -> ?*mut c.FILE:\n    x = CPtr(c.fopen(\"x\", \"r\"))\n    return x.get()": "6:5: a pointer returned: it may be to x, which ends before that",
@@ -686,7 +693,11 @@ WRONG = {
     "union U:\n    a: u32\n    b: Buffer\n\nfn f(u: *U) -> ?Buffer:\n    return u.b": "6:14: a Vec<u8> is not copied: say where it is, &x.b, or take it from there, take(&x.b)",
     "union U:\n    a: u32\n    b: Buffer\n\nfn f(u: *mut U) -> ?Buffer:\n    return take(&u.b)": None,
     "union U:\n    a: *Node\n    b: Buffer\n\nfn f(u: *mut U) -> ?Buffer:\n    return take(&u.b)": "6:12: take leaves zeros: there is no U of zeros, U.a is *Node",
-    "union U:\n    a: u32\n    b: Buffer\n\nfn f(u: *U) -> ?Buffer:\n    return take(&u.b)": "6:17: take changes what it is of, and this is not to be changed",
+    "union U:\n    a: u32\n    b: Buffer\n\nfn f(u: *U) -> ?Buffer:\n    return take(&u.b)": "6:12: none of these takes (?*Vec<u8>)\n    take(from: *mut T) -> T\n    take(from: ?*mut T) -> ?T",
+    "fn f(p: ?*mut u32) -> ?u32:\n    return take(p)": None,
+    "fn f(p: ?*mut *Node) -> ?*Node:\n    return take(p)": "2:12: take leaves zeros: there is no *Node of zeros, *Node is one",
+    "union U:\n    a: u32\n    b: *Node\n\nfn f(p: *Node) -> ?*Node:\n    u = U:\n        b = p\n    return take(&u.b)": None,
+    "union U:\n    a: u32\n    b: *u32\n\nfn f() -> ?*u32:\n    n = u32(1)\n    u = U:\n        b = &n\n    return take(&u.b)": "9:5: a pointer returned: it may be to n, which ends before that",
     "union U:\n    a: u32\n    b: u64\n\nfn f(u: *mut U):\n    u.a = 1": "6:7: a union is changed as a whole: u = U: variant = ...",
     "union U:\n    a: u32\n    b: u64\n\nfn f() -> ?*u32:\n    u = U:\n        a = 1\n    return &u.a": "8:5: a pointer returned: it may be to u, which ends before that",
     "union U:\n    a: Unit\n    b: u32\n\nfn f() -> U:\n    return U:\n        a = Unit()": None,
@@ -717,6 +728,19 @@ STYLE = [
     after: u64 // three
     x:     bool
     yy:    bool // four
+"""),
+    ("""@ref
+@holds
+@own
+@opaque
+struct Bag<T>:
+    at: usize
+""", """@opaque
+@own
+@holds
+@ref
+struct Bag<T>:
+    at: usize
 """),
     ("""// what it is of
 @cold
@@ -1423,7 +1447,7 @@ WRONG_GC = {
     "fn f(v: *Vec<u8>):\n    w = *v\n    w.clear()": "2:9: a Vec<u8> is not copied: say where it is, &x, or take it from there, take(&x)",
     "fn f(n: *Node):\n    v = n.of\n    v.clear()": "2:11: a Vec<*Node> is not copied: say where it is, &x, or take it from there, take(&x)",
     "fn f(a: []mut Vec<u8>, b: []Vec<u8>):\n    a.copy(b)": "2:7: a Vec<u8> is not copied: say where it is, &x, or take it from there, take(&x)",
-    "fn f(v: *mut Vec<*Node>):\n    v.resize(4)": "2:7: zero is given no value: there is no *Node of zeros, *Node is one\n    in resize of T = *Node, vec.sk:53:17",
+    "fn f(v: *mut Vec<*Node>):\n    v.resize(4)": "2:7: zero is given no value: there is no *Node of zeros, *Node is one\n    in resize of T = *Node, vec.sk:54:17",
     "fn f(v: *mut Vec<*Node>) -> ?*Node:\n    return v.pop()": None,
     "fn f(v: *mut Vec<u8>):\n    v.count = 1": "2:7: count is what a Vec<u8> knows of its memory: only its file changes it",
     "extern fn delete(p: *mut T)": "1:11: the compiler makes no delete with a GC, which is what extern says: what C has is said by c.",

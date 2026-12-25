@@ -332,7 +332,6 @@ fn isCall(v: *Value) -> bool:
         or is_.vConstruct != null
         or is_.vNewConstruct != null
         or is_.vLater != null
-        or is_.vTakeVariant != null
     )
 
 
@@ -845,8 +844,12 @@ fn onVariantAt(g: *mut Go, x: u32, v: *mut Value) throws -> *Text:
     return got
 
 
-fn onTakeVariant(g: *mut Go, x: u32, v: *mut Value) throws -> *Text:
-    of     = v.of[0]
+fn takeVariant(
+    g: *mut Go,
+    x: u32,
+    of: *mut Value,
+    v: *mut Value
+) throws -> *Text:
     ut     = g.goType(of.t)
     fields = g.p.fieldsOf(of.t)
     fname  = g.own(fields.names[x])
@@ -1068,6 +1071,10 @@ fn onNewConstruct(g: *mut Go, _: *mut Instance, v: *mut Value) throws -> *Text:
 
 
 fn call(g: *mut Go, v: *mut Value) throws -> *Text:
+    if x = v.is.vCall if x.fn_.foreign and x.fn_.name.is("take"):
+        if var_ = v.of[0].is.vVariantAt:
+            return g.takeVariant(var_, v.of[0].of[0], v)
+
     all = g.several(v.of.all())
 
     return g.called(v, all.of.all())
@@ -1154,6 +1161,12 @@ fn foreign(
 
     if name.is("any"):
         return filled("any(%)", [args[0]])
+
+    if name.is("take") and v.of[0].t.kind == IS_MAYBE:
+        if v.t.isNil():
+            return filled("takeNil__[%](%)", [g.goType(v.t.to()), args[0]])
+
+        return filled("takeMaybe__[%](%)", [g.goType(v.t.to()), args[0]])
 
     return filled("%__(%)", [name, args.listed()])
 

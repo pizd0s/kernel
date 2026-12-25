@@ -2243,6 +2243,62 @@ fn ranges():
     need(direct == 5, 125)
 
 
+fn takeMaybes():
+    // take(p: ?*mut T) -> ?T on null, scalar, owner, Map.find, and
+    // double-maybe.
+    none: ?*mut u32
+
+    need(take(none) == null, 126)
+
+    n  = u32(77)
+    pn = ?*mut u32(&n)
+
+    v1 = take(pn) else fatal("no taken u32")
+
+    need(v1 == 77 and n == 0, 127)
+
+    b  = Buffer("hi".bytesOf())
+    pb = ?*mut Buffer(&b)
+
+    got = take(pb) else fatal("no taken maybe buf")
+
+    need(got.all().is("hi") and b.size() == 0, 128)
+
+    pb = null
+
+    need(take(pb) == null, 129)
+
+    m: Map<u32, u32>
+
+    m.put(1, 99)
+
+    v2 = take(m.find(u32(1))) else fatal("no taken map val")
+
+    v3 = m.get(u32(1)) else fatal("no zero map val")
+
+    need(v2 == 99 and v3 == 0, 130)
+    need(take(m.find(u32(2))) == null, 131)
+
+    o  = ?u32(5)
+    po = ?*mut ?u32(&o)
+
+    if first = take(po):
+        v4 = first else fatal("no inner u32")
+
+        need(v4 == 5 and o == null, 132)
+    else:
+        fatal("no double maybe some")
+
+    if second = take(po):
+        need(second == null, 133)
+    else:
+        fatal("no double maybe none")
+
+    po = null
+
+    need(take(po) == null, 134)
+
+
 // The case of that number, or all that comes out right.
 fn common(which: u32):
     if which:
@@ -2254,6 +2310,7 @@ fn common(which: u32):
     numbers(5)
     loops()
     ranges()
+    takeMaybes()
     yields()
     lists()
     makes()

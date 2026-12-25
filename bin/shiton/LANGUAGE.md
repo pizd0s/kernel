@@ -1293,6 +1293,12 @@ fn main(args: []cstr) -> i32:
   `return_call_indirect` and an x86-64 tail jump (`JMP`).
 - `@export_c(main)` gives a function its name in C, `@inline` puts it where it
   is called, and `@cold` keeps it out of there. One `-> Never` is cold.
+- Above a `struct` or `union`: `@opaque` limits field writes and struct literals
+  to its own file; `@own` marks a type as move-only (`take(&x)`) even without a
+  `destroy`; `@holds` marks a generic container holding values behind raw
+  memory (rejecting short pointers and owners that need `destroy`); `@ref`
+  marks a generic handle holding `T` behind a pointer (allowing recursive types
+  and opaque C structs, while still rejecting short pointers).
 - A function with no `-> T` infers its return (or yielded) type from all its
   `return`/`tail` (or `yield`) statements, or `Unit` (0 bytes, constructed with
   `Unit()`) when it has none. Recursive functions whose result is used before
@@ -1363,8 +1369,9 @@ fn main(args: []cstr) -> i32:
 - A type that `new` makes has no values elsewhere, so a pointer to it is to no
   local.
 - What has things by where they are keeps that as a number, as the `Array<T>`
-  under a `Vec` does: `memory: usize`. A `T` that no field has is no pointer and
-  no owner then, and only the file of such a struct changes it.
+  under a `Vec` does: `memory: usize`, marked `@opaque` and `@holds` (and `@ref`
+  for pointer handles like `Ref<T>` and `CPtr<T>`, `@own` for move-only types
+  without a `destroy`).
 
 ### Memory, with a GC
 
@@ -1412,6 +1419,8 @@ may be in its place. It looks for `destroy`, `construct`, `at`, `each`, a type
 What it makes itself is `extern` there. By hand:
 
 ```sk library
+@opaque
+@ref
 extern struct Ref<T>
 extern fn ref(p: *mut T) -> Ref<T>
 extern fn get(r: Ref<T>) -> ?*mut T
@@ -1419,7 +1428,9 @@ extern fn empty(r: Ref<T>) -> bool
 extern fn delete(p: *mut T)
 extern fn swap(a: *mut T, b: *mut T)
 extern fn take(from: *mut T) -> T
+extern fn take(from: ?*mut T) -> ?T
 extern fn copy(to: []mut T, from: []T)
+extern fn offset(p: *T, i: usize) -> *T // and of a *mut one
 extern fn letGo(memory: usize)
 extern fn drain()
 ```
@@ -1427,15 +1438,19 @@ extern fn drain()
 With a GC:
 
 ```sk library
+@opaque
+@own
+@holds
 extern struct Array<T>
 extern struct Any
 extern fn all(a: *Array<T>) -> []T // and of a *mut one
 extern fn resize(a: *mut Array<T>, count: usize) // what it adds is zeros
-extern fn part(s: []T, off: usize, count: usize) -> []T // and of a []mut one
+extern fn takeAt(a: *mut Array<T>, i: usize) -> T
 extern fn copy(to: []mut T, from: []T)
-extern fn bytesOf(text: cstr) -> []u8
+extern fn offset(p: *T, i: usize) -> *T // and of a *mut one
 extern fn any(p: *mut T) -> Any
 extern fn as<T>(x: Any) -> ?*mut T
 extern fn swap(a: *mut T, b: *mut T)
 extern fn take(from: *mut T) -> T
+extern fn take(from: ?*mut T) -> ?T
 ```

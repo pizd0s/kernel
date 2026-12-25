@@ -57,6 +57,10 @@ struct Said:
     exported: ?*Text
     cold:     bool
     inline:   bool
+    opaque:   bool
+    own:      bool
+    holds:    bool
+    ref_:     bool
 
 
 // A block around what is read, and whether it gives a value: one that does need
@@ -1326,7 +1330,7 @@ fn file(p: *mut Parser) throws -> Vec<Item>:
     return take(&items)
 
 
-// What is said of a function on lines above it.
+// What is said of a function or a struct on lines above it.
 fn attributes(p: *mut Parser, last: *mut ?*Text) throws -> Said:
     noted: Said
 
@@ -1338,6 +1342,10 @@ fn attributes(p: *mut Parser, last: *mut ?*Text) throws -> Said:
             name.is("export_c") and noted.exported != null
             or name.is("cold") and noted.cold
             or name.is("inline") and noted.inline
+            or name.is("opaque") and noted.opaque
+            or name.is("own") and noted.own
+            or name.is("holds") and noted.holds
+            or name.is("ref") and noted.ref_
         ):
             throw what.error("@% is said twice", name.all())
 
@@ -1351,6 +1359,14 @@ fn attributes(p: *mut Parser, last: *mut ?*Text) throws -> Said:
             noted.cold = true
         else if name.is("inline"):
             noted.inline = true
+        else if name.is("opaque"):
+            noted.opaque = true
+        else if name.is("own"):
+            noted.own = true
+        else if name.is("holds"):
+            noted.holds = true
+        else if name.is("ref"):
+            noted.ref_ = true
         else:
             throw what.error("no attribute %", name.all())
 
@@ -1360,6 +1376,35 @@ fn attributes(p: *mut Parser, last: *mut ?*Text) throws -> Said:
         p.ends()
 
     return noted
+
+
+fn fnAttr(s: Said) -> ?*Text:
+    if s.exported != null:
+        return text("export_c")
+
+    if s.cold:
+        return text("cold")
+
+    if s.inline:
+        return text("inline")
+
+    return null
+
+
+fn typeAttr(s: Said) -> ?*Text:
+    if s.opaque:
+        return text("opaque")
+
+    if s.own:
+        return text("own")
+
+    if s.holds:
+        return text("holds")
+
+    if s.ref_:
+        return text("ref")
+
+    return null
 
 
 fn item(p: *mut Parser) throws -> Item:
@@ -1375,6 +1420,9 @@ fn item(p: *mut Parser) throws -> Item:
         name  = p.name()
         types = p.letters()
         head  = p.head(true, true)
+
+        if word = typeAttr(noted):
+            throw at.error("@% is of a struct", word.all())
 
         if word = attribute if foreign:
             throw at.error(
@@ -1399,17 +1447,26 @@ fn item(p: *mut Parser) throws -> Item:
 
         return asItem(made, name, first)
 
-    if word = attribute:
-        throw at.error("@% is of a function", word.all())
-
     if p.takes("struct"):
-        return p.struct_(first, foreign, false)
+        if word = fnAttr(noted):
+            throw at.error("@% is of a function", word.all())
+
+        return p.struct_(first, foreign, false, noted)
 
     if foreign:
         throw at.error("extern is a function or a struct")
 
     if p.takes("union"):
-        return p.struct_(first, false, true)
+        if word = fnAttr(noted):
+            throw at.error("@% is of a function", word.all())
+
+        return p.struct_(first, false, true, noted)
+
+    if word = typeAttr(noted):
+        throw at.error("@% is of a struct", word.all())
+
+    if word = fnAttr(noted):
+        throw at.error("@% is of a function", word.all())
 
     if p.takes("enum"):
         members: Vec<Member>
@@ -1488,7 +1545,8 @@ fn struct_(
     p: *mut Parser,
     first: *Token,
     foreign: bool,
-    isUnion: bool
+    isUnion: bool,
+    noted: Said
 ) throws -> Item:
     name  = p.name()
     types = p.letters()
@@ -1508,7 +1566,7 @@ fn struct_(
             fields.pushBack(Slot(part, p.shape()))
             p.ends()
 
-    made = new Struct(take(&types), take(&fields), foreign, isUnion)
+    made = new Struct(take(&types), take(&fields), foreign, isUnion, noted)
 
     return asItem(made, name, first)
 

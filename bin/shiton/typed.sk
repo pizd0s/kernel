@@ -66,7 +66,6 @@ union Kind:
     vField:        *Text
     vVariant:      u32
     vVariantAt:    u32
-    vTakeVariant:  u32
     vBits:         *Text
     vIndex:        Unit
     vDeref:        Unit
@@ -251,11 +250,6 @@ fn kVariant(tag: u32) -> Kind:
 fn kVariantAt(tag: u32) -> Kind:
     return Kind:
         vVariantAt = tag
-
-
-fn kTakeVariant(tag: u32) -> Kind:
-    return Kind:
-        vTakeVariant = tag
 
 
 fn kBits(name: *Text) -> Kind:
@@ -455,9 +449,6 @@ fn written(o: *mut O, x: *Kind, v: *mut Value) throws -> *Text:
     if y = x.vVariantAt:
         return o.onVariantAt(y, v)
 
-    if y = x.vTakeVariant:
-        return o.onTakeVariant(y, v)
-
     if y = x.vBits:
         return o.onBits(y, v)
 
@@ -617,9 +608,6 @@ fn low(o: *mut O, x: *Kind, v: *mut Value, to: u32) throws -> u32:
 
     if y = x.vVariantAt:
         return o.onVariantAt(y, v, to)
-
-    if y = x.vTakeVariant:
-        return o.onTakeVariant(y, v, to)
 
     if y = x.vBits:
         return o.onBits(y, v, to)

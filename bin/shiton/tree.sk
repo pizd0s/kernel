@@ -860,6 +860,7 @@ struct Struct:
     fields:  Vec<Slot>
     foreign: bool
     isUnion: bool
+    said:    Said
 
 
 struct Enum:

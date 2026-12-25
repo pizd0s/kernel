@@ -1,5 +1,8 @@
 // What C made, and is given back to C when its owner ends: CPtr(p) of a p that
 // has no other. How, is what a fn free(x: *mut T) says.
+@opaque
+@holds
+@ref
 struct CPtr<T>:
     at: usize
 

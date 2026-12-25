@@ -3575,8 +3575,13 @@ fn onVariantAt(w: *mut Low, x: u32, v: *mut Value, _: u32) throws -> u32:
     return w.pure(OP_SELECT, ml.kind(), [same, at, w.null_(ml.kind())])
 
 
-fn onTakeVariant(w: *mut Low, x: u32, v: *mut Value, to_: u32) throws -> u32:
-    of          = v.of[0]
+fn takeVariant(
+    w: *mut Low,
+    x: u32,
+    of: *mut Value,
+    v: *mut Value,
+    to_: u32
+) throws -> u32:
     ul          = w.lay(of.t)
     ml          = w.lay(v.t)
     tv          = v.t.to()
@@ -3607,6 +3612,50 @@ fn onTakeVariant(w: *mut Low, x: u32, v: *mut Value, to_: u32) throws -> u32:
         w.move(w.past(to_, ml.at[1]), w.past(p, ul.payAt), tv)
 
     w.zero(p, ul.size)
+    w.store(to_, 0, IN_U8, w.number(1))
+    w.jump(out)
+    w.go(other)
+    w.zero(to_, ml.size)
+    w.jump(out)
+    w.go(out)
+
+    return 0
+
+
+fn takenMaybe(w: *mut Low, p: u32, mt: *Type, to_: u32) throws -> u32:
+    ml          = w.lay(mt)
+    tv          = mt.to()
+    kind        = w.now.f.kindOf(p)
+    same        = w.pure(OP_NE, W32, [p, w.null_(kind)])
+    then, other = w.fork(same)
+    out         = w.now.f.newBlock()
+
+    if ml.one:
+        got = w.now.f.param(out, ml.kind())
+
+        w.go(then)
+
+        val = w.taken(p, tv, 0)
+
+        w.jump(out, [w.kindred(val, ml.kind())])
+        w.go(other)
+        w.jump(out, [w.null_(ml.kind())])
+        w.go(out)
+
+        return got
+
+    w.go(then)
+
+    tvl = w.lay(tv)
+
+    if tvl.size:
+        if tvl.one:
+            val = w.taken(p, tv, 0)
+
+            w.store(to_, ml.at[1], tvl.of, val)
+        else:
+            w.taken(p, tv, w.past(to_, ml.at[1]))
+
     w.store(to_, 0, IN_U8, w.number(1))
     w.jump(out)
     w.go(other)
@@ -4588,12 +4637,19 @@ fn foreign(
     name = of.fn_.name
     t    = v.t
 
+    if name.is("take") and v.of[0].t.kind == IS_MAYBE:
+        if var_ = v.of[0].is.vVariantAt:
+            return w.takeVariant(var_, v.of[0].of[0], v, to_)
+
     args: Vec<u32>
 
     for x in v.of:
         args.pushBack(w.hold(x))
 
     if name.is("take"):
+        if v.of[0].t.kind == IS_MAYBE:
+            return w.takenMaybe(args[0], t, to_)
+
         return w.taken(args[0], t, to_)
 
     if name.is("swap"):

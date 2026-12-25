@@ -1903,9 +1903,12 @@ fn onVariantAt(y: *mut Py, x: u32, v: *mut Value) throws -> *Text:
     return filled("%.%(%)", [y.pySub(of, 100), text(method), tag])
 
 
-fn onTakeVariant(y: *mut Py, x: u32, v: *mut Value) throws -> *Text:
-    of = v.of[0]
-
+fn takeVariant(
+    y: *mut Py,
+    x: u32,
+    of: *mut Value,
+    v: *mut Value
+) throws -> *Text:
     y.className(of.t)
 
     tag = y.variantTag(of.t, x)
@@ -2461,6 +2464,10 @@ fn onNewConstruct(y: *mut Py, _: *mut Instance, v: *mut Value) throws -> *Text:
 
 
 fn call(y: *mut Py, v: *mut Value) throws -> *Text:
+    if x = v.is.vCall if x.fn_.foreign and x.fn_.name.is("take"):
+        if var_ = v.of[0].is.vVariantAt:
+            return y.takeVariant(var_, v.of[0].of[0], v)
+
     all = y.several(v.of.all())
 
     return y.called(v, all.of.all())
@@ -2801,6 +2808,21 @@ fn foreign(
         return filled("swap_(%, %, %)", [args[0], args[1], deep])
 
     // take
+    if v.of[0].t.kind == IS_MAYBE:
+        p = y.kept(args[0], "p")
+
+        inner = block if not t.isThing():
+            break filled("take_box_(%, %)", [p, y.zero(t)])
+        else if t.depth() == 0:
+            break filled("take_(%, %)", [p, y.zero(t)])
+        else:
+            break filled("take_(%, %, %)", [p, y.zero(t), deep])
+
+        if v.t.isDouble():
+            return filled("None if % is None else (%,)", [p, inner])
+
+        return filled("None if % is None else %", [p, inner])
+
     if not t.isThing():
         return filled("take_box_(%, %)", [args[0], y.zero(t)])
 

@@ -29,7 +29,6 @@ fn isQuiet(v: *Value) -> bool:
         or is_.vNewConstruct
         or is_.vBlock
         or is_.vLater
-        or is_.vTakeVariant
     ):
         return v.known != null
 

@@ -197,6 +197,23 @@ func take__[T any](from *T) T {
 	return x
 }
 
+func takeNil__[T any](from *T) T {
+	var zero T
+	if from == nil {
+		return zero
+	}
+	x := *from
+	*from = zero
+	return x
+}
+
+func takeMaybe__[T any](from *T) maybe__[T] {
+	if from == nil {
+		return maybe__[T]{}
+	}
+	return some__(take__(from))
+}
+
 func swap__[T any](a, b *T) struct{} { *a, *b = *b, *a; return struct{}{} }
 
 func bytesOf__(text string) []byte { return unsafe.Slice(unsafe.StringData(text), len(text)) }

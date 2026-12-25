@@ -1,4 +1,5 @@
 // Items one after another, as many as are put there, with a GC or with none.
+@opaque
 struct Vec<T>:
     items: Array<T> // and room for more, where what was there may be yet
     count: usize

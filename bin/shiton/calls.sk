@@ -419,22 +419,6 @@ fn valued(
     for i in range(e.args.of.size()):
         args.pushBack(k.value(&e.args.of[i]).some())
 
-    if name.is("take") and on == null and not types.size() and args.size() == 1:
-        if var_ = args[0].is.vVariantAt:
-            u = args[0].of[0]
-
-            if not args[0].t.to().changes:
-                throw args[0].at.error(
-                    "take changes what it is of, and this is not to be changed"
-                )
-
-            p.zeroed(u.t, at, text("take leaves zeros"))
-
-            to_   = maybe(args[0].t.to().to())
-            made_ = asValue(kTakeVariant(var_), to_, at).with(u)
-
-            return made_.holding(u.holds)
-
     return k.chosen(name, at, args.all(), on, types.all())
 
 
@@ -769,7 +753,16 @@ fn chosen(
     made.of.append(one_.values.all())
 
     made.throws_ = f.throws_
-    made.holds   = k.heldIn(one_.values.all())
+
+    if f.foreign and f.name.is("take") and one_.values.size() == 1:
+        arg = one_.values[0]
+
+        if arg.is.vAddress != null or arg.is.vVariantAt != null:
+            made.holds = k.heldIn(arg.of.all())
+        else:
+            made.holds = k.heldIn(one_.values.all())
+    else:
+        made.holds = k.heldIn(one_.values.all())
 
     return made
 
@@ -998,7 +991,10 @@ fn sure(
             )
 
         if f.name.is("take"):
-            p.zeroed(t, at, text("take leaves zeros"))
+            if values[0].is.vVariantAt != null:
+                p.zeroed(values[0].of[0].t, at, text("take leaves zeros"))
+            else:
+                p.zeroed(t, at, text("take leaves zeros"))
 
 
 fn unchosen(

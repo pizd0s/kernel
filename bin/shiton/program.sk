@@ -387,7 +387,6 @@ struct Program:
     zeros:   Map<*Type, ?*Text>
     calls:   Map<*Type, bool>
     makes:   Map<*Text, *Fns>
-    keeps:   Map<*Text, *Letters>
     known:   Map<*Type, bool>
     behind:  Map<*Type, bool>
     within:  Vec<*Type>
@@ -864,6 +863,10 @@ fn named(p: *mut Program, item: *Item) throws:
             at      = at
             foreign = of.foreign
             isUnion = of.isUnion
+            opaque  = of.said.opaque
+            own     = of.said.own
+            holds   = of.said.holds
+            ref_    = of.said.ref_
 
         record.types.append(of.types.all())
 
@@ -995,7 +998,7 @@ fn madeAs(p: *Program, name: *Text) -> ?cstr:
         return "fn(*mut T, *mut T)"
 
     if name.is("take"):
-        return "fn(*mut T) -> T"
+        return "fn(*mut T) -> T or fn(?*mut T) -> ?T"
 
     if name.is("copy"):
         return "fn([]mut T, []T)"
@@ -1835,8 +1838,8 @@ fn why(p: *mut Program, t: *Type) throws -> *Text:
     return filled("% is one", said(t).all())
 
 
-// Whether there is one of a value, which is not copied: it ends, or something
-// in it does, or is the items of an Array.
+// Whether there is one of a value, which is not copied: it ends, or is @own,
+// or something in it is.
 fn isOwner(p: *mut Program, t: *Type) throws -> bool:
     if t.isAround():
         return t.of.anyOf fn(x) return p.isOwner(x)
@@ -1851,7 +1854,7 @@ fn isOwner(p: *mut Program, t: *Type) throws -> bool:
 
     is_ = (
         p.destroyOf(t) != null
-        or p.gc and t.name.is("Array")
+        or p.record(t.name).own
         or p.fieldsOf(t).types.anyOf(fn(x) return p.isOwner(x))
     )
 
@@ -1897,9 +1900,6 @@ fn destroyOf(p: *Program, t: *Type) -> ?*mut Fn:
     return null
 
 
-// Whether a struct has its T behind a pointer, and is in none of these: a
-// program's CPtr is of what C made.
-fn isBehind(name: *Text) -> bool return name.is("Ref") or name.is("CPtr")
 fn sound(p: *mut Program, t: *Type, at: *Token) throws p.sound(t, at, false)
 
 
@@ -2004,15 +2004,15 @@ fn keeperOf(p: *Program, t: *Type, of: *Type) -> *Text:
     return name
 
 
-// What a struct keeps by where it is.
+// What a @holds or @ref struct keeps by where it is.
 fn keepsSound(p: *mut Program, t: *Type, at: *Token) throws:
     record = p.record(t.name)
-    kept   = p.keptBy(record)
 
-    for i in range(t.of.size()) if kept.has(record.types[i]):
-        of = t.of[i]
+    if not record.holds and not record.ref_:
+        return
 
-        if p.isShort(of) and not (t.name.is("CPtr") and p.layout(of) != null):
+    for of in t.of:
+        if p.isShort(of) and not (record.ref_ and p.layout(of) != null):
             throw at.error(
                 [
                     "a % keeps no %: a pointer is a parameter's or a local's, ",
@@ -2023,7 +2023,7 @@ fn keepsSound(p: *mut Program, t: *Type, at: *Token) throws:
 
         ends_ = block if p.gc break p.ends(of) else break p.isOwner(of)
 
-        if ends_ and not t.name.is("Ref"):
+        if record.holds and ends_:
             name = p.keeperOf(t, of)
 
             throw at.error(
@@ -2034,52 +2034,18 @@ fn keepsSound(p: *mut Program, t: *Type, at: *Token) throws:
                 [name, name, said(of)]
             )
 
-        p.sound(of, at, isBehind(t.name))
+        p.sound(of, at, record.ref_)
 
 
-// The letters of a struct that none of its fields says: what is of those it has
-// by where it is, and nobody ends it.
-fn keptBy(p: *mut Program, of: *mut Record) throws -> *Letters:
-    if known_ = p.keeps.get(of.name):
-        return known_
-
-    letters = of.types.asLetters()
-    kept    = new Letters
-
-    for name in of.types:
-        said_ = false
-
-        for i in range(of.fields.size()):
-            said_ = said_ or p.typeOf(&of.fields[i], letters).says(name)
-
-        if not said_:
-            kept.put(name, null)
-
-    p.keeps.put(of.name, kept)
-
-    return kept
-
-
-// Whether a struct has things by where they are, and is another file's: what it
-// knows of them is changed there and nowhere else.
+// Whether a struct is @opaque and another file's: what it knows of its memory
+// is changed there and nowhere else.
 fn isClosed(p: *mut Program, t: *Type, at: *Token) throws -> bool:
     if not t.isRecord():
         return false
 
     record = p.record(t.name)
 
-    if record.at.path.same(at.path):
-        return false
-
-    if p.keptBy(record).names.size():
-        return true
-
-    // How much of an Array is of something, who has it knows.
-    for i in range(record.fields.size()) if shape = record.fields[i].said:
-        if named_ = shape.is.named if named_.name.is("Array"):
-            return true
-
-    return false
+    return not record.at.path.same(at.path) and record.opaque
 
 
 // ---- globals ----------------------------------------------------------------

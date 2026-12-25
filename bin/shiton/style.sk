@@ -2034,7 +2034,13 @@ fn isLarge(y: *Styler, item: *Item) -> bool:
         return false
 
     if struct_ = item.is.struct_:
-        return struct_.fields.size() > 0
+        return (
+            struct_.fields.size() > 0
+            or struct_.said.opaque
+            or struct_.said.own
+            or struct_.said.holds
+            or struct_.said.ref_
+        )
 
     if global = item.is.global:
         if value = global.value:
@@ -2073,6 +2079,20 @@ fn attributes(f: *Function) -> *Text:
 
     if f.said.inline:
         yield text("@inline")
+
+
+fn attributes(s: *Struct) -> *Text:
+    if s.said.opaque:
+        yield text("@opaque")
+
+    if s.said.own:
+        yield text("@own")
+
+    if s.said.holds:
+        yield text("@holds")
+
+    if s.said.ref_:
+        yield text("@ref")
 
 
 // What a function's first line says of it.
@@ -2138,6 +2158,12 @@ fn item(y: *mut Styler, item: *Item, small: bool):
             y.line(line, &o, small)
 
     if s = item.is.struct_:
+        for attribute in attributes(s):
+            o.add(attribute)
+            y.line(line, &o, false)
+
+            line = y.after(line)
+
         word = block if s.isUnion break "union " else break "struct "
 
         o.add(block if s.foreign break "extern struct " else break word)

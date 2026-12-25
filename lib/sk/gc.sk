@@ -10,7 +10,11 @@
 
 
 // Items one after another, a zero of it none. It is not copied: take(&x).
+@opaque
+@own
+@holds
 extern struct Array<T>
+
 
 extern fn all(a: *Array<T>) -> []T
 extern fn all(a: *mut Array<T>) -> []mut T
