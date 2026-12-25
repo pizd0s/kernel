@@ -25,6 +25,8 @@
 
 
 const hostNames = embed("host.json")
+
+
 const usage: [7]cstr = [
     "usage: shiton --style FILE.sk...",
     "       shiton --check [--gc] [--flag NAME]... [--c NAMES.json]...",
@@ -40,6 +42,7 @@ fn readFile(path: cstr) throws -> Buffer:
     fd = openFile(path, c.O_RDONLY | c.O_CLOEXEC, 0)
     _ = Defer fn() c.close(fd)
     all = readAll(fd)
+
     return take(&all)
 
 
@@ -47,6 +50,7 @@ fn writeFile(path: cstr, of: []u8) throws:
     flags = c.O_WRONLY | c.O_CREAT | c.O_TRUNC | c.O_CLOEXEC
     fd = openFile(path, flags, 0x1b6)
     _ = Defer fn() c.close(fd)
+
     writeAll(fd, of)
 
 
@@ -98,8 +102,10 @@ fn options(o: *mut Options, args: []cstr) throws:
             o.flags.pushBack(text(args[i]))
         else if arg.is("--c") and i + 1 < args.count:
             i += 1
+
             of = readFile(args[i]) else e:
                 saidOf(args[i], e)
+
                 throw e
 
             o.names.add(text(of.all()))
@@ -121,6 +127,7 @@ fn options(o: *mut Options, args: []cstr) throws:
 fn raiseAll(o: *Options) throws:
     own: [6]cstr = ["gc", "go", "python", "wasm", "host", "kernel"]
     ends_: [4]cstr = ["", ".go", ".py", select(o.gc, ".wasm", ".o")]
+
     made = false
 
     if not known.size():
@@ -135,11 +142,13 @@ fn raiseAll(o: *Options) throws:
     if to_ = o.to:
         for i in 1..4 if to_.all().ends(ends_[i].bytesOf()):
             raise(text(own[i]))
+
             made = true
 
         // The same as text, for who looks at it.
         when sk.to_wasm if to_.all().ends(".ir".bytesOf()):
             raise(text("wasm"))
+
             made = true
 
         if not made:
@@ -193,21 +202,25 @@ fn saidOf(path: cstr, e: Errno):
 
     said_.append("\n")
     c.write(c.STDERR_FILENO, said_.all().items, said_.size())
+
     wrong = null
 
 
 fn writeAs(path: *Text, of: *Text) throws:
     b: Buffer
+
     b.append(path)
 
     writeFile(b.string(), of.all()) else e:
         saidOf(b.string(), e)
+
         throw e
 
 
 // Looks at a program, and makes what is to be made of it.
 fn program(args: []cstr) throws:
     knowTypes()
+
     o = Options:
         names = noNames()
 
@@ -215,16 +228,19 @@ fn program(args: []cstr) throws:
 
     o.raiseAll() else e:
         saidOf("shiton", e)
+
         throw e
 
     for i in o.files:
         o.parsed(args[i]) else e:
             saidOf(args[i], e)
+
             throw e
 
     when sk.style:
         o.areAsked() else e:
             saidOf("shiton", e)
+
             throw e
 
     if not o.given:
@@ -232,6 +248,7 @@ fn program(args: []cstr) throws:
 
     p = checked(&o.items, o.names, o.gc) else e:
         saidOf("shiton", e)
+
         throw e
 
     to_ = o.to else:
@@ -240,10 +257,12 @@ fn program(args: []cstr) throws:
     if not isRaised("python".bytesOf()):
         p.unthrown() else e:
             saidOf("shiton", e)
+
             throw e
 
     made = p.madeAs(o.name.orElse(text("program")), to_) else e:
         saidOf("shiton", e)
+
         throw e
 
     writeAs(to_, made)
@@ -271,14 +290,14 @@ fn madeAs(p: *mut Program, name: *Text, to_: *Text) throws -> *Text:
 fn main(args: []cstr) -> i32:
     status = 0
 
-    if args.count > 2 and args[1].bytesOf().is("--style"):
-        when sk.style:
-            for path in args.rest(2):
-                style(path) else e:
-                    saidOf(path, e)
-                    status = 1
+    if args.count > 2 and args[1].bytesOf().is("--style") when sk.style:
+        for path in args.rest(2):
+            style(path) else e:
+                saidOf(path, e)
 
-            return status
+                status = 1
+
+        return status
 
     if args.count > 2 and args[1].bytesOf().is("--check"):
         program(args.rest(2)) else:

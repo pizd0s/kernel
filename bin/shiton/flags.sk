@@ -7,6 +7,7 @@
 const building: cstr = "// sk:build"
 
 var flagsUp: Map<*Text, bool>
+
 // Those a program asks for, raised or not.
 var flagsAsked: Map<*Text, bool>
 
@@ -29,7 +30,9 @@ fn isBuilt(path: *Text, of: []u8) throws -> bool:
         asks.pushBack(' ')
 
     asks.append(line.rest(count))
+
     l = lexer(path, asks.all().while_(fn(b) return b == ' '))
+
     l.line = 1
 
     if asks.size() == count or asks[count] != ' ':
@@ -37,9 +40,12 @@ fn isBuilt(path: *Text, of: []u8) throws -> bool:
 
     l.read(asks.all())
     l.put(END, line.count + 1)
+
     p = Parser(l)
     e = p.expression()
+
     p.ends()
+
     return e.isOf()
 
 
@@ -54,10 +60,12 @@ fn isOf(e: *Expr) throws -> bool:
     if of = e.is.binary if of.op.is("and") or of.op.is("or"):
         left = of.left.isOf()
         right = of.right.isOf()
+
         return select(of.op.is("and"), left and right, left or right)
 
     if of = &e.is.name if not of.name.all().has('.'):
         flagsAsked.put(of.name, true)
+
         return isRaised(of.name.all())
 
     throw e.at.error(

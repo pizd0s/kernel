@@ -11,6 +11,7 @@
 
 // Items one after another, a zero of it none. It is not copied: take(&x).
 extern struct Array<T>
+
 extern fn all(a: *Array<T>) -> []T
 extern fn all(a: *mut Array<T>) -> []mut T
 
@@ -21,9 +22,9 @@ extern fn resize(a: *mut Array<T>, count: usize)
 // What new made, of any type: a zero of it is of none. x.as<T>() is there when
 // it is a T.
 extern struct Any
+
 extern fn any(p: *mut T) -> Any
 extern fn as<T>(x: Any) -> ?*mut T
-
 extern fn part(s: []T, off: usize, count: usize) -> []T
 extern fn part(s: []mut T, off: usize, count: usize) -> []mut T
 
@@ -41,7 +42,9 @@ struct Text:
 
 fn text(bytes: []u8) -> *Text:
     made = new Text
+
     made.bytes.append(bytes)
+
     return made
 
 

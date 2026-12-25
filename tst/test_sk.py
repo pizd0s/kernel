@@ -488,9 +488,9 @@ WRONG = {
     # What C made, and its owner.
     "fn free(f: *mut c.FILE):\n    c.fclose(f)\n\nfn f() -> CPtr<c.FILE>:\n    return CPtr(c.fopen(\"x\", \"r\"))": None,
     "fn free(f: *mut c.FILE):\n    c.fclose(f)\n\nvar log: CPtr<c.FILE>\n\nstruct Log:\n    file: CPtr<c.FILE>\n\nfn f():\n    l = new Log:\n        file = take(&log)\n    delete(l)": None,
-    "fn f():\n    x = CPtr(c.fopen(\"x\", \"r\"))\n    x.get()": "2:9: this is a *mut c.__sFILE, and a *mut c.__dirstream is needed, by free(dir: *mut c.__dirstream)\n    in destroy of T = c.__sFILE, cptr.sk:14:14",
-    "struct Log:\n    file: CPtr<c.FILE>\n\nfn f(l: *Log):\n    l.file.get()": "2:5: this is a *mut c.__sFILE, and a *mut c.__dirstream is needed, by free(dir: *mut c.__dirstream)\n    in destroy of T = c.__sFILE, cptr.sk:14:14",
-    "fn free(f: *mut c.FILE) throws:\n    throw 1\n\nfn f():\n    x = CPtr(c.fopen(\"x\", \"r\"))\n    x.get()": "5:9: free throws, and destroy does not say so: an else takes the error\n    in destroy of T = c.__sFILE, cptr.sk:14:9",
+    "fn f():\n    x = CPtr(c.fopen(\"x\", \"r\"))\n    x.get()": "2:9: this is a *mut c.__sFILE, and a *mut c.__dirstream is needed, by free(dir: *mut c.__dirstream)\n    in destroy of T = c.__sFILE, cptr.sk:13:14",
+    "struct Log:\n    file: CPtr<c.FILE>\n\nfn f(l: *Log):\n    l.file.get()": "2:5: this is a *mut c.__sFILE, and a *mut c.__dirstream is needed, by free(dir: *mut c.__dirstream)\n    in destroy of T = c.__sFILE, cptr.sk:13:14",
+    "fn free(f: *mut c.FILE) throws:\n    throw 1\n\nfn f():\n    x = CPtr(c.fopen(\"x\", \"r\"))\n    x.get()": "5:9: free throws, and destroy does not say so: an else takes the error\n    in destroy of T = c.__sFILE, cptr.sk:13:9",
     "fn free(f: *mut c.FILE):\n    c.fclose(f)\n\nfn f(a: *CPtr<c.FILE>):\n    b = *a\n    b.get()": "5:9: a CPtr<c.__sFILE> is not copied: say where it is, &x, or take it from there, take(&x)",
     "fn free(f: *mut c.FILE):\n    c.fclose(f)\n\nfn f(a: *mut CPtr<c.FILE>):\n    a.at = 3": "5:7: at is what a CPtr<c.__sFILE> knows of its memory: only its file changes it",
     "fn free(f: *mut c.FILE):\n    c.fclose(f)\n\nfn f() -> ?*mut c.FILE:\n    x = CPtr(c.fopen(\"x\", \"r\"))\n    return x.get()": "6:5: a pointer returned: it may be to x, which ends before that",
@@ -720,12 +720,14 @@ fn g(
                 fifth,
                 sixth
             )
+
             x = (
                 first
                 and (second or third)
                 and fourthOfTheNames(first, second)
                 and b
             )
+
             // a comment that is so long that it does not fit after what it is
             // of, and not on one line
             return x
@@ -740,6 +742,7 @@ fn f(a: u32) -> u32:
     entry = dir.lookup(name) else e return e
     if not t.count return null
     if a block _ *p = 1
+
     if t.count block _ size = (t.mask + 1) * 2
     if a return 1
     else return 2
@@ -750,6 +753,7 @@ fn f(a: u32) -> u32:
     x = g() else hi = mid
     for x in s if x > 1 if aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa > 1 return bbbbbbbbbbbbbbbbbbbbbbbbbbbb
     _ = Defer fn() unlock(m)
+
     _ = Defer fn():
         unlock(m)
     _ = Defer:
@@ -759,6 +763,7 @@ fn f(a: u32) -> u32:
         fn() unlock(m)
     v.sort fn(a, b) return a.hash < b.hash
     v.sort(fn(a, b) return a.hash < b.hash)
+
     run(a) fn(x: u32) throws -> u32:
         return x // c
     run:
@@ -776,6 +781,7 @@ fn f(a: u32) -> u32:
     loop if a:
         g()
     loop f(a)
+
     return Defer fn(a) *a = 1
 fn g(a: u32) -> Pair return Pair:
     first = a
@@ -783,6 +789,7 @@ fn g(a: u32) -> Pair return Pair:
 fn h(a: u32) tail g(a)
 fn k(a: u32):
     x = tried(fn(n) if n > 4 throw 12)
+
     run(fn() if a return)
     block b for e in a if not e break b
     y = f(a) else tail k(2)
@@ -817,6 +824,7 @@ fn f(a: u32) -> u32:
         return null
 
     if a block _ *p = 1
+
     if t.count block _ size = (t.mask + 1) * 2
 
     if a:
@@ -837,6 +845,7 @@ fn f(a: u32) -> u32:
         return bbbbbbbbbbbbbbbbbbbbbbbbbbbb
 
     _ = Defer fn() unlock(m)
+
     _ = Defer fn():
         unlock(m)
 
@@ -849,6 +858,7 @@ fn f(a: u32) -> u32:
 
     v.sort fn(a, b) return a.hash < b.hash
     v.sort(fn(a, b) return a.hash < b.hash)
+
     run(a) fn(x: u32) throws -> u32:
         return x // c
 
@@ -875,6 +885,7 @@ fn f(a: u32) -> u32:
         g()
 
     loop f(a)
+
     return Defer fn(a) *a = 1
 
 
@@ -889,6 +900,7 @@ fn h(a: u32) tail g(a)
 
 fn k(a: u32):
     x = tried(fn(n) if n > 4 throw 12)
+
     run(fn() if a return)
 
     block b for e in a if not e:
@@ -1071,7 +1083,7 @@ STYLE_SHORT = {
     "\n": "",
     "\n\n\n": "",
     "fn f() return\n\n": "fn f() return\n",
-    "fn f():\n  return\n": "fn f():\n    return\n",
+    "fn f():\n  return\n": "fn f() return\n",
     "// один\nconst a = \"два\" // три\nconst bc = 'ч' // четыре\n": "// один\nconst a = \"два\" // три\nconst bc = 'ч'  // четыре\n",
     "const a = 1 // слово слово слово слово слово слово слово слово слово слово слово слово слово слово слово слово слово слово слово слово слово слово слово слово слово слово слово слово слово слово \n": "// слово слово слово слово слово слово слово слово слово слово слово слово слово\n// слово слово слово слово слово слово слово слово слово слово слово слово слово\n// слово слово слово слово\nconst a = 1\n",
     "//x\n//  y\n//\n// z\n": "// x\n//  y\n//\n// z\n",
@@ -1089,7 +1101,13 @@ STYLE_SHORT = {
     "fn f():\n    do:\n        g()\n    // of g\n    while a // more\n": "fn f():\n    do:\n        g()\n        // of g\n    while a // more\n",
     "fn f():\n    g(1):\n        2\n        fn(x):\n            return x\n        new A:\n            b = 3\n            cd = 4\n": "fn f():\n    g(1):\n        2\n        fn(x):\n            return x\n\n        new A:\n            b  = 3\n            cd = 4\n",
     "fn f():\n    x = A:\n        [B] = 1\n        [B + 1] = fn() return 1\n": "fn f():\n    x = A:\n        [B]     = 1\n        [B + 1] = fn() return 1\n",
-    "fn f():\n    x: ?(u32, *mut fn(a: u32) throws -> [4]u8) = null\n": "fn f():\n    x: ?(u32, *mut fn(a: u32) throws -> [4]u8) = null\n",
+    "fn f():\n    x: ?(u32, *mut fn(a: u32) throws -> [4]u8) = null\n": "fn f() x: ?(u32, *mut fn(a: u32) throws -> [4]u8) = null\n",
+    # Implicit blocks and canonical blank lines inside a block.
+    "fn f():\n    a: u32 = 0\n    b: u32\n    x = 1\n\n    y = 2\n    g(x)\n    x.v = y\n    yield x\n    yield y\n    z = 3\n    return z\n": "fn f():\n    a: u32 = 0\n    b: u32\n\n    x = 1\n    y = 2\n\n    g(x)\n    x.v = y\n\n    yield x\n    yield y\n\n    z = 3\n\n    return z\n",
+    # Auto-folding header chains and one-line functions.
+    "fn f(a: u32) -> u32:\n    return a + 1\n": "fn f(a: u32) -> u32 return a + 1\n",
+    "fn f():\n    if a:\n        g()\n    else:\n        for i in 0..n:\n            if i:\n                h(i)\n": "fn f():\n    if a:\n        g()\n    else for i in 0..n if i:\n        h(i)\n",
+    "fn f() -> u32:\n    x = block:\n        if a:\n            break 1\n        else:\n            break 2\n    return x\n": "fn f() -> u32:\n    x = block if a:\n        break 1\n    else:\n        break 2\n\n    return x\n",
 }
 UNSTYLED = {
     "fn f()": "1:7: ':' is needed here, not the end of a line",
@@ -1146,11 +1164,11 @@ STYLE_WIDE = {
     "fn f():\n    x = %s fn(a) return a\n": {44: "fn f():\n    x = %s fn(a) return a\n", 58: "fn f():\n    x = %s fn(a):\n        return a\n", 66: "fn f():\n    x = %s:\n        fn(a) return a\n"},
     "fn f():\n    x = A:\n        a = %s + 1 // one\n": {44: "fn f():\n    x = A:\n        a = %s + 1 // one\n", 58: "fn f():\n    x = A:\n        // one\n        a = %s + 1\n", 65: "fn f():\n    x = A:\n        a = (\n            %s\n            + 1\n        ) // one\n"},
     "fn f():\n    if %s and b:\n        g()\n": {44: "fn f():\n    if %s and b:\n        g()\n", 67: "fn f():\n    if (\n        %s\n        and b\n    ):\n        g()\n"},
-    "fn f():\n    return a + %s\n": {44: "fn f():\n    return a + %s\n", 66: "fn f():\n    return (\n        a + %s\n    )\n", 69: "fn f():\n    return (\n        a\n        + %s\n    )\n"},
+    "fn f():\n    return a + %s\n": {44: "fn f() return a + %s\n", 63: "fn f():\n    return a + %s\n", 66: "fn f():\n    return (\n        a + %s\n    )\n", 69: "fn f():\n    return (\n        a\n        + %s\n    )\n"},
     "fn f(a: %s) -> u32 return 1\n": {44: "fn f(a: %s) -> u32 return 1\n", 56: "fn f(a: %s) -> u32:\n    return 1\n", 64: "fn f(\n    a: %s\n) -> u32:\n    return 1\n"},
     "// of a %s b\nconst a = 1\n": {44: "// of a %s b\nconst a = 1\n", 71: "// of a %s\n// b\nconst a = 1\n", 73: "// of a\n// %s b\nconst a = 1\n", 76: "// of a\n// %s\n// b\nconst a = 1\n"},
     "const a = 1 // of a %s b\n": {44: "const a = 1 // of a %s b\n", 59: "// of a %s b\nconst a = 1\n", 71: "// of a %s\n// b\nconst a = 1\n", 73: "// of a\n// %s b\nconst a = 1\n", 76: "// of a\n// %s\n// b\nconst a = 1\n"},
-    "fn f():\n    step_ = g(%s, (x for x in y))\n": {44: "fn f():\n    step_ = g(%s, (x for x in y))\n", 50: "fn f():\n    step_ = g(\n        %s,\n        (x for x in y)\n    )\n"},
+    "fn f():\n    step_ = g(%s, (x for x in y))\n": {44: "fn f() step_ = g(%s, (x for x in y))\n", 47: "fn f():\n    step_ = g(%s, (x for x in y))\n", 50: "fn f():\n    step_ = g(\n        %s,\n        (x for x in y)\n    )\n"},
     "fn f():\n    while a step %s += 1:\n        g()\n": {44: "fn f():\n    while a step %s += 1:\n        g()\n", 58: "fn f():\n    while a:\n        step %s += 1:\n            g()\n"},
     "fn f():\n    do:\n        g()\n    while %s or b // more\n": {44: "fn f():\n    do:\n        g()\n    while %s or b // more\n", 58: "fn f():\n    do:\n        g()\n        // more\n    while %s or b\n", 66: "fn f():\n    do:\n        g()\n    while (\n        %s or b\n    ) // more\n", 68: "fn f():\n    do:\n        g()\n    while (\n        %s\n        or b\n    ) // more\n"},
     "fn f():\n    do:\n        g()\n    // of g\n    while %s or b // more\n    h()\n": {44: "fn f():\n    do:\n        g()\n        // of g\n    while %s or b // more\n\n    h()\n", 58: "fn f():\n    do:\n        g()\n        // of g\n        // more\n    while %s or b\n\n    h()\n", 66: "fn f():\n    do:\n        g()\n        // of g\n    while (\n        %s or b\n    ) // more\n\n    h()\n", 68: "fn f():\n    do:\n        g()\n        // of g\n    while (\n        %s\n        or b\n    ) // more\n\n    h()\n"},
@@ -1293,7 +1311,7 @@ WRONG_GC = {
     "fn f(v: *Vec<u8>):\n    w = *v\n    w.clear()": "2:9: a Vec<u8> is not copied: say where it is, &x, or take it from there, take(&x)",
     "fn f(n: *Node):\n    v = n.of\n    v.clear()": "2:11: a Vec<*Node> is not copied: say where it is, &x, or take it from there, take(&x)",
     "fn f(a: []mut Vec<u8>, b: []Vec<u8>):\n    a.copy(b)": "2:7: a Vec<u8> is not copied: say where it is, &x, or take it from there, take(&x)",
-    "fn f(v: *mut Vec<*Node>):\n    v.resize(4)": "2:7: zero is given no value: there is no *Node of zeros, *Node is one\n    in resize of T = *Node, vec.sk:69:21",
+    "fn f(v: *mut Vec<*Node>):\n    v.resize(4)": "2:7: zero is given no value: there is no *Node of zeros, *Node is one\n    in resize of T = *Node, vec.sk:70:21",
     "fn f(v: *mut Vec<u8>):\n    v.count = 1": "2:7: count is what a Vec<u8> knows of its memory: only its file changes it",
     "extern fn delete(p: *mut T)": "1:11: the compiler makes no delete with a GC, which is what extern says: what C has is said by c.",
     "extern struct Ref<T>": "1:15: the compiler makes no Ref with a GC: an extern struct is Array<T> or Any",

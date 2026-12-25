@@ -35,7 +35,6 @@ const names = [5]cstr:
 const kinds: [5]u32 = [Null, Zero, Full, Random, Random]
 
 var service: Service<Source>
-
 var zeros: [65536]u8
 var entropy: [65536]u8
 
@@ -54,7 +53,9 @@ fn read(s: *Source, call: *mut Call<Source>) throws:
 
     call.io()
     call.memory()
+
     count = select(s.kind == Null, 0, call.h.arg)
+
     at: u32 = 0
 
     while at < count:
@@ -62,6 +63,7 @@ fn read(s: *Source, call: *mut Call<Source>) throws:
 
         bytes = block if s.kind == Random:
             random(entropy.part(0, some))
+
             break entropy.part(0, some)
         else:
             break zeros.part(0, some)
@@ -110,6 +112,7 @@ fn answered(call: *mut Call<Source>) throws:
 
 fn register(i: u32) throws:
     at, st = service.enroll(names[i], c.S_IFCHR | 0x1b6) // 0666
+
     at.of = Source(kinds[i], st)
 
 
@@ -119,6 +122,7 @@ fn main(args: []cstr) -> i32:
 
     if first != args.count:
         c.dprintf(c.STDERR_FILENO, "usage: devices [-r fd]\n")
+
         return 2
 
     for i in 0..names.count:
@@ -129,6 +133,7 @@ fn main(args: []cstr) -> i32:
                 names[i],
                 e.words()
             )
+
             return 1
 
     if up >= 0:

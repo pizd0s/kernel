@@ -40,7 +40,9 @@ fn has(all: *Holds, h: Hold) -> bool:
 
 fn holding(how: u32, of: *mut Var) -> *mut Holds:
     all = new Holds
+
     all.of.pushBack(Hold(how, of))
+
     return all
 
 
@@ -48,8 +50,10 @@ fn holding(how: u32, of: *mut Var) -> *mut Holds:
 fn both(a: ?*Holds, b: ?*Holds) -> ?*Holds:
     if x = a if y = b:
         made = new Holds
+
         made.of.append(x.of.all())
         made.of.add(y)
+
         return made
 
     return a else:
@@ -57,9 +61,8 @@ fn both(a: ?*Holds, b: ?*Holds) -> ?*Holds:
 
 
 fn add(to_: *mut Vec<Hold>, of: ?*Holds):
-    if all = of:
-        for h in all.of if not to_.contains(h):
-            to_.pushBack(h)
+    if all = of for h in all.of if not to_.contains(h):
+        to_.pushBack(h)
 
 
 fn contains(all: *Vec<Hold>, h: Hold) -> bool:
@@ -170,17 +173,21 @@ fn asValue(is_: Kind, t: *Type, at: *Token) -> *mut Value:
 
 fn with(v: *mut Value, part: *mut Value) -> *mut Value:
     v.of.pushBack(part)
+
     return v
 
 
 fn holding(v: *mut Value, holds: ?*Holds) -> *mut Value:
     v.holds = holds
+
     return v
 
 
 fn constant(n: Num, t: *Type, at: *Token) -> *mut Value:
     v = asValue(kConst(), t, at)
+
     v.known = n
+
     return v
 
 
@@ -197,6 +204,7 @@ fn copied(v: *Value) -> *mut Value:
         throws_ = v.throws_
 
     made.of.append(v.of.all())
+
     return made
 
 
@@ -270,6 +278,7 @@ struct Instance:
 
 fn said(f: *Fn) -> *Text:
     b: Buffer
+
     b.append(f.name)
     b.append("(")
 
@@ -372,9 +381,8 @@ fn checked(
         if item.is.function:
             item.at.isNamed()
 
-        if struct_ = item.is.struct_:
-            for i in 0..struct_.fields.size():
-                struct_.fields[i].name.isNamed()
+        if struct_ = item.is.struct_ for i in 0..struct_.fields.size():
+            struct_.fields[i].name.isNamed()
 
     for item in *items:
         if enum_ = item.is.enum_:
@@ -382,9 +390,8 @@ fn checked(
         else if not item.is.function:
             p.named(&item)
 
-    if gc:
-        for item in *items:
-            p.newIn(&item)
+    if gc for item in *items:
+        p.newIn(&item)
 
     for item in *items if f = item.is.function:
         p.function(item.at, f)
@@ -393,6 +400,7 @@ fn checked(
 
     for _, alias in p.aliases:
         letters = alias.types.asLetters()
+
         p.aliased(alias, letters.types.all(), alias.at)
 
     for _, g in p.globals:
@@ -413,9 +421,11 @@ fn checked(
     for _, record in p.records if not record.types.size():
         for i in 0..record.fields.size():
             field = &record.fields[i]
+
             p.sound(p.typeOf(field, new Letters), field.name)
 
     p.checkAll()
+
     return p
 
 
@@ -424,6 +434,7 @@ fn checked(
 fn checkAll(p: *mut Program) throws:
     while p.checked < p.all.size() step p.checked += 1:
         instance = p.all[p.checked]
+
         p.run(instance) else:
             throw instance.blamed()
 
@@ -481,6 +492,7 @@ fn lately(p: *mut Program) throws:
 fn blamed(x: *Instance) -> Errno:
     if at = x.at if error = wrong if x.letters.names.size():
         b: Buffer
+
         b.append(x.fn_.name)
         b.append(" of ")
 
@@ -497,10 +509,12 @@ fn blamed(x: *Instance) -> Errno:
         // Who called what another file has is to look at the call.
         far = not error.at.path.same(at.path)
         by = select(far, error.at, at)
+
         where = filled(
             "%:%:%",
             [by.path, said(num(by.line)), said(num(by.column))]
         )
+
         return select(far, at, error.at).error(
             "%\n    in %, %",
             [error.what, text(b.all()), where]
@@ -557,6 +571,7 @@ fn shadows(p: *Program, at: *Token) -> bool:
 
 fn named(p: *mut Program, item: *Item) throws:
     at = item.at
+
     p.free(at)
 
     if of = item.is.struct_:
@@ -573,13 +588,16 @@ fn named(p: *mut Program, item: *Item) throws:
 
         for i in 0..of.fields.size():
             field = &of.fields[i]
+
             record.fields.pushBack(Column(field.name, field.of, null))
 
         p.records.put(at.text, record)
 
     if of = item.is.alias:
         types: Vec<*Text>
+
         types.append(of.types.all())
+
         p.aliases.put(
             at.text,
             new Aliased(at.text, at, take(&types), of.of, false)
@@ -625,13 +643,11 @@ fn newIn(p: *mut Program, item: *Item):
 
         return GO
 
-    if f = item.is.function:
-        if body = f.body:
-            body.walk(look)
+    if f = item.is.function if body = f.body:
+        body.walk(look)
 
-    if g = item.is.global:
-        if value = g.value:
-            walk(&value, look)
+    if g = item.is.global if value = g.value:
+        walk(&value, look)
 
 
 fn newOf(p: *mut Program, s: *Shape):
@@ -653,10 +669,12 @@ fn enumerated(p: *mut Program, of: *Enum) throws:
 
     for i in 0..of.members.size():
         member = &of.members[i]
+
         p.free(member.name)
 
         if value = member.value:
             got = p.nobody().value(&value)
+
             after = block:
                 if n = got.known if got.t.isNumeric():
                     break n
@@ -673,6 +691,7 @@ fn enumerated(p: *mut Program, of: *Enum) throws:
             value = constant(after, basic(IS_NUMBER), member.name)
 
         p.globals.put(g.name, g)
+
         after = after.plus(num(1)).orElse(num(0))
 
 
@@ -796,8 +815,11 @@ fn function(p: *mut Program, at: *Token, of: *mut Function) throws:
 
     head = of.head
     letters = of.types.asLetters()
+
     auto: Vec<*Text>
+
     auto.append(of.types.all())
+
     f = new Fn:
         name    = name
         at      = at
@@ -816,6 +838,7 @@ fn function(p: *mut Program, at: *Token, of: *mut Function) throws:
         f.result = p.typeOf(&shape, letters, &auto)
 
     f.letters.append(auto.all())
+
     gives = block if body = of.body:
         break body.yielding()
     else:
@@ -843,6 +866,7 @@ fn function(p: *mut Program, at: *Token, of: *mut Function) throws:
         right = block:
             if f.params.size() if f.params[0].kind == IS_POINTER:
                 to_ = f.params[0]
+
                 break (
                     to_.changes
                     and to_.to().isRecord()
@@ -922,19 +946,18 @@ fn takesAll(p: *Program, f: *Fn, g: *Fn) -> bool:
 
 // An error for a function that is named as a field of what it is first given.
 fn apart(p: *mut Program) throws:
-    for name, record in p.records:
-        for i in 0..record.fields.size():
-            part = record.fields[i].name
-            fns = p.functions.get(part.text).orElse(new Fns)
+    for name, record in p.records for i in 0..record.fields.size():
+        part = record.fields[i].name
+        fns = p.functions.get(part.text).orElse(new Fns)
 
-            for f in fns.of if f.params.size():
-                to_ = f.params[0].behind()
+        for f in fns.of if f.params.size():
+            to_ = f.params[0].behind()
 
-                if to_.isRecord() and to_.name.same(name):
-                    throw f.at.error(
-                        "% is a field of %: x.% would be two things",
-                        [part.text, name, part.text]
-                    )
+            if to_.isRecord() and to_.name.same(name):
+                throw f.at.error(
+                    "% is a field of %: x.% would be two things",
+                    [part.text, name, part.text]
+                )
 
 
 // The function of these types: one is made of it when there is none.
@@ -953,6 +976,7 @@ fn instance(
         return x
 
     p.count += 1
+
     made = new Instance:
         fn_     = f
         letters = own
@@ -972,9 +996,8 @@ fn instance(
 
 
 fn isSame(a: *Letters, b: *Letters) -> bool:
-    for i in 0..a.types.size():
-        if x = a.types[i] if y = b.types[i] if x != y:
-            return false
+    for i in 0..a.types.size() if x = a.types[i] if y = b.types[i] if x != y:
+        return false
 
     return true
 
@@ -1003,6 +1026,7 @@ fn typeOf(p: *mut Program, field: *Column, letters: *Letters) throws -> *Type:
         return t
 
     shape = field.said else fatal("shiton: a field of no type")
+
     return p.typeOf(&shape, letters)
 
 
@@ -1108,12 +1132,11 @@ fn typeOf(
     if t = letters.get(name):
         return t
 
-    if new_ = auto:
-        if new_.says(name) or p.isLetter(name):
-            if not new_.says(name):
-                new_.pushBack(name)
+    if new_ = auto if new_.says(name) or p.isLetter(name):
+        if not new_.says(name):
+            new_.pushBack(name)
 
-            return named(IS_LETTER, name)
+        return named(IS_LETTER, name)
 
     args: Vec<*Type>
 
@@ -1125,11 +1148,14 @@ fn typeOf(
 
     if record = p.records.get(name):
         at.areAll(name, record.types.size(), args.size())
+
         kind_: u32 = select(record.isUnion, IS_UNION, IS_STRUCT)
+
         return compound(kind_, name, args.all())
 
     if alias = p.aliases.get(name):
         at.areAll(name, alias.types.size(), args.size())
+
         return p.aliased(alias, args.all(), at)
 
     throw at.error("no type is named %", name)
@@ -1152,6 +1178,7 @@ fn says(all: *Vec<*Text>, name: *Text) -> bool:
 
 fn isLetter(p: *Program, name: *Text) -> bool:
     s = name.all()
+
     return (
         s.count == 1
         and s[0] >= 'A'
@@ -1177,8 +1204,11 @@ fn aliased(
         throw at.error("% is of itself", of.name)
 
     of.open = true
+
     t = p.typeOf(&of.of, l)
+
     of.open = false
+
     return t
 
 
@@ -1205,7 +1235,9 @@ fn record(p: *mut Program, name: *Text) -> *mut Record:
         return record
 
     made = p.names.record(name)
+
     p.records.put(name, made)
+
     return made
 
 
@@ -1236,7 +1268,9 @@ fn fieldsOf(p: *mut Program, t: *Type) throws -> *Fields:
         letters.put(record.types[i], t.of[i])
 
     made = new Fields
+
     p.fielded.put(t, made)
+
     found = new Fields
 
     for i in 0..record.fields.size():
@@ -1250,6 +1284,7 @@ fn fieldsOf(p: *mut Program, t: *Type) throws -> *Fields:
         found.types.pushBack(p.typeOf(field, letters))
 
     p.fielded.put(t, found)
+
     return found
 
 
@@ -1283,8 +1318,11 @@ fn isShort(p: *mut Program, t: *Type) throws -> bool:
         return known_
 
     p.shorts.put(t, false)
+
     is_ = p.fieldsOf(t).types.anyOf fn(x) return p.isShort(x)
+
     p.shorts.put(t, is_)
+
     return is_
 
 
@@ -1297,8 +1335,8 @@ fn lacks(p: *mut Program, t: *Type) throws -> ?*Text:
     if t.kind == IS_POINTER or t.kind == IS_FUNCTION or t.kind == IS_CSTR:
         return filled("% is one", said(t).all())
 
-    if t.kind == IS_ARRAY or t.kind == IS_TUPLE:
-        for x in t.of if why = p.lacks(x):
+    if t.kind == IS_ARRAY or t.kind == IS_TUPLE for x in t.of:
+        if why = p.lacks(x):
             return why
 
     if not t.isRecord():
@@ -1308,7 +1346,9 @@ fn lacks(p: *mut Program, t: *Type) throws -> ?*Text:
         return known_
 
     p.zeros.put(t, null)
+
     fields = p.fieldsOf(t)
+
     count = select(
         t.kind == IS_UNION,
         min(fields.names.size(), 1u32),
@@ -1325,6 +1365,7 @@ fn lacks(p: *mut Program, t: *Type) throws -> ?*Text:
                 break filled("%.% is %", [t.name, fields.names[i], said(of)])
 
             p.zeros.put(t, all)
+
             return all
 
     return null
@@ -1351,8 +1392,11 @@ fn isFunctional(p: *mut Program, t: *Type) throws -> bool:
         return known_
 
     p.calls.put(t, false)
+
     is_ = p.fieldsOf(t).types.anyOf fn(x) return p.isFunctional(x)
+
     p.calls.put(t, is_)
+
     return is_
 
 
@@ -1388,8 +1432,8 @@ fn makersOf(p: *mut Program, name: *Text) throws -> *Fns:
     letters = record.types.asLetters()
     of = new Fns
 
-    if fns = p.functions.get(text("construct")):
-        for f in fns.of if f.params[0].to().name.same(name):
+    if fns = p.functions.get(text("construct")) for f in fns.of:
+        if f.params[0].to().name.same(name):
             of.of.pushBack(f)
 
     types: Vec<*Type>
@@ -1405,11 +1449,14 @@ fn makersOf(p: *mut Program, name: *Text) throws -> *Fns:
 
     fields.letters.append(record.types.all())
     fields.names.pushBack(null)
+
     kind_: u32 = select(record.isUnion, IS_UNION, IS_STRUCT)
+
     fields.params.pushBack(pointer(compound(kind_, name, types.all()), true))
 
     for i in 0..record.fields.size():
         field = &record.fields[i]
+
         fields.names.pushBack(field.name)
         fields.params.pushBack(p.typeOf(field, letters))
 
@@ -1425,6 +1472,7 @@ fn makersOf(p: *mut Program, name: *Text) throws -> *Fns:
         of.of.pushBack(fields)
 
     p.makes.put(name, of)
+
     return of
 
 
@@ -1444,9 +1492,8 @@ fn why(p: *mut Program, t: *Type) throws -> *Text:
                 [t.name, fields.names[i], said(fields.types[i])]
             )
 
-    if t.isAround():
-        for x in t.of if p.isShort(x):
-            return p.why(x)
+    if t.isAround() for x in t.of if p.isShort(x):
+        return p.why(x)
 
     return filled("% is one", said(t).all())
 
@@ -1464,12 +1511,15 @@ fn isOwner(p: *mut Program, t: *Type) throws -> bool:
         return known_
 
     p.owners.put(t, false)
+
     is_ = (
         p.destroyOf(t) != null
         or p.gc and t.name.is("Array")
         or p.fieldsOf(t).types.anyOf(fn(x) return p.isOwner(x))
     )
+
     p.owners.put(t, is_)
+
     return is_
 
 
@@ -1485,11 +1535,14 @@ fn ends(p: *mut Program, t: *Type) throws -> bool:
         return known_
 
     p.ending.put(t, false)
+
     is_ = (
         p.destroyOf(t) != null
         or p.fieldsOf(t).types.anyOf(fn(x) return p.ends(x))
     )
+
     p.ending.put(t, is_)
+
     return is_
 
 
@@ -1510,7 +1563,6 @@ fn destroyOf(p: *Program, t: *Type) -> ?*mut Fn:
 // Whether a struct has its T behind a pointer, and is in none of these: a
 // program's CPtr is of what C made.
 fn isBehind(name: *Text) -> bool return name.is("Ref") or name.is("CPtr")
-
 fn sound(p: *mut Program, t: *Type, at: *Token) throws p.sound(t, at, false)
 
 
@@ -1520,12 +1572,11 @@ fn sound(p: *mut Program, t: *Type, at: *Token, behind: bool) throws:
     if t.isRecord() and not behind and not p.values.has(t):
         p.values.put(t, at)
 
-    if not behind:
-        for x in p.within if x == t:
-            throw at.error(
-                "a % has a % in it, which has no end: a Ref is of another",
-                [said(t), said(t)]
-            )
+    if not behind for x in p.within if x == t:
+        throw at.error(
+            "a % has a % in it, which has no end: a Ref is of another",
+            [said(t), said(t)]
+        )
 
     known_ = block if behind:
         break &p.behind
@@ -1573,12 +1624,14 @@ fn sound(p: *mut Program, t: *Type, at: *Token, behind: bool) throws:
 
     // What is behind a pointer is in nothing that has that.
     around: Vec<*Type>
+
     swap(&around, &p.within)
 
     if not behind:
         p.within.append(around.all())
 
     p.within.pushBack(t)
+
     fields = p.fieldsOf(t)
 
     for of in fields.types:
@@ -1591,6 +1644,7 @@ fn sound(p: *mut Program, t: *Type, at: *Token, behind: bool) throws:
 
     if f = p.destroyOf(t) if not t.isOpen():
         letters = new Letters
+
         pointer(t, true).relaxed(f.params[0], letters)
         p.instance(f, letters, at)
 
@@ -1640,6 +1694,7 @@ fn keepsSound(p: *mut Program, t: *Type, at: *Token) throws:
 
         if ends_ and not t.name.is("Ref"):
             name = p.keeperOf(t, of)
+
             throw at.error(
                 [
                     "a % destroys none of what is in it: no % of %, which is ",
@@ -1670,6 +1725,7 @@ fn keptBy(p: *mut Program, of: *mut Record) throws -> *Letters:
             kept.put(name, null)
 
     p.keeps.put(of.name, kept)
+
     return kept
 
 
@@ -1707,6 +1763,7 @@ fn knownGlobal(p: *mut Program, g: *mut Global_) throws -> *Type:
         throw g.at.error("% is given a value that is of itself", g.name)
 
     g.open = true
+
     checker = p.nobody()
 
     if shape = g.said:
@@ -1716,6 +1773,7 @@ fn knownGlobal(p: *mut Program, g: *mut Global_) throws -> *Type:
         got = checker.value(&value, g.t)
         t = g.t.orElse(got.t)
         v = checker.given(got, t, value.at)
+
         g.value = v
         g.t = t
 
@@ -1738,6 +1796,7 @@ fn knownGlobal(p: *mut Program, g: *mut Global_) throws -> *Type:
 
     p.sound(t, g.at)
     g.open = false
+
     return t
 
 

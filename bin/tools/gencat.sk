@@ -50,14 +50,17 @@ fn place(set: u32, number: u32) -> usize:
 fn put(set: u32, number: u32, text: []u8):
     m = Message(set, number, texts.size(), text.count)
     at = place(set, number)
+
     texts.append(text)
 
     if at < messages.size():
         if messages[at].set == set and messages[at].number == number:
             messages[at] = m
+
             return
 
     messages.pushBack(m)
+
     i = messages.size() - 1
 
     while i > at step i -= 1:
@@ -150,6 +153,7 @@ fn catalog() -> Buffer:
         size += m.length + 1
 
     out: Buffer
+
     out.putWord(magic)
     out.putWord(sets.size())
     out.putWord(size)
@@ -226,6 +230,7 @@ fn word(s: *mut Source, name: cstr, alone: bool) -> bool:
 
     s.at += bytesOf(name).count
     s.blanks()
+
     return true
 
 
@@ -249,6 +254,7 @@ fn number(s: *mut Source, most: u32) throws -> u32:
 // off.
 fn message(s: *mut Source, quote: u8, out: *mut Buffer):
     quoted = quote != 0 and s.see() == quote
+
     out.resize(0)
 
     if quoted:
@@ -304,6 +310,7 @@ fn escape(s: *mut Source, out: *mut Buffer):
             n = n * 8 + (s.see() - '0')
 
         out.pushBack(u8(n & 0xff))
+
         return
 
     if not b:
@@ -336,6 +343,7 @@ fn line(s: *mut Source, r: *mut Reading) throws:
             r.quote = select(s.see().isEnd(), 0, s.see())
 
         s.toEnd()
+
         return
 
     if s.see().isEnd():
@@ -345,6 +353,7 @@ fn line(s: *mut Source, r: *mut Reading) throws:
 
     if s.see().isEnd():
         drop(r.set, n)
+
         return
 
     if not s.see().isBlank():
@@ -368,6 +377,7 @@ fn parse(name: cstr, text: []u8) -> bool:
 
         s.line(&r) else:
             tell(name, text, start)
+
             return false
 
     return true
@@ -380,7 +390,9 @@ fn tell(name: cstr, text: []u8, start: usize):
         number += 1
 
     s = Source(text, start)
+
     s.toEnd()
+
     bad = text.part(start, s.at - start)
 
     c.dprintf(
@@ -412,13 +424,15 @@ fn contents(path: cstr) throws -> Buffer:
 fn save(path: cstr, bytes: []u8) throws:
     if bytesOf(path).is("-"):
         writeAll(c.STDOUT_FILENO, bytes)
+
         return
 
     name: Buffer
+
     name.append(bytesOf(path))
     name.append(bytesOf(".tmp"))
-    beside = name.string()
 
+    beside = name.string()
     how = c.O_WRONLY | c.O_CREAT | c.O_TRUNC | c.O_CLOEXEC
     fd = Fd(c.open(beside, how, 0x1b6)) // 0666
 
@@ -427,6 +441,7 @@ fn save(path: cstr, bytes: []u8) throws:
 
     replace(&fd, beside, path, bytes) else e:
         c.unlink(beside)
+
         throw e
 
 
@@ -440,6 +455,7 @@ fn replace(fd: *mut Fd, beside: cstr, path: cstr, bytes: []u8) throws:
 // The end of who could not do what it was to do with a file.
 fn failed(path: cstr, why: cstr) -> i32:
     c.dprintf(c.STDERR_FILENO, "gencat: %s: %s\n", path, why)
+
     return 1
 
 
@@ -447,6 +463,7 @@ fn failed(path: cstr, why: cstr) -> i32:
 fn main(args: []cstr) -> i32:
     if args.count < 3:
         c.dprintf(c.STDERR_FILENO, "usage: gencat <catfile> <msgfile>...\n")
+
         return 2
 
     out = args[1]
@@ -473,4 +490,5 @@ fn main(args: []cstr) -> i32:
 // Takes the messages of a catalog there is.
 fn merge(path: cstr) throws:
     was = contents(path)
+
     load(was.all())

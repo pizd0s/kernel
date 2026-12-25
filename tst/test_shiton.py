@@ -62,32 +62,32 @@ def spoiled(text, seed):
 # Programs that are right, and that the Go has nothing for, or that are not in the
 # style, which is an error of one that is to be made.
 WRONG_GO = {
-    "fn f():\n    n = node(1)\n    n.next = n": None,
-    "fn f():\n    c.fork()": "text:2:5: the Go has no c.fork: bin/shiton/rt.go is where it would be",
-    "fn f():\n    how = c.fork\n    need(how() == 0)": "text:2:11: the Go has no c.fork: bin/shiton/rt.go is where it would be",
-    "fn f():\n    n = node(1)\n    need(sizeof(Vec<u8>) > n.number)": "text:3:10: the Go has no size of a Vec<u8>",
-    "fn f():\n    need(cast<usize>(c.strerror(1)) > 0)": "text:2:10: the Go has no cast of a ?*mut u8 so",
-    "fn f():\n    s: c.stat\n    need(s.st_size == 0)": "text:2:5: the Go has no c.stat, a struct of C's",
-    "fn f():\n    need(embed(\"told.bin\").count == 8)": None,
-    "fn f():\n    need(1  == 1)": "text:2:1: not in the style, which has here\n        need(1 == 1)\nshiton --style writes it",
-    "fn f():\n    need(true)\nfn g() return": "text:3:1: not in the style, which has here\n    an empty line\nshiton --style writes it",
-    "fn f():\n    need(true)\n\n": "text:3:1: not in the style, which has here\n    nothing\nshiton --style writes it",
+    "fn f():\n    n = node(1)\n\n    n.next = n": None,
+    "fn f() c.fork()": "text:1:8: the Go has no c.fork: bin/shiton/rt.go is where it would be",
+    "fn f():\n    how = c.fork\n\n    need(how() == 0)": "text:2:11: the Go has no c.fork: bin/shiton/rt.go is where it would be",
+    "fn f():\n    n = node(1)\n\n    need(sizeof(Vec<u8>) > n.number)": "text:4:10: the Go has no size of a Vec<u8>",
+    "fn f() need(cast<usize>(c.strerror(1)) > 0)": "text:1:13: the Go has no cast of a ?*mut u8 so",
+    "fn f():\n    s: c.stat\n\n    need(s.st_size == 0)": "text:2:5: the Go has no c.stat, a struct of C's",
+    "fn f() need(embed(\"told.bin\").count == 8)": None,
+    "fn f() need(1  == 1)": "text:1:1: not in the style, which has here\n    fn f() need(1 == 1)\nshiton --style writes it",
+    "fn f() need(true)\nfn g() return": None,
+    "fn f() need(true)\n\n": "text:2:1: not in the style, which has here\n    nothing\nshiton --style writes it",
     # A file that is of another program is to be in it too.
-    "// sk:build wasm or host\n\n\nfn f() return": "common:36:5: no function is named f",
+    "// sk:build wasm or host\n\n\nfn f() return": "common:35:5: no function is named f",
     "// sk:build wasm\n\nfn f() return": "text:3:1: not in the style, which has here\n    an empty line\nshiton --style writes it",
     # What it is made as, it may ask.
     "fn f():\n    when sk.go and sk.gc:\n        c.fork()": "text:3:9: the Go has no c.fork: bin/shiton/rt.go is where it would be",
     "fn f():\n    when not sk.go or sk.python or sk.wasm:\n        c.fork()": None,
 }
 WRONG_PYTHON = {
-    "fn f():\n    n = node(1)\n    n.next = n": None,
-    "fn f():\n    c.fork()": "text:2:5: the Python has no c.fork: bin/shiton/rt.py is where it would be",
+    "fn f():\n    n = node(1)\n\n    n.next = n": None,
+    "fn f() c.fork()": "text:1:8: the Python has no c.fork: bin/shiton/rt.py is where it would be",
     "fn f():\n    when sk.python and sk.gc:\n        c.fork()": "text:3:9: the Python has no c.fork: bin/shiton/rt.py is where it would be",
     "fn f():\n    when not sk.python or sk.go or sk.wasm:\n        c.fork()": None,
-    "fn f():\n    n = node(1)\n    need(sizeof(Vec<u8>) > n.number)": "text:3:10: the Python does not know how large a Vec<u8> is",
-    "fn f():\n    need(cast<usize>(c.strerror(1)) > 0)": "text:2:10: the Python has no cast of a ?*mut u8 to a u32",
-    "fn f():\n    s: c.stat\n    need(s.st_size == 0)": "text:2:5: the Python has no c.stat, a struct of C's",
-    "struct Two:\n    a: u32\n\n\nfn f():\n    row: [2]Two\n    need(row.items.a == 0)": "text:7:14: the Python has no pointer to several Two",
+    "fn f():\n    n = node(1)\n\n    need(sizeof(Vec<u8>) > n.number)": "text:4:10: the Python does not know how large a Vec<u8> is",
+    "fn f() need(cast<usize>(c.strerror(1)) > 0)": "text:1:13: the Python has no cast of a ?*mut u8 to a u32",
+    "fn f():\n    s: c.stat\n\n    need(s.st_size == 0)": "text:2:5: the Python has no c.stat, a struct of C's",
+    "struct Two:\n    a: u32\n\n\nfn f():\n    row: [2]Two\n\n    need(row.items.a == 0)": "text:8:14: the Python has no pointer to several Two",
 }
 WRONG_WASM = {
     "@export_c(main)\nfn main() -> i32 return 0": "text:2:4: @export_c is of a main(args: []cstr) -> i32",
@@ -95,7 +95,7 @@ WRONG_WASM = {
     "@export_c(main)\nfn main(args: []cstr) -> i32 return i32(args.count)": "<none>:1:1: a wasm is made with a notFits, which is of lib/sk",
     "@export_c(main)\nfn main(args: []cstr) -> i32 return 0": None,
     "@export_c(main)\nfn main(args: []cstr) -> i32:\n    when sk.wasm and not sk.go and not sk.python:\n        nobody()\n\n    return i32(args.count)": "text:4:9: no function is named nobody",
-    "@export_c(main)\nfn main(args: []cstr) -> i32:\n    a: c.in_addr\n    c.inet_ntoa(a)\n    return i32(args.count)": "text:4:5: the wasm gives C no c.in_addr itself, only where it is",
+    "@export_c(main)\nfn main(args: []cstr) -> i32:\n    a: c.in_addr\n\n    c.inet_ntoa(a)\n\n    return i32(args.count)": "text:5:5: the wasm gives C no c.in_addr itself, only where it is",
 }
 WRONG_WASM_GC = {
     "@export_c(main)\nfn main(args: []cstr) -> i32 return 0": "<none>:1:1: a wasm is made with a newKept, which is of lib/sk",
@@ -103,7 +103,7 @@ WRONG_WASM_GC = {
 WRONG_WASM_IN = {
     "fn f():\n    when sk.kernel and sk.wasm and not sk.go:\n        c.getpid()": None,
     "fn f():\n    when not sk.wasm or sk.go or sk.python:\n        nobody()": None,
-    "fn f():\n    c.fork()": "text:2:5: C has no c.fork",
+    "fn f() c.fork()": "text:1:8: C has no c.fork",
 }
 MAIN = """
 fn need(right: bool):
@@ -114,6 +114,7 @@ fn need(right: bool):
 @export_c(main)
 fn main(args: []cstr) -> i32:
     f()
+
     return 0
 """
 

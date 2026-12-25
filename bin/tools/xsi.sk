@@ -98,10 +98,7 @@ var service: Service<Of>
 
 fn seconds() -> i64 return c.time(null)
 fn mayCreate(flags: u32) -> bool return (flags & c.IPC_CREAT) != 0
-
-
-fn put(out: *mut Buffer, x: T):
-    out.append(bytesOf(&x))
+fn put(out: *mut Buffer, x: T) out.append(bytesOf(&x))
 
 
 fn destroy(q: *mut Queue):
@@ -187,10 +184,12 @@ fn removed(sem: bool, id: i32):
 
 fn msgget(call: *mut Call<Of>, key: i32, out: *mut Buffer) throws:
     flags = call.take<u32>()
+
     call.end()
 
     if q = queues.find(&call.h, key, flags):
         out.put(q.id)
+
         return
 
     q = new Queue:
@@ -232,6 +231,7 @@ fn msgsnd(call: *mut Call<Of>, id: i32) throws -> bool:
     q.used += bytes.count
     q.sender = pid
     q.sent = seconds()
+
     return true
 
 
@@ -259,7 +259,9 @@ fn msgrcv(call: *mut Call<Of>, id: i32, out: *mut Buffer) throws -> bool:
     kind = call.take<i32>()
     flags = call.take<u32>()
     pid = call.take<u32>()
+
     call.end()
+
     q = queues.of(id)
 
     if room < 0:
@@ -286,6 +288,7 @@ fn msgrcv(call: *mut Call<Of>, id: i32, out: *mut Buffer) throws -> bool:
     q.receiver = pid
     q.received = seconds()
     delete(m)
+
     return true
 
 
@@ -298,6 +301,7 @@ fn msgctl(call: *mut Call<Of>, id: i32, out: *mut Buffer) throws:
         throw c.EINVAL
 
     call.at -= set.count
+
     q = queues.of(id)
 
     if command == c.IPC_STAT:
@@ -315,7 +319,9 @@ fn msgctl(call: *mut Call<Of>, id: i32, out: *mut Buffer) throws:
         out.put(q.used)
     else if command == c.IPC_SET:
         asked = q.perm
+
         asked.change(call)
+
         room = call.take<u32>()
 
         if not q.perm.owned(h):
@@ -353,6 +359,7 @@ var trial: Vec<i32> // the values it gives the set
 fn semget(call: *mut Call<Of>, key: i32, out: *mut Buffer) throws:
     count = call.take<i32>()
     flags = call.take<u32>()
+
     call.end()
 
     if count < 0 or count > c.SEMMSL:
@@ -363,6 +370,7 @@ fn semget(call: *mut Call<Of>, key: i32, out: *mut Buffer) throws:
             throw c.EINVAL
 
         out.put(s.id)
+
         return
 
     if not count:
@@ -396,6 +404,7 @@ fn undo(p: *mut Of, s: *mut Set) -> *mut Undo:
 
     u.by.resize(s.sems.size())
     p.undos.add(u)
+
     return u
 
 
@@ -408,6 +417,7 @@ fn semop(call: *mut Call<Of>, id: i32, w: *mut Wait) throws -> bool:
     nsec = call.take<i64>()
     pid = call.take<u32>()
     s = sets.of(id)
+
     want: u32 = Read
 
     if not count:
@@ -456,6 +466,7 @@ fn semop(call: *mut Call<Of>, id: i32, w: *mut Wait) throws -> bool:
 
             w.num = o.num
             w.zero = not o.by
+
             return false
 
         trial[o.num] = value
@@ -468,6 +479,7 @@ fn semop(call: *mut Call<Of>, id: i32, w: *mut Wait) throws -> bool:
             p.of.pid = pid
 
     s.operated = seconds()
+
     return true
 
 
@@ -500,6 +512,7 @@ fn semctl(call: *mut Call<Of>, id: i32, out: *mut Buffer) throws:
     value = call.take<i32>()
     s = sets.of(id)
     asked = s.perm
+
     asked.change(call)
 
     if (
@@ -520,10 +533,12 @@ fn semctl(call: *mut Call<Of>, id: i32, out: *mut Buffer) throws:
             throw c.EACCES
 
         s.give(u32(num), value, pid)
+
         return
 
     if command == c.SETALL:
         s.giveAll(call, pid)
+
         return
 
     if command == c.IPC_SET or command == c.IPC_RMID:
@@ -604,6 +619,7 @@ fn done(call: *mut Call<Of>, w: *mut Wait) throws -> bool:
     ctl = call.take<u32>()
     id = call.take<i32>() // or a key
     out = &service.out
+
     out.resize(0)
     w.id = id
     w.sem = ctl == ctlSemop
@@ -637,6 +653,7 @@ fn answered(call: *mut Call<Of>) throws:
 
     if not call.on.isFile():
         processes.add(call.openReady())
+
         return
 
     if call.h.op != opCtl:
@@ -647,10 +664,12 @@ fn answered(call: *mut Call<Of>) throws:
     if call.done(&wait):
         call.ok(service.out.all())
         retry()
+
         return
 
     by = ref(call.on)
     e = call.keep()
+
     e.of.by = by
     e.of.h = call.h
     e.of.body.append(call.body)
@@ -682,6 +701,7 @@ fn goesOn(e: *mut Endpoint<Of>) -> bool:
     done = call.done(&e.of.wait) else why:
         call.fail(why)
         service.close(e)
+
         return true
 
     if done:
@@ -699,7 +719,9 @@ fn destroy(o: *mut Of):
     for u in o.undos.each():
         if s = u.set.get() for i in 0..u.by.size() if u.by[i]:
             value = min(max(s.sems[i].value + u.by[i], 0), c.SEMVMX)
+
             s.sems[i] = Sem(i32(value), o.pid)
+
             changed = true
 
         delete(u)
@@ -714,6 +736,7 @@ fn main(args: []cstr) -> i32:
 
     if first != args.count:
         c.dprintf(c.STDERR_FILENO, "usage: xsi [-r fd]\n")
+
         return 2
 
     // 0666

@@ -94,6 +94,7 @@ var stats: [2]Stat // dns/query's, and dns/message's
 
 fn isAfter(a: []u8, b: []u8) -> bool:
     order = c.memcmp(a.items, b.items, min(a.count, b.count))
+
     return order > 0 or order == 0 and a.count > b.count
 
 
@@ -105,6 +106,7 @@ fn cardOf(name: []u8) -> *mut Card:
         name = Buffer(name)
 
     cards.add(card, fn(x) return x.name.all().isAfter(name))
+
     return card
 
 
@@ -112,8 +114,10 @@ fn cardOf(name: []u8) -> *mut Card:
 // or has none.
 fn serverOf(card: []u8) -> ?u32:
     path = Buffer(bytesOf("/dev/net/"))
+
     path.append(card)
     path.append("/iface/status")
+
     status = Fd(c.open(path.string(), c.O_RDONLY | c.O_CLOEXEC))
 
     text = readAll(status.get()) else:
@@ -139,9 +143,8 @@ fn findServers(q: *mut Query):
 
     q.servers.clear()
 
-    for card in cards.each():
-        if card.server:
-            q.servers.pushBack(Server(ref(card), card.server))
+    for card in cards.each() if card.server:
+        q.servers.pushBack(Server(ref(card), card.server))
 
 
 // The socket of a card's, made at its first question, and again after an error.
@@ -163,9 +166,11 @@ fn open(card: *mut Card) -> ?*mut Endpoint<Of>:
         return null
 
     e = service.watch(&fd)
+
     e.raw = true
     e.of.card = ref(card)
     card.socket = ref(e)
+
     return e
 
 
@@ -173,10 +178,7 @@ fn open(card: *mut Card) -> ?*mut Endpoint<Of>:
 
 
 fn half(m: []u8, at: usize) -> u32 return u32(m[at]) << 8 | m[at + 1]
-
-
-fn word(m: []u8, at: usize) -> u32:
-    return m.half(at) << 16 | m.half(at + 2)
+fn word(m: []u8, at: usize) -> u32 return m.half(at) << 16 | m.half(at + 2)
 
 
 fn appendHalf(m: *mut Buffer, x: u32):
@@ -186,10 +188,7 @@ fn appendHalf(m: *mut Buffer, x: u32):
 
 // A byte a name may have: no space and no control.
 fn isOfName(b: u8) -> bool return b > ' ' and b != 0x7f
-
-
-fn lowered(b: u8) -> u8:
-    return select(b >= 'A' and b <= 'Z', b | 0x20, b)
+fn lowered(b: u8) -> u8 return select(b >= 'A' and b <= 'Z', b | 0x20, b)
 
 
 // The question of a name's addresses, of the internet, that wants all of the
@@ -223,12 +222,15 @@ fn ask(m: *mut Buffer, name: []u8) throws:
 // it is to be so: where it ends there, and an error for what is none.
 fn nameAt(m: []u8, from: usize, name: *mut Buffer) throws -> usize:
     at = from
+
     end: usize = 0 // where the first of the pointers does
     jumps: u32 = 0
+
     name.clear()
 
     while at < m.count:
         length = u32(m[at])
+
         at += 1
 
         if not length:
@@ -240,6 +242,7 @@ fn nameAt(m: []u8, from: usize, name: *mut Buffer) throws -> usize:
 
             end = select(end != 0, end, at + 1)
             at = (length & 0x3f) << 8 | m[at]
+
             jumps += 1
         else:
             if length > 63 or length > m.count - at:
@@ -320,6 +323,7 @@ fn recall(q: *mut Query) -> bool:
 
         if k.over > now and k.name.all().same(q.name.all()):
             q.answer.append(k.answer.all())
+
             return true
 
     return false
@@ -398,6 +402,7 @@ fn ask(q: *mut Query):
 
         if q.asks(&server):
             service.wake(q.waits.must(), uptime() + answerTime)
+
             return
 
     q.answer = take(&q.failed)
@@ -418,6 +423,7 @@ fn start(q: *mut Query, call: *mut Call<Of>) throws:
         throw c.ENETUNREACH
 
     w = call.keep()
+
     w.of.query = ref(q)
     q.waits = ref(w)
     q.turn = 0
@@ -434,6 +440,7 @@ const noSuchName = 3
 fn answeredWhole(q: *mut Query, m: []u8):
     code = m[3] & codeOf
     said = Buffer(m)
+
     said.all().copy(q.asker.all())
 
     if code and code != noSuchName:
@@ -450,14 +457,17 @@ fn answered(q: *mut Query, m: []u8) throws:
 
     if code == noSuchName:
         q.finish(c.ENOENT)
+
         return
 
     if code or (m[2] & 2) != 0: // or it is cut short
         q.askNext()
+
         return
 
     ttl = longest
     found = false
+
     text: Buffer
     name: Buffer
 
@@ -466,6 +476,7 @@ fn answered(q: *mut Query, m: []u8) throws:
             text.append(r.owner.all())
             text.append(" a ")
             text.appendAddress(network(m.word(r.at)))
+
             found = true
         else if r.kind == c.ns_t_cname:
             m.nameAt(r.at, &name) else:
@@ -484,6 +495,7 @@ fn answered(q: *mut Query, m: []u8) throws:
 
     if not found:
         q.finish(c.ENOENT)
+
         return
 
     q.answer = take(&text)
@@ -510,6 +522,7 @@ fn wants(q: *Query, m: []u8, name: []u8, card: *Card, from: u32) -> bool:
 // then it is closed.
 fn received(e: *mut Endpoint<Of>) throws:
     card = e.of.card.must()
+
     got: [1500]u8
     name: Buffer
 
@@ -542,17 +555,17 @@ fn received(e: *mut Endpoint<Of>) throws:
                 break next
 
             name.lower()
+
             address = from.sin_addr.s_addr
 
-            for q in queries.each():
-                if q.wants(m, name.all(), card, address):
-                    if q.whole:
-                        q.answeredWhole(m)
-                    else:
-                        q.answered(m) else:
-                            break next
+            for q in queries.each() if q.wants(m, name.all(), card, address):
+                if q.whole:
+                    q.answeredWhole(m)
+                else:
+                    q.answered(m) else:
+                        break next
 
-                    break next
+                break next
 
 
 // ---- the files --------------------------------------------------------------
@@ -649,10 +662,12 @@ fn answered(call: *mut Call<Of>) throws:
 
     if of.card.get():
         call.on.received() else service.close(call.on)
+
         return
 
     q = of.query.get() else:
         call.opened()
+
         return
 
     if op == opDue:
@@ -694,6 +709,7 @@ fn main(args: []cstr) -> i32:
 
     if first != args.count:
         c.dprintf(c.STDERR_FILENO, "usage: dns [-r fd]\n")
+
         return 2
 
     register("dns/query", false)

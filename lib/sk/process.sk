@@ -9,6 +9,7 @@
 // and an array whose last is.
 fn exec(path: cstr, first: *T) -> Errno:
     c.execvp(path, cast<*?*mut u8>(first))
+
     return c.errno
 
 
@@ -17,9 +18,9 @@ fn exec(path: cstr, first: *T) -> Errno:
 fn ended(child: i32) throws -> i32:
     status: i32
 
-    while c.waitpid(child, &status, 0) < 0:
-        if c.errno != c.EINTR:
-            throw c.errno
+    while c.waitpid(child, &status, 0) < 0 if c.errno != c.EINTR:
+        throw c.errno
 
     signal = status & 0x7f
+
     return select(signal != 0, 128 + signal, status >> 8 & 0xff)

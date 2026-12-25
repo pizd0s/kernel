@@ -29,6 +29,7 @@ struct JsonReader:
 
 fn json(of: *Text) -> *Json:
     r = JsonReader(of, 0)
+
     return r.read()
 
 
@@ -49,6 +50,7 @@ fn takes(r: *mut JsonReader, b: u8) -> bool:
         return false
 
     r.at += 1
+
     return true
 
 
@@ -94,7 +96,9 @@ fn read(r: *mut JsonReader) -> *Json:
 
 fn string(r: *mut JsonReader) -> *Text:
     r.need('"')
+
     s = r.of.all().rest(r.at)
+
     made: Buffer
     i: usize = 0
 
@@ -117,16 +121,17 @@ fn string(r: *mut JsonReader) -> *Text:
                 made.pushBack(unescaped(s[i]))
 
     r.at += i + 1
+
     return text(made.all())
 
 
 fn unescaped(letter: u8) -> u8:
     of = escapes.bytesOf()
+
     i: usize = 0
 
-    while i < of.count step i += 2:
-        if of[i] == letter:
-            return of[i + 1]
+    while i < of.count step i += 2 if of[i] == letter:
+        return of[i + 1]
 
     return letter
 
@@ -154,6 +159,7 @@ fn count(j: *Json) -> u32:
 fn numeral(j: *Json) -> Num:
     s = j.text.all()
     below = s[0] == '-'
+
     n: u64 = 0
 
     for b in s if b != '-':
@@ -233,6 +239,7 @@ fn add(n: *mut NamesOfC, file: *Text):
 
             if rest_.is(": {") or rest_.is(": ["):
                 group = groupOf(name)
+
                 break next
 
             if which_ = group:
@@ -242,9 +249,8 @@ fn add(n: *mut NamesOfC, file: *Text):
 fn groupOf(name: []u8) -> ?u32:
     i = 0u32
 
-    for word in cGroups.bytesOf().split(' ') step i += 1:
-        if word.same(name):
-            return i
+    for word in cGroups.bytesOf().split(' ') step i += 1 if word.same(name):
+        return i
 
     return null
 
@@ -306,9 +312,12 @@ fn json(e: *mut Entry) -> *Json:
         return of
 
     s = e.said()
+
     // What is after the ':' of a name; one of a list says nothing.
     of = json(text(select(s.count > 1, s.rest(1), "0".bytesOf())))
+
     e.read = of
+
     return of
 
 
@@ -426,6 +435,7 @@ fn room(n: *NamesOfC, j: *Json) -> ?Room:
             return null
 
         of = e.json()
+
         return Room(of.must("size").count(), of.must("align").count())
 
     if j.of[0].text.is("[]"):
@@ -479,6 +489,7 @@ fn record(n: *NamesOfC, name: *Text) -> *mut Record:
         opaque = true
 
     made.layout = layout
+
     e = n.of[C_STRUCTS].get(name.all().rest(2)) else:
         return made
 
@@ -489,6 +500,7 @@ fn record(n: *NamesOfC, name: *Text) -> *mut Record:
         return made
 
     size = of.must("size").count()
+
     end: u32 = 0
     most: u32 = 1
 
@@ -501,6 +513,7 @@ fn record(n: *NamesOfC, name: *Text) -> *mut Record:
         )
 
         some = field.of.size() == 4
+
         layout.at.pushBack(field.of[2].count())
 
         wide = block if some:
@@ -521,11 +534,13 @@ fn record(n: *NamesOfC, name: *Text) -> *mut Record:
     layout.size = size
     layout.align = of.must("align").count()
     layout.opaque = false
+
     layout.plain = (
         not layout.bits.size()
         and most == layout.align
         and (end + most - 1) / most * most == size
     )
+
     return made
 
 

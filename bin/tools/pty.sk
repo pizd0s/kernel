@@ -46,8 +46,7 @@ struct Typed:
     none: bool // an end of file, which ends one and is no byte of it
 
 
-fn construct(x: *mut Typed, byte: u8):
-    x.byte = byte
+fn construct(x: *mut Typed, byte: u8) x.byte = byte
 
 
 // What a call that may take more than one go does. The slave reads, writes, and
@@ -163,6 +162,7 @@ fn newSettings() -> c.termios:
     s.c_cc.copy(keys.all())
     c.cfsetispeed(&s, c.B38400)
     c.cfsetospeed(&s, c.B38400)
+
     return s
 
 
@@ -175,6 +175,7 @@ fn does(t: *Terminal, flag: u32) -> bool return t.settings.c_lflag & flag != 0
 // Whether a byte is a special character, one that is not disabled.
 fn isKey(t: *Terminal, b: u8, which: u32) -> bool:
     key = t.settings.c_cc[which]
+
     return key == b and key != c._POSIX_VDISABLE
 
 
@@ -182,6 +183,7 @@ fn isKey(t: *Terminal, b: u8, which: u32) -> bool:
 // bytes, or as one line.
 fn set(t: *mut Terminal, settings: *c.termios):
     lines = t.does(c.ICANON)
+
     t.settings = *settings
 
     if lines == t.does(c.ICANON):
@@ -240,6 +242,7 @@ fn show(t: *mut Terminal, b: u8) -> bool:
         t.output.push('\r')
         t.output.push('\n')
         t.column = 0
+
         return true
 
     if b == '\t' and t.settings.c_oflag & c.TABDLY == c.XTABS:
@@ -252,6 +255,7 @@ fn show(t: *mut Terminal, b: u8) -> bool:
             t.output.push(' ')
 
         t.column = t.after(t.column, b)
+
         return true
 
     if b == '\r' and t.gives(c.ONOCR) and not t.column:
@@ -361,6 +365,7 @@ fn erase(t: *mut Terminal, key: u8):
             t.show('\n')
 
         t.began = t.column
+
         return
 
     found = false // a letter of the word
@@ -377,6 +382,7 @@ fn erase(t: *mut Terminal, key: u8):
             return
 
         found = word and was.isWord()
+
         t.line.resize(at)
         t.rub(was, key, word)
     while (all or word) and t.line.size()
@@ -424,6 +430,7 @@ fn type_(t: *mut Terminal, byte: u8) -> bool:
     if t.literal:
         t.literal = false
         t.edit(b)
+
         return true
 
     if b == '\r' and t.takes(c.IGNCR):
@@ -441,6 +448,7 @@ fn type_(t: *mut Terminal, byte: u8) -> bool:
 
         if stop or t.isKey(key, c.VSTART):
             t.stopped = stop
+
             return true
 
         if t.takes(c.IXANY):
@@ -458,6 +466,7 @@ fn type_(t: *mut Terminal, byte: u8) -> bool:
 
         if signal:
             t.raise(key, signal)
+
             return true
 
     if t.does(c.ICANON):
@@ -468,6 +477,7 @@ fn type_(t: *mut Terminal, byte: u8) -> bool:
 
     t.typed = 0
     t.echo(key)
+
     return true
 
 
@@ -481,6 +491,7 @@ fn typeLine(t: *mut Terminal, key: u8) -> bool:
         or more and t.isKey(key, c.VWERASE)
     ):
         t.erase(key)
+
         return true
 
     if more and t.isKey(key, c.VLNEXT):
@@ -506,6 +517,7 @@ fn typeLine(t: *mut Terminal, key: u8) -> bool:
 
     if not ends and not t.isKey(key, c.VEOF):
         t.edit(key)
+
         return true
 
     if not t.input.left():
@@ -517,6 +529,7 @@ fn typeLine(t: *mut Terminal, key: u8) -> bool:
         t.echo(key)
 
     t.endLine(Typed(key, true, not ends))
+
     return true
 
 
@@ -530,6 +543,7 @@ fn isReadable(t: *Terminal) -> bool:
         return t.lines != 0
 
     timed = t.settings.c_cc[c.VTIME] != 0
+
     return t.input.count >= select(timed, 1, u32(t.settings.c_cc[c.VMIN]))
 
 
@@ -562,6 +576,7 @@ fn isOver(t: *Terminal, k: *Task) -> bool:
         return true
 
     due = t.due(k)
+
     return due != 0 and uptime() >= due
 
 
@@ -578,6 +593,7 @@ fn read(t: *mut Terminal, to: []mut u8) -> usize:
 
         if x.ends:
             t.lines -= 1
+
             break line
 
     return n
@@ -628,6 +644,7 @@ fn goesOn(t: *mut Terminal, k: *mut Task, done: *mut u32) throws -> bool:
 
         c.pwrite(k.memory.get(), room.items, n, 0)
         *done = n
+
         return true
 
     if k.kind == Types:
@@ -664,6 +681,7 @@ fn goesOn(t: *mut Terminal, k: *mut Task, done: *mut u32) throws -> bool:
 fn isDone(t: *mut Terminal, k: *mut Task, done: *mut u32, to: i32) -> bool:
     over = t.goesOn(k, done) else e:
         to.fail(e)
+
         return true
 
     if not over:
@@ -692,9 +710,11 @@ fn goOn(t: *mut Terminal):
 
             if t.isDone(&w.of.task, &w.done, w.fd.get()):
                 service.close(w)
+
                 more = true
             else:
                 more = more or w.done != had
+
                 service.wake(w, t.due(&w.of.task))
     while more
 
@@ -705,10 +725,12 @@ fn goOn(t: *mut Terminal):
 fn start(t: *mut Terminal, call: *mut Call<Of>, k: *mut Task) throws:
     on = call.on
     waits = not on.nonblock or k.kind == Drains
+
     done: u32 = 0
 
     if t.isDone(k, &done, call.where()):
         t.goOn()
+
         return
 
     if not waits and not done:
@@ -716,6 +738,7 @@ fn start(t: *mut Terminal, call: *mut Call<Of>, k: *mut Task) throws:
 
     w = call.keep()
     at = ref(w)
+
     w.done = done
     w.of.terminal = ref(t)
     w.of.by = ref(on)
@@ -738,6 +761,7 @@ fn events(t: *Terminal, master: bool) -> u32:
             return c.POLLIN | c.POLLOUT | c.POLLERR | c.POLLHUP
 
         goes = not t.stopped and t.output.left() != 0
+
         return select(t.isReadable(), c.POLLIN, 0) | select(goes, c.POLLOUT, 0)
 
     alone = not t.slaves.any()
@@ -791,6 +815,7 @@ fn holdsBack(t: *Terminal, call: *Call<Of>, signal: u32) -> bool:
         return false
 
     call.where().send(opBackground, signal, [], [])
+
     return true
 
 
@@ -818,6 +843,7 @@ fn transfer(t: *mut Terminal, call: *mut Call<Of>, may: bool, kind: u32) throws:
 fn setAttributes(t: *mut Terminal, call: *mut Call<Of>) throws:
     how = call.take<u32>()
     settings = call.take<c.termios>()
+
     call.end()
 
     if how > c.TCSAFLUSH:
@@ -831,6 +857,7 @@ fn setAttributes(t: *mut Terminal, call: *mut Call<Of>) throws:
             settings = settings
 
         t.start(call, &k)
+
         return
 
     if how == c.TCSAFLUSH:
@@ -880,8 +907,11 @@ fn flow(t: *mut Terminal, call: *mut Call<Of>) throws:
 
 fn setSize(t: *mut Terminal, call: *mut Call<Of>) throws:
     size = call.take<c.winsize>()
+
     call.end()
+
     changed = not bytesOf(&size).same(bytesOf(&t.size))
+
     t.size = size
     call.ok()
 
@@ -940,6 +970,7 @@ fn sayForeground(t: *Terminal, call: *Call<Of>) throws:
         throw c.ENOTTY
 
     said: [2]u32 = [t.foreground, t.session]
+
     call.ok(said)
 
 
@@ -1007,6 +1038,7 @@ fn ctl(t: *mut Terminal, call: *mut Call<Of>) throws:
         call.ok(select(master, t.output.count, t.unread()))
     else if ctl == ctlOutq:
         typed = t.input.count + t.line.size()
+
         call.ok(select(master, typed, t.output.count))
     else if ctl == ctlName:
         t.sayName(call)
@@ -1070,7 +1102,9 @@ fn newTerminal(h: *Header) throws -> *mut Terminal:
         output   = Ring<u8>(16384)
 
     path: [32]u8
+
     count = c.snprintf(path.items, path.count, "/dev/pts/%u", number)
+
     t.path.append(path.part(0, u32(count)))
 
     // 0620
@@ -1081,6 +1115,7 @@ fn newTerminal(h: *Header) throws -> *mut Terminal:
         ttyGroup
     ) else e:
         delete(t)
+
         throw e
 
     at.of.terminal = ref(t)
@@ -1088,6 +1123,7 @@ fn newTerminal(h: *Header) throws -> *mut Terminal:
     t.st = st
     terminals.resize(max(terminals.size(), number + 1))
     terminals[number] = ref(t)
+
     return t
 
 
@@ -1112,6 +1148,7 @@ fn open(t: *mut Terminal, call: *mut Call<Of>, master: bool) throws:
         events = t.events(master)
 
     e = call.open(&what)
+
     e.of.terminal = ref(t)
     e.of.master = master
     e.of.file = true
@@ -1137,6 +1174,7 @@ fn opened(call: *mut Call<Of>) throws:
 
         t.open(call, true) else e:
             delete(t)
+
             throw e
     else if t = of.terminal.get():
         t.open(call, false)
@@ -1162,8 +1200,7 @@ fn unname(t: *mut Terminal):
         service.close(name)
 
 
-fn destroy(t: *mut Terminal):
-    t.unname()
+fn destroy(t: *mut Terminal) t.unname()
 
 
 // An open file closed: its calls wait no more, and a terminal nobody has open
@@ -1193,6 +1230,7 @@ fn destroy(o: *mut Of):
 fn answered(call: *mut Call<Of>) throws:
     if not call.on.isFile() and call.h.op != opDue:
         call.opened()
+
         return
 
     t = call.on.of.terminal.must()
@@ -1206,7 +1244,9 @@ fn answered(call: *mut Call<Of>) throws:
 
 fn register(name: cstr, master: bool) throws -> Stat:
     at, st = service.enroll(name, c.S_IFCHR | 0x1b6) // 0666
+
     at.of.master = master
+
     return st
 
 
@@ -1216,6 +1256,7 @@ fn main(args: []cstr) -> i32:
 
     if first != args.count:
         c.dprintf(c.STDERR_FILENO, "usage: pty [-r fd]\n")
+
         return 2
 
     ptmx = register("ptmx", true) else e:

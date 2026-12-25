@@ -16,11 +16,13 @@ type Look = fn(s: ?*Step, e: ?*Expr) -> u32
 // Whether something was found.
 fn walk(e: *Expr, look: Look) -> bool:
     what = look(null, e)
+
     return what == FOUND or what == GO and e.inner(look)
 
 
 fn walk(s: *Step, look: Look) -> bool:
     what = look(s, null)
+
     return what == FOUND or what == GO and s.inner(look)
 
 
@@ -161,6 +163,7 @@ fn yielding(b: *Body) -> ?*Token:
     b.walk fn(s, e):
         if step_ = s if &step_.is.yield_:
             found = step_.at
+
             return FOUND
 
         if of = e if of.is.lambda:

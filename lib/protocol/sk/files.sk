@@ -96,6 +96,7 @@ fn admit(n: N, call: *Call<T>, made: bool) throws:
         throw c.ELOOP
 
     changes = access != c.O_RDONLY or (flags & c.O_TRUNC) != 0
+
     want: u32 = (
         select(access != c.O_WRONLY, Read, 0) | select(changes, Write, 0)
     )
@@ -126,7 +127,9 @@ fn answer(fs: *mut F, call: *mut Call<T>) throws:
 
     if op == fsRoot:
         root = Root(fs.top().stat(), select(fs.changes(), fsNocache, 0))
+
         call.ok(bytesOf(&root).part(0, sizeof(Stat) + sizeof(u32)))
+
         return
 
     n = fs.node(call.take<u64>()) else:
@@ -145,6 +148,7 @@ fn answer(fs: *mut F, call: *mut Call<T>) throws:
     else if op == fsCreate:
         perm = call.take<u32>()
         file, made = n.create(call.rest(), perm, h.arg, h)
+
         file.open(call, made)
     else if op == fsMkdir:
         n.mkdir(call.rest(), h.arg, h)
@@ -154,6 +158,7 @@ fn answer(fs: *mut F, call: *mut Call<T>) throws:
         call.ok()
     else if op == fsSymlink:
         target = call.text()
+
         n.symlink(call.rest(), target, h)
         call.ok()
     else if op == fsLink:
@@ -164,12 +169,14 @@ fn answer(fs: *mut F, call: *mut Call<T>) throws:
         call.ok()
     else if op == fsUnlink:
         dir = (h.arg & c.AT_REMOVEDIR) != 0
+
         call.ok(n.unlink(call.rest(), dir, h))
     else if op == fsRename:
         to = fs.node(call.take<u64>()) else:
             throw c.ENOENT
 
         name = call.text()
+
         call.ok(n.rename(name, to, call.rest(), h))
     else if op == fsChmod:
         n.chmod(h.arg, h)
@@ -224,18 +231,21 @@ fn answerOpen(n: N, call: *mut Call<T>) throws:
 
 fn owner(n: N, call: *mut Call<T>) throws:
     uid = call.take<u32>()
+
     n.chown(uid, call.take<u32>(), &call.h)
     call.ok()
 
 
 fn times(n: N, call: *mut Call<T>) throws:
     atime = call.take<u64>()
+
     n.utimes(atime, call.take<u64>(), call.h.arg, &call.h)
     call.ok()
 
 
 fn space(n: N, call: *mut Call<T>) throws:
     s = n.statfs()
+
     call.ok(bytesOf(&s).part(0, statfsSize))
 
 
@@ -245,6 +255,7 @@ fn list(n: N, call: *mut Call<T>) throws:
     after = call.take<u64>()
     room = min(call.h.arg, bodyMax)
     out = &call.service.out
+
     out.resize(0)
 
     block full for e in n.entries(after):
@@ -274,6 +285,7 @@ fn path(n: N, call: *mut Call<T>) throws:
             throw c.ENAMETOOLONG
 
     out = &call.service.out
+
     out.resize(max(size, 1))
     (*out)[0] = '/'
 
@@ -294,6 +306,7 @@ fn reads(n: N, call: *mut Call<T>) throws:
 
     from = select(io.there, io.off, on.pos)
     bytes = n.read(from, call.h.arg)
+
     call.give(bytes, 0)
 
     if not io.there:

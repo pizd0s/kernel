@@ -34,8 +34,7 @@ const rules = [3]?Rule:
     [2] = fails
 
 
-fn destroy(held: *mut Counted):
-    gone += held.by
+fn destroy(held: *mut Counted) gone += held.by
 
 
 fn need(right: bool, number: i32):
@@ -50,50 +49,31 @@ fn half(n: u32) throws -> u32:
     return n / 2
 
 
-fn fails(n: u32) throws -> u32:
-    return half(half(n))
+fn fails(n: u32) throws -> u32 return half(half(n))
 
 
 // ---- the most specific of a name --------------------------------------------
 
 
-fn what(n: u32) -> u32:
-    return 1
-
-
-fn what(n: u64) -> u32:
-    return 2
-
-
-fn what(p: *T) -> u32:
-    return 3
-
-
-fn what(p: *mut Line) -> u32:
-    return 4
-
-
-fn what(p: *Pair<T>) -> u32:
-    return 5
-
-
-fn what(x: T, y: T) -> u32:
-    return 6
-
-
-fn sum(p: *Pair<T>) -> T:
-    return p.first + p.second
-
-
+fn what(n: u32) -> u32 return 1
+fn what(n: u64) -> u32 return 2
+fn what(p: *T) -> u32 return 3
+fn what(p: *mut Line) -> u32 return 4
+fn what(p: *Pair<T>) -> u32 return 5
+fn what(x: T, y: T) -> u32 return 6
+fn sum(p: *Pair<T>) -> T return p.first + p.second
 fn last(_: u32, _: u32, x: u32) -> u32 return x
 
 
 fn overloads():
     small: u32 = 1
     large: u64 = 1
+
     line = Line(bytesOf("a"), 1)
     pair = Pair(small, small + 1)
+
     fixed: *Line = &line
+
     need(small.what() == 1, 1)
     need(large.what() == 2, 2)
     need(what(&small) == 3 and fixed.what() == 3, 3)
@@ -109,10 +89,12 @@ fn overloads():
 
 fn early(leaves: bool) -> u32:
     a = Counted(1)
+
     need(a.by == 1, 20)
 
     if leaves:
         b = Counted(10)
+
         return b.by
 
     return 0
@@ -124,16 +106,23 @@ fn owners():
 
     for i in 0..3:
         held = Counted(100)
+
         need(held.by + i >= 100, 23)
 
     need(gone == 312, 24)
+
     d = Counted(1000)
+
     take(&d)
     need(gone == 1312 and d.by == 0, 25)
+
     d = Counted(5)
     d = Counted(6)
+
     need(gone == 1317, 26)
+
     e = Counted(7)
+
     swap(&d, &e)
     need(d.by == 7 and e.by == 6 and gone == 1317, 27)
 
@@ -144,9 +133,13 @@ fn owners():
             break out
 
     need(gone == 11317, 28)
+
     text: Buffer
+
     text.append(bytesOf("abc"))
+
     held = text.all()
+
     text.append(bytesOf("defghijklmnopqrstuvwxyz"))
     need(text.size() == 26 and held.is("abc"), 29)
     text.resize(2)
@@ -172,11 +165,14 @@ fn errors():
         fatal("it throws")
 
     need(good == 3, 40)
+
     why: i32 = 0
+
     passes(6) else e:
         why = e
 
     need(why == 44, 41)
+
     rule = rules[2] else:
         fatal("no rule")
 
@@ -192,6 +188,7 @@ fn errors():
 fn numbers(n: u32):
     // n is 5: the compiler knows none of these.
     top = 0xffff_ffffu32 - 5 + n
+
     need(top == 0xffff_ffff and wrapAdd(top, n) == 4, 50)
     need(wrapSub(n, 6) == top and wrapMul(top, 2) == top - 1, 51)
     need(wrap<u8>(n + 251) == 0 and wrap<i8>(n + 123) == -128, 52)
@@ -200,7 +197,9 @@ fn numbers(n: u32):
     need(not n == 4 and -7 / 2 == -3 and i32(n) - 12 < 0, 55)
     need((i32(n) - 12) / 2 == -3 and (i32(n) - 12) % 2 == -1, 56)
     need(select(n > 6, n - 6, 0) == 0 and max(n, 7) == 7, 57)
+
     small: u8 = 250
+
     small += 5
     need(small == 255 and primes[n - 2] == 7 and primes[2] == 0, 58)
     need(primes.count == 4 and sizeof(u64) == 8, 59)
@@ -213,12 +212,12 @@ fn word(line: *mut Line) -> []u8:
     from = line.at
     at = from
 
-    block done:
-        while at < line.words.count step at += 1:
-            if line.words[at] == ' ':
-                break done
+    block done while at < line.words.count step at += 1:
+        if line.words[at] == ' ':
+            break done
 
     line.at = at
+
     return line.words.part(from, at - from)
 
 
@@ -237,6 +236,7 @@ fn loops():
     line.at += 1
     need(line.word().count == 5 and line.word().is(""), 61)
     need(gcd(48, 36) == 12, 62)
+
     grid: [3][4]u32
     n: u32 = 0
 
@@ -248,6 +248,7 @@ fn loops():
             break found
 
     need(grid[1][2] == 6 and grid[1][3] == 0 and grid[2][0] == 0, 63)
+
     many: Vec<u32>
 
     for i in 0..100:
@@ -259,14 +260,17 @@ fn loops():
         total += many[i]
 
     need(total == 7500, 64)
+
     low, high = ends(&many)
+
     need(low == 0 and high == 297, 65)
+
     row: [3]u32 = [1, 2, 3]
+
     need(row[2] == 3, 66)
 
 
-fn ends(v: *Vec<u32>) -> (u32, u32):
-    return (v[0], v[v.size() - 1])
+fn ends(v: *Vec<u32>) -> (u32, u32) return (v[0], v[v.size() - 1])
 
 
 // ---- what a function yields -------------------------------------------------
@@ -289,13 +293,16 @@ fn halves(n: u32) throws -> u32:
 
     loop:
         yield still
+
         still = half(still)
 
 
 fn texts(n: u32) -> Buffer:
     for i in upto(n):
         text: Buffer
+
         text.resize(i)
+
         yield take(&text)
 
 
@@ -309,12 +316,11 @@ fn oddIn(s: []u32) -> bool:
 fn sumTo(n: u32, most: u32) throws -> u32:
     total: u32 = 0
 
-    for i in upto(n):
-        for j in upto(i):
-            if total > most:
-                throw 7
+    for i in upto(n) for j in upto(i):
+        if total > most:
+            throw 7
 
-            total += j
+        total += j
 
     return total
 
@@ -333,6 +339,7 @@ fn lastHalf(n: u32) throws -> u32:
 
 fn yields():
     before = gone
+
     total: u32 = 0
 
     for i in upto(5) if i != 2:
@@ -348,24 +355,31 @@ fn yields():
 
     // The inner of them ended 4 times, and the outer.
     need(total == 34 and gone == before + 6, 81)
+
     row: [4]u32 = [2, 4, 5, 6]
+
     need(row.oddIn() and not row.part(0, 2).oddIn(), 82)
+
     at: usize = 0
 
     for i, x in row.numbered() if x == 5:
         at = i
 
     need(at == 2, 83)
+
     good = sumTo(5, 100) else:
         fatal("it throws")
 
     why: i32 = 0
+
     gone = 0
+
     sumTo(5, 3) else e:
         why = e
 
     // One of each upto that began: the outer, and those of 0..4.
     need(good == 10 and why == 7 and gone == 6, 84)
+
     three = lastHalf(12) else:
         fatal("it throws")
 
@@ -373,6 +387,7 @@ fn yields():
         why = e
 
     need(three == 103 and why == 33, 85)
+
     held: Vec<u8>
 
     for text in texts(4) if text.size() == 3:
@@ -383,21 +398,31 @@ fn yields():
 
 fn lists():
     row: [4]u32 = [2, 4, 5, 6]
+
     twice = Vec(x * 2 for x in row)
+
     need(twice.size() == 4 and twice[3] == 12, 90)
+
     some = Vec(u64(x) for x in twice if x > 4 if x < 11)
+
     need(some.size() == 2 and some[0] == 8 and some[1] == 10, 91)
+
     pairs = Vec(Pair(i, j) for i in 0..3u32 for j in 0..i)
+
     need(pairs.size() == 3 and pairs[2].first == 2 and pairs[2].second == 1, 92)
+
     why: i32 = 0
+
     got = halved(&twice) else e:
         fatal("it throws", e)
 
     need(got.size() == 4 and got[0] == 2, 95)
+
     halved(&got) else e:
         why = e
 
     need(why == 33 and got.size() == 4, 96)
+
     total: u32 = 0
 
     for x in got:
@@ -408,8 +433,7 @@ fn lists():
     need(total == 2, 97)
 
 
-fn halved(v: *Vec<u32>) throws -> Vec<u32>:
-    return Vec(half(x) for x in v)
+fn halved(v: *Vec<u32>) throws -> Vec<u32> return Vec(half(x) for x in v)
 
 
 // ---- what is made of arguments ----------------------------------------------
@@ -424,8 +448,7 @@ struct Bag:
     of:    Counted
 
 
-fn construct(r: *mut Range, high: u32):
-    r.high = high
+fn construct(r: *mut Range, high: u32) r.high = high
 
 
 fn construct(b: *mut Bag, items: Iter<u32>):
@@ -435,8 +458,7 @@ fn construct(b: *mut Bag, items: Iter<u32>):
         b.items.pushBack(x)
 
 
-fn construct(b: *mut Bag, r: Range):
-    construct(b, r.each())
+fn construct(b: *mut Bag, r: Range) construct(b, r.each())
 
 
 fn construct(b: *mut Bag, n: u32) throws:
@@ -452,14 +474,18 @@ fn each(r: Range) -> u32:
 fn makes():
     r = Range(4)
     s = Range(2, 4)
+
     need(r.low == 0 and r.high == 4 and s.low == 2, 100)
+
     gone = 0
 
     if r.high == 4:
         b = Bag(r)
+
         need(b.items.size() == 4 and b.items[3] == 3 and gone == 0, 101)
 
     need(gone == 1, 102)
+
     why: i32 = 0
 
     // What is half made ends too.
@@ -467,10 +493,14 @@ fn makes():
         why = e
 
     need(why == 33 and gone == 2, 103)
+
     three = Vec([1, 2, 3])
     text = Vec("abc".bytesOf())
+
     need(three.size() == 3 and three[2] == 3 and text[1] == 'b', 108)
+
     deep = Vec(Pair(x, y) for x in Range(3) for y in Range(x, 3) if x != y)
+
     need(deep.size() == 3 and deep[2].first == 1 and deep[2].second == 2, 109)
 
 
@@ -514,6 +544,7 @@ fn within(items: Iter<u32>, deep: u32) -> u32:
 
 fn totalOrThrow(items: Iter<u32>, most: u32) throws -> u32:
     held = Counted(1)
+
     n: u32 = 0
 
     for x in items:
@@ -527,12 +558,14 @@ fn totalOrThrow(items: Iter<u32>, most: u32) throws -> u32:
 
 fn throwsBy(row: []u32) throws -> u32:
     held = Counted(10)
+
     return totalOrThrow((half(x) for x in row), 100) + held.by
 
 
 fn keeps(row: []u32, kept: *mut Vec<u32>) throws:
     held = Counted(100)
     v = Vec(half(x) for x in row)
+
     swap(&v, kept)
     held.by = held.by - 99
 
@@ -544,11 +577,13 @@ struct Work:
 
 fn done(w: *Work) -> u32:
     held = Counted(1)
+
     return total(w.items) * held.by
 
 
 fn works(row: []u32) throws -> u32:
     w = Work(half(x) for x in row)
+
     return done(&w) + 1
 
 
@@ -559,8 +594,10 @@ struct Loud:
 
 fn destroy(l: *mut Loud):
     row: [2]u32 = [2, 5]
+
     n = row.works() else e:
         gone += l.by * u32(e)
+
         return
 
     gone += n
@@ -568,12 +605,11 @@ fn destroy(l: *mut Loud):
 
 fn loudly(items: Iter<u32>) -> u32:
     l = Loud(1)
+
     return total(items) * l.by
 
 
-fn louder(row: []u32) throws -> u32:
-    return loudly(half(x) for x in row)
-
+fn louder(row: []u32) throws -> u32 return loudly(half(x) for x in row)
 
 var still: u32
 
@@ -583,6 +619,7 @@ fn oneLess() -> ?u32:
         return null
 
     still -= 1
+
     return still
 
 
@@ -593,12 +630,8 @@ fn counted(n: u32) -> ?Counted:
     return Counted(n)
 
 
-fn countedOr(n: u32) throws -> Counted:
-    return Counted(half(n))
-
-
-fn twoOf(n: u32) -> (u32, Counted):
-    return (n, Counted(n))
+fn countedOr(n: u32) throws -> Counted return Counted(half(n))
+fn twoOf(n: u32) -> (u32, Counted) return (n, Counted(n))
 
 
 // One nobody reads is there to the end of its block.
@@ -608,11 +641,15 @@ fn unread(leaves: bool) -> u32:
 
     if leaves:
         _ = Counted(100)
+
         need(gone == 0, 150)
+
         return gone
 
     need(gone == 0, 151)
+
     n, _ = twoOf(1000)
+
     _ = countedOr(20000) else:
         fatal("it throws")
 
@@ -623,6 +660,7 @@ fn unread(leaves: bool) -> u32:
         need(gone == 0, 152)
 
     need(gone == 1000, 153)
+
     return gone
 
 
@@ -631,7 +669,9 @@ fn wordOf(n: u32) -> ?Buffer:
         return null
 
     text: Buffer
+
     text.resize(n)
+
     return take(&text)
 
 
@@ -639,11 +679,16 @@ fn functions():
     row: [4]u32 = [2, 4, 6, 8]
     odd: [4]u32 = [2, 4, 5, 6]
     add: u32 = 3
+
     it = (x + add for x in row)
+
     need(total(it) == 32 and total(it) == 32, 120)
+
     add = 4
+
     need(total(it) == 36, 121)
     need(total(upto(5)) == 10 and total(row.each()) == 20, 122)
+
     some = firstOver(row.each(), 5) else:
         fatal("none over 5")
 
@@ -654,7 +699,9 @@ fn functions():
 
     need(total(both(it, both(upto(3), (x for x in row if x > 6)))) == 47, 124)
     need(within(upto(3), 4) == 15, 125)
+
     rules_ = Rules(half, null)
+
     got = rules_.first(8) else:
         fatal("it throws")
 
@@ -664,20 +711,26 @@ fn functions():
     // An error of what a for gives is of where that is written: who goes
     // through it knows nothing of it, and ends.
     gone = 0
+
     why: i32 = 0
+
     good = row.throwsBy() else:
         fatal("it throws")
 
     need(good == 20 and gone == 11, 127)
+
     odd.throwsBy() else e:
         why = e
 
     need(why == 33 and gone == 22, 128)
+
     kept = Vec([1u32])
+
     odd.keeps(&kept) else e:
         why = e + 1
 
     need(why == 34 and kept.size() == 1 and gone == 122, 129)
+
     row.keeps(&kept) else:
         fatal("it throws")
 
@@ -688,11 +741,14 @@ fn functions():
         why = e
 
     need(why == 7, 131)
+
     gone = 0
+
     six = row.works() else:
         fatal("it throws")
 
     need(six == 11 and gone == 1, 134)
+
     odd.works() else e:
         why = e + 2
 
@@ -700,12 +756,15 @@ fn functions():
 
     // Loud's own error, 33 and its Counted's end, is not the one on its way.
     gone = 0
+
     odd.louder() else e:
         why = e + 3
 
     need(why == 36 and gone == 34, 136)
+
     gone = 0
     still = 5
+
     need(total(iter(oneLess)) == 10 and still == 0, 137)
 
     // What may be there is owned when it is.
@@ -721,10 +780,15 @@ fn functions():
         fatal("it is there")
 
     need(gone == 8, 140)
+
     gone = 0
+
     need(unread(true) == 0 and gone == 111, 154)
+
     gone = 0
+
     need(unread(false) == 1000 and gone == 112011, 155)
+
     text = wordOf(3) else:
         fatal("no word")
 
@@ -742,9 +806,8 @@ fn functions():
 
 // ---- functions of no name ---------------------------------------------------
 fn sort(s: []mut T, less: fn(a: T, b: T) -> bool):
-    for i in 1..s.count:
-        for j in 0..i if less(s[i], s[j]):
-            swap(&s[i], &s[j])
+    for i in 1..s.count for j in 0..i if less(s[i], s[j]):
+        swap(&s[i], &s[j])
 
 
 fn where(s: []T, keep: fn(x: T) -> bool) -> T:
@@ -801,6 +864,7 @@ const ops = [3]?fn(a: u32, b: u32) -> u32:
 
 fn deferred(log: *mut Vec<u32>, leaves: bool):
     _ = Defer fn() log.pushBack(1)
+
     _ = Defer fn():
         log.pushBack(2)
 
@@ -818,13 +882,17 @@ fn deferred(log: *mut Vec<u32>, leaves: bool):
 
 fn firstBad(row: []u32) throws -> u32:
     held = Counted(1)
+
     return row.where(fn(x) return half(x) > 1).total() + held.by
 
 
 fn thrower(row: []u32, n: u32) throws -> u32:
     held = Counted(1)
+
     sum: u32 = 0
+
     times(3, fn() sum += half(n))
+
     row.sort2 fn(a, b):
         if a == 6:
             throw 44
@@ -863,12 +931,17 @@ const ofOne = [2]fn(n: i32) -> i32:
 fn unnamed():
     theirs = ofOne[0]
     ours = ofOne[1]
+
     need(theirs(-3) == 3 and ours(-3) == -2, 385)
+
     row: [5]u32 = [5, 2, 9, 4, 1]
+
     first = leastOver(row.all(), 8)
+
     need(first.n == 9 and leastOver(row.all(), 20).n == 20, 384)
     row.sort fn(a, b) return a < b
     need(row[0] == 1 and row[2] == 4 and row[4] == 9, 160)
+
     row.sort fn(a, b):
         if a % 2 != b % 2:
             return a % 2 < b % 2
@@ -876,18 +949,28 @@ fn unnamed():
         return a > b
 
     need(row[0] == 4 and row[1] == 2 and row[2] == 9 and row[4] == 1, 161)
+
     low: u32 = 3
+
     big = Vec(row.where(fn(x) return x > low))
     low = 100
+
     need(big.size() == 3, 162)
+
     tens = Vec(row.each().mapped(fn(x) return u64(x) * 10))
+
     need(tens.size() == 5 and tens[2] == 90u64, 163)
+
     pairs = Vec(row.each().mapped(fn(x) return Pair(x, low)))
+
     need(pairs[1].first == 2 and pairs[1].second == 100, 164)
     need(row.find(fn(x) return x > 8).orElse(fn() return 7) == 9, 165)
     need(row.find(fn(x) return x > 9).orElse(fn() return low) == 100, 166)
+
     all: u32 = 0
+
     times(5) fn() all += 2
+
     times:
         3
         fn() if all >= 10 block _ all += 1
@@ -895,6 +978,7 @@ fn unnamed():
     need(all == 13, 167)
     need(tried(half) == 33 and tried(fn(n) return n) == 0, 168)
     need(tried(fn(n) return half(n * 2) + half(n)) == 33, 169)
+
     why = tried fn(n):
         if n > 4:
             throw 12
@@ -902,9 +986,12 @@ fn unnamed():
         return n
 
     need(why == 12, 170)
+
     one = seconds(0)
     two = seconds(1)
+
     need(one(1, 2) == 1 and two(1, 2) == 2, 171)
+
     add = ops[0] else:
         return
 
@@ -912,28 +999,43 @@ fn unnamed():
         return
 
     need(add(4, 3) == 7 and apart(3, 5) == 2 and ops[1] == null, 172)
+
     log: Vec<u32>
+
     deferred(&log, false)
     deferred(&log, true)
+
     said: u32 = 0
 
     for x in log block _ said = said * 10 + x
 
     need(said == 4352121, 173)
+
     gone = 0
+
     evens: [3]u32 = [2, 4, 8]
     odds: [3]u32 = [2, 3, 6]
+
     six = evens.thrower(4) else fatal("it throws")
+
     need(six == 7 and gone == 2, 174)
+
     evens.thrower(3) else e block _ why = e
+
     need(why == 33 and gone == 3, 175)
+
     odds.firstBad() else e block _ why = e + 1
+
     need(why == 34 and gone == 4, 176)
+
     ten = evens.firstBad() else fatal("it throws")
+
     need(ten == 13 and gone == 5, 177)
     evens[1] = 60
     evens[2] = 6
+
     evens.thrower(2) else e block _ why = e
+
     need(why == 44 and gone == 7, 178)
 
 
@@ -990,16 +1092,19 @@ fn deepIn(v: []u32) -> u32:
 fn named(n: u32) throws -> Buffer:
     got: Buffer = block:
         text: Buffer
+
         text.append(bytesOf("of "))
 
         if n == 1:
             text.append(bytesOf("one"))
+
             break take(&text)
 
         if n > 5:
             throw i32(n)
 
         text.append(bytesOf("many"))
+
         break take(&text)
 
     return take(&got)
@@ -1011,6 +1116,7 @@ fn halving(n: u32) -> u32:
     loop:
         next: ?u32 = block if still > 1:
             yield still
+
             break still / 2
         else:
             break null
@@ -1023,6 +1129,7 @@ fn halving(n: u32) -> u32:
 
 fn blocks():
     three = Vec(u32(i) for i in [1, 5, 40])
+
     need(shift(1) == 7 and shift(2) == 0x3f and shift(3) == 0x1ff, 220)
     need(orElse(firstOf(three.all(), 1), fn() return 9) == 5, 221)
     need(orElse(firstOf(three.all(), 40), fn() return 9) == 9, 222)
@@ -1034,17 +1141,24 @@ fn blocks():
     three[1] = 5
     three[2] = 6
     need(deepIn(three.all()) == 7, 226)
+
     one = named(1) else fatal("named", 1)
+
     need(one.all().is("of one"), 227)
+
     many = named(2) else fatal("named", 2)
+
     need(many.all().is("of many"), 228)
+
     why = 0
 
     named(9) else e:
         why = e
 
     need(why == 9, 229)
+
     all: Vec<u32> = Vec(halving(20))
+
     need(all.size() == 4 and all[3] == 2, 230)
 
     // What is made in a block ends in it, and what it gives does not.
@@ -1053,6 +1167,7 @@ fn blocks():
     held = block:
         _ = Counted(10)
         second = Counted(100)
+
         break take(&second)
 
     need(gone == was + 10 and held.by == 100, 231)
@@ -1078,6 +1193,7 @@ fn blocks():
         break 4
 
     need(big == 0x100_0000_0003, 233)
+
     add = block last loop:
         break last fn(a: u32) -> u32 return a + 1
 
@@ -1092,10 +1208,7 @@ fn blocks():
 
 
 fn twice(f: fn() -> u32) -> u32 return f() + f()
-
-
-fn endOf(n: u32):
-    _ = Counted(n)
+fn endOf(n: u32) _ = Counted(n)
 
 
 fn dos():
@@ -1106,6 +1219,7 @@ fn dos():
     while n < 0
 
     need(n == 1, 240)
+
     turns: u32 = 0
 
     do step n += 1:
@@ -1113,6 +1227,7 @@ fn dos():
     while n < 5
 
     need(turns == 1 + 2 + 3 + 4 and n == 5, 241)
+
     odd: u32 = 0
 
     block done do step n += 1 block next:
@@ -1126,7 +1241,9 @@ fn dos():
     while n < 100
 
     need(n == 11 and odd == 5 + 7 + 9, 242)
+
     at: u32 = 0
+
     right = true
 
     for x in [4u32, 5u32, 6u32] step at += x block next:
@@ -1136,6 +1253,7 @@ fn dos():
         right = right and at == select(x == 4, 0, 9)
 
     need(right and at == 15, 243)
+
     sum: u32 = 0
     down: u32 = 9
 
@@ -1160,12 +1278,14 @@ fn dos():
 
     // It is a block as any: done where it stands, and by what comes to its end.
     odds: u32 = 0
+
     n = 0
 
     while n < 10 step n += 1 if n % 2 step odds += n block next if n == 5:
         break next
 
     need(n == 10 and odds == 1 + 3 + 5 + 7 + 9, 249)
+
     n = 0
     odds = 0
 
@@ -1191,7 +1311,6 @@ struct Square:
 
 
 var squares: [2]Square
-
 var found: ?Pair<u32>
 
 
@@ -1201,7 +1320,9 @@ fn corners(s: *mut Square) -> (*mut Pair<u32>, *mut u32):
 
 fn grown(p: Pair<u32>) -> Pair<u32>:
     more = p
+
     more.first += 1
+
     return more
 
 
@@ -1210,21 +1331,27 @@ fn pairOf(n: u32) -> ??u32:
         return null
 
     none: ?u32
+
     return select(n == 1, none, n)
 
 
 fn turned(p: *mut u32, by: u32) -> u32:
     *p = *p * 10 + by
+
     return *p
 
 
 // What is given is another: a change of one is not of both, but by a pointer.
 fn places():
     s: Square
+
     corner, side = corners(&s)
+
     corner.first = 1
     *side = 2
+
     t = s
+
     corner.first += 10
     *side *= 3
     need(t.corner.first == 1 and t.sides[1].second == 2, 260)
@@ -1233,7 +1360,9 @@ fn places():
     need(corner.first == 1 and corner == &s.corner, 262)
     s.sides = t.sides
     need(*side == 2 and side != &s.corner.first, 263)
+
     next = grown(s.corner)
+
     need(next.first == 2 and s.corner.first == 1, 264)
     squares[1] = s
     squares[1].corner.second = 7
@@ -1242,51 +1371,74 @@ fn places():
     need(s.sides[0].second == 7 and squares[1].corner.second == 8, 265)
     swap(&squares[0], &squares[1])
     need(squares[0].corner.second == 8 and squares[1].corner.second == 0, 266)
+
     was = take(&squares[0].sides)
+
     need(was[1].second == 2 and squares[0].sides[1].second == 0, 267)
 
     // What may be there, and what is of several, is given so too.
     found = s.corner
+
     s.corner.first = 9
 
     if p = found:
         need(p.first == 1, 268)
 
     pair = (s.corner, found)
+
     s.corner.first = 8
+
     one, other = pair
+
     need(one.first == 9 and orElse(other, fn() return one).first == 1, 269)
+
     none = pairOf(0)
+
     empty = pairOf(1) else fatal("nothing of one")
+
     full = pairOf(5) else fatal("nothing of five")
+
     need(none == null and empty == null and full != null, 270)
 
     // A pointer to a local is to what it is then, and later.
     n: u32 = 1
+
     at = &n
     n = 4
+
     need(turned(at, 2) == 42 and n == 42, 271)
     *at += turned(&n, 1)
     need(n == 842, 272)
+
     row: [3]u32 = [1, 2, 3]
+
     middle = &row[1]
+
     swap(middle, &row[2])
     need(row[1] == 3 and *middle == 3 and middle == &row[1], 273)
     need(take(middle) == 3 and row[1] == 0, 274)
+
     rows = [2][2]u32:
         [0] = [1, 2]
         [1] = [3, 4]
 
     line = rows[1]
+
     rows[1][0] = 5
     need(line[0] == 3 and rows[1][0] == 5, 275)
+
     all = rows[1].all()
+
     all.copy([6u32, 7])
     need(rows[1][1] == 7 and line[1] == 4, 276)
+
     many = Vec(Pair(i, i) for i in 0..3u32)
     first = many.at(0)
+
     first.second = 5
+
     copy = *first
+
     many[0] = many[2]
     need(first.first == 2 and copy.second == 5, 277)
     many[2].first = 1
@@ -1295,7 +1447,9 @@ fn places():
     // One is worked out after another, and only what is asked for.
     n = 0
     sum = last(turned(&n, 1), turned(&n, 2), turned(&n, 3))
+
     need(sum == 123 and n == 123, 279)
+
     right = n == 1 and turned(&n, 4) > 0 or n == 123 and block if n > 5:
         break true
     else:
@@ -1309,6 +1463,7 @@ fn places():
 
 fn moved(p: *mut Pair<u32>, by: u32) -> u32:
     p.first += by
+
     return p.first
 
 
@@ -1419,16 +1574,20 @@ fn ends(n: u32) throws -> u32:
 
 fn orders():
     p = Pair(1u32, 0u32)
+
     need(three(p.first, p.moved(1), p.first) == 122, 290)
     need(p.first * 10 + p.moved(1) == 23, 291)
     need(three(p.moved(1), p.first, p.moved(1)) == 445, 292)
+
     row = (p.first, p.moved(1), p.first)
     a, b, d = row
+
     need(three(a, b, d) == 566, 293)
     need(p.first == 6 and p.moved(1) == 7 and p.first == 7, 294)
 
     // What a place is given is first, and then where that is.
     v: Vec<u32>
+
     v.pushBack(1)
     v[0] = v.filledTo(9)
     need(v[0] == 9 and v.size() == 9, 295)
@@ -1439,12 +1598,16 @@ fn orders():
     need(twice(down(3)) == 12 and twice(x * 2 for x in down(2)) == 12, 298)
     need(sumOf(0) == 6 and sumOf(1) == 500 and sumOf(2) == 1044, 299)
     need(sumOf(3) == 500 and sumOf(4) == 1022 and sumOf(5) == 300, 300)
+
     was = gone
+
     got = ends(7) else:
         fatal("it throws")
 
     need(got == was * 100 + 10 and gone == was + 11, 301)
+
     why: i32 = 0
+
     was = gone
 
     ends(3) else e:
@@ -1462,9 +1625,13 @@ const told = embed("told.bin")
 fn embeds():
     need(told.count == 8 and told[0] == 'a' and told[3] == '?', 310)
     need(told[4] == 0 and told[5] == 255 and told[6] == '\n', 311)
+
     again = embed("./told.bin")
+
     need(again.same(told) and again.rest(7).is("%"), 312)
+
     text: Buffer
+
     text.append(told)
     need(text.all().same(told) and embed("told.bin").part(1, 2).is("\"\\"), 313)
 
@@ -1505,7 +1672,9 @@ fn wide(x: T) -> u32:
 fn whens():
     need(wide(3u8) == 11 and wide(3u16) == 6, 97)
     need(wide(3u64) == 64 and wide("3") == 64, 98)
+
     made: u32 = 0
+
     there_ = 0u32
 
     when sk.go:
@@ -1517,14 +1686,14 @@ fn whens():
     when sk.wasm:
         made += 1
 
-    block none:
-        for n in 1..4:
-            there_ += n
+    block none for n in 1..4:
+        there_ += n
 
-            when sk.go and sk.python:
-                break none
+        when sk.go and sk.python:
+            break none
 
     need(made == 1 and there_ == 6, 99)
+
     // An owner whose name is read in no way that is taken ends all the same.
     was = gone
 
@@ -1607,11 +1776,13 @@ fn heldOr(by: u32) -> Counted:
 
     return countedOf(by) else e:
         need(held.by == 1, 101)
+
         return Counted(u32(e) * 10)
 
 
 fn elses():
     row: [4]u32 = [2, 3, 8, 6]
+
     n = 100u32
 
     for x in row block next:
@@ -1619,6 +1790,7 @@ fn elses():
             break next
 
     need(n == 108, 101)
+
     n <<= small(2) else:
         fatal("small", 101)
 
@@ -1626,11 +1798,13 @@ fn elses():
         fatal("small", 101)
 
     need(n == 429, 101)
+
     row[small7(1)] *= halfOf(row[0] * 5) else:
         fatal("half", 101)
 
     need(row[1] == 15, 101)
     row[1] = 3
+
     before = row[2]
 
     // What is left keeps what it had.
@@ -1642,6 +1816,7 @@ fn elses():
 
     need(row[2] == before, 101)
     need(small7(4) == 4 and small7(40) == 7, 102)
+
     total = 0u32
 
     // The same code twice, one in the other.
@@ -1649,9 +1824,13 @@ fn elses():
         total += x * y
 
     need(total == 64, 102)
+
     all = Vec(x for x in halves(row.all()))
+
     need(all.size() == 3 and all[2] == 3, 102)
+
     some = Vec(x for x in untilOdd(row.all()))
+
     need(some.size() == 1 and some[0] == 1, 102)
 
     got = block:
@@ -1668,11 +1847,13 @@ fn elses():
         break found 0
 
     need(first == 4, 103)
+
     maybe_: ?u32 = block:
         break halfOf(3) else e:
             break select(e == 3, null, small(1))
 
     need(maybe_ == null, 103)
+
     was: ?u32 = 1
 
     was = twiceHalf(10) else:
@@ -1703,16 +1884,21 @@ fn elses():
         break 0
 
     need(why == 6, 104)
+
     whole = passed(60) else:
         fatal("passed", 104)
 
     need(whole == 60, 104)
+
     ended = gone
 
     block _:
         a = heldOr(3)
+
         need(a.by == 3 and gone == ended + 1, 105)
+
         b = heldOr(6)
+
         need(b.by == 60 and gone == ended + 2, 105)
 
         c_ = block:
@@ -1736,6 +1922,7 @@ fn elses():
 fn ended_by(n: u32, which: u32):
     three: [3]u32
     four: Vec<u8>
+
     four.resize(3)
 
     if which == 1:

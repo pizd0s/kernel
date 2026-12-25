@@ -16,12 +16,15 @@ fn split(s: []u8, by: u8) -> []u8:
 
     while at < s.count:
         item = s.rest(at).upTo(by)
+
         yield item
+
         at += item.count + 1
 
 
 fn begins(s: []u8, with: cstr) -> bool:
     head = bytesOf(with)
+
     return s.count >= head.count and s.part(0, head.count).same(head)
 
 
@@ -33,13 +36,13 @@ fn after(s: []u8, start: cstr) -> ?[]u8:
     return s.rest(c.strlen(start))
 
 
-fn append(b: *mut Buffer, text: cstr):
-    b.append(bytesOf(text))
+fn append(b: *mut Buffer, text: cstr) b.append(bytesOf(text))
 
 
 // The digits of a number.
 fn append(b: *mut Buffer, n: u32):
     room: [10]u8
+
     b.append(n.digitsIn(room.all()))
 
 
@@ -63,9 +66,12 @@ fn number(s: []u8) -> ?u32:
 // until something is put after them.
 fn string(b: *mut Buffer) -> cstr:
     count = b.size()
+
     b.pushBack(0)
     b.resize(count)
+
     at = b.part(0, 0).items else fatal("sk: a string of no bytes")
+
     return cast<cstr>(at)
 
 
@@ -73,9 +79,11 @@ fn string(b: *mut Buffer) -> cstr:
 fn words(e: Errno) -> cstr:
     when sk.kernel:
         c.__kernel_strerror(e, errorWords.items, errorWords.count)
+
         return cast<cstr>(&errorWords)
     else:
         text = c.strerror(e) else fatal("sk: an error of no words")
+
         return cast<cstr>(text)
 
 

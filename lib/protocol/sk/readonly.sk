@@ -34,6 +34,7 @@ fn create(n: N, name: []u8, _: u32, flags: u32, h: *Header) throws -> (N, bool):
         return (found, false)
 
     n.creates(name, h)
+
     throw c.EROFS
 
 
@@ -51,6 +52,7 @@ fn link(_: N, to: N, name: []u8, h: *Header) throws:
 
 fn unlink(n: N, name: []u8, _: bool, h: *Header) throws -> u64:
     n.changes(name, h)
+
     throw c.EROFS
 
 
@@ -63,6 +65,7 @@ fn rename(n: N, name: []u8, to: N, newName: []u8, h: *Header) throws -> [2]u64:
 
     n.changes(name, h)
     to.changes(newName, h)
+
     throw c.EROFS
 
 

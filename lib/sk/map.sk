@@ -17,6 +17,7 @@ fn hash(bytes: []u8) -> u32:
 
 fn hash(n: u32) -> u32:
     h = wrapMul(n ^ n >> 16, 0x9e37_79b1)
+
     return h ^ h >> 15
 
 
@@ -24,11 +25,17 @@ fn hash(n: u32) -> u32:
 // (murmur3's finalizer).
 fn hash(x: u64) -> u32:
     h = x
+
     h ^= h >> 33
+
     h = wrapMul(h, 0xff51_afd7_ed55_8ccdu64)
+
     h ^= h >> 33
+
     h = wrapMul(h, 0xc4ce_b9fe_1a85_ec53u64)
+
     h ^= h >> 33
+
     return wrap<u32>(h)
 
 
@@ -72,8 +79,7 @@ fn which(m: *Map<K, V>, key: Q) -> ?usize:
     return null
 
 
-fn has(m: *Map<K, V>, key: Q) -> bool:
-    return m.which(key) != null
+fn has(m: *Map<K, V>, key: Q) -> bool return m.which(key) != null
 
 
 fn get(m: *Map<K, V>, key: Q) -> ?V:
@@ -101,6 +107,7 @@ fn find(m: *mut Map<K, V>, key: Q) -> ?*mut V:
 // Twice the slots, and each entry where it is to be.
 fn grow(m: *mut Map<K, V>):
     count = max(m.slots.size() * 2, 8)
+
     m.slots.clear()
     m.slots.resize(count)
 

@@ -98,6 +98,7 @@ fn add(dir: ?*mut Node, name: []u8, mode: u32, uid: u32, gid: u32) -> *mut Node:
         d.changed = n.made
 
     tree.nodes.add(n)
+
     return n
 
 
@@ -107,6 +108,7 @@ fn notice(dir: *Node, kind: u32, name: []u8):
         return
 
     body: Buffer
+
     body.append(bytesOf(&dir.ino))
     body.append(name)
     to.fd.get().send(fsNotice, kind, body.all(), [])
@@ -230,15 +232,20 @@ fn open(n: *mut Node, call: *mut Call<End>, made: bool) throws:
     to = n.to.get() else:
         ends = pair()
         e = call.service.watch(&ends.ours)
+
         e.of.kind = Registry
         e.answers = true
         e.writes = (call.h.arg & c.O_ACCMODE) != c.O_RDONLY
         call.handed(&ends.theirs)
+
         return
 
     h = call.h
+
     h.op = opOpen
+
     perm: u32
+
     at = to.fd.get()
 
     at.post(&h, bytesOf(&perm), [call.where()], c.MSG_DONTWAIT) else e:
@@ -265,7 +272,9 @@ fn directory(dir: *mut Node, name: []u8) throws -> *mut Node:
         return n
 
     n = dir.add(name, c.S_IFDIR | 0x1ed, 0, 0) // 0755
+
     dir.notice(watchAdded | noticeDirectory, name)
+
     return n
 
 
@@ -299,6 +308,7 @@ fn register(call: *mut Call<End>) throws:
             throw c.EINVAL
 
     dir = tree.top()
+
     name: []u8
 
     for part in path.split('/'):
@@ -313,6 +323,7 @@ fn register(call: *mut Call<End>) throws:
     mode = call.h.arg & (c.S_IFMT | 0xfff) // 07777
     n = dir.add(name, mode, call.h.uid, call.h.gid)
     e = call.service.watch(&end)
+
     e.of = End(File, ref(n))
     n.to = ref(e)
     dir.notice(watchAdded, name)
@@ -340,15 +351,19 @@ fn start(name: cstr, every: []cstr, own: []cstr):
 
     if child < 0:
         why = c.errno.words()
+
         c.dprintf(c.STDERR_FILENO, "devfs: fork: %s\n", why)
 
     if child:
         return
 
     path: Buffer
+
     path.append(bytesOf("/bin/"))
     path.append(bytesOf(name))
+
     args: [6]?cstr
+
     args[0] = name
 
     for i in 0..every.count:
@@ -361,6 +376,7 @@ fn start(name: cstr, every: []cstr, own: []cstr):
         c.fcntl(c.atoi(own[1]), c.F_SETFD, 0)
 
     e = exec(path.string(), &args[0])
+
     c.dprintf(c.STDERR_FILENO, "devfs: %s: %s\n", path.string(), e.words())
     c._exit(127)
 
@@ -383,14 +399,18 @@ fn main(args: []cstr) -> i32:
     if args.count <= first or (args.count - first) % 2 == 0:
         c.dprintf(c.STDERR_FILENO, "usage: devfs [-r fd] <channel> ")
         c.dprintf(c.STDERR_FILENO, "[<disk> <fd>]... [net/<name> <fd>]...\n")
+
         return 2
 
     uid = c.geteuid()
     gid = c.getegid()
+
     tree.dev = device()
+
     root = add(null, [], c.S_IFDIR | 0x1ed, uid, gid)             // 0755
     init = root.add(bytesOf("init"), c.S_IFDIR | 0x1ed, uid, gid) // 0755
-    init.add(bytesOf("ctl"), c.S_IFCHR | 0x180, uid, gid)         // 0600
+
+    init.add(bytesOf("ctl"), c.S_IFCHR | 0x180, uid, gid) // 0600
 
     asked = Fd(c.atoi(args[first]))
 
@@ -398,9 +418,13 @@ fn main(args: []cstr) -> i32:
         fatal("devfs: errno", c.errno)
 
     at = service.watch(&asked)
+
     at.of.kind = Channel
+
     channel = ref(at)
+
     c.signal(c.SIGCHLD, c.SIG_IGN)
+
     given = args.rest(first + 1)
 
     for i in 0..given.count / 2:

@@ -125,6 +125,7 @@ fn answered(call: *mut Call<Area>) throws:
 // An area as a device of a name.
 fn register(name: cstr, first: u64, length: u64) throws:
     at, st = service.enroll(name, c.S_IFBLK | 0x1b0) // 0660
+
     st.size = length
     at.of = Area(first, length, st)
 
@@ -133,6 +134,7 @@ fn register(name: cstr, first: u64, length: u64) throws:
 fn registered(name: cstr, first: u64, length: u64) -> bool:
     register(name, first, length) else e:
         c.dprintf(c.STDERR_FILENO, "blk: /dev/%s: %s\n", name, e.words())
+
         return false
 
     return true
@@ -144,10 +146,13 @@ fn fileSystem(name: cstr, number: u32, ready: i32):
     path: [pathMax]u8
     fsName: [pathMax]u8
     options: [32]u8
+
     c.snprintf(path.items, pathMax, "/dev/blk/%s/%u/data", name, number)
     c.snprintf(fsName.items, pathMax, "blk/%s/%u/fs", name, number)
     c.snprintf(options.items, 32, "ready=%d", ready)
+
     args: [6]?cstr
+
     args[0] = "fuse2fs"
     args[1] = cast<cstr>(path.items)
     args[2] = cast<cstr>(fsName.items)
@@ -160,6 +165,7 @@ fn fileSystem(name: cstr, number: u32, ready: i32):
 
     if not pid:
         e = exec("/bin/fuse2fs", args.items)
+
         c.dprintf(c.STDERR_FILENO, "blk: /bin/fuse2fs: %s\n", e.words())
         c._exit(127)
 
@@ -170,6 +176,7 @@ fn fileSystem(name: cstr, number: u32, ready: i32):
 // Bytes of the disk from a place on: whether there are as many.
 fn load(to: []mut u8, at: u64) -> bool:
     n = c.pread(disk.get(), to.items, to.count, i64(at))
+
     return n == i32(to.count)
 
 
@@ -221,8 +228,10 @@ fn partitions(name: cstr, size: u64, ready: i32):
 
 fn partition(name: cstr, number: u32, e: *Entry, ready: i32):
     first = e.first * sector
+
     path: [pathMax]u8
     magic: [2]u8
+
     c.snprintf(path.items, pathMax, "blk/%s/%u/data", name, number)
 
     if not registered(
@@ -243,6 +252,7 @@ fn main(args: []cstr) -> i32:
 
     if args.count - at != 2:
         c.dprintf(c.STDERR_FILENO, "usage: blk [-r fd] <name> <fd>\n")
+
         return 2
 
     name = args[at]
@@ -253,7 +263,9 @@ fn main(args: []cstr) -> i32:
         fatal("blk: the disk: errno", c.errno)
 
     c.signal(c.SIGCHLD, c.SIG_IGN)
+
     path: [pathMax]u8
+
     c.snprintf(path.items, pathMax, "blk/%s/data", name)
 
     if not registered(cast<cstr>(path.items), 0, u64(size)):

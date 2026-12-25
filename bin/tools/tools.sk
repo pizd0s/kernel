@@ -52,6 +52,7 @@ fn main(args: []cstr) -> i32:
 
         for tool in tools.each() if name.is(tool.name):
             argv = cast<?*?cstr>(args.rest(i).items)
+
             return tool.main(i32(args.count - i), argv)
 
         if not name.is("tools"):
@@ -63,4 +64,5 @@ fn main(args: []cstr) -> i32:
         c.dprintf(c.STDERR_FILENO, " %s", tool.name)
 
     c.dprintf(c.STDERR_FILENO, "\n")
+
     return 2

@@ -48,6 +48,7 @@ var wrong: ?*Wrong
 // The error of a place, which who finds it throws.
 fn error(at: *Token, what: *Text) -> Errno:
     wrong = new Wrong(at, what)
+
     return c.EINVAL
 
 
@@ -85,10 +86,7 @@ fn placeOf(path: *Text, line: u32) -> *Token:
 
 
 fn filled(what: cstr, a: []u8) -> *Text return filled(what, a, a, a)
-
-
-fn filled(what: cstr, a: []u8, b: []u8) -> *Text:
-    return filled(what, a, b, b)
+fn filled(what: cstr, a: []u8, b: []u8) -> *Text return filled(what, a, b, b)
 
 
 // Of as many as there are places; words too long for a line are several.
@@ -131,6 +129,7 @@ fn filled(what: []cstr, of: []*Text) -> *Text:
 // Words with others in the place of each %.
 fn filled(what: cstr, a: []u8, b: []u8, d: []u8) -> *Text:
     made: Buffer
+
     at = 0
 
     for letter in what.bytesOf():
@@ -145,10 +144,13 @@ fn filled(what: cstr, a: []u8, b: []u8, d: []u8) -> *Text:
 
 fn quoted(s: []u8) -> *Text:
     by = select(s.has('\'') and not s.has('"'), "\"", "'")
+
     made: Buffer
+
     made.append(by)
     made.append(s)
     made.append(by)
+
     return text(made.all())
 
 
@@ -165,6 +167,7 @@ fn append(b: *mut Buffer, w: *Wrong):
         b.append(w.at.column)
 
     b.append(": ")
+
     s = w.what.all()
 
     for i in 0..s.count:
@@ -256,10 +259,12 @@ fn knowAll():
         "fn extern struct union enum type const var new if when else for in",
         0
     )
+
     know(
         "while until loop do step block break return tail throw throws yield",
         0
     )
+
     know("not mut true false null sizeof c sk", 0)
     know("or", 1)
     know("and", 2)
@@ -337,9 +342,8 @@ fn while_(s: []u8, right: fn(b: u8) -> bool) -> usize:
 fn quotedIn(s: []u8) -> ?usize:
     i: usize = 1
 
-    while i < s.count step i += select(s[i] == '\\', 2, 1):
-        if s[i] == s[0]:
-            return i + 1
+    while i < s.count step i += select(s[i] == '\\', 2, 1) if s[i] == s[0]:
+        return i + 1
 
     return null
 
@@ -352,10 +356,9 @@ fn token(l: *Lexer, kind: u32, of: []u8, column: usize) -> *Token:
         line   = l.line
         column = column
 
-    if kind == IDENT or kind == PUNCT:
-        if binds = known.get(of):
-            t.binds = binds
-            t.word = kind == IDENT
+    if kind == IDENT or kind == PUNCT if binds = known.get(of):
+        t.binds = binds
+        t.word = kind == IDENT
 
     return t
 
@@ -392,6 +395,7 @@ fn read(l: *mut Lexer, line: []u8) throws:
 
     if line.rest(at).begins("//"):
         l.comment(l.token(COMMENT, line.rest(at).trimmed(), at + 1), true)
+
         return
 
     if line[at] == '\t':
@@ -416,6 +420,7 @@ fn read(l: *mut Lexer, line: []u8) throws:
             throw l.wrongAt(column, "no token begins with %", s.part(0, count))
 
         at += count
+
         t = l.token(kind, s.part(0, count).trimmed(), column)
 
         if kind == COMMENT:
@@ -455,9 +460,8 @@ fn bracket(l: *mut Lexer, t: *Token) throws:
     else if b == ')' or b == ']' or b == '}':
         opens = select(b == ')', "(", select(b == ']', "[", "{"))
 
-        if open = l.brackets.pop():
-            if open.text.is(opens):
-                return
+        if open = l.brackets.pop() if open.text.is(opens):
+            return
 
         throw t.error("% closes nothing", quoted(t.text.all()).all())
 
@@ -471,6 +475,7 @@ fn lexer(path: *Text, depth: usize) -> *mut Lexer:
         path = path
 
     l.depths.pushBack(depth)
+
     return l
 
 
@@ -490,4 +495,5 @@ fn lex(path: *Text, of: []u8) throws -> *mut Lexer:
         l.put(DEDENT, 1)
 
     l.put(END, 1)
+
     return l

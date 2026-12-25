@@ -6,7 +6,9 @@
 
 fn at(clock: i32) -> u64:
     ts: c.timespec
+
     c.clock_gettime(clock, &ts)
+
     return u64(ts.tv_sec) * 1_000_000_000 + u64(ts.tv_nsec)
 
 

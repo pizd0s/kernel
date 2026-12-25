@@ -44,9 +44,11 @@ fn enroll(
         gid = gid
 
     ends = pair()
+
     registry.get().send(&h, bytesOf(name), [ends.theirs.get()])
 
     got: Enrolled
+
     n = c.recv(registry.get(), cast<*mut u8>(&got), sizeof(Enrolled), 0)
 
     if n >= i32(sizeof(Header)) and got.h.op == opErr:
@@ -78,6 +80,7 @@ fn opens(call: *mut Call<T>) throws -> bool:
         return false
 
     call.openReady().of = call.on.of
+
     return true
 
 
@@ -89,6 +92,7 @@ fn opens(call: *mut Call<T>) throws -> bool:
 fn read(text: *Buffer, off: u64, count: u32) throws -> []u8:
     size = text.size()
     at = u32(min(off, u64(size)))
+
     return text.part(at, min(count, size - at))
 
 
@@ -103,7 +107,9 @@ fn written(call: *mut Call<T>, most: u32) throws -> Buffer:
         throw c.EINVAL
 
     text: Buffer
+
     text.resize(call.h.arg)
+
     n = c.pread(call.memory(), text.all().items, text.size(), 0)
 
     if n != i32(text.size()):

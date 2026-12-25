@@ -25,6 +25,7 @@ fn thing(number: u64) -> *mut Thing:
         number = number
 
     t.text.append(bytesOf("a thing"))
+
     return t
 
 
@@ -35,14 +36,18 @@ fn refs():
     first = thing(1)
     kept = ref(first)
     copy = kept
+
     first.next = kept
     need(kept.get() == first and not kept.empty(), 10)
     delete(first)
     need(kept.get() == null and copy.get() == null and not kept.empty(), 11)
+
     // It is not memory yet: what was there is.
     need(first.number == 1 and first.text.size() == 0, 12)
     drain()
+
     second = thing(2)
+
     need(second == first and kept.get() == null, 13)
 
     if again = ref(second).get():
@@ -51,6 +56,7 @@ fn refs():
         fatal("no ref")
 
     none: Ref<Thing>
+
     need(none.empty() and none.get() == null, 15)
     delete(second)
 
@@ -59,17 +65,18 @@ fn refs():
 fn chain(t: *mut Thing) -> *mut Thing:
     yield t
 
-    if next = t.next.get():
-        for one in chain(next):
-            yield one
+    if next = t.next.get() for one in chain(next):
+        yield one
 
 
 fn chains():
     first = thing(1)
     second = thing(2)
     third = thing(3)
+
     first.next = ref(second)
     second.next = ref(third)
+
     all: u64 = 0
 
     for t in first.chain():
@@ -81,14 +88,18 @@ fn chains():
         t.number = 5
 
     need(second.number == 5, 87)
+
     kept: [2]Ref<Thing> = [ref(first), ref(second)]
+
     numbers_ = Vec(t.number for r in kept if t = r.get())
+
     need(numbers_.size() == 2 and numbers_[1] == 5, 93)
 
 
 fn circles():
     head = new Head
     end = Tail(ref(head), 3)
+
     head.end = end
     head.name.append(bytesOf("x"))
     need(end.at.must().end.count == 3, 381)
@@ -115,6 +126,7 @@ fn construct(t: *mut Thing, number: u64, text: []u8):
 
 fn news():
     why: i32 = 0
+
     gone = 0
 
     // What is half made ends too.
@@ -122,13 +134,16 @@ fn news():
         fatal("it throws")
 
     need(p.n == 3 and gone == 0, 104)
+
     new Kept(5) else e:
         why = e + 1
 
     need(why == 34 and gone == 1, 105)
     delete(p)
     need(gone == 2, 106)
+
     t = new Thing(5, "five".bytesOf())
+
     need(t.number == 5 and t.text.size() == 4, 107)
 
 
@@ -144,6 +159,7 @@ fn upwards(a: ?*u8, b: ?*u8) -> i32:
         return 0
 
     p, q = (*cast<*u16>(x), *cast<*u16>(y))
+
     return select(p < q, -1, i32(p > q))
 
 
@@ -182,8 +198,10 @@ fn free(v: *mut c.iovec):
 
 fn vector(size: usize) -> CPtr<c.iovec>:
     v = CPtr(cast<?*mut c.iovec>(c.calloc(1, sizeof(c.iovec))))
+
     v.must().iov_base = c.malloc(size)
     v.must().iov_len = size
+
     return take(&v)
 
 
@@ -200,48 +218,69 @@ fn newLog(path: cstr) throws -> *mut Log:
 
 fn ofCPtr():
     newLog("/no/such") else e need(e == c.ENOENT and freed == 0, 198)
+
     l = newLog("/dev/null") else fatal("no /dev/null")
+
     need(c.fprintf(l.file.get(), "%d", 512) == 3 and freed == 0, 199)
     l.of = vector(9)
     need(l.of.must().iov_len == 9 and freed == 10, 200)
+
     other: CPtr<c.iovec>
+
     need(other.get() == null, 201)
     swap(&other, &l.of)
     need(l.of.get() == null and other.must().iov_len == 9, 202)
     delete(l)
     need(freed == 11, 203)
+
     other = vector(1)
+
     need(freed == 21, 204)
 
 
 fn ofC():
     why = 0
+
     opened("/no/such") else e block _ why = e
+
     need(why == c.ENOENT, 180)
+
     c.errno = 0
+
     null_ = opened("/dev/null") else:
         return
 
     need(c.errno == 0 and c.close(null_) == 0, 181)
+
     text: [32]u8
+
     many = 1u64 << 40
     n = c.snprintf(&text[0], text.count, "%s %d %llu", "ab", 'c', many)
+
     need(n == 19, 182)
     need(slice(text.items, 19).is("ab 99 1099511627776"), 183)
     need(c.strlen(cast<cstr>(&text)) == 19, 184)
+
     numbers: [4]u16 = [9, 2, 7, 1]
+
     c.qsort(cast<*mut u8>(&numbers), numbers.count, sizeof(u16), upwards)
     need(numbers[0] == 1 and numbers[1] == 2 and numbers[3] == 9, 185)
+
     space = c.memchr(text.items, ' ', text.count) else fatal("no space")
+
     need(cast<usize>(space) - cast<usize>(&text) == 2, 186)
+
     p = c.calloc(4, sizeof(u32)) else fatal("no memory")
+
     these = slice(cast<*mut u32>(p), 4)
+
     these[3] = 5
     need(these[0] == 0 and *cast<*u32>(cast<usize>(p) + 12) == 5, 187)
     c.free(p)
 
     // Its structs: fields after one another, in one place, and of some bits.
     then = c.timespec(5, 6)
+
     then.tv_nsec += 1
     need(then.tv_sec == 5 and then.tv_nsec == 7, 188)
 
@@ -263,9 +302,13 @@ fn ofC():
     need(head.ancount == 0xffff and head.nscount == 0, 193)
     head.opcode = 0
     need(head.opcode == 0 and head.qr == 1 and head.rd == 0, 194)
+
     at = c.environ else fatal("no environ")
+
     need(at == c.environ, 195)
+
     h = Handled(c.signal(c.SIGUSR1, c.SIG_IGN))
+
     need(h.by == c.SIG_DFL, 196)
     need(c.signal(c.SIGUSR1, h.by) == c.SIG_IGN, 197)
 
@@ -306,7 +349,9 @@ fn giveBuf(fail: bool) throws -> Buffer:
         throw c.EINVAL
 
     b: Buffer
+
     b.append("ok".bytesOf())
+
     return take(&b)
 
 
@@ -327,43 +372,68 @@ fn ofUnions():
     need(sizeof(Reply) == 8, 218)
 
     u: Owned
+
     need(u.empty != null and u.num == null, 219)
+
     u = Owned:
         num = 42
 
     p = &u.num else fatal("no num")
+
     *p += 1
+
     n1 = u.num else fatal("no num")
+
     need(n1 == 43 and take(&u.buf) == null, 220)
+
     n2 = u.num else fatal("no num after mismatch")
+
     need(n2 == 43, 228)
+
     b: Buffer
+
     b.append("abc".bytesOf())
+
     u = Owned:
         buf = take(&b)
 
     bp = &u.buf else fatal("no buf")
+
     bp.pushBack('d')
     need(take(&u.num) == null, 221)
+
     got = take(&u.buf) else fatal("no taken buf")
+
     need(got.all().is("abcd") and u.empty != null, 222)
 
     // Custom else type using union + value/error.
     x = ask(3) else fatal("ask failed")
+
     need(x == 6, 223)
+
     why = 0
+
     ask(9) else e block _ why = e
+
     need(why == 7, 224)
 
     // Owner and Unit throws lowered through union Error<T>.
     got2 = giveBuf(false) else fatal("giveBuf failed")
+
     need(got2.all().is("ok"), 225)
+
     why = 0
+
     giveBuf(true) else e block _ why = e
+
     need(why == c.EINVAL, 226)
+
     giveUnit(false) else fatal("giveUnit failed")
+
     why = 0
+
     giveUnit(true) else e block _ why = e
+
     need(why == c.ENOENT, 227)
 
 
@@ -373,10 +443,12 @@ fn main(args: []cstr) -> i32:
 
     if which == 20:
         t = thing(1)
+
         delete(t)
         delete(t)
     else if which == 21:
         head: c.HEADER
+
         head.opcode = 11 + which - 16
         need(head.opcode == 0, 72)
 
@@ -395,4 +467,5 @@ fn main(args: []cstr) -> i32:
     ofC()
     ofCPtr()
     ofUnions()
+
     return 0

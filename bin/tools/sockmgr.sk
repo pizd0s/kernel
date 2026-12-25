@@ -145,9 +145,8 @@ fn route(s: *Socket, to: u32) throws -> *mut Card:
     if s.bound.sin_addr.s_addr:
         return owner(s.bound.sin_addr.s_addr)
 
-    for x in stacks() if x.prefix:
-        if (x.address ^ to) & maskOf(x.prefix) == 0:
-            return x
+    for x in stacks() if x.prefix if (x.address ^ to) & maskOf(x.prefix) == 0:
+        return x
 
     found: ?*mut Card
 
@@ -187,11 +186,14 @@ fn hand(s: *Socket, card: *Card, h: *Header, body: []u8, fds: []i32) throws:
         0,
         select(s.isBound(), sizeof(c.sockaddr_in), 0)
     )
-    nonblock = u32(s.end.must().nonblock)
-    said: [6]u32 = [c.AF_INET, s.kind, s.protocol, nonblock, h.arg, bound.count]
-    count = s.options.size()
 
+    nonblock = u32(s.end.must().nonblock)
+
+    said: [6]u32 = [c.AF_INET, s.kind, s.protocol, nonblock, h.arg, bound.count]
+
+    count = s.options.size()
     out = &service.out
+
     out.resize(0)
     out.append(bytesOf(&said))
     out.append(bound)
@@ -203,6 +205,7 @@ fn hand(s: *Socket, card: *Card, h: *Header, body: []u8, fds: []i32) throws:
     out.append(body)
 
     asked = *h
+
     asked.op = opHand
     asked.arg = h.op
 
@@ -223,6 +226,7 @@ fn go(s: *mut Socket, call: *mut Call<Of>, card: *Card) throws:
         throw c.EINVAL
 
     fds: [rightsMax]i32
+
     fds.copy(call.service.rights.fds.part(0, count))
     fds[count] = s.end.must().fd.get()
     fds[count + 1] = call.where()
@@ -287,6 +291,7 @@ fn listenOn(s: *mut Socket, card: *mut Card) throws:
 
     end = Fd(rights.fds[0])
     e = service.watch(&end)
+
     e.answers = true
     e.of.kind = Listens
     e.of.socket = ref(s)
@@ -300,6 +305,7 @@ fn accept(s: *mut Socket, to: i32, flags: u32) -> bool:
         l.of.ready = Asked
         s.tell() // before the answer, after which a poll may come
         l.fd.get().send(ctlAccept, flags, [], [to])
+
         return true
 
     return false
@@ -350,6 +356,7 @@ fn address(call: *mut Call<Of>) throws -> ?c.sockaddr_in:
         return null
 
     a: c.sockaddr_in
+
     size = sizeof(c.sockaddr_in)
 
     if length > given.count or length < sizeof(c.sa_family_t):
@@ -423,6 +430,7 @@ fn isTaken(s: *Socket, at: *c.sockaddr_in) -> bool:
 
 
 const firstFree: u32 = 49152 // IANA's dynamic ports
+
 var nextFree: u32
 
 
@@ -459,6 +467,7 @@ fn bind(s: *mut Socket, call: *mut Call<Of>) throws:
 
     if not s.isStream():
         s.go(call, s.home(a.sin_addr.s_addr))
+
         return
 
     if a.sin_addr.s_addr:
@@ -485,6 +494,7 @@ fn connect(s: *mut Socket, call: *mut Call<Of>) throws:
     // A datagram socket's peer is none so, and there is none yet.
     if a.sin_family == c.AF_UNSPEC and not s.isStream():
         call.ok()
+
         return
 
     if a.sin_family != c.AF_INET:
@@ -535,6 +545,7 @@ fn listen(s: *mut Socket, call: *mut Call<Of>) throws:
             l.fd.get().send(ctlListen, s.backlog, [], [])
 
         call.ok()
+
         return
 
     was = s.bound
@@ -549,6 +560,7 @@ fn listen(s: *mut Socket, call: *mut Call<Of>) throws:
                 service.close(l)
 
             s.bound = was
+
             throw e
 
     if s.bound.sin_addr.s_addr and not s.listeners.any():
@@ -571,8 +583,8 @@ fn accept(s: *mut Socket, call: *mut Call<Of>) throws:
 
     once = call.on.nonblock
     flags = call.h.arg
-
     w = call.keep()
+
     w.of.kind = Accepts
     w.of.flags = flags
     w.of.once = once
@@ -613,6 +625,7 @@ fn setOption(s: *mut Socket, call: *mut Call<Of>) throws:
     if level == c.SOL_SOCKET and name == c.SO_BINDTODEVICE:
         s.device = Buffer(value.upTo(0))
         call.ok()
+
         return
 
     if value.count > valueMax:
@@ -660,7 +673,9 @@ fn getOption(s: *Socket, call: *mut Call<Of>) throws:
 
     if i = s.option(level, name):
         o = s.options.at(i)
+
         call.ok(o.value.part(0, o.length))
+
         return
 
     if level != c.SOL_SOCKET:
@@ -668,12 +683,16 @@ fn getOption(s: *Socket, call: *mut Call<Of>) throws:
 
     if name == c.SO_LINGER:
         never: c.linger
+
         call.ok(never)
+
         return
 
     if name == c.SO_RCVTIMEO or name == c.SO_SNDTIMEO:
         forever: c.timeval
+
         call.ok(forever)
+
         return
 
     value: u32 = block if name == c.SO_TYPE:
@@ -699,6 +718,7 @@ fn getOption(s: *Socket, call: *mut Call<Of>) throws:
 
 fn answered(s: *mut Socket, call: *mut Call<Of>) throws:
     call.unwrap()
+
     op = call.h.op
 
     if op == opCtl:
@@ -721,6 +741,7 @@ fn answered(s: *mut Socket, call: *mut Call<Of>) throws:
         s.getOption(call)
     else if op == ctlSockname and not call.h.arg:
         name = s.bound
+
         name.sin_family = c.AF_INET
         call.ok(name)
     else if op == ctlSockname or op == ctlShutdown:
@@ -746,8 +767,10 @@ fn answered(s: *mut Socket, call: *mut Call<Of>) throws:
 
 fn path(card: *Card, file: cstr) -> Buffer:
     path = Buffer(bytesOf("/dev/net/"))
+
     path.append(card.name.all())
     path.append(file)
+
     return take(&path)
 
 
@@ -760,8 +783,10 @@ fn watched(path: cstr, kind: u32) -> ?*mut Endpoint<Of>:
         return null
 
     e = service.watch(&names)
+
     e.raw = true
     e.of.kind = kind
+
     return e
 
 
@@ -793,6 +818,7 @@ fn names(e: *Endpoint<Of>) throws -> []u8:
 // Starts a card's stack.
 fn attach(name: []u8) throws:
     path = Buffer(bytesOf("/dev/net/"))
+
     path.append(name)
     path.append("/ctl")
 
@@ -815,6 +841,7 @@ fn cardCame(name: []u8):
 
     e = watched(path.string(), OfCard) else:
         delete(card)
+
         return
 
     e.of.card = ref(card)
@@ -840,12 +867,14 @@ fn connect(card: *mut Card):
         return
 
     bytesIn(&at.sun_path).copy(path.all())
+
     to = Fd(c.socket(c.AF_UNIX, c.SOCK_SEQPACKET | c.SOCK_CLOEXEC, 0))
 
     if c.connect(to.get(), cast<*c.sockaddr>(&at), sizeof(c.sockaddr_un)):
         return
 
     e = service.watch(&to)
+
     e.answers = true
     e.of.kind = OfStack
     e.of.card = ref(card)
@@ -884,6 +913,7 @@ fn said(card: *mut Card, text: []u8):
         if x = line.after("inet "):
             address = x.upTo('/')
             bits = x.rest(min(address.count + 1, x.count))
+
             card.address = addressOf(address)
 
             card.prefix = block if n = bits.number():
@@ -931,6 +961,7 @@ fn openCtl(call: *mut Call<Of>) throws:
 
 fn state() -> Buffer:
     text = Buffer(bytesOf("auto "))
+
     text.append(pattern.all())
     text.append("\n")
 
@@ -953,9 +984,8 @@ fn command(call: *mut Call<Of>) throws:
 
     for line in text.all().split('\n') if line.count:
         if name = line.after("attach "):
-            attach(name) else e:
-                if e != c.EBUSY:
-                    throw e
+            attach(name) else e if e != c.EBUSY:
+                throw e
         else if name = line.after("auto "):
             pattern = Buffer(name)
         else:
@@ -969,6 +999,7 @@ fn ctl(call: *mut Call<Of>) throws:
 
     if op == opRead:
         text = state()
+
         reads(&text, call)
     else if op == opWrite:
         call.command()
@@ -1051,6 +1082,7 @@ fn register(name: cstr, mode: u32, kind: u32) -> Stat:
         c.exit(1)
 
     at.of.kind = kind
+
     return st
 
 
@@ -1060,10 +1092,12 @@ fn main(args: []cstr) -> i32:
 
     if first != args.count:
         c.dprintf(c.STDERR_FILENO, "usage: sockmgr [-r fd]\n")
+
         return 2
 
     pattern.append("*")
-    register("sockmgr/socket", c.S_IFCHR | 0x1b6, Sockets)         // 0666
+    register("sockmgr/socket", c.S_IFCHR | 0x1b6, Sockets) // 0666
+
     ctlStat = register("sockmgr/ctl", c.S_IFREG | 0x1a4, Commands) // 0644
 
     if not watched("/dev", Dev):

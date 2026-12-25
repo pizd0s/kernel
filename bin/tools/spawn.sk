@@ -38,6 +38,7 @@ fn usage() -> i32:
         c.dprintf(c.STDERR_FILENO, " %s", class.name)
 
     c.dprintf(c.STDERR_FILENO, "\n")
+
     return 2
 
 
@@ -141,6 +142,7 @@ fn main(args: []cstr) -> i32:
 
         command = args[a.command]
         e = exec(command, &args[a.command])
+
         failed(command, e, select(e == c.ENOENT, 127, 126))
 
     return ended(child) else:

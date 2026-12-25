@@ -47,8 +47,11 @@ fn newKept(size: usize, map: ?*u8) -> *mut Kept:
 
     keptHeap.top = at + all
     *cast<*mut Kept>(at) = Kept(cast<usize>(map), size)
+
     made = cast<*mut u8>(at + 8)
+
     c.memset(made, 0, size)
+
     return cast<*mut Kept>(made)
 
 
@@ -81,8 +84,10 @@ fn pushed(map: *KeptMap) -> *mut u8:
         moreRoom(map.each)
 
     at = wrapSub(keptHeap.stack, map.each)
+
     *cast<*mut KeptFrame>(at) = KeptFrame(cast<usize>(map), last)
     keptHeap.stack = at
+
     return cast<*mut u8>(at)
 
 
@@ -117,7 +122,9 @@ fn resizedArray(
         stopped("out of memory")
 
     more = newKept(count * size, map)
+
     c.memcpy(cast<*mut u8>(more), cast<?*u8>(at), min(count, had) * size)
+
     return more
 
 
@@ -126,6 +133,7 @@ fn resizedArray(
 
 fn started() -> *Heap:
     moreRoom(0)
+
     return &keptHeap
 
 
@@ -155,19 +163,24 @@ fn ofKernel(path: cstr, flags: i32, bits: i32) throws -> i32:
         break 0u32
 
     asked: Buffer
+
     asked.putWord(CTL_OPEN)
     asked.putWord(u32(flags & ~c.O_CLOEXEC))
     asked.putWord(mode)
     asked.append(s)
+
     root = c.AT_FDROOT
+
     fd: i32
     x: c.ctl
+
     x.in = asked.at(0)
     x.size = asked.size()
     x.fds = &root
     x.nfds = 1
     x.got = &fd
     x.ngot = 1
+
     at = select(s[0] == '/', c.AT_FDROOT, c.AT_FDCWD)
 
     if c.ctl(at, &x, flags & (c.O_CLOEXEC | c.O_NONBLOCK | c.O_NOCTTY)):

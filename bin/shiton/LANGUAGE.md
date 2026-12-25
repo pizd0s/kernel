@@ -37,7 +37,9 @@ fn first():
     need(h.failed()) // failed(&h)
     h.status = 200
     need(not h.failed())
+
     other = Hit("GET".bytesOf(), h.path, 200, 512) // or all of them
+
     need(other.path.is("/a"))
 ```
 
@@ -98,18 +100,20 @@ block stands.
 ```sk
 fn leaves():
     grid: [3][4]u32
+
     grid[1][2] = 7
+
     before = 0u32
 
     block found: // around the loops: both are left
-        for row in grid:
-            for x in row:
-                if x:
-                    break found
+        for row in grid for x in row:
+            if x:
+                break found
 
-                before += 1
+            before += 1
 
     need(before == 6)
+
     odd = 0u32
 
     for i in 0..10u32:
@@ -138,7 +142,9 @@ colon between them. The same loops again:
 ```sk
 fn leavesToo():
     grid: [3][4]u32
+
     grid[1][2] = 7
+
     before = 0u32
 
     block found for row in grid for x in row:
@@ -148,6 +154,7 @@ fn leavesToo():
         before += 1
 
     need(before == 6)
+
     odd = 0u32
 
     for i in 0..10u32 block next:
@@ -157,6 +164,7 @@ fn leavesToo():
         odd += i
 
     need(odd == 25)
+
     even = 0u32
 
     for i in 0..10u32 if i % 2 == 0:
@@ -314,7 +322,9 @@ fn elses(text: []u8):
             break 7
 
     need(size == 7 and sizeOf(text) == 0)
+
     words: [3]cstr = ["1", "x", "3"]
+
     need(sumOf(words.all()) == 4)
     need(total(numbersOf(words.all())) == 4)
     need(portOf("80".bytesOf()) == 80 and portOf(text) == 8080)
@@ -331,7 +341,9 @@ header like the others:
 ```sk
 fn deeper(depth: *mut u32, what: fn()):
     *depth += 1
+
     _ = Defer fn() *depth -= 1
+
     what()
 
 
@@ -341,6 +353,7 @@ fn tried(times: u32, what: fn(turn: u32) throws -> u32) throws -> u32:
     for turn in 0..times block next:
         got = what(turn) else e:
             why = e
+
             break next
 
         return got
@@ -363,6 +376,7 @@ fn ownHeaders():
         need(depth == 2)
 
     need(depth == 0)
+
     n = late() else:
         fatal("the third time is right")
 
@@ -379,6 +393,7 @@ fn halves(n: u32) -> u32:
     loop:
         next: ?u32 = block if now > 1:
             yield now
+
             break now / 2
         else:
             break null
@@ -449,9 +464,8 @@ value in one place, and nothing changes it later:
 ```sk
 fn firstBad2(hits: []Hit) -> u32:
     size = block:
-        for h in hits:
-            if h.failed():
-                break h.size
+        for h in hits if h.failed():
+            break h.size
 
         break 1
 
@@ -483,10 +497,8 @@ leaves first and the rest stays at the left:
 
 ```sk
 fn ratio1(a: ?u32, b: ?u32) -> u32:
-    if x = a:
-        if y = b:
-            if y:
-                return x / y
+    if x = a if y = b if y:
+        return x / y
 
     return 0
 
@@ -553,7 +565,9 @@ fn lengthOf(path: ?[]u8) -> usize:
 
 fn maybes():
     need(lengthOf(null) == 0 and lengthOf("/a".bytesOf()) == 2)
+
     row: [3]?u32 = [1, null, 3]
+
     n = 0u32
 
     for x in row if y = x:
@@ -573,6 +587,7 @@ passes the error on, or takes it with an `else`:
 ```sk
 fn parsed(line: []u8) throws -> Hit:
     words: [4][]u8
+
     count = 0u32
 
     for word in line.split(' ') if count < 4 step count += 1:
@@ -643,6 +658,7 @@ fn put(to: *mut Buffer, items: []T):
 
 fn puts():
     text: Buffer
+
     hits = [2]Hit:
         [0] = Hit("GET".bytesOf(), "/a".bytesOf(), 200, 1)
         [1] = Hit("GET".bytesOf(), "/b".bytesOf(), 404, 2)
@@ -662,6 +678,7 @@ fn sort(s: []mut T, before: fn(a: T, b: T) -> bool):
 
 fn functions():
     row: [5]u32 = [5, 2, 9, 4, 1]
+
     row.sort fn(a, b) return a < b
     need(row[0] == 1 and row[4] == 9)
 
@@ -685,6 +702,7 @@ block:
 ```sk
 fn quoted(to: *mut Buffer, text: cstr):
     to.put("[")
+
     _ = Defer fn() to.put("]")
 
     if text.bytesOf().is("none"):
@@ -719,11 +737,16 @@ const sample = "GET / 200 512\nGET /a 404 9\nno line\nPOST /b 200 64"
 
 fn sequences():
     all = sample.bytesOf()
+
     need(total(h.size for h in hitsOf(all)) == 585)
     need(total(h.size for h in hitsOf(all) if h.failed()) == 9)
+
     sizes = Vec(h.size for h in hitsOf(all) if not h.failed())
+
     need(sizes.size() == 2 and sizes[1] == 64)
+
     pairs = Vec(x * 10 + y for x in 0..3u32 for y in 0..x)
+
     need(pairs.size() == 3 and pairs[2] == 21)
 ```
 
@@ -737,6 +760,7 @@ fn firstOf(items: Iter<T>, count: u32) -> T:
 
     if left for x in items:
         yield x
+
         left -= 1
 
         if not left:
@@ -753,7 +777,9 @@ fn both(a: Iter<T>, b: Iter<T>) -> T:
 
 fn onSequences():
     row: [3]u32 = [1, 2, 3]
+
     threes = (x * 3 for x in row)
+
     need(total(threes) == 18 and total(threes) == 18) // each time anew
     need(total(firstOf(threes, 2)) == 9)
     need(total(both(firstOf(row.each(), 1), threes)) == 19)
@@ -771,8 +797,7 @@ struct Range:
     high: u32
 
 
-fn construct(r: *mut Range, high: u32):
-    r.high = high
+fn construct(r: *mut Range, high: u32) r.high = high
 
 
 fn each(r: Range) -> u32:
@@ -780,22 +805,26 @@ fn each(r: Range) -> u32:
         yield i
 
 
-fn at(r: *mut Range, i: u32) -> *mut u32:
-    return select(i == 0, &r.low, &r.high)
+fn at(r: *mut Range, i: u32) -> *mut u32 return select(i == 0, &r.low, &r.high)
 
 
 fn makes():
     r = Range(4) // zeros, and then construct(&r, 4)
+
     // all of its fields: that one is there by itself
     s = Range(2, 4)
+
     need(r[1] == 4 and s[0] == 2) // *at(&r, 1)
+
     n = 0u32
 
     for x in r for y in s: // r.each(), s.each()
         n += x * y
 
     need(n == 30)
+
     three = Vec([1u32, 2, 3]) // T of Vec<T> is said by what it is given
+
     need(three.size() == 3)
 ```
 
@@ -912,14 +941,18 @@ fn destroy(f: *mut File):
 fn owners():
     block _:
         a = File(3)
+
         need(a.fd == 3 and closed == 0)
 
     need(closed == 1) // its name ended
 
     b = File(4)
     b = File(5) // another in its place
+
     need(closed == 2)
+
     held = take(&b) // zeros are left there: nothing is to be closed
+
     need(b.fd == 0 and held.fd == 5)
     swap(&b, &held)
     need(b.fd == 5 and closed == 2)
@@ -959,13 +992,13 @@ struct Page:
     last: Ref<Page> // who was before it
 
 
-fn construct(p: *mut Page, path: []u8):
-    p.path.append(path)
+fn construct(p: *mut Page, path: []u8) p.path.append(path)
 
 
 fn pages():
     a = new Page("/a".bytesOf())
     b = new Page("/b".bytesOf())
+
     b.last = ref(a)
 
     if last = b.last.get():
@@ -1003,7 +1036,9 @@ fn seen(pages: *mut Map<*Text, *mut Page>, path: []u8):
             last = newest
 
         newest = made
+
         pages.put(made.path, made)
+
         return
 
     p.hits += 1
@@ -1019,6 +1054,7 @@ fn collected():
         fatal("no page")
 
     need(pages.size() == 2 and a.hits == 1)
+
     last = newest else:
         fatal("no page")
 
@@ -1054,6 +1090,7 @@ union Rule:
 fn takes(r: *Rule, h: *Hit) -> bool:
     if path = r.under:
         p = path.all()
+
         return h.path.count >= p.count and h.path.part(0, p.count).same(p)
 
     if size = r.over:
@@ -1076,6 +1113,7 @@ fn ruled():
         both = new Both(under, over)
 
     all = "GET /a 200 512\nGET /a 200 9\nGET /b 200 512".bytesOf()
+
     need(total(h.size for h in hitsOf(all) if rule.takes(&h)) == 512)
 
     if pair = rule.both:
@@ -1105,8 +1143,7 @@ fn opened(path: cstr) throws -> File:
     return File(fd)
 
 
-fn free(f: *mut c.FILE):
-    c.fclose(f)
+fn free(f: *mut c.FILE) c.fclose(f)
 
 
 fn ofC():
@@ -1123,15 +1160,18 @@ fn ofC():
 
     event.data.fd = 3
     need(event.data.u32 == 3)
+
     file = CPtr(c.fopen("/dev/null", "r")) // an owner: free() is how it ends
+
     need(file.get() != null)
+
     row: [3]i32 = [3, 1, 2]
+
     c.qsort(cast<*mut u8>(&row), 3, sizeof(i32), upwards)
     need(row[0] == 1)
 
 
-fn upwards(a: ?*u8, b: ?*u8) -> i32:
-    return asked(a) - asked(b)
+fn upwards(a: ?*u8, b: ?*u8) -> i32 return asked(a) - asked(b)
 
 
 fn asked(p: ?*u8) -> i32:
@@ -1164,7 +1204,9 @@ fn counted(items: Iter<u32>) -> Vec<Count>:
             all.put(x, 1)
 
     counts = Vec(Count(x, n) for x, n in all)
+
     counts.all().sort fn(a, b) return a.hits > b.hits
+
     return take(&counts)
 
 
@@ -1198,7 +1240,9 @@ fn main(args: []cstr) -> i32:
     need(headers([1u32, 2]) == 15)
     leaves()
     leavesToo()
+
     marks: Buffer
+
     folded(hits.all(), &marks)
     need(marks.all().is("!.......>)]"))
     values(&hits[1], hits.all())

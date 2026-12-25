@@ -94,6 +94,7 @@ fn up(n: Node) -> Node return Node(n.row().parent)
 
 fn may(n: Node, h: *Header, want: u32) -> bool:
     row = n.row()
+
     return h.may(want, row.mode, row.uid, row.gid)
 
 
@@ -194,6 +195,7 @@ fn target(n: Node) throws -> []u8:
         throw c.EIO
 
     pointed.resize(row.size)
+
     image.read(pointed.all(), row.data) else:
         throw c.EIO
 
@@ -214,6 +216,7 @@ fn entries(n: Node, after: u64) throws -> Named:
 
     for i in u32(min(max(after, 2) - 2, u64(row.size)))..row.size:
         e = &image.entries[row.data + i]
+
         yield Named(e.node + 1, u64(i) + 3, Node(e.node).mode(), e.text())
 
 
@@ -278,6 +281,7 @@ fn load(i: *Image, table: *mut Vec<T>, at: u32, count: u32, end: u32):
         fatal("erofs: the image is none of image.py's")
 
     table.resize(count)
+
     rows = table.all()
 
     i.read(slice(cast<?*mut u8>(rows.items), u32(size)), at) else:
@@ -349,9 +353,11 @@ var service: Service<bool> // of rootfs's channel alone
 fn main(args: []cstr) -> i32:
     if args.count != 3:
         c.dprintf(c.STDERR_FILENO, "usage: erofs <image> <channel>\n")
+
         return 2
 
     image.file = Fd(c.atoi(args[1]))
+
     channel = Fd(c.atoi(args[2]))
 
     if (

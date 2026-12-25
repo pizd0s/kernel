@@ -23,8 +23,11 @@ fn readAll(fd: i32) throws -> Buffer:
 
     loop:
         at = got.size()
+
         got.resize(at + readSize)
+
         n = c.read(fd, got.at(at), readSize)
+
         got.resize(at + u32(max(n, 0)))
 
         if not n:

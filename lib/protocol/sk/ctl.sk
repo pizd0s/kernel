@@ -38,6 +38,7 @@ enum:
 // follows it the arg, and the body what is after the two.
 fn unwrap(call: *mut Call<T>):
     head: [2]u32
+
     size = sizeof([2]u32)
 
     if call.h.op != opCtl or call.body.count < size:

@@ -74,6 +74,7 @@ fn put(t: *mut Table<T>, hash: u32, item: Ref<T>):
 
     loop step i += 1 if t.cells[i & t.mask].item.empty():
         t.cells[i & t.mask] = Cell(hash, item)
+
         return
 
 
@@ -117,6 +118,7 @@ fn erase(t: *mut Table<T>, hash: u32, item: *T):
 
         if not stays(hole, t.cells[at].hash & t.mask, at, t.mask):
             t.cells[hole] = t.cells[at]
+
             hole = at
 
     take(&t.cells[hole])
@@ -253,6 +255,7 @@ fn newNode(kind: u32, perm: u32, uid: u32, gid: u32) -> *mut Node:
 
     tree.nodes += 1
     tree.inodes += 1
+
     t = now()
 
     n = new Node:
@@ -266,6 +269,7 @@ fn newNode(kind: u32, perm: u32, uid: u32, gid: u32) -> *mut Node:
         ctime = t
 
     tree.byIno.insert(n.ino.hash(), n)
+
     return n
 
 
@@ -314,6 +318,7 @@ fn release(n: *mut Node):
 // The first slot past a position.
 fn firstAfter(slots: *Vec<Slot>, pos: u64) -> usize:
     lo: usize = 0
+
     hi = slots.size()
 
     while lo < hi:
@@ -363,7 +368,9 @@ fn place(dir: *mut Node, name: []u8, n: *mut Node, t: u64):
 // Takes a name out of a directory: the node it named, one link fewer.
 fn unplace(dir: *mut Node, e: *mut Entry, t: u64) -> *mut Node:
     n = e.node.must()
+
     tree.byName.erase(e.hash, e)
+
     at = firstAfter(&dir.order, e.pos - 1)
 
     if at == dir.order.size() or dir.order[at].entry.get() != e:
@@ -386,6 +393,7 @@ fn unplace(dir: *mut Node, e: *mut Entry, t: u64) -> *mut Node:
     dir.mtime = t
     dir.ctime = t
     n.ctime = t
+
     return n
 
 
@@ -477,7 +485,9 @@ fn make(
     h: *Header
 ) -> *mut Node:
     n = newNode(kind, perm & 0xfff, h.uid, h.gid) // 07777
+
     dir.place(name, n, n.mtime)
+
     return n
 
 
@@ -533,6 +543,7 @@ fn unlink(
         throw c.ENOTEMPTY
 
     dir.unplace(entry, now()).release()
+
     return n.ino
 
 
@@ -614,12 +625,14 @@ fn rename(
             throw c.ENOTEMPTY
 
     t = now()
+
     src.unplace(entry, t)
 
     if r = replaced:
         dst.unplace(r, t).release()
 
     dst.place(newName, n, t)
+
     return [n.ino, oldIno]
 
 
@@ -692,11 +705,13 @@ fn entries(n: *mut Node, after: u64) throws -> Named:
 
     if after < 2:
         up = n.up()
+
         yield Named(up.ino, 2, up.mode(), bytesOf(".."))
 
     for i in firstAfter(&n.order, after)..n.order.size():
         if e = n.order[i].entry.get():
             to = e.node.must()
+
             yield Named(to.ino, e.pos, to.mode(), e.name())
 
 
@@ -725,6 +740,7 @@ fn create(
         return (e.node.must(), false)
 
     n.creates(name, h)
+
     return (n.make(File, name, perm, h), true)
 
 
@@ -851,6 +867,7 @@ fn open(n: *mut Node, call: *mut Call<Open>, made: bool) throws:
 
     if fifo:
         call.opened(&what)
+
         return
 
     if call.h.arg & c.O_TRUNC:
@@ -874,6 +891,7 @@ fn read(n: *Node, off: u64, count: u32) throws -> []u8:
         throw c.EINVAL
 
     from = min(off, n.size())
+
     return n.bytes.part(usize(from), usize(min(u64(count), n.size() - from)))
 
 
@@ -893,6 +911,7 @@ fn write(n: *mut Node, off: u64, count: u32) throws -> []mut u8:
         n.setSize(off + some)
 
     n.touch()
+
     return n.bytes.part(usize(off), usize(some))
 
 
@@ -910,9 +929,11 @@ fn answered(call: *mut Call<Open>) throws:
 fn main(args: []cstr) -> i32:
     if args.count != 2:
         c.dprintf(c.STDERR_FILENO, "usage: tmpfs <channel>\n")
+
         return 2
 
     channel = Fd(c.atoi(args[1]))
+
     tree.root = ref(newNode(Dir, 0x3ff, 0, 0)) // 01777
 
     if c.fcntl(channel.get(), c.F_SETFD, c.FD_CLOEXEC):

@@ -164,8 +164,7 @@ struct Fd:
     past: i32 // the one after it: zeros are none
 
 
-fn construct(f: *mut Fd, fd: i32):
-    f.past = fd + 1
+fn construct(f: *mut Fd, fd: i32) f.past = fd + 1
 
 
 fn destroy(f: *mut Fd):
@@ -180,7 +179,9 @@ fn none(f: *Fd) -> bool return f.past == 0
 // The descriptor, which is no more ours.
 fn give(f: *mut Fd) -> i32:
     fd = f.get()
+
     f.past = 0
+
     return fd
 
 
@@ -226,6 +227,7 @@ fn bytesIn(x: *mut T) -> []mut u8 return slice(cast<*mut u8>(x), sizeof(T))
 // flags.
 fn post(to: i32, h: *Header, body: []u8, fds: []i32, how: i32) throws:
     parts: [2]c.iovec
+
     parts[0].iov_base = cast<*mut u8>(h)
     parts[0].iov_len = sizeof(Header)
     parts[1].iov_base = cast<?*mut u8>(body.items)
@@ -275,6 +277,7 @@ struct Came:
 // Receives a packet: of no bytes at the end of it all.
 fn receive(from: i32, to: []mut u8, rights: *mut Rights) throws -> Came:
     parts: [1]c.iovec
+
     parts[0].iov_base = to.items
     parts[0].iov_len = to.count
 

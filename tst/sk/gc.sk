@@ -26,7 +26,6 @@ struct Counting:
 
 
 var newest: ?*Node
-
 var byName: Map<*Text, *Node>
 
 
@@ -36,7 +35,9 @@ fn node(name: cstr) -> *mut Node:
         next = newest
 
     newest = n
+
     byName.put(n.name, n)
+
     return n
 
 
@@ -48,6 +49,7 @@ fn each(l: ?*List<T>) -> *List<T>:
             return
 
         yield one
+
         at = one.next
 
 
@@ -65,20 +67,24 @@ fn listed(count: u32) -> ?*List<u32>:
 
 fn pointers():
     need(newest == null and byName.size() == 0, 1)
+
     one = node("one")
     two = node("two")
+
     one.of.pushBack(two)
     two.of.pushBack(one)
     need(one.of[0].of[0] == one and two.next == one, 2)
     need(newest == two, 3)
 
     edges = Vec(Edge(n, n.next) for _, n in byName)
+
     need(edges.size() == 2 and edges[0].from == one, 4)
     edges.only fn(e) return e.to != null
     need(edges.size() == 1 and edges[0].from == two, 5)
 
     // What a slice is of is there while the slice is.
     of = one.of.all()
+
     one.of = Vec(n for _, n in byName)
     need(of.count == 1 and of[0] == two and one.of.size() == 2, 6)
 
@@ -104,7 +110,9 @@ fn vectors():
     v.resize(6)
     need(v.size() == 6 and v[2] == 4 and v[3] + v[4] + v[5] == 0, 12)
     v.append([7u32, 8])
+
     last = v.pop() else fatal("no last")
+
     need(last == 8 and v.size() == 7 and v[6] == 7, 13)
     v.all().copy(v.part(1, 6))
     need(v[0] == 1 and v[1] == 4 and v[5] == 7 and v[6] == 7, 14)
@@ -118,6 +126,7 @@ fn vectors():
         rows.added().append("some words".bytesOf().part(0, i % 10))
 
     was = take(&rows[13])
+
     need(was.size() == 3 and rows[13].size() == 0 and rows[14].size() == 4, 16)
     swap(&rows[1], &rows[19])
     need(rows[1].size() == 9 and rows[19].size() == 1, 17)
@@ -133,6 +142,7 @@ fn turned(n: u32) -> u32 return hash(n) % 700
 fn maps():
     m: Map<u32, u32>
     flat: Vec<u32>
+
     flat.resize(700)
 
     for i in 0..3000:
@@ -152,7 +162,9 @@ fn maps():
 
     // In the order they came: what is put again stays where it was.
     seen: Vec<bool>
+
     seen.resize(700)
+
     at = 0u32
 
     for key, _ in m:
@@ -171,15 +183,20 @@ fn maps():
             words.put(text(word), 1)
 
     a = words.get("a".bytesOf()) else fatal("no a")
+
     bb = words.get(text("bb")) else fatal("no bb")
+
     need(a == 3 and bb == 2 and words.size() == 3, 26)
     need(words.has("ccc".bytesOf()) and not words.has("cc".bytesOf()), 27)
 
     wide: Map<u64, u64>
+
     wide.put(1u64 << 32, 1)
     wide.put(2u64 << 32, 2)
     wide.put(0, 3)
+
     x = wide.get(2u64 << 32) else fatal("no wide")
+
     need(x == 2 and wide.size() == 3, 28)
 
 
@@ -221,36 +238,46 @@ fn unions() throws:
                 sum = sum
 
     all: Counting
+
     need(all.count(&tree, 1) == 52 and all.leaves == 5, 31)
     need(tree.leaf == null and tree.sum == null, 32)
 
     twice = tree.twice else fatal("no twice")
+
     same = twice.of.sum else fatal("no sum")
+
     need(same == sum, 33)
 
     // A pointer into a union's payload mutates it in place.
     leaf = &sum.of[3].leaf else fatal("no leaf")
+
     *leaf = 100
     need(all.count(&tree, 1) == 246, 34)
 
     // Zero-initialized union is variant 0 (nothing: Unit).
     none: Tree
+
     need(none.leaf == null and none.nothing != null, 35)
 
     // take(&u.v) leaves u untouched on mismatch, and zeroes u on match.
     need(take(&tree.leaf) == null and tree.twice == twice, 351)
+
     taken = take(&tree.twice) else fatal("no taken twice")
+
     need(taken == twice and tree.nothing != null and tree.twice == null, 352)
+
     tree = Tree:
         twice = taken
 
     // Global and stack unions holding pointers survive GC collections.
     keptTree = tree
+
     forest: Vec<Tree>
 
     for i in 0u32..200:
         if i % 3 == 0:
             s = new Sum
+
             s.of.pushBack:
                 Tree:
                     leaf = i
@@ -274,6 +301,7 @@ fn unions() throws:
         need(new Few(i).n == i, 353)
 
     need(all.count(&keptTree, 1) == 246 and all.count(&tree, 1) == 246, 354)
+
     total = 0u32
 
     for i in 0..forest.size():
@@ -285,10 +313,12 @@ fn unions() throws:
         expected += select(i % 3 == 1, i * 2, i)
 
     need(total == expected, 355)
+
     keptTree = Tree:
         nothing = Unit()
 
     marks: Vec<Mark>
+
     marks.pushBack:
         Mark(1, text("four")):
             MarkIs:
@@ -305,17 +335,24 @@ fn unions() throws:
         marks[i].say(&to)
 
     need(to.all().is("4.") and marks[1].line == 2, 36)
+
     n = node("marked")
+
     n.marks.put(marks[0].name, marks[0])
+
     four = n.marks.get("four".bytesOf()) else fatal("no four")
+
     deep = four.is.begin else fatal("no begin")
+
     need(four.line == 1 and deep == 4, 37)
+
     more = Mark(3, text("ten")):
         MarkIs:
             begin = 10
 
     more.say(&to) else e:
         need(e == c.EINVAL, 38)
+
         return
 
     need(false, 39)
@@ -338,6 +375,7 @@ fn chain(n: u64, next: ?*mut Chain) -> *mut Chain:
 
     made.words.resize(500)
     made.words.all()[7] = n
+
     return made
 
 
@@ -345,11 +383,15 @@ fn chain(n: u64, next: ?*mut Chain) -> *mut Chain:
 // through a function; and much is made meanwhile that nobody needs after.
 fn held(deep: u64, before: []u64) -> u64:
     mine = chain(deep, null)
+
     room: [3]u64
+
     room[1] = deep
+
     near = room.all().part(1, 2)
     far = mine.words.all().part(7, 9)
     count = 0u64
+
     each = fn(n: u64):
         mine.next = chain(n, mine.next)
         count += far[0] + near[0]
@@ -368,21 +410,26 @@ fn held(deep: u64, before: []u64) -> u64:
 
     for _ in 0..3:
         of = x else fatal("a short chain")
+
         sum += of.words.all()[7]
+
         x = of.next
 
     need(sum == 3 and x == null and count == 6 * deep, 42)
     nearAll += near[0]
+
     return below + far[0] + before[0]
 
 
 fn collected():
     first: [1]u64
+
     first[0] = 1000
 
     for _ in 0..3:
         nearAll = 0
         sum = held(100, first.all())
+
         need(sum == 5050 + 5050 + 1000 and nearAll == 5050, 43)
 
     need(deeper(3000, first.all()) == 3000 * 1000, 44)
@@ -397,7 +444,9 @@ struct Few:
 // is of the first, and of who called.
 fn deeper(n: u64, first: []u64) -> u64:
     own: [2]u64
+
     own[1] = first[0]
+
     mine = new Few(n)
 
     if not n:
@@ -405,31 +454,40 @@ fn deeper(n: u64, first: []u64) -> u64:
 
     sum = deeper(n - 1, own.all().part(1, 1))
     after = new Few(sum)
+
     need(mine.n == n and own[1] == 1000, 46)
+
     return after.n + first[0]
 
 
 // What was made long ago is changed: what is new is only there.
 fn changed():
     all: Array<?*mut Few>
+
     all.resize(3000)
+
     other: Array<?*mut Few>
+
     other.resize(3000)
 
     for turn in 0..4:
         for n in 0u32..428:
             i = n * 7
+
             all.all()[i] = new Few(turn * 10000u64 + i)
 
         for n in 0u32..428:
             i = n * 7
+
             x = all.all()[i] else fatal("none of what was put")
+
             need(x.n == turn * 10000u64 + i, 47)
 
         other.all().part(1, 2999).copy(all.all().part(0, 2999))
 
         for n in 0u32..428:
             i = n * 7
+
             all.all()[i] = null
 
         for i in 0..20:
@@ -437,7 +495,9 @@ fn changed():
 
         for n in 0u32..428:
             i = n * 7
+
             x = other.all()[i + 1] else fatal("none of what was copied")
+
             need(x.n == turn * 10000u64 + i, 49)
 
 
@@ -450,9 +510,13 @@ fn changed():
 @cold
 fn far() -> usize:
     much: Array<u8>
+
     much.resize(64 << 20)
+
     at = cast<usize>(&much.all()[much.all().count - 64])
+
     much.resize(0)
+
     return at
 
 
@@ -491,6 +555,7 @@ fn stale(which: u32) -> u32:
 fn staleBoth(at: usize) -> u32:
     p = cast<*u8>(at)
     sum = u32(*p)
+
     lessens()
 
     if nearAll:
@@ -508,8 +573,10 @@ fn staleAll(at: usize, count: u32) -> u32:
 
     while i != count step i = wrapAdd(i, 1):
         p = cast<*mut u32>(wrapAdd(at, wrapMul(i, 4)))
+
         *p = i
         lessens()
+
         sum = wrapAdd(sum, *p)
 
     return sum
@@ -538,6 +605,7 @@ fn dropped(n: u64) -> u64:
         // So much is old at once, so all is collected.
         for _ in 0..8:
             much: Array<u8>
+
             much.resize(1 << 20)
             need(much.all()[1000] == 0, 54)
 
@@ -551,9 +619,13 @@ fn dropped(n: u64) -> u64:
 // and some are as deep as they are many.
 fn crowded():
     all: Array<?*mut Crowd>
+
     all.resize(150_000)
+
     trees: Array<Tree>
+
     trees.resize(10_000)
+
     first: ?*mut Crowd
 
     for i in 0u32..trees.all().count:
@@ -575,31 +647,36 @@ fn crowded():
 
         // The frames are in more than one piece in the middle of it.
         own: [2]u64
+
         own[1] = 1000
         need(deeper(turn % 2 * 20_000 + 1, own.all().part(1, 1)) > 0, 51)
 
         for i in 0u32..all.all().count:
             x = all.all()[i] else fatal("none of what was put")
+
             need(x.few.n == x.n + i, 52)
 
     tcount: Counting
 
     for i in 0u32..trees.all().count:
         want = select(i % 2 == 0, i * 2, i)
+
         need(tcount.count(&trees.all()[i], 1) == want, 56)
 
     count = 0
 
-    block done:
-        loop:
-            x = first else:
-                break done
+    block done loop:
+        x = first else:
+            break done
 
-            count += 1
-            first = x.last
+        count += 1
+
+        first = x.last
 
     need(count == 400, 53)
+
     earlier = listed(50_000)
+
     need(dropped(20_000) == 200_010_000, 55)
 
 
@@ -609,6 +686,7 @@ fn main(args: []cstr) -> i32:
 
     if which == 25:
         crowded()
+
         return 0
 
     if which > 20:
@@ -624,6 +702,7 @@ fn main(args: []cstr) -> i32:
     maps()
     collected()
     changed()
+
     unions() else e:
         return e
 

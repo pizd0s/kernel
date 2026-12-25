@@ -42,6 +42,7 @@ fn isQuiet(v: *Value) -> bool:
 // Whether a value is the same whatever is done.
 fn isFixed(v: *Value) -> bool:
     is_ = &v.is
+
     return (
         v.known != null
         or is_.vUnit != null
@@ -143,9 +144,8 @@ fn given(of: *Instance, i: usize) -> ?*mut Var:
     if i == names.size():
         return of.why
 
-    if at = names[i]:
-        for x in of.vars if x.name.same(at.text):
-            return x
+    if at = names[i] for x in of.vars if x.name.same(at.text):
+        return x
 
     return null
 
@@ -164,8 +164,8 @@ fn allButLast(s: *DoBlock) -> []Act:
 
 // The destroy of a type.
 fn destroyer(p: *Program, t: *Type) -> ?*mut Instance:
-    if t.isRecord() if f = p.destroyOf(t):
-        for x in f.instances if x.params[0].to() == t:
+    if t.isRecord() if f = p.destroyOf(t) for x in f.instances:
+        if x.params[0].to() == t:
             return x
 
     return null
@@ -181,10 +181,12 @@ fn exported(p: *mut Program) -> (*Text, *mut Fn):
 // What C has of a program, as what a program has of C is written.
 fn namesOf(p: *mut Program) -> *Text:
     b: Buffer
+
     b.append("{\n")
 
     for group in cGroups.bytesOf().split(' '):
         is_ = group.is("functions")
+
         b.append(select(b.size() == 2, "\"", ",\n\""))
         b.append(group)
         b.append(select(group.is("opaque"), "\": [\n", "\": {\n"))
@@ -194,7 +196,9 @@ fn namesOf(p: *mut Program) -> *Text:
 
             for by, _ in p.exported():
                 b.append(select(first, "", ",\n"))
+
                 first = false
+
                 b.append(
                     filled(
                         [
@@ -209,4 +213,5 @@ fn namesOf(p: *mut Program) -> *Text:
         b.append(select(group.is("opaque"), "\n]", "\n}"))
 
     b.append("\n}\n")
+
     return text(b.all())

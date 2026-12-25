@@ -86,6 +86,7 @@ fn theOne(made: *mut Type) -> *Type:
 
     made.id = formed.size()
     formed.put(Form(made), made)
+
     return made
 
 
@@ -136,7 +137,6 @@ fn knowTypes():
 
     plain.put(text("usize"), int(U32))
     plain.put(text("isize"), int(I32))
-
     plain.put(text("bool"), boolean())
     plain.put(text("Unit"), nothing())
     plain.put(text("Never"), basic(IS_NEVER))
@@ -161,6 +161,7 @@ fn one(kind: u32, of: *Type, changes: bool) -> *Type:
         changes = changes
 
     t.of.pushBack(of)
+
     return t.theOne()
 
 
@@ -179,6 +180,7 @@ fn array(of: *Type, count: usize) -> *Type:
         count = count
 
     t.of.pushBack(of)
+
     return t.theOne()
 
 
@@ -189,6 +191,7 @@ fn compound(kind: u32, name: *Text, of: []*Type) -> *Type:
         name = name
 
     t.of.append(of)
+
     return t.theOne()
 
 
@@ -200,6 +203,7 @@ fn function(result: *Type, takes: []*Type, throws_: bool) -> *Type:
 
     t.of.pushBack(result)
     t.of.append(takes)
+
     return t.theOne()
 
 
@@ -212,6 +216,7 @@ fn functionOfC(result: *Type, takes: []*Type, any: bool) -> *Type:
 
     t.of.pushBack(result)
     t.of.append(takes)
+
     return t.theOne()
 
 
@@ -219,6 +224,7 @@ fn functionOfC(result: *Type, takes: []*Type, any: bool) -> *Type:
 // that says it is enough.
 fn iterOf(item: *Type) -> *Type:
     put = function(boolean(), [item], false)
+
     return function(nothing(), [put], false)
 
 
@@ -227,7 +233,6 @@ fn iterOf(item: *Type) -> *Type:
 
 // What it is of first: a pointer's, a slice's, a function's result.
 fn to(t: *Type) -> *Type return t.of[0]
-
 fn takes(t: *Type) -> []*Type return t.of.all().rest(1)
 
 
@@ -318,12 +323,13 @@ fn said(t: *Type) -> *Text:
         return known_
 
     b: Buffer
+
     b.append(t)
+
     return text(b.all())
 
 
-fn append(b: *mut Buffer, t: *Text):
-    b.append(t.all())
+fn append(b: *mut Buffer, t: *Text) b.append(t.all())
 
 
 fn append(b: *mut Buffer, t: *Type):
@@ -424,8 +430,10 @@ fn put(l: *mut Letters, name: *Text, t: ?*Type):
 
 fn copied(l: *Letters) -> *mut Letters:
     made = new Letters
+
     made.names.append(l.names.all())
     made.types.append(l.types.all())
+
     return made
 
 
@@ -475,6 +483,7 @@ fn unified(t: *Type, of: *Type, l: *mut Letters) -> bool:
             return was == t
 
         l.put(of.name, t)
+
         return true
 
     if t == of:

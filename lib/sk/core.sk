@@ -72,13 +72,16 @@ fn said(what: cstr, text: cstr):
 
 fn saidOf(n: u32):
     room: [10]u8
+
     digits = n.digitsIn(room.all())
+
     c.write(c.STDERR_FILENO, digits.items, digits.count)
 
 
 // The digits of a number, at the end of the room there is.
 fn digitsIn(n: u32, room: []mut u8) -> []u8:
     at: usize = room.count
+
     left = n
 
     loop:
@@ -98,12 +101,8 @@ fn leave(status: i32) -> Never:
         c.exit(status)
 
 
-fn min(a: T, b: T) -> T:
-    return select(b < a, b, a)
-
-
-fn max(a: T, b: T) -> T:
-    return select(a < b, b, a)
+fn min(a: T, b: T) -> T return select(b < a, b, a)
+fn max(a: T, b: T) -> T return select(a < b, b, a)
 
 
 // ---- what a for goes through ------------------------------------------------
@@ -155,10 +154,7 @@ fn all(s: []mut T) -> []mut T return s
 
 // Those from one on.
 fn rest(s: []T, off: usize) -> []T return s.part(off, s.count - off)
-
-
-fn rest(s: []mut T, off: usize) -> []mut T:
-    return s.part(off, s.count - off)
+fn rest(s: []mut T, off: usize) -> []mut T return s.part(off, s.count - off)
 
 
 fn same(a: []u8, b: []u8) -> bool:
@@ -174,8 +170,7 @@ fn same(a: []u8, b: []u8) -> bool:
     return true
 
 
-fn is(s: []u8, text: cstr) -> bool:
-    return s.same(bytesOf(text))
+fn is(s: []u8, text: cstr) -> bool return s.same(bytesOf(text))
 
 
 // What a for goes through, in for x in s: the items there were at its start.

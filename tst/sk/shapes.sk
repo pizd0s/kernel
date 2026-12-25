@@ -20,6 +20,7 @@ union Tree:
 fn count(all: *mut Counting, t: *Tree, by: u32) -> u32:
     if n = t.leaf:
         all.leaves += 1
+
         return n * by
 
     if s = t.sum:

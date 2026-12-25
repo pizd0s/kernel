@@ -10,14 +10,8 @@ struct Num:
 fn num(n: T) -> Num return Num(false, u64(n))
 fn num(is_: bool) -> Num return Num(false, select(is_, 1, 0))
 fn isZero(n: Num) -> bool return n.size == 0
-
-
-fn signed(below: bool, size: u64) -> Num:
-    return Num(below and size != 0, size)
-
-
-fn same(a: Num, b: Num) -> bool:
-    return a.below == b.below and a.size == b.size
+fn signed(below: bool, size: u64) -> Num return Num(below and size != 0, size)
+fn same(a: Num, b: Num) -> bool return a.below == b.below and a.size == b.size
 
 
 fn isLess(a: Num, b: Num) -> bool:
@@ -41,6 +35,7 @@ fn said(n: Num) -> *Text:
         b.append("-")
 
     b.append(n.size)
+
     return text(b.all())
 
 
@@ -50,6 +45,7 @@ fn holds(t: *Type, n: Num) -> bool:
         return t.isSigned() and n.size <= 1u64 << t.count - 1
 
     bits = t.count - select(t.isSigned(), 1, 0)
+
     return n.size <= 0xffff_ffff_ffff_ffffu64 >> 64 - bits
 
 
@@ -189,12 +185,14 @@ fn digit(b: u8) -> u32:
 
 fn number(at: *Token) throws -> Numeral:
     s = at.text.all()
+
     of: ?*Type
 
     block found for name, t in plain:
         if s.count > name.all().count and s.ends(name.all()):
             of = t
             s = s.part(0, s.count - name.all().count)
+
             break found
 
     base: u32 = 10
@@ -208,8 +206,10 @@ fn number(at: *Token) throws -> Numeral:
             break 10
 
     digits = s.rest(select(base == 10, 0, 2))
+
     n: u64 = 0
     octal: u64 = 0
+
     count = 0
     isOctal = true
 
@@ -225,6 +225,7 @@ fn number(at: *Token) throws -> Numeral:
         n = n * base + x
         octal = wrapAdd(wrapMul(octal, 8), u64(x))
         isOctal = isOctal and x < 8
+
         count += 1
 
     if s[0] == '0' and base == 10 and count > 1:
@@ -242,6 +243,7 @@ fn ends(s: []u8, with: []u8) -> bool:
 
 fn hexed(n: u64) -> *Text:
     digits: Buffer
+
     left = n
 
     do:
@@ -250,10 +252,12 @@ fn hexed(n: u64) -> *Text:
     while left
 
     made: Buffer
+
     made.append("0x")
 
     while digits.size():
         digit_ = digits.pop() else fatal("sk: no digit")
+
         made.pushBack(digit_)
 
     return text(made.all())
@@ -265,6 +269,7 @@ const escapes: cstr = "a\ab\bf\fn\nr\rt\tv\v\\\\''\"\""
 // The bytes of a string or a character.
 fn literal(at: *Token) throws -> *Text:
     s = at.text.all().part(1, at.text.all().count - 2)
+
     made: Buffer
     i: usize = 0
 
@@ -290,10 +295,10 @@ fn escaped(at: *Token, letter: u8) throws -> u8:
         return 0
 
     of = escapes.bytesOf()
+
     i: usize = 0
 
-    while i < of.count step i += 2:
-        if of[i] == letter:
-            return of[i + 1]
+    while i < of.count step i += 2 if of[i] == letter:
+        return of[i + 1]
 
     throw at.error("no escape \\%", text([letter].all()))

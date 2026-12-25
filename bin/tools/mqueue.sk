@@ -117,6 +117,7 @@ fn forget(waiting: *mut Refs<Endpoint<Of>>):
 
 fn events(q: *Queue) -> u32:
     room = q.count < q.limit
+
     return select(q.count != 0, c.POLLIN, 0) | select(room, c.POLLOUT, 0)
 
 
@@ -134,6 +135,7 @@ fn put(q: *mut Queue, m: *mut Message):
 // A message is what a receive has: its priority, and its bytes.
 fn give(to: i32, m: *mut Message):
     out = &service.out
+
     out.resize(0)
     out.append(bytesOf(&m.prio))
     out.append(m.bytes.all())
@@ -171,6 +173,7 @@ struct Until:
 fn term(call: *mut Call<Of>) throws -> Until:
     timed = call.take<u32>()
     sec = call.take<i64>()
+
     return Until(timed != 0, sec, call.take<i64>())
 
 
@@ -196,10 +199,12 @@ fn wait(
 ) -> *mut Endpoint<Of>:
     on = call.on
     e = call.keep()
+
     e.of.queue = on.of.queue
     e.of.by = ref(on)
     list.add(e)
     service.wake(e, due)
+
     return e
 
 
@@ -224,15 +229,19 @@ fn send(q: *mut Queue, call: *mut Call<Of>) throws:
             throw c.EAGAIN
 
         e = call.wait(&q.senders, term.due())
+
         e.of.message = ref(new Message(prio, bytes))
+
         return
 
     m = new Message(prio, bytes)
+
     call.ok()
 
     if w = q.receivers.oldest():
         w.fd.get().give(m)
         service.close(w)
+
         return
 
     q.put(m)
@@ -249,6 +258,7 @@ fn receive(q: *mut Queue, call: *mut Call<Of>) throws:
 
     room = call.take<u32>()
     term = call.term()
+
     call.end()
 
     if room < q.size:
@@ -259,6 +269,7 @@ fn receive(q: *mut Queue, call: *mut Call<Of>) throws:
             throw c.EAGAIN
 
         call.wait(&q.receivers, term.due())
+
         return
 
     call.where().give(m)
@@ -300,6 +311,7 @@ fn unask(q: *mut Queue, call: *mut Call<Of>) throws:
 fn attributes(q: *Queue, call: *mut Call<Of>):
     flags: u32 = select(call.on.nonblock, c.O_NONBLOCK, 0)
     said: [4]u32 = [q.limit, q.size, q.count, flags]
+
     call.ok(said)
 
 
@@ -347,6 +359,7 @@ fn open(call: *mut Call<Of>) throws:
             throw c.EACCES
 
         q.open(call, flags)
+
         return
 
     if (flags & c.O_CREAT) == 0:
@@ -381,6 +394,7 @@ fn open(q: *mut Queue, call: *mut Call<Of>, flags: u32) throws:
         events = q.events()
 
     e = call.open(&what, flags)
+
     e.of.queue = ref(q)
     q.opens.add(e)
 
@@ -406,12 +420,14 @@ fn answered(call: *mut Call<Of>) throws:
 
     if not call.on.isFile():
         call.openReady()
+
         return
 
     of = call.on.of.queue.get()
 
     if call.h.op == opFstat if q = of:
         call.ok(q.stat())
+
         return
 
     if call.h.op != opCtl:
@@ -449,6 +465,7 @@ fn main(args: []cstr) -> i32:
 
     if first != args.count:
         c.dprintf(c.STDERR_FILENO, "usage: mqueue [-r fd]\n")
+
         return 2
 
     // 0666

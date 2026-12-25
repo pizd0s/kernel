@@ -62,23 +62,30 @@ fn nobody(p: *mut Program) -> *mut Checker:
         letters = new Letters
 
     first = frameOf(text("nothing here"), nothing(), false)
+
     first.named = true
     k.frames.pushBack(first)
+
     return k
 
 
 fn run(p: *mut Program, x: *mut Instance) throws:
     f = x.fn_
+
     k = new Checker:
         p       = p
         of      = x
         letters = x.letters
 
     first = frameOf(f.name, x.result, f.throws_)
+
     first.named = true
     k.frames.pushBack(first)
+
     scope = new Scope
+
     k.scopes.pushBack(scope)
+
     of = f.of else:
         return
 
@@ -89,10 +96,13 @@ fn run(p: *mut Program, x: *mut Instance) throws:
 
     for i in 0..x.params.size() if name = f.names[i]:
         t = x.params[i]
+
         p.sound(t, name)
         p.isParameter(t, name)
+
         // Where a construct makes what it does is not to be changed.
         var_ = k.declared(name, t)
+
         var_.param = true
         var_.fixed = constructs and i == 0
 
@@ -101,7 +111,9 @@ fn run(p: *mut Program, x: *mut Instance) throws:
 
     p.sound(x.result, f.at)
     x.vars.append(scope.of.all())
+
     leaves = k.block_(body, &x.body)
+
     x.leaves = leaves
 
     if not leaves and x.result != nothing() and not f.yields:
@@ -133,11 +145,13 @@ fn wholeOf(k: *mut Checker, t: *Type, body: *Body) throws:
         return
 
     f = x.fn_
+
     first = f.names[0] else:
         return
 
     name = first.text
     fields = k.p.fieldsOf(t)
+
     left: Vec<*Text>
 
     for i in 0..fields.names.size() if k.p.lacks(fields.types[i]):
@@ -165,6 +179,7 @@ fn wholeOf(k: *mut Checker, t: *Type, body: *Body) throws:
                 if to_ = &field.of.is.name if to_.name.same(name):
                     if not of.value.mentions(name):
                         left.only fn(y) return not same(*y, field.name)
+
                         break next
 
             if s.mentions(name) or s.mentions(null):
@@ -215,8 +230,11 @@ fn declared(k: *mut Checker, at: *Token, given_: *Type) throws -> *mut Var:
 
     if name.is("_"):
         k.p.sound(given_, at)
+
         unread = variable(name, given_, at, k.depth())
+
         unread.read = true
+
         return unread
 
     if k.find(name):
@@ -235,11 +253,15 @@ fn declared(k: *mut Checker, at: *Token, given_: *Type) throws -> *mut Var:
         throw at.error("this gives nothing to name %", name)
 
     t = select(given_.kind == IS_NUMBER, int(I32), given_)
+
     k.p.sound(t, at)
     k.count += 1
+
     made = variable(name, t, at, k.depth())
+
     made.number = k.count
     k.scopes[k.scopes.size() - 1].of.pushBack(made)
+
     return made
 
 
@@ -257,8 +279,11 @@ fn leave(k: *mut Checker) throws:
 // A local for a block to come: its name is not there now.
 fn fresh(k: *mut Checker, at: *Token, t: *Type) throws -> *mut Var:
     k.enter()
+
     made = k.declared(at, t)
+
     k.scopes.pop()
+
     return made
 
 
@@ -270,13 +295,16 @@ fn bound(
     to_: *mut Vec<Act>
 ) throws -> bool:
     k.enter()
+
     scope = k.scopes[k.scopes.size() - 1]
 
     for x in vars if not x.name.is("_"):
         scope.of.pushBack(x)
 
     leaves = k.block_(body, to_)
+
     k.leave()
+
     return leaves
 
 
@@ -334,13 +362,17 @@ fn lasts(
 // seen.
 fn outlives(k: *mut Checker, x: *Lasting) throws:
     calls = k.p.isFunctional(x.t)
+
     seen: Vec<Hold>
     todo: Vec<Hold>
+
     todo.add(x.held)
+
     of = k.of else:
         return
 
     yielded = x.depth == 0 and x.what.is("yielded")
+
     what = filled(
         select(calls and not k.p.isShort(x.t), "a function %", "a pointer %"),
         x.what.all()
@@ -416,9 +448,8 @@ fn outlives(k: *mut Checker, x: *Lasting) throws:
 
 
 fn isWithin(x: *Lasting, of: *Var) -> bool:
-    if maker = of.maker:
-        for y in x.within if y == maker:
-            return true
+    if maker = of.maker for y in x.within if y == maker:
+        return true
 
     return false
 
@@ -461,8 +492,8 @@ fn isTrusted(k: *Checker, x: *Var) -> bool:
         return false
 
     for i in 0..f.params.size() if name = f.names[i] if name.text.same(x.name):
-        for letter in f.params[i].lettersOf():
-            for t in f.params if t.mayChange(letter):
+        for letter in f.params[i].lettersOf() for t in f.params:
+            if t.mayChange(letter):
                 return true
 
     return false
@@ -478,6 +509,7 @@ fn ended(k: *mut Checker, t: *Type, v: *Value, at: *Token) throws:
 fn called(k: *mut Checker, x: *Ending) throws:
     seen: Vec<Hold>
     todo: Vec<Hold>
+
     todo.add(x.held)
 
     while todo.size():
@@ -532,6 +564,7 @@ fn value(k: *mut Checker, e: *Expr, want: ?*Type, by: u32) throws -> *mut Value:
 
     if v.throws_ and by != TAKEN:
         k.passes(v)
+
         return asValue(kRaise(), v.t, v.at).with(v).holding(v.holds)
 
     return v
@@ -563,8 +596,10 @@ fn later(k: *mut Checker, v: *mut Value) throws -> *mut Value:
         k.passes(v)
 
     here_ = k.here(v.at)
+
     here_.holds.add(v.holds)
     here_.throws_ = v.throws_
+
     item = iterOf(v.t)
 
     // Who is given it may keep what it gives.
@@ -572,6 +607,7 @@ fn later(k: *mut Checker, v: *mut Value) throws -> *mut Value:
         k.turn(of, v.at, filled("a pointer in an %", said(item).all()), v.t)
 
     k.p.closed.pushBack(new Closed(item, null, here_))
+
     return asValue(kLater(v), item, v.at).holding(holding(FN, here_))
 
 
@@ -611,6 +647,7 @@ fn flies(k: *mut Checker) -> bool:
 
     while i:
         i -= 1
+
         frame = k.frames[i]
 
         if frame.throws_:
@@ -686,8 +723,11 @@ fn fitted(
             return null
 
         of.puts.value = got
+
         made = v.copied()
+
         made.t = t
+
         return made
 
     if s.kind == IS_NUMBER:
@@ -715,13 +755,16 @@ fn fitted(
             return null
 
         k.lasting(to_, v.at)
+
         got = k.lambda(v, of, to_.takes(), to_.to(), to_.throws_)
 
         if got.is.vLambda if t != to_:
             return got.as_(t)
 
         made = got.copied()
+
         made.t = t
+
         return made
 
     if of = v.is.vNamed:
@@ -730,7 +773,9 @@ fn fitted(
     if &v.is.vOfC:
         if not s.count and function(s.to(), s.takes(), false) == t.there():
             made = v.copied()
+
             made.t = t
+
             return made
 
     if s.kind == IS_INT and t.kind == IS_INT:
@@ -794,13 +839,16 @@ fn nameFitted(
         return null
 
     k.lasting(to_, v.at)
+
     as__ = function(to_.to(), to_.takes(), to_.throws_)
+
     fns = k.p.functions.get(name) else:
         return null
 
     for f in fns.of if not f.letters.size() and not f.yields:
         if function(f.result, f.params.all(), f.throws_) == as__:
             of = k.p.instance(f, new Letters, null)
+
             return asValue(kFunction(of), t, v.at)
 
     return null
@@ -878,6 +926,7 @@ fn article(_: *Type, s: *Type) -> *Text return article(s)
 // A function of no name as it says itself.
 fn saidOf(k: *mut Checker, of: *Lambda) throws -> *Text:
     b: Buffer
+
     b.append("fn(")
 
     for i in 0..of.head.params.size():
@@ -930,6 +979,7 @@ fn numbers(v: *Value) throws -> *mut Vec_:
 
     if n = v.known:
         all.of.pushBack(n)
+
         return all
 
     if of = v.is.vBinary:
@@ -943,6 +993,7 @@ fn numbers(v: *Value) throws -> *mut Vec_:
 
     for x in v.ways():
         got = x.numbers()
+
         all.of.append(got.of.all())
 
     return all
@@ -957,8 +1008,8 @@ fn ways(v: *Value) -> *mut Value:
     if v.is.vSelect:
         yield v.of[1]
         yield v.of[2]
-    else if of = v.is.vBlock if label = of.label:
-        for x in label.gives if value = x.by.value:
+    else if of = v.is.vBlock if label = of.label for x in label.gives:
+        if value = x.by.value:
             yield value
 
 
@@ -1006,6 +1057,7 @@ fn numbered(v: *mut Value, t: *Type) -> *mut Value:
         return constant(n, t, v.at)
 
     made = v.copied()
+
     made.t = t
 
     for i in 0..made.of.size() if made.of[i].t.kind == IS_NUMBER:
@@ -1079,6 +1131,7 @@ fn valued(
     _: ?*Type
 ) throws -> *mut Value:
     t = k.p.typeOf(&e.of, k.letters)
+
     k.p.sound(t, at, true)
 
     if k.p.isOpaque(t) or t.kind == IS_NEVER:
@@ -1121,9 +1174,11 @@ fn nameOf(k: *mut Checker, name: *Text, at: *Token) throws -> *mut Value:
                     here_.holds.add(holding(IN, x))
 
         v = asValue(kLocal(x), x.t, at).holding(holding(IN, x))
+
         v.place = true
         v.changes = not x.fixed
         v.root = x
+
         return v
 
     if g = k.p.globals.get(name):
@@ -1133,8 +1188,10 @@ fn nameOf(k: *mut Checker, name: *Text, at: *Token) throws -> *mut Value:
             return constant(n, t, at)
 
         v = asValue(kGlobal(g), t, at)
+
         v.place = true
         v.changes = not g.fixed
+
         return v
 
     if k.p.functions.has(name):
@@ -1155,18 +1212,23 @@ fn ofC(k: *mut Checker, name: *Text, at: *Token) throws -> *mut Value:
 
     if got.group == C_FUNCTIONS:
         what.isCallable(name, at)
+
         takes_ = what.takesOfC()
+
         t = functionOfC(
             typeOfC(what.must("result")),
             takes_.of.all(),
             what.has("variadic")
         )
+
         return asValue(kOfC(what.symbolOf(short_), what), t, at)
 
     if got.group == C_VARS:
         v = asValue(kPlaceOfC(short_, what), typeOfC(what), at)
+
         v.place = true
         v.changes = true
+
         return v
 
     if got.group == C_VALUES:
@@ -1242,15 +1304,17 @@ fn callOfC(
     at: *Token
 ) throws -> *mut Value:
     names = k.p.names
-
     got_ = names.find(name, C_FUNCTIONS, C_CONSTS, at)
 
     got = got_ else:
         names.none(name, at)
+
         return constant(num(0), nothing(), at)
 
     what = got.of
+
     what.isCallable(name, at)
+
     params = what.takesOfC()
     count = params.of.size()
     any_ = what.has("variadic")
@@ -1282,8 +1346,10 @@ fn callOfC(
         break typeOfC(what.must("result"))
 
     k.p.sound(t, at)
+
     symbol = what.symbolOf(text(name.all().rest(2)))
     made = asValue(kCallOfC(symbol, what), t, at)
+
     made.of.append(given_.all())
 
     if k.p.isHolding(t):
@@ -1295,6 +1361,7 @@ fn callOfC(
 // What a function of any arguments is given as one of those.
 fn anything(k: *mut Checker, name: *Text, v: *mut Value) throws -> *mut Value:
     v.some()
+
     t = v.t.there()
 
     if t.kind == IS_NUMBER:
@@ -1350,12 +1417,15 @@ fn valued(
 
     for i in 0..e.items.size():
         v = k.concrete(k.taken(k.value(&e.items[i])))
+
         items.pushBack(v)
         types.pushBack(v.t)
 
     made = asValue(kTuple(), compound(IS_TUPLE, text(""), types.all()), at)
+
     made.holds = heldBy(items.all())
     made.of.append(items.all())
+
     return made
 
 
@@ -1395,6 +1465,7 @@ fn valued(
         made.of.pushBack(k.value(&e.items[i], item))
 
     made.holds = heldBy(made.of.all())
+
     return made
 
 
@@ -1407,17 +1478,25 @@ fn valued(
 ) throws -> *mut Value:
     here_ = k.here(at)
     frame = frameOf(text("what a for gives"), nothing(), false)
+
     frame.here = here_
     k.frames.pushBack(frame)
+
     steps: Vec<Act>
+
     body = new Body
+
     body.steps.pushBack(e.heads[0])
     k.block_(body, &steps)
     k.frames.pop()
+
     puts = frame.puts else fatal("shiton: a for that gives nothing")
+
     t = iterOf(puts.value.t)
     of = new VClosure(take(&steps), puts)
+
     k.p.closed.pushBack(new Closed(t, puts, here_))
+
     return asValue(kClosure(of), t, at).holding(holding(FN, here_))
 
 
@@ -1437,6 +1516,7 @@ fn valued(
 // and those of what it is given.
 fn saysOf(k: *mut Checker, e: *Lambda) throws -> *mut Letters:
     all = new Letters
+
     result: ?*Type
 
     if shape = e.head.result:
@@ -1458,6 +1538,7 @@ fn saysOf(k: *mut Checker, e: *Lambda) throws -> *mut Letters:
 // One whose place says nothing of its type.
 fn unplaced(k: *mut Checker, v: *mut Value, e: *Lambda) throws -> *mut Value:
     says_ = k.saysOf(e)
+
     params: Vec<*Type>
 
     for i in 0..e.head.params.size() if name = e.head.params[i].name:
@@ -1470,6 +1551,7 @@ fn unplaced(k: *mut Checker, v: *mut Value, e: *Lambda) throws -> *mut Value:
         params.pushBack(t)
 
     throws_ = e.head.throws_
+
     result = block if t = says_.types[0]:
         break t
     else:
@@ -1491,27 +1573,36 @@ fn lambda(
 ) throws -> *mut Value:
     here_ = k.here(v.at)
     frame = frameOf(text("this function"), says_, throws_)
+
     frame.here = here_
     k.frames.pushBack(frame)
+
     labels: Vec<Labelled>
+
     swap(&labels, &k.labels)
+
     within = k.within
+
     k.within = 0
     k.enter()
 
     for i in 0..params.count if name = e.head.params[i].name:
         k.p.sound(params[i], name)
         k.p.isParameter(params[i], name)
+
         x = k.declared(name, params[i])
+
         x.param = true
         x.maker = here_
         frame.vars.pushBack(x)
 
     leaves = k.block_(e.body, &frame.body)
+
     k.leave()
     swap(&labels, &k.labels)
     k.within = within
     k.frames.pop()
+
     result = frame.result.orElse(nothing())
 
     if not leaves and result != nothing():
@@ -1521,6 +1612,7 @@ fn lambda(
         )
 
     k.p.sound(result, v.at)
+
     t = function(result, params, throws_)
 
     if frame.near or here_.throws_:
@@ -1540,6 +1632,7 @@ fn lambda(
         throws_ = throws_
 
     k.p.count += 1
+
     made = new Instance:
         fn_     = f
         letters = new Letters
@@ -1551,6 +1644,7 @@ fn lambda(
     made.vars.append(frame.vars.all())
     made.leaves = leaves
     swap(&made.body, &frame.body)
+
     return asValue(kFunction(made), t, v.at)
 
 
@@ -1581,6 +1675,7 @@ fn takes(
 
         t = function(all[0], all.all().rest(1), e.head.throws_)
         as__ = asValue(kAs(), t, v.at)
+
         return k.matches(as__, of, letters, null)
 
     if (
@@ -1650,8 +1745,10 @@ fn behind(v: *mut Value, at: *Token) throws -> *mut Value:
         throw at.error("a * is of a pointer, not of a %", said(v.t))
 
     made = asValue(kDeref(), v.t.to(), at).with(v).holding(v.holds)
+
     made.place = true
     made.changes = v.t.changes
+
     return made
 
 
@@ -1698,6 +1795,7 @@ fn variantOrAddress(
             throw at.error("this is nowhere: name it, and then say where it is")
 
         fields = k.p.fieldsOf(v.t)
+
         i = fields.which(field.name) else:
             throw fieldAt.error("a % has no %", [said(v.t), field.name])
 
@@ -1712,6 +1810,7 @@ fn variantOrAddress(
 
         changes = v.changes and not k.p.isClosed(v.t, at)
         to_ = maybe(pointer(fields.types[i], changes))
+
         return asValue(kVariantAt(u32(i)), to_, at).with(v).holding(holds)
 
     return k.fieldOf(of, field.name, fieldAt).some().address(at)
@@ -1733,6 +1832,7 @@ fn fieldOf(
     at: *Token
 ) throws -> *mut Value:
     of.some()
+
     v = block if of.t.kind == IS_POINTER or of.t.kind == IS_MAYBE:
         break of.behind(at)
     else:
@@ -1754,6 +1854,7 @@ fn fieldOf(
 
     if t.kind == IS_UNION:
         fields = k.p.fieldsOf(t)
+
         i = fields.which(name) else:
             throw at.error("a % has no %", [said(t), name])
 
@@ -1775,7 +1876,9 @@ fn fieldOf(
             )
 
         got = asValue(kVariant(u32(i)), maybe(to_), at).with(v)
+
         got.holds = v.holds
+
         return got
 
     fields = block if t.kind == IS_STRUCT:
@@ -1820,9 +1923,11 @@ fn fieldOf(
 fn items(v: *mut Value, at: *Token) throws -> *mut Value:
     if v.t.kind == IS_SLICE:
         t = maybe(pointer(v.t.to(), v.t.changes))
+
         return asValue(kItems(), t, at).with(v).holding(v.holds)
 
     t = pointer(v.t.to(), v.changes)
+
     return asValue(kItems(), t, at).with(v).holding(v.address(at).holds)
 
 
@@ -1843,18 +1948,22 @@ fn valued(
             throw e.index.at.error("% of %", [said(n), said(num(t.count))])
 
         made = asValue(kIndex(), t.to(), at).with(v).with(i)
+
         made.place = v.place
         made.changes = v.changes
         made.root = v.root
         made.holds = v.holds
+
         return made
 
     if t.kind == IS_SLICE:
         i = k.given(index, int(U32), e.index.at)
         made = asValue(kIndex(), t.to(), at).with(v).with(i)
+
         made.place = true
         made.changes = t.changes
         made.holds = v.holds
+
         return made
 
     to_ = t.there().behind()
@@ -1926,6 +2035,7 @@ fn valued(
             return at.worked(v.t, n.minus())
 
         zero = constant(num(0), v.t, at)
+
         return asValue(kBinary(text("-")), v.t, at).with(zero).with(v)
 
     if n = v.known:
@@ -1980,6 +2090,7 @@ fn peers(
 ) throws -> Pair:
     a.numeric(at)
     b.numeric(at)
+
     s = a.t
     t = b.t
 
@@ -2025,6 +2136,7 @@ fn valued(
     if op.is("and") or op.is("or"):
         a = k.value(&e.left).truth()
         b = k.value(&e.right).truth()
+
         return asValue(kLogic(op), boolean(), at).with(a).with(b)
 
     a = k.value(&e.left).some()
@@ -2087,17 +2199,20 @@ fn comparison(
             return constant(num(isRight(op, x, y)), boolean(), at)
 
         made = asValue(kCompare(op), boolean(), at)
+
         return made.with(k.concrete(two.a)).with(k.concrete(two.b))
 
     if op.is("==") or op.is("!="):
         s = a.t.there()
         t = b.t.there()
+
         nulls = (
             (s.kind == IS_NULL or t.kind == IS_NULL)
             and s != t
             and (a.t.kind == IS_MAYBE or a.t.kind == IS_NULL)
             and (b.t.kind == IS_MAYBE or b.t.kind == IS_NULL)
         )
+
         pointers = (
             s.kind == IS_POINTER and t.kind == IS_POINTER and s.to() == t.to()
         )

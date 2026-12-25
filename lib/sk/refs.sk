@@ -21,6 +21,7 @@ fn add(l: *mut Refs<T>, p: *mut T):
 // Puts one before those that are to be after it, which are all at the end.
 fn add(l: *mut Refs<T>, p: *mut T, after: fn(x: *T) -> bool):
     l.add(p)
+
     i = l.items.size() - 1
 
     while i > l.first step i -= 1:
