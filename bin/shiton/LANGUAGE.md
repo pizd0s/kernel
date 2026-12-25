@@ -1288,8 +1288,9 @@ fn main(args: []cstr) -> i32:
 - A number is not made of another type to fit a call. In `x += f()`, `x` is read
   after `f()`.
 - `usize` is `u32`. Operators bind as in Python. A `f64` is only given on.
-- `tail f(x)` is a last call that may have no pointer to a local. It is not
-  promised to be a jump yet.
+- `tail f(x)` is a last call that may have no pointer to a local. Local owners
+  are destroyed before the call, and in Wasm/AOT it lowers to `return_call` /
+  `return_call_indirect` and an x86-64 tail jump (`JMP`).
 - `@export_c(main)` gives a function its name in C, `@inline` puts it where it
   is called, and `@cold` keeps it out of there. One `-> Never` is cold.
 - A function with no `-> T` infers its return (or yielded) type from all its
@@ -1325,8 +1326,7 @@ fn main(args: []cstr) -> i32:
 - One that sees a local is as short as a pointer to it. One that does not may be
   kept anywhere.
 - An error in it is allowed only when its type `throws` (`fn(a) throws`).
-- It has no `yield`, no `tail`, and no `break` out of it. In brackets it has no
-  block.
+- It has no `yield` and no `break` out of it. In brackets it has no block.
 
 ### `for` and `yield`
 

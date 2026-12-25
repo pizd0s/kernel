@@ -2072,6 +2072,93 @@ fn inferred():
     need(got == 1923, 114)
 
 
+// Deep tail recursion (direct, mutual, indirect, stack args, owners, for,
+// lambda).
+fn tailDirect(n: u32, acc: u64) -> u64:
+    if n == 0:
+        return acc
+
+    tail tailDirect(n - 1, acc + u64(n))
+
+
+fn tailEven(n: u32, acc: u64) -> u64:
+    if n == 0:
+        return acc
+
+    tail tailOdd(n - 1, acc + 1)
+
+
+fn tailOdd(n: u32, acc: u64) -> u64:
+    if n == 0:
+        return acc
+
+    tail tailEven(n - 1, acc + 2)
+
+
+fn tailWide(
+    n: u32,
+    a: u32,
+    b: u32,
+    d: u32,
+    e: u32,
+    f: u32,
+    g: u32,
+    h: u32
+) -> u32:
+    if n == 0:
+        return a + b + d + e + f + g + h
+
+    tail tailWide(n - 1, b, d, e, f, g, h, a)
+
+
+fn tailInd(f: fn(u32, u64) -> u64, n: u32, acc: u64) -> u64:
+    if n == 0:
+        return acc
+
+    tail f(n - 1, acc + 3)
+
+
+fn tailStep(n: u32, acc: u64) -> u64:
+    if n == 0:
+        return acc
+
+    tail tailInd(tailStep, n - 1, acc + 1)
+
+
+fn tailOwner(n: u32, acc: u32) -> u32:
+    h = Counted(1)
+
+    if n == 0:
+        return acc + h.by
+
+    tail tailOwner(n - 1, acc + h.by)
+
+
+fn tailInFor(n: u32, acc: u32) -> u32:
+    for x in upto(n) if x + 1 == n:
+        tail tailInFor(n - 1, acc + x)
+
+    return acc
+
+
+fn callTailLam(f: fn(u32) -> u64, n: u32) -> u64 return f(n)
+
+
+fn tailCalls():
+    deep = block when sk.wasm break u32(1_000_000) else break u32(100)
+
+    need(tailDirect(deep, 0) == u64(deep) * (u64(deep) + 1) / 2, 115)
+    need(tailEven(deep, 0) == u64(deep / 2) * 3, 116)
+    need(tailWide(deep, 1, 2, 3, 4, 5, 6, 7) == 28, 117)
+    need(tailStep(deep, 0) == u64(deep / 2) * 4, 118)
+
+    was = gone
+
+    need(tailOwner(50, 0) == 51 and gone == was + 51, 119)
+    need(tailInFor(10, 0) == 45, 1191)
+    need(callTailLam(fn(x) tail tailDirect(x, 0), 20) == 210, 1192)
+
+
 // What the language ends a program for: n is 5, and the compiler knows not.
 fn ended_by(n: u32, which: u32):
     three: [3]u32
@@ -2126,4 +2213,5 @@ fn common(which: u32):
     whens()
     elses()
     inferred()
+    tailCalls()
     isFar()

@@ -2860,6 +2860,12 @@ fn callLater(a: *mut Asm, of: u32):
     a.word(0)
 
 
+fn jumpLater(a: *mut Asm, of: u32):
+    a.b(0xe9)
+    a.calls.pushBack(CallAt(a.pos(), of))
+    a.word(0)
+
+
 fn callAt(a: *mut Asm, m: Mem) a.rm(4, 0xff, 2, m, 0)
 fn jumpAt(a: *mut Asm, m: Mem) a.rm(4, 0xff, 4, m, 0)
 fn callBy(a: *mut Asm, r: u32) a.rr(4, 0xff, 2, r)
@@ -3616,6 +3622,8 @@ enum:
     OP_IN_TAIL      // whether 32-bit addr <= BOUND (in memory tail window)
     OP_PROFILE      // tail-profile counter increment (of=kind, n=delta)
     OP_COPY_FORWARD // forward byte copy (dst, src, count) via RLE stosb/movsb
+    OP_TAIL         // tail call to function n
+    OP_TAIL_BY      // indirect tail call of form n
     OP_COUNT
 
 
@@ -3733,7 +3741,9 @@ const DOES = [
     Does("bit_mask", PURE),
     Does("in_tail", READS),
     Does("profile", WRITES),
-    Does("copy_forward", READS | WRITES)
+    Does("copy_forward", READS | WRITES),
+    Does("tail", READS | WRITES | TRAPS),
+    Does("tail_by", READS | WRITES | TRAPS)
 ]
 
 
@@ -5272,6 +5282,7 @@ fn immediates(r: *mut Reader, op: u8):
         or op == 0x0c
         or op == 0x0d
         or op == 0x10
+        or op == 0x12
         or (op >= 0x20 and op <= 0x24)
     ):
         r.u32leb()
@@ -5284,7 +5295,7 @@ fn immediates(r: *mut Reader, op: u8):
             r.u32leb()
 
         r.u32leb()
-    else if op == 0x11:
+    else if op == 0x11 or op == 0x13:
         r.u32leb()
         r.u32leb()
     else if op >= 0x28 and op <= 0x3e:
@@ -5422,14 +5433,17 @@ fn one(w: *mut Front, r: *mut Reader, op: u8):
         f.returns(w.cur, w.stack.part(w.stack.size() - fr.gives, fr.gives))
 
         w.live = false
-    else if op == 0x10:
+    else if op == 0x10 or op == 0x12:
         idx = r.u32leb()
 
         if w.remap and idx < w.m.funcMap.size():
             idx = w.m.funcMap[idx]
 
-        w.calls(idx)
-    else if op == 0x11:
+        if op == 0x12:
+            w.tailCalls(idx)
+        else:
+            w.calls(idx)
+    else if op == 0x11 or op == 0x13:
         form = r.u32leb()
         tbl  = r.u32leb()
 
@@ -5437,7 +5451,11 @@ fn one(w: *mut Front, r: *mut Reader, op: u8):
             fail("unknown table", tbl)
 
         m.formed(form)
-        w.callsBy(form)
+
+        if op == 0x13:
+            w.tailCallsBy(form)
+        else:
+            w.callsBy(form)
     else if op == 0x1a:
         w.pop()
     else if op == 0x1b or op == 0x1c:
@@ -6254,6 +6272,124 @@ fn called(w: *mut Front, op: u32, form: u32, n: u64, which: u32):
 
     if w.handler and (op == OP_CALL_BY or not m.quiet[u32(n)]):
         w.invoke()
+
+
+fn countArgRegs(takes: []u8) -> (u32, u32):
+    ints   = u32(0)
+    floats = u32(0)
+    slots  = u32(0)
+
+    for kind in takes:
+        if isFloat(kind):
+            if floats < 15:
+                floats += 1
+            else:
+                slots += 1
+        else if ints < 6:
+            ints += 1
+        else:
+            slots += 1
+
+    return (ints, slots)
+
+
+fn tailCalls(w: *mut Front, target: u32):
+    m = w.m
+
+    if target >= m.funcs.size():
+        fail("unknown function", target)
+
+    compiles = (
+        w.f.index >= m.forwards.size() or m.forwards[w.f.index] == NOWHERE
+    )
+
+    if (
+        compiles
+        and target < m.forwards.size()
+        and m.forwards[target] != NOWHERE
+    ):
+        target = m.forwards[target]
+
+    w.tailCalled(false, m.funcs[target], u64(target), 0)
+
+
+fn tailCallsBy(w: *mut Front, form: u32):
+    m     = w.m
+    f     = w.f
+    which = w.pop(I32)
+
+    if f.vals[which].op == OP_CONST and m.constTable.size():
+        slot = wrap<u32>(f.vals[which].n)
+
+        if slot < m.constTable.size() and m.constTable[slot] != NOWHERE:
+            target = m.constTable[slot]
+            cform  = m.funcs[target]
+
+            if (
+                not m.returnsTwice(target)
+                and m.takes(cform).same(m.takes(form))
+                and m.gives(cform).same(m.gives(form))
+            ):
+                w.tailCalled(false, cform, u64(target), 0)
+
+                return
+
+    w.tailCalled(true, form, u64(form), which)
+
+
+fn tailCalled(w: *mut Front, by: bool, form: u32, n: u64, which: u32):
+    m     = w.m
+    f     = w.f
+    takes = m.takes(form)
+    gives = m.gives(form)
+
+    if not gives.same(m.gives(f.form)):
+        fail("type mismatch: a return_call with another result")
+
+    if w.stack.size() - w.frames[w.frames.size() - 1].height < takes.count:
+        fail("type mismatch: a call with too few values")
+
+    from = w.stack.size() - takes.count
+
+    for i in 0..takes.count if f.kindOf(w.stack[from + i]) != u32(takes[i]):
+        fail("type mismatch: a call with a value of another type")
+
+    rt                     = not by and m.returnsTwice(u32(n))
+    ofGo                   = not by and u32(n) < m.imports.size() and not rt
+    calleeInts, calleePast = countArgRegs(takes)
+    _, callerPast          = countArgRegs(m.takes(f.form))
+
+    canJump = (
+        not ofGo
+        and not rt
+        and calleePast <= callerPast
+        and (not by or calleeInts < 6)
+    )
+
+    if canJump:
+        if which:
+            w.stack.pushBack(which)
+
+        op = u32(block if by break OP_TAIL_BY else break OP_TAIL)
+        _  = w.emit(op, 0, w.stack.part(from, w.stack.size() - from), n)
+
+        w.stack.cut(from)
+        f.traps(w.cur, TRAP_UNREACHABLE)
+
+        w.live = false
+
+        return
+
+    w.called(
+        u32(block if by break OP_CALL_BY else break OP_CALL),
+        form,
+        n,
+        which
+    )
+
+    f.returns(w.cur, w.stack.part(w.stack.size() - gives.count, gives.count))
+
+    w.live = false
 
 
 // The instructions after 0xfc.
@@ -7403,7 +7539,13 @@ fn markSlowWays(ol: *mut OutOfLine):
         for v in f.valsOf(b):
             op = f.vals[v].op
 
-            if op == OP_CALL or op == OP_CALL_BY or op == OP_THROW:
+            if (
+                op == OP_CALL
+                or op == OP_CALL_BY
+                or op == OP_THROW
+                or op == OP_TAIL
+                or op == OP_TAIL_BY
+            ):
                 (*hasCall)[b] = true
 
         if (*hasCall)[b] or f.blocks[b].end == TRAPS_:
@@ -10142,6 +10284,8 @@ fn needsOf(k: *mut Code, v: u32):
         k.callsIn[k.b] = true
 
         k.spoils(FEW_REGS | FLOAT_REGS)
+    else if op == OP_TAIL or op == OP_TAIL_BY:
+        k.tailCalled(v)
     else if op == OP_BSWAP:
         k.wants(a, IN_ANY)
         k.gives(v, OUT, NO_REG)
@@ -10241,6 +10385,8 @@ fn isRmwTransparent(op: u32) -> bool:
         or op == OP_COPY_FORWARD
         or op == OP_STACK_ALLOC
         or op == OP_THROW
+        or op == OP_TAIL
+        or op == OP_TAIL_BY
         or (op >= OP_STRLEN and op <= OP_STR_PUT)
     ):
         return false
@@ -10844,6 +10990,32 @@ fn called(k: *mut Code, v: u32):
 
         while r and f.vals[r].op == OP_RESULT step r = f.vals[r].next:
             k.gives(r, OUT_BACK, wished(k.places[u32(f.vals[r].n)]))
+
+
+fn tailCalled(k: *mut Code, v: u32):
+    f     = k.f
+    m     = k.m
+    x     = f.vals[v]
+    by    = x.op == OP_TAIL_BY
+    form  = block if by break u32(x.n) else break m.funcs[u32(x.n)]
+    takes = m.takes(form)
+
+    k.calls        = true
+    k.callsIn[k.b] = true
+
+    _ = k.placed(takes, 0)
+
+    for i in 0..takes.count:
+        k.wants(f.argsOf(v)[i], IN_MOVE, wished(k.places[i]))
+
+    if by:
+        k.wants(f.argsOf(v)[takes.count], IN_REG)
+        k.room(ROOM, I64)
+
+        if m.hashes(form):
+            k.room(BRIEF, I64)
+
+    k.spoils(FEW_REGS | FLOAT_REGS)
 
 
 // A function of Go's has room above its frame for what it was given in
@@ -17232,6 +17404,9 @@ fn step_(e: *mut Maker, v: u32):
         e.asksFor(x.args[0], RAX)
         e.moves()
         a.callLater(e.m.funcs.size() + BY_THROW)
+    else if op == OP_TAIL or op == OP_TAIL_BY:
+        e.clearFlags()
+        e.tailCalls(v)
     else if op == OP_BSWAP:
         p   = e.any(x.args[0])
         dst = e.next()
@@ -19218,6 +19393,65 @@ fn givesBack(e: *mut Maker, gives: []u8, ofGo: bool):
     e.need = step_.first + step_.count
 
 
+fn tailCalls(e: *mut Maker, v: u32):
+    f     = e.f
+    m     = e.m
+    k     = e.k
+    a     = e.a
+    x     = f.vals[v]
+    by    = x.op == OP_TAIL_BY
+    form  = block if by break u32(x.n) else break m.funcs[u32(x.n)]
+    takes = m.takes(form)
+    args  = f.argsOf(v)
+    _     = k.placed(takes, 0)
+    first = e.need
+    tReg  = u32(0)
+
+    if by:
+        for i in 0..takes.count if f.vals[args[i]].op != OP_CONST:
+            e.need += 1
+
+        idxNeed = e.need
+
+        e.finds(form, x.of != 0)
+
+        tReg   = k.needs[idxNeed + 1].loc
+        e.need = first
+
+    for i in 0..takes.count:
+        e.asksFor(args[i], above(k.places[i]))
+
+    e.entryCopyMask = 0
+
+    tmp = u32(0)
+
+    if by:
+        ints, _ = countArgRegs(takes)
+
+        tmp = u32(TAKES_IN[ints])
+
+        e.s.asks(0, tReg, tmp)
+
+    e.moves()
+
+    if by:
+        e.need += 2 + u32(m.hashes(form))
+
+    sp = a.sp
+
+    if by:
+        a.load(8, 8, false, tmp, at(tmp, 0))
+
+    e.teardown()
+
+    if by:
+        a.jumpBy(tmp)
+    else:
+        a.jumpLater(u32(x.n))
+
+    a.setSp(sp)
+
+
 // ---- moves at once ----------------------------------------------------------
 
 
@@ -20571,10 +20805,9 @@ fn begins(e: *mut Maker):
         a.aluImm(SUB, 8, RSP, i32(e.frame))
 
 
-// And where it ends.
-fn ends(e: *mut Maker):
-    a  = e.a
-    sp = a.sp
+// Restores the frame and saved registers, leaving RSP at the return address.
+fn teardown(e: *mut Maker):
+    a = e.a
 
     if e.frame:
         a.aluImm(ADD, 8, RSP, i32(e.frame))
@@ -20589,6 +20822,13 @@ fn ends(e: *mut Maker):
         a.aluImm(ADD, 8, RSP, 8)
         a.pop(RBP)
 
+
+// And where it ends.
+fn ends(e: *mut Maker):
+    a  = e.a
+    sp = a.sp
+
+    e.teardown()
     a.ret()
     a.setSp(sp)
 
@@ -24336,6 +24576,8 @@ fn commonExpressions(
                         val.op == OP_CALL
                         or val.op == OP_CALL_BY
                         or val.op == OP_THROW
+                        or val.op == OP_TAIL
+                        or val.op == OP_TAIL_BY
                     ):
                         for si in 0..nStacks:
                             liveBlock[si * nb + b] = true
@@ -26109,6 +26351,8 @@ fn unrollLoops(
                                             or op == OP_MEM_GROW
                                             or op == OP_STACK_ALLOC
                                             or op == OP_THROW
+                                            or op == OP_TAIL
+                                            or op == OP_TAIL_BY
                                             or op == OP_LANDING
                                             or (
                                                 op >= OP_STRLEN
@@ -28909,6 +29153,8 @@ fn versionMemoryLoops(
                                             op == OP_MEM_GROW
                                             or op == OP_STACK_ALLOC
                                             or op == OP_THROW
+                                            or op == OP_TAIL
+                                            or op == OP_TAIL_BY
                                             or op == OP_LANDING
                                         ):
                                             valid = false

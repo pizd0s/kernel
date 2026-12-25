@@ -6534,33 +6534,33 @@ class Checker(Struct_):
         return Done(made.asAct(at), True)
 
     def step__Tail(self, s, at):
-        if (x := self.of) is None:
-            fatal(b'shiton: a tail of nobody')
-        f = x.fn_
-        if not self.frame().named:
-            raise Err(at.error_4(b'this function has no name: no call is the last'))
-        if f.yields:
-            raise Err(at.error_8(b'% yields: no call is the last', f.name))
-        if self.within != 0:
-            raise Err(at.error_11([b'what this for goes through is not at its end: no call is the ', b'last']))
-        by = 4 if self.frame().result is None else 1
+        frame = self.frame()
+        if frame.gather:
+            raise Err(at.error_4(b'what a for gives yields: no call is the last'))
+        if frame.named:
+            if (x := self.of) is None:
+                fatal(b'shiton: a tail of nobody')
+            if x.fn_.yields:
+                raise Err(at.error_8(b'% yields: no call is the last', x.fn_.name))
+        by = 4 if frame.result is None else 1
         v = self.value_2(s.value, None, by)
-        if f.throws_ and not v.throws_:
-            raise Err(at.error_8(b'% throws, and what it calls last does not', f.name))
-        if v.throws_ and not f.throws_:
+        if frame.throws_ and not v.throws_:
+            raise Err(at.error_8(b'% throws, and what it calls last does not', frame.name))
+        if v.throws_ and not frame.throws_:
             self.passes(v)
-        if (t := self.frame().result) is not None:
+        if (t := frame.result) is not None:
             if v.t is not t:
-                raise Err(at.error_9(b'a tail call gives what % does, a %: this is a %', [f.name, t.said(), v.t.said()]))
+                raise Err(at.error_9(b'a tail call gives what % does, a %: this is a %', [frame.name, t.said(), v.t.said()]))
         else:
-            self.frame().tails.append(Tails(at, v))
+            frame.tails.append(Tails(at, v))
+        what = b'given to a tail call'
         for arg in v.of:
             if self.p.isHolding(arg.t):
-                self.lasts(arg.holds, 0, at, b'given to a tail call', arg.t)
-        for scope in self.scopes:
-            for y in scope.of:
-                if self.p.isOwner(y.t):
-                    raise Err(at.error_8(b'% is destroyed after this call: it is not the last', y.name))
+                if (here_ := frame.here) is not None:
+                    self.lasts_2(arg.holds, here_.depth, at, what, arg.t, len(self.frames) - 1)
+                    add(here_.holds, arg.holds)
+                else:
+                    self.lasts(arg.holds, 0, at, what, arg.t)
         return Done(DoTail(v).asAct(at), True)
 
     def step__Throw(self, s, at):

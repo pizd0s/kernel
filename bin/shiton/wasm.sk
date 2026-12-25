@@ -247,6 +247,8 @@ enum:
     JUMPS
     BRANCHES // to the first when it is so, or to the second
     RETURNS
+    TAILS
+    TAILS_BY
     STOPS // nobody comes there
 
 
@@ -545,6 +547,20 @@ fn branches(b: *mut Basic, test: u32, then: *mut Basic, other: *mut Basic):
 
 fn returns(b: *mut Basic, gives: []u32):
     b.end = RETURNS
+
+    b.gives.append(gives)
+
+
+fn tails(b: *mut Basic, f: u32, gives: []u32):
+    b.end  = TAILS
+    b.test = f
+
+    b.gives.append(gives)
+
+
+fn tailsBy(b: *mut Basic, form: u32, gives: []u32):
+    b.end  = TAILS_BY
+    b.test = form
 
     b.gives.append(gives)
 
@@ -1269,6 +1285,14 @@ fn end(b: *mut Buffer, f: *Func, x: *Basic):
     else if x.end == RETURNS:
         b.append("return ")
         b.append(f.named(x.gives.all()))
+    else if x.end == TAILS:
+        b.append("tail f%(", [said(num(x.test))])
+        b.append(f.named(x.gives.all()))
+        b.append(")")
+    else if x.end == TAILS_BY:
+        b.append("tail_by %(", [said(num(x.test))])
+        b.append(f.named(x.gives.all()))
+        b.append(")")
     else:
         b.append(block if x.end == STOPS break "stop" else break "no end")
 
@@ -1521,6 +1545,23 @@ fn ends(c_: *Verifier, b: *Basic) throws:
 
     if b.end == RETURNS:
         c_.kinds(b.gives.all(), c_.f.shape.gives.all(), "its end")
+    else if b.end == TAILS:
+        shape = c_.m.funcs[b.test].shape
+
+        c_.kinds(b.gives.all(), shape.takes.all(), "a tail call")
+
+        if not shape.gives.all().same(c_.f.shape.gives.all()):
+            throw c_.error("a tail call of another result", [])
+    else if b.end == TAILS_BY:
+        if not b.gives.size() or c_.kind(b.gives[0]) != W32:
+            throw c_.error("a tail call by no number", [])
+
+        shape = c_.m.shapes[b.test]
+
+        c_.kinds(b.gives.all().rest(1), shape.takes.all(), "a tail call")
+
+        if not shape.gives.all().same(c_.f.shape.gives.all()):
+            throw c_.error("a tail call of another result", [])
 
     for e in b.to:
         want: Buffer
@@ -5285,9 +5326,87 @@ fn do_(w: *mut Low, s: *DoReturn) throws:
     w.leave(t.ret)
 
 
+fn canTail(w: *mut Low, v: *Value) throws -> bool:
+    t = w.turn
+
+    if w.now != t.ret.of:
+        return false
+
+    if x = v.is.vCall:
+        if x.fn_.foreign:
+            return false
+
+        for arg in v.of if not w.lay(arg.t).few:
+            return false
+
+        f = w.function(x)
+
+        return f.shape.gives.all().same(w.now.f.shape.gives.all())
+
+    if v.is.vThrough:
+        if v.of[0].t.isFnOfC():
+            return false
+
+        for arg in v.of.all().rest(1) if not w.lay(arg.t).few:
+            return false
+
+        closes_ = w.p.closes(v.of[0].t)
+        form    = w.formOf(closes_, v.of[0].t.takes(), v.t, false)
+
+        return form.gives.all().same(w.now.f.shape.gives.all())
+
+    return false
+
+
 fn do_(w: *mut Low, s: *DoTail) throws:
     v = s.value
     t = w.turn
+
+    if w.canTail(v):
+        args: Vec<u32>
+
+        if x = v.is.vCall:
+            f = w.function(x)
+
+            if w.isAway(v.t):
+                args.pushBack(w.reach(t.into))
+
+            for of in v.of:
+                w.give(&args, of)
+
+            w.endTo(0)
+            w.now.b.tails(f.id, args.all())
+            w.lost()
+
+            return
+
+        if v.is.vThrough:
+            first_  = v.of[0]
+            ft      = first_.t
+            closes_ = w.p.closes(ft)
+
+            if closes_:
+                p = w.where(first_)
+
+                args.pushBack(w.load(p, 0, IN_U32))
+                args.pushBack(w.load(p, 4, IN_PTR))
+            else:
+                args.pushBack(w.value(first_))
+
+            if w.isAway(v.t):
+                args.pushBack(w.reach(t.into))
+
+            for of in v.of.all().rest(1):
+                w.give(&args, of)
+
+            form = w.formOf(closes_, ft.takes(), v.t, false)
+            n    = w.m.shape(form.takes.all(), form.gives.all())
+
+            w.endTo(0)
+            w.now.b.tailsBy(n, args.all())
+            w.lost()
+
+            return
 
     if w.lay(v.t).size:
         w.into(v, w.reach(t.into))
@@ -7270,8 +7389,32 @@ fn ends(k: *mut Maker, b: *Basic) throws -> ?u32:
 
             k.goes(b.to[0])
             k.goes(b.to[1])
-    else if b.end == RETURNS for v in b.gives:
-        k.b.gives.pushBack(k.value(k.old, v))
+    else if b.end == RETURNS:
+        for v in b.gives:
+            k.b.gives.pushBack(k.value(k.old, v))
+    else if b.end == TAILS:
+        k.b.test = b.test
+
+        for v in b.gives:
+            k.b.gives.pushBack(k.value(k.old, v))
+    else if b.end == TAILS_BY:
+        first = k.value(k.old, b.gives[0])
+
+        if k.f.vals[first].op == OP_CODE:
+            k.b.end  = TAILS
+            k.b.test = u32(k.f.vals[first].n)
+
+            for v in b.gives.all().rest(1):
+                k.b.gives.pushBack(k.value(k.old, v))
+
+            k.more += 1
+        else:
+            k.b.test = b.test
+
+            k.b.gives.pushBack(first)
+
+            for v in b.gives.all().rest(1):
+                k.b.gives.pushBack(k.value(k.old, v))
 
     return null
 
@@ -8067,6 +8210,40 @@ fn within(
                 out.gives.pushBack(k.value(in_, x))
 
             k.b.to.pushBack(out)
+        else if was.end == TAILS or was.end == TAILS_BY:
+            isBy = was.end == TAILS_BY
+
+            shape = block if isBy:
+                break k.m.shapes[was.test]
+            else:
+                break k.m.funcs[was.test].shape
+
+            kind = block if shape.gives.size():
+                break u32(shape.gives[0])
+            else:
+                break u32(0)
+
+            callArgs: Vec<u32>
+
+            for x in was.gives:
+                callArgs.pushBack(k.value(in_, x))
+
+            op  = u32(block if isBy break OP_THROUGH else break OP_CALL)
+            got = k.f.put(k.b, op, 0, kind, callArgs.all(), u64(was.test), 0)
+
+            k.b.end = JUMPS
+
+            out = edge(after, [])
+
+            if shape.gives.size():
+                out.gives.pushBack(got)
+
+                for j in 1..shape.gives.size():
+                    out.gives.pushBack(
+                        k.f.pure(OP_MORE, u32(shape.gives[j]), [got], u64(j))
+                    )
+
+            k.b.to.pushBack(out)
 
     k.b = after
 
@@ -8086,11 +8263,15 @@ fn within(
 
 fn better(m: *mut Module) throws:
     // How many times each is called, or asked for by its number.
-    for f in m.funcs if f.known for x in f.vals:
-        if x.op == OP_CALL:
-            m.funcs[u32(x.n)].calls += 1
-        else if x.op == OP_CODE:
-            m.funcs[u32(x.n)].calls += 2
+    for f in m.funcs if f.known:
+        for x in f.vals:
+            if x.op == OP_CALL:
+                m.funcs[u32(x.n)].calls += 1
+            else if x.op == OP_CODE:
+                m.funcs[u32(x.n)].calls += 2
+
+        for b in f.blocks if b.end == TAILS:
+            m.funcs[b.test].calls += 1
 
     for d in m.data for x in d.links if x.code:
         m.funcs[x.of].calls += 2
@@ -8107,6 +8288,14 @@ fn better(m: *mut Module, id: u32) throws:
 
     for x in m.funcs[id].vals if x.op == OP_CALL:
         of = m.funcs[u32(x.n)]
+
+        if of.state == 1:
+            of.round = true
+        else if of.known and not of.state:
+            m.better(of.id)
+
+    for b in m.funcs[id].blocks if b.end == TAILS:
+        of = m.funcs[b.test]
 
         if of.state == 1:
             of.round = true
@@ -8220,6 +8409,10 @@ fn collecting(m: *mut Module):
         for f in m.funcs if f.known and not m.collects[f.id]:
             for x in f.vals if m.isCollecting(&x):
                 m.collects[f.id] = true
+
+            for b in f.blocks:
+                if b.end == TAILS_BY or b.end == TAILS and m.collects[b.test]:
+                    m.collects[f.id] = true
 
             more = more or m.collects[f.id]
 
@@ -8670,7 +8863,11 @@ fn rewrites(k: *mut Saver):
         for e in b.to for n in 0..e.gives.size():
             e.gives[n] = k.value(e.gives[n])
 
-        if b.end == RETURNS and k.framed and not k.alone:
+        if (
+            (b.end == RETURNS or b.end == TAILS or b.end == TAILS_BY)
+            and k.framed
+            and not k.alone
+        ):
             last = k.reads(k.its(), FRAME_LAST, IN_U32)
 
             k.writes(k.heap(), HEAP_STACK, IN_U32, last)
@@ -9094,40 +9291,42 @@ fn valueOf(o: *mut Object, kind: u32, of: u32, more: u32) -> u32:
 
 // Bytes of wasm.
 enum:
-    WASM_STOP       = 0x00
-    WASM_BLOCK      = 0x02
-    WASM_LOOP       = 0x03
-    WASM_IF         = 0x04
-    WASM_ELSE       = 0x05
-    WASM_END        = 0x0b
-    WASM_BR         = 0x0c
-    WASM_BR_IF      = 0x0d
-    WASM_RETURN     = 0x0f
-    WASM_CALL       = 0x10
-    WASM_THROUGH    = 0x11
-    WASM_DROP       = 0x1a
-    WASM_SELECT     = 0x1b
-    WASM_GET        = 0x20
-    WASM_SET        = 0x21
-    WASM_TEE        = 0x22
-    WASM_GET_GLOBAL = 0x23
-    WASM_SET_GLOBAL = 0x24
-    WASM_CONST      = 0x41
-    WASM_CONST64    = 0x42
-    WASM_CONST_F32  = 0x43
-    WASM_CONST_F64  = 0x44
-    WASM_ZERO       = 0x45
-    WASM_ZERO64     = 0x50
-    WASM_NONE       = 0x40 // what a block gives
-    WASM_I32        = 0x7f
-    WASM_I64        = 0x7e
-    WASM_F32        = 0x7d
-    WASM_F64        = 0x7c
-    WASM_WRAP       = 0xa7
-    WASM_LONGS      = 0xac
-    WASM_LONG       = 0xad
-    WASM_SIGN8      = 0xc0
-    WASM_SIGN8_64   = 0xc2
+    WASM_STOP                 = 0x00
+    WASM_BLOCK                = 0x02
+    WASM_LOOP                 = 0x03
+    WASM_IF                   = 0x04
+    WASM_ELSE                 = 0x05
+    WASM_END                  = 0x0b
+    WASM_BR                   = 0x0c
+    WASM_BR_IF                = 0x0d
+    WASM_RETURN               = 0x0f
+    WASM_CALL                 = 0x10
+    WASM_THROUGH              = 0x11
+    WASM_RETURN_CALL          = 0x12
+    WASM_RETURN_CALL_INDIRECT = 0x13
+    WASM_DROP                 = 0x1a
+    WASM_SELECT               = 0x1b
+    WASM_GET                  = 0x20
+    WASM_SET                  = 0x21
+    WASM_TEE                  = 0x22
+    WASM_GET_GLOBAL           = 0x23
+    WASM_SET_GLOBAL           = 0x24
+    WASM_CONST                = 0x41
+    WASM_CONST64              = 0x42
+    WASM_CONST_F32            = 0x43
+    WASM_CONST_F64            = 0x44
+    WASM_ZERO                 = 0x45
+    WASM_ZERO64               = 0x50
+    WASM_NONE                 = 0x40 // what a block gives
+    WASM_I32                  = 0x7f
+    WASM_I64                  = 0x7e
+    WASM_F32                  = 0x7d
+    WASM_F64                  = 0x7c
+    WASM_WRAP                 = 0xa7
+    WASM_LONGS                = 0xac
+    WASM_LONG                 = 0xad
+    WASM_SIGN8                = 0xc0
+    WASM_SIGN8_64             = 0xc2
 
 
 // What an op of numbers is, of 32 bits and of 64, and what is so when it is
@@ -10501,14 +10700,29 @@ fn block_(w: *mut Writer, i: u32):
             w.arg(v)
 
         w.leaves()
+    else if b.end == TAILS:
+        for v in b.gives:
+            w.arg(v)
+
+        w.restoreFrame()
+        w.byte(WASM_RETURN_CALL)
+        w.o.fixed(&w.b, FIX_CALL, w.o.nameOf(b.test), 0)
+    else if b.end == TAILS_BY:
+        for v in b.gives.all().rest(1):
+            w.arg(v)
+
+        w.arg(b.gives[0])
+        w.restoreFrame()
+        w.byte(WASM_RETURN_CALL_INDIRECT)
+        w.o.fixed(&w.b, FIX_FORM, b.test, 0)
+        w.o.fixed(&w.b, FIX_TABLE, 1, 0)
     else:
         w.byte(WASM_STOP)
 
     w.released()
 
 
-// The stack as it was, and back.
-fn leaves(w: *mut Writer):
+fn restoreFrame(w: *mut Writer):
     if w.frame:
         w.get(w.base)
         w.number(w.frame)
@@ -10516,6 +10730,10 @@ fn leaves(w: *mut Writer):
         w.byte(WASM_SET_GLOBAL)
         w.o.fixed(&w.b, FIX_GLOBAL, 0, 0)
 
+
+// The stack as it was, and back.
+fn leaves(w: *mut Writer):
+    w.restoreFrame()
     w.byte(WASM_RETURN)
 
 
@@ -10999,11 +11217,15 @@ fn finds(o: *mut Object):
         if todo[i] >= count:
             for x in o.m.data[todo[i] - count].links:
                 o.finds(&todo, x.of + either(x.code, 0, count))
-        else for x in o.m.funcs[todo[i]].vals:
-            if x.op == OP_CALL or x.op == OP_CODE:
-                o.finds(&todo, u32(x.n))
-            else if x.op == OP_DATA:
-                o.finds(&todo, u32(x.n) + count)
+        else:
+            for x in o.m.funcs[todo[i]].vals:
+                if x.op == OP_CALL or x.op == OP_CODE:
+                    o.finds(&todo, u32(x.n))
+                else if x.op == OP_DATA:
+                    o.finds(&todo, u32(x.n) + count)
+
+            for b in o.m.funcs[todo[i]].blocks if b.end == TAILS:
+                o.finds(&todo, b.test)
 
 
 fn finds(o: *mut Object, todo: *mut Vec<u32>, x: u32):

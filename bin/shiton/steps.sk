@@ -1059,53 +1059,51 @@ fn returned(k: *mut Checker, v: *Value, at: *Token) throws:
 
 // The last call: nothing of this one's is there while it runs.
 fn step_(k: *mut Checker, s: *Tail, at: *Token) throws -> Done:
-    x = k.of else fatal("shiton: a tail of nobody")
+    frame = k.frame()
 
-    f = x.fn_
+    if frame.gather:
+        throw at.error("what a for gives yields: no call is the last")
 
-    if not k.frame().named:
-        throw at.error("this function has no name: no call is the last")
+    if frame.named:
+        x = k.of else fatal("shiton: a tail of nobody")
 
-    if f.yields:
-        throw at.error("% yields: no call is the last", f.name)
+        if x.fn_.yields:
+            throw at.error("% yields: no call is the last", x.fn_.name)
 
-    if k.within:
-        throw at.error(
-            [
-                "what this for goes through is not at its end: no call is the ",
-                "last"
-            ]
-        )
+    by = u32(block if frame.result == null break TAKEN_PENDING else break TAKEN)
+    v  = k.value(&s.value, null, by)
 
-    by = u32(
-        block if k.frame().result == null break TAKEN_PENDING else break TAKEN
-    )
+    if frame.throws_ and not v.throws_:
+        throw at.error("% throws, and what it calls last does not", frame.name)
 
-    v = k.value(&s.value, null, by)
-
-    if f.throws_ and not v.throws_:
-        throw at.error("% throws, and what it calls last does not", f.name)
-
-    if v.throws_ and not f.throws_:
+    if v.throws_ and not frame.throws_:
         k.passes(v)
 
-    if t = k.frame().result:
+    if t = frame.result:
         if v.t != t:
             throw at.error(
                 "a tail call gives what % does, a %: this is a %",
-                [f.name, said(t), said(v.t)]
+                [frame.name, said(t), said(v.t)]
             )
     else:
-        k.frame().tails.pushBack(Tails(at, v))
+        frame.tails.pushBack(Tails(at, v))
+
+    what = text("given to a tail call")
 
     for arg in v.of if k.p.isHolding(arg.t):
-        k.lasts(arg.holds, 0, at, text("given to a tail call"), arg.t)
+        if here_ = frame.here:
+            k.lasts(
+                arg.holds,
+                i32(here_.depth),
+                at,
+                what,
+                arg.t,
+                k.frames.size() - 1
+            )
 
-    for scope in k.scopes for y in scope.of if k.p.isOwner(y.t):
-        throw at.error(
-            "% is destroyed after this call: it is not the last",
-            y.name
-        )
+            here_.holds.add(arg.holds)
+        else:
+            k.lasts(arg.holds, 0, at, what, arg.t)
 
     return Done(asAct(DoTail(v), at), true)
 
