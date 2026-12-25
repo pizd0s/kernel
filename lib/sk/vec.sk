@@ -238,6 +238,11 @@ fn construct(v: *mut Vec<T>, items: Iter<T>):
         v.pushBack(x)
 
 
+fn construct(v: *mut Vec<T>, items: TryIter<T>) throws:
+    for x in items:
+        v.pushBack(x)
+
+
 // Leaves those that are right, in the order they are in.
 fn only(v: *mut Vec<T>, right: fn(x: *T) -> bool):
     count = usize(0)

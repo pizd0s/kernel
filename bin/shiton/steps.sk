@@ -306,7 +306,7 @@ fn each(k: *mut Checker, s: *For, at: *Token) throws -> Act:
 
             throw first.error("% yields nothing", what)
 
-    if of.throws_:
+    if of.throws_ or of.t.iterated() != null and of.t.throws_:
         k.passes(of)
 
     item = of.t.iterated().orElse(of.t)
@@ -370,7 +370,7 @@ fn step_(k: *mut Checker, s: *Put, at: *Token) throws -> Done:
         if k.p.isHolding(v.t):
             k.lasts(v.holds, i32(here_.depth), at, text("given by a for"), v.t)
 
-    made = new DoYield(v)
+    made = new DoYield(v, null)
 
     frame.puts = made
 
@@ -393,7 +393,7 @@ fn yields(k: *mut Checker, of: *mut Value, at: *Token) throws -> Done:
         if k.p.isHolding(v.t):
             k.lasts(v.holds, 0, at, text("yielded"), v.t)
 
-        return done(asAct(new DoYield(v), at))
+        return done(asAct(new DoYield(v, null), at))
 
     v = k.taken(of)
 
@@ -402,7 +402,7 @@ fn yields(k: *mut Checker, of: *mut Value, at: *Token) throws -> Done:
     else if v.t.kind != IS_NUMBER and v.t.kind != IS_NULL:
         v = k.concrete(v)
 
-    made = new DoYield(v)
+    made = new DoYield(v, null)
 
     frame.yields.pushBack(Yields(at, made))
 
@@ -939,7 +939,7 @@ fn step_(k: *mut Checker, s: *Throw, at: *Token) throws -> Done:
 
 fn throws_(k: *mut Checker, of: *mut Value, at: *Token) throws -> Done:
     if not k.flies():
-        throw at.error("% does not say it throws", k.frames[0].name)
+        throw at.error("% does not say it throws", k.frame().name)
 
     v = k.given(of, int(I32), of.at)
 
@@ -1189,13 +1189,6 @@ fn put(k: *mut Checker, place: *Value, v: *Value, at: *Token) throws:
     if not k.p.isHolding(place.t):
         return
 
-    of = place
-
-    while of.is.vField or of.is.vIndex or of.is.vDeref:
-        of = of.of[0]
-
-        k.ended(of.t, v, at)
-
     if root = place.root:
         root.holds.add(v.holds)
 
@@ -1318,7 +1311,7 @@ fn aside(
     ahead: *mut Vec<Act>
 ) throws -> *mut Value:
     of = block if v.throws_:
-        t = errorOf(v.t)
+        t = k.p.errorOf(v.t)
 
         k.p.sound(t, v.at)
 

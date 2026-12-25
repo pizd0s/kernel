@@ -222,12 +222,15 @@ fn functionOfC(result: *Type, takes: []*Type, any: bool) -> *Type:
     return t.theOne()
 
 
-// What Iter<T> is: a function that gives another one thing after another, until
-// that says it is enough.
-fn iterOf(item: *Type) -> *Type:
+// What Iter<T> (or TryIter<T>) is: a function that gives another one thing
+// after another, until that says it is enough.
+fn iterOf(item: *Type) -> *Type return iterOf(item, false)
+
+
+fn iterOf(item: *Type, throws_: bool) -> *Type:
     put = function(boolean(), [item], false)
 
-    return function(nothing(), [put], false)
+    return function(nothing(), [put], throws_)
 
 
 // ---- what one is ------------------------------------------------------------
@@ -259,9 +262,9 @@ fn isSigned(t: *Type) -> bool return t.name.all()[0] == 'i'
 fn isFnOfC(t: *Type) -> bool return t.kind == IS_FUNCTION and t.name.is("c.fn")
 
 
-// What an Iter<T> gives; none of another type.
+// What an Iter<T> or TryIter<T> gives; none of another type.
 fn iterated(t: *Type) -> ?*Type:
-    if t.kind != IS_FUNCTION or t.throws_ or t.of.size() != 2:
+    if t.kind != IS_FUNCTION or t.of.size() != 2:
         return null
 
     put = t.of[1]
@@ -354,7 +357,7 @@ fn append(b: *mut Buffer, t: *Type):
         b.listed(t.of.all())
         b.append(")")
     else if item = t.iterated():
-        b.append("Iter<")
+        b.append(select(t.throws_, "TryIter<", "Iter<"))
         b.append(item)
         b.append(">")
     else if t.kind == IS_FUNCTION:

@@ -55,6 +55,7 @@ struct Go:
     fresh:    Vec<*mut Var>
     at:       ?*Token
     yielding: bool
+    yieldErr: ?*Text
 
 
 // A value with the lines that are to be before it.
@@ -174,6 +175,12 @@ fn typeAs(g: *mut Go, t: *Type) throws -> *Text:
 
     if kind == IS_FUNCTION:
         if item = t.iterated():
+            if t.throws_:
+                return filled(
+                    "func(*%) func(func(%) bool)",
+                    [g.goType(g.p.errorOf(nothing())), g.goType(item)]
+                )
+
             return filled("func(func(%) bool)", [g.goType(item)])
 
         b: Buffer
@@ -187,7 +194,7 @@ fn typeAs(g: *mut Go, t: *Type) throws -> *Text:
             b.append(g.goType(takes_[i]))
 
         b.append(") ")
-        b.append(g.goType(gives(t)))
+        b.append(g.goType(g.p.gives(t)))
 
         return text(text(b.all()).all().trimmed())
 
@@ -1070,6 +1077,14 @@ fn call(g: *mut Go, v: *mut Value) throws -> *Text:
 // A call of any kind, of what it is given.
 fn called(g: *mut Go, v: *mut Value, args: []*Text) throws -> *Text:
     if v.is.vThrough:
+        if v.of[0].t.iterated() != null and v.of[0].t.throws_:
+            errT = g.goType(g.p.errorOf(nothing()))
+
+            return filled(
+                "func() % { var res__ %; %(&res__)(%); return res__ }()",
+                [errT, errT, args[0].within(), args.rest(1).listed()]
+            )
+
         return filled("%(%)", [args[0].within(), args.rest(1).listed()])
 
     if x = &v.is.vCallOfC:
@@ -1240,13 +1255,16 @@ fn onLambda(g: *mut Go, x: *mut Frame, v: *mut Value) throws -> *Text:
         [g.heads(vars.all(), t.takes()), g.resulting(result)]
     )
 
-    was = g.yielding
+    was  = g.yielding
+    wasE = g.yieldErr
 
     g.yielding = false
+    g.yieldErr = null
 
     got = g.made(head, x.body.all(), result, x.vars.all())
 
     g.yielding = was
+    g.yieldErr = wasE
 
     return got
 
@@ -1256,12 +1274,26 @@ fn onClosure(g: *mut Go, x: *VClosure, v: *mut Value) throws -> *Text:
 
     head = filled("func(yield__ func(%) bool)", [g.goType(item)])
     was  = g.yielding
+    wasE = g.yieldErr
 
     g.yielding = true
+    g.yieldErr = null
+
+    if v.t.throws_:
+        g.yieldErr = text("res__")
 
     got = g.made(head, x.steps.all(), basic(IS_NEVER), [])
 
     g.yielding = was
+    g.yieldErr = wasE
+
+    if v.t.throws_:
+        errT = g.goType(g.p.errorOf(nothing()))
+
+        return filled(
+            "func(res__ *%) func(func(%) bool) { return % }",
+            [errT, g.goType(item), got]
+        )
 
     return got
 
@@ -1307,6 +1339,12 @@ fn body(g: *mut Go, of: *mut Instance, name: *Text) throws:
     head = g.heads(vars.all(), of.params.all())
 
     result = block if f.yields:
+        if errT = of.gives:
+            break filled(
+                " func(*%) func(func(%) bool)",
+                [g.goType(errT), g.goType(of.result)]
+            )
+
         break filled(" func(func(%) bool)", [g.goType(of.result)])
     else:
         break g.resulting(of.result)
@@ -1318,6 +1356,14 @@ fn body(g: *mut Go, of: *mut Instance, name: *Text) throws:
 
     // Each for begins it anew.
     if f.yields:
+        if errT = of.gives:
+            g.say(
+                "return func(res__ *%) func(func(%) bool) {",
+                [g.goType(errT), g.goType(of.result)]
+            )
+
+            g.deep += 1
+
         g.say("return func(yield__ func(%) bool) {", g.goType(of.result))
 
         g.deep += 1
@@ -1325,9 +1371,14 @@ fn body(g: *mut Go, of: *mut Instance, name: *Text) throws:
         for x in named_ if x.changed:
             g.say("% := %", [g.local(x), g.local(x)])
 
-    was = g.yielding
+    was  = g.yielding
+    wasE = g.yieldErr
 
     g.yielding = f.yields
+    g.yieldErr = null
+
+    if f.yields and of.gives != null:
+        g.yieldErr = text("res__")
 
     g.ending(named_.all(), of.body.all())
 
@@ -1335,11 +1386,17 @@ fn body(g: *mut Go, of: *mut Instance, name: *Text) throws:
         g.lastly(of.result)
 
     g.yielding = was
+    g.yieldErr = wasE
 
     if f.yields:
         g.deep -= 1
 
         g.say("}")
+
+        if of.gives != null:
+            g.deep -= 1
+
+            g.say("}")
 
     g.deep -= 1
 
@@ -1507,7 +1564,9 @@ fn does(g: *mut Go, s: *DoSay) throws:
 
     if (
         t.kind == IS_NEVER
-        or s.value.is.vThrough != null and s.value.of[0].t.iterated() != null
+        or s.value.is.vThrough != null
+        and s.value.of[0].t.iterated() != null
+        and not s.value.of[0].t.throws_
     ):
         g.say(of)
     else if g.p.ends(t):
@@ -1582,6 +1641,9 @@ fn does(g: *mut Go, s: *DoFor) throws:
 
 fn does(g: *mut Go, s: *DoEach) throws:
     of = g.go(s.of)
+
+    if err = s.err:
+        of = filled("%(&%)", [of.within(), g.local(err)])
 
     if s.named.size() == 1:
         name = g.target(s.named[0])
@@ -1693,11 +1755,23 @@ fn does(g: *mut Go, s: *DoBreak) throws:
 
 fn does(g: *mut Go, s: *DoYield) throws:
     g.say("if !yield__(%) {", g.go(s.value))
+
+    if res = g.yieldErr if stop = s.stop:
+        g.say("\t*% = %", [res, g.go(stop)])
+
     g.say("\treturn")
     g.say("}")
 
 
 fn does(g: *mut Go, s: *DoReturn) throws:
+    if res = g.yieldErr:
+        if v = s.value:
+            g.say("*% = %", [res, g.go(v)])
+
+        g.say("return")
+
+        return
+
     if v = s.value:
         g.say("return %", g.go(v))
     else if g.yielding:

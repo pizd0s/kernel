@@ -141,9 +141,6 @@ fn given(of: *Instance, i: usize) -> ?*mut Var:
     if not names.size():
         return of.vars[i]
 
-    if i == names.size():
-        return of.why
-
     if at = names[i] for x in of.vars if x.name.same(at.text):
         return x
 

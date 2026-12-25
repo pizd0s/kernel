@@ -203,7 +203,7 @@ WRONG = {
     "fn f(v: *Vec<u32>) -> Vec<u8>:\n    return Vec(x for x in v)": "2:12: this is a Vec<u32>, and a Vec<u8> is needed",
     "fn f(n: *Node):\n    v = Vec(n for i in 0..3 if i)\n    node(v.size())": "2:9: a Vec keeps no *Node: a pointer is a parameter's or a local's, and *Node is one",
     "fn f(n: *Node):\n    v = Vec(n.text for i in 0..3 if i)\n    node(v.size())": "2:15: a Vec<u8> is not copied: say where it is, &x, or take it from there, take(&x)",
-    "fn f() -> Vec<u32>:\n    return Vec(fails(i) for i in 0..3)": "2:16: fails throws, and f does not say so: an else takes the error",
+    "fn f() -> Vec<u32>:\n    return Vec(fails(i) for i in 0..3)": "2:12: Vec throws, and f does not say so: an else takes the error",
     "fn f() -> Vec<u32>:\n    return Vec(i for i in 0..3, 4)": "2:31: what a for gives goes on with a for or an if, or ends: ')' is needed here, not ','",
     "fn f() -> Vec<u32>:\n    return [i for i in 0..3]": "2:15: [a, b] is an array of so many: what comes of a for is made a list of by its type, Vec(x for x in y)",
     "fn total(items: Iter<u32>) -> u32:\n    n = u32(0)\n    for x in items:\n        n += x\n    return n\n\nfn f() -> u32:\n    return total(4, i for i in 0..3)": "8:23: what a for gives is in brackets of its own when it is not all that is given: f(a, (x for x in y))",
@@ -229,7 +229,7 @@ WRONG = {
     "fn construct(b: *mut u32, n: u32):\n    *b = n": "1:4: construct makes what is behind its first parameter: fn construct(x: *mut T, ...), and gives nothing",
     "struct Box:\n    n: u32\n    m: u32\n\nfn construct(b: *mut Box, n: u32) throws:\n    b.n = fails(n)\n\nfn f() -> Box:\n    return Box(1)": "9:12: Box throws, and f does not say so: an else takes the error",
     "struct Box:\n    n: u32\n    m: u32\n\nfn construct(b: *mut Box, n: u32) throws:\n    b.n = fails(n)\n\nfn f() throws -> *mut Box:\n    return new Box(1)": None,
-    "fn f() -> u32:\n    v = Vec(u32(1), u32(2))\n    return v[0]": "2:9: none of these takes (u32, u32)\n    construct(v: *mut Vec<T>, items: []T)\n    construct(v: *mut Vec<T>, items: Iter<T>)",
+    "fn f() -> u32:\n    v = Vec(u32(1), u32(2))\n    return v[0]": "2:9: none of these takes (u32, u32)\n    construct(v: *mut Vec<T>, items: []T)\n    construct(v: *mut Vec<T>, items: Iter<T>)\n    construct(v: *mut Vec<T>, items: TryIter<T>) throws",
     "fn f() -> u32:\n    v = Vec([1, 2, u32(3)])\n    return v[0]": None,
     "fn f() -> usize:\n    v = Vec([1, 2, 3])\n    return v.size()": None,
     "struct Seen:\n    of: *u32\n\nfn construct(s: *mut Seen, p: *u32):\n    s.of = p\n\nfn f(p: *u32) -> Seen:\n    return Seen(p)": None,
@@ -256,9 +256,13 @@ WRONG = {
     "fn f(n: u32) -> Iter<u32>:\n    yield (i for i in 0..n)": "2:5: a function yielded: it goes through what is of this block, which ends before that",
     "fn total(items: Iter<u32>) -> u32:\n    n = u32(0)\n    for x in items:\n        n += x\n    return n\n\nfn f(n: u32) -> u32:\n    if n == 0:\n        return 0\n    tail total(i for i in 0..n)": "10:5: a function given to a tail call: it goes through what is of this block, which ends before that",
     "struct Late:\n    it: Iter<u32>\n    n: u32\n\nfn destroy(d: *mut Late):\n    for x in d.it:\n        d.n += x\n\nfn f() -> u32:\n    d = Late((i for i in 0..9), 1)\n    return d.n": None,
-    "struct Late:\n    it: Iter<u32>\n    n: u32\n\nfn destroy(d: *mut Late):\n    for x in d.it:\n        d.n += x\n\nfn f() throws -> u32:\n    d = Late((fails(i) for i in 0..9), 1)\n    return d.n": "10:24: a Late may call this as it ends, and it may throw: nobody is there to take an error",
-    "struct Late:\n    it: Iter<u32>\n    n: u32\n\nfn destroy(d: *mut Late):\n    for x in d.it:\n        d.n += x\n\nfn f() throws -> u32:\n    d = Late((i for i in 0..9), 1)\n    d.it = (fails(i) for i in 0..9)\n    return d.n": "11:10: a Late may call this as it ends, and it may throw: nobody is there to take an error",
-    "struct Late:\n    it: Iter<u32>\n    n: u32\n\nfn destroy(d: *mut Late):\n    for x in d.it:\n        d.n += x\n\nfn f(it: Iter<u32>) -> u32:\n    d = Late(it, 1)\n    return d.n": "10:14: a Late may call this as it ends, and it may throw: nobody is there to take an error",
+    "struct Late:\n    it: Iter<u32>\n    n: u32\n\nfn destroy(d: *mut Late):\n    for x in d.it:\n        d.n += x\n\nfn f() throws -> u32:\n    d = Late((fails(i) for i in 0..9), 1)\n    return d.n": "10:24: this is a TryIter<u32>, and an Iter<u32> is needed",
+    "struct Late:\n    it: Iter<u32>\n    n: u32\n\nfn destroy(d: *mut Late):\n    for x in d.it:\n        d.n += x\n\nfn f() throws -> u32:\n    d = Late((i for i in 0..9), 1)\n    d.it = (fails(i) for i in 0..9)\n    return d.n": "11:22: this is a TryIter<u32>, and an Iter<u32> is needed",
+    "struct Late:\n    it: Iter<u32>\n    n: u32\n\nfn destroy(d: *mut Late):\n    for x in d.it:\n        d.n += x\n\nfn f(it: Iter<u32>) -> u32:\n    d = Late(it, 1)\n    return d.n": None,
+    "fn f(it: TryIter<u32>) -> u32:\n    n = u32(0)\n    for x in it:\n        n += x\n    return n": "3:14: it throws, and f does not say so: an else takes the error",
+    "fn f(it: TryIter<u32>) throws -> u32:\n    n = u32(0)\n    for x in it:\n        n += x\n    return n": None,
+    "fn gen(n: u32) throws -> u32:\n    if n == 0:\n        throw 1\n    yield n\n\nfn f(n: u32) -> u32:\n    for x in gen(n):\n        return x\n    return 0": "7:14: gen throws, and f does not say so: an else takes the error",
+    "fn gen(n: u32) throws -> u32:\n    if n == 0:\n        throw 1\n    yield n\n\nfn f(n: u32) throws -> u32:\n    for x in gen(n):\n        return x\n    return 0": None,
     "fn one() -> ?u32:\n    return null\n\nfn f() -> usize:\n    v = Vec(iter(one))\n    return v.size()": None,
     "fn one(n: u32) -> ?u32:\n    return n\n\nfn f() -> usize:\n    v = Vec(iter(one))\n    return v.size()": "5:18: this is one, and a fn() -> ?T is needed, by iter(next: fn() -> ?T) -> T",
     "type Aa<T> = (T, Aa<T>)": "1:18: Aa is of itself",
@@ -290,10 +294,11 @@ WRONG = {
     "fn call(f: fn(x: *u32) -> u32) -> u32:\n    y = u32(1)\n    return f(&y)\n\nfn f() -> u32 return call(fn(a: u32) return 1)": "5:27: this is fn(a: u32), and a fn(*u32) -> u32 is needed, by call(f: fn(*u32) -> u32) -> u32",
     "fn call(f: fn(x: *u32) -> u32) -> u32:\n    y = u32(1)\n    return f(&y)\n\nfn f() -> u32 return call(fn(a) return true)": "5:40: this is a bool, and a u32 is needed",
     "fn call(f: fn(x: *u32) -> u32) -> u32:\n    y = u32(1)\n    return f(&y)\n\nfn f() -> u32 return call(fn(a) if *a return 1)": "5:27: this function ends without the u32 it gives",
-    "fn call(f: fn(x: *u32) -> u32) -> u32:\n    y = u32(1)\n    return f(&y)\n\nfn f() -> u32 return call(fn(a) return fails(*a))": "5:40: fails throws, and f does not say so: an else takes the error",
-    "fn call(f: fn(x: *u32) -> u32) -> u32:\n    y = u32(1)\n    return f(&y)\n\nfn f() throws -> u32 return call(fn(a) return fails(*a))": None,
-    "fn call(f: fn(x: *u32) -> u32) -> u32:\n    y = u32(1)\n    return f(&y)\n\nfn f() -> u32 return call(fn(a) throw 1)": "5:33: f does not say it throws",
+    "fn call(f: fn(x: *u32) -> u32) -> u32:\n    y = u32(1)\n    return f(&y)\n\nfn f() -> u32 return call(fn(a) return fails(*a))": "5:40: fails throws, and this function does not say so: an else takes the error",
+    "fn call(f: fn(x: *u32) -> u32) -> u32:\n    y = u32(1)\n    return f(&y)\n\nfn f() throws -> u32 return call(fn(a) return fails(*a))": "5:47: fails throws, and this function does not say so: an else takes the error",
+    "fn call(f: fn(x: *u32) -> u32) -> u32:\n    y = u32(1)\n    return f(&y)\n\nfn f() -> u32 return call(fn(a) throw 1)": "5:33: this function does not say it throws",
     "fn call(f: fn(x: *u32) -> u32) -> u32:\n    y = u32(1)\n    return f(&y)\n\nfn f() throws -> u32 return call(fn(a) throws return fails(*a))": "5:34: this is fn(a) throws, and a fn(*u32) -> u32 is needed, by call(f: fn(*u32) -> u32) -> u32",
+    "fn apply(x: u32, f: fn(a: u32) -> u32) -> u32 return f(x)\nfn apply(x: u32, f: fn(a: u32) throws -> u32) throws -> u32 return f(x)\n\nfn f(n: u32) throws -> u32:\n    return apply(n, fn(a) return a + 1) + apply(n, fn(a) throws return fails(a))": None,
     "fn call(f: fn(x: *u32) -> u32) -> u32:\n    y = u32(1)\n    return f(&y)\n\nfn f(p: *u32) -> *u32:\n    q = p\n    n = call fn(x):\n        z = x\n        q = z\n        return 1\n\n    node(u64(n))\n    return q": "9:11: a pointer in q: it is one that x was given with, and is not kept past the call",
     "fn get(f: fn() -> *u32) -> *u32 return f()\n\nfn f() -> *u32:\n    y = u32(1)\n    return get(fn() return &y)": "5:5: a pointer returned: it may be to y, which ends before that",
     "fn get(f: fn() -> *u32) -> *u32 return f()\n\nfn f() -> u32:\n    p = get fn():\n        y = u32(1)\n        return &y\n\n    return *p": "6:9: a pointer returned: it may be to y, which ends before that",
@@ -315,7 +320,7 @@ WRONG = {
     "fn run(f: fn()) f()\n\nfn f() run(fn() tail f())": "3:17: this function has no name: no call is the last",
     "fn run(f: fn()) f()\n\nfn f():\n    run(fn():\n        node(1)\n    )": "5:9: no block is in brackets: what a function does there goes on from it, fn(x) return x, or it is under the call, f fn(x):",
     "fn map(x: T, f: fn(x: T) -> R) -> R return f(x)\n\nfn f(a: u32) -> u32 return map(a, fn(a) return a)": "3:38: a is there already",
-    "fn f() throws:\n    _ = Defer fn():\n        if fails(1):\n            node(1)": "2:15: a Defer may call this as it ends, and it may throw: nobody is there to take an error",
+    "fn f() throws:\n    _ = Defer fn():\n        if fails(1):\n            node(1)": "3:12: fails throws, and this function does not say so: an else takes the error",
     # A value and its parts.
     "const a = [2]u32:\n    [2] = 1": "2:5: which of the 2 is this? A number the compiler knows says",
     "const a = [2]u32:\n    [1] = 1\n    [1] = 2": "3:5: [1] is said twice",
@@ -467,7 +472,7 @@ WRONG = {
     "fn f(v: *Buffer) -> usize:\n    return v.count": None,
     "fn f(v: *mut Buffer):\n    v.count = 3": "2:7: count is what a Vec<u8> knows of its memory: only its file changes it",
     "fn f(v: *mut Buffer) -> *mut usize:\n    return &v.count": "2:12: this is a *u32, and a *mut u32 is needed",
-    "fn f(n: *mut Node):\n    n.text = Buffer(0, 0, 0)": "2:14: none of these takes (a number, a number, a number)\n    construct(v: *mut Vec<T>, items: []T)\n    construct(v: *mut Vec<T>, items: Iter<T>)",
+    "fn f(n: *mut Node):\n    n.text = Buffer(0, 0, 0)": "2:14: none of these takes (a number, a number, a number)\n    construct(v: *mut Vec<T>, items: []T)\n    construct(v: *mut Vec<T>, items: Iter<T>)\n    construct(v: *mut Vec<T>, items: TryIter<T>) throws",
     "fn f() -> Buffer:\n    v = Buffer:\n        count = 3\n    return v": "2:9: a Vec<u8> is what its file makes: nobody else knows of its memory",
 
     # What is said above a function.
@@ -1322,6 +1327,37 @@ fn sum(n: u32) -> u32:
     "fn f(a: []u8) -> u32:\n    n = u32(0)\n    for x in a:\n        n += x\n    return n": "3:14: a for goes through numbers, low..high, what a function yields, or what has an each(): not a []u8",
     "fn f(a: *mut u32) -> u32:\n    return take(a)": "2:12: no function is named take",
     "fn f(a: Vec<u32>):\n    return": "1:9: no type is named Vec",
+    """
+type Errno = i32
+
+struct Error<T>:
+    ok:   bool
+    code: Errno
+    val:  T
+
+fn errorOk(v: T) -> Error<T>:
+    return Error(true, 0, v)
+
+fn errorWhy<T>(why: Errno) -> Error<T>:
+    zero: T
+    return Error(false, why, zero)
+
+fn value(e: *Error<T>) -> ?T:
+    if e.ok:
+        return e.val
+    return null
+
+fn error(e: *Error<T>) -> Errno return e.code
+
+fn div(a: u32, b: u32) throws -> u32:
+    if b == 0:
+        throw 22
+    return a / b
+
+fn safe(a: u32, b: u32) -> u32:
+    return div(a, b) else e:
+        return u32(e)
+""": None,
 }
 # With a GC, and its library.
 COMMON_GC = """

@@ -2493,7 +2493,7 @@ fn giver(w: *mut Low, of: *mut Instance) throws -> *mut Func:
 
     f = w.m.func(w.unique(filled("%.each", [of.fn_.name])))
 
-    f.shape = w.formOf(false, of.params.all(), nothing(), true)
+    f.shape = w.formOf(false, of.params.all(), of.gives.orElse(nothing()), true)
     f.file  = fileOf(of.fn_.at.path)
 
     w.givers.put(of.id, f)
@@ -2649,7 +2649,7 @@ fn body(w: *mut Low, of: *Task_) throws:
     w.within.clear()
     w.within.pushBack(x)
 
-    result = select(of.yields, nothing(), x.result)
+    result = select(of.yields, x.gives.orElse(nothing()), x.result)
     from   = u32(0)
     away   = u32(0)
 
@@ -4865,44 +4865,61 @@ fn onLambda(w: *mut Low, x: *mut Frame, v: *mut Value, to_: u32) throws -> u32:
 
 
 // A function that gives what a for goes through: it is given another.
-fn giving(w: *mut Low, item: *Type, to_: u32, rule: fn() throws) throws:
-    form = w.formOf(true, iterOf(item).takes(), nothing(), false)
+fn giving(
+    w: *mut Low,
+    item: *Type,
+    result: *Type,
+    to_: u32,
+    rule: fn() throws
+) throws:
+    form = w.formOf(true, iterOf(item).takes(), result, false)
 
     w.inner("each", form, to_) fn(k):
+        from  = u32(1)
+        away_ = u32(0)
+
+        if w.isAway(result):
+            away_ = k.entry.params[1]
+            from  = 2
+
         put_ = w.now.f.slot(text("put"), 8, 4, w.pointAt(4, 1))
 
-        w.store(put_, 0, IN_U32, k.entry.params[1])
-        w.store(put_, 4, IN_PTR, k.entry.params[2])
+        w.store(put_, 0, IN_U32, k.entry.params[from])
+        w.store(put_, 4, IN_PTR, k.entry.params[from + 1])
 
-        w.turn     = w.turned(nothing(), 0)
+        w.turn     = w.turned(result, away_)
         w.turn.put = w.spot(put_)
 
         rule()
         w.over(w.turn)
 
 
-fn onClosure(w: *mut Low, x: *VClosure, _: *mut Value, to_: u32) throws -> u32:
-    w.giving(x.puts.value.t, to_) fn() w.steps(x.steps.all())
+fn onClosure(w: *mut Low, x: *VClosure, v: *mut Value, to_: u32) throws -> u32:
+    result = select(v.t.throws_, w.p.errorOf(nothing()), nothing())
+
+    w.giving(x.puts.value.t, result, to_) fn() w.steps(x.steps.all())
 
     return 0
 
 
 // The call of a function that yields, for later: what it is given is worked out
 // now.
-fn onLater(w: *mut Low, x: *mut Value, _: *mut Value, to_: u32) throws -> u32:
+fn onLater(w: *mut Low, x: *mut Value, v: *mut Value, to_: u32) throws -> u32:
     call = x
 
     of = call.is.vCall else fatal("shiton: a call for later of nothing")
 
     held: Vec<*mut Spot>
 
-    for v in call.of:
-        p = w.room(v.t, "later")
+    for arg in call.of:
+        p = w.room(arg.t, "later")
 
-        w.into(v, p)
+        w.into(arg, p)
         held.pushBack(w.spot(p))
 
-    w.giving(call.t, to_) fn():
+    result = select(v.t.throws_, w.p.errorOf(nothing()), nothing())
+
+    w.giving(call.t, result, to_) fn():
         args: Vec<u32>
 
         for i in 0..held.size():
@@ -4921,7 +4938,12 @@ fn onLater(w: *mut Low, x: *mut Value, _: *mut Value, to_: u32) throws -> u32:
         put_ = w.turn.put else fatal("shiton: nobody is given what is yielded")
 
         w.giveFrom(&args, put_.v, w.lay(iterOf(call.t).takes()[0]))
-        w.called(w.giver(of), args.all(), nothing(), 0)
+
+        into = select(w.lay(result).size != 0, w.reach(w.turn.into), u32(0))
+        got  = w.called(w.giver(of), args.all(), result, into)
+
+        if got:
+            w.putAs(into, result, got)
 
     return 0
 
@@ -5393,11 +5415,17 @@ fn gone(w: *mut Low, s: *DoEach, x: *mut Instance) throws:
 
     around = w.turn
     out    = w.exit(f.newBlock())
+    result = x.gives.orElse(nothing())
+
+    into = block if err = s.err:
+        break err.home.as<Spot>() else fatal("shiton: a for error of nowhere")
+    else:
+        break w.spot(0)
 
     w.turn = new Turn:
         around = around
-        result = nothing()
-        into   = w.spot(0)
+        result = result
+        into   = into
         ret    = out
         each   = s
 
@@ -5456,6 +5484,13 @@ fn do_(w: *mut Low, s: *DoYield) throws:
     then, on = w.fork(w.through(form, args.all(), boolean(), 0))
 
     w.go(then)
+
+    if stop = s.stop:
+        if w.lay(stop.t).size:
+            w.into(stop, w.reach(t.into))
+        else:
+            w.low(&stop.is, stop, 0)
+
     w.leave(t.ret)
     w.go(on)
 
@@ -5502,21 +5537,38 @@ fn givenTo(w: *mut Low, s: *DoEach) throws:
     if maker != w.now:
         fatal("shiton: a body of another")
 
+    result = block if err = s.err:
+        break err.t
+    else:
+        break nothing()
+
+    into = block if err = s.err:
+        sp = err.home.as<Spot>() else fatal("shiton: a for error of nowhere")
+
+        break w.reach(sp)
+    else:
+        break u32(0)
+
     if given_:
         all: Vec<u32>
 
         w.giveFrom(&all, from, w.lay(v.t))
         w.giveFrom(&all, body_, w.lay(put_t))
 
-        form_ = w.formOf(true, v.t.takes(), nothing(), false)
+        form_ = w.formOf(true, v.t.takes(), result, false)
+        got   = w.through(form_, all.all(), result, into)
 
-        w.through(form_, all.all(), nothing(), 0)
+        if got:
+            w.putAs(into, result, got)
     else:
         w.giveFrom(&args, body_, w.lay(put_t))
 
         call = x else fatal("shiton: a for of what gives nothing")
 
-        w.called(w.giver(call), args.all(), nothing(), 0)
+        got = w.called(w.giver(call), args.all(), result, into)
+
+        if got:
+            w.putAs(into, result, got)
 
     // It was left by one of these ways.
     n = w.load(out, 0, IN_U32)

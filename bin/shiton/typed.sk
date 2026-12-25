@@ -756,6 +756,7 @@ struct DoEach:
     named: Vec<*mut Var>
     of:    *mut Value
     body:  Vec<Act>
+    err:   ?*mut Var
 
 
 struct DoLoop:
@@ -782,6 +783,7 @@ struct DoBreak:
 
 struct DoYield:
     value: *mut Value
+    stop:  ?*mut Value
 
 
 struct DoReturn:

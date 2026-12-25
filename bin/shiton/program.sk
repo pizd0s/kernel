@@ -73,21 +73,19 @@ fn contains(all: *Vec<Hold>, h: Hold) -> bool:
 
 
 // A parameter or a local: how deep its block is, whether it is read, and whose
-// places what it holds may be of; or what a function made here goes through,
-// and whether that throws.
+// places what it holds may be of.
 struct Var:
-    name:    *Text
-    t:       *Type
-    at:      *Token
-    depth:   u32
-    fixed:   bool
-    param:   bool
-    read:    bool
-    holds:   Vec<Hold>
-    number:  u32
-    throws_: bool
-    maker:   ?*mut Var      // of the function of no name it is a parameter of
-    turns:   ?*mut Instance // what yields it, of a turn of a for
+    name:   *Text
+    t:      *Type
+    at:     *Token
+    depth:  u32
+    fixed:  bool
+    param:  bool
+    read:   bool
+    holds:  Vec<Hold>
+    number: u32
+    maker:  ?*mut Var      // of the function of no name it is a parameter of
+    turns:  ?*mut Instance // what yields it, of a turn of a for
     // Whether it is given what it is again, or a pointer is to it; and whether
     // that may be while something else is called.
     changed: bool
@@ -105,6 +103,7 @@ struct Frame:
     name:    *Text
     result:  ?*Type
     throws_: bool
+    gather:  bool
     here:    ?*mut Var
     near:    bool
     named:   bool
@@ -116,14 +115,6 @@ struct Frame:
     returns: Vec<Returns>
     yields:  Vec<Yields>
     tails:   Vec<Tails>
-
-
-// A function made in a call: its type, or what gives a for's items, and what it
-// goes through.
-struct Closed:
-    t:    *Type
-    puts: ?*mut DoYield
-    here: *mut Var
 
 
 // A block that is left by a break: whether there is one. What it gives, if it
@@ -309,9 +300,9 @@ struct Instance:
     result:  *Type
     vars:    Vec<*mut Var>
     body:    Vec<Act>
-    leaves:  bool      // whether its end is not come to
-    why:     ?*mut Var // where one that yields puts its error: its last param
-    at:      ?*Token   // where it is first called
+    leaves:  bool    // whether its end is not come to
+    gives:   ?*Type  // Error<Unit> when one that yields also throws
+    at:      ?*Token // where it is first called
     // It yields what is its own, and is there for a turn of the for.
     near:    bool
     after:   Vec<*mut Instance> // the ones that yield what this does
@@ -406,7 +397,6 @@ struct Program:
     refs:   Map<*Type, *Token>
     // The types there are functions made in a call of.
     closures: Map<*Type, *Token>
-    closed:   Vec<*Closed>
     all:      Vec<*mut Instance>
     late:     Vec<Late>
     waiting:  Vec<*mut Waiting>

@@ -1302,9 +1302,12 @@ fn main(args: []cstr) -> i32:
   `return`/`tail` (or `yield`) statements, or `Unit` (0 bytes, constructed with
   `Unit()`) when it has none. Recursive functions whose result is used before
   they finish state `-> T`, and `-> Never` is always written explicitly.
-- `fn f() throws -> T` returns `Error<T>`, a tagged `union` in `core.sk` with
-  `value(&e) -> ?T` and `error(&e) -> Errno`. Any type with `value` (and
-  `error`, when named) works with `else`.
+- `fn f() throws -> T` returns `Error<T>`, constructed via `errorOk`/`errorWhy`
+  and read via `value(&e) -> ?T` and `error(&e) -> Errno` (`core.sk` defines
+  `Error<T>` as a tagged `union`, though any `struct` or `union` implementing
+  those four functions works). Any type with `value` (and `error`, when named)
+  works with `else`. A throwing yielding function or comprehension produces
+  `TryIter<T> = fn(put: fn(x: T) -> bool) throws`.
 
 ### Blocks
 
@@ -1327,8 +1330,7 @@ fn main(args: []cstr) -> i32:
   types, the function does: `fn(a: u32) -> u32`.
 - One that sees a local is as short as a pointer to it. One that does not may be
   kept anywhere.
-- An error in it is its own when its type `throws`. Otherwise it is thrown where
-  the function is written.
+- An error in it is allowed only when its type `throws` (`fn(a) throws`).
 - It has no `yield`, no `tail`, and no `break` out of it. In brackets it has no
   block.
 
@@ -1337,7 +1339,8 @@ fn main(args: []cstr) -> i32:
 - A slice and a `Vec` give copies of the items there were at the start.
 - What is yielded may be a pointer to a local, which is there until the body
   ends. A function that yields may go through itself.
-- An `else` of `f(g(x) for x in s)` is for what `f` throws, not `g`.
+- A throwing comprehension `g(x) for x in s` has type `TryIter<T>`, and its
+  errors are returned by the function iterating over it.
 - `iter(next)` is what `next() -> ?T` gives, until it gives null.
 
 ### What is made

@@ -17,6 +17,24 @@ union Error<T>:
     got: T
 
 
+@inline
+fn errorOk(v: T) -> Error<T>:
+    return Error<T>:
+        got = v
+
+
+@inline
+fn errorOk(v: *mut T) -> Error<T>:
+    return Error<T>:
+        got = take(v)
+
+
+@inline
+fn errorWhy<T>(why: Errno) -> Error<T>:
+    return Error<T>:
+        why = why
+
+
 // What there is, which is taken out of it; null when there is only why.
 @inline
 fn value(e: *mut Error<T>) -> ?T return take(&e.got)
@@ -109,7 +127,8 @@ fn max(a: T, b: T) -> T return select(a < b, b, a)
 
 // What a function that yields is, and what is said by x for x in y: it gives
 // put() one thing after another, until that says it is enough.
-type Iter<T> = fn(put: fn(x: T) -> bool)
+type Iter<T>    = fn(put: fn(x: T) -> bool)
+type TryIter<T> = fn(put: fn(x: T) -> bool) throws
 
 
 // What a function gives one at a time, until it gives none.

@@ -2820,26 +2820,8 @@ fn foreign(
 fn onRaise(y: *mut Py, v: *mut Value) throws -> *Text return y.py(v.of[0])
 
 
-// Fallback when vCaught appears outside a throws-else pair.
-fn onCaught(y: *mut Py, v: *mut Value) throws -> *Text:
-    errClass = y.className(v.t)
-    got      = y.named("caught")
-    err      = y.named("e")
-
-    y.say("try:")
-
-    y.deep += 1
-
-    val = y.py(v.of[0])
-
-    y.say("% = %('got', %)", [got, errClass, val])
-
-    y.deep -= 1
-
-    y.say("except Err as %:", err)
-    y.say("    % = %('why', %.why)", [got, errClass, err])
-
-    return got
+fn onCaught(_: *mut Py, _: *mut Value) throws -> *Text:
+    fatal("shiton: a caught value left behind")
 
 
 // ---- nested functions / closures / iterators --------------------------------

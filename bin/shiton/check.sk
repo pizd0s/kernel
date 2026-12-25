@@ -24,13 +24,6 @@ struct Lasting:
     within: Vec<*mut Var>
 
 
-// A value given to one of a type that calls it as it ends, maybe.
-struct Ending:
-    t:    *Type
-    held: ?*Holds
-    at:   *Token
-
-
 struct Checker:
     p:       *mut Program
     of:      ?*mut Instance
@@ -38,7 +31,6 @@ struct Checker:
     scopes:  Vec<*mut Scope>
     labels:  Vec<Labelled>
     checks:  Vec<*Lasting>
-    calls:   Vec<Ending>
     // What is before a step that is a step too: a name of what an else asks.
     ahead: Vec<Act>
     count: u32
@@ -160,9 +152,6 @@ fn finishOne(_: *mut Program, w: *mut Waiting) throws:
 
     for check in k.checks:
         k.outlives(check)
-
-    for call in k.calls:
-        k.called(&call)
 
     x.state   = INST_DONE
     x.waiting = null
@@ -543,39 +532,6 @@ fn isTrusted(k: *Checker, x: *Var) -> bool:
     return false
 
 
-// Notes a value given to one of a type that calls it as it ends, maybe.
-fn ended(k: *mut Checker, t: *Type, v: *Value, at: *Token) throws:
-    if k.p.isOwner(t) and k.p.isFunctional(t) and k.p.isFunctional(v.t):
-        k.calls.pushBack(Ending(t, v.holds, at))
-
-
-// An error when what a type calls as it ends may throw.
-fn called(k: *mut Checker, x: *Ending) throws:
-    seen: Vec<Hold>
-    todo: Vec<Hold>
-
-    todo.add(x.held)
-
-    while todo.size():
-        h = todo.pop() else:
-            return
-
-        of = Hold(AT, h.of)
-
-        if not seen.contains(of):
-            seen.pushBack(of)
-            todo.append(h.of.holds.all())
-
-            if h.of.throws_ or h.of.param and k.p.isFunctional(h.of.t):
-                throw x.at.error(
-                    [
-                        "a % may call this as it ends, and it may throw: ",
-                        "nobody is there to take an error"
-                    ],
-                    said(x.t)
-                )
-
-
 // ---- values -----------------------------------------------------------------
 
 
@@ -650,22 +606,15 @@ fn here(k: *Checker, at: *Token) -> *mut Var:
 // The call of a function that yields as a value: what a for may go through, or
 // who is given it.
 fn later(k: *mut Checker, v: *mut Value) throws -> *mut Value:
-    if v.throws_:
-        k.passes(v)
-
     here_ = k.here(v.at)
 
     here_.holds.add(v.holds)
 
-    here_.throws_ = v.throws_
-
-    item = iterOf(v.t)
+    item = iterOf(v.t, v.throws_)
 
     // Who is given it may keep what it gives.
     if k.p.isHolding(v.t) if of = v.callOf():
         k.turn(of, v.at, filled("a pointer in an %", said(item).all()), v.t)
-
-    k.p.closed.pushBack(new Closed(item, null, here_))
 
     return asValue(kLater(v), item, v.at).holding(holding(FN, here_))
 
@@ -675,7 +624,7 @@ fn passes(k: *mut Checker, v: *Value) throws:
     if not k.flies():
         throw v.at.error(
             "% throws, and % does not say so: an else takes the error",
-            [v.callee(), k.frames[0].name]
+            [v.callee(), k.frame().name]
         )
 
 
@@ -696,24 +645,24 @@ fn callee(v: *Value) -> *Text:
     if of = &v.is.vCallOfC:
         return of.name
 
-    return text("")
+    if of = v.is.vLocal:
+        return of.name
+
+    return text("this")
 
 
-// An error leaves the function this is in: of one that does not say it throws,
-// and is made here, it is thrown where that was. False when nobody says so.
+// Whether an error may leave the current frame; a comprehension marks itself
+// as throwing (TryIter) when anything inside it throws.
 fn flies(k: *mut Checker) -> bool:
-    i = k.frames.size()
+    frame = k.frame()
 
-    while i:
-        i -= 1
+    if frame.throws_:
+        return true
 
-        frame = k.frames[i]
+    if frame.gather:
+        frame.throws_ = true
 
-        if frame.throws_:
-            return true
-
-        if here_ = frame.here:
-            here_.throws_ = true
+        return true
 
     return false
 
@@ -776,6 +725,9 @@ fn fitted(
         return got.as_(t)
 
     if of = v.is.vClosure if item = t.iterated():
+        if s.throws_ != t.throws_:
+            return null
+
         got_ = k.fitted(of.puts.value, item, widen)
 
         got = got_ else:
@@ -1497,7 +1449,7 @@ fn concrete(k: *mut Checker, v: *mut Value) throws -> *mut Value:
         return k.given(v, int(I32), v.at)
 
     if item = v.t.iterated() if item.kind == IS_NUMBER:
-        return k.given(v, iterOf(int(I32)), v.at)
+        return k.given(v, iterOf(int(I32), v.t.throws_), v.at)
 
     if of = v.is.vUntyped:
         return k.unplaced(v, of)
@@ -1605,7 +1557,8 @@ fn valued(
     here_ = k.here(at)
     frame = frameOf(text("what a for gives"), nothing(), false)
 
-    frame.here = here_
+    frame.here   = here_
+    frame.gather = true
 
     k.frames.pushBack(frame)
 
@@ -1619,10 +1572,8 @@ fn valued(
 
     puts = frame.puts else fatal("shiton: a for that gives nothing")
 
-    t  = iterOf(puts.value.t)
+    t  = iterOf(puts.value.t, frame.throws_)
     of = new VClosure(take(&steps), puts)
-
-    k.p.closed.pushBack(new Closed(t, puts, here_))
 
     return asValue(kClosure(of), t, at).holding(holding(FN, here_))
 
@@ -1743,11 +1694,9 @@ fn lambda(
 
     t = function(result, params, throws_)
 
-    if frame.near or here_.throws_:
+    if frame.near:
         frame.result = result
         frame.leaves = leaves
-
-        k.p.closed.pushBack(new Closed(t, null, here_))
 
         if not k.p.closures.has(t):
             k.p.closures.put(t, v.at)

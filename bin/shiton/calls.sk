@@ -31,9 +31,6 @@ fn valued(
 
     k.partsOf(e.parts, t, at, &of.which, &parts)
 
-    for v in parts:
-        k.ended(t, v, v.at)
-
     made = asValue(kWhole(of), t, at)
 
     made.of.append(parts.all())
@@ -317,9 +314,6 @@ fn madeOf(
 
     made = said_.orElse(of.orElse(f.params[0].to().replaced(letters)))
 
-    for v in values:
-        k.ended(made, v, v.at)
-
     if not heap:
         k.p.sound(made, at)
 
@@ -549,6 +543,9 @@ fn matches(
         return k.takes(v, e, of, letters)
 
     if closure = v.is.vClosure if item = t.iterated() if item.kind == IS_NUMBER:
+        if t.throws_ != of.throws_:
+            return false
+
         to_ = of.iterated() else:
             return false
 
@@ -826,6 +823,23 @@ fn choice(
         if least_:
             best   = one_
             count += 1
+
+    if count != 1 and fit.size() > 1:
+        exact: Vec<*mut Choice>
+
+        for one_ in fit:
+            same_ = true
+
+            for i in 0..one_.values.size() if e = one_.values[i].is.vUntyped:
+                if e.head.throws_ != one_.f.params[i].there().throws_:
+                    same_ = false
+
+            if same_:
+                exact.pushBack(one_)
+
+        if exact.size() == 1:
+            best  = exact[0]
+            count = 1
 
     if count != 1:
         k.unchosen(name, at, all.all(), on != null, types.count != 0, &fit, fns)

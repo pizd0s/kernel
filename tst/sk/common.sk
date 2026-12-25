@@ -521,6 +521,15 @@ fn total(items: Iter<u32>) -> u32:
     return n
 
 
+fn total(items: TryIter<u32>) throws -> u32:
+    n = u32(0)
+
+    for x in items:
+        n += x
+
+    return n
+
+
 fn firstOver(items: Iter<T>, low: T) -> ?T:
     for x in items if x > low:
         return x
@@ -557,6 +566,19 @@ fn totalOrThrow(items: Iter<u32>, most: u32) throws -> u32:
     return n * held.by
 
 
+fn totalOrThrow(items: TryIter<u32>, most: u32) throws -> u32:
+    held = Counted(1)
+    n    = u32(0)
+
+    for x in items:
+        n += x
+
+        if n > most:
+            throw 7
+
+    return n * held.by
+
+
 fn throwsBy(row: []u32) throws -> u32:
     held = Counted(10)
 
@@ -574,10 +596,10 @@ fn keeps(row: []u32, kept: *mut Vec<u32>) throws:
 
 // Who is given it may have it in something else, and by a pointer.
 struct Work:
-    items: Iter<u32>
+    items: TryIter<u32>
 
 
-fn done(w: *Work) -> u32:
+fn done(w: *Work) throws -> u32:
     held = Counted(1)
 
     return total(w.items) * held.by
@@ -605,7 +627,7 @@ fn destroy(l: *mut Loud):
     gone += n
 
 
-fn loudly(items: Iter<u32>) -> u32:
+fn loudly(items: TryIter<u32>) throws -> u32:
     l = Loud(1)
 
     return total(items) * l.by
@@ -817,6 +839,11 @@ fn where(s: []T, keep: fn(x: T) -> bool) -> T:
         yield x
 
 
+fn where(s: []T, keep: fn(x: T) throws -> bool) throws -> T:
+    for x in s if keep(x):
+        yield x
+
+
 fn mapped(items: Iter<T>, f: fn(x: T) -> R) -> R:
     for x in items:
         yield f(x)
@@ -837,6 +864,11 @@ fn orElse(x: ?T, other: fn() -> T) -> T:
 
 
 fn times(n: u32, what: fn()):
+    for _ in 0..n:
+        what()
+
+
+fn times(n: u32, what: fn() throws) throws:
     for _ in 0..n:
         what()
 
@@ -885,16 +917,16 @@ fn deferred(log: *mut Vec<u32>, leaves: bool):
 fn firstBad(row: []u32) throws -> u32:
     held = Counted(1)
 
-    return row.where(fn(x) return half(x) > 1).total() + held.by
+    return row.where(fn(x) throws return half(x) > 1).total() + held.by
 
 
 fn thrower(row: []u32, n: u32) throws -> u32:
     held = Counted(1)
     sum  = u32(0)
 
-    times(3, fn() sum += half(n))
+    times(3, fn() throws sum += half(n))
 
-    row.sort2 fn(a, b):
+    row.sort2 fn(a, b) throws:
         if a == 6:
             throw 44
 
@@ -903,7 +935,7 @@ fn thrower(row: []u32, n: u32) throws -> u32:
     return sum + held.by
 
 
-fn sort2(s: []u32, less: fn(a: u32, b: u32) -> bool) -> u32:
+fn sort2(s: []u32, less: fn(a: u32, b: u32) throws -> bool) throws -> u32:
     held = Counted(1)
     n    = held.by
 
@@ -1519,7 +1551,7 @@ fn downTo(n: u32, end: u32) throws -> u32:
 
 
 // The sum of those there are, thrown when it is too great.
-fn summed(of: Iter<u32>, most: u32) throws -> u32:
+fn summed(of: TryIter<u32>, most: u32) throws -> u32:
     all = u32(0)
 
     for x in of:
@@ -1531,8 +1563,8 @@ fn summed(of: Iter<u32>, most: u32) throws -> u32:
     return all
 
 
-// Its else is for what summed() throws, and not for an error of what it is of.
-fn summedOr(of: Iter<u32>, most: u32) -> u32:
+// Its else takes any error from summed() or what it iterates over.
+fn summedOr(of: TryIter<u32>, most: u32) -> u32:
     all = summed(of, most) else e:
         return u32(e) * 100
 
@@ -1562,7 +1594,7 @@ fn sums(which: u32) throws -> u32:
         return summedOr(downTo(3, 0), 4)
 
     if which == 4:
-        return summedOr(downTo(3, 2), 100)
+        return summed(downTo(3, 2), 100)
 
     return summedOr(downTo(3, 2), 2)
 
@@ -1620,7 +1652,7 @@ fn orders():
 
     need(v[8] == 7, 297)
     need(twice(down(3)) == 12 and twice(x * 2 for x in down(2)) == 12, 298)
-    need(sumOf(0) == 6 and sumOf(1) == 500 and sumOf(2) == 1044, 299)
+    need(sumOf(0) == 6 and sumOf(1) == 500 and sumOf(2) == 4400, 299)
     need(sumOf(3) == 500 and sumOf(4) == 1022 and sumOf(5) == 300, 300)
 
     was = gone
