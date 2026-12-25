@@ -1553,10 +1553,12 @@ fn struct_(
 
     fields: Vec<Slot>
 
-    if foreign:
+    if foreign and not p.takes(":"):
         p.ends()
     else:
-        p.need(":")
+        if not foreign:
+            p.need(":")
+
         p.begins()
 
         while not p.takes(DEDENT):

@@ -3092,10 +3092,11 @@ class Parser(Struct_):
         name = self.name()
         types = self.letters()
         fields = []
-        if foreign:
+        if foreign and not self.takes(b':'):
             self.ends()
         else:
-            self.need(b':')
+            if not foreign:
+                self.need(b':')
             self.begins()
             while not self.takes_2(9):
                 part = self.name()
@@ -3221,7 +3222,7 @@ class Program(Struct_):
             if name not in self.records:
                 self.defaultSpan(name, changes)
             record = self.record(name)
-            if record.isUnion or record.foreign or len(record.types) != 1:
+            if record.isUnion or len(record.types) != 1:
                 raise Err(record.at.error_9(b'% is struct %<T>', [name, name]))
             letter = record.types[0]
             made = compound(5, name, [named(12, letter)])
@@ -3864,7 +3865,7 @@ class Program(Struct_):
             field = record.fields[i]
             fields.names.append(field.name)
             fields.params.append(self.typeOf_7(field, letters))
-        right = not record.foreign and not record.isUnion
+        right = (not record.foreign or len(record.fields) > 0) and not record.isUnion
         if (layout := record.layout) is not None:
             right = layout.plain
         for f in of.of:
@@ -3934,7 +3935,11 @@ class Program(Struct_):
             self.globals_[at.text] = g
 
     def isMade_Token(self, at, of):
-        right = at.text == b'Array' and len(of.types) == 1 or at.text == b'Any' and len(of.types) == 0 if self.gc else at.text == b'Ref' and len(of.types) == 1
+        name = at.text
+        n = len(of.types)
+        go = isRaised(b'go')
+        python = isRaised(b'python')
+        right = name == b'Any' and n == 0 or name == b'Array' and n == 1 or (go or python) and ((name == b'Span' or name == b'MutSpan' or name == b'Vec') and n == 1) or python and (name == b'Map' and n == 2 or name == b'Text' and n == 0) if self.gc else name == b'Ref' and n == 1
         if not right:
             raise Err(at.error_9(b'the compiler makes no %%: an extern struct is %', [at.text, b' with a GC' if self.gc else b'', b'Array<T> or Any' if self.gc else b'Ref<T>']))
 
@@ -4016,8 +4021,10 @@ class Program(Struct_):
         if (made := self.madeAs(f.name)) is None:
             raise Err(f.at.error_10([b'the compiler makes no %%, which is what extern says: what C ', b'has is said by c.'], [f.name, b' with a GC' if self.gc else b'']))
         l = Letters()
-        for name in f.letters:
-            l.put(name, named(12, b'T'))
+        names = [b'T', b'U', b'V']
+        for i in range(len(f.letters)):
+            letter = names[i] if i < 3 else b'T'
+            l.put(f.letters[i], named(12, letter))
         said_ = f.result.function(f.params, f.throws_).replaced(l).said()
         if not isOneOf(said_, made):
             raise Err(f.at.error_9(b'% is %, as the compiler makes it, not %', [f.name, made, said_]))
@@ -4032,20 +4039,14 @@ class Program(Struct_):
         if name == b'offset':
             return b'fn(*T, u32) -> *T or fn(*mut T, u32) -> *mut T'
         if self.gc:
+            if isRaised(b'python'):
+                if (made := madeForPython(name)) is not None:
+                    return made
+            if isRaised(b'go'):
+                if (made := madeForGo(name)) is not None:
+                    return made
             return madeWithGC(name)
-        if name == b'ref':
-            return b'fn(*mut T) -> Ref<T>'
-        if name == b'get':
-            return b'fn(Ref<T>) -> ?*mut T'
-        if name == b'empty':
-            return b'fn(Ref<T>) -> bool'
-        if name == b'delete':
-            return b'fn(*mut T)'
-        if name == b'letGo':
-            return b'fn(u32)'
-        if name == b'drain':
-            return b'fn()'
-        return None
+        return madeManual(name)
 
     def apart(self):
         for name, record in list(self.records.items()):
@@ -5937,7 +5938,7 @@ class Checker(Struct_):
                 raise Err(first.error_7([b'a for goes through what a function yields, or what has ', b'an each(): not %'], of.t.article()))
             of = self.chosen(b'each', first, [], of, [])
             self.resolved(of)
-            if not of.isYielding():
+            if not of.isYielding() and of.t.iterated() is None:
                 if (by := of.callOf()) is not None:
                     what = by.fn_.said()
                 else:
@@ -6366,15 +6367,17 @@ class Checker(Struct_):
                 writes = False
                 for of in f.params:
                     writes = writes or of.mayChange(name)
-                if writes and p.isShort(t) and f.name != b'take' and f.name != b'offset':
+                if writes and p.isShort(t) and f.name != b'take' and f.name != b'offset' and f.name != b'part' and f.name != b'rest':
                     raise Err(at.error_10([b"% would keep a %: a pointer is a parameter's or a ", b"local's, and %"], [f.name, t.said(), p.why(t)]))
                 if f.name == b'ref' or f.name == b'delete':
                     if t not in p.refs:
                         p.refs[t] = at
                 if (f.name == b'any' or f.name == b'as') and not p.lives(t):
                     raise Err(at.error_8(b'an Any is of what new makes, and nothing makes % so', filled_2(b'a %', t.said())))
-                if f.name == b'copy' and p.isOwner(t):
+                if (f.name == b'copy' or (f.name == b'append' or f.name == b'construct') and len(f.params) == 2 and f.params[1].isSlice()) and p.isOwner(t):
                     raise Err(at.error_7([b'a % is not copied: say where it is, &x, or take it from ', b'there, take(&x)'], t.said()))
+                if (f.name == b'resize' or f.name == b'added') and len(f.params) >= 1 and f.params[0].kind == 7 and f.params[0].to().name == b'Vec':
+                    p.zeroed(t, at, filled_2(b'% makes zeros', f.name))
                 if f.name == b'take':
                     if values[0].is_.get('vVariantAt') is not None:
                         p.zeroed(values[0].of[0].t, at, b'take leaves zeros')
@@ -12954,6 +12957,96 @@ def kRaise():
     return Kind('vRaise', ())
 
 
+def madeForPython(name):
+    if name == b'min' or name == b'max':
+        return b'fn(T, T) -> T'
+    if name == b'range':
+        return b'fn(T, T) -> Iter<T> or fn(T) -> Iter<T>'
+    if name == b'irange':
+        return b'fn(u32, u32) -> Iter<u32> or fn(u32) -> Iter<u32>'
+    if name == b'part':
+        return b'fn([]T, u32, u32) -> []T or fn([]mut T, u32, u32) -> []mut T or fn(*Vec<T>, u32, u32) -> []T or fn(*mut Vec<T>, u32, u32) -> []mut T'
+    if name == b'rest':
+        return b'fn([]T, u32) -> []T or fn([]mut T, u32) -> []mut T'
+    if name == b'bytesOf':
+        return b'fn(cstr) -> []u8'
+    if name == b'same':
+        return b'fn([]u8, []u8) -> bool or fn(*Text, *Text) -> bool'
+    if name == b'begins':
+        return b'fn([]u8, cstr) -> bool'
+    if name == b'ends':
+        return b'fn([]u8, []u8) -> bool'
+    if name == b'has':
+        return b'fn([]u8, u8) -> bool or fn(*Map<T, U>, V) -> bool'
+    if name == b'each':
+        return b'fn([]T) -> Iter<T> or fn(*Vec<T>) -> Iter<T> or fn(*Map<T, U>) -> Iter<(T, U)>'
+    if name == b'size':
+        return b'fn(*Vec<T>) -> u32 or fn(*Map<T, U>) -> u32'
+    if name == b'all':
+        return b'fn(*Vec<T>) -> []T or fn(*mut Vec<T>) -> []mut T or fn(*Text) -> []u8 or fn(*Array<T>) -> []T or fn(*mut Array<T>) -> []mut T'
+    if name == b'at':
+        return b'fn(*Vec<T>, u32) -> *T or fn(*mut Vec<T>, u32) -> *mut T'
+    if name == b'pushBack':
+        return b'fn(*mut Vec<T>, T)'
+    if name == b'pop':
+        return b'fn(*mut Vec<T>) -> ?T'
+    if name == b'append':
+        return b'fn(*mut Vec<T>, []T) or fn(*mut Vec<u8>, cstr) or fn(*mut Vec<u8>, *Text)'
+    if name == b'resize':
+        return b'fn(*mut Vec<T>, u32) or fn(*mut Array<T>, u32)'
+    if name == b'cut':
+        return b'fn(*mut Vec<T>, u32)'
+    if name == b'clear':
+        return b'fn(*mut Vec<T>)'
+    if name == b'added':
+        return b'fn(*mut Vec<T>) -> *mut T'
+    if name == b'only':
+        return b'fn(*mut Vec<T>, fn(*T) -> bool)'
+    if name == b'construct':
+        return b'fn(*mut Vec<T>, []T) or fn(*mut Vec<T>, Iter<T>) or fn(*mut Vec<T>, TryIter<T>) throws'
+    if name == b'string':
+        return b'fn(*mut Vec<u8>) -> cstr'
+    if name == b'get':
+        return b'fn(*Map<T, U>, V) -> ?U'
+    if name == b'find':
+        return b'fn(*Map<T, U>, V) -> ?*U or fn(*mut Map<T, U>, V) -> ?*mut U'
+    if name == b'put':
+        return b'fn(*mut Map<T, U>, T, U)'
+    if name == b'text':
+        return b'fn([]u8) -> *Text or fn(cstr) -> *Text'
+    if name == b'hash':
+        return b'fn([]u8) -> u32 or fn(u32) -> u32 or fn(u64) -> u32'
+    return None
+
+
+def madeForGo(name):
+    if name == b'part':
+        return b'fn([]T, u32, u32) -> []T or fn([]mut T, u32, u32) -> []mut T'
+    if name == b'bytesOf':
+        return b'fn(cstr) -> []u8'
+    if name == b'size':
+        return b'fn(*Vec<T>) -> u32'
+    if name == b'all':
+        return b'fn(*Vec<T>) -> []T or fn(*mut Vec<T>) -> []mut T or fn(*Array<T>) -> []T or fn(*mut Array<T>) -> []mut T'
+    if name == b'at':
+        return b'fn(*Vec<T>, u32) -> *T or fn(*mut Vec<T>, u32) -> *mut T'
+    if name == b'pushBack':
+        return b'fn(*mut Vec<T>, T)'
+    if name == b'pop':
+        return b'fn(*mut Vec<T>) -> ?T'
+    if name == b'append':
+        return b'fn(*mut Vec<T>, []T)'
+    if name == b'resize':
+        return b'fn(*mut Vec<T>, u32) or fn(*mut Array<T>, u32)'
+    if name == b'cut':
+        return b'fn(*mut Vec<T>, u32)'
+    if name == b'clear':
+        return b'fn(*mut Vec<T>)'
+    if name == b'added':
+        return b'fn(*mut Vec<T>) -> *mut T'
+    return None
+
+
 def madeWithGC(name):
     if name == b'resize':
         return b'fn(*mut Array<T>, u32)'
@@ -12968,13 +13061,44 @@ def madeWithGC(name):
     return None
 
 
+def madeManual(name):
+    if name == b'ref':
+        return b'fn(*mut T) -> Ref<T>'
+    if name == b'get':
+        return b'fn(Ref<T>) -> ?*mut T'
+    if name == b'empty':
+        return b'fn(Ref<T>) -> bool'
+    if name == b'delete':
+        return b'fn(*mut T)'
+    if name == b'letGo':
+        return b'fn(u32)'
+    if name == b'drain':
+        return b'fn()'
+    return None
+
+
 def isOneOf(words_, all_):
-    if all_ == words_:
-        return True
-    joint = b' or '
-    if len(all_) < len(words_) + len(joint):
-        return False
-    return begins(all_, words_) and begins(all_[len(words_):], joint) or all_.endswith(words_)
+    at = 0
+    while True:
+        rest_ = all_[at:]
+        _out_180 = False
+        while True:
+            for i in range(len(rest_)):
+                if rest_[i:].startswith(b' or '):
+                    _gives_179 = i
+                    _out_180 = True
+                    break
+            if _out_180:
+                break
+            _gives_179 = len(rest_)
+            break
+            break
+        end = _gives_179
+        if rest_[:end] == words_:
+            return True
+        if end == len(rest_):
+            return False
+        at += end + 4
 
 
 def words_2(of, all_):
@@ -13132,20 +13256,20 @@ def nameGroup(base, group, argIdx, used, isMethod):
     distinct = len(group) > 1
     seen = {}
     if distinct:
-        _out_179 = False
+        _out_181 = False
         while True:
             for f in group:
                 if len(f.of.params) <= argIdx:
                     distinct = False
-                    _out_179 = True
+                    _out_181 = True
                     break
                 bt = f.of.params[argIdx].behind()
                 if not bt.isOwnRecord() or bt.name in seen:
                     distinct = False
-                    _out_179 = True
+                    _out_181 = True
                     break
                 seen[bt.name] = True
-            if _out_179:
+            if _out_181:
                 break
             break
     if distinct:
@@ -13292,8 +13416,8 @@ def writeAs(path, of):
     b.extend(path)
     try:
         writeFile(bytes(b), of)
-    except Err as _err_180:
-        e = _err_180.why
+    except Err as _err_182:
+        e = _err_182.why
         saidOf(bytes(b), e)
         raise Err(e)
 
@@ -13301,13 +13425,13 @@ def writeAs(path, of):
 def writeFile(path, of):
     flags = 524865
     fd = openFile(path, flags, 438)
-    def _fn_181():
+    def _fn_183():
         c__close(fd)
-    _u_182 = Defer(_fn_181)
+    _u_184 = Defer(_fn_183)
     try:
         writeAll(fd, of)
     finally:
-        _u_182.destroy()
+        _u_184.destroy()
 
 
 def writeAll(fd, bytes_):
@@ -13321,17 +13445,17 @@ def writeAll(fd, bytes_):
 
 
 def orElse(x, other):
-    _got_183 = x
-    if _got_183 is None:
+    _got_185 = x
+    if _got_185 is None:
         return other
-    return _got_183
+    return _got_185
 
 
 def orElse_2(x, other):
-    _got_184 = None if x is None else x.copy()
-    if _got_184 is None:
+    _got_186 = None if x is None else x.copy()
+    if _got_186 is None:
         return other.copy()
-    return _got_184
+    return _got_186
 
 
 def num_1(n):

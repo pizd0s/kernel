@@ -900,13 +900,25 @@ fn named(p: *mut Program, item: *Item) throws:
 
 // An error for a struct that is extern, and that the compiler does not make.
 fn isMade(p: *Program, at: *Token, of: *Struct) throws:
+    name   = at.text
+    n      = of.types.size()
+    go     = isRaised("go".bytesOf())
+    python = isRaised("python".bytesOf())
+
     right = block if p.gc:
         break (
-            at.text.is("Array") and of.types.size() == 1
-            or at.text.is("Any") and not of.types.size()
+            name.is("Any") and not n
+            or name.is("Array") and n == 1
+            or (go or python)
+            and (
+                (name.is("Span") or name.is("MutSpan") or name.is("Vec"))
+                and n == 1
+            )
+            or python
+            and (name.is("Map") and n == 2 or name.is("Text") and not n)
         )
     else:
-        break at.text.is("Ref") and of.types.size() == 1
+        break name.is("Ref") and n == 1
 
     if not right:
         throw at.error(
@@ -1007,8 +1019,18 @@ fn madeAs(p: *Program, name: *Text) -> ?cstr:
         return "fn(*T, u32) -> *T or fn(*mut T, u32) -> *mut T"
 
     if p.gc:
+        if isRaised("python".bytesOf()) if made = madeForPython(name):
+            return made
+
+        if isRaised("go".bytesOf()) if made = madeForGo(name):
+            return made
+
         return madeWithGC(name)
 
+    return madeManual(name)
+
+
+fn madeManual(name: *Text) -> ?cstr:
     if name.is("ref"):
         return "fn(*mut T) -> Ref<T>"
 
@@ -1049,20 +1071,157 @@ fn madeWithGC(name: *Text) -> ?cstr:
     return null
 
 
-// Whether words are one of those that have an or between them.
+fn madeForGo(name: *Text) -> ?cstr:
+    if name.is("part"):
+        return "fn([]T, u32, u32) -> []T or fn([]mut T, u32, u32) -> []mut T"
+
+    if name.is("bytesOf"):
+        return "fn(cstr) -> []u8"
+
+    if name.is("size"):
+        return "fn(*Vec<T>) -> u32"
+
+    if name.is("all"):
+        return "fn(*Vec<T>) -> []T or fn(*mut Vec<T>) -> []mut T or fn(*Array<T>) -> []T or fn(*mut Array<T>) -> []mut T"
+
+    if name.is("at"):
+        return "fn(*Vec<T>, u32) -> *T or fn(*mut Vec<T>, u32) -> *mut T"
+
+    if name.is("pushBack"):
+        return "fn(*mut Vec<T>, T)"
+
+    if name.is("pop"):
+        return "fn(*mut Vec<T>) -> ?T"
+
+    if name.is("append"):
+        return "fn(*mut Vec<T>, []T)"
+
+    if name.is("resize"):
+        return "fn(*mut Vec<T>, u32) or fn(*mut Array<T>, u32)"
+
+    if name.is("cut"):
+        return "fn(*mut Vec<T>, u32)"
+
+    if name.is("clear"):
+        return "fn(*mut Vec<T>)"
+
+    if name.is("added"):
+        return "fn(*mut Vec<T>) -> *mut T"
+
+    return null
+
+
+fn madeForPython(name: *Text) -> ?cstr:
+    if name.is("min") or name.is("max"):
+        return "fn(T, T) -> T"
+
+    if name.is("range"):
+        return "fn(T, T) -> Iter<T> or fn(T) -> Iter<T>"
+
+    if name.is("irange"):
+        return "fn(u32, u32) -> Iter<u32> or fn(u32) -> Iter<u32>"
+
+    if name.is("part"):
+        return "fn([]T, u32, u32) -> []T or fn([]mut T, u32, u32) -> []mut T or fn(*Vec<T>, u32, u32) -> []T or fn(*mut Vec<T>, u32, u32) -> []mut T"
+
+    if name.is("rest"):
+        return "fn([]T, u32) -> []T or fn([]mut T, u32) -> []mut T"
+
+    if name.is("bytesOf"):
+        return "fn(cstr) -> []u8"
+
+    if name.is("same"):
+        return "fn([]u8, []u8) -> bool or fn(*Text, *Text) -> bool"
+
+    if name.is("begins"):
+        return "fn([]u8, cstr) -> bool"
+
+    if name.is("ends"):
+        return "fn([]u8, []u8) -> bool"
+
+    if name.is("has"):
+        return "fn([]u8, u8) -> bool or fn(*Map<T, U>, V) -> bool"
+
+    if name.is("each"):
+        return "fn([]T) -> Iter<T> or fn(*Vec<T>) -> Iter<T> or fn(*Map<T, U>) -> Iter<(T, U)>"
+
+    if name.is("size"):
+        return "fn(*Vec<T>) -> u32 or fn(*Map<T, U>) -> u32"
+
+    if name.is("all"):
+        return "fn(*Vec<T>) -> []T or fn(*mut Vec<T>) -> []mut T or fn(*Text) -> []u8 or fn(*Array<T>) -> []T or fn(*mut Array<T>) -> []mut T"
+
+    if name.is("at"):
+        return "fn(*Vec<T>, u32) -> *T or fn(*mut Vec<T>, u32) -> *mut T"
+
+    if name.is("pushBack"):
+        return "fn(*mut Vec<T>, T)"
+
+    if name.is("pop"):
+        return "fn(*mut Vec<T>) -> ?T"
+
+    if name.is("append"):
+        return "fn(*mut Vec<T>, []T) or fn(*mut Vec<u8>, cstr) or fn(*mut Vec<u8>, *Text)"
+
+    if name.is("resize"):
+        return "fn(*mut Vec<T>, u32) or fn(*mut Array<T>, u32)"
+
+    if name.is("cut"):
+        return "fn(*mut Vec<T>, u32)"
+
+    if name.is("clear"):
+        return "fn(*mut Vec<T>)"
+
+    if name.is("added"):
+        return "fn(*mut Vec<T>) -> *mut T"
+
+    if name.is("only"):
+        return "fn(*mut Vec<T>, fn(*T) -> bool)"
+
+    if name.is("construct"):
+        return "fn(*mut Vec<T>, []T) or fn(*mut Vec<T>, Iter<T>) or fn(*mut Vec<T>, TryIter<T>) throws"
+
+    if name.is("string"):
+        return "fn(*mut Vec<u8>) -> cstr"
+
+    if name.is("get"):
+        return "fn(*Map<T, U>, V) -> ?U"
+
+    if name.is("find"):
+        return "fn(*Map<T, U>, V) -> ?*U or fn(*mut Map<T, U>, V) -> ?*mut U"
+
+    if name.is("put"):
+        return "fn(*mut Map<T, U>, T, U)"
+
+    if name.is("text"):
+        return "fn([]u8) -> *Text or fn(cstr) -> *Text"
+
+    if name.is("hash"):
+        return "fn([]u8) -> u32 or fn(u32) -> u32 or fn(u64) -> u32"
+
+    return null
+
+
+// Whether words are one of those separated by " or ".
 fn isOneOf(words_: []u8, all: []u8) -> bool:
-    if all.same(words_):
-        return true
+    at = usize(0)
 
-    joint = " or ".bytesOf()
+    loop:
+        rest_ = all.rest(at)
 
-    if all.count < words_.count + joint.count:
-        return false
+        end = block found:
+            for i in range(rest_.count) if rest_.rest(i).begins(" or "):
+                break found i
 
-    return (
-        all.begins(words_) and all.rest(words_.count).begins(joint)
-        or all.ends(words_)
-    )
+            break found rest_.count
+
+        if rest_.part(0, end).same(words_):
+            return true
+
+        if end == rest_.count:
+            return false
+
+        at += end + 4
 
 
 // What the language has as functions.
@@ -1192,10 +1351,13 @@ fn isMade(p: *Program, f: *Fn) throws:
             [f.name, text(block if p.gc break " with a GC" else break "")]
         )
 
-    l = new Letters
+    l     = new Letters
+    names = ["T", "U", "V"]
 
-    for name in f.letters:
-        l.put(name, named(IS_LETTER, text("T")))
+    for i in range(f.letters.size()):
+        letter = block if i < names.count break names[i] else break "T"
+
+        l.put(f.letters[i], named(IS_LETTER, text(letter)))
 
     said_ = said(function(f.result, f.params.all(), f.throws_).replaced(l))
 
@@ -1368,7 +1530,7 @@ fn spanOf(p: *mut Program, of: *Type, changes: bool, _: *Token) throws -> *Type:
 
         record = p.record(name)
 
-        if record.isUnion or record.foreign or record.types.size() != 1:
+        if record.isUnion or record.types.size() != 1:
             throw record.at.error("% is struct %<T>", [name, name])
 
         letter = record.types[0]
@@ -1797,7 +1959,9 @@ fn makersOf(p: *mut Program, name: *Text) throws -> *Fns:
         fields.names.pushBack(field.name)
         fields.params.pushBack(p.typeOf(field, letters))
 
-    right = not record.foreign and not record.isUnion
+    right = (
+        (not record.foreign or record.fields.size() > 0) and not record.isUnion
+    )
 
     if layout = record.layout:
         right = layout.plain

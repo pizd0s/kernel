@@ -957,12 +957,14 @@ fn sure(
         for of in f.params:
             writes = writes or of.mayChange(name)
 
-        // What take leaves is zeros: who has the pointer then is who called it.
+        // What take/offset/part/rest do keeps no new value in its place.
         if (
             writes
             and p.isShort(t)
             and not f.name.is("take")
             and not f.name.is("offset")
+            and not f.name.is("part")
+            and not f.name.is("rest")
         ):
             throw at.error(
                 [
@@ -981,7 +983,15 @@ fn sure(
                 filled("a %", said(t).all())
             )
 
-        if f.name.is("copy") and p.isOwner(t):
+        if (
+            (
+                f.name.is("copy")
+                or (f.name.is("append") or f.name.is("construct"))
+                and f.params.size() == 2
+                and f.params[1].isSlice()
+            )
+            and p.isOwner(t)
+        ):
             throw at.error(
                 [
                     "a % is not copied: say where it is, &x, or take it from ",
@@ -989,6 +999,14 @@ fn sure(
                 ],
                 said(t)
             )
+
+        if (
+            (f.name.is("resize") or f.name.is("added"))
+            and f.params.size() >= 1
+            and f.params[0].kind == IS_POINTER
+            and f.params[0].to().name.is("Vec")
+        ):
+            p.zeroed(t, at, filled("% makes zeros", f.name.all()))
 
         if f.name.is("take"):
             if values[0].is.vVariantAt != null:

@@ -439,7 +439,7 @@ fn each(k: *mut Checker, s: *For, at: *Token) throws -> Act:
 
         k.resolved(of)
 
-        if not of.isYielding():
+        if not of.isYielding() and of.t.iterated() == null:
             what = block if by = of.callOf():
                 break said(by.fn_)
             else:
