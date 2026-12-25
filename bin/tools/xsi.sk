@@ -433,7 +433,7 @@ fn semop(call: *mut Call<Of>, id: i32, w: *mut Wait) throws -> bool:
 
     ops.resize(count)
 
-    for i in 0..count:
+    for i in range(count):
         ops[i] = call.take<Op>()
 
     call.end()
@@ -450,7 +450,7 @@ fn semop(call: *mut Call<Of>, id: i32, w: *mut Wait) throws -> bool:
 
     trial.resize(s.sems.size())
 
-    for i in 0..s.sems.size():
+    for i in range(s.sems.size()):
         trial[i] = s.sems[i].value
 
     for o in ops:
@@ -592,7 +592,7 @@ fn semctl(call: *mut Call<Of>, id: i32, out: *mut Buffer) throws:
 fn giveAll(s: *mut Set, call: *mut Call<Of>, pid: u32) throws:
     trial.resize(s.sems.size())
 
-    for i in 0..s.sems.size():
+    for i in range(s.sems.size()):
         trial[i] = call.take<u16>()
 
     call.end()
@@ -603,7 +603,7 @@ fn giveAll(s: *mut Set, call: *mut Call<Of>, pid: u32) throws:
     if not s.perm.may(&call.h, Write):
         throw c.EACCES
 
-    for i in 0..s.sems.size():
+    for i in range(s.sems.size()):
         s.give(i, trial[i], pid)
 
 
@@ -726,7 +726,7 @@ fn destroy(o: *mut Of):
     changed = false
 
     for u in o.undos.each():
-        if s = u.set.get() for i in 0..u.by.size() if u.by[i]:
+        if s = u.set.get() for i in range(u.by.size()) if u.by[i]:
             value = min(max(s.sems[i].value + u.by[i], 0), c.SEMVMX)
 
             s.sems[i] = Sem(i32(value), o.pid)

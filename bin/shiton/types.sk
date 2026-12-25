@@ -72,7 +72,7 @@ fn same(a: Form, b: Form) -> bool:
     ):
         return false
 
-    for i in 0..s.of.size() if s.of[i] != t.of[i]:
+    for i in range(s.of.size()) if s.of[i] != t.of[i]:
         return false
 
     return true
@@ -384,7 +384,7 @@ fn append(b: *mut Buffer, t: *Type):
 
 
 fn listed(b: *mut Buffer, all: []*Type):
-    for i in 0..all.count:
+    for i in range(all.count):
         if i:
             b.append(", ")
 
@@ -409,7 +409,7 @@ struct Letters:
 
 
 fn which(l: *Letters, name: *Text) -> ?usize:
-    for i in 0..l.names.size() if l.names[i].same(name):
+    for i in range(l.names.size()) if l.names[i].same(name):
         return i
 
     return null
@@ -505,7 +505,7 @@ fn unified(t: *Type, of: *Type, l: *mut Letters) -> bool:
     ):
         return false
 
-    for i in 0..t.of.size() if not t.of[i].unified(of.of[i], l):
+    for i in range(t.of.size()) if not t.of[i].unified(of.of[i], l):
         return false
 
     return true

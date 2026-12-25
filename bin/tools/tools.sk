@@ -47,7 +47,7 @@ fn nameOf(path: []u8) -> []u8:
 
 @export_c(main)
 fn main(args: []cstr) -> i32:
-    block none for i in 0..args.count:
+    block none for i in range(args.count):
         name = nameOf(bytesOf(args[i]))
 
         for tool in tools.each() if name.is(tool.name):

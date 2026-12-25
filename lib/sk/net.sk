@@ -34,7 +34,7 @@ fn addressOf(text: []u8) -> u32:
 
 
 fn appendAddress(b: *mut Buffer, address: u32):
-    for i in 0..4:
+    for i in irange(4):
         if i:
             b.append(".")
 

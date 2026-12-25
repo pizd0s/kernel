@@ -34,10 +34,8 @@ struct Checker:
     // What is before a step that is a step too: a name of what an else asks.
     ahead: Vec<Act>
     count: u32
-    // The functions this is in, the one of a name first; how many fors of what
-    // a function yields.
+    // The functions this is in, the one of a name first.
     frames: Vec<*mut Frame>
-    within: u32
 
 
 fn frameOf(name: *Text, result: ?*Type, throws_: bool) -> *mut Frame:
@@ -93,7 +91,7 @@ fn runBody(p: *mut Program, x: *mut Instance) throws -> ?*mut Waiting:
 
     constructs = f.name.is("construct")
 
-    for i in 0..x.params.size() if name = f.names[i]:
+    for i in range(x.params.size()) if name = f.names[i]:
         t = x.params[i]
 
         p.sound(t, name)
@@ -185,7 +183,7 @@ fn wholeOf(k: *mut Checker, t: *Type, body: *Body) throws:
 
     left: Vec<*Text>
 
-    for i in 0..fields.names.size() if k.p.lacks(fields.types[i]):
+    for i in range(fields.names.size()) if k.p.lacks(fields.types[i]):
         left.pushBack(fields.names[i])
 
     if not left.size():
@@ -202,7 +200,7 @@ fn wholeOf(k: *mut Checker, t: *Type, body: *Body) throws:
 
     lacks_ = k.p.lacks(t).orElse(text(""))
 
-    for i in 0..body.steps.size() if left.size():
+    for i in range(body.steps.size()) if left.size():
         s = &body.steps[i]
 
         block next:
@@ -384,7 +382,7 @@ fn lasts(
         what  = what
         t     = t
 
-    for i in 1..count if here = k.frames[i].here:
+    for i in range(1, count) if here = k.frames[i].here:
         made.within.pushBack(here)
 
     k.checks.pushBack(made)
@@ -528,9 +526,9 @@ fn isTrusted(k: *Checker, x: *Var) -> bool:
     if x.maker:
         return false
 
-    for i in 0..f.params.size() if name = f.names[i] if name.text.same(x.name):
-        for letter in f.params[i].lettersOf() for t in f.params:
-            if t.mayChange(letter):
+    for i in range(f.params.size()) if name = f.names[i]:
+        if name.text.same(x.name) for letter in f.params[i].lettersOf():
+            for t in f.params if t.mayChange(letter):
                 return true
 
     return false
@@ -866,7 +864,7 @@ fn nameFitted(
         if f.throws_ == as__.throws_ and f.params.size() == as__.takes().count:
             sameParams = true
 
-            for i in 0..f.params.size() if f.params[i] != as__.takes()[i]:
+            for i in range(f.params.size()) if f.params[i] != as__.takes()[i]:
                 sameParams = false
 
             if sameParams:
@@ -956,7 +954,7 @@ fn saidOf(k: *mut Checker, of: *Lambda) throws -> *Text:
 
     b.append("fn(")
 
-    for i in 0..of.head.params.size():
+    for i in range(of.head.params.size()):
         if i:
             b.append(", ")
 
@@ -1084,7 +1082,7 @@ fn numbered(v: *mut Value, t: *Type) -> *mut Value:
 
     made.t = t
 
-    for i in 0..made.of.size() if made.of[i].t.kind == IS_NUMBER:
+    for i in range(made.of.size()) if made.of[i].t.kind == IS_NUMBER:
         made.of[i] = made.of[i].numbered(t)
 
     return made
@@ -1182,7 +1180,7 @@ fn nameOf(k: *mut Checker, name: *Text, at: *Token) throws -> *mut Value:
     if x = k.find(name):
         x.read = true
 
-        for i in 1..k.frames.size() if here_ = k.frames[i].here:
+        for i in range(1, k.frames.size()) if here_ = k.frames[i].here:
             if x.depth <= here_.depth:
                 k.frames[i].near = true
 
@@ -1348,7 +1346,7 @@ fn callOfC(
 
     given_: Vec<*mut Value>
 
-    for i in 0..args.count:
+    for i in range(args.count):
         v = args[i]
 
         if i < count:
@@ -1431,7 +1429,7 @@ fn valued(
     types: Vec<*Type>
     items: Vec<*mut Value>
 
-    for i in 0..e.items.size():
+    for i in range(e.items.size()):
         v = k.concrete(k.taken(k.value(&e.items[i])))
 
         items.pushBack(v)
@@ -1503,7 +1501,7 @@ fn listConcrete(k: *mut Checker, v: *mut Value) throws -> *mut Value:
 
     count = ways_.size()
 
-    for i in 0..count if ways_[i].kind != IS_MAYBE:
+    for i in range(count) if ways_[i].kind != IS_MAYBE:
         ways_.pushBack(maybe(ways_[i]))
 
     for t in ways_:
@@ -1520,7 +1518,7 @@ fn listConcrete(k: *mut Checker, v: *mut Value) throws -> *mut Value:
 
     b: Buffer
 
-    for i in 0..types.size():
+    for i in range(types.size()):
         if i:
             b.append(" and ")
 
@@ -1542,7 +1540,7 @@ fn valued(
 
     made = asValue(kList(), basic(IS_LIST), at)
 
-    for i in 0..e.items.size():
+    for i in range(e.items.size()):
         made.of.pushBack(k.value(&e.items[i], item))
 
     made.holds = heldBy(made.of.all())
@@ -1623,7 +1621,7 @@ fn unplaced(k: *mut Checker, v: *mut Value, e: *Lambda) throws -> *mut Value:
 
     params: Vec<*Type>
 
-    for i in 0..e.head.params.size() if name = e.head.params[i].name:
+    for i in range(e.head.params.size()) if name = e.head.params[i].name:
         t = says_.types[i + 1] else:
             throw name.error(
                 "what is %? Nothing says it here: fn(%: T)",
@@ -1656,14 +1654,9 @@ fn lambda(
     labels: Vec<Labelled>
 
     swap(&labels, &k.labels)
-
-    within = k.within
-
-    k.within = 0
-
     k.enter()
 
-    for i in 0..params.count if name = e.head.params[i].name:
+    for i in range(params.count) if name = e.head.params[i].name:
         k.p.sound(params[i], name)
         k.p.isParameter(params[i], name)
 
@@ -1683,9 +1676,6 @@ fn lambda(
 
     k.leave()
     swap(&labels, &k.labels)
-
-    k.within = within
-
     k.frames.pop()
 
     if not leaves and result != nothing():
@@ -1769,8 +1759,9 @@ fn takes(
     ):
         return false
 
-    for i in 0..count if t = says_.types[i] if not t.unified(of.of[i], letters):
-        return false
+    for i in range(count) if t = says_.types[i]:
+        if not t.unified(of.of[i], letters):
+            return false
 
     return true
 
@@ -1782,7 +1773,7 @@ fn inferred(
     values: []*mut Value,
     letters: *mut Letters
 ) throws:
-    for i in 0..values.count if e = values[i].is.vUntyped:
+    for i in range(values.count) if e = values[i].is.vUntyped:
         v  = values[i]
         of = f.params[i].there()
 
@@ -1792,7 +1783,7 @@ fn inferred(
             for t in of.takes():
                 params.pushBack(t.replaced(letters))
 
-            for j in 0..params.size() if params[j].isOpen():
+            for j in range(params.size()) if params[j].isOpen():
                 if name = e.head.params[j].name:
                     throw name.error(
                         [

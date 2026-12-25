@@ -26,7 +26,7 @@ fn isBuilt(path: *Text, of: []u8) throws -> bool:
     // Each word of it is where it is in the file.
     asks: Buffer
 
-    for _ in 0..count:
+    for _ in range(count):
         asks.pushBack(' ')
 
     asks.append(line.rest(count))

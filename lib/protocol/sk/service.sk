@@ -158,11 +158,12 @@ fn wait(s: *mut Service<T>, last: *mut Fd, time: i32) -> *mut Endpoint<T>:
 
     count = u32(max(n, 0))
 
-    for i in 0..count if s.events[i].ended() if e = s.events[i].of.get():
+    for i in range(count) if s.events[i].ended() if e = s.events[i].of.get():
         yield e
 
-    for i in 0..count if not s.events[i].ended() if e = s.events[i].of.get():
-        yield e
+    for i in range(count) if not s.events[i].ended():
+        if e = s.events[i].of.get():
+            yield e
 
     if not s.timed.items.size():
         return
@@ -297,7 +298,7 @@ fn came(s: *mut Service<T>) -> *mut Call<T>:
 
 // What the call brought but where it is answered is closed with it.
 fn destroy(call: *mut Call<T>):
-    for i in call.given..call.brought:
+    for i in range(call.given, call.brought):
         c.close(call.service.rights.fds[i])
 
 

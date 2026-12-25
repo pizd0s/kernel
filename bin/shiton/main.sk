@@ -143,7 +143,7 @@ fn raiseAll(o: *Options) throws:
         raise(text(own[4]))
 
     if to_ = o.to:
-        for i in 1..4 if to_.all().ends(ends_[i].bytesOf()):
+        for i in irange(1, 4) if to_.all().ends(ends_[i].bytesOf()):
             raise(text(own[i]))
 
             made = true

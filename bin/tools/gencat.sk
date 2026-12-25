@@ -38,7 +38,7 @@ var texts: Buffer
 
 // Where a message is, or would be.
 fn place(set: u32, number: u32) -> usize:
-    for i in 0..messages.size():
+    for i in range(messages.size()):
         m = messages[i]
 
         if m.set > set or m.set == set and m.number >= number:
@@ -113,11 +113,11 @@ fn load(s: []u8) throws:
     ):
         throw c.EINVAL
 
-    for i in 0..sets:
+    for i in range(sets):
         set   = headSize + i * rowSize
         first = s.wordAt(set + 8)
 
-        for k in 0..s.wordAt(set + 4):
+        for k in range(s.wordAt(set + 4)):
             row = rows + (u64(first) + k) * rowSize
 
             if row + rowSize > text:
@@ -141,7 +141,7 @@ fn load(s: []u8) throws:
 fn catalog() -> Buffer:
     sets: Vec<u32> // where the messages of each begin
 
-    for i in 0..messages.size():
+    for i in range(messages.size()):
         if not i or messages[i].set != messages[i - 1].set:
             sets.pushBack(i)
 
@@ -160,7 +160,7 @@ fn catalog() -> Buffer:
     out.putWord(rows)
     out.putWord(all)
 
-    for i in 0..sets.size():
+    for i in range(sets.size()):
         end = block if i + 1 < sets.size():
             break sets[i + 1]
         else:
@@ -307,7 +307,7 @@ fn escape(s: *mut Source, out: *mut Buffer):
     if b.isOctal():
         n = u32(0)
 
-        for _ in 0..3 if s.see().isOctal() step s.at += 1:
+        for _ in irange(3) if s.see().isOctal() step s.at += 1:
             n = n * 8 + (s.see() - '0')
 
         out.pushBack(u8(n & 0xff))
@@ -476,7 +476,7 @@ fn main(args: []cstr) -> i32:
         merge(out) else e if e != c.ENOENT:
             return failed(out, "not a message catalog")
 
-    for i in 2..args.count:
+    for i in range(2, args.count):
         text = contents(args[i]) else e:
             return failed(args[i], e.words())
 

@@ -66,7 +66,7 @@ fn resize(v: *mut Vec<T>, count: usize):
             else:
                 dst = v.items.all().part(0, count)
 
-                for i in v.count..count:
+                for i in range(v.count, count):
                     zero: T
 
                     dst[i] = take(&zero)
@@ -123,7 +123,7 @@ fn fill(v: *mut Vec<T>, count: usize, x: T):
 
             return
 
-    for i in 0..count:
+    for i in range(count):
         dst[i] = x
 
 
@@ -218,7 +218,7 @@ fn at(v: *mut Vec<T>, i: usize) -> *mut T:
 
 
 fn each(v: *Vec<T>) -> T:
-    for i in 0..v.size():
+    for i in range(v.size()):
         yield v[i]
 
 
@@ -247,7 +247,7 @@ fn construct(v: *mut Vec<T>, items: TryIter<T>) throws:
 fn only(v: *mut Vec<T>, right: fn(x: *T) -> bool):
     count = usize(0)
 
-    for i in 0..v.size() if right(v.at(i)) step count += 1:
+    for i in range(v.size()) if right(v.at(i)) step count += 1:
         v[count] = v[i]
 
     v.cut(count)

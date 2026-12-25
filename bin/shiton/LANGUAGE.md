@@ -64,7 +64,7 @@ fn headers(rows: []u32) -> u32:
     for x in rows:
         n += x
 
-    for i in 0..4: // 0, 1, 2, 3
+    for i in irange(4): // 0, 1, 2, 3
         n += i
 
     while n > 100:
@@ -120,7 +120,7 @@ fn leaves():
 
     odd = u32(0)
 
-    for i in 0..10:
+    for i in irange(10):
         block next: // inside the loop: this turn is left
             if i % 2 == 0:
                 break next
@@ -161,7 +161,7 @@ fn leavesToo():
 
     odd = u32(0)
 
-    for i in 0..10 block next:
+    for i in irange(10) block next:
         if i % 2 == 0:
             break next
 
@@ -171,7 +171,7 @@ fn leavesToo():
 
     even = u32(0)
 
-    for i in 0..10 if i % 2 == 0:
+    for i in irange(10) if i % 2 == 0:
         even += i
 
     need(even == 20)
@@ -351,7 +351,7 @@ fn deeper(depth: *mut u32, what: fn()):
 fn tried(times: u32, what: fn(turn: u32) throws -> u32) throws -> u32:
     why = 0
 
-    for turn in 0..times block next:
+    for turn in range(times) block next:
         got = what(turn) else e:
             why = e
 
@@ -646,7 +646,7 @@ fn put(to: *mut Buffer, h: *Hit):
 
 
 fn put(to: *mut Buffer, items: []T):
-    for i in 0..items.count:
+    for i in range(items.count):
         if i:
             to.put(", ")
 
@@ -669,7 +669,7 @@ around it, and changes them:
 
 ```sk
 fn sort(s: []mut T, before: fn(a: T, b: T) -> bool):
-    for i in 1..s.count for j in 0..i if before(s[i], s[j]):
+    for i in range(1, s.count) for j in range(i) if before(s[i], s[j]):
         swap(&s[i], &s[j])
 
 
@@ -742,7 +742,7 @@ fn sequences():
 
     need(sizes.size() == 2 and sizes[1] == 64)
 
-    pairs = Vec(x * 10 + y for x in 0..3 for y in 0..x)
+    pairs = Vec(x * 10 + y for x in irange(3) for y in range(x))
 
     need(pairs.size() == 3 and pairs[2] == 21)
 ```
@@ -797,7 +797,7 @@ fn construct(r: *mut Range, high: u32) r.high = high
 
 
 fn each(r: Range) -> u32:
-    for i in r.low..r.high:
+    for i in range(r.low, r.high):
         yield i
 
 
@@ -852,7 +852,7 @@ const rules = [3]?fn(h: *Hit) -> bool:
 
 
 fn verbOf(h: *Hit) -> u32:
-    for i in 0..verbs.count if h.verb.is(verbs[i]):
+    for i in range(verbs.count) if h.verb.is(verbs[i]):
         return i
 
     return Other

@@ -307,7 +307,7 @@ fn throws_(
 
 
 fn parts(e: *mut Errors, v: *mut Value) throws:
-    for i in 0..v.of.size():
+    for i in range(v.of.size()):
         v.of[i] = e.value(v.of[i])
 
 
@@ -352,7 +352,7 @@ fn raised(
     // What it is given is worked out before that: one that throws makes
     // nothing.
     if of_ = v.is.vNewConstruct:
-        for i in 0..v.of.size() if not v.of[i].isFixed():
+        for i in range(v.of.size()) if not v.of[i].isFixed():
             v.of[i] = e.aside("given", v.of[i], s).of(s.at)
 
         x = e.aside("made", asValue(kNew(new VNew), says_, s.at), s)
@@ -495,7 +495,7 @@ fn steps(e: *mut Errors, all: *mut Vec<Act>) throws:
 
     swap(&was, all)
 
-    for i in 0..was.size():
+    for i in range(was.size()):
         e.step_(&was[i], was[i].at, all)
 
 
@@ -516,14 +516,6 @@ fn step_(e: *mut Errors, s: *mut DoIf, at: *Token, to_: *mut Vec<Act>) throws:
 
     e.steps(&s.then)
     e.steps(&s.other)
-    to_.pushBack(asAct(s, at))
-
-
-fn step_(e: *mut Errors, s: *mut DoFor, at: *Token, to_: *mut Vec<Act>) throws:
-    s.low  = e.value(s.low)
-    s.high = e.value(s.high)
-
-    e.steps(&s.body)
     to_.pushBack(asAct(s, at))
 
 

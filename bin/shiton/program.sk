@@ -318,7 +318,7 @@ fn said(f: *Fn) -> *Text:
     b.append(f.name)
     b.append("(")
 
-    for i in (block if f.fields break 1 else break 0)..f.params.size():
+    for i in range((block if f.fields break 1 else break 0), f.params.size()):
         if i > (block if f.fields break 1 else break 0):
             b.append(", ")
 
@@ -357,7 +357,7 @@ struct Fields:
 
 
 fn which(f: *Fields, name: *Text) -> ?usize:
-    for i in 0..f.names.size() if f.names[i].same(name):
+    for i in range(f.names.size()) if f.names[i].same(name):
         return i
 
     return null
@@ -418,7 +418,7 @@ fn checked(
         if item.is.function:
             item.at.isNamed()
 
-        if struct_ = item.is.struct_ for i in 0..struct_.fields.size():
+        if struct_ = item.is.struct_ for i in range(struct_.fields.size()):
             struct_.fields[i].name.isNamed()
 
     for item in *items:
@@ -456,7 +456,7 @@ fn checked(
             p.instance(f, new Letters, null)
 
     for _, record in p.records if not record.types.size():
-        for i in 0..record.fields.size():
+        for i in range(record.fields.size()):
             field = &record.fields[i]
 
             p.sound(p.typeOf(field, new Letters), field.name)
@@ -568,7 +568,7 @@ fn drainWaiting(p: *mut Program) throws:
 
     blocked: Vec<bool>
 
-    for i in 0..p.waiting.size():
+    for i in range(p.waiting.size()):
         w  = p.waiting[i]
         is = false
 
@@ -587,17 +587,17 @@ fn drainWaiting(p: *mut Program) throws:
     while more:
         more = false
 
-        for i in 0..p.waiting.size() if not blocked[i]:
+        for i in range(p.waiting.size()) if not blocked[i]:
             w = p.waiting[i]
 
             for r in w.first.returns if v = r.by.value if of = pendingOf(v):
-                if of.state == INST_WAITING for j in 0..p.waiting.size():
+                if of.state == INST_WAITING for j in range(p.waiting.size()):
                     if p.waiting[j].x == of and blocked[j]:
                         blocked[i] = true
                         more       = true
 
             for tl in w.first.tails if of = pendingOf(tl.value):
-                if of.state == INST_WAITING for j in 0..p.waiting.size():
+                if of.state == INST_WAITING for j in range(p.waiting.size()):
                     if p.waiting[j].x == of and blocked[j]:
                         blocked[i] = true
                         more       = true
@@ -605,7 +605,7 @@ fn drainWaiting(p: *mut Program) throws:
     ready: Vec<*mut Waiting>
     kept: Vec<*mut Waiting>
 
-    for i in 0..p.waiting.size():
+    for i in range(p.waiting.size()):
         if blocked[i]:
             kept.pushBack(p.waiting[i])
         else:
@@ -775,7 +775,7 @@ fn blamed(x: *Instance) -> Errno:
         b.append(x.fn_.name)
         b.append(" of ")
 
-        for i in 0..x.letters.names.size():
+        for i in range(x.letters.names.size()):
             if i:
                 b.append(", ")
 
@@ -865,7 +865,7 @@ fn named(p: *mut Program, item: *Item) throws:
 
         record.types.append(of.types.all())
 
-        for i in 0..of.fields.size():
+        for i in range(of.fields.size()):
             field = &of.fields[i]
 
             record.fields.pushBack(Column(field.name, field.of, null))
@@ -946,7 +946,7 @@ fn lives(p: *Program, t: *Type) -> bool:
 fn enumerated(p: *mut Program, of: *Enum) throws:
     after = num(0)
 
-    for i in 0..of.members.size():
+    for i in range(of.members.size()):
         member = &of.members[i]
 
         p.free(member.name)
@@ -1214,7 +1214,7 @@ fn takesAll(p: *Program, f: *Fn, g: *Fn) -> bool:
 
     letters = new Letters
 
-    for i in 0..f.params.size():
+    for i in range(f.params.size()):
         if not g.params[i].replaced(opaque).relaxed(f.params[i], letters):
             return false
 
@@ -1223,7 +1223,7 @@ fn takesAll(p: *Program, f: *Fn, g: *Fn) -> bool:
 
 // An error for a function that is named as a field of what it is first given.
 fn apart(p: *mut Program) throws:
-    for name, record in p.records for i in 0..record.fields.size():
+    for name, record in p.records for i in range(record.fields.size()):
         part = record.fields[i].name
         fns  = p.functions.get(part.text).orElse(new Fns)
 
@@ -1273,8 +1273,9 @@ fn instance(
 
 
 fn isSame(a: *Letters, b: *Letters) -> bool:
-    for i in 0..a.types.size() if x = a.types[i] if y = b.types[i] if x != y:
-        return false
+    for i in range(a.types.size()) if x = a.types[i] if y = b.types[i]:
+        if x != y:
+            return false
 
     return true
 
@@ -1474,7 +1475,7 @@ fn aliased(
 ) throws -> *Type:
     l = new Letters
 
-    for i in 0..args.count:
+    for i in range(args.count):
         l.put(of.types[i], args[i])
 
     if of.open:
@@ -1541,7 +1542,7 @@ fn fieldsOf(p: *mut Program, t: *Type) throws -> *Fields:
     record  = p.record(t.name)
     letters = new Letters
 
-    for i in 0..record.types.size():
+    for i in range(record.types.size()):
         letters.put(record.types[i], t.of[i])
 
     made = new Fields
@@ -1550,7 +1551,7 @@ fn fieldsOf(p: *mut Program, t: *Type) throws -> *Fields:
 
     found = new Fields
 
-    for i in 0..record.fields.size():
+    for i in range(record.fields.size()):
         field = &record.fields[i]
         name  = field.name.text
 
@@ -1631,7 +1632,7 @@ fn lacks(p: *mut Program, t: *Type) throws -> ?*Text:
     else:
         break fields.names.size()
 
-    for i in 0..count:
+    for i in range(count):
         of = fields.types[i]
 
         if why = p.lacks(of):
@@ -1727,7 +1728,7 @@ fn makersOf(p: *mut Program, name: *Text) throws -> *Fns:
 
     fields.params.pushBack(pointer(compound(kind_, name, types.all()), true))
 
-    for i in 0..record.fields.size():
+    for i in range(record.fields.size()):
         field = &record.fields[i]
 
         fields.names.pushBack(field.name)
@@ -1754,7 +1755,7 @@ fn why(p: *mut Program, t: *Type) throws -> *Text:
     if t.isRecord():
         fields = p.fieldsOf(t)
 
-        for i in 0..fields.names.size() if p.isShort(fields.types[i]):
+        for i in range(fields.names.size()) if p.isShort(fields.types[i]):
             inner = p.why(fields.types[i])
 
             if fields.types[i].isRecord():
@@ -1871,7 +1872,7 @@ fn sound(p: *mut Program, t: *Type, at: *Token, behind: bool) throws:
         if t.kind == IS_FUNCTION:
             p.sound(t.of[0], at, true)
 
-            for i in 1..t.of.size():
+            for i in range(1, t.of.size()):
                 if t.of[i].kind == IS_NEVER:
                     throw at.error("nothing is a Never")
 
@@ -1945,7 +1946,7 @@ fn keepsSound(p: *mut Program, t: *Type, at: *Token) throws:
     record = p.record(t.name)
     kept   = p.keptBy(record)
 
-    for i in 0..t.of.size() if kept.has(record.types[i]):
+    for i in range(t.of.size()) if kept.has(record.types[i]):
         of = t.of[i]
 
         if p.isShort(of) and not (t.name.is("CPtr") and p.layout(of) != null):
@@ -1985,7 +1986,7 @@ fn keptBy(p: *mut Program, of: *mut Record) throws -> *Letters:
     for name in of.types:
         said_ = false
 
-        for i in 0..of.fields.size():
+        for i in range(of.fields.size()):
             said_ = said_ or p.typeOf(&of.fields[i], letters).says(name)
 
         if not said_:
@@ -2011,7 +2012,7 @@ fn isClosed(p: *mut Program, t: *Type, at: *Token) throws -> bool:
         return true
 
     // How much of an Array is of something, who has it knows.
-    for i in 0..record.fields.size() if shape = record.fields[i].said:
+    for i in range(record.fields.size()) if shape = record.fields[i].said:
         if named_ = shape.is.named if named_.name.is("Array"):
             return true
 

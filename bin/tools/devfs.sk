@@ -374,10 +374,10 @@ fn start(name: cstr, every: []cstr, own: []cstr):
 
     args[0] = name
 
-    for i in 0..every.count:
+    for i in range(every.count):
         args[1 + i] = every[i]
 
-    for i in 0..own.count:
+    for i in range(own.count):
         args[1 + every.count + i] = own[i]
 
     if own.count > 1:
@@ -426,7 +426,7 @@ fn main(args: []cstr) -> i32:
 
     given = args.rest(first + 1)
 
-    for i in 0..given.count / 2:
+    for i in range(given.count / 2):
         c.fcntl(c.atoi(given[2 * i + 1]), c.F_SETFD, c.FD_CLOEXEC)
 
     every = args.part(1, first - 1)
@@ -436,7 +436,7 @@ fn main(args: []cstr) -> i32:
 
     start("inet", every, ["lo"])
 
-    for i in 0..given.count / 2:
+    for i in range(given.count / 2):
         own = given.part(2 * i, 2)
 
         if bytesOf(own[0]).begins("net/"):

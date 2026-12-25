@@ -16,7 +16,7 @@ fn block_(k: *mut Checker, b: *Body, to_: *mut Vec<Act>) throws -> bool:
     // Whether a when is what left it: what comes after is its other way then.
     chosen_ = false
 
-    for i in 0..b.steps.size():
+    for i in range(b.steps.size()):
         s = &b.steps[i]
 
         if chosen_:
@@ -121,7 +121,7 @@ fn choice(k: *mut Checker, s: *If, at: *Token) throws -> Done:
 // local that is read by nobody else is read here: what is made of the program
 // is to have none that is not.
 fn pass(k: *mut Checker, b: *Body, to_: *mut Vec<Act>) throws:
-    for i in 0..b.steps.size():
+    for i in range(b.steps.size()):
         k.pass(&b.steps[i], to_)
 
 
@@ -211,27 +211,7 @@ fn typeSaid(k: *mut Checker, e: *Expr) throws -> *Type:
 
 
 fn step_(k: *mut Checker, s: *For, at: *Token) throws -> Done:
-    end = s.high else:
-        return done(k.each(s, at))
-
-    two = k.peers(k.value(&s.of), k.value(&end), at)
-
-    if x = two.a.known if y = two.b.known if two.a.isNumber():
-        // Of two numbers it is of what an index is, if it may be one.
-        fits_ = int(U32).holds(x) and int(U32).holds(y)
-        t     = block if fits_ break int(U32) else break int(I32)
-
-        two = Pair(k.given(two.a, t, two.a.at), k.given(two.b, t, two.b.at))
-
-    x = k.fresh(s.names[0], two.a.t)
-
-    x.fixed = true
-
-    body: Vec<Act>
-
-    k.bound([x], s.body, &body)
-
-    return done(asAct(new DoFor(x, two.a, two.b, take(&body)), at))
+    return done(k.each(s, at))
 
 
 // A block, and what is done once its end is come to: what leaves it does none
@@ -245,7 +225,7 @@ fn step_(k: *mut Checker, s: *Stepping, at: *Token) throws -> Done:
             "this step is never done: what is under it always leaves"
         )
 
-    for i in 0..s.steps.size():
+    for i in range(s.steps.size()):
         one_ = &s.steps[i]
         done = k.step_(one_, one_.at)
 
@@ -392,10 +372,6 @@ fn forbidStepMut(acts: []Act, targets: []StepTarget) throws:
             forbidStepMutVal(i.test, targets)
             forbidStepMut(i.then.all(), targets)
             forbidStepMut(i.other.all(), targets)
-        else if f = is_.doFor:
-            forbidStepMutVal(f.low, targets)
-            forbidStepMutVal(f.high, targets)
-            forbidStepMut(f.body.all(), targets)
         else if e = is_.doEach:
             forbidStepMutVal(e.of, targets)
             forbidStepMut(e.body.all(), targets)
@@ -436,7 +412,7 @@ fn each(k: *mut Checker, s: *For, at: *Token) throws -> Act:
     first = s.of.at
     of    = k.value(&s.of, null, BY_FOR).some()
 
-    if of.t.kind == IS_LIST for i in 0..of.of.size():
+    if of.t.kind == IS_LIST for i in range(of.of.size()):
         if not of.of[i].isNumber() and of.of[i].t.kind != IS_NULL:
             of.of[i] = k.concrete(of.of[i])
 
@@ -454,8 +430,8 @@ fn each(k: *mut Checker, s: *For, at: *Token) throws -> Act:
         ):
             throw first.error(
                 [
-                    "a for goes through numbers, low..high, what a function ",
-                    "yields, or what has an each(): not %"
+                    "a for goes through what a function yields, or what has ",
+                    "an each(): not %"
                 ],
                 article(of.t)
             )
@@ -490,14 +466,14 @@ fn each(k: *mut Checker, s: *For, at: *Token) throws -> Act:
             [said(item), said(num(s.names.size()))]
         )
 
-    for i in 0..s.names.size() if not s.names[i].text.is("_") for j in 0..i:
-        if s.names[i].text.same(s.names[j].text):
+    for i in range(s.names.size()) if not s.names[i].text.is("_"):
+        for j in range(i) if s.names[i].text.same(s.names[j].text):
             throw s.names[i].error("% is there already", s.names[i].text)
 
     made = new DoEach:
         of = of
 
-    for i in 0..s.names.size():
+    for i in range(s.names.size()):
         x = k.fresh(s.names[i], types[i])
 
         x.fixed = not k.p.isOwner(types[i])
@@ -514,11 +490,7 @@ fn each(k: *mut Checker, s: *For, at: *Token) throws -> Act:
 
             x.holds.add(holding(TURN, turn_))
 
-    k.within += 1
-
     k.bound(made.named.all(), s.body, &made.body)
-
-    k.within -= 1
 
     return asAct(made, at)
 
@@ -776,7 +748,7 @@ fn agreedValues(
 
     count = ways_.size()
 
-    for i in 0..count if ways_[i].kind != IS_MAYBE:
+    for i in range(count) if ways_[i].kind != IS_MAYBE:
         ways_.pushBack(maybe(ways_[i]))
 
     for t in ways_:
@@ -796,7 +768,7 @@ fn agreedValues(
 
     b: Buffer
 
-    for i in 0..types.size():
+    for i in range(types.size()):
         if i:
             b.append(" and ")
 
@@ -1163,7 +1135,7 @@ fn apart(k: *mut Checker, s: *Names, at: *Token, v: *mut Value) throws -> Act:
     made = new DoNames:
         value = v
 
-    for i in 0..s.names.size():
+    for i in range(s.names.size()):
         name = s.names[i]
 
         if k.find(name.text):
@@ -1211,7 +1183,7 @@ fn target(k: *mut Checker, e: *Expr) throws -> *mut Value:
             of.changed = true
 
             // One made in this call changes what is another's.
-            for i in 1..k.frames.size() if here_ = k.frames[i].here:
+            for i in range(1, k.frames.size()) if here_ = k.frames[i].here:
                 of.shared = of.shared or of.depth <= here_.depth
 
         return place

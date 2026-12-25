@@ -37,7 +37,7 @@ fn morePlaces(free: *mut usize, size: usize):
 
     from = c.calloc(count, room) else stopped("out of memory")
 
-    for i in 0..count:
+    for i in range(count):
         at = cast<usize>(from) + (count - 1 - i) * room
 
         cast<*mut MadePlace>(at).next = *free
@@ -104,7 +104,7 @@ fn letGoLater(memory: usize):
 
 
 fn drainLater():
-    for i in 0..letGoCount:
+    for i in range(letGoCount):
         x = *letGoAt(i)
 
         if x.list:

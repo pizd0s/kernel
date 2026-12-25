@@ -40,7 +40,7 @@ var entropy: [65536]u8
 
 
 fn random(to: []mut u8) throws:
-    for at in 0..(to.count + 255) / 256:
+    for at in range((to.count + 255) / 256):
         some = min(256, to.count - at * 256)
 
         if c.getentropy(to.part(at * 256, some).items, some):
@@ -126,7 +126,7 @@ fn main(args: []cstr) -> i32:
 
         return 2
 
-    for i in 0..names.count:
+    for i in range(names.count):
         register(i) else e:
             c.dprintf(
                 c.STDERR_FILENO,

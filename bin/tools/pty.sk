@@ -190,7 +190,7 @@ fn set(t: *mut Terminal, settings: *c.termios):
         return
 
     if lines:
-        for _ in 0..t.input.count if x = t.input.pop() if not x.none:
+        for _ in range(t.input.count) if x = t.input.pop() if not x.none:
             t.input.push(Typed(x.byte))
 
         for b in t.line.all():
@@ -256,7 +256,7 @@ fn show(t: *mut Terminal, b: u8) -> bool:
         if t.output.left() < spaces:
             return false
 
-        for _ in 0..spaces:
+        for _ in range(spaces):
             t.output.push(' ')
 
         t.column = t.after(t.column, b)
@@ -348,7 +348,7 @@ fn rub(t: *mut Terminal, was: u8, key: u8, word: bool):
     else if was == '\t':
         at = t.end()
 
-        for _ in at..t.after(at, was):
+        for _ in range(at, t.after(at, was)):
             t.show('\b')
     else if not was.isControl():
         t.show("\b \b")
@@ -1140,7 +1140,7 @@ fn answered(t: *mut Terminal, call: *mut Call<Of>) throws:
 // One nobody has yet: its slave is who asks's, and the group's that writes.
 fn newTerminal(h: *Header) throws -> *mut Terminal:
     number = block free:
-        for i in 0..terminals.size() if not terminals[i].get():
+        for i in range(terminals.size()) if not terminals[i].get():
             break free i
 
         break free terminals.size()

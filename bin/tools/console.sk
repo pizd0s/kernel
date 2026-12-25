@@ -93,7 +93,7 @@ fn typeKeys(t: *mut Terminal):
     if c.tcgetattr(t.master.get(), &mode):
         return
 
-    for i in 0..3 if keyed[i]:
+    for i in irange(3) if keyed[i]:
         keyed[i] = false
 
         b = mode.c_cc[which[i]]

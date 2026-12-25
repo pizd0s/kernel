@@ -1231,8 +1231,7 @@ fn otherwise(p: *mut Parser, of: Step, says: bool) throws -> Step:
     return asStep(new Otherwise(of, error, body), of.first, of.first)
 
 
-// What a for goes through: numbers, low..high, or what is given one after
-// another.
+// What a for goes through: what is given one after another.
 fn through(p: *mut Parser, body: *Body) throws -> Step:
     at = p.tokens[p.i - 1]
 
@@ -1247,15 +1246,7 @@ fn through(p: *mut Parser, body: *Body) throws -> Step:
 
     of = p.expression()
 
-    high: ?Expr
-
-    if p.takes(".."):
-        if names.size() > 1:
-            throw names[1].error("a range gives one number at a time")
-
-        high = p.expression()
-
-    return asStep(new For(take(&names), of, high, body), at, at)
+    return asStep(new For(take(&names), of, body), at, at)
 
 
 // What an if asks, and the name of what is there then.

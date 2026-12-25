@@ -107,7 +107,7 @@ fn grow(m: *mut Map<K, V>):
     m.slots.clear()
     m.slots.resize(count)
 
-    for i in 0..m.entries.size():
+    for i in range(m.entries.size()):
         m.slot(m.entries[i].hash, i)
 
 
@@ -139,5 +139,5 @@ fn put(m: *mut Map<K, V>, key: K, value: V):
 
 
 fn each(m: *Map<K, V>) -> (K, V):
-    for i in 0..m.size():
+    for i in range(m.size()):
         yield (m.entries[i].key, m.entries[i].value)

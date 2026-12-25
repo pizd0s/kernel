@@ -217,7 +217,7 @@ fn entries(n: Node, after: u64) throws -> Named:
     if after < 2:
         yield Named(n.up().at + 1, 2, n.up().mode(), bytesOf(".."))
 
-    for i in u32(min(max(after, 2) - 2, u64(row.size)))..row.size:
+    for i in range(u32(min(max(after, 2) - 2, u64(row.size))), row.size):
         e = &image.entries[row.data + i]
 
         yield Named(e.node + 1, u64(i) + 3, Node(e.node).mode(), e.text())
@@ -322,7 +322,7 @@ fn load(i: *mut Image):
     if not i.nodes[0].mode.isDir():
         fatal("erofs: the image's root is no directory")
 
-    for at in 0..h.nodes:
+    for at in range(h.nodes):
         n   = &i.nodes[at]
         dir = n.mode.isDir()
         end = u64(n.data) + n.size
@@ -337,7 +337,7 @@ fn load(i: *mut Image):
         if (n.mode & c.S_IFMT) == c.S_IFREG:
             i.used += n.size
 
-    for at in 0..h.entries:
+    for at in range(h.entries):
         e = &i.entries[at]
 
         if e.node >= h.nodes or u64(e.name) + e.length > i.names.size():

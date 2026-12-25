@@ -529,7 +529,6 @@ struct If:
 struct For:
     names: Vec<*Token>
     of:    Expr
-    high:  ?Expr
     body:  *Body
 
 

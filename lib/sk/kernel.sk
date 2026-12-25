@@ -99,7 +99,7 @@ fn marked(to: *u8, size: usize):
     if size:
         at = cast<usize>(to)
 
-        for page in at >> 12..(wrapAdd(at, size - 1) >> 12) + 1:
+        for page in range(at >> 12, (wrapAdd(at, size - 1) >> 12) + 1):
             *cast<*mut u8>(page & 0xffff) = 1
 
 
@@ -193,5 +193,5 @@ fn ofKernel(path: cstr, flags: i32, bits: i32) throws -> i32:
 
 
 fn putWord(b: *mut Buffer, n: u32):
-    for i in 0..4:
+    for i in irange(4):
         b.pushBack(u8(n >> 8 * i & 255))

@@ -63,7 +63,7 @@ fn listed(
     o.mark(DEEPER)
     o.mark(GAP)
 
-    for i in 0..count:
+    for i in range(count):
         if i:
             o.add(",")
             o.space()
@@ -83,7 +83,7 @@ fn fits(o: *Pieces, from: usize, most: usize) -> bool:
     deep = 0
     flat = true
 
-    for i in from..o.size():
+    for i in range(from, o.size()):
         p = o[i]
 
         if p.kind == GROUP:
@@ -105,7 +105,7 @@ fn fits(o: *Pieces, from: usize, most: usize) -> bool:
 
 
 fn spaces(b: *mut Buffer, count: usize):
-    for _ in 0..count:
+    for _ in range(count):
         b.pushBack(' ')
 
 
@@ -125,7 +125,7 @@ fn laid(o: *Pieces, from: usize, before: []u8) -> Vec<*Text>:
     // How deep the group is that is all on one line, 0 where none is.
     flat = 0
 
-    for i in 0..o.size():
+    for i in range(o.size()):
         p = o[i]
 
         if p.kind == WORDS or p.kind == GAP and flat:
@@ -160,7 +160,7 @@ fn laid(o: *Pieces, from: usize, before: []u8) -> Vec<*Text>:
 fn flat(o: *Pieces) -> *Text:
     line: Buffer
 
-    for i in 0..o.size() if o[i].kind == WORDS or o[i].kind == GAP:
+    for i in range(o.size()) if o[i].kind == WORDS or o[i].kind == GAP:
         line.append(o[i].text.all())
 
     return text(line.all())
@@ -282,7 +282,7 @@ fn express(o: *mut Pieces, e: *Gather):
     o.listed("(", 1, ")") fn(_):
         o.operand(&e.item)
 
-        for i in 0..e.heads.size():
+        for i in range(e.heads.size()):
             o.space()
             o.header(&e.heads[i])
 
@@ -371,7 +371,7 @@ fn express(o: *mut Pieces, e: *Giving):
     all.goes(null, &o_, e.body, 0, false, null, true, true, true, false)
     o.mark(GROUP)
 
-    for i in 0..all.size():
+    for i in range(all.size()):
         if i:
             o.space()
 
@@ -454,14 +454,10 @@ fn header(o: *mut Pieces, s: *Step):
         o.names(&for_.names)
         o.add(" in ")
         o.whole(&for_.of)
-
-        if high = for_.high:
-            o.add("..")
-            o.whole(&high)
     else if block_ = &s.is.block_:
         o.block_(block_.name)
     else if stepping = s.is.stepping:
-        for i in 0..stepping.steps.size():
+        for i in range(stepping.steps.size()):
             o.add(block if i == 0 break "step " else break ", ")
             o.stepped(&stepping.steps[i])
     else if loop_ = s.is.loop_:
@@ -480,7 +476,7 @@ fn stepped(o: *mut Pieces, s: *Step):
 
 
 fn names(o: *mut Pieces, names: *Vec<*Token>):
-    for i in 0..names.size():
+    for i in range(names.size()):
         o.add(block if i == 0 break "" else break ", ")
         o.add(names[i].text)
 
@@ -524,7 +520,7 @@ fn link(all: *mut Links, o: *mut Pieces) -> *mut Link:
 
 // So many of them, on one line.
 fn joined(o: *mut Pieces, all: *Links, count: usize):
-    for i in 0..count:
+    for i in range(count):
         o.add(block if i == 0 break "" else break " ")
         o.append(all[i].text.all())
 
@@ -1139,7 +1135,7 @@ fn construct(y: *mut Styler, path: *Text, of: []u8) throws:
         if t.kind == NEWLINE:
             y.ends[first] = t.line
 
-            for line in first..t.line + 1:
+            for line in range(first, t.line + 1):
                 y.full[line]   = true
                 y.begins[line] = first
 
@@ -1167,7 +1163,7 @@ fn comment(y: *Styler) -> ?Comment:
 
 // The first line after another that begins there.
 fn after(y: *Styler, line: u32) -> u32:
-    for i in line + 1..y.ends.size() if y.ends[i]:
+    for i in range(line + 1, y.ends.size()) if y.ends[i]:
         return i
 
     return FAR
@@ -1355,7 +1351,7 @@ fn gap(y: *mut Styler, count: usize):
     while y.rows.size() and y.rows[y.rows.size() - 1] == null:
         y.rows.cut(y.rows.size() - 1)
 
-    if y.rows.size() for _ in 0..count:
+    if y.rows.size() for _ in range(count):
         y.rows.pushBack(null)
 
 
@@ -1585,7 +1581,7 @@ fn blockOf(y: *mut Styler, b: *Body, depth: usize):
     column = b.steps[0].first.column
     prev   = u32(STEP_NONE)
 
-    for i in 0..b.steps.size():
+    for i in range(b.steps.size()):
         s    = b.steps[i]
         line = s.first.line
 
@@ -1702,7 +1698,7 @@ fn partsOf(y: *mut Styler, p: *Parts, depth: usize):
 
         room = max(room, keys[keys.size() - 1].all().width() + 1)
 
-    for i in 0..p.of.size():
+    for i in range(p.of.size()):
         part = p.of[i]
         line = part.first.line
 
@@ -1725,7 +1721,7 @@ fn argsOf(y: *mut Styler, a: *Args, depth: usize):
     deep = false
     from = a.of.size() - a.under
 
-    for i in from..a.of.size():
+    for i in range(from, a.of.size()):
         e = a.of[i]
         t = first(&e)
 
@@ -1746,7 +1742,7 @@ fn fit(all: *Links, depth: usize) -> usize:
     count = usize(1)
     used  = depth
 
-    for i in 0..all.size():
+    for i in range(all.size()):
         used += (
             all[i].text.flat().all().width()
             + (block if i == 0 break 0 else break 1)
@@ -1758,7 +1754,7 @@ fn fit(all: *Links, depth: usize) -> usize:
         ):
             count = i + 1
 
-    if all[count - 1].isUnder() for i in 1..count if all[i].leaves:
+    if all[count - 1].isUnder() for i in range(1, count) if all[i].leaves:
         return i
 
     return count
@@ -1811,7 +1807,7 @@ fn linked(
     if body = last.body:
         y.enterScope()
 
-        for k in 0..count for nm in all[k].names:
+        for k in range(count) for nm in all[k].names:
             y.bindName(nm)
 
         y.blockOf(body, depth + STEP)
@@ -1946,7 +1942,7 @@ fn file(y: *mut Styler) throws -> *Text:
     for it in y.items if it.is.global != null:
         y.bindName(it.at.text)
 
-    for i in 0..y.items.size():
+    for i in range(y.items.size()):
         item  = y.items[i]
         line  = item.first.line
         group = y.groups(line, &large, not y.isEmpty(line))
@@ -2150,7 +2146,7 @@ fn item(y: *mut Styler, item: *Item, small: bool):
         o.add(block if s.fields.size() > 0 break ":" else break "")
         y.line(line, &o, small)
 
-        for i in 0..s.fields.size():
+        for i in range(s.fields.size()):
             slot = s.fields[i]
 
             o.add(typed(&slot.of))
@@ -2163,7 +2159,7 @@ fn item(y: *mut Styler, item: *Item, small: bool):
         o.add("enum:")
         y.line(line, &o, false)
 
-        for i in 0..e.members.size():
+        for i in range(e.members.size()):
             member = e.members[i]
             key    = text("")
 
@@ -2303,11 +2299,11 @@ fn spread(y: *mut Styler, made: *mut Buffer) -> ?usize:
     for run in y.runs(fn(r, _) return r.key.all().count > 0):
         y.align(&texts, run)
 
-    for i in 0..y.rows.size() if r = y.rows[i] if not texts[i].size():
+    for i in range(y.rows.size()) if r = y.rows[i] if not texts[i].size():
         texts[i] = r.lines(0, 0)
 
     // What is on several lines is a run of its own.
-    for i in 0..y.rows.size() if r = y.rows[i]:
+    for i in range(y.rows.size()) if r = y.rows[i]:
         if r.comment.all().count and texts[i].size() > 1:
             if not beside(&texts[i], r.comment, 0):
                 return i
@@ -2316,13 +2312,16 @@ fn spread(y: *mut Styler, made: *mut Buffer) -> ?usize:
         return r.comment.all().count > 0 and texts[i].size() == 1
 
     for run in alone:
-        column = most(texts[i][0].all().width() for i in run.from..run.to)
+        column = most(
+            texts[i][0].all().width()
+            for i in range(run.from, run.to)
+        )
 
-        for i in run.from..run.to if r = y.rows[i]:
+        for i in range(run.from, run.to) if r = y.rows[i]:
             if not beside(&texts[i], r.comment, column):
                 return i
 
-    for i in 0..texts.size():
+    for i in range(texts.size()):
         lines = &texts[i]
 
         for line in *lines:
@@ -2370,7 +2369,7 @@ fn runs(y: *Styler, has_: fn(r: *Row, i: usize) -> bool) -> Range:
 
     depth = usize(0)
 
-    for i in 0..y.rows.size() + 1:
+    for i in range(y.rows.size() + 1):
         goes = false
 
         if i < y.rows.size() if r = y.rows[i]:
@@ -2408,7 +2407,7 @@ fn align(y: *Styler, texts: *mut Vec<Vec<*Text>>, run: Range):
             wide   = max(width_, r.key.all().width())
             opWide = max(opWidth, r.op.all().width())
 
-            for i in start..stop + 1 if one = y.rows[i]:
+            for i in range(start, stop + 1) if one = y.rows[i]:
                 lines = one.lines(wide, opWide)
 
                 if lines.size() > 1 or lines[0].all().width() > WIDTH:
@@ -2419,7 +2418,7 @@ fn align(y: *Styler, texts: *mut Vec<Vec<*Text>>, run: Range):
 
         stop = max(stop, start + 1)
 
-        for i in start..stop if r = y.rows[i]:
+        for i in range(start, stop) if r = y.rows[i]:
             texts[i] = r.lines(width_, opWidth)
 
         start = stop
@@ -2536,7 +2535,7 @@ fn sameWords(path: *Text, a: []u8, b: []u8) throws -> bool:
     if one.size() != other.size():
         return false
 
-    for i in 0..one.size() if not one[i].same(other[i]):
+    for i in range(one.size()) if not one[i].same(other[i]):
         return false
 
     return true

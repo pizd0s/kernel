@@ -102,7 +102,7 @@ fn owners():
     need(early(false) == 0 and gone == 1, 21)
     need(early(true) == 10 and gone == 12, 22)
 
-    for i in 0..3:
+    for i in irange(3):
         held = Counted(100)
 
         need(held.by + i >= 100, 23)
@@ -242,7 +242,7 @@ fn loops():
 
     n = u32(0)
 
-    block found for i in 0..3 for j in 0..4:
+    block found for i in irange(3) for j in irange(4):
         grid[i][j]  = n
         n          += 1
 
@@ -253,12 +253,12 @@ fn loops():
 
     many: Vec<u32>
 
-    for i in 0..100:
+    for i in irange(100):
         many.pushBack(u32(i) * 3)
 
     total = u32(0)
 
-    for i in 0..many.size() if many[i] % 2:
+    for i in range(many.size()) if many[i] % 2:
         total += many[i]
 
     need(total == 7500, 64)
@@ -281,12 +281,12 @@ fn ends(v: *Vec<u32>) -> (u32, u32) return (v[0], v[v.size() - 1])
 fn upto(n: u32) -> u32:
     held = Counted(1)
 
-    for i in 0..n:
+    for i in range(n):
         yield i + held.by - 1
 
 
 fn numbered(s: []T) -> (usize, T):
-    for i in 0..s.count:
+    for i in range(s.count):
         yield (i, s[i])
 
 
@@ -407,7 +407,7 @@ fn lists():
 
     need(some.size() == 2 and some[0] == 8 and some[1] == 10, 91)
 
-    pairs = Vec(Pair(i, j) for i in 0..3 for j in 0..i)
+    pairs = Vec(Pair(i, j) for i in irange(3) for j in range(i))
 
     need(pairs.size() == 3 and pairs[2].first == 2 and pairs[2].second == 1, 92)
 
@@ -469,7 +469,7 @@ fn construct(b: *mut Bag, n: u32) throws:
 
 
 fn each(r: Range) -> u32:
-    for i in r.low..r.high:
+    for i in range(r.low, r.high):
         yield i
 
 
@@ -830,7 +830,7 @@ fn functions():
 
 // ---- functions of no name ---------------------------------------------------
 fn sort(s: []mut T, less: fn(a: T, b: T) -> bool):
-    for i in 1..s.count for j in 0..i if less(s[i], s[j]):
+    for i in range(1, s.count) for j in range(i) if less(s[i], s[j]):
         swap(&s[i], &s[j])
 
 
@@ -864,12 +864,12 @@ fn orElse(x: ?T, other: fn() -> T) -> T:
 
 
 fn times(n: u32, what: fn()):
-    for _ in 0..n:
+    for _ in range(n):
         what()
 
 
 fn times(n: u32, what: fn() throws) throws:
-    for _ in 0..n:
+    for _ in range(n):
         what()
 
 
@@ -1286,7 +1286,7 @@ fn dos():
     sum  = u32(0)
     down = u32(9)
 
-    for i in 1..4 step sum += i, down -= 1:
+    for i in irange(1, 4) step sum += i, down -= 1:
         right = right and sum == i * (i - 1) / 2
 
     need(right and sum == 6 and down == 6, 244)
@@ -1326,7 +1326,7 @@ fn dos():
     // A step sees what the for is given, and how a function of it is.
     gave = u32(0)
 
-    for i in 1..4 step gave += twice(fn() return i * 10):
+    for i in irange(1, 4) step gave += twice(fn() return i * 10):
         need(gave == i * (i - 1) * 10, 247)
 
     need(gave == 120, 248)
@@ -1472,7 +1472,7 @@ fn places():
     all.copy([u32(6), 7])
     need(rows[1][1] == 7 and line[1] == 4, 276)
 
-    many  = Vec(Pair(i, i) for i in 0..3)
+    many  = Vec(Pair(i, i) for i in irange(3))
     first = many.at(0)
 
     first.second = 5
@@ -1568,7 +1568,7 @@ fn summedOr(of: TryIter<u32>, most: u32) -> u32:
 fn twice(of: Iter<u32>) -> u32:
     all = u32(0)
 
-    for _ in 0..2 for x in of:
+    for _ in irange(2) for x in of:
         all += x
 
     return all
@@ -1737,7 +1737,7 @@ fn whens():
     when sk.wasm:
         made += 1
 
-    block none for n in 1..4:
+    block none for n in irange(1, 4):
         there_ += n
 
         when sk.go and sk.python:
@@ -2037,7 +2037,7 @@ fn infMaybe(a: u32):
 
 
 fn infYield(n: u32):
-    for i in 0..n:
+    for i in range(n):
         if i == 1:
             yield null
 
@@ -2190,6 +2190,59 @@ fn ended_by(n: u32, which: u32):
     need(three[0] == 1 and n == 0, 71)
 
 
+// Ranges of signed/unsigned integers, irange, and Iter<T> from range/irange.
+fn ranges():
+    s = i32(0)
+
+    for i in range(-3, 4):
+        s += i
+
+    need(s == 0, 120)
+
+    // Near signed i32 / i64 max (verifies overflow-free i += 1 under i < high).
+    s32 = i32(0)
+
+    for i in range(i32(2147483644), i32(2147483647)):
+        s32 += i - 2147483644
+
+    need(s32 == 3, 121)
+
+    s64 = i64(0)
+
+    for i in range(i64(9223372036854775804), i64(9223372036854775807)):
+        s64 += i - 9223372036854775804
+
+    need(s64 == 3, 122)
+
+    u = u8(0)
+
+    for i in range(u8(252), u8(255)):
+        u += i - 252
+
+    need(u == 3, 123)
+
+    // irange as Iter<u32>, iterated twice and called directly.
+    it  = Iter<u32>(irange(2, 5))
+    sum = u32(0)
+
+    for x in it:
+        sum += x
+
+    for x in it:
+        sum += x
+
+    need(sum == 18, 124)
+
+    direct = u32(0)
+
+    it fn(x):
+        direct += x
+
+        return x == 3
+
+    need(direct == 5, 125)
+
+
 // The case of that number, or all that comes out right.
 fn common(which: u32):
     if which:
@@ -2200,6 +2253,7 @@ fn common(which: u32):
     errors()
     numbers(5)
     loops()
+    ranges()
     yields()
     lists()
     makes()

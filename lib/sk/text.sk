@@ -3,7 +3,7 @@
 
 // The bytes before the first of a kind, or all of them.
 fn upTo(s: []u8, b: u8) -> []u8:
-    for i in 0..s.count if s[i] == b:
+    for i in range(s.count) if s[i] == b:
         return s.part(0, i)
 
     return s

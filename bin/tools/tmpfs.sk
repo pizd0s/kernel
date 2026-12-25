@@ -712,7 +712,7 @@ fn entries(n: *mut Node, after: u64) throws -> Named:
 
         yield Named(up.ino, 2, up.mode(), bytesOf(".."))
 
-    for i in firstAfter(&n.order, after)..n.order.size():
+    for i in range(firstAfter(&n.order, after), n.order.size()):
         if e = n.order[i].entry.get():
             to = e.node.must()
 

@@ -217,7 +217,7 @@ fn partitions(name: cstr, size: u64, ready: i32):
     if table.entrySize < 128 or table.entrySize > 4096 or table.count > 1024:
         return
 
-    for i in 0..table.count:
+    for i in range(table.count):
         e: Entry
         none: [16]u8
 

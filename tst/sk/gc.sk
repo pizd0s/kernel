@@ -56,7 +56,7 @@ fn each(l: ?*List<T>) -> *List<T>:
 fn listed(count: u32) -> ?*List<u32>:
     all: ?*List<u32>
 
-    for i in 0..count:
+    for i in range(count):
         all = new List<u32>(i, all)
 
     return all
@@ -103,7 +103,7 @@ fn pointers():
 fn vectors():
     v: Vec<u32>
 
-    for i in 0..1000:
+    for i in irange(1000):
         v.pushBack(i * i)
 
     need(v.size() == 1000 and v[999] == 998001 and v[31] == 961, 11)
@@ -123,7 +123,7 @@ fn vectors():
     // Of what is not copied.
     rows: Vec<Buffer>
 
-    for i in 0..20:
+    for i in irange(20):
         rows.added().append("some words".bytesOf().part(0, i % 10))
 
     was = take(&rows[13])
@@ -146,14 +146,14 @@ fn maps():
 
     flat.resize(700)
 
-    for i in 0..3000:
+    for i in irange(3000):
         m.put(turned(i), i)
 
         flat[turned(i)] = i + 1
 
     count = u32(0)
 
-    for i in 0..700:
+    for i in irange(700):
         if x = m.get(i):
             need(x + 1 == flat[i], 21)
 
@@ -221,7 +221,7 @@ fn unions() throws:
 
     sum = new Sum
 
-    for i in u32(0)..4:
+    for i in range(u32(0), 4):
         sum.of.pushBack:
             Tree:
                 leaf = i
@@ -279,7 +279,7 @@ fn unions() throws:
 
     forest: Vec<Tree>
 
-    for i in u32(0)..200:
+    for i in range(u32(0), 200):
         if i % 3 == 0:
             s = new Sum
 
@@ -302,19 +302,19 @@ fn unions() throws:
                     leaf = i
 
     // Force collections while forest, tree, and keptTree are live.
-    for i in u64(0)..1000:
+    for i in range(u64(0), 1000):
         need(new Few(i).n == i, 353)
 
     need(all.count(&keptTree, 1) == 246 and all.count(&tree, 1) == 246, 354)
 
     total = u32(0)
 
-    for i in 0..forest.size():
+    for i in range(forest.size()):
         total += all.count(&forest[i], 1)
 
     expected = u32(0)
 
-    for i in u32(0)..200:
+    for i in range(u32(0), 200):
         expected += block if i % 3 == 1 break i * 2 else break i
 
     need(total == expected, 355)
@@ -336,7 +336,7 @@ fn unions() throws:
 
     to: Buffer
 
-    for i in 0..2:
+    for i in irange(2):
         marks[i].say(&to)
 
     need(to.all().is("4.") and marks[1].line == 2, 36)
@@ -404,14 +404,14 @@ fn held(deep: u64, before: []u64) -> u64:
 
     below = block if deep break held(deep - 1, far) else break u64(0)
 
-    for i in 0..3:
+    for i in irange(3):
         each(u64(i))
         need(chain(1, null).words.all()[7] == 1, 41)
 
     x   = mine.next
     sum = u64(0)
 
-    for _ in 0..3:
+    for _ in irange(3):
         of = x else fatal("a short chain")
 
         sum += of.words.all()[7]
@@ -429,7 +429,7 @@ fn collected():
 
     first[0] = 1000
 
-    for _ in 0..3:
+    for _ in irange(3):
         nearAll = 0
 
         sum = held(100, first.all())
@@ -474,13 +474,13 @@ fn changed():
 
     other.resize(3000)
 
-    for turn in 0..4:
-        for n in u32(0)..428:
+    for turn in irange(4):
+        for n in range(u32(0), 428):
             i = n * 7
 
             all.all()[i] = new Few(turn * u64(10000) + i)
 
-        for n in u32(0)..428:
+        for n in range(u32(0), 428):
             i = n * 7
 
             x = all.all()[i] else fatal("none of what was put")
@@ -489,15 +489,15 @@ fn changed():
 
         other.all().part(1, 2999).copy(all.all().part(0, 2999))
 
-        for n in u32(0)..428:
+        for n in range(u32(0), 428):
             i = n * 7
 
             all.all()[i] = null
 
-        for i in 0..20:
+        for i in irange(20):
             need(new Few(u64(i)).n == u64(i), 48)
 
-        for n in u32(0)..428:
+        for n in range(u32(0), 428):
             i = n * 7
 
             x = other.all()[i + 1] else fatal("none of what was copied")
@@ -526,7 +526,7 @@ fn far() -> usize:
 
 @cold
 fn lessens():
-    for i in 0..300_000:
+    for i in irange(300_000):
         need(new Few(u64(i)).n == u64(i), 50)
 
 
@@ -609,7 +609,7 @@ fn dropped(n: u64) -> u64:
         earlier = null
 
         // So much is old at once, so all is collected.
-        for _ in 0..8:
+        for _ in irange(8):
             much: Array<u8>
 
             much.resize(1 << 20)
@@ -634,7 +634,7 @@ fn crowded():
 
     first: ?*mut Crowd
 
-    for i in u32(0)..trees.all().count:
+    for i in range(u32(0), trees.all().count):
         if i % 2 == 0:
             trees.all()[i] = Tree:
                 twice = new Twice:
@@ -644,12 +644,13 @@ fn crowded():
             trees.all()[i] = Tree:
                 leaf = i
 
-    for turn in u64(0)..6:
-        for i in u32(0)..all.all().count if (i + turn) % 3 == 0 or not turn:
-            all.all()[i] = new Crowd(new Few(turn + i), first, turn)
+    for turn in range(u64(0), 6):
+        for i in range(u32(0), all.all().count):
+            if (i + turn) % 3 == 0 or not turn:
+                all.all()[i] = new Crowd(new Few(turn + i), first, turn)
 
-            if i % 1000 == 0:
-                first = all.all()[i]
+                if i % 1000 == 0:
+                    first = all.all()[i]
 
         // The frames are in more than one piece in the middle of it.
         own: [2]u64
@@ -658,14 +659,14 @@ fn crowded():
 
         need(deeper(turn % 2 * 20_000 + 1, own.all().part(1, 1)) > 0, 51)
 
-        for i in u32(0)..all.all().count:
+        for i in range(u32(0), all.all().count):
             x = all.all()[i] else fatal("none of what was put")
 
             need(x.few.n == x.n + i, 52)
 
     tcount: Counting
 
-    for i in u32(0)..trees.all().count:
+    for i in range(u32(0), trees.all().count):
         want = block if i % 2 == 0 break i * 2 else break i
 
         need(tcount.count(&trees.all()[i], 1) == want, 56)

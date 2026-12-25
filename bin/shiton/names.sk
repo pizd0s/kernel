@@ -144,7 +144,7 @@ fn unescaped(letter: u8) -> u8:
 
 
 fn get(j: *Json, key: cstr) -> ?*Json:
-    for i in 0..j.keys.size() if j.keys[i].is(key):
+    for i in range(j.keys.size()) if j.keys[i].is(key):
         return j.of[i]
 
     return null
@@ -222,7 +222,7 @@ struct Layout:
 fn noNames() -> *mut NamesOfC:
     n = new NamesOfC
 
-    for _ in 0..C_GROUPS:
+    for _ in irange(C_GROUPS):
         n.of.added()
 
     return n
@@ -302,7 +302,7 @@ fn find(
 ) throws -> ?Found:
     s = name.all().rest(2)
 
-    for group in from..until_ if e = n.of[group].get(s):
+    for group in range(from, until_) if e = n.of[group].get(s):
         if n.twice.has(s):
             throw at.error(
                 "two libraries have a c.%, and each its own",

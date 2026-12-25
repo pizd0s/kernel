@@ -64,7 +64,7 @@ fn last(r: *mut Ring<T>) -> ?*mut T:
 
 
 fn each(r: *Ring<T>) -> T:
-    for i in 0..r.count:
+    for i in range(r.count):
         yield r.items[r.place(i)]
 
 

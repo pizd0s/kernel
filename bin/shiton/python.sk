@@ -134,7 +134,7 @@ fn noPython(at: *Token, what: cstr, of: []*Text) -> Errno:
 fn say(y: *mut Py, what: *Text):
     b: Buffer
 
-    for _ in 0..(block if what.all().count != 0 break y.deep else break 0):
+    for _ in range((block if what.all().count != 0 break y.deep else break 0)):
         b.append("    ")
 
     b.append(what)
@@ -314,7 +314,7 @@ fn another(y: *mut Py, t: *Type, of: *Text) throws -> *Text:
     if t.kind == IS_TUPLE:
         all: Vec<*Text>
 
-        for i in 0..t.of.size():
+        for i in range(t.of.size()):
             all.pushBack(y.another(t.of[i], filled("%[%]", [of, said(num(i))])))
 
         return filled("(%)", [all.all().listed()])
@@ -452,6 +452,14 @@ fn isBuiltin(of: *Instance) -> bool:
         return true
 
     if n == 1 and name.is("hash") and p0.kind == IS_INT:
+        return true
+
+    if (
+        (name.is("range") or name.is("irange"))
+        and (n == 1 or n == 2)
+        and p0.kind == IS_INT
+        and f.yields
+    ):
         return true
 
     return false
@@ -780,10 +788,6 @@ fn reachAct(y: *mut Py, act: *Act) throws:
 
         y.reachSteps(s.then.all())
         y.reachSteps(s.other.all())
-    else if s = is_.doFor:
-        y.reachVal(s.low)
-        y.reachVal(s.high)
-        y.reachSteps(s.body.all())
     else if s = is_.doEach:
         y.reachVal(s.of)
 
@@ -902,7 +906,7 @@ fn sameSignature(a: *Instance, b: *Instance) -> bool:
     if a.result.isDouble() != b.result.isDouble():
         return false
 
-    for i in 0..a.params.size():
+    for i in range(a.params.size()):
         pa = a.params[i]
         pb = b.params[i]
 
@@ -919,7 +923,7 @@ fn sameSignature(a: *Instance, b: *Instance) -> bool:
 // Collects call-site signature key for checking if two generic instances call
 // the same method names / free functions.
 fn callsKey(y: *Py, all: []Act, out: *mut Buffer) -> bool:
-    for i in 0..all.count:
+    for i in range(all.count):
         is_ = &all[i].is
 
         if s = is_.doIf:
@@ -927,13 +931,6 @@ fn callsKey(y: *Py, all: []Act, out: *mut Buffer) -> bool:
                 not y.valCallsKey(s.test, out)
                 or not y.callsKey(s.then.all(), out)
                 or not y.callsKey(s.other.all(), out)
-            ):
-                return false
-        else if s = is_.doFor:
-            if (
-                not y.valCallsKey(s.low, out)
-                or not y.valCallsKey(s.high, out)
-                or not y.callsKey(s.body.all(), out)
             ):
                 return false
         else if s = is_.doEach:
@@ -1121,7 +1118,7 @@ fn nameGroup(
 
         return
 
-    for i in 0..group.count:
+    for i in range(group.count):
         cand = base
         n    = u32(2)
 
@@ -1159,7 +1156,7 @@ fn plan(y: *mut Py):
 
     classUsed.resize(y.classList.size())
 
-    for i in 0..y.classList.size():
+    for i in range(y.classList.size()):
         cls = y.classList[i]
 
         for k, _ in cls.fields:
@@ -1252,7 +1249,7 @@ fn plan(y: *mut Py):
                     y.freeFns.pushBack(pf)
 
     // Name newly added generic methods and free functions.
-    for i in 0..y.classList.size():
+    for i in range(y.classList.size()):
         cls = y.classList[i]
 
         if addedOnClass.has(cls.name):
@@ -1348,7 +1345,7 @@ fn nameFreeFns(y: *Py, used: *mut Map<*Text, bool>, from: usize):
     groups: Map<*Text, *mut PyGroup>
     order: Vec<*Text>
 
-    for i in from..y.freeFns.size():
+    for i in range(from, y.freeFns.size()):
         f = y.freeFns[i]
 
         if f.name.all().count == 0:
@@ -1478,7 +1475,7 @@ fn box(y: *mut Py, v: ?*mut Value):
 
 
 fn box(y: *mut Py, steps: []Act):
-    for i in 0..steps.count:
+    for i in range(steps.count):
         y.box(&steps[i])
 
 
@@ -1486,12 +1483,6 @@ fn box(y: *mut Py, s: *DoIf):
     y.box(s.test)
     y.box(s.then.all())
     y.box(s.other.all())
-
-
-fn box(y: *mut Py, s: *DoFor):
-    y.box(s.low)
-    y.box(s.high)
-    y.box(s.body.all())
 
 
 fn box(y: *mut Py, s: *DoEach):
@@ -1691,7 +1682,7 @@ fn given(y: *mut Py, v: *mut Value) throws -> *Text:
 fn several(y: *mut Py, values: []*mut Value, looked: bool) throws -> *mut Texts:
     made = new Texts
 
-    for i in 0..values.count:
+    for i in range(values.count):
         was: Vec<*Text>
 
         swap(&was, &y.lines)
@@ -1702,7 +1693,7 @@ fn several(y: *mut Py, values: []*mut Value, looked: bool) throws -> *mut Texts:
         swap(&was, &y.lines)
 
         if was.size():
-            for j in 0..i if not values[j].isSame():
+            for j in range(i) if not values[j].isSame():
                 made.of[j] = y.kept(made.of[j], "t")
 
             y.lines.append(was.all())
@@ -2382,7 +2373,7 @@ fn whole(y: *mut Py, t: *Type, which: *Vec<Which>, of: []*Text) throws -> *Text:
     else:
         break y.className(t)
 
-    for i in 0..which.size():
+    for i in range(which.size()):
         part_ = which[i]
 
         if t.kind == IS_ARRAY:
@@ -2730,6 +2721,12 @@ fn builtin(
     if name.is("hash"):
         return filled("hash(%)", [args[0]])
 
+    if name.is("range") or name.is("irange"):
+        if args.count == 2 and args[0].is("0"):
+            return filled("range(%)", [args[1]])
+
+        return filled("range(%)", [args.listed()])
+
     fatal("shiton: unhandled builtin in Python")
 
 
@@ -2865,7 +2862,7 @@ fn made(
 fn heads(y: *mut Py, vars: []?*mut Var, isMethod: bool) -> *Text:
     names: Vec<*Text>
 
-    for i in 0..vars.count:
+    for i in range(vars.count):
         if i == 0 and isMethod:
             names.pushBack(text("self"))
         else if x = vars[i]:
@@ -2873,7 +2870,7 @@ fn heads(y: *mut Py, vars: []?*mut Var, isMethod: bool) -> *Text:
         else:
             names.pushBack(y.named("u"))
 
-    for i in 0..vars.count if x = vars[i]:
+    for i in range(vars.count) if x = vars[i]:
         y.boxes(x)
 
     return names.all().listed()
@@ -2911,6 +2908,9 @@ fn onLater(y: *mut Py, x: *mut Value, _: *mut Value) throws -> *Text:
     of = x.is.vCall else fatal("shiton: a call for later of nothing")
 
     if of.isBuiltin():
+        if of.fn_.name.is("range") or of.fn_.name.is("irange"):
+            return filled("Iter_(iter, %)", [y.call(x)])
+
         return y.call(x)
 
     pf = y.byInst.get(of.id) else fatal("shiton: unreached later in Python")
@@ -2949,7 +2949,7 @@ fn emitFn(y: *mut Py, pf: *mut PyFn, indent: u32) throws:
 
     vars: Vec<?*mut Var>
 
-    for i in 0..of.params.size():
+    for i in range(of.params.size()):
         vars.pushBack(of.given(i))
 
     isMethod = pf.owner != null and not pf.ctor
@@ -2974,7 +2974,7 @@ fn emitFn(y: *mut Py, pf: *mut PyFn, indent: u32) throws:
 
         params.pushBack(text("cls"))
 
-        for i in 1..vars.size():
+        for i in range(1, vars.size()):
             if x = vars[i]:
                 params.pushBack(y.target(x))
             else:
@@ -2985,7 +2985,7 @@ fn emitFn(y: *mut Py, pf: *mut PyFn, indent: u32) throws:
         if x0 = vars[0]:
             x0.home = y.frame.any()
 
-        for i in 1..vars.size() if x = vars[i]:
+        for i in range(1, vars.size()) if x = vars[i]:
             y.boxes(x)
 
         break params.all().listed()
@@ -3238,8 +3238,6 @@ fn doStep(y: *mut Py, act: *Act) throws:
 
     if s = is_.doIf:
         y.conditional(s, "if")
-    else if s = is_.doFor:
-        y.doFor(s)
     else if s = is_.doEach:
         y.doEach(s)
     else if s = is_.doLoop:
@@ -3280,7 +3278,7 @@ fn isPlainBlock(steps: []Act, label: *Label) -> bool:
         return false
 
     // None of the earlier steps may mention this label.
-    for i in 0..steps.count - 1 if hasBreakTo(&steps[i], label):
+    for i in range(steps.count - 1) if hasBreakTo(&steps[i], label):
         return false
 
     last = &steps[steps.count - 1].is
@@ -3311,9 +3309,6 @@ fn hasBreakTo(act: *Act, label: *Label) -> bool:
             anyBreakTo(s.then.all(), label) or anyBreakTo(s.other.all(), label)
         )
 
-    if s = is_.doFor:
-        return anyBreakTo(s.body.all(), label)
-
     if s = is_.doEach:
         return anyBreakTo(s.body.all(), label)
 
@@ -3339,7 +3334,7 @@ fn hasBreakTo(act: *Act, label: *Label) -> bool:
 
 
 fn anyBreakTo(all: []Act, label: *Label) -> bool:
-    for i in 0..all.count if hasBreakTo(&all[i], label):
+    for i in range(all.count) if hasBreakTo(&all[i], label):
         return true
 
     return false
@@ -3578,18 +3573,6 @@ fn leaves(y: *mut Py, test: *mut Value) throws:
     y.say("    break")
 
 
-fn doFor(y: *mut Py, s: *DoFor) throws:
-    two  = y.several([s.low, s.high])
-    from = filled("%, ", [two.of[0]])
-
-    if two.of[0].is("0"):
-        from = text("")
-
-    head = filled("for % in range(%%):", [y.target(s.named), from, two.of[1]])
-
-    y.level(head, null, s.body.all(), [s.named], null, null)
-
-
 fn doEach(y: *mut Py, s: *DoEach) throws:
     // Call generator functions directly in `for x in gen(...):` without Iter_.
     of = block if lat = s.of.is.vLater break y.call(lat) else break y.py(s.of)
@@ -3662,7 +3645,7 @@ fn doBreak(y: *mut Py, s: *DoBreak) throws:
 
         y.say("% = True", out)
 
-        for i in at + 1..levels.size():
+        for i in range(at + 1, levels.size()):
             put(&levels[i].through, out)
 
     y.say("break")
@@ -3740,7 +3723,7 @@ fn emitClass(y: *mut Py, cls: *mut PyClass) throws:
 
         vals: Vec<*Text>
 
-        for i in 0..count if fields.types[i].hasThings():
+        for i in range(count) if fields.types[i].hasThings():
             vals.pushBack(
                 filled(
                     "'%': %",
@@ -3768,7 +3751,7 @@ fn emitClass(y: *mut Py, cls: *mut PyClass) throws:
 
     vals: Vec<*Text>
 
-    for i in 0..count:
+    for i in range(count):
         of    = fields.types[i]
         fname = y.own(fields.names[i])
 
@@ -3783,7 +3766,7 @@ fn emitClass(y: *mut Py, cls: *mut PyClass) throws:
 
         return
 
-    for i in 0..count:
+    for i in range(count):
         of    = fields.types[i]
         fname = y.own(fields.names[i])
 
@@ -3853,10 +3836,10 @@ fn emitEnd(y: *mut Py, t: *Type, name: *Text) throws:
         y.say("if x is not None:")
         y.say("    %", y.ended(t.to(), whatIs(t, text("x"))))
     else if t.kind == IS_ARRAY:
-        for i in 0..t.count:
+        for i in range(t.count):
             y.say(y.ended(t.to(), filled("x[%]", [said(num(i))])))
     else if t.kind == IS_TUPLE:
-        for i in 0..t.of.size() if y.p.ends(t.of[i]):
+        for i in range(t.of.size()) if y.p.ends(t.of[i]):
             y.say(y.ended(t.of[i], filled("x[%]", [said(num(i))])))
     else if t.kind == IS_UNION:
         if f = y.p.destroyOf(t) for x in f.instances if x.params[0].to() == t:
@@ -3865,7 +3848,7 @@ fn emitEnd(y: *mut Py, t: *Type, name: *Text) throws:
         fields = y.p.fieldsOf(t)
         any_   = false
 
-        for i in 0..fields.names.size() if y.p.ends(fields.types[i]):
+        for i in range(fields.names.size()) if y.p.ends(fields.types[i]):
             any_ = true
 
             y.say("if x.tag == '%':", fields.names[i])
@@ -3883,7 +3866,7 @@ fn emitEnd(y: *mut Py, t: *Type, name: *Text) throws:
 
         fields = y.p.fieldsOf(t)
 
-        for i in 0..fields.names.size() if y.p.ends(fields.types[i]):
+        for i in range(fields.names.size()) if y.p.ends(fields.types[i]):
             of = filled("x.%", [y.own(fields.names[i])])
 
             y.say(y.ended(fields.types[i], of))
@@ -3909,10 +3892,6 @@ fn asPython(p: *mut Program, name: *Text) throws -> *Text:
 
     for line in pyRuntime.split('\n') if of = line.after("def c__"):
         y.cs.put(text(of.upTo('(')), true)
-
-    // Give every checked Instance a unique id for lookup maps.
-    for i in 0..p.all.size():
-        p.all[i].id = u32(i + 1)
 
     mainInst = p.wayIn(name)
 

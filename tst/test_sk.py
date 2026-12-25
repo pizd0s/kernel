@@ -139,7 +139,7 @@ WRONG = {
     "fn f(n: *Node):\n    n.number = 1": "2:7: what is behind a *T, with no mut, is not to be changed",
     "fn wipe(b: *mut Buffer) b.clear()\n\nfn f(n: *Node):\n    n.text.wipe()": "4:12: wipe changes what it is of, and this is not to be changed: wipe(b: *mut Vec<u8>)",
     "fn f(n: *Node):\n    n.text.clear()": "2:12: none of these takes (Vec<u8>)\n    clear(r: *mut Ring<T>)\n    clear(v: *mut Vec<T>)",
-    "fn f():\n    for i in 0..3:\n        i = 2": "3:9: i is not to be changed",
+    "fn f():\n    for i in irange(3):\n        i = 2": "3:9: i is not to be changed",
     "const three = [3]u32:\n    [0] = 1\n\nfn f():\n    three[0] = 2": "5:10: three is not to be changed",
     "fn f():\n    find(node(1)) = null": "2:5: this is no place to put a value in",
     # Owners, and what new makes.
@@ -192,8 +192,8 @@ WRONG = {
     "fn g(n: u32) -> u32:\n    yield n\n\nfn f(n: u32) -> u32:\n    for x in g(n):\n        tail f(x)\n    return n": None,
     "fn g(n: u32) throws -> u32:\n    yield fails(n)\n\nfn f():\n    for x in g(1):\n        node(x + 1)": "5:14: g throws, and f does not say so: an else takes the error",
     "fn g(n: u32) -> u32:\n    yield n\n\nfn f():\n    for a, b in g(1):\n        node(a + b)": "5:9: a for is given a u32 here, not 2 values",
-    "fn f():\n    for a, b in 0..3:\n        node(1)": "2:12: a range gives one number at a time",
-    "fn f():\n    for a in 7:\n        node(1)": "2:14: a for goes through numbers, low..high, what a function yields, or what has an each(): not a number",
+    "fn f():\n    for a, b in irange(3):\n        node(1)": "2:9: a for is given a u32 here, not 2 values",
+    "fn f():\n    for a in 7:\n        node(1)": "2:14: a for goes through what a function yields, or what has an each(): not a number",
     "fn f(n: *Node):\n    for a in n:\n        node(1)": "2:14: none of these takes (*Node)\n    each(s: []T) -> T\n    each(m: *Map<K, V>) -> (K, V)\n    each(l: *Refs<T>) -> *mut T\n    each(r: *Ring<T>) -> T\n    each(v: *Vec<T>) -> T",
     "fn f(v: *Vec<u32>):\n    for x in v:\n        x += 1": "3:9: x is not to be changed",
     "fn f(v: *Vec<u32>):\n    for x in v:\n        node(1)": "2:9: x is never read",
@@ -201,24 +201,24 @@ WRONG = {
     # A list of them.
     "fn f(v: *Vec<u32>) -> Vec<u32>:\n    return Vec(x * 2 for x in v if x > 1)": None,
     "fn f(v: *Vec<u32>) -> Vec<u8>:\n    return Vec(x for x in v)": "2:12: this is a Vec<u32>, and a Vec<u8> is needed",
-    "fn f(n: *Node):\n    v = Vec(n for i in 0..3 if i)\n    node(v.size())": "2:9: a Vec keeps no *Node: a pointer is a parameter's or a local's, and *Node is one",
-    "fn f(n: *Node):\n    v = Vec(n.text for i in 0..3 if i)\n    node(v.size())": "2:15: a Vec<u8> is not copied: say where it is, &x, or take it from there, take(&x)",
-    "fn f() -> Vec<u32>:\n    return Vec(fails(i) for i in 0..3)": "2:12: Vec throws, and f does not say so: an else takes the error",
-    "fn f() -> Vec<u32>:\n    return Vec(i for i in 0..3, 4)": "2:31: what a for gives goes on with a for or an if, or ends: ')' is needed here, not ','",
-    "fn f() -> Vec<u32>:\n    return [i for i in 0..3]": "2:15: [a, b] is an array of so many: what comes of a for is made a list of by its type, Vec(x for x in y)",
-    "fn total(items: Iter<u32>) -> u32:\n    n = u32(0)\n    for x in items:\n        n += x\n    return n\n\nfn f() -> u32:\n    return total(4, i for i in 0..3)": "8:23: what a for gives is in brackets of its own when it is not all that is given: f(a, (x for x in y))",
+    "fn f(n: *Node):\n    v = Vec(n for i in irange(3) if i)\n    node(v.size())": "2:9: a Vec keeps no *Node: a pointer is a parameter's or a local's, and *Node is one",
+    "fn f(n: *Node):\n    v = Vec(n.text for i in irange(3) if i)\n    node(v.size())": "2:15: a Vec<u8> is not copied: say where it is, &x, or take it from there, take(&x)",
+    "fn f() -> Vec<u32>:\n    return Vec(fails(i) for i in irange(3))": "2:12: Vec throws, and f does not say so: an else takes the error",
+    "fn f() -> Vec<u32>:\n    return Vec(i for i in irange(3), 4)": "2:36: what a for gives goes on with a for or an if, or ends: ')' is needed here, not ','",
+    "fn f() -> Vec<u32>:\n    return [i for i in irange(3)]": "2:15: [a, b] is an array of so many: what comes of a for is made a list of by its type, Vec(x for x in y)",
+    "fn total(items: Iter<u32>) -> u32:\n    n = u32(0)\n    for x in items:\n        n += x\n    return n\n\nfn f() -> u32:\n    return total(4, i for i in irange(3))": "8:23: what a for gives is in brackets of its own when it is not all that is given: f(a, (x for x in y))",
     "fn total(items: Iter<u32>) -> u32:\n    n = u32(0)\n    for x in items:\n        n += x\n    return n\n\nfn f(v: *Vec<u32>) -> u32:\n    return total(x + 1 for x in v)": None,
     "fn total(items: Iter<u32>) -> u32:\n    n = u32(0)\n    for x in items:\n        n += x\n    return n\n\nfn f(v: *Vec<u32>) -> u32:\n    it = (x + 1 for x in v)\n    return total(it) + total(it)": None,
-    "fn total(items: Iter<u32>) -> u32:\n    n = u32(0)\n    for x in items:\n        n += x\n    return n\n\nfn f() -> u32:\n    return total(i for i in 0..3)": None,
-    "fn total(items: Iter<u32>) -> u32:\n    n = u32(0)\n    for x in items:\n        n += x\n    return n\n\nfn f() -> u32:\n    return total(1 for i in 0..3 if i)": None,
+    "fn total(items: Iter<u32>) -> u32:\n    n = u32(0)\n    for x in items:\n        n += x\n    return n\n\nfn f() -> u32:\n    return total(i for i in irange(3))": None,
+    "fn total(items: Iter<u32>) -> u32:\n    n = u32(0)\n    for x in items:\n        n += x\n    return n\n\nfn f() -> u32:\n    return total(1 for i in irange(3) if i)": None,
     "fn total(items: Iter<u32>) -> u32:\n    n = u32(0)\n    for x in items:\n        n += x\n    return n\n\nfn g(n: u32) -> u32:\n    yield n\n\nfn f() -> u32:\n    return total(g(1))": None,
-    "fn f() -> Iter<u32>:\n    return (i for i in 0..3)": "2:5: a function returned: it goes through what is of this block, which ends before that",
+    "fn f() -> Iter<u32>:\n    return (i for i in irange(3))": "2:5: a function returned: it goes through what is of this block, which ends before that",
     "fn g(n: u32) -> u32:\n    yield n\n\nfn f() -> Iter<u32>:\n    return g(1)": "5:5: a function returned: it goes through what is of this block, which ends before that",
-    "fn f(n: u32) -> u32:\n    it: ?Iter<u32>\n    if n:\n        it = (i for i in 0..n)\n    if of = it:\n        for x in of:\n            return x\n    return 0": "4:12: a function in it: it goes through what is of this block, which ends before that",
-    "struct Kept:\n    it: Iter<u32>\n\nfn f(k: *mut Kept):\n    k.it = (i for i in 0..3)": "5:10: a function kept behind a pointer: it goes through what is of this block, which ends before that",
-    "struct Kept:\n    it: Iter<u32>\n\nfn f() -> *mut Kept:\n    return new Kept(i for i in 0..3)": "5:23: a function kept in what new makes: it goes through what is of this block, which ends before that",
+    "fn f(n: u32) -> u32:\n    it: ?Iter<u32>\n    if n:\n        it = (i for i in range(n))\n    if of = it:\n        for x in of:\n            return x\n    return 0": "4:12: a function in it: it goes through what is of this block, which ends before that",
+    "struct Kept:\n    it: Iter<u32>\n\nfn f(k: *mut Kept):\n    k.it = (i for i in irange(3))": "5:10: a function kept behind a pointer: it goes through what is of this block, which ends before that",
+    "struct Kept:\n    it: Iter<u32>\n\nfn f() -> *mut Kept:\n    return new Kept(i for i in irange(3))": "5:23: a function kept in what new makes: it goes through what is of this block, which ends before that",
     "fn f(it: Iter<u32>) -> Iter<u32>:\n    return it": None,
-    "fn f(p: *u32) -> *u32:\n    y = u32(1)\n    for x in (q for i in 0..3 if i if q = find2(&y)):\n        return x\n    return p\n\nfn find2(p: *u32) -> ?*u32:\n    return p": "4:9: a pointer returned: it may be to y, which ends before that",
+    "fn f(p: *u32) -> *u32:\n    y = u32(1)\n    for x in (q for i in irange(3) if i if q = find2(&y)):\n        return x\n    return p\n\nfn find2(p: *u32) -> ?*u32:\n    return p": "4:9: a pointer returned: it may be to y, which ends before that",
     "struct Box:\n    n: u32\n    m: u32\n\nfn f() -> Box:\n    return Box(1, 2)": None,
     "struct Box:\n    n: u32\n    m: u32\n\nfn f() -> Box:\n    return Box(1)": "6:12: Box has 2 fields, not 1",
     "struct Box:\n    n: u32\n    m: u32\n\nfn construct(b: *mut Box, n: u32):\n    b.n = n\n    b.m = n\n\nfn f() -> u32:\n    b = Box(1)\n    d = Box(1, 2)\n    return b.n + d.m": None,
@@ -248,16 +248,16 @@ WRONG = {
     "fn one(a: u32) throws -> u32:\n    return a\n\nfn f(a: u32) -> u32:\n    x = one(a) else:\n        return 0\n    return x": None,
     "type Pair<T> = (T, T)\n\nfn f(p: Pair<u32>) -> u32:\n    a, b = p\n    return a + b": None,
     "type Pair<T> = (T, T)\n\nfn f(p: Pair) -> u32:\n    a, b = p\n    return a + b": "3:9: Pair is of 1 types, not of 0",
-    "fn id(it: Iter<T>) -> Iter<T>:\n    return it\n\nfn f() -> Iter<u32>:\n    return id(i for i in 0..3)": "5:5: a function returned: it goes through what is of this block, which ends before that",
-    "fn f(v: *mut Vec<Iter<u32>>):\n    v.pushBack((i for i in 0..3))": "2:7: a function kept by pushBack: it goes through what is of this block, which ends before that",
+    "fn id(it: Iter<T>) -> Iter<T>:\n    return it\n\nfn f() -> Iter<u32>:\n    return id(i for i in irange(3))": "5:5: a function returned: it goes through what is of this block, which ends before that",
+    "fn f(v: *mut Vec<Iter<u32>>):\n    v.pushBack((i for i in irange(3)))": "2:7: a function kept by pushBack: it goes through what is of this block, which ends before that",
     "fn f(v: *mut Vec<Iter<u32>>, it: Iter<u32>):\n    v.pushBack(it)": "2:7: a function kept by pushBack: it is one that it was given with, and is not kept past the call",
-    "fn f(a: *mut Iter<u32>):\n    b = (i for i in 0..3)\n    swap(a, &b)": "3:5: a function kept by swap: it is one that a was given with, and is not kept past the call",
+    "fn f(a: *mut Iter<u32>):\n    b = (i for i in irange(3))\n    swap(a, &b)": "3:5: a function kept by swap: it is one that a was given with, and is not kept past the call",
     "var g: ?Iter<u32>\n\nfn f(it: Iter<u32>):\n    g = it": "4:7: a function kept behind a pointer: it is one that it was given with, and is not kept past the call",
-    "fn f(n: u32) -> Iter<u32>:\n    yield (i for i in 0..n)": "2:5: a function yielded: it goes through what is of this block, which ends before that",
-    "fn total(items: Iter<u32>) -> u32:\n    n = u32(0)\n    for x in items:\n        n += x\n    return n\n\nfn f(n: u32) -> u32:\n    if n == 0:\n        return 0\n    tail total(i for i in 0..n)": "10:5: a function given to a tail call: it goes through what is of this block, which ends before that",
-    "struct Late:\n    it: Iter<u32>\n    n: u32\n\nfn destroy(d: *mut Late):\n    for x in d.it:\n        d.n += x\n\nfn f() -> u32:\n    d = Late((i for i in 0..9), 1)\n    return d.n": None,
-    "struct Late:\n    it: Iter<u32>\n    n: u32\n\nfn destroy(d: *mut Late):\n    for x in d.it:\n        d.n += x\n\nfn f() throws -> u32:\n    d = Late((fails(i) for i in 0..9), 1)\n    return d.n": "10:24: this is a TryIter<u32>, and an Iter<u32> is needed",
-    "struct Late:\n    it: Iter<u32>\n    n: u32\n\nfn destroy(d: *mut Late):\n    for x in d.it:\n        d.n += x\n\nfn f() throws -> u32:\n    d = Late((i for i in 0..9), 1)\n    d.it = (fails(i) for i in 0..9)\n    return d.n": "11:22: this is a TryIter<u32>, and an Iter<u32> is needed",
+    "fn f(n: u32) -> Iter<u32>:\n    yield (i for i in range(n))": "2:5: a function yielded: it goes through what is of this block, which ends before that",
+    "fn total(items: Iter<u32>) -> u32:\n    n = u32(0)\n    for x in items:\n        n += x\n    return n\n\nfn f(n: u32) -> u32:\n    if n == 0:\n        return 0\n    tail total(i for i in range(n))": "10:5: a function given to a tail call: it goes through what is of this block, which ends before that",
+    "struct Late:\n    it: Iter<u32>\n    n: u32\n\nfn destroy(d: *mut Late):\n    for x in d.it:\n        d.n += x\n\nfn f() -> u32:\n    d = Late((i for i in irange(9)), 1)\n    return d.n": None,
+    "struct Late:\n    it: Iter<u32>\n    n: u32\n\nfn destroy(d: *mut Late):\n    for x in d.it:\n        d.n += x\n\nfn f() throws -> u32:\n    d = Late((fails(i) for i in irange(9)), 1)\n    return d.n": "10:24: this is a TryIter<u32>, and an Iter<u32> is needed",
+    "struct Late:\n    it: Iter<u32>\n    n: u32\n\nfn destroy(d: *mut Late):\n    for x in d.it:\n        d.n += x\n\nfn f() throws -> u32:\n    d = Late((i for i in irange(9)), 1)\n    d.it = (fails(i) for i in irange(9))\n    return d.n": "11:22: this is a TryIter<u32>, and an Iter<u32> is needed",
     "struct Late:\n    it: Iter<u32>\n    n: u32\n\nfn destroy(d: *mut Late):\n    for x in d.it:\n        d.n += x\n\nfn f(it: Iter<u32>) -> u32:\n    d = Late(it, 1)\n    return d.n": None,
     "fn f(it: TryIter<u32>) -> u32:\n    n = u32(0)\n    for x in it:\n        n += x\n    return n": "3:14: it throws, and f does not say so: an else takes the error",
     "fn f(it: TryIter<u32>) throws -> u32:\n    n = u32(0)\n    for x in it:\n        n += x\n    return n": None,
@@ -278,13 +278,13 @@ WRONG = {
     "struct Pad:\n    _: u32": "2:5: _ is a local or a parameter nobody reads: it names nothing here",
     "fn _():\n    node(1)": "1:4: _ is a local or a parameter nobody reads: it names nothing here",
     "fn f(a: u32) -> u32:\n    if a return 1\n    else return 2": None,
-    "fn f(a: u32) -> u32:\n    for i in 0..a if i > 3 return i\n    return 0": None,
+    "fn f(a: u32) -> u32:\n    for i in range(a) if i > 3 return i\n    return 0": None,
     "fn f(a: u32, p: *mut u32):\n    if a block _ *p = 1": None,
     "fn f(a: u32) -> u32:\n    x = fails(a) else return 0\n    fails(a) else e return u32(e)\n    fails(a) else node(1)\n    return x": None,
     "fn f(a: u32) -> u32 return a": None,
     "fn f(a: u32):\n    if a node(1)": "2:10: ':' is needed here, not 'node': what goes on from this begins with a word, as block _ is",
     "fn f(a: u32, p: *mut u32):\n    if a *p = 1": "2:13: ':' is needed here, not '=': what goes on from this begins with a word, as block _ is",
-    "fn f(a: u32) -> u32:\n    for i in 0..3 if i return i\n    else return a": "3:5: an else after headers in a row: of which? Give the if a block of its own",
+    "fn f(a: u32) -> u32:\n    for i in irange(3) if i return i\n    else return a": "3:5: an else after headers in a row: of which? Give the if a block of its own",
     "fn f() -> *mut Node:\n    return new Node number = 1": "2:21: a line ends here, not with 'number'",
     "fn f():\n    block _:\n        break _": "3:9: no block _ is around this",
     "fn call(f: fn(x: *u32) -> u32) -> u32:\n    y = u32(1)\n    return f(&y)\n\nfn f(n: u32) -> u32 return call(fn(x) return *x + n)": None,
@@ -357,27 +357,27 @@ WRONG = {
     "fn f(a: u32) -> u32:\n    i = u32(0)\n    do:\n        i += 1\n    while i < a\n    return i": None,
     "fn f(a: u32) -> u32:\n    i = u32(0)\n    n = u32(0)\n    do step i += 1:\n        n += i\n    while i < a\n    return n": None,
     "fn f(a: u32):\n    i = u32(0)\n    block done do block next:\n        i += 1\n        if i == 3:\n            break next\n        if i == 7:\n            break done\n    while i < a": None,
-    "fn f(a: u32) -> u32:\n    n = u32(0)\n    for i in 0..a step n += i block next:\n        if i == 2:\n            break next\n        node(1)\n    return n": None,
+    "fn f(a: u32) -> u32:\n    n = u32(0)\n    for i in range(a) step n += i block next:\n        if i == 2:\n            break next\n        node(1)\n    return n": None,
     "fn f(v: *Vec<u32>) -> u32:\n    n = u32(0)\n    for x in v step n += x if x == 3:\n        return n\n    return n": None,
     "fn f(a: u32) -> u32:\n    i = u32(0)\n    while i < a step i += 1:\n        i += 7\n    return i": "4:11: i is changed by step: not inside its block",
     "fn f(n: *mut Node, k: u32):\n    while n.number < k step n.number *= 2, node(n.number):\n        node(1)": None,
     "fn f(n: *Node) -> u64:\n    at = n\n    while at.number != 0 step at = at.parent.must() block next:\n        if at.number == 7:\n            break next\n        node(1)\n    return at.number": None,
     "fn f() -> u32:\n    until = u32(3)\n    block:\n        x = until + 1\n        node(u64(x))\n    return until": None,
     "fn f(a: u32) -> i32:\n    x = block:\n        block:\n            if a:\n                break 1\n        break 2\n    return x": None,
-    "fn f(a: u32) throws:\n    for i in 0..a step fails(i):\n        node(1)": None,
-    "fn f(a: u32):\n    for i in 0..a step fails(i):\n        node(1)": "2:24: fails throws, and f does not say so: an else takes the error",
-    "fn f(a: u32):\n    for i in 0..a step k = i:\n        node(1)": "2:24: a step names nothing: k is to be there before it",
+    "fn f(a: u32) throws:\n    for i in range(a) step fails(i):\n        node(1)": None,
+    "fn f(a: u32):\n    for i in range(a) step fails(i):\n        node(1)": "2:28: fails throws, and f does not say so: an else takes the error",
+    "fn f(a: u32):\n    for i in range(a) step k = i:\n        node(1)": "2:28: a step names nothing: k is to be there before it",
     "fn f(a: u32) -> u32:\n    i = u32(0)\n    while i < a:\n        step i += 1:\n            if i == 3:\n                return i\n    return i": None,
     "fn f(a: u32) -> u32:\n    i = u32(0)\n    n = u32(0)\n    while i < a step i += 1 if i > 3 step n += i block next:\n        if i == 7:\n            break next\n        node(1)\n    return n": None,
     "fn f(a: u32) -> u32:\n    n = a\n    step n += 1:\n        node(u64(n))\n    return n": None,
     "fn f(a: u32) -> u32:\n    i = u32(0)\n    while i < a step i += 1:\n        return i\n    return i": "3:17: this step is never done: what is under it always leaves",
     "fn f(a: u32) -> u32:\n    i = u32(0)\n    while i < a step i += 1\n    return i": "3:28: ':' is needed here, not the end of a line",
-    "fn f(a: u32):\n    for i in 0..a step i + 1:\n        node(1)": "2:24: this says nothing by itself",
-    "fn f(a: u32):\n    for _ in 0..a step k += 1:\n        k = a\n        node(u64(k))": "2:24: nothing is named k",
+    "fn f(a: u32):\n    for i in range(a) step i + 1:\n        node(1)": "2:28: this says nothing by itself",
+    "fn f(a: u32):\n    for _ in range(a) step k += 1:\n        k = a\n        node(u64(k))": "2:28: nothing is named k",
     "fn f(a: u32) -> u32:\n    do:\n        node(1)\n    return a": "4:5: 'while' is needed here, not 'return'",
     "fn f(a: u32) -> u32:\n    do:\n        x = a\n        node(u64(x))\n    while x\n    return a": "5:11: nothing is named x",
     "fn f(a: u32) -> i32:\n    x = block if a:\n        break 1\n    return x": "2:9: this block has a way with no value: each ends with a break, or leaves",
-    "fn f(a: u32) -> i32:\n    x = block for _ in 0..a:\n        break 1\n    return x": "2:9: this block has a way with no value: each ends with a break, or leaves",
+    "fn f(a: u32) -> i32:\n    x = block for _ in range(a):\n        break 1\n    return x": "2:9: this block has a way with no value: each ends with a break, or leaves",
     "fn f(a: u32) -> i32:\n    x = block:\n        return 1\n    return x": "2:9: no break gives this block's value",
     "fn f(a: u32) -> i32:\n    x = block last:\n        break last\n    return x": "3:9: this break gives no value, and its block is one",
     "fn f(a: u32) -> i32:\n    block last:\n        break last 1\n    return 1": "3:20: a line ends here, not with '1'",
@@ -531,7 +531,7 @@ WRONG = {
     "fn f(n: u32) -> u32:\n    a = n\n    a <<= 32\n    return a": "3:7: <<= 32 of a u32",
     "fn f(n: u32) -> u32:\n    a = n\n    a /= 0\n    return a": "3:7: /= 0 of a u32",
     "fn f(n: u32) -> u32:\n    return 1 << n": "2:12: which type is shifted? Say it, u32(...)",
-    "var most: u32\n\nfn f():\n    for most in 0..3:\n        c.abort()": "4:9: most is a global's name",
+    "var most: u32\n\nfn f():\n    for most in irange(3):\n        c.abort()": "4:9: most is a global's name",
     "fn f():\n    n = null\n    n = null": "2:9: which type is this of? Say it, T(...)",
     "fn f():\n    n = []\n    n = n": "2:9: an empty list has no type here",
     "fn f() -> i32:\n    n = [1, 2]\n    return n[0]": None,
@@ -1024,7 +1024,7 @@ fn o(a: u32) -> u32 yield a
     while i<a // of i
     for x in s step n+=x, k -= 1 if x > 2:
       g(n)
-    for i in 0..n step k.a*=1, g(i,k) , at=at.up():
+    for i in range(n) step k.a*=1, g(i,k) , at=at.up():
       g(i)
     while aaaaaaaaaaaaaaaaaaaaaaaaaaaaaa > bbbbbbbbbbbbbbbbbbbbbbbbbbbbbb step i += 1 if x:
       g()
@@ -1079,7 +1079,7 @@ fn o(a: u32) -> u32 yield a
     for x in s step n += x, k -= 1 if x > 2:
         g(n)
 
-    for i in 0..n step k.a *= 1, g(i, k), at = at.up():
+    for i in range(n) step k.a *= 1, g(i, k), at = at.up():
         g(i)
 
     while aaaaaaaaaaaaaaaaaaaaaaaaaaaaaa > bbbbbbbbbbbbbbbbbbbbbbbbbbbbbb:
@@ -1168,7 +1168,7 @@ STYLE_SHORT = {
     "fn f():\n    a: u32\n    b: u32\n    x = 1\n\n    long = 2\n    g(x)\n    x.v = long\n    x = 3\n    x.count += 1\n    yield x\n    yield long\n    z = 3\n    return z\n": "fn f():\n    a: u32\n    b: u32\n\n    x    = 1\n    long = 2\n\n    g(x)\n\n    x.v      = long\n    x        = 3\n    x.count += 1\n\n    yield x\n    yield long\n\n    z = 3\n\n    return z\n",
     # Auto-folding header chains and one-line functions.
     "fn f(a: u32) -> u32:\n    return a + 1\n": "fn f(a: u32) -> u32 return a + 1\n",
-    "fn f():\n    if a:\n        g()\n    else:\n        for i in 0..n:\n            if i:\n                h(i)\n": "fn f():\n    if a:\n        g()\n    else for i in 0..n if i:\n        h(i)\n",
+    "fn f():\n    if a:\n        g()\n    else:\n        for i in range(n):\n            if i:\n                h(i)\n": "fn f():\n    if a:\n        g()\n    else for i in range(n) if i:\n        h(i)\n",
     "fn f() -> u32:\n    x = block:\n        if a:\n            break 1\n        else:\n            break 2\n    return x\n": "fn f() -> u32:\n    x = block if a break 1 else break 2\n\n    return x\n",
     "fn f() -> u32:\n    x = block -> u32:\n        if a:\n            break 1\n        else:\n            break 2\n    return x\n": "fn f() -> u32:\n    x = block -> u32 if a break 1 else break 2\n\n    return x\n",
 }
@@ -1199,7 +1199,6 @@ UNSTYLED = {
     "fn f():\n    x = block:\n        break block:\n            break 1\n": "3:15: each way of a block may break by itself: there is no value for it to give",
     "fn f():\n    x = (block: 1)\n": "2:17: no block is in brackets: what a function does there goes on from it, fn(x) return x, or it is under the call, f fn(x):",
     "fn f():\n    a, b.x = g()\n": "2:10: a value of several is given to names",
-    "fn f():\n    for a, b in 1..2:\n        g()\n": "2:12: a range gives one number at a time",
     "fn f():\n    if a if b:\n        g()\n    else:\n        h()\n": "4:5: an else after headers in a row: of which? Give the if a block of its own",
     "fn f():\n    x = {1}\n": "2:9: a value has no braces: T(a, b), or T: and its fields under it",
     "fn f():\n    tail 1\n": "2:5: tail is of a call",
@@ -1308,12 +1307,20 @@ fn construct(v: *mut Vec<A>, items: Each<A>):
         v.n += 1
         slice(cast<?*mut A>(v.at), v.n)[v.n - 1] = x
 
+fn range(high: u32) -> u32:
+    i = u32(0)
+
+    while i < high:
+        yield i
+
+        i += 1
+
 fn each(v: *Vec<A>) -> A:
-    for i in 0..v.n:
+    for i in range(v.n):
         yield slice(cast<?*A>(v.at), v.n)[i]
 
 fn sum(n: u32) -> u32:
-    v = Vec(x * x for x in 0..n)
+    v = Vec(x * x for x in range(n))
     w = take(&v)
     all = u32(0)
 
@@ -1322,7 +1329,7 @@ fn sum(n: u32) -> u32:
 
     return all
 """: None,
-    "fn f(a: []u8) -> u32:\n    n = u32(0)\n    for x in a:\n        n += x\n    return n": "3:14: a for goes through numbers, low..high, what a function yields, or what has an each(): not a []u8",
+    "fn f(a: []u8) -> u32:\n    n = u32(0)\n    for x in a:\n        n += x\n    return n": "3:14: a for goes through what a function yields, or what has an each(): not a []u8",
     "fn f(a: *mut u32) -> u32:\n    return take(a)": "2:12: no function is named take",
     "fn f(a: Vec<u32>):\n    return": "1:9: no type is named Vec",
     """

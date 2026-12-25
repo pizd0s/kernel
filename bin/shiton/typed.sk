@@ -716,13 +716,6 @@ struct DoIf:
     cold:  bool
 
 
-struct DoFor:
-    named: *mut Var
-    low:   *mut Value
-    high:  *mut Value
-    body:  Vec<Act>
-
-
 struct DoEach:
     named: Vec<*mut Var>
     of:    *mut Value
@@ -804,7 +797,6 @@ struct DoOtherwise:
 
 union Do:
     doIf:        *mut DoIf
-    doFor:       *mut DoFor
     doEach:      *mut DoEach
     doLoop:      *mut DoLoop
     doStep:      *mut DoStep
@@ -832,12 +824,6 @@ fn asAct(of: *mut DoIf, at: *Token) -> Act:
     return Act(at):
         Do:
             doIf = of
-
-
-fn asAct(of: *mut DoFor, at: *Token) -> Act:
-    return Act(at):
-        Do:
-            doFor = of
 
 
 fn asAct(of: *mut DoEach, at: *Token) -> Act:
@@ -933,8 +919,6 @@ fn asAct(of: *mut DoOtherwise, at: *Token) -> Act:
 fn does(o: *mut O, s: *Act) throws:
     if x = s.is.doIf:
         o.does(x)
-    else if x = s.is.doFor:
-        o.does(x)
     else if x = s.is.doEach:
         o.does(x)
     else if x = s.is.doLoop:
@@ -971,8 +955,6 @@ fn does(o: *mut O, s: *Act) throws:
 
 fn do_(o: *mut O, s: *Act) throws:
     if x = s.is.doIf:
-        o.do_(x)
-    else if x = s.is.doFor:
         o.do_(x)
     else if x = s.is.doEach:
         o.do_(x)
@@ -1011,8 +993,6 @@ fn do_(o: *mut O, s: *Act) throws:
 fn box(o: *mut O, s: *Act):
     if x = s.is.doIf:
         o.box(x)
-    else if x = s.is.doFor:
-        o.box(x)
     else if x = s.is.doEach:
         o.box(x)
     else if x = s.is.doLoop:
@@ -1049,8 +1029,6 @@ fn box(o: *mut O, s: *Act):
 
 fn step_(e: *mut Errors, s: *mut Act, at: *Token, to_: *mut Vec<Act>) throws:
     if x = s.is.doIf:
-        e.step_(x, at, to_)
-    else if x = s.is.doFor:
         e.step_(x, at, to_)
     else if x = s.is.doEach:
         e.step_(x, at, to_)

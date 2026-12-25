@@ -175,7 +175,7 @@ fn append(b: *mut Buffer, w: *Wrong):
 
     s = w.what.all()
 
-    for i in 0..s.count:
+    for i in range(s.count):
         b.pushBack(s[i])
 
         if (
@@ -328,12 +328,12 @@ fn tokenOf(s: []u8) -> Span:
     return Span(NONE, 1)
 
 
-const marks = "<<= >>= .. -> <= >= == != << += -= *= /= %= &= |= ^="
+const marks = "<<= >>= -> <= >= == != << += -= *= /= %= &= |= ^="
 
 
 // How many of the first bytes are right.
 fn while_(s: []u8, right: fn(b: u8) -> bool) -> usize:
-    for i in 0..s.count if not right(s[i]):
+    for i in range(s.count) if not right(s[i]):
         return i
 
     return s.count
@@ -499,7 +499,7 @@ fn lex(path: *Text, of: []u8) throws -> *mut Lexer:
 
     l.line += 1
 
-    for _ in 1..l.depths.size():
+    for _ in range(1, l.depths.size()):
         l.put(DEDENT, 1)
 
     l.put(END, 1)

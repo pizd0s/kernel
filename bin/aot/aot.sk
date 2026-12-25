@@ -194,26 +194,26 @@ fn name(r: *mut Reader) -> []u8 return r.take(r.u32leb())
 
 
 fn word(b: *mut Buffer, n: u32):
-    for i in 0..4:
+    for i in irange(4):
         b.pushBack(wrap<u8>(n >> 8 * i))
 
 
 fn long(b: *mut Buffer, n: u64):
-    for i in 0..8:
+    for i in irange(8):
         b.pushBack(wrap<u8>(n >> 8 * i))
 
 
 fn wordAt(b: []u8, at: usize) -> u32:
     n = u32(0)
 
-    for i in 0..4:
+    for i in irange(4):
         n |= u32(b[at + i]) << 8 * i
 
     return n
 
 
 fn putWord(b: []mut u8, at: usize, n: u32):
-    for i in 0..4:
+    for i in irange(4):
         b[at + i] = wrap<u8>(n >> 8 * i)
 
 
@@ -247,7 +247,7 @@ fn aligned(n: u64, to: u64) -> u64 return wrapAdd(n, to - 1) & ~(to - 1)
 // Puts things in the order of a number each has.
 fn sorts(s: []mut T, key: fn(x: T) -> u32):
     if s.count < 16:
-        for i in 1..max(s.count, 1):
+        for i in range(1, max(s.count, 1)):
             x = s[i]
             j = i
 
@@ -259,10 +259,10 @@ fn sorts(s: []mut T, key: fn(x: T) -> u32):
         return
 
     // A heap, the greatest first, and then each of the greatest to the end.
-    for i in 0..s.count / 2:
+    for i in range(s.count / 2):
         s.sinks(s.count / 2 - 1 - i, s.count, key)
 
-    for i in 1..s.count:
+    for i in range(1, s.count):
         swap(&s[0], &s[s.count - i])
         s.sinks(0, s.count - i, key)
 
@@ -317,7 +317,7 @@ fn ahead(s: *mut Source, count: usize) -> bool:
         return true
 
     if s.pos:
-        for i in 0..kept:
+        for i in range(kept):
             s.have[i] = s.have[s.pos + i]
 
         s.pos = 0
@@ -749,7 +749,7 @@ fn kernelFuncName(m: *Module, fnIdx: u32) -> []u8:
 fn initTablesAndAllocator(m: *mut Module):
     m.allocator = NOWHERE
 
-    for i in 0..m.imports.size():
+    for i in range(m.imports.size()):
         if (
             m.text(m.imports[i].module).is("kernel")
             and m.text(m.imports[i].name).is("malloc")
@@ -775,7 +775,7 @@ fn initTablesAndAllocator(m: *mut Module):
 
         m.constTable.fill(tmin, NOWHERE)
 
-        for e in m.elems for k in 0..e.count:
+        for e in m.elems for k in range(e.count):
             m.constTable[e.offset + k] = m.listed[e.at + k]
 
         noNull = true
@@ -787,7 +787,7 @@ fn initTablesAndAllocator(m: *mut Module):
 
     m.inlineSlot.fill(m.funcs.size(), NOWHERE)
 
-    for k in 0..m.inlineIdx.size():
+    for k in range(m.inlineIdx.size()):
         idx = m.inlineIdx[k]
 
         if idx < m.inlineSlot.size():
@@ -901,7 +901,7 @@ fn constOf(r: *mut Reader, kind: u8) -> u64:
 
 
 fn typeSection(m: *mut Module, r: *mut Reader):
-    for _ in 0..r.u32leb():
+    for _ in range(r.u32leb()):
         if r.byte() != 0x60:
             fail("malformed type: no function type")
 
@@ -910,19 +910,19 @@ fn typeSection(m: *mut Module, r: *mut Reader):
 
         f.takes = r.u32leb()
 
-        for _ in 0..f.takes:
+        for _ in range(f.takes):
             m.kinds.pushBack(r.valType())
 
         f.gives = r.u32leb()
 
-        for _ in 0..f.gives:
+        for _ in range(f.gives):
             m.kinds.pushBack(r.valType())
 
         m.forms.pushBack(f)
 
 
 fn importSection(m: *mut Module, r: *mut Reader):
-    for _ in 0..r.u32leb():
+    for _ in range(r.u32leb()):
         module = m.named(r.name())
         name   = m.named(r.name())
         kind   = r.byte()
@@ -951,7 +951,7 @@ fn formed(m: *Module, form: u32):
 
 
 fn exportSection(m: *mut Module, r: *mut Reader):
-    for _ in 0..r.u32leb():
+    for _ in range(r.u32leb()):
         name = m.named(r.name())
         kind = r.byte()
 
@@ -962,7 +962,7 @@ fn exportSection(m: *mut Module, r: *mut Reader):
 
 
 fn elemSection(m: *mut Module, r: *mut Reader):
-    for i in 0..r.u32leb():
+    for i in range(r.u32leb()):
         kind = r.u32leb()
 
         if kind > 7:
@@ -987,7 +987,7 @@ fn elemSection(m: *mut Module, r: *mut Reader):
 
         e.count = r.u32leb()
 
-        for _ in 0..e.count:
+        for _ in range(e.count):
             m.listed.pushBack(r.u32leb())
 
         m.elems.pushBack(e)
@@ -1000,7 +1000,7 @@ fn section(m: *mut Module, id: u8, r: *mut Reader):
     else if id == SEC_IMPORT:
         m.importSection(r)
     else if id == SEC_FUNCTION:
-        for _ in 0..r.u32leb():
+        for _ in range(r.u32leb()):
             form = r.u32leb()
 
             m.formed(form)
@@ -1011,7 +1011,7 @@ fn section(m: *mut Module, id: u8, r: *mut Reader):
         if m.tables > 1:
             fail("unsupported:", m.tables, " tables")
 
-        for _ in 0..m.tables:
+        for _ in range(m.tables):
             if r.byte() != 0x70:
                 fail("unsupported: a table of externref")
 
@@ -1025,10 +1025,10 @@ fn section(m: *mut Module, id: u8, r: *mut Reader):
         if m.memories > 1:
             fail("multiple memories")
 
-        for _ in 0..m.memories:
+        for _ in range(m.memories):
             m.memory = r.limits(true)
     else if id == SEC_GLOBAL:
-        for _ in 0..r.u32leb():
+        for _ in range(r.u32leb()):
             kind = r.valType()
             flag = r.byte()
 
@@ -1044,7 +1044,7 @@ fn section(m: *mut Module, id: u8, r: *mut Reader):
         m.elemSection(r)
     else if id == SEC_DATA_COUNT:
         m.counted = r.u32leb()
-    else if id == SEC_TAG for i in 0..r.u32leb():
+    else if id == SEC_TAG for i in range(r.u32leb()):
         if r.byte() != 0:
             fail("malformed attribute of tag", i)
 
@@ -1238,7 +1238,7 @@ fn setFuncName(m: *mut Module, idx: u32, bytes: []u8):
 
         m.funcNames.resize(m.funcs.size())
 
-        for k in old..m.funcs.size():
+        for k in range(old, m.funcs.size()):
             m.funcNames[k] = Named(0, 0)
 
     if idx >= m.funcNames.size():
@@ -1314,7 +1314,7 @@ fn readOptionalNamesStream(
             count = optSourceU32(s, subEnd) else:
                 break done
 
-            for _ in 0..count:
+            for _ in range(count):
                 idx = optSourceU32(s, subEnd) else:
                     break done
 
@@ -1463,7 +1463,7 @@ fn dFixed(r: *mut DwarfReader, n: u32) -> u64:
 
     v = u64(0)
 
-    for i in 0..n:
+    for i in range(n):
         v |= u64(r.dByte()) << 8 * i
 
     return v
@@ -1631,10 +1631,10 @@ fn sortLineRows(rows: []mut LineRow):
     if rows.count < 2:
         return
 
-    for i in 0..rows.count / 2:
+    for i in range(rows.count / 2):
         sinkLineRows(rows, rows.count / 2 - 1 - i, rows.count)
 
-    for i in 1..rows.count:
+    for i in range(1, rows.count):
         swap(&rows[0], &rows[rows.count - i])
         sinkLineRows(rows, 0, rows.count - i)
 
@@ -1711,7 +1711,7 @@ fn readFilesV5(d: *mut DwarfLineDecoder):
 
     nDirFmt = u32(d.r.dFixed(1))
 
-    for _ in 0..nDirFmt:
+    for _ in range(nDirFmt):
         k = d.r.dUleb()
         f = d.r.dUleb()
 
@@ -1739,7 +1739,7 @@ fn readFilesV5(d: *mut DwarfLineDecoder):
 
     nFileFmt = u32(d.r.dFixed(1))
 
-    for _ in 0..nFileFmt:
+    for _ in range(nFileFmt):
         k = d.r.dUleb()
         f = d.r.dUleb()
 
@@ -1833,7 +1833,7 @@ fn runProgram(d: *mut DwarfLineDecoder):
         else if op != 6 and op != 7 and op != 10 and op != 11:
             nOps = u32(d.stdLengths[u32(op) - 1])
 
-            for _ in 0..nOps:
+            for _ in range(nOps):
                 _ = d.r.dUleb()
 
 
@@ -1884,7 +1884,7 @@ fn decodeUnit(d: *mut DwarfLineDecoder) -> bool:
 
     d.stdLengths.cut(0)
 
-    for _ in 1..u32(d.opcodeBase):
+    for _ in range(1, u32(d.opcodeBase)):
         d.stdLengths.pushBack(d.r.dByte())
 
     d.fileBase = d.m.sourceFiles.size()
@@ -1946,7 +1946,7 @@ fn after(m: *mut Module, s: *mut Source, bytes: fn(piece: []u8)):
 fn dataSection(m: *mut Module, s: *mut Source, bytes: fn(piece: []u8)):
     lastEnd = u64(0)
 
-    for i in 0..s.u32leb():
+    for i in range(s.u32leb()):
         kind = s.u32leb()
 
         if kind > 2:
@@ -2053,7 +2053,7 @@ fn formId(m: *Module, form: u32) -> u64:
     hash = u64(14695981039346656037)
     bits = u32(0)
 
-    for part in 0..2:
+    for part in irange(2):
         kinds = block if part == 0 break m.takes(form) else break m.gives(form)
 
         for kind in kinds:
@@ -2480,7 +2480,7 @@ fn storeImm(a: *mut Asm, width: u32, m: Mem, x: u32):
 
 
 fn imm(a: *mut Asm, bytes: u32, x: u32):
-    for i in 0..bytes:
+    for i in range(bytes):
         a.b(x >> 8 * i)
 
 
@@ -2580,7 +2580,7 @@ fn testAtImm(a: *mut Asm, size: u32, m: Mem, mask: u64):
     if size < 8:
         bits &= (u64(1) << (8 * size)) - 1
 
-    for bi in 0..size:
+    for bi in range(size):
         if (
             (bits & ~(u64(255) << (8 * bi))) == 0
             and i64(m.disp) + i64(bi) <= 0x7fff_ffff
@@ -3367,7 +3367,7 @@ fn over(x: Float, y: Float) -> ?Float:
     carry = false
     sig   = u64(0)
 
-    for _ in 0..64:
+    for _ in irange(64):
         sig <<= 1
 
         if carry or left >= y.sig:
@@ -3400,7 +3400,7 @@ fn root(x: Float) -> ?Float:
     left = u64(0)
     sig  = u64(0)
 
-    for i in 0..58:
+    for i in irange(58):
         left = (
             left << 2
             | (
@@ -3922,7 +3922,7 @@ fn make(f: *mut Func, op: u32, kind: u32, args: []u32, n: u64) -> u32:
         v.args[0] = f.more.size()
 
         f.more.append(args)
-    else for i in 0..args.count:
+    else for i in range(args.count):
         v.args[i] = args[i]
 
     f.vals.pushBack(v)
@@ -4035,7 +4035,7 @@ fn into(f: *Func, b: u32) -> u32:
 fn outOf(f: *Func, b: u32) -> u32:
     blk = f.blocks[b]
 
-    for e in blk.out..blk.out + blk.outs:
+    for e in range(blk.out, blk.out + blk.outs):
         yield e
 
 
@@ -4875,7 +4875,7 @@ fn readCatches(w: *mut Front, r: *mut Reader, enclosing: u32) -> (u32, u32):
     first = w.catches.size()
     count = r.u32leb()
 
-    for _ in 0..count:
+    for _ in range(count):
         kind = r.byte()
 
         if kind > 3:
@@ -4988,7 +4988,7 @@ fn handle(w: *mut Front, h: u32):
 
     taken = false
 
-    block done for i in hd.first..hd.first + hd.count:
+    block done for i in range(hd.first, hd.first + hd.count):
         cl = w.catches[i]
         fr = w.frames[cl.frame]
 
@@ -5075,7 +5075,7 @@ fn meets(w: *mut Front, fr: Frame):
 
     w.live = true
 
-    for k in 0..fr.gives:
+    for k in range(fr.gives):
         if blk.preds == 1:
             w.push(f.more[f.edges[blk.ins - 1].args + k])
         else:
@@ -5114,7 +5114,7 @@ fn build(w: *mut Front, index: u32, body: []u8, base: u32):
     w.defs.entries.cut(0)
 
     if w.defs.slots.size() <= 4096:
-        for i in 0..w.defs.slots.size():
+        for i in range(w.defs.slots.size()):
             w.defs.slots[i] = 0
     else:
         w.defs.slots.clear()
@@ -5126,14 +5126,14 @@ fn build(w: *mut Front, index: u32, body: []u8, base: u32):
 
     f.kinds.append(m.takes(form))
 
-    for _ in 0..r.u32leb():
+    for _ in range(r.u32leb()):
         count = r.u32leb()
         kind  = r.valType()
 
         if count > 50000 - min(f.kinds.size(), 50000):
             fail("too many locals")
 
-        for _ in 0..count:
+        for _ in range(count):
             f.kinds.pushBack(kind)
 
     w.now.cut(0)
@@ -5154,7 +5154,7 @@ fn build(w: *mut Front, index: u32, body: []u8, base: u32):
     w.cur  = entry
     w.live = true
 
-    for i in 0..m.takes(form).count:
+    for i in range(m.takes(form).count):
         f.put(entry, OP_PARAM, u32(f.kinds[i]), [], u64(i))
 
     fr = w.frames.added()
@@ -5291,7 +5291,7 @@ fn immediates(r: *mut Reader, op: u8):
     else if op == 0xd0:
         readNullType(r)
     else if op == 0x0e:
-        for _ in 0..r.u32leb():
+        for _ in range(r.u32leb()):
             r.u32leb()
 
         r.u32leb()
@@ -5312,7 +5312,7 @@ fn immediates(r: *mut Reader, op: u8):
     else if op == 0x44:
         r.skip(8)
     else if op == 0x1c:
-        for _ in 0..r.u32leb():
+        for _ in range(r.u32leb()):
             _ = r.valType()
     else if op == 0xfc:
         sub = r.u32leb()
@@ -5459,7 +5459,7 @@ fn one(w: *mut Front, r: *mut Reader, op: u8):
     else if op == 0x1a:
         w.pop()
     else if op == 0x1b or op == 0x1c:
-        if op == 0x1c for _ in 0..r.u32leb():
+        if op == 0x1c for _ in range(r.u32leb()):
             r.valType()
 
         test = w.pop(I32)
@@ -5654,7 +5654,7 @@ fn table(w: *mut Front, r: *mut Reader):
     from       = w.cur
     firstArity = NOWHERE
 
-    for _ in 0..count + 1:
+    for _ in range(count + 1):
         fr    = w.frameOf(r.u32leb())
         arity = block if fr.kind == IN_LOOP break u32(0) else break fr.gives
 
@@ -6248,7 +6248,7 @@ fn called(w: *mut Front, op: u32, form: u32, n: u64, which: u32):
 
     from = w.stack.size() - takes.count
 
-    for i in 0..takes.count if f.kindOf(w.stack[from + i]) != u32(takes[i]):
+    for i in range(takes.count) if f.kindOf(w.stack[from + i]) != u32(takes[i]):
         fail("type mismatch: a call with a value of another type")
 
     if which:
@@ -6267,7 +6267,7 @@ fn called(w: *mut Front, op: u32, form: u32, n: u64, which: u32):
 
     if gives.count == 1:
         w.push(v)
-    else for i in 0..gives.count:
+    else for i in range(gives.count):
         w.push(w.emit(OP_RESULT, u32(gives[i]), [v], u64(i)))
 
     if w.handler and (op == OP_CALL_BY or not m.quiet[u32(n)]):
@@ -6351,7 +6351,7 @@ fn tailCalled(w: *mut Front, by: bool, form: u32, n: u64, which: u32):
 
     from = w.stack.size() - takes.count
 
-    for i in 0..takes.count if f.kindOf(w.stack[from + i]) != u32(takes[i]):
+    for i in range(takes.count) if f.kindOf(w.stack[from + i]) != u32(takes[i]):
         fail("type mismatch: a call with a value of another type")
 
     rt                     = not by and m.returnsTwice(u32(n))
@@ -6576,11 +6576,11 @@ fn splitEdge(es: *mut EdgeSplitter, e: u32):
 fn rebuildIns(es: *mut EdgeSplitter):
     f = es.f
 
-    for b in 0..f.blocks.size():
+    for b in range(f.blocks.size()):
         f.blocks[b].ins    = 0
         f.blocks[b].lastIn = 0
 
-    for e in 0..f.edges.size() if f.edges[e].from != NOWHERE:
+    for e in range(f.edges.size()) if f.edges[e].from != NOWHERE:
         to = f.edges[e].to
 
         f.edges[e].next = 0
@@ -6601,7 +6601,7 @@ fn compactMergedPhis(es: *mut EdgeSplitter):
     oldSlots: Vec<u32>
     newArgs: Vec<u32>
 
-    for b in 0..es.origBlocks if es.mergedTarget[b]:
+    for b in range(es.origBlocks) if es.mergedTarget[b]:
         oldSlots.cut(0)
 
         newPreds = u32(0)
@@ -6619,14 +6619,14 @@ fn compactMergedPhis(es: *mut EdgeSplitter):
 
             newArgs.cut(0)
 
-            for i in 0..newPreds:
+            for i in range(newPreds):
                 newArgs.pushBack(pargs[oldSlots[i]])
 
             f.room(p, newPreds)
 
             dst = f.argsOf(p)
 
-            for i in 0..newPreds:
+            for i in range(newPreds):
                 dst[i] = newArgs[i]
 
 
@@ -6640,7 +6640,7 @@ fn splits(f: *mut Func) -> bool:
         origBlocks = f.blocks.size()
         swBlock    = NOWHERE
 
-    for e in 0..origEdges:
+    for e in range(origEdges):
         es.splitEdge(e)
 
     if not es.changed:
@@ -6709,7 +6709,7 @@ fn order(o: *mut Order, f: *Func):
     blks  = o.blocks.all()
     at_   = o.at.all()
 
-    for i in 0..nw:
+    for i in range(nw):
         b = work_[nw - 1 - i]
 
         at_[b]  = i
@@ -6727,7 +6727,7 @@ fn order(o: *mut Order, f: *Func):
         fedges = f.edges.all()
         back_  = o.back.all()
 
-        for e in 0..fedges.count if back_[e] and fedges[e].from != NOWHERE:
+        for e in range(fedges.count) if back_[e] and fedges[e].from != NOWHERE:
             to   = fedges[e].to
             from = fedges[e].from
 
@@ -6736,13 +6736,13 @@ fn order(o: *mut Order, f: *Func):
             else:
                 o.irreducible = true
 
-        for i in 0..nw:
+        for i in range(nw):
             b = blks[nw - 1 - i]
 
             if o.loop_[b] == b:
                 o.heads.pushBack(b)
 
-        for i in 0..o.heads.size():
+        for i in range(o.heads.size()):
             o.looped(f, o.heads[i])
 
         loop_   = o.loop_.all()
@@ -6765,7 +6765,7 @@ fn order(o: *mut Order, f: *Func):
         o.depth.resize(n)
         o.loop_.resize(n)
 
-        for i in oldN..n:
+        for i in range(oldN, n):
             o.loop_[i] = NOWHERE
 
     o.dirty = false
@@ -6802,7 +6802,7 @@ fn orderFinal(o: *mut Order, f: *Func):
     blks    = o.blocks.all()
 
     // Compute o.cold in DFS postorder (= reverse RPO).
-    for i in 0..nr:
+    for i in range(nr):
         b   = blks[nr - 1 - i]
         blk = fblocks[b]
 
@@ -6811,8 +6811,9 @@ fn orderFinal(o: *mut Order, f: *Func):
         else if blk.outs != 0:
             all = true
 
-            for e in blk.out..blk.out + blk.outs if not cold_[fedges[e].to]:
-                all = false
+            for e in range(blk.out, blk.out + blk.outs):
+                if not cold_[fedges[e].to]:
+                    all = false
 
             cold_[b] = all
 
@@ -6824,7 +6825,7 @@ fn orderFinal(o: *mut Order, f: *Func):
     for b in blks:
         blk = fblocks[b]
 
-        for e in blk.out..blk.out + blk.outs if not back_[e]:
+        for e in range(blk.out, blk.out + blk.outs) if not back_[e]:
             waits_[fedges[e].to] += 1
 
     if o.hasBack:
@@ -6870,7 +6871,7 @@ fn lines(o: *mut Order, f: *Func):
 
             b = o.work[i]
 
-            for k in i + 1..o.work.size():
+            for k in range(i + 1, o.work.size()):
                 o.work[k - 1] = o.work[k]
 
             o.work.cut(lastIdx)
@@ -6905,7 +6906,7 @@ fn lines(o: *mut Order, f: *Func):
 fn nextOf(o: *Order, now: u32) -> u32:
     found = NOWHERE
 
-    for k in 0..o.work.size():
+    for k in range(o.work.size()):
         i = o.work.size() - 1 - k
         b = o.work[i]
 
@@ -6965,7 +6966,7 @@ fn over_(o: *mut Order, f: *Func):
     while changed:
         changed = false
 
-        for i in 1..nr:
+        for i in range(1, nr):
             b   = blks[i]
             top = NOWHERE
             e   = fblocks[b].ins
@@ -7001,7 +7002,7 @@ fn over_(o: *mut Order, f: *Func):
 
     under_ = o.under.all()
 
-    for i in 1..nr:
+    for i in range(1, nr):
         b = blks[nr - i]
 
         under_[over_[b]] += under_[b]
@@ -7012,7 +7013,7 @@ fn over_(o: *mut Order, f: *Func):
     first_ = o.first.all()
     left_  = o.left.all()
 
-    for i in 1..nr:
+    for i in range(1, nr):
         b   = blks[i]
         top = over_[b]
 
@@ -7330,7 +7331,7 @@ fn isLoopCont(o: *Order, f: *Func, edge: u32, test: u32) -> bool:
     if o.depth[join] != o.depth[test]:
         return false
 
-    for ki in 0..2:
+    for ki in irange(2):
         via   = f.edges[tb.out + ki].to
         other = f.edges[tb.out + 1 - ki].to
         vb    = f.blocks[via]
@@ -7412,7 +7413,7 @@ fn markCaughtWays(ol: *mut OutOfLine):
         blk = f.blocks[b]
         lim = block if blk.end == INVOKES break u32(1) else break blk.outs
 
-        for ki in 0..lim:
+        for ki in range(lim):
             to = f.edges[blk.out + ki].to
 
             if not (*warm)[to]:
@@ -7451,7 +7452,7 @@ fn hasQuietPath(ol: *mut OutOfLine, root: u32) -> bool:
             if xb.end == RETURNS:
                 return true
 
-            for ei in xb.out..xb.out + xb.outs:
+            for ei in range(xb.out, xb.out + xb.outs):
                 y = f.edges[ei].to
 
                 budget -= 1
@@ -7487,7 +7488,7 @@ fn markSubtreeCold(ol: *mut OutOfLine, root: u32):
 
         ub = f.blocks[u]
 
-        for ei in ub.out..ub.out + ub.outs:
+        for ei in range(ub.out, ub.out + ub.outs):
             y = f.edges[ei].to
 
             if o.leads(root, y) and (*seen)[y] != ol.epoch:
@@ -7505,7 +7506,7 @@ fn trySlowBranch(ol: *mut OutOfLine, b: u32):
     if blk.end != BRANCHES or o.outCold[b]:
         return
 
-    for ki in 0..2:
+    for ki in irange(2):
         s     = f.edges[blk.out + ki].to
         other = f.edges[blk.out + 1 - ki].to
 
@@ -7642,7 +7643,7 @@ fn tryRareBranch(ol: *mut OutOfLine, b: u32):
 
         xb = f.blocks[x]
 
-        for ei in xb.out..xb.out + xb.outs:
+        for ei in range(xb.out, xb.out + xb.outs):
             y = f.edges[ei].to
 
             if y == join:
@@ -7685,7 +7686,7 @@ fn markColdReach(ol: *mut OutOfLine):
 
         blk = f.blocks[b]
 
-        for ei in blk.out..blk.out + blk.outs:
+        for ei in range(blk.out, blk.out + blk.outs):
             to = f.edges[ei].to
 
             if not (*warm)[to] and not o.outCold[to]:
@@ -7770,7 +7771,7 @@ fn frameShape(f: *Func, v: u32) -> FrameShape:
         return s
 
     if val.op == OP_ADD:
-        for k in 0..2:
+        for k in irange(2):
             other = block if k == 0 break a1 else break a0
 
             if f.vals[other].op == OP_CONST:
@@ -7784,7 +7785,7 @@ fn frameShape(f: *Func, v: u32) -> FrameShape:
 
         return s
 
-    if val.op == OP_AND for k in 0..2:
+    if val.op == OP_AND for k in irange(2):
         other = block if k == 0 break a1 else break a0
 
         if f.vals[other].op == OP_CONST:
@@ -7878,7 +7879,7 @@ fn markTopsAndParts(sa: *mut StackAllocs):
     sa.parts.fill(sa.nv, false)
     sa.frameOf.fill(sa.nv, NOWHERE)
 
-    for i in 0..sa.order.size():
+    for i in range(sa.order.size()):
         v = sa.order[i]
         s = sa.shapes[i]
 
@@ -7927,11 +7928,12 @@ fn checkFrameUses(sa: *StackAllocs):
                     bad = sa.tops[val.args[0]]
                 else if val.op == OP_AND:
                     bad = sa.tops[val.args[0]] or sa.tops[val.args[1]]
-                else if val.op == OP_ADD for k in 0..2 if sa.tops[val.args[k]]:
-                    other = f.vals[val.args[1 - k]]
+                else if val.op == OP_ADD for k in irange(2):
+                    if sa.tops[val.args[k]]:
+                        other = f.vals[val.args[1 - k]]
 
-                    if other.op != OP_CONST or wrap<i32>(other.n) < 0:
-                        bad = true
+                        if other.op != OP_CONST or wrap<i32>(other.n) < 0:
+                            bad = true
 
                 if bad:
                     fail(
@@ -7985,7 +7987,7 @@ fn stackAllocs(f: *mut Func, o: *Order, sp: u32):
     sa.markTopsAndParts()
     sa.checkFrameUses()
 
-    for i in 0..sa.order.size():
+    for i in range(sa.order.size()):
         v  = sa.order[i]
         s  = sa.shapes[i]
         sz = s.size
@@ -8057,7 +8059,7 @@ fn renames(s: *mut Same, f: *mut Func, o: *Order):
             cnt = x.count
 
             if cnt <= FEW:
-                for i in 0..cnt:
+                for i in range(cnt):
                     a = x.args[i]
 
                     if of[a]:
@@ -8065,7 +8067,7 @@ fn renames(s: *mut Same, f: *mut Func, o: *Order):
             else:
                 base = x.args[0]
 
-                for i in 0..cnt:
+                for i in range(cnt):
                     a = more[base + i]
 
                     if of[a]:
@@ -8078,7 +8080,7 @@ fn renames(s: *mut Same, f: *mut Func, o: *Order):
         if of[t]:
             blk.test = s.isSlow(t, of[t])
 
-        for i in 0..blk.count:
+        for i in range(blk.count):
             a = more[blk.code + i]
 
             if of[a]:
@@ -8444,7 +8446,7 @@ fn stampCurFacts(c_: *mut Checks):
 
     c_.curGen = g
 
-    for i in 0..c_.curFacts.size():
+    for i in range(c_.curFacts.size()):
         v = c_.curFacts[i].val
 
         if v < c_.factStamp.size():
@@ -8477,7 +8479,7 @@ fn factPutCur(c_: *mut Checks, v: u32, end: u64):
 
 
 fn factLookup(facts: []CheckedFact, v: u32) -> u64:
-    for i in 0..facts.count if facts[i].val == v:
+    for i in range(facts.count) if facts[i].val == v:
         return facts[i].end
 
     return 0
@@ -8606,14 +8608,14 @@ fn intersectPredFacts(c_: *mut Checks, p: u32, useNext: bool):
     if ps.count > 4:
         pg = c_.factBump()
 
-        for pi in 0..ps.count:
+        for pi in range(ps.count):
             pv = ps[pi].val
 
             if pv < c_.factStamp.size():
                 c_.factStamp[pv] = pg
                 c_.factIdx[pv]   = pi
 
-        for i in 0..c_.curFacts.size():
+        for i in range(c_.curFacts.size()):
             pe = factReachIdx(f, ps, c_, pg, c_.curFacts[i].val, 0)
 
             if pe > 0:
@@ -8623,7 +8625,7 @@ fn intersectPredFacts(c_: *mut Checks, p: u32, useNext: bool):
                 )
 
                 w += 1
-    else for i in 0..c_.curFacts.size():
+    else for i in range(c_.curFacts.size()):
         pe = factReach(f, ps, c_.curFacts[i].val, 0)
 
         if pe > 0:
@@ -8835,7 +8837,7 @@ fn widenPhiFacts(c_: *mut Checks, b: u32, round: u32):
     vals = c_.f.vals.all()
 
     if round == 1:
-        for i in 0..c_.curFacts.size():
+        for i in range(c_.curFacts.size()):
             fv = c_.curFacts[i].val
 
             if vals[fv].op == OP_PHI and vals[fv].home == b:
@@ -8849,7 +8851,7 @@ fn widenPhiFacts(c_: *mut Checks, b: u32, round: u32):
     w       = u32(0)
     dropped = false
 
-    for i in 0..c_.curFacts.size():
+    for i in range(c_.curFacts.size()):
         fv = c_.curFacts[i].val
         fe = c_.curFacts[i].end
 
@@ -8883,7 +8885,7 @@ fn factsMatchOut(c_: *Checks, b: u32) -> bool:
     outS = c_.outFacts.all()
     curS = c_.curFacts.all()
 
-    for i in 0..oldCnt:
+    for i in range(oldCnt):
         if (
             outS[oldFrom + i].val != curS[i].val
             or outS[oldFrom + i].end != curS[i].end
@@ -8925,7 +8927,7 @@ fn solveCheckedFlow(c_: *mut Checks) -> bool:
     c_.nextCount.fill(nb, 0)
     c_.phiPrev.fill(f.vals.size(), ~u64(0))
 
-    for round in 0..16:
+    for round in irange(16):
         changed = false
 
         c_.nextFacts.cut(0)
@@ -9558,13 +9560,14 @@ fn sweeps(k: *mut Code):
 
             if uses[t] == 1 and DOES[vals[t].op].how < WRITES:
                 work.pushBack(t)
-        else if blk.end == RETURNS for i in blk.code..blk.code + blk.count:
-            rv = more[i]
+        else if blk.end == RETURNS:
+            for i in range(blk.code, blk.code + blk.count):
+                rv = more[i]
 
-            uses[rv] += 1
+                uses[rv] += 1
 
-            if uses[rv] == 1 and DOES[vals[rv].op].how < WRITES:
-                work.pushBack(rv)
+                if uses[rv] == 1 and DOES[vals[rv].op].how < WRITES:
+                    work.pushBack(rv)
 
         v = blk.first
 
@@ -9575,7 +9578,7 @@ fn sweeps(k: *mut Code):
                 cnt = x.count
 
                 if cnt <= FEW:
-                    for i in 0..cnt:
+                    for i in range(cnt):
                         a = x.args[i]
 
                         uses[a] += 1
@@ -9585,7 +9588,7 @@ fn sweeps(k: *mut Code):
                 else:
                     base = x.args[0]
 
-                    for i in 0..cnt:
+                    for i in range(cnt):
                         a = more[base + i]
 
                         uses[a] += 1
@@ -9606,7 +9609,7 @@ fn sweeps(k: *mut Code):
         cnt = x.count
 
         if cnt <= FEW:
-            for i in 0..cnt:
+            for i in range(cnt):
                 a = x.args[i]
 
                 uses[a] += 1
@@ -9616,7 +9619,7 @@ fn sweeps(k: *mut Code):
         else:
             base = x.args[0]
 
-            for i in 0..cnt:
+            for i in range(cnt):
                 a = more[base + i]
 
                 uses[a] += 1
@@ -9667,7 +9670,7 @@ fn plans(k: *mut Code):
 
     k.returnsTwice = false
 
-    for i in 0..o.blocks.size():
+    for i in range(o.blocks.size()):
         b = o.blocks[o.blocks.size() - 1 - i]
 
         k.b     = b
@@ -9728,17 +9731,17 @@ fn isStep(k: *Code, v: u32) -> bool:
 fn numbers(k: *mut Code):
     count = k.steps.size()
 
-    for i in 0..count / 2:
+    for i in range(count / 2):
         swap(k.steps.at(i), k.steps.at(count - 1 - i))
 
     for b in k.o.blocks:
         k.begins[b] = count - 1 - k.begins[b]
         k.ends[b]   = count - 1 - k.ends[b]
 
-    for i in 0..count:
+    for i in range(count):
         s = k.steps[i]
 
-        for n in s.first..s.first + s.count:
+        for n in range(s.first, s.first + s.count):
             how = u32(k.needs[n].how)
 
             late = block -> u32 if how == OUT_LATE or how == OUT_BACK:
@@ -9750,10 +9753,10 @@ fn numbers(k: *mut Code):
 
     half = k.bars.size() / 2
 
-    for i in 0..half:
+    for i in range(half):
         swap(k.bars.at(i), k.bars.at(k.bars.size() - 1 - i))
 
-    for i in 0..k.bars.size():
+    for i in range(k.bars.size()):
         k.bars[i].at = 4 * (count - 1 - k.bars[i].at) + 1
 
 
@@ -10130,7 +10133,7 @@ fn needsBulkCall(k: *mut Code, v: u32, givesOut: bool):
     f    = k.f
     args = f.argsOf(v)
 
-    for i in 0..f.vals[v].count:
+    for i in range(f.vals[v].count):
         k.wants(args[i], IN_MOVE, u32(TAKES_IN[i]))
 
     k.calls        = true
@@ -10514,7 +10517,7 @@ fn markRmwBranch(k: *mut Code, b: u32):
 
     found = false
 
-    for i in 0..(block if yop == OP_SUB break u32(1) else break 2):
+    for i in range((block if yop == OP_SUB break u32(1) else break 2)):
         lv = yv.args[i]
 
         if yv.args[1 - i] != lv and k.isRmwLoadFor(st, y, lv):
@@ -10558,7 +10561,7 @@ fn changed(k: *Code, v: u32) -> ?u32:
     if op != OP_ADD and op != OP_SUB and (op < OP_AND or op > OP_XOR):
         return null
 
-    for i in 0..(block if op == OP_SUB break u32(1) else break 2):
+    for i in range((block if op == OP_SUB break u32(1) else break 2)):
         lv    = y.args[i]
         other = y.args[1 - i]
 
@@ -10642,7 +10645,7 @@ fn computeTestMask(f: *Func, v: u32, cVal: u32) -> (bool, u64):
     if xn < -0x7fff_fff0 or xn > 0x7fff_fff0:
         return (false, u64(0))
 
-    for bi in 0..8 if (mask & ~(u64(255) << (8 * bi))) == 0:
+    for bi in irange(8) if (mask & ~(u64(255) << (8 * bi))) == 0:
         return (true, mask)
 
     return (false, mask)
@@ -10958,7 +10961,7 @@ fn called(k: *mut Code, v: u32):
     else:
         break k.placed(takes, 0)
 
-    for i in 0..takes.count:
+    for i in range(takes.count):
         k.wants(f.argsOf(v)[i], IN_MOVE, wished(k.places[i]))
 
     if by:
@@ -11005,7 +11008,7 @@ fn tailCalled(k: *mut Code, v: u32):
 
     _ = k.placed(takes, 0)
 
-    for i in 0..takes.count:
+    for i in range(takes.count):
         k.wants(f.argsOf(v)[i], IN_MOVE, wished(k.places[i]))
 
     if by:
@@ -11074,7 +11077,7 @@ fn leaves(k: *mut Code, b: u32):
     else if blk.end == RETURNS:
         k.placed(k.m.gives(f.form), 0)
 
-        for i in 0..blk.count:
+        for i in range(blk.count):
             k.wants(f.more[blk.code + i], IN_MOVE, wished(k.places[i]))
     else if blk.end == JUMPS:
         e = f.edges[blk.out]
@@ -11139,15 +11142,15 @@ fn gathers(l: *mut Lives, count: u32, byWeb: bool):
     steps_ = k.steps.all()
 
     if byWeb:
-        for i in 0..needs_.count:
+        for i in range(needs_.count):
             from_[needs_[i].web + 1] += 1
-    else for i in 0..needs_.count:
+    else for i in range(needs_.count):
         n = &needs_[i]
 
         if n.v != 0 and n.how < OUT:
             from_[n.v + 1] += 1
 
-    for i in 0..count:
+    for i in range(count):
         from_[i + 1] += from_[i]
 
     total = from_[count]
@@ -11160,19 +11163,19 @@ fn gathers(l: *mut Lives, count: u32, byWeb: bool):
     list_ = l.list.all()
 
     if byWeb:
-        for i in 0..steps_.count:
+        for i in range(steps_.count):
             s = steps_[i]
 
-            for j in s.first..s.first + s.count:
+            for j in range(s.first, s.first + s.count):
                 who = needs_[j].web
                 pos = from_[who]
 
                 list_[pos] = j
                 from_[who] = pos + 1
-    else for i in 0..steps_.count:
+    else for i in range(steps_.count):
         s = steps_[i]
 
-        for j in s.first..s.first + s.count:
+        for j in range(s.first, s.first + s.count):
             n = &needs_[j]
 
             if n.v != 0 and n.how < OUT:
@@ -11182,7 +11185,7 @@ fn gathers(l: *mut Lives, count: u32, byWeb: bool):
                 list_[pos] = j
                 from_[who] = pos + 1
 
-    for i in 0..count:
+    for i in range(count):
         from_[count - i] = from_[count - 1 - i]
 
     from_[0] = 0
@@ -11213,10 +11216,10 @@ fn finds(l: *mut Lives):
     l.seen.fill(f.blocks.size(), 0)
     l.kept.fill(f.blocks.size(), 0)
 
-    for i in 0..k.steps.size():
+    for i in range(k.steps.size()):
         s = k.steps[i]
 
-        for j in s.first..s.first + s.count:
+        for j in range(s.first, s.first + s.count):
             n = k.needs[j]
 
             if n.how == BRIEF or n.how == ROOM:
@@ -11237,7 +11240,7 @@ fn finds(l: *mut Lives):
 
     l.joins()
 
-    for i in 0..k.needs.size() if k.needs[i].v:
+    for i in range(k.needs.size()) if k.needs[i].v:
         k.needs[i].web = l.of[k.needs[i].v]
 
     l.gathers(l.webs.size(), true)
@@ -11247,7 +11250,7 @@ fn finds(l: *mut Lives):
     from_ = l.from.all()
     webs_ = l.webs.all()
 
-    for w in 0..webs_.count:
+    for w in range(webs_.count):
         webs_[w].need  = from_[w]
         webs_[w].needs = from_[w + 1] - from_[w]
 
@@ -11257,7 +11260,7 @@ fn finds(l: *mut Lives):
     steps_ = k.steps.all()
     often_ = k.o.often.all()
 
-    for i in 0..list_.count:
+    for i in range(list_.count):
         sums_[i]  = n
         n        += u64(often_[steps_[needs_[list_[i]].at / 4].b])
 
@@ -11300,7 +11303,7 @@ fn lives(l: *mut Lives, v: u32, home: u32, at: u32):
     maxTo  = at + 1
     cross  = false
 
-    for i in 0..hi - lo:
+    for i in range(hi - lo):
         n = needs_[list_[hi - 1 - i]]
         b = steps_[n.at / 4].b
         u = untilOf(n)
@@ -11357,7 +11360,7 @@ fn lives(l: *mut Lives, v: u32, home: u32, at: u32):
     last   = first
     spans_ = l.spans.all()
 
-    for i in first + 1..spans_.count:
+    for i in range(first + 1, spans_.count):
         s = spans_[i]
 
         if s.from <= spans_[last].to:
@@ -11413,14 +11416,14 @@ fn sortSpans(s: []mut Span):
 
     already = true
 
-    for i in 1..n if s[i].from < s[i - 1].from:
+    for i in range(1, n) if s[i].from < s[i - 1].from:
         already = false
 
     if already:
         return
 
     if n < 16:
-        for i in 1..n:
+        for i in range(1, n):
             x  = s[i]
             xf = x.from
             j  = i
@@ -11432,7 +11435,7 @@ fn sortSpans(s: []mut Span):
 
         return
 
-    for k in 0..n / 2:
+    for k in range(n / 2):
         i = n / 2 - 1 - k
 
         block down while 2 * i + 1 < n:
@@ -11448,7 +11451,7 @@ fn sortSpans(s: []mut Span):
 
             i = j
 
-    for k in 1..n:
+    for k in range(1, n):
         lim = n - k
 
         swap(&s[0], &s[lim])
@@ -11476,7 +11479,7 @@ fn sortMeetings(s: []mut Meeting):
         return
 
     if n < 16:
-        for i in 1..n:
+        for i in range(1, n):
             x  = s[i]
             xo = x.often
             j  = i
@@ -11488,7 +11491,7 @@ fn sortMeetings(s: []mut Meeting):
 
         return
 
-    for k in 0..n / 2:
+    for k in range(n / 2):
         i = n / 2 - 1 - k
 
         block down while 2 * i + 1 < n:
@@ -11504,7 +11507,7 @@ fn sortMeetings(s: []mut Meeting):
 
             i = j
 
-    for k in 1..n:
+    for k in range(1, n):
         lim = n - k
 
         swap(&s[0], &s[lim])
@@ -11572,10 +11575,10 @@ fn joins(l: *mut Lives):
     if not anyJoined:
         return
 
-    for v in 0..f.vals.size() if l.of[v] != NOWHERE:
+    for v in range(f.vals.size()) if l.of[v] != NOWHERE:
         l.of[v] = l.rootOf(l.of[v])
 
-    for w in 0..l.webs.size():
+    for w in range(l.webs.size()):
         x = l.webs.at(w)
 
         if x.mate != NOWHERE:
@@ -11748,7 +11751,7 @@ fn gives(r: *mut Regs):
 
         r.shallower.fill(nb, NOWHERE)
 
-        for i in 0..nb:
+        for i in range(nb):
             d = o.depth[o.blocks[i]]
 
             while (
@@ -11773,7 +11776,7 @@ fn gives(r: *mut Regs):
     r.prio.cut(0)
     r.invDepth.fill(l.webs.size(), u32(0xffff_ffff))
 
-    for ni in 0..l.k.needs.size():
+    for ni in range(l.k.needs.size()):
         nd = l.k.needs[ni]
 
         if nd.how >= OUT and nd.web < r.invDepth.size():
@@ -11784,7 +11787,7 @@ fn gives(r: *mut Regs):
             else:
                 r.invDepth[nd.web] = u32(1) << 30
 
-    for w in 0..r.invDepth.size() if r.invDepth[w] == u32(0xffff_ffff):
+    for w in range(r.invDepth.size()) if r.invDepth[w] == u32(0xffff_ffff):
         r.invDepth[w] = u32(1) << 30
 
     r.taken = 0
@@ -11798,7 +11801,7 @@ fn gives(r: *mut Regs):
 
     webPart.fill(l.webs.size(), NOWHERE)
 
-    for w in 0..l.webs.size():
+    for w in range(l.webs.size()):
         x = l.webs[w]
 
         if x.spans:
@@ -11820,7 +11823,7 @@ fn gives(r: *mut Regs):
 
     r.splitAtJoins(&webPart)
 
-    for qi in 0..r.parts.size():
+    for qi in range(r.parts.size()):
         r.queues(qi)
 
     block done loop:
@@ -11856,7 +11859,7 @@ fn splitJoinWeb(
         x    = l.webs[w]
         live = false
 
-        for si in x.span..x.span + x.spans:
+        for si in range(x.span, x.span + x.spans):
             if l.spans[si].from <= from and l.spans[si].to > from:
                 live = true
 
@@ -11906,7 +11909,7 @@ fn splitAtJoins(r: *mut Regs, webPart: *mut Vec<u32>):
         if back >= 16:
             from = k.beginOf(b)
 
-            for w in 0..l.webs.size():
+            for w in range(l.webs.size()):
                 r.splitJoinWeb(w, from, back, webPart, &homeBack)
 
 
@@ -11957,7 +11960,7 @@ fn next(r: *mut Regs) -> ?u32:
     loop:
         least_ = i
 
-        for j in 2 * i + 1..min(2 * i + 3, count - 1):
+        for j in range(2 * i + 1, min(2 * i + 3, count - 1)):
             if r.sooner(r.waits[j], r.waits[least_]):
                 least_ = j
 
@@ -11991,7 +11994,7 @@ fn passes(r: *mut Regs, at: u32):
     movedCount = u32(0)
     count      = u32(0)
 
-    for i in 0..r.active.size():
+    for i in range(r.active.size()):
         q = r.active[i]
 
         if r.parts[q].to > at:
@@ -12008,7 +12011,7 @@ fn passes(r: *mut Regs, at: u32):
     if scan:
         count = 0
 
-        for i in 0..r.asleep.size():
+        for i in range(r.asleep.size()):
             q = r.asleep[i]
 
             if r.parts[q].to > at:
@@ -12021,7 +12024,7 @@ fn passes(r: *mut Regs, at: u32):
 
         r.asleep.cut(count)
 
-    for i in 0..movedCount:
+    for i in range(movedCount):
         r.asleep.pushBack(moved[i])
 
     r.nextAsleep = nextA
@@ -12160,7 +12163,7 @@ fn prefers(r: *mut Regs, q: u32):
     for rb in regs:
         r.likes[u32(rb)] = 0
 
-    for i in p.need..min(p.last, p.need + 24):
+    for i in range(p.need, min(p.last, p.need + 24)):
         n = k.needs[l.list[i]]
 
         if (
@@ -12195,7 +12198,7 @@ fn prefers(r: *mut Regs, q: u32):
             else if fv.count >= 1:
                 cand0 = fv.args[0]
 
-            for ni in s.first..s.first + s.count:
+            for ni in range(s.first, s.first + s.count):
                 nd = k.needs[ni]
 
                 if (
@@ -12582,7 +12585,7 @@ fn isUsed(r: *Regs, q: u32, reg: u32) -> bool:
     p    = r.parts.at(q)
     last = r.needFrom(q, r.till[reg])
 
-    for i in p.need..last:
+    for i in range(p.need, last):
         n = r.l.k.needs[r.l.list[i]]
 
         if (
@@ -12820,7 +12823,7 @@ fn evictActive(r: *mut Regs, a: u32, from: u32):
     ni       = r.needFrom(a, from)
     lastReal = NOWHERE
 
-    for idx in pa.need..ni:
+    for idx in range(pa.need, ni):
         nd = k.needs[l.list[idx]]
 
         if isRealNeed(nd.how) and not r.isMemNeed(pa.web, nd):
@@ -12863,7 +12866,7 @@ fn evictActive(r: *mut Regs, a: u32, from: u32):
 fn empties(r: *mut Regs, q: u32, reg: u32):
     from = r.parts[q].from
 
-    block found for i in 0..r.active.size():
+    block found for i in range(r.active.size()):
         a = r.active[i]
 
         if r.parts[a].loc == reg:
@@ -12879,7 +12882,7 @@ fn empties(r: *mut Regs, q: u32, reg: u32):
 
     kept = u32(0)
 
-    for i in 0..r.asleep.size():
+    for i in range(r.asleep.size()):
         a = r.asleep[i]
 
         if r.parts[a].loc == reg:
@@ -13101,7 +13104,7 @@ fn compactMoves(s: *mut Places):
     k  = s.k
     ks = u32(0)
 
-    for i in 0..s.steps.size() if s.steps[i].to != NOWHERE:
+    for i in range(s.steps.size()) if s.steps[i].to != NOWHERE:
         s.steps[ks]  = s.steps[i]
         ks          += 1
 
@@ -13109,7 +13112,7 @@ fn compactMoves(s: *mut Places):
 
     ke = u32(0)
 
-    for i in 0..s.edges.size() if s.edges[i].to != NOWHERE:
+    for i in range(s.edges.size()) if s.edges[i].to != NOWHERE:
         s.edges[ke]  = s.edges[i]
         ke          += 1
 
@@ -13164,11 +13167,11 @@ fn settles(s: *mut Places):
     s.steps.cut(0)
     s.edges.cut(0)
 
-    for w in 0..l.webs.size():
+    for w in range(l.webs.size()):
         x  = l.webs[w]
         at = x.part
 
-        for i in x.need..x.need + x.needs:
+        for i in range(x.need, x.need + x.needs):
             n = k.needs.at(l.list[i])
 
             while s.parts[at].to <= n.at:
@@ -13188,7 +13191,7 @@ fn settles(s: *mut Places):
 
         saveAtDef = l.webs[w].saveAtDef
 
-        for i in x.part + 1..x.part + max(x.parts, 1):
+        for i in range(x.part + 1, x.part + max(x.parts, 1)):
             s.emitPartMove(x, i, saveAtDef)
 
         if x.parts > 1:
@@ -13234,7 +13237,7 @@ fn isReloadedPart(s: *Places, x: Web, i: u32) -> bool:
         ):
             return false
 
-        for ni in cur.need..cur.last if k.needs[l.list[ni]].how >= OUT:
+        for ni in range(cur.need, cur.last) if k.needs[l.list[ni]].how >= OUT:
             return false
 
         if prev.loc == x.slot:
@@ -13270,7 +13273,7 @@ fn sumDefCost(p: *mut SavePricer):
     o = k.o
     x = p.x
 
-    for i in x.need..x.need + x.needs:
+    for i in range(x.need, x.need + x.needs):
         n = k.needs[l.list[i]]
 
         if n.loc < SLOT:
@@ -13294,7 +13297,7 @@ fn sumPartTransCost(p: *mut SavePricer) -> bool:
     o = k.o
     x = p.x
 
-    for i in x.part + 1..x.part + x.parts:
+    for i in range(x.part + 1, x.part + x.parts):
         a = s.parts[i - 1]
         b = s.parts[i]
 
@@ -13355,7 +13358,7 @@ fn sumEdgeTransCost(p: *mut SavePricer):
     pi    = x.part
     pLast = x.part + x.parts
 
-    for si in x.span..x.span + x.spans:
+    for si in range(x.span, x.span + x.spans):
         span = l.spans[si]
         j    = o.at[k.steps[span.from / 4].b]
 
@@ -13511,7 +13514,7 @@ fn tryCand(js: *mut JoinSpiller, w: u32, x: Web, pi: u32, b: u32, from: u32):
 
     covered = false
 
-    for si in x.span..x.span + x.spans:
+    for si in range(x.span, x.span + x.spans):
         sp = l.spans[si]
 
         if sp.from <= from and sp.to > from:
@@ -13684,7 +13687,7 @@ fn headerAndJoinSpills(s: *mut Places):
     if not js.cands.size():
         return
 
-    for w in 0..l.webs.size():
+    for w in range(l.webs.size()):
         x = l.webs[w]
 
         if x.parts != 0:
@@ -13692,7 +13695,7 @@ fn headerAndJoinSpills(s: *mut Places):
             js.cutsFrom.cut(0)
             js.cutsTo.cut(0)
 
-            for pi in x.part..x.part + x.parts if s.parts[pi].loc < SLOT:
+            for pi in range(x.part, x.part + x.parts) if s.parts[pi].loc < SLOT:
                 js.scanPart(w, x, pi)
 
             js.applyCuts(w)
@@ -13708,7 +13711,7 @@ fn headerAndJoinSpills(s: *mut Places):
         for p in js.extra:
             r.parts.pushBack(p)
 
-        for w in 0..l.webs.size():
+        for w in range(l.webs.size()):
             l.webs[w].parts = 0
 
         s.sorted()
@@ -13836,7 +13839,7 @@ fn applyStepMoves(ct: *mut CopyTrack, at: u32):
     if mFrom >= mTo:
         return
 
-    for mi in mFrom..mTo:
+    for mi in range(mFrom, mTo):
         ct.rewriteMove(s.steps.at(mi))
 
     prevSlotMask = ct.slotMask
@@ -13850,7 +13853,7 @@ fn applyStepMoves(ct: *mut CopyTrack, at: u32):
             sm             &= sm - 1
             ct.prevSlot[r]  = ct.slotOfReg[r]
 
-    for mi in mFrom..mTo:
+    for mi in range(mFrom, mTo):
         d = s.steps[mi].to
 
         if d != NOWHERE:
@@ -13864,13 +13867,13 @@ fn applyStepMoves(ct: *mut CopyTrack, at: u32):
             ):
                 ct.clearSlot(d)
 
-    for mi in mFrom..mTo:
+    for mi in range(mFrom, mTo):
         m = s.steps[mi]
 
         if m.to != NOWHERE and m.from != m.to:
             written = false
 
-            for mj in mFrom..mTo if s.steps[mj].to == m.from:
+            for mj in range(mFrom, mTo) if s.steps[mj].to == m.from:
                 written = true
 
             if m.from < 32 and m.to < 32:
@@ -13882,7 +13885,7 @@ fn applyStepMoves(ct: *mut CopyTrack, at: u32):
                     ps          = ct.prevSlot[m.from]
                     slotWritten = false
 
-                    for mj in mFrom..mTo if s.steps[mj].to == ps:
+                    for mj in range(mFrom, mTo) if s.steps[mj].to == ps:
                         slotWritten = true
 
                     if not slotWritten:
@@ -13913,13 +13916,13 @@ fn recordEdgeMoves(ct: *mut CopyTrack, x: u32):
     eFrom = s.onEdge[x]
     eTo   = s.onEdge[x + 1]
 
-    for mi in eFrom..eTo:
+    for mi in range(eFrom, eTo):
         m = s.edges[mi]
 
         if m.to != NOWHERE and m.from != m.to:
             written = false
 
-            for mj in eFrom..eTo if s.edges[mj].to == m.from:
+            for mj in range(eFrom, eTo) if s.edges[mj].to == m.from:
                 written = true
 
             if not written:
@@ -13956,7 +13959,7 @@ fn onBlockBegin(ct: *mut CopyTrack, b: u32, at: u32):
     st0 = k.steps[at]
 
     if b == 0:
-        if ct.trackSlots for ni in st0.first..st0.first + st0.count:
+        if ct.trackSlots for ni in range(st0.first, st0.first + st0.count):
             n = k.needs[ni]
 
             if f.vals[n.v].op == OP_PARAM and n.loc < 32:
@@ -13967,7 +13970,7 @@ fn onBlockBegin(ct: *mut CopyTrack, b: u32, at: u32):
     if f.blocks[b].preds != 1:
         return
 
-    for ni in st0.first..st0.first + st0.count:
+    for ni in range(st0.first, st0.first + st0.count):
         if f.vals[k.needs[ni].v].op == OP_LANDING:
             return
 
@@ -13997,7 +14000,7 @@ fn onBodyStep(ct: *mut CopyTrack, at: u32):
         ct.copyMask = 0
         ct.slotMask = 0
     else:
-        for ni in st.first..st.first + st.count:
+        for ni in range(st.first, st.first + st.count):
             n = k.needs[ni]
 
             if n.how >= BRIEF and n.loc < 32:
@@ -14006,7 +14009,7 @@ fn onBodyStep(ct: *mut CopyTrack, at: u32):
         if wMask != 0:
             ct.killRegs(wMask)
 
-    if ct.trackSlots for ni in st.first..st.first + st.count:
+    if ct.trackSlots for ni in range(st.first, st.first + st.count):
         n = k.needs[ni]
 
         if n.how >= OUT and n.how <= OUT_BACK and n.loc < 32:
@@ -14035,7 +14038,7 @@ fn copies(s: *mut Places):
 
         blk = f.blocks[b]
 
-        for at in k.begins[b]..k.ends[b] + 1:
+        for at in range(k.begins[b], k.ends[b] + 1):
             ct.applyStepMoves(at)
 
             if at == k.begins[b]:
@@ -14045,7 +14048,7 @@ fn copies(s: *mut Places):
             else if blk.end == JUMPS and (ct.copyMask != 0 or ct.slotMask != 0):
                 x = blk.out
 
-                for mi in s.onEdge[x]..s.onEdge[x + 1]:
+                for mi in range(s.onEdge[x], s.onEdge[x + 1]):
                     ct.rewriteMove(s.edges.at(mi))
 
     if ct.dropped:
@@ -14096,7 +14099,7 @@ fn droppableStepOut(s: *Places, at: u32, barMask: u32) -> u32:
     outLoc   = u32(NO_REG)
     outCount = u32(0)
 
-    for ni in st.first..st.first + st.count:
+    for ni in range(st.first, st.first + st.count):
         n = k.needs[ni]
 
         if n.how >= BRIEF:
@@ -14294,7 +14297,7 @@ fn tryWideCopy(s: *mut Places, b: u32, at: u32, live: u32) -> bool:
     if checkStep != 0:
         cst = k.steps[checkStep]
 
-        for ci in cst.first..cst.first + cst.count:
+        for ci in range(cst.first, cst.first + cst.count):
             cn = k.needs[ci]
 
             if cn.loc < 32 and (used >> cn.loc & 1) != 0:
@@ -14336,7 +14339,7 @@ fn stepMoveMasks(dm: *DeadMoves, at: u32) -> (u32, u32):
     mW = u32(0)
     mR = u32(0)
 
-    for mi in s.onStep[at]..s.onStep[at + 1]:
+    for mi in range(s.onStep[at], s.onStep[at + 1]):
         m = s.steps[mi]
 
         if m.to != NOWHERE:
@@ -14400,7 +14403,7 @@ fn stepRegMasks(dm: *DeadMoves, at: u32) -> (u32, u32):
 
         return (wMask, rMask)
 
-    for ni in st.first..st.first + st.count:
+    for ni in range(st.first, st.first + st.count):
         n = k.needs[ni]
 
         if n.loc < 32:
@@ -14425,7 +14428,7 @@ fn summarizeBlock(dm: *mut DeadMoves, b: u32):
         x            = blk.out
         wMask, rMask = dm.jumpPhiMasks(b, x, f.edges[x].to)
 
-        for mi in s.onEdge[x]..s.onEdge[x + 1]:
+        for mi in range(s.onEdge[x], s.onEdge[x + 1]):
             m = s.edges[mi]
 
             if m.to != NOWHERE:
@@ -14445,7 +14448,7 @@ fn summarizeBlock(dm: *mut DeadMoves, b: u32):
     else if blk.end == RETURNS:
         st = k.steps[k.ends[b]]
 
-        for ni in st.first..st.first + st.count:
+        for ni in range(st.first, st.first + st.count):
             n = k.needs[ni]
 
             if n.loc < 32 and n.how <= AT_END:
@@ -14477,7 +14480,7 @@ fn summarizeBlock(dm: *mut DeadMoves, b: u32):
         rMask = u32(0)
         st0   = k.steps[k.begins[b]]
 
-        for ni in st0.first..st0.first + st0.count:
+        for ni in range(st0.first, st0.first + st0.count):
             n = k.needs[ni]
 
             if f.vals[n.v].op == OP_LANDING:
@@ -14490,7 +14493,7 @@ fn summarizeBlock(dm: *mut DeadMoves, b: u32):
             pb = f.edges[x].from
 
             if o.at[pb] != NOWHERE and f.blocks[pb].outs > 1:
-                for mi in s.onEdge[x]..s.onEdge[x + 1]:
+                for mi in range(s.onEdge[x], s.onEdge[x + 1]):
                     m = s.edges[mi]
 
                     if m.to != NOWHERE:
@@ -14518,10 +14521,10 @@ fn solveLiveIn(dm: *mut DeadMoves) -> bool:
     for b in o.blocks:
         dm.summarizeBlock(b)
 
-    for _ in 0..256:
+    for _ in irange(256):
         changed = false
 
-        for ri in 0..o.blocks.size():
+        for ri in range(o.blocks.size()):
             b       = o.blocks[o.blocks.size() - 1 - ri]
             blk     = f.blocks.at(b)
             liveOut = u32(0)
@@ -14554,7 +14557,7 @@ fn dropStepMoves(dm: *mut DeadMoves, at: u32, live: u32) -> u32:
     mW = u32(0)
     mR = u32(0)
 
-    for mi in s.onStep[at]..s.onStep[at + 1]:
+    for mi in range(s.onStep[at], s.onStep[at + 1]):
         m = s.steps[mi]
 
         if m.to != NOWHERE:
@@ -14586,7 +14589,7 @@ fn dropEnd(dm: *mut DeadMoves, b: u32) -> u32:
 
         wMask, rMask = dm.jumpPhiMasks(b, x, to)
 
-        for mi in s.onEdge[x]..s.onEdge[x + 1]:
+        for mi in range(s.onEdge[x], s.onEdge[x + 1]):
             m = s.edges[mi]
 
             if m.to != NOWHERE:
@@ -14616,7 +14619,7 @@ fn dropEnd(dm: *mut DeadMoves, b: u32) -> u32:
     else if blk.end == RETURNS:
         st = k.steps[k.ends[b]]
 
-        for ni in st.first..st.first + st.count:
+        for ni in range(st.first, st.first + st.count):
             n = k.needs[ni]
 
             if n.loc < 32 and n.how <= AT_END:
@@ -14667,7 +14670,7 @@ fn dropBegin(dm: *mut DeadMoves, b: u32, live0: u32):
     if b != 0:
         st0 = k.steps[k.begins[b]]
 
-        for ni in st0.first..st0.first + st0.count:
+        for ni in range(st0.first, st0.first + st0.count):
             n = k.needs[ni]
 
             if f.vals[n.v].op == OP_LANDING:
@@ -14680,7 +14683,7 @@ fn dropBegin(dm: *mut DeadMoves, b: u32, live0: u32):
             pb = f.edges[x].from
 
             if o.at[pb] != NOWHERE and f.blocks[pb].outs > 1:
-                for mi in s.onEdge[x]..s.onEdge[x + 1]:
+                for mi in range(s.onEdge[x], s.onEdge[x + 1]):
                     m = s.edges[mi]
 
                     if m.to != NOWHERE:
@@ -14722,13 +14725,13 @@ fn deadMoves(s: *mut Places):
 
     anyDropped = false
 
-    block dmDone for _ in 0..4:
+    block dmDone for _ in irange(4):
         if not dm.acyclic and not dm.solveLiveIn():
             break dmDone
 
         dm.dropped = 0
 
-        for ri in 0..o.blocks.size():
+        for ri in range(o.blocks.size()):
             b    = o.blocks[o.blocks.size() - 1 - ri]
             live = dm.dropEnd(b)
             at   = k.ends[b]
@@ -14810,7 +14813,7 @@ fn dropStepMoves64(d: *mut DeadSlots64, at: u32, cur: u64) -> u64:
     wBits = u64(0)
     rBits = u64(0)
 
-    for mi in s.onStep[at]..s.onStep[at + 1]:
+    for mi in range(s.onStep[at], s.onStep[at + 1]):
         ms = s.steps[mi]
 
         if ms.to != NOWHERE:
@@ -14875,7 +14878,7 @@ fn dropJump64(d: *mut DeadSlots64, b: u32, x: u32) -> u64:
                 fromN += 1
                 rBits |= slotBitMask(had.loc, d.nslots)
 
-    for mi in s.onEdge[x]..s.onEdge[x + 1]:
+    for mi in range(s.onEdge[x], s.onEdge[x + 1]):
         m = s.edges[mi]
 
         if m.to != NOWHERE:
@@ -14906,7 +14909,7 @@ fn dropEnd64(d: *mut DeadSlots64, b: u32) -> u64:
 
         st = k.steps[k.ends[b]]
 
-        for ni in st.first..st.first + st.count:
+        for ni in range(st.first, st.first + st.count):
             n = k.needs[ni]
 
             if n.how < BRIEF:
@@ -14914,7 +14917,7 @@ fn dropEnd64(d: *mut DeadSlots64, b: u32) -> u64:
     else if blk.end == RETURNS:
         st = k.steps[k.ends[b]]
 
-        for ni in st.first..st.first + st.count:
+        for ni in range(st.first, st.first + st.count):
             n = k.needs[ni]
 
             if n.how <= AT_END:
@@ -14934,7 +14937,7 @@ fn dropBodyStep64(d: *mut DeadSlots64, at: u32, cur0: u64) -> u64:
         hasSave = false
         allDead = true
 
-        for ni in st.first..st.first + st.count:
+        for ni in range(st.first, st.first + st.count):
             n = k.needs[ni]
 
             if n.how >= OUT and n.how <= OUT_BACK:
@@ -14949,7 +14952,7 @@ fn dropBodyStep64(d: *mut DeadSlots64, at: u32, cur0: u64) -> u64:
         if hasSave and allDead:
             s.deadSave[at]  = true
             d.dropped      += 1
-        else if hasSave for ni in st.first..st.first + st.count:
+        else if hasSave for ni in range(st.first, st.first + st.count):
             n = k.needs[ni]
 
             if n.how >= OUT and n.how <= OUT_BACK:
@@ -14958,13 +14961,13 @@ fn dropBodyStep64(d: *mut DeadSlots64, at: u32, cur0: u64) -> u64:
                 if sl != NO_SLOT:
                     cur &= ~slotBitMask(sl, d.nslots)
 
-        for ni in st.first..st.first + st.count:
+        for ni in range(st.first, st.first + st.count):
             n = k.needs[ni]
 
             if n.how >= BRIEF:
                 cur &= ~slotBitMask(n.loc, d.nslots)
 
-        for ni in st.first..st.first + st.count:
+        for ni in range(st.first, st.first + st.count):
             n = k.needs[ni]
 
             if n.how < BRIEF:
@@ -14981,7 +14984,7 @@ fn dropBegin64(d: *mut DeadSlots64, b: u32, cur0: u64) -> u64:
     cur = cur0
     st0 = k.steps[k.begins[b]]
 
-    for ni in st0.first..st0.first + st0.count:
+    for ni in range(st0.first, st0.first + st0.count):
         n   = k.needs[ni]
         vop = f.vals[n.v].op
 
@@ -14994,7 +14997,7 @@ fn dropBegin64(d: *mut DeadSlots64, b: u32, cur0: u64) -> u64:
     wBits = u64(0)
     rBits = u64(0)
 
-    for ni in st0.first..st0.first + st0.count:
+    for ni in range(st0.first, st0.first + st0.count):
         n   = k.needs[ni]
         vop = f.vals[n.v].op
 
@@ -15005,7 +15008,7 @@ fn dropBegin64(d: *mut DeadSlots64, b: u32, cur0: u64) -> u64:
         pb = f.edges[x].from
 
         if k.o.at[pb] != NOWHERE and f.blocks[pb].outs > 1:
-            for mi in s.onEdge[x]..s.onEdge[x + 1]:
+            for mi in range(s.onEdge[x], s.onEdge[x + 1]):
                 m = s.edges[mi]
 
                 if m.to != NOWHERE:
@@ -15034,7 +15037,7 @@ fn deadSlotStoresFast64(s: *mut Places) -> u32:
         s      = s
         nslots = s.slots
 
-    for ri in 0..o.blocks.size():
+    for ri in range(o.blocks.size()):
         b   = o.blocks[o.blocks.size() - 1 - ri]
         cur = d.dropEnd64(b)
         at  = k.ends[b]
@@ -15057,7 +15060,7 @@ struct DeadSlots:
 
 
 fn clearWrb(d: *mut DeadSlots):
-    for wi in 0..d.words:
+    for wi in range(d.words):
         d.s.dssWBits[wi] = 0
         d.s.dssRBits[wi] = 0
 
@@ -15065,7 +15068,7 @@ fn clearWrb(d: *mut DeadSlots):
 fn applyWrbToKillGen(d: *mut DeadSlots, off: u32):
     s = d.s
 
-    for wi in 0..d.words:
+    for wi in range(d.words):
         s.dssKill[off + wi] |= s.dssWBits[wi]
 
         s.dssGen[off + wi] = (
@@ -15076,7 +15079,7 @@ fn applyWrbToKillGen(d: *mut DeadSlots, off: u32):
 fn applyWrbToCur(d: *mut DeadSlots):
     s = d.s
 
-    for wi in 0..d.words:
+    for wi in range(d.words):
         s.dssCur[wi] = (s.dssCur[wi] & ~s.dssWBits[wi]) | s.dssRBits[wi]
 
 
@@ -15088,7 +15091,7 @@ fn applyStepMovesToKillGen(d: *mut DeadSlots, at: u32, off: u32):
 
     d.clearWrb()
 
-    for mi in s.onStep[at]..s.onStep[at + 1]:
+    for mi in range(s.onStep[at], s.onStep[at + 1]):
         ms = s.steps[mi]
 
         if ms.to != NOWHERE:
@@ -15106,7 +15109,7 @@ fn applyStepMovesToCur(d: *mut DeadSlots, at: u32):
 
     d.clearWrb()
 
-    for mi in s.onStep[at]..s.onStep[at + 1]:
+    for mi in range(s.onStep[at], s.onStep[at + 1]):
         ms = s.steps[mi]
 
         if ms.to != NOWHERE:
@@ -15124,7 +15127,7 @@ fn dropStepMovesCur(d: *mut DeadSlots, at: u32):
 
     d.clearWrb()
 
-    for mi in s.onStep[at]..s.onStep[at + 1]:
+    for mi in range(s.onStep[at], s.onStep[at + 1]):
         ms = s.steps[mi]
 
         if ms.to != NOWHERE:
@@ -15209,7 +15212,7 @@ fn buildKillGenBlock(d: *mut DeadSlots, b: u32):
 
         d.applyJumpPhis(b, x, true, off)
 
-        for mi in s.onEdge[x]..s.onEdge[x + 1]:
+        for mi in range(s.onEdge[x], s.onEdge[x + 1]):
             m = s.edges[mi]
 
             if m.to != NOWHERE:
@@ -15220,7 +15223,7 @@ fn buildKillGenBlock(d: *mut DeadSlots, b: u32):
     else if blk.end == BRANCHES or blk.end == SWITCHES:
         st = k.steps[k.ends[b]]
 
-        for ni in st.first..st.first + st.count:
+        for ni in range(st.first, st.first + st.count):
             n = k.needs[ni]
 
             if n.how < BRIEF:
@@ -15228,7 +15231,7 @@ fn buildKillGenBlock(d: *mut DeadSlots, b: u32):
     else if blk.end == RETURNS:
         st = k.steps[k.ends[b]]
 
-        for ni in st.first..st.first + st.count:
+        for ni in range(st.first, st.first + st.count):
             n = k.needs[ni]
 
             if n.how <= AT_END:
@@ -15244,24 +15247,25 @@ fn buildKillGenBlock(d: *mut DeadSlots, b: u32):
         if not s.deadStep[at]:
             st = k.steps[at]
 
-            if not s.deadSave[at] for ni in st.first..st.first + st.count:
-                n = k.needs[ni]
+            if not s.deadSave[at]:
+                for ni in range(st.first, st.first + st.count):
+                    n = k.needs[ni]
 
-                if n.how >= OUT and n.how <= OUT_BACK:
-                    sl = saveAtDefSlot(l, n)
+                    if n.how >= OUT and n.how <= OUT_BACK:
+                        sl = saveAtDefSlot(l, n)
 
-                    if sl != NO_SLOT:
-                        slotBitSet(&s.dssKill, off, sl, d.nslots)
-                        slotBitClear(&s.dssGen, off, sl, d.nslots)
+                        if sl != NO_SLOT:
+                            slotBitSet(&s.dssKill, off, sl, d.nslots)
+                            slotBitClear(&s.dssGen, off, sl, d.nslots)
 
-            for ni in st.first..st.first + st.count:
+            for ni in range(st.first, st.first + st.count):
                 n = k.needs[ni]
 
                 if n.how >= BRIEF:
                     slotBitSet(&s.dssKill, off, n.loc, d.nslots)
                     slotBitClear(&s.dssGen, off, n.loc, d.nslots)
 
-            for ni in st.first..st.first + st.count:
+            for ni in range(st.first, st.first + st.count):
                 n = k.needs[ni]
 
                 if n.how < BRIEF:
@@ -15271,7 +15275,7 @@ fn buildKillGenBlock(d: *mut DeadSlots, b: u32):
 
     st0 = k.steps[k.begins[b]]
 
-    for ni in st0.first..st0.first + st0.count:
+    for ni in range(st0.first, st0.first + st0.count):
         n   = k.needs[ni]
         vop = f.vals[n.v].op
 
@@ -15284,7 +15288,7 @@ fn buildKillGenBlock(d: *mut DeadSlots, b: u32):
 
     d.clearWrb()
 
-    for ni in st0.first..st0.first + st0.count:
+    for ni in range(st0.first, st0.first + st0.count):
         n   = k.needs[ni]
         vop = f.vals[n.v].op
 
@@ -15295,7 +15299,7 @@ fn buildKillGenBlock(d: *mut DeadSlots, b: u32):
         pb = f.edges[x].from
 
         if k.o.at[pb] != NOWHERE and f.blocks[pb].outs > 1:
-            for mi in s.onEdge[x]..s.onEdge[x + 1]:
+            for mi in range(s.onEdge[x], s.onEdge[x + 1]):
                 m = s.edges[mi]
 
                 if m.to != NOWHERE:
@@ -15319,30 +15323,30 @@ fn solveFast(d: *mut DeadSlots) -> bool:
     for b in o.blocks:
         d.buildKillGenBlock(b)
 
-    for _ in 0..256:
+    for _ in irange(256):
         changed = false
 
-        for ri in 0..o.blocks.size():
+        for ri in range(o.blocks.size()):
             b   = o.blocks[o.blocks.size() - 1 - ri]
             blk = f.blocks.at(b)
             off = b * d.words
 
-            for wi in 0..d.words:
+            for wi in range(d.words):
                 s.dssCur[wi] = 0
 
             if blk.end == JUMPS:
                 to = f.edges[blk.out].to
 
-                for wi in 0..d.words:
+                for wi in range(d.words):
                     s.dssCur[wi] = s.dssLiveIn[to * d.words + wi]
             else if blk.end == BRANCHES or blk.end == SWITCHES:
                 for x in f.outOf(b):
                     to = f.edges[x].to
 
-                    for wi in 0..d.words:
+                    for wi in range(d.words):
                         s.dssCur[wi] |= s.dssLiveIn[to * d.words + wi]
 
-            for wi in 0..d.words:
+            for wi in range(d.words):
                 nw = (s.dssCur[wi] & ~s.dssKill[off + wi]) | s.dssGen[off + wi]
 
                 if nw != s.dssLiveIn[off + wi]:
@@ -15361,19 +15365,19 @@ fn transferEndCur(d: *mut DeadSlots, b: u32, drop: bool):
     f   = k.f
     blk = f.blocks[b]
 
-    for wi in 0..d.words:
+    for wi in range(d.words):
         s.dssCur[wi] = 0
 
     if blk.end == JUMPS:
         x  = blk.out
         to = f.edges[x].to
 
-        for wi in 0..d.words:
+        for wi in range(d.words):
             s.dssCur[wi] = s.dssLiveIn[to * d.words + wi]
 
         d.applyJumpPhis(b, x, false, 0)
 
-        for mi in s.onEdge[x]..s.onEdge[x + 1]:
+        for mi in range(s.onEdge[x], s.onEdge[x + 1]):
             m = s.edges[mi]
 
             if m.to != NOWHERE:
@@ -15393,18 +15397,18 @@ fn transferEndCur(d: *mut DeadSlots, b: u32, drop: bool):
     else if blk.end == INVOKES:
         t0 = f.edges[blk.out].to
 
-        for wi in 0..d.words:
+        for wi in range(d.words):
             s.dssCur[wi] = s.dssLiveIn[t0 * d.words + wi]
     else if blk.end == BRANCHES or blk.end == SWITCHES:
         for x in f.outOf(b):
             to = f.edges[x].to
 
-            for wi in 0..d.words:
+            for wi in range(d.words):
                 s.dssCur[wi] |= s.dssLiveIn[to * d.words + wi]
 
         st = k.steps[k.ends[b]]
 
-        for ni in st.first..st.first + st.count:
+        for ni in range(st.first, st.first + st.count):
             n = k.needs[ni]
 
             if n.how < BRIEF:
@@ -15412,7 +15416,7 @@ fn transferEndCur(d: *mut DeadSlots, b: u32, drop: bool):
     else if blk.end == RETURNS:
         st = k.steps[k.ends[b]]
 
-        for ni in st.first..st.first + st.count:
+        for ni in range(st.first, st.first + st.count):
             n = k.needs[ni]
 
             if n.how <= AT_END:
@@ -15426,7 +15430,7 @@ fn transferEndCur(d: *mut DeadSlots, b: u32, drop: bool):
     if blk.end == INVOKES:
         t1 = f.edges[blk.out + 1].to
 
-        for wi in 0..d.words:
+        for wi in range(d.words):
             s.dssCur[wi] |= s.dssLiveIn[t1 * d.words + wi]
 
 
@@ -15442,7 +15446,7 @@ fn transferBodyStepCur(d: *mut DeadSlots, at: u32, drop: bool):
             hasSave = false
             allDead = true
 
-            for ni in st.first..st.first + st.count:
+            for ni in range(st.first, st.first + st.count):
                 n = k.needs[ni]
 
                 if n.how >= OUT and n.how <= OUT_BACK:
@@ -15457,7 +15461,7 @@ fn transferBodyStepCur(d: *mut DeadSlots, at: u32, drop: bool):
             if hasSave and allDead:
                 s.deadSave[at]  = true
                 d.dropped      += 1
-            else if hasSave for ni in st.first..st.first + st.count:
+            else if hasSave for ni in range(st.first, st.first + st.count):
                 n = k.needs[ni]
 
                 if n.how >= OUT and n.how <= OUT_BACK:
@@ -15465,22 +15469,23 @@ fn transferBodyStepCur(d: *mut DeadSlots, at: u32, drop: bool):
 
                     if sl != NO_SLOT:
                         slotBitClear(&s.dssCur, 0, sl, d.nslots)
-        else if not s.deadSave[at] for ni in st.first..st.first + st.count:
-            n = k.needs[ni]
+        else if not s.deadSave[at]:
+            for ni in range(st.first, st.first + st.count):
+                n = k.needs[ni]
 
-            if n.how >= OUT and n.how <= OUT_BACK:
-                sl = saveAtDefSlot(l, n)
+                if n.how >= OUT and n.how <= OUT_BACK:
+                    sl = saveAtDefSlot(l, n)
 
-                if sl != NO_SLOT:
-                    slotBitClear(&s.dssCur, 0, sl, d.nslots)
+                    if sl != NO_SLOT:
+                        slotBitClear(&s.dssCur, 0, sl, d.nslots)
 
-        for ni in st.first..st.first + st.count:
+        for ni in range(st.first, st.first + st.count):
             n = k.needs[ni]
 
             if n.how >= BRIEF:
                 slotBitClear(&s.dssCur, 0, n.loc, d.nslots)
 
-        for ni in st.first..st.first + st.count:
+        for ni in range(st.first, st.first + st.count):
             n = k.needs[ni]
 
             if n.how < BRIEF:
@@ -15499,7 +15504,7 @@ fn transferBeginCur(d: *mut DeadSlots, b: u32, drop: bool):
     l   = s.l
     st0 = k.steps[k.begins[b]]
 
-    for ni in st0.first..st0.first + st0.count:
+    for ni in range(st0.first, st0.first + st0.count):
         n   = k.needs[ni]
         vop = f.vals[n.v].op
 
@@ -15511,7 +15516,7 @@ fn transferBeginCur(d: *mut DeadSlots, b: u32, drop: bool):
 
     d.clearWrb()
 
-    for ni in st0.first..st0.first + st0.count:
+    for ni in range(st0.first, st0.first + st0.count):
         n   = k.needs[ni]
         vop = f.vals[n.v].op
 
@@ -15522,7 +15527,7 @@ fn transferBeginCur(d: *mut DeadSlots, b: u32, drop: bool):
         pb = f.edges[x].from
 
         if k.o.at[pb] != NOWHERE and f.blocks[pb].outs > 1:
-            for mi in s.onEdge[x]..s.onEdge[x + 1]:
+            for mi in range(s.onEdge[x], s.onEdge[x + 1]):
                 m = s.edges[mi]
 
                 if m.to != NOWHERE:
@@ -15543,7 +15548,7 @@ fn transferBeginCur(d: *mut DeadSlots, b: u32, drop: bool):
     atBeg = k.begins[b]
 
     if drop:
-        for mi in s.onStep[atBeg]..s.onStep[atBeg + 1]:
+        for mi in range(s.onStep[atBeg], s.onStep[atBeg + 1]):
             ms = s.steps[mi]
 
             if (
@@ -15577,15 +15582,15 @@ fn solveWithInvokes(d: *mut DeadSlots) -> bool:
     s = d.s
     o = s.k.o
 
-    for _ in 0..256:
+    for _ in irange(256):
         changed = false
 
-        for ri in 0..o.blocks.size():
+        for ri in range(o.blocks.size()):
             b = o.blocks[o.blocks.size() - 1 - ri]
 
             d.transferBlockCur(b, false)
 
-            for wi in 0..d.words:
+            for wi in range(d.words):
                 if s.dssCur[wi] != s.dssLiveIn[b * d.words + wi]:
                     s.dssLiveIn[b * d.words + wi] = s.dssCur[wi]
                     changed                       = true
@@ -15669,10 +15674,10 @@ fn deadSpills(s: *mut Places):
 
     used.fill(oldSlots, false)
 
-    for si in 0..k.steps.size() if not s.deadStep[si]:
+    for si in range(k.steps.size()) if not s.deadStep[si]:
         st = k.steps[si]
 
-        for ni in st.first..st.first + st.count:
+        for ni in range(st.first, st.first + st.count):
             n = k.needs[ni]
 
             if n.loc >= SLOT and n.loc < SLOT + oldSlots:
@@ -15698,7 +15703,7 @@ fn deadSpills(s: *mut Places):
 
     newSlots = u32(0)
 
-    for i in 0..oldSlots if used[i]:
+    for i in range(oldSlots) if used[i]:
         remap[i]  = SLOT + newSlots
         newSlots += 1
 
@@ -15707,19 +15712,19 @@ fn deadSpills(s: *mut Places):
 
     s.slots = newSlots
 
-    for w in 0..l.webs.size():
+    for w in range(l.webs.size()):
         sl = l.webs[w].slot
 
         if sl >= SLOT and sl < SLOT + oldSlots:
             l.webs[w].slot = remap[sl - SLOT]
 
-    for i in 0..k.needs.size():
+    for i in range(k.needs.size()):
         loc = k.needs[i].loc
 
         if loc >= SLOT and loc < SLOT + oldSlots:
             k.needs[i].loc = remap[loc - SLOT]
 
-    for i in 0..s.steps.size():
+    for i in range(s.steps.size()):
         fr = s.steps[i].from
 
         if fr >= SLOT and fr < SLOT + oldSlots:
@@ -15730,7 +15735,7 @@ fn deadSpills(s: *mut Places):
         if to >= SLOT and to < SLOT + oldSlots:
             s.steps[i].to = remap[to - SLOT]
 
-    for i in 0..s.edges.size():
+    for i in range(s.edges.size()):
         fr = s.edges[i].from
 
         if fr >= SLOT and fr < SLOT + oldSlots:
@@ -15755,14 +15760,14 @@ fn sortParts(s: []mut Part):
 
     already = true
 
-    for i in 1..n if s[i].from < s[i - 1].from:
+    for i in range(1, n) if s[i].from < s[i - 1].from:
         already = false
 
     if already:
         return
 
     if n < 16:
-        for i in 1..n:
+        for i in range(1, n):
             x  = s[i]
             xf = x.from
             j  = i
@@ -15774,7 +15779,7 @@ fn sortParts(s: []mut Part):
 
         return
 
-    for k in 0..n / 2:
+    for k in range(n / 2):
         i = n / 2 - 1 - k
 
         block down while 2 * i + 1 < n:
@@ -15790,7 +15795,7 @@ fn sortParts(s: []mut Part):
 
             i = j
 
-    for k in 1..n:
+    for k in range(1, n):
         lim = n - k
 
         swap(&s[0], &s[lim])
@@ -15821,7 +15826,7 @@ fn sortWebsByFrom(s: []mut u32, l: *Lives):
     webs  = l.webs.all()
 
     if n < 16:
-        for i in 1..n:
+        for i in range(1, n):
             x  = s[i]
             xf = spans[webs[x].span].from
             j  = i
@@ -15833,7 +15838,7 @@ fn sortWebsByFrom(s: []mut u32, l: *Lives):
 
         return
 
-    for k in 0..n / 2:
+    for k in range(n / 2):
         i = n / 2 - 1 - k
 
         block down while 2 * i + 1 < n:
@@ -15853,7 +15858,7 @@ fn sortWebsByFrom(s: []mut u32, l: *Lives):
 
             i = j
 
-    for k in 1..n:
+    for k in range(1, n):
         lim = n - k
 
         swap(&s[0], &s[lim])
@@ -15884,10 +15889,10 @@ fn sorted(s: *mut Places):
     l     = s.l
     count = u32(0)
 
-    for i in 0..r.parts.size():
+    for i in range(r.parts.size()):
         l.webs[r.parts[i].web].parts += 1
 
-    for w in 0..l.webs.size():
+    for w in range(l.webs.size()):
         x = l.webs.at(w)
 
         x.part   = count
@@ -15902,7 +15907,7 @@ fn sorted(s: *mut Places):
         s.parts[x.part + x.parts]  = p
         x.parts                   += 1
 
-    for w in 0..l.webs.size():
+    for w in range(l.webs.size()):
         x = l.webs[w]
 
         if x.parts > 1:
@@ -15961,12 +15966,12 @@ fn findSlot(sl: *Slotter, w: u32, from: u32) -> u32:
     if sl.s.k.returnsTwice:
         return sl.upTo.size()
 
-    for slot in 0..sl.upTo.size() if sl.upTo[slot] < from:
+    for slot in range(sl.upTo.size()) if sl.upTo[slot] < from:
         return slot
 
     lim = min(sl.upTo.size(), u32(128))
 
-    for slot in 0..lim if not sl.slotClashes(slot, w, from):
+    for slot in range(lim) if not sl.slotClashes(slot, w, from):
         return slot
 
     return sl.upTo.size()
@@ -15991,7 +15996,7 @@ fn sortHotSlots(sl: *mut Slotter):
 
     order: Vec<u32>
 
-    for col in 0..s.slots:
+    for col in range(s.slots):
         order.pushBack(col)
 
     order.all().sorts fn(col) return ~u32(min(weights[col], u64(0xffff_ffff)))
@@ -16000,7 +16005,7 @@ fn sortHotSlots(sl: *mut Slotter):
 
     remap.resize(s.slots)
 
-    for ni in 0..s.slots:
+    for ni in range(s.slots):
         remap[order[ni]] = ni
 
     for w in sl.all:
@@ -16021,7 +16026,7 @@ fn slotted(s: *mut Places):
 
     sl.webNext.fill(l.webs.size(), 0)
 
-    for w in 0..l.webs.size():
+    for w in range(l.webs.size()):
         x = l.webs[w]
 
         if x.slot == SLOT:
@@ -16052,7 +16057,7 @@ fn slotted(s: *mut Places):
 
     sl.sortHotSlots()
 
-    for i in 0..s.parts.size() if s.parts[i].loc == SLOT:
+    for i in range(s.parts.size()) if s.parts[i].loc == SLOT:
         s.parts[i].loc = l.webs[s.parts[i].web].slot
 
 
@@ -16084,7 +16089,7 @@ fn crosses(s: *mut Places, w: u32):
     pi    = x.part
     pLast = x.part + x.parts
 
-    for i in x.span..x.span + x.spans:
+    for i in range(x.span, x.span + x.spans):
         span = s.l.spans[i]
         j    = k.o.at[k.steps[span.from / 4].b]
 
@@ -16213,7 +16218,7 @@ fn buckets(
     for m in *all:
         (*first)[m.on + 1] += 1
 
-    for i in 0..count:
+    for i in range(count):
         (*first)[i + 1] += (*first)[i]
 
     if n <= 1:
@@ -16221,7 +16226,7 @@ fn buckets(
 
     sorted = true
 
-    for i in 1..n if (*all)[i].on < (*all)[i - 1].on:
+    for i in range(1, n) if (*all)[i].on < (*all)[i - 1].on:
         sorted = false
 
     if sorted:
@@ -16229,7 +16234,7 @@ fn buckets(
 
     cur.resize(count)
 
-    for i in 0..count:
+    for i in range(count):
         (*cur)[i] = (*first)[i]
 
     tmp.resize(n)
@@ -16240,7 +16245,7 @@ fn buckets(
         (*cur)[m.on] = at + 1
         (*tmp)[at]   = m
 
-    for i in 0..n:
+    for i in range(n):
         (*all)[i] = (*tmp)[i]
 
 
@@ -18849,7 +18854,7 @@ fn memmem_(e: *mut Maker, v: u32):
     a    = e.a
     args = e.f.argsOf(v)
 
-    for i in 0..4:
+    for i in irange(4):
         e.asksFor(args[i], u32(TAKES_IN[i]))
 
     e.moves()
@@ -18957,7 +18962,7 @@ fn bulk(e: *mut Maker, v: u32):
     x      = e.f.vals[v]
     copies = x.op == OP_MEM_COPY
 
-    for i in 0..3:
+    for i in irange(3):
         e.asksFor(x.args[i], u32(TAKES_IN[i]))
 
     e.moves()
@@ -19172,7 +19177,7 @@ fn calls(e: *mut Maker, v: u32):
 
     if by:
         // Which function, while the args are where they are.
-        for i in 0..takes.count if f.vals[args[i]].op != OP_CONST:
+        for i in range(takes.count) if f.vals[args[i]].op != OP_CONST:
             e.need += 1
 
         e.finds(form, x.of != 0)
@@ -19190,7 +19195,7 @@ fn calls(e: *mut Maker, v: u32):
         and e.s.onStep[e.at] == e.s.onStep[e.at + 1]
     )
 
-    for i in 0..takes.count:
+    for i in range(takes.count):
         to = k.places[i]
 
         if to >= SLOT:
@@ -19353,7 +19358,7 @@ fn givesBack(e: *mut Maker, gives: []u8, ofGo: bool):
     k     = e.k
     step_ = k.steps[e.at]
 
-    for i in e.need..step_.first + step_.count:
+    for i in range(e.need, step_.first + step_.count):
         n     = k.needs[i]
         x     = e.f.vals[n.v]
         which = block if x.op == OP_RESULT break u32(x.n) else break 0
@@ -19367,7 +19372,7 @@ fn givesBack(e: *mut Maker, gives: []u8, ofGo: bool):
 
     e.moves()
 
-    for i in e.need..step_.first + step_.count:
+    for i in range(e.need, step_.first + step_.count):
         n     = k.needs[i]
         x     = e.f.vals[n.v]
         which = block if x.op == OP_RESULT break u32(x.n) else break 0
@@ -19408,7 +19413,7 @@ fn tailCalls(e: *mut Maker, v: u32):
     tReg  = u32(0)
 
     if by:
-        for i in 0..takes.count if f.vals[args[i]].op != OP_CONST:
+        for i in range(takes.count) if f.vals[args[i]].op != OP_CONST:
             e.need += 1
 
         idxNeed = e.need
@@ -19418,7 +19423,7 @@ fn tailCalls(e: *mut Maker, v: u32):
         tReg   = k.needs[idxNeed + 1].loc
         e.need = first
 
-    for i in 0..takes.count:
+    for i in range(takes.count):
         e.asksFor(args[i], above(k.places[i]))
 
     e.entryCopyMask = 0
@@ -19684,7 +19689,7 @@ fn writeBlock(e: *mut Maker, b: u32, bodySp: i32):
         e.later(LATE_STACK, CC_BE, RSP, retry, 0, 0)
         e.clearFlags()
 
-    for at in k.begins[b]..k.ends[b] + 1:
+    for at in range(k.begins[b], k.ends[b] + 1):
         e.at   = at
         e.need = k.steps[at].first
 
@@ -19720,7 +19725,7 @@ fn writeBlock(e: *mut Maker, b: u32, bodySp: i32):
 
 
 fn computeHeaderSpans(e: *mut Maker):
-    for hk in 0..e.mHeaders.size():
+    for hk in range(e.mHeaders.size()):
         lb = e.alignLatch[e.mHeaders[hk]]
 
         endPos = block if lb != NOWHERE:
@@ -19783,7 +19788,7 @@ fn writes(e: *mut Maker):
 
     pushedBits = block if k.returnsTwice break u32(32) else break u32(0)
 
-    for ki in 0..5 if e.kept >> u32(KEEPS[ki]) & 1:
+    for ki in irange(5) if e.kept >> u32(KEEPS[ki]) & 1:
         pushedBits |= u32(1) << ki
 
     e.frameInfo = pushedBits | bodySize << 6
@@ -19795,7 +19800,7 @@ fn writes(e: *mut Maker):
     e.mFilled.cut(0)
     e.mFilled.pushBack(0)
 
-    for i in 0..e.line.size():
+    for i in range(e.line.size()):
         e.after = block if i + 1 < e.line.size():
             break e.line[min(i + 1, e.line.size() - 1)]
         else:
@@ -19830,14 +19835,14 @@ fn writes(e: *mut Maker):
     anyShort = e.planShortJumps()
     realign  = false
 
-    for hk in 0..e.aligned.size():
+    for hk in range(e.aligned.size()):
         if alignPad(e.aligned[hk] - e.padded[hk], e.spans[hk]) != e.padded[hk]:
             realign = true
 
     if anyShort or realign:
         e.compact()
 
-    for li in 0..e.landings.size():
+    for li in range(e.landings.size()):
         e.landings[li].landPc = e.places[e.landings[li].landPc]
 
     e.pool()
@@ -19898,12 +19903,12 @@ fn initShortCandidates(e: *mut Maker):
 
     e.mPadsTo[0] = 0
 
-    for h in 0..nAligned:
+    for h in range(nAligned):
         e.mPadsTo[h + 1] = e.mPadsTo[h] + i64(e.padded[h])
 
     // A jump can be short only if it fits when every jump between its ends is
     // short and every aligned loop header between them drops its padding.
-    for k in 0..ns:
+    for k in range(ns):
         fr      = e.jumpSites[k].from
         to      = e.jumpSites[k].to
         forward = to > fr
@@ -19972,7 +19977,7 @@ fn relaxShortJumps(e: *mut Maker):
         delta = i64(0)
         ah    = u32(0)
 
-        for k in 0..ns + 1:
+        for k in range(ns + 1):
             next = block if k < ns:
                 break e.jumpSites[min(k, ns - 1)].from
             else:
@@ -20007,7 +20012,7 @@ fn relaxShortJumps(e: *mut Maker):
 
         na = e.mAt.size()
 
-        for k in 0..ns if e.jumpSites[k].short_:
+        for k in range(ns) if e.jumpSites[k].short_:
             t     = e.jumpSites[k].to
             lo    = u32(0)
             hiIdx = na
@@ -20045,7 +20050,7 @@ fn planShortJumps(e: *mut Maker) -> bool:
     e.initShortCandidates()
     e.relaxShortJumps()
 
-    for k in 0..e.jumpSites.size() if e.jumpSites[k].short_:
+    for k in range(e.jumpSites.size()) if e.jumpSites[k].short_:
         return true
 
     return false
@@ -20107,7 +20112,7 @@ fn rewriteCodeStream(e: *mut Maker):
     src = e.codeCopy.all()
     at  = u32(0)
 
-    for k in 0..e.codeSites.size():
+    for k in range(e.codeSites.size()):
         cs = e.codeSites.at(k)
 
         if cs.from > at:
@@ -20145,27 +20150,27 @@ fn relocateRecords(e: *mut Maker):
     sites = e.codeSites.all()
     cur   = i32(-1)
 
-    for i in 0..a.calls.size():
+    for i in range(a.calls.size()):
         a.calls[i].at = moveCursor(sites, &cur, a.calls[i].at)
 
     cur = i32(-1)
 
-    for i in 0..a.gots.size():
+    for i in range(a.gots.size()):
         a.gots[i].at = moveCursor(sites, &cur, a.gots[i].at)
 
     cur = i32(-1)
 
-    for i in 0..a.asked.size():
+    for i in range(a.asked.size()):
         a.asked[i].at = moveCursor(sites, &cur, a.asked[i].at)
 
     cur = i32(-1)
 
-    for i in 0..e.tables.size():
+    for i in range(e.tables.size()):
         e.tables[i].at = moveCursor(sites, &cur, e.tables[i].at)
 
     cur = i32(-1)
 
-    for i in 0..e.landings.size():
+    for i in range(e.landings.size()):
         e.landings[i].retPc = moveCursor(sites, &cur, e.landings[i].retPc)
 
     cur = i32(-1)
@@ -20177,7 +20182,7 @@ fn relocateRecords(e: *mut Maker):
 
     kept = u32(0)
 
-    for i in 0..a.sps.size():
+    for i in range(a.sps.size()):
         sp = a.sps[i]
 
         sp.pc = moveCursor(sites, &cur, sp.pc)
@@ -20193,7 +20198,7 @@ fn relocateRecords(e: *mut Maker):
     cur  = i32(-1)
     kept = u32(0)
 
-    for i in 0..a.lines.size():
+    for i in range(a.lines.size()):
         mk = a.lines[i]
 
         mk.pc = moveCursor(sites, &cur, mk.pc)
@@ -20275,7 +20280,7 @@ fn canDispatch(e: *mut Maker, b: u32) -> bool:
     if hasCame:
         return false
 
-    for at in k.begins[b] + 1..k.ends[b]:
+    for at in range(k.begins[b] + 1, k.ends[b]):
         sv = k.steps[at].v
         x  = f.vals[sv]
         op = u32(x.op)
@@ -20315,7 +20320,7 @@ fn canShortReturn(e: *mut Maker, b: u32) -> bool:
 
     cost = u32(0)
 
-    for at in k.begins[b] + 1..k.ends[b] if not e.s.deadStep[at]:
+    for at in range(k.begins[b] + 1, k.ends[b]) if not e.s.deadStep[at]:
         op = u32(f.vals[k.steps[at].v].op)
 
         if isTest(op) or isFloatTest(op) or op == OP_SELECT:
@@ -20443,7 +20448,7 @@ fn layoutRpo(e: *mut Maker, skipCold: bool, out: *mut Vec<u32>):
 
     np = e.mPost.size()
 
-    for i in 0..np:
+    for i in range(np):
         out.pushBack(e.mPost[np - 1 - i])
 
 
@@ -20577,10 +20582,10 @@ fn lines(e: *mut Maker):
     // within the same half (37d3543).
     e.mLineIdx.fill(nb, NOWHERE)
 
-    for i in 0..e.line.size():
+    for i in range(e.line.size()):
         e.mLineIdx[e.line[i]] = i
 
-    for i in 0..e.line.size():
+    for i in range(e.line.size()):
         p    = e.line[i]
         pblk = f.blocks.at(p)
 
@@ -20812,7 +20817,7 @@ fn teardown(e: *mut Maker):
     if e.frame:
         a.aluImm(ADD, 8, RSP, i32(e.frame))
 
-    for i in 0..5:
+    for i in irange(5):
         reg = u32(KEEPS[4 - i])
 
         if e.kept >> reg & 1:
@@ -20974,7 +20979,7 @@ fn leaves(e: *mut Maker, b: u32):
         past = k.placed(e.m.takes(f.form), 0)
         _    = k.placed(e.m.gives(f.form), past)
 
-        for i in 0..blk.count:
+        for i in range(blk.count):
             e.asksFor(f.more[blk.code + i], above(k.places[i]))
 
         e.moves()
@@ -21002,7 +21007,7 @@ fn emitReturn(e: *mut Maker, to: u32):
     savedNeed = e.need
     savedPos  = e.curPos
 
-    for dat in k.begins[to]..k.ends[to] + 1:
+    for dat in range(k.begins[to], k.ends[to] + 1):
         e.at   = dat
         e.need = k.steps[dat].first
 
@@ -21065,7 +21070,7 @@ fn emitDispatch(e: *mut Maker, to: u32):
     savedNeed = e.need
     savedPos  = e.curPos
 
-    for dat in k.begins[to]..k.ends[to] + 1:
+    for dat in range(k.begins[to], k.ends[to] + 1):
         e.at   = dat
         e.need = k.steps[dat].first
 
@@ -21134,7 +21139,7 @@ fn switches(e: *mut Maker, b: u32):
         first           = e.targets.size()
         e.tableFirst[b] = first
 
-        for x in blk.out..blk.out + count:
+        for x in range(blk.out, blk.out + count):
             e.targets.pushBack(e.goals[e.f.edges[x].to])
 
     e.tables.pushBack(TableAt(a.pos() - 4, first, count, b))
@@ -21219,11 +21224,11 @@ fn endings(e: *mut Maker):
 
     e.mPadOf.fill(nt, NOWHERE)
 
-    for i in 0..nt if e.mPadOf[i] == NOWHERE:
+    for i in range(nt) if e.mPadOf[i] == NOWHERE:
         t     = e.traps[i]
         here_ = a.pos()
 
-        for j in i..nt:
+        for j in range(i, nt):
             u = e.traps[j]
 
             if (
@@ -21265,7 +21270,7 @@ fn endings(e: *mut Maker):
     directPad = NOWHERE
     directIdx = NOWHERE
 
-    for i in 0..nt:
+    for i in range(nt):
         t  = e.traps[i]
         at = e.mPadOf[i]
         op = a.code[t.at - 1]
@@ -21372,7 +21377,7 @@ fn shown(f: *Func, to: *mut Buffer):
     to.append(f.index)
     to.append(":\n")
 
-    for b in 0..f.blocks.size():
+    for b in range(f.blocks.size()):
         blk = f.blocks[b]
 
         to.append("b")
@@ -21443,7 +21448,7 @@ const HOWS = ["move", "any", "any+", "reg", "reg+", "end", "brief", "room"]
 
 // The steps of a function, with what each needs and where that is.
 fn shown(k: *Code, to: *mut Buffer):
-    for i in 0..k.steps.size():
+    for i in range(k.steps.size()):
         s = k.steps[i]
 
         to.append(2 * i)
@@ -21787,7 +21792,7 @@ fn inlineMemCopy(f: *mut Func, v: u32, total: u32):
 
     count = memChunks(total, chunks.all())
 
-    for i in 0..count:
+    for i in range(count):
         k = count - 1 - i
         w = chunks[k].width
 
@@ -21805,7 +21810,7 @@ fn inlineMemCopy(f: *mut Func, v: u32, total: u32):
 
         loaded[k] = ld
 
-    for i in 0..count:
+    for i in range(count):
         k  = count - 1 - i
         st = f.make(OP_STORE, 0, [dst, loaded[k]], u64(chunks[k].at))
 
@@ -21846,7 +21851,7 @@ fn inlineMemFill(f: *mut Func, v: u32, total: u32) -> bool:
     c64   = u32(0)
     c32   = u32(0)
 
-    for i in 0..count:
+    for i in range(count):
         k  = count - 1 - i
         w  = chunks[k].width
         cv = u32(0)
@@ -22045,7 +22050,7 @@ fn recordInline(
 
                 uargs = cf.argsOf(u)
 
-                for k in 0..uv.count:
+                for k in range(uv.count):
                     mc = inlineMapArg(cf, uargs[k], mapped.all(), &consts)
 
                     if mc == INLINE_UNMAPPED:
@@ -22106,13 +22111,13 @@ fn recordInline(
 
     rpoIdx.fill(cf.blocks.size(), -1)
 
-    for k in 0..liveBlocks:
+    for k in range(liveBlocks):
         rpoIdx[co.blocks[k]] = i32(k)
 
     blockPhis: [4][4]u32
     blockPhiCnt: [4]u32
 
-    for k in 0..liveBlocks:
+    for k in range(liveBlocks):
         b  = co.blocks[k]
         cb = cf.blocks[b]
 
@@ -22134,7 +22139,7 @@ fn recordInline(
 
         blockPhiCnt[k] = np
 
-        for ei in 0..cb.outs:
+        for ei in range(cb.outs):
             to = cf.edges[cb.out + ei].to
 
             if rpoIdx[to] <= i32(k):
@@ -22148,7 +22153,7 @@ fn recordInline(
 
     nextCode = i32(nparams)
 
-    for k in 0..liveBlocks:
+    for k in range(liveBlocks):
         b  = co.blocks[k]
         cb = cf.blocks[b]
 
@@ -22159,7 +22164,7 @@ fn recordInline(
             nedges  = u8(cb.outs)
             pos     = cb.pos
 
-        for j in 0..blockPhiCnt[k]:
+        for j in range(blockPhiCnt[k]):
             p = blockPhis[k][j]
 
             ib.phiKinds[j]  = cf.vals[p].kind
@@ -22191,7 +22196,7 @@ fn recordInline(
 
                 uargs = cf.argsOf(u)
 
-                for j in 0..uv.count:
+                for j in range(uv.count):
                     mc = inlineMapArg(cf, uargs[j], mapped.all(), &consts)
 
                     if mc == INLINE_UNMAPPED:
@@ -22228,7 +22233,7 @@ fn recordInline(
 
                 return NOWHERE
 
-        for ei in 0..cb.outs:
+        for ei in range(cb.outs):
             ed = cf.edges[cb.out + ei]
             tk = u32(rpoIdx[ed.to])
 
@@ -22236,7 +22241,7 @@ fn recordInline(
                 target = tk
                 nargs  = u8(blockPhiCnt[tk])
 
-            for j in 0..blockPhiCnt[tk]:
+            for j in range(blockPhiCnt[tk]):
                 phiV = blockPhis[tk][j]
 
                 mc = inlineMapArg(
@@ -22464,7 +22469,7 @@ fn inlineCalls(
 
     origCount = o.blocks.size()
 
-    for bi in 0..origCount:
+    for bi in range(origCount):
         curB = o.blocks[bi]
         v    = f.blocks[curB].first
 
@@ -22499,7 +22504,7 @@ fn inlineCalls(
                             if args.count > FEW and newCount <= FEW:
                                 baseOff = x.args[0]
 
-                                for j in 0..newCount:
+                                for j in range(newCount):
                                     f.vals[v].args[j] = f.more[baseOff + j]
 
                             f.vals[v].op = OP_CALL
@@ -22542,12 +22547,12 @@ fn inlineCalls(
                         if okShape:
                             cargs = f.argsOf(v)
 
-                            for p in 0..inf.nparams:
+                            for p in range(inf.nparams):
                                 callArgs[p] = s.is(cargs[p])
 
                             callPos = x.pos
 
-                            for ci in 0..inf.constCount:
+                            for ci in range(inf.constCount):
                                 ic = c_.inlineConsts[inf.constFrom + ci]
                                 cv = f.make(OP_CONST, u32(ic.kind), [], ic.n)
 
@@ -22557,12 +22562,12 @@ fn inlineCalls(
                                 matConsts[ci]  = cv
 
                             if nblocks == 0:
-                                for k in 0..ninsts:
+                                for k in range(ninsts):
                                     ii = c_.inlineInsts[inf.instFrom + k]
 
                                     iargs: [3]u32
 
-                                    for ai in 0..u32(ii.nargs):
+                                    for ai in range(u32(ii.nargs)):
                                         iargs[ai] = inlineDecode(
                                             ii.args[ai],
                                             inf.nparams,
@@ -22651,7 +22656,7 @@ fn inlineCalls(
                                     f.vals[u].home = contB
                                     u              = f.vals[u].next
 
-                                for ei in 0..origOuts:
+                                for ei in range(origOuts):
                                     f.edges[origOut + ei].from = contB
 
                                 curBlk = f.blocks.at(curB)
@@ -22667,7 +22672,7 @@ fn inlineCalls(
 
                                 mb[0] = curB
 
-                                for k in 1..nblocks:
+                                for k in range(1, nblocks):
                                     mb[k] = f.newBlock()
 
                                     ibPos = c_.inlineBlocks[
@@ -22688,11 +22693,11 @@ fn inlineCalls(
                                 nRets  = u32(0)
                                 valOff = u32(0)
 
-                                for k in 0..nblocks:
+                                for k in range(nblocks):
                                     ib   = c_.inlineBlocks[inf.blockFrom + k]
                                     dstB = mb[k]
 
-                                    if k > 0 for j in 0..u32(ib.nphis):
+                                    if k > 0 for j in range(u32(ib.nphis)):
                                         p = f.put(
                                             dstB,
                                             OP_PHI,
@@ -22705,12 +22710,15 @@ fn inlineCalls(
                                         emitted[valOff]  = p
                                         valOff          += 1
 
-                                    for idx in u32(ib.instFrom)..u32(ib.instTo):
+                                    for idx in range(
+                                        u32(ib.instFrom),
+                                        u32(ib.instTo)
+                                    ):
                                         ii = c_.inlineInsts[inf.instFrom + idx]
 
                                         iargs: [3]u32
 
-                                        for ai in 0..u32(ii.nargs):
+                                        for ai in range(u32(ii.nargs)):
                                             iargs[ai] = inlineDecode(
                                                 ii.args[ai],
                                                 inf.nparams,
@@ -22756,7 +22764,7 @@ fn inlineCalls(
                                         ed = f.jumps(dstB, mb[ie.target])
                                         sl = f.edges[ed].slot
 
-                                        for j in 0..u32(ie.nargs):
+                                        for j in range(u32(ie.nargs)):
                                             phiArgVal[ie.target][j][
                                                 sl
                                             ] = inlineDecode(
@@ -22787,7 +22795,7 @@ fn inlineCalls(
 
                                         sl0 = f.edges[ed0].slot
 
-                                        for j in 0..u32(ie0.nargs):
+                                        for j in range(u32(ie0.nargs)):
                                             phiArgVal[ie0.target][j][
                                                 sl0
                                             ] = inlineDecode(
@@ -22800,7 +22808,7 @@ fn inlineCalls(
 
                                         sl1 = f.edges[ed0 + 1].slot
 
-                                        for j in 0..u32(ie1.nargs):
+                                        for j in range(u32(ie1.nargs)):
                                             phiArgVal[ie1.target][j][
                                                 sl1
                                             ] = inlineDecode(
@@ -22811,11 +22819,16 @@ fn inlineCalls(
                                                 emitted.all()
                                             )
 
-                                for k in 1..nblocks:
+                                for k in range(1, nblocks):
                                     preds = f.blocks[mb[k]].preds
 
-                                    for j in 0..u32(
-                                        c_.inlineBlocks[inf.blockFrom + k].nphis
+                                    for j in range(
+                                        u32(
+                                            c_.inlineBlocks[
+                                                inf.blockFrom
+                                                + k
+                                            ].nphis
+                                        )
                                     ):
                                         p = phiIds[k][j]
 
@@ -22823,7 +22836,7 @@ fn inlineCalls(
 
                                         pargs = f.argsOf(p)
 
-                                        for sl in 0..preds:
+                                        for sl in range(preds):
                                             pargs[sl] = phiArgVal[k][j][sl]
 
                                 if inf.hasRet:
@@ -22844,7 +22857,7 @@ fn inlineCalls(
 
                                         rargs = f.argsOf(retPhi)
 
-                                        for ri in 0..nRets:
+                                        for ri in range(nRets):
                                             rargs[retSlots[ri]] = retVals[ri]
 
                                         inlineGrowSame(s, f.vals.size())
@@ -22945,10 +22958,10 @@ fn rebuildPredsAndPhis(f: *mut Func, o: *mut Order, sc: *mut OptScratch):
     sc.liveEdge.fill(f.edges.size(), false)
     sc.oldSlots.resize(f.edges.size())
 
-    for e in 0..f.edges.size():
+    for e in range(f.edges.size()):
         sc.oldSlots[e] = f.edges[e].slot
 
-    for b in 0..nb:
+    for b in range(nb):
         f.blocks[b].ins    = 0
         f.blocks[b].lastIn = 0
         f.blocks[b].preds  = 0
@@ -22970,7 +22983,7 @@ fn rebuildPredsAndPhis(f: *mut Func, o: *mut Order, sc: *mut OptScratch):
 
         target.lastIn = e + 1
 
-    for e in 0..f.edges.size() if not sc.liveEdge[e]:
+    for e in range(f.edges.size()) if not sc.liveEdge[e]:
         f.edges[e].from = NOWHERE
         f.edges[e].to   = NOWHERE
         f.edges[e].next = 0
@@ -22988,7 +23001,7 @@ fn rebuildPredsAndPhis(f: *mut Func, o: *mut Order, sc: *mut OptScratch):
 
                 sc.tmp.cut(0)
 
-                for i in 0..oldArgs.count:
+                for i in range(oldArgs.count):
                     sc.tmp.pushBack(oldArgs[i])
 
                 if preds <= FEW:
@@ -23004,7 +23017,7 @@ fn rebuildPredsAndPhis(f: *mut Func, o: *mut Order, sc: *mut OptScratch):
     o.at.fill(nb, NOWHERE)
     o.blocks.cut(0)
 
-    for i in 0..sc.work.size():
+    for i in range(sc.work.size()):
         b = sc.work[i]
 
         o.at[b] = i
@@ -23423,20 +23436,21 @@ fn countValUses(f: *Func, o: *Order, uses: *mut Vec<u32>):
             cnt = x.count
 
             if cnt <= FEW:
-                for i in 0..cnt:
+                for i in range(cnt):
                     u[x.args[i]] += 1
             else:
                 base = x.args[0]
 
-                for i in 0..cnt:
+                for i in range(cnt):
                     u[more[base + i]] += 1
 
             v = x.next
 
         if blk.end == BRANCHES or blk.end == SWITCHES:
             u[blk.test] += 1
-        else if blk.end == RETURNS for i in blk.code..blk.code + blk.count:
-            u[more[i]] += 1
+        else if blk.end == RETURNS:
+            for i in range(blk.code, blk.code + blk.count):
+                u[more[i]] += 1
 
 
 // Folds constants, applies integer/select algebraic identities, and simplifies
@@ -23465,7 +23479,7 @@ fn simplifyFunc(
             xCount = xp.count
             args   = f.argsOf(v)
 
-            if hasSame for i in 0..args.count:
+            if hasSame for i in range(args.count):
                 args[i] = s.is(args[i])
 
             if (
@@ -24150,7 +24164,7 @@ fn cleanupCfg(
 
     s.of.fill(f.vals.size(), 0)
 
-    for bi in 0..o.blocks.size():
+    for bi in range(o.blocks.size()):
         b   = o.blocks[bi]
         blk = f.blocks.at(b)
 
@@ -24190,7 +24204,7 @@ fn cleanupCfg(
                 pb.outs  = blk.outs
                 pb.pos   = blk.pos
 
-                for ei in 0..pb.outs:
+                for ei in range(pb.outs):
                     f.edges[pb.out + ei].from = p
 
                 f.blocks[b].end  = OPEN
@@ -24233,7 +24247,7 @@ fn cseKeyEq(a: CseKey, b: CseKey) -> bool:
     ):
         return false
 
-    for i in 0..u32(a.nargs):
+    for i in range(u32(a.nargs)):
         if a.args[i] != b.args[i] or a.cvals[i] != b.cvals[i]:
             return false
 
@@ -24251,7 +24265,7 @@ fn cseKeyHash(k: CseKey) -> u64:
 
     h = wrapMul(h ^ (h >> 33), u64(0xff51_afd7_ed55_8ccd))
 
-    for i in 0..u32(k.nargs):
+    for i in range(u32(k.nargs)):
         w = block if k.args[i] != 0:
             break u64(k.args[i])
         else:
@@ -24321,7 +24335,7 @@ fn cseInsert(
 
         mask = u64(newSize - 1)
 
-        for j in 0..entries.size():
+        for j in range(entries.size()):
             bkt = u32(entries[j].hash & mask)
 
             entries[j].next = heads[bkt]
@@ -24364,7 +24378,7 @@ fn makeCseKey(f: *Func, s: *mut Same, v: u32) -> CseKey:
 
     args = f.argsOf(v)
 
-    for j in 0..x.count:
+    for j in range(x.count):
         a = s.is(args[j])
 
         if f.vals[a].op == OP_CONST:
@@ -24418,7 +24432,7 @@ fn findOrEmitPure(
         kind  = u8(kind)
         nargs = u8(args.count)
 
-    for j in 0..args.count:
+    for j in range(args.count):
         a = s.is(args[j])
 
         if f.vals[a].op == OP_CONST:
@@ -24467,7 +24481,7 @@ fn commonExpressions(
     childFirst.fill(nb, NOWHERE)
     childNext.fill(nb, NOWHERE)
 
-    for oi in 1..o.blocks.size():
+    for oi in range(1, o.blocks.size()):
         b   = o.blocks[o.blocks.size() - oi]
         par = o.over[b]
 
@@ -24554,7 +24568,7 @@ fn commonExpressions(
 
                             nStacks += 1
 
-                            for _ in 0..nb:
+                            for _ in range(nb):
                                 firstEscape.pushBack(u32(0x3fff_ffff))
                                 escapedInPred.pushBack(false)
                                 liveBlock.pushBack(false)
@@ -24579,7 +24593,7 @@ fn commonExpressions(
                         or val.op == OP_TAIL
                         or val.op == OP_TAIL_BY
                     ):
-                        for si in 0..nStacks:
+                        for si in range(nStacks):
                             liveBlock[si * nb + b] = true
 
                     handledAdd = false
@@ -24639,7 +24653,7 @@ fn commonExpressions(
                         else:
                             args = f.argsOf(v)
 
-                            for ai in 0..args.count:
+                            for ai in range(args.count):
                                 u    = args[ai]
                                 sidx = stackOfVal[u]
 
@@ -24679,7 +24693,7 @@ fn commonExpressions(
                             firstEscape[si * nb + b] = idxPos
 
                         liveBlock[si * nb + b] = true
-                else if blk.end == RETURNS for ri in 0..blk.count:
+                else if blk.end == RETURNS for ri in range(blk.count):
                     u    = f.more[blk.code + ri]
                     sidx = stackOfVal[u]
 
@@ -24701,7 +24715,7 @@ fn commonExpressions(
 
             work.resize(nb)
 
-            for si in 0..nStacks:
+            for si in range(nStacks):
                 baseOff = si * nb
 
                 if stacks[si].escaped:
@@ -24766,7 +24780,7 @@ fn commonExpressions(
     stack       = &sc.stack
 
     if heads.size() <= 4096:
-        for hi in 0..heads.size():
+        for hi in range(heads.size()):
             heads[hi] = -1
     else:
         heads.clear()
@@ -24807,7 +24821,7 @@ fn commonExpressions(
             curB      = visit.blk
             nm        = visit.memCount
 
-            for k in 0..nm:
+            for k in range(nm):
                 memEntries[k] = memStack[visit.memFrom + k]
 
             blockMem = trackMem
@@ -25213,7 +25227,7 @@ fn commonExpressions(
                             break i8(-1)
                         )
 
-                        for j in 0..nm if memEntries[j].storeInst != 0:
+                        for j in range(nm) if memEntries[j].storeInst != 0:
                             eAddr = memEntries[j].addr
 
                             ek = i8(
@@ -25302,7 +25316,7 @@ fn commonExpressions(
                                 checkedEnd[addr]  = recEnd
 
                         if nm == 16:
-                            for j in 1..u32(16):
+                            for j in range(1, u32(16)):
                                 memEntries[j - 1] = memEntries[j]
 
                             nm = 15
@@ -25446,7 +25460,7 @@ fn commonExpressions(
                         memChanged = true
                     else:
                         if not proven:
-                            for j in 0..nm:
+                            for j in range(nm):
                                 memEntries[j].storeInst = 0
                         else if (
                             padded
@@ -25454,7 +25468,7 @@ fn commonExpressions(
                             and off >= -i64(SLACK)
                             and stEnd <= i64(SLACK)
                         ):
-                            for j in 0..nm if not memEntries[j].proven:
+                            for j in range(nm) if not memEntries[j].proven:
                                 if (
                                     memEntries[j].addr != addr
                                     or memEntries[j].off < -i64(SLACK)
@@ -25463,12 +25477,12 @@ fn commonExpressions(
                                     > i64(SLACK)
                                 ):
                                     memEntries[j].storeInst = 0
-                        else for j in 0..nm if not memEntries[j].proven:
+                        else for j in range(nm) if not memEntries[j].proven:
                             memEntries[j].storeInst = 0
 
                         kept = u32(0)
 
-                        for j in 0..nm:
+                        for j in range(nm):
                             eAddr = memEntries[j].addr
 
                             ek = i8(
@@ -25560,7 +25574,7 @@ fn commonExpressions(
                                 checkedEnd[addr]  = recEnd
 
                         if nm == 16:
-                            for j in 1..u32(16):
+                            for j in range(1, u32(16)):
                                 memEntries[j - 1] = memEntries[j]
 
                             nm = 15
@@ -25592,7 +25606,7 @@ fn commonExpressions(
                             keptStack = u32(0)
 
                             if nStacks > 0 and op != OP_STACK_ALLOC:
-                                for j in 0..nm:
+                                for j in range(nm):
                                     eAddr = memEntries[j].addr
 
                                     ek = i8(
@@ -25640,7 +25654,7 @@ fn commonExpressions(
                                             keptStack += 1
 
                             nm = keptStack
-                        else if how & (WRITES | TRAPS) != 0 for j in 0..nm:
+                        else if how & (WRITES | TRAPS) != 0 for j in range(nm):
                             memEntries[j].storeInst = 0
                 else if (
                     op != OP_CONST
@@ -25682,7 +25696,7 @@ fn commonExpressions(
 
             // Drop proven stores to a private stack frame not observable past
             // this block.
-            if nStacks > 0 and hasStackStore and nm > 0 for j in 0..nm:
+            if nStacks > 0 and hasStackStore and nm > 0 for j in range(nm):
                 if memEntries[j].storeInst != 0 and memEntries[j].proven:
                     eAddr = memEntries[j].addr
 
@@ -25736,7 +25750,7 @@ fn commonExpressions(
                     childMemFrom  = memStackLen
                     childMemCount = nm
 
-                    for j in 0..nm:
+                    for j in range(nm):
                         inh = memEntries[j]
 
                         inh.storeInst          = 0
@@ -25941,7 +25955,7 @@ fn commonExpressions(
                             or (u < nOrigVals and stackOfVal[u] == 0)
                         ):
                             termUses = true
-                    else if blk.end == RETURNS for ri in 0..blk.count:
+                    else if blk.end == RETURNS for ri in range(blk.count):
                         u = f.more[blk.code + ri]
 
                         if (
@@ -26124,7 +26138,7 @@ fn evalLoopVal(
         if x.home != h:
             return (u64(0), false)
 
-        for i in 0..headerPhis.count if headerPhis[i] == v:
+        for i in range(headerPhis.count) if headerPhis[i] == v:
             return (iterPhiVals[i], iterPhiOk[i])
 
         return (u64(0), false)
@@ -26235,7 +26249,7 @@ fn unrollLoops(
         nb     = f.blocks.size()
         nHeads = o.heads.size()
 
-        block findLoop for hi in 0..nHeads:
+        block findLoop for hi in range(nHeads):
             h = o.heads[hi]
 
             if h == 0:
@@ -26406,7 +26420,7 @@ fn unrollLoops(
                                 nextVals.resize(nHPhis)
                                 nextOk.resize(nHPhis)
 
-                                block simDone for it in 0..8:
+                                block simDone for it in irange(8):
                                     cv, cok = evalLoopVal(
                                         f,
                                         o,
@@ -26440,7 +26454,7 @@ fn unrollLoops(
 
                                         break simDone
 
-                                    for pi in 0..nHPhis:
+                                    for pi in range(nHPhis):
                                         ba = s.is(
                                             f.argsOf(sc.headerPhis[pi])[
                                                 backSlot
@@ -26463,7 +26477,7 @@ fn unrollLoops(
                                         nextVals[pi] = nv
                                         nextOk[pi]   = nok
 
-                                    for pi in 0..nHPhis:
+                                    for pi in range(nHPhis):
                                         sc.iterPhiVals[pi] = nextVals[pi]
                                         sc.iterPhiOk[pi]   = nextOk[pi]
 
@@ -26484,7 +26498,7 @@ fn unrollLoops(
 
                                     // Initialize header phis from preheader for
                                     // copy 0.
-                                    for pi in 0..nHPhis:
+                                    for pi in range(nHPhis):
                                         p = sc.headerPhis[pi]
 
                                         sc.loopValMap[p] = s.is(
@@ -26496,8 +26510,8 @@ fn unrollLoops(
                                     lastLatch   = NOWHERE
                                     latchIdx    = sc.loopPos[latch]
 
-                                    for t in 0..trips:
-                                        for li in 0..nLoopBlks:
+                                    for t in range(trips):
+                                        for li in range(nLoopBlks):
                                             sc.copyBlks[li] = f.newBlock()
 
                                         curHeader = sc.copyBlks[0]
@@ -26517,7 +26531,7 @@ fn unrollLoops(
 
                                         // Create placeholder non-header phis
                                         // first.
-                                        for li in 1..nLoopBlks:
+                                        for li in range(1, nLoopBlks):
                                             origB = sc.loopBlks[li]
                                             dstB  = sc.copyBlks[li]
 
@@ -26541,7 +26555,7 @@ fn unrollLoops(
 
                                         // Clone non-phi instructions in RPO
                                         // order.
-                                        for li in 0..nLoopBlks:
+                                        for li in range(nLoopBlks):
                                             origB = sc.loopBlks[li]
                                             dstB  = sc.copyBlks[li]
 
@@ -26590,7 +26604,7 @@ fn unrollLoops(
 
                                         sc.newEdgeOrig.cut(0)
 
-                                        for li in 0..nLoopBlks:
+                                        for li in range(nLoopBlks):
                                             origB = sc.loopBlks[li]
                                             dstB  = sc.copyBlks[li]
 
@@ -26642,7 +26656,9 @@ fn unrollLoops(
 
                                         // Fill non-header phi args using exact
                                         // edge slot map.
-                                        for neOff in 0..sc.newEdgeOrig.size():
+                                        for neOff in range(
+                                            sc.newEdgeOrig.size()
+                                        ):
                                             ne      = edgeBase + neOff
                                             oe      = sc.newEdgeOrig[neOff]
                                             origTo  = f.edges[oe].to
@@ -26681,7 +26697,7 @@ fn unrollLoops(
                                         if t + 1 < trips:
                                             // Advance header phi values for
                                             // next copy.
-                                            for pi in 0..nHPhis:
+                                            for pi in range(nHPhis):
                                                 p  = sc.headerPhis[pi]
                                                 ba = s.is(f.argsOf(p)[backSlot])
 
@@ -26695,7 +26711,7 @@ fn unrollLoops(
                                                     else:
                                                         break ba
 
-                                            for pi in 0..nHPhis:
+                                            for pi in range(nHPhis):
                                                 sc.loopValMap[
                                                     sc.headerPhis[pi]
                                                 ] = sc.nextPhiVals[pi]
@@ -26714,7 +26730,7 @@ fn unrollLoops(
                                     // values to the last iteration's values.
                                     inlineGrowSame(s, f.vals.size())
 
-                                    for li in 0..nLoopBlks:
+                                    for li in range(nLoopBlks):
                                         origB = sc.loopBlks[li]
 
                                         for v in f.valsOf(origB):
@@ -26775,7 +26791,7 @@ fn disjointOrs(
 
     sc.tz.resize(nv)
 
-    for v in 0..nv:
+    for v in range(nv):
         x = f.vals.at(v)
 
         sc.tz[v] = block if x.op != OP_PHI:
@@ -26787,7 +26803,7 @@ fn disjointOrs(
 
     acyclic = not o.hasBack
 
-    block tzDone for _ in 0..8:
+    block tzDone for _ in irange(8):
         stepCh = false
 
         for b in o.blocks for v in f.valsOf(b):
@@ -26944,8 +26960,9 @@ fn outerConstants(
 
         if (blk.end == BRANCHES or blk.end == SWITCHES) and blk.test != 0:
             u[s.is(blk.test)] += 1
-        else if blk.end == RETURNS for ri in blk.code..blk.code + blk.count:
-            u[s.is(more0[ri])] += 1
+        else if blk.end == RETURNS:
+            for ri in range(blk.code, blk.code + blk.count):
+                u[s.is(more0[ri])] += 1
 
         v = blk.first
 
@@ -26954,12 +26971,12 @@ fn outerConstants(
             cnt = x.count
 
             if cnt <= FEW:
-                for i in 0..cnt:
+                for i in range(cnt):
                     u[s.is(x.args[i])] += 1
             else:
                 base = x.args[0]
 
-                for i in 0..cnt:
+                for i in range(cnt):
                     u[s.is(more0[base + i])] += 1
 
             v = x.next
@@ -27682,7 +27699,7 @@ fn threadJumps(
                     outTarget: Vec<u32>
                     outSlot: Vec<u32>
 
-                    for ti in 0..blk.outs:
+                    for ti in range(blk.outs):
                         eo = blk.out + ti
 
                         outTarget.pushBack(f.edges[eo].to)
@@ -27740,7 +27757,7 @@ fn threadJumps(
                                     bypBlocks.pushBack(byp)
                                     bypPred.pushBack(pred)
 
-                                    for j in 0..kPhis:
+                                    for j in range(kPhis):
                                         hv = hPhis[j]
 
                                         if f.vals[hv].op == OP_CONST:
@@ -27784,7 +27801,7 @@ fn threadJumps(
 
                                         nargs: Vec<u32>
 
-                                        for pi in 0..oldPreds:
+                                        for pi in range(oldPreds):
                                             nargs.pushBack(s.is(targs[pi]))
 
                                         nargs.pushBack(hArg)
@@ -27792,7 +27809,7 @@ fn threadJumps(
 
                                         dstArgs = f.argsOf(tp)
 
-                                        for pi in 0..newPreds:
+                                        for pi in range(newPreds):
                                             dstArgs[pi] = nargs[pi]
 
                     if bypBlocks.size() > 0:
@@ -27800,7 +27817,7 @@ fn threadJumps(
 
                         bypOf.fill(f.blocks.size(), NOWHERE)
 
-                        for bi in 0..bypBlocks.size():
+                        for bi in range(bypBlocks.size()):
                             bypOf[bypBlocks[bi]] = bi
 
                         rebuildPredsAndPhis(f, o, sc)
@@ -27837,7 +27854,7 @@ fn threadJumps(
                                 else if ub != h:
                                     cnt = f.vals[uv].count
 
-                                    for ai in 0..cnt:
+                                    for ai in range(cnt):
                                         a = s.is(f.argsOf(uv)[ai])
 
                                         if a < origNv and phiIdx[a] != NOWHERE:
@@ -27864,7 +27881,7 @@ fn threadJumps(
                                         phiIdx[rt]
                                     )
                             else if ub != h and ublk.end == RETURNS:
-                                for ri in 0..ublk.count:
+                                for ri in range(ublk.count):
                                     rv = s.is(f.more[ublk.code + ri])
 
                                     if rv < origNv and phiIdx[rv] != NOWHERE:
@@ -27939,7 +27956,7 @@ fn addLoopAffine(a: LoopAffine, b: LoopAffine) -> LoopAffine:
         return badLoopAffine()
 
     // Merge up to 2 invariant base terms.
-    for ti in 0..2:
+    for ti in irange(2):
         tb = block if ti == 0 break b.base else break b.base2
         tm = block if ti == 0 break b.mul else break b.mul2
 
@@ -28140,7 +28157,7 @@ fn matchIndStep(
         a0 = s.is(x.args[0])
         a1 = s.is(x.args[1])
 
-        for side in 0..2:
+        for side in irange(2):
             cur = block if side == 0 break a0 else break a1
             oth = block if side == 0 break a1 else break a0
 
@@ -28433,7 +28450,7 @@ fn spanFromAffine(af: LoopAffine, off: u64, width: u32) -> LoopSpan:
 
 
 fn addCoalescedSpan(spans: *mut Vec<LoopSpan>, sp: LoopSpan):
-    for i in 0..spans.size():
+    for i in range(spans.size()):
         cur = spans[i]
 
         if (
@@ -28505,7 +28522,7 @@ fn emitSpanRange(
     else:
         break u32(OP_EXTEND_U)
 
-    for ti in 0..2:
+    for ti in irange(2):
         tb = mapInvVal(
             hoistMap,
             block if ti == 0 break sp.base else break sp.base2
@@ -28636,7 +28653,7 @@ fn foldProvenAccess(
     cur = s.is(origAt)
     off = i64(wrap<u32>(origOff))
 
-    block done for _ in 0..4:
+    block done for _ in irange(4):
         x     = f.vals[cur]
         a0    = u32(0)
         delta = i64(0)
@@ -28979,7 +28996,7 @@ fn versionMemoryLoops(
 
     sc.vmlHeadList.cut(0)
 
-    for hi in 0..nHeads:
+    for hi in range(nHeads):
         sc.vmlHeadList.pushBack(o.heads[hi])
 
     minMem         = i64(m.memory.min) * 65536
@@ -28991,7 +29008,7 @@ fn versionMemoryLoops(
     sc.loopBlks.cut(0)
     sc.vmlEscVals.cut(0)
 
-    for hi in 0..nHeads if versioned < 64:
+    for hi in range(nHeads) if versioned < 64:
         h  = sc.vmlHeadList[hi]
         nb = f.blocks.size()
 
@@ -29199,7 +29216,7 @@ fn versionMemoryLoops(
                                 if sc.loopPos.size() < nb:
                                     sc.loopPos.resize(nb)
 
-                                for li in 1..sc.loopBlks.size():
+                                for li in range(1, sc.loopBlks.size()):
                                     keyB  = sc.loopBlks[li]
                                     keyAt = o.at[keyB]
                                     lj    = li
@@ -29213,7 +29230,7 @@ fn versionMemoryLoops(
 
                                     sc.loopBlks[lj] = keyB
 
-                                for li in 0..sc.loopBlks.size():
+                                for li in range(sc.loopBlks.size()):
                                     sc.loopPos[sc.loopBlks[li]] = li
 
                                 // Check escaping values only across blocks
@@ -29234,7 +29251,7 @@ fn versionMemoryLoops(
                                 domFrom    = o.first[h]
                                 domTo      = domFrom + o.under[h]
 
-                                for di in domFrom..domTo if valid:
+                                for di in range(domFrom, domTo) if valid:
                                     ub = sc.vmlDomOrder[di]
 
                                     if not sc.inLoop[ub]:
@@ -29315,7 +29332,7 @@ fn versionMemoryLoops(
 
                                                     sc.vmlEscVals.pushBack(rt)
                                         else if ublk.end == RETURNS:
-                                            for ri in 0..ublk.count:
+                                            for ri in range(ublk.count):
                                                 rv = s.is(
                                                     f.more[ublk.code + ri]
                                                 )
@@ -29374,7 +29391,7 @@ fn versionMemoryLoops(
                                 // (with write-disjointness guards); attempt 1
                                 // retries without invariant loads if writes are
                                 // unknown.
-                                block tryAttempts for attempt in 0..2:
+                                block tryAttempts for attempt in irange(2):
                                     if not valid or doneLoop:
                                         break tryAttempts
 
@@ -29480,7 +29497,9 @@ fn versionMemoryLoops(
                                             isCmp = true
 
                                         if isCmp:
-                                            for ii in 0..sc.vmlIndPhis.size():
+                                            for ii in range(
+                                                sc.vmlIndPhis.size()
+                                            ):
                                                 if loopMode == 0:
                                                     ip      = sc.vmlIndPhis[ii]
                                                     curOp   = effOp
@@ -30547,7 +30566,9 @@ fn versionMemoryLoops(
                                                             ea = f.argsOf(ev)
                                                             sameArgs = true
 
-                                                            for ai in 0..ea.count:
+                                                            for ai in range(
+                                                                ea.count
+                                                            ):
                                                                 if (
                                                                     ea[ai]
                                                                     != sc.tmp[
@@ -31217,7 +31238,7 @@ fn versionMemoryLoops(
                                                             iv
                                                         ] = sc.vmlHoistMap[iv]
 
-                                                for li in 0..nLoopBlks:
+                                                for li in range(nLoopBlks):
                                                     fb = f.newBlock()
 
                                                     sc.copyBlks[li] = fb
@@ -31250,7 +31271,7 @@ fn versionMemoryLoops(
 
                                                 // Create placeholder phis in
                                                 // all fastBlks.
-                                                for li in 0..nLoopBlks:
+                                                for li in range(nLoopBlks):
                                                     origB = sc.loopBlks[li]
                                                     dstB  = sc.copyBlks[li]
 
@@ -31287,7 +31308,7 @@ fn versionMemoryLoops(
 
                                                 // Clone non-phi, non-hoisted
                                                 // instructions with MEM_PROVEN.
-                                                for li in 0..nLoopBlks:
+                                                for li in range(nLoopBlks):
                                                     origB = sc.loopBlks[li]
                                                     dstB  = sc.copyBlks[li]
 
@@ -31403,7 +31424,7 @@ fn versionMemoryLoops(
 
                                                 sc.newEdgeOrig.cut(0)
 
-                                                for li in 0..nLoopBlks:
+                                                for li in range(nLoopBlks):
                                                     origB = sc.loopBlks[li]
                                                     dstB  = sc.copyBlks[li]
                                                     ob    = f.blocks[origB]
@@ -31498,7 +31519,9 @@ fn versionMemoryLoops(
 
                                                 // Fill internal non-header phis
                                                 // and exit phis.
-                                                for neOff in 0..sc.newEdgeOrig.size():
+                                                for neOff in range(
+                                                    sc.newEdgeOrig.size()
+                                                ):
                                                     ne = edgeBase + neOff
                                                     oe = sc.newEdgeOrig[neOff]
                                                     origTo  = f.edges[oe].to
@@ -31583,7 +31606,9 @@ fn versionMemoryLoops(
 
                                                             sc.vmlNargs.cut(0)
 
-                                                            for pi in 0..oldLen:
+                                                            for pi in range(
+                                                                oldLen
+                                                            ):
                                                                 sc.vmlNargs.pushBack(
                                                                     s.is(
                                                                         eargs[
@@ -31611,7 +31636,9 @@ fn versionMemoryLoops(
 
                                                             da = f.argsOf(ep)
 
-                                                            for pi in 0..sc.vmlNargs.size():
+                                                            for pi in range(
+                                                                sc.vmlNargs.size()
+                                                            ):
                                                                 da[
                                                                     pi
                                                                 ] = sc.vmlNargs[
@@ -31694,7 +31721,9 @@ fn versionMemoryLoops(
                                                                         uv
                                                                     )
 
-                                                                    for ai in 0..uargs.count:
+                                                                    for ai in range(
+                                                                        uargs.count
+                                                                    ):
                                                                         a = s.is(
                                                                             uargs[
                                                                                 ai
@@ -31743,7 +31772,9 @@ fn versionMemoryLoops(
                                                                 ublk.end
                                                                 == RETURNS
                                                             ):
-                                                                for ri in 0..ublk.count:
+                                                                for ri in range(
+                                                                    ublk.count
+                                                                ):
                                                                     rv = s.is(
                                                                         f.more[
                                                                             ublk.code
@@ -31812,13 +31843,14 @@ fn deadCode(f: *mut Func, o: *Order, sc: *mut OptScratch):
                 live_[t] = 1
 
                 work.pushBack(t)
-        else if blk.end == RETURNS for ri in blk.code..blk.code + blk.count:
-            u = more[ri]
+        else if blk.end == RETURNS:
+            for ri in range(blk.code, blk.code + blk.count):
+                u = more[ri]
 
-            if u != 0 and live_[u] == 0:
-                live_[u] = 1
+                if u != 0 and live_[u] == 0:
+                    live_[u] = 1
 
-                work.pushBack(u)
+                    work.pushBack(u)
 
         v = blk.first
 
@@ -31851,7 +31883,7 @@ fn deadCode(f: *mut Func, o: *Order, sc: *mut OptScratch):
         cnt = x.count
 
         if cnt <= FEW:
-            for i in 0..cnt:
+            for i in range(cnt):
                 a = x.args[i]
 
                 if a != 0 and live_[a] == 0:
@@ -31861,7 +31893,7 @@ fn deadCode(f: *mut Func, o: *Order, sc: *mut OptScratch):
         else:
             base = x.args[0]
 
-            for i in 0..cnt:
+            for i in range(cnt):
                 a = more[base + i]
 
                 if a != 0 and live_[a] == 0:
@@ -31895,7 +31927,7 @@ fn optimizeFunc(
 
     single = o.blocks.size() <= 1 and not o.hasBack and not o.dirty
 
-    block simp1 for _ in 0..3:
+    block simp1 for _ in irange(3):
         ch = simplifyFunc(f, o, s, sc, 0)
 
         if not single:
@@ -31907,7 +31939,7 @@ fn optimizeFunc(
 
     if depth == 0:
         if not single and (o.hasBack or o.dirty) and unrollLoops(f, o, s, sc):
-            block simpUnroll for _ in 0..3:
+            block simpUnroll for _ in irange(3):
                 ch = simplifyFunc(f, o, s, sc, 0)
 
                 ch = cleanupCfg(f, o, s, sc) or ch
@@ -31917,13 +31949,13 @@ fn optimizeFunc(
 
         addrCh = disjointOrs(f, o, s, sc)
 
-        block outerDone for _ in 0..4:
+        block outerDone for _ in irange(4):
             if not outerConstants(f, o, s, sc):
                 break outerDone
 
             addrCh = true
 
-        if addrCh block simpAddr for _ in 0..2:
+        if addrCh block simpAddr for _ in irange(2):
             ch = simplifyFunc(f, o, s, sc, 0)
 
             if not single:
@@ -31948,7 +31980,7 @@ fn optimizeFunc(
             _ = simplifyFunc(f, o, s, sc, 0)
             _ = commonExpressions(f, o, s, c_.m, sc)
 
-    if not single block selTri for _ in 0..3:
+    if not single block selTri for _ in irange(3):
         if not selectTriangles(f, o, s, sc):
             break selTri
 
@@ -31971,7 +32003,7 @@ fn optimizeFunc(
 
         c_.giveVml()
 
-        if vmlChanged block simpVer for _ in 0..2:
+        if vmlChanged block simpVer for _ in irange(2):
             ch = simplifyFunc(f, o, s, sc, unversioned)
 
             ch = cleanupCfg(f, o, s, sc) or ch
@@ -32131,10 +32163,10 @@ fn placeFloatConstants(f: *mut Func, o: *mut Order, sc: *mut OptScratch):
 
         blk = f.blocks[b]
 
-        if blk.end == RETURNS for ri in 0..blk.count:
+        if blk.end == RETURNS for ri in range(blk.count):
             noteFloatConstDom(f, o, &sc.frDom, f.more[blk.code + ri], b)
 
-    for v in 1..nv:
+    for v in range(1, nv):
         dom = sc.frDom[v]
 
         if dom != NOWHERE:
@@ -32707,7 +32739,7 @@ fn findRawTruncs(f: *mut Func, o: *mut Order, sc: *mut OptScratch):
     sc.childFirst.fill(nb, NOWHERE)
     sc.childNext.fill(nb, NOWHERE)
 
-    for i in 1..o.blocks.size():
+    for i in range(1, o.blocks.size()):
         b = o.blocks[i]
         d = o.over[b]
 
@@ -32798,12 +32830,12 @@ fn versionTailRanges(
 
     sc.tailOrigList.cut(0)
 
-    for i in 0..origBlocks:
+    for i in range(origBlocks):
         sc.tailOrigList.pushBack(o.blocks[i])
 
     groups: [8]TailGroup
 
-    for bi in 0..origBlocks:
+    for bi in range(origBlocks):
         b = sc.tailOrigList[bi]
 
         if f.blocks[b].end != INVOKES:
@@ -32858,11 +32890,11 @@ fn versionTailRanges(
 
                 nGroups = u32(0)
 
-                for ci in 0..sc.tailChecks.size():
+                for ci in range(sc.tailChecks.size()):
                     tc     = sc.tailChecks[ci]
                     placed = false
 
-                    for gi in 0..nGroups if not placed:
+                    for gi in range(nGroups) if not placed:
                         if groups[gi].base == tc.base:
                             // Check if tc fits within SLACK of minOff (or
                             // updates minOff).
@@ -32909,7 +32941,7 @@ fn versionTailRanges(
                 lastPos     = u32(0)
                 validGroups = u32(0)
 
-                for gi in 0..nGroups if groups[gi].count >= 2:
+                for gi in range(nGroups) if groups[gi].count >= 2:
                     if groups[gi].firstPos < firstPos:
                         firstPos = groups[gi].firstPos
 
@@ -32922,7 +32954,7 @@ fn versionTailRanges(
                 if validGroups > 0:
                     keptGroups = u32(0)
 
-                    for gi in 0..nGroups:
+                    for gi in range(nGroups):
                         if groups[gi].count >= 2:
                             bv = groups[gi].base
 
@@ -32948,11 +32980,11 @@ fn versionTailRanges(
 
                         nOmitted = u32(0)
 
-                        for ci in 0..sc.tailChecks.size():
+                        for ci in range(sc.tailChecks.size()):
                             tc    = sc.tailChecks[ci]
                             inGrp = false
 
-                            for gi in 0..nGroups:
+                            for gi in range(nGroups):
                                 if (
                                     groups[gi].baseReady
                                     and groups[gi].base == tc.base
@@ -33086,7 +33118,7 @@ fn versionTailRanges(
                             // slowB/fastB and add phis in mergeB.
                             sc.tailUsedOut.fill(nv, false)
 
-                            for ub in 0..f.blocks.size():
+                            for ub in range(f.blocks.size()):
                                 if ub != slowB and ub != fastB:
                                     ublk = f.blocks[ub]
 
@@ -33105,7 +33137,7 @@ fn versionTailRanges(
                                     ):
                                         sc.tailUsedOut[ublk.test] = true
                                     else if ublk.end == RETURNS:
-                                        for ri in 0..ublk.count:
+                                        for ri in range(ublk.count):
                                             rv = f.more[ublk.code + ri]
 
                                             if rv < nv and sc.tailInSeg[rv]:
@@ -33136,7 +33168,7 @@ fn versionTailRanges(
                                     sc.tailPhiOf[sv] = ph
                                     anyPhi           = true
 
-                            if anyPhi for ub in 0..f.blocks.size():
+                            if anyPhi for ub in range(f.blocks.size()):
                                 if ub != slowB and ub != fastB:
                                     ublk = f.blocks.at(ub)
 
@@ -33147,7 +33179,7 @@ fn versionTailRanges(
                                         ):
                                             uargs = f.argsOf(uv)
 
-                                            for ai in 0..uargs.count:
+                                            for ai in range(uargs.count):
                                                 a = uargs[ai]
 
                                                 if (
@@ -33166,7 +33198,7 @@ fn versionTailRanges(
                                     ):
                                         ublk.test = sc.tailPhiOf[ublk.test]
                                     else if ublk.end == RETURNS:
-                                        for ri in 0..ublk.count:
+                                        for ri in range(ublk.count):
                                             rv = f.more[ublk.code + ri]
 
                                             if (
@@ -33189,7 +33221,7 @@ fn versionTailRanges(
                             curG    = b
                             emitted = u32(0)
 
-                            for gi in 0..nGroups if groups[gi].baseReady:
+                            for gi in range(nGroups) if groups[gi].baseReady:
                                 emitted += 1
 
                                 fa = groups[gi].base
@@ -33529,13 +33561,14 @@ fn applyRepls(ln: *mut LoadNarrower):
 
         if blk.end == BRANCHES or blk.end == SWITCHES:
             blk.test = ln.resolveRepl(blk.test)
-        else if blk.end == RETURNS for ri in blk.code..blk.code + blk.count:
-            f.more[ri] = ln.resolveRepl(f.more[ri])
+        else if blk.end == RETURNS:
+            for ri in range(blk.code, blk.code + blk.count):
+                f.more[ri] = ln.resolveRepl(f.more[ri])
 
         for v in f.valsOf(b):
             args = f.argsOf(v)
 
-            for ai in 0..args.count:
+            for ai in range(args.count):
                 args[ai] = ln.resolveRepl(args[ai])
 
 
@@ -33604,7 +33637,7 @@ fn trimVec(v: *mut Vec<T>, limit: u32):
 fn trimBufPool(pool: *mut Vec<Vec<T>>, limit: u32):
     w = u32(0)
 
-    for i in 0..pool.size():
+    for i in range(pool.size()):
         if (*pool)[i].room() <= limit:
             if w != i:
                 (*pool)[w] = take(&(*pool)[i])
@@ -34278,7 +34311,7 @@ fn parseOptions(args: []cstr) -> Options:
             spec  = args[at + 1].bytesOf()
             slash = NOWHERE
 
-            block found for i in 0..spec.count if spec[i] == '/':
+            block found for i in range(spec.count) if spec[i] == '/':
                 slash = i
 
                 break found
@@ -34524,7 +34557,7 @@ fn partOf(b: *Buffer, sl: LinkSlice) -> []u8 return b.part(sl.at, sl.count)
 fn bytesBefore(a: []u8, b: []u8) -> bool:
     n = min(a.count, b.count)
 
-    for i in 0..n if a[i] != b[i]:
+    for i in range(n) if a[i] != b[i]:
         return a[i] < b[i]
 
     return a.count < b.count
@@ -34581,7 +34614,7 @@ fn leb5(b: *mut Buffer, v: u32) b.lebWide(u64(v), 5)
 
 
 fn sleb5(b: *mut Buffer, v: i32):
-    for i in 0..4:
+    for i in irange(4):
         b.pushBack(wrap<u8>(v >> 7 * i & 0x7f) | 0x80)
 
     b.pushBack(wrap<u8>(v >> 28 & 0x7f))
@@ -34672,7 +34705,7 @@ fn linkImmediates(r: *mut Reader, op: u8):
     ):
         linkSkip(r, 5)
     else if op == 0x0e:
-        for _ in 0..u64(r.u32leb()) + 1:
+        for _ in range(u64(r.u32leb()) + 1):
             linkSkip(r, 5)
     else if op == 0x11 or op == 0x13:
         linkSkip(r, 5)
@@ -34692,7 +34725,7 @@ fn linkImmediates(r: *mut Reader, op: u8):
         if op != 0x0a:
             linkSkip(r, 5)
 
-        if op == 0x1f for _ in 0..r.u32leb():
+        if op == 0x1f for _ in range(r.u32leb()):
             kind = r.byte()
 
             if kind > 3:
@@ -34756,7 +34789,7 @@ fn linkExpr(r: *mut Reader, out: ?*mut Buffer, funcs: []u32):
 
 
 fn parseLinkRelocs(r: *mut Reader, dst: *mut Vec<LinkReloc>):
-    for _ in 0..r.u32leb():
+    for _ in range(r.u32leb()):
         kind   = r.byte()
         offset = r.u32leb()
         index  = r.u32leb()
@@ -34781,7 +34814,7 @@ fn parseLinkRelocs(r: *mut Reader, dst: *mut Vec<LinkReloc>):
 fn placeLinkRelocs(pieces: []mut LinkPiece, relocs: []mut LinkReloc):
     p = u32(0)
 
-    for i in 0..relocs.count:
+    for i in range(relocs.count):
         x = relocs[i]
 
         while p + 1 < pieces.count and pieces[p + 1].start <= x.offset:
@@ -34837,7 +34870,7 @@ fn scanSections(lr: *mut LinkObjReader):
 
         lr.secs.pushBack(ProgSec(id, nm, LinkSlice(bodyAt, sz)))
 
-    for idx in 0..lr.secs.size():
+    for idx in range(lr.secs.size()):
         sec = lr.secs[idx]
 
         need(
@@ -34848,7 +34881,7 @@ fn scanSections(lr: *mut LinkObjReader):
         if sec.id == 1:
             sr = reader(lo.raw.part(sec.body.at, sec.body.count))
 
-            for _ in 0..sr.u32leb():
+            for _ in range(sr.u32leb()):
                 st = u32(sr.at)
 
                 need(sr.byte() == 0x60, "wasm: a type of no function")
@@ -34860,7 +34893,7 @@ fn scanSections(lr: *mut LinkObjReader):
         else if sec.id == 2:
             sr = reader(lo.raw.part(sec.body.at, sec.body.count))
 
-            for _ in 0..sr.u32leb():
+            for _ in range(sr.u32leb()):
                 mlen = sr.u32leb()
                 mat  = sec.body.at + u32(sr.at)
 
@@ -34903,7 +34936,7 @@ fn scanSections(lr: *mut LinkObjReader):
         else if sec.id == 3:
             sr = reader(lo.raw.part(sec.body.at, sec.body.count))
 
-            for _ in 0..sr.u32leb():
+            for _ in range(sr.u32leb()):
                 lo.funcs.pushBack(sr.u32leb())
         else if sec.id == 10:
             lr.codeSec = sec.body
@@ -34936,7 +34969,7 @@ fn readLinking(lr: *mut LinkObjReader):
         sr = reader(lo.raw.part(subAt, subLen))
 
         if kind == 5:
-            for _ in 0..sr.u32leb():
+            for _ in range(sr.u32leb()):
                 _ = sr.name()
 
                 lr.aligns.pushBack(sr.u32leb())
@@ -34944,7 +34977,7 @@ fn readLinking(lr: *mut LinkObjReader):
                 _ = sr.u32leb()
         else if kind == 6:
             need(sr.u32leb() == 0, "libc.wasm: constructors")
-        else if kind == 8 for _ in 0..sr.u32leb():
+        else if kind == 8 for _ in range(sr.u32leb()):
             symKind = sr.byte()
             fl      = sr.u32leb()
             defined = fl & LINKED_UNDEFINED == 0
@@ -34989,7 +35022,7 @@ fn readBodiesDataRelocs(lr: *mut LinkObjReader):
     if lr.codeSec.count:
         sr = reader(lo.raw.part(lr.codeSec.at, lr.codeSec.count))
 
-        for _ in 0..sr.u32leb():
+        for _ in range(sr.u32leb()):
             sz = sr.u32leb()
             st = u32(sr.at)
 
@@ -35004,7 +35037,7 @@ fn readBodiesDataRelocs(lr: *mut LinkObjReader):
     if lr.dataSec.count:
         sr = reader(lo.raw.part(lr.dataSec.at, lr.dataSec.count))
 
-        for _ in 0..sr.u32leb():
+        for _ in range(sr.u32leb()):
             need(
                 sr.u32leb() == 0 and sr.byte() == 0x41,
                 "libc.wasm: a data segment of no fixed place"
@@ -35028,10 +35061,10 @@ fn readBodiesDataRelocs(lr: *mut LinkObjReader):
         "libc.wasm: the alignments are not of its data segments"
     )
 
-    for i in 0..lo.segments.size():
+    for i in range(lo.segments.size()):
         lo.segments[i].align = min(lr.aligns[i], u32(12))
 
-    for idx in 0..lr.secs.size():
+    for idx in range(lr.secs.size()):
         sec = lr.secs[idx]
 
         if sec.id == 0 and lo.raw.partOf(sec.name).begins("reloc."):
@@ -35095,7 +35128,7 @@ fn buildObjectSymbols(lr: *mut LinkObjReader):
                 lo.kernel.put(kkey, sym.index)
 
     // Sort exported functions lexicographically by name.
-    for i in 1..lo.exportedNames.size():
+    for i in range(1, lo.exportedNames.size()):
         nm    = lo.exportedNames[i]
         fnIdx = lo.exportedFuncs[i]
         j     = i
@@ -35169,12 +35202,12 @@ fn addFormRaw(m: *mut Module, raw: []u8) -> u32:
     at    = m.kinds.size()
     takes = r.u32leb()
 
-    for _ in 0..takes:
+    for _ in range(takes):
         m.kinds.pushBack(r.valType())
 
     gives = r.u32leb()
 
-    for _ in 0..gives:
+    for _ in range(gives):
         m.kinds.pushBack(r.valType())
 
     idx = m.forms.size()
@@ -35236,7 +35269,7 @@ fn linkMarkState(ls: *mut LinkState):
     fwork: Vec<u32>
     swork: Vec<u32>
 
-    for i in 0..ls.bound.size() if ls.bound[i] != UNLINKED:
+    for i in range(ls.bound.size()) if ls.bound[i] != UNLINKED:
         fnIdx = ls.bound[i]
 
         if fnIdx < imported:
@@ -35322,7 +35355,7 @@ fn linkPlaceSegs(ls: *mut LinkState):
 
     ls.segAt.fill(lo.segments.size(), 0)
 
-    for s in 0..ls.segLive.size() if ls.segLive[s]:
+    for s in range(ls.segLive.size()) if ls.segLive[s]:
         al = u64(1) << lo.segments[s].align
 
         at           = at + al - 1 & ~(al - 1)
@@ -35473,7 +35506,7 @@ fn buildLibcSegs(ls: *mut LinkState, segs: *mut LibcSegs, m: ?*mut Module):
 
     kept: Vec<u32>
 
-    for s in 0..ls.segLive.size() if ls.segLive[s]:
+    for s in range(ls.segLive.size()) if ls.segLive[s]:
         pc    = lo.segments[s]
         zeros = pc.relocCount == 0
 
@@ -35507,7 +35540,7 @@ fn buildLibcSegs(ls: *mut LinkState, segs: *mut LibcSegs, m: ?*mut Module):
 
         at = start
 
-        for k in first..last + 1:
+        for k in range(first, last + 1):
             si = kept[k]
             pc = lo.segments[si]
 
@@ -35547,7 +35580,7 @@ fn bindAndCheck(cl: *mut CompileLinker) -> bool:
 
     anyBound = false
 
-    for i in 0..m.imports.size():
+    for i in range(m.imports.size()):
         imp = m.imports[i]
 
         if m.text(imp.module).is("kernel"):
@@ -35558,7 +35591,7 @@ fn bindAndCheck(cl: *mut CompileLinker) -> bool:
     if not anyBound:
         return false
 
-    for i in 0..m.forms.size():
+    for i in range(m.forms.size()):
         raw = m.formRawBytes(i)
         off = ls.typeBuf.size()
 
@@ -35572,7 +35605,7 @@ fn bindAndCheck(cl: *mut CompileLinker) -> bool:
 
     loImported = lo.funcImports.size()
 
-    for i in 0..m.imports.size() if ls.bound[i] != UNLINKED:
+    for i in range(m.imports.size()) if ls.bound[i] != UNLINKED:
         have = m.imports[i].form
         want = lo.funcs[ls.bound[i] - loImported]
 
@@ -35636,7 +35669,7 @@ fn layoutCompileFuncs(cl: *mut CompileLinker):
 
     haveImp: Map<*Text, u32>
 
-    for i in 0..cl.oldImports if ls.bound[i] == UNLINKED:
+    for i in range(cl.oldImports) if ls.bound[i] == UNLINKED:
         imp = m.imports[i]
 
         ls.funcMap[i] = cl.newImports.size()
@@ -35649,7 +35682,7 @@ fn layoutCompileFuncs(cl: *mut CompileLinker):
         haveImp.put(text(kb.all()), ls.funcMap[i])
         cl.newImports.pushBack(imp)
 
-    for i in 0..loImported if ls.used[i]:
+    for i in range(loImported) if ls.used[i]:
         imp  = lo.funcImports[i]
         modB = lo.raw.partOf(imp.module)
         namB = lo.raw.partOf(imp.name)
@@ -35698,15 +35731,15 @@ fn layoutCompileFuncs(cl: *mut CompileLinker):
 
     next = cl.newImports.size()
 
-    for j in 0..cl.oldBodies:
+    for j in range(cl.oldBodies):
         ls.funcMap[cl.oldImports + j]  = next
         next                          += 1
 
-    for f in 0..ls.live.size() if ls.live[f]:
+    for f in range(ls.live.size()) if ls.live[f]:
         ls.objMap[loImported + f]  = next
         next                      += 1
 
-    for i in 0..cl.oldImports if ls.bound[i] != UNLINKED:
+    for i in range(cl.oldImports) if ls.bound[i] != UNLINKED:
         ls.funcMap[i] = ls.objMap[ls.bound[i]]
 
     ls.linkPlaceSegs()
@@ -35734,7 +35767,7 @@ fn patchBodiesAndTables(cl: *mut CompileLinker):
     m.libcBodies.cut(0)
     m.libcBodyAt.pushBack(0)
 
-    for f in 0..ls.live.size() if ls.live[f]:
+    for f in range(ls.live.size()) if ls.live[f]:
         pc = lo.bodies[f]
 
         ls.linkPatchPiece(
@@ -35765,7 +35798,7 @@ fn patchBodiesAndTables(cl: *mut CompileLinker):
         if m.table.upper:
             m.table.max = max(m.table.max, m.table.min)
 
-    for k in 0..m.listed.size():
+    for k in range(m.listed.size()):
         m.listed[k] = ls.funcMap[m.listed[k]]
 
     if ls.slotFuncs.size():
@@ -35788,10 +35821,10 @@ fn finishCompileModule(cl: *mut CompileLinker):
     for imp in cl.newImports:
         newFuncs.pushBack(imp.form)
 
-    for j in 0..cl.oldBodies:
+    for j in range(cl.oldBodies):
         newFuncs.pushBack(m.funcs[cl.oldImports + j])
 
-    for f in 0..ls.live.size() if ls.live[f]:
+    for f in range(ls.live.size()) if ls.live[f]:
         newFuncs.pushBack(ls.linkTypeIndex(lo.funcs[f], m))
 
     m.imports = take(&cl.newImports)
@@ -35799,7 +35832,7 @@ fn finishCompileModule(cl: *mut CompileLinker):
     m.funcMap = take(&ls.funcMap)
     m.bodies  = cl.oldBodies + cl.addedBodies
 
-    for f in 0..ls.live.size() if ls.live[f]:
+    for f in range(ls.live.size()) if ls.live[f]:
         nm = lo.raw.partOf(lo.names[loImported + f])
 
         if nm.count:
@@ -35807,13 +35840,13 @@ fn finishCompileModule(cl: *mut CompileLinker):
 
     expHave: Map<*Text, bool>
 
-    for i in 0..m.exports.size():
+    for i in range(m.exports.size()):
         if m.exports[i].kind == OF_FUNC:
             m.exports[i].of = m.funcMap[m.exports[i].of]
 
         expHave.put(text(m.text(m.exports[i].name)), true)
 
-    for i in 0..lo.exportedNames.size():
+    for i in range(lo.exportedNames.size()):
         nm = lo.raw.partOf(lo.exportedNames[i])
 
         if expHave.has(text(nm)):
@@ -35871,7 +35904,7 @@ fn linkProgBody(
 
     scratch.cut(0)
 
-    for _ in 0..r.u32leb():
+    for _ in range(r.u32leb()):
         linkSkip(&r, 5)
 
         t = r.byte()
@@ -35935,7 +35968,7 @@ fn linkNameSection(ls: *LinkState, subsections: []u8) -> Buffer:
 
             sr = reader(body)
 
-            for _ in 0..sr.u32leb():
+            for _ in range(sr.u32leb()):
                 idx  = sr.u32leb()
                 nlen = sr.u32leb()
                 nat  = u32(sr.at)
@@ -35951,7 +35984,7 @@ fn linkNameSection(ls: *LinkState, subsections: []u8) -> Buffer:
                     named.put(to, LinkSlice(nat, nlen))
                     fromProg.put(to, true)
 
-            for i in 0..ls.objMap.size() if ls.objMap[i] != UNLINKED:
+            for i in range(ls.objMap.size()) if ls.objMap[i] != UNLINKED:
                 nm = lo.names[i]
 
                 if not nm.count and i < lo.funcImports.size():
@@ -35990,11 +36023,11 @@ fn linkNameSection(ls: *LinkState, subsections: []u8) -> Buffer:
 
             sr = reader(body)
 
-            for _ in 0..sr.u32leb():
+            for _ in range(sr.u32leb()):
                 idx = sr.u32leb()
                 st  = u32(sr.at)
 
-                for _ in 0..sr.u32leb():
+                for _ in range(sr.u32leb()):
                     _ = sr.u32leb()
                     _ = sr.take(sr.u32leb())
 
@@ -36104,7 +36137,7 @@ fn readProgramHeader(
     if impSec = findProgSec(secs.all(), 2):
         sr = reader(prog.partOf(impSec))
 
-        for _ in 0..sr.u32leb():
+        for _ in range(sr.u32leb()):
             mlen = sr.u32leb()
             mat  = impSec.at + u32(sr.at)
 
@@ -36155,7 +36188,7 @@ fn bindAndReadMeta(wl: *mut WasmLinker) -> bool:
 
     anyBound = false
 
-    for i in 0..wl.progImports.size():
+    for i in range(wl.progImports.size()):
         imp = wl.progImports[i]
 
         if imp.kind == 0 and wl.prog.partOf(imp.module).is("kernel"):
@@ -36175,7 +36208,7 @@ fn bindAndReadMeta(wl: *mut WasmLinker) -> bool:
     if typSec = findProgSec(wl.secs.all(), 1):
         sr = reader(wl.prog.partOf(typSec))
 
-        for _ in 0..sr.u32leb():
+        for _ in range(sr.u32leb()):
             st = u32(sr.at)
 
             need(sr.byte() == 0x60, "wasm: a type of no function")
@@ -36199,12 +36232,12 @@ fn bindAndReadMeta(wl: *mut WasmLinker) -> bool:
     if fnSec = findProgSec(wl.secs.all(), 3):
         sr = reader(wl.prog.partOf(fnSec))
 
-        for _ in 0..sr.u32leb():
+        for _ in range(sr.u32leb()):
             wl.progFuncs.pushBack(sr.u32leb())
 
     loImported = lo.funcImports.size()
 
-    for i in 0..wl.progImports.size() if ls.bound[i] != UNLINKED:
+    for i in range(wl.progImports.size()) if ls.bound[i] != UNLINKED:
         have = wl.progImports[i].typ
         want = lo.funcs[ls.bound[i] - loImported]
 
@@ -36229,7 +36262,7 @@ fn bindAndReadMeta(wl: *mut WasmLinker) -> bool:
     if expSec = findProgSec(wl.secs.all(), 7):
         sr = reader(wl.prog.partOf(expSec))
 
-        for _ in 0..sr.u32leb():
+        for _ in range(sr.u32leb()):
             nm   = sr.name()
             kind = sr.byte()
             idx  = sr.u32leb()
@@ -36248,7 +36281,7 @@ fn bindAndReadMeta(wl: *mut WasmLinker) -> bool:
 
     need(u32(wl.heapGlobal) < gn0, "wasm: no __heap_base")
 
-    for _ in 0..u32(wl.heapGlobal):
+    for _ in range(u32(wl.heapGlobal)):
         hr.skip(2)
         linkExpr(&hr, null, [])
 
@@ -36286,7 +36319,7 @@ fn layoutLinkedFuncs(wl: *mut WasmLinker):
 
     haveImp: Map<*Text, u32>
 
-    for i in 0..wl.progImports.size() if ls.bound[i] == UNLINKED:
+    for i in range(wl.progImports.size()) if ls.bound[i] == UNLINKED:
         imp = wl.progImports[i]
 
         ls.funcMap[i] = wl.mergedTyp.size()
@@ -36302,7 +36335,7 @@ fn layoutLinkedFuncs(wl: *mut WasmLinker):
         wl.mergedFromProg.pushBack(true)
         wl.mergedTyp.pushBack(imp.typ)
 
-    for i in 0..loImported if ls.used[i]:
+    for i in range(loImported) if ls.used[i]:
         imp  = lo.funcImports[i]
         modB = lo.raw.partOf(imp.module)
         namB = lo.raw.partOf(imp.name)
@@ -36351,15 +36384,15 @@ fn layoutLinkedFuncs(wl: *mut WasmLinker):
 
     next = wl.mergedTyp.size()
 
-    for j in 0..wl.progFuncs.size():
+    for j in range(wl.progFuncs.size()):
         ls.funcMap[wl.progImports.size() + j]  = next
         next                                  += 1
 
-    for f in 0..ls.live.size() if ls.live[f]:
+    for f in range(ls.live.size()) if ls.live[f]:
         ls.objMap[loImported + f]  = next
         next                      += 1
 
-    for i in 0..wl.progImports.size() if ls.bound[i] != UNLINKED:
+    for i in range(wl.progImports.size()) if ls.bound[i] != UNLINKED:
         ls.funcMap[i] = ls.objMap[ls.bound[i]]
 
     ls.linkPlaceSegs()
@@ -36371,7 +36404,7 @@ fn buildBodiesAndCode(wl: *mut WasmLinker):
 
     libcBodies: Buffer
 
-    for f in 0..ls.live.size() if ls.live[f]:
+    for f in range(ls.live.size()) if ls.live[f]:
         pc = lo.bodies[f]
 
         libcBodies.leb(pc.count)
@@ -36391,7 +36424,7 @@ fn buildBodiesAndCode(wl: *mut WasmLinker):
 
     segPos = u32(0)
 
-    for i in 0..libcSegs.offs.size():
+    for i in range(libcSegs.offs.size()):
         wl.segBuf.pushBack(0)
         wl.segBuf.pushBack(0x41)
         wl.segBuf.slebBuf(i64(wrap<i32>(libcSegs.offs[i])))
@@ -36416,7 +36449,7 @@ fn buildBodiesAndCode(wl: *mut WasmLinker):
 
         wl.codeBuf.lebWide(total, w)
 
-        for _ in 0..pc:
+        for _ in range(pc):
             bsz, sw = linkLeb(&sr)
 
             if linkProgBody(
@@ -36447,7 +36480,7 @@ fn buildCoreSections(wl: *mut WasmLinker):
 
     addedTypes: Buffer
 
-    for f in 0..ls.live.size() if ls.live[f]:
+    for f in range(ls.live.size()) if ls.live[f]:
         addedTypes.leb(ls.linkTypeIndex(lo.funcs[f], null))
 
     wl.funcBuf.leb(wl.progFuncs.size() + wl.addedBodies)
@@ -36458,7 +36491,7 @@ fn buildCoreSections(wl: *mut WasmLinker):
     wl.funcBuf.append(addedTypes.all())
     wl.impBuf.leb(wl.mergedTyp.size())
 
-    for i in 0..wl.mergedTyp.size():
+    for i in range(wl.mergedTyp.size()):
         modB = block if wl.mergedFromProg[i]:
             break wl.prog.partOf(wl.mergedMod[i])
         else:
@@ -36542,7 +36575,7 @@ fn buildCoreSections(wl: *mut WasmLinker):
 
     wl.globBuf.leb(gn)
 
-    for i in 0..gn:
+    for i in range(gn):
         wl.globBuf.append(gr.take(2))
 
         if i != u32(wl.heapGlobal):
@@ -36564,7 +36597,7 @@ fn buildAuxSections(wl: *mut WasmLinker):
     if eSec = findProgSec(wl.secs.all(), 7):
         sr = reader(wl.prog.partOf(eSec))
 
-        for _ in 0..sr.u32leb():
+        for _ in range(sr.u32leb()):
             nm   = sr.name()
             kind = sr.byte()
             idx  = sr.u32leb()
@@ -36579,7 +36612,7 @@ fn buildAuxSections(wl: *mut WasmLinker):
 
             wl.expCount += 1
 
-    for i in 0..lo.exportedNames.size():
+    for i in range(lo.exportedNames.size()):
         nm = lo.raw.partOf(lo.exportedNames[i])
 
         if expHave.has(text(nm)):
@@ -36609,7 +36642,7 @@ fn buildAuxSections(wl: *mut WasmLinker):
 
         wl.elemCount = sr.u32leb()
 
-        for _ in 0..wl.elemCount:
+        for _ in range(wl.elemCount):
             fl = sr.u32leb()
 
             need(fl <= 7, "wasm: an element segment of flags it has not")
@@ -36628,7 +36661,7 @@ fn buildAuxSections(wl: *mut WasmLinker):
 
             elemEntries.leb(mc)
 
-            for _ in 0..mc:
+            for _ in range(mc):
                 if fl & 4:
                     linkExpr(&sr, &elemEntries, ls.funcMap.all())
                 else:
@@ -36855,7 +36888,7 @@ fn scanDataSec(ds: *mut DataScanner, s: *mut Source):
     if n = m.counted if n != count:
         fail("data count and data section have inconsistent lengths")
 
-    for i in 0..count:
+    for i in range(count):
         kind = s.u32leb()
 
         if kind > 2:
@@ -36924,7 +36957,7 @@ fn scanDataAndTail(m: *mut Module, s: *mut Source, libcSegs: *LibcSegs) -> u64:
     if not sawData if n = m.counted if n != 0:
         fail("data count and data section have inconsistent lengths")
 
-    for i in 0..libcSegs.offs.size():
+    for i in range(libcSegs.offs.size()):
         ds.checkDataSeg(i, libcSegs.offs[i], libcSegs.lens[i])
 
     return ds.minDataOff
@@ -36948,7 +36981,7 @@ fn scanQuietBody(
     r     = reader(body)
     nDecl = r.u32leb()
 
-    for _ in 0..nDecl:
+    for _ in range(nDecl):
         if r.done():
             return true
 
@@ -36990,7 +37023,7 @@ fn scanQuietBody(
             if op == 0x1f:
                 nc = r.u32leb()
 
-                for _ in 0..nc:
+                for _ in range(nc):
                     if r.done():
                         return true
 
@@ -37010,7 +37043,7 @@ fn scanQuietBody(
         else if op == 0x0e:
             nt = r.u32leb()
 
-            for _ in 0..nt + 1:
+            for _ in range(nt + 1):
                 _ = r.u32leb()
         else if op >= 0x28 and op <= 0x3e:
             _ = r.u32leb()
@@ -37066,7 +37099,7 @@ fn writePrep1Tail(m: *Module, libcSegs: *LibcSegs, out: *mut Sink):
     // Small libc.wasm coalesced data segments (0 bytes without --libc).
     out.putWord(libcSegs.offs.size())
 
-    for i in 0..libcSegs.offs.size():
+    for i in range(libcSegs.offs.size()):
         out.putWord(libcSegs.offs[i])
         out.putWord(libcSegs.lens[i])
 
@@ -37083,7 +37116,7 @@ fn writePrep1Tail(m: *Module, libcSegs: *LibcSegs, out: *mut Sink):
 
     out.putWord(nSparse)
 
-    for i in 0..m.funcNames.size() if m.funcNames[i].count:
+    for i in range(m.funcNames.size()) if m.funcNames[i].count:
         nm = m.funcNames[i]
 
         out.putWord(i)
@@ -37102,7 +37135,7 @@ fn writePrep1Tail(m: *Module, libcSegs: *LibcSegs, out: *mut Sink):
 
     out.putWord(m.inlineIdx.size())
 
-    for i in 0..m.inlineIdx.size():
+    for i in range(m.inlineIdx.size()):
         out.putWord(m.inlineIdx[i])
         out.putWord(m.inlineBase[i])
         out.putWord(m.inlineOff[i + 1])
@@ -37119,7 +37152,7 @@ fn writePrep1Tail(m: *Module, libcSegs: *LibcSegs, out: *mut Sink):
 
     out.putWord(nFwd)
 
-    for i in 0..m.forwards.size() if m.forwards[i] != NOWHERE:
+    for i in range(m.forwards.size()) if m.forwards[i] != NOWHERE:
         out.putWord(i)
         out.putWord(m.forwards[i])
 
@@ -37206,10 +37239,10 @@ fn writePrep1(m: *mut Module, libcSegs: *LibcSegs, out: *mut Sink):
     if m.quiet.size():
         qBytes = (m.quiet.size() + 7) / 8
 
-        for qi in 0..qBytes:
+        for qi in range(qBytes):
             byte = u8(0)
 
-            for bit in 0..8:
+            for bit in irange(8):
                 idx = 8 * qi + bit
 
                 if idx < m.quiet.size() and m.quiet[idx]:
@@ -37254,7 +37287,7 @@ fn readPrep1(
 
     m.kinds.append(s.take(n))
 
-    for _ in 0..s.word():
+    for _ in range(s.word()):
         at    = s.word()
         takes = s.word()
         gives = s.word()
@@ -37265,7 +37298,7 @@ fn readPrep1(
 
     m.names.append(s.take(n))
 
-    for _ in 0..s.word():
+    for _ in range(s.word()):
         ma   = s.word()
         mc   = s.word()
         na   = s.word()
@@ -37274,7 +37307,7 @@ fn readPrep1(
 
         m.imports.pushBack(Import(Named(ma, mc), Named(na, nc), form))
 
-    for _ in 0..s.word():
+    for _ in range(s.word()):
         m.funcs.pushBack(s.word())
 
     m.tables       = s.word()
@@ -37286,14 +37319,14 @@ fn readPrep1(
     m.memory.max   = s.long()
     m.memory.upper = s.byte() != 0
 
-    for _ in 0..s.word():
+    for _ in range(s.word()):
         kind    = s.byte()
         changes = s.byte() != 0
         bits    = s.long()
 
         m.globals.pushBack(Global(kind, changes, bits))
 
-    for _ in 0..s.word():
+    for _ in range(s.word()):
         na   = s.word()
         nc   = s.word()
         kind = s.byte()
@@ -37301,17 +37334,17 @@ fn readPrep1(
 
         m.exports.pushBack(Export(Named(na, nc), kind, of))
 
-    for _ in 0..s.word():
+    for _ in range(s.word()):
         off   = s.word()
         at    = s.word()
         count = s.word()
 
         m.elems.pushBack(Elem(off, at, count))
 
-    for _ in 0..s.word():
+    for _ in range(s.word()):
         m.listed.pushBack(s.word())
 
-    for _ in 0..s.word():
+    for _ in range(s.word()):
         m.tags.pushBack(s.word())
 
     m.progBodies   = s.word()
@@ -37324,22 +37357,22 @@ fn readPrep1(
 
         qBytes = (qCount + 7) / 8
 
-        for qi in 0..qBytes:
+        for qi in range(qBytes):
             byte = s.byte()
 
-            for bit in 0..8:
+            for bit in irange(8):
                 idx = 8 * qi + bit
 
                 if idx < qCount and byte >> bit & 1:
                     m.quiet[idx] = true
 
-    for _ in 0..s.word():
+    for _ in range(s.word()):
         m.funcMap.pushBack(s.word())
 
     nLba = s.word()
 
     if wantPass2:
-        for _ in 0..nLba:
+        for _ in range(nLba):
             m.libcBodyAt.pushBack(s.word())
     else:
         s.skip(4 * u64(nLba))
@@ -37355,7 +37388,7 @@ fn readPrep1(
     nSegs = s.word()
 
     if dstSegs = libcSegs:
-        for _ in 0..nSegs:
+        for _ in range(nSegs):
             dstSegs.offs.pushBack(s.word())
             dstSegs.lens.pushBack(s.word())
 
@@ -37375,7 +37408,7 @@ fn readPrep1(
 
     nameScratch: Buffer
 
-    for _ in 0..nSparse:
+    for _ in range(nSparse):
         fnIdx = s.word()
         blen  = s.word()
 
@@ -37385,7 +37418,7 @@ fn readPrep1(
     if not wantPass2:
         return
 
-    for i in 0..s.word():
+    for i in range(s.word()):
         addr = s.word()
         file = s.word()
         line = s.word()
@@ -37398,7 +37431,7 @@ fn readPrep1(
     if nIn:
         m.inlineOff.pushBack(0)
 
-        for _ in 0..nIn:
+        for _ in range(nIn):
             m.inlineIdx.pushBack(s.word())
             m.inlineBase.pushBack(s.word())
             m.inlineOff.pushBack(s.word())
@@ -37413,7 +37446,7 @@ fn readPrep1(
     if nFwd:
         m.forwards.fill(m.funcs.size(), NOWHERE)
 
-        for _ in 0..nFwd:
+        for _ in range(nFwd):
             fi = s.word()
             ti = s.word()
 
@@ -37423,7 +37456,7 @@ fn readPrep1(
 
 // Skips a safe LEB128 without trapping on malformed Pass 1 bodies.
 fn safeSkipLeb(r: *mut Reader, maxBytes: u32) -> bool:
-    for _ in 0..maxBytes:
+    for _ in range(maxBytes):
         if r.done():
             return false
 
@@ -37510,7 +37543,7 @@ fn isInlineCandidate(m: *Module, fnIdx: u32, body: []u8, remap: bool) -> bool:
     if not okDecl:
         return false
 
-    for _ in 0..nDecl:
+    for _ in range(nDecl):
         if not safeSkipLeb(&r, 5) or r.done():
             return false
 
@@ -37653,7 +37686,7 @@ fn checkForward(
 
     at = u32(1)
 
-    for i in 0..count:
+    for i in range(count):
         if body[at] != 0x20 or body[at + 1] != u8(i):
             return
 
@@ -37744,7 +37777,7 @@ fn pass1(o: Options):
         calls: Vec<QuietCall>
         work: Vec<u32>
 
-        for i in 0..m.progBodies:
+        for i in range(m.progBodies):
             body  = s.body()
             fnIdx = m.imports.size() + i
 
@@ -37761,7 +37794,7 @@ fn pass1(o: Options):
 
                 work.pushBack(fnIdx)
 
-        for j in 0..libcCount:
+        for j in range(libcCount):
             st    = m.libcBodyAt[j]
             en    = m.libcBodyAt[j + 1]
             body  = m.libcBodies.part(st, en - st)
@@ -37796,7 +37829,7 @@ fn pass1(o: Options):
     else:
         maxScan = block if wantInline break u32(384) else break u32(264)
 
-        for i in 0..m.progBodies:
+        for i in range(m.progBodies):
             len       = s.u32leb()
             bodyStart = s.place()
 
@@ -37813,7 +37846,7 @@ fn pass1(o: Options):
             else:
                 s.skip(u64(len))
 
-        for j in 0..libcCount:
+        for j in range(libcCount):
             st    = m.libcBodyAt[j]
             en    = m.libcBodyAt[j + 1]
             body  = m.libcBodies.part(st, en - st)
@@ -37876,7 +37909,7 @@ fn encodePcSp(sps: []SpAt, size: u32, out: *mut Buffer):
 
     prev = i32(-1)
 
-    for k in 0..pcs.size():
+    for k in range(pcs.size()):
         end = block if k + 1 < pcs.size():
             break pcs[min(k + 1, pcs.size() - 1)]
         else:
@@ -37921,7 +37954,7 @@ fn encodePcValues(entries: []SpAt, size: u32, out: *mut Buffer):
     pcs.pushBack(0)
     deltas.pushBack(entries[0].delta)
 
-    for i in 1..entries.count:
+    for i in range(1, entries.count):
         e = entries[i]
 
         if e.pc < size:
@@ -37941,7 +37974,7 @@ fn encodePcValues(entries: []SpAt, size: u32, out: *mut Buffer):
 
     prev = i32(-1)
 
-    for k in 0..pcs.size():
+    for k in range(pcs.size()):
         end = block if k + 1 < pcs.size():
             break pcs[min(k + 1, pcs.size() - 1)]
         else:
@@ -38220,7 +38253,7 @@ fn pass2(o: Options):
 
         c_.w.remap = m.funcMap.size() > 0
 
-        for i in 0..m.progBodies:
+        for i in range(m.progBodies):
             bodyLen   = s.u32leb()
             bodyStart = s.place()
 
@@ -38234,7 +38267,7 @@ fn pass2(o: Options):
 
         c_.w.remap = false
 
-        for j in 0..libcCount:
+        for j in range(libcCount):
             bodyIdx = m.progBodies + j
 
             if shardCount == 1 or bodyIdx % shardCount == shardIdx:
@@ -38366,7 +38399,7 @@ fn goAssign(takes: []u8, gives: []u8, hasInst: bool) -> GoFrame:
 
     off = u32(0)
 
-    for part in 0..2:
+    for part in irange(2):
         kinds  = block if part == 0 break takes else break gives
         ints   = block if part == 0 and hasInst break u32(1) else break u32(0)
         floats = u32(0)
@@ -38396,7 +38429,7 @@ fn goAssign(takes: []u8, gives: []u8, hasInst: bool) -> GoFrame:
     if hasInst:
         off += 8
 
-    for i in 0..takes.count if gf.params[i].reg != NO_REG:
+    for i in range(takes.count) if gf.params[i].reg != NO_REG:
         sz = sizeOf(u32(takes[i]))
 
         off = aligned(off, sz) + sz
@@ -38417,7 +38450,7 @@ fn internalAssign(takes: []u8, gives: []u8) -> IntLocs:
 
     slots = u32(0)
 
-    for part in 0..2:
+    for part in irange(2):
         kinds  = block if part == 0 break takes else break gives
         ints   = u32(0)
         floats = u32(0)
@@ -38458,7 +38491,7 @@ fn emitMoveRegs(a: *mut Asm, moves: *mut Vec<RegMove>, scratch: u32):
     // Drop pure no-ops; keep 4-byte GPR self-moves for zero-extension.
     kept = u32(0)
 
-    for i in 0..n:
+    for i in range(n):
         mv = moves[i]
 
         if mv.dst != mv.src or (mv.size == 4 and mv.dst < XMM0):
@@ -38470,11 +38503,11 @@ fn emitMoveRegs(a: *mut Asm, moves: *mut Vec<RegMove>, scratch: u32):
     while moves.size():
         done = false
 
-        block stepDone for i in 0..moves.size():
+        block stepDone for i in range(moves.size()):
             mv      = moves[i]
             blocked = false
 
-            for j in 0..moves.size() if j != i and moves[j].src == mv.dst:
+            for j in range(moves.size()) if j != i and moves[j].src == mv.dst:
                 blocked = true
 
             if not blocked:
@@ -38532,7 +38565,7 @@ fn emitRecordJumpFrame(a: *mut Asm, m: *Module, gfSize: u32):
     if gfSize > SMALL:
         a.load(8, 8, false, R12, at(RBP, -40))
 
-    for k in 0..5:
+    for k in irange(5):
         a.store(8, u32(KEEPS[k]), instMem(m, AT_JUMP + 8 * (3 + k)))
 
     a.load(8, 8, false, R12, at(RBP, 8))
@@ -38599,7 +38632,7 @@ fn emitImportAdapter(a: *mut Asm, m: *Module, impIdx: u32, record: bool):
     // Params: internal -> Go.
     moves: Vec<RegMove>
 
-    for i in 0..takes.count:
+    for i in range(takes.count):
         p   = il.params[i]
         dst = gf.params[i]
         sz  = sizeOf(u32(takes[i]))
@@ -38614,7 +38647,7 @@ fn emitImportAdapter(a: *mut Asm, m: *Module, impIdx: u32, record: bool):
 
     a.emitMoveRegs(&moves, R12)
 
-    for i in 0..takes.count:
+    for i in range(takes.count):
         p   = il.params[i]
         dst = gf.params[i]
 
@@ -38626,7 +38659,7 @@ fn emitImportAdapter(a: *mut Asm, m: *Module, impIdx: u32, record: bool):
     // Results: Go -> internal.
     moves.cut(0)
 
-    for i in 0..gives.count:
+    for i in range(gives.count):
         r   = il.results[i]
         src = gf.results[i]
         sz  = sizeOf(u32(gives[i]))
@@ -38650,7 +38683,7 @@ fn emitImportAdapter(a: *mut Asm, m: *Module, impIdx: u32, record: bool):
 
     a.emitMoveRegs(&moves, R12)
 
-    for i in 0..gives.count:
+    for i in range(gives.count):
         r   = il.results[i]
         src = gf.results[i]
 
@@ -38660,7 +38693,7 @@ fn emitImportAdapter(a: *mut Asm, m: *Module, impIdx: u32, record: bool):
     if gf.size:
         a.aluImm(ADD, 8, RSP, i32(gf.size))
 
-    for i in 0..6:
+    for i in irange(6):
         a.pop(u32(saved[5 - i]))
 
     a.load(8, 8, false, BASE, at(G, G_INSTANCE))
@@ -38723,7 +38756,7 @@ fn emitExportThunk(a: *mut Asm, m: *Module, fnIdx: u32):
     // Params: Go -> internal.
     moves: Vec<RegMove>
 
-    for i in 0..takes.count:
+    for i in range(takes.count):
         p   = il.params[i]
         src = gf.params[i]
         sz  = sizeOf(u32(takes[i]))
@@ -38747,7 +38780,7 @@ fn emitExportThunk(a: *mut Asm, m: *Module, fnIdx: u32):
 
     a.emitMoveRegs(&moves, R12)
 
-    for i in 0..takes.count:
+    for i in range(takes.count):
         p   = il.params[i]
         src = gf.params[i]
 
@@ -38759,7 +38792,7 @@ fn emitExportThunk(a: *mut Asm, m: *Module, fnIdx: u32):
     // Results: internal -> Go.
     moves.cut(0)
 
-    for i in 0..gives.count:
+    for i in range(gives.count):
         r   = il.results[i]
         dst = gf.results[i]
         sz  = sizeOf(u32(gives[i]))
@@ -38774,7 +38807,7 @@ fn emitExportThunk(a: *mut Asm, m: *Module, fnIdx: u32):
 
     a.emitMoveRegs(&moves, R12)
 
-    for i in 0..gives.count:
+    for i in range(gives.count):
         r   = il.results[i]
         dst = gf.results[i]
 
@@ -38868,7 +38901,7 @@ fn emitTrampoline(a: *mut Asm, kind: u32, startAt: u32) -> u32:
     if spec.pointer:
         a.aluImm(SUB, 8, RSP, 8)
 
-    for k in 0..4 if spec.guests >> k & 1:
+    for k in irange(4) if spec.guests >> k & 1:
         a.alu(ADD, 8, u32(TAKES_IN[k]), BASE)
 
     if not spec.pointer:
@@ -38938,7 +38971,7 @@ fn sortUniqueU32(list: *mut Vec<u32>):
     if n <= 1:
         return
 
-    for i in 1..n:
+    for i in range(1, n):
         x = list[i]
         j = i
 
@@ -38950,7 +38983,7 @@ fn sortUniqueU32(list: *mut Vec<u32>):
 
     out = u32(1)
 
-    for i in 1..n if list[i] != list[out - 1]:
+    for i in range(1, n) if list[i] != list[out - 1]:
         list[out]  = list[i]
         out       += 1
 
@@ -39042,7 +39075,7 @@ fn encodeMeta(
 
     b.leb(m.globals.size())
 
-    for i in 0..m.globals.size():
+    for i in range(m.globals.size()):
         g = m.globals[i]
 
         b.leb(m.globalAt(i))
@@ -39208,7 +39241,7 @@ fn streamWasmForPass3(
         if id == SEC_DATA:
             count = ws.u32leb()
 
-            for _ in 0..count:
+            for _ in range(count):
                 _      = ws.u32leb() // kind == 0 (validated in Pass 1)
                 _      = ws.byte()   // 0x41 (i32.const)
                 offset = wrap<u32>(ws.i32leb())
@@ -39226,7 +39259,7 @@ fn streamWasmForPass3(
 
     segPos = u32(0)
 
-    for i in 0..libcSegs.offs.size():
+    for i in range(libcSegs.offs.size()):
         offset = libcSegs.offs[i]
         segLen = libcSegs.lens[i]
 
@@ -39317,22 +39350,22 @@ fn readShards(p3: *mut Pass3):
     siteAt: Vec<u32>
     siteEnd: Vec<u32>
 
-    for k in 0..nShards:
+    for k in range(nShards):
         p2fd = block if k == 0 break i32(4) else break i32(6 + 2 * (k - 1) + 1)
         p2   = source(p2fd)
 
         if p2.word() != PZP2_MAGIC:
             fail("aot: malformed prep 2")
 
-        for _ in 0..p2.word():
+        for _ in range(p2.word()):
             p3.gotList.pushBack(p2.word())
 
-        for _ in 0..p2.word():
+        for _ in range(p2.word()):
             p3.usedTramps.pushBack(p2.word())
 
         pcspBase = p3.p2Pcsp.size()
 
-        for _ in 0..p2.word():
+        for _ in range(p2.word()):
             fnBody    = p2.word()
             codeLen   = p2.word()
             pcspOff   = p2.word()
@@ -39356,7 +39389,7 @@ fn readShards(p3: *mut Pass3):
 
         landAt.pushBack(shardLandings.size())
 
-        for _ in 0..p2.word():
+        for _ in range(p2.word()):
             fnBody = p2.word()
             retPc  = p2.word()
             landPc = p2.word()
@@ -39367,7 +39400,7 @@ fn readShards(p3: *mut Pass3):
         p2.appendFromSource(&p3.p2Pcsp, p2.word())
         lineAt.pushBack(shardLines.size())
 
-        for _ in 0..p2.word():
+        for _ in range(p2.word()):
             fnBody = p2.word()
             relPc  = p2.word()
             file   = p2.word()
@@ -39378,7 +39411,7 @@ fn readShards(p3: *mut Pass3):
         lineEnd.pushBack(shardLines.size())
         siteAt.pushBack(shardSites.size())
 
-        for _ in 0..p2.word():
+        for _ in range(p2.word()):
             fnIdx = p2.word()
             kind  = p2.word()
             off   = p2.word()
@@ -39387,7 +39420,7 @@ fn readShards(p3: *mut Pass3):
 
         siteEnd.pushBack(shardSites.size())
 
-    for i in 0..m.bodies if p3.bodyOwner[i] == NOWHERE:
+    for i in range(m.bodies) if p3.bodyOwner[i] == NOWHERE:
         fail("aot: missing compiled body in prep 2")
 
     if nShards == 1:
@@ -39395,7 +39428,7 @@ fn readShards(p3: *mut Pass3):
         p3.p2Lines    = take(&shardLines)
         p3.p2Sites    = take(&shardSites)
     else:
-        for i in 0..m.bodies:
+        for i in range(m.bodies):
             k = p3.bodyOwner[i]
 
             while (
@@ -39412,7 +39445,7 @@ fn readShards(p3: *mut Pass3):
 
         nimports0 = m.imports.size()
 
-        for i in 0..m.bodies:
+        for i in range(m.bodies):
             k     = p3.bodyOwner[i]
             fnIdx = nimports0 + i
 
@@ -39487,7 +39520,7 @@ fn layoutCode(p3: *mut Pass3):
 
     p3.adapters.base = 0
 
-    for i in 0..nimports:
+    for i in range(nimports):
         if named[i]:
             p3.emitOneAdapter(a, i, false)
 
@@ -39496,7 +39529,7 @@ fn layoutCode(p3: *mut Pass3):
 
     p3.functionsAt = block if m.bodies > 0 break p3.cursor else break u32(0)
 
-    for i in 0..m.bodies:
+    for i in range(m.bodies):
         fnIdx = nimports + i
 
         p3.funcAt[fnIdx]   = p3.cursor
@@ -39527,7 +39560,7 @@ fn layoutCode(p3: *mut Pass3):
 
     p3.thunks.base = p3.cursor
 
-    for ei in 0..m.exports.size() if m.exports[ei].kind == OF_FUNC:
+    for ei in range(m.exports.size()) if m.exports[ei].kind == OF_FUNC:
         a.emitExportThunk(m, m.exports[ei].of)
 
         pcOff, pcLen = p3.addExtraPcsp(a)
@@ -39586,7 +39619,7 @@ fn writeTextAndRodata(p3: *mut Pass3):
 
     bodyStreams: Vec<*mut BodyStream>
 
-    for k in 0..p3.o.shardCount:
+    for k in range(p3.o.shardCount):
         bfd = block if k == 0 break i32(0) else break i32(6 + 2 * (k - 1))
 
         bs = new BodyStream:
@@ -39612,7 +39645,7 @@ fn writeTextAndRodata(p3: *mut Pass3):
     fnCalls: Vec<CallAt>
     fnGots: Vec<GotAt>
 
-    for i in 0..m.bodies:
+    for i in range(m.bodies):
         fnIdx   = nimports + i
         bs      = &bodyStreams[p3.bodyOwner[i]].s
         codeLen = bs.word()
@@ -39621,7 +39654,7 @@ fn writeTextAndRodata(p3: *mut Pass3):
         bs.appendFromSource(&fnCode, codeLen)
         fnCalls.cut(0)
 
-        for _ in 0..bs.word():
+        for _ in range(bs.word()):
             cAt = bs.word()
             cOf = bs.word()
 
@@ -39629,7 +39662,7 @@ fn writeTextAndRodata(p3: *mut Pass3):
 
         fnGots.cut(0)
 
-        for _ in 0..bs.word():
+        for _ in range(bs.word()):
             gAt   = bs.word()
             gMore = bs.word()
             gOf   = bs.word()
@@ -39654,7 +39687,7 @@ fn writeTextAndRodata(p3: *mut Pass3):
     p3.out.putZeros(p3.textPadded - p3.textSize)
 
     // Stream .rodata: function descriptors (16 bytes each), then unwind table.
-    for f in 0..nfuncs:
+    for f in range(nfuncs):
         descAt = i64(p3.textPadded) + 16 * i64(f)
 
         if p3.hasCode[f]:
@@ -39676,7 +39709,7 @@ fn writeTextAndRodata(p3: *mut Pass3):
             p3.out.putWord(base + ld.retPc)
             p3.out.putWord(base + ld.landPc)
 
-        for i in 0..m.bodies:
+        for i in range(m.bodies):
             p3.out.putWord(p3.funcAt[nimports + i])
             p3.out.putWord(p3.summaries[i].frameInfo)
 
@@ -39724,7 +39757,7 @@ fn buildRegionsAndGot(p3: *mut Pass3):
             )
         )
 
-    for i in 0..m.bodies:
+    for i in range(m.bodies):
         fnIdx = nimports + i
         s     = p3.summaries[i]
 
@@ -39821,7 +39854,7 @@ fn buildPcln(p3: *mut Pass3):
     fileVals: Vec<SpAt>
     lineVals: Vec<SpAt>
 
-    for idx in 0..nreg:
+    for idx in range(nreg):
         r     = p3.regions[idx]
         sz    = r.end - r.start
         spOff = p3.pctab.size() - 32
@@ -39924,14 +39957,14 @@ fn writePclnAndTrailer(p3: *mut Pass3):
     p3.out.putZeros(pclnPos - p3.out.place())
     p3.out.put(p3.pctab.all())
 
-    for idx in 0..nreg:
+    for idx in range(nreg):
         p3.out.putWord(p3.regions[idx].start)
         p3.out.putWord(52 * idx)
 
     p3.out.putWord(p3.endPc)
     p3.out.putWord(0)
 
-    for idx in 0..nreg:
+    for idx in range(nreg):
         r  = p3.regions[idx]
         id = block if r.frameless != 0 break FUNC_ID_FRAMELESS else break u32(0)
 
@@ -39954,7 +39987,7 @@ fn writePclnAndTrailer(p3: *mut Pass3):
 
     fnCursor = u32(0)
 
-    for bucket in 0..p3.bucketCount:
+    for bucket in range(p3.bucketCount):
         while (
             fnCursor + 1 < nreg
             and p3.regions[fnCursor + 1].start <= bucket * 4096

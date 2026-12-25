@@ -27,14 +27,14 @@ fn walk(s: *Step, look: Look) -> bool:
 
 
 fn walk(b: *Body, look: Look) -> bool:
-    for i in 0..b.steps.size() if walk(&b.steps[i], look):
+    for i in range(b.steps.size()) if walk(&b.steps[i], look):
         return true
 
     return false
 
 
 fn walk(all: *Vec<Expr>, look: Look) -> bool:
-    for i in 0..all.size() if walk(&all[i], look):
+    for i in range(all.size()) if walk(&all[i], look):
         return true
 
     return false
@@ -48,7 +48,7 @@ fn walk(e: ?Expr, look: Look) -> bool:
 
 
 fn walk(p: *Parts, look: Look) -> bool:
-    for i in 0..p.of.size():
+    for i in range(p.of.size()):
         if walk(p.of[i].index, look) or walk(&p.of[i].value, look):
             return true
 
@@ -115,7 +115,7 @@ fn inner(s: *If, look: Look) -> bool:
 
 
 fn inner(s: *For, look: Look) -> bool:
-    return walk(&s.of, look) or walk(s.high, look) or walk(s.body, look)
+    return walk(&s.of, look) or walk(s.body, look)
 
 
 fn inner(s: *Loop, look: Look) -> bool:
@@ -123,7 +123,7 @@ fn inner(s: *Loop, look: Look) -> bool:
 
 
 fn inner(s: *Stepping, look: Look) -> bool:
-    for i in 0..s.steps.size() if walk(&s.steps[i], look):
+    for i in range(s.steps.size()) if walk(&s.steps[i], look):
         return true
 
     return walk(s.body, look)

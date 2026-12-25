@@ -176,7 +176,7 @@ fn partsOf(
 
         return
 
-    for i in 0..parts.of.size():
+    for i in range(parts.of.size()):
         part = &parts.of[i]
         one_ = Which(part.name, 0)
 
@@ -199,7 +199,7 @@ fn partsOf(
 
         values.pushBack(k.given(v, to_, part.value.at))
 
-    for i in 0..(
+    for i in range(
         block
         if t.kind == IS_STRUCT
         break fields.names.size()
@@ -266,7 +266,7 @@ fn madeOf(
         asValue(kMade(said_), pointer(said_.orElse(plain_), true), at)
     )
 
-    for i in 0..args.of.size():
+    for i in range(args.of.size()):
         given_.pushBack(k.value(&args.of[i]).some())
 
     count = args.of.size()
@@ -300,7 +300,7 @@ fn madeOf(
 
         fields = k.p.fieldsOf(t)
 
-        for i in 0..count:
+        for i in range(count):
             v = given_[i + 1]
 
             values.pushBack(k.given(v, fields.types[i], v.at))
@@ -411,12 +411,12 @@ fn valued(
 
     types: Vec<*Type>
 
-    for i in 0..e.types.size():
+    for i in range(e.types.size()):
         types.pushBack(p.typeOf(&e.types[i], k.letters))
 
     args: Vec<*mut Value>
 
-    for i in 0..e.args.of.size():
+    for i in range(e.args.of.size()):
         args.pushBack(k.value(&e.args.of[i]).some())
 
     if name.is("take") and on == null and not types.size() and args.size() == 1:
@@ -464,7 +464,7 @@ fn callIn(k: *mut Checker, e: *Call, at: *Token) throws -> *mut Value:
 
         args: Vec<*mut Value>
 
-        for i in 0..e.args.of.size():
+        for i in range(e.args.of.size()):
             args.pushBack(k.value(&e.args.of[i]).some())
 
         return k.callOfC(name, args.all(), at)
@@ -510,7 +510,7 @@ fn through(
 
     made = asValue(kThrough(e.name), v.t.to(), at).with(v)
 
-    for i in 0..count:
+    for i in range(count):
         arg = &e.args.of[i]
 
         made.of.pushBack(k.given(k.value(arg), takes_[i], arg.at, false))
@@ -631,7 +631,7 @@ fn isNamedSo(
 ) throws -> bool:
     known_ = new Letters
 
-    for i in 0..letters.names.size() if t = letters.types[i]:
+    for i in range(letters.names.size()) if t = letters.types[i]:
         if t.kind != IS_NUMBER:
             known_.put(letters.names[i], t)
 
@@ -651,7 +651,7 @@ fn isNamedSo(
                 ):
                     paramsOk = true
 
-                    for i in 0..f.params.size():
+                    for i in range(f.params.size()):
                         paramsOk = (
                             paramsOk
                             and f.params[i].unified(of.takes()[i], as__)
@@ -679,7 +679,7 @@ fn isNamedSo(
     if count != 1:
         return false
 
-    if fit_ = fits_ for i in 0..fit_.names.size():
+    if fit_ = fits_ for i in range(fit_.names.size()):
         letters.put(fit_.names[i], fit_.types[i])
 
     return true
@@ -829,9 +829,10 @@ fn choice(
         for one_ in fit:
             same_ = true
 
-            for i in 0..one_.values.size() if e = one_.values[i].is.vUntyped:
-                if e.head.throws_ != one_.f.params[i].there().throws_:
-                    same_ = false
+            for i in range(one_.values.size()):
+                if e = one_.values[i].is.vUntyped:
+                    if e.head.throws_ != one_.f.params[i].there().throws_:
+                        same_ = false
 
             if same_:
                 exact.pushBack(one_)
@@ -849,7 +850,7 @@ fn choice(
 
     given_: Vec<*mut Value>
 
-    for i in 0..got.values.size():
+    for i in range(got.values.size()):
         v = got.values[i]
         t = got.f.params[i].replaced(got.letters)
 
@@ -894,18 +895,18 @@ fn fits(
 
     names: Vec<*Text>
 
-    for i in 0..types.count:
+    for i in range(types.count):
         letters.put(f.letters[i], types[i])
         names.pushBack(f.letters[i])
 
-    for i in 0..values.size():
+    for i in range(values.size()):
         of = f.params[i]
 
         if of.kind == IS_POINTER or of.kind == IS_SLICE:
             if not &values[i].is.vMade for name in of.lettersOf():
                 names.pushBack(name)
 
-    for i in 0..values.size():
+    for i in range(values.size()):
         if not k.matches(values[i], f.params[i], letters, &names):
             return null
 
@@ -915,13 +916,13 @@ fn fits(
     for name in f.letters if not letters.has(name):
         said_ = false
 
-        for i in 0..values.size() if values[i].is.vUntyped:
+        for i in range(values.size()) if values[i].is.vUntyped:
             said_ = said_ or f.params[i].says(name)
 
         if not said_:
             return null
 
-    for i in 0..letters.types.size() if t = letters.types[i]:
+    for i in range(letters.types.size()) if t = letters.types[i]:
         if t.kind == IS_NUMBER:
             letters.types[i] = int(I32)
 
@@ -939,14 +940,14 @@ fn sure(
 ) throws:
     p = k.p
 
-    for i in 0..letters.names.size() if t = letters.types[i]:
+    for i in range(letters.names.size()) if t = letters.types[i]:
         name = letters.names[i]
         into = 0
 
         for of in f.params if of.mayChange(name):
             into += 1
 
-        if p.isFunctional(t) and into for j in 0..values.count:
+        if p.isFunctional(t) and into for j in range(values.count):
             if f.params[j].says(name):
                 if into > 1 or not f.params[j].mayChange(name):
                     what = filled("kept by %", f.name.all())
@@ -956,7 +957,7 @@ fn sure(
     if not f.foreign:
         return
 
-    for i in 0..letters.names.size() if t = letters.types[i]:
+    for i in range(letters.names.size()) if t = letters.types[i]:
         name   = letters.names[i]
         writes = false
 
@@ -1071,7 +1072,7 @@ fn misgiven(
 
     letters = new Letters
 
-    for i in 0..given_.count:
+    for i in range(given_.count):
         v     = given_[i]
         of    = f.params[i]
         first = i == 0 and on
@@ -1244,7 +1245,7 @@ fn isString(e: *Expr) -> bool:
 fn directory(path: []u8) -> usize:
     size = usize(0)
 
-    for i in 0..path.count if path[i] == '/':
+    for i in range(path.count) if path[i] == '/':
         size = i + 1
 
     return size

@@ -447,7 +447,7 @@ var nextFree: u32
 // A port of all addresses for one that asks for none: the socket's name says it
 // before the socket listens or connects.
 fn freePort(s: *Socket) throws -> u16:
-    for _ in firstFree..65536:
+    for _ in range(firstFree, 65536):
         port = firstFree + nextFree
 
         at = c.sockaddr_in:
@@ -609,7 +609,7 @@ fn accept(s: *mut Socket, call: *mut Call<Of>) throws:
 
 
 fn option(s: *Socket, level: u32, name: u32) -> ?usize:
-    for i in 0..s.options.size():
+    for i in range(s.options.size()):
         o = s.options.at(i)
 
         if o.level == level and o.name == name:
