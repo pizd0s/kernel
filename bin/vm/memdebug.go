@@ -22,6 +22,7 @@ var (
 	memDebugFilter = os.Getenv("VM_MEM_DEBUG_FILTER")
 	memDebugOn     = memDebugPath != ""
 	memDebugMin    = parseMemDebugMin()
+	memDebugTop    = parseMemDebugTop()
 	memDebugOutMu  sync.Mutex
 	memDebugFile   *os.File
 )
@@ -38,6 +39,16 @@ func parseMemDebugMin() uint64 {
 	}
 
 	return 256 << 10
+}
+
+func parseMemDebugTop() int {
+	if v := os.Getenv("VM_MEM_DEBUG_TOP"); v != "" {
+		if n, err := strconv.Atoi(v); err == nil && n > 0 {
+			return n
+		}
+	}
+
+	return memDebugTopSites
 }
 
 type MemKey [memDebugDepth]uintptr
@@ -97,6 +108,11 @@ type MemDebug struct {
 	peakSites        []MemSiteSnap
 	peakObjects      []MemObjSnap
 	lastSnapLive     uint64
+
+	beforeTrackedBytes uint64
+	beforeObjCount     uint64
+	beforeSites        []MemSiteSnap
+	beforeObjects      []MemObjSnap
 }
 
 func newMemDebug(p *Process, kind string) *MemDebug {
@@ -162,13 +178,17 @@ func (d *MemDebug) allocGC(addr, size, of uint32, pages uint64) {
 	d.objs[addr] = MemObj{site: id, size: size, of: of}
 }
 
-func (d *MemDebug) afterYoung(oldYoung uint32, moved map[uint32]MemObj, liveBytes uint32, pages uint64) {
+func (d *MemDebug) afterYoung(oldYoung uint32, moved map[uint32]MemObj, liveBytes, beforeBytes uint32, pages uint64) {
 	if d.skip {
 		return
 	}
 
 	d.youngGCs++
 	d.recordPages(pages)
+
+	if uint64(beforeBytes) > d.peakBeforeGC {
+		d.snapshotBeforeGC(uint64(beforeBytes))
+	}
 
 	for addr := range d.objs {
 		if addr >= oldYoung {
@@ -190,7 +210,7 @@ func (d *MemDebug) afterAll(moved map[uint32]MemObj, liveBytes, beforeBytes uint
 	d.recordPages(pages)
 
 	if uint64(beforeBytes) > d.peakBeforeGC {
-		d.peakBeforeGC = uint64(beforeBytes)
+		d.snapshotBeforeGC(uint64(beforeBytes))
 	}
 
 	d.objs = moved
@@ -310,7 +330,7 @@ func sizeBucket(size uint32) int {
 	}
 }
 
-func (d *MemDebug) snapshot(liveBytes uint64) {
+func (d *MemDebug) gatherSnap() (uint64, [6]uint64, [6]uint64, []MemSiteSnap, []MemObjSnap) {
 	perSite := make([]MemSiteSnap, len(d.sites))
 
 	for i := range perSite {
@@ -373,17 +393,33 @@ func (d *MemDebug) snapshot(liveBytes uint64) {
 		return 0
 	})
 
-	if len(active) > memDebugTopSites {
-		active = active[:memDebugTopSites]
+	if len(active) > memDebugTop {
+		active = active[:memDebugTop]
 	}
+
+	return tracked, histB, histC, slices.Clone(active), top
+}
+
+func (d *MemDebug) snapshot(liveBytes uint64) {
+	tracked, histB, histC, active, top := d.gatherSnap()
 
 	d.peakLiveBytes = liveBytes
 	d.peakTrackedBytes = tracked
 	d.peakLiveCount = uint64(len(d.objs))
 	d.peakHistBytes = histB
 	d.peakHistCount = histC
-	d.peakSites = slices.Clone(active)
+	d.peakSites = active
 	d.peakObjects = top
+}
+
+func (d *MemDebug) snapshotBeforeGC(beforeBytes uint64) {
+	tracked, _, _, active, top := d.gatherSnap()
+
+	d.peakBeforeGC = beforeBytes
+	d.beforeTrackedBytes = tracked
+	d.beforeObjCount = uint64(len(d.objs))
+	d.beforeSites = active
+	d.beforeObjects = top
 }
 
 func fmtBytes(b uint64) string {
@@ -479,6 +515,25 @@ func (d *MemDebug) report() {
 	for i, o := range d.peakObjects {
 		fmt.Fprintf(&b, "  #%02d %10s  at=%#08x  of=%#x\n", i+1, fmtBytes(uint64(o.size)), o.addr, o.of)
 		b.WriteString(d.formatStack(o.site, "        "))
+	}
+
+	if len(d.beforeSites) > 0 {
+		bDenom := max(d.beforeTrackedBytes, 1)
+		fmt.Fprintf(&b, "  TOP AT PEAK HEAP BEFORE GC (tracked=%s, %d objs):\n", fmtBytes(d.beforeTrackedBytes), d.beforeObjCount)
+
+		for i, ps := range d.beforeSites {
+			pct := 100.0 * float64(ps.bytes) / float64(bDenom)
+			avg := ps.bytes / max(ps.count, 1)
+			fmt.Fprintf(&b, "  #%02d %10s (%5.1f%%)  objs=%-7d avg=%-9s max=%s\n", i+1, fmtBytes(ps.bytes), pct, ps.count, fmtBytes(avg), fmtBytes(uint64(ps.max)))
+			b.WriteString(d.formatStack(ps.site, "        "))
+		}
+
+		b.WriteString("  LARGEST OBJECTS AT PEAK HEAP BEFORE GC:\n")
+
+		for i, o := range d.beforeObjects {
+			fmt.Fprintf(&b, "  #%02d %10s  at=%#08x  of=%#x\n", i+1, fmtBytes(uint64(o.size)), o.addr, o.of)
+			b.WriteString(d.formatStack(o.site, "        "))
+		}
 	}
 
 	churn := make([]uint32, 0, len(d.sites))

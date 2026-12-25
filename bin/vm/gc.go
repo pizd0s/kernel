@@ -531,7 +531,7 @@ func (p *Process) collectYoung(top uint32) {
 	p.keptTrace("the young", m.next-k.young, top-k.young, len(m.frames))
 
 	if k.debug != nil {
-		k.debug.afterYoung(oldYoung, m.nextObj, m.next-k.low, p.inst.memory.pages)
+		k.debug.afterYoung(oldYoung, m.nextObj, m.next-k.low, top-k.low, p.inst.memory.pages)
 	}
 
 	k.starts, k.young = m.starts, m.next
