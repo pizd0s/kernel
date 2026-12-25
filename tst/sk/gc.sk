@@ -203,6 +203,29 @@ fn maps():
 
     need(x == 2 and wide.size() == 3, 28)
 
+    // Map.remove preserves insertion order and Map.clear empties it.
+    ord: Map<Str, u32>
+
+    ord.put(Str("first"), 1)
+    ord.put(Str("second"), 2)
+    ord.put(Str("third"), 3)
+
+    need(
+        ord.remove("second".bytesOf()) and not ord.remove("second".bytesOf()),
+        29
+    )
+
+    need(ord.size() == 2 and ord.get("second".bytesOf()) == null, 30)
+
+    joined: Buffer
+
+    for k, _ in ord:
+        joined.append(k)
+
+    need(joined.all().is("firstthird"), 289)
+    ord.clear()
+    need(ord.size() == 0 and not ord.has("first".bytesOf()), 288)
+
 
 // ---- Str --------------------------------------------------------------------
 
@@ -284,6 +307,82 @@ fn strings():
         kept[0].is("0123456789abcdef") and kept[3999].is("f0123456789abcde"),
         308
     )
+
+
+// ---- HashMap (GC & Str) -----------------------------------------------------
+
+
+fn hashMapsGC():
+    // Non-zeroable *Node values + Str keys + heterogeneous []u8 lookups.
+    hm: HashMap<Str, *Node>
+
+    n1 = node("hm_one")
+    n2 = node("hm_two")
+    n3 = node("hm_three")
+
+    hm.put(n1.name, n1)
+    hm.put(n2.name, n2)
+    hm.put(n3.name, n3)
+    need(hm.size() == 3 and hm.has("hm_one".bytesOf()), 310)
+    need(hm.has(Str("hm_two")) and not hm.has("hm_four".bytesOf()), 311)
+
+    g1 = hm.get("hm_one".bytesOf()) else fatal("no hm_one")
+
+    g2 = hm.get(Str("hm_two")) else fatal("no hm_two")
+
+    need(g1 == n1 and g2 == n2 and hm.get("none".bytesOf()) == null, 312)
+    need(hm.remove("hm_two".bytesOf()) and not hm.remove(Str("hm_two")), 313)
+    need(hm.size() == 2 and hm.get("hm_two".bytesOf()) == null, 314)
+
+    // Nullable pointer value (?*Node): distinguish absent vs mapped to null.
+    opt: HashMap<Str, ?*Node>
+
+    opt.put(Str("nil"), null)
+    opt.put(Str("one"), n1)
+
+    if gotNil = opt.get("nil".bytesOf()):
+        need(gotNil == null, 315)
+    else:
+        fatal("nil key missing")
+
+    if gotOne = opt.get("one".bytesOf()):
+        need(gotOne == n1, 316)
+    else:
+        fatal("one key missing")
+
+    need(opt.get("missing".bytesOf()) == null, 317)
+    need(opt.remove("nil".bytesOf()) and opt.size() == 1, 318)
+
+    // Churn HashMap<Str, *Node> across GC collections.
+    churn: HashMap<Str, *Node>
+
+    for i in irange(600):
+        b: Buffer
+
+        b.append("k")
+        b.append(i)
+
+        k = Str(b.all())
+
+        made = new Node:
+            name = k
+
+        churn.put(k, made)
+
+        if i >= 200:
+            old: Buffer
+
+            old.append("k")
+            old.append(i - 200)
+            need(churn.remove(old.all()), 319)
+
+    need(churn.size() == 200, 320)
+
+    k599 = churn.get("k599".bytesOf()) else fatal("no k599")
+
+    need(k599.name.is("k599"), 321)
+    churn.clear()
+    need(churn.size() == 0 and churn.get("k599".bytesOf()) == null, 322)
 
 
 // ---- unions -----------------------------------------------------------------
@@ -790,6 +889,7 @@ fn main(args: []cstr) -> i32:
     vectors()
     maps()
     strings()
+    hashMapsGC()
     collected()
     changed()
 

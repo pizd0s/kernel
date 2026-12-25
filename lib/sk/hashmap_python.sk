@@ -1,0 +1,5 @@
+// sk:build python
+
+
+// Python dict is already an O(1) hash map; HashMap aliases Map directly.
+type HashMap<K, V> = Map<K, V>

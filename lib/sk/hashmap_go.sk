@@ -1,0 +1,16 @@
+// sk:build go
+
+
+// Native Go map[K]V-backed unordered HashMap<K, V>.
+@opaque
+@own
+@holds
+extern struct HashMap<K, V>
+
+
+extern fn size(m: *HashMap<K, V>) -> usize
+extern fn has(m: *HashMap<K, V>, key: Q) -> bool
+extern fn get(m: *HashMap<K, V>, key: Q) -> ?V
+extern fn put(m: *mut HashMap<K, V>, key: K, value: V)
+extern fn remove(m: *mut HashMap<K, V>, key: Q) -> bool
+extern fn clear(m: *mut HashMap<K, V>)

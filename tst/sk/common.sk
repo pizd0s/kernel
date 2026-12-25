@@ -2299,6 +2299,110 @@ fn takeMaybes():
     need(take(po) == null, 134)
 
 
+fn hashMaps():
+    m: HashMap<u32, u32>
+
+    need(m.size() == 0 and not m.has(u32(1)) and m.get(u32(1)) == null, 141)
+    need(not m.remove(u32(1)), 142)
+
+    // Clear on empty map is a no-op.
+    m.clear()
+    need(m.size() == 0, 143)
+
+    // Insert, update, lookup across multiple resizes.
+    for i in irange(500):
+        m.put(i, i * 3 + 1)
+
+    need(m.size() == 500, 144)
+
+    for i in irange(500):
+        v = m.get(i) else fatal("no hm val")
+
+        need(v == i * 3 + 1 and m.has(i), 145)
+
+    // Update existing keys.
+    for i in irange(0, 500) if i % 2 == 0:
+        m.put(i, i * 10)
+
+    need(m.size() == 500, 146)
+
+    // Remove half of the keys, verifying tombstones do not break probes.
+    for i in irange(0, 500) if i % 2 == 1:
+        need(m.remove(i), 147)
+        need(not m.remove(i), 148)
+
+    need(m.size() == 250, 149)
+
+    for i in irange(500):
+        if i % 2 == 0:
+            v = m.get(i) else fatal("no even hm val")
+
+            need(v == i * 10, 150)
+        else:
+            need(not m.has(i) and m.get(i) == null, 151)
+
+    // Repeated insert + delete cycles exercise in-place tombstone rehash.
+    for round in irange(10):
+        base = u32(1000 + round * 100)
+
+        for i in irange(100):
+            m.put(base + i, base + i)
+
+        for i in irange(100):
+            need(m.remove(base + i), 152)
+
+    need(m.size() == 250, 153)
+    m.clear()
+    need(m.size() == 0 and not m.has(u32(0)), 156)
+    m.put(7, 77)
+
+    v7 = m.get(u32(7)) else fatal("no v7 after clear")
+
+    need(m.size() == 1 and v7 == 77, 157)
+
+    // Double-maybe value (?u32) distinguishes absent vs present null.
+    opt: HashMap<u32, ?u32>
+
+    opt.put(1, null)
+    opt.put(2, 42)
+    need(opt.size() == 2 and opt.has(u32(1)) and opt.has(u32(2)), 158)
+
+    if got1 = opt.get(u32(1)):
+        need(got1 == null, 159)
+    else:
+        fatal("opt key 1 absent")
+
+    if got2 = opt.get(u32(2)):
+        n2 = got2 else fatal("opt key 2 null")
+
+        need(n2 == 42, 160)
+    else:
+        fatal("opt key 2 absent")
+
+    need(opt.get(u32(3)) == null, 161)
+    need(opt.remove(u32(1)) and not opt.has(u32(1)) and opt.size() == 1, 162)
+
+    wide: HashMap<u64, u64>
+
+    wide.put(u64(1) << 40, 11)
+    wide.put(u64(2) << 40, 22)
+
+    w2 = wide.get(u64(2) << 40) else fatal("no wide hm")
+
+    need(w2 == 22 and wide.remove(u64(1) << 40) and wide.size() == 1, 163)
+
+    // take(&hm) and swap(&a, &b) on HashMap.
+    moved = take(&wide)
+
+    need(
+        wide.size() == 0 and moved.size() == 1 and moved.has(u64(2) << 40),
+        164
+    )
+
+    swap(&wide, &moved)
+    need(moved.size() == 0 and wide.size() == 1 and wide.has(u64(2) << 40), 165)
+
+
 // The case of that number, or all that comes out right.
 fn common(which: u32):
     if which:
@@ -2311,6 +2415,7 @@ fn common(which: u32):
     loops()
     ranges()
     takeMaybes()
+    hashMaps()
     yields()
     lists()
     makes()

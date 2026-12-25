@@ -220,6 +220,75 @@ func clear__[T any](v *[]T) struct{} {
 	return struct{}{}
 }
 
+func hasMap__[K comparable, V any](m *map[K]V, k K) bool {
+	_, ok := (*m)[k]
+	return ok
+}
+
+func hasMapBytes__[V any](m *map[string]V, k []byte) bool {
+	_, ok := (*m)[string(k)]
+	return ok
+}
+
+func getMapNil__[K comparable, V any](m *map[K]V, k K) V {
+	return (*m)[k]
+}
+
+func getMapBytesNil__[V any](m *map[string]V, k []byte) V {
+	return (*m)[string(k)]
+}
+
+func getMapMaybe__[K comparable, V any](m *map[K]V, k K) maybe__[V] {
+	v, ok := (*m)[k]
+	if !ok {
+		return maybe__[V]{}
+	}
+	return some__(v)
+}
+
+func getMapBytesMaybe__[V any](m *map[string]V, k []byte) maybe__[V] {
+	v, ok := (*m)[string(k)]
+	if !ok {
+		return maybe__[V]{}
+	}
+	return some__(v)
+}
+
+func putMap__[K comparable, V any](m *map[K]V, k K, v V) struct{} {
+	if *m == nil {
+		*m = make(map[K]V)
+	}
+	(*m)[k] = v
+	return struct{}{}
+}
+
+func removeMap__[K comparable, V any](m *map[K]V, k K) bool {
+	if *m == nil {
+		return false
+	}
+	_, ok := (*m)[k]
+	if ok {
+		delete(*m, k)
+	}
+	return ok
+}
+
+func removeMapBytes__[V any](m *map[string]V, k []byte) bool {
+	if *m == nil {
+		return false
+	}
+	_, ok := (*m)[string(k)]
+	if ok {
+		delete(*m, string(k))
+	}
+	return ok
+}
+
+func clearMap__[K comparable, V any](m *map[K]V) struct{} {
+	clear(*m)
+	return struct{}{}
+}
+
 func added__[T any](v *[]T) *T {
 	var zero T
 	*v = append(*v, zero)

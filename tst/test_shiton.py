@@ -78,6 +78,7 @@ WRONG_GO = {
     # What it is made as, it may ask.
     "fn f():\n    when sk.go and sk.gc:\n        c.fork()": "text:3:9: the Go has no c.fork: bin/shiton/rt.go is where it would be",
     "fn f():\n    when not sk.go or sk.python or sk.wasm:\n        c.fork()": None,
+    "struct CustomKey:\n    n: u32\n\n\nfn hash(k: CustomKey) -> u32 return hash(k.n)\nfn same(a: CustomKey, b: CustomKey) -> bool return a.n == b.n\n\n\nfn f():\n    m: HashMap<CustomKey, u32>\n\n    m.put(CustomKey(1), 2)": "text:10:5: the Go has no HashMap of CustomKey, which Go cannot compare as a key: use Map",
 }
 WRONG_PYTHON = {
     "fn f():\n    n = node(1)\n\n    n.next = n": None,
@@ -143,7 +144,20 @@ WRONG_PYTHON = {
         "    out: Buffer\n\n"
         "    out.append(s1)\n"
         "    out.append(Str(\"!\"))\n"
-        "    need(out.all().is(\"hello!\"))"
+        "    need(out.all().is(\"hello!\"))\n\n"
+        "    hm: HashMap<Str, u32>\n\n"
+        "    hm.put(Str(\"a\"), 1)\n"
+        "    hm.put(Str(\"b\"), 2)\n"
+        "    need(hm.size() == 2 and hm.has(\"a\".bytesOf()) and not hm.has(\"c\".bytesOf()))\n\n"
+        "    hv = hm.get(\"a\".bytesOf()) else fatal(\"no hm a\")\n\n"
+        "    need(hv == 1 and hm.remove(\"a\".bytesOf()) and not hm.remove(\"a\".bytesOf()))\n"
+        "    need(hm.size() == 1 and hm.get(\"a\".bytesOf()) == null)\n"
+        "    hm.clear()\n"
+        "    need(hm.size() == 0)\n\n"
+        "    optHm: HashMap<u32, ?u32>\n\n"
+        "    optHm.put(1, null)\n"
+        "    optHm.put(2, 9)\n"
+        "    need(optHm.remove(u32(1)) and not optHm.has(u32(1)) and optHm.size() == 1)"
     ): None,
 }
 WRONG_WASM = {

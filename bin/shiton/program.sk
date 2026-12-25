@@ -910,10 +910,9 @@ fn isMade(p: *Program, at: *Token, of: *Struct) throws:
             (name.is("Any") or name.is("Str")) and not n
             or not go and not python and name.is("Array") and n == 1
             or (go or python)
-            and (
-                (name.is("Span") or name.is("MutSpan") or name.is("Vec"))
-                and n == 1
-            )
+            and (name.is("Span") or name.is("MutSpan") or name.is("Vec"))
+            and n == 1
+            or go and name.is("HashMap") and n == 2
             or python and name.is("Map") and n == 2
         )
     else:
@@ -1106,7 +1105,7 @@ fn madeForGo(name: Str) -> ?cstr:
         return "fn(*mut Str, []u8) or fn(*mut Str, cstr)"
 
     if name.is("size"):
-        return "fn(*Vec<T>) -> u32 or fn(Str) -> u32"
+        return "fn(*Vec<T>) -> u32 or fn(Str) -> u32 or fn(*HashMap<T, U>) -> u32"
 
     if name.is("room"):
         return "fn(*Vec<T>) -> u32"
@@ -1139,10 +1138,22 @@ fn madeForGo(name: Str) -> ?cstr:
         return "fn(*mut Vec<T>, u32)"
 
     if name.is("clear"):
-        return "fn(*mut Vec<T>)"
+        return "fn(*mut Vec<T>) or fn(*mut HashMap<T, U>)"
 
     if name.is("added"):
         return "fn(*mut Vec<T>) -> *mut T"
+
+    if name.is("has"):
+        return "fn(*HashMap<T, U>, V) -> bool"
+
+    if name.is("get"):
+        return "fn(*HashMap<T, U>, V) -> ?U"
+
+    if name.is("put"):
+        return "fn(*mut HashMap<T, U>, T, U)"
+
+    if name.is("remove"):
+        return "fn(*mut HashMap<T, U>, V) -> bool"
 
     return null
 
@@ -1209,7 +1220,7 @@ fn madeForPython(name: Str) -> ?cstr:
         return "fn(*mut Vec<T>, u32)"
 
     if name.is("clear"):
-        return "fn(*mut Vec<T>)"
+        return "fn(*mut Vec<T>) or fn(*mut Map<T, U>)"
 
     if name.is("added"):
         return "fn(*mut Vec<T>) -> *mut T"
@@ -1231,6 +1242,9 @@ fn madeForPython(name: Str) -> ?cstr:
 
     if name.is("put"):
         return "fn(*mut Map<T, U>, T, U)"
+
+    if name.is("remove"):
+        return "fn(*mut Map<T, U>, V) -> bool"
 
     if name.is("hash"):
         return "fn([]u8) -> u32 or fn(u32) -> u32 or fn(u64) -> u32 or fn(Str) -> u32"

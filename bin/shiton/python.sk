@@ -882,6 +882,9 @@ fn valCallsKey(y: *Py, v: *Value, out: *mut Buffer) -> bool:
                 or name.is("added")
                 or name.is("get")
                 or name.is("find")
+                or name.is("has")
+                or name.is("put")
+                or name.is("remove")
                 or name.is("append")
                 or name.is("all")
                 or name.is("part")
@@ -2595,6 +2598,14 @@ fn foreignOf(
             k = y.mapKey(args[1], of.params[1])
 
             return filled("%[%] = %", [r0, k, args[2]])
+
+        if name.is("remove"):
+            k = y.mapKey(args[1], of.params[1])
+
+            return filled("remove_(%, %)", [args[0], k])
+
+        if name.is("clear"):
+            return filled("%.clear()", [r0])
 
         if name.is("each"):
             items = filled("list(%.items())", [r0])

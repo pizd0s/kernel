@@ -255,6 +255,13 @@ def find_(m, k):
     return Item_(m, k) if k in m else None
 
 
+def remove_(m, k):
+    if k in m:
+        del m[k]
+        return True
+    return False
+
+
 def text_of_(p):
     if not isinstance(p, Item_):
         return bytes(p)

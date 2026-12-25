@@ -1,0 +1,139 @@
+// sk:build not go and not python
+
+
+// Flat open-addressed unordered hash table with 1-byte H2 metadata per slot.
+// ctrl byte: 0 = empty, 1 = tombstone, 0x80 | (h >> 25) = occupied.
+struct HashSlot<K, V>:
+    key:   K
+    value: V
+
+
+@opaque
+struct HashMap<K, V>:
+    ctrl:  Array<u8>
+    slots: Array<HashSlot<K, V>>
+    count: usize
+    used:  usize
+
+
+fn size(m: *HashMap<K, V>) -> usize return m.count
+
+
+fn which(m: *HashMap<K, V>, key: Q) -> ?usize:
+    ctrl = m.ctrl.all()
+
+    if not ctrl.count:
+        return null
+
+    h     = hash(key)
+    tag   = u8(0x80 | h >> 25)
+    mask  = ctrl.count - 1
+    at    = h & mask
+    slots = m.slots.all()
+
+    while ctrl[at] != 0 step at = at + 1 & mask:
+        if ctrl[at] == tag and same(slots[at].key, key):
+            return at
+
+    return null
+
+
+fn has(m: *HashMap<K, V>, key: Q) -> bool return m.which(key) != null
+
+
+fn get(m: *HashMap<K, V>, key: Q) -> ?V:
+    at = m.which(key) else:
+        return null
+
+    return m.slots.all()[at].value
+
+
+fn rehash(m: *mut HashMap<K, V>, cap: usize):
+    oldCtrl  = take(&m.ctrl)
+    oldSlots = take(&m.slots)
+
+    m.ctrl.resize(cap)
+    m.slots.resize(cap)
+
+    m.used = m.count
+
+    oldC = oldCtrl.all()
+    mask = cap - 1
+    ctrl = m.ctrl.all()
+    dst  = m.slots.all()
+
+    for i in range(oldC.count) if oldC[i] >= 0x80:
+        slot = oldSlots.takeAt(i)
+        h    = hash(slot.key)
+        tag  = u8(0x80 | h >> 25)
+        at   = h & mask
+
+        while ctrl[at] >= 0x80:
+            at = at + 1 & mask
+
+        ctrl[at] = tag
+        dst[at]  = slot
+
+
+fn grow(m: *mut HashMap<K, V>):
+    cap = m.ctrl.all().count
+
+    if not cap:
+        m.rehash(8)
+    else if m.count * 2 < cap:
+        m.rehash(cap)
+    else:
+        m.rehash(cap * 2)
+
+
+fn put(m: *mut HashMap<K, V>, key: K, value: V):
+    if (m.used + 1) * 4 > m.ctrl.all().count * 3:
+        m.grow()
+
+    h     = hash(key)
+    tag   = u8(0x80 | h >> 25)
+    ctrl  = m.ctrl.all()
+    slots = m.slots.all()
+    mask  = ctrl.count - 1
+    at    = h & mask
+
+    tomb: ?usize
+
+    while ctrl[at] != 0 step at = at + 1 & mask:
+        if ctrl[at] == tag and same(slots[at].key, key):
+            slots[at].value = value
+
+            return
+
+        if ctrl[at] == 1 and tomb == null:
+            tomb = at
+
+    if t = tomb:
+        at = t
+    else:
+        m.used += 1
+
+    ctrl[at]   = tag
+    slots[at]  = HashSlot(key, value)
+    m.count   += 1
+
+
+fn remove(m: *mut HashMap<K, V>, key: Q) -> bool:
+    at = m.which(key) else:
+        return false
+
+    m.ctrl.all()[at] = 1
+
+    _ = m.slots.takeAt(at)
+
+    m.count -= 1
+
+    return true
+
+
+fn clear(m: *mut HashMap<K, V>):
+    m.ctrl.resize(0)
+    m.slots.resize(0)
+
+    m.count = 0
+    m.used  = 0

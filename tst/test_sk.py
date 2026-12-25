@@ -138,7 +138,7 @@ WRONG = {
     # What is not to be changed.
     "fn f(n: *Node):\n    n.number = 1": "2:7: what is behind a *T, with no mut, is not to be changed",
     "fn wipe(b: *mut Buffer) b.clear()\n\nfn f(n: *Node):\n    n.text.wipe()": "4:12: wipe changes what it is of, and this is not to be changed: wipe(b: *mut Vec<u8>)",
-    "fn f(n: *Node):\n    n.text.clear()": "2:12: none of these takes (Vec<u8>)\n    clear(r: *mut Ring<T>)\n    clear(v: *mut Vec<T>)",
+    "fn f(n: *Node):\n    n.text.clear()": "2:12: none of these takes (Vec<u8>)\n    clear(m: *mut HashMap<K, V>)\n    clear(m: *mut Map<K, V>)\n    clear(r: *mut Ring<T>)\n    clear(v: *mut Vec<T>)",
     "fn f():\n    for i in irange(3):\n        i = 2": "3:9: i is not to be changed",
     "const three = [3]u32:\n    [0] = 1\n\nfn f():\n    three[0] = 2": "5:10: three is not to be changed",
     "fn f():\n    find(node(1)) = null": "2:5: this is no place to put a value in",

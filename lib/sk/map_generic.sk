@@ -99,6 +99,33 @@ fn put(m: *mut Map<K, V>, key: K, value: V):
         m.add(Keyed(key, value, hash(key)))
 
 
+fn remove(m: *mut Map<K, V>, key: Q) -> bool:
+    i = m.which(key) else:
+        return false
+
+    for j in range(i + 1, m.entries.size()):
+        swap(&m.entries[j - 1], &m.entries[j])
+
+    _ = m.entries.pop()
+
+    if not m.entries.size():
+        m.slots.clear()
+
+        return true
+
+    m.slots.fill(m.slots.size(), 0)
+
+    for k in range(m.entries.size()):
+        m.slot(m.entries[k].hash, k)
+
+    return true
+
+
+fn clear(m: *mut Map<K, V>):
+    m.entries.clear()
+    m.slots.clear()
+
+
 fn each(m: *Map<K, V>) -> (K, V):
     for i in range(m.size()):
         yield (m.entries[i].key, m.entries[i].value)

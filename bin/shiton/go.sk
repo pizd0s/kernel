@@ -225,6 +225,67 @@ fn typeAs(g: *mut Go, t: *Type) throws -> Str:
     fatal("shiton: a type Go is not to come to")
 
 
+fn hasCustomSame(p: *Program, t: *Type) -> bool:
+    fns = p.functions.get(Str("same")) else:
+        return false
+
+    for f in fns.of if f.params.size() == 2:
+        p0 = f.params[0]
+        p1 = f.params[1]
+
+        if (
+            p0.kind != IS_LETTER
+            and p1.kind != IS_LETTER
+            and p0 == t
+            and p1 == t
+        ):
+            return true
+
+    return false
+
+
+fn isComparableKey(g: *mut Go, t: *Type) throws -> bool:
+    kind = t.kind
+
+    if kind == IS_INT or kind == IS_BOOL or kind == IS_FLOAT or kind == IS_CSTR:
+        return true
+
+    if kind == IS_POINTER:
+        return not g.p.hasCustomSame(t)
+
+    if kind == IS_ARRAY or kind == IS_MAYBE:
+        return g.isComparableKey(t.to())
+
+    if kind == IS_TUPLE:
+        for x in t.of if not g.isComparableKey(x):
+            return false
+
+        return true
+
+    if kind == IS_STRUCT:
+        if t.name.is("Str"):
+            return true
+
+        if (
+            t.isSlice()
+            or t.name.is("Vec")
+            or t.name.is("Map")
+            or t.name.is("HashMap")
+            or t.name.is("Any")
+        ):
+            return false
+
+        if g.p.layout(t) != null or g.p.hasCustomSame(t):
+            return false
+
+        for ft in g.p.fieldsOf(t).types if not g.isComparableKey(ft):
+            return false
+
+        return true
+
+    return false
+
+
 fn structAs(g: *mut Go, t: *Type) throws -> Str:
     if t.name.is("Any"):
         return Str("any")
@@ -234,6 +295,17 @@ fn structAs(g: *mut Go, t: *Type) throws -> Str:
 
     if t.name.is("Vec"):
         return filled("[]%", [g.goType(t.to())])
+
+    if t.name.is("HashMap"):
+        if not g.isComparableKey(t.of[0]):
+            at = g.at else fatal("shiton: a HashMap nowhere")
+
+            throw at.no(
+                "HashMap of %, which Go cannot compare as a key: use Map",
+                said(t.of[0])
+            )
+
+        return filled("map[%]%", [g.goType(t.of[0]), g.goType(t.of[1])])
 
     if g.p.layout(t):
         at = g.at else fatal("shiton: a struct of C's, nowhere")
@@ -1144,6 +1216,66 @@ fn foreign(
     args: []Str
 ) throws -> Str:
     name = of.fn_.name
+
+    if of.params.size() > 0 and of.params[0].behind().name.is("HashMap"):
+        hm = of.params[0].behind()
+        k  = hm.of[0]
+
+        if name.is("size"):
+            return filled("uint32(len(*%))", [args[0]])
+
+        if name.is("clear"):
+            return filled("clearMap__(%)", [args[0]])
+
+        if name.is("put"):
+            return filled("putMap__(%, %, %)", [args[0], args[1], args[2]])
+
+        if name.is("has") or name.is("get") or name.is("remove"):
+            q = of.params[1]
+
+            isBytes = (
+                k.kind == IS_STRUCT
+                and k.name.is("Str")
+                and q.isSlice()
+                and q.to() == int(U8)
+            )
+
+            if not isBytes and not g.goType(q).same(g.goType(k)):
+                throw v.at.no(
+                    "HashMap lookup of % with %",
+                    filled("%, %", [said(k), said(q)])
+                )
+
+            if name.is("has"):
+                fn_ = block if isBytes:
+                    break "hasMapBytes__(%, %)"
+                else:
+                    break "hasMap__(%, %)"
+
+                return filled(fn_, [args[0], args[1]])
+
+            if name.is("remove"):
+                fn_ = block if isBytes:
+                    break "removeMapBytes__(%, %)"
+                else:
+                    break "removeMap__(%, %)"
+
+                return filled(fn_, [args[0], args[1]])
+
+            if v.t.isNil():
+                fn_ = block if isBytes:
+                    break "getMapBytesNil__(%, %)"
+                else:
+                    break "getMapNil__(%, %)"
+
+                return filled(fn_, [args[0], args[1]])
+
+            fn_ = block if isBytes:
+                break "getMapBytesMaybe__(%, %)"
+            else:
+                break "getMapMaybe__(%, %)"
+
+            return filled(fn_, [args[0], args[1]])
 
     if name.is("construct"):
         if of.params[1].kind == IS_CSTR:
