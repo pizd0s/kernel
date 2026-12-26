@@ -1,6 +1,5 @@
 // What the language is short of without it, for a program that has none of its
-// own: of any memory, which memory.sk is of, or gc.sk. What is extern the
-// compiler makes itself (bin/shiton/LANGUAGE.md).
+// own. What is extern the compiler makes itself (bin/shiton/LANGUAGE.md).
 
 
 type Buffer = Vec<u8>
@@ -24,20 +23,14 @@ fn errorOk(v: T) -> Error<T>:
 
 
 @inline
-fn errorOk(v: *mut T) -> Error<T>:
-    return Error<T>:
-        got = take(v)
-
-
-@inline
 fn errorWhy<T>(why: Errno) -> Error<T>:
     return Error<T>:
         why = why
 
 
-// What there is, which is taken out of it; null when there is only why.
+// What there is; null when there is only why.
 @inline
-fn value(e: *mut Error<T>) -> ?T return take(&e.got)
+fn value(e: *Error<T>) -> ?T return e.got
 
 
 @inline
@@ -86,27 +79,10 @@ fn least(items: Iter<T>) -> ?T:
     return found
 
 
-// ---- owners -----------------------------------------------------------------
+// ---- values -----------------------------------------------------------------
 
 
 extern fn swap(a: *mut T, b: *mut T)
 
-// What is in a place, which is left with zeros.
-extern fn take(from: *mut T) -> T
-extern fn take(from: ?*mut T) -> ?T
-
 // Puts items where others are: there is as much room, or the program ends.
 extern fn copy(to: []mut T, from: []T)
-
-
-// ---- at the end of a block --------------------------------------------------
-
-
-// What is done when its block ends: _ = Defer fn() close(fd)
-struct Defer:
-    what: ?fn()
-
-
-fn destroy(d: *mut Defer):
-    if what = d.what:
-        what()

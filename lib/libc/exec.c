@@ -214,11 +214,11 @@ int __kernel_execvpe(const char* file, char* const argv[], char* const envp[]) {
 }
 
 int __kernel_execvp(const char* file, char* const argv[]) {
-    return __kernel_execvpe(file, argv, *__program->environAt);
+    return __kernel_execvpe(file, argv, *__environ_location());
 }
 
 int __kernel_execv(const char* path, char* const argv[]) {
-    return execve(path, argv, *__program->environAt);
+    return execve(path, argv, *__environ_location());
 }
 
 // The count of the arguments from arg0 to the null of a va_list.
@@ -258,7 +258,7 @@ int __kernel_execl(const char* path, const char* arg0, va_list args) {
 
     collect(argv, sizeof argv / sizeof argv[0] - 1, arg0, &args);
 
-    return execve(path, argv, *__program->environAt);
+    return execve(path, argv, *__environ_location());
 }
 
 int __kernel_execle(const char* path, const char* arg0, va_list args) {

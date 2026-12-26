@@ -57,9 +57,9 @@ tr:nth-child(2n) td { background: #161b22; }
 @media (max-width: 1000px) { .page { grid-template-columns: minmax(0, 860px); padding-top: 24px; } nav { display: none; } }
 """
 
-SK_WORDS = """and as block break const do else embed enum extern fn for if in loop mut new not or return step struct tail throw throws type until
-    var when while yield"""
-SK_TYPES = "bool cstr f64 i8 i16 i32 i64 never u8 u16 u32 u64 usize void"
+SK_WORDS = """and as block break const defer do else embed enum extern fn for if in loop mut new not or return step struct tail throw throws type
+    union until var when while yield"""
+SK_TYPES = "bool cstr f64 i8 i16 i32 i64 Never u8 u16 u32 u64 Unit usize"
 
 # Of a language, what its pieces look like: the first that is there is the one.
 LANGUAGES = {

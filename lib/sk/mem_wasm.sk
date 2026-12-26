@@ -35,6 +35,11 @@ fn zeroSlice(dst: []mut T):
 
         _ = &zero
 
+    clearSlice(dst)
+
+
+@inline
+fn clearSlice(dst: []mut T):
     bytes = dst.count * sizeof(T)
 
     if bytes if p = dst.items:

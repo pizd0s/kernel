@@ -2,7 +2,7 @@
 
 
 // What the compiler calls by name in a wasm it makes: how a program ends. What
-// new makes is of places.sk, or of kernel.sk.
+// new makes is of gc_kernel.sk.
 
 
 // ---- the end of a program ---------------------------------------------------

@@ -53,20 +53,11 @@ fn valued(k: *mut Checker, e: *New, at: *Token, _: ?*Type) throws -> *mut Value:
             [said(t), p.why(t)]
         )
 
-    if p.gc and not p.lives(t):
+    if not p.lives(t):
         throw at.error(
             [
-                "new makes a struct by its name with a GC: which is a % here ",
+                "new makes a struct by its name: which is a % here ",
                 "is known too late"
-            ],
-            said(t)
-        )
-
-    if p.gc and p.ends(t):
-        throw at.error(
-            [
-                "new makes no %: a GC ends nothing it keeps, and a destroy is ",
-                "called for that"
             ],
             said(t)
         )
@@ -428,7 +419,7 @@ fn saidIn(k: *mut Checker, e: *Call, at: *Token) throws -> *Type:
 
     args.append(e.types.all())
 
-    shape = asShape(new Named(e.name, take(&args)), at)
+    shape = asShape(new Named(e.name, args), at)
 
     return k.p.typeOf(&shape, k.letters)
 
@@ -753,16 +744,7 @@ fn chosen(
     made.of.append(one_.values.all())
 
     made.throws_ = f.throws_
-
-    if f.foreign and f.name.is("take") and one_.values.size() == 1:
-        arg = one_.values[0]
-
-        if arg.is.vAddress != null or arg.is.vVariantAt != null:
-            made.holds = k.heldIn(arg.of.all())
-        else:
-            made.holds = k.heldIn(one_.values.all())
-    else:
-        made.holds = k.heldIn(one_.values.all())
+    made.holds   = k.heldIn(one_.values.all())
 
     return made
 
@@ -849,7 +831,7 @@ fn choice(
 
         given_.pushBack(k.given(v, t, v.at, got.f.fields))
 
-    return new Choice(got.f, got.letters, take(&given_))
+    return new Choice(got.f, got.letters, given_)
 
 
 // The functions of these that take these arguments; the first is that of x.f(),
@@ -919,7 +901,7 @@ fn fits(
         if t.kind == IS_NUMBER:
             letters.types[i] = int(I32)
 
-    return new Choice(f, letters, take(&values))
+    return new Choice(f, letters, values)
 
 
 // What a function that is not ours is not to be given, and what one of any
@@ -957,11 +939,10 @@ fn sure(
         for of in f.params:
             writes = writes or of.mayChange(name)
 
-        // What take/offset/part/rest do keeps no new value in its place.
+        // What offset/part/rest do keeps no new value in its place.
         if (
             writes
             and p.isShort(t)
-            and not f.name.is("take")
             and not f.name.is("offset")
             and not f.name.is("part")
             and not f.name.is("rest")
@@ -974,30 +955,10 @@ fn sure(
                 [f.name, said(t), p.why(t)]
             )
 
-        if f.name.is("ref") or f.name.is("delete") if not p.refs.has(t):
-            p.refs.put(t, at)
-
         if (f.name.is("any") or f.name.is("as")) and not p.lives(t):
             throw at.error(
                 "an Any is of what new makes, and nothing makes % so",
                 filled("a %", said(t).all())
-            )
-
-        if (
-            (
-                f.name.is("copy")
-                or (f.name.is("append") or f.name.is("construct"))
-                and f.params.size() == 2
-                and f.params[1].isSlice()
-            )
-            and p.isOwner(t)
-        ):
-            throw at.error(
-                [
-                    "a % is not copied: say where it is, &x, or take it from ",
-                    "there, take(&x)"
-                ],
-                said(t)
             )
 
         if (
@@ -1007,12 +968,6 @@ fn sure(
             and f.params[0].to().name.is("Vec")
         ):
             p.zeroed(t, at, filled("% makes zeros", f.name.all()))
-
-        if f.name.is("take"):
-            if values[0].is.vVariantAt != null:
-                p.zeroed(values[0].of[0].t, at, Str("take leaves zeros"))
-            else:
-                p.zeroed(t, at, Str("take leaves zeros"))
 
 
 fn unchosen(

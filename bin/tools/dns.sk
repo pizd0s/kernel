@@ -31,36 +31,37 @@
 // when it has been.
 
 
-const answerTime = u64(2_000_000_000) // what a server has to answer
+const dnsAnswerTime = u64(2_000_000_000) // what a server has to answer
 
 // an answer is kept no longer, in seconds
-const longest     = u32(86400)
-const nameMax     = 253
-const questionMax = 512
+const dnsLongest     = u32(86400)
+const dnsNameMax     = 253
+const dnsQuestionMax = 512
 
 
 // A card that has a name server, and the socket that asks it.
-struct Card:
+struct DnsCard:
     name:   Str
     server: u32
-    socket: Ref<Endpoint<Of>>
+    socket: ?*mut Endpoint<DnsOf>
 
 
 // One of those a question goes to.
-struct Server:
-    card:    Ref<Card>
+struct DnsServer:
+    card:    *mut DnsCard
     address: u32
 
 
 // An open of a file: what it asks, and the answer.
-struct Query:
+struct DnsQuery:
     whole:    bool // of dns/message: the question is a message as it is
+    gone:     bool
     question: Buffer
-    asker:    [2]u8             // the id of that one
-    name:     Buffer            // that it asks of, in lower case
-    waits:    Ref<Endpoint<Of>> // the write that waits for the answer
-    count:    u32               // of its bytes
-    servers:  Vec<Server>
+    asker:    [2]u8                 // the id of that one
+    name:     Buffer                // that it asks of, in lower case
+    waits:    ?*mut Endpoint<DnsOf> // the write that waits for the answer
+    count:    u32                   // of its bytes
+    servers:  Vec<DnsServer>
     turn:     u32 // whose of them it is, twice around
     id:       u16
     failed:   Buffer // what a server said that failed
@@ -70,57 +71,77 @@ struct Query:
 // What an endpoint is of: a card, whose socket it is; a query, whose open file
 // it is or whose write waits on it; or a name, of queries that are whole or
 // not.
-struct Of:
-    card:  Ref<Card>
-    query: Ref<Query>
+struct DnsOf:
+    card:  ?*mut DnsCard
+    query: ?*mut DnsQuery
     file:  bool
     whole: bool
 
 
 // An answer that is kept until its time.
-struct Kept:
+struct DnsKept:
     name:   Str
     answer: Buffer
     over:   u64
 
 
-var service: Service<Of>
-var queries: Refs<Query>
-var cards: Refs<Card> // by their names
-var kept: [32]Kept
-var stats: [2]Stat // dns/query's, and dns/message's
+var dnsService: Service<DnsOf>
+var dnsQueries: Vec<*mut DnsQuery>
+var dnsCards: Vec<*mut DnsCard> // by their names
+var dnsKept: [32]DnsKept
+var dnsStats: [2]Stat // dns/query's, and dns/message's
 
 
 // ---- the servers ------------------------------------------------------------
 
 
-fn isAfter(a: []u8, b: []u8) -> bool:
+fn dnsAfter(a: []u8, b: []u8) -> bool:
     order = c.memcmp(a.items, b.items, min(a.count, b.count))
 
     return order > 0 or order == 0 and a.count > b.count
 
 
-fn cardOf(name: []u8) -> *mut Card:
-    for x in cards.each() if x.name.all().same(name):
+fn dnsCardOf(name: []u8) -> *mut DnsCard:
+    for x in dnsCards if x.name.all().same(name):
         return x
 
-    card = new Card:
+    card = new DnsCard:
         name = Str(name)
 
-    cards.add(card, fn(x) return x.name.all().isAfter(name))
+    at = dnsCards.size()
+
+    block found for i in range(dnsCards.size()):
+        if dnsCards[i].name.all().dnsAfter(name):
+            at = i
+
+            break found
+
+    dnsCards.pushBack(card)
+
+    i = dnsCards.size() - 1
+
+    while i > at step i -= 1:
+        dnsCards[i] = dnsCards[i - 1]
+
+    dnsCards[at] = card
 
     return card
 
 
 // The name server of a card, as its stack says it: none of one that is not up,
 // or has none.
-fn serverOf(card: []u8) -> ?u32:
+fn dnsServerOf(card: []u8) -> ?u32:
     path = Buffer(bytesOf("/dev/net/"))
 
     path.append(card)
     path.append("/iface/status")
 
     status = Fd(c.open(path.string(), c.O_RDONLY | c.O_CLOEXEC))
+
+    defer status.close()
+
+    if status.none():
+        return null
 
     text = readAll(status.get()) else:
         return null
@@ -136,26 +157,29 @@ fn serverOf(card: []u8) -> ?u32:
 
 // The servers there are now. A card that has none any more stays: a question
 // asked before may be on its way to it, and its name may come again.
-fn findServers(q: *mut Query):
-    for card in cards.each():
+fn findServers(q: *mut DnsQuery):
+    for card in dnsCards:
         card.server = 0
 
-    for name in namesIn("/dev/net") if server = serverOf(name):
-        cardOf(name).server = server
+    for name in namesIn("/dev/net") if server = dnsServerOf(name):
+        dnsCardOf(name).server = server
 
     q.servers.clear()
 
-    for card in cards.each() if card.server:
-        q.servers.pushBack(Server(ref(card), card.server))
+    for card in dnsCards if card.server:
+        q.servers.pushBack(DnsServer(card, card.server))
 
 
 // The socket of a card's, made at its first question, and again after an error.
-fn open(card: *mut Card) -> ?*mut Endpoint<Of>:
-    if e = card.socket.get():
+fn open(card: *mut DnsCard) -> ?*mut Endpoint<DnsOf>:
+    if e = card.socket.live():
         return e
 
     kind = c.SOCK_DGRAM | c.SOCK_NONBLOCK | c.SOCK_CLOEXEC
     fd   = Fd(c.socket(c.AF_INET, kind, 0))
+
+    defer fd.close()
+
     name = card.name.all()
 
     if c.setsockopt(
@@ -167,11 +191,11 @@ fn open(card: *mut Card) -> ?*mut Endpoint<Of>:
     ):
         return null
 
-    e = service.watch(&fd)
+    e = dnsService.watch(&fd)
 
     e.raw       = true
-    e.of.card   = ref(card)
-    card.socket = ref(e)
+    e.of.card   = card
+    card.socket = e
 
     return e
 
@@ -179,8 +203,11 @@ fn open(card: *mut Card) -> ?*mut Endpoint<Of>:
 // ---- messages ---------------------------------------------------------------
 
 
-fn half(m: []u8, at: usize) -> u32 return u32(m[at]) << 8 | m[at + 1]
-fn word(m: []u8, at: usize) -> u32 return m.half(at) << 16 | m.half(at + 2)
+fn dnsHalf(m: []u8, at: usize) -> u32 return u32(m[at]) << 8 | m[at + 1]
+
+
+fn dnsWord(m: []u8, at: usize) -> u32:
+    return m.dnsHalf(at) << 16 | m.dnsHalf(at + 2)
 
 
 fn appendHalf(m: *mut Buffer, x: u32):
@@ -189,16 +216,20 @@ fn appendHalf(m: *mut Buffer, x: u32):
 
 
 // A byte a name may have: no space and no control.
-fn isOfName(b: u8) -> bool return b > ' ' and b != 0x7f
+fn isOfDnsName(b: u8) -> bool return b > ' ' and b != 0x7f
 
 
-fn lowered(b: u8) -> u8 if b >= 'A' and b <= 'Z' return b | 0x20 else return b
+fn dnsLowered(b: u8) -> u8:
+    if b >= 'A' and b <= 'Z':
+        return b | 0x20
+    else:
+        return b
 
 
 // The question of a name's addresses, of the internet, that wants all of the
 // answer: an error for what is no name, of labels of 1 to 63 bytes.
-fn ask(m: *mut Buffer, name: []u8) throws:
-    if not name.count or name.count > nameMax or name[name.count - 1] == '.':
+fn dnsAskMsg(m: *mut Buffer, name: []u8) throws:
+    if not name.count or name.count > dnsNameMax or name[name.count - 1] == '.':
         throw c.ENOENT
 
     m.clear()
@@ -211,7 +242,7 @@ fn ask(m: *mut Buffer, name: []u8) throws:
         if not label.count or label.count > 63:
             throw c.ENOENT
 
-        for b in label if not b.isOfName():
+        for b in label if not b.isOfDnsName():
             throw c.ENOENT
 
         m.pushBack(u8(label.count))
@@ -256,11 +287,11 @@ fn nameAt(m: []u8, from: usize, name: *mut Buffer) throws -> usize:
             if name.size():
                 name.append(".")
 
-            if name.size() + length > nameMax:
+            if name.size() + length > dnsNameMax:
                 throw c.EBADMSG
 
             for b in m.part(at, length):
-                if not b.isOfName():
+                if not b.isOfDnsName():
                     throw c.EBADMSG
 
                 name.pushBack(b)
@@ -270,13 +301,13 @@ fn nameAt(m: []u8, from: usize, name: *mut Buffer) throws -> usize:
     throw c.EBADMSG
 
 
-fn lower(name: *mut Buffer):
+fn dnsLower(name: *mut Buffer):
     for i in range(name.size()):
-        name[i] = name[i].lowered()
+        name[i] = name[i].dnsLowered()
 
 
 // A record of an answer: whose it is, and where its data is in the message.
-struct Record:
+struct DnsRecord:
     owner:  Buffer
     kind:   u32
     ttl:    u32
@@ -286,27 +317,27 @@ struct Record:
 
 // The records of a message's answer, of the internet, until one that is not
 // whole: an error for one whose questions are not.
-fn records(m: []u8) throws -> *Record:
+fn dnsRecords(m: []u8) throws -> *DnsRecord:
     at = usize(12)
 
-    record: Record
+    record: DnsRecord
 
-    for _ in range(m.half(4)):
+    for _ in range(m.dnsHalf(4)):
         at = m.nameAt(at, &record.owner) + 4
 
     if at > m.count:
         throw c.EBADMSG
 
-    for _ in range(m.half(6)):
+    for _ in range(m.dnsHalf(6)):
         end = m.nameAt(at, &record.owner) else:
             return
 
         if end + 10 > m.count:
             return
 
-        record.kind   = m.half(end)
-        record.ttl    = m.word(end + 4)
-        record.length = m.half(end + 8)
+        record.kind   = m.dnsHalf(end)
+        record.ttl    = m.dnsWord(end + 4)
+        record.length = m.dnsHalf(end + 8)
         record.at     = end + 10
 
         if record.length > m.count - record.at:
@@ -314,18 +345,18 @@ fn records(m: []u8) throws -> *Record:
 
         at = record.at + record.length
 
-        if m.half(end + 2) == c.ns_c_in:
+        if m.dnsHalf(end + 2) == c.ns_c_in:
             yield &record
 
 
 // ---- the answers that are kept ----------------------------------------------
 
 
-fn recall(q: *mut Query) -> bool:
+fn recall(q: *mut DnsQuery) -> bool:
     now = uptime()
 
-    for i in range(kept.count):
-        k = &kept[i]
+    for i in range(dnsKept.count):
+        k = &dnsKept[i]
 
         if k.over > now and k.name.all().same(q.name.all()):
             q.answer.append(k.answer.all())
@@ -336,16 +367,16 @@ fn recall(q: *mut Query) -> bool:
 
 
 // In the place of the one that is over first.
-fn keepAnswer(q: *Query, ttl: u32):
+fn keepAnswer(q: *DnsQuery, ttl: u32):
     if not ttl:
         return
 
     first = u32(0)
 
-    for i in range(1, kept.count) if kept[i].over < kept[first].over:
+    for i in range(1, dnsKept.count) if dnsKept[i].over < dnsKept[first].over:
         first = i
 
-    kept[first] = Kept:
+    dnsKept[first] = DnsKept:
         name   = Str(q.name.all())
         answer = Buffer(q.answer.all())
         over   = uptime() + u64(ttl) * 1_000_000_000
@@ -355,8 +386,8 @@ fn keepAnswer(q: *Query, ttl: u32):
 
 
 // The write that waits has its answer.
-fn finish(q: *mut Query, e: Errno):
-    w = q.waits.get() else:
+fn finish(q: *mut DnsQuery, e: Errno):
+    w = q.waits.live() else:
         return
 
     if e:
@@ -364,13 +395,13 @@ fn finish(q: *mut Query, e: Errno):
     else:
         w.fd.get().ok(&q.count)
 
-    service.close(w)
+    dnsService.close(w)
 
 
 // Sends the question to a server, under an id of its own: false when it does
 // not go.
-fn asks(q: *mut Query, server: *Server) -> bool:
-    socket = server.card.must().open() else:
+fn asks(q: *mut DnsQuery, server: *DnsServer) -> bool:
+    socket = server.card.open() else:
         return false
 
     if c.getentropy(cast<*mut u8>(&q.id), 2):
@@ -395,35 +426,38 @@ fn asks(q: *mut Query, server: *Server) -> bool:
     )
 
     if n < 0 and c.errno != c.EAGAIN:
-        service.close(socket)
+        dnsService.close(socket)
 
     return n == i32(q.question.size())
 
 
 // Asks the server whose turn it is, or the next that can be: past the last of
 // them the answer is what one said that failed, if any did.
-fn ask(q: *mut Query):
+fn ask(q: *mut DnsQuery):
     while q.turn < 2 * q.servers.size() step q.turn += 1:
         server = q.servers[q.turn % q.servers.size()]
 
         if q.asks(&server):
-            service.wake(q.waits.must(), uptime() + answerTime)
+            w = q.waits.live() else fatal("dns: query has no waiter")
+
+            dnsService.wake(w, uptime() + dnsAnswerTime)
 
             return
 
-    q.answer = take(&q.failed)
+    q.answer = q.failed
+    q.failed = Buffer()
 
     q.finish(block if q.answer.size() != 0 break 0 else break c.ETIMEDOUT)
 
 
-fn askNext(q: *mut Query):
+fn askNext(q: *mut DnsQuery):
     q.turn += 1
 
     q.ask()
 
 
 // Asks, and keeps the write until there is an answer.
-fn start(q: *mut Query, call: *mut Call<Of>) throws:
+fn start(q: *mut DnsQuery, call: *mut Call<DnsOf>) throws:
     q.count = call.h.arg
 
     q.findServers()
@@ -433,41 +467,41 @@ fn start(q: *mut Query, call: *mut Call<Of>) throws:
 
     w = call.keep()
 
-    w.of.query = ref(q)
-    q.waits    = ref(w)
+    w.of.query = q
+    q.waits    = w
     q.turn     = 0
 
     q.ask()
 
 
 // What an answer's code says of it.
-const codeOf     = 0xf
-const noSuchName = 3
+const dnsCodeOf     = 0xf
+const dnsNoSuchName = 3
 
 
 // A server's answer to a message. One of another code than no error or no such
 // name is the asker's when no other server has a better.
-fn answeredWhole(q: *mut Query, m: []u8):
-    code = m[3] & codeOf
+fn answeredWhole(q: *mut DnsQuery, m: []u8):
+    code = m[3] & dnsCodeOf
     said = Buffer(m)
 
     said.all().copy(q.asker.all())
 
-    if code and code != noSuchName:
-        q.failed = take(&said)
+    if code and code != dnsNoSuchName:
+        q.failed = said
 
         q.askNext()
     else:
-        q.answer = take(&said)
+        q.answer = said
 
         q.finish(0)
 
 
 // A server's answer: the end of the question, or the next one's turn.
-fn answered(q: *mut Query, m: []u8) throws:
-    code = m[3] & codeOf
+fn answered(q: *mut DnsQuery, m: []u8) throws:
+    code = m[3] & dnsCodeOf
 
-    if code == noSuchName:
+    if code == dnsNoSuchName:
         q.finish(c.ENOENT)
 
         return
@@ -477,17 +511,17 @@ fn answered(q: *mut Query, m: []u8) throws:
 
         return
 
-    ttl   = longest
+    ttl   = dnsLongest
     found = false
 
     text: Buffer
     name: Buffer
 
-    for r in m.records() block next:
+    for r in m.dnsRecords() block next:
         if r.kind == c.ns_t_a and r.length == 4:
             text.append(r.owner.all())
             text.append(" a ")
-            text.appendAddress(network(m.word(r.at)))
+            text.appendAddress(network(m.dnsWord(r.at)))
 
             found = true
         else if r.kind == c.ns_t_cname:
@@ -510,21 +544,21 @@ fn answered(q: *mut Query, m: []u8) throws:
 
         return
 
-    q.answer = take(&text)
+    q.answer = text
 
     q.keepAnswer(ttl)
     q.finish(0)
 
 
 // Whether an answer from a server of a card's is to what a query asked last.
-fn wants(q: *Query, m: []u8, name: []u8, card: *Card, from: u32) -> bool:
-    if not q.waits.get() or q.id != m.half(0):
+fn wants(q: *DnsQuery, m: []u8, name: []u8, card: *DnsCard, from: u32) -> bool:
+    if not q.waits.live() or q.id != m.dnsHalf(0):
         return false
 
     server = q.servers[q.turn % q.servers.size()]
 
     return (
-        server.card.get() == card
+        server.card == card
         and server.address == from
         and q.name.all().same(name)
     )
@@ -533,13 +567,13 @@ fn wants(q: *Query, m: []u8, name: []u8, card: *Card, from: u32) -> bool:
 // What came on a card's socket: an error for one that is no good any more. The
 // next server may be asked on it meanwhile, which finds that it is not, and
 // then it is closed.
-fn received(e: *mut Endpoint<Of>) throws:
-    card = e.of.card.must()
+fn received(e: *mut Endpoint<DnsOf>) throws:
+    card = e.of.card else fatal("dns: no card")
 
     got: [1500]u8
     name: Buffer
 
-    while card.socket.get() == e:
+    while card.socket.live() == e:
         from: c.sockaddr_in
 
         size = sizeof(c.sockaddr_in)
@@ -568,29 +602,32 @@ fn received(e: *mut Endpoint<Of>) throws:
             m.nameAt(12, &name) else:
                 break next
 
-            name.lower()
+            name.dnsLower()
 
             address = from.sin_addr.s_addr
 
-            for q in queries.each() if q.wants(m, name.all(), card, address):
-                if q.whole:
-                    q.answeredWhole(m)
-                else:
-                    q.answered(m) else:
-                        break next
+            for i in range(dnsQueries.size()):
+                q = dnsQueries[i]
 
-                break next
+                if not q.gone and q.wants(m, name.all(), card, address):
+                    if q.whole:
+                        q.answeredWhole(m)
+                    else:
+                        q.answered(m) else:
+                            break next
+
+                    break next
 
 
 // ---- the files --------------------------------------------------------------
 
 
 // A question written: "<name> a", a line.
-fn ask(q: *mut Query, call: *mut Call<Of>) throws:
-    if call.h.arg > nameMax + 16:
+fn ask(q: *mut DnsQuery, call: *mut Call<DnsOf>) throws:
+    if call.h.arg > dnsNameMax + 16:
         throw c.ENOENT // longer than a name can be
 
-    text = call.written(nameMax + 16)
+    text = call.written(dnsNameMax + 16)
     end  = text.size()
 
     while end and text[end - 1] <= ' ':
@@ -604,8 +641,8 @@ fn ask(q: *mut Query, call: *mut Call<Of>) throws:
     end    -= block if end > 1 and text[end - 1] == '.' break 1 else break 0
     q.name  = Buffer(text.part(0, end))
 
-    q.name.lower()
-    q.question.ask(q.name.all())
+    q.name.dnsLower()
+    q.question.dnsAskMsg(q.name.all())
 
     if q.recall():
         call.ok(call.h.arg)
@@ -615,28 +652,28 @@ fn ask(q: *mut Query, call: *mut Call<Of>) throws:
 
 // A message written, a question: the name of its first is what an answer is to
 // be of.
-fn askWhole(q: *mut Query, call: *mut Call<Of>) throws:
-    if call.h.arg > questionMax:
+fn askWhole(q: *mut DnsQuery, call: *mut Call<DnsOf>) throws:
+    if call.h.arg > dnsQuestionMax:
         throw c.EMSGSIZE
 
-    m = call.written(questionMax)
+    m = call.written(dnsQuestionMax)
 
-    if m.size() < 12 or (m[2] & 0x80) != 0 or not m.all().half(4):
+    if m.size() < 12 or (m[2] & 0x80) != 0 or not m.all().dnsHalf(4):
         throw c.EINVAL
 
     m.all().nameAt(12, &q.name) else:
         throw c.EINVAL
 
-    q.name.lower()
+    q.name.dnsLower()
     q.asker.all().copy(m.part(0, 2))
 
-    q.question = take(&m)
+    q.question = m
 
     q.start(call)
 
 
-fn write(q: *mut Query, call: *mut Call<Of>) throws:
-    if q.waits.get():
+fn write(q: *mut DnsQuery, call: *mut Call<DnsOf>) throws:
+    if q.waits.live():
         throw c.EBUSY
 
     q.answer.clear()
@@ -651,9 +688,9 @@ fn write(q: *mut Query, call: *mut Call<Of>) throws:
 
 
 // A name is opened: a query is what is opened of it.
-fn opened(call: *mut Call<Of>) throws:
+fn opened(call: *mut Call<DnsOf>) throws:
     whole = call.on.of.whole
-    st    = &stats[u32(whole)]
+    st    = &dnsStats[u32(whole)]
 
     if call.h.op != opOpen:
         throw c.EINVAL
@@ -666,64 +703,70 @@ fn opened(call: *mut Call<Of>) throws:
 
     e = call.open(&what)
 
-    q = new Query:
+    q = new DnsQuery:
         whole = whole
 
-    e.of.query = ref(q)
+    e.of.query = q
     e.of.file  = true
 
-    queries.add(q)
+    dnsQueries.pushBack(q)
 
 
-fn answered(call: *mut Call<Of>) throws:
+fn answered(call: *mut Call<DnsOf>) throws:
     of = &call.on.of
     op = call.h.op
 
-    if of.card.get():
-        call.on.received() else service.close(call.on)
+    if of.card:
+        call.on.received() else dnsService.close(call.on)
 
         return
 
-    q = of.query.get() else:
+    q = block -> ?*mut DnsQuery:
+        if x = of.query if not x.gone:
+            break x
+
+        break null
+
+    if not q:
         call.opened()
 
         return
 
-    if op == opDue:
-        q.askNext()
-    else if op == opWrite:
-        q.write(call)
-    else if op == opRead:
-        reads(&q.answer, call)
-    else if op == opSeek:
-        call.ok(call.seek(u64(q.answer.size())))
-    else if op == opFstat:
-        call.ok(stats[u32(q.whole)])
-    else:
-        throw unserved(op)
+    if q_ = q:
+        if op == opDue:
+            q_.askNext()
+        else if op == opWrite:
+            q_.write(call)
+        else if op == opRead:
+            reads(&q_.answer, call)
+        else if op == opSeek:
+            call.ok(call.seek(u64(q_.answer.size())))
+        else if op == opFstat:
+            call.ok(dnsStats[u32(q_.whole)])
+        else:
+            throw unserved(op)
 
 
-fn destroy(o: *mut Of):
-    if q = o.query.get() if o.file:
-        delete(q)
+fn dnsOnClose(e: *mut Endpoint<DnsOf>):
+    if q = e.of.query if e.of.file and not q.gone:
+        q.gone = true
+
+        if w = q.waits.live():
+            dnsService.close(w)
+
+        dnsQueries.only fn(x) return not (*x).gone
 
 
-fn destroy(q: *mut Query):
-    if w = q.waits.get():
-        service.close(w)
-
-
-fn register(name: cstr, whole: bool):
-    at, st = service.enroll(name, c.S_IFREG | 0x1b6) else e: // 0666
+fn dnsRegister(name: cstr, whole: bool):
+    at, st = dnsService.enroll(name, c.S_IFREG | 0x1b6) else e: // 0666
         c.dprintf(c.STDERR_FILENO, "dns: /dev/%s: %s\n", name, e.words())
         c.exit(1)
 
-    at.of.whole       = whole
-    stats[u32(whole)] = st
+    at.of.whole          = whole
+    dnsStats[u32(whole)] = st
 
 
-@export_c(dnsMain)
-fn main(args: []cstr) -> i32:
+fn dnsMain(args: []cstr) -> i32:
     up, first = ready(args)
 
     if first != args.count:
@@ -731,13 +774,15 @@ fn main(args: []cstr) -> i32:
 
         return 2
 
-    register("dns/query", false)
-    register("dns/message", true)
+    dnsService.onClose = dnsOnClose
+
+    dnsRegister("dns/query", false)
+    dnsRegister("dns/message", true)
 
     if up >= 0:
         c.close(up)
 
-    for call in service.calls():
+    for call in dnsService.calls():
         call.answered() else e call.fail(e)
 
     return 0

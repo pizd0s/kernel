@@ -13,7 +13,44 @@
 #include <stdlib.h>
 #include <unistd.h>
 
-const struct __start* __program;
+static char** default_environ;
+static int default_environ_ready;
+static char* default_tzname[2] = {"UTC", "UTC"};
+static long default_timezone;
+static int default_daylight;
+static char* default_optarg;
+static int default_optind = 1;
+static int default_opterr = 1;
+static int default_optopt;
+static int default_optreset;
+static int default_signgam;
+
+static const struct __start default_program = {
+    0,
+    &default_environ,
+    default_tzname,
+    &default_timezone,
+    &default_daylight,
+    &default_optarg,
+    &default_optind,
+    &default_opterr,
+    &default_optopt,
+    &default_optreset,
+    &default_signgam,
+    0,
+    0,
+};
+
+const struct __start* __program = &default_program;
+
+char*** __environ_location(void) {
+    if (__program == &default_program && !default_environ_ready) {
+        default_environ_ready = 1;
+        default_environ = __kernel_environ();
+    }
+
+    return __program->environAt;
+}
 
 void __kernel_start(const struct __start* start, size_t size) {
     int argc = 0;

@@ -6,7 +6,7 @@ the seed there would be now makes the first of these; and what the Go, the
 Python and the wasm have nothing for is an error, that says where. What the
 errors and the style are to be is test_sk.py's.
 
-    test_shiton.py <shiton.py> <seed's shiton.py> <shiton> <shiton.go> <shiton.go again> <tst/sk/gc.sk by way of Go> <kernel.json> <names.json of libc> <names.json of tst/sk/c>
+    test_shiton.py <shiton.py> <seed's shiton.py> <shiton> <shiton.go> <shiton.go again> <tst/sk/gc.sk by way of Go> <kernel.json> <names.json of tst/sk/c>
 """
 import difflib
 import itertools
@@ -73,17 +73,17 @@ WRONG_GO = {
     "fn f() need(true)\nfn g() return": None,
     "fn f() need(true)\n\n": "text:2:1: not in the style, which has here\n    nothing\nshiton --style writes it",
     # A file that is of another program is to be in it too.
-    "// sk:build wasm or host\n\n\nfn f() return": "common:35:5: no function is named f",
+    "// sk:build wasm or host\n\n\nfn f() return": "common:42:5: no function is named f",
     "// sk:build wasm\n\nfn f() return": "text:3:1: not in the style, which has here\n    an empty line\nshiton --style writes it",
     # What it is made as, it may ask.
-    "fn f():\n    when sk.go and sk.gc:\n        c.fork()": "text:3:9: the Go has no c.fork: bin/shiton/rt.go is where it would be",
+    "fn f():\n    when sk.go and not sk.wasm:\n        c.fork()": "text:3:9: the Go has no c.fork: bin/shiton/rt.go is where it would be",
     "fn f():\n    when not sk.go or sk.python or sk.wasm:\n        c.fork()": None,
     "struct CustomKey:\n    n: u32\n\n\nfn hash(k: CustomKey) -> u32 return hash(k.n)\nfn same(a: CustomKey, b: CustomKey) -> bool return a.n == b.n\n\n\nfn f():\n    m: HashMap<CustomKey, u32>\n\n    m.put(CustomKey(1), 2)": "text:10:5: the Go has no HashMap of CustomKey, which Go cannot compare as a key: use Map",
 }
 WRONG_PYTHON = {
     "fn f():\n    n = node(1)\n\n    n.next = n": None,
     "fn f() c.fork()": "text:1:8: the Python has no c.fork: bin/shiton/rt.py is where it would be",
-    "fn f():\n    when sk.python and sk.gc:\n        c.fork()": "text:3:9: the Python has no c.fork: bin/shiton/rt.py is where it would be",
+    "fn f():\n    when sk.python and not sk.wasm:\n        c.fork()": "text:3:9: the Python has no c.fork: bin/shiton/rt.py is where it would be",
     "fn f():\n    when not sk.python or sk.go or sk.wasm:\n        c.fork()": None,
     "fn f():\n    n = node(1)\n\n    need(sizeof(Vec<u8>) > n.number)": "text:4:10: the Python does not know how large a Vec<u8> is",
     "fn f() need(cast<usize>(c.strerror(1)) > 0)": "text:1:13: the Python has no cast of a ?*mut u8 to a u32",
@@ -96,20 +96,40 @@ WRONG_PYTHON = {
         "    m.put(2, 99)\n\n"
         "    if p = m.find(u32(1)):\n"
         "        *p += 8\n\n"
-        "    v1 = m.get(u32(1)) else fatal(\"no v1\")\n\n"
-        "    t2 = take(m.find(u32(2))) else fatal(\"no t2\")\n\n"
-        "    v2 = m.get(u32(2)) else fatal(\"no v2\")\n\n"
-        "    need(v1 == 50 and t2 == 99 and v2 == 0 and m.find(u32(3)) == null)\n\n"
+        "    v1 = m.get(u32(1)) else c.abort()\n\n"
+        "    v2 = m.get(u32(2)) else c.abort()\n\n"
+        "    need(v1 == 50 and v2 == 99 and m.find(u32(3)) == null)\n\n"
         "    a: Array<u32>\n\n"
         "    a.resize(3)\n\n"
         "    a.all()[1] = 20\n\n"
         "    old = a.all()\n\n"
         "    a.resize(5)\n"
-        "    need(old.count == 3 and old[1] == 20 and a.all().count == 5)\n"
-        "    need(a.takeAt(1) == 20 and a.all()[1] == 0)\n\n"
+        "    need(old.count == 3 and old[1] == 20 and a.all().count == 5)\n\n"
         "    v: Vec<u32>\n\n"
         "    v.fill(4, 7)\n"
         "    need(v.size() == 4 and v.room() >= 4 and v[3] == 7)\n\n"
+        "    sv1 = Vec<u32>()\n"
+        "    sv2 = sv1\n\n"
+        "    sv2.pushBack(11)\n"
+        "    need(sv1.size() == 1 and sv1[0] == 11)\n"
+        "    sv2.clear()\n"
+        "    sv2.pushBack(22)\n"
+        "    need(sv1.size() == 1 and sv1[0] == 22)\n\n"
+        "    sm1 = Map<u32, u32>()\n"
+        "    sm2 = sm1\n\n"
+        "    sm2.put(1, 5)\n\n"
+        "    smv1 = sm1.get(u32(1)) else c.abort()\n\n"
+        "    need(sm1.size() == 1 and smv1 == 5)\n"
+        "    sm2.clear()\n"
+        "    sm2.put(2, 6)\n\n"
+        "    smv2 = sm1.get(u32(2)) else c.abort()\n\n"
+        "    need(sm1.size() == 1 and smv2 == 6)\n\n"
+        "    ev: Vec<u32>\n\n"
+        "    ov = ?Vec<u32>(ev)\n\n"
+        "    if gv = ov:\n"
+        "        need(gv.size() == 0)\n"
+        "    else:\n"
+        "        c.abort()\n\n"
         "    it  = Iter<u32>(irange(2, 5))\n"
         "    sum = u32(0)\n\n"
         "    for x in it:\n"
@@ -136,10 +156,10 @@ WRONG_PYTHON = {
         "    if g = opt:\n"
         "        need(g.size() == 0 and g.is(\"\"))\n"
         "    else:\n"
-        "        fatal(\"empty ?Str\")\n\n"
+        "        c.abort()\n\n"
         "    sm: Map<Str, u32>\n\n"
         "    sm.put(s1, 7)\n\n"
-        "    sv = sm.get(\"hello\".bytesOf()) else fatal(\"no sm\")\n\n"
+        "    sv = sm.get(\"hello\".bytesOf()) else c.abort()\n\n"
         "    need(sm.has(\"hello\".bytesOf()) and sv == 7)\n\n"
         "    out: Buffer\n\n"
         "    out.append(s1)\n"
@@ -149,7 +169,7 @@ WRONG_PYTHON = {
         "    hm.put(Str(\"a\"), 1)\n"
         "    hm.put(Str(\"b\"), 2)\n"
         "    need(hm.size() == 2 and hm.has(\"a\".bytesOf()) and not hm.has(\"c\".bytesOf()))\n\n"
-        "    hv = hm.get(\"a\".bytesOf()) else fatal(\"no hm a\")\n\n"
+        "    hv = hm.get(\"a\".bytesOf()) else c.abort()\n\n"
         "    need(hv == 1 and hm.remove(\"a\".bytesOf()) and not hm.remove(\"a\".bytesOf()))\n"
         "    need(hm.size() == 1 and hm.get(\"a\".bytesOf()) == null)\n"
         "    hm.clear()\n"
@@ -161,20 +181,16 @@ WRONG_PYTHON = {
     ): None,
 }
 WRONG_WASM = {
-    "@export_c(main)\nfn main() -> i32 return 0": "text:2:4: @export_c is of a main(args: []cstr) -> i32",
-    "fn f() return": "it:1:1: no way in: a program has an @export_c(main) before its main",
-    "@export_c(main)\nfn main(args: []cstr) -> i32 return i32(args.count)": "<none>:1:1: a wasm is made with a notFits, which is of lib/sk",
-    "@export_c(main)\nfn main(args: []cstr) -> i32 return 0": None,
-    "@export_c(main)\nfn main(args: []cstr) -> i32:\n    when sk.wasm and not sk.go and not sk.python:\n        nobody()\n\n    return i32(args.count)": "text:4:9: no function is named nobody",
-    "@export_c(main)\nfn main(args: []cstr) -> i32:\n    a: c.in_addr\n\n    c.inet_ntoa(a)\n\n    return i32(args.count)": "text:5:5: the wasm gives C no c.in_addr itself, only where it is",
-}
-WRONG_WASM_GC = {
-    "@export_c(main)\nfn main(args: []cstr) -> i32 return 0": "<none>:1:1: a wasm is made with a newKept, which is of lib/sk",
+    "fn main() -> i32 return 0": "text:1:4: main is fn main(args: []cstr) -> i32",
+    "fn f() return": "it:1:1: no way in: a program has a fn main(args: []cstr) -> i32",
+    "fn main(args: []cstr) -> i32 return 0": "<none>:1:1: a wasm is made with a newKept, which is of lib/sk",
+    "fn main(args: []cstr) -> i32:\n    when sk.wasm and not sk.go and not sk.python:\n        nobody()\n\n    return i32(args.count)": "text:3:9: no function is named nobody",
 }
 WRONG_WASM_IN = {
     "fn f():\n    when sk.kernel and sk.wasm and not sk.go:\n        c.getpid()": None,
     "fn f():\n    when not sk.wasm or sk.go or sk.python:\n        nobody()": None,
-    "fn f() c.fork()": "text:1:8: C has no c.fork",
+    "fn f() c.fork()": None,
+    "fn f():\n    a: c.in_addr\n\n    c.inet_ntoa(a)": "text:4:5: the wasm gives C no c.in_addr itself, only where it is",
 }
 MAIN = """
 fn need(right: bool):
@@ -182,7 +198,6 @@ fn need(right: bool):
         c.abort()
 
 
-@export_c(main)
 fn main(args: []cstr) -> i32:
     f()
 
@@ -197,7 +212,7 @@ def styles(shiton, compiled):
     """How the two make another of a text, or one does of what it made; and the
     files there are which are not in the style."""
     files = {str(path): path.read_text() for path in sorted(ROOT.glob("*/**/*.sk")) if ".build" not in path.parts}
-    texts = [*files.values(), *(spoiled(text, seed) for seed, text in enumerate(files.values())), *(text for text, *_ in test_sk.styles()), *test_sk.WRONG, *test_sk.WRONG_GC]
+    texts = [*files.values(), *(spoiled(text, seed) for seed, text in enumerate(files.values())), *(text for text, *_ in test_sk.styles()), *test_sk.WRONG]
     parts = [range(i, len(texts), PARTS) for i in range(PARTS)]
 
     def every(program, of):
@@ -254,9 +269,9 @@ def written(texts, where):
     return files
 
 
-def options(gc, paths):
+def options(flags, paths):
     """What the compiler is told: of the compiler itself, all that it can do."""
-    return [*["--gc"] * bool(gc), *(FLAGS if gc is FLAGS else []), *(arg for path in paths for arg in ("--c", path))]
+    return [*(FLAGS if flags is FLAGS else []), *(arg for path in paths for arg in ("--c", path))]
 
 
 def says(gc, files, where):
@@ -309,13 +324,8 @@ def ours(compiled):
     core, protocol = (sorted((ROOT / "lib" / of).glob("*.sk")) for of in ("sk", "protocol/sk"))
     tests = ROOT / "tst" / "sk"
 
-    for path in sorted((ROOT / "bin" / "tools").glob("*.sk")):
-        # That one has the others for its C.
-        if path.name != "tools.sk":
-            yield path.name, False, [*core, *protocol, path], []
-
-    yield "runtime.sk", False, [*core, tests / "common.sk", tests / "runtime.sk"], []
-    yield "gc.sk", True, [*core, tests / "common.sk", tests / "gc.sk", tests / "shapes.sk"], []
+    yield "tools", False, [*core, *protocol, *sorted((ROOT / "bin" / "tools").glob("*.sk"))], []
+    yield "gc.sk", False, [*core, tests / "common.sk", tests / "gc.sk", tests / "shapes.sk"], []
     here = ROOT / "bin" / "shiton"
     yield "shiton", FLAGS, [*core, *sorted(here.glob("*.sk"))], []
 
@@ -323,19 +333,19 @@ def ours(compiled):
 def programs(compiled):
     of = random.Random(1)
 
-    for name, gc, paths, made in ours(compiled):
+    for name, flags, paths, made in ours(compiled):
         texts, own = [*(path.read_text() for path in paths), *made], [i for i, path in enumerate(paths) if "lib" not in path.parts]
-        yield gc, texts, name, True
+        yield flags, texts, name, True
 
         for _ in range(3):
             wrong, what = another(texts, of.choice(own), of)
-            yield gc, wrong, "%s, %s" % (name, what), False
+            yield flags, wrong, "%s, %s" % (name, what), False
 
-    for wrong, gc, library, common in ((test_sk.WRONG, False, test_sk.CORE, test_sk.COMMON), (test_sk.ALONE, False, [], test_sk.MAIN), (test_sk.WRONG_GC, True, test_sk.CORE, test_sk.COMMON_GC)):
+    for wrong, library, common in ((test_sk.WRONG, test_sk.CORE, test_sk.COMMON), (test_sk.ALONE, [], test_sk.MAIN)):
         others = [*library, ("common", common)]
 
         for text in wrong:
-            yield gc, [*others, ("text", text + "\n")], text, False
+            yield False, [*others, ("text", text + "\n")], text, False
 
 
 # ---- what it makes ----
@@ -348,19 +358,19 @@ def of_c():
     return ["%s and host.json: not in both are %s" % (path, ", ".join(sorted(said ^ of))) for path, of in has.items() if of != said]
 
 
-def made(program, kernel, paths):
+def made(program, paths):
     """How what the Go, the Python and the wasm have not is not what they are to
     have not. A f() is called by the main of these, or a wasm is of its own."""
-    common = test_sk.COMMON_GC[:test_sk.COMMON_GC.index("@export_c")]
+    common = test_sk.COMMON[:test_sk.COMMON.index("fn main")]
     ((common, _),) = test_sk.styled([program], [common + MAIN])
     others = [*test_sk.CORE, ("common", common)]
     failed = []
 
-    for of, gc, first, output in (WRONG_GO, True, others, "it.go"), (WRONG_PYTHON, True, others, "it.py"), (WRONG_WASM, False, [], "it.o"), (WRONG_WASM_GC, True, [], "it.wasm"), (WRONG_WASM_IN, True, others, "it.wasm"):
+    for of, first, output in (WRONG_GO, others, "it.go"), (WRONG_PYTHON, others, "it.py"), (WRONG_WASM, [], "it.wasm"), (WRONG_WASM_IN, others, "it.wasm"):
         for text, want in of.items():
             with tempfile.TemporaryDirectory() as where:
                 files = written([*first, ("text", text + "\n")], where)
-                got = subprocess.run([program, "--name", "it", *options(gc, [kernel, *paths[1:]] if output == "it.wasm" else paths), "-o", output, *files], cwd=where, stdin=subprocess.DEVNULL, capture_output=True, text=True)
+                got = subprocess.run([program, "--name", "it", *options(False, paths), "-o", output, *files], cwd=where, stdin=subprocess.DEVNULL, capture_output=True, text=True)
 
                 if (got.returncode, got.stderr) != (bool(want), want + "\n" if want else "") or got.stdout or Path(where, output).exists() == bool(want):
                     failed.append("---\n%s\n  as %s, want: %s\n  says, with status %d: %s" % (text, output, want, got.returncode, got.stderr))
@@ -388,10 +398,10 @@ def fewer(compiled, seed):
         files = written([*(path.read_text() for path in paths), *texts], where)
 
         def check(some):
-            return some, run(where, compiled, "--check", "--gc", *(arg for flag in some for arg in ("--flag", flag)), *files)
+            return some, run(where, compiled, "--check", *(arg for flag in some for arg in ("--flag", flag)), *files)
 
         def make(output, *program):
-            return run(where, *program, "--name", "shiton", "--gc", "--flag", "to_go", "-o", output, *files)
+            return run(where, *program, "--name", "shiton", "--flag", "to_go", "-o", output, *files)
 
         with ThreadPoolExecutor(PARTS) as pool:
             slow, fast = pool.submit(make, "seed.go", sys.executable, "-B", seed), pool.submit(make, "it.go", compiled)
@@ -399,29 +409,29 @@ def fewer(compiled, seed):
             ends = slow.result(), fast.result()
 
         failed += ["a shiton.go, status %d: %s" % end for end in ends if end != (0, "")] or differ(Path(where, "seed.go").read_text(), Path(where, "it.go").read_text(), "by the seed", "by the compiler")
-        Path(where, "loose").write_text("@export_c(main)\nfn main(args:[]cstr)->i32 return 0\n")
+        Path(where, "loose").write_text("fn main(args:[]cstr)->i32 return 0\n")
         want = {"it.go": (0, ""), "it.py": (0, ""), "it.wasm": (1, "it.wasm: this compiler has no such output\n")}
-        failed += ["the seed, -o %s: %d, %s" % (output, *got) for output, end in want.items() if (got := run(where, sys.executable, "-B", seed, "--name", "it", "--gc", "-o", output, "loose")) != end]
+        failed += ["the seed, -o %s: %d, %s" % (output, *got) for output, end in want.items() if (got := run(where, sys.executable, "-B", seed, "--name", "it", "-o", output, "loose")) != end]
 
     return failed
 
 
 def alike(of_python, compiled, paths):
     """How the wasm the Python makes of a program is not that the Go does."""
-    ((_, _, files, _),) = [of for of in ours(compiled) if of[0] == "runtime.sk"]
+    ((_, _, files, _),) = [of for of in ours(compiled) if of[0] == "gc.sk"]
 
     with tempfile.TemporaryDirectory() as where:
         files = written([path.read_text() for path in files], where)
 
         def make(output, *program):
             got = subprocess.run([*program, "--name", "it", *options(False, paths), "-o", output, *files], cwd=where, stdin=subprocess.DEVNULL, capture_output=True, text=True)
-            return ["%s of runtime.sk: status %d: %s" % (output, got.returncode, got.stdout + got.stderr)] if got.returncode or got.stdout + got.stderr else []
+            return ["%s of gc.sk: status %d: %s" % (output, got.returncode, got.stdout + got.stderr)] if got.returncode or got.stdout + got.stderr else []
 
         with ThreadPoolExecutor(PARTS) as pool:
-            ends = pool.submit(make, "python.o", sys.executable, "-B", of_python), pool.submit(make, "go.o", compiled)
+            ends = pool.submit(make, "python.wasm", sys.executable, "-B", of_python), pool.submit(make, "go.wasm", compiled)
             wrong = [said for end in ends for said in end.result()]
 
-        return wrong or ["the wasm of runtime.sk as Python and as Go are two"] * (Path(where, "python.o").read_bytes() != Path(where, "go.o").read_bytes())
+        return wrong or ["the wasm of gc.sk as Python and as Go are two"] * (Path(where, "python.wasm").read_bytes() != Path(where, "go.wasm").read_bytes())
 
 
 def itself(before, after):
@@ -434,15 +444,15 @@ def differ(of, again, name, another_):
 
 
 def main():
-    if len(sys.argv) != 10:
+    if len(sys.argv) != 9:
         raise SystemExit(__doc__)
 
-    of_python, seed, compiled, before, after, gc, kernel, *paths = map(os.path.abspath, sys.argv[1:])
+    of_python, seed, compiled, before, after, gc, *paths = map(os.path.abspath, sys.argv[1:])
     all_ = list(programs(compiled))
 
     with ProcessPoolExecutor(PARTS, initializer=begin, initargs=(of_python, compiled, paths)) as pool:
         ends = pool.map(differs, all_)
-        failed = [*itself(before, after), *of_c(), *made(compiled, kernel, paths), *alike(of_python, compiled, paths), *fewer(compiled, seed)]
+        failed = [*itself(before, after), *of_c(), *made(compiled, paths), *alike(of_python, compiled, paths), *fewer(compiled, seed)]
         failed += [said for case, end in zip(test_sk.RUNS_GC.values(), test_sk.here(test_sk.RUNS_GC, gc)) if (said := test_sk.unlike(*case, *end))]
         texts, wrong = styles([sys.executable, "-B", of_python], compiled)
         failed += [*wrong, *(text for text in ends if text)]

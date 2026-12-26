@@ -6,15 +6,16 @@
 //     for call in service.calls():
 //         call.answered() else e call.fail(e)
 //
-// What a descriptor is of, a T, is there as long as the descriptor is, and is
-// destroyed when its other end closes: a service hears of that so, and in no
-// other way.
+// What a descriptor is of, a T, is there as long as the descriptor is; onClose
+// is called when it closes.
 
 
 // What calls come on: a file system's channel, a device's, an open file.
 struct Endpoint<T>:
     fd:       Fd
     of:       T
+    id:       u64
+    closed:   bool
     reads:    bool // what its open lets it do
     writes:   bool
     append:   bool
@@ -31,22 +32,32 @@ struct Endpoint<T>:
     due:     u64  // when that is, of uptime(); 0 for never
 
 
-// An epoll_event of an endpoint.
-struct Event<T>:
+fn live(e: ?*mut Endpoint<T>) -> ?*mut Endpoint<T>:
+    if x = e if not x.closed:
+        return x
+
+    return null
+
+
+// An epoll_event of an endpoint, carrying its stable id (never a GC pointer).
+struct Event:
     events: u32
     unused: u32
-    of:     Ref<Endpoint<T>>
+    id:     u64
 
 
 struct Service<T>:
-    epoll:  Fd
-    count:  usize // of its endpoints
-    timed:  Refs<Endpoint<T>>
-    ended:  bool
-    events: [64]Event<T>
-    packet: [packetMax]u8
-    rights: Rights
-    out:    Buffer // where a long answer is made
+    epoll:     Fd
+    count:     usize // of its endpoints
+    nextId:    u64
+    endpoints: HashMap<u64, *mut Endpoint<T>>
+    onClose:   ?fn(e: *mut Endpoint<T>)
+    timed:     Vec<*mut Endpoint<T>>
+    ended:     bool
+    events:    [64]Event
+    packet:    [packetMax]u8
+    rights:    Rights
+    out:       Buffer // where a long answer is made
 
 
 // What is asked, until it is answered.
@@ -70,12 +81,17 @@ fn watch(s: *mut Service<T>, fd: *mut Fd) -> *mut Endpoint<T>:
     if s.epoll.none():
         s.epoll = Fd(c.epoll_create1(c.EPOLL_CLOEXEC))
 
-    e = new Endpoint<T>:
-        fd = take(fd)
+    s.nextId += 1
 
-    event = Event<T>:
+    e = new Endpoint<T>:
+        fd = fd.grab()
+        id = s.nextId
+
+    s.endpoints.put(e.id, e)
+
+    event = Event:
         events = c.EPOLLIN
-        of     = ref(e)
+        id     = e.id
 
     what = cast<*mut c.epoll_event>(&event)
 
@@ -89,11 +105,20 @@ fn watch(s: *mut Service<T>, fd: *mut Fd) -> *mut Endpoint<T>:
 
 // An endpoint is closed: no event is of it any more.
 fn close(s: *mut Service<T>, e: *mut Endpoint<T>):
+    if e.closed:
+        return
+
+    e.closed = true
+
     c.epoll_ctl(s.epoll.get(), c.EPOLL_CTL_DEL, e.fd.get(), null)
+    s.endpoints.remove(e.id)
 
     s.count -= 1
 
-    delete(e)
+    e.fd.close()
+
+    if onClose = s.onClose:
+        onClose(e)
 
 
 // ---- calls that wait, and times ---------------------------------------------
@@ -127,12 +152,12 @@ fn wake(s: *mut Service<T>, e: *mut Endpoint<T>, at: u64):
     if at and not e.listed:
         e.listed = true
 
-        s.timed.add(e)
+        s.timed.pushBack(e)
 
 
 // How long to wait for what comes, until the first of the times: epoll's.
 fn patience(s: *Service<T>) -> i32:
-    first = least(e.due for e in s.timed.each() if e.due) else:
+    first = least(e.due for e in s.timed if not e.closed and e.due) else:
         return -1
 
     left = first - min(uptime(), first)
@@ -143,8 +168,7 @@ fn patience(s: *Service<T>) -> i32:
 // ---- the calls --------------------------------------------------------------
 
 
-fn ended(e: *Event<T>) -> bool:
-    return (e.events & (c.EPOLLHUP | c.EPOLLERR)) != 0
+fn ended(e: *Event) -> bool return (e.events & (c.EPOLLHUP | c.EPOLLERR)) != 0
 
 
 // The endpoints something came on, those that ended first: what else came was
@@ -158,23 +182,29 @@ fn wait(s: *mut Service<T>, last: *mut Fd, time: i32) -> *mut Endpoint<T>:
 
     count = u32(max(n, 0))
 
-    for i in range(count) if s.events[i].ended() if e = s.events[i].of.get():
-        yield e
-
-    for i in range(count) if not s.events[i].ended():
-        if e = s.events[i].of.get():
+    for i in range(count) if s.events[i].ended():
+        if e = s.endpoints.get(s.events[i].id):
             yield e
 
-    if not s.timed.items.size():
+    for i in range(count) if not s.events[i].ended():
+        if e = s.endpoints.get(s.events[i].id):
+            yield e
+
+    if not s.timed.size():
         return
+
+    s.timed.only fn(e) return not (*e).closed
 
     now = uptime()
 
-    for e in s.timed.each() if e.due and e.due <= now:
-        e.due  = 0
-        e.late = true
+    for i in range(s.timed.size()):
+        e = s.timed[i]
 
-        yield e
+        if not e.closed and e.due and e.due <= now:
+            e.due  = 0
+            e.late = true
+
+            yield e
 
 
 // The call that came on an endpoint, or none, when that was the end of it or is
@@ -213,6 +243,8 @@ fn next(s: *mut Service<T>, e: *mut Endpoint<T>) -> *mut Call<T>:
         service = s
         body    = s.packet.part(0, came.bytes)
         brought = came.fds
+
+    defer call.closeUnused()
 
     if came.fds and not e.answers:
         call.brought -= 1
@@ -258,30 +290,35 @@ fn next(s: *mut Service<T>, e: *mut Endpoint<T>) -> *mut Call<T>:
 fn ofTime(s: *mut Service<T>, e: *mut Endpoint<T>) -> *mut Call<T>:
     e.late = false
 
-    at = ref(e)
-
     call = Call<T>:
         on      = e
         service = s
 
     yield &call
 
-    if there = at.get() if there.kept and not there.due:
-        s.close(there)
+    if not e.closed and e.kept and not e.due:
+        s.close(e)
 
 
 // The calls of a service, as long as there is what one may come on. Each is
-// answered before the next, or kept by who takes its to.
+// answered before the next, or kept by who takes its to. GC is paused during
+// each request and collected between requests.
 fn calls(s: *mut Service<T>) -> *mut Call<T>:
+    gcManual(true)
+
     last: Fd // where the call before was answered, which the wait closes
+
+    defer last.close()
 
     while s.count and not s.ended for e in s.wait(&last, s.patience()):
         for call in s.next(e):
             yield call
 
-            last = take(&call.to)
+            last.close()
 
-            drain()
+            last = call.to.grab()
+
+        gcCollectIf(64 << 10)
 
 
 // There are no more calls after those that came by now.
@@ -296,8 +333,10 @@ fn came(s: *mut Service<T>) -> *mut Call<T>:
         yield call
 
 
-// What the call brought but where it is answered is closed with it.
-fn destroy(call: *mut Call<T>):
+// What the call brought is closed once it ends.
+fn closeUnused(call: *mut Call<T>):
+    call.to.close()
+
     for i in range(call.given, call.brought):
         c.close(call.service.rights.fds[i])
 
@@ -409,7 +448,10 @@ fn open(call: *Call<T>, what: *Opened) throws -> *mut Endpoint<T>:
 
 // The same, to read and write as an open's flags say.
 fn open(call: *Call<T>, what: *Opened, flags: u32) throws -> *mut Endpoint<T>:
-    ends   = pair()
+    ends = pair()
+
+    defer ends.close()
+
     access = flags & c.O_ACCMODE
     e      = call.service.watch(&ends.ours)
 
@@ -503,6 +545,8 @@ fn seek(call: *mut Call<T>, size: u64) throws -> u64:
 // A device for its files: the number of a pair, which no other has.
 fn device() -> u64:
     ends = pair() else e fatal("service: a pair for a device: errno", e)
+
+    defer ends.close()
 
     st: c.stat
 

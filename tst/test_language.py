@@ -1,10 +1,10 @@
 #!/usr/bin/env python3
 """The text on the language, bin/shiton/LANGUAGE.md, is a program: what its
-pieces of code say to be so is so, with the memory by hand and with a GC; what
-it says not to compile does not, in the words it gives; and each function there
-is called. The page made of it has an end for each tag.
+pieces of code say to be so is so; what it says not to compile does not, in the
+words it gives; and each function there is called. The page made of it has an
+end for each tag.
 
-    test_language.py <vm> <rootfs> <by hand> <with a GC> <shiton> <names.json of libc>
+    test_language.py <vm> <rootfs> <with a GC> <shiton> <kernel.json>
 """
 import re
 import subprocess
@@ -41,7 +41,7 @@ def rejected(shiton, names, codes):
 
     with tempfile.TemporaryDirectory() as where:
         right, wrong = Path(where, "right.sk"), Path(where, "wrong.sk")
-        right.write_text("\n\n".join(code for word, code in codes if word in ("", "hand")))
+        right.write_text("\n\n".join(code for word, code in codes if word == ""))
 
         for word, code in codes:
             if word != "wrong":
@@ -56,25 +56,24 @@ def rejected(shiton, names, codes):
 
 
 def uncalled(code):
-    """The functions that nobody names but where they are; a value's end is
-    called by no name."""
+    """The functions that nobody names but where they are."""
     for name in dict.fromkeys(re.findall(r"(?m)^fn (\w+)", code)):
-        if name != "destroy" and len(re.findall(r"\b%s\b" % name, code)) == len(re.findall(r"(?m)^fn %s\b" % name, code)):
+        if name != "main" and len(re.findall(r"\b%s\b" % name, code)) == len(re.findall(r"(?m)^fn %s\b" % name, code)):
             yield "nobody calls " + name
 
 
 def main():
-    if len(sys.argv) != 7:
+    if len(sys.argv) != 6:
         raise SystemExit(__doc__)
 
-    vm, rootfs, by_hand, with_gc, shiton, names = sys.argv[1:]
+    vm, rootfs, with_gc, shiton, names = sys.argv[1:]
     text = (ROOT / "bin" / "shiton" / "LANGUAGE.md").read_text()
     codes = [(word, code) for language, word, code in page.codes(text) if language == "sk"]
     failed = [*rejected(shiton, names, codes), *uncalled("".join(code for word, code in codes if word not in ("wrong", "library")))]
 
-    for name, (status, out, err) in zip(("by hand", "with a GC"), system.run(vm, rootfs, [("language", Path(path).read_bytes(), [], b"") for path in (by_hand, with_gc)])):
+    for (status, out, err) in system.run(vm, rootfs, [("language", Path(with_gc).read_bytes(), [], b"")]):
         if status or out or err:
-            failed.append("%s: status %d: %s" % (name, status, (out + err).decode(errors="replace")))
+            failed.append("language: status %d: %s" % (status, (out + err).decode(errors="replace")))
 
     tags = Tags()
     tags.feed(page.page(text))

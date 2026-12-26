@@ -142,14 +142,6 @@ class Union_:
     def field(self, tag):
         return Field_(self, "val") if self.tag == tag else None
 
-    def take(self, tag):
-        if self.tag != tag:
-            return None
-        v = self.val
-        self.tag = self._tag0
-        self.val = self._val0()
-        return v
-
     def copy(self):
         v = copy_(self.val, self._vals[self.tag]) if self.tag in self._vals else self.val
         return self.__class__(self.tag, v)
@@ -166,7 +158,7 @@ class Union_:
 def copy_(x, deep=0):
     if deep:
         return [copy_(e, deep - 1) for e in x]
-    if isinstance(x, (Struct_, Union_, bytearray, list, dict)):
+    if isinstance(x, (Struct_, Union_, bytearray, list)):
         return x.copy()
     if isinstance(x, tuple):
         return tuple(copy_(e) for e in x)
@@ -179,9 +171,6 @@ def set_(to, src, deep=0):
             set_(a, b, deep - 1)
     elif isinstance(to, (Struct_, Union_)):
         to.set(src)
-    elif isinstance(to, dict):
-        to.clear()
-        to.update(src)
     else:
         to[:] = src
 
@@ -194,28 +183,12 @@ def swap_(a, b, deep=0):
             swap_(x, y, deep - 1)
     elif isinstance(a, (Struct_, Union_)):
         a.swap(b)
-    elif isinstance(a, dict):
-        t = a.copy()
-        a.clear()
-        a.update(b)
-        b.clear()
-        b.update(t)
     else:
         a[:], b[:] = b[:], a[:]
 
 
-def take_(a, zero, deep=0):
-    swap_(a, zero, deep)
-    return zero
-
-
 def swap_box_(a, b):
     a.v, b.v = b.v, a.v
-
-
-def take_box_(a, zero):
-    was, a.v = a.v, zero
-    return was
 
 
 def filled_(of, *parts):
@@ -224,42 +197,205 @@ def filled_(of, *parts):
     return of
 
 
+def len_vec_(b):
+    v = b.v
+    return 0 if v is None else len(v)
+
+
+def vec_all_(b):
+    v = b.v
+    return [] if v is None else v
+
+
+def buf_all_(b):
+    v = b.v
+    return bytearray() if v is None else v
+
+
+def bytes_vec_(b):
+    v = b.v
+    return b"" if v is None else bytes(v)
+
+
+def part_vec_(b, off, count):
+    v = b.v
+    return [] if v is None else v[off:off + count]
+
+
+def part_buf_(b, off, count):
+    v = b.v
+    return bytearray() if v is None else v[off:off + count]
+
+
+def part_bytes_(b, off, count):
+    v = b.v
+    return b"" if v is None else bytes(v[off:off + count])
+
+
+def push_vec_(b, x):
+    v = b.v
+    if v is None:
+        v = b.v = []
+    v.append(x)
+
+
+def push_buf_(b, x):
+    v = b.v
+    if v is None:
+        v = b.v = bytearray()
+    v.append(x)
+
+
+def extend_vec_(b, items):
+    v = b.v
+    if v is None:
+        v = b.v = []
+    v.extend(items)
+
+
+def extend_buf_(b, items):
+    v = b.v
+    if v is None:
+        v = b.v = bytearray()
+    v.extend(items)
+
+
+def pop_vec_(b):
+    v = b.v
+    return v.pop() if v else None
+
+
+def pop_double_(b):
+    v = b.v
+    return (v.pop(),) if v else None
+
+
+def cut_vec_(b, n):
+    v = b.v
+    if v is not None:
+        del v[n:]
+
+
+def clear_vec_(b):
+    v = b.v
+    if v is not None:
+        v.clear()
+
+
 def resize_buf_(b, n):
-    if n < len(b):
-        del b[n:]
-    elif n > len(b):
-        b.extend(bytes(n - len(b)))
+    v = b.v
+    if v is None:
+        if not n:
+            return
+        v = b.v = bytearray()
+    if n < len(v):
+        del v[n:]
+    elif n > len(v):
+        v.extend(bytes(n - len(v)))
 
 
-def resize_vec_(v, n, make):
+def resize_vec_(b, n, make):
+    v = b.v
+    if v is None:
+        if not n:
+            return
+        v = b.v = []
     if n < len(v):
         del v[n:]
     elif n > len(v):
         v.extend(make() for _ in range(n - len(v)))
 
 
-def added_(v, x):
+def added_(b, x):
+    v = b.v
+    if v is None:
+        v = b.v = []
     v.append(x)
     return v[-1]
 
 
-def only_(v, pred):
-    v[:] = [x for x in v if pred(x)]
+def added_box_(b, x):
+    v = b.v
+    if v is None:
+        v = b.v = []
+    v.append(x)
+    return Item_(v, len(v) - 1)
 
 
-def only_box_(v, pred):
-    v[:] = [v[i] for i in range(len(v)) if pred(Item_(v, i))]
+def added_buf_(b):
+    v = b.v
+    if v is None:
+        v = b.v = bytearray()
+    v.append(0)
+    return Item_(v, len(v) - 1)
 
 
-def find_(m, k):
-    return Item_(m, k) if k in m else None
+def only_(b, pred):
+    v = b.v
+    if v is not None:
+        v[:] = [x for x in v if pred(x)]
 
 
-def remove_(m, k):
-    if k in m:
-        del m[k]
+def only_box_(b, pred):
+    v = b.v
+    if v is not None:
+        v[:] = [v[i] for i in range(len(v)) if pred(Item_(v, i))]
+
+
+def vec_iter_(b):
+    v = b.v
+    return iter(() if v is None else v)
+
+
+def has_map_(b, k):
+    d = b.v
+    return d is not None and k in d
+
+
+def get_map_(b, k):
+    d = b.v
+    return None if d is None else d.get(k)
+
+
+def get_double_(b, k):
+    d = b.v
+    return (d[k],) if d is not None and k in d else None
+
+
+def find_map_(b, k):
+    d = b.v
+    return Item_(d, k) if d is not None and k in d else None
+
+
+def put_map_(b, k, val):
+    d = b.v
+    if d is None:
+        d = b.v = {}
+    d[k] = val
+
+
+def remove_map_(b, k):
+    d = b.v
+    if d is not None and k in d:
+        del d[k]
         return True
     return False
+
+
+def clear_map_(b):
+    d = b.v
+    if d is not None:
+        d.clear()
+
+
+def map_items_(b):
+    d = b.v
+    return [] if d is None else list(d.items())
+
+
+def map_iter_(b):
+    d = b.v
+    return iter(() if d is None else list(d.items()))
 
 
 def text_of_(p):

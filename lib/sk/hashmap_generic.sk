@@ -1,26 +1,50 @@
 // sk:build not go and not python
 
 
-// Flat open-addressed unordered hash table with 1-byte H2 metadata per slot.
+// Flat open-addressed unordered hash table with 1-byte H2 metadata per slot,
+// behind a reference header.
 // ctrl byte: 0 = empty, 1 = tombstone, 0x80 | (h >> 25) = occupied.
 struct HashSlot<K, V>:
     key:   K
     value: V
 
 
-@opaque
-struct HashMap<K, V>:
+struct HashMapData<K, V>:
     ctrl:  Array<u8>
     slots: Array<HashSlot<K, V>>
     count: usize
     used:  usize
 
 
-fn size(m: *HashMap<K, V>) -> usize return m.count
+@opaque
+@holds
+struct HashMap<K, V>:
+    data: ?*mut HashMapData<K, V>
 
 
-fn which(m: *HashMap<K, V>, key: Q) -> ?usize:
-    ctrl = m.ctrl.all()
+fn construct(m: *mut HashMap<K, V>) m.data = new HashMapData<K, V>
+
+
+fn ensure(m: *mut HashMap<K, V>) -> *mut HashMapData<K, V>:
+    if d = m.data:
+        return d
+
+    d = new HashMapData<K, V>
+
+    m.data = d
+
+    return d
+
+
+fn size(m: *HashMap<K, V>) -> usize:
+    if d = m.data:
+        return d.count
+
+    return 0
+
+
+fn which(d: *HashMapData<K, V>, key: Q) -> ?usize:
+    ctrl = d.ctrl.all()
 
     if not ctrl.count:
         return null
@@ -29,7 +53,7 @@ fn which(m: *HashMap<K, V>, key: Q) -> ?usize:
     tag   = u8(0x80 | h >> 25)
     mask  = ctrl.count - 1
     at    = h & mask
-    slots = m.slots.all()
+    slots = d.slots.all()
 
     while ctrl[at] != 0 step at = at + 1 & mask:
         if ctrl[at] == tag and same(slots[at].key, key):
@@ -38,32 +62,38 @@ fn which(m: *HashMap<K, V>, key: Q) -> ?usize:
     return null
 
 
-fn has(m: *HashMap<K, V>, key: Q) -> bool return m.which(key) != null
+fn has(m: *HashMap<K, V>, key: Q) -> bool:
+    if d = m.data:
+        return d.which(key) != null
+
+    return false
 
 
 fn get(m: *HashMap<K, V>, key: Q) -> ?V:
-    at = m.which(key) else:
+    d = m.data else:
         return null
 
-    return m.slots.all()[at].value
+    at = d.which(key) else:
+        return null
+
+    return d.slots.all()[at].value
 
 
-fn rehash(m: *mut HashMap<K, V>, cap: usize):
-    oldCtrl  = take(&m.ctrl)
-    oldSlots = take(&m.slots)
+fn rehash(d: *mut HashMapData<K, V>, cap: usize):
+    newCtrl: Array<u8>
+    newSlots: Array<HashSlot<K, V>>
 
-    m.ctrl.resize(cap)
-    m.slots.resize(cap)
+    newCtrl.resize(cap)
+    newSlots.resize(cap)
 
-    m.used = m.count
-
-    oldC = oldCtrl.all()
+    oldC = d.ctrl.all()
+    oldS = d.slots.all()
     mask = cap - 1
-    ctrl = m.ctrl.all()
-    dst  = m.slots.all()
+    ctrl = newCtrl.all()
+    dst  = newSlots.all()
 
     for i in range(oldC.count) if oldC[i] >= 0x80:
-        slot = oldSlots.takeAt(i)
+        slot = oldS[i]
         h    = hash(slot.key)
         tag  = u8(0x80 | h >> 25)
         at   = h & mask
@@ -74,26 +104,32 @@ fn rehash(m: *mut HashMap<K, V>, cap: usize):
         ctrl[at] = tag
         dst[at]  = slot
 
+    d.ctrl  = newCtrl
+    d.slots = newSlots
+    d.used  = d.count
 
-fn grow(m: *mut HashMap<K, V>):
-    cap = m.ctrl.all().count
+
+fn grow(d: *mut HashMapData<K, V>):
+    cap = d.ctrl.all().count
 
     if not cap:
-        m.rehash(8)
-    else if m.count * 2 < cap:
-        m.rehash(cap)
+        d.rehash(8)
+    else if d.count * 2 < cap:
+        d.rehash(cap)
     else:
-        m.rehash(cap * 2)
+        d.rehash(cap * 2)
 
 
 fn put(m: *mut HashMap<K, V>, key: K, value: V):
-    if (m.used + 1) * 4 > m.ctrl.all().count * 3:
-        m.grow()
+    d = m.ensure()
+
+    if (d.used + 1) * 4 > d.ctrl.all().count * 3:
+        d.grow()
 
     h     = hash(key)
     tag   = u8(0x80 | h >> 25)
-    ctrl  = m.ctrl.all()
-    slots = m.slots.all()
+    ctrl  = d.ctrl.all()
+    slots = d.slots.all()
     mask  = ctrl.count - 1
     at    = h & mask
 
@@ -111,29 +147,33 @@ fn put(m: *mut HashMap<K, V>, key: K, value: V):
     if t = tomb:
         at = t
     else:
-        m.used += 1
+        d.used += 1
 
     ctrl[at]   = tag
     slots[at]  = HashSlot(key, value)
-    m.count   += 1
+    d.count   += 1
 
 
 fn remove(m: *mut HashMap<K, V>, key: Q) -> bool:
-    at = m.which(key) else:
+    d = m.data else:
         return false
 
-    m.ctrl.all()[at] = 1
+    at = d.which(key) else:
+        return false
 
-    _ = m.slots.takeAt(at)
+    d.ctrl.all()[at] = 1
 
-    m.count -= 1
+    clearSlice(d.slots.all().part(at, 1))
+
+    d.count -= 1
 
     return true
 
 
 fn clear(m: *mut HashMap<K, V>):
-    m.ctrl.resize(0)
-    m.slots.resize(0)
+    if d = m.data:
+        d.ctrl.resize(0)
+        d.slots.resize(0)
 
-    m.count = 0
-    m.used  = 0
+        d.count = 0
+        d.used  = 0

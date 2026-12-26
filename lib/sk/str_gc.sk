@@ -1,4 +1,4 @@
-// sk:build gc and not go and not python
+// sk:build not go and not python
 
 
 // Immutable GC-managed byte string (single allocation, value type).

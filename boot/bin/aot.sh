@@ -6,12 +6,14 @@
 
 mkdir -p "$B/bin/aot/exe" "$B/bin/shiton" "$B/lib/c"
 if [ ! -f "$B/bin/shiton/shiton.py" ]; then
-    python3 "$S/bin/sk/shiton.py" --name shiton --gc --flag to_wasm -o "$B/bin/shiton/shiton.py" "$S"/lib/sk/*.sk "$S"/bin/shiton/*.sk
+    python3 "$S/bin/sk/shiton.py" --name shiton --flag to_wasm -o "$B/bin/shiton/shiton.py" "$S"/lib/sk/*.sk "$S"/bin/shiton/*.sk
 fi
 if [ ! -f "$B/lib/c/names.json" ]; then
     python3 "$S/bin/shiton/c.py" $CC "$B/lib/c/names.json" "$S/lib/c/include" $(cd "$S/lib/c/include" && find . -name '*.h' | sed 's|^\./||' | sort)
 fi
-python3 "$S/bin/shiton/kernel.py" "$B/lib/c/kernel.json" "$B/lib/c/names.json" "$S/bin/vm/kernel.go" "$S/lib/c/src/kernel.c"
-python3 "$B/bin/shiton/shiton.py" --name aot --gc --c "$B/lib/c/kernel.json" -o "$B/bin/aot/aot.wasm" "$S"/lib/sk/*.sk "$S/bin/aot/aot.sk"
+if [ ! -f "$B/lib/c/kernel.json" ]; then
+    python3 "$S/bin/shiton/kernel.py" "$B/lib/c/kernel.json" "$B/lib/c/names.json" "$S/bin/vm/kernel.go" "$S/lib/c/src/kernel.c" "$B/lib/libc/libc.wasm"
+fi
+python3 "$B/bin/shiton/shiton.py" --name aot --c "$B/lib/c/kernel.json" -o "$B/bin/aot/aot.wasm" "$S"/lib/sk/*.sk "$S/bin/aot/aot.sk"
 python3 "$S/dev/exe.py" "$B/bin/aot/aot.wasm" "$B/bin/aot/exe/aot"
 python3 "$S/dev/pkg.py" pack "$B/pkg/bin-aot.tar.zst" "$(stored bin-aot)" --file bin/aot "$B/bin/aot/exe/aot"

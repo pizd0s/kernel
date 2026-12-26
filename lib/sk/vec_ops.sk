@@ -19,11 +19,15 @@ fn construct(v: *mut Vec<T>, items: []T) v.append(items)
 
 
 fn construct(v: *mut Vec<T>, items: Iter<T>):
+    *v = Vec<T>()
+
     for x in items:
         v.pushBack(x)
 
 
 fn construct(v: *mut Vec<T>, items: TryIter<T>) throws:
+    *v = Vec<T>()
+
     for x in items:
         v.pushBack(x)
 

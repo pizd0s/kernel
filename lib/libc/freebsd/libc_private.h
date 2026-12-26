@@ -16,7 +16,7 @@
 
 #include "../../c/src/kernel.h"
 
-#define environ (*__program->environAt)
+#define environ (*__environ_location())
 
 #define __isthreaded 0
 #define _once(once, init) pthread_once(once, init)

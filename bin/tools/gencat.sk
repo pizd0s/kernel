@@ -16,15 +16,15 @@
 // catfile.tmp and renamed over it.
 
 
-const magic    = u32(0xff88ff89)
-const headSize = 20 // of a catalog, and of each set and message in it
-const rowSize  = 12
+const catMagic    = u32(0xff88ff89)
+const catHeadSize = 20 // of a catalog, and of each set and message in it
+const catRowSize  = 12
 
 
 // ---- the messages -----------------------------------------------------------
 
 
-struct Message:
+struct CatMessage:
     set:    u32
     number: u32
     at:     u32 // where its text is in the texts
@@ -32,44 +32,44 @@ struct Message:
 
 
 // In the order of their sets and numbers. A text no message has any more stays.
-var messages: Vec<Message>
-var texts: Buffer
+var catMessages: Vec<CatMessage>
+var catTexts: Buffer
 
 
 // Where a message is, or would be.
-fn place(set: u32, number: u32) -> usize:
-    for i in range(messages.size()):
-        m = messages[i]
+fn catPlace(set: u32, number: u32) -> usize:
+    for i in range(catMessages.size()):
+        m = catMessages[i]
 
         if m.set > set or m.set == set and m.number >= number:
             return i
 
-    return messages.size()
+    return catMessages.size()
 
 
-fn put(set: u32, number: u32, text: []u8):
-    m  = Message(set, number, texts.size(), text.count)
-    at = place(set, number)
+fn catPut(set: u32, number: u32, text: []u8):
+    m  = CatMessage(set, number, catTexts.size(), text.count)
+    at = catPlace(set, number)
 
-    texts.append(text)
+    catTexts.append(text)
 
-    if at < messages.size():
-        if messages[at].set == set and messages[at].number == number:
-            messages[at] = m
+    if at < catMessages.size():
+        if catMessages[at].set == set and catMessages[at].number == number:
+            catMessages[at] = m
 
             return
 
-    messages.pushBack(m)
+    catMessages.pushBack(m)
 
-    i = messages.size() - 1
+    i = catMessages.size() - 1
 
     while i > at step i -= 1:
-        swap(messages.at(i), messages.at(i - 1))
+        swap(catMessages.at(i), catMessages.at(i - 1))
 
 
 // Deletes a message of a set, or every one of it.
-fn drop(set: u32, number: ?u32):
-    messages.only fn(m):
+fn catDrop(set: u32, number: ?u32):
+    catMessages.only fn(m):
         if n = number:
             return m.set != set or m.number != n
 
@@ -79,7 +79,7 @@ fn drop(set: u32, number: ?u32):
 // ---- a catalog --------------------------------------------------------------
 
 
-fn wordAt(s: []u8, at: usize) throws -> u32:
+fn catWordAt(s: []u8, at: usize) throws -> u32:
     if at > s.count or s.count - at < 4:
         throw c.EINVAL
 
@@ -91,7 +91,7 @@ fn wordAt(s: []u8, at: usize) throws -> u32:
     )
 
 
-fn putWord(b: *mut Buffer, n: u32):
+fn catPutWord(b: *mut Buffer, n: u32):
     b.pushBack(u8(n >> 24))
     b.pushBack(u8(n >> 16 & 0xff))
     b.pushBack(u8(n >> 8 & 0xff))
@@ -99,31 +99,31 @@ fn putWord(b: *mut Buffer, n: u32):
 
 
 // Puts what a catalog has, or throws for one that is none.
-fn load(s: []u8) throws:
-    sets = s.wordAt(4)
-    rows = u64(headSize) + s.wordAt(12)
-    text = u64(headSize) + s.wordAt(16)
+fn catLoad(s: []u8) throws:
+    sets = s.catWordAt(4)
+    rows = u64(catHeadSize) + s.catWordAt(12)
+    text = u64(catHeadSize) + s.catWordAt(16)
 
     if (
-        s.wordAt(0) != magic
-        or u64(headSize) + s.wordAt(8) != s.count
-        or u64(headSize) + u64(sets) * rowSize > rows
+        s.catWordAt(0) != catMagic
+        or u64(catHeadSize) + s.catWordAt(8) != s.count
+        or u64(catHeadSize) + u64(sets) * catRowSize > rows
         or rows > text
         or text > s.count
     ):
         throw c.EINVAL
 
     for i in range(sets):
-        set   = headSize + i * rowSize
-        first = s.wordAt(set + 8)
+        set   = catHeadSize + i * catRowSize
+        first = s.catWordAt(set + 8)
 
-        for k in range(s.wordAt(set + 4)):
-            row = rows + (u64(first) + k) * rowSize
+        for k in range(s.catWordAt(set + 4)):
+            row = rows + (u64(first) + k) * catRowSize
 
-            if row + rowSize > text:
+            if row + catRowSize > text:
                 throw c.EINVAL
 
-            at = text + s.wordAt(u32(row) + 8)
+            at = text + s.catWordAt(u32(row) + 8)
 
             if at >= s.count:
                 throw c.EINVAL
@@ -133,7 +133,7 @@ fn load(s: []u8) throws:
             if at + words.count == s.count:
                 throw c.EINVAL
 
-            put(s.wordAt(set), s.wordAt(u32(row)), words)
+            catPut(s.catWordAt(set), s.catWordAt(u32(row)), words)
 
 
 // The catalog's bytes: the header, the sets, the messages' rows and their
@@ -141,54 +141,54 @@ fn load(s: []u8) throws:
 fn catalog() -> Buffer:
     sets: Vec<u32> // where the messages of each begin
 
-    for i in range(messages.size()):
-        if not i or messages[i].set != messages[i - 1].set:
+    for i in range(catMessages.size()):
+        if not i or catMessages[i].set != catMessages[i - 1].set:
             sets.pushBack(i)
 
-    rows = sets.size() * rowSize
-    all  = rows + messages.size() * rowSize
+    rows = sets.size() * catRowSize
+    all  = rows + catMessages.size() * catRowSize
     size = all
 
-    for m in messages:
+    for m in catMessages:
         size += m.length + 1
 
     out: Buffer
 
-    out.putWord(magic)
-    out.putWord(sets.size())
-    out.putWord(size)
-    out.putWord(rows)
-    out.putWord(all)
+    out.catPutWord(catMagic)
+    out.catPutWord(sets.size())
+    out.catPutWord(size)
+    out.catPutWord(rows)
+    out.catPutWord(all)
 
     for i in range(sets.size()):
         end = block if i + 1 < sets.size():
             break sets[i + 1]
         else:
-            break messages.size()
+            break catMessages.size()
 
-        out.putWord(messages[sets[i]].set)
-        out.putWord(end - sets[i])
-        out.putWord(sets[i])
+        out.catPutWord(catMessages[sets[i]].set)
+        out.catPutWord(end - sets[i])
+        out.catPutWord(sets[i])
 
     at = u32(0)
 
-    for m in messages step at += m.length + 1:
-        out.putWord(m.number)
-        out.putWord(m.length + 1)
-        out.putWord(at)
+    for m in catMessages step at += m.length + 1:
+        out.catPutWord(m.number)
+        out.catPutWord(m.length + 1)
+        out.catPutWord(at)
 
-    for m in messages:
-        out.append(texts.part(m.at, m.length))
+    for m in catMessages:
+        out.append(catTexts.part(m.at, m.length))
         out.pushBack(0)
 
-    return take(&out)
+    return out
 
 
 // ---- a message file ---------------------------------------------------------
 
 
 // Where its reading is.
-struct Source:
+struct CatSource:
     text: []u8
     at:   usize
 
@@ -197,29 +197,29 @@ fn isBlank(b: u8) -> bool return b == ' ' or b == '\t'
 fn isEnd(b: u8) -> bool return b == 0 or b == '\n'
 
 // The byte that is next, or some after it: 0 past the end.
-fn see(s: *Source) -> u8 return s.see(0)
+fn see(s: *CatSource) -> u8 return s.see(0)
 
 
-fn see(s: *Source, past: usize) -> u8:
+fn see(s: *CatSource, past: usize) -> u8:
     if s.at + past >= s.text.count:
         return 0
 
     return s.text[s.at + past]
 
 
-fn blanks(s: *mut Source):
+fn blanks(s: *mut CatSource):
     while s.see().isBlank():
         s.at += 1
 
 
-fn toEnd(s: *mut Source):
+fn toEnd(s: *mut CatSource):
     while not s.see().isEnd():
         s.at += 1
 
 
 // A word of a line that begins with $, and the blanks after it. alone: whether
 // it may have none.
-fn word(s: *mut Source, name: cstr, alone: bool) -> bool:
+fn word(s: *mut CatSource, name: cstr, alone: bool) -> bool:
     if not s.text.rest(s.at).begins(name):
         return false
 
@@ -236,7 +236,7 @@ fn word(s: *mut Source, name: cstr, alone: bool) -> bool:
 
 
 // A number of 1 to the most.
-fn number(s: *mut Source, most: u32) throws -> u32:
+fn number(s: *mut CatSource, most: u32) throws -> u32:
     n = u32(0)
 
     while s.see() >= '0' and s.see() <= '9' step s.at += 1:
@@ -253,7 +253,7 @@ fn number(s: *mut Source, most: u32) throws -> u32:
 
 // The text of a message to the end of its line, its escapes and quotes taken
 // off.
-fn message(s: *mut Source, quote: u8, out: *mut Buffer):
+fn message(s: *mut CatSource, quote: u8, out: *mut Buffer):
     quoted = quote != 0 and s.see() == quote
 
     out.resize(0)
@@ -301,7 +301,7 @@ fn escaped(b: u8) -> u8:
 fn isOctal(b: u8) -> bool return b >= '0' and b <= '7'
 
 
-fn escape(s: *mut Source, out: *mut Buffer):
+fn escape(s: *mut CatSource, out: *mut Buffer):
     b = s.see()
 
     if b.isOctal():
@@ -324,13 +324,13 @@ fn escape(s: *mut Source, out: *mut Buffer):
 
 
 // What the lines of a file are read with.
-struct Reading:
+struct CatReading:
     set:   u32
     quote: u8 // 0 for none
     text:  Buffer
 
 
-fn line(s: *mut Source, r: *mut Reading) throws:
+fn line(s: *mut CatSource, r: *mut CatReading) throws:
     s.blanks()
 
     if s.see() == '$':
@@ -339,7 +339,7 @@ fn line(s: *mut Source, r: *mut Reading) throws:
         if s.word("set", false):
             r.set = s.number(c.NL_SETMAX)
         else if s.word("delset", false):
-            drop(s.number(c.NL_SETMAX), null)
+            catDrop(s.number(c.NL_SETMAX), null)
         else if s.word("quote", true):
             r.quote = block if s.see().isEnd() break 0 else break s.see()
 
@@ -353,7 +353,7 @@ fn line(s: *mut Source, r: *mut Reading) throws:
     n = s.number(c.NL_MSGMAX)
 
     if s.see().isEnd():
-        drop(r.set, n)
+        catDrop(r.set, n)
 
         return
 
@@ -363,14 +363,14 @@ fn line(s: *mut Source, r: *mut Reading) throws:
     s.at += 1
 
     s.message(r.quote, &r.text)
-    put(r.set, n, r.text.all())
+    catPut(r.set, n, r.text.all())
 
 
 // Takes what a message file says; false for one that is none, which is told.
-fn parse(name: cstr, text: []u8) -> bool:
-    s = Source(text, 0)
+fn catParse(name: cstr, text: []u8) -> bool:
+    s = CatSource(text, 0)
 
-    r = Reading:
+    r = CatReading:
         set = c.NL_SETD
 
     // Each line, and the end of it.
@@ -378,7 +378,7 @@ fn parse(name: cstr, text: []u8) -> bool:
         start = s.at
 
         s.line(&r) else:
-            tell(name, text, start)
+            catTell(name, text, start)
 
             return false
 
@@ -387,13 +387,13 @@ fn parse(name: cstr, text: []u8) -> bool:
     return true
 
 
-fn tell(name: cstr, text: []u8, start: usize):
+fn catTell(name: cstr, text: []u8, start: usize):
     number = i32(1)
 
     for b in text.part(0, start) if b == '\n':
         number += 1
 
-    s = Source(text, start)
+    s = CatSource(text, start)
 
     s.toEnd()
 
@@ -412,11 +412,13 @@ fn tell(name: cstr, text: []u8, start: usize):
 // ---- the program ------------------------------------------------------------
 
 
-fn contents(path: cstr) throws -> Buffer:
+fn catContents(path: cstr) throws -> Buffer:
     if bytesOf(path).is("-"):
         return readAll(c.STDIN_FILENO)
 
     fd = Fd(c.open(path, c.O_RDONLY | c.O_CLOEXEC))
+
+    defer fd.close()
 
     if fd.none():
         throw c.errno
@@ -425,7 +427,7 @@ fn contents(path: cstr) throws -> Buffer:
 
 
 // The catalog in place of what its path has.
-fn save(path: cstr, bytes: []u8) throws:
+fn catSave(path: cstr, bytes: []u8) throws:
     if bytesOf(path).is("-"):
         writeAll(c.STDOUT_FILENO, bytes)
 
@@ -440,16 +442,18 @@ fn save(path: cstr, bytes: []u8) throws:
     how    = c.O_WRONLY | c.O_CREAT | c.O_TRUNC | c.O_CLOEXEC
     fd     = Fd(c.open(beside, how, 0x1b6)) // 0666
 
+    defer fd.close()
+
     if fd.none():
         throw c.errno
 
-    replace(&fd, beside, path, bytes) else e:
+    catReplace(&fd, beside, path, bytes) else e:
         c.unlink(beside)
 
         throw e
 
 
-fn replace(fd: *mut Fd, beside: cstr, path: cstr, bytes: []u8) throws:
+fn catReplace(fd: *mut Fd, beside: cstr, path: cstr, bytes: []u8) throws:
     writeAll(fd.get(), bytes)
 
     if c.close(fd.give()) or c.rename(beside, path):
@@ -457,14 +461,13 @@ fn replace(fd: *mut Fd, beside: cstr, path: cstr, bytes: []u8) throws:
 
 
 // The end of who could not do what it was to do with a file.
-fn failed(path: cstr, why: cstr) -> i32:
+fn catFailed(path: cstr, why: cstr) -> i32:
     c.dprintf(c.STDERR_FILENO, "gencat: %s: %s\n", path, why)
 
     return 1
 
 
-@export_c(gencatMain)
-fn main(args: []cstr) -> i32:
+fn gencatMain(args: []cstr) -> i32:
     if args.count < 3:
         c.dprintf(c.STDERR_FILENO, "usage: gencat <catfile> <msgfile>...\n")
 
@@ -473,26 +476,26 @@ fn main(args: []cstr) -> i32:
     out = args[1]
 
     if not bytesOf(out).is("-"):
-        merge(out) else e if e != c.ENOENT:
-            return failed(out, "not a message catalog")
+        catMerge(out) else e if e != c.ENOENT:
+            return catFailed(out, "not a message catalog")
 
     for i in range(2, args.count):
-        text = contents(args[i]) else e:
-            return failed(args[i], e.words())
+        text = catContents(args[i]) else e:
+            return catFailed(args[i], e.words())
 
-        if not parse(args[i], text.all().upTo(0)):
+        if not catParse(args[i], text.all().upTo(0)):
             return 1
 
     made = catalog()
 
-    save(out, made.all()) else e:
-        return failed(out, e.words())
+    catSave(out, made.all()) else e:
+        return catFailed(out, e.words())
 
     return 0
 
 
 // Takes the messages of a catalog there is.
-fn merge(path: cstr) throws:
-    was = contents(path)
+fn catMerge(path: cstr) throws:
+    was = catContents(path)
 
-    load(was.all())
+    catLoad(was.all())

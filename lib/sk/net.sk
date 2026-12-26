@@ -1,4 +1,4 @@
-// sk:build not host and not kernel
+// sk:build not host
 
 
 // The network's numbers, their highest byte first, and its addresses, which are

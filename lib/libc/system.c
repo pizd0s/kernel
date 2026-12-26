@@ -52,7 +52,7 @@ int __kernel_system(const char* command) {
     posix_spawnattr_setflags(&attr, POSIX_SPAWN_SETSIGDEF | POSIX_SPAWN_SETSIGMASK);
 
     char* argv[] = {"sh", "-c", (char*)command, NULL};
-    int e = posix_spawn(&pid, "/bin/sh", NULL, &attr, argv, *__program->environAt);
+    int e = posix_spawn(&pid, "/bin/sh", NULL, &attr, argv, *__environ_location());
 
     posix_spawnattr_destroy(&attr);
 

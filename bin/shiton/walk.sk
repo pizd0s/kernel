@@ -130,6 +130,7 @@ fn inner(s: *Stepping, look: Look) -> bool:
 
 
 fn inner(s: *Block, look: Look) -> bool return walk(s.body, look)
+fn inner(s: *Deferred, look: Look) -> bool return walk(s.body, look)
 fn inner(s: *Break, look: Look) -> bool return walk(s.value, look)
 fn inner(s: *Yield, look: Look) -> bool return walk(&s.value, look)
 fn inner(s: *Return, look: Look) -> bool return walk(s.value, look)

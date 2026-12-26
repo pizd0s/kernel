@@ -159,19 +159,12 @@ const rightsMax  = 32
 // ---- descriptors ------------------------------------------------------------
 
 
-// A descriptor of ours, which its end closes.
+// A descriptor of ours: close() closes it, grab() hands it on.
 struct Fd:
     past: i32 // the one after it: zeros are none
 
 
 fn construct(f: *mut Fd, fd: i32) f.past = fd + 1
-
-
-fn destroy(f: *mut Fd):
-    if f.past:
-        c.close(f.give())
-
-
 fn get(f: *Fd) -> i32 return f.past - 1
 fn none(f: *Fd) -> bool return f.past == 0
 
@@ -185,10 +178,28 @@ fn give(f: *mut Fd) -> i32:
     return fd
 
 
+fn grab(f: *mut Fd) -> Fd:
+    got = *f
+
+    f.past = 0
+
+    return got
+
+
+fn close(f: *mut Fd):
+    if f.past:
+        c.close(f.give())
+
+
 // The two ends of what goes both ways.
 struct Pair:
     ours:   Fd
     theirs: Fd
+
+
+fn close(p: *mut Pair):
+    p.ours.close()
+    p.theirs.close()
 
 
 fn pair() throws -> Pair:

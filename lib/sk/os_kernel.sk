@@ -1,7 +1,7 @@
-// sk:build kernel
+// sk:build not host
 
 
-// OS primitives for programs running directly on the pizdos kernel (wasm + GC).
+// OS primitives for programs running directly on the pizdos kernel.
 const CTL_OPEN = 128
 
 var errorWords: [64]u8

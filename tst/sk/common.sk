@@ -1,5 +1,4 @@
-// What a program of .sk does when it runs, with a GC or with none: what
-// runtime.sk and gc.sk have of one another.
+// What a program of .sk does when it runs.
 
 
 struct Pair<T>:
@@ -10,11 +9,6 @@ struct Pair<T>:
 struct Line:
     words: []u8
     at:    usize
-
-
-// What is there of these: destroy() is called for each that ends.
-struct Counted:
-    by: u32
 
 
 var gone: u32
@@ -32,9 +26,6 @@ type Rule = fn(n: u32) throws -> u32
 const rules = [3]?Rule:
     [0] = half
     [2] = fails
-
-
-fn destroy(held: *mut Counted) gone += held.by
 
 
 fn need(right: bool, number: i32):
@@ -82,55 +73,43 @@ fn overloads():
     need(small.last(2, 3) == 3, 8)
 
 
-// ---- owners -----------------------------------------------------------------
+// ---- defer and reference-header containers ----------------------------------
 
 
 fn early(leaves: bool) -> u32:
-    a = Counted(1)
-
-    need(a.by == 1, 20)
+    defer gone += 1
 
     if leaves:
-        b = Counted(10)
+        defer gone += 10
 
-        return b.by
+        return 10
 
     return 0
 
 
-fn owners():
+fn rebindVec(p: *mut Vec<u32>, other: Vec<u32>) *p = other
+fn pushByVal(v: Vec<u32>, x: u32) v.pushBack(x)
+
+
+fn defers():
+    gone = 0
+
     need(early(false) == 0 and gone == 1, 21)
     need(early(true) == 10 and gone == 12, 22)
 
     for i in irange(3):
-        held = Counted(100)
+        defer gone += 100
 
-        need(held.by + i >= 100, 23)
+        need(i < 3, 23)
 
     need(gone == 312, 24)
 
-    d = Counted(1000)
-
-    take(&d)
-    need(gone == 1312 and d.by == 0, 25)
-
-    d = Counted(5)
-    d = Counted(6)
-
-    need(gone == 1317, 26)
-
-    e = Counted(7)
-
-    swap(&d, &e)
-    need(d.by == 7 and e.by == 6 and gone == 1317, 27)
-
     block out:
-        f = Counted(10000)
+        defer gone += 10000
 
-        if f.by:
-            break out
+        break out
 
-    need(gone == 11317, 28)
+    need(gone == 10312, 28)
 
     text: Buffer
 
@@ -143,6 +122,129 @@ fn owners():
     text.resize(2)
     text.resize(4)
     need(text[1] == 'b' and text[2] == 0 and text[3] == 0, 30)
+
+
+fn containers():
+    // Zero-initialized containers allocate lazily (detached when copied empty).
+    z1: Vec<u32>
+
+    z2 = z1
+
+    z2.pushBack(9)
+    need(z1.size() == 0 and z2.size() == 1 and z2[0] == 9, 2501)
+
+    // Constructed Vec<T>() immediately allocates a shareable header.
+    v  = Vec<u32>()
+    v2 = v
+
+    v2.pushBack(42)
+    need(v.size() == 1 and v[0] == 42, 2502)
+
+    // Passing by value shares the header.
+    pushByVal(v, 99)
+    need(v.size() == 2 and v[1] == 99 and v2.size() == 2, 2503)
+
+    // clear() mutates in place without detaching aliases.
+    v2.clear()
+    need(v.size() == 0 and v2.size() == 0, 2504)
+    v2.pushBack(7)
+    need(v.size() == 1 and v[0] == 7, 2505)
+
+    // Rebinding through *mut Vec and swap() preserve existing aliases.
+    other = Vec([u32(10), 20])
+    alias = v
+
+    rebindVec(&v, other)
+    v.pushBack(30)
+    need(other.size() == 3 and other[2] == 30, 2506)
+    need(alias.size() == 1 and alias[0] == 7, 2507)
+    swap(&v, &alias)
+    need(v.size() == 1 and v[0] == 7 and alias.size() == 3, 2508)
+
+    // ?Vec<T> distinguishes null from a present zero-initialized Vec<T>.
+    emptyVec: Vec<u32>
+
+    optV = ?Vec<u32>(emptyVec)
+
+    if gotV = optV:
+        need(gotV.size() == 0, 2509)
+    else:
+        fatal("empty ?Vec was null")
+
+    // Buffer reference-header semantics.
+    b  = Buffer()
+    b2 = b
+
+    b2.append("hi")
+    need(b.all().is("hi"), 2510)
+    b2.clear()
+    b2.append("ok")
+    need(b.all().is("ok"), 2511)
+
+    // Map<K, V> reference-header semantics.
+    mz1: Map<u32, u32>
+
+    mz2 = mz1
+
+    mz2.put(1, 10)
+    need(mz1.size() == 0 and mz2.size() == 1, 2512)
+
+    m  = Map<u32, u32>()
+    m2 = m
+
+    m2.put(1, 100)
+
+    mv1 = m.get(u32(1)) else fatal("no mv1")
+
+    need(m.size() == 1 and mv1 == 100, 2513)
+    m2.clear()
+    need(m.size() == 0, 2514)
+    m2.put(2, 200)
+
+    mv2 = m.get(u32(2)) else fatal("no mv2")
+
+    need(m.size() == 1 and mv2 == 200, 2515)
+
+    emptyMap: Map<u32, u32>
+
+    optM = ?Map<u32, u32>(emptyMap)
+
+    if gotM = optM:
+        need(gotM.size() == 0, 2516)
+    else:
+        fatal("empty ?Map was null")
+
+    // HashMap<K, V> reference-header semantics.
+    hz1: HashMap<u32, u32>
+
+    hz2 = hz1
+
+    hz2.put(1, 10)
+    need(hz1.size() == 0 and hz2.size() == 1, 2517)
+
+    hm  = HashMap<u32, u32>()
+    hm2 = hm
+
+    hm2.put(1, 100)
+
+    hv1 = hm.get(u32(1)) else fatal("no hv1")
+
+    need(hm.size() == 1 and hv1 == 100, 2518)
+    hm2.clear()
+    need(hm.size() == 0, 2519)
+    hm2.put(2, 200)
+
+    hv2 = hm.get(u32(2)) else fatal("no hv2")
+
+    need(hm.size() == 1 and hv2 == 200, 2520)
+
+    // Nested Vec<Vec<u32>> with resize() and lazy inner init.
+    grid: Vec<Vec<u32>>
+
+    grid.resize(3)
+    grid[1].pushBack(5)
+    grid[1].pushBack(6)
+    need(grid[0].size() == 0 and grid[1].size() == 2 and grid[1][1] == 6, 2521)
 
 
 // ---- errors -----------------------------------------------------------------
@@ -279,10 +381,10 @@ fn ends(v: *Vec<u32>) -> (u32, u32) return (v[0], v[v.size() - 1])
 
 
 fn upto(n: u32) -> u32:
-    held = Counted(1)
+    defer gone += 1
 
     for i in range(n):
-        yield i + held.by - 1
+        yield i
 
 
 fn numbered(s: []T) -> (usize, T):
@@ -305,7 +407,7 @@ fn texts(n: u32) -> Buffer:
 
         text.resize(i)
 
-        yield take(&text)
+        yield text
 
 
 fn oddIn(s: []u32) -> bool:
@@ -392,7 +494,7 @@ fn yields():
     held: Vec<u8>
 
     for text in texts(4) if text.size() == 3:
-        swap(&text, &held)
+        held = text
 
     need(held.size() == 3, 88)
 
@@ -446,15 +548,12 @@ struct Range:
 // All that is of one is there when the other is made of it.
 struct Bag:
     items: Vec<u32>
-    of:    Counted
 
 
 fn construct(r: *mut Range, high: u32) r.high = high
 
 
 fn construct(b: *mut Bag, items: Iter<u32>):
-    b.of.by = 1
-
     for x in items:
         b.items.pushBack(x)
 
@@ -463,7 +562,7 @@ fn construct(b: *mut Bag, r: Range) construct(b, r.each())
 
 
 fn construct(b: *mut Bag, n: u32) throws:
-    b.of.by = 1
+    defer gone += 1
 
     b.items.pushBack(half(n))
 
@@ -486,15 +585,13 @@ fn makes():
 
         need(b.items.size() == 4 and b.items[3] == 3 and gone == 0, 101)
 
-    need(gone == 1, 102)
-
     why = i32(0)
 
-    // What is half made ends too.
+    // A defer inside a throwing construct runs when it throws.
     Bag(7) else e:
         why = e
 
-    need(why == 33 and gone == 2, 103)
+    need(why == 33 and gone == 1, 103)
 
     three = Vec([1, 2, 3])
     text  = Vec("abc".bytesOf())
@@ -554,8 +651,9 @@ fn within(items: Iter<u32>, deep: u32) -> u32:
 
 
 fn totalOrThrow(items: Iter<u32>, most: u32) throws -> u32:
-    held = Counted(1)
-    n    = u32(0)
+    defer gone += 1
+
+    n = u32(0)
 
     for x in items:
         n += x
@@ -563,12 +661,13 @@ fn totalOrThrow(items: Iter<u32>, most: u32) throws -> u32:
         if n > most:
             throw 7
 
-    return n * held.by
+    return n
 
 
 fn totalOrThrow(items: TryIter<u32>, most: u32) throws -> u32:
-    held = Counted(1)
-    n    = u32(0)
+    defer gone += 1
+
+    n = u32(0)
 
     for x in items:
         n += x
@@ -576,22 +675,25 @@ fn totalOrThrow(items: TryIter<u32>, most: u32) throws -> u32:
         if n > most:
             throw 7
 
-    return n * held.by
+    return n
 
 
 fn throwsBy(row: []u32) throws -> u32:
-    held = Counted(10)
+    defer gone += 10
 
-    return totalOrThrow((half(x) for x in row), 100) + held.by
+    return totalOrThrow((half(x) for x in row), 100) + 10
 
 
 fn keeps(row: []u32, kept: *mut Vec<u32>) throws:
-    held = Counted(100)
-    v    = Vec(half(x) for x in row)
+    by = u32(100)
+
+    defer gone += by
+
+    v = Vec(half(x) for x in row)
 
     swap(&v, kept)
 
-    held.by = held.by - 99
+    by -= 99
 
 
 // Who is given it may have it in something else, and by a pointer.
@@ -600,9 +702,9 @@ struct Work:
 
 
 fn done(w: *Work) throws -> u32:
-    held = Counted(1)
+    defer gone += 1
 
-    return total(w.items) * held.by
+    return total(w.items)
 
 
 fn works(row: []u32) throws -> u32:
@@ -611,26 +713,17 @@ fn works(row: []u32) throws -> u32:
     return done(&w) + 1
 
 
-// An error is thrown and taken as it ends, whatever is on its way.
-struct Loud:
-    by: u32
-
-
-fn destroy(l: *mut Loud):
-    row = [u32(2), 5]
-
-    n = row.works() else e:
-        gone += l.by * u32(e)
-
-        return
-
-    gone += n
-
-
+// An error is thrown and taken inside defer, whatever is on its way.
 fn loudly(items: TryIter<u32>) throws -> u32:
-    l = Loud(1)
+    defer block done:
+        row = [u32(2), 5]
 
-    return total(items) * l.by
+        gone += row.works() else e:
+            gone += u32(e)
+
+            break done
+
+    return total(items)
 
 
 fn louder(row: []u32) throws -> u32 return loudly(half(x) for x in row)
@@ -647,47 +740,6 @@ fn oneLess() -> ?u32:
     return still
 
 
-fn counted(n: u32) -> ?Counted:
-    if n == 0:
-        return null
-
-    return Counted(n)
-
-
-fn countedOr(n: u32) throws -> Counted return Counted(half(n))
-fn twoOf(n: u32) -> (u32, Counted) return (n, Counted(n))
-
-
-// One nobody reads is there to the end of its block.
-fn unread(leaves: bool) -> u32:
-    _ = Counted(1)
-    _ = Counted(10)
-
-    if leaves:
-        _ = Counted(100)
-
-        need(gone == 0, 150)
-
-        return gone
-
-    need(gone == 0, 151)
-
-    n, _ = twoOf(1000)
-
-    _ = countedOr(20000) else:
-        fatal("it throws")
-
-    _ = counted(100000) else:
-        fatal("it is there")
-
-    if _ = counted(n):
-        need(gone == 0, 152)
-
-    need(gone == 1000, 153)
-
-    return gone
-
-
 fn wordOf(n: u32) -> ?Buffer:
     if n == 0:
         return null
@@ -696,7 +748,7 @@ fn wordOf(n: u32) -> ?Buffer:
 
     text.resize(n)
 
-    return take(&text)
+    return text
 
 
 fn functions():
@@ -778,7 +830,7 @@ fn functions():
 
     need(why == 35 and gone == 2, 135)
 
-    // Loud's own error, 33 and its Counted's end, is not the one on its way.
+    // Defer's own error, 33 and its nested defer, is not the one on its way.
     gone = 0
 
     odd.louder() else e:
@@ -790,28 +842,6 @@ fn functions():
     still = 5
 
     need(total(iter(oneLess)) == 10 and still == 0, 137)
-
-    // What may be there is owned when it is.
-    if held = counted(5):
-        need(held.by == 5 and gone == 0, 138)
-
-    need(gone == 5, 139)
-
-    if counted(0):
-        fatal("nothing is there")
-
-    counted(3) else:
-        fatal("it is there")
-
-    need(gone == 8, 140)
-
-    gone = 0
-
-    need(unread(true) == 0 and gone == 111, 154)
-
-    gone = 0
-
-    need(unread(false) == 1000 and gone == 112011, 155)
 
     text = wordOf(3) else:
         fatal("no word")
@@ -897,32 +927,160 @@ const ops = [3]?fn(a: u32, b: u32) -> u32:
 
 
 fn deferred(log: *mut Vec<u32>, leaves: bool):
-    _ = Defer fn() log.pushBack(1)
-
-    _ = Defer fn():
-        log.pushBack(2)
+    defer log.pushBack(1)
+    defer log.pushBack(2)
 
     if leaves:
         return
 
     block _:
-        _ = Defer:
-            fn() log.pushBack(3)
+        defer log.pushBack(3)
 
         log.pushBack(4)
 
     log.pushBack(5)
 
 
-fn firstBad(row: []u32) throws -> u32:
-    held = Counted(1)
+fn deferValue(log: *mut Vec<u32>) -> u32:
+    x = u32(10)
 
-    return row.where(fn(x) throws return half(x) > 1).total() + held.by
+    defer:
+        x += 5
+
+        log.pushBack(x)
+
+    return x
+
+
+fn deferThrow(log: *mut Vec<u32>, fail: bool) throws:
+    defer log.pushBack(1)
+
+    if fail:
+        defer log.pushBack(2)
+
+        throw 7
+
+    log.pushBack(3)
+
+
+fn deferGen(log: *mut Vec<u32>) -> u32:
+    defer log.pushBack(9)
+
+    for i in irange(1, 5):
+        defer log.pushBack(i + 10)
+
+        yield i
+
+
+fn deferTail(n: u32, log: *mut Vec<u32>) -> u32:
+    defer log.pushBack(n)
+
+    if n == 0:
+        return 100
+
+    tail deferTail(n - 1, log)
+
+
+fn deferMore():
+    log: Vec<u32>
+
+    // Return value evaluated before defer runs; defer can mutate outer local.
+    v = deferValue(&log)
+
+    need(v == 10 and log.size() == 1 and log[0] == 15, 1731)
+
+    // Nested defer + block break + loop iteration defers.
+    log.clear()
+
+    val = block out -> u32:
+        defer:
+            defer log.pushBack(1)
+
+            log.pushBack(2)
+
+        for i in irange(1, 4):
+            defer log.pushBack(i * 10)
+
+            if i == 2:
+                break out 77
+
+        break out 0
+
+    need(
+        val == 77
+        and log.size() == 4
+        and log[0] == 10
+        and log[1] == 20
+        and log[2] == 2
+        and log[3] == 1,
+        1732
+    )
+
+    // Throw unwinds defers in LIFO order.
+    log.clear()
+
+    err = i32(0)
+
+    deferThrow(&log, true) else e:
+        err = e
+
+    need(err == 7 and log.size() == 2 and log[0] == 2 and log[1] == 1, 1733)
+
+    // Early break out of yielding generator runs generator's defers.
+    log.clear()
+
+    sum = u32(0)
+
+    block stop for x in deferGen(&log):
+        sum += x
+
+        if x == 2:
+            break stop
+
+    need(
+        sum == 3
+        and log.size() == 3
+        and log[0] == 11
+        and log[1] == 12
+        and log[2] == 9,
+        1734
+    )
+
+    // Tail call runs active defers BEFORE the tail call (LIFO per frame).
+    log.clear()
+
+    r = deferTail(2, &log)
+
+    need(
+        r == 100
+        and log.size() == 3
+        and log[0] == 2
+        and log[1] == 1
+        and log[2] == 0,
+        1735
+    )
+
+    // Lambda with return inside defer works cleanly.
+    log.clear()
+
+    block _ defer:
+        f = fn(a: u32) -> u32 return a + 3
+
+        log.pushBack(f(4))
+
+    need(log.size() == 1 and log[0] == 7, 1736)
+
+
+fn firstBad(row: []u32) throws -> u32:
+    defer gone += 1
+
+    return row.where(fn(x) throws return half(x) > 1).total() + 1
 
 
 fn thrower(row: []u32, n: u32) throws -> u32:
-    held = Counted(1)
-    sum  = u32(0)
+    defer gone += 1
+
+    sum = u32(0)
 
     times(3, fn() throws sum += half(n))
 
@@ -932,12 +1090,13 @@ fn thrower(row: []u32, n: u32) throws -> u32:
 
         return a > b
 
-    return sum + held.by
+    return sum + 1
 
 
 fn sort2(s: []u32, less: fn(a: u32, b: u32) throws -> bool) throws -> u32:
-    held = Counted(1)
-    n    = held.by
+    defer gone += 1
+
+    n = u32(1)
 
     for x in s if less(x, 3) block _ n += 1
 
@@ -1042,6 +1201,7 @@ fn unnamed():
     for x in log block _ said = said * 10 + x
 
     need(said == 4352121, 173)
+    deferMore()
 
     gone = 0
 
@@ -1131,16 +1291,16 @@ fn named(n: u32) throws -> Buffer:
         if n == 1:
             text.append(bytesOf("one"))
 
-            break take(&text)
+            break text
 
         if n > 5:
             throw i32(n)
 
         text.append(bytesOf("many"))
 
-        break take(&text)
+        break text
 
-    return take(&got)
+    return got
 
 
 fn halving(n: u32) -> u32:
@@ -1200,16 +1360,15 @@ fn blocks():
 
     need(all.size() == 4 and all[3] == 2, 230)
 
-    // What is made in a block ends in it, and what it gives does not.
+    // A defer inside a value-giving block runs when the block breaks.
     was = gone
 
     held = block:
-        _      = Counted(10)
-        second = Counted(100)
+        defer gone += 10
 
-        break take(&second)
+        break u32(100)
 
-    need(gone == was + 10 and held.by == 100, 231)
+    need(gone == was + 10 and held == 100, 231)
 
     pair = Pair<u32>:
         first = block if gone break three[0] else break 0
@@ -1238,7 +1397,7 @@ fn blocks():
 
 
 fn twice(f: fn() -> u32) -> u32 return f() + f()
-fn endOf(n: u32) _ = Counted(n)
+fn endOf(n: u32) gone += n
 
 
 fn dos():
@@ -1411,10 +1570,6 @@ fn places():
     swap(&squares[0], &squares[1])
     need(squares[0].corner.second == 8 and squares[1].corner.second == 0, 266)
 
-    was = take(&squares[0].sides)
-
-    need(was[1].second == 2 and squares[0].sides[1].second == 0, 267)
-
     // What may be there, and what is of several, is given so too.
     found          = s.corner
     s.corner.first = 9
@@ -1455,7 +1610,6 @@ fn places():
 
     swap(middle, &row[2])
     need(row[1] == 3 and *middle == 3 and middle == &row[1], 273)
-    need(take(middle) == 3 and row[1] == 0, 274)
 
     rows = [2][2]u32:
         [0] = [1, 2]
@@ -1600,18 +1754,18 @@ fn sumOf(which: u32) -> u32:
     return all
 
 
-// Each of what it has ends, however it is left, and the last of them first.
+// Each defer runs in LIFO order, however the function leaves.
 fn ends(n: u32) throws -> u32:
-    outer = Counted(1)
+    defer gone += 1
 
     for x in down(n):
-        inner = Counted(10)
+        defer gone += 10
 
         if x == 2:
-            throw i32(gone * 100 + outer.by)
+            throw i32(gone * 100 + 1)
 
         if x == 7:
-            return gone * 100 + inner.by
+            return gone * 100 + 10
 
     return gone
 
@@ -1745,14 +1899,14 @@ fn whens():
 
     need(made == 1 and there_ == 6, 99)
 
-    // An owner whose name is read in no way that is taken ends all the same.
+    // A defer in a block runs even when a when branch inside is not taken.
     was = gone
 
     block _:
-        held = Counted(5)
+        defer gone += 5
 
         when sk.go and sk.wasm:
-            need(held.by == 5, 100)
+            need(false, 100)
 
     need(gone == was + 5, 100)
 
@@ -1815,20 +1969,18 @@ fn i32Of(n: ?u32) -> ?i32:
     return i32(x)
 
 
-fn countedOf(by: u32) throws -> Counted:
+fn countedOf(by: u32) throws -> u32:
     if by > 5:
         throw i32(by)
 
-    return Counted(by)
+    return by
 
 
-fn heldOr(by: u32) -> Counted:
-    held = Counted(1)
+fn heldOr(by: u32) -> u32:
+    defer gone += 1
 
     return countedOf(by) else e:
-        need(held.by == 1, 101)
-
-        return Counted(u32(e) * 10)
+        return u32(e) * 10
 
 
 fn elses():
@@ -1946,20 +2098,18 @@ fn elses():
     block _:
         a = heldOr(3)
 
-        need(a.by == 3 and gone == ended + 1, 105)
+        need(a == 3 and gone == ended + 1, 105)
 
         b = heldOr(6)
 
-        need(b.by == 60 and gone == ended + 2, 105)
+        need(b == 60 and gone == ended + 2, 105)
 
         c_ = block:
             break countedOf(8) else:
                 break countedOf(4) else:
                     fatal("counted", 105)
 
-        need(c_.by == 4 and gone == ended + 2, 105)
-
-    need(gone == ended + 2 + 3 + 60 + 4, 105)
+        need(c_ == 4 and gone == ended + 2, 105)
 
     // A function with no name infers its result from all its returns.
     of = fn(x: u32):
@@ -2125,13 +2275,13 @@ fn tailStep(n: u32, acc: u64) -> u64:
     tail tailInd(tailStep, n - 1, acc + 1)
 
 
-fn tailOwner(n: u32, acc: u32) -> u32:
-    h = Counted(1)
+fn tailDefer(n: u32, acc: u32) -> u32:
+    defer gone += 1
 
     if n == 0:
-        return acc + h.by
+        return acc + 1
 
-    tail tailOwner(n - 1, acc + h.by)
+    tail tailDefer(n - 1, acc + 1)
 
 
 fn tailInFor(n: u32, acc: u32) -> u32:
@@ -2154,7 +2304,7 @@ fn tailCalls():
 
     was = gone
 
-    need(tailOwner(50, 0) == 51 and gone == was + 51, 119)
+    need(tailDefer(50, 0) == 51 and gone == was + 51, 119)
     need(tailInFor(10, 0) == 45, 1191)
     need(callTailLam(fn(x) tail tailDirect(x, 0), 20) == 210, 1192)
 
@@ -2241,62 +2391,6 @@ fn ranges():
         return x == 3
 
     need(direct == 5, 125)
-
-
-fn takeMaybes():
-    // take(p: ?*mut T) -> ?T on null, scalar, owner, Map.find, and
-    // double-maybe.
-    none: ?*mut u32
-
-    need(take(none) == null, 126)
-
-    n  = u32(77)
-    pn = ?*mut u32(&n)
-
-    v1 = take(pn) else fatal("no taken u32")
-
-    need(v1 == 77 and n == 0, 127)
-
-    b  = Buffer("hi".bytesOf())
-    pb = ?*mut Buffer(&b)
-
-    got = take(pb) else fatal("no taken maybe buf")
-
-    need(got.all().is("hi") and b.size() == 0, 128)
-
-    pb = null
-
-    need(take(pb) == null, 129)
-
-    m: Map<u32, u32>
-
-    m.put(1, 99)
-
-    v2 = take(m.find(u32(1))) else fatal("no taken map val")
-
-    v3 = m.get(u32(1)) else fatal("no zero map val")
-
-    need(v2 == 99 and v3 == 0, 130)
-    need(take(m.find(u32(2))) == null, 131)
-
-    o  = ?u32(5)
-    po = ?*mut ?u32(&o)
-
-    if first = take(po):
-        v4 = first else fatal("no inner u32")
-
-        need(v4 == 5 and o == null, 132)
-    else:
-        fatal("no double maybe some")
-
-    if second = take(po):
-        need(second == null, 133)
-    else:
-        fatal("no double maybe none")
-
-    po = null
-
-    need(take(po) == null, 134)
 
 
 fn hashMaps():
@@ -2391,8 +2485,10 @@ fn hashMaps():
 
     need(w2 == 22 and wide.remove(u64(1) << 40) and wide.size() == 1, 163)
 
-    // take(&hm) and swap(&a, &b) on HashMap.
-    moved = take(&wide)
+    // swap(&a, &b) on HashMap.
+    moved: HashMap<u64, u64>
+
+    swap(&wide, &moved)
 
     need(
         wide.size() == 0 and moved.size() == 1 and moved.has(u64(2) << 40),
@@ -2409,12 +2505,12 @@ fn common(which: u32):
         ended_by(5, which)
 
     overloads()
-    owners()
+    defers()
+    containers()
     errors()
     numbers(5)
     loops()
     ranges()
-    takeMaybes()
     hashMaps()
     yields()
     lists()

@@ -265,7 +265,11 @@ fn knowAll():
         0
     )
 
-    know("while loop do step block break return tail throw throws yield", 0)
+    know(
+        "while loop do step block defer break return tail throw throws yield",
+        0
+    )
+
     know("not mut true false null sizeof c sk", 0)
     know("or", 1)
     know("and", 2)

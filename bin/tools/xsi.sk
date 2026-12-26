@@ -13,14 +13,14 @@
 // when it has been.
 
 
-const objectsMax = 32000 // of a kind
+const xsiObjectsMax = 32000 // of a kind
 
 
 // ---- queues and sets --------------------------------------------------------
 
 
 // Whose an object is, and what for whom, as a stat of it says that.
-struct Perm:
+struct XsiPerm:
     key:  i32
     uid:  u32
     gid:  u32
@@ -30,15 +30,15 @@ struct Perm:
     seq:  i32
 
 
-struct Text:
+struct XsiText:
     kind:  i32
     bytes: Buffer
 
 
-struct Queue:
+struct XsiQueue:
     id:       i32
-    perm:     Perm
-    texts:    Refs<Text>
+    perm:     XsiPerm
+    texts:    Vec<*mut XsiText>
     count:    u32
     used:     u32 // bytes, of so many
     room:     u32
@@ -49,28 +49,29 @@ struct Queue:
     changed:  i64
 
 
-struct Sem:
+struct XsiSem:
     value: i32
     pid:   u32 // who changed it last
 
 
-struct Set:
+struct XsiSet:
     id:       i32
-    perm:     Perm
-    sems:     Vec<Sem>
+    gone:     bool
+    perm:     XsiPerm
+    sems:     Vec<XsiSem>
     operated: i64
     changed:  i64
 
 
 // What a process's semops with SEM_UNDO did to a set, to be taken back.
-struct Undo:
-    set: Ref<Set>
+struct XsiUndo:
+    set: *mut XsiSet
     by:  Vec<i64>
 
 
 // What a call waits for: a change of a queue, or of a semaphore of a set, to
 // grow or to be 0. And until when, 0 for no end.
-struct Wait:
+struct XsiWait:
     sem:  bool
     id:   i32
     num:  u32
@@ -79,38 +80,33 @@ struct Wait:
 
 
 // What an endpoint is of: a process, or a call that waits.
-struct Of:
-    undos: Refs<Undo> // a process's
+struct XsiOf:
+    undos: Vec<*mut XsiUndo> // a process's
     pid:   u32
-    by:    Ref<Endpoint<Of>> // the process a call is of
+    by:    ?*mut Endpoint<XsiOf> // the process a call is of
     h:     Header
     body:  Buffer
-    wait:  Wait
+    wait:  XsiWait
 
 
-var queues: Refs<Queue>
-var queueIds: i32
-var sets: Refs<Set>
-var setIds: i32
-var processes: Refs<Endpoint<Of>>
-var waiting: Refs<Endpoint<Of>>
-var service: Service<Of>
+var xsiQueues: Vec<*mut XsiQueue>
+var xsiQueueIds: i32
+var xsiSets: Vec<*mut XsiSet>
+var xsiSetIds: i32
+var xsiProcesses: Vec<*mut Endpoint<XsiOf>>
+var xsiWaiting: Vec<*mut Endpoint<XsiOf>>
+var xsiService: Service<XsiOf>
 
-fn seconds() -> i64 return c.time(null)
-fn mayCreate(flags: u32) -> bool return (flags & c.IPC_CREAT) != 0
-fn put(out: *mut Buffer, x: T) out.append(bytesOf(&x))
-
-
-fn destroy(q: *mut Queue):
-    for m in q.texts.each():
-        delete(m)
+fn xsiSeconds() -> i64 return c.time(null)
+fn xsiMayCreate(flags: u32) -> bool return (flags & c.IPC_CREAT) != 0
+fn xsiPut(out: *mut Buffer, x: T) out.append(bytesOf(&x))
 
 
-fn owned(p: *Perm, h: *Header) -> bool:
+fn owned(p: *XsiPerm, h: *Header) -> bool:
     return not h.uid or h.uid == p.uid or h.uid == p.cuid
 
 
-fn may(p: *Perm, h: *Header, want: u32) -> bool:
+fn may(p: *XsiPerm, h: *Header, want: u32) -> bool:
     if not h.uid:
         return true
 
@@ -124,18 +120,23 @@ fn may(p: *Perm, h: *Header, want: u32) -> bool:
     return (bits & want) == want
 
 
-fn of(all: *Refs<T>, id: i32) throws -> *mut T:
-    for x in all.each() if x.id == id:
+fn xsiOf(all: *Vec<*mut T>, id: i32) throws -> *mut T:
+    for x in *all if x.id == id:
         return x
 
     throw c.EINVAL
 
 
 // The object of a key, or null when one is to be made.
-fn find(all: *Refs<T>, h: *Header, key: i32, flags: u32) throws -> ?*mut T:
+fn xsiFind(
+    all: *Vec<*mut T>,
+    h: *Header,
+    key: i32,
+    flags: u32
+) throws -> ?*mut T:
     if key != c.IPC_PRIVATE:
-        for x in all.each() if x.perm.key == key:
-            if flags.mayCreate() and (flags & c.IPC_EXCL) != 0:
+        for x in *all if x.perm.key == key:
+            if flags.xsiMayCreate() and (flags & c.IPC_EXCL) != 0:
                 throw c.EEXIST
 
             if not x.perm.may(h, (flags >> 6 | flags >> 3 | flags) & 7):
@@ -143,18 +144,18 @@ fn find(all: *Refs<T>, h: *Header, key: i32, flags: u32) throws -> ?*mut T:
 
             return x
 
-        if not flags.mayCreate():
+        if not flags.xsiMayCreate():
             throw c.ENOENT
 
-    if all.count() >= objectsMax:
+    if all.size() >= xsiObjectsMax:
         throw c.ENOSPC
 
     return null
 
 
 // The permissions of one that who asks makes now.
-fn permOf(h: *Header, key: i32, flags: u32) -> Perm:
-    return Perm:
+fn xsiPermOf(h: *Header, key: i32, flags: u32) -> XsiPerm:
+    return XsiPerm:
         key  = key
         uid  = h.uid
         gid  = h.gid
@@ -164,17 +165,22 @@ fn permOf(h: *Header, key: i32, flags: u32) -> Perm:
 
 
 // Changes whose it is: uid, gid and mode, as the call has them.
-fn change(p: *mut Perm, call: *mut Call<Of>) throws:
+fn change(p: *mut XsiPerm, call: *mut Call<XsiOf>) throws:
     p.uid  = call.take<u32>()
     p.gid  = call.take<u32>()
     p.mode = call.take<u32>() & 0x1ff // 0777
 
 
 // An object is removed: what waits for it ends.
-fn removed(sem: bool, id: i32):
-    for w in waiting.each() if w.of.wait.sem == sem and w.of.wait.id == id:
-        w.fd.get().fail(c.EIDRM)
-        service.close(w)
+fn xsiRemoved(sem: bool, id: i32):
+    for i in range(xsiWaiting.size()):
+        w = xsiWaiting[i]
+
+        if not w.closed and w.of.wait.sem == sem and w.of.wait.id == id:
+            w.fd.get().fail(c.EIDRM)
+            xsiService.close(w)
+
+    xsiWaiting.only fn(x) return not (*x).closed
 
 
 // ---- message queues ---------------------------------------------------------
@@ -182,34 +188,34 @@ fn removed(sem: bool, id: i32):
 // Each call says whether it was done, or is to wait. What it answers is in out.
 
 
-fn msgget(call: *mut Call<Of>, key: i32, out: *mut Buffer) throws:
+fn msgget(call: *mut Call<XsiOf>, key: i32, out: *mut Buffer) throws:
     flags = call.take<u32>()
 
     call.end()
 
-    if q = queues.find(&call.h, key, flags):
-        out.put(q.id)
+    if q = xsiQueues.xsiFind(&call.h, key, flags):
+        out.xsiPut(q.id)
 
         return
 
-    q = new Queue:
-        id      = queueIds
-        perm    = permOf(&call.h, key, flags)
+    q = new XsiQueue:
+        id      = xsiQueueIds
+        perm    = xsiPermOf(&call.h, key, flags)
         room    = c.MSGMNB
-        changed = seconds()
+        changed = xsiSeconds()
 
-    queueIds += 1
+    xsiQueueIds += 1
 
-    queues.add(q)
-    out.put(q.id)
+    xsiQueues.pushBack(q)
+    out.xsiPut(q.id)
 
 
-fn msgsnd(call: *mut Call<Of>, id: i32) throws -> bool:
+fn msgsnd(call: *mut Call<XsiOf>, id: i32) throws -> bool:
     flags = call.take<u32>()
     pid   = call.take<u32>()
     kind  = call.take<i32>()
     bytes = call.rest()
-    q     = queues.of(id)
+    q     = xsiQueues.xsiOf(id)
 
     if bytes.count > c.MSGMAX or kind < 1:
         throw c.EINVAL
@@ -223,26 +229,26 @@ fn msgsnd(call: *mut Call<Of>, id: i32) throws -> bool:
 
         return false
 
-    m = new Text:
+    m = new XsiText:
         kind = kind
 
     m.bytes.append(bytes)
-    q.texts.add(m)
+    q.texts.pushBack(m)
 
     q.count  += 1
     q.used   += bytes.count
     q.sender  = pid
-    q.sent    = seconds()
+    q.sent    = xsiSeconds()
 
     return true
 
 
 // The first message of a kind, of any for 0, or, for one below 0, of the least
 // kind that is no greater than its opposite.
-fn first(q: *Queue, kind: i32) -> ?*mut Text:
-    least: ?*mut Text
+fn first(q: *XsiQueue, kind: i32) -> ?*mut XsiText:
+    least: ?*mut XsiText
 
-    for m in q.texts.each():
+    for m in q.texts:
         if not kind or m.kind == kind:
             return m
 
@@ -256,7 +262,7 @@ fn first(q: *Queue, kind: i32) -> ?*mut Text:
     return least
 
 
-fn msgrcv(call: *mut Call<Of>, id: i32, out: *mut Buffer) throws -> bool:
+fn msgrcv(call: *mut Call<XsiOf>, id: i32, out: *mut Buffer) throws -> bool:
     room  = call.take<i32>()
     kind  = call.take<i32>()
     flags = call.take<u32>()
@@ -264,7 +270,7 @@ fn msgrcv(call: *mut Call<Of>, id: i32, out: *mut Buffer) throws -> bool:
 
     call.end()
 
-    q = queues.of(id)
+    q = xsiQueues.xsiOf(id)
 
     if room < 0:
         throw c.EINVAL
@@ -283,20 +289,20 @@ fn msgrcv(call: *mut Call<Of>, id: i32, out: *mut Buffer) throws -> bool:
     if size > u32(room) and (flags & c.MSG_NOERROR) == 0:
         throw c.E2BIG
 
-    out.put(m.kind)
+    out.xsiPut(m.kind)
     out.append(m.bytes.part(0, min(size, u32(room))))
 
     q.count    -= 1
     q.used     -= size
     q.receiver  = pid
-    q.received  = seconds()
+    q.received  = xsiSeconds()
 
-    delete(m)
+    q.texts.only fn(x) return *x != m
 
     return true
 
 
-fn msgctl(call: *mut Call<Of>, id: i32, out: *mut Buffer) throws:
+fn msgctl(call: *mut Call<XsiOf>, id: i32, out: *mut Buffer) throws:
     h       = &call.h
     command = call.take<u32>()
     set     = call.rest()
@@ -306,21 +312,21 @@ fn msgctl(call: *mut Call<Of>, id: i32, out: *mut Buffer) throws:
 
     call.at -= set.count
 
-    q = queues.of(id)
+    q = xsiQueues.xsiOf(id)
 
     if command == c.IPC_STAT:
         if not q.perm.may(h, Read):
             throw c.EACCES
 
-        out.put(q.perm)
-        out.put(q.sent)
-        out.put(q.received)
-        out.put(q.changed)
-        out.put(q.count)
-        out.put(q.room)
-        out.put(q.sender)
-        out.put(q.receiver)
-        out.put(q.used)
+        out.xsiPut(q.perm)
+        out.xsiPut(q.sent)
+        out.xsiPut(q.received)
+        out.xsiPut(q.changed)
+        out.xsiPut(q.count)
+        out.xsiPut(q.room)
+        out.xsiPut(q.sender)
+        out.xsiPut(q.receiver)
+        out.xsiPut(q.used)
     else if command == c.IPC_SET:
         asked = q.perm
 
@@ -336,13 +342,13 @@ fn msgctl(call: *mut Call<Of>, id: i32, out: *mut Buffer) throws:
 
         q.perm    = asked
         q.room    = room
-        q.changed = seconds()
+        q.changed = xsiSeconds()
     else if command == c.IPC_RMID:
         if not q.perm.owned(h):
             throw c.EPERM
 
-        delete(q)
-        removed(false, id)
+        xsiQueues.only fn(x) return *x != q
+        xsiRemoved(false, id)
     else:
         throw c.EINVAL
 
@@ -350,17 +356,17 @@ fn msgctl(call: *mut Call<Of>, id: i32, out: *mut Buffer) throws:
 // ---- semaphores -------------------------------------------------------------
 
 
-struct Op:
+struct XsiOp:
     num:   u16
     by:    i16
     flags: i16
 
 
-var ops: Vec<Op>    // the semop's that is being done
-var trial: Vec<i32> // the values it gives the set
+var xsiOps: Vec<XsiOp> // the semop's that is being done
+var xsiTrial: Vec<i32> // the values it gives the set
 
 
-fn semget(call: *mut Call<Of>, key: i32, out: *mut Buffer) throws:
+fn semget(call: *mut Call<XsiOf>, key: i32, out: *mut Buffer) throws:
     count = call.take<i32>()
     flags = call.take<u32>()
 
@@ -369,60 +375,60 @@ fn semget(call: *mut Call<Of>, key: i32, out: *mut Buffer) throws:
     if count < 0 or count > c.SEMMSL:
         throw c.EINVAL
 
-    if s = sets.find(&call.h, key, flags):
+    if s = xsiSets.xsiFind(&call.h, key, flags):
         if u32(count) > s.sems.size():
             throw c.EINVAL
 
-        out.put(s.id)
+        out.xsiPut(s.id)
 
         return
 
     if not count:
         throw c.EINVAL
 
-    s = new Set:
-        id      = setIds
-        perm    = permOf(&call.h, key, flags)
-        changed = seconds()
+    s = new XsiSet:
+        id      = xsiSetIds
+        perm    = xsiPermOf(&call.h, key, flags)
+        changed = xsiSeconds()
 
     s.sems.resize(u32(count))
 
-    setIds += 1
+    xsiSetIds += 1
 
-    sets.add(s)
-    out.put(s.id)
+    xsiSets.pushBack(s)
+    out.xsiPut(s.id)
 
 
 // The process a call is of: one that waited may be of none any more.
-fn process(call: *Call<Of>) -> ?*mut Endpoint<Of>:
+fn process(call: *Call<XsiOf>) -> ?*mut Endpoint<XsiOf>:
     if call.on.kept:
-        return call.on.of.by.get()
+        return call.on.of.by.live()
 
     return call.on
 
 
-fn undo(p: *mut Of, s: *mut Set) -> *mut Undo:
-    for u in p.undos.each() if u.set.get() == s:
+fn undo(p: *mut XsiOf, s: *mut XsiSet) -> *mut XsiUndo:
+    for u in p.undos if u.set == s:
         return u
 
-    u = new Undo:
-        set = ref(s)
+    u = new XsiUndo:
+        set = s
 
     u.by.resize(s.sems.size())
-    p.undos.add(u)
+    p.undos.pushBack(u)
 
     return u
 
 
 // All of its operations, or, when one cannot be done, none, and it waits for
 // that one's semaphore but of IPC_NOWAIT.
-fn semop(call: *mut Call<Of>, id: i32, w: *mut Wait) throws -> bool:
+fn semop(call: *mut Call<XsiOf>, id: i32, w: *mut XsiWait) throws -> bool:
     count = call.take<u32>()
     timed = call.take<u32>()
     sec   = call.take<i64>()
     nsec  = call.take<i64>()
     pid   = call.take<u32>()
-    s     = sets.of(id)
+    s     = xsiSets.xsiOf(id)
     want  = u32(Read)
 
     if not count:
@@ -431,14 +437,14 @@ fn semop(call: *mut Call<Of>, id: i32, w: *mut Wait) throws -> bool:
     if count > c.SEMOPM:
         throw c.E2BIG
 
-    ops.resize(count)
+    xsiOps.resize(count)
 
     for i in range(count):
-        ops[i] = call.take<Op>()
+        xsiOps[i] = call.take<XsiOp>()
 
     call.end()
 
-    for o in ops:
+    for o in xsiOps:
         if o.num >= s.sems.size():
             throw c.EFBIG
 
@@ -448,13 +454,13 @@ fn semop(call: *mut Call<Of>, id: i32, w: *mut Wait) throws -> bool:
     if not s.perm.may(&call.h, want):
         throw c.EACCES
 
-    trial.resize(s.sems.size())
+    xsiTrial.resize(s.sems.size())
 
     for i in range(s.sems.size()):
-        trial[i] = s.sems[i].value
+        xsiTrial[i] = s.sems[i].value
 
-    for o in ops:
-        value = trial[o.num] + o.by
+    for o in xsiOps:
+        value = xsiTrial[o.num] + o.by
 
         if o.by > 0 and value > c.SEMVMX:
             throw c.ERANGE
@@ -474,33 +480,33 @@ fn semop(call: *mut Call<Of>, id: i32, w: *mut Wait) throws -> bool:
 
             return false
 
-        trial[o.num] = value
+        xsiTrial[o.num] = value
 
-    for o in ops:
-        s.sems[o.num] = Sem(trial[o.num], pid)
+    for o in xsiOps:
+        s.sems[o.num] = XsiSem(xsiTrial[o.num], pid)
 
         if (o.flags & c.SEM_UNDO) != 0 and o.by if p = call.process():
             p.of.undo(s).by[o.num] -= o.by
             p.of.pid                = pid
 
-    s.operated = seconds()
+    s.operated = xsiSeconds()
 
     return true
 
 
 // Gives a semaphore a value, which no process takes back.
-fn give(s: *mut Set, num: u32, value: i32, pid: u32):
-    s.sems[num] = Sem(value, pid)
-    s.changed   = seconds()
+fn give(s: *mut XsiSet, num: u32, value: i32, pid: u32):
+    s.sems[num] = XsiSem(value, pid)
+    s.changed   = xsiSeconds()
 
-    for p in processes.each() for u in p.of.undos.each() if u.set.get() == s:
+    for p in xsiProcesses if not p.closed for u in p.of.undos if u.set == s:
         u.by[num] = 0
 
 
-fn waitingFor(s: *Set, num: u32, zero: bool) -> i32:
+fn waitingFor(s: *XsiSet, num: u32, zero: bool) -> i32:
     count = i32(0)
 
-    for e in waiting.each():
+    for e in xsiWaiting if not e.closed:
         w = &e.of.wait
 
         if w.sem and w.id == s.id and w.num == num and w.zero == zero:
@@ -509,13 +515,13 @@ fn waitingFor(s: *Set, num: u32, zero: bool) -> i32:
     return count
 
 
-fn semctl(call: *mut Call<Of>, id: i32, out: *mut Buffer) throws:
+fn semctl(call: *mut Call<XsiOf>, id: i32, out: *mut Buffer) throws:
     h       = &call.h
     num     = call.take<i32>()
     command = call.take<u32>()
     pid     = call.take<u32>()
     value   = call.take<i32>()
-    s       = sets.of(id)
+    s       = xsiSets.xsiOf(id)
     asked   = s.perm
 
     asked.change(call)
@@ -552,7 +558,7 @@ fn semctl(call: *mut Call<Of>, id: i32, out: *mut Buffer) throws:
 
         if command == c.IPC_SET:
             s.perm    = asked
-            s.changed = seconds()
+            s.changed = xsiSeconds()
         else:
             s.remove()
 
@@ -572,47 +578,49 @@ fn semctl(call: *mut Call<Of>, id: i32, out: *mut Buffer) throws:
         throw c.EACCES
 
     if command == c.GETVAL:
-        out.put(s.sems[u32(num)].value)
+        out.xsiPut(s.sems[u32(num)].value)
     else if command == c.GETPID:
-        out.put(s.sems[u32(num)].pid)
+        out.xsiPut(s.sems[u32(num)].pid)
     else if command == c.GETNCNT:
-        out.put(s.waitingFor(u32(num), false))
+        out.xsiPut(s.waitingFor(u32(num), false))
     else if command == c.GETZCNT:
-        out.put(s.waitingFor(u32(num), true))
+        out.xsiPut(s.waitingFor(u32(num), true))
     else if command == c.GETALL:
         for sem in s.sems:
-            out.put(u16(sem.value))
+            out.xsiPut(u16(sem.value))
     else:
-        out.put(s.perm)
-        out.put(s.operated)
-        out.put(s.changed)
-        out.put(s.sems.size())
+        out.xsiPut(s.perm)
+        out.xsiPut(s.operated)
+        out.xsiPut(s.changed)
+        out.xsiPut(s.sems.size())
 
 
-fn giveAll(s: *mut Set, call: *mut Call<Of>, pid: u32) throws:
-    trial.resize(s.sems.size())
+fn giveAll(s: *mut XsiSet, call: *mut Call<XsiOf>, pid: u32) throws:
+    xsiTrial.resize(s.sems.size())
 
     for i in range(s.sems.size()):
-        trial[i] = call.take<u16>()
+        xsiTrial[i] = call.take<u16>()
 
     call.end()
 
-    for value in trial if value > c.SEMVMX:
+    for value in xsiTrial if value > c.SEMVMX:
         throw c.ERANGE
 
     if not s.perm.may(&call.h, Write):
         throw c.EACCES
 
     for i in range(s.sems.size()):
-        s.give(i, trial[i], pid)
+        s.give(i, xsiTrial[i], pid)
 
 
-fn remove(s: *mut Set):
-    for p in processes.each() for u in p.of.undos.each() if u.set.get() == s:
-        delete(u)
+fn remove(s: *mut XsiSet):
+    s.gone = true
 
-    delete(s)
-    removed(true, s.id)
+    for p in xsiProcesses if not p.closed:
+        p.of.undos.only fn(u) return (*u).set != s
+
+    xsiSets.only fn(x) return *x != s
+    xsiRemoved(true, s.id)
 
 
 // ---- the calls --------------------------------------------------------------
@@ -620,10 +628,10 @@ fn remove(s: *mut Set):
 
 // Does a call: false for one that is to wait. What it answers is in the
 // service's out.
-fn done(call: *mut Call<Of>, w: *mut Wait) throws -> bool:
+fn done(call: *mut Call<XsiOf>, w: *mut XsiWait) throws -> bool:
     ctl = call.take<u32>()
     id  = call.take<i32>() // or a key
-    out = &service.out
+    out = &xsiService.out
 
     out.resize(0)
 
@@ -653,27 +661,27 @@ fn done(call: *mut Call<Of>, w: *mut Wait) throws -> bool:
     return true
 
 
-fn answered(call: *mut Call<Of>) throws:
+fn answered(call: *mut Call<XsiOf>) throws:
     if call.h.op == opDue:
         throw c.EAGAIN
 
     if not call.on.isFile():
-        processes.add(call.openReady())
+        xsiProcesses.pushBack(call.openReady())
 
         return
 
     if call.h.op != opCtl:
         throw unserved(call.h.op)
 
-    wait: Wait
+    wait: XsiWait
 
     if call.done(&wait):
-        call.ok(service.out.all())
-        retry()
+        call.ok(xsiService.out.all())
+        xsiRetry()
 
         return
 
-    by = ref(call.on)
+    by = call.on
     e  = call.keep()
 
     e.of.by = by
@@ -683,63 +691,71 @@ fn answered(call: *mut Call<Of>) throws:
 
     e.of.wait = wait
 
-    waiting.add(e)
-    service.wake(e, wait.due)
+    xsiWaiting.only fn(x) return not (*x).closed
+    xsiWaiting.pushBack(e)
+    xsiService.wake(e, wait.due)
 
 
 // Something changed: the calls that wait are tried in their order, until none
 // goes on.
-fn retry():
+fn xsiRetry():
     more: bool
 
     do:
         more = false
 
-        for e in waiting.each() if e.goesOn():
-            more = true
+        for i in range(xsiWaiting.size()):
+            e = xsiWaiting[i]
+
+            if not e.closed and e.goesOn():
+                more = true
+
+        xsiWaiting.only fn(x) return not (*x).closed
     while more
 
 
-fn goesOn(e: *mut Endpoint<Of>) -> bool:
-    call = Call<Of>:
+fn goesOn(e: *mut Endpoint<XsiOf>) -> bool:
+    call = Call<XsiOf>:
         h       = e.of.h
         on      = e
-        service = &service
+        service = &xsiService
         body    = e.of.body.all()
 
     done = call.done(&e.of.wait) else why:
         call.fail(why)
-        service.close(e)
+        xsiService.close(e)
 
         return true
 
     if done:
-        call.ok(service.out.all())
-        service.close(e)
+        call.ok(xsiService.out.all())
+        xsiService.close(e)
 
     return done
 
 
 // A process closed its open: what its semops did comes back to the semaphores,
 // as far as 0 and SEMVMX.
-fn destroy(o: *mut Of):
+fn xsiOnClose(e: *mut Endpoint<XsiOf>):
+    if not e.kept:
+        xsiProcesses.only fn(x) return not (*x).closed
+
+    o       = &e.of
     changed = false
 
-    for u in o.undos.each():
-        if s = u.set.get() for i in range(u.by.size()) if u.by[i]:
-            value = min(max(s.sems[i].value + u.by[i], 0), c.SEMVMX)
+    for u in o.undos if not u.set.gone for i in range(u.by.size()) if u.by[i]:
+        value = min(max(u.set.sems[i].value + u.by[i], 0), c.SEMVMX)
 
-            s.sems[i] = Sem(i32(value), o.pid)
-            changed   = true
+        u.set.sems[i] = XsiSem(i32(value), o.pid)
+        changed       = true
 
-        delete(u)
+    o.undos.clear()
 
     if changed:
-        retry()
+        xsiRetry()
 
 
-@export_c(xsiMain)
-fn main(args: []cstr) -> i32:
+fn xsiMain(args: []cstr) -> i32:
     up, first = ready(args)
 
     if first != args.count:
@@ -747,8 +763,10 @@ fn main(args: []cstr) -> i32:
 
         return 2
 
+    xsiService.onClose = xsiOnClose
+
     // 0666
-    service.enroll("ipc/xsi", c.S_IFCHR | 0x1b6) else e:
+    xsiService.enroll("ipc/xsi", c.S_IFCHR | 0x1b6) else e:
         fatal("xsi: no ipc/xsi: errno", e)
 
     c.signal(c.SIGPIPE, c.SIG_IGN)
@@ -756,7 +774,7 @@ fn main(args: []cstr) -> i32:
     if up >= 0:
         c.close(up)
 
-    for call in service.calls():
+    for call in xsiService.calls():
         call.answered() else e call.fail(e)
 
     return 0

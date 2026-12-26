@@ -51,16 +51,13 @@ struct Args:
     chains: bool
 
 
-// What is said of a function above it: the name C has it by; that it is seldom
-// called, and is not in who calls it; that it is in all who do.
+// What is said of a function or struct above it: that it is seldom called, and
+// is not in who calls it; that it is in all who do.
 struct Said:
-    exported: ?Str
-    cold:     bool
-    inline:   bool
-    opaque:   bool
-    own:      bool
-    holds:    bool
-    ref_:     bool
+    cold:   bool
+    inline: bool
+    opaque: bool
+    holds:  bool
 
 
 // A block around what is read, and whether it gives a value: one that does need
@@ -255,7 +252,7 @@ fn ofC(p: *mut Parser) throws -> Str:
 fn flag(p: *mut Parser) throws -> Str:
     if not p.ahead(1).says("."):
         throw p.now().error(
-            "sk is what the flags of the compiler are said by, sk.gc"
+            "sk is what the flags of the compiler are said by, sk.wasm"
         )
 
     p.i += 2
@@ -294,7 +291,7 @@ fn shape(p: *mut Parser) throws -> Shape:
         if items.size() == 1:
             return items[0]
 
-        return asShape(new TupleOf(take(&items)), at)
+        return asShape(new TupleOf(items), at)
 
     if p.takes("["):
         if p.takes("]"):
@@ -320,14 +317,14 @@ fn shape(p: *mut Parser) throws -> Shape:
         while p.takes("."):
             name = filled("%.%", name.all(), p.member().text.all())
 
-        return asShape(new Named(name, take(&args)), at)
+        return asShape(new Named(name, args), at)
 
     name = p.name()
 
     if p.takes("<"):
         args = p.shapes()
 
-    return asShape(new Named(name.text, take(&args)), at)
+    return asShape(new Named(name.text, args), at)
 
 
 // The types of a type or of a call, to the > after them.
@@ -341,7 +338,7 @@ fn shapes(p: *mut Parser) throws -> Vec<Shape>:
 
     p.need(">")
 
-    return take(&all)
+    return all
 
 
 // What a rule reads when that is what is there, or none and nothing read.
@@ -609,7 +606,7 @@ fn postfix(p: *mut Parser, first: Expr) throws -> Expr:
             types: Vec<Shape>
 
             if p.explicit(&types) or p.sees("("):
-                left = p.called(left, name.text, &types, name)
+                left = p.called(left, name.text, types, name)
             else:
                 left = asExpr(new Field(left, name.text), name)
         else if p.takes("["):
@@ -624,7 +621,7 @@ fn postfix(p: *mut Parser, first: Expr) throws -> Expr:
             if not p.explicit(&types) and not p.sees("("):
                 return left
 
-            left = p.called(null, name.name, &types, left.at)
+            left = p.called(null, name.name, types, left.at)
         else:
             return left
 
@@ -633,12 +630,12 @@ fn called(
     p: *mut Parser,
     on: ?Expr,
     name: Str,
-    types: *mut Vec<Shape>,
+    types: Vec<Shape>,
     at: *Token
 ) throws -> Expr:
     args = block if p.sees("(") break p.args() else break new Args
 
-    return asExpr(new Call(on, name, take(types), args), at)
+    return asExpr(new Call(on, name, types, args), at)
 
 
 // The types a call says, f<T>(...): whether it says some.
@@ -801,14 +798,14 @@ fn given(p: *mut Parser, call: Expr) throws -> Expr:
     args = block if name = &call.is.name:
         args = new Args
 
-        made = asExpr(new Call(null, name.name, take(&types), args), call.at)
+        made = asExpr(new Call(null, name.name, types, args), call.at)
 
         break args
     else if field = call.is.field:
         args = new Args
         on   = field.of
 
-        made = asExpr(new Call(on, field.name, take(&types), args), call.at)
+        made = asExpr(new Call(on, field.name, types, args), call.at)
 
         break args
     else if other = call.is.call:
@@ -939,8 +936,8 @@ fn isHeader(t: *Token) -> bool:
     return t.text.is("return") or t.text.is("yield") or t.text.is("tail")
 
 
-const headers     = "if when for while loop do step block throw break"
-const bodyHeaders = "if when for while loop do step block"
+const headers     = "if when for while loop do step block defer throw break"
+const bodyHeaders = "if when for while loop do step block defer"
 
 
 fn isBodyHeader(t: *Token) -> bool:
@@ -1031,7 +1028,7 @@ fn stepping(p: *mut Parser) throws -> Vec<Step>:
         else:
             steps.pushBack(asStep(Say(of), first, first))
 
-    return take(&steps)
+    return steps
 
 
 // A statement; one that goes on from a header has no else of its own.
@@ -1073,7 +1070,7 @@ fn statement(p: *mut Parser, chained: bool) throws -> Step:
         steps = p.stepping()
         body  = p.under(false, false)
 
-        return asStep(new Stepping(take(&steps), body), at, at)
+        return asStep(new Stepping(steps, body), at, at)
 
     if p.takes("block"):
         name = block if p.sees(":") or p.now().isHeader():
@@ -1082,6 +1079,17 @@ fn statement(p: *mut Parser, chained: bool) throws -> Step:
             break p.name().text
 
         return asStep(Block(name, p.within(name, false)), at, at)
+
+    if p.takes("defer"):
+        others = p.others
+
+        p.others = p.blocks.size()
+
+        body = p.under(true, false)
+
+        p.others = others
+
+        return asStep(Deferred(body), at, at)
 
     if p.takes("break"):
         return p.leaving(at)
@@ -1163,7 +1171,7 @@ fn names(p: *mut Parser, left: Expr, at: *Token) throws -> Step:
 
     p.need("=")
 
-    return p.otherwise(asStep(new Names(take(&names), p.value()), at, at), true)
+    return p.otherwise(asStep(new Names(names, p.value()), at, at), true)
 
 
 // The nearest block of a name around what is read.
@@ -1246,7 +1254,7 @@ fn through(p: *mut Parser, body: *Body) throws -> Step:
 
     of = p.expression()
 
-    return asStep(new For(take(&names), of, body), at, at)
+    return asStep(new For(names, of, body), at, at)
 
 
 // What an if asks, and the name of what is there then.
@@ -1310,6 +1318,7 @@ fn hasBody(s: *Step) -> bool:
         or s.is.loop_ != null
         or s.is.stepping != null
         or &s.is.block_ != null
+        or &s.is.defer_ != null
         or s.is.otherwise_ != null
     )
 
@@ -1323,7 +1332,7 @@ fn file(p: *mut Parser) throws -> Vec<Item>:
     while p.now().kind != END:
         items.pushBack(p.item())
 
-    return take(&items)
+    return items
 
 
 // What is said of a function or a struct on lines above it.
@@ -1335,34 +1344,21 @@ fn attributes(p: *mut Parser, last: *mut ?Str) throws -> Said:
         name = what.text
 
         if (
-            name.is("export_c") and noted.exported != null
-            or name.is("cold") and noted.cold
+            name.is("cold") and noted.cold
             or name.is("inline") and noted.inline
             or name.is("opaque") and noted.opaque
-            or name.is("own") and noted.own
             or name.is("holds") and noted.holds
-            or name.is("ref") and noted.ref_
         ):
             throw what.error("@% is said twice", name.all())
 
-        if name.is("export_c"):
-            p.need("(")
-
-            noted.exported = p.name().text
-
-            p.need(")")
-        else if name.is("cold"):
+        if name.is("cold"):
             noted.cold = true
         else if name.is("inline"):
             noted.inline = true
         else if name.is("opaque"):
             noted.opaque = true
-        else if name.is("own"):
-            noted.own = true
         else if name.is("holds"):
             noted.holds = true
-        else if name.is("ref"):
-            noted.ref_ = true
         else:
             throw what.error("no attribute %", name.all())
 
@@ -1375,9 +1371,6 @@ fn attributes(p: *mut Parser, last: *mut ?Str) throws -> Said:
 
 
 fn fnAttr(s: Said) -> ?Str:
-    if s.exported != null:
-        return Str("export_c")
-
     if s.cold:
         return Str("cold")
 
@@ -1391,14 +1384,8 @@ fn typeAttr(s: Said) -> ?Str:
     if s.opaque:
         return Str("opaque")
 
-    if s.own:
-        return Str("own")
-
     if s.holds:
         return Str("holds")
-
-    if s.ref_:
-        return Str("ref")
 
     return null
 
@@ -1439,7 +1426,7 @@ fn item(p: *mut Parser) throws -> Item:
         else:
             body = p.under(true, true)
 
-        made = new Function(take(&types), head, body, foreign, noted)
+        made = new Function(types, head, body, foreign, noted)
 
         return asItem(made, name, first)
 
@@ -1481,7 +1468,7 @@ fn item(p: *mut Parser) throws -> Item:
             members.pushBack(Member(name, value))
             p.ends()
 
-        return asItem(new Enum(take(&members)), at, first)
+        return asItem(new Enum(members), at, first)
 
     if p.takes("type"):
         name  = p.name()
@@ -1493,7 +1480,7 @@ fn item(p: *mut Parser) throws -> Item:
 
         p.ends()
 
-        return asItem(new Alias(take(&types), of), name, first)
+        return asItem(new Alias(types, of), name, first)
 
     if p.takes("const") or p.takes("var"):
         constant = at.says("const")
@@ -1564,7 +1551,7 @@ fn struct_(
             fields.pushBack(Slot(part, p.shape()))
             p.ends()
 
-    made = new Struct(take(&types), take(&fields), foreign, isUnion, noted)
+    made = new Struct(types, fields, foreign, isUnion, noted)
 
     return asItem(made, name, first)
 
@@ -1574,7 +1561,7 @@ fn letters(p: *mut Parser) throws -> Vec<Str>:
     types: Vec<Str>
 
     if not p.takes("<"):
-        return take(&types)
+        return types
 
     do:
         name   = p.name()
@@ -1590,4 +1577,4 @@ fn letters(p: *mut Parser) throws -> Vec<Str>:
 
     p.need(">")
 
-    return take(&types)
+    return types

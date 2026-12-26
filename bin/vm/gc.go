@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"math"
 	"math/bits"
+	"slices"
 	"sync"
 	"unsafe"
 )
@@ -122,14 +123,18 @@ func (p *Process) begin(at, size uint32) {
 	p.errnoAt = at + heapErrno
 
 	argv := p.image.argv
+	envp := p.image.envp
 	items := base + fitSize
-	low := (uint64(items) + stringsSize(argv) + 7) &^ 7
+	envAt := (uint64(items) + stringsSize(argv) + 7) &^ 7
+	low := (envAt + stringsSize(envp) + 7) &^ 7
 
 	if !p.ensure(low) {
 		p.exitWith(SIGABRT)
 	}
 
 	p.putStrings(items, argv)
+	p.putStrings(uint32(envAt), envp)
+	p.environAt = uint32(envAt)
 
 	if argv.count > 0 {
 		p.nameAt = p.nameOf(items)
@@ -156,6 +161,23 @@ func (p *Process) keeper() *Kept {
 	}
 
 	return p.kept
+}
+
+func (k *Kept) clone(p *Process) *Kept {
+	if k == nil {
+		return nil
+	}
+
+	c := *k
+	c.stacks = slices.Clone(k.stacks)
+	c.starts = slices.Clone(k.starts)
+	c.debug = nil
+
+	if memDebugOn {
+		c.debug = newMemDebug(p, "gc")
+	}
+
+	return &c
 }
 
 func (p *Process) keptBroken() {

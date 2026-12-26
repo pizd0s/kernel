@@ -12,19 +12,19 @@
 
 
 enum:
-    Null
-    Zero
-    Full
-    Random
+    DevNull
+    DevZero
+    DevFull
+    DevRandom
 
 
 // What a device's name is of, and an open file of it.
-struct Source:
+struct DevSource:
     kind: u32
     st:   Stat
 
 
-const names = [5]cstr:
+const devNames = [5]cstr:
     [0] = "null"
     [1] = "zero"
     [2] = "full"
@@ -32,14 +32,14 @@ const names = [5]cstr:
     [4] = "urandom"
 
 
-const kinds = [u32(Null), Zero, Full, Random, Random]
+const devKinds = [u32(DevNull), DevZero, DevFull, DevRandom, DevRandom]
 
-var service: Service<Source>
-var zeros: [65536]u8
-var entropy: [65536]u8
+var devicesService: Service<DevSource>
+var devZeros: [65536]u8
+var devEntropy: [65536]u8
 
 
-fn random(to: []mut u8) throws:
+fn fillRandom(to: []mut u8) throws:
     for at in range((to.count + 255) / 256):
         some = min(256, to.count - at * 256)
 
@@ -47,25 +47,25 @@ fn random(to: []mut u8) throws:
             throw c.EIO
 
 
-fn read(s: *Source, call: *mut Call<Source>) throws:
+fn read(s: *DevSource, call: *mut Call<DevSource>) throws:
     if not call.on.reads:
         throw c.EBADF
 
     call.io()
     call.memory()
 
-    count = block if s.kind == Null break 0 else break call.h.arg
+    count = block if s.kind == DevNull break 0 else break call.h.arg
     at    = u32(0)
 
     while at < count:
-        some = min(count - at, zeros.count)
+        some = min(count - at, devZeros.count)
 
-        bytes = block if s.kind == Random:
-            random(entropy.part(0, some))
+        bytes = block if s.kind == DevRandom:
+            fillRandom(devEntropy.part(0, some))
 
-            break entropy.part(0, some)
+            break devEntropy.part(0, some)
         else:
-            break zeros.part(0, some)
+            break devZeros.part(0, some)
 
         call.give(bytes, u64(at))
 
@@ -74,20 +74,20 @@ fn read(s: *Source, call: *mut Call<Source>) throws:
     call.ok(count)
 
 
-fn write(s: *Source, call: *mut Call<Source>) throws:
+fn write(s: *DevSource, call: *mut Call<DevSource>) throws:
     if not call.on.writes:
         throw c.EBADF
 
     call.io()
     call.memory()
 
-    if s.kind == Full:
+    if s.kind == DevFull:
         throw c.ENOSPC
 
     call.ok(call.h.arg)
 
 
-fn answered(call: *mut Call<Source>) throws:
+fn answered(call: *mut Call<DevSource>) throws:
     s  = &call.on.of
     op = call.h.op
 
@@ -111,14 +111,13 @@ fn answered(call: *mut Call<Source>) throws:
         throw unserved(op)
 
 
-fn register(i: u32) throws:
-    at, st = service.enroll(names[i], c.S_IFCHR | 0x1b6) // 0666
+fn registerDevice(i: u32) throws:
+    at, st = devicesService.enroll(devNames[i], c.S_IFCHR | 0x1b6) // 0666
 
-    at.of = Source(kinds[i], st)
+    at.of = DevSource(devKinds[i], st)
 
 
-@export_c(devicesMain)
-fn main(args: []cstr) -> i32:
+fn devicesMain(args: []cstr) -> i32:
     up, first = ready(args)
 
     if first != args.count:
@@ -126,12 +125,12 @@ fn main(args: []cstr) -> i32:
 
         return 2
 
-    for i in range(names.count):
-        register(i) else e:
+    for i in range(devNames.count):
+        registerDevice(i) else e:
             c.dprintf(
                 c.STDERR_FILENO,
                 "devices: /dev/%s: %s\n",
-                names[i],
+                devNames[i],
                 e.words()
             )
 
@@ -140,7 +139,7 @@ fn main(args: []cstr) -> i32:
     if up >= 0:
         c.close(up)
 
-    for call in service.calls():
+    for call in devicesService.calls():
         call.answered() else e call.fail(e)
 
     return 0

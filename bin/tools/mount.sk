@@ -5,8 +5,7 @@
 //     mount <where> <what>
 
 
-@export_c(mountMain)
-fn main(args: []cstr) -> i32:
+fn mountMain(args: []cstr) -> i32:
     if args.count != 3:
         c.dprintf(c.STDERR_FILENO, "usage: mount <where> <what>\n")
 

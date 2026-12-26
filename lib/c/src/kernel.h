@@ -37,6 +37,8 @@ struct __start {
 __NORETURN void __kernel_start(const struct __start* start, size_t size) __KERNEL(start);
 extern const struct __start* __program;
 void __kernel_begin(int* errnoAt, char*** environAt, int* argc, char*** argv) __KERNEL(__kernel_begin);
+char** __kernel_environ(void) __KERNEL(__kernel_environ);
+char*** __environ_location(void);
 
 // __kernel_program is getcwd of the program's file: its absolute path,
 // through its links, or a failure when it is outside the root.

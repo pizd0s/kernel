@@ -95,7 +95,6 @@ fn runBody(p: *mut Program, x: *mut Instance) throws -> ?*mut Waiting:
         t = x.params[i]
 
         p.sound(t, name)
-        p.isParameter(t, name)
 
         // Where a construct makes what it does is not to be changed.
         var_ = k.declared(name, t)
@@ -132,14 +131,6 @@ fn finishOne(_: *mut Program, w: *mut Waiting) throws:
                 ]
             )
 
-        if f.name.is("destroy") and x.result != nothing():
-            throw f.at.error(
-                [
-                    "destroy gives nothing and throws nothing: nobody is ",
-                    "there to take it"
-                ]
-            )
-
     x.leaves = w.leaves
 
     if not w.leaves and x.result != nothing() and not f.yields:
@@ -156,14 +147,6 @@ fn finishOne(_: *mut Program, w: *mut Waiting) throws:
 
     if not f.letters.size():
         f.result = x.result
-
-
-fn isParameter(p: *mut Program, t: *Type, name: *Token) throws:
-    if p.isOwner(t):
-        throw name.error(
-            "a % is not copied: a parameter is a pointer to it",
-            said(t)
-        )
 
 
 // What a construct is given is zeros. Where there are none of a type, its
@@ -188,15 +171,6 @@ fn wholeOf(k: *mut Checker, t: *Type, body: *Body) throws:
 
     if not left.size():
         return
-
-    if f.throws_ and k.p.ends(t):
-        throw f.at.error(
-            [
-                "a construct of a % throws nothing: what is half made would ",
-                "end, and % is none yet"
-            ],
-            [said(t), left[0]]
-        )
 
     lacks_ = k.p.lacks(t).orElse(Str(""))
 
@@ -627,6 +601,12 @@ fn later(k: *mut Checker, v: *mut Value) throws -> *mut Value:
 // An error of a call passed on, by a function that throws.
 fn passes(k: *mut Checker, v: *Value) throws:
     if not k.flies():
+        if k.frame().deferred:
+            throw v.at.error(
+                "% throws, and a defer does not: an else takes the error",
+                v.callee()
+            )
+
         throw v.at.error(
             "% throws, and % does not say so: an else takes the error",
             [v.callee(), k.frame().name]
@@ -661,6 +641,9 @@ fn callee(v: *Value) -> Str:
 fn flies(k: *mut Checker) -> bool:
     frame = k.frame()
 
+    if frame.deferred:
+        return false
+
     if frame.throws_:
         return true
 
@@ -680,22 +663,6 @@ fn some(v: *mut Value) throws -> *mut Value:
     return v
 
 
-// What is in a place, taken out of it: a copy.
-fn taken(k: *mut Checker, v: *mut Value) throws -> *mut Value:
-    v.some()
-
-    if v.place and k.p.isOwner(v.t):
-        throw v.at.error(
-            [
-                "a % is not copied: say where it is, &x, or take it from ",
-                "there, take(&x)"
-            ],
-            said(v.t)
-        )
-
-    return v
-
-
 // A value as one of another type that is as it.
 fn as_(v: *mut Value, t: *Type) -> *mut Value:
     return asValue(kAs(), t, v.at).with(v).holding(v.holds)
@@ -711,7 +678,7 @@ fn fitted(
     s = v.t
 
     if s == t:
-        return k.taken(v)
+        return v.some()
 
     if &v.is.vMade:
         return v
@@ -1433,7 +1400,7 @@ fn valued(
     items: Vec<*mut Value>
 
     for i in range(e.items.size()):
-        v = k.concrete(k.taken(k.value(&e.items[i])))
+        v = k.concrete(k.value(&e.items[i]).some())
 
         items.pushBack(v)
         types.pushBack(v.t)
@@ -1576,7 +1543,7 @@ fn valued(
 
     puts = frame.puts else fatal("shiton: a for that gives nothing")
 
-    frame.body = take(&steps)
+    frame.body = steps
 
     t = iterOf(puts.value.t, frame.throws_)
 
@@ -1661,7 +1628,6 @@ fn lambda(
 
     for i in range(params.count) if name = e.head.params[i].name:
         k.p.sound(params[i], name)
-        k.p.isParameter(params[i], name)
 
         x = k.declared(name, params[i])
 
@@ -1928,22 +1894,6 @@ fn fieldOf(
             throw at.error("a % has no %", [said(t), name])
 
         to_ = fields.types[i]
-
-        if not v.place and k.p.isOwner(t):
-            throw at.error(
-                "a % is named before it is looked into: it is to be destroyed",
-                said(t)
-            )
-
-        if k.p.isOwner(to_):
-            throw at.error(
-                [
-                    "a % is not copied: say where it is, &x.%, or take it ",
-                    "from there, take(&x.%)"
-                ],
-                [said(to_), name, name]
-            )
-
         got = asValue(kVariant(u32(i)), maybe(to_), at).with(v)
 
         got.holds = v.holds
@@ -1957,12 +1907,6 @@ fn fieldOf(
 
     to_ = fields.get(name) else:
         throw at.error("a % has no %", [said(t), name])
-
-    if not v.place and k.p.isOwner(t):
-        throw at.error(
-            "a % is named before it is looked into: it is to be destroyed",
-            said(t)
-        )
 
     isBits = block if layout = k.p.layout(t):
         break layout.hasBits(name)

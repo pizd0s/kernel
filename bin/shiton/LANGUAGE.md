@@ -1,8 +1,8 @@
 # Shiton
 
 The language of the system's services and of its own compiler, in files `.sk`.
-It reads like Python, is made wasm, Go or Python, and has its memory by hand or
-with a GC.
+It reads like Python, is made wasm, Go or Python, and collects its heap with a
+GC.
 
 This is the language as one story: the reader of a web server's log, from its
 first line to its last. All the pieces below are one program, which a test
@@ -85,10 +85,10 @@ fn headers(rows: []u32) -> u32:
 ```
 
 Headers are `if`, `else`, `for`, `while`, `loop`, `do`, `when`, `step`,
-`block`, `fn`, a value `T:` and a call `f(x):`. `step` runs its updates at the
-end of its block, and variables updated by `step` are not modified inside its
-body. A nameless `block:` opens a scope without a label. There are four things
-to do with a block, and each works with every header, in any mix:
+`block`, `defer`, `fn`, a value `T:` and a call `f(x):`. `step` runs its updates
+at the end of its block, and variables updated by `step` are not modified inside
+its body. A nameless `block:` opens a scope without a label. There are four
+things to do with a block, and each works with every header, in any mix:
 
 1. **leave** it, from any depth;
 2. put it **under** another on the same line;
@@ -186,17 +186,12 @@ fn folded(hits: []Hit, marks: *mut Buffer):
 
     while marks.size() % 8 block _ marks.pushBack('.')
 
-    _ = Defer:
-        fn():
-            marks.pushBack(']')
-
-    _ = Defer fn():
-        marks.pushBack(')')
-
-    _ = Defer fn() marks.pushBack('>')
+    defer marks.pushBack(']')
+    defer marks.pushBack(')')
+    defer marks.pushBack('>')
 ```
 
-The last three are the same thing, folded once more each time. `block _`, a
+`defer` runs its body when the enclosing block ends, in LIFO order. `block _`, a
 block with no name to leave it by, is for what begins with no word of the
 language.
 
@@ -343,7 +338,7 @@ header like the others:
 fn deeper(depth: *mut u32, what: fn()):
     *depth += 1
 
-    _ = Defer fn() *depth -= 1
+    defer *depth -= 1
 
     what()
 
@@ -423,11 +418,11 @@ fn mixed(hits: []Hit):
 
     need(h.failed())
 
-    // Each turn: the body, then the end of what it owns, then the step.
+    // Each turn: the body, then its defers, then the step.
     said: Buffer
 
-    for x in halves(20) if x % 2 == 0 step said.append(x):
-        _ = Defer fn() said.pushBack(' ')
+    for x in halves(20) if x % 2 == 0 step said.append(x) defer:
+        said.pushBack(' ')
 
     need(said.all().is(" 20 10 2"))
 ```
@@ -528,7 +523,7 @@ fn ratio3(a: ?u32, b: ?u32) -> u32:
 | `c ? a : b`, `match`, a lambda called in place | `block if c break a else break b` |
 | `for (;; i++)` | `while ... step i += 1:` |
 | `for x in y if z` | `for x in y if z:`, two headers |
-| `try`/`finally`, `defer` | `_ = Defer fn(): ...` |
+| `try`/`finally`, `defer` | `defer ...` |
 | `if let`, `guard let` | `if x = f():`, `x = f() else:` |
 | `a ?? b`, `f() or return b` | `return a else:`, `break a else:` |
 | a callback at the end, `f(x) { ... }` | `f(x) fn(): ...` |
@@ -692,15 +687,14 @@ fn functions():
     need(turns == 10 and row[2] == 9 and row[3] == 2)
 ```
 
-`Defer` is not in the language. It is a struct of the library with a function in
-it, which is called when the struct ends, as everything does at the end of its
-block:
+`defer` schedules cleanup to run when the enclosing block leaves — on normal
+exit, `return`, `throw`, `break`, or before a `tail` call — in reverse order:
 
 ```sk
 fn quoted(to: *mut Buffer, text: cstr):
     to.put("[")
 
-    _ = Defer fn() to.put("]")
+    defer to.put("]")
 
     if text.bytesOf().is("none"):
         return
@@ -781,9 +775,9 @@ fn onSequences():
     need(total(both(firstOf(row.each(), 1), threes)) == 19)
 ```
 
-Leaving the body of a `for` ends the function it goes through too, with what it
-owns. An error of `f(x)` is thrown where `f(x)` is written, and who goes through
-it need not say that it throws.
+Leaving the body of a `for` ends the function it goes through too, running its
+`defer`s. An error of `f(x)` is thrown where `f(x)` is written, and who goes
+through it need not say that it throws.
 
 ## What is made
 
@@ -828,9 +822,9 @@ fn makes():
     need(three.size() == 3)
 ```
 
-`T(...)`, `x[i]`, `for y in x` and the end of a block are calls of `construct`,
-`at`, `each` and `destroy`. Write such a function, and the type has that form.
-`Vec`, `Map` and `Buffer` are written this way, in `lib/sk`.
+`T(...)`, `x[i]` and `for y in x` are calls of `construct`, `at` and `each`.
+Write such a function, and the type has that form. `Vec`, `Map`, `HashMap` and
+`Buffer` are written this way, in `lib/sk`.
 
 What goes by a number is a table:
 
@@ -905,64 +899,26 @@ fn width(x: T) -> u32:
 fn chosen():
     need(width(u8(1)) == 1 and width(u64(1)) == 8 and width("a") == 8)
 
-    how = block when sk.gc break "with a GC" else break "by hand"
+    how = block when sk.wasm break "wasm" else break "host"
 
-    when not sk.gc if width(u16(1)) == 4:
-        need(how.bytesOf().is("by hand"))
+    when sk.wasm if width(u16(1)) == 4:
+        need(how.bytesOf().is("wasm"))
 ```
 
-- It asks for a flag, `sk.gc`, for a `const`, for the size of a type, and
+- It asks for a flag, `sk.wasm`, for a `const`, for the size of a type, and
   whether two types are one. In a way not taken nobody looks at names or types.
-- `// sk:build gc and not wasm`, as the first line of a file, says of which
+- `// sk:build wasm and not host`, as the first line of a file, says of which
   programs the file is. `--flag NAME` raises a flag.
 - `embed("told.bin")` is the bytes of a file, in the program.
 
-## Memory, by hand
+## Memory
 
-A program has its memory by hand, or a GC (`--gc`). All of the above is the same
-in both. What has a `destroy` is an **owner**:
+Heap allocations (`new T`) are garbage-collected: a pointer to what `new` made
+may be kept in globals, structs, and containers, and there is no `delete` or
+`destroy`.
 
-```sk
-var closed: u32
-
-
-struct File:
-    fd: i32
-
-
-fn destroy(f: *mut File):
-    if f.fd > 0:
-        closed += 1
-
-
-fn owners():
-    block _:
-        a = File(3)
-
-        need(a.fd == 3 and closed == 0)
-
-    need(closed == 1) // its name ended
-
-    b = File(4)
-
-    b = File(5) // another in its place
-
-    need(closed == 2)
-
-    held = take(&b) // zeros are left there: nothing is to be closed
-
-    need(b.fd == 0 and held.fd == 5)
-    swap(&b, &held)
-    need(b.fd == 5 and closed == 2)
-```
-
-An owner is moved, by `take` and `swap`, and never copied, so its end comes
-once. A struct with an owner in it is one too. A `Vec` does not end what is in
-it, so it takes none.
-
-A `*T`, a `[]T` and what holds one are **short**: only parameters and locals
-have them. A global, a `Vec` and what `new` makes do not, so no pointer outlives
-what it is to:
+Pointers to locals (`&x`) and slices (`[]T`) are **short**: only parameters and
+locals have them, so no pointer outlives what it points to:
 
 ```sk wrong
 // a pointer returned: it may be to n, which ends before that
@@ -980,44 +936,12 @@ struct Kept:
 fn keep(path: []u8) -> *mut Kept return new Kept(path)
 ```
 
-To keep bytes, copy them to a `Buffer`. To keep what `new` made, have a `Ref` to
-it, whose `get()` is null once that was deleted:
+To keep bytes, store a `Str` (immutable) or a `Buffer` (`Vec<u8>`). `Vec<T>`,
+`Map<K, V>`, and `HashMap<K, V>` are reference-header handles: copying a
+constructed container shares its backing header (and `clear()` clears in place),
+while a zero-initialized container allocates lazily on first write.
 
-```sk hand
-struct Page:
-    path: Buffer
-    hits: u32
-    last: Ref<Page> // who was before it
-
-
-fn construct(p: *mut Page, path: []u8) p.path.append(path)
-
-
-fn pages():
-    a = new Page("/a".bytesOf())
-    b = new Page("/b".bytesOf())
-
-    b.last = ref(a)
-
-    if last = b.last.get():
-        last.hits += 1
-
-    need(a.hits == 1)
-    delete(a)
-    need(b.last.get() == null)
-    delete(b)
-    drain()
-```
-
-`delete` ends what a thing owns at once. Its memory goes to others only at a
-`drain()`, which a program calls in its main loop, where it has no pointers.
-
-## Memory, with a GC
-
-With `--gc` a pointer to what `new` made may be kept anywhere, and there is no
-`delete`:
-
-```sk gc
+```sk
 struct Page:
     path: Str
     hits: u32
@@ -1043,10 +967,11 @@ fn seen(pages: *mut Map<Str, *mut Page>, path: []u8):
 
 
 fn collected():
-    pages: Map<Str, *mut Page>
+    pages = Map<Str, *mut Page>()
+    alias = pages
 
     for h in hitsOf("GET /a 200 1\nGET /b 200 1\nGET /a 200 1".bytesOf()):
-        pages.seen(h.path)
+        alias.seen(h.path)
 
     a = pages.get("/a".bytesOf()) else:
         fatal("no page")
@@ -1059,21 +984,22 @@ fn collected():
     need(last.path.is("/b") and last.last == a)
 ```
 
-- All other pointers are short as before, so none is kept into the middle of a
-  thing, and things may be moved.
-- A wasm of it has nothing of C's: the kernel collects its memory
-  (`bin/vm/gc.go`). Mostly it looks only at what is new. When there is twice as
-  much as lived the last time, what lives is moved close together, so there are
-  no holes, and the rest is given back.
-- `x.any()` is an `Any`, a pointer of any type, and `a.as<Page>()` is a `?*mut
-  Page`.
+- All pointers to locals and slices are short, so none is kept into the middle
+  of a heap object, and the GC can relocate live objects freely.
+- The kernel collects the heap (`bin/vm/gc.go`). Mostly it looks only at what is
+  new. When there is twice as much as lived the last time, what lives is moved
+  close together, so there are no holes, and the rest is given back. Services
+  may call `gcManual(true)` and run `gcCollect()` / `gcCollectIf(bytes)` between
+  requests.
+- `x.any()` is an `Any`, a pointer of any heap type, and `a.as<Page>()` is a
+  `?*mut Page`.
 
 ## Unions
 
 A `union` is one of its variants, with a tag before the payload: its size is
 that of the tag plus the largest variant, aligned to both.
 
-```sk gc
+```sk
 struct Both:
     a: Rule
     b: Rule
@@ -1120,9 +1046,7 @@ fn ruled():
 
 - Variant 0 is the zero value of a `union`, when its type has zeros. An empty
   variant has type `Unit`, and its value is `Unit()`.
-- `u.v` is a `?T` (a copy, not for an owner); `&u.v` is a `?*T` or `?*mut T`
-  into the union; `take(&u.v)` moves the value out as a `?T` and zeroes `u` to
-  variant 0 when the tag matches, and leaves `u` untouched when it does not.
+- `u.v` is a `?T`; `&u.v` is a `?*T` or `?*mut T` into the union.
 - A union is made with one variant (`Rule:\n    over = 100`) or by zeroing when
   variant 0 has zeros; `u.v = x` is not allowed — assign the whole union.
 
@@ -1131,38 +1055,38 @@ fn ruled():
 Everything of C's is said by `c.`: functions, constants, structs, `errno`.
 `c.py` reads them from the headers with clang, so there is nothing to declare.
 
-```sk hand
-fn opened(path: cstr) throws -> File:
+```sk
+fn opened(path: cstr) throws -> i32:
     fd = c.open(path, c.O_RDONLY | c.O_CLOEXEC)
 
     if fd < 0:
         throw c.errno
 
-    return File(fd)
-
-
-fn free(f: *mut c.FILE) c.fclose(f)
+    return fd
 
 
 fn ofC():
     why = block:
-        opened("/no/such") else e:
+        fd = opened("/no/such") else e:
             break e
+
+        defer c.close(fd)
 
         break 0
 
     need(why == c.ENOENT)
 
+    fd = opened("/dev/null") else:
+        fatal("no /dev/null")
+
+    defer c.close(fd)
+
     event = c.epoll_event: // a struct of C's, by its fields
         events = c.EPOLLIN
 
-    event.data.fd = 3
+    event.data.fd = fd
 
-    need(event.data.u32 == 3)
-
-    file = CPtr(c.fopen("/dev/null", "r")) // an owner: free() is how it ends
-
-    need(file.get() != null)
+    need(event.data.u32 == u32(fd))
 
     row = [3, 1, 2]
 
@@ -1180,8 +1104,8 @@ fn asked(p: ?*u8) -> i32:
     return *cast<*i32>(at)
 ```
 
-A pointer from C may be null, so it is a `?*T`. `cast`, `Span(p, n)`/`MutSpan(p, n)` and calls
-of C are where the compiler takes your word.
+A pointer from C may be null, so it is a `?*T`. `cast`, `Span(p, n)`/`MutSpan(p, n)`
+and calls of C are where the compiler takes your word.
 
 ## All of it together
 
@@ -1206,7 +1130,7 @@ fn counted(items: Iter<u32>) -> Vec<Count>:
 
     counts.all().sort fn(a, b) return a.hits > b.hits
 
-    return take(&counts)
+    return counts
 
 
 fn report(log: []u8, to: *mut Buffer):
@@ -1223,7 +1147,6 @@ fn report(log: []u8, to: *mut Buffer):
         to.put(often)
 
 
-@export_c(main)
 fn main(args: []cstr) -> i32:
     hits = [
         Hit("GET".bytesOf(), "/".bytesOf(), 200, 512),
@@ -1264,17 +1187,12 @@ fn main(args: []cstr) -> i32:
     makes()
     numbers(5)
     chosen()
-    owners()
     marks.clear()
     report("G /a 200 1\nG /b 404 1\nG /c 404 1\n".bytesOf(), &marks)
     need(marks.all().is("404 often, 200 once"))
-
-    when sk.gc:
-        collected()
-        ruled()
-    else:
-        pages()
-        ofC()
+    collected()
+    ruled()
+    ofC()
 
     return 0
 ```
@@ -1288,17 +1206,15 @@ fn main(args: []cstr) -> i32:
 - A number is not made of another type to fit a call. In `x += f()`, `x` is read
   after `f()`.
 - `usize` is `u32`. Operators bind as in Python. A `f64` is only given on.
-- `tail f(x)` is a last call that may have no pointer to a local. Local owners
-  are destroyed before the call, and in Wasm/AOT it lowers to `return_call` /
+- `tail f(x)` is a last call that may have no pointer to a local. Pending
+  `defer`s run before the call, and in Wasm/AOT it lowers to `return_call` /
   `return_call_indirect` and an x86-64 tail jump (`JMP`).
-- `@export_c(main)` gives a function its name in C, `@inline` puts it where it
-  is called, and `@cold` keeps it out of there. One `-> Never` is cold.
+- `@inline` puts a function where it is called, and `@cold` keeps it out of
+  there. One `-> Never` is cold.
 - Above a `struct` or `union`: `@opaque` limits field writes and struct literals
-  to its own file; `@own` marks a type as move-only (`take(&x)`) even without a
-  `destroy`; `@holds` marks a generic container holding values behind raw
-  memory (rejecting short pointers and owners that need `destroy`); `@ref`
-  marks a generic handle holding `T` behind a pointer (allowing recursive types
-  and opaque C structs, while still rejecting short pointers).
+  to its own file; `@holds` marks a generic container holding values behind raw
+  or GC memory (rejecting short pointers).
+- A program's entry point is `fn main(args: []cstr) -> i32`.
 - A function with no `-> T` infers its return (or yielded) type from all its
   `return`/`tail` (or `yield`) statements, or `Unit` (0 bytes, constructed with
   `Unit()`) when it has none. Recursive functions whose result is used before
@@ -1310,15 +1226,17 @@ fn main(args: []cstr) -> i32:
   works with `else`. A throwing yielding function or comprehension produces
   `TryIter<T> = fn(put: fn(x: T) -> bool) throws`.
 
-### Blocks
+### Blocks and `defer`
 
 - Numeric literals have no type and fit any integer type they are in range of;
   use `u32(1)`, `?u32(1)` or `block -> u32:` to state a type explicitly.
 - The type of a block's value is that of its place, or said with `block -> ?u32:`.
   Without one it is that of the `break` that takes all the others: `n` and
   `null` are a `?*T`.
-- What is made in a block ends in it. A pointer to it is not given; an owner is
-  given by `break take(&x)`.
+- `defer` runs in LIFO order when its enclosing block leaves (normal exit,
+  `break`, `return`, `throw`, or before `tail`). A `defer` body may not
+  `return`, `yield`, `tail`, `throw`, call a throwing function without `else`,
+  or `break` out of an enclosing block.
 - An `else` of a call that throws is for the error alone: of `throws -> ?T`
   there is a `?T` after it. A `tail` has no `else`.
 - With a name it is `break name x`. In a block with no name, `break x` is of the
@@ -1348,7 +1266,6 @@ fn main(args: []cstr) -> i32:
 - `T(a, b)` is zeros, and then the `construct` that takes these. One of all the
   fields is there without being written. The letters of a `T` are said by the
   arguments.
-- When a `construct` throws, what was half made is ended.
 - One of a type with a `*T` in it gives that first, `x.at = p`, before anything
   else.
 
@@ -1356,34 +1273,26 @@ fn main(args: []cstr) -> i32:
 
 - What is after a `when` that leaves is its other way. There is no `when` around
   a function: that is two files with a `// sk:build` each.
-- The compiler raises `gc`, by `--gc`; `go`, `python` or `wasm`, by what it
-  makes; `kernel`, for a wasm with a GC; and `host`, when no `--c` says what C
-  has. A flag that nobody raised is false.
+- The compiler raises `go`, `python`, or `wasm` by what it makes; `kernel` for
+  wasm; and `host` when no `--c` says what C has. A flag that nobody raised is
+  false.
 
-### Memory, by hand
+### Memory
 
-- The compiler takes your word for four things: `cast<*mut T>(p)` and
-  `cast<usize>(p)`; `Span(p, n)` / `MutSpan(p, n)` / `offset(p, i)`; a call of C; and a `drain()` while there are
-  pointers, as a `*T` taken before a `for` over the calls of a service and used
-  in it.
-- A type that `new` makes has no values elsewhere, so a pointer to it is to no
-  local.
-- What has things by where they are keeps that as a number, as the `Array<T>`
-  under a `Vec` does: `memory: usize`, marked `@opaque` and `@holds` (and `@ref`
-  for pointer handles like `Ref<T>` and `CPtr<T>`, `@own` for move-only types
-  without a `destroy`).
-
-### Memory, with a GC
-
-- `new` says a struct by its name. Nothing is called when a thing is no more, so
-  what has a `destroy` is only a local.
-- A `Vec` is not copied: `take(&v)`, `swap(&a, &b)`. In a `Vec` of `Vec`s,
-  `v.added()` is one more.
-- There is no `cast` of a pointer to what `new` made, no `drain` and no `Ref`. C
-  is given `v.all().items`, for its call.
+- The compiler takes your word for three things: `cast<*mut T>(p)` and
+  `cast<usize>(p)`; `Span(p, n)` / `MutSpan(p, n)` / `offset(p, i)`; and a call
+  of C.
+- `new` says a struct by its name. A type that `new` makes has no values
+  elsewhere, so a pointer to it is to no local and can be kept anywhere.
+- `Vec<T>`, `Map<K, V>`, and `HashMap<K, V>` are reference-header containers:
+  `Vec<T>()`, `Map<K, V>()`, and `HashMap<K, V>()` allocate an immediately
+  shareable header, while zero-initialized containers allocate lazily on first
+  write. `clear()` mutates the header in place.
+- There is no `cast` of a pointer to what `new` made. C is given `v.all().items`
+  for its call.
 - `Str` is an immutable byte string (`Str(bytes)` or `Str("...")`): a value
-  type under `--gc` (a single GC allocation on wasm, native `string` in Go,
-  `bytes` in Python) and an owned buffer without `--gc` (`s.clone()` copies it).
+  type (a single GC allocation on wasm, native `string` in Go, `bytes` in
+  Python).
 - A key of a `Map` has a `hash(key)` and a `same(key, another)`. A `for` goes
   through a `Map` in the order its keys came; `HashMap<K, V>` is an unordered
   hash table (`size`, `has`, `get`, `put`, `remove`, `clear`, no `each` or
@@ -1401,83 +1310,55 @@ fn main(args: []cstr) -> i32:
   function that has a name.
 - A union's fields are in one place, bits are read and given by `=`, and `char
   name[]` is a pointer to its first.
-- `CPtr<T>` keeps what C wants back; `free(p: *mut T)` says how. `get()` is a
-  `?*T`, `must()` a `*T` or the end of the program.
 - There is no call of what is only in a header, `htons`, nor of `setjmp`. What
   `c.py` has no word for is in `absent`, with the reason.
-- `--exports` writes what a program gives to C as such names, for another
-  program that calls it.
 
 ### Go and Python
 
-A program with a GC is made one file of Go or of Python too, and does the same:
-the compiler is made so where there is no system yet. Of C they have what
-`rt.go` and `rt.py` say, `c__open` for `c.open`, and no structs. The size of
-anything but a number is an error there, and so is a `cast`, but between a
-string and its bytes.
+A program is made one file of Go or of Python too, and does the same: the
+compiler is made so where there is no system yet. Of C they have what `rt.go`
+and `rt.py` say, `c__open` for `c.open`, and no structs. The size of anything
+but a number is an error there, and so is a `cast`, but between a string and its
+bytes.
 
 ### What the compiler asks of a library
 
 It adds nothing to a program: `lib/sk` is given to it as any file, and another
-may be in its place. It looks for `destroy`, `construct`, `at`, `each`, a type
-`fn(put: fn(x: T) -> bool)` and `CPtr<T>` where the form that needs one is used.
-`lib/sk` is layered by target and memory model using `// sk:build`:
+may be in its place. It looks for `construct`, `at`, `each`, `Error<T>`, and a
+type `fn(put: fn(x: T) -> bool)` where the form that needs one is used. `lib/sk`
+is layered by target using `// sk:build`:
 
 - **Layer 0 (core):** `core.sk`, `core_generic.sk` / `core_python.sk`, `wasm.sk`.
-- **Layer 1 (OS, raw memory, allocator):** `os_kernel.sk` / `os_posix.sk` /
-  `os_host.sk`, `mem_wasm.sk` / `mem_generic.sk`, `alloc_libc.sk`,
-  `gc_kernel.sk`, `manual_wasm.sk`.
-- **Layer 2 (memory model & `Array`):** `any.sk`, `ref.sk`, `array_gc.sk`
-  (wasm GC), `array_manual.sk` (manual over `alloc_*`), `array_vec.sk`
-  (Go / Python over native `Vec`).
+- **Layer 1 (OS, raw memory, GC):** `os_kernel.sk` / `os_host.sk`,
+  `mem_wasm.sk` / `mem_generic.sk`, `gc_kernel.sk` / `gc_other.sk`.
+- **Layer 2 (memory model & `Array`):** `any.sk`, `array_gc.sk` (wasm),
+  `array_vec.sk` (Go / Python over native `Vec`).
 - **Layer 3 (`Span` / `MutSpan`):** `span_generic.sk` (wasm), `span_go.sk`
   (native Go `[]T`), `span_python.sk` (native Python), `span_ops.sk`,
   `span_common.sk`.
-- **Layer 4 (containers):** `vec_generic.sk` / `vec_go.sk` / `vec_python.sk` /
-  `vec_manual.sk` / `vec_ops.sk` / `vec_common.sk`, `map_generic.sk` /
-  `map_python.sk`, `hash_generic.sk` / `hash_python.sk`, `text_generic.sk` /
-  `text_python.sk`, `ring.sk`, `cptr.sk`, `refs.sk`.
+- **Layer 4 (containers & strings):** `vec_generic.sk` / `vec_go.sk` /
+  `vec_python.sk` / `vec_ops.sk` / `vec_common.sk`, `map_generic.sk` /
+  `map_python.sk`, `hashmap_generic.sk` / `hashmap_go.sk` / `hashmap_python.sk`,
+  `hash_generic.sk` / `hash_python.sk`, `str_gc.sk` / `str_gc_common.sk` /
+  `str_go.sk` / `str_python.sk`, `ring.sk`.
 - **Layer 5 (OS services):** `file.sk`, `dir.sk`, `net.sk`, `process.sk`,
   `time.sk`.
 
 What a target makes itself is declared explicitly as `extern` (`extern struct`
 may list interface fields such as `items`/`count` on `Span<T>`). Generic / wasm
-by hand:
+(Go and Python declare their own native `extern` slices/containers in `*_go.sk`
+and `*_python.sk` instead of `Array` / `offset`):
 
 ```sk library
 @opaque
-@ref
-extern struct Ref<T>
-extern fn ref(p: *mut T) -> Ref<T>
-extern fn get(r: Ref<T>) -> ?*mut T
-extern fn empty(r: Ref<T>) -> bool
-extern fn delete(p: *mut T)
-extern fn swap(a: *mut T, b: *mut T)
-extern fn take(from: *mut T) -> T
-extern fn take(from: ?*mut T) -> ?T
-extern fn copy(to: []mut T, from: []T)
-extern fn offset(p: *T, i: usize) -> *T // and of a *mut one
-extern fn letGo(memory: usize)
-extern fn drain()
-```
-
-Generic / wasm with a GC (Go and Python declare their own native `extern`
-slices/containers in `*_go.sk` and `*_python.sk` instead of `Array` / `offset`):
-
-```sk library
-@opaque
-@own
 @holds
 extern struct Array<T>
 extern struct Any
 extern fn all(a: *Array<T>) -> []T // and of a *mut one
 extern fn resize(a: *mut Array<T>, count: usize) // what it adds is zeros
-extern fn takeAt(a: *mut Array<T>, i: usize) -> T
 extern fn copy(to: []mut T, from: []T)
 extern fn offset(p: *T, i: usize) -> *T // and of a *mut one
 extern fn any(p: *mut T) -> Any
 extern fn as<T>(x: Any) -> ?*mut T
 extern fn swap(a: *mut T, b: *mut T)
-extern fn take(from: *mut T) -> T
-extern fn take(from: ?*mut T) -> ?T
 ```

@@ -9,7 +9,6 @@ struct ArrayBuf<T>:
 
 
 @opaque
-@own
 @holds
 struct Array<T>:
     buf: ?*mut ArrayBuf<T>
@@ -19,7 +18,9 @@ fn all(a: *Array<T>) -> []T:
     if b = a.buf:
         return b.items.all()
 
-    return []
+    empty: []T
+
+    return empty
 
 
 fn all(a: *mut Array<T>) -> []mut T:
@@ -31,9 +32,6 @@ fn all(a: *mut Array<T>) -> []mut T:
     a.buf = b
 
     return b.items.all()
-
-
-fn takeAt(a: *mut Array<T>, i: usize) -> T return take(&a.all()[i])
 
 
 fn resize(a: *mut Array<T>, count: usize):

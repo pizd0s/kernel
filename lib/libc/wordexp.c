@@ -117,7 +117,7 @@ static char* shell(const char* text, int flags, size_t* length) {
     pid_t pid = 0;
     int failed = posix_spawn_file_actions_init(&actions) || posix_spawn_file_actions_adddup2(&actions, fds[1], 1) ||
                  (!(flags & WRDE_SHOWERR) && posix_spawn_file_actions_addopen(&actions, 2, "/dev/null", O_WRONLY, 0)) ||
-                 posix_spawn(&pid, "/bin/sh", &actions, NULL, argv, *__program->environAt);
+                 posix_spawn(&pid, "/bin/sh", &actions, NULL, argv, *__environ_location());
 
     posix_spawn_file_actions_destroy(&actions);
     close(fds[1]);

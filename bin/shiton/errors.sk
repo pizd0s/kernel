@@ -154,17 +154,6 @@ fn there(x: *mut Var, at: *Token) -> *mut Value:
     return asValue(kAddress(), pointer(x.t, true), at).with(x.of(at))
 
 
-fn errorOkFn(e: *Errors, ptr: bool, at: *Token) throws -> *mut Fn:
-    fns = e.p.functions.get(Str("errorOk")) else:
-        throw at.error("the library has no errorOk")
-
-    for f in fns.of if f.params.size() == 1:
-        if (f.params[0].kind == IS_POINTER) == ptr:
-            return f
-
-    throw at.error("the library has no errorOk")
-
-
 // An Error of a value, or of Unit, constructed via the library's errorOk.
 fn right(
     e: *mut Errors,
@@ -172,23 +161,18 @@ fn right(
     v: ?*mut Value,
     at: *Token
 ) throws -> *mut Value:
-    says_   = t.of[0]
-    of_     = v.orElse(asValue(kUnit(), nothing(), at))
-    owner   = e.p.isOwner(says_)
-    f       = e.errorOkFn(owner, at)
+    says_ = t.of[0]
+    of_   = v.orElse(asValue(kUnit(), nothing(), at))
+
+    fns = e.p.functions.get(Str("errorOk")) else:
+        throw at.error("the library has no errorOk")
+
+    f       = fns.of[0]
     letters = new Letters
 
     letters.put(f.letters[0], says_)
 
-    inst = e.p.instance(f, letters, at)
-
-    if not owner:
-        return call(inst, of_)
-
-    s   = begun(at)
-    tmp = e.aside("ok", of_, s)
-
-    return s.gives(call(inst, tmp.there(at)), false)
+    return call(e.p.instance(f, letters, at), of_)
 
 
 // One of why there is none, constructed via the library's errorWhy.
@@ -213,36 +197,6 @@ fn wrong_(
 
 fn call(of_: *mut Instance, x: *mut Value) -> *mut Value:
     return asValue(kCall(of_), of_.result, x.at).with(x)
-
-
-// A call of what the library has for any type.
-fn ofLibrary(
-    e: *mut Errors,
-    name: cstr,
-    t: *Type,
-    x: *mut Value
-) throws -> *mut Value:
-    fns = e.p.functions.get(Str(name)) else:
-        throw x.at.error("the library has no %", Str(name))
-
-    f       = fns.of[0]
-    letters = new Letters
-
-    letters.put(f.letters[0], t)
-
-    return call(e.p.instance(f, letters, x.at), x)
-
-
-// What is in a local, for who has it from now on.
-fn moved(e: *mut Errors, x: *mut Var, at: *Token) throws -> *mut Value:
-    if e.p.isOwner(x.t):
-        return e.ofLibrary("take", x.t, x.there(at))
-
-    v = x.of(at)
-
-    v.place = false
-
-    return v
 
 
 fn asks(e: *mut Errors, x: *mut Var, at: *Token) throws -> *Asks:
@@ -286,7 +240,7 @@ fn gives(s: *mut Steps, v: *mut Value, last: bool) -> *mut Value:
 fn asValue(s: *mut Steps, t: *Type, last: bool) -> *mut Value:
     s.label.last = last
 
-    made = new DoBlock(Str("block"), s.label, take(&s.of))
+    made = new DoBlock(Str("block"), s.label, s.of)
 
     return asValue(kBlock(made), t, s.at)
 
@@ -311,16 +265,6 @@ fn parts(e: *mut Errors, v: *mut Value) throws:
         v.of[i] = e.value(v.of[i])
 
 
-// What new made is no more, when nobody has it.
-fn deleted(e: *mut Errors, x: *mut Var, to_: *mut Vec<Act>, at: *Token) throws:
-    if e.p.gc:
-        return
-
-    gone_ = e.ofLibrary("delete", x.t.to(), x.of(at))
-
-    to_.pushBack(asAct(DoSay(gone_), at))
-
-
 // A call that throws: its error goes out of here, or this is all an Error when
 // caught is the type of that. What it gives is what these steps are left with;
 // when that is nothing, they are all there is.
@@ -333,10 +277,8 @@ fn raised(
     e.parts(v)
 
     says_ = v.t
-    owner = e.p.isOwner(says_)
 
     made: ?*mut Var
-    held: ?*mut Var
 
     tried = v
 
@@ -358,7 +300,6 @@ fn raised(
         x = e.aside("made", asValue(kNew(new VNew), says_, s.at), s)
 
         made  = x
-        held  = x
         tried = constructs(of_, x.of(s.at), v)
 
     tried.t       = e.p.errorOf(tried.t)
@@ -378,9 +319,6 @@ fn raised(
 
     s.put(to_)
 
-    if x = held:
-        e.deleted(x, &to_.body, s.at)
-
     why = call(asked.error, of_.there(s.at))
 
     if t = caught_:
@@ -391,20 +329,17 @@ fn raised(
         e.throws_(why, &to_.body, s.at)
 
     if x = made:
-        gives_ = e.moved(x, s.at)
+        gives_ = x.of(s.at)
+
+        gives_.place = false
 
         if t = caught_:
             return s.gives(e.right(t, gives_, s.at), false)
 
-        return s.gives(gives_, not owner)
+        return s.gives(gives_, true)
 
     if says_ == nothing():
         return v
-
-    if owner:
-        to_.then = asAct(new DoBreak(s.label, got), s.at)
-
-        return s.asValue(says_, false)
 
     return s.gives(got, true)
 
@@ -508,7 +443,7 @@ fn alone(e: *mut Errors, s: *mut Act) throws -> Act:
     if all.size() == 1:
         return all[0]
 
-    return asAct(new DoBlock(Str("_"), null, take(&all)), s.at)
+    return asAct(new DoBlock(Str("_"), null, all), s.at)
 
 
 fn step_(e: *mut Errors, s: *mut DoIf, at: *Token, to_: *mut Vec<Act>) throws:
@@ -576,6 +511,16 @@ fn step_(e: *mut Errors, s: *mut DoStep, at: *Token, to_: *mut Vec<Act>) throws:
 fn step_(
     e: *mut Errors,
     s: *mut DoBlock,
+    at: *Token,
+    to_: *mut Vec<Act>
+) throws:
+    e.steps(&s.body)
+    to_.pushBack(asAct(s, at))
+
+
+fn step_(
+    e: *mut Errors,
+    s: *mut DoDefer,
     at: *Token,
     to_: *mut Vec<Act>
 ) throws:
@@ -721,7 +666,7 @@ fn step_(e: *mut Errors, s: *mut DoSay, at: *Token, to_: *mut Vec<Act>) throws:
     if none and v.is.vRaise != null:
         of_  = begun(at)
         _    = e.raised(v.of[0], null, of_)
-        made = new DoBlock(Str("_"), null, take(&of_.of))
+        made = new DoBlock(Str("_"), null, of_.of)
 
         to_.pushBack(asAct(made, at))
 

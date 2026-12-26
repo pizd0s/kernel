@@ -153,7 +153,7 @@ fn laid(o: *Pieces, from: usize, before: []u8) -> Vec<Str>:
 
     lines.pushBack(Str(line.all()))
 
-    return take(&lines)
+    return lines
 
 
 // All of it on one line.
@@ -456,6 +456,8 @@ fn header(o: *mut Pieces, s: *Step):
         o.whole(&for_.of)
     else if block_ = &s.is.block_:
         o.block_(block_.name)
+    else if &s.is.defer_:
+        o.add("defer")
     else if stepping = s.is.stepping:
         for i in range(stepping.steps.size()):
             o.add(block if i == 0 break "step " else break ", ")
@@ -794,6 +796,7 @@ fn simple(_: *mut Pieces, _: *For) return
 fn simple(_: *mut Pieces, _: *Loop) return
 fn simple(_: *mut Pieces, _: *Stepping) return
 fn simple(_: *mut Pieces, _: *Block) return
+fn simple(_: *mut Pieces, _: *Deferred) return
 fn simple(_: *mut Pieces, _: *Otherwise) return
 
 
@@ -813,6 +816,9 @@ fn bodyOf(s: *Step) -> ?*Body:
 
     if block_ = &s.is.block_:
         return block_.body
+
+    if defer_ = &s.is.defer_:
+        return defer_.body
 
     return null
 
@@ -847,12 +853,12 @@ fn links(all: *mut Links, y: ?*Styler, s: *Step, inside: bool):
             &o,
             body,
             s.first.line,
-            false,
+            &s.is.defer_ != null,
             open,
             false,
             &s.is.block_ != null,
             inside,
-            false
+            &s.is.defer_ != null
         )
 
         if for_ = s.is.for_ for tok in for_.names:
@@ -1441,6 +1447,7 @@ enum:
     STEP_BIND
     STEP_ASSIGN
     STEP_CALL
+    STEP_DEFER
     STEP_YIELD
     STEP_LEAVE
 
@@ -1507,6 +1514,14 @@ fn stepKind(
             return STEP_BIND
 
         return STEP_CALL
+
+    if (
+        &s.is.defer_ != null
+        and all[0].open == null
+        and not all[count - 1].isUnder()
+        and not isWrapped(all, count, depth)
+    ):
+        return STEP_DEFER
 
     if (
         all[0].open != null
@@ -2037,9 +2052,7 @@ fn isLarge(y: *Styler, item: *Item) -> bool:
         return (
             struct_.fields.size() > 0
             or struct_.said.opaque
-            or struct_.said.own
             or struct_.said.holds
-            or struct_.said.ref_
         )
 
     if global = item.is.global:
@@ -2071,9 +2084,6 @@ fn isLarge(y: *Styler, item: *Item) -> bool:
 
 // What is said of a function above it, a line each.
 fn attributes(f: *Function) -> Str:
-    if name = f.said.exported:
-        yield filled("@export_c(%)", name.all())
-
     if f.said.cold:
         yield Str("@cold")
 
@@ -2085,14 +2095,8 @@ fn attributes(s: *Struct) -> Str:
     if s.said.opaque:
         yield Str("@opaque")
 
-    if s.said.own:
-        yield Str("@own")
-
     if s.said.holds:
         yield Str("@holds")
-
-    if s.said.ref_:
-        yield Str("@ref")
 
 
 // What a function's first line says of it.
@@ -2485,7 +2489,7 @@ fn filledLines(lines: *Vec<Str>, most: usize) -> Vec<Str>:
 
     out.prosed(&prose, most)
 
-    return take(&out)
+    return out
 
 
 // What a ruler is of: "// ---- a title ------".

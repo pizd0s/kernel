@@ -22077,8 +22077,8 @@ fn compiler(m: *Module) -> Compiler:
         m           = m
         keepLines   = m.lineRows.size() > 0
         sites       = new ProfileSites
-        inlineState = take(&inState)
-        inlineMap   = take(&inMap)
+        inlineState = inState
+        inlineMap   = inMap
 
 
 struct MemChunk:
@@ -28185,7 +28185,7 @@ fn threadJumps(
                             bypOf   = &bypOf
                             bypPred = &bypPred
                             bypArgs = &bypArgs
-                            memo    = take(&memo)
+                            memo    = memo
 
                         ctx.memoAt.fill(kPhis, NOWHERE)
 
@@ -28244,7 +28244,7 @@ fn threadJumps(
                                             phiIdx[rv]
                                         )
 
-                        memo = take(&ctx.memo)
+                        memo = ctx.memo
 
                         for bi in bypBlocks:
                             bypOf[bi] = NOWHERE
@@ -34229,7 +34229,7 @@ fn emitStage(
 
     e.writes()
 
-    return CompiledBody(a, k.returnsTwice, e.frameInfo, take(&e.landings))
+    return CompiledBody(a, k.returnsTwice, e.frameInfo, e.landings)
 
 
 // Makes the code of a function.
@@ -34731,7 +34731,7 @@ fn readFdAll(fd: i32) -> Buffer:
 
         out.append(s.take(avail))
 
-    return take(&out)
+    return out
 
 
 fn linkLeb(r: *mut Reader) -> (u32, u32):
@@ -35282,7 +35282,7 @@ fn formRawBytes(m: *Module, form: u32) -> Buffer:
     b.leb(g.count)
     b.append(g)
 
-    return take(&b)
+    return b
 
 
 fn addFormRaw(m: *mut Module, raw: []u8) -> u32:
@@ -35669,15 +35669,25 @@ fn bindAndCheck(cl: *mut CompileLinker) -> bool:
 
     ls.bound.fill(m.imports.size(), UNLINKED)
 
+    hasSignalAction = false
+
+    for e in m.exports:
+        if e.kind == OF_FUNC and m.text(e.name).is("__call_signal_action"):
+            hasSignalAction = true
+
     anyBound = false
 
     for i in range(m.imports.size()):
         imp = m.imports[i]
 
         if m.text(imp.module).is("kernel"):
-            if f = lo.kernel.get(m.text(imp.name)):
+            nm = m.text(imp.name)
+
+            if f = lo.kernel.get(nm):
                 ls.bound[i] = f
                 anyBound    = true
+            else if nm.is("sigaction") and not hasSignalAction:
+                anyBound = true
 
     if not anyBound:
         return false
@@ -35918,9 +35928,9 @@ fn finishCompileModule(cl: *mut CompileLinker):
     for f in range(ls.live.size()) if ls.live[f]:
         newFuncs.pushBack(ls.linkTypeIndex(lo.funcs[f], m))
 
-    m.imports = take(&cl.newImports)
-    m.funcs   = take(&newFuncs)
-    m.funcMap = take(&ls.funcMap)
+    m.imports = cl.newImports
+    m.funcs   = newFuncs
+    m.funcMap = ls.funcMap
     m.bodies  = cl.oldBodies + cl.addedBodies
 
     for f in range(ls.live.size()) if ls.live[f]:
@@ -36143,7 +36153,7 @@ fn linkNameSection(ls: *LinkState, subsections: []u8) -> Buffer:
             out.leb(sub.size())
             out.append(sub.all())
 
-    return take(&out)
+    return out
 
 
 fn findProgSec(secs: []ProgSec, id: u8) -> ?LinkSlice:
@@ -36277,15 +36287,32 @@ fn bindAndReadMeta(wl: *mut WasmLinker) -> bool:
 
     ls.bound.fill(wl.progImports.size(), UNLINKED)
 
+    hasSignalAction = false
+
+    if expSec = findProgSec(wl.secs.all(), 7):
+        sr = reader(wl.prog.partOf(expSec))
+
+        for _ in range(sr.u32leb()):
+            nm   = sr.name()
+            kind = sr.byte()
+            _    = sr.u32leb()
+
+            if kind == 0 and nm.is("__call_signal_action"):
+                hasSignalAction = true
+
     anyBound = false
 
     for i in range(wl.progImports.size()):
         imp = wl.progImports[i]
 
         if imp.kind == 0 and wl.prog.partOf(imp.module).is("kernel"):
-            if f = lo.kernel.get(wl.prog.partOf(imp.name)):
+            nm = wl.prog.partOf(imp.name)
+
+            if f = lo.kernel.get(nm):
                 ls.bound[i] = f
                 anyBound    = true
+            else if nm.is("sigaction") and not hasSignalAction:
+                anyBound = true
 
     if not anyBound:
         return false
@@ -36899,13 +36926,13 @@ fn runLink():
         lo = lo
 
     wl = WasmLinker:
-        prog        = take(&prog)
-        secs        = take(&secs)
-        progImports = take(&progImports)
+        prog        = prog
+        secs        = secs
+        progImports = progImports
         lo          = lo
         ls          = ls
         globSec     = LinkSlice(0, 0)
-        out         = take(&out)
+        out         = out
 
     if not wl.bindAndReadMeta():
         wl.out.put(wl.prog.all())
@@ -38561,7 +38588,7 @@ fn goAssign(takes: []u8, gives: []u8, hasInst: bool) -> GoFrame:
 
     gf.size = aligned(off, 8)
 
-    return take(&gf)
+    return gf
 
 
 struct IntLocs:
@@ -38600,7 +38627,7 @@ fn internalAssign(takes: []u8, gives: []u8) -> IntLocs:
 
     out.slots = slots
 
-    return take(&out)
+    return out
 
 
 struct RegMove:
@@ -39311,7 +39338,7 @@ fn encodeMeta(
         b.leb(s.start)
         b.leb(s.end)
 
-    return take(&b)
+    return b
 
 
 fn addRegionName(names: *mut Buffer, text_: []u8) -> u32:
@@ -39549,9 +39576,9 @@ fn readShards(p3: *mut Pass3):
         fail("aot: missing compiled body in prep 2")
 
     if nShards == 1:
-        p3.p2Landings = take(&shardLandings)
-        p3.p2Lines    = take(&shardLines)
-        p3.p2Sites    = take(&shardSites)
+        p3.p2Landings = shardLandings
+        p3.p2Lines    = shardLines
+        p3.p2Sites    = shardSites
     else:
         for i in range(m.bodies):
             k = p3.bodyOwner[i]
@@ -40169,7 +40196,6 @@ fn pass3(o: Options):
     p3.writePclnAndTrailer()
 
 
-@export_c(main)
 fn main(args: []cstr) -> i32:
     o = parseOptions(args)
 

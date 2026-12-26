@@ -26,12 +26,12 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "dev"))
 
 import pkg  # noqa: E402
 
-STEPS = ["lib/c", "lib/c-lite", "aux/terminfo", "lib/ncurses", "lib/edit", "bin/dash",
+STEPS = ["lib/c", "lib/c-lite", "lib/libc", "aux/terminfo", "lib/ncurses", "lib/edit", "bin/dash",
          "lib/z", "lib/bz2", "lib/lzma", "lib/zstd", "lib/sqlite3", "bin/python",
          "lib/cxx", "bin/make", "bin/ninja", "bin/cmake", "bin/pzd", "bin/cc", "bin/tools", "bin/aot",
          "bin/gawk", "bin/rootfs", "bin/doom", "bin/busybox", "bin/bash",
          "lib/pcre2", "lib/glib", "lib/slang", "bin/mc", "bin/fuse2fs", "bin/inet", "lib/mbedtls", "lib/picotls", "lib/ngtcp2", "bin/quic",
-         "lib/nghttp2", "lib/nghttp3", "bin/curl", "bin/wget", "etc/cacert", "etc/base", "lib/libc", "lib/str", "rlm/system"]
+         "lib/nghttp2", "lib/nghttp3", "bin/curl", "bin/wget", "etc/cacert", "etc/base", "lib/str", "rlm/system"]
 
 SCRIPT = r"""
 set -e

@@ -704,6 +704,10 @@ struct DoBlock:
     body:  Vec<Act>
 
 
+struct DoDefer:
+    body: Vec<Act>
+
+
 struct DoBreak:
     label: *mut Label
     value: ?*mut Value
@@ -765,6 +769,7 @@ union Do:
     doLoop:      *mut DoLoop
     doStep:      *mut DoStep
     doBlock:     *mut DoBlock
+    doDefer:     *mut DoDefer
     doBreak:     *mut DoBreak
     doYield:     *mut DoYield
     doReturn:    *mut DoReturn
@@ -812,6 +817,12 @@ fn asAct(of: *mut DoBlock, at: *Token) -> Act:
     return Act(at):
         Do:
             doBlock = of
+
+
+fn asAct(of: *mut DoDefer, at: *Token) -> Act:
+    return Act(at):
+        Do:
+            doDefer = of
 
 
 fn asAct(of: *mut DoBreak, at: *Token) -> Act:
@@ -891,6 +902,8 @@ fn does(o: *mut O, s: *Act) throws:
         o.does(x)
     else if x = s.is.doBlock:
         o.does(x)
+    else if x = s.is.doDefer:
+        o.does(x)
     else if x = s.is.doBreak:
         o.does(x)
     else if x = s.is.doYield:
@@ -927,6 +940,8 @@ fn do_(o: *mut O, s: *Act) throws:
     else if x = s.is.doStep:
         o.do_(x)
     else if x = s.is.doBlock:
+        o.do_(x)
+    else if x = s.is.doDefer:
         o.do_(x)
     else if x = s.is.doBreak:
         o.do_(x)
@@ -965,6 +980,8 @@ fn box(o: *mut O, s: *Act):
         o.box(x)
     else if x = s.is.doBlock:
         o.box(x)
+    else if x = s.is.doDefer:
+        o.box(x)
     else if x = s.is.doBreak:
         o.box(x)
     else if x = s.is.doYield:
@@ -1002,6 +1019,8 @@ fn step_(e: *mut Errors, s: *mut Act, at: *Token, to_: *mut Vec<Act>) throws:
         e.step_(x, at, to_)
     else if x = s.is.doBlock:
         e.step_(x, at, to_)
+    else if x = s.is.doDefer:
+        e.step_(x, at, to_)
     else if x = s.is.doBreak:
         e.step_(x, at, to_)
     else if x = s.is.doYield:
@@ -1026,3 +1045,82 @@ fn step_(e: *mut Errors, s: *mut Act, at: *Token, to_: *mut Vec<Act>) throws:
         e.step_(x, at, to_)
     else:
         fatal("sk: an Act of none")
+
+
+fn hasTailVal(v: *Value) -> bool:
+    if v.is.vLambda != null:
+        return false
+
+    if blk = v.is.vBlock if hasTail(blk.body.all()):
+        return true
+
+    for arg in v.of if hasTailVal(arg):
+        return true
+
+    return false
+
+
+fn hasTail(all: []Act) -> bool:
+    for i in range(all.count):
+        is_ = &all[i].is
+
+        if &is_.doTail != null:
+            return true
+
+        if s = is_.doIf:
+            if (
+                hasTailVal(s.test)
+                or hasTail(s.then.all())
+                or hasTail(s.other.all())
+            ):
+                return true
+        else if s = is_.doEach:
+            if hasTailVal(s.of) or hasTail(s.body.all()):
+                return true
+        else if s = is_.doLoop:
+            if v = s.test if hasTailVal(v):
+                return true
+
+            if hasTail(s.body.all()):
+                return true
+        else if s = is_.doStep:
+            if hasTail(s.body.all()) or hasTail(s.steps.all()):
+                return true
+        else if s = is_.doBlock:
+            if hasTail(s.body.all()):
+                return true
+        else if s = is_.doBreak:
+            if v = s.value if hasTailVal(v):
+                return true
+        else if s = is_.doYield:
+            if hasTailVal(s.value):
+                return true
+        else if s = is_.doReturn:
+            if v = s.value if hasTailVal(v):
+                return true
+        else if s = &is_.doThrow:
+            if hasTailVal(s.value):
+                return true
+        else if s = &is_.doLocal:
+            if v = s.value if hasTailVal(v):
+                return true
+        else if s = is_.doNames:
+            if hasTailVal(s.value):
+                return true
+        else if s = &is_.doAssign:
+            if hasTailVal(s.to) or hasTailVal(s.value):
+                return true
+        else if s = &is_.doChange:
+            if hasTailVal(s.to) or hasTailVal(s.value):
+                return true
+        else if s = &is_.doSay:
+            if hasTailVal(s.value):
+                return true
+        else if s = is_.doOtherwise:
+            if hasTailVal(s.value) or hasTail(s.body.all()):
+                return true
+
+            if then = s.then if hasTail([then]):
+                return true
+
+    return false

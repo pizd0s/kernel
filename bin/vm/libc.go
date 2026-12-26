@@ -8,6 +8,10 @@ func libc__kernel_begin(errnoAt, environAt, argcAt, argvAt uint32) {
 	proc().libc__kernel_begin(errnoAt, environAt, argcAt, argvAt)
 }
 
+func libc__kernel_environ() uint32 {
+	return proc().libc__kernel_environ()
+}
+
 func libc__kernel_name() uint32 {
 	return proc().libc__kernel_name()
 }

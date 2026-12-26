@@ -1,18 +1,15 @@
-// sk:build not host and not kernel
+// sk:build not host
 
 
 // The names of a directory.
 
 
-fn free(dir: *mut c.DIR) c.closedir(dir)
-
-
 // The names a directory has, but "." and "..": none when it is not there.
 fn namesIn(path: cstr) -> []u8:
-    dir = CPtr(c.opendir(path))
-
-    from = dir.get() else:
+    from = c.opendir(path) else:
         return
+
+    defer c.closedir(from)
 
     loop:
         entry = c.readdir(from) else:

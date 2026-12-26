@@ -102,16 +102,25 @@ fn words(of: *mut HashMap<Str, bool>, all: []cstr):
 
 // The main of a program, whose name this is.
 fn wayIn(p: *mut Program, name: Str) throws -> *mut Instance:
-    for _, fns in p.functions for f in fns.of if of = f.of:
-        if by = of.said.exported if by.is("main") if f.instances.size():
-            return f.instances[0]
+    if fns = p.functions.get(Str("main")) for f in fns.of if f.instances.size():
+        of = f.instances[0]
+
+        if (
+            of.params.size() != 1
+            or of.params[0] != slice_(basic(IS_CSTR), false)
+            or of.result != int(I32)
+            or f.throws_
+        ):
+            throw f.at.error("main is fn main(args: []cstr) -> i32")
+
+        return of
 
     throw name.noWayIn()
 
 
 fn noWayIn(name: Str) -> Errno:
     return placeOf(name, 1).error(
-        "no way in: a program has an @export_c(main) before its main"
+        "no way in: a program has a fn main(args: []cstr) -> i32"
     )
 
 
@@ -154,61 +163,3 @@ fn lastOf(s: *DoBlock) -> *mut Value:
 
 fn allButLast(s: *DoBlock) -> []Act:
     return s.body.all().part(0, s.body.size() - 1)
-
-
-// The destroy of a type.
-fn destroyer(p: *Program, t: *Type) -> ?*mut Instance:
-    if t.isRecord() if f = p.destroyOf(t) for x in f.instances:
-        if x.params[0].to() == t:
-            return x
-
-    return null
-
-
-// The names C has a program's functions by, and each of these.
-fn exported(p: *mut Program) -> (Str, *mut Fn):
-    for _, fns in p.functions for f in fns.of if of = f.of:
-        if by = of.said.exported:
-            yield (by, f)
-
-
-// What C has of a program, as what a program has of C is written.
-fn namesOf(p: *mut Program) -> Str:
-    b: Buffer
-
-    b.append("{\n")
-
-    for group in cGroups.bytesOf().split(' '):
-        is_ = group.is("functions")
-
-        b.append(block if b.size() == 2 break "\"" else break ",\n\"")
-        b.append(group)
-
-        b.append(
-            block if group.is("opaque") break "\": [\n" else break "\": {\n"
-        )
-
-        if is_:
-            first = true
-
-            for by, _ in p.exported():
-                b.append(block if first break "" else break ",\n")
-
-                first = false
-
-                b.append(
-                    filled(
-                        [
-                            "\"%\": {\"params\": [[\"argc\", \"i32\"], ",
-                            "[\"argv\", [\"*\", [\"*\", \"char\"]]]], ",
-                            "\"result\": \"i32\"}"
-                        ],
-                        [by]
-                    )
-                )
-
-        b.append(block if group.is("opaque") break "\n]" else break "\n}")
-
-    b.append("\n}\n")
-
-    return Str(b.all())

@@ -3,11 +3,11 @@
 
 // Native Python list / bytearray-backed Vec<T>.
 @opaque
-@own
 @holds
 extern struct Vec<T>
 
 
+extern fn construct(v: *mut Vec<T>)
 extern fn size(v: *Vec<T>) -> usize
 extern fn all(v: *Vec<T>) -> []T
 extern fn all(v: *mut Vec<T>) -> []mut T

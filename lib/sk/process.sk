@@ -1,4 +1,4 @@
-// sk:build not host and not kernel
+// sk:build not host
 
 
 // Programs, and how they end.

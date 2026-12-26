@@ -33,8 +33,12 @@ const goRuntime = embed("rt.go")
 struct Todo:
     name:    Str
     struct_: ?*Type
-    end:     ?*Type
     of:      ?*mut Instance
+
+
+struct GoDefer:
+    body: *DoDefer
+    flag: Str
 
 
 struct Go:
@@ -44,15 +48,13 @@ struct Go:
     // How many there are of a name, and what a type is there.
     counts: HashMap<Str, u32>
     types:  HashMap<*Type, Str>
-    enders: HashMap<*Type, Str>
     todo:   Vec<Todo>
     // The globals, and the lines of what is being written.
-    globals: Vec<Str>
-    lines:   Vec<Str>
-    deep:    u32
-    count:   u32
-    // The locals the step that is being written makes, and where it is.
-    fresh:      Vec<*mut Var>
+    globals:    Vec<Str>
+    lines:      Vec<Str>
+    deep:       u32
+    count:      u32
+    defers:     Vec<GoDefer>
     at:         ?*Token
     yielding:   bool
     yieldErr:   ?Str
@@ -294,7 +296,7 @@ fn structAs(g: *mut Go, t: *Type) throws -> Str:
         return Str("string")
 
     if t.name.is("Vec"):
-        return filled("[]%", [g.goType(t.to())])
+        return filled("*[]%", [g.goType(t.to())])
 
     if t.name.is("HashMap"):
         if not g.isComparableKey(t.of[0]):
@@ -314,7 +316,7 @@ fn structAs(g: *mut Go, t: *Type) throws -> Str:
 
     name = g.once(t.name)
 
-    g.todo.pushBack(Todo(name, t, null, null))
+    g.todo.pushBack(Todo(name, t, null))
 
     // What it is of may have it: its name is there before that is written.
     g.types.put(t, name)
@@ -325,19 +327,6 @@ fn structAs(g: *mut Go, t: *Type) throws -> Str:
 // Whether none of a ?T is a pointer to nothing.
 fn isNil(t: *Type) -> bool:
     return t.kind == IS_MAYBE and t.to().kind == IS_POINTER
-
-
-// What is called as a value of a type ends.
-fn ender(g: *mut Go, t: *Type) -> Str:
-    if known_ = g.enders.get(t):
-        return known_
-
-    name = g.once(Str("end"))
-
-    g.enders.put(t, name)
-    g.todo.pushBack(Todo(name, null, t, null))
-
-    return name
 
 
 // ---- when a value is looked at ----------------------------------------------
@@ -399,7 +388,7 @@ fn isCall(v: *Value) -> bool:
     is_ = &v.is
 
     if call = is_.vCall:
-        return not call.fn_.foreign or call.fn_.name.is("take")
+        return not call.fn_.foreign
 
     if ctor = is_.vConstruct:
         return not ctor.fn_.foreign
@@ -918,26 +907,6 @@ fn onVariantAt(g: *mut Go, x: u32, v: *mut Value) throws -> Str:
     return got
 
 
-fn takeVariant(g: *mut Go, x: u32, of: *mut Value, v: *mut Value) throws -> Str:
-    ut     = g.goType(of.t)
-    fields = g.p.fieldsOf(of.t)
-    fname  = g.own(fields.names[x])
-    p      = g.kept(g.placeOf(of))
-    got    = g.named("t")
-
-    g.say("var % %", [got, g.goType(v.t)])
-    g.say("if %.tag__ == % {", [p, said(num(x))])
-
-    val = filled("%.%", [p, fname])
-    of_ = block if v.t.isNil() break val else break filled("some__(%)", [val])
-
-    g.say("\t% = %", [got, of_])
-    g.say("\t*% = %{}", [p, ut])
-    g.say("}")
-
-    return got
-
-
 fn onBits(_: *mut Go, x: Str, v: *mut Value) throws -> Str:
     throw v.at.no("%, which is some bits", x)
 
@@ -1044,6 +1013,13 @@ fn whole(g: *mut Go, t: *Type, which: *Vec<Which>, v: *mut Value) throws -> Str:
 
         return filled("unsafe.Slice(%, %)", [items, count])
 
+    if t.kind == IS_STRUCT:
+        if t.name.is("Vec") or t.name.is("HashMap"):
+            return filled("(%)(nil)", [g.goType(t)])
+
+        if t.name.is("Str"):
+            return Str("\"\"")
+
     b: Buffer
 
     b.append(g.goType(t))
@@ -1085,7 +1061,16 @@ fn onWhole(g: *mut Go, x: *VWhole, v: *mut Value) throws -> Str:
 
 
 fn onNew(g: *mut Go, x: *VNew, v: *mut Value) throws -> Str:
-    return filled("(&%)", [g.whole(v.t.to(), &x.which, v)])
+    t = v.t.to()
+
+    if (
+        t.isSlice()
+        or t.kind == IS_STRUCT
+        and (t.name.is("Vec") or t.name.is("HashMap") or t.name.is("Str"))
+    ):
+        return filled("ptr__(%)", [g.whole(t, &x.which, v)])
+
+    return filled("(&%)", [g.whole(t, &x.which, v)])
 
 
 fn onGot(_: *mut Go, x: *VGot, _: *mut Value) throws -> Str:
@@ -1131,10 +1116,6 @@ fn onNewConstruct(g: *mut Go, _: *mut Instance, v: *mut Value) throws -> Str:
 
 
 fn call(g: *mut Go, v: *mut Value) throws -> Str:
-    if x = v.is.vCall if x.fn_.foreign and x.fn_.name.is("take"):
-        if var_ = v.of[0].is.vVariantAt:
-            return g.takeVariant(var_, v.of[0].of[0], v)
-
     all = g.several(v.of.all())
 
     return g.called(v, all.of.all())
@@ -1221,6 +1202,9 @@ fn foreign(
         hm = of.params[0].behind()
         k  = hm.of[0]
 
+        if name.is("construct"):
+            return filled("make(%)", [g.goType(hm)])
+
         if name.is("size"):
             return filled("uint32(len(*%))", [args[0]])
 
@@ -1278,6 +1262,11 @@ fn foreign(
             return filled(fn_, [args[0], args[1]])
 
     if name.is("construct"):
+        b0 = of.params[0].behind()
+
+        if b0.name.is("Vec"):
+            return filled("new([]%)", [g.goType(b0.to())])
+
         if of.params[1].kind == IS_CSTR:
             return args[0]
 
@@ -1285,16 +1274,16 @@ fn foreign(
 
     if name.is("size"):
         if of.params[0].kind == IS_POINTER:
-            return filled("uint32(len(*%))", [args[0]])
+            return filled("sizeVec__(%)", [args[0]])
 
         return filled("uint32(len(%))", [args[0]])
 
     if name.is("room"):
-        return filled("uint32(cap(*%))", [args[0]])
+        return filled("roomVec__(%)", [args[0]])
 
     if name.is("all"):
         if of.params[0].kind == IS_POINTER:
-            return filled("(*%)", [args[0]])
+            return filled("allVec__(%)", [args[0]])
 
         return filled("bytesOf__(%)", [args[0]])
 
@@ -1324,12 +1313,6 @@ fn foreign(
     if name.is("any"):
         return filled("any(%)", [args[0]])
 
-    if name.is("take") and v.of[0].t.kind == IS_MAYBE:
-        if v.t.isNil():
-            return filled("takeNil__[%](%)", [g.goType(v.t.to()), args[0]])
-
-        return filled("takeMaybe__[%](%)", [g.goType(v.t.to()), args[0]])
-
     return filled("%__(%)", [name, args.listed()])
 
 
@@ -1342,22 +1325,22 @@ fn made(
     head: Str,
     steps: []Act,
     t: *Type,
-    vars: []*mut Var
+    _: []*mut Var
 ) throws -> Str:
     was: Vec<Str>
-    fresh: Vec<*mut Var>
+    defers: Vec<GoDefer>
 
     swap(&was, &g.lines)
-    swap(&fresh, &g.fresh)
+    swap(&defers, &g.defers)
 
     g.deep += 1
 
-    g.ending(vars, steps)
+    g.steps(steps)
     g.lastly(t)
 
     g.deep -= 1
 
-    swap(&fresh, &g.fresh)
+    swap(&defers, &g.defers)
     swap(&was, &g.lines)
 
     b: Buffer
@@ -1498,7 +1481,7 @@ fn function(g: *mut Go, of: *mut Instance) -> Str:
 
     of.called = name
 
-    g.todo.pushBack(Todo(name, null, null, of))
+    g.todo.pushBack(Todo(name, null, of))
 
     return name
 
@@ -1563,7 +1546,7 @@ fn body(g: *mut Go, of: *mut Instance, name: Str) throws:
     if f.yields and of.gives != null:
         g.yieldErr = Str("res__")
 
-    g.ending(named_.all(), of.body.all())
+    g.steps(of.body.all())
 
     if not f.yields:
         g.lastly(of.result)
@@ -1589,86 +1572,87 @@ fn body(g: *mut Go, of: *mut Instance, name: Str) throws:
 // ---- steps ------------------------------------------------------------------
 
 
-// The name a new local has where Go is given what it is: one nobody reads has a
-// name when something is to be done at its end.
+// The name a new local has where Go is given what it is.
 fn target(g: *mut Go, x: *mut Var) throws -> Str:
     if x.name.is("_"):
-        x.called = block if g.p.ends(x.t):
-            break g.named("unread")
-        else:
-            break Str("_")
+        x.called = Str("_")
 
     return g.local(x)
 
 
-// Steps under a header, and where there are new locals of that.
-fn under(g: *mut Go, steps: []Act, vars: []*mut Var) throws:
-    fresh: Vec<*mut Var>
-
-    swap(&fresh, &g.fresh)
-
+// Steps under a header.
+fn under(g: *mut Go, steps: []Act, _: []*mut Var) throws:
     g.deep += 1
 
-    g.ending(vars, steps)
+    g.steps(steps)
 
     g.deep -= 1
-
-    swap(&fresh, &g.fresh)
 
 
 fn steps(g: *mut Go, all: []Act) throws:
     for i in range(all.count):
-        around: Vec<*mut Var>
+        if d = all[i].is.doDefer:
+            g.deferred(d, all.rest(i + 1))
 
-        swap(&around, &g.fresh)
+            return
 
         g.at = all[i].at
 
         does(g, &all[i])
-        swap(&around, &g.fresh)
-
-        for x in around if g.p.ends(x.t):
-            g.ending(around.all(), all.rest(i + 1))
-
-            return
 
 
-// The steps there are once locals are, and the ends of these: the last first.
-fn ending(g: *mut Go, vars: []*mut Var, all: []Act) throws:
-    b: Buffer
+fn deferred(g: *mut Go, d: *DoDefer, rest: []Act) throws:
+    needFlag = hasTail(rest)
 
-    i = vars.count
+    if not needFlag if e = g.inlineEach:
+        needFlag = hasTail(e.s.body.all())
 
-    while i:
-        i -= 1
+    flag: ?Str
 
-        if g.p.ends(vars[i].t):
-            b.append(block if b.size() == 0 break "" else break "; ")
+    if needFlag:
+        name = g.named("done")
 
-            name = g.local(vars[i])
+        g.say("% := false", name)
 
-            b.append(filled("%(&%)", [g.ender(vars[i].t), name]))
+        flag = name
 
-    if not b.size():
-        g.steps(all)
+    g.say("for range ending__(func() {")
 
-        return
+    saved: Vec<GoDefer>
 
-    g.say("for range ending__(func() { % }) {", Str(b.all()))
+    swap(&saved, &g.defers)
+
+    if name = flag:
+        g.deep += 1
+
+        g.say("if !% {", name)
+        g.under(d.body.all(), [])
+        g.say("}")
+
+        g.deep -= 1
+    else:
+        g.under(d.body.all(), [])
+
+    swap(&saved, &g.defers)
+    g.say("}) {")
+
+    if name = flag:
+        g.defers.pushBack(GoDefer(d, name))
 
     g.deep += 1
 
-    g.steps(all)
+    g.steps(rest)
 
     g.deep -= 1
+
+    if flag:
+        g.defers.pop()
 
     g.say("}")
 
 
 fn does(g: *mut Go, s: *DoLocal) throws:
     x = s.named
-
-    g.fresh.pushBack(x)
 
     if v = s.value:
         of   = g.go(v)
@@ -1696,29 +1680,21 @@ fn does(g: *mut Go, s: *DoNames) throws:
         if not name.is("_"):
             g.say("% := %.a%", [name, got, said(num(i))])
 
-        g.fresh.pushBack(x)
-
 
 // What a place is given is worked out first, and then which that is.
 fn does(g: *mut Go, s: *DoAssign) throws:
     place = s.to
-    ends_ = g.p.ends(place.t)
     v     = g.go(s.value)
     to_   = g.piece(place)
 
     if (
-        ends_
-        or to_.lines.size() and not s.value.isFixed()
+        to_.lines.size() and not s.value.isFixed()
         or not place.isQuiet() and not s.value.isStill()
         or not s.value.isQuiet() and not place.isStillThere()
     ):
         v = g.kept(v)
 
     g.lines.append(to_.lines.all())
-
-    if ends_:
-        g.say("%(&%)", [g.ender(place.t), to_.text])
-
     g.say("% = %", [to_.text, v])
 
 
@@ -1755,8 +1731,6 @@ fn does(g: *mut Go, s: *DoSay) throws:
         and not s.value.of[0].t.throws_
     ):
         g.say(of)
-    else if g.p.ends(t):
-        g.say("%(&%)", [g.ender(t), g.kept(of)])
     else:
         g.say("_ = %", of)
 
@@ -1877,6 +1851,8 @@ fn scanYieldActs(all: []Act, sc: *mut YieldScan):
             scanYieldActs(st.steps.all(), sc)
         else if bl = is_.doBlock:
             scanYieldActs(bl.body.all(), sc)
+        else if df = is_.doDefer:
+            scanYieldActs(df.body.all(), sc)
         else if br = is_.doBreak:
             if v = br.value:
                 scanYieldVal(v, sc)
@@ -1928,10 +1904,6 @@ fn inlineFor(
     else:
         g.say("{")
 
-    fresh: Vec<*mut Var>
-
-    swap(&fresh, &g.fresh)
-
     g.deep += 1
 
     named_: Vec<*mut Var>
@@ -1964,7 +1936,7 @@ fn inlineFor(
     g.yieldErr   = null
 
     g.within.pushBack(x)
-    g.ending(named_.all(), x.body.all())
+    g.steps(x.body.all())
     g.within.pop()
 
     g.inlineEach  = around
@@ -1972,7 +1944,6 @@ fn inlineFor(
     g.yieldErr    = wasE
     g.deep       -= 1
 
-    swap(&fresh, &g.fresh)
     g.say("}")
 
     for i in range(allVars.size()):
@@ -2072,6 +2043,7 @@ fn does(g: *mut Go, s: *DoStep) throws:
 
 
 fn does(g: *mut Go, s: *DoBlock) throws g.blockOf(s)
+fn does(_: *mut Go, _: *DoDefer) throws fatal("shiton: a defer, in Go")
 
 
 // A block that is left is a switch of one way, which Go's break is of.
@@ -2116,10 +2088,6 @@ fn does(g: *mut Go, s: *DoYield) throws:
 
         g.say("{")
 
-        fresh: Vec<*mut Var>
-
-        swap(&fresh, &g.fresh)
-
         g.deep += 1
 
         if e.s.named.size() == 1:
@@ -2147,7 +2115,7 @@ fn does(g: *mut Go, s: *DoYield) throws:
         g.yieldErr   = e.yieldErr
 
         swap(&g.within, &e.within)
-        g.ending(e.s.named.all(), e.s.body.all())
+        g.steps(e.s.body.all())
         swap(&g.within, &e.within)
 
         g.inlineEach  = e
@@ -2155,7 +2123,6 @@ fn does(g: *mut Go, s: *DoYield) throws:
         g.yieldErr    = null
         g.deep       -= 1
 
-        swap(&fresh, &g.fresh)
         g.say("}")
 
         return
@@ -2195,11 +2162,41 @@ fn does(g: *mut Go, s: *DoReturn) throws:
 
 
 fn does(g: *mut Go, s: *DoTail) throws:
+    expr = block if g.defers.size():
+        all = g.several(s.value.of.all())
+
+        args: Vec<Str>
+
+        for a in all.of:
+            args.pushBack(g.kept(a))
+
+        saved: Vec<GoDefer>
+
+        swap(&saved, &g.defers)
+
+        i = saved.size()
+
+        while i:
+            i -= 1
+
+            df = saved[i]
+
+            g.say("% = true", df.flag)
+            g.say("{")
+            g.under(df.body.body.all(), [])
+            g.say("}")
+
+        swap(&saved, &g.defers)
+
+        break g.called(s.value, args.all())
+    else:
+        break g.go(s.value)
+
     if s.value.t.kind == IS_NEVER:
-        g.say(g.go(s.value))
+        g.say(expr)
         g.say("return")
     else:
-        g.say("return %", g.go(s.value))
+        g.say("return %", expr)
 
 
 fn does(_: *mut Go, _: *DoThrow) throws fatal("shiton: a throw, in Go")
@@ -2220,8 +2217,6 @@ fn does(g: *mut Go, s: *DoOtherwise) throws:
 
     if then = s.then:
         does(g, &then)
-    else if g.p.ends(t):
-        g.say("%(&%)", [g.ender(t), got])
 
 
 // ---- the file ---------------------------------------------------------------
@@ -2252,8 +2247,6 @@ fn asGo(p: *mut Program, name: Str) throws -> Str:
             g.body(x, of.name)
         else if t = of.struct_:
             g.structOf(t, of.name)
-        else if t = of.end:
-            g.endOf(t, of.name)
 
     b: Buffer
 
@@ -2285,55 +2278,5 @@ fn structOf(g: *mut Go, t: *Type, name: Str) throws:
         of = g.goType(fields.types[i])
 
         g.say("\t% %", [g.own(fields.names[i]), of])
-
-    g.say("}")
-
-
-// What is done as a value of a type ends.
-fn endOf(g: *mut Go, t: *Type, name: Str) throws:
-    g.say("func %(x *%) {", [name, g.goType(t)])
-
-    g.deep += 1
-
-    if t.kind == IS_MAYBE:
-        g.say("if x.ok {")
-        g.say("\t%(&x.v)", g.ender(t.to()))
-        g.say("}")
-    else if t.kind == IS_ARRAY:
-        g.say("for i := range x {")
-        g.say("\t%(&x[i])", g.ender(t.to()))
-        g.say("}")
-    else if t.kind == IS_TUPLE:
-        for i in range(t.of.size()) if g.p.ends(t.of[i]):
-            g.say("%(&x.a%)", [g.ender(t.of[i]), said(num(i))])
-    else if t.kind == IS_UNION:
-        if f = g.p.destroyOf(t) for x in f.instances if x.params[0].to() == t:
-            g.say("%(x)", g.function(x))
-
-        fields = g.p.fieldsOf(t)
-
-        g.say("switch x.tag__ {")
-
-        for i in range(fields.names.size()) if g.p.ends(fields.types[i]):
-            g.say("case %:", said(num(i)))
-
-            g.say(
-                "\t%(&x.%)",
-                [g.ender(fields.types[i]), g.own(fields.names[i])]
-            )
-
-        g.say("}")
-    else:
-        if f = g.p.destroyOf(t) for x in f.instances if x.params[0].to() == t:
-            g.say("%(x)", g.function(x))
-
-        fields = g.p.fieldsOf(t)
-
-        for i in range(fields.names.size()) if g.p.ends(fields.types[i]):
-            of = g.ender(fields.types[i])
-
-            g.say("%(&x.%)", [of, g.own(fields.names[i])])
-
-    g.deep -= 1
 
     g.say("}")

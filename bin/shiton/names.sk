@@ -472,9 +472,7 @@ struct Record:
     foreign: bool
     isUnion: bool
     opaque:  bool
-    own:     bool
     holds:   bool
-    ref_:    bool
     layout:  ?*Layout
 
 

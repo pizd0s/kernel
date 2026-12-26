@@ -1,34 +1,27 @@
 # shiton
 
-The compiler of Shiton, written in it: a program with a GC. The language is in
-`LANGUAGE.md`, whose code is a program that tst/test_language.py runs;
-`./build language` makes a page of it, by dev/page.py.
+The compiler of Shiton, written in it. The language is in `LANGUAGE.md`, whose
+code is a program that `tst/test_language.py` runs; `./build language` makes a
+page of it, by `dev/page.py`.
 
     shiton --style FILE.sk...
-    shiton --check [--gc] [--flag NAME]... [--c NAMES.json]... FILE.sk...
-    shiton --name NAME --gc [--flag NAME]... [--c NAMES.json]...
-        -o OUT.wasm|OUT.go|OUT.py FILE.sk...
+    shiton --check [--flag NAME]... [--c NAMES.json]... FILE.sk...
     shiton --name NAME [--flag NAME]... [--c NAMES.json]...
-        [--exports NAMES.json] -o OUT.o FILE.sk...
+        -o OUT.wasm|OUT.go|OUT.py|OUT.ir FILE.sk...
 
 `--style` writes a file in the one form a file has; `--check` says what is wrong
 with a program, which is all of its files, and nothing when it is right. `-o`
 makes one file of it, all there is to compile or to run:
 
-- of wasm, of a program that ends its memory by hand, an object as clang makes one
-  of a file of C: `wasm-ld` links it with libc and with any others. What the
-  system has is made so;
-- of wasm, of a program with a GC, a module as the kernel runs it: nothing of C's
-  is in it, and nothing links it. What it has of C is what the kernel has itself,
-  which `kernel.py` picks from what `c.py` wrote;
-- of Go, `go build OUT.go`, of a program with a GC: what a machine that builds
-  the system has;
-- of Python, of a program with a GC: what there is where nothing is made yet.
+- of wasm, a GC module as the kernel runs it (`bin/vm/gc.go`): what it has of C
+  is what the kernel and `libc.wasm` export, which `kernel.py` picks from what
+  `c.py` wrote;
+- of Go, `go build OUT.go`: what a machine that builds the system has;
+- of Python: what there is where nothing is made yet.
 
-What a program of wasm exports, `--exports` writes as what C has is written, for a
-program that calls it. `-o OUT.ir` is what the wasm is made of, as text, for who
-looks at it. `--flag` raises a flag, which a `when` asks for and the first line of
-a file, `// sk:build`.
+`-o OUT.ir` is what the wasm is made of, as text, for who looks at it. `--flag`
+raises a flag, which a `when` asks for and the first line of a file,
+`// sk:build`.
 
 It makes itself, and Python and Go are all that takes:
 
@@ -87,9 +80,9 @@ One that has a single output is made so too, by `SHITON_SEEDS` in `build.py`.
   of what is so already is no more.
   What it calls by name, for the end of a program and for `new`, is
   `lib/sk/wasm.sk`.
-- `go.sk` is one as Go, over `rt.go`. The GC is Go's. A function that yields, a
-  `for` over it, and the end of an owner are functions that Go's `range` goes
-  through. It is simple, and slower than it might be.
+- `go.sk` is one as Go, over `rt.go`. The GC is Go's. A function that yields and
+  a `for` over it use Go's `range`-over-func, and `defer` lowers directly to
+  block-scoped cleanup. It is simple, and slower than it might be.
 - `python.sk` is one as idiomatic Python, over `rt.py`, for bootstrapping:
   structs and unions are classes with their methods attached, `Vec` is `list`
   (`bytearray` for `Buffer`), `Map` is `dict`, `Str` is `bytes`, and `throws`

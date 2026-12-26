@@ -18,7 +18,7 @@ fn readAll(fd: i32) throws -> Buffer:
         got.resize(at + u32(max(n, 0)))
 
         if not n:
-            return take(&got)
+            return got
 
         if n < 0 and not isAgain():
             throw c.errno

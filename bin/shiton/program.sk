@@ -100,21 +100,22 @@ struct Var:
 // or what gives a for's items, which says no result. here is what one made in a
 // call goes through, and near whether that is of this call.
 struct Frame:
-    name:    Str
-    result:  ?*Type
-    throws_: bool
-    gather:  bool
-    here:    ?*mut Var
-    near:    bool
-    named:   bool
-    vars:    Vec<*mut Var>
-    body:    Vec<Act>
-    leaves:  bool // whether its end is not come to
-    puts:    ?*mut DoYield
-    bare:    ?*Token
-    returns: Vec<Returns>
-    yields:  Vec<Yields>
-    tails:   Vec<Tails>
+    name:     Str
+    result:   ?*Type
+    throws_:  bool
+    deferred: bool
+    gather:   bool
+    here:     ?*mut Var
+    near:     bool
+    named:    bool
+    vars:     Vec<*mut Var>
+    body:     Vec<Act>
+    leaves:   bool // whether its end is not come to
+    puts:     ?*mut DoYield
+    bare:     ?*Token
+    returns:  Vec<Returns>
+    yields:   Vec<Yields>
+    tails:    Vec<Tails>
 
 
 // A block that is left by a break: whether there is one. What it gives, if it
@@ -371,7 +372,6 @@ fn get(f: *Fields, name: Str) -> ?*Type:
 
 
 struct Program:
-    gc:        bool
     names:     *mut NamesOfC
     records:   Map<Str, *mut Record>
     aliases:   Map<Str, *mut Aliased>
@@ -382,18 +382,15 @@ struct Program:
     // What is known of types.
     fielded: HashMap<*Type, *Fields>
     shorts:  HashMap<*Type, bool>
-    owners:  HashMap<*Type, bool>
-    ending:  HashMap<*Type, bool>
     zeros:   HashMap<*Type, ?Str>
     calls:   HashMap<*Type, bool>
     makes:   HashMap<Str, *Fns>
     known:   HashMap<*Type, bool>
     behind:  HashMap<*Type, bool>
     within:  Vec<*Type>
-    // Types new makes, those there is a value of, and those a ref is of: where.
+    // Types new makes and those there is a value of: where.
     heap:   HashMap<*Type, *Token>
     values: Map<*Type, *Token>
-    refs:   Map<*Type, *Token>
     // The types there are functions made in a call of.
     closures: HashMap<*Type, *Token>
     all:      Vec<*mut Instance>
@@ -406,13 +403,8 @@ struct Program:
     mspanOk:  bool
 
 
-fn checked(
-    items: *Vec<Item>,
-    names: *mut NamesOfC,
-    gc: bool
-) throws -> *mut Program:
+fn checked(items: *Vec<Item>, names: *mut NamesOfC) throws -> *mut Program:
     p = new Program:
-        gc    = gc
         names = names
 
     for item in *items:
@@ -422,14 +414,14 @@ fn checked(
         if struct_ = item.is.struct_ for i in range(struct_.fields.size()):
             struct_.fields[i].name.isNamed()
 
-    for item in *items:
-        if enum_ = item.is.enum_:
-            p.enumerated(enum_)
-        else if not item.is.function:
-            p.named(&item)
+    for item in *items if not item.is.function and not item.is.enum_:
+        p.named(&item)
 
-    if gc for item in *items:
+    for item in *items:
         p.newIn(&item)
+
+    for item in *items if enum_ = item.is.enum_:
+        p.enumerated(enum_)
 
     for item in *items if f = item.is.function:
         p.function(item.at, f)
@@ -445,14 +437,6 @@ fn checked(
         p.knownGlobal(g)
 
     for _, fns in p.functions for f in fns.of:
-        if f.name.is("destroy") and (f.throws_ or f.result != nothing()):
-            throw f.at.error(
-                [
-                    "destroy gives nothing and throws nothing: nobody is ",
-                    "there to take it"
-                ]
-            )
-
         if not f.letters.size() and not f.foreign:
             p.instance(f, new Letters, null)
 
@@ -558,7 +542,7 @@ fn patchCalls(p: *mut Program) throws:
         else:
             kept.pushBack(call)
 
-    p.pending = take(&kept)
+    p.pending = kept
 
 
 // Resolves any closed subset of p.waiting that does not reach an INST_CHECKING
@@ -615,7 +599,7 @@ fn drainWaiting(p: *mut Program) throws:
     if not ready.size():
         return
 
-    p.waiting = take(&kept)
+    p.waiting = kept
 
     p.resolveReady(ready.all())
 
@@ -724,17 +708,8 @@ fn checkAll(p: *mut Program) throws:
 
     for t, at in p.values if p.heap.has(t):
         throw at.error(
-            [
-                "a % is made by new, and a ref may be of it: there is no ",
-                "value of it, only a *%"
-            ],
+            "a % is made by new: there is no value of it, only a *%",
             [said(t), said(t)]
-        )
-
-    for t, at in p.refs if not p.heap.has(t):
-        throw at.error(
-            "a ref is of what new makes, and nothing makes a % so",
-            said(t)
         )
 
 
@@ -864,9 +839,7 @@ fn named(p: *mut Program, item: *Item) throws:
             foreign = of.foreign
             isUnion = of.isUnion
             opaque  = of.said.opaque
-            own     = of.said.own
             holds   = of.said.holds
-            ref_    = of.said.ref_
 
         record.types.append(of.types.all())
 
@@ -881,11 +854,7 @@ fn named(p: *mut Program, item: *Item) throws:
         types: Vec<Str>
 
         types.append(of.types.all())
-
-        p.aliases.put(
-            at.text,
-            new Aliased(at.text, at, take(&types), of.of, false)
-        )
+        p.aliases.put(at.text, new Aliased(at.text, at, types, of.of, false))
 
     if of = item.is.global:
         g = new Global_:
@@ -899,33 +868,26 @@ fn named(p: *mut Program, item: *Item) throws:
 
 
 // An error for a struct that is extern, and that the compiler does not make.
-fn isMade(p: *Program, at: *Token, of: *Struct) throws:
+fn isMade(_: *Program, at: *Token, of: *Struct) throws:
     name   = at.text
     n      = of.types.size()
     go     = isRaised("go".bytesOf())
     python = isRaised("python".bytesOf())
 
-    right = block if p.gc:
-        break (
-            (name.is("Any") or name.is("Str")) and not n
-            or not go and not python and name.is("Array") and n == 1
-            or (go or python)
-            and (name.is("Span") or name.is("MutSpan") or name.is("Vec"))
-            and n == 1
-            or go and name.is("HashMap") and n == 2
-            or python and name.is("Map") and n == 2
-        )
-    else:
-        break name.is("Ref") and n == 1
+    right = (
+        (name.is("Any") or name.is("Str")) and not n
+        or not go and not python and name.is("Array") and n == 1
+        or (go or python)
+        and (name.is("Span") or name.is("MutSpan") or name.is("Vec"))
+        and n == 1
+        or go and name.is("HashMap") and n == 2
+        or python and name.is("Map") and n == 2
+    )
 
     if not right:
         throw at.error(
-            "the compiler makes no %%: an extern struct is %",
-            [
-                at.text,
-                Str(block if p.gc break " with a GC" else break ""),
-                Str(block if p.gc break "Array<T> or Any" else break "Ref<T>")
-            ]
+            "the compiler makes no %: an extern struct is Array<T> or Any",
+            at.text
         )
 
 
@@ -1007,9 +969,6 @@ fn madeAs(p: *Program, name: Str) -> ?cstr:
     if name.is("swap"):
         return "fn(*mut T, *mut T)"
 
-    if name.is("take"):
-        return "fn(*mut T) -> T or fn(?*mut T) -> ?T"
-
     if name.is("copy"):
         return "fn([]mut T, []T)"
 
@@ -1017,56 +976,31 @@ fn madeAs(p: *Program, name: Str) -> ?cstr:
         if name.is("offset"):
             return "fn(*T, u32) -> *T or fn(*mut T, u32) -> *mut T"
 
-    if p.gc:
-        if isRaised("python".bytesOf()):
-            if made = madeForPython(name):
-                return made
+    if isRaised("python".bytesOf()):
+        if made = madeForPython(name):
+            return made
 
-            if name.is("any"):
-                return "fn(*mut T) -> Any"
+        if name.is("any"):
+            return "fn(*mut T) -> Any"
 
-            if name.is("as"):
-                return "fn(Any) -> ?*mut T"
+        if name.is("as"):
+            return "fn(Any) -> ?*mut T"
 
-            return null
+        return null
 
-        if isRaised("go".bytesOf()):
-            if made = madeForGo(name):
-                return made
+    if isRaised("go".bytesOf()):
+        if made = madeForGo(name):
+            return made
 
-            if name.is("any"):
-                return "fn(*mut T) -> Any"
+        if name.is("any"):
+            return "fn(*mut T) -> Any"
 
-            if name.is("as"):
-                return "fn(Any) -> ?*mut T"
+        if name.is("as"):
+            return "fn(Any) -> ?*mut T"
 
-            return null
+        return null
 
-        return madeWithGC(name)
-
-    return madeManual(name)
-
-
-fn madeManual(name: Str) -> ?cstr:
-    if name.is("ref"):
-        return "fn(*mut T) -> Ref<T>"
-
-    if name.is("get"):
-        return "fn(Ref<T>) -> ?*mut T"
-
-    if name.is("empty"):
-        return "fn(Ref<T>) -> bool"
-
-    if name.is("delete"):
-        return "fn(*mut T)"
-
-    if name.is("letGo"):
-        return "fn(u32)"
-
-    if name.is("drain"):
-        return "fn()"
-
-    return null
+    return madeWithGC(name)
 
 
 fn madeWithGC(name: Str) -> ?cstr:
@@ -1075,9 +1009,6 @@ fn madeWithGC(name: Str) -> ?cstr:
 
     if name.is("all"):
         return "fn(*Array<T>) -> []T or fn(*mut Array<T>) -> []mut T or fn(Str) -> []u8"
-
-    if name.is("takeAt"):
-        return "fn(*mut Array<T>, u32) -> T"
 
     if name.is("construct"):
         return "fn(*mut Str, []u8)"
@@ -1102,7 +1033,7 @@ fn madeForGo(name: Str) -> ?cstr:
         return "fn(cstr) -> []u8"
 
     if name.is("construct"):
-        return "fn(*mut Str, []u8) or fn(*mut Str, cstr)"
+        return "fn(*mut Vec<T>) or fn(*mut HashMap<T, U>) or fn(*mut Str, []u8) or fn(*mut Str, cstr)"
 
     if name.is("size"):
         return "fn(*Vec<T>) -> u32 or fn(Str) -> u32 or fn(*HashMap<T, U>) -> u32"
@@ -1229,7 +1160,7 @@ fn madeForPython(name: Str) -> ?cstr:
         return "fn(*mut Vec<T>, fn(*T) -> bool)"
 
     if name.is("construct"):
-        return "fn(*mut Vec<T>, []T) or fn(*mut Vec<T>, Iter<T>) or fn(*mut Vec<T>, TryIter<T>) throws or fn(*mut Str, []u8) or fn(*mut Str, cstr)"
+        return "fn(*mut Vec<T>) or fn(*mut Vec<T>, []T) or fn(*mut Vec<T>, Iter<T>) or fn(*mut Vec<T>, TryIter<T>) throws or fn(*mut Map<T, U>) or fn(*mut Str, []u8) or fn(*mut Str, cstr)"
 
     if name.is("string"):
         return "fn(*mut Vec<u8>) -> cstr"
@@ -1338,18 +1269,11 @@ fn function(p: *mut Program, at: *Token, of: *mut Function) throws:
     if f.foreign:
         p.isMade(f)
 
-    if yields = gives:
-        if not f.inferred:
-            if f.result == nothing() or f.result == basic(IS_NEVER):
-                throw yields.error(
-                    "% says what it yields: fn %(...) -> T",
-                    [name, name]
-                )
-
-        if of.said.exported or name.is("destroy"):
+    if yields = gives if not f.inferred:
+        if f.result == nothing() or f.result == basic(IS_NEVER):
             throw yields.error(
-                "% is called, and is in no for: it yields nothing",
-                name
+                "% says what it yields: fn %(...) -> T",
+                [name, name]
             )
 
     if name.is("construct"):
@@ -1395,10 +1319,10 @@ fn isMade(p: *Program, f: *Fn) throws:
     made = p.madeAs(f.name) else:
         throw f.at.error(
             [
-                "the compiler makes no %%, which is what extern says: what C ",
+                "the compiler makes no %, which is what extern says: what C ",
                 "has is said by c."
             ],
-            [f.name, Str(block if p.gc break " with a GC" else break "")]
+            f.name
         )
 
     l     = new Letters
@@ -2052,68 +1976,6 @@ fn why(p: *mut Program, t: *Type) throws -> Str:
     return filled("% is one", said(t).all())
 
 
-// Whether there is one of a value, which is not copied: it ends, or is @own,
-// or something in it is.
-fn isOwner(p: *mut Program, t: *Type) throws -> bool:
-    if t.isAround():
-        return t.of.anyOf fn(x) return p.isOwner(x)
-
-    if not t.isRecord():
-        return false
-
-    if known_ = p.owners.get(t):
-        return known_
-
-    p.owners.put(t, false)
-
-    is_ = (
-        p.destroyOf(t) != null
-        or p.record(t.name).own
-        or p.fieldsOf(t).types.anyOf(fn(x) return p.isOwner(x))
-    )
-
-    p.owners.put(t, is_)
-
-    return is_
-
-
-// Whether something is called as a value of a type ends.
-fn ends(p: *mut Program, t: *Type) throws -> bool:
-    if t.isAround():
-        return t.of.anyOf fn(x) return p.ends(x)
-
-    if not t.isRecord():
-        return false
-
-    if known_ = p.ending.get(t):
-        return known_
-
-    p.ending.put(t, false)
-
-    is_ = (
-        p.destroyOf(t) != null
-        or p.fieldsOf(t).types.anyOf(fn(x) return p.ends(x))
-    )
-
-    p.ending.put(t, is_)
-
-    return is_
-
-
-fn destroyOf(p: *Program, t: *Type) -> ?*mut Fn:
-    fns = p.functions.get(Str("destroy")) else:
-        return null
-
-    for f in fns.of if f.params.size() == 1:
-        to_ = f.params[0]
-
-        if to_.kind == IS_POINTER and to_.changes and to_.to().isRecord():
-            if to_.to().name.same(t.name):
-                return f
-
-    return null
-
-
 fn sound(p: *mut Program, t: *Type, at: *Token) throws p.sound(t, at, false)
 
 
@@ -2125,8 +1987,8 @@ fn sound(p: *mut Program, t: *Type, at: *Token, behind: bool) throws:
 
     if not behind for x in p.within if x == t:
         throw at.error(
-            "a % has a % in it, which has no end: a Ref is of another",
-            [said(t), said(t)]
+            "a % has a % in it, which has no end: put it behind a *%",
+            [said(t), said(t), said(t)]
         )
 
     known_ = block if behind break &p.behind else break &p.known
@@ -2190,12 +2052,6 @@ fn sound(p: *mut Program, t: *Type, at: *Token, behind: bool) throws:
 
     swap(&around, &p.within)
 
-    if f = p.destroyOf(t) if not t.isOpen():
-        letters = new Letters
-
-        pointer(t, true).relaxed(f.params[0], letters)
-        p.instance(f, letters, at)
-
 
 // The name a program has for what keeps one of a type: that of the Vec it says,
 // and not of the Array which that has in it.
@@ -2218,15 +2074,15 @@ fn keeperOf(p: *Program, t: *Type, of: *Type) -> Str:
     return name
 
 
-// What a @holds or @ref struct keeps by where it is.
+// What a @holds struct keeps by where it is.
 fn keepsSound(p: *mut Program, t: *Type, at: *Token) throws:
     record = p.record(t.name)
 
-    if not record.holds and not record.ref_:
+    if not record.holds:
         return
 
     for of in t.of:
-        if p.isShort(of) and not (record.ref_ and p.layout(of) != null):
+        if p.isShort(of):
             throw at.error(
                 [
                     "a % keeps no %: a pointer is a parameter's or a local's, ",
@@ -2235,20 +2091,7 @@ fn keepsSound(p: *mut Program, t: *Type, at: *Token) throws:
                 [p.keeperOf(t, of), said(of), p.why(of)]
             )
 
-        ends_ = block if p.gc break p.ends(of) else break p.isOwner(of)
-
-        if record.holds and ends_:
-            name = p.keeperOf(t, of)
-
-            throw at.error(
-                [
-                    "a % destroys none of what is in it: no % of %, which is ",
-                    "an owner"
-                ],
-                [name, name, said(of)]
-            )
-
-        p.sound(of, at, record.ref_)
+        p.sound(of, at, false)
 
 
 // Whether a struct is @opaque and another file's: what it knows of its memory

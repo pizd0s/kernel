@@ -120,15 +120,15 @@ fn vectors():
     v.clear()
     need(v.pop() == null and v.size() == 0, 15)
 
-    // Of what is not copied.
+    // Of reference-header containers.
     rows: Vec<Buffer>
 
     for i in irange(20):
         rows.added().append("some words".bytesOf().part(0, i % 10))
 
-    was = take(&rows[13])
+    was = rows[13]
 
-    need(was.size() == 3 and rows[13].size() == 0 and rows[14].size() == 4, 16)
+    need(was.size() == 3 and rows[14].size() == 4, 16)
     swap(&rows[1], &rows[19])
     need(rows[1].size() == 9 and rows[19].size() == 1, 17)
 
@@ -444,16 +444,6 @@ fn unions() throws:
     none: Tree
 
     need(none.leaf == null and none.nothing != null, 35)
-
-    // take(&u.v) leaves u untouched on mismatch, and zeroes u on match.
-    need(take(&tree.leaf) == null and tree.twice == twice, 351)
-
-    taken = take(&tree.twice) else fatal("no taken twice")
-
-    need(taken == twice and tree.nothing != null and tree.twice == null, 352)
-
-    tree = Tree:
-        twice = taken
 
     // Global and stack unions holding pointers survive GC collections.
     keptTree = tree
@@ -868,7 +858,6 @@ fn crowded():
     need(dropped(20_000) == 200_010_000, 55)
 
 
-@export_c(main)
 fn main(args: []cstr) -> i32:
     which = args[1].bytesOf().number() else fatal("no number")
 
@@ -881,10 +870,6 @@ fn main(args: []cstr) -> i32:
         return i32(stale(which)) + 1
 
     common(which)
-
-    when not sk.gc:
-        need(false, 40)
-
     pointers()
     vectors()
     maps()

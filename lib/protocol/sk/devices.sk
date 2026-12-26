@@ -45,6 +45,8 @@ fn enroll(
 
     ends = pair()
 
+    defer ends.close()
+
     registry.get().send(&h, bytesOf(name), [ends.theirs.get()])
 
     got: Enrolled
@@ -115,7 +117,7 @@ fn written(call: *mut Call<T>, most: u32) throws -> Buffer:
     if n != i32(text.size()):
         throw c.EIO
 
-    return take(&text)
+    return text
 
 
 // ---- how a service starts ---------------------------------------------------

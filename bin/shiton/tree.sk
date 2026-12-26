@@ -549,6 +549,10 @@ struct Block:
     body: *Body
 
 
+struct Deferred:
+    body: *Body
+
+
 struct Break:
     name:  Str
     value: ?Expr
@@ -602,6 +606,7 @@ union StepIs:
     loop_:      *Loop
     stepping:   *Stepping
     block_:     Block
+    defer_:     Deferred
     break_:     Break
     yield_:     Yield
     return_:    Return
@@ -649,6 +654,12 @@ fn asStep(of: Block, at: *Token, first: *Token) -> Step:
     return Step(at, first):
         StepIs:
             block_ = of
+
+
+fn asStep(of: Deferred, at: *Token, first: *Token) -> Step:
+    return Step(at, first):
+        StepIs:
+            defer_ = of
 
 
 fn asStep(of: Break, at: *Token, first: *Token) -> Step:
@@ -722,6 +733,8 @@ fn simple(o: *mut O, s: *Step):
         o.simple(x)
     else if x = &s.is.block_:
         o.simple(x)
+    else if x = &s.is.defer_:
+        o.simple(x)
     else if x = &s.is.break_:
         o.simple(x)
     else if x = &s.is.yield_:
@@ -760,6 +773,9 @@ fn inner(s: *Step, look: Look) -> bool:
         return x.inner(look)
 
     if x = &s.is.block_:
+        return x.inner(look)
+
+    if x = &s.is.defer_:
         return x.inner(look)
 
     if x = &s.is.break_:
@@ -809,6 +825,9 @@ fn step_(k: *mut Checker, s: *Step, at: *Token) throws -> Done:
         return k.step_(x, at)
 
     if x = &s.is.block_:
+        return k.step_(x, at)
+
+    if x = &s.is.defer_:
         return k.step_(x, at)
 
     if x = &s.is.break_:

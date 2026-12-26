@@ -1,27 +1,21 @@
 // The compiler of Shiton, written in it.
 //
 //     shiton --style FILE.sk...
-//     shiton --check [--gc] [--flag NAME]... [--c NAMES.json]... FILE.sk...
-//     shiton --name NAME --gc [--flag NAME]... [--c NAMES.json]...
-//         -o OUT.wasm|OUT.go|OUT.py FILE.sk...
+//     shiton --check [--flag NAME]... [--c NAMES.json]... FILE.sk...
 //     shiton --name NAME [--flag NAME]... [--c NAMES.json]...
-//         [--exports NAMES.json] -o OUT.o FILE.sk...
+//         -o OUT.wasm|OUT.go|OUT.py FILE.sk...
 //
 // --style writes the files in the one form a file has. --check says what is
 // wrong with a program, which is all of its files; what bin/shiton/c.py wrote
 // of the headers of a library is a --c, and with none C is what
-// bin/shiton/rt.go has. --gc is a program whose memory nobody ends by hand.
-// What is made of one is a module of wasm, all there is for the kernel, whose C
-// is what bin/shiton/kernel.py wrote; a file of Go, all there is to compile; or
-// of Python, all there is to run. One that ends its memory is an object of
-// wasm, for the linker, and what it exports, --exports writes as what C has is
-// written, for a program that calls it. A file that is not in the style is then
-// an error too.
+// bin/shiton/rt.go has. What is made of a program is a module of wasm, all
+// there is for the kernel, whose C is what bin/shiton/kernel.py wrote; a file
+// of Go, all there is to compile; or of Python, all there is to run. A file
+// that is not in the style is then an error too.
 //
 // --flag raises a flag, which a when asks for, sk.NAME, and the first line of a
-// file, // sk:build NAME. The compiler raises gc; go, python or wasm, by what
-// it makes; kernel, for a wasm with a GC; and host, when C is what
-// bin/shiton/rt.go has.
+// file, // sk:build NAME. The compiler raises go, python or wasm, by what it
+// makes; kernel, for wasm; and host, when C is what bin/shiton/rt.go has.
 
 
 const hostNames = embed("host.json")
@@ -29,43 +23,42 @@ const hostNames = embed("host.json")
 
 const usage = [
     "usage: shiton --style FILE.sk...",
-    "       shiton --check [--gc] [--flag NAME]... [--c NAMES.json]...",
+    "       shiton --check [--flag NAME]... [--c NAMES.json]...",
     "           FILE.sk...",
-    "       shiton --name NAME --gc [--flag NAME]... [--c NAMES.json]...",
-    "           -o OUT.wasm|OUT.go|OUT.py FILE.sk...",
     "       shiton --name NAME [--flag NAME]... [--c NAMES.json]...",
-    "           [--exports NAMES.json] -o OUT.o FILE.sk..."
+    "           -o OUT.wasm|OUT.go|OUT.py FILE.sk..."
 ]
 
 
 fn readFile(path: cstr) throws -> Buffer:
-    fd  = openFile(path, c.O_RDONLY | c.O_CLOEXEC, 0)
-    _   = Defer fn() c.close(fd)
+    fd = openFile(path, c.O_RDONLY | c.O_CLOEXEC, 0)
+
+    defer c.close(fd)
+
     all = readAll(fd)
 
-    return take(&all)
+    return all
 
 
 fn writeFile(path: cstr, of: []u8) throws:
     flags = c.O_WRONLY | c.O_CREAT | c.O_TRUNC | c.O_CLOEXEC
     fd    = openFile(path, flags, 0x1b6)
-    _     = Defer fn() c.close(fd)
+
+    defer c.close(fd)
 
     writeAll(fd, of)
 
 
 // What a command says of a program.
 struct Options:
-    gc:    bool
     flags: Vec<Str>
     names: *mut NamesOfC
     given: bool       // whether these are of a --c
     files: Vec<usize> // which of the arguments they are
     items: Vec<Item>
     // What is made, and of which name: none when a program is only looked at.
-    name:    ?Str
-    to:      ?Str
-    exports: ?Str // where the names it exports are written
+    name: ?Str
+    to:   ?Str
 
 
 fn parsed(o: *mut Options, path: cstr) throws:
@@ -95,9 +88,7 @@ fn options(o: *mut Options, args: []cstr) throws:
     while i < args.count:
         arg = args[i].bytesOf()
 
-        if arg.is("--gc"):
-            o.gc = true
-        else if arg.is("--flag") and i + 1 < args.count:
+        if arg.is("--flag") and i + 1 < args.count:
             i += 1
 
             o.flags.pushBack(Str(args[i]))
@@ -115,9 +106,6 @@ fn options(o: *mut Options, args: []cstr) throws:
         else if arg.is("--name") and i + 1 < args.count:
             i      += 1
             o.name  = Str(args[i])
-        else if arg.is("--exports") and i + 1 < args.count:
-            i         += 1
-            o.exports  = Str(args[i])
         else if arg.is("-o") and i + 1 < args.count:
             i    += 1
             o.to  = Str(args[i])
@@ -129,21 +117,18 @@ fn options(o: *mut Options, args: []cstr) throws:
 
 // The flags that are up: those the compiler knows, and those of a command.
 fn raiseAll(o: *Options) throws:
-    own   = ["gc", "go", "python", "wasm", "host", "kernel"]
-    ends_ = ["", ".go", ".py", block if o.gc break ".wasm" else break ".o"]
+    own   = ["go", "python", "wasm", "host", "kernel"]
+    ends_ = [".go", ".py", ".wasm"]
     made  = false
 
     if not known.size():
         knowAll()
 
-    if o.gc:
-        raise(Str(own[0]))
-
     if not o.given:
-        raise(Str(own[4]))
+        raise(Str(own[3]))
 
     if to_ = o.to:
-        for i in irange(1, 4) if to_.all().ends(ends_[i].bytesOf()):
+        for i in irange(3) if to_.all().ends(ends_[i].bytesOf()):
             raise(Str(own[i]))
 
             made = true
@@ -156,12 +141,12 @@ fn raiseAll(o: *Options) throws:
 
         if not made:
             throw placeOf(to_, 0).error(
-                "what is made is a .go, .py, .o or, with a GC, .wasm, as its %",
+                "what is made is a .go, .py or .wasm, as its %",
                 "name ends"
             )
 
-    if o.gc and isRaised("wasm".bytesOf()):
-        raise(Str(own[5]))
+    if isRaised("wasm".bytesOf()):
+        raise(Str(own[4]))
 
     for flag in o.flags:
         for name in own if flag.is(name):
@@ -249,7 +234,7 @@ fn program(args: []cstr) throws:
     if not o.given:
         o.names.add(Str(hostNames))
 
-    p = checked(&o.items, o.names, o.gc) else e:
+    p = checked(&o.items, o.names) else e:
         saidOf("shiton", e)
 
         throw e
@@ -270,9 +255,6 @@ fn program(args: []cstr) throws:
 
     writeAs(to_, made)
 
-    when sk.to_wasm if exports = o.exports:
-        writeAs(exports, p.namesOf())
-
 
 // A program as the file of a name. Which outputs there are is for who made the
 // compiler to say: all of them, but in the one it is first made by.
@@ -289,7 +271,6 @@ fn madeAs(p: *mut Program, name: Str, to_: Str) throws -> Str:
     throw placeOf(to_, 0).error("this compiler has no such output")
 
 
-@export_c(main)
 fn main(args: []cstr) -> i32:
     status = 0
 

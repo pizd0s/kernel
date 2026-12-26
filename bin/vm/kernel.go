@@ -533,6 +533,7 @@ func (k *Kernel) functionTable() map[string]any {
 	return map[string]any{
 		"__errno_location":                 libc__errno_location,
 		"__kernel_begin":                   libc__kernel_begin,
+		"__kernel_environ":                 libc__kernel_environ,
 		"__kernel_program":                 libc__kernel_program,
 		"__kernel_name":                    libc__kernel_name,
 		"__kernel_strerror":                libc__kernel_strerror,

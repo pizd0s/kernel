@@ -26,7 +26,7 @@ const classes = [
 ]
 
 
-fn usage() -> i32:
+fn spawnUsage() -> i32:
     c.dprintf(
         c.STDERR_FILENO,
         "usage: spawn %s %s\nclasses:",
@@ -108,22 +108,21 @@ fn asked(args: []cstr) -> ?Asked:
 
 
 // The end of who could not do what it was to.
-fn failed(what: cstr, e: Errno, status: i32) -> Never:
+fn spawnFailed(what: cstr, e: Errno, status: i32) -> Never:
     c.dprintf(c.STDERR_FILENO, "spawn: %s: %s\n", what, e.words())
     c._exit(status)
 
 
-@export_c(spawnMain)
-fn main(args: []cstr) -> i32:
+fn spawnMain(args: []cstr) -> i32:
     a = asked(args) else:
-        return usage()
+        return spawnUsage()
 
     sink = block if out = a.out:
         how = c.O_WRONLY | c.O_CREAT | c.O_APPEND | c.O_CLOEXEC
         fd  = c.open(out, how, 0x1a4) // 0644
 
         if fd < 0:
-            failed(out, c.errno, 1)
+            spawnFailed(out, c.errno, 1)
 
         break fd
     else:
@@ -132,7 +131,7 @@ fn main(args: []cstr) -> i32:
     child = block if a.waits break c.fork() else break 0
 
     if child < 0:
-        failed("fork", c.errno, 1)
+        spawnFailed("fork", c.errno, 1)
 
     if not child:
         modes = (
@@ -140,12 +139,12 @@ fn main(args: []cstr) -> i32:
         )
 
         if c.execmode(modes, a.traced, sink):
-            failed("execmode", c.errno, 126)
+            spawnFailed("execmode", c.errno, 126)
 
         command = args[a.command]
         e       = exec(command, &args[a.command])
 
-        failed(command, e, block if e == c.ENOENT break 127 else break 126)
+        spawnFailed(command, e, block if e == c.ENOENT break 127 else break 126)
 
     return ended(child) else:
         return 1

@@ -721,6 +721,14 @@ func (p *Process) libc__errno_location() uint32 {
 	return p.errnoAt
 }
 
+func (p *Process) libc__kernel_environ() uint32 {
+	if p.kept != nil {
+		return p.environAt
+	}
+
+	return p.u32(p.environAt)
+}
+
 func (p *Process) libc__kernel_begin(errnoAt, environAt, argcAt, argvAt uint32) {
 	p.errnoAt, p.environAt = errnoAt, environAt
 
@@ -2231,10 +2239,15 @@ func (p *Process) fork() (int32, error) {
 		return 0, ENOSYS
 	}
 
-	from := p.stack.live(binary.LittleEndian.Uint32(p.inst.block[p.stackPointer():]))
+	from := uint64(0)
+
+	if p.stack != nil {
+		from = p.stack.live(binary.LittleEndian.Uint32(p.inst.block[p.stackPointer():]))
+	}
+
 	to := p.inst.memory.pages * pageSize
 
-	if p.heap != nil {
+	if p.heap != nil && p.kept == nil {
 		to = uint64(p.heap.top)
 	}
 
@@ -2255,6 +2268,7 @@ func (p *Process) fork() (int32, error) {
 	inst.attach(c)
 	c.image = p.image
 	c.heap, c.stack, c.static, c.errnoAt, c.environAt, c.siginfo = p.heap.clone(), p.stack.clone(), p.static, p.errnoAt, p.environAt, p.siginfo
+	c.kept = p.kept.clone(c)
 	c.stackAt = p.stackAt
 	c.nameAt = p.nameAt
 	c.constants, c.jumps = map[string]uint32{}, p.jumps.above(j.sp())

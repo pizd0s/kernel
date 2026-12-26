@@ -1,13 +1,13 @@
 // sk:build go
 
 
-// Native Go slice-backed Vec<T> using Go's append, len, and cap.
+// Native Go slice-backed Vec<T> behind a reference header.
 @opaque
-@own
 @holds
 extern struct Vec<T>
 
 
+extern fn construct(v: *mut Vec<T>)
 extern fn size(v: *Vec<T>) -> usize
 extern fn room(v: *Vec<T>) -> usize
 extern fn all(v: *Vec<T>) -> []T

@@ -1,7 +1,6 @@
-// The flags of a compilation: what a when asks, sk.gc, and what a file is of by
-// its first line, // sk:build gc. The compiler raises those it knows: whether
-// there is a GC, what is made, and whose C there is. The others are of who
-// calls it.
+// The flags of a compilation: what a when asks, sk.wasm, and what a file is of
+// by its first line, // sk:build wasm. The compiler raises those it knows: what
+// is made, and whose C there is. The others are of who calls it.
 
 
 const building = "// sk:build"

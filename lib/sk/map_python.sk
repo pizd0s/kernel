@@ -3,11 +3,11 @@
 
 // Native Python dict-backed Map<K, V> (insertion-ordered).
 @opaque
-@own
 @holds
 extern struct Map<K, V>
 
 
+extern fn construct(m: *mut Map<K, V>)
 extern fn size(m: *Map<K, V>) -> usize
 extern fn has(m: *Map<K, V>, key: Q) -> bool
 extern fn get(m: *Map<K, V>, key: Q) -> ?V

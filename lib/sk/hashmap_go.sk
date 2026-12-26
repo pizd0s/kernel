@@ -3,11 +3,11 @@
 
 // Native Go map[K]V-backed unordered HashMap<K, V>.
 @opaque
-@own
 @holds
 extern struct HashMap<K, V>
 
 
+extern fn construct(m: *mut HashMap<K, V>)
 extern fn size(m: *HashMap<K, V>) -> usize
 extern fn has(m: *HashMap<K, V>, key: Q) -> bool
 extern fn get(m: *HashMap<K, V>, key: Q) -> ?V

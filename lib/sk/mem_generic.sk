@@ -44,7 +44,10 @@ fn zeroSlice(dst: []mut T):
     for i in range(dst.count):
         zero: T
 
-        dst[i] = take(&zero)
+        dst[i] = zero
+
+
+fn clearSlice(dst: []mut T) _ = dst
 
 
 fn fillSlice(dst: []mut T, x: T):

@@ -17,106 +17,138 @@
 // when it has been.
 
 
-const defaultLimit = u32(10)
-const defaultSize  = u32(8192)
-const limitMax     = u32(65536)
-const sizeMax      = u32(32768)
-const bytesMax     = u64(1 << 26)
-const prioMax      = u32(32768)
+const mqDefaultLimit = u32(10)
+const mqDefaultSize  = u32(8192)
+const mqLimitMax     = u32(65536)
+const mqSizeMax      = u32(32768)
+const mqBytesMax     = u64(1 << 26)
+const mqPrioMax      = u32(32768)
 
 
-struct Message:
+struct MqMessage:
     prio:  u32
+    gone:  bool
     bytes: Buffer
 
 
-fn construct(m: *mut Message, prio: u32, bytes: []u8):
+fn construct(m: *mut MqMessage, prio: u32, bytes: []u8):
     m.prio = prio
 
     m.bytes.append(bytes)
 
 
 // What a process asked to be told of, once.
-struct Notice:
-    of:    Ref<Endpoint<Of>> // the descriptor it asked on: it goes with it
+struct MqNotice:
+    of:    ?*mut Endpoint<MqOf> // the descriptor it asked on: it goes with it
     pid:   u32
     how:   u32
     signo: u32
     value: u32
 
 
-struct Queue:
-    ino:       u64
-    name:      Str // none once it is unlinked
-    perm:      u32
-    uid:       u32
-    gid:       u32
-    limit:     u32 // of its messages, and of the bytes of one
-    size:      u32
-    made:      u64
-    count:     u32
-    messages:  Refs<Message> // the highest priority first, in order within one
-    opens:     Refs<Endpoint<Of>>
-    senders:   Refs<Endpoint<Of>> // the calls that wait
-    receivers: Refs<Endpoint<Of>>
-    notice:    Notice
+struct MqQueue:
+    ino:   u64
+    name:  Str // none once it is unlinked
+    perm:  u32
+    uid:   u32
+    gid:   u32
+    limit: u32 // of its messages, and of the bytes of one
+    size:  u32
+    made:  u64
+    count: u32
+    gone:  bool
+    // the highest priority first, in order within one
+    messages:  Vec<*mut MqMessage>
+    opens:     Vec<*mut Endpoint<MqOf>>
+    senders:   Vec<*mut Endpoint<MqOf>> // the calls that wait
+    receivers: Vec<*mut Endpoint<MqOf>>
+    notice:    MqNotice
 
 
 // What an endpoint is of: a queue, of which it is a descriptor, or a call of
 // one that waits, its sender's with a message; a control file, of none.
-struct Of:
-    queue:   Ref<Queue>
-    by:      Ref<Endpoint<Of>> // the descriptor a call is of
-    message: Ref<Message>
+struct MqOf:
+    queue:   ?*mut MqQueue
+    by:      ?*mut Endpoint<MqOf> // the descriptor a call is of
+    message: ?*mut MqMessage
 
 
-var queues: Refs<Queue>
-var made: u64
-var service: Service<Of>
+var mqQueues: Vec<*mut MqQueue>
+var mqMade: u64
+var mqService: Service<MqOf>
 
 
-fn named(name: []u8) -> ?*mut Queue:
-    for q in queues.each() if q.name.all().same(name):
+fn mqNamed(name: []u8) -> ?*mut MqQueue:
+    for q in mqQueues if not q.gone and q.name.all().same(name):
         return q
 
     return null
 
 
-fn destroy(q: *mut Queue):
-    for m in q.messages.each():
-        delete(m)
+fn mqOldest(all: *mut Vec<*mut Endpoint<MqOf>>) -> ?*mut Endpoint<MqOf>:
+    all.only fn(x) return not (*x).closed
+
+    if not all.size():
+        return null
+
+    return (*all)[0]
+
+
+fn mqOldestMsg(all: *mut Vec<*mut MqMessage>) -> ?*mut MqMessage:
+    all.only fn(x) return not (*x).gone
+
+    if not all.size():
+        return null
+
+    return (*all)[0]
 
 
 // A queue ends with its name and the last of its descriptors.
-fn release(q: *mut Queue):
-    if not q.name.size() and not q.opens.oldest():
-        delete(q)
+fn release(q: *mut MqQueue):
+    q.opens.only fn(x) return not (*x).closed
+
+    if not q.name.size() and not q.opens.size():
+        q.gone = true
+
+        q.messages.clear()
+        mqQueues.only fn(x) return not (*x).gone
 
 
 // An endpoint closed: a call's message is no one's, and the calls a descriptor
 // made go with it.
-fn destroy(o: *mut Of):
-    if m = o.message.get():
-        delete(m)
+fn mqOnClose(e: *mut Endpoint<MqOf>):
+    if m = e.of.message:
+        m.gone       = true
+        e.of.message = null
 
-    q = o.queue.get() else:
+    q = e.of.queue else:
         return
 
-    q.senders.forget()
-    q.receivers.forget()
+    if q.gone:
+        return
+
+    mqForget(&q.senders)
+    mqForget(&q.receivers)
     q.release()
 
 
 // The calls of a descriptor that is closed wait no more.
-fn forget(waiting: *mut Refs<Endpoint<Of>>):
-    for w in waiting.each() if not w.of.by.get():
-        service.close(w)
+fn mqForget(waiting: *mut Vec<*mut Endpoint<MqOf>>):
+    waiting.only fn(x) return not (*x).closed
+
+    for i in range(waiting.size()):
+        w = (*waiting)[i]
+
+        if not w.closed and not w.of.by.live():
+            mqService.close(w)
+
+    waiting.only fn(x) return not (*x).closed
 
 
 // ---- messages ---------------------------------------------------------------
 
 
-fn events(q: *Queue) -> u32:
+fn events(q: *MqQueue) -> u32:
     room = q.count < q.limit
 
     return (
@@ -126,33 +158,54 @@ fn events(q: *Queue) -> u32:
 
 
 // Tells every descriptor of a queue how it is now.
-fn tell(q: *Queue):
-    for e in q.opens.each():
+fn tell(q: *mut MqQueue):
+    q.opens.only fn(x) return not (*x).closed
+
+    for e in q.opens if not e.closed:
         e.tell(q.events())
 
 
-fn put(q: *mut Queue, m: *mut Message):
-    q.messages.add(m, fn(x) return x.prio < m.prio)
+fn put(q: *mut MqQueue, m: *mut MqMessage):
+    q.messages.only fn(x) return not (*x).gone
 
-    q.count += 1
+    at = q.messages.size()
+
+    block found for i in range(q.messages.size()):
+        if q.messages[i].prio < m.prio:
+            at = i
+
+            break found
+
+    q.messages.pushBack(m)
+
+    i = q.messages.size() - 1
+
+    while i > at step i -= 1:
+        q.messages[i] = q.messages[i - 1]
+
+    q.messages[at]  = m
+    q.count        += 1
 
 
 // A message is what a receive has: its priority, and its bytes.
-fn give(to: i32, m: *mut Message):
-    out = &service.out
+fn give(to: i32, m: *mut MqMessage):
+    out = &mqService.out
 
     out.resize(0)
     out.append(bytesOf(&m.prio))
     out.append(m.bytes.all())
     to.ok(out.all())
-    delete(m)
+
+    m.gone = true
 
 
 // A message came to an empty queue no one waits for.
-fn notify(q: *mut Queue, pid: u32, uid: u32):
-    n = take(&q.notice)
+fn notify(q: *mut MqQueue, pid: u32, uid: u32):
+    n = q.notice
 
-    if not n.of.get() or n.how != c.SIGEV_SIGNAL:
+    q.notice = MqNotice(null, 0, 0, 0, 0)
+
+    if not n.of.live() or n.how != c.SIGEV_SIGNAL:
         return
 
     info = c.siginfo_t:
@@ -170,21 +223,21 @@ fn notify(q: *mut Queue, pid: u32, uid: u32):
 
 
 // Until when a call waits, as it says it, of the time of day.
-struct Until:
+struct MqUntil:
     timed: bool
     sec:   i64
     nsec:  i64
 
 
-fn term(call: *mut Call<Of>) throws -> Until:
+fn term(call: *mut Call<MqOf>) throws -> MqUntil:
     timed = call.take<u32>()
     sec   = call.take<i64>()
 
-    return Until(timed != 0, sec, call.take<i64>())
+    return MqUntil(timed != 0, sec, call.take<i64>())
 
 
 // The same of uptime(), 0 for no end.
-fn due(u: *Until) throws -> u64:
+fn due(u: *MqUntil) throws -> u64:
     if not u.timed:
         return 0
 
@@ -199,23 +252,23 @@ fn due(u: *Until) throws -> u64:
 
 // Keeps a call of a queue among those that wait.
 fn wait(
-    call: *mut Call<Of>,
-    list: *mut Refs<Endpoint<Of>>,
+    call: *mut Call<MqOf>,
+    list: *mut Vec<*mut Endpoint<MqOf>>,
     due: u64
-) -> *mut Endpoint<Of>:
+) -> *mut Endpoint<MqOf>:
     on = call.on
     e  = call.keep()
 
     e.of.queue = on.of.queue
-    e.of.by    = ref(on)
+    e.of.by    = on
 
-    list.add(e)
-    service.wake(e, due)
+    list.pushBack(e)
+    mqService.wake(e, due)
 
     return e
 
 
-fn send(q: *mut Queue, call: *mut Call<Of>) throws:
+fn send(q: *mut MqQueue, call: *mut Call<MqOf>) throws:
     if not call.on.writes:
         throw c.EBADF
 
@@ -228,7 +281,7 @@ fn send(q: *mut Queue, call: *mut Call<Of>) throws:
     if bytes.count > q.size:
         throw c.EMSGSIZE
 
-    if prio >= prioMax:
+    if prio >= mqPrioMax:
         throw c.EINVAL
 
     if q.count >= q.limit:
@@ -237,17 +290,17 @@ fn send(q: *mut Queue, call: *mut Call<Of>) throws:
 
         e = call.wait(&q.senders, term.due())
 
-        e.of.message = ref(new Message(prio, bytes))
+        e.of.message = new MqMessage(prio, bytes)
 
         return
 
-    m = new Message(prio, bytes)
+    m = new MqMessage(prio, bytes)
 
     call.ok()
 
-    if w = q.receivers.oldest():
+    if w = mqOldest(&q.receivers):
         w.fd.get().give(m)
-        service.close(w)
+        mqService.close(w)
 
         return
 
@@ -259,7 +312,7 @@ fn send(q: *mut Queue, call: *mut Call<Of>) throws:
     q.tell()
 
 
-fn receive(q: *mut Queue, call: *mut Call<Of>) throws:
+fn receive(q: *mut MqQueue, call: *mut Call<MqOf>) throws:
     if not call.on.reads:
         throw c.EBADF
 
@@ -271,7 +324,7 @@ fn receive(q: *mut Queue, call: *mut Call<Of>) throws:
     if room < q.size:
         throw c.EMSGSIZE
 
-    m = q.messages.oldest() else:
+    m = mqOldestMsg(&q.messages) else:
         if call.on.nonblock:
             throw c.EAGAIN
 
@@ -284,47 +337,50 @@ fn receive(q: *mut Queue, call: *mut Call<Of>) throws:
     q.count -= 1
 
     // There is room for what waits to be sent.
-    if w = q.senders.oldest():
-        q.put(w.of.message.must())
-        take(&w.of.message)
+    if w = mqOldest(&q.senders):
+        sm = w.of.message else fatal("mqueue: sender has no message")
+
+        w.of.message = null
+
+        q.put(sm)
         w.fd.get().ok()
-        service.close(w)
+        mqService.close(w)
 
     q.tell()
 
 
 // Asks to be told, by one process at a time while it lives: which, how, the
 // signal and its value.
-fn ask(q: *mut Queue, call: *mut Call<Of>) throws:
+fn ask(q: *mut MqQueue, call: *mut Call<MqOf>) throws:
     pid   = call.take<u32>()
     how   = call.take<u32>()
     signo = call.take<u32>()
     value = call.take<u32>()
 
-    if q.notice.of.get():
+    if q.notice.of.live():
         if c.kill(i32(q.notice.pid), 0) == 0 or c.errno == c.EPERM:
             throw c.EBUSY
 
-    q.notice = Notice(ref(call.on), pid, how, signo, value)
+    q.notice = MqNotice(call.on, pid, how, signo, value)
 
     call.ok()
 
 
-fn unask(q: *mut Queue, call: *mut Call<Of>) throws:
+fn unask(q: *mut MqQueue, call: *mut Call<MqOf>) throws:
     if call.take<u32>() == q.notice.pid:
-        take(&q.notice)
+        q.notice = MqNotice(null, 0, 0, 0, 0)
 
     call.ok()
 
 
-fn attributes(q: *Queue, call: *mut Call<Of>):
+fn attributes(q: *MqQueue, call: *mut Call<MqOf>):
     flags = u32(block if call.on.nonblock break c.O_NONBLOCK else break 0)
     said  = [u32(q.limit), q.size, q.count, flags]
 
     call.ok(said)
 
 
-fn stat(q: *Queue) -> Stat:
+fn stat(q: *MqQueue) -> Stat:
     return Stat:
         ino   = q.ino
         mode  = c.S_IFREG | q.perm
@@ -339,7 +395,7 @@ fn stat(q: *Queue) -> Stat:
 // ---- calls of a control file ------------------------------------------------
 
 
-fn open(call: *mut Call<Of>) throws:
+fn open(call: *mut Call<MqOf>) throws:
     flags  = call.take<u32>()
     perm   = call.take<u32>()
     limit  = call.take<u32>()
@@ -353,7 +409,7 @@ fn open(call: *mut Call<Of>) throws:
     if name.count > c.NAME_MAX:
         throw c.ENAMETOOLONG
 
-    if q = named(name):
+    if q = mqNamed(name):
         want = block -> u32 if access == c.O_RDONLY:
             break Read
         else if access == c.O_WRONLY:
@@ -374,16 +430,16 @@ fn open(call: *mut Call<Of>) throws:
     if (flags & c.O_CREAT) == 0:
         throw c.ENOENT
 
-    limit = block if limit == 0 break defaultLimit else break limit
-    size  = block if size == 0 break defaultSize else break size
+    limit = block if limit == 0 break mqDefaultLimit else break limit
+    size  = block if size == 0 break mqDefaultSize else break size
 
-    if limit > limitMax or size > sizeMax or u64(limit) * size > bytesMax:
+    if limit > mqLimitMax or size > mqSizeMax or u64(limit) * size > mqBytesMax:
         throw c.EINVAL
 
-    made += 1
+    mqMade += 1
 
-    q = new Queue:
-        ino   = made
+    q = new MqQueue:
+        ino   = mqMade
         name  = Str(name)
         perm  = perm & 0x1ff // 0777
         uid   = call.h.uid
@@ -392,31 +448,31 @@ fn open(call: *mut Call<Of>) throws:
         size  = size
         made  = now()
 
-    queues.add(q)
+    mqQueues.pushBack(q)
     q.open(call, flags)
 
 
 // A descriptor of a queue is the answer.
-fn open(q: *mut Queue, call: *mut Call<Of>, flags: u32) throws:
+fn open(q: *mut MqQueue, call: *mut Call<MqOf>, flags: u32) throws:
     what = Opened:
         kind   = openedFile
         events = q.events()
 
     e = call.open(&what, flags)
 
-    e.of.queue = ref(q)
+    e.of.queue = q
 
-    q.opens.add(e)
+    q.opens.pushBack(e)
 
 
-fn unlink(call: *mut Call<Of>) throws:
-    q = named(call.text()) else:
+fn unlink(call: *mut Call<MqOf>) throws:
+    q = mqNamed(call.text()) else:
         throw c.ENOENT
 
     if call.h.uid and call.h.uid != q.uid:
         throw c.EACCES
 
-    _ = take(&q.name)
+    q.name = Str("")
 
     q.release()
     call.ok()
@@ -425,7 +481,7 @@ fn unlink(call: *mut Call<Of>) throws:
 // ---- what it is asked -------------------------------------------------------
 
 
-fn answered(call: *mut Call<Of>) throws:
+fn answered(call: *mut Call<MqOf>) throws:
     if call.h.op == opDue:
         throw c.ETIMEDOUT
 
@@ -434,7 +490,10 @@ fn answered(call: *mut Call<Of>) throws:
 
         return
 
-    of = call.on.of.queue.get()
+    of: ?*mut MqQueue
+
+    if q = call.on.of.queue if not q.gone:
+        of = q
 
     if call.h.op == opFstat if q = of:
         call.ok(q.stat())
@@ -470,8 +529,7 @@ fn answered(call: *mut Call<Of>) throws:
         throw c.ENOTTY
 
 
-@export_c(mqueueMain)
-fn main(args: []cstr) -> i32:
+fn mqueueMain(args: []cstr) -> i32:
     up, first = ready(args)
 
     if first != args.count:
@@ -479,8 +537,10 @@ fn main(args: []cstr) -> i32:
 
         return 2
 
+    mqService.onClose = mqOnClose
+
     // 0666
-    service.enroll("ipc/mq", c.S_IFCHR | 0x1b6) else e:
+    mqService.enroll("ipc/mq", c.S_IFCHR | 0x1b6) else e:
         fatal("mqueue: no ipc/mq: errno", e)
 
     c.signal(c.SIGPIPE, c.SIG_IGN)
@@ -488,7 +548,7 @@ fn main(args: []cstr) -> i32:
     if up >= 0:
         c.close(up)
 
-    for call in service.calls():
+    for call in mqService.calls():
         call.answered() else e call.fail(e)
 
     return 0

@@ -3,8 +3,7 @@
 //     umount <where>
 
 
-@export_c(umountMain)
-fn main(args: []cstr) -> i32:
+fn umountMain(args: []cstr) -> i32:
     if args.count != 2:
         c.dprintf(c.STDERR_FILENO, "usage: umount <where>\n")
 

@@ -52,7 +52,7 @@ fn step_(k: *mut Checker, s: *If, at: *Token) throws -> Done:
     test = k.value(&s.test)
 
     leaves = block if name = s.name:
-        v = k.taken(test)
+        v = test.some()
 
         if v.t.kind != IS_MAYBE:
             throw name.error(
@@ -77,7 +77,7 @@ fn step_(k: *mut Checker, s: *If, at: *Token) throws -> Done:
     else:
         break false
 
-    made = new DoIf(named_, test, take(&then), take(&other), false)
+    made = new DoIf(named_, test, then, other, false)
 
     return Done(asAct(made, at), leaves and others)
 
@@ -111,7 +111,7 @@ fn choice(k: *mut Checker, s: *If, at: *Token) throws -> Done:
         else:
             leaves = k.block_(other, &body)
 
-    made = new DoBlock(Str("_"), null, take(&body))
+    made = new DoBlock(Str("_"), null, body)
 
     return Done(asAct(made, at), leaves)
 
@@ -142,7 +142,7 @@ fn pass(k: *mut Checker, step_: *Step, to_: *mut Vec<Act>) throws:
 
     at = step_.at
 
-    for x in unread if not x.param and not k.p.isOwner(x.t):
+    for x in unread if not x.param:
         to_.pushBack(asAct(DoSay(asValue(kLocal(x), x.t, at)), at))
 
 
@@ -175,7 +175,7 @@ fn knows(k: *mut Checker, e: *Expr) throws -> bool:
     n = v.known else:
         throw e.at.error(
             [
-                "a when asks what the compiler knows: a flag, sk.gc, a ",
+                "a when asks what the compiler knows: a flag, sk.wasm, a ",
                 "const, the size of a number's type, or which type one is"
             ]
         )
@@ -202,7 +202,7 @@ fn typeSaid(k: *mut Checker, e: *Expr) throws -> *Type:
 
     none: Vec<Shape>
 
-    named_ = asShape(new Named(of.name, take(&none)), e.at)
+    named_ = asShape(new Named(of.name, none), e.at)
 
     return k.p.typeOf(&named_, k.letters)
 
@@ -247,7 +247,7 @@ fn step_(k: *mut Checker, s: *Stepping, at: *Token) throws -> Done:
     if changed.size():
         forbidStepMut(body.all(), changed.all())
 
-    return done(asAct(new DoStep(take(&body), take(&steps)), at))
+    return done(asAct(new DoStep(body, steps), at))
 
 
 struct StepTarget:
@@ -385,6 +385,8 @@ fn forbidStepMut(acts: []Act, targets: []StepTarget) throws:
             forbidStepMut(st.steps.all(), targets)
         else if b = is_.doBlock:
             forbidStepMut(b.body.all(), targets)
+        else if d = is_.doDefer:
+            forbidStepMut(d.body.all(), targets)
         else if br = is_.doBreak:
             if v = br.value:
                 forbidStepMutVal(v, targets)
@@ -475,7 +477,7 @@ fn each(k: *mut Checker, s: *For, at: *Token) throws -> Act:
     for i in range(s.names.size()):
         x = k.fresh(s.names[i], types[i])
 
-        x.fixed = not k.p.isOwner(types[i])
+        x.fixed = true
 
         made.named.pushBack(x)
 
@@ -497,8 +499,11 @@ fn each(k: *mut Checker, s: *For, at: *Token) throws -> Act:
 fn step_(k: *mut Checker, s: *Yield, at: *Token) throws -> Done:
     frame = k.frame()
 
+    if frame.deferred:
+        throw at.error("a defer does not yield")
+
     if frame.gather:
-        v = k.taken(k.value(&s.value))
+        v = k.value(&s.value).some()
 
         if not v.isNumber():
             v = k.concrete(v)
@@ -538,7 +543,7 @@ fn yields(k: *mut Checker, of: *mut Value, at: *Token) throws -> Done:
 
         return done(asAct(new DoYield(v, null), at))
 
-    v = k.taken(of)
+    v = of.some()
 
     if v.t.kind == IS_NAME:
         v = k.functionOf(v)
@@ -563,7 +568,7 @@ fn step_(k: *mut Checker, s: *Loop, at: *Token) throws -> Done:
     leaves = k.block_(s.body, &body)
     never  = block if s.word.is("do") break leaves else break test == null
 
-    return Done(asAct(new DoLoop(s.word, test, take(&body)), at), never)
+    return Done(asAct(new DoLoop(s.word, test, body), at), never)
 
 
 fn step_(k: *mut Checker, s: *Block, at: *Token) throws -> Done:
@@ -573,20 +578,44 @@ fn step_(k: *mut Checker, s: *Block, at: *Token) throws -> Done:
     if s.name.is("_") or not s.name.all().count:
         leaves = k.block_(s.body, &body)
 
-        return Done(asAct(new DoBlock(s.name, null, take(&body)), at), leaves)
+        return Done(asAct(new DoBlock(s.name, null, body), at), leaves)
 
     label  = new Label
     leaves = k.labelled(s.name, s.body, at, label, &body)
 
     if label.used:
-        return done(asAct(new DoBlock(s.name, label, take(&body)), at))
+        return done(asAct(new DoBlock(s.name, label, body), at))
 
     if not label.passed:
         throw at.error("no break is of %", s.name)
 
-    made = new DoBlock(s.name, null, take(&body))
+    made = new DoBlock(s.name, null, body)
 
     return Done(asAct(made, at), leaves)
+
+
+fn step_(k: *mut Checker, s: *Deferred, at: *Token) throws -> Done:
+    frame       = k.frame()
+    wasDeferred = frame.deferred
+    wasThrows   = frame.throws_
+
+    labels: Vec<Labelled>
+
+    swap(&labels, &k.labels)
+
+    frame.deferred = true
+    frame.throws_  = false
+
+    body: Vec<Act>
+
+    _ = k.block_(s.body, &body)
+
+    frame.deferred = wasDeferred
+    frame.throws_  = wasThrows
+
+    swap(&labels, &k.labels)
+
+    return done(asAct(new DoDefer(body), at))
 
 
 fn labelled(
@@ -679,7 +708,7 @@ fn valued(
             k.lasts(got.holds, i32(label.depth), x.at, what, t)
 
     name = block if e.name.all().count != 0 break e.name else break Str("block")
-    made = new DoBlock(name, label, take(&body))
+    made = new DoBlock(name, label, body)
 
     return asValue(kBlock(made), t, at).holding(held)
 
@@ -918,7 +947,7 @@ fn give(
     of: *mut Value,
     at: *Token
 ) throws -> Done:
-    v = k.taken(of)
+    v = of.some()
 
     if t = label.want:
         v = k.given(v, t, v.at)
@@ -938,6 +967,9 @@ fn give(
 
 fn step_(k: *mut Checker, s: *Return, at: *Token) throws -> Done:
     frame = k.frame()
+
+    if frame.deferred:
+        throw at.error("a defer does not return")
 
     e = s.value else:
         if t = frame.result if t != nothing() and not k.isYielding():
@@ -993,7 +1025,7 @@ fn returns(k: *mut Checker, v: *mut Value, at: *Token) throws -> Done:
 
         return Done(asAct(new DoReturn(got), at), true)
 
-    got = k.taken(v)
+    got = v.some()
 
     if got.t.kind == IS_NAME:
         got = k.functionOf(got)
@@ -1027,6 +1059,9 @@ fn returned(k: *mut Checker, v: *Value, at: *Token) throws:
 // The last call: nothing of this one's is there while it runs.
 fn step_(k: *mut Checker, s: *Tail, at: *Token) throws -> Done:
     frame = k.frame()
+
+    if frame.deferred:
+        throw at.error("a defer has no tail call")
 
     if frame.gather:
         throw at.error("what a for gives yields: no call is the last")
@@ -1080,6 +1115,9 @@ fn step_(k: *mut Checker, s: *Throw, at: *Token) throws -> Done:
 
 
 fn throws_(k: *mut Checker, of: *mut Value, at: *Token) throws -> Done:
+    if k.frame().deferred:
+        throw at.error("a defer does not throw")
+
     if not k.flies():
         throw at.error("% does not say it throws", k.frame().name)
 
@@ -1220,7 +1258,7 @@ fn step_(k: *mut Checker, s: *Assign, at: *Token) throws -> Done:
 
     if s.op.is("=") if name = &s.to.is.name:
         if k.isNew(name.name):
-            v = k.taken(k.value(e))
+            v = k.value(e).some()
 
             v = block if v.t.kind == IS_NAME:
                 break k.functionOf(v)
@@ -1230,7 +1268,7 @@ fn step_(k: *mut Checker, s: *Assign, at: *Token) throws -> Done:
             return done(k.new_(s.to.at, v.t, v))
 
         if name.name.is("_"):
-            v = k.concrete(k.taken(k.value(e).some()))
+            v = k.concrete(k.value(e).some())
 
             return done(k.new_(s.to.at, v.t, v))
 
@@ -1375,7 +1413,7 @@ fn step_(k: *mut Checker, s: *Otherwise, _: *Token) throws -> Done:
 
     ahead: Vec<Act>
 
-    asked = block if may break k.taken(v) else break k.aside(v, &ahead)
+    asked = block if may break v.some() else break k.aside(v, &ahead)
     test  = block if may break asked else break k.valueOf(asked, e.at)
     t     = block if throws_ break v.t else break test.t.there()
 
