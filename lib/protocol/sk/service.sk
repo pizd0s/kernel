@@ -174,7 +174,7 @@ fn ended(e: *Event) -> bool return (e.events & (c.EPOLLHUP | c.EPOLLERR)) != 0
 // The endpoints something came on, those that ended first: what else came was
 // sent by who saw them end.
 fn wait(s: *mut Service<T>, last: *mut Fd, time: i32) -> *mut Endpoint<T>:
-    events = cast<*mut c.epoll_event>(s.events.items)
+    events = cast<*mut c.epoll_event>(&s.events[0])
     n = c.epoll_reply_wait(s.epoll.get(), last.give(), events, 64, time, null)
 
     if n < 0 and c.errno != c.EINTR:
@@ -348,12 +348,12 @@ fn closeUnused(call: *mut Call<T>):
 fn take<T>(call: *mut Call<U>) throws -> T:
     size = sizeof(T)
 
-    if call.body.count - call.at < size:
+    if call.body.size() - call.at < size:
         throw c.EINVAL
 
     x: T
 
-    c.memcpy(cast<*mut u8>(&x), call.body.part(call.at, size).items, size)
+    c.memcpy(cast<*mut u8>(&x), call.body.part(call.at, size).items(), size)
 
     call.at += size
 
@@ -362,7 +362,7 @@ fn take<T>(call: *mut Call<U>) throws -> T:
 
 // There is no more of it.
 fn end(call: *Call<T>) throws:
-    if call.at != call.body.count:
+    if call.at != call.body.size():
         throw c.EINVAL
 
 
@@ -370,7 +370,7 @@ fn end(call: *Call<T>) throws:
 fn rest(call: *mut Call<T>) -> []u8:
     left = call.body.rest(call.at)
 
-    call.at = call.body.count
+    call.at = call.body.size()
 
     return left
 
@@ -379,7 +379,7 @@ fn rest(call: *mut Call<T>) -> []u8:
 fn text(call: *mut Call<T>) -> []u8:
     text = call.body.rest(call.at).upTo(0)
 
-    call.at = min(call.at + text.count + 1, call.body.count)
+    call.at = min(call.at + text.size() + 1, call.body.size())
 
     return text
 
@@ -389,7 +389,7 @@ fn check(name: []u8) throws:
     if name.is(".") or name.is("..") or name.has('/'):
         throw c.EINVAL
 
-    if name.count > c.NAME_MAX:
+    if name.size() > c.NAME_MAX:
         throw c.ENAMETOOLONG
 
 
@@ -415,10 +415,10 @@ fn memory(call: *Call<T>) throws -> i32:
 fn give(call: *Call<T>, bytes: []u8, past: u64) throws:
     to = call.memory()
 
-    if bytes.count:
-        n = c.pwrite(to, bytes.items, bytes.count, i64(past))
+    if bytes.size():
+        n = c.pwrite(to, bytes.items(), bytes.size(), i64(past))
 
-        if n != i32(bytes.count):
+        if n != i32(bytes.size()):
             throw c.EIO
 
 

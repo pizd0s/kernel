@@ -104,12 +104,12 @@ struct Reader:
 
 
 fn reader(bytes: []u8) -> Reader return Reader(bytes, 0)
-fn left(r: *Reader) -> usize return r.bytes.count - r.at
-fn done(r: *Reader) -> bool return r.at == r.bytes.count
+fn left(r: *Reader) -> usize return r.bytes.size() - r.at
+fn done(r: *Reader) -> bool return r.at == r.bytes.size()
 
 
 fn byte(r: *mut Reader) -> u8:
-    if r.at >= r.bytes.count:
+    if r.at >= r.bytes.size():
         fail("malformed module: it ends too soon")
 
     b = r.bytes[r.at]
@@ -231,7 +231,7 @@ fn leb(b: *mut Buffer, n: u32) b.leb(u64(n))
 
 
 fn named(b: *mut Buffer, name: []u8):
-    b.leb(name.count)
+    b.leb(name.size())
     b.append(name)
 
 
@@ -246,8 +246,8 @@ fn aligned(n: u64, to: u64) -> u64 return wrapAdd(n, to - 1) & ~(to - 1)
 
 // Puts things in the order of a number each has.
 fn sorts(s: []mut T, key: fn(x: T) -> u32):
-    if s.count < 16:
-        for i in range(1, max(s.count, 1)):
+    if s.size() < 16:
+        for i in range(1, max(s.size(), 1)):
             x = s[i]
             j = i
 
@@ -259,12 +259,12 @@ fn sorts(s: []mut T, key: fn(x: T) -> u32):
         return
 
     // A heap, the greatest first, and then each of the greatest to the end.
-    for i in range(s.count / 2):
-        s.sinks(s.count / 2 - 1 - i, s.count, key)
+    for i in range(s.size() / 2):
+        s.sinks(s.size() / 2 - 1 - i, s.size(), key)
 
-    for i in range(1, s.count):
-        swap(&s[0], &s[s.count - i])
-        s.sinks(0, s.count - i, key)
+    for i in range(1, s.size()):
+        swap(&s[0], &s[s.size() - i])
+        s.sinks(0, s.size() - i, key)
 
 
 fn sinks(s: []mut T, from: u32, count: u32, key: fn(x: T) -> u32):
@@ -328,7 +328,7 @@ fn ahead(s: *mut Source, count: usize) -> bool:
 
     while kept < count and not s.over:
         to = s.have.part(kept, room - kept)
-        n  = c.read(s.fd, to.items, to.count)
+        n  = c.read(s.fd, to.items(), to.size())
 
         if n > 0:
             kept += u32(n)
@@ -473,9 +473,9 @@ fn place(t: *Sink) -> u64 return t.size
 
 
 fn put(t: *mut Sink, bytes: []u8):
-    t.size += bytes.count
+    t.size += bytes.size()
 
-    if bytes.count >= WRITE_BEHIND:
+    if bytes.size() >= WRITE_BEHIND:
         t.flush()
         writeTo(t.fd, bytes)
 
@@ -759,9 +759,9 @@ fn initTablesAndAllocator(m: *mut Module):
             gives = m.gives(form)
 
             if (
-                takes.count == 1
+                takes.size() == 1
                 and takes[0] == I32
-                and gives.count == 1
+                and gives.size() == 1
                 and gives[0] == I32
             ):
                 m.allocator = i
@@ -832,7 +832,7 @@ fn listedOf(m: *Module, e: *Elem) -> []u32 return m.listed.part(e.at, e.count)
 fn named(m: *mut Module, bytes: []u8) -> Named:
     m.names.append(bytes)
 
-    return Named(m.names.size() - bytes.count, bytes.count)
+    return Named(m.names.size() - bytes.size(), bytes.size())
 
 
 fn valType(r: *mut Reader) -> u8:
@@ -1052,12 +1052,12 @@ fn section(m: *mut Module, id: u8, r: *mut Reader):
 
         m.formed(form)
 
-        if m.gives(form).count != 0:
+        if m.gives(form).size() != 0:
             fail("non-empty tag result type")
 
         tp = m.takes(form)
 
-        if tp.count > 1 or (tp.count == 1 and tp[0] != I32):
+        if tp.size() > 1 or (tp.size() == 1 and tp[0] != I32):
             fail("unsupported: tag", i, " of values other than one i32")
 
         m.tags.pushBack(form)
@@ -1153,18 +1153,18 @@ fn readIntoBuf(s: *mut Source, dst: *mut Buffer, len: u32):
 fn utf8Valid(bytes: []u8) -> bool:
     i = u32(0)
 
-    while i < bytes.count:
+    while i < bytes.size():
         b0 = bytes[i]
 
         if b0 < 0x80:
             i += 1
         else if b0 >= 0xc2 and b0 <= 0xdf:
-            if i + 1 >= bytes.count or (bytes[i + 1] & 0xc0) != 0x80:
+            if i + 1 >= bytes.size() or (bytes[i + 1] & 0xc0) != 0x80:
                 return false
 
             i += 2
         else if b0 >= 0xe0 and b0 <= 0xef:
-            if i + 2 >= bytes.count:
+            if i + 2 >= bytes.size():
                 return false
 
             b1 = bytes[i + 1]
@@ -1184,7 +1184,7 @@ fn utf8Valid(bytes: []u8) -> bool:
 
             i += 3
         else if b0 >= 0xf0 and b0 <= 0xf4:
-            if i + 3 >= bytes.count:
+            if i + 3 >= bytes.size():
                 return false
 
             b1 = bytes[i + 1]
@@ -1215,7 +1215,7 @@ fn optU32(bytes: []u8, pos: *mut u32) -> ?u32:
     shift = u32(0)
 
     loop:
-        if *pos >= bytes.count:
+        if *pos >= bytes.size():
             return null
 
         b = bytes[*pos]
@@ -1245,7 +1245,7 @@ fn setFuncName(m: *mut Module, idx: u32, bytes: []u8):
     if idx >= m.funcNames.size():
         return
 
-    if not bytes.count:
+    if not bytes.size():
         m.funcNames[idx] = Named(0, 0)
 
         return
@@ -1254,7 +1254,7 @@ fn setFuncName(m: *mut Module, idx: u32, bytes: []u8):
 
     m.funcNameBuf.append(bytes)
 
-    m.funcNames[idx] = Named(at, bytes.count)
+    m.funcNames[idx] = Named(at, bytes.size())
 
 
 // Reads an optional LEB128 u32 from Source bounded by endPos without failing.
@@ -1435,7 +1435,7 @@ struct DwarfReader:
 
 
 fn dByte(r: *mut DwarfReader) -> u8:
-    if r.pos >= r.data.count:
+    if r.pos >= r.data.size():
         r.ok = false
 
         return 0
@@ -1448,7 +1448,7 @@ fn dByte(r: *mut DwarfReader) -> u8:
 
 
 fn dSkip(r: *mut DwarfReader, count: u64):
-    if count > u64(r.data.count - r.pos):
+    if count > u64(r.data.size() - r.pos):
         r.ok = false
 
         return
@@ -1511,12 +1511,12 @@ fn dSleb(r: *mut DwarfReader) -> i64:
 fn dCstr(r: *mut DwarfReader) -> []u8:
     start = r.pos
 
-    while r.pos < r.data.count and r.data[r.pos] != 0:
+    while r.pos < r.data.size() and r.data[r.pos] != 0:
         r.pos += 1
 
     res = r.data.part(start, r.pos - start)
 
-    if r.pos < r.data.count:
+    if r.pos < r.data.size():
         r.pos += 1
     else:
         r.ok = false
@@ -1525,13 +1525,13 @@ fn dCstr(r: *mut DwarfReader) -> []u8:
 
 
 fn dwarfString(sec: []u8, off: u64) -> []u8:
-    if off >= u64(sec.count):
+    if off >= u64(sec.size()):
         return sec.part(0, 0)
 
     start = u32(off)
     pos   = start
 
-    while pos < sec.count and sec[pos] != 0:
+    while pos < sec.size() and sec[pos] != 0:
         pos += 1
 
     return sec.part(start, pos - start)
@@ -1546,9 +1546,9 @@ fn addDwarfFile(
 ):
     at = m.fileBuf.size()
 
-    if name.count and name[0] == '/':
+    if name.size() and name[0] == '/':
         m.fileBuf.append(name)
-    else if dir < u64(dirs.count) and dirs[u32(dir)].count:
+    else if dir < u64(dirs.size()) and dirs[u32(dir)].count:
         d = dirs[u32(dir)]
 
         m.fileBuf.append(dirBuf.part(d.at, d.count))
@@ -1629,15 +1629,15 @@ fn sinkLineRows(rows: []mut LineRow, from: u32, count: u32):
 
 
 fn sortLineRows(rows: []mut LineRow):
-    if rows.count < 2:
+    if rows.size() < 2:
         return
 
-    for i in range(rows.count / 2):
-        sinkLineRows(rows, rows.count / 2 - 1 - i, rows.count)
+    for i in range(rows.size() / 2):
+        sinkLineRows(rows, rows.size() / 2 - 1 - i, rows.size())
 
-    for i in range(1, rows.count):
-        swap(&rows[0], &rows[rows.count - i])
-        sinkLineRows(rows, 0, rows.count - i)
+    for i in range(1, rows.size()):
+        swap(&rows[0], &rows[rows.size() - i])
+        sinkLineRows(rows, 0, rows.size() - i)
 
 
 struct DwarfFmt:
@@ -1684,20 +1684,20 @@ fn readFilesV4(d: *mut DwarfLineDecoder):
     block dirLoop loop:
         dir = d.r.dCstr()
 
-        if not dir.count or not d.r.ok:
+        if not dir.size() or not d.r.ok:
             break dirLoop
 
         at = d.dirBuf.size()
 
         d.dirBuf.append(dir)
-        d.dirs.pushBack(Named(at, dir.count))
+        d.dirs.pushBack(Named(at, dir.size()))
 
     d.m.sourceFiles.pushBack(Named(0, 0))
 
     block fileLoop loop:
         nm = d.r.dCstr()
 
-        if not nm.count or not d.r.ok:
+        if not nm.size() or not d.r.ok:
             break fileLoop
 
         dir = d.r.dUleb()
@@ -1734,7 +1734,7 @@ fn readFilesV5(d: *mut DwarfLineDecoder):
         at = d.dirBuf.size()
 
         d.dirBuf.append(path)
-        d.dirs.pushBack(Named(at, path.count))
+        d.dirs.pushBack(Named(at, path.size()))
 
     fmts.cut(0)
 
@@ -1847,7 +1847,7 @@ fn decodeUnit(d: *mut DwarfLineDecoder) -> bool:
         unitLength   = d.r.dFixed(8)
         d.offsetSize = 8
 
-    if not d.r.ok or unitLength > u64(d.r.data.count - d.r.pos):
+    if not d.r.ok or unitLength > u64(d.r.data.size() - d.r.pos):
         return false
 
     d.unitEnd = d.r.pos + u32(unitLength)
@@ -1919,8 +1919,9 @@ fn decodeDebugLines(m: *mut Module):
         m = m
         r = DwarfReader(m.debugLine.all(), 0, true)
 
-    block units while d.r.ok and d.r.pos < d.r.data.count if not d.decodeUnit():
-        break units
+    block units while d.r.ok and d.r.pos < d.r.data.size():
+        if not d.decodeUnit():
+            break units
 
     sortLineRows(m.lineRows.all())
 
@@ -2008,7 +2009,7 @@ fn dataSection(m: *mut Module, s: *mut Source, bytes: fn(piece: []u8)):
 
             bytes(piece)
 
-            left -= piece.count
+            left -= piece.size()
 
         m.datas.pushBack(d)
 
@@ -3917,14 +3918,14 @@ fn make(f: *mut Func, op: u32, kind: u32, args: []u32, n: u64) -> u32:
     v = Val:
         op    = u8(op)
         kind  = u8(kind)
-        count = args.count
+        count = args.size()
         n     = n
 
-    if args.count > FEW:
+    if args.size() > FEW:
         v.args[0] = f.more.size()
 
         f.more.append(args)
-    else for i in range(args.count):
+    else for i in range(args.size()):
         v.args[i] = args[i]
 
     f.vals.pushBack(v)
@@ -4070,7 +4071,7 @@ fn returns(f: *mut Func, from: u32, values: []u32):
 
     blk.end   = RETURNS
     blk.code  = f.more.size()
-    blk.count = values.count
+    blk.count = values.size()
 
     f.more.append(values)
 
@@ -4927,12 +4928,12 @@ fn opens(w: *mut Front, r: *mut Reader, kind: u32, target: u32) -> *mut Frame:
 
     w.m.formed(form)
 
-    if w.m.takes(form).count:
+    if w.m.takes(form).size():
         fail("unsupported: a block of parameters, of type", form)
 
     w.results.append(w.m.gives(form))
 
-    fr.gives = w.m.gives(form).count
+    fr.gives = w.m.gives(form).size()
 
     return fr
 
@@ -4981,7 +4982,7 @@ fn readCatches(w: *mut Front, r: *mut Reader, enclosing: u32) -> (u32, u32):
         frameIdx = enclosing - 1 - depth
         fr       = w.frames[frameIdx]
         want     = block if fr.kind == IN_LOOP break u32(0) else break fr.gives
-        hasVal   = kind < 2 and w.m.takes(w.m.tags[tag]).count != 0
+        hasVal   = kind < 2 and w.m.takes(w.m.tags[tag]).size() != 0
         hasRef   = kind == 1 or kind == 3
         got      = u32(hasVal) + u32(hasRef)
 
@@ -5087,7 +5088,7 @@ fn handle(w: *mut Front, h: u32):
 
         nargs = u32(0)
 
-        if cl.kind < 2 and m.takes(m.tags[cl.tag]).count != 0:
+        if cl.kind < 2 and m.takes(m.tags[cl.tag]).size() != 0:
             args[nargs]  = w.emit(OP_WRAP, I32, [e], 0)
             nargs       += 1
 
@@ -5192,9 +5193,9 @@ fn build(w: *mut Front, index: u32, body: []u8, base: u32):
     f    = w.f
     form = m.funcs[index]
 
-    f.vals.reserve(body.count / 3 + 8)
-    f.blocks.reserve(body.count / 32 + 4)
-    f.edges.reserve(body.count / 24 + 4)
+    f.vals.reserve(body.size() / 3 + 8)
+    f.blocks.reserve(body.size() / 32 + 4)
+    f.edges.reserve(body.size() / 24 + 4)
     f.reset(index, form)
     w.stack.cut(0)
     w.frames.cut(0)
@@ -5243,7 +5244,7 @@ fn build(w: *mut Front, index: u32, body: []u8, base: u32):
     w.cur  = entry
     w.live = true
 
-    for i in range(m.takes(form).count):
+    for i in range(m.takes(form).size()):
         f.put(entry, OP_PARAM, u32(f.kinds[i]), [], u64(i))
 
     fr = w.frames.added()
@@ -5251,7 +5252,7 @@ fn build(w: *mut Front, index: u32, body: []u8, base: u32):
     fr.kind   = IN_BODY
     fr.live   = true
     fr.target = f.newBlock()
-    fr.gives  = m.gives(form).count
+    fr.gives  = m.gives(form).size()
 
     w.results.append(m.gives(form))
 
@@ -5460,7 +5461,7 @@ fn one(w: *mut Front, r: *mut Reader, op: u8):
         tag = w.tagOf(r)
         e   = w.emit(OP_CONST, I64, [], u64(tag + 1) << 32)
 
-        if m.takes(m.tags[tag]).count != 0:
+        if m.takes(m.tags[tag]).size() != 0:
             val = w.pop(I32)
             v64 = w.emit(OP_EXTEND_U, I64, [val], 0)
 
@@ -5788,7 +5789,7 @@ fn sigIs(takes: []u8, gives: []u8, spec: cstr) -> bool:
     at = u32(0)
 
     for k in takes:
-        if at >= s.count:
+        if at >= s.size():
             return false
 
         want = u8(
@@ -5807,13 +5808,13 @@ fn sigIs(takes: []u8, gives: []u8, spec: cstr) -> bool:
 
         at += 1
 
-    if at >= s.count or s[at] != '>':
+    if at >= s.size() or s[at] != '>':
         return false
 
     at += 1
 
     for k in gives:
-        if at >= s.count:
+        if at >= s.size():
             return false
 
         want = u8(
@@ -5832,7 +5833,7 @@ fn sigIs(takes: []u8, gives: []u8, spec: cstr) -> bool:
 
         at += 1
 
-    return at == s.count
+    return at == s.size()
 
 
 // Lowers a direct call to one of the 50 kernel.* / __kernel_* intrinsics.
@@ -6294,7 +6295,7 @@ fn calls(w: *mut Front, of: u32):
     if compiles and target != w.f.index:
         nm = m.kernelFuncName(target)
 
-        if nm.count and w.emitKernelIntrinsic(target, nm):
+        if nm.size() and w.emitKernelIntrinsic(target, nm):
             return
 
     w.called(OP_CALL, m.funcs[target], u64(target), 0)
@@ -6332,20 +6333,21 @@ fn called(w: *mut Front, op: u32, form: u32, n: u64, which: u32):
     takes = m.takes(form)
     gives = m.gives(form)
 
-    if w.stack.size() - w.frames[w.frames.size() - 1].height < takes.count:
+    if w.stack.size() - w.frames[w.frames.size() - 1].height < takes.size():
         fail("type mismatch: a call with too few values")
 
-    from = w.stack.size() - takes.count
+    from = w.stack.size() - takes.size()
 
-    for i in range(takes.count) if f.kindOf(w.stack[from + i]) != u32(takes[i]):
-        fail("type mismatch: a call with a value of another type")
+    for i in range(takes.size()):
+        if f.kindOf(w.stack[from + i]) != u32(takes[i]):
+            fail("type mismatch: a call with a value of another type")
 
     if which:
         w.stack.pushBack(which)
 
-    kind = block if gives.count == 0:
+    kind = block if gives.size() == 0:
         break u32(0)
-    else if gives.count == 1:
+    else if gives.size() == 1:
         break u32(gives[0])
     else:
         break SEVERAL
@@ -6354,9 +6356,9 @@ fn called(w: *mut Front, op: u32, form: u32, n: u64, which: u32):
 
     w.stack.cut(from)
 
-    if gives.count == 1:
+    if gives.size() == 1:
         w.push(v)
-    else for i in range(gives.count):
+    else for i in range(gives.size()):
         w.push(w.emit(OP_RESULT, u32(gives[i]), [v], u64(i)))
 
     if w.handler and (op == OP_CALL_BY or not m.quiet[u32(n)]):
@@ -6435,13 +6437,14 @@ fn tailCalled(w: *mut Front, by: bool, form: u32, n: u64, which: u32):
     if not gives.same(m.gives(f.form)):
         fail("type mismatch: a return_call with another result")
 
-    if w.stack.size() - w.frames[w.frames.size() - 1].height < takes.count:
+    if w.stack.size() - w.frames[w.frames.size() - 1].height < takes.size():
         fail("type mismatch: a call with too few values")
 
-    from = w.stack.size() - takes.count
+    from = w.stack.size() - takes.size()
 
-    for i in range(takes.count) if f.kindOf(w.stack[from + i]) != u32(takes[i]):
-        fail("type mismatch: a call with a value of another type")
+    for i in range(takes.size()):
+        if f.kindOf(w.stack[from + i]) != u32(takes[i]):
+            fail("type mismatch: a call with a value of another type")
 
     rt                     = not by and m.returnsTwice(u32(n))
     ofGo                   = not by and u32(n) < m.imports.size() and not rt
@@ -6476,7 +6479,7 @@ fn tailCalled(w: *mut Front, by: bool, form: u32, n: u64, which: u32):
         which
     )
 
-    f.returns(w.cur, w.stack.part(w.stack.size() - gives.count, gives.count))
+    f.returns(w.cur, w.stack.part(w.stack.size() - gives.size(), gives.size()))
 
     w.live = false
 
@@ -6816,7 +6819,7 @@ fn order(o: *mut Order, f: *Func):
         fedges = f.edges.all()
         back_  = o.back.all()
 
-        for e in range(fedges.count) if back_[e] and fedges[e].from != NOWHERE:
+        for e in range(fedges.size()) if back_[e] and fedges[e].from != NOWHERE:
             to   = fedges[e].to
             from = fedges[e].from
 
@@ -7993,7 +7996,7 @@ fn markTopsAndParts(sa: *mut StackAllocs):
         for b in sa.o.blocks for p in f.valsOf(b):
             if f.vals[p].op == OP_PHI and not sa.tops[p]:
                 args    = f.argsOf(p)
-                carries = args.count > 0
+                carries = args.size() > 0
 
                 for a in args if a != p and not sa.tops[a]:
                     carries = false
@@ -8586,7 +8589,7 @@ fn factPutCur(c_: *mut Checks, v: u32, end: u64):
 
 
 fn factLookup(facts: []CheckedFact, v: u32) -> u64:
-    for i in range(facts.count) if facts[i].val == v:
+    for i in range(facts.size()) if facts[i].val == v:
         return u64(facts[i].end)
 
     return 0
@@ -8705,17 +8708,17 @@ fn intersectPredFacts(c_: *mut Checks, p: u32, useNext: bool):
     f  = c_.f
     ps = c_.predFactSlice(p, useNext)
 
-    if ps.count == 0:
+    if ps.size() == 0:
         c_.curFacts.cut(0)
 
         return
 
     w = u32(0)
 
-    if ps.count > 4:
+    if ps.size() > 4:
         pg = c_.factBump()
 
-        for pi in range(ps.count):
+        for pi in range(ps.size()):
             pv = ps[pi].val
 
             if pv < c_.factStamp.size():
@@ -8771,7 +8774,7 @@ fn propagatePhiFacts(c_: *mut Checks, b: u32, useNext: bool):
                     if pa != v:
                         ps = c_.predFactSlice(p, useNext)
 
-                        pe = block if ps.count > 0:
+                        pe = block if ps.size() > 0:
                             break factReach(f, ps, pa, 0)
                         else:
                             break u64(0)
@@ -8804,7 +8807,7 @@ fn meetPredFacts(c_: *mut Checks, b: u32, useNext: bool) -> u32:
         if c_.isPredReady(p, useNext):
             s0 = c_.predFactSlice(p, useNext)
 
-            if s0.count:
+            if s0.size():
                 c_.curFacts.append(s0)
 
             if (useNext and c_.roundDone[p]) or (not useNext and c_.visited[p]):
@@ -9034,7 +9037,7 @@ fn markFlowUse(
     work: *mut Vec<u32>,
     depth: u32
 ):
-    if u == 0 or u >= flowUse.count or depth > 64:
+    if u == 0 or u >= flowUse.size() or depth > 64:
         return
 
     cur = flowUse[u]
@@ -9104,10 +9107,10 @@ fn filterCrossFacts(c_: *mut Checks):
     cur     = c_.curFacts.all()
     w       = u32(0)
 
-    for i in range(cur.count):
+    for i in range(cur.size()):
         fv = cur[i].val
 
-        if fv < flowUse.count and flowUse[fv] >= FLOW_MULTI:
+        if fv < flowUse.size() and flowUse[fv] >= FLOW_MULTI:
             if w != i:
                 cur[w] = cur[i]
 
@@ -9117,7 +9120,7 @@ fn filterCrossFacts(c_: *mut Checks):
 
 
 fn factsSliceEqual(dstS: []CheckedFact, from: u32, cur: []CheckedFact) -> bool:
-    for i in range(cur.count):
+    for i in range(cur.size()):
         if dstS[from + i].val != cur[i].val or dstS[from + i].end != cur[i].end:
             return false
 
@@ -9133,7 +9136,7 @@ fn storeBlockFacts(
     sharePred: u32,
     dedup: *mut FactDedup
 ):
-    if cur.count == 0:
+    if cur.size() == 0:
         (*dstFrom)[b]  = 0
         (*dstCount)[b] = 0
 
@@ -9141,37 +9144,37 @@ fn storeBlockFacts(
 
     dstS = dst.all()
 
-    if sharePred != NOWHERE and (*dstCount)[sharePred] == cur.count:
+    if sharePred != NOWHERE and (*dstCount)[sharePred] == cur.size():
         pFrom = (*dstFrom)[sharePred]
 
         if factsSliceEqual(dstS, pFrom, cur):
             (*dstFrom)[b]  = pFrom
-            (*dstCount)[b] = cur.count
+            (*dstCount)[b] = cur.size()
 
             return
 
-    h = cur.count
+    h = cur.size()
 
-    for i in range(cur.count):
+    for i in range(cur.size()):
         h = wrapAdd(wrapMul(h, 31), cur[i].val ^ cur[i].end << 1)
 
     slot = (h ^ h >> 8) & 255
 
     if (
-        dedup.count[slot] == cur.count
+        dedup.count[slot] == cur.size()
         and factsSliceEqual(dstS, dedup.from[slot], cur)
     ):
         (*dstFrom)[b]  = dedup.from[slot]
-        (*dstCount)[b] = cur.count
+        (*dstCount)[b] = cur.size()
 
         return
 
     at = dst.size()
 
     (*dstFrom)[b]     = at
-    (*dstCount)[b]    = cur.count
+    (*dstCount)[b]    = cur.size()
     dedup.from[slot]  = at
-    dedup.count[slot] = cur.count
+    dedup.count[slot] = cur.size()
 
     dst.append(cur)
 
@@ -9377,7 +9380,7 @@ fn bounds(c_: *mut Checks):
             ):
                 if op == OP_CALL_BY and c_.m.tables == 1 and c_.m.table.min > 0:
                     args     = f.argsOf(v)
-                    elem     = args[args.count - 1]
+                    elem     = args[args.size() - 1]
                     eLo, eHi = rangeOf(f, c_.o, c_.vr, elem, 0)
 
                     if eLo >= 0 and u64(eHi) < c_.m.table.min:
@@ -11267,11 +11270,11 @@ fn called(k: *mut Code, v: u32):
     else:
         break k.placed(takes, 0)
 
-    for i in range(takes.count):
+    for i in range(takes.size()):
         k.wants(f.argsOf(v)[i], IN_MOVE, wished(k.places[i]))
 
     if by:
-        k.wants(f.argsOf(v)[takes.count], IN_REG)
+        k.wants(f.argsOf(v)[takes.size()], IN_REG)
         k.room(ROOM, I64)
 
         if m.hashes(form):
@@ -11291,7 +11294,7 @@ fn called(k: *mut Code, v: u32):
         FEW_REGS | FLOAT_REGS | (block if ofGo break KEPT_REGS else break 0)
     )
 
-    if gives.count == 1:
+    if gives.size() == 1:
         if k.uses[v]:
             k.gives(v, OUT_BACK, wished(k.places[0]))
     else:
@@ -11314,11 +11317,11 @@ fn tailCalled(k: *mut Code, v: u32):
 
     _ = k.placed(takes, 0)
 
-    for i in range(takes.count):
+    for i in range(takes.size()):
         k.wants(f.argsOf(v)[i], IN_MOVE, wished(k.places[i]))
 
     if by:
-        k.wants(f.argsOf(v)[takes.count], IN_REG)
+        k.wants(f.argsOf(v)[takes.size()], IN_REG)
         k.room(ROOM, I64)
 
         if m.hashes(form):
@@ -11449,9 +11452,9 @@ fn gathers(l: *mut Lives, count: u32, byWeb: bool):
     steps_ = k.steps.all()
 
     if byWeb:
-        for i in range(needs_.count):
+        for i in range(needs_.size()):
             from_[needs_[i].web + 1] += 1
-    else for i in range(needs_.count):
+    else for i in range(needs_.size()):
         n = &needs_[i]
 
         if n.v != 0 and n.how < OUT:
@@ -11470,7 +11473,7 @@ fn gathers(l: *mut Lives, count: u32, byWeb: bool):
     list_ = l.list.all()
 
     if byWeb:
-        for i in range(steps_.count):
+        for i in range(steps_.size()):
             s = steps_[i]
 
             for j in range(s.first, s.first + s.count):
@@ -11479,7 +11482,7 @@ fn gathers(l: *mut Lives, count: u32, byWeb: bool):
 
                 list_[pos] = j
                 from_[who] = pos + 1
-    else for i in range(steps_.count):
+    else for i in range(steps_.size()):
         s = steps_[i]
 
         for j in range(s.first, s.first + s.count):
@@ -11559,7 +11562,7 @@ fn finds(l: *mut Lives):
     from_ = l.from.all()
     webs_ = l.webs.all()
 
-    for w in range(webs_.count):
+    for w in range(webs_.size()):
         webs_[w].need  = from_[w]
         webs_[w].needs = from_[w + 1] - from_[w]
 
@@ -11569,11 +11572,11 @@ fn finds(l: *mut Lives):
     steps_ = k.steps.all()
     often_ = k.o.often.all()
 
-    for i in range(list_.count):
+    for i in range(list_.size()):
         sums_[i]  = n
         n        += u64(often_[steps_[needs_[list_[i]].at / 4].b])
 
-    sums_[list_.count] = n
+    sums_[list_.size()] = n
 
 
 fn webOf(v: u32, kind: u8, span: u32, spans: u32) -> Web:
@@ -11669,7 +11672,7 @@ fn lives(l: *mut Lives, v: u32, home: u32, at: u32):
     last   = first
     spans_ = l.spans.all()
 
-    for i in range(first + 1, spans_.count):
+    for i in range(first + 1, spans_.size()):
         s = spans_[i]
 
         if s.from <= spans_[last].to:
@@ -11718,7 +11721,7 @@ fn reaches(l: *mut Lives, v: u32, home: u32, first: u32, b: u32, to: u32):
 
 
 fn sortSpans(s: []mut LiveSpan):
-    n = s.count
+    n = s.size()
 
     if n <= 1:
         return
@@ -11782,7 +11785,7 @@ fn sortSpans(s: []mut LiveSpan):
 
 
 fn sortMeetings(s: []mut Meeting):
-    n = s.count
+    n = s.size()
 
     if n <= 1:
         return
@@ -11919,7 +11922,7 @@ fn compactSpans(l: *mut Lives):
 
     webs_ = l.webs.all()
 
-    for i in range(webs_.count) if webs_[i].spans:
+    for i in range(webs_.size()) if webs_[i].spans:
         l.work.pushBack(i)
 
     n = l.work.size()
@@ -12373,7 +12376,7 @@ fn covers(r: *mut Regs, q: u32, at: u32) -> bool:
     p     = r.parts.at(q)
     spans = r.l.spans.all()
 
-    while p.span + 1 < spans.count and spans[p.span].to <= at:
+    while p.span + 1 < spans.size() and spans[p.span].to <= at:
         p.span += 1
 
     return spans[p.span].from <= at
@@ -12427,7 +12430,7 @@ fn passes(r: *mut Regs, at: u32):
 
     bars = r.l.k.bars.all()
 
-    while r.bar < bars.count and bars[r.bar].at < at:
+    while r.bar < bars.size() and bars[r.bar].at < at:
         r.bar += 1
 
 
@@ -12482,7 +12485,7 @@ fn frees(r: *mut Regs, q: u32):
     last = r.lastOf(p.web)
     j    = r.bar
 
-    block done while j < bars.count and left:
+    block done while j < bars.size() and left:
         at = bars[j].at
 
         while span < last and r.l.spans[span].to <= at:
@@ -12534,7 +12537,7 @@ fn maskOf(r: *Regs, web: u32) -> u32:
 fn barFrom(r: *Regs, first: u32, at: u32) -> u32:
     bars = r.l.k.bars.all()
     low  = first
-    high = bars.count
+    high = bars.size()
 
     while low < high:
         mid = (low + high) / 2
@@ -16151,7 +16154,7 @@ fn isBegin(s: *Places, at: u32) -> bool:
 
 
 fn sortParts(s: []mut Part):
-    n = s.count
+    n = s.size()
 
     if n <= 1:
         return
@@ -16215,7 +16218,7 @@ fn sortParts(s: []mut Part):
 
 
 fn sortWebsByFrom(s: []mut u32, l: *Lives):
-    n = s.count
+    n = s.size()
 
     if n <= 1:
         return
@@ -19575,7 +19578,7 @@ fn calls(e: *mut Maker, v: u32):
 
     if by:
         // Which function, while the args are where they are.
-        for i in range(takes.count) if f.vals[args[i]].op != OP_CONST:
+        for i in range(takes.size()) if f.vals[args[i]].op != OP_CONST:
             e.need += 1
 
         e.finds(form, x.of != 0)
@@ -19593,7 +19596,7 @@ fn calls(e: *mut Maker, v: u32):
         and e.s.onStep[e.at] == e.s.onStep[e.at + 1]
     )
 
-    for i in range(takes.count):
+    for i in range(takes.size()):
         to = k.places[i]
 
         if to >= SLOT:
@@ -19811,7 +19814,7 @@ fn tailCalls(e: *mut Maker, v: u32):
     tReg  = u32(0)
 
     if by:
-        for i in range(takes.count) if f.vals[args[i]].op != OP_CONST:
+        for i in range(takes.size()) if f.vals[args[i]].op != OP_CONST:
             e.need += 1
 
         idxNeed = e.need
@@ -19821,7 +19824,7 @@ fn tailCalls(e: *mut Maker, v: u32):
         tReg   = k.needs[idxNeed + 1].loc
         e.need = first
 
-    for i in range(takes.count):
+    for i in range(takes.size()):
         e.asksFor(args[i], above(k.places[i]))
 
     e.entryCopyMask = 0
@@ -20016,7 +20019,7 @@ fn alignPad(pos: u32, span: u32) -> u32:
 @inline
 fn codeSiteAt(sites: []CodeSite, x: u32) -> i32:
     lo = u32(0)
-    hi = sites.count
+    hi = sites.size()
 
     while lo < hi:
         mid = (lo + hi) / 2
@@ -20049,7 +20052,7 @@ fn codeSiteMove(sites: []CodeSite, k: i32, x: u32) -> u32:
 fn moveCursor(sites: []CodeSite, cur: *mut i32, x: u32) -> u32:
     ci = *cur
 
-    while u32(ci + 1) < sites.count and sites[u32(ci + 1)].from <= x:
+    while u32(ci + 1) < sites.size() and sites[u32(ci + 1)].from <= x:
         ci += 1
 
     *cur = ci
@@ -22312,8 +22315,8 @@ fn recordInline(
     if (
         m.returnsTwice(target)
         or (target < m.forwards.size() and m.forwards[target] != NOWHERE)
-        or gives.count > 1
-        or m.kernelFuncName(target).count > 0
+        or gives.size() > 1
+        or m.kernelFuncName(target).size() > 0
     ):
         c_.inlineState[target] = 2
 
@@ -22339,8 +22342,8 @@ fn recordInline(
 
         return NOWHERE
 
-    nparams = takes.count
-    hasRet  = gives.count == 1
+    nparams = takes.size()
+    hasRet  = gives.size() == 1
     retKind = u8(block if hasRet break gives[0] else break I32)
 
     mapped: Vec<i32>
@@ -22794,7 +22797,7 @@ fn inlineCalls(
 
             if x.op == OP_CALL_BY and hasTable:
                 args = f.argsOf(v)
-                elem = s.is(args[args.count - 1])
+                elem = s.is(args[args.size() - 1])
 
                 if f.vals[elem].op == OP_CONST:
                     slot = wrap<u32>(f.vals[elem].n)
@@ -22812,11 +22815,11 @@ fn inlineCalls(
                             and m.takes(cform).same(m.takes(form))
                             and m.gives(cform).same(m.gives(form))
                         ):
-                            newCount = args.count - 1
+                            newCount = args.size() - 1
 
                             // If shrinking from >FEW to <=FEW, copy args
                             // inline.
-                            if args.count > FEW and newCount <= FEW:
+                            if args.size() > FEW and newCount <= FEW:
                                 baseOff = x.args[0]
 
                                 for j in range(newCount):
@@ -23316,7 +23319,7 @@ fn rebuildPredsAndPhis(f: *mut Func, o: *mut Order, sc: *mut OptScratch):
 
                 sc.tmp.cut(0)
 
-                for i in range(oldArgs.count):
+                for i in range(oldArgs.size()):
                     sc.tmp.pushBack(oldArgs[i])
 
                 if preds <= FEW:
@@ -23794,7 +23797,7 @@ fn simplifyFunc(
             xCount = xp.count
             args   = f.argsOf(v)
 
-            if hasSame for i in range(args.count):
+            if hasSame for i in range(args.size()):
                 args[i] = s.is(args[i])
 
             if (
@@ -24665,10 +24668,10 @@ fn cseInsert(
 
 
 fn cseLookup(heads: []i32, entries: []CseEntry, hash: u64, key: CseKey) -> u32:
-    if heads.count == 0:
+    if heads.size() == 0:
         return 0
 
-    at = heads[u32(hash & u64(heads.count - 1))]
+    at = heads[u32(hash & u64(heads.size() - 1))]
 
     while at >= 0:
         e = entries[u32(at)]
@@ -24745,9 +24748,9 @@ fn findOrEmitPure(
     key = CseKey:
         op    = u8(op)
         kind  = u8(kind)
-        nargs = u8(args.count)
+        nargs = u8(args.size())
 
-    for j in range(args.count):
+    for j in range(args.size()):
         a = s.is(args[j])
 
         if f.vals[a].op == OP_CONST:
@@ -24968,7 +24971,7 @@ fn commonExpressions(
                         else:
                             args = f.argsOf(v)
 
-                            for ai in range(args.count):
+                            for ai in range(args.size()):
                                 u    = args[ai]
                                 sidx = stackOfVal[u]
 
@@ -26453,7 +26456,7 @@ fn evalLoopVal(
         if x.home != h:
             return (u64(0), false)
 
-        for i in range(headerPhis.count) if headerPhis[i] == v:
+        for i in range(headerPhis.size()) if headerPhis[i] == v:
             return (iterPhiVals[i], iterPhiOk[i])
 
         return (u64(0), false)
@@ -28836,7 +28839,7 @@ fn addCoalescedSpan(spans: *mut Vec<LoopSpan>, sp: LoopSpan):
 
 
 fn mapInvVal(hoistMap: []u32, v: u32) -> u32:
-    if v != 0 and v < hoistMap.count and hoistMap[v] != 0:
+    if v != 0 and v < hoistMap.size() and hoistMap[v] != 0:
         return hoistMap[v]
 
     return v
@@ -30932,7 +30935,7 @@ fn versionMemoryLoops(
                                                             sameArgs = true
 
                                                             for ai in range(
-                                                                ea.count
+                                                                ea.size()
                                                             ):
                                                                 if (
                                                                     ea[ai]
@@ -31949,7 +31952,7 @@ fn versionMemoryLoops(
 
                                                         for ep in sc.vmlExPhis:
                                                             eargs = f.argsOf(ep)
-                                                            oldLen = eargs.count
+                                                            oldLen = eargs.size()
 
                                                             oa = s.is(
                                                                 eargs[oldSlot]
@@ -32087,7 +32090,7 @@ fn versionMemoryLoops(
                                                                     )
 
                                                                     for ai in range(
-                                                                        uargs.count
+                                                                        uargs.size()
                                                                     ):
                                                                         a = s.is(
                                                                             uargs[
@@ -32385,7 +32388,7 @@ fn compactVals(f: *mut Func, o: *mut Order, s: *mut Same, sc: *mut OptScratch):
 
     vals = f.vals.all()
 
-    for b in range(blocks.count) if o.at[b] == NOWHERE:
+    for b in range(blocks.size()) if o.at[b] == NOWHERE:
         blk = &blocks[b]
 
         blk.first = 0
@@ -32434,7 +32437,7 @@ fn compactVals(f: *mut Func, o: *mut Order, s: *mut Same, sc: *mut OptScratch):
 
             v = x.next
 
-    for i in range(more.count):
+    for i in range(more.size()):
         more[i] = more[i] & 0x7fff_ffff
 
     if s.of.size() > 0:
@@ -33706,7 +33709,7 @@ fn versionTailRanges(
                                         ):
                                             uargs = f.argsOf(uv)
 
-                                            for ai in range(uargs.count):
+                                            for ai in range(uargs.size()):
                                                 a = uargs[ai]
 
                                                 if (
@@ -34095,7 +34098,7 @@ fn applyRepls(ln: *mut LoadNarrower):
         for v in f.valsOf(b):
             args = f.argsOf(v)
 
-            for ai in range(args.count):
+            for ai in range(args.size()):
                 args[ai] = ln.resolveRepl(args[ai])
 
 
@@ -34303,7 +34306,7 @@ struct Options:
 
 
 fn parseU32Arg(bytes: []u8) -> ?u32:
-    if not bytes.count:
+    if not bytes.size():
         return null
 
     v = u64(0)
@@ -34328,7 +34331,7 @@ fn parseOptions(args: []cstr) -> Options:
 
     usage = "usage: aot 1|2|3|--link [--plain|--strict|--asan|--tail-profile] [--shrinks] [--libc] [--shard K/N|--pipe|--shards N]"
 
-    if args.count < 2:
+    if args.size() < 2:
         fail(usage)
 
     at    = u32(1)
@@ -34350,7 +34353,7 @@ fn parseOptions(args: []cstr) -> Options:
     modeSet  = false
     shardSet = false
 
-    while at < args.count:
+    while at < args.size():
         a = args[at].bytesOf()
 
         if a.is("--plain"):
@@ -34397,13 +34400,13 @@ fn parseOptions(args: []cstr) -> Options:
             o.libc  = true
             at     += 1
         else if a.is("--shard"):
-            if o.run != RUN_PASS2 or shardSet or at + 1 >= args.count:
+            if o.run != RUN_PASS2 or shardSet or at + 1 >= args.size():
                 fail(usage)
 
             spec  = args[at + 1].bytesOf()
             slash = NOWHERE
 
-            block found for i in range(spec.count) if spec[i] == '/':
+            block found for i in range(spec.size()) if spec[i] == '/':
                 slash = i
 
                 break found
@@ -34414,7 +34417,7 @@ fn parseOptions(args: []cstr) -> Options:
             k = parseU32Arg(spec.part(0, slash)) else:
                 fail(usage)
 
-            n = parseU32Arg(spec.part(slash + 1, spec.count - slash - 1)) else:
+            n = parseU32Arg(spec.part(slash + 1, spec.size() - slash - 1)) else:
                 fail(usage)
 
             if n == 0 or n > 64 or k >= n:
@@ -34432,7 +34435,7 @@ fn parseOptions(args: []cstr) -> Options:
             shardSet  = true
             at       += 1
         else if a.is("--shards"):
-            if o.run != RUN_PASS3 or shardSet or at + 1 >= args.count:
+            if o.run != RUN_PASS3 or shardSet or at + 1 >= args.size():
                 fail(usage)
 
             n = parseU32Arg(args[at + 1].bytesOf()) else:
@@ -34647,12 +34650,12 @@ fn partOf(b: *Buffer, sl: LinkSlice) -> []u8 return b.part(sl.at, sl.count)
 
 
 fn bytesBefore(a: []u8, b: []u8) -> bool:
-    n = min(a.count, b.count)
+    n = min(a.size(), b.size())
 
     for i in range(n) if a[i] != b[i]:
         return a[i] < b[i]
 
-    return a.count < b.count
+    return a.size() < b.size()
 
 
 fn linkFail(before: cstr, name: []u8, after: cstr) -> Never:
@@ -34714,7 +34717,7 @@ fn sleb5(b: *mut Buffer, v: i32):
 
 fn putSection(out: *mut Sink, id: u8, body: []u8):
     out.putByte(id)
-    out.putLeb(u64(body.count))
+    out.putLeb(u64(body.size()))
     out.put(body)
 
 
@@ -34906,14 +34909,14 @@ fn parseLinkRelocs(r: *mut Reader, dst: *mut Vec<LinkReloc>):
 fn placeLinkRelocs(pieces: []mut LinkPiece, relocs: []mut LinkReloc):
     p = u32(0)
 
-    for i in range(relocs.count):
+    for i in range(relocs.size()):
         x = relocs[i]
 
-        while p + 1 < pieces.count and pieces[p + 1].start <= x.offset:
+        while p + 1 < pieces.size() and pieces[p + 1].start <= x.offset:
             p += 1
 
         need(
-            p < pieces.count
+            p < pieces.size()
             and x.offset >= pieces[p].start
             and u64(x.offset) + u64(linkRelocWidth(x.kind))
             <= u64(pieces[p].start) + u64(pieces[p].count),
@@ -35275,12 +35278,12 @@ fn formRawBytes(m: *Module, form: u32) -> Buffer:
 
     t = m.takes(form)
 
-    b.leb(t.count)
+    b.leb(t.size())
     b.append(t)
 
     g = m.gives(form)
 
-    b.leb(g.count)
+    b.leb(g.size())
     b.append(g)
 
     return b
@@ -35472,7 +35475,7 @@ fn linkTypeIndex(ls: *mut LinkState, t: u32, m: ?*mut Module) -> u32:
     off = ls.typeBuf.size()
 
     ls.typeBuf.append(raw)
-    ls.types.pushBack(LinkSlice(off, raw.count))
+    ls.types.pushBack(LinkSlice(off, raw.size()))
     ls.typeAt.put(key, at)
 
     if mod = m:
@@ -35590,7 +35593,7 @@ fn linkPatchPiece(
         else:
             out.leb5(ls.linkTableIdx(x.index))
 
-    out.append(raw.part(last, raw.count - last))
+    out.append(raw.part(last, raw.size() - last))
 
 
 fn buildLibcSegs(ls: *mut LinkState, segs: *mut LibcSegs, m: ?*mut Module):
@@ -35937,7 +35940,7 @@ fn finishCompileModule(cl: *mut CompileLinker):
     for f in range(ls.live.size()) if ls.live[f]:
         nm = lo.raw.partOf(lo.names[loImported + f])
 
-        if nm.count:
+        if nm.size():
             m.setFuncName(ls.objMap[loImported + f], nm)
 
     expHave: HashMap<Str, bool>
@@ -36028,14 +36031,14 @@ fn linkProgBody(
 
             last = u32(r.at)
 
-    scratch.append(body.part(last, body.count - last))
+    scratch.append(body.part(last, body.size() - last))
 
     sz = scratch.size()
 
     out.lebWide(u64(sz), max(sizeWidth, lebWidth(u64(sz))))
     out.append(scratch.all())
 
-    return sz != body.count
+    return sz != body.size()
 
 
 fn linkKeptProg(ls: *LinkState, idx: u32) -> bool:
@@ -36060,7 +36063,7 @@ fn linkNameSection(ls: *LinkState, subsections: []u8) -> Buffer:
 
         if id < 1 or id > 3:
             out.pushBack(id)
-            out.leb(body.count)
+            out.leb(body.size())
             out.append(body)
         else if id == 1:
             sub: Buffer
@@ -36341,7 +36344,7 @@ fn bindAndReadMeta(wl: *mut WasmLinker) -> bool:
 
             idx = ls.types.size()
 
-            ls.types.pushBack(LinkSlice(off, raw.count))
+            ls.types.pushBack(LinkSlice(off, raw.size()))
 
             k = Str(raw)
 
@@ -36865,7 +36868,7 @@ fn writeLinkedOutput(wl: *mut WasmLinker):
         wl.out.putByte(11)
 
         wl.out.putLeb(
-            u64(lebWidth(tot)) + u64(rest.count) + u64(wl.segBuf.size())
+            u64(lebWidth(tot)) + u64(rest.size()) + u64(wl.segBuf.size())
         )
 
         wl.out.putLeb(tot)
@@ -37662,7 +37665,7 @@ fn inlineCallOk(m: *Module, fnIdx: u32, callee0: u32, remap: bool) -> bool:
 // Fast bytecode filter for Pass 1 inline candidates (<= 384 bytes, acyclic,
 // no trapping div/rem/trunc/exceptions/indirect calls).
 fn isInlineCandidate(m: *Module, fnIdx: u32, body: []u8, remap: bool) -> bool:
-    if body.count > 384 or fnIdx < m.imports.size() or fnIdx >= m.funcs.size():
+    if body.size() > 384 or fnIdx < m.imports.size() or fnIdx >= m.funcs.size():
         return false
 
     if m.forwards[fnIdx] != NOWHERE:
@@ -37670,7 +37673,7 @@ fn isInlineCandidate(m: *Module, fnIdx: u32, body: []u8, remap: bool) -> bool:
 
     form = m.funcs[fnIdx]
 
-    if m.gives(form).count > 1 or m.takes(form).count > 32:
+    if m.gives(form).size() > 1 or m.takes(form).size() > 32:
         return false
 
     r = reader(body)
@@ -37819,9 +37822,9 @@ fn checkForward(
     form  = m.funcs[fnIdx]
     takes = m.takes(form)
     gives = m.gives(form)
-    count = takes.count
+    count = takes.size()
 
-    if count > 127 or body.count < 2 * count + 4 or body[0] != 0:
+    if count > 127 or body.size() < 2 * count + 4 or body[0] != 0:
         return
 
     at = u32(1)
@@ -37841,7 +37844,7 @@ fn checkForward(
     shift  = u32(0)
 
     block done loop:
-        if at >= body.count or shift >= 35:
+        if at >= body.size() or shift >= 35:
             return
 
         b = body[at]
@@ -37854,7 +37857,7 @@ fn checkForward(
 
         shift += 7
 
-    if at + 1 != body.count or body[at] != 0x0b:
+    if at + 1 != body.size() or body[at] != 0x0b:
         return
 
     if remap and target < m.funcMap.size():
@@ -37923,8 +37926,8 @@ fn pass1(o: Options):
 
             m.checkForward(fnIdx, body, remap, &fwdLater)
 
-            if wantInline and body.count <= 384:
-                bodyStart = s.place() - u64(body.count)
+            if wantInline and body.size() <= 384:
+                bodyStart = s.place() - u64(body.size())
                 base      = wrap<u32>(bodyStart - m.codeAt - u64(m.codeShift))
 
                 m.recordInlineCandidate(fnIdx, body, base, remap)
@@ -37942,7 +37945,7 @@ fn pass1(o: Options):
 
             m.checkForward(fnIdx, body, false, &fwdLater)
 
-            if wantInline and body.count <= 384:
+            if wantInline and body.size() <= 384:
                 m.recordInlineCandidate(fnIdx, body, 0, false)
 
             if m.scanQuietBody(fnIdx, body, false, &heads, &calls):
@@ -37994,7 +37997,7 @@ fn pass1(o: Options):
 
             m.checkForward(fnIdx, body, false, &fwdLater)
 
-            if wantInline and body.count <= 384:
+            if wantInline and body.size() <= 384:
                 m.recordInlineCandidate(fnIdx, body, 0, false)
 
     minDataOff = m.scanDataAndTail(&s, &libcSegs)
@@ -38009,7 +38012,7 @@ fn pass1(o: Options):
 
         fi += 2
 
-        if m.kernelLibcName(target).count > 0:
+        if m.kernelLibcName(target).size() > 0:
             m.forwards[fnIdx] = target
 
     m.writePrep1(&libcSegs, &out)
@@ -38083,7 +38086,7 @@ fn encodePcConst(val: i32, size: u32, out: *mut Buffer):
 
 // Encodes a non-empty Go pcvalue table whose first entry starts at pc 0.
 fn encodePcValues(entries: []SpAt, size: u32, out: *mut Buffer):
-    if not size or not entries.count:
+    if not size or not entries.size():
         out.pushBack(0)
 
         return
@@ -38094,7 +38097,7 @@ fn encodePcValues(entries: []SpAt, size: u32, out: *mut Buffer):
     pcs.pushBack(0)
     deltas.pushBack(entries[0].delta)
 
-    for i in range(1, entries.count):
+    for i in range(1, entries.size()):
         e = entries[i]
 
         if e.pc < size:
@@ -38165,7 +38168,7 @@ fn resolveFuncLines(
 ):
     for mark in marks:
         low  = u32(0)
-        high = rows.count
+        high = rows.size()
 
         while low < high:
             mid = (low + high) / 2
@@ -38582,7 +38585,7 @@ fn goAssign(takes: []u8, gives: []u8, hasInst: bool) -> GoFrame:
     if hasInst:
         off += 8
 
-    for i in range(takes.count) if gf.params[i].reg != NO_REG:
+    for i in range(takes.size()) if gf.params[i].reg != NO_REG:
         sz = sizeOf(u32(takes[i]))
 
         off = aligned(off, sz) + sz
@@ -38785,7 +38788,7 @@ fn emitImportAdapter(a: *mut Asm, m: *Module, impIdx: u32, record: bool):
     // Params: internal -> Go.
     moves: Vec<RegMove>
 
-    for i in range(takes.count):
+    for i in range(takes.size()):
         p   = il.params[i]
         dst = gf.params[i]
         sz  = sizeOf(u32(takes[i]))
@@ -38800,7 +38803,7 @@ fn emitImportAdapter(a: *mut Asm, m: *Module, impIdx: u32, record: bool):
 
     a.emitMoveRegs(&moves, R12)
 
-    for i in range(takes.count):
+    for i in range(takes.size()):
         p   = il.params[i]
         dst = gf.params[i]
 
@@ -38812,7 +38815,7 @@ fn emitImportAdapter(a: *mut Asm, m: *Module, impIdx: u32, record: bool):
     // Results: Go -> internal.
     moves.cut(0)
 
-    for i in range(gives.count):
+    for i in range(gives.size()):
         r   = il.results[i]
         src = gf.results[i]
         sz  = sizeOf(u32(gives[i]))
@@ -38836,7 +38839,7 @@ fn emitImportAdapter(a: *mut Asm, m: *Module, impIdx: u32, record: bool):
 
     a.emitMoveRegs(&moves, R12)
 
-    for i in range(gives.count):
+    for i in range(gives.size()):
         r   = il.results[i]
         src = gf.results[i]
 
@@ -38909,7 +38912,7 @@ fn emitExportThunk(a: *mut Asm, m: *Module, fnIdx: u32):
     // Params: Go -> internal.
     moves: Vec<RegMove>
 
-    for i in range(takes.count):
+    for i in range(takes.size()):
         p   = il.params[i]
         src = gf.params[i]
         sz  = sizeOf(u32(takes[i]))
@@ -38933,7 +38936,7 @@ fn emitExportThunk(a: *mut Asm, m: *Module, fnIdx: u32):
 
     a.emitMoveRegs(&moves, R12)
 
-    for i in range(takes.count):
+    for i in range(takes.size()):
         p   = il.params[i]
         src = gf.params[i]
 
@@ -38945,7 +38948,7 @@ fn emitExportThunk(a: *mut Asm, m: *Module, fnIdx: u32):
     // Results: internal -> Go.
     moves.cut(0)
 
-    for i in range(gives.count):
+    for i in range(gives.size()):
         r   = il.results[i]
         dst = gf.results[i]
         sz  = sizeOf(u32(gives[i]))
@@ -38960,7 +38963,7 @@ fn emitExportThunk(a: *mut Asm, m: *Module, fnIdx: u32):
 
     a.emitMoveRegs(&moves, R12)
 
-    for i in range(gives.count):
+    for i in range(gives.size()):
         r   = il.results[i]
         dst = gf.results[i]
 
@@ -39145,14 +39148,14 @@ fn sortUniqueU32(list: *mut Vec<u32>):
 
 fn gotSlotOffset(gotList: []u32, id: u32) -> i32:
     lo = u32(0)
-    hi = gotList.count
+    hi = gotList.size()
 
     while lo < hi:
         mid = (lo + hi) / 2
         v   = gotList[mid]
 
         if v == id:
-            return -8 * i32(gotList.count - mid)
+            return -8 * i32(gotList.size() - mid)
 
         if v < id:
             lo = mid + 1
@@ -39263,7 +39266,7 @@ fn encodeMeta(
     if m.asan:
         flags |= 4
 
-    if p2Lines.count:
+    if p2Lines.size():
         flags |= 8
 
     if m.funcs.size():
@@ -39283,7 +39286,7 @@ fn encodeMeta(
 
     if flags & 2:
         b.leb(u32(1))
-        b.leb(p2Sites.count)
+        b.leb(p2Sites.size())
 
         for st in p2Sites:
             b.leb(st.fnIdx)
@@ -39299,7 +39302,7 @@ fn encodeMeta(
         for sf in m.sourceFiles:
             b.named(m.fileBuf.part(sf.at, sf.count))
 
-        b.leb(p2Lines.count)
+        b.leb(p2Lines.size())
 
         nimp = m.imports.size()
         pc   = u32(0)
@@ -39332,7 +39335,7 @@ fn encodeMeta(
             for fnIdx in m.listedOf(&e):
                 b.leb(fnIdx)
 
-    b.leb(exportSyms.count)
+    b.leb(exportSyms.size())
 
     for s in exportSyms:
         b.named(names.part(s.nameOff, s.nameLen))

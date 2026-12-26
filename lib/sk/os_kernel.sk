@@ -21,7 +21,7 @@ fn saidOf(n: u32):
 
     digits = n.digitsIn(room.all())
 
-    c.write(c.STDERR_FILENO, digits.items, digits.count)
+    c.write(c.STDERR_FILENO, digits.items(), digits.size())
 
 
 // The end of the program: its words, and status 1.
@@ -63,7 +63,7 @@ fn outside(at: usize, count: usize) -> Never:
 
 // What an error is, in words.
 fn words(e: Errno) -> cstr:
-    c.__kernel_strerror(e, ERROR_WORDS.items, ERROR_WORDS.count)
+    c.__kernel_strerror(e, &ERROR_WORDS[0], ERROR_WORDS.size())
 
     return cast<cstr>(&ERROR_WORDS)
 
@@ -80,10 +80,10 @@ fn onWriteZero() throws:
 fn openFile(path: cstr, flags: i32, bits: i32) throws -> i32:
     s = bytesOf(path)
 
-    if not s.count:
+    if not s.size():
         throw c.ENOENT
 
-    if s.count >= c.PATH_MAX:
+    if s.size() >= c.PATH_MAX:
         throw c.ENAMETOOLONG
 
     mode = block if flags & c.O_CREAT:

@@ -31,6 +31,9 @@ enum:
     INT_STR_IS
     INT_STR_SAME
     INT_STR_HASH
+    INT_SPAN_NEW
+    INT_SPAN_SIZE
+    INT_SPAN_ITEMS
     INT_SPAN_PART
     INT_SPAN_REST
     INT_SPAN_ALL
@@ -226,6 +229,15 @@ fn lookupExternFn(id: Str) -> (u32, u32):
 
     if id.is("str.hash"):
         return externHit(INT_STR_HASH, T_PYTHON)
+
+    if id.is("span.new"):
+        return externHit(INT_SPAN_NEW, T_GO | T_PYTHON)
+
+    if id.is("span.size"):
+        return externHit(INT_SPAN_SIZE, T_GO | T_PYTHON)
+
+    if id.is("span.items"):
+        return externHit(INT_SPAN_ITEMS, T_GO | T_PYTHON)
 
     if id.is("span.part"):
         return externHit(INT_SPAN_PART, T_GO | T_PYTHON)
@@ -509,6 +521,28 @@ fn externFnFits(p: *Program, f: *Fn, got: u32) -> bool:
 
     if got == INT_STR_HASH:
         return n == 1 and p.isTypeInt(f.params[0], INT_T_STR) and res == u
+
+    if got == INT_SPAN_NEW:
+        if not (n == 3 and isPtrTo(f.params[0], true) and res == v):
+            return false
+
+        st = f.params[0].to()
+
+        return (
+            st.isSlice()
+            and f.params[1] == maybe(pointer(st.to(), st.sliceMut()))
+            and f.params[2] == u
+        )
+
+    if got == INT_SPAN_SIZE:
+        return n == 1 and f.params[0].isSlice() and res == u
+
+    if got == INT_SPAN_ITEMS:
+        return (
+            n == 1
+            and f.params[0].isSlice()
+            and res == maybe(pointer(f.params[0].to(), f.params[0].sliceMut()))
+        )
 
     if got == INT_SPAN_PART:
         return (

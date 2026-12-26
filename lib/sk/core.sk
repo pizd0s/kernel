@@ -44,7 +44,7 @@ fn error(e: *Error<T>) -> Errno:
 
 // The digits of a number, at the end of the room there is.
 fn digitsIn(n: u32, room: []mut u8) -> []u8:
-    at   = room.count
+    at   = room.size()
     left = n
 
     loop:

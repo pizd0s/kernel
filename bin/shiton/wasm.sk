@@ -438,11 +438,11 @@ fn pure(f: *mut Func, op: u32, kind: u32, args: []u32, n: u64) -> u32:
     v = Val:
         op    = u8(op)
         kind  = u8(kind)
-        count = u16(args.count)
+        count = u16(args.size())
         place = NOWHERE
         n     = n
 
-    for i in range(args.count):
+    for i in range(args.size()):
         v.args[i] = args[i]
 
     if is_ = f.once.get(v):
@@ -482,16 +482,16 @@ fn put(
         op    = u8(op)
         kind  = u8(kind)
         of    = u8(of)
-        count = u16(args.count)
+        count = u16(args.size())
         place = b.id
         n     = n
         line  = line
 
-    if args.count > FEW:
+    if args.size() > FEW:
         v.args[0] = f.more.size()
 
         f.more.append(args)
-    else for i in range(args.count):
+    else for i in range(args.size()):
         v.args[i] = args[i]
 
     f.vals.pushBack(v)
@@ -1108,7 +1108,7 @@ fn hexed(n: u8) -> u8 return (block if n < 10 break '0' else break 'a' - 10) + n
 fn kindsOf(all: []u8) -> Str:
     b: Buffer
 
-    for i in range(all.count):
+    for i in range(all.size()):
         b.append(block if i == 0 break "" else break ", ")
         b.append(KIND_NAMES[all[i]])
 
@@ -1244,7 +1244,7 @@ fn append(b: *mut Buffer, m: *Module, f: *Func, v: u32):
     else:
         break Str("")
 
-    b.append(block if first.all().count != 0 break " %" else break "", [first])
+    b.append(block if first.all().size() != 0 break " %" else break "", [first])
 
     args = f.named(f.argsOf(v))
 
@@ -1381,13 +1381,13 @@ fn verify(m: *mut Module, f: *mut Func) throws:
 
 // Whether some values are of these kinds.
 fn kinds(c_: *Verifier, all: []u32, want: []u8, who: cstr) throws:
-    if all.count != want.count:
+    if all.size() != want.size():
         throw c_.error(
             "% takes % values, and is given %",
-            [Str(who), said(num(want.count)), said(num(all.count))]
+            [Str(who), said(num(want.size())), said(num(all.size()))]
         )
 
-    for i in range(all.count) if c_.kind(all[i]) != want[i]:
+    for i in range(all.size()) if c_.kind(all[i]) != want[i]:
         throw c_.error(
             "% takes (%), and v% is a %",
             [
@@ -1452,10 +1452,10 @@ fn args(c_: *Verifier, v: u32) throws:
     number = u32(NOTHING)
     any    = u32(NOTHING)
 
-    if all.count != takes_.count:
+    if all.size() != takes_.size():
         throw c_.error("v%: % of too many or too few", [said(num(v)), Str(who)])
 
-    for i in range(all.count):
+    for i in range(all.size()):
         its    = c_.kind(all[i])
         letter = takes_[i]
 
@@ -1493,7 +1493,7 @@ fn args(c_: *Verifier, v: u32) throws:
 
     gives = DOES[x.op].gives.bytesOf()
 
-    want = block if not gives.count:
+    want = block if not gives.size():
         break NOTHING
     else if gives[0] == 'w':
         break W32
@@ -1510,7 +1510,7 @@ fn args(c_: *Verifier, v: u32) throws:
     else:
         break STORED[x.of].kind
 
-    if x.kind != want or gives.count and want == NOTHING:
+    if x.kind != want or gives.size() and want == NOTHING:
         throw c_.error("v%: % gives another kind", [said(num(v)), Str(who)])
 
 
@@ -3624,7 +3624,7 @@ fn textAt(w: *mut Low, of: Str, ends_: bool) -> u32:
     if known_ = w.texts.get(key):
         return known_
 
-    size = of.all().count + either(ends_, 1, 0)
+    size = of.all().size() + either(ends_, 1, 0)
     d    = w.m.datum(Str("text"), size, 1)
 
     d.bytes.append(of.all())
@@ -3639,7 +3639,7 @@ fn onText(w: *mut Low, x: Str, _: *mut Value, _: u32) throws -> u32:
 
 fn onEmbed(w: *mut Low, x: Str, _: *mut Value, to_: u32) throws -> u32:
     w.store(to_, 0, IN_PTR, w.dataAt(w.textAt(x, false)))
-    w.store(to_, 4, IN_U32, w.number(x.all().count))
+    w.store(to_, 4, IN_U32, w.number(x.all().size()))
 
     return 0
 
@@ -3718,7 +3718,7 @@ fn written(w: *mut Low, d: *mut Datum, at: u32, v: *mut Value) throws:
         d.link(at, false, w.textAt(x, true))
     else if x = is_.vEmbed:
         d.link(at, false, w.textAt(x, false))
-        d.put(at + 4, 4, u64(x.all().count))
+        d.put(at + 4, 4, u64(x.all().size()))
     else if x = is_.vFunction:
         d.link(at, true, w.codeOf(x, w.p.closes(v.t.there())).id)
     else if x = &is_.vOfC:
@@ -4749,7 +4749,7 @@ fn onLater(w: *mut Low, x: *mut Value, v: *mut Value, to_: u32) throws -> u32:
 fn steps(w: *mut Low, all: []Act) throws:
     left_ = w.now.ends.size()
 
-    for i in range(all.count):
+    for i in range(all.size()):
         w.now.line = all[i].at.line
 
         w.do_(&all[i])
@@ -5703,7 +5703,7 @@ fn less(f: *mut Func, op: u32, kind: u32, args: []u32, n: u64) -> u32:
 
         return f.lessOfChoice(kind, args[0], args[1], args[2])
 
-    if args.count == 2:
+    if args.size() == 2:
         a = args[0]
         b = args[1]
 
@@ -5718,7 +5718,7 @@ fn less(f: *mut Func, op: u32, kind: u32, args: []u32, n: u64) -> u32:
 
         return f.lessOfTwo(op, kind, a, b)
 
-    if args.count == 1:
+    if args.size() == 1:
         return f.lessOfOne(op, kind, args[0], n)
 
     return f.pure(op, kind, args, n)
@@ -6265,7 +6265,7 @@ fn asks(k: *mut Maker, v: u32):
     if x.op == OP_AT:
         return
 
-    for i in range(args.count):
+    for i in range(args.size()):
         slot, at = k.slotAt(args[i])
 
         if slot:
@@ -6532,7 +6532,7 @@ fn leaks(m: *Module, f: *Func, g: *Graph) -> Vec<bool>:
         if x.place == NOWHERE and not (op >= OP_EQ and op <= OP_LES):
             args = f.argsOf(v)
 
-            for i in range(args.count) if i or op != OP_AT and op != OP_ITEM:
+            for i in range(args.size()) if i or op != OP_AT and op != OP_ITEM:
                 out[f.rootOf(args[i])] = true
 
     for b in g.order:
@@ -6553,7 +6553,7 @@ fn leaks(m: *Module, f: *Func, v: u32, out: *mut Vec<bool>):
     op   = u32(x.op)
     args = f.argsOf(v)
 
-    for i in range(args.count):
+    for i in range(args.size()):
         is_ = block if op == OP_CALL:
             to_ = m.funcs[u32(x.n)]
 
@@ -7585,13 +7585,13 @@ fn few(
     args: []u32,
     line: u32
 ) -> bool:
-    if args.count == 1 and of.name.is("strlen") if n = k.lengthAt(args[0]):
+    if args.size() == 1 and of.name.is("strlen") if n = k.lengthAt(args[0]):
         o.map[v]  = k.f.const_(W32, u64(n))
         k.more   += 1
 
         return true
 
-    if args.count != 3:
+    if args.size() != 3:
         return false
 
     if of.name.is("memcpy"):
@@ -7718,7 +7718,7 @@ fn learnt(k: *mut Maker, op: u32, of: u32, args: []u32, v: u32):
 
         return
 
-    b = args[args.count - 1]
+    b = args[args.size() - 1]
 
     if op == OP_BOUND:
         k.notesLess(OP_LT, a, b)
@@ -7984,7 +7984,7 @@ fn within(
 
     k.more += 1
 
-    for n in range(args.count):
+    for n in range(args.size()):
         in_.map[g.order[0].params[n]] = args[n]
 
     to_: Vec<*mut Basic>
@@ -8668,7 +8668,7 @@ fn rewrites(k: *mut Saver):
         for v in old_:
             isPut = k.isMarked(f.vals.at(v))
 
-            for n in range(f.argsOf(v).count):
+            for n in range(f.argsOf(v).size()):
                 now_ = k.value(f.argsOf(v)[n])
                 x    = f.vals.at(v)
 
@@ -8986,9 +8986,9 @@ fn costOf(m: *Module, f: *mut Func) throws -> u32:
                 if m.funcs[u32(x.n)].cold:
                     all += 1
                 else:
-                    all += 3 + f.argsOf(v).count
+                    all += 3 + f.argsOf(v).size()
             else if op == OP_THROUGH:
-                all += 3 + f.argsOf(v).count
+                all += 3 + f.argsOf(v).size()
             else if DOES[op].how == CHECKS:
                 all += 2
             else if not isFree(op) and op != OP_MORE:
@@ -9043,7 +9043,7 @@ fn signedLeb(b: *mut Buffer, bits: u64):
 
 
 fn named(b: *mut Buffer, name: []u8):
-    b.leb(name.count)
+    b.leb(name.size())
     b.append(name)
 
 

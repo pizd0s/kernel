@@ -217,13 +217,13 @@ fn msgsnd(call: *mut Call<XsiOf>, id: i32) throws -> bool:
     bytes = call.rest()
     q     = XSI_QUEUES.xsiOf(id)
 
-    if bytes.count > c.MSGMAX or kind < 1:
+    if bytes.size() > c.MSGMAX or kind < 1:
         throw c.EINVAL
 
     if not q.perm.may(&call.h, WRITE):
         throw c.EACCES
 
-    if q.used + bytes.count > q.room or q.count >= q.room:
+    if q.used + bytes.size() > q.room or q.count >= q.room:
         if flags & c.IPC_NOWAIT:
             throw c.EAGAIN
 
@@ -236,7 +236,7 @@ fn msgsnd(call: *mut Call<XsiOf>, id: i32) throws -> bool:
     q.texts.pushBack(m)
 
     q.count  += 1
-    q.used   += bytes.count
+    q.used   += bytes.size()
     q.sender  = pid
     q.sent    = xsiSeconds()
 
@@ -307,10 +307,10 @@ fn msgctl(call: *mut Call<XsiOf>, id: i32, out: *mut Buffer) throws:
     command = call.take<u32>()
     set     = call.rest()
 
-    if set.count != 4 * sizeof(u32):
+    if set.size() != 4 * sizeof(u32):
         throw c.EINVAL
 
-    call.at -= set.count
+    call.at -= set.size()
 
     q = XSI_QUEUES.xsiOf(id)
 
@@ -758,7 +758,7 @@ fn xsiOnClose(e: *mut Endpoint<XsiOf>):
 fn xsiMain(args: []cstr) -> i32:
     up, first = ready(args)
 
-    if first != args.count:
+    if first != args.size():
         c.dprintf(c.STDERR_FILENO, "usage: xsi [-r fd]\n")
 
         return 2

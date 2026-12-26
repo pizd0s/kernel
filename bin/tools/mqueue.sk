@@ -278,7 +278,7 @@ fn send(q: *mut MqQueue, call: *mut Call<MqOf>) throws:
     term  = call.term()
     bytes = call.rest()
 
-    if bytes.count > q.size:
+    if bytes.size() > q.size:
         throw c.EMSGSIZE
 
     if prio >= MQ_PRIO_MAX:
@@ -403,10 +403,10 @@ fn open(call: *mut Call<MqOf>) throws:
     name   = call.text()
     access = flags & c.O_ACCMODE
 
-    if not name.count or name.has('/') or access == c.O_ACCMODE:
+    if not name.size() or name.has('/') or access == c.O_ACCMODE:
         throw c.EINVAL
 
-    if name.count > c.NAME_MAX:
+    if name.size() > c.NAME_MAX:
         throw c.ENAMETOOLONG
 
     if q = mqNamed(name):
@@ -536,7 +536,7 @@ fn answered(call: *mut Call<MqOf>) throws:
 fn mqueueMain(args: []cstr) -> i32:
     up, first = ready(args)
 
-    if first != args.count:
+    if first != args.size():
         c.dprintf(c.STDERR_FILENO, "usage: mqueue [-r fd]\n")
 
         return 2

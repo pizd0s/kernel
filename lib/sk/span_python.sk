@@ -2,16 +2,19 @@
 
 
 // Native Python slices (bytes / bytearray / list).
-extern "span" struct Span<T>:
-    items: ?*T
-    count: usize
+@opaque
+extern "span" struct Span<T>
 
 
-extern "mutSpan" struct MutSpan<T>:
-    items: ?*mut T
-    count: usize
+@opaque
+extern "mutSpan" struct MutSpan<T>
 
 
+extern "span.new" fn construct(s: *mut Span<T>, items: ?*T, count: usize)
+extern "span.new" fn construct(s: *mut MutSpan<T>, items: ?*mut T, count: usize)
+extern "span.size" fn size(s: []T) -> usize
+extern "span.items" fn items(s: []T) -> ?*T
+extern "span.items" fn items(s: []mut T) -> ?*mut T
 extern "span.all" fn all(s: []T) -> []T
 extern "span.all" fn all(s: []mut T) -> []mut T
 extern "span.part" fn part(s: []T, off: usize, count: usize) -> []T

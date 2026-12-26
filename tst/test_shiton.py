@@ -68,7 +68,7 @@ WRONG_GO = {
     "fn f():\n    n = node(1)\n\n    need(sizeof(Vec<u8>) > n.number)": "text:4:10: the Go has no size of a Vec<u8>",
     "fn f() need(cast<usize>(c.strerror(1)) > 0)": "text:1:13: the Go has no cast of a ?*mut u8 so",
     "fn f():\n    s: c.stat\n\n    need(s.st_size == 0)": "text:2:5: the Go has no c.stat, a struct of C's",
-    "fn f() need(embed(\"told.bin\").count == 8)": None,
+    "fn f() need(embed(\"told.bin\").size() == 8)": None,
     "fn f() need(1  == 1)": "text:1:1: not in the style, which has here\n    fn f() need(1 == 1)\nshiton --style writes it",
     "fn f() need(true)\nfn g() return": None,
     "fn f() need(true)\n\n": "text:2:1: not in the style, which has here\n    nothing\nshiton --style writes it",
@@ -88,7 +88,7 @@ WRONG_PYTHON = {
     "fn f():\n    n = node(1)\n\n    need(sizeof(Vec<u8>) > n.number)": "text:4:10: the Python does not know how large a Vec<u8> is",
     "fn f() need(cast<usize>(c.strerror(1)) > 0)": "text:1:13: the Python has no cast of a ?*mut u8 to a u32",
     "fn f():\n    s: c.stat\n\n    need(s.st_size == 0)": "text:2:5: the Python has no c.stat, a struct of C's",
-    "struct Two:\n    a: u32\n\n\nfn f():\n    row: [2]Two\n\n    need(row.items.a == 0)": "text:8:14: the Python has no pointer to several Two",
+    "struct Two:\n    a: u32\n\n\nfn f():\n    row: [2]Two\n\n    need(row.all().items() != null)": "text:8:20: the Python has no pointer to several Two",
     (
         "fn f():\n"
         "    m: Map<u32, u32>\n\n"
@@ -104,7 +104,7 @@ WRONG_PYTHON = {
         "    a.all()[1] = 20\n\n"
         "    old = a.all()\n\n"
         "    a.resize(5)\n"
-        "    need(old.count == 3 and old[1] == 20 and a.all().count == 5)\n\n"
+        "    need(old.size() == 3 and old[1] == 20 and a.all().size() == 5)\n\n"
         "    v: Vec<u32>\n\n"
         "    v.fill(4, 7)\n"
         "    need(v.size() == 4 and v.room() >= 4 and v[3] == 7)\n\n"
@@ -184,7 +184,7 @@ WRONG_WASM = {
     "fn main() -> i32 return 0": "text:1:4: main is fn main(args: []cstr) -> i32",
     "fn f() return": "it:1:1: no way in: a program has a fn main(args: []cstr) -> i32",
     "fn main(args: []cstr) -> i32 return 0": "<none>:1:1: a wasm is made with @intrinsic(\"gc.new\"), which is of lib/sk",
-    "fn main(args: []cstr) -> i32:\n    when sk.wasm and not sk.go and not sk.python:\n        nobody()\n\n    return i32(args.count)": "text:3:9: no function is named nobody",
+    "fn main(args: []cstr) -> i32:\n    when sk.wasm and not sk.go and not sk.python:\n        nobody()\n\n    return i32(args.size())": "text:3:9: no function is named nobody",
 }
 WRONG_WASM_IN = {
     "fn f():\n    when sk.kernel and sk.wasm and not sk.go:\n        c.getpid()": None,

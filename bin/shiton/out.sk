@@ -9,7 +9,7 @@ struct Texts:
 fn listed(all: []Str) -> Str:
     b: Buffer
 
-    for i in range(all.count):
+    for i in range(all.size()):
         b.append(block if i == 0 break "" else break ", ")
         b.append(all[i])
 

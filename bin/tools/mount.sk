@@ -6,7 +6,7 @@
 
 
 fn mountMain(args: []cstr) -> i32:
-    if args.count != 3:
+    if args.size() != 3:
         c.dprintf(c.STDERR_FILENO, "usage: mount <where> <what>\n")
 
         return 2

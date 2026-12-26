@@ -128,7 +128,7 @@ fn valued(k: *mut Checker, e: *New, at: *Token, _: ?*Type) throws -> *mut Value:
     return made
 
 
-fn isNamed(w: Which) -> bool return w.name.all().count != 0
+fn isNamed(w: Which) -> bool return w.name.all().size() != 0
 
 
 fn said(w: Which) -> Str:
@@ -147,7 +147,7 @@ fn partsOf(
     which: *mut Vec<Which>,
     values: *mut Vec<*mut Value>
 ) throws:
-    if (not t.isRecord() or t.isSlice()) and t.kind != IS_ARRAY:
+    if not t.isRecord() and t.kind != IS_ARRAY:
         throw at.error("a % has no parts", said(t))
 
     if k.p.isClosed(t, at):
@@ -371,8 +371,9 @@ fn valued(
         else:
             break v.t
 
-        if t.kind == IS_STRUCT if p.fieldsOf(t).get(name):
-            return k.through(k.fieldOf(v, name, at), e, at)
+        if t.kind == IS_STRUCT and not p.isClosed(t, at):
+            if p.fieldsOf(t).get(name):
+                return k.through(k.fieldOf(v, name, at), e, at)
     else if name.all().begins("c."):
         return k.callIn(e, at)
     else:
@@ -490,10 +491,10 @@ fn through(
     takes_ = v.t.takes()
     count  = e.args.of.size()
 
-    if takes_.count != count:
+    if takes_.size() != count:
         throw at.error(
             "% takes %, not %",
-            [e.name, said(num(takes_.count)), said(num(count))]
+            [e.name, said(num(takes_.size())), said(num(count))]
         )
 
     made = asValue(kThrough(e.name), v.t.to(), at).with(v)
@@ -634,7 +635,7 @@ fn isNamedSo(
             if of.kind == IS_FUNCTION:
                 if (
                     f.throws_ == of.throws_
-                    and f.params.size() == of.takes().count
+                    and f.params.size() == of.takes().size()
                 ):
                     paramsOk = true
 
@@ -815,7 +816,15 @@ fn choice(
             count = 1
 
     if count != 1:
-        k.unchosen(name, at, all.all(), on != null, types.count != 0, &fit, fns)
+        k.unchosen(
+            name,
+            at,
+            all.all(),
+            on != null,
+            types.size() != 0,
+            &fit,
+            fns
+        )
 
     got = best else fatal("shiton: no function was chosen")
 
@@ -842,9 +851,10 @@ fn fitting(
     on: bool,
     to_: *mut Vec<*mut Choice>
 ) throws:
-    for f in fns.of if args.count == f.params.size():
-        if types.count <= f.letters.size() if one_ = k.fits(f, args, types, on):
-            to_.pushBack(one_)
+    for f in fns.of if args.size() == f.params.size():
+        if types.size() <= f.letters.size():
+            if one_ = k.fits(f, args, types, on):
+                to_.pushBack(one_)
 
 
 fn fits(
@@ -868,7 +878,7 @@ fn fits(
 
     names: Vec<Str>
 
-    for i in range(types.count):
+    for i in range(types.size()):
         letters.put(f.letters[i], types[i])
         names.pushBack(f.letters[i])
 
@@ -967,9 +977,9 @@ fn misgiven(
     on: bool,
     f: *Fn
 ) throws:
-    if f.params.size() != given_.count:
+    if f.params.size() != given_.size():
         more = block:
-            if given_.count if &given_[0].is.vMade:
+            if given_.size() if &given_[0].is.vMade:
                 break u32(1)
 
             break 0
@@ -981,14 +991,14 @@ fn misgiven(
                 said(
                     num(f.params.size()).plus(num(more).minus()).orElse(num(0))
                 ),
-                said(num(given_.count - more)),
+                said(num(given_.size() - more)),
                 said(f)
             ]
         )
 
     letters = new Letters
 
-    for i in range(given_.count):
+    for i in range(given_.size()):
         v     = given_[i]
         of    = f.params[i]
         first = i == 0 and on
@@ -1128,7 +1138,7 @@ fn isString(e: *Expr) -> bool:
 fn directory(path: []u8) -> usize:
     size = usize(0)
 
-    for i in range(path.count) if path[i] == '/':
+    for i in range(path.size()) if path[i] == '/':
         size = i + 1
 
     return size

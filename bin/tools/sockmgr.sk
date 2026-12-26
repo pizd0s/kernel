@@ -200,7 +200,7 @@ fn hand(
     end = s.end.live() else fatal("sockmgr: closed socket")
 
     nonblock = u32(end.nonblock)
-    said  = [u32(c.AF_INET), s.kind, s.protocol, nonblock, h.arg, bound.count]
+    said  = [u32(c.AF_INET), s.kind, s.protocol, nonblock, h.arg, bound.size()]
     count = s.options.size()
     out   = &SOCK_SERVICE.out
 
@@ -396,7 +396,7 @@ fn address(call: *mut Call<SockOf>) throws -> ?c.sockaddr_in:
 
     size = sizeof(c.sockaddr_in)
 
-    if length > given.count or length < sizeof(c.sa_family_t):
+    if length > given.size() or length < sizeof(c.sa_family_t):
         throw c.EINVAL
 
     bytesIn(&a).copy(given.part(0, min(length, size)))
@@ -683,13 +683,13 @@ fn setOption(s: *mut SockSocket, call: *mut Call<SockOf>) throws:
 
         return
 
-    if value.count > SOCK_VALUE_MAX:
+    if value.size() > SOCK_VALUE_MAX:
         throw c.EINVAL
 
     o = SockOption:
         level  = level
         name   = name
-        length = value.count
+        length = value.size()
 
     o.value.copy(value)
 
@@ -857,7 +857,7 @@ fn names(e: *Endpoint<SockOf>) throws -> []u8:
     got: [1024]u8
 
     loop:
-        n = c.read(e.fd.get(), got.items, got.count)
+        n = c.read(e.fd.get(), &got[0], got.size())
 
         if n < 0 and c.errno == c.EAGAIN:
             return
@@ -867,11 +867,11 @@ fn names(e: *Endpoint<SockOf>) throws -> []u8:
 
         left = got.part(0, u32(n))
 
-        while left.count:
+        while left.size():
             kind = left[0]
             name = left.rest(1).upTo(0)
 
-            left = left.rest(name.count + 2)
+            left = left.rest(name.size() + 2)
 
             if kind == c.WATCH_EXISTING or kind == c.WATCH_ADDED:
                 yield name
@@ -926,7 +926,7 @@ fn connect(card: *mut SockCard):
 
     path = card.path("/iface/stack")
 
-    if path.size() >= at.sun_path.count:
+    if path.size() >= at.sun_path.size():
         return
 
     bytesIn(&at.sun_path).copy(path.all())
@@ -977,7 +977,7 @@ fn said(card: *mut SockCard, text: []u8):
     for line in text.split('\n'):
         if x = line.after("inet "):
             address = x.upTo('/')
-            bits    = x.rest(min(address.count + 1, x.count))
+            bits    = x.rest(min(address.size() + 1, x.size()))
 
             card.address = addressOf(address)
             card.prefix  = block if n = bits.number() break n else break 0
@@ -1044,7 +1044,7 @@ fn sockState() -> Buffer:
 fn command(call: *mut Call<SockOf>) throws:
     text = call.written(255)
 
-    for line in text.all().split('\n') if line.count:
+    for line in text.all().split('\n') if line.size():
         if name = line.after("attach "):
             sockAttach(name) else e if e != c.EBUSY:
                 throw e
@@ -1186,7 +1186,7 @@ fn sockRegister(name: cstr, mode: u32, kind: u32) -> Stat:
 fn sockmgrMain(args: []cstr) -> i32:
     up, first = ready(args)
 
-    if first != args.count:
+    if first != args.size():
         c.dprintf(c.STDERR_FILENO, "usage: sockmgr [-r fd]\n")
 
         return 2

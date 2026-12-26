@@ -33,7 +33,7 @@ fn first():
         path   = "/a".bytesOf()
         status = 404
 
-    need(h.size == 0 and h.verb.count == 0)
+    need(h.size == 0 and h.verb.size() == 0)
     need(h.failed()) // failed(&h)
 
     h.status = 200
@@ -182,7 +182,7 @@ forms but one rule. It holds for any header:
 
 ```sk
 fn folded(hits: []Hit, marks: *mut Buffer):
-    if hits.count for h in hits if h.failed() block _ marks.pushBack('!')
+    if hits.size() for h in hits if h.failed() block _ marks.pushBack('!')
 
     while marks.size() % 8 block _ marks.pushBack('.')
 
@@ -438,7 +438,7 @@ fn firstBad1(hits: []Hit) -> u32:
     found = false
     i     = u32(0)
 
-    while i < hits.count:
+    while i < hits.size():
         if not found:
             h = hits[i]
 
@@ -544,7 +544,7 @@ A `?T` is a `T` or `null`, for any `T`. It is a `T` only after a look:
 ```sk
 fn lengthOf(path: ?[]u8) -> usize:
     if p = path:
-        return p.count
+        return p.size()
 
     return 0
 
@@ -634,7 +634,7 @@ fn put(to: *mut Buffer, h: *Hit):
 
 
 fn put(to: *mut Buffer, items: []T):
-    for i in range(items.count):
+    for i in range(items.size()):
         if i:
             to.put(", ")
 
@@ -657,7 +657,7 @@ around it, and changes them:
 
 ```sk
 fn sort(s: []mut T, before: fn(a: T, b: T) -> bool):
-    for i in range(1, s.count) for j in range(i) if before(s[i], s[j]):
+    for i in range(1, s.size()) for j in range(i) if before(s[i], s[j]):
         swap(&s[i], &s[j])
 
 
@@ -839,7 +839,7 @@ const RULES = [3]?fn(h: *Hit) -> bool:
 
 
 fn verbOf(h: *Hit) -> u32:
-    for i in range(VERBS.count) if h.verb.is(VERBS[i]):
+    for i in range(VERBS.size()) if h.verb.is(VERBS[i]):
         return i
 
     return OTHER
@@ -1006,7 +1006,7 @@ fn takes(r: *Rule, h: *Hit) -> bool:
     if path = r.under:
         p = path.all()
 
-        return h.path.count >= p.count and h.path.part(0, p.count).same(p)
+        return h.path.size() >= p.size() and h.path.part(0, p.size()).same(p)
 
     if size = r.over:
         return h.size > size
@@ -1145,7 +1145,7 @@ fn main(args: []cstr) -> i32:
         Hit("POST".bytesOf(), "/b".bytesOf(), 200, 900)
     ]
 
-    need(args.count == 1)
+    need(args.size() == 1)
     first()
     need(headers([1, 2]) == 15)
     leaves()
@@ -1210,8 +1210,8 @@ fn main(args: []cstr) -> i32:
   tail jump (`JMP`).
 - `@inline` puts a function where it is called, and `@cold` keeps it out of
   there. One `-> Never` is cold.
-- Above a `struct` or `union`: `@opaque` limits field writes and struct literals
-  to its own file.
+- Above a `struct` or `union`: `@opaque` limits all field access and struct
+  literals to its own file.
 - A program's entry point is `fn main(args: []cstr) -> i32`.
 - A function with no `-> T` infers its return (or yielded) type from all its
   `return`/`tail` (or `yield`) statements, or `Unit` (0 bytes, constructed with
@@ -1344,13 +1344,13 @@ is layered by target using `// sk:build`:
 - **Layer 5 (OS services):** `file.sk`, `dir.sk`, `net.sk`, `process.sk`,
   `time.sk`.
 
-What a target makes itself is declared explicitly with `extern "id"` (`extern
-"id" struct` may list interface fields such as `items`/`count` on `Span<T>`),
-and library-implemented hooks called by the compiler are marked with
-`@intrinsic("id")` (such as `@intrinsic("error")`, `@intrinsic("trap.byZero")`,
-`@intrinsic("gc.heap")`, `@intrinsic("gc.new")`). Generic / wasm (Go and Python
-declare their own native `extern` slices/containers in `*_go.sk` and
-`*_python.sk` instead of `Array` / `offset`):
+What a target makes itself is declared explicitly with `extern "id"` (`@opaque
+extern "id" struct` has no visible fields; accessors like `size()` and `items()`
+are declared as `extern` functions), and library-implemented hooks called by the
+compiler are marked with `@intrinsic("id")` (such as `@intrinsic("error")`,
+`@intrinsic("trap.byZero")`, `@intrinsic("gc.heap")`, `@intrinsic("gc.new")`).
+Generic / wasm (Go and Python declare their own native `extern`
+slices/containers in `*_go.sk` and `*_python.sk` instead of `Array` / `offset`):
 
 ```sk library
 @opaque

@@ -53,6 +53,6 @@ fn string(b: *mut Buffer) -> cstr:
     b.pushBack(0)
     b.resize(count)
 
-    at = b.part(0, 0).items else fatal("sk: a string of no bytes")
+    at = b.part(0, 0).items() else fatal("sk: a string of no bytes")
 
     return cast<cstr>(at)

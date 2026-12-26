@@ -152,7 +152,7 @@ fn noPython(at: *Token, what: cstr, of: []Str) -> Errno:
 fn say(y: *mut Py, what: Str):
     b: Buffer
 
-    for _ in range((block if what.all().count != 0 break y.deep else break 0)):
+    for _ in range((block if what.all().size() != 0 break y.deep else break 0)):
         b.append("    ")
 
     b.append(what)
@@ -342,7 +342,7 @@ fn another(y: *mut Py, t: *Type, of: Str) throws -> Str:
 //   DoLocal(asked, vCaught(call))
 //   DoOtherwise(value(asked), body, then, cold=true)
 fn isThrowsPair(all: []Act, i: usize) -> bool:
-    if i + 1 >= all.count:
+    if i + 1 >= all.size():
         return false
 
     loc = &all[i].is.doLocal else:
@@ -362,7 +362,7 @@ fn isThrowsPair(all: []Act, i: usize) -> bool:
 
 // Checks if body[0] of a throws-else is `e = error(asked)`.
 fn errorBind(body: []Act, asked: *Var) -> ?*mut Var:
-    if not body.count:
+    if not body.size():
         return null
 
     loc = &body[0].is.doLocal else:
@@ -589,7 +589,7 @@ fn reachVal(y: *mut Py, v: ?*mut Value) throws:
 fn reachSteps(y: *mut Py, all: []Act) throws:
     i = usize(0)
 
-    while i < all.count:
+    while i < all.size():
         if all.isThrowsPair(i):
             loc = &all[i].is.doLocal else fatal("shiton: throws pair")
 
@@ -759,7 +759,7 @@ fn sameSignature(y: *Py, a: *Instance, b: *Instance) -> bool:
 // Collects call-site signature key for checking if two generic instances call
 // the same method names / free functions.
 fn callsKey(y: *Py, all: []Act, out: *mut Buffer) -> bool:
-    for i in range(all.count):
+    for i in range(all.size()):
         is_ = &all[i].is
 
         if s = is_.doIf:
@@ -859,6 +859,7 @@ fn valCallsKey(y: *Py, v: *Value, out: *mut Buffer) -> bool:
                 and id != INT_CSTR_BYTES_OF
                 and id != INT_STR_IS
                 and id != INT_STR_SAME
+                and id != INT_SPAN_SIZE
                 and id != INT_SPAN_REST
                 and id != INT_SPAN_SAME
                 and id != INT_SPAN_IS
@@ -932,7 +933,7 @@ fn nameGroup(
     used: *mut HashMap<Str, bool>,
     isMethod: bool
 ):
-    if group.count == 1 and not used.has(base):
+    if group.size() == 1 and not used.has(base):
         group[0].name = base
 
         used.put(base, true)
@@ -940,7 +941,7 @@ fn nameGroup(
         return
 
     // Check if every overload has a distinct record type at `argIdx`.
-    distinct = group.count > 1
+    distinct = group.size() > 1
 
     seen: HashMap<Str, bool>
 
@@ -975,7 +976,7 @@ fn nameGroup(
 
         return
 
-    for i in range(group.count):
+    for i in range(group.size()):
         cand = base
         n    = u32(2)
 
@@ -1154,7 +1155,7 @@ fn nameClassMethods(y: *Py, cls: *mut PyClass, used: *mut HashMap<Str, bool>):
     // Constructors -> make, make_2, ...
     unnamedCtors: Vec<*mut PyFn>
 
-    for m in cls.ctors if m.name.all().count == 0:
+    for m in cls.ctors if m.name.all().size() == 0:
         unnamedCtors.pushBack(m)
 
     if unnamedCtors.size() > 0:
@@ -1164,7 +1165,7 @@ fn nameClassMethods(y: *Py, cls: *mut PyClass, used: *mut HashMap<Str, bool>):
     groups: HashMap<Str, *mut PyGroup>
     order: Vec<Str>
 
-    for m in cls.methods if m.name.all().count == 0:
+    for m in cls.methods if m.name.all().size() == 0:
         base = y.own(m.of.fn_.name)
 
         g = block if g_ = groups.get(base):
@@ -1190,7 +1191,7 @@ fn nameFreeFns(y: *Py, used: *mut HashMap<Str, bool>, from: usize):
     for i in range(from, y.freeFns.size()):
         f = y.freeFns[i]
 
-        if f.name.all().count == 0:
+        if f.name.all().size() == 0:
             base = y.own(f.of.fn_.name)
 
             g = block if g_ = groups.get(base):
@@ -1362,7 +1363,7 @@ fn box(y: *mut Py, v: ?*mut Value):
 
 
 fn box(y: *mut Py, steps: []Act):
-    for i in range(steps.count):
+    for i in range(steps.size()):
         y.box(&steps[i])
 
 
@@ -1539,6 +1540,9 @@ fn precOf(y: *Py, v: *Value) -> u32:
     if x = is_.vCall if x.fn_.foreign:
         id = x.fn_.intrinsic
 
+        if id == INT_SPAN_ITEMS:
+            return y.precOf(v.of[0])
+
         if (
             id == INT_STR_IS
             or id == INT_STR_SAME
@@ -1587,7 +1591,7 @@ fn given(y: *mut Py, v: *mut Value) throws -> Str:
 fn several(y: *mut Py, values: []*mut Value, looked: bool) throws -> *mut Texts:
     made = new Texts
 
-    for i in range(values.count):
+    for i in range(values.size()):
         was: Vec<Str>
 
         swap(&was, &y.lines)
@@ -1755,14 +1759,6 @@ fn onUntyped(_: *mut Py, _: *Lambda, _: *mut Value) throws -> Str:
 
 fn onField(y: *mut Py, x: Str, v: *mut Value) throws -> Str:
     of = v.of[0]
-
-    if of.t.isSlice():
-        if x.is("count"):
-            return filled("len(%)", [y.py(of)])
-
-        y.ofNoThings(v, of.t.to())
-
-        return y.py(of)
 
     y.className(of.t)
 
@@ -2165,16 +2161,6 @@ fn onCast(y: *mut Py, v: *mut Value) throws -> Str:
 
 
 fn onMake(y: *mut Py, v: *mut Value) throws -> Str:
-    if v.t.isSlice():
-        y.ofNoThings(v, v.t.to())
-
-        if v.of[0].is.vNull:
-            return y.zero(v.t)
-
-        two = y.several(v.of.all())
-
-        return filled("%[:%]", [y.paren(two.of[0], v.of[0], 100), two.of[1]])
-
     class_ = y.className(v.t)
     all    = y.several(v.of.all())
 
@@ -2326,7 +2312,7 @@ fn called(y: *mut Py, v: *mut Value, args: []Str) throws -> Str:
         )
 
     if x = &v.is.vCallOfC:
-        if x.name.is("strlen") and args.count == 1:
+        if x.name.is("strlen") and args.size() == 1:
             return filled("len(%)", [args[0]])
 
         return filled("%(%)", [y.ofC(x.name, v.at), args.listed()])
@@ -2642,6 +2628,24 @@ fn foreignOf(
     if id == INT_STR_HASH:
         return filled("(hash(%) & 0xffffffff)", [args[0]])
 
+    if id == INT_SPAN_NEW:
+        st = v.t.behind()
+
+        y.ofNoThings(v, st.to())
+
+        if v.of[0].is.vNull:
+            return y.zero(st)
+
+        return filled("%[:%]", [y.paren(args[0], v.of[0], 100), args[1]])
+
+    if id == INT_SPAN_SIZE:
+        return filled("len(%)", [args[0]])
+
+    if id == INT_SPAN_ITEMS:
+        y.ofNoThings(v, of.params[0].to())
+
+        return args[0]
+
     if id == INT_SPAN_ALL:
         return args[0]
 
@@ -2710,7 +2714,7 @@ fn foreignOf(
         return filled("(hash(%) & 0xffffffff)", [args[0]])
 
     if id == INT_ITER_RANGE:
-        rng = block if args.count == 2 and args[0].is("0"):
+        rng = block if args.size() == 2 and args[0].is("0"):
             break filled("range(%)", [args[1]])
         else:
             break filled("range(%)", [args.listed()])
@@ -2799,7 +2803,7 @@ fn made(
 
             caps.pushBack(filled("%=%", [cname, cname]))
 
-        if heads_.all().count:
+        if heads_.all().size():
             heads_ = filled("%, *, %", [heads_, caps.all().listed()])
         else:
             heads_ = filled("*, %", [caps.all().listed()])
@@ -2822,7 +2826,7 @@ fn made(
 fn heads(y: *mut Py, vars: []?*mut Var, isMethod: bool) -> Str:
     names: Vec<Str>
 
-    for i in range(vars.count):
+    for i in range(vars.size()):
         if i == 0 and isMethod:
             names.pushBack(Str("self"))
         else if x = vars[i]:
@@ -2830,7 +2834,7 @@ fn heads(y: *mut Py, vars: []?*mut Var, isMethod: bool) -> Str:
         else:
             names.pushBack(y.named("u"))
 
-    for i in range(vars.count) if x = vars[i]:
+    for i in range(vars.size()) if x = vars[i]:
         y.boxes(x)
 
     return names.all().listed()
@@ -3051,7 +3055,7 @@ fn within(y: *mut Py, steps: []Act, vars: []*mut Var) throws:
 fn steps(y: *mut Py, all: []Act) throws:
     i = usize(0)
 
-    while i < all.count:
+    while i < all.size():
         if d = all[i].is.doDefer:
             y.deferred(d, all.rest(i + 1))
 
@@ -3248,14 +3252,14 @@ fn doStep(y: *mut Py, act: *Act) throws:
 // Checks whether a labeled DoBlock's breaks are all tail-position branches of
 // an if/elif/else tree, so it can be emitted directly without `while True:`.
 fn isPlainBlock(steps: []Act, label: *Label) -> bool:
-    if not steps.count:
+    if not steps.size():
         return false
 
     // None of the earlier steps may mention this label.
-    for i in range(steps.count - 1) if hasBreakTo(&steps[i], label):
+    for i in range(steps.size() - 1) if hasBreakTo(&steps[i], label):
         return false
 
-    last = &steps[steps.count - 1].is
+    last = &steps[steps.size() - 1].is
 
     if b = last.doBreak:
         return b.label == label
@@ -3308,7 +3312,7 @@ fn hasBreakTo(act: *Act, label: *Label) -> bool:
 
 
 fn anyBreakTo(all: []Act, label: *Label) -> bool:
-    for i in range(all.count) if hasBreakTo(&all[i], label):
+    for i in range(all.size()) if hasBreakTo(&all[i], label):
         return true
 
     return false
@@ -3825,7 +3829,7 @@ fn fieldSpec(y: *mut Py, t: *Type) throws -> Str:
 
 
 fn part(b: *mut Buffer, lines: []Str):
-    if not lines.count:
+    if not lines.size():
         return
 
     b.append("\n\n")

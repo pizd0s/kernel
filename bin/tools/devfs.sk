@@ -324,13 +324,13 @@ fn register(call: *mut Call<DevEnd>) throws:
 
     path = call.text()
 
-    if not path.count or path[path.count - 1] == '/':
+    if not path.size() or path[path.size() - 1] == '/':
         throw c.EINVAL
 
     for part in path.split('/'):
         check(part)
 
-        if not part.count:
+        if not part.size():
             throw c.EINVAL
 
     dir = DEV_TREE.top()
@@ -338,7 +338,7 @@ fn register(call: *mut Call<DevEnd>) throws:
     name: []u8
 
     for part in path.split('/'):
-        if name.count:
+        if name.size():
             dir = dir.directory(name)
 
         name = part
@@ -393,13 +393,13 @@ fn devfsStart(name: cstr, every: []cstr, own: []cstr):
 
     args[0] = name
 
-    for i in range(every.count):
+    for i in range(every.size()):
         args[1 + i] = every[i]
 
-    for i in range(own.count):
-        args[1 + every.count + i] = own[i]
+    for i in range(own.size()):
+        args[1 + every.size() + i] = own[i]
 
-    if own.count > 1:
+    if own.size() > 1:
         c.fcntl(c.atoi(own[1]), c.F_SETFD, 0)
 
     e = exec(path.string(), &args[0])
@@ -422,7 +422,7 @@ const DEVFS_SERVICES = [
 fn devfsMain(args: []cstr) -> i32:
     up, first = ready(args)
 
-    if args.count <= first or (args.count - first) % 2 == 0:
+    if args.size() <= first or (args.size() - first) % 2 == 0:
         c.dprintf(c.STDERR_FILENO, "usage: devfs [-r fd] <channel> ")
         c.dprintf(c.STDERR_FILENO, "[<disk> <fd>]... [net/<name> <fd>]...\n")
 
@@ -458,7 +458,7 @@ fn devfsMain(args: []cstr) -> i32:
 
     given = args.rest(first + 1)
 
-    for i in range(given.count / 2):
+    for i in range(given.size() / 2):
         c.fcntl(c.atoi(given[2 * i + 1]), c.F_SETFD, c.FD_CLOEXEC)
 
     every = args.part(1, first - 1)
@@ -468,7 +468,7 @@ fn devfsMain(args: []cstr) -> i32:
 
     devfsStart("inet", every, ["lo"])
 
-    for i in range(given.count / 2):
+    for i in range(given.size() / 2):
         own = given.part(2 * i, 2)
 
         if bytesOf(own[0]).begins("net/"):

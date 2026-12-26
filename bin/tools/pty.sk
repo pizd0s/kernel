@@ -634,7 +634,7 @@ fn isOver(t: *PtyTerminal, k: *PtyTask) -> bool:
 fn read(t: *mut PtyTerminal, to: []mut u8) -> usize:
     n = usize(0)
 
-    block line while n < to.count:
+    block line while n < to.size():
         x = t.input.pop() else:
             break line
 
@@ -652,8 +652,8 @@ fn read(t: *mut PtyTerminal, to: []mut u8) -> usize:
 // Moves on what a write is of, as far as there is room: whether all of it went.
 fn move(t: *mut PtyTerminal, k: *PtyTask, done: *mut u32) -> bool:
     while *done < k.length and (k.kind == PTY_TYPES or not t.stopped):
-        room = PTY_SOME.part(0, min(k.length - *done, PTY_SOME.count))
-        n    = c.pread(k.memory.get(), room.items, room.count, i64(*done))
+        room = PTY_SOME.part(0, min(k.length - *done, PTY_SOME.size()))
+        n    = c.pread(k.memory.get(), room.items(), room.size(), i64(*done))
 
         if n <= 0:
             return true
@@ -673,7 +673,7 @@ fn move(t: *mut PtyTerminal, k: *PtyTask, done: *mut u32) -> bool:
 // Goes on with a call, whose done is how much of it is: whether it is over, or
 // why it is with nothing done.
 fn goesOn(t: *mut PtyTerminal, k: *mut PtyTask, done: *mut u32) throws -> bool:
-    room = PTY_SOME.part(0, min(k.length, PTY_SOME.count))
+    room = PTY_SOME.part(0, min(k.length, PTY_SOME.size()))
 
     if k.kind == PTY_READS or k.kind == PTY_SHOWS:
         if k.kind == PTY_READS:
@@ -692,7 +692,7 @@ fn goesOn(t: *mut PtyTerminal, k: *mut PtyTask, done: *mut u32) throws -> bool:
         else:
             break t.read(room)
 
-        c.pwrite(k.memory.get(), room.items, n, 0)
+        c.pwrite(k.memory.get(), room.items(), n, 0)
 
         *done = n
 
@@ -1194,7 +1194,7 @@ fn ptyNewTerminal(h: *Header) throws -> *mut PtyTerminal:
 
     path: [32]u8
 
-    count = c.snprintf(path.items, path.count, "/dev/pts/%u", number)
+    count = c.snprintf(&path[0], path.size(), "/dev/pts/%u", number)
 
     t.path.append(path.part(0, u32(count)))
 
@@ -1369,7 +1369,7 @@ fn ptyRegister(name: cstr, master: bool) throws -> Stat:
 fn ptyMain(args: []cstr) -> i32:
     up, first = ready(args)
 
-    if first != args.count:
+    if first != args.size():
         c.dprintf(c.STDERR_FILENO, "usage: pty [-r fd]\n")
 
         return 2

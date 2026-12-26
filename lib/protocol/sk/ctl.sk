@@ -41,7 +41,7 @@ fn unwrap(call: *mut Call<T>):
 
     size = sizeof([2]u32)
 
-    if call.h.op != OP_CTL or call.body.count < size:
+    if call.h.op != OP_CTL or call.body.size() < size:
         return
 
     bytesIn(&head).copy(call.body.part(0, size))

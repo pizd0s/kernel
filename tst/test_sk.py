@@ -56,7 +56,7 @@ fn find(n: *Node) -> ?*Node:
     return n
 
 fn main(args: []cstr) -> i32:
-    return i32(args.count)
+    return i32(args.size())
 """
 
 # What a program says, and what the compiler says of it: where, and why it is none.
@@ -124,9 +124,9 @@ WRONG = {
     "fn f():\n    node(1) else:\n        return": "2:5: this neither throws nor may be none: there is no else",
     # Zeros are no *T.
     "fn f() -> u32:\n    p: *u32\n    return *p": "2:5: p is given no value: there is no *u32 of zeros, *u32 is one",
-    "fn f() -> usize:\n    v: View\n    return v.name.count": "2:5: v is given no value: there is no View of zeros, View.of is *Node",
-    "fn f() -> usize:\n    v = View:\n        name = \"a\".bytesOf()\n    return v.name.count": "2:9: of is not said: there is no *Node of zeros, *Node is one",
-    "fn f(n: *Node) -> usize:\n    v = View:\n        of = n\n    return v.name.count": None,
+    "fn f() -> usize:\n    v: View\n    return v.name.size()": "2:5: v is given no value: there is no View of zeros, View.of is *Node",
+    "fn f() -> usize:\n    v = View:\n        name = \"a\".bytesOf()\n    return v.name.size()": "2:9: of is not said: there is no *Node of zeros, *Node is one",
+    "fn f(n: *Node) -> usize:\n    v = View:\n        of = n\n    return v.name.size()": None,
     "fn f(n: *Node) -> u64:\n    all = [2]*Node:\n        [1] = n\n    return all[0].number": "2:11: [0] is not said: there is no *Node of zeros, *Node is one",
     "fn f():\n    call: fn()\n    call()": "2:5: call is given no value: there is no fn() of zeros, fn() is one",
     "struct Two:\n    a: *u32\n    b: *u32\n\nfn construct(t: *mut Two, x: *u32):\n    t.a = x\n    t.b = x\n\nfn f(x: *u32) -> u32:\n    return *Two(x).a": None,
@@ -179,7 +179,7 @@ WRONG = {
     "struct TreeNode:\n    kids: Vec<TreeNode>\n\nfn f(t: TreeNode) -> usize:\n    return t.kids.size()": None,
     "struct Tree2:\n    left: Tree2": "2:5: a Tree2 has a Tree2 in it, which has no end: put it behind a *Tree2",
     "struct A:\n    b: B\n\nstruct B:\n    a: [2]A": "2:5: a B has a B in it, which has no end: put it behind a *B",
-    "fn g() -> Buffer:\n    b: Buffer\n    return b\n\nfn f() -> usize:\n    return g().all().count": "6:16: none of these takes (Vec<u8>)\n    all(a: *Array<T>) -> []T\n    all(a: *mut Array<T>) -> []mut T\n    all(s: []T) -> []T\n    all(s: []mut T) -> []mut T\n    all(s: Str) -> []u8\n    all(v: *Vec<T>) -> []T\n    all(v: *mut Vec<T>) -> []mut T",
+    "fn g() -> Buffer:\n    b: Buffer\n    return b\n\nfn f() -> usize:\n    return g().all().size()": "6:16: none of these takes (Vec<u8>)\n    all(a: *Array<T>) -> []T\n    all(a: *mut Array<T>) -> []mut T\n    all(s: []T) -> []T\n    all(s: []mut T) -> []mut T\n    all(s: Str) -> []u8\n    all(v: *Vec<T>) -> []T\n    all(v: *mut Vec<T>) -> []mut T",
     "fn f(v: *mut Vec<*Node>):\n    v.resize(4)": "2:7: zero is given no value: there is no *Node of zeros, *Node is one\n    in zeroSlice of T = *Node, mem_generic.sk:25:9\n    in resize of T = *Node, vec_generic.sk:97:9",
     "fn f(a: *mut Array<*Node>):\n    a.resize(4)": "2:7: zero is given no value: there is no *Node of zeros, *Node is one\n    in resize of T = *Node, array_generic.sk:20:9",
     "fn f(v: *mut Vec<*Node>) -> ?*Node:\n    return v.pop()": None,
@@ -188,7 +188,7 @@ WRONG = {
     "fn f(n: usize) -> ?*Node:\n    return cast<?*Node>(n)": None,
     "fn f(n: *mut Node):\n    c.fclose(n)": "2:14: this is a *mut Node, and a ?*mut c.__sFILE is needed",
     "fn f(n: *mut Node):\n    c.printf(\"%p\", n)": None,
-    "fn f(b: *mut Vec<u8>):\n    c.read(0, b.all().items, b.size())": None,
+    "fn f(b: *mut Vec<u8>):\n    c.read(0, b.all().items(), b.size())": None,
     # An Any works with any *mut T.
     "fn f(n: *mut Node) -> bool:\n    t = Tree(n.any())\n    return t.is.as<Node>() == n": None,
     "fn f(x: *mut u32) -> Any:\n    return x.any()": None,
@@ -495,7 +495,7 @@ WRONG = {
     "fn construct(x: *mut c.timespec, ms: u32):\n    x.tv_sec = ms / 1000\n    x.tv_nsec = i32(ms % 1000) * 1000000\n\nfn f() -> c.timespec:\n    return c.timespec(u32(1500))": None,
     "var A: c.iovec": None,
     "fn f(e: *mut c.inotify_event) -> *mut u8:\n    return e.name": None,
-    "fn f() -> ?*mut u8:\n    a: [4]u8\n    return c.memchr(a.items, 0, 4)": None,
+    "fn f() -> ?*mut u8:\n    a: [4]u8\n    return c.memchr(&a[0], 0, a.size())": None,
 
     # Where the safety of memory ends.
     "fn f(p: ?*u8) -> *u8:\n    return cast<*u8>(p)": "2:22: this is a ?*u8, which may be none: if x = ..., or an else",
@@ -506,8 +506,13 @@ WRONG = {
     "fn f() -> *u8:\n    a = u32(0)\n    return cast<*u8>(&a)": None,
     "fn f(p: *u8) -> []mut u8:\n    return Span(p, 4)": "2:12: this is a []u8, and a []mut u8 is needed",
     "fn f() -> []u32:\n    a = u32(0)\n    return Span(&a, 1)": None,
-    "fn f() -> *u8:\n    a: [4]u8\n    return a.items": None,
-    "fn f(s: []u8) -> *u8:\n    return s.items": "2:14: this is a ?*u8, which may be none, and a *u8 is needed: if x = ..., or an else",
+    "fn f() -> *u8:\n    a: [4]u8\n    return &a[0]": None,
+    "fn f() -> usize:\n    a: [4]u8\n    return a.size()": None,
+    "fn f() -> usize:\n    a: [4]u8\n    return a.count": "3:14: a [4]u8 has no count",
+    "fn f() -> *u8:\n    a: [4]u8\n    return a.items": "3:14: a [4]u8 has no items",
+    "fn f(s: []u8) -> *u8:\n    return s.items()": "2:14: this is a ?*u8, which may be none, and a *u8 is needed: if x = ..., or an else",
+    "fn f(s: []u8) -> usize:\n    return s.len": "2:14: len is what a []u8 knows of its memory: only its file uses it",
+    "fn f(s: []u8) -> ?*u8:\n    return s.ptr": "2:14: ptr is what a []u8 knows of its memory: only its file uses it",
 
     # Attributes and opaque structs.
     "fn f(a: []mut *u32, b: []*u32):\n    a.copy(b)": None,
@@ -521,8 +526,8 @@ WRONG = {
     "struct Box<T>:\n    at: usize\n\nfn put(b: *mut Box<T>, x: T):\n    *cast<*mut T>(b.at) = x\n\nfn f(b: *mut Box<fn() -> u32>, n: u32):\n    b.put(fn() return n)": None,
     "struct Box<T>:\n    at: usize\n\nfn put(b: *mut Box<T>, x: T):\n    *cast<*mut T>(b.at) = x\n\nfn f(b: *mut Box<fn() -> u32>):\n    b.put(fn() return 1)": None,
     "struct On:\n    f: fn()\n\nfn keep(v: *mut Vec<T>, x: T, o: *mut On, g: fn()):\n    v.pushBack(x)\n    o.f = g\n\nfn f(v: *mut Vec<u32>, o: *mut On):\n    v.keep(u32(1), o, fn() return)": None,
-    "fn f(v: *Buffer) -> bool:\n    return v.data != null": None,
-    "fn f(v: *mut Buffer):\n    v.data = null": "2:7: data is what a Vec<u8> knows of its memory: only its file changes it",
+    "fn f(v: *Buffer) -> bool:\n    return v.data != null": "2:14: data is what a Vec<u8> knows of its memory: only its file uses it",
+    "fn f(v: *mut Buffer):\n    v.data = null": "2:7: data is what a Vec<u8> knows of its memory: only its file uses it",
     "fn f(n: *mut Node):\n    n.text = Buffer(0, 0, 0)": "2:14: none of these takes (a number, a number, a number)\n    construct(v: *mut Vec<T>)\n    construct(v: *mut Vec<T>, items: []T)\n    construct(v: *mut Vec<T>, items: Iter<T>)\n    construct(v: *mut Vec<T>, items: TryIter<T>) throws",
     "fn f() -> Buffer:\n    v = Buffer:\n        data = null\n    return v": "2:9: a Vec<u8> is what its file makes: nobody else knows of its memory",
 
@@ -591,7 +596,7 @@ WRONG = {
     "fn by(give: fn(n: u32) -> *T) -> *T:\n    return give(1)\n\nfn f() -> *u32:\n    return by(fn(x) return x)": "5:15: this function gives a u32, and a *T is needed, by by(give: fn(u32) -> *T) -> *T",
     "fn f(n: u32) -> u32:\n    return *n": "2:12: a * is of a pointer, not of a u32",
     "fn f(n: u32) -> *u32:\n    return &(n + 1)": "2:12: this is nowhere: name it, and then say where it is",
-    "fn made() -> Buffer:\n    b: Buffer\n    return b\n\nfn f() -> bool:\n    return made().data != null": None,
+    "fn made() -> Node:\n    n: Node\n    return n\n\nfn f() -> bool:\n    return made().number != 0": None,
     "struct Row:\n    n: u32\n\nfn at(r: *Row, i: usize) throws -> *u32:\n    if i:\n        throw 1\n    return &r.n\n\nfn f(r: *Row) -> u32:\n    return r[1]": "10:13: an at() of an index gives a pointer: it yields nothing and throws nothing",
     "fn f() -> u8:\n    return u8(200) + u8(100)": "2:20: 300 is no u8",
     "fn f() -> u8:\n    return u8(u32(300))": "2:12: 300 is no u8",
@@ -618,7 +623,7 @@ WRONG = {
     "fn f(n: u32) -> u32:\n    return select(n, 1, 2)": "2:12: no function is named select",
     "fn f(n: u32) -> u32 if n == 0 return 1 else if n == 1 return 2 else return 3": None,
     "fn f(n: u32) -> *Node:\n    return wrap<*Node>(n)": "2:12: wrap<T>(x) is the bits of a number that a T has",
-    "fn f(n: *u8) -> []u8:\n    return Span(n)": "2:12: Span has 2 fields, not 1",
+    "fn f(n: *u8) -> []u8:\n    return Span(n)": "2:12: Span takes 2, not 1: construct(s: *mut []T, items: ?*T, count: u32)",
     "fn f(n: u32) -> u32:\n    return wrapAdd(n)": "2:12: wrapAdd takes two numbers",
     "fn f() -> []u8:\n    return embed()": "2:12: embed takes a file's name, a string",
     "fn f() -> []u8:\n    return embed(\"a\", \"b\")": "2:12: embed takes a file's name, a string",
@@ -735,9 +740,9 @@ WRONG = {
     "fn f(x: Never):\n    return": "1:6: this gives nothing to name x",
     "struct Bad:\n    x: Never\n\nfn f(b: Bad):\n    return": "4:6: nothing is a Never",
     # Audit fixes & explicit intrinsics.
-    "fn f(s: []mut u8):\n    s.count = 1": "2:7: count of a []mut u8 is not to be changed",
-    "fn f(s: []mut u8):\n    s.items = null": "2:7: items of a []mut u8 is not to be changed",
-    "fn f() -> []u8:\n    return []u8:\n        count = 0": "2:12: a []u8 has no parts",
+    "fn f(s: []mut u8):\n    s.count = 1": "2:7: a []mut u8 has no count",
+    "fn f(s: []mut u8):\n    s.items = null": "2:7: a []mut u8 has no items",
+    "fn f() -> []u8:\n    return []u8:\n        len = 0": "2:12: a []u8 is what its file makes: nobody else knows of its memory",
     "fn f() -> u32:\n    if 1:\n        return 1\n    return 0": None,
     "var N = 5\n\nfn f() -> i32 return N": None,
     "const A = true and false\nconst B = true == false\nconst C = u32(true)\nconst D = true | false\nconst T = (u32(1), u32(2))\nconst F = fn(a: i32) return a + 1\n\nfn f() -> i32:\n    if A or B:\n        return i32(C)\n    if D:\n        a, _ = T\n        return F(i32(a))\n    return 0": None,
@@ -1336,12 +1341,12 @@ ALONE = {
     "": None,
     """
 struct Span<T>:
-    items: ?*T
-    count: usize
+    ptr: ?*T
+    len: usize
 
 struct MutSpan<T>:
-    items: ?*mut T
-    count: usize
+    ptr: ?*mut T
+    len: usize
 
 type Each<A> = fn(give: fn(x: A) -> bool)
 
@@ -1355,7 +1360,7 @@ struct Vec<A>:
 fn construct(v: *mut Vec<A>, items: Each<A>):
     for x in items if v.n < 8:
         v.n += 1
-        MutSpan(v.items.items, v.n)[v.n - 1] = x
+        MutSpan(&v.items[0], v.n)[v.n - 1] = x
 
 fn range(high: u32) -> u32:
     i = u32(0)
@@ -1367,7 +1372,7 @@ fn range(high: u32) -> u32:
 
 fn each(v: *Vec<A>) -> A:
     for i in range(v.n):
-        yield Span(v.items.items, v.n)[i]
+        yield Span(&v.items[0], v.n)[i]
 
 fn sum(n: u32) -> u32:
     v = Vec(x * x for x in range(n))
@@ -1379,7 +1384,7 @@ fn sum(n: u32) -> u32:
     return all
 """: None,
     "fn f(a: []u8) -> u32:\n    n = u32(0)\n    for x in a:\n        n += x\n    return n": "3:14: a for goes through what a function yields, or what has an each(): not a []u8",
-    "struct Span<T>:\n    items: u32\n    count: usize\n\nfn f(a: []u8) -> usize return a.count": "1:8: Span has fields items: ?*T and count: usize",
+    "struct Span<T>:\n    items: u32\n    count: usize\n\nfn f(a: []u8) -> usize return a.count": "1:8: Span has fields of ?*T and usize",
     "fn f(a: *mut u32) -> u32:\n    return take(a)": "2:12: no function is named take",
     "fn f(a: Vec<u32>):\n    return": "1:9: no type is named Vec",
     """

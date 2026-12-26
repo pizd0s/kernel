@@ -46,7 +46,7 @@ fn toolNameOf(path: []u8) -> []u8:
 
 
 fn main(args: []cstr) -> i32:
-    block none for i in range(args.count):
+    block none for i in range(args.size()):
         name = toolNameOf(bytesOf(args[i]))
 
         for tool in TOOLS.each() if name.is(tool.name):

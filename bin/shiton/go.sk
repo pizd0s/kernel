@@ -211,7 +211,7 @@ fn typeAs(g: *mut Go, t: *Type) throws -> Str:
 
         takes_ = t.takes()
 
-        for i in range(takes_.count):
+        for i in range(takes_.size()):
             b.append(block if i == 0 break "" else break ", ")
             b.append(g.goType(takes_[i]))
 
@@ -432,7 +432,7 @@ fn kept(g: *mut Go, what: Str) -> Str:
 fn several(g: *mut Go, values: []*mut Value) throws -> *mut Texts:
     made = new Texts
 
-    if values.count == 1:
+    if values.size() == 1:
         made.of.pushBack(g.go(values[0]))
 
         return made
@@ -442,8 +442,8 @@ fn several(g: *mut Go, values: []*mut Value) throws -> *mut Texts:
     for v in values:
         pieces.pushBack(g.piece(v))
 
-    lined = values.count
-    acts  = values.count
+    lined = values.size()
+    acts  = values.size()
 
     while lined and not pieces[lined - 1].lines.size():
         lined -= 1
@@ -454,10 +454,10 @@ fn several(g: *mut Go, values: []*mut Value) throws -> *mut Texts:
     // One that is on a line before this one's has what was before it there too.
     before: Vec<bool>
 
-    before.resize(values.count)
+    before.resize(values.size())
 
     kept_ = false
-    left  = values.count
+    left  = values.size()
 
     while left:
         left -= 1
@@ -473,7 +473,7 @@ fn several(g: *mut Go, values: []*mut Value) throws -> *mut Texts:
 
         kept_ = kept_ or before[i]
 
-    for i in range(values.count):
+    for i in range(values.size()):
         g.lines.append(pieces[i].lines.all())
 
         if before[i]:
@@ -848,12 +848,6 @@ fn onFlip(g: *mut Go, v: *mut Value) throws -> Str:
 fn onField(g: *mut Go, x: Str, v: *mut Value) throws -> Str:
     of = v.of[0]
 
-    if of.t.isSlice():
-        if x.is("count"):
-            return filled("uint32(len(%))", [g.go(of)])
-
-        return filled("items__(%)", [g.go(of)])
-
     g.goType(of.t)
 
     return filled("%.%", [g.base(of), g.own(x)])
@@ -995,30 +989,12 @@ fn onTuple(g: *mut Go, v: *mut Value) throws -> Str:
 fn onMake(g: *mut Go, v: *mut Value) throws -> Str:
     all = g.several(v.of.all())
 
-    if v.t.isSlice():
-        return filled("unsafe.Slice(%, %)", [all.of[0], all.of[1]])
-
     return filled("(%{%})", [g.goType(v.t), all.of.all().listed()])
 
 
 // A value whose parts are said, those that are.
 fn whole(g: *mut Go, t: *Type, which: *Vec<Which>, v: *mut Value) throws -> Str:
     all = g.several(v.of.all())
-
-    if t.isSlice():
-        if not which.size():
-            return filled("(%)(nil)", [g.goType(t)])
-
-        items = filled("(*%)(nil)", [g.goType(t.to())])
-        count = Str("uint32(0)")
-
-        for i in range(which.size()):
-            if which[i].name.is("items"):
-                items = all.of[i]
-            else:
-                count = all.of[i]
-
-        return filled("unsafe.Slice(%, %)", [items, count])
 
     if t.kind == IS_STRUCT:
         ti = g.p.typeIntrinsic(t)
@@ -1323,6 +1299,15 @@ fn foreign(
     if id == INT_ANY_MAKE:
         return filled("any(%)", [args[0]])
 
+    if id == INT_SPAN_NEW:
+        return filled("unsafe.Slice(%, %)", [args[0], args[1]])
+
+    if id == INT_SPAN_SIZE:
+        return filled("uint32(len(%))", [args[0]])
+
+    if id == INT_SPAN_ITEMS:
+        return filled("items__(%)", [args[0]])
+
     helper = block:
         if id == INT_SWAP:
             break "swap"
@@ -1404,7 +1389,7 @@ fn lastly(g: *mut Go, t: *Type):
     if g.lines.size():
         last = g.lines[g.lines.size() - 1].all()
 
-        if last.rest(min(g.deep, last.count)).begins("return "):
+        if last.rest(min(g.deep, last.size())).begins("return "):
             return
 
     if t == nothing():
@@ -1419,7 +1404,7 @@ fn lastly(g: *mut Go, t: *Type):
 fn heads(g: *mut Go, vars: []?*mut Var, types: []*Type) throws -> Str:
     b: Buffer
 
-    for i in range(types.count):
+    for i in range(types.size()):
         b.append(block if i == 0 break "" else break ", ")
 
         name = Str("_")
@@ -1624,7 +1609,7 @@ fn under(g: *mut Go, steps: []Act) throws:
 
 
 fn steps(g: *mut Go, all: []Act) throws:
-    for i in range(all.count):
+    for i in range(all.size()):
         if d = all[i].is.doDefer:
             g.deferred(d, all.rest(i + 1))
 

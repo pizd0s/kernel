@@ -112,7 +112,7 @@ fn written(call: *mut Call<T>, most: u32) throws -> Buffer:
 
     text.resize(call.h.arg)
 
-    n = c.pread(call.memory(), text.all().items, text.size(), 0)
+    n = c.pread(call.memory(), text.all().items(), text.size(), 0)
 
     if n != i32(text.size()):
         throw c.EIO
@@ -126,7 +126,7 @@ fn written(call: *mut Call<T>, most: u32) throws -> Buffer:
 // -r fd, before what else a service is given: what it closes once it is up. And
 // where its other arguments begin.
 fn ready(args: []cstr) -> (i32, usize):
-    if args.count > 2 and bytesOf(args[1]).is("-r"):
+    if args.size() > 2 and bytesOf(args[1]).is("-r"):
         return (c.atoi(args[2]), u32(3))
 
     return (-1, u32(1))

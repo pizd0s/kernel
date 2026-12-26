@@ -1060,7 +1060,7 @@ fn hasTailVal(v: *Value) -> bool:
 
 
 fn hasTail(all: []Act) -> bool:
-    for i in range(all.count):
+    for i in range(all.size()):
         is_ = &all[i].is
 
         if &is_.doTail != null:

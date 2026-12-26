@@ -55,7 +55,7 @@ fn all(v: *mut Vec<T>) -> []mut T:
 // How many there is room for.
 fn room(v: *Vec<T>) -> usize:
     if d = v.data:
-        return d.items.all().count
+        return d.items.all().size()
 
     return 0
 
@@ -63,7 +63,7 @@ fn room(v: *Vec<T>) -> usize:
 // Room for a count, and for more to come.
 @cold
 fn grow(d: *mut VecData<T>, count: usize):
-    room_ = max(d.items.all().count, minRoom<T>())
+    room_ = max(d.items.all().size(), minRoom<T>())
 
     while room_ < count block _ room_ *= 2
 
@@ -73,7 +73,7 @@ fn grow(d: *mut VecData<T>, count: usize):
 // Reserves room for at least count items without changing size.
 fn reserve(v: *mut Vec<T>, count: usize):
     d = v.ensure()
-    r = d.items.all().count
+    r = d.items.all().size()
 
     if count > r:
         if r == 0:
@@ -85,7 +85,7 @@ fn reserve(v: *mut Vec<T>, count: usize):
 // As many items as a count: those past what there was are zeros.
 fn resize(v: *mut Vec<T>, count: usize):
     d = v.ensure()
-    r = d.items.all().count
+    r = d.items.all().size()
 
     if count > r:
         if r == 0:
@@ -104,7 +104,7 @@ fn resize(v: *mut Vec<T>, count: usize):
 // As many items as a count, all equal to x.
 fn fill(v: *mut Vec<T>, count: usize, x: T):
     d = v.ensure()
-    r = d.items.all().count
+    r = d.items.all().size()
 
     if count > r:
         if r == 0:
@@ -142,7 +142,7 @@ fn pushBack(v: *mut Vec<T>, item: T):
     items = d.items.all()
     n     = d.count
 
-    if n >= items.count:
+    if n >= items.size():
         d.grow(n + 1)
 
         d.items.all()[n] = item
@@ -157,7 +157,7 @@ fn added(v: *mut Vec<T>) -> *mut T:
     d = v.ensure()
     n = d.count
 
-    if n >= d.items.all().count:
+    if n >= d.items.all().size():
         d.grow(n + 1)
 
     d.count = n + 1
@@ -186,12 +186,12 @@ fn pop(v: *mut Vec<T>) -> ?T:
 
 fn append(v: *mut Vec<T>, items: []T):
     d     = v.ensure()
-    count = d.count + items.count
+    count = d.count + items.size()
 
-    if count > d.items.all().count:
+    if count > d.items.all().size():
         d.grow(count)
 
-    d.items.all().part(d.count, items.count).copy(items)
+    d.items.all().part(d.count, items.size()).copy(items)
 
     d.count = count
 
@@ -200,7 +200,7 @@ fn at(v: *Vec<T>, i: usize) -> *T:
     d = v.data else outside(i, 0)
 
     items = d.items.all()
-    n     = min(d.count, items.count)
+    n     = min(d.count, items.size())
 
     if i >= n:
         outside(i, d.count)
@@ -212,7 +212,7 @@ fn at(v: *mut Vec<T>, i: usize) -> *mut T:
     d = v.data else outside(i, 0)
 
     items = d.items.all()
-    n     = min(d.count, items.count)
+    n     = min(d.count, items.size())
 
     if i >= n:
         outside(i, d.count)

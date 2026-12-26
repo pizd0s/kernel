@@ -48,7 +48,7 @@ fn catPlace(set: u32, number: u32) -> usize:
 
 
 fn catPut(set: u32, number: u32, text: []u8):
-    m  = CatMessage(set, number, CAT_TEXTS.size(), text.count)
+    m  = CatMessage(set, number, CAT_TEXTS.size(), text.size())
     at = catPlace(set, number)
 
     CAT_TEXTS.append(text)
@@ -80,7 +80,7 @@ fn catDrop(set: u32, number: ?u32):
 
 
 fn catWordAt(s: []u8, at: usize) throws -> u32:
-    if at > s.count or s.count - at < 4:
+    if at > s.size() or s.size() - at < 4:
         throw c.EINVAL
 
     return (
@@ -106,10 +106,10 @@ fn catLoad(s: []u8) throws:
 
     if (
         s.catWordAt(0) != CAT_MAGIC
-        or u64(CAT_HEAD_SIZE) + s.catWordAt(8) != s.count
+        or u64(CAT_HEAD_SIZE) + s.catWordAt(8) != s.size()
         or u64(CAT_HEAD_SIZE) + u64(sets) * CAT_ROW_SIZE > rows
         or rows > text
-        or text > s.count
+        or text > s.size()
     ):
         throw c.EINVAL
 
@@ -125,12 +125,12 @@ fn catLoad(s: []u8) throws:
 
             at = text + s.catWordAt(u32(row) + 8)
 
-            if at >= s.count:
+            if at >= s.size():
                 throw c.EINVAL
 
             words = s.rest(u32(at)).upTo(0)
 
-            if at + words.count == s.count:
+            if at + words.size() == s.size():
                 throw c.EINVAL
 
             catPut(s.catWordAt(set), s.catWordAt(u32(row)), words)
@@ -201,7 +201,7 @@ fn see(s: *CatSource) -> u8 return s.see(0)
 
 
 fn see(s: *CatSource, past: usize) -> u8:
-    if s.at + past >= s.text.count:
+    if s.at + past >= s.text.size():
         return 0
 
     return s.text[s.at + past]
@@ -223,12 +223,12 @@ fn word(s: *mut CatSource, name: cstr, alone: bool) -> bool:
     if not s.text.rest(s.at).begins(name):
         return false
 
-    after = s.see(bytesOf(name).count)
+    after = s.see(bytesOf(name).size())
 
     if not after.isBlank() and not (alone and after.isEnd()):
         return false
 
-    s.at += bytesOf(name).count
+    s.at += bytesOf(name).size()
 
     s.blanks()
 
@@ -374,7 +374,7 @@ fn catParse(name: cstr, text: []u8) -> bool:
         set = c.NL_SETD
 
     // Each line, and the end of it.
-    while s.at < text.count:
+    while s.at < text.size():
         start = s.at
 
         s.line(&r) else:
@@ -404,8 +404,8 @@ fn catTell(name: cstr, text: []u8, start: usize):
         "gencat: %s:%d: %.*s: not a line of a message file\n",
         name,
         number,
-        i32(bad.count),
-        bad.items
+        i32(bad.size()),
+        bad.items()
     )
 
 
@@ -468,7 +468,7 @@ fn catFailed(path: cstr, why: cstr) -> i32:
 
 
 fn gencatMain(args: []cstr) -> i32:
-    if args.count < 3:
+    if args.size() < 3:
         c.dprintf(c.STDERR_FILENO, "usage: gencat <catfile> <msgfile>...\n")
 
         return 2
@@ -479,7 +479,7 @@ fn gencatMain(args: []cstr) -> i32:
         catMerge(out) else e if e != c.ENOENT:
             return catFailed(out, "not a message catalog")
 
-    for i in range(2, args.count):
+    for i in range(2, args.size()):
         text = catContents(args[i]) else e:
             return catFailed(args[i], e.words())
 

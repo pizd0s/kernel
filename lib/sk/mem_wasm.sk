@@ -16,12 +16,12 @@ fn rawCopy(to: *mut u8, from: ?*u8, count: usize) c.memcpy(to, from, count)
 
 @inline
 fn memSame(a: []u8, b: []u8) -> bool:
-    return c.memcmp(a.items, b.items, a.count) == 0
+    return c.memcmp(a.items(), b.items(), a.size()) == 0
 
 
 @inline
 fn memHas(s: []u8, b: u8) -> bool:
-    return s.count != 0 and c.memchr(s.items, b, s.count) != null
+    return s.size() != 0 and c.memchr(s.items(), b, s.size()) != null
 
 
 @inline
@@ -46,48 +46,48 @@ fn zeroSlice(dst: []mut T):
 
 @inline
 fn clearSlice(dst: []mut T):
-    bytes = dst.count * sizeof(T)
+    bytes = dst.size() * sizeof(T)
 
-    if bytes if p = dst.items:
+    if bytes if p = dst.items():
         rawZero(cast<*mut u8>(p), bytes)
 
 
 fn fillSlice(dst: []mut T, x: T):
-    if dst.count:
+    if dst.size():
         when T == u8 or T == bool:
-            if p = dst.items:
-                rawFill(cast<*mut u8>(p), i32(x), dst.count)
+            if p = dst.items():
+                rawFill(cast<*mut u8>(p), i32(x), dst.size())
 
             return
         else when T == u16:
             if not x or x == u16(0xffff):
-                if p = dst.items:
-                    rawFill(cast<*mut u8>(p), i32(x & 0xff), dst.count * 2)
+                if p = dst.items():
+                    rawFill(cast<*mut u8>(p), i32(x & 0xff), dst.size() * 2)
 
                 return
         else when T == u32:
             if not x or x == u32(0xffff_ffff):
-                if p = dst.items:
-                    rawFill(cast<*mut u8>(p), i32(x & 0xff), dst.count * 4)
+                if p = dst.items():
+                    rawFill(cast<*mut u8>(p), i32(x & 0xff), dst.size() * 4)
 
                 return
         else when T == i32:
             if not x or x == -1:
-                if p = dst.items:
-                    rawFill(cast<*mut u8>(p), x & 0xff, dst.count * 4)
+                if p = dst.items():
+                    rawFill(cast<*mut u8>(p), x & 0xff, dst.size() * 4)
 
                 return
         else when T == u64:
             if not x or x == u64(0xffff_ffff_ffff_ffff):
-                if p = dst.items:
-                    rawFill(cast<*mut u8>(p), i32(x & 0xff), dst.count * 8)
+                if p = dst.items():
+                    rawFill(cast<*mut u8>(p), i32(x & 0xff), dst.size() * 8)
 
                 return
         else when T == i64 if not x or x == -1:
-            if p = dst.items:
-                rawFill(cast<*mut u8>(p), i32(x & 0xff), dst.count * 8)
+            if p = dst.items():
+                rawFill(cast<*mut u8>(p), i32(x & 0xff), dst.size() * 8)
 
             return
 
-    for i in range(dst.count):
+    for i in range(dst.size()):
         dst[i] = x

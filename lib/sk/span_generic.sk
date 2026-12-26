@@ -8,48 +8,74 @@ extern "ptr.offset" fn offset(p: *mut T, i: usize) -> *mut T
 
 // A view of count items starting at items: []T is Span<T> and []mut T is
 // MutSpan<T>.
+@opaque
 struct Span<T>:
-    items: ?*T
-    count: usize
+    ptr: ?*T
+    len: usize
 
 
+@opaque
 struct MutSpan<T>:
-    items: ?*mut T
-    count: usize
+    ptr: ?*mut T
+    len: usize
+
+
+@inline
+fn construct(s: *mut Span<T>, items: ?*T, count: usize):
+    s.ptr = items
+    s.len = count
+
+
+@inline
+fn construct(s: *mut MutSpan<T>, items: ?*mut T, count: usize):
+    s.ptr = items
+    s.len = count
+
+
+@inline
+fn size(s: []T) -> usize return s.len
+
+
+@inline
+fn items(s: []T) -> ?*T return s.ptr
+
+
+@inline
+fn items(s: []mut T) -> ?*mut T return s.ptr
 
 
 @inline
 fn part(s: []T, off: usize, count: usize) -> []T:
-    if off > s.count or count > s.count - off:
-        outside(wrapAdd(off, count), s.count)
+    if off > s.len or count > s.len - off:
+        outside(wrapAdd(off, count), s.len)
 
     if not off:
-        return Span(s.items, count)
+        return Span(s.ptr, count)
 
     if not count:
         return Span<T>(null, 0)
 
-    if p = s.items:
+    if p = s.ptr:
         return Span(offset(p, off), count)
 
-    outside(off, s.count)
+    outside(off, s.len)
 
 
 @inline
 fn part(s: []mut T, off: usize, count: usize) -> []mut T:
-    if off > s.count or count > s.count - off:
-        outside(wrapAdd(off, count), s.count)
+    if off > s.len or count > s.len - off:
+        outside(wrapAdd(off, count), s.len)
 
     if not off:
-        return MutSpan(s.items, count)
+        return MutSpan(s.ptr, count)
 
     if not count:
         return MutSpan<T>(null, 0)
 
-    if p = s.items:
+    if p = s.ptr:
         return MutSpan(offset(p, off), count)
 
-    outside(off, s.count)
+    outside(off, s.len)
 
 
 // The bytes of a string, without the 0 after them.

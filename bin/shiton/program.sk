@@ -655,10 +655,10 @@ fn isThere(p: *Program, name: Str) -> bool:
 
 // Whether a global's name is UPPER_SNAKE_CASE (XYZ_ABC).
 fn isUpperSnake(s: []u8) -> bool:
-    if not s.count or s[0] < 'A' or s[0] > 'Z' or s[s.count - 1] == '_':
+    if not s.size() or s[0] < 'A' or s[0] > 'Z' or s[s.size() - 1] == '_':
         return false
 
-    for i in range(1, s.count):
+    for i in range(1, s.size()):
         b = s[i]
 
         if b == '_':
@@ -673,14 +673,14 @@ fn isUpperSnake(s: []u8) -> bool:
 // Whether a local's or parameter's name is camelCase (with an optional trailing
 // _).
 fn isCamelCase(s: []u8) -> bool:
-    if not s.count or s[0] < 'a' or s[0] > 'z':
+    if not s.size() or s[0] < 'a' or s[0] > 'z':
         return false
 
-    for i in range(1, s.count):
+    for i in range(1, s.size()):
         b = s[i]
 
         if b == '_':
-            if i + 1 != s.count:
+            if i + 1 != s.size():
                 return false
         else if (
             (b < 'a' or b > 'z')
@@ -1051,20 +1051,21 @@ fn defaultSpan(p: *mut Program, name: Str, changes: bool):
     letter = Str("T")
 
     r = new Record:
-        name = name
-        at   = nowhere(name)
+        name   = name
+        at     = nowhere(name)
+        opaque = true
 
     r.types.pushBack(letter)
 
     r.fields.pushBack(
         Column(
-            nowhere(Str("items")),
+            nowhere(Str("ptr")),
             null,
             maybe(pointer(named(IS_LETTER, letter), changes))
         )
     )
 
-    r.fields.pushBack(Column(nowhere(Str("count")), null, int(U32)))
+    r.fields.pushBack(Column(nowhere(Str("len")), null, int(U32)))
     p.records.put(name, r)
 
 
@@ -1081,22 +1082,24 @@ fn spanOf(p: *mut Program, of: *Type, changes: bool) throws -> *Type:
         if record.isUnion or record.types.size() != 1:
             throw record.at.error("% is struct %<T>", [name, name])
 
-        letter = record.types[0]
-        made   = compound(IS_STRUCT, name, [named(IS_LETTER, letter)])
-        fields = p.fieldsOf(made)
-        wantP  = maybe(pointer(named(IS_LETTER, letter), changes))
+        if record.foreign:
+            if record.fields.size() > 0:
+                throw record.at.error("extern % has no fields", name)
+        else:
+            letter = record.types[0]
+            made   = compound(IS_STRUCT, name, [named(IS_LETTER, letter)])
+            fields = p.fieldsOf(made)
+            wantP  = maybe(pointer(named(IS_LETTER, letter), changes))
 
-        if (
-            fields.names.size() != 2
-            or not fields.names[0].is("items")
-            or fields.types[0] != wantP
-            or not fields.names[1].is("count")
-            or fields.types[1] != int(U32)
-        ):
-            throw record.at.error(
-                "% has fields items: % and count: usize",
-                [name, said(wantP)]
-            )
+            if (
+                fields.names.size() != 2
+                or fields.types[0] != wantP
+                or fields.types[1] != int(U32)
+            ):
+                throw record.at.error(
+                    "% has fields of % and usize",
+                    [name, said(wantP)]
+                )
 
         if changes:
             p.mspanOk = true
@@ -1231,7 +1234,7 @@ fn isLetter(p: *Program, name: Str) -> bool:
     s = name.all()
 
     return (
-        s.count == 1
+        s.size() == 1
         and s[0] >= 'A'
         and s[0] <= 'Z'
         and not p.records.has(name)
@@ -1248,7 +1251,7 @@ fn aliased(
 ) throws -> *Type:
     l = new Letters
 
-    for i in range(args.count):
+    for i in range(args.size()):
         l.put(of.types[i], args[i])
 
     if of.open:
@@ -1533,8 +1536,8 @@ fn sound(p: *mut Program, t: *Type, at: *Token, behind: bool) throws:
     swap(&around, &p.within)
 
 
-// Whether a struct is @opaque and another file's: what it knows of its memory
-// is changed there and nowhere else.
+// Whether a struct is @opaque and another file's: its fields are only accessed
+// in its own file.
 fn isClosed(p: *mut Program, t: *Type, at: *Token) -> bool:
     if not t.isRecord():
         return false

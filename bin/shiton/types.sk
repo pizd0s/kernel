@@ -405,7 +405,7 @@ fn append(b: *mut Buffer, t: *Type):
 
 
 fn listed(b: *mut Buffer, all: []*Type):
-    for i in range(all.count):
+    for i in range(all.size()):
         if i:
             b.append(", ")
 

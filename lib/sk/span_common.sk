@@ -3,7 +3,7 @@
 
 // The bytes before the first of a kind, or all of them.
 fn upTo(s: []u8, b: u8) -> []u8:
-    for i in range(s.count) if s[i] == b:
+    for i in range(s.size()) if s[i] == b:
         return s.part(0, i)
 
     return s
@@ -14,12 +14,12 @@ fn upTo(s: []u8, b: u8) -> []u8:
 fn split(s: []u8, by: u8) -> []u8:
     at = usize(0)
 
-    while at < s.count:
+    while at < s.size():
         item = s.rest(at).upTo(by)
 
         yield item
 
-        at += item.count + 1
+        at += item.size() + 1
 
 
 // What is after a beginning, when that is one.
@@ -27,7 +27,7 @@ fn after(s: []u8, start: cstr) -> ?[]u8:
     if not s.begins(start):
         return null
 
-    return s.rest(start.bytesOf().count)
+    return s.rest(start.bytesOf().size())
 
 
 // The number that digits are: none of what is no number, or too great a one.
@@ -40,7 +40,7 @@ fn number(s: []u8) -> ?u32:
 
         n = n * 10 + (b - '0')
 
-    if not s.count or n > 0xffff_ffff:
+    if not s.size() or n > 0xffff_ffff:
         return null
 
     return u32(n)

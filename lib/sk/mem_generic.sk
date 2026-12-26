@@ -3,7 +3,7 @@
 
 // Pure Shiton bulk memory operations for non-wasm targets and --check.
 fn memSame(a: []u8, b: []u8) -> bool:
-    for i in range(a.count) if a[i] != b[i]:
+    for i in range(a.size()) if a[i] != b[i]:
         return false
 
     return true
@@ -21,7 +21,7 @@ fn minRoom<T>() -> usize return 4
 
 
 fn zeroSlice(dst: []mut T):
-    for i in range(dst.count):
+    for i in range(dst.size()):
         zero: T
 
         dst[i] = zero
@@ -31,5 +31,5 @@ fn clearSlice(dst: []mut T) _ = dst
 
 
 fn fillSlice(dst: []mut T, x: T):
-    for i in range(dst.count):
+    for i in range(dst.size()):
         dst[i] = x

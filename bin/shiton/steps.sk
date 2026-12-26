@@ -550,7 +550,7 @@ fn step_(k: *mut Checker, s: *Block, at: *Token) throws -> Done:
     body: Vec<Act>
 
     // One of no name is left by nothing: it is what says where it begins.
-    if s.name.is("_") or not s.name.all().count:
+    if s.name.is("_") or not s.name.all().size():
         leaves = k.block_(s.body, &body)
 
         return Done(asAct(new DoBlock(s.name, null, body), at), leaves)
@@ -601,7 +601,7 @@ fn labelled(
     label: *mut Label,
     to_: *mut Vec<Act>
 ) throws -> bool:
-    if name.all().count:
+    if name.all().size():
         if k.labelOf(name):
             throw at.error("a block % is around this one", name)
 
@@ -672,7 +672,11 @@ fn valued(
 
         x.value = got
 
-    name = block if e.name.all().count != 0 break e.name else break Str("block")
+    name = block if e.name.all().size() != 0:
+        break e.name
+    else:
+        break Str("block")
+
     made = new DoBlock(name, label, body)
 
     return asValue(kBlock(made), t, at)
@@ -1138,22 +1142,6 @@ fn target(k: *mut Checker, e: *Expr) throws -> *mut Value:
 
         return place
 
-    if field = place.is.vField:
-        if place.of[0].t.isSlice():
-            throw e.at.error(
-                "% of a % is not to be changed",
-                [field, said(place.of[0].t)]
-            )
-
-        if k.p.isClosed(place.of[0].t, e.at):
-            throw e.at.error(
-                [
-                    "% is what a % knows of its memory: only its file changes ",
-                    "it"
-                ],
-                [field, said(place.of[0].t)]
-            )
-
     what = block:
         if of = name if own or not x:
             break of
@@ -1229,7 +1217,7 @@ fn change(
     place.numeric(at)
 
     t      = place.t
-    op     = Str(op_.all().part(0, op_.all().count - 1))
+    op     = Str(op_.all().part(0, op_.all().size() - 1))
     shifts = op.is("<<") or op.is(">>")
     v      = of.numeric(at)
 

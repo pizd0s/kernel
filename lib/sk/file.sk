@@ -27,8 +27,8 @@ fn readAll(fd: i32) throws -> Buffer:
 fn writeAll(fd: i32, bytes: []u8) throws:
     left = bytes
 
-    while left.count:
-        n = c.write(fd, left.items, left.count)
+    while left.size():
+        n = c.write(fd, left.items(), left.size())
 
         if not n:
             onWriteZero()

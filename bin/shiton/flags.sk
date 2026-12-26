@@ -17,7 +17,7 @@ fn isRaised(flag: []u8) -> bool return FLAGS_UP.has(flag)
 // Whether a file is of the program that is made now.
 fn isBuilt(path: Str, of: []u8) throws -> bool:
     line  = of.upTo('\n')
-    count = BUILDING.bytesOf().count
+    count = BUILDING.bytesOf().size()
 
     if not line.begins(BUILDING.bytesOf()):
         return true
@@ -38,7 +38,7 @@ fn isBuilt(path: Str, of: []u8) throws -> bool:
         throw l.wrongAt(count + 1, "a flag is needed here, after a space")
 
     l.read(asks.all())
-    l.put(END, line.count + 1)
+    l.put(END, line.size() + 1)
 
     p = Parser(l)
     e = p.expression()

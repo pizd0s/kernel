@@ -175,13 +175,13 @@ fn append(b: *mut Buffer, w: *Wrong):
 
     s = w.what.all()
 
-    for i in range(s.count):
+    for i in range(s.size()):
         b.pushBack(s[i])
 
         if (
             s[i] == 'a'
             and (i == 0 or not isWord(s[i - 1]))
-            and i + 3 < s.count
+            and i + 3 < s.size()
             and s[i + 1] == ' '
             and isVowel(s[i + 2], s[i + 3])
         ):
@@ -226,7 +226,7 @@ fn width(s: []u8) -> usize:
 
 
 fn trimmed(s: []u8) -> []u8:
-    count = s.count
+    count = s.size()
 
     while count and isSpace(s[count - 1]) block _ count -= 1
 
@@ -234,7 +234,7 @@ fn trimmed(s: []u8) -> []u8:
 
 
 fn begins(s: []u8, with: []u8) -> bool:
-    return s.count >= with.count and s.part(0, with.count).same(with)
+    return s.size() >= with.size() and s.part(0, with.size()).same(with)
 
 
 // ---- words of the language --------------------------------------------------
@@ -320,11 +320,11 @@ fn tokenOf(s: []u8) -> TokSpan:
         return TokSpan(block if b == '"' break STRING else break CHAR, count)
 
     if s.begins("//"):
-        return TokSpan(COMMENT, s.count)
+        return TokSpan(COMMENT, s.size())
 
-    if s.count > 1 and "=<>.".bytesOf().has(s[1]):
+    if s.size() > 1 and "=<>.".bytesOf().has(s[1]):
         for mark in TOKEN_MARKS.bytesOf().split(' ') if s.begins(mark):
-            return TokSpan(PUNCT, mark.count)
+            return TokSpan(PUNCT, mark.size())
 
     if "{}[]();,:?~!+*/%&|^<>=.@-".bytesOf().has(b):
         return TokSpan(PUNCT, 1)
@@ -337,17 +337,17 @@ const TOKEN_MARKS = "<<= >>= -> <= >= == != << += -= *= /= %= &= |= ^="
 
 // How many of the first bytes are right.
 fn while_(s: []u8, right: fn(b: u8) -> bool) -> usize:
-    for i in range(s.count) if not right(s[i]):
+    for i in range(s.size()) if not right(s[i]):
         return i
 
-    return s.count
+    return s.size()
 
 
 // How long a string or a character is that begins here, if it ends.
 fn quotedIn(s: []u8) -> ?usize:
     i = usize(1)
 
-    while i < s.count step i += (block if s[i] == '\\' break 2 else break 1):
+    while i < s.size() step i += (block if s[i] == '\\' break 2 else break 1):
         if s[i] == s[0]:
             return i + 1
 
@@ -396,7 +396,7 @@ fn comment(l: *mut Lexer, t: *Token, own: bool) throws:
 fn read(l: *mut Lexer, line: []u8) throws:
     at = line.while_(fn(b) return b == ' ')
 
-    if at == line.count:
+    if at == line.size():
         return
 
     if line.rest(at).begins("//"):
@@ -413,7 +413,7 @@ fn read(l: *mut Lexer, line: []u8) throws:
     // How many bytes of what was before are no characters of their own.
     more = usize(0)
 
-    while at < line.count:
+    while at < line.size():
         s           = line.rest(at)
         column      = at + 1 - more
         of          = tokenOf(s)
@@ -439,7 +439,7 @@ fn read(l: *mut Lexer, line: []u8) throws:
             more += count - s.part(0, count).width()
 
     if not l.brackets.size():
-        l.put(NEWLINE, line.count + 1)
+        l.put(NEWLINE, line.size() + 1)
 
 
 fn indented(l: *mut Lexer, at: usize) throws:
@@ -456,7 +456,7 @@ fn indented(l: *mut Lexer, at: usize) throws:
 
 
 fn bracket(l: *mut Lexer, t: *Token) throws:
-    if t.kind != PUNCT or t.text.all().count != 1:
+    if t.kind != PUNCT or t.text.all().size() != 1:
         return
 
     b = t.text.all()[0]

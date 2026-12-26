@@ -315,12 +315,12 @@ fn called(o: *mut Pieces, e: *Call, count: usize):
 // What a call is given: brackets of its own are not around what a for gives
 // when that is all.
 fn given(o: *mut Pieces, args: []Expr):
-    if args.count == 1 if args[0].is.gather:
+    if args.size() == 1 if args[0].is.gather:
         o.express(&args[0])
 
         return
 
-    o.listed("(", args.count, ")") fn(i) o.operand(&args[i])
+    o.listed("(", args.size(), ")") fn(i) o.operand(&args[i])
 
 
 fn express(o: *mut Pieces, e: *Lambda):
@@ -388,7 +388,7 @@ fn express(o: *mut Pieces, e: *Maybe):
 fn block_(o: *mut Pieces, name: Str):
     o.add("block")
 
-    if name.all().count:
+    if name.all().size():
         o.add(" ")
         o.add(name)
 
@@ -756,7 +756,7 @@ fn simple(o: *mut Pieces, _: *Yield) o.add("yield ")
 fn simple(o: *mut Pieces, s: *Break):
     o.add("break")
 
-    if s.name.all().count:
+    if s.name.all().size():
         o.add(" ")
         o.add(s.name)
 
@@ -1079,12 +1079,12 @@ fn lines(r: *Row, width_: usize, opWidth: usize) -> Vec<Str>:
 
     key = r.key.all()
 
-    if key.count:
+    if key.size():
         before.append(key)
 
         op = r.op.all()
 
-        if op.count:
+        if op.size():
             pad = (
                 max(width_, key.width())
                 - key.width()
@@ -1189,7 +1189,7 @@ fn beside(y: *mut Styler, line: u32) -> Str:
 fn saidBy(t: *Token) -> Str:
     s = t.text.all()
 
-    if s.count == 2 or s[2] == ' ':
+    if s.size() == 2 or s[2] == ' ':
         return t.text
 
     return filled("// %", s.rest(2))
@@ -2356,7 +2356,7 @@ fn spread(y: *mut Styler, made: *mut Buffer) -> ?usize:
 
     texts.resize(y.rows.size())
 
-    for run in y.runs(fn(r, _) return r.key.all().count > 0):
+    for run in y.runs(fn(r, _) return r.key.all().size() > 0):
         y.align(&texts, run)
 
     for i in range(y.rows.size()) if r = y.rows[i] if not texts[i].size():
@@ -2364,12 +2364,12 @@ fn spread(y: *mut Styler, made: *mut Buffer) -> ?usize:
 
     // What is on several lines is a run of its own.
     for i in range(y.rows.size()) if r = y.rows[i]:
-        if r.comment.all().count and texts[i].size() > 1:
+        if r.comment.all().size() and texts[i].size() > 1:
             if not beside(&texts[i], r.comment, 0):
                 return i
 
     alone = y.runs fn(r, i):
-        return r.comment.all().count > 0 and texts[i].size() == 1
+        return r.comment.all().size() > 0 and texts[i].size() == 1
 
     for run in alone:
         column = most(
@@ -2510,7 +2510,7 @@ fn filledLines(lines: *Vec<Str>, most: usize) -> Vec<Str>:
 
             out.pushBack(Str(ruler.all()))
         else if (
-            s.count == 2 or s.begins("//  ") or s.begins(BUILDING.bytesOf())
+            s.size() == 2 or s.begins("//  ") or s.begins(BUILDING.bytesOf())
         ):
             out.prosed(&prose, most)
             out.pushBack(line)
@@ -2525,17 +2525,17 @@ fn filledLines(lines: *Vec<Str>, most: usize) -> Vec<Str>:
 // What a ruler is of: "// ---- a title ------".
 fn titleOf(s: []u8) -> ?[]u8:
     start = "// ---- ".bytesOf()
-    count = s.count
+    count = s.size()
 
     while count and s[count - 1] == '-' block _ count -= 1
 
-    if not s.begins(start) or count <= start.count or s.count < count + 4:
+    if not s.begins(start) or count <= start.size() or s.size() < count + 4:
         return null
 
     if s[count - 1] != ' ':
         return null
 
-    return s.part(start.count, count - 1 - start.count)
+    return s.part(start.size(), count - 1 - start.size())
 
 
 fn prosed(out: *mut Vec<Str>, prose: *mut Vec<Str>, most: usize):
@@ -2554,7 +2554,7 @@ fn prosed(out: *mut Vec<Str>, prose: *mut Vec<Str>, most: usize):
 
     filling.append("//")
 
-    for line in *prose for word in line.all().rest(3).split(' ') if word.count:
+    for line in *prose for word in line.all().rest(3).split(' ') if word.size():
         used = filling.all().width()
 
         if used + 1 + word.width() > most and used > 2:
@@ -2630,15 +2630,15 @@ fn inStyle(path: Str, was: []u8) throws:
     if want.same(was):
         return
 
-    for line in was.split('\n') step at += line.count + 1:
+    for line in was.split('\n') step at += line.size() + 1:
         number += 1
 
-        there_ = at < want.count
+        there_ = at < want.size()
 
         if not there_ or not line.same(want.rest(at).upTo('\n')):
-            throw notInStyle(path, number, want.rest(min(at, want.count)))
+            throw notInStyle(path, number, want.rest(min(at, want.size())))
 
-    if at < want.count:
+    if at < want.size():
         throw notInStyle(path, number + 1, want.rest(at))
 
     throw placeOf(path, number + 1).error(
@@ -2650,9 +2650,9 @@ fn inStyle(path: Str, was: []u8) throws:
 fn notInStyle(path: Str, number: u32, want: []u8) -> Errno:
     line = want.upTo('\n')
 
-    said_ = block if line.count:
+    said_ = block if line.size():
         break line
-    else if want.count:
+    else if want.size():
         break "an empty line".bytesOf()
     else:
         break "nothing".bytesOf()

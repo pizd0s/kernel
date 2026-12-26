@@ -70,7 +70,7 @@ fn asked(args: []cstr) -> ?Asked:
 
     at = usize(1)
 
-    while at < args.count and not bytesOf(args[at]).is("--"):
+    while at < args.size() and not bytesOf(args[at]).is("--"):
         said = bytesOf(args[at])
 
         if said.is("--asan"):
@@ -87,7 +87,7 @@ fn asked(args: []cstr) -> ?Asked:
 
             if not a.traced:
                 return null
-        else if said.is("--out") and at + 1 < args.count:
+        else if said.is("--out") and at + 1 < args.size():
             at    += 1
             a.out  = args[at]
         else if said.is("--exec"):
@@ -101,7 +101,7 @@ fn asked(args: []cstr) -> ?Asked:
 
     a.command = at + 1
 
-    if a.command >= args.count or a.out != null and not a.traced:
+    if a.command >= args.size() or a.out != null and not a.traced:
         return null
 
     return a

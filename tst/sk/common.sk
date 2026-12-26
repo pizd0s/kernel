@@ -303,7 +303,7 @@ fn numbers(n: u32):
     small += 5
 
     need(small == 255 and PRIMES[n - 2] == 7 and PRIMES[2] == 0, 58)
-    need(PRIMES.count == 4 and sizeof(u64) == 8, 59)
+    need(PRIMES.size() == 4 and sizeof(u64) == 8, 59)
 
 
 // ---- loops and slices -------------------------------------------------------
@@ -313,7 +313,7 @@ fn word(line: *mut Line) -> []u8:
     from = line.at
     at   = from
 
-    block done while at < line.words.count step at += 1:
+    block done while at < line.words.size() step at += 1:
         if line.words[at] == ' ':
             break done
 
@@ -337,7 +337,7 @@ fn loops():
 
     line.at += 1
 
-    need(line.word().count == 5 and line.word().is(""), 61)
+    need(line.word().size() == 5 and line.word().is(""), 61)
     need(gcd(48, 36) == 12, 62)
 
     grid: [3][4]u32
@@ -388,7 +388,7 @@ fn upto(n: u32) -> u32:
 
 
 fn numbered(s: []T) -> (usize, T):
-    for i in range(s.count):
+    for i in range(s.size()):
         yield (i, s[i])
 
 
@@ -860,7 +860,7 @@ fn functions():
 
 // ---- functions of no name ---------------------------------------------------
 fn sort(s: []mut T, less: fn(a: T, b: T) -> bool):
-    for i in range(1, s.count) for j in range(i) if less(s[i], s[j]):
+    for i in range(1, s.size()) for j in range(i) if less(s[i], s[j]):
         swap(&s[i], &s[j])
 
 
@@ -1827,7 +1827,7 @@ const TOLD = embed("told.bin")
 
 
 fn embeds():
-    need(TOLD.count == 8 and TOLD[0] == 'a' and TOLD[3] == '?', 310)
+    need(TOLD.size() == 8 and TOLD[0] == 'a' and TOLD[3] == '?', 310)
     need(TOLD[4] == 0 and TOLD[5] == 255 and TOLD[6] == '\n', 311)
 
     again = embed("./told.bin")
@@ -2325,7 +2325,7 @@ fn ended_by(n: u32, which: u32):
     else if which == 4:
         three[n - 2] = 1
     else if which == 5:
-        need(four.part(n - 4, 4).count == 4, 70)
+        need(four.part(n - 4, 4).size() == 4, 70)
     else if which == 6:
         three[0] = 1 / (n - 5)
     else if which == 7:
@@ -2773,12 +2773,12 @@ fn unified():
     sl1 = retListed(5, 6)
     sl2 = retSlice(7, 8)
 
-    need(sl1.count == 3 and sl1[0] == 5 and sl1[1] == 6 and sl1[2] == 11, 189)
-    need(sl2.count == 2 and sl2[0] == 8 and sl2[1] == 15, 190)
+    need(sl1.size() == 3 and sl1[0] == 5 and sl1[1] == 6 and sl1[2] == 11, 189)
+    need(sl2.size() == 2 and sl2[0] == 8 and sl2[1] == 15, 190)
 
     SAVED_SLICE = retListed(100, 200)
 
-    need(SAVED_SLICE.count == 3 and SAVED_SLICE[2] == 300, 191)
+    need(SAVED_SLICE.size() == 3 and SAVED_SLICE[2] == 300, 191)
 
     slices: Vec<[]u32>
     outerSl: []u32
@@ -2799,7 +2799,7 @@ fn unified():
         192
     )
 
-    need(outerSl.count == 2 and outerSl[0] == 0 and outerSl[1] == 10, 193)
+    need(outerSl.size() == 2 and outerSl[0] == 0 and outerSl[1] == 10, 193)
 
     // Escaping closures (mutable capture, param capture, nested, loop, global).
     c1 = makeCounter(10)

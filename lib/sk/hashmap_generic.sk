@@ -45,12 +45,12 @@ fn size(m: *HashMap<K, V>) -> usize:
 fn which(d: *HashMapData<K, V>, key: Q) -> ?usize:
     ctrl = d.ctrl.all()
 
-    if not ctrl.count:
+    if not ctrl.size():
         return null
 
     h     = hash(key)
     tag   = u8(0x80 | h >> 25)
-    mask  = ctrl.count - 1
+    mask  = ctrl.size() - 1
     at    = h & mask
     slots = d.slots.all()
 
@@ -91,7 +91,7 @@ fn rehash(d: *mut HashMapData<K, V>, cap: usize):
     ctrl = newCtrl.all()
     dst  = newSlots.all()
 
-    for i in range(oldC.count) if oldC[i] >= 0x80:
+    for i in range(oldC.size()) if oldC[i] >= 0x80:
         slot = oldS[i]
         h    = hash(slot.key)
         tag  = u8(0x80 | h >> 25)
@@ -109,7 +109,7 @@ fn rehash(d: *mut HashMapData<K, V>, cap: usize):
 
 
 fn grow(d: *mut HashMapData<K, V>):
-    cap = d.ctrl.all().count
+    cap = d.ctrl.all().size()
 
     if not cap:
         d.rehash(8)
@@ -122,14 +122,14 @@ fn grow(d: *mut HashMapData<K, V>):
 fn put(m: *mut HashMap<K, V>, key: K, value: V):
     d = m.ensure()
 
-    if (d.used + 1) * 4 > d.ctrl.all().count * 3:
+    if (d.used + 1) * 4 > d.ctrl.all().size() * 3:
         d.grow()
 
     h     = hash(key)
     tag   = u8(0x80 | h >> 25)
     ctrl  = d.ctrl.all()
     slots = d.slots.all()
-    mask  = ctrl.count - 1
+    mask  = ctrl.size() - 1
     at    = h & mask
 
     tomb: ?usize

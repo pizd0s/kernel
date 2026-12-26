@@ -36,10 +36,10 @@ fn json(of: Str) -> *Json:
 fn now(r: *mut JsonReader) -> u8:
     s = r.of.all()
 
-    while r.at < s.count and isSpace(s[r.at]):
+    while r.at < s.size() and isSpace(s[r.at]):
         r.at += 1
 
-    if r.at == s.count:
+    if r.at == s.size():
         return 0
 
     return s[r.at]
@@ -137,7 +137,7 @@ fn unescaped(letter: u8) -> u8:
     of = ESCAPES.bytesOf()
     i  = usize(0)
 
-    while i < of.count step i += 2 if of[i] == letter:
+    while i < of.size() step i += 2 if of[i] == letter:
         return of[i + 1]
 
     return letter
@@ -234,15 +234,15 @@ fn add(n: *mut NamesOfC, file: Str):
 
     at = usize(0)
 
-    for line in file.all().split('\n') step at += line.count + 1:
+    for line in file.all().split('\n') step at += line.size() + 1:
         s = line.trimmed()
 
-        block next if s.count > 2 and s[0] == '"':
+        block next if s.size() > 2 and s[0] == '"':
             name  = s.rest(1).upTo('"')
-            rest_ = s.rest(name.count + 2)
+            rest_ = s.rest(name.size() + 2)
 
-            if rest_.count and rest_[rest_.count - 1] == ',':
-                rest_ = rest_.part(0, rest_.count - 1)
+            if rest_.size() and rest_[rest_.size() - 1] == ',':
+                rest_ = rest_.part(0, rest_.size() - 1)
 
             if rest_.is(": {") or rest_.is(": ["):
                 group = groupOf(name)
@@ -250,7 +250,7 @@ fn add(n: *mut NamesOfC, file: Str):
                 break next
 
             if which_ = group:
-                n.put(which_, name, file, at + name.count + 2, rest_.count)
+                n.put(which_, name, file, at + name.size() + 2, rest_.size())
 
 
 fn groupOf(name: []u8) -> ?u32:
@@ -320,7 +320,7 @@ fn json(e: *mut Entry) -> *Json:
 
     // What is after the ':' of a name; one of a list says nothing.
     of = json(
-        Str(block if s.count > 1 break s.rest(1) else break "0".bytesOf())
+        Str(block if s.size() > 1 break s.rest(1) else break "0".bytesOf())
     )
 
     e.read = of

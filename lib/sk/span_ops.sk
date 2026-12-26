@@ -9,15 +9,15 @@ fn all(s: []T) -> []T return s
 fn all(s: []mut T) -> []mut T return s
 
 // Those from one on.
-fn rest(s: []T, off: usize) -> []T return s.part(off, s.count - off)
-fn rest(s: []mut T, off: usize) -> []mut T return s.part(off, s.count - off)
+fn rest(s: []T, off: usize) -> []T return s.part(off, s.size() - off)
+fn rest(s: []mut T, off: usize) -> []mut T return s.part(off, s.size() - off)
 
 
 fn same(a: []u8, b: []u8) -> bool:
-    if a.count != b.count:
+    if a.size() != b.size():
         return false
 
-    if not a.count or a.items == b.items:
+    if not a.size() or a.items() == b.items():
         return true
 
     return memSame(a, b)
@@ -28,18 +28,18 @@ fn is(s: []u8, text: cstr) -> bool return s.same(bytesOf(text))
 
 // What a for goes through, in for x in s: the items there were at its start.
 fn each(s: []T) -> T:
-    for i in range(s.count):
+    for i in range(s.size()):
         yield s[i]
 
 
 fn begins(s: []u8, with: cstr) -> bool:
     head = bytesOf(with)
 
-    return s.count >= head.count and s.part(0, head.count).same(head)
+    return s.size() >= head.size() and s.part(0, head.size()).same(head)
 
 
 fn ends(s: []u8, with: []u8) -> bool:
-    return s.count >= with.count and s.rest(s.count - with.count).same(with)
+    return s.size() >= with.size() and s.rest(s.size() - with.size()).same(with)
 
 
 fn has(s: []u8, b: u8) -> bool return memHas(s, b)

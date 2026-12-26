@@ -606,7 +606,7 @@ fn nameFitted(
         return null
 
     for f in fns.of if not f.letters.size() and not f.yields and not f.foreign:
-        if f.throws_ == asFn.throws_ and f.params.size() == asFn.takes().count:
+        if f.throws_ == asFn.throws_ and f.params.size() == asFn.takes().size():
             sameParams = true
 
             for i in range(f.params.size()) if f.params[i] != asFn.takes()[i]:
@@ -856,7 +856,7 @@ fn valued(
     if at.kind == CHAR:
         s = literal(at)
 
-        if s.all().count != 1:
+        if s.all().size() != 1:
             throw at.error("a character is one byte")
 
         return constant(num(s.all()[0]), basic(IS_NUMBER), at)
@@ -1061,20 +1061,20 @@ fn callOfC(
     count  = params.of.size()
     any_   = what.has("variadic")
 
-    if args.count != count and (not any_ or args.count < count):
+    if args.size() != count and (not any_ or args.size() < count):
         throw at.error(
             "% takes %%, not %",
             [
                 name,
                 Str(block if any_ break "at least " else break ""),
                 said(num(count)),
-                said(num(args.count))
+                said(num(args.size()))
             ]
         )
 
     given_: Vec<*mut Value>
 
-    for i in range(args.count):
+    for i in range(args.size()):
         v = args[i]
 
         if i < count:
@@ -1380,7 +1380,7 @@ fn lambda(
     swap(&labels, &k.labels)
     k.enter()
 
-    for i in range(params.count) if name = e.head.params[i].name:
+    for i in range(params.size()) if name = e.head.params[i].name:
         k.p.sound(params[i], name)
 
         x = k.declared(name, params[i])
@@ -1495,7 +1495,7 @@ fn inferred(
     values: []*mut Value,
     letters: *mut Letters
 ) throws:
-    for i in range(values.count) if e = values[i].is.vUntyped:
+    for i in range(values.size()) if e = values[i].is.vUntyped:
         v  = values[i]
         of = f.params[i].there()
 
@@ -1588,12 +1588,20 @@ fn variantOrAddress(
         i = fields.which(field.name) else:
             throw fieldAt.error("a % has no %", [said(v.t), field.name])
 
+        if k.p.isClosed(v.t, fieldAt):
+            throw fieldAt.error(
+                [
+                    "% is what a % knows of its memory: only its file uses ",
+                    "it"
+                ],
+                [field.name, said(v.t)]
+            )
+
         if x = v.root:
             x.changed = true
             x.shared  = true
 
-        changes = v.changes and not k.p.isClosed(v.t, at)
-        to_     = maybe(pointer(fields.types[i], changes))
+        to_ = maybe(pointer(fields.types[i], v.changes))
 
         return asValue(kVariantAt(u32(i)), to_, at).with(v)
 
@@ -1624,17 +1632,20 @@ fn fieldOf(
 
     t = v.t
 
-    if name.is("count") and t.kind == IS_ARRAY:
-        return constant(num(t.count), int(U32), at)
-
-    if name.is("items") and t.kind == IS_ARRAY and v.place:
-        return v.items(at)
-
     if t.kind == IS_UNION:
         fields = k.p.fieldsOf(t)
 
         i = fields.which(name) else:
             throw at.error("a % has no %", [said(t), name])
+
+        if k.p.isClosed(t, at):
+            throw at.error(
+                [
+                    "% is what a % knows of its memory: only its file uses ",
+                    "it"
+                ],
+                [name, said(t)]
+            )
 
         to_ = fields.types[i]
 
@@ -1647,6 +1658,12 @@ fn fieldOf(
 
     to_ = fields.get(name) else:
         throw at.error("a % has no %", [said(t), name])
+
+    if k.p.isClosed(t, at):
+        throw at.error(
+            "% is what a % knows of its memory: only its file uses it",
+            [name, said(t)]
+        )
 
     isBits = block if layout = k.p.layout(t):
         break layout.hasBits(name)
@@ -1662,7 +1679,7 @@ fn fieldOf(
 
     got.place   = v.place
     got.root    = v.root
-    got.changes = v.changes and not k.p.isClosed(t, at) and not t.isSlice()
+    got.changes = v.changes
 
     // C's char name[], of as many as only who has it knows.
     if to_.kind == IS_ARRAY and not to_.count and v.place:

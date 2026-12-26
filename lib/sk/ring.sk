@@ -78,7 +78,7 @@ fn pop(r: *mut Ring<T>, to: []mut T) -> usize:
     d = r.data else:
         return 0
 
-    count = min(d.count, to.count)
+    count = min(d.count, to.size())
     head  = min(count, d.items.size() - d.from)
 
     to.copy(d.items.part(d.from, head))

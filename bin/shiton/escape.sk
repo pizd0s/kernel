@@ -442,8 +442,14 @@ fn evalCall(
     for arg in args:
         argNodes.pushBack(e.eval(g, arg))
 
-    res  = u32(NODE_NONE)
-    retT = block if calleeInst.fn_.yields break calleeInst.result else break v.t
+    res = u32(NODE_NONE)
+
+    retT = block if calleeInst.fn_.yields:
+        break calleeInst.result
+    else if hasSelf or calleeInst.fn_.name.is("construct"):
+        break calleeInst.params[0].to()
+    else:
+        break v.t
 
     if e.hasRefs(retT):
         res = g.newNode()
@@ -656,17 +662,24 @@ fn eval(e: *mut Escape, g: *mut EscFn, v: *mut Value) throws -> u32:
         return NODE_NONE
 
     if callee = is_.vNewConstruct:
-        _ = e.evalCall(g, callee, v.of.all(), v, not callee.fn_.foreign)
+        res = e.evalCall(g, callee, v.of.all(), v, not callee.fn_.foreign)
+
+        g.addEdge(res, NODE_HEAP)
 
         return NODE_NONE
 
     if callee = is_.vConstruct:
-        _ = e.evalCall(g, callee, v.of.all(), v, not callee.fn_.foreign)
-
-        return NODE_NONE
+        return e.evalCall(g, callee, v.of.all(), v, not callee.fn_.foreign)
 
     if callee = is_.vCall:
-        return e.evalCall(g, callee, v.of.all(), v, false)
+        res = e.evalCall(g, callee, v.of.all(), v, false)
+
+        if callee.fn_.name.is("construct"):
+            g.addEdge(res, NODE_HEAP)
+
+            return NODE_NONE
+
+        return res
 
     if &is_.vCallOfC != null:
         parts: Vec<u32>
@@ -762,7 +775,7 @@ fn eval(e: *mut Escape, g: *mut EscFn, v: *mut Value) throws -> u32:
 
 
 fn walkSteps(e: *mut Escape, g: *mut EscFn, steps: []Act) throws:
-    for i in range(steps.count):
+    for i in range(steps.size()):
         e.walkAct(g, &steps[i])
 
 
@@ -913,6 +926,13 @@ fn walkAct(e: *mut Escape, g: *mut EscFn, act: *Act) throws:
 
                     if ev.loopDepth < g.loopDepth:
                         g.addLoop(vn, ev.loopDepth)
+            else if (
+                g.inst.fn_.name.is("construct")
+                and base.kind == BASE_INDIRECT
+                and g.params.size() > 0
+                and base.node == g.params[0]
+            ):
+                g.addEdge(vn, NODE_RET)
             else:
                 g.addEdge(vn, NODE_HEAP)
     else if s = &is_.doChange:

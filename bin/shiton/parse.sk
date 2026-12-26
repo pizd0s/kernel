@@ -855,7 +855,7 @@ fn giving(p: *mut Parser, at: *Token) throws -> Expr:
 
 // What is under a block, whose name is said by the breaks there.
 fn within(p: *mut Parser, name: Str, gives: bool) throws -> *Body:
-    if gives or name.all().count and not name.is("_"):
+    if gives or name.all().size() and not name.is("_"):
         p.blocks.pushBack(Around(name, gives))
 
         body = p.under(true, gives)
@@ -1598,7 +1598,7 @@ fn letters(p: *mut Parser) throws -> Vec<Str>:
         name   = p.name()
         letter = name.text.all()
 
-        if letter.count != 1 or letter[0] < 'A' or letter[0] > 'Z':
+        if letter.size() != 1 or letter[0] < 'A' or letter[0] > 'Z':
             throw name.error(
                 "a type that something is of is one capital letter"
             )

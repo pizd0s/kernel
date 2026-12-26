@@ -102,15 +102,15 @@ fn text(e: *ErofsEntry) -> []u8 return EROFS_IMAGE.names.part(e.name, e.length)
 
 
 fn erofsCompare(a: []u8, b: []u8) -> i32:
-    order = c.memcmp(a.items, b.items, min(a.count, b.count))
+    order = c.memcmp(a.items(), b.items(), min(a.size(), b.size()))
 
     if order:
         return order
 
-    if a.count < b.count:
+    if a.size() < b.size():
         return -1
     else:
-        return i32(a.count > b.count)
+        return i32(a.size() > b.size())
 
 
 // The node a name of a directory is of.
@@ -274,7 +274,7 @@ fn open(n: ErofsNode, call: *mut Call<bool>, made: bool) throws:
 
 // Bytes of the image from a place, all there is room for.
 fn read(i: *ErofsImage, to: []mut u8, at: u32) throws:
-    if c.pread(i.file.get(), to.items, to.count, i64(at)) != i32(to.count):
+    if c.pread(i.file.get(), to.items(), to.size(), i64(at)) != i32(to.size()):
         throw c.EIO
 
 
@@ -289,7 +289,7 @@ fn load(i: *ErofsImage, table: *mut Vec<T>, at: u32, count: u32, end: u32):
 
     rows = table.all()
 
-    i.read(MutSpan(cast<?*mut u8>(rows.items), u32(size)), at) else:
+    i.read(MutSpan(cast<?*mut u8>(rows.items()), u32(size)), at) else:
         fatal("erofs: the image's tables: errno", c.errno)
 
 
@@ -355,7 +355,7 @@ var EROFS_SERVICE: Service<bool> // of rootfs's channel alone
 
 
 fn erofsMain(args: []cstr) -> i32:
-    if args.count != 3:
+    if args.size() != 3:
         c.dprintf(c.STDERR_FILENO, "usage: erofs <image> <channel>\n")
 
         return 2

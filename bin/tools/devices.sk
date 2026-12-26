@@ -40,10 +40,10 @@ var DEV_ENTROPY: [65536]u8
 
 
 fn fillRandom(to: []mut u8) throws:
-    for at in range((to.count + 255) / 256):
-        some = min(256, to.count - at * 256)
+    for at in range((to.size() + 255) / 256):
+        some = min(256, to.size() - at * 256)
 
-        if c.getentropy(to.part(at * 256, some).items, some):
+        if c.getentropy(to.part(at * 256, some).items(), some):
             throw c.EIO
 
 
@@ -58,7 +58,7 @@ fn read(s: *DevSource, call: *mut Call<DevSource>) throws:
     at    = u32(0)
 
     while at < count:
-        some = min(count - at, DEV_ZEROS.count)
+        some = min(count - at, DEV_ZEROS.size())
 
         bytes = block if s.kind == DEV_RANDOM:
             fillRandom(DEV_ENTROPY.part(0, some))
@@ -120,12 +120,12 @@ fn registerDevice(i: u32) throws:
 fn devicesMain(args: []cstr) -> i32:
     up, first = ready(args)
 
-    if first != args.count:
+    if first != args.size():
         c.dprintf(c.STDERR_FILENO, "usage: devices [-r fd]\n")
 
         return 2
 
-    for i in range(DEV_NAMES.count):
+    for i in range(DEV_NAMES.size()):
         registerDevice(i) else e:
             c.dprintf(
                 c.STDERR_FILENO,

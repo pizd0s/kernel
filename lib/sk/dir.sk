@@ -15,7 +15,7 @@ fn namesIn(path: cstr) -> []u8:
         entry = c.readdir(from) else:
             return
 
-        name = bytesOf(cast<cstr>(entry.d_name.items))
+        name = bytesOf(cast<cstr>(&entry.d_name[0]))
 
         if not name.is(".") and not name.is(".."):
             yield name

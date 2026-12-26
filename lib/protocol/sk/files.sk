@@ -263,7 +263,7 @@ fn list(n: N, call: *mut Call<T>) throws:
     out.resize(0)
 
     block full for e in n.entries(after):
-        need = (19 + e.name.count + 1 + 7) & ~u32(7)
+        need = (19 + e.name.size() + 1 + 7) & ~u32(7)
 
         if need > room:
             break full
@@ -284,7 +284,7 @@ fn path(n: N, call: *mut Call<T>) throws:
     size = usize(0)
 
     for name in n.wayUp():
-        size += name.count + 1
+        size += name.size() + 1
 
         if size > BODY_MAX:
             throw c.ENAMETOOLONG
@@ -296,10 +296,10 @@ fn path(n: N, call: *mut Call<T>) throws:
     (*out)[0] = '/'
 
     for name in n.wayUp():
-        size         -= name.count + 1
+        size         -= name.size() + 1
         (*out)[size]  = '/'
 
-        out.part(size + 1, name.count).copy(name)
+        out.part(size + 1, name.size()).copy(name)
 
     call.ok(out.all())
 
@@ -317,9 +317,9 @@ fn reads(n: N, call: *mut Call<T>) throws:
     call.give(bytes, 0)
 
     if not io.there:
-        on.pos = from + bytes.count
+        on.pos = from + bytes.size()
 
-    call.ok(bytes.count)
+    call.ok(bytes.size())
 
 
 fn writes(n: N, call: *mut Call<T>) throws:
@@ -339,13 +339,13 @@ fn writes(n: N, call: *mut Call<T>) throws:
     memory = call.memory()
     bytes  = n.write(to, call.h.arg)
 
-    if bytes.count:
-        got = c.pread(memory, bytes.items, bytes.count, 0)
+    if bytes.size():
+        got = c.pread(memory, bytes.items(), bytes.size(), 0)
 
-        if got != i32(bytes.count):
+        if got != i32(bytes.size()):
             throw c.EIO
 
     if not io.there:
-        on.pos = to + bytes.count
+        on.pos = to + bytes.size()
 
-    call.ok(bytes.count)
+    call.ok(bytes.size())

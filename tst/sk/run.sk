@@ -87,7 +87,7 @@ fn pointers():
 
     one.of = Vec(n for _, n in BY_NAME)
 
-    need(of.count == 1 and of[0] == two and one.of.size() == 2, 6)
+    need(of.size() == 1 and of[0] == two and one.of.size() == 2, 6)
 
     sum = u32(0)
 
@@ -236,7 +236,7 @@ fn strings():
 
     empty: Str
 
-    need(empty.size() == 0 and empty.all().count == 0 and empty.is(""), 291)
+    need(empty.size() == 0 and empty.all().size() == 0 and empty.is(""), 291)
     need(empty.same(Str("")) and empty.hash() == hash("".bytesOf()), 292)
 
     buf: Buffer
@@ -688,7 +688,7 @@ fn far() -> usize:
 
     much.resize(64 << 20)
 
-    at = cast<usize>(&much.all()[much.all().count - 64])
+    at = cast<usize>(&much.all()[much.all().size() - 64])
 
     much.resize(0)
 
@@ -805,7 +805,7 @@ fn crowded():
 
     first: ?*mut Crowd
 
-    for i in range(u32(0), trees.all().count):
+    for i in range(u32(0), trees.all().size()):
         if i % 2 == 0:
             trees.all()[i] = Tree:
                 twice = new Twice:
@@ -816,7 +816,7 @@ fn crowded():
                 leaf = i
 
     for turn in range(u64(0), 6):
-        for i in range(u32(0), all.all().count):
+        for i in range(u32(0), all.all().size()):
             if (i + turn) % 3 == 0 or not turn:
                 all.all()[i] = new Crowd(new Few(turn + i), first, turn)
 
@@ -830,14 +830,14 @@ fn crowded():
 
         need(deeper(turn % 2 * 20_000 + 1, own.all().part(1, 1)) > 0, 51)
 
-        for i in range(u32(0), all.all().count):
+        for i in range(u32(0), all.all().size()):
             x = all.all()[i] else fatal("none of what was put")
 
             need(x.few.n == x.n + i, 52)
 
     tcount: Counting
 
-    for i in range(u32(0), trees.all().count):
+    for i in range(u32(0), trees.all().size()):
         want = block if i % 2 == 0 break i * 2 else break i
 
         need(tcount.count(&trees.all()[i], 1) == want, 56)
@@ -875,7 +875,7 @@ var OLD_HOLDER: ?*mut OldHolder
 fn findInLocal(ch: u8) -> ?*mut u8:
     a = [u8('a'), 'b', 'c', 'd']
 
-    return c.memchr(a.items, i32(ch), 4)
+    return c.memchr(&a[0], i32(ch), 4)
 
 
 fn makeShared(start: u32) -> (*mut u32, fn() -> u32, Any):
@@ -932,7 +932,7 @@ fn unifiedGC():
     ha = h.any.as<u32>() else fatal("h.any.as<u32> null")
 
     need(*ha == 778, 63)
-    need(h.sl.count == 2 and h.sl[0] == 20 and h.sl[1] == 30, 64)
+    need(h.sl.size() == 2 and h.sl[0] == 20 and h.sl[1] == 30, 64)
 
     hit = h.it else fatal("h.it null")
 
