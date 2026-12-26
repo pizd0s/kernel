@@ -3,7 +3,6 @@
 
 // Items one after another, a zero of it none.
 @intrinsic("array")
-@opaque
 struct Array<T>
 
 

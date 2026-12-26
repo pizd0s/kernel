@@ -3,12 +3,10 @@
 
 // Native Go slices: []T and []mut T map directly to Go []T.
 @intrinsic("span")
-@opaque
 struct Span<T>
 
 
 @intrinsic("mutSpan")
-@opaque
 struct MutSpan<T>
 
 

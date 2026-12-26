@@ -1447,13 +1447,13 @@ fn item(p: *mut Parser) throws -> Item:
         if word = fnAttr(noted):
             throw at.error("@% is of a function", word.all())
 
-        return p.struct_(first, false, noted)
+        return p.struct_(first, at, false, noted)
 
     if p.takes("union"):
         if word = fnAttr(noted):
             throw at.error("@% is of a function", word.all())
 
-        return p.struct_(first, true, noted)
+        return p.struct_(first, at, true, noted)
 
     if word = typeAttr(noted):
         throw at.error("@% is of a struct", word.all())
@@ -1547,6 +1547,7 @@ fn item(p: *mut Parser) throws -> Item:
 fn struct_(
     p: *mut Parser,
     first: *Token,
+    at: *Token,
     isUnion: bool,
     noted: Said
 ) throws -> Item:
@@ -1558,6 +1559,9 @@ fn struct_(
     foreign = not isUnion and noted.intrinsic != null and not p.sees(":")
 
     if foreign:
+        if noted.opaque:
+            throw at.error("@opaque is of a struct that is written here")
+
         p.ends()
     else:
         p.need(":")

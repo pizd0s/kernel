@@ -728,7 +728,7 @@ fn named(p: *mut Program, item: *Item) throws:
             at        = at
             foreign   = of.foreign
             isUnion   = of.isUnion
-            opaque    = of.said.opaque
+            opaque    = of.said.opaque or of.foreign
             intrinsic = intId
 
         record.types.append(of.types.all())
@@ -1555,15 +1555,15 @@ fn sound(p: *mut Program, t: *Type, at: *Token, behind: bool) throws:
     swap(&around, &p.within)
 
 
-// Whether a struct is @opaque and another file's: its fields are only accessed
-// in its own file.
+// Whether a struct is compiler-implemented or @opaque from another file: its
+// fields and struct literals are inaccessible here.
 fn isClosed(p: *mut Program, t: *Type, at: *Token) -> bool:
     if not t.isRecord():
         return false
 
     record = p.record(t.name)
 
-    return not record.at.path.same(at.path) and record.opaque
+    return record.foreign or not record.at.path.same(at.path) and record.opaque
 
 
 // ---- globals ----------------------------------------------------------------

@@ -3,7 +3,6 @@
 
 // Native Go string-backed immutable Str.
 @intrinsic("str")
-@opaque
 struct Str
 
 

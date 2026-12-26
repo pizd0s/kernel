@@ -3,12 +3,10 @@
 
 // Native Python slices (bytes / bytearray / list).
 @intrinsic("span")
-@opaque
 struct Span<T>
 
 
 @intrinsic("mutSpan")
-@opaque
 struct MutSpan<T>
 
 

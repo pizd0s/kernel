@@ -3,7 +3,6 @@
 
 // Immutable GC-managed byte string (single allocation, value type).
 @intrinsic("str")
-@opaque
 struct Str
 
 

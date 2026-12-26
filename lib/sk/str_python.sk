@@ -3,7 +3,6 @@
 
 // Native Python bytes-backed immutable Str.
 @intrinsic("str")
-@opaque
 struct Str
 
 

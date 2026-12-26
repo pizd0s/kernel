@@ -3172,11 +3172,11 @@ class Parser(Struct_):
         if self.takes(b'struct'):
             if (word := noted.copy().fnAttr()) is not None:
                 raise Err(at.error_2(b'@% is of a function', word))
-            return self.struct_(first, False, noted.copy())
+            return self.struct_(first, at, False, noted.copy())
         if self.takes(b'union'):
             if (word := noted.copy().fnAttr()) is not None:
                 raise Err(at.error_2(b'@% is of a function', word))
-            return self.struct_(first, True, noted.copy())
+            return self.struct_(first, at, True, noted.copy())
         if (word := noted.copy().typeAttr()) is not None:
             raise Err(at.error_2(b'@% is of a struct', word))
         if (word := noted.copy().fnAttr()) is not None:
@@ -3268,12 +3268,14 @@ class Parser(Struct_):
         self.need(b'>')
         return types.v
 
-    def struct_(self, first, isUnion, noted):
+    def struct_(self, first, at, isUnion, noted):
         name = self.name()
         types = self.letters()
         fields = Box_(None)
         foreign = not isUnion and noted.intrinsic is not None and not self.sees(b':')
         if foreign:
+            if noted.opaque:
+                raise Err(at.error_4(b'@opaque is of a struct that is written here'))
             self.ends()
         else:
             self.need(b':')
@@ -3328,7 +3330,7 @@ class Program(Struct_):
                 if (id_ := of.said.intrinsic) is None:
                     fatal(b'shiton: intrinsic struct without id')
                 intId = at.checkCompilerStruct(id_, len_vec_(Field_(of, 'types')))
-            record = Record(name=at.text, at=at, foreign=of.foreign, isUnion=of.isUnion, opaque=of.said.opaque, intrinsic=intId)
+            record = Record(name=at.text, at=at, foreign=of.foreign, isUnion=of.isUnion, opaque=of.said.opaque or of.foreign, intrinsic=intId)
             extend_vec_(Field_(record, 'types'), vec_all_(Field_(of, 'types')))
             for i in range(len_vec_(Field_(of, 'fields'))):
                 field = Field_(of, 'fields').v[i]
@@ -3880,7 +3882,7 @@ class Program(Struct_):
         if not t.isRecord():
             return False
         record = self.record(t.name)
-        return record.at.path != at.path and record.opaque
+        return record.foreign or record.at.path != at.path and record.opaque
 
     def makersOf(self, name):
         if (known_ := get_map_(Field_(self, 'makes'), name)) is not None:

@@ -3,7 +3,6 @@
 
 // Native Python list / bytearray-backed Vec<T>.
 @intrinsic("vec")
-@opaque
 struct Vec<T>
 
 

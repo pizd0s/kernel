@@ -1348,9 +1348,9 @@ is layered by target using `// sk:build`:
 
 What a target makes itself and library-implemented hooks called by the compiler
 are both declared explicitly with `@intrinsic("id")`: bodyless `fn` and
-fieldless `struct` declarations (`@opaque` with no visible fields; accessors
-like `size()` and `items()` are bodyless `@intrinsic` functions) are implemented
-by the compiler, while `@intrinsic("id")` on a `fn` with a body, a
+fieldless `struct` declarations (always opaque, with no visible fields;
+accessors like `size()` and `items()` are bodyless `@intrinsic` functions) are
+implemented by the compiler, while `@intrinsic("id")` on a `fn` with a body, a
 `struct`/`union` with fields, or a `var` binds a library-implemented hook (such
 as `@intrinsic("error")`, `@intrinsic("trap.byZero")`, `@intrinsic("gc.heap")`,
 `@intrinsic("gc.new")`). Generic / wasm (Go and Python declare their own native
@@ -1359,11 +1359,9 @@ as `@intrinsic("error")`, `@intrinsic("trap.byZero")`, `@intrinsic("gc.heap")`,
 
 ```sk library
 @intrinsic("array")
-@opaque
 struct Array<T>
 
 @intrinsic("any")
-@opaque
 struct Any
 
 @intrinsic("array.all")
