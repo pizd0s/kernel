@@ -2,11 +2,11 @@
 //
 // Memory. A *T, and what holds one, is short: it is a parameter's or a local's,
 // given to a call or returned, and kept nowhere else. Of what a place of this
-// call's frame is, no pointer leaves it. What is kept is an owner, or a Ref;
-// with a GC it is a *T of what new makes too, which is then as a number is. A
-// function is a value with what it goes through: one that is made in a call, of
-// what a for gives, is as short as a pointer to what is there. All this ends
-// where C is called, and at cast and slice.
+// call's frame is, no pointer leaves it. What is kept is a *T of what new
+// makes, which is then as a number is. A function is a value with what it goes
+// through: one that is made in a call, of what a for gives, is as short as a
+// pointer to what is there. All this ends where C is called, and at cast and
+// slice.
 
 
 // ---- what is in one ---------------------------------------------------------
@@ -964,7 +964,7 @@ fn asLetters(types: *Vec<Str>) -> *mut Letters:
 
 
 // What the compiler makes itself, for a program that says it, as extern: of
-// which types. None of these makes two of an owner.
+// which types.
 fn madeAs(p: *Program, name: Str) -> ?cstr:
     if name.is("swap"):
         return "fn(*mut T, *mut T)"
@@ -1000,10 +1000,10 @@ fn madeAs(p: *Program, name: Str) -> ?cstr:
 
         return null
 
-    return madeWithGC(name)
+    return madeForWasm(name)
 
 
-fn madeWithGC(name: Str) -> ?cstr:
+fn madeForWasm(name: Str) -> ?cstr:
     if name.is("resize"):
         return "fn(*mut Array<T>, u32)"
 

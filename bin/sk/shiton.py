@@ -4095,7 +4095,7 @@ class Program(Struct_):
             if name == b'as':
                 return b'fn(Any) -> ?*mut T'
             return None
-        return madeWithGC(name)
+        return madeForWasm(name)
 
     def apart(self):
         for name, record in map_items_(Field_(self, 'records')):
@@ -12952,7 +12952,7 @@ def madeForGo(name):
     return None
 
 
-def madeWithGC(name):
+def madeForWasm(name):
     if name == b'resize':
         return b'fn(*mut Array<T>, u32)'
     if name == b'all':

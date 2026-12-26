@@ -1,5 +1,5 @@
-// What a program of .sk with a GC does when it runs, for tst/test_sk.py: 0 when
-// all of it comes out right. Its unions are in shapes.sk.
+// What a program of .sk does when it runs, for tst/test_sk.py: 0 when all of it
+// comes out right. Its unions are in shapes.sk.
 
 
 // Kept by who finds it, and of others of its type.

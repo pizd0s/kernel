@@ -4,7 +4,7 @@ pieces of code say to be so is so; what it says not to compile does not, in the
 words it gives; and each function there is called. The page made of it has an
 end for each tag.
 
-    test_language.py <vm> <rootfs> <with a GC> <shiton> <kernel.json>
+    test_language.py <vm> <rootfs> <program> <shiton> <kernel.json>
 """
 import re
 import subprocess
@@ -66,12 +66,12 @@ def main():
     if len(sys.argv) != 6:
         raise SystemExit(__doc__)
 
-    vm, rootfs, with_gc, shiton, names = sys.argv[1:]
+    vm, rootfs, program, shiton, names = sys.argv[1:]
     text = (ROOT / "bin" / "shiton" / "LANGUAGE.md").read_text()
     codes = [(word, code) for language, word, code in page.codes(text) if language == "sk"]
     failed = [*rejected(shiton, names, codes), *uncalled("".join(code for word, code in codes if word not in ("wrong", "library")))]
 
-    for (status, out, err) in system.run(vm, rootfs, [("language", Path(with_gc).read_bytes(), [], b"")]):
+    for (status, out, err) in system.run(vm, rootfs, [("language", Path(program).read_bytes(), [], b"")]):
         if status or out or err:
             failed.append("language: status %d: %s" % (status, (out + err).decode(errors="replace")))
 

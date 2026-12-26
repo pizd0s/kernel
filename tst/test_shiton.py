@@ -6,7 +6,7 @@ the seed there would be now makes the first of these; and what the Go, the
 Python and the wasm have nothing for is an error, that says where. What the
 errors and the style are to be is test_sk.py's.
 
-    test_shiton.py <shiton.py> <seed's shiton.py> <shiton> <shiton.go> <shiton.go again> <tst/sk/gc.sk by way of Go> <kernel.json> <names.json of tst/sk/c>
+    test_shiton.py <shiton.py> <seed's shiton.py> <shiton> <shiton.go> <shiton.go again> <tst/sk/run.sk by way of Go> <kernel.json> <names.json of tst/sk/c>
 """
 import difflib
 import itertools
@@ -274,7 +274,7 @@ def options(flags, paths):
     return [*(FLAGS if flags is FLAGS else []), *(arg for path in paths for arg in ("--c", path))]
 
 
-def says(gc, files, where):
+def says(flags, files, where):
     """What the compiler says of it as Python, and its status."""
     pid = os.fork()
 
@@ -283,7 +283,7 @@ def says(gc, files, where):
         said = os.open("said", os.O_CREAT | os.O_WRONLY)
         os.dup2(said, 1)
         os.dup2(said, 2)
-        sys.argv = ["shiton", "--check", *options(gc, shiton["paths"]), *files]
+        sys.argv = ["shiton", "--check", *options(flags, shiton["paths"]), *files]
         shiton["run_"](shiton["main"])
         os._exit(99)
 
@@ -292,12 +292,12 @@ def says(gc, files, where):
 
 def differs(program):
     """How the two are not of one mind about a program, or not of right's."""
-    gc, texts, name, right = program
+    flags, texts, name, right = program
 
     with tempfile.TemporaryDirectory() as where:
         files = written(texts, where)
-        of_python = says(gc, files, where)
-        ran = subprocess.run([native, "--check", *options(gc, shiton["paths"]), *files], cwd=where, stdin=subprocess.DEVNULL, capture_output=True, text=True)
+        of_python = says(flags, files, where)
+        ran = subprocess.run([native, "--check", *options(flags, shiton["paths"]), *files], cwd=where, stdin=subprocess.DEVNULL, capture_output=True, text=True)
         of_go = ran.returncode, ran.stdout + ran.stderr
 
     good = of_go == (0, "") if right or not of_go[1] else of_go[0] == 1 and re.match(r"[\w. ]+:\d+:\d+: ", of_go[1])
@@ -325,7 +325,7 @@ def ours(compiled):
     tests = ROOT / "tst" / "sk"
 
     yield "tools", False, [*core, *protocol, *sorted((ROOT / "bin" / "tools").glob("*.sk"))], []
-    yield "gc.sk", False, [*core, tests / "common.sk", tests / "gc.sk", tests / "shapes.sk"], []
+    yield "run.sk", False, [*core, tests / "common.sk", tests / "run.sk", tests / "shapes.sk"], []
     here = ROOT / "bin" / "shiton"
     yield "shiton", FLAGS, [*core, *sorted(here.glob("*.sk"))], []
 
@@ -418,20 +418,20 @@ def fewer(compiled, seed):
 
 def alike(of_python, compiled, paths):
     """How the wasm the Python makes of a program is not that the Go does."""
-    ((_, _, files, _),) = [of for of in ours(compiled) if of[0] == "gc.sk"]
+    ((_, _, files, _),) = [of for of in ours(compiled) if of[0] == "run.sk"]
 
     with tempfile.TemporaryDirectory() as where:
         files = written([path.read_text() for path in files], where)
 
         def make(output, *program):
             got = subprocess.run([*program, "--name", "it", *options(False, paths), "-o", output, *files], cwd=where, stdin=subprocess.DEVNULL, capture_output=True, text=True)
-            return ["%s of gc.sk: status %d: %s" % (output, got.returncode, got.stdout + got.stderr)] if got.returncode or got.stdout + got.stderr else []
+            return ["%s of run.sk: status %d: %s" % (output, got.returncode, got.stdout + got.stderr)] if got.returncode or got.stdout + got.stderr else []
 
         with ThreadPoolExecutor(PARTS) as pool:
             ends = pool.submit(make, "python.wasm", sys.executable, "-B", of_python), pool.submit(make, "go.wasm", compiled)
             wrong = [said for end in ends for said in end.result()]
 
-        return wrong or ["the wasm of gc.sk as Python and as Go are two"] * (Path(where, "python.wasm").read_bytes() != Path(where, "go.wasm").read_bytes())
+        return wrong or ["the wasm of run.sk as Python and as Go are two"] * (Path(where, "python.wasm").read_bytes() != Path(where, "go.wasm").read_bytes())
 
 
 def itself(before, after):
@@ -447,18 +447,18 @@ def main():
     if len(sys.argv) != 9:
         raise SystemExit(__doc__)
 
-    of_python, seed, compiled, before, after, gc, *paths = map(os.path.abspath, sys.argv[1:])
+    of_python, seed, compiled, before, after, run, *paths = map(os.path.abspath, sys.argv[1:])
     all_ = list(programs(compiled))
 
     with ProcessPoolExecutor(PARTS, initializer=begin, initargs=(of_python, compiled, paths)) as pool:
         ends = pool.map(differs, all_)
         failed = [*itself(before, after), *of_c(), *made(compiled, paths), *alike(of_python, compiled, paths), *fewer(compiled, seed)]
-        failed += [said for case, end in zip(test_sk.RUNS_GC.values(), test_sk.here(test_sk.RUNS_GC, gc)) if (said := test_sk.unlike(*case, *end))]
+        failed += [said for case, end in zip(test_sk.RUNS.values(), test_sk.here(test_sk.RUNS, run)) if (said := test_sk.unlike(*case, *end))]
         texts, wrong = styles([sys.executable, "-B", of_python], compiled)
         failed += [*wrong, *(text for text in ends if text)]
 
     print("\n".join(failed[:400]), end="\n" * bool(failed))
-    print("%d texts, %d programs and %d runs, the same as Python and as Go: %s" % (texts, len(all_), len(test_sk.RUNS_GC), "%d failed" % len(failed) if failed else "OK"))
+    print("%d texts, %d programs and %d runs, the same as Python and as Go: %s" % (texts, len(all_), len(test_sk.RUNS), "%d failed" % len(failed) if failed else "OK"))
     sys.exit(bool(failed))
 
 

@@ -6,7 +6,7 @@ in the system, there again with a collection at each new, and as Python here;
 and of the tagged unions in tst/sk/shapes.sk; and what bin/shiton/c.py says of a
 header of C's.
 
-    test_sk.py <vm> <vm with chaos> <rootfs> <gc> <shiton> <kernel.json> <names.json of tst/sk/c>
+    test_sk.py <vm> <vm with chaos> <rootfs> <run> <shiton> <kernel.json> <names.json of tst/sk/c>
 """
 import difflib
 import os
@@ -1258,9 +1258,9 @@ STYLE_WIDE = {
     "struct A:\n    a: %s // one\n": {44: "struct A:\n    a: %s // one\n", 67: "struct A:\n    // one\n    a: %s\n"},
 }
 
-# The cases of tst/sk/common.sk: the number of one, how it ends, and what it
-# says then.
-RUNS_ALL = {
+# The cases of tst/sk/common.sk and tst/sk/run.sk: the number of one, how it
+# ends, and what it says then.
+RUNS = {
     0: ("all that a program may do", 0, ""),
     1: ("a sum that does not fit", 134, "sk: a number does not fit"),
     2: ("a difference below 0", 134, "sk: a number does not fit"),
@@ -1273,10 +1273,7 @@ RUNS_ALL = {
     9: ("an index past what a Vec has", 134, "sk: 5 of 3"),
     10: ("fatal", 1, "the words of it 7"),
 }
-RUNS_GC = {
-    **RUNS_ALL,
-}
-# Those of tst/sk/gc.sk in the system alone, where a collection makes the memory
+# Those of tst/sk/run.sk in the system alone, where a collection makes the memory
 # less: what was looked at before a call is no more after it.
 RUNS_LESS = {
     21: ("an old address after a call", 139, ""),
@@ -1284,7 +1281,7 @@ RUNS_LESS = {
     23: ("an old address after a call and a branch", 139, ""),
     24: ("an old address in a loop with a call", 139, ""),
 }
-# That of tst/sk/gc.sk in so little memory that more than a half of it lives: a
+# That of tst/sk/run.sk in so little memory that more than a half of it lives: a
 # collection has no place to move that to.
 RUNS_TIGHT = {
     25: ("more than a half of the memory lives", 0, ""),
@@ -1552,24 +1549,24 @@ def unlike(name, status, says, got, out, err):
     return "%s: status %d, not %d: %r, not %r\n%s" % (name, got, status, first, says, err.decode())
 
 
-def runs(vm, chaos, rootfs, gc):
+def runs(vm, chaos, rootfs, program):
     programs, want = [], []
 
-    for path, name, of in (gc, "gc", RUNS_LESS), (gc, "gc", RUNS_GC):
+    for path, name, of in (program, "sk", RUNS_LESS), (program, "sk", RUNS):
         programs += [(name.split()[-1], Path(path).read_bytes(), [str(case)], b"") for case in of]
         want += [(name, case) for case in of.values()]
 
-    of_gc = programs[-len(RUNS_GC):]
-    want += [("gc, collected at each new", case) for case in RUNS_GC.values()]
-    want += [("gc, collected at each new where it is", case) for case in RUNS_GC.values()]
-    want += [("gc, --asan", case) for case in RUNS_GC.values()]
-    want += [("gc in " + TIGHT, case) for case in RUNS_TIGHT.values()]
+    of_sk = programs[-len(RUNS):]
+    want += [("sk, collected at each new", case) for case in RUNS.values()]
+    want += [("sk, collected at each new where it is", case) for case in RUNS.values()]
+    want += [("sk, --asan", case) for case in RUNS.values()]
+    want += [("sk in " + TIGHT, case) for case in RUNS_TIGHT.values()]
 
     with ThreadPoolExecutor() as pool:
-        parts = [pool.submit(system.run, vm, rootfs, programs), pool.submit(system.run, chaos, rootfs, of_gc, by=("env", "PIZDOS_CHAOS=collect@0")),
-                 pool.submit(system.run, chaos, rootfs, of_gc, by=("env", "PIZDOS_CHAOS=collect@0,slide@0")),
-                 pool.submit(system.run, vm, rootfs, of_gc, flags=["--asan"]),
-                 pool.submit(here, RUNS_TIGHT, vm, "run", "--memory", TIGHT, "--", gc)]
+        parts = [pool.submit(system.run, vm, rootfs, programs), pool.submit(system.run, chaos, rootfs, of_sk, by=("env", "PIZDOS_CHAOS=collect@0")),
+                 pool.submit(system.run, chaos, rootfs, of_sk, by=("env", "PIZDOS_CHAOS=collect@0,slide@0")),
+                 pool.submit(system.run, vm, rootfs, of_sk, flags=["--asan"]),
+                 pool.submit(here, RUNS_TIGHT, vm, "run", "--memory", TIGHT, "--", program)]
         ends = [end for part in parts for end in part.result()]
 
     return ["%s: %s" % (name, said) for (name, case), end in zip(want, ends, strict=True) if (said := unlike(*case, *end))]
@@ -1594,7 +1591,7 @@ def main():
 
     print("\n".join(failed), end="\n" * bool(failed))
     print("%d programs, %d styles, %d runs: %s" % (
-        len(WRONG) + len(FLAGS) + len(ALONE), len(list(styles())), len(RUNS_LESS) + len(RUNS_TIGHT) + 4 * len(RUNS_GC), "%d failed" % len(failed) if failed else "OK"))
+        len(WRONG) + len(FLAGS) + len(ALONE), len(list(styles())), len(RUNS_LESS) + len(RUNS_TIGHT) + 4 * len(RUNS), "%d failed" % len(failed) if failed else "OK"))
     sys.exit(bool(failed))
 
 

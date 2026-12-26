@@ -1,4 +1,4 @@
-// For tst/sk/gc.sk: tagged unions.
+// For tst/sk/run.sk: tagged unions.
 
 
 struct Sum:

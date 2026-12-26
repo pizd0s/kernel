@@ -13,7 +13,7 @@ page of it, by `dev/page.py`.
 with a program, which is all of its files, and nothing when it is right. `-o`
 makes one file of it, all there is to compile or to run:
 
-- of wasm, a GC module as the kernel runs it (`bin/vm/gc.go`): what it has of C
+- of wasm, a module as the kernel runs it (`bin/vm/gc.go`): what it has of C
   is what the kernel and `libc.wasm` export, which `kernel.py` picks from what
   `c.py` wrote;
 - of Go, `go build OUT.go`: what a machine that builds the system has;
@@ -73,7 +73,7 @@ One that has a single output is made so too, by `SHITON_SEEDS` in `build.py`.
 - `wasm.sk` is a checked program as wasm. The tree is made IR first: a
   function is blocks of what is done one after another, a value is made once, a
   pointer is no number, and what may end the program is one op. That is looked at
-  (`verify`), and then written as wasm, with what the linker is to put in it.
+  (`verify`), and then written as a standalone wasm module.
   Before that each function is made anew while anything comes of it (`better`):
   small ones are put where they are called, what of the frame nobody else has is
   values and no memory, what is read again or is known is not read, and a check
@@ -93,7 +93,7 @@ One that has a single output is made so too, by `SHITON_SEEDS` in `build.py`.
   clang is asked for it. All three are in the compiler, by `embed`.
 
 What stands beside it is Python: `c.py` has clang read the headers of a library,
-and `kernel.py` picks what the kernel exports for GC programs.
+and `kernel.py` picks what the kernel and `libc.wasm` export.
 
 `./build shiton` goes all the way, to what the machine runs; `shiton_again` is the
 Go of it that it makes itself, `shiton_python` is the Python, and `shiton_seed` is

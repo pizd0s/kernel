@@ -1,9 +1,8 @@
 // sk:build to_go
 
 
-// A checked program with a GC as a file of Go, whose first part is
-// bin/shiton/rt.go: the compiler itself is made so, where there is none yet. Go
-// is the GC.
+// A checked program as a file of Go, whose first part is bin/shiton/rt.go: the
+// compiler itself is made so, where there is none yet. Go is the GC.
 //
 // A value is a piece of a line. What takes lines of its own, as a block that
 // gives one, has them before the line it is on; what is before it on the line

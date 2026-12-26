@@ -1,8 +1,8 @@
 // sk:build to_python
 
 
-// A checked program with a GC as readable, idiomatic Python (over
-// bin/shiton/rt.py), intended for bootstrapping the compiler.
+// A checked program as readable, idiomatic Python (over bin/shiton/rt.py),
+// intended for bootstrapping the compiler.
 //
 // Structs and unions are dataclasses/subclasses of Struct_/Union_ with their
 // own methods attached directly. Vec<T> is list (bytearray for Buffer), Map is

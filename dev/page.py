@@ -3,13 +3,13 @@
 its code colored.
 
     page.py FILE.md -o PAGE.html
-    page.py FILE.md --code WORD -o OUT      the code of one kind in it
+    page.py FILE.md --code -o OUT           the runnable code in it
     page.py FILE.md --wrong DIRECTORY       each of what is not to compile
 
 A piece of code says what it is after its fence: its language, and then a word
 for who takes the pieces out, so that a text on a language is a program too,
-and a test compiles it. "```sk" is of every program there is of the text, "```sk
-gc" of the one with that word, and "```sk wrong" of none.
+and a test compiles it. "```sk" is the program, "```sk library" is documentation
+only, and "```sk wrong" is expected not to compile.
 """
 import argparse
 import html
@@ -120,7 +120,7 @@ def anchor(text):
     return re.sub(r"[^\w-]", "", re.sub(r"\s+", "-", text.replace("`", "").lower()))
 
 
-NAMES = {"wrong": "does not compile", "gc": "with a GC", "hand": "memory by hand", "library": "in lib/sk"}
+NAMES = {"wrong": "does not compile", "library": "in lib/sk"}
 
 
 def pieces(text):
@@ -244,7 +244,7 @@ def main():
     parser = argparse.ArgumentParser(usage=__doc__)
     parser.add_argument("source")
     parser.add_argument("-o", dest="out")
-    parser.add_argument("--code")
+    parser.add_argument("--code", action="store_true")
     parser.add_argument("--of", default="sk")
     parser.add_argument("--wrong")
     args = parser.parse_args()
@@ -253,8 +253,8 @@ def main():
     if args.wrong:
         for n, code in enumerate(code for language, word, code in codes(text) if language == args.of and word == "wrong"):
             (Path(args.wrong) / ("%02d.%s" % (n, args.of))).write_text(code)
-    elif args.code is not None:
-        Path(args.out).write_text("\n\n".join(code for language, word, code in codes(text) if language == args.of and word in ("", args.code)))
+    elif args.code:
+        Path(args.out).write_text("\n\n".join(code for language, word, code in codes(text) if language == args.of and word == ""))
     else:
         Path(args.out).write_text(page(text))
 

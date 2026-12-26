@@ -1,8 +1,7 @@
-"""What a program with a GC has of C, which is what the kernel has (its Go and
-libc.wasm), as JSON for the compiler: of what c.py wrote of lib/c, its numbers
-and types and the functions of the kernel. Such a program is linked with no
-libc.a: it calls the kernel's import, which is given the size after each pointer
-to a struct of its.
+"""What a program has of C, which is what the kernel has (its Go and libc.wasm),
+as JSON for the compiler: of what c.py wrote of lib/c, its numbers and types and
+the functions of the kernel. A program is linked with no libc.a: it calls the
+kernel's import, which is given the size after each pointer to a struct of its.
 
     kernel.py <out.json> <names.json> <kernel.go> <kernel.c> <libc.wasm>
 

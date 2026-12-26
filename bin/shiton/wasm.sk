@@ -8835,19 +8835,7 @@ fn costOf(m: *Module, f: *mut Func) throws -> u32:
 // A program's wasm is one to run, and each address is written directly.
 
 
-enum:
-    FIX_CALL     = 0
-    FIX_CODE     = 1
-    FIX_CODE_IN  = 2
-    FIX_PAST     = 3
-    FIX_PLACE    = 4
-    FIX_PLACE_IN = 5
-    FIX_FORM     = 6
-    FIX_GLOBAL   = 7
-    FIX_TABLE    = 20
-
-
-struct Object:
+struct Wasm:
     m: *mut Module
     b: Buffer
     // The number of a function here: those that are not here are first.
@@ -8858,12 +8846,6 @@ struct Object:
     places: Vec<u32>
     funcs:  Vec<bool>
     data:   Vec<bool>
-
-
-// The names: where the stack is, the functions' table, the functions, and what
-// there is in memory.
-fn nameOf(_: *Object, f: u32) -> u32 return f + 2
-fn nameOfData(o: *Object, d: u32) -> u32 return o.m.funcs.size() + 2 + d
 
 
 // ---- numbers of the file ----------------------------------------------------
@@ -8900,36 +8882,6 @@ fn named(b: *mut Buffer, name: []u8):
 fn word(b: *mut Buffer, n: u32):
     for i in irange(4):
         b.pushBack(u8(n >> 8 * i & 255))
-
-
-// Writes a resolved function/data/form/global index.
-fn fixed(o: *mut Object, b: *mut Buffer, kind: u32, of: u32, more: u32):
-    n = o.valueOf(kind, of, more)
-
-    if kind == FIX_CODE or kind == FIX_PLACE:
-        b.signedLeb(u64(n))
-    else:
-        b.leb(n)
-
-
-fn valueOf(o: *mut Object, kind: u32, of: u32, more: u32) -> u32:
-    if kind == FIX_FORM:
-        return of
-
-    if kind == FIX_GLOBAL or kind == FIX_TABLE:
-        return 0
-
-    if kind >= FIX_PAST:
-        return o.places[of - o.nameOfData(0)] + more
-
-    f = of - o.nameOf(0)
-
-    if kind == FIX_CALL:
-        return o.which[f]
-
-    o.asks(f)
-
-    return o.asked[f]
 
 
 // ---- a function -------------------------------------------------------------
@@ -9067,7 +9019,7 @@ struct Frame_:
 // Any other is a local: of its own when it goes from block to block, or one of
 // those that are free again after the last use.
 struct Writer:
-    o:    *mut Object
+    o:    *mut Wasm
     f:    *mut Func
     g:    *mut Graph
     p:    *mut Placed
@@ -9400,8 +9352,7 @@ fn arg(w: *mut Writer, v: u32):
             w.number(kind, x.n)
     else if op == OP_CODE:
         w.byte(WASM_CONST)
-        w.o.fixed(&w.b, FIX_CODE, w.o.nameOf(u32(x.n)), 0)
-        w.o.asks(u32(x.n))
+        w.b.signedLeb(u64(w.o.asks(u32(x.n))))
     else if op == OP_SLOT or op == OP_DATA:
         w.at(v, 0)
     else if op == OP_AT:
@@ -9414,10 +9365,10 @@ fn arg(w: *mut Writer, v: u32):
 
 // What is read, on the stack.
 fn loads(w: *mut Writer, v: u32):
-    x         = w.f.vals[v]
-    count, of = w.reached(x.args[0], u32(x.n))
+    x     = w.f.vals[v]
+    count = w.reached(x.args[0], u32(x.n))
 
-    w.memory(LOADS[x.of], STORED[x.of].size, count, of)
+    w.memory(LOADS[x.of], STORED[x.of].size, count)
 
 
 // So many bytes past a pointer.
@@ -9426,7 +9377,7 @@ fn at(w: *mut Writer, p: u32, count: u32):
 
     if x.op == OP_DATA:
         w.byte(WASM_CONST)
-        w.o.fixed(&w.b, FIX_PLACE, w.o.nameOfData(u32(x.n)), count)
+        w.b.signedLeb(u64(w.o.places[u32(x.n)] + count))
 
         return
 
@@ -9445,35 +9396,31 @@ fn at(w: *mut Writer, p: u32, count: u32):
 
 
 // The pointer of what reads or writes, and how far past it that is.
-fn reached(w: *mut Writer, p: u32, count: u32) -> (u32, u32):
+fn reached(w: *mut Writer, p: u32, count: u32) -> u32:
     x = w.f.vals[p]
 
     if x.op == OP_DATA:
         w.number(0)
 
-        return (count, w.o.nameOfData(u32(x.n)))
+        return w.o.places[u32(x.n)] + count
 
     if x.op == OP_SLOT:
         w.byte(WASM_GET, w.base)
 
-        return (count + w.slots[u32(x.n)], u32(0))
+        return count + w.slots[u32(x.n)]
 
     w.arg(p)
 
-    return (count, u32(0))
+    return count
 
 
-fn memory(w: *mut Writer, op: u32, size: u32, count: u32, of: u32):
+fn memory(w: *mut Writer, op: u32, size: u32, count: u32):
     w.byte(op)
 
     align = block if size == 8 break u32(3) else break size >> 1
 
     w.b.leb(align)
-
-    if of:
-        w.o.fixed(&w.b, FIX_PAST, of, count)
-    else:
-        w.b.leb(count)
+    w.b.leb(count)
 
 
 fn coded(w: *mut Writer, op: u32, kind: u32):
@@ -9616,7 +9563,7 @@ fn stops(w: *mut Writer, why: u32):
 
 fn call(w: *mut Writer, f: u32):
     w.byte(WASM_CALL)
-    w.o.fixed(&w.b, FIX_CALL, w.o.nameOf(f), 0)
+    w.b.leb(w.o.which[f])
 
 
 // What a value was made is put in its local, if anyone asks for it.
@@ -9643,10 +9590,10 @@ fn does(w: *mut Writer, v: u32):
             w.released()
             w.kept(v)
     else if op == OP_STORE:
-        count, of = w.reached(args[0], u32(x.n))
+        count = w.reached(args[0], u32(x.n))
 
         w.arg(args[1])
-        w.memory(STORES[x.of], STORED[x.of].size, count, of)
+        w.memory(STORES[x.of], STORED[x.of].size, count)
     else if op == OP_COPY:
         w.copies(args)
     else if op == OP_FILL:
@@ -9664,8 +9611,8 @@ fn does(w: *mut Writer, v: u32):
 
         w.arg(args[0])
         w.byte(WASM_THROUGH)
-        w.o.fixed(&w.b, FIX_FORM, u32(x.n), 0)
-        w.o.fixed(&w.b, FIX_TABLE, 1, 0)
+        w.b.leb(u32(x.n))
+        w.b.leb(u32(0))
         w.released()
         w.given(v, w.o.m.shapes[u32(x.n)])
     else if op == OP_SURE:
@@ -9753,13 +9700,13 @@ fn copies(w: *mut Writer, args: []u32):
     at   = u32(0)
 
     while at < size:
-        its         = chunk(size - at)
-        of          = storedBy(its)
-        count, data = w.reached(args[0], at)
-        from, its_  = w.reached(args[1], at)
+        its   = chunk(size - at)
+        of    = storedBy(its)
+        count = w.reached(args[0], at)
+        from  = w.reached(args[1], at)
 
-        w.memory(LOADS[of], 1, from, its_)
-        w.memory(STORES[of], 1, count, data)
+        w.memory(LOADS[of], 1, from)
+        w.memory(STORES[of], 1, count)
 
         at += its
 
@@ -9779,11 +9726,11 @@ fn fills(w: *mut Writer, args: []u32):
     at   = u32(0)
 
     while at < size:
-        its         = chunk(size - at)
-        count, data = w.reached(args[0], at)
+        its   = chunk(size - at)
+        count = w.reached(args[0], at)
 
         w.number(either(its == 8, W64, W32), 0)
-        w.memory(STORES[storedBy(its)], 1, count, data)
+        w.memory(STORES[storedBy(its)], 1, count)
 
         at += its
 
@@ -10352,7 +10299,7 @@ fn block_(w: *mut Writer, i: u32):
 
         w.restoreFrame()
         w.byte(WASM_RETURN_CALL)
-        w.o.fixed(&w.b, FIX_CALL, w.o.nameOf(b.test), 0)
+        w.b.leb(w.o.which[b.test])
     else if b.end == TAILS_BY:
         for v in b.gives.all().rest(1):
             w.arg(v)
@@ -10360,8 +10307,8 @@ fn block_(w: *mut Writer, i: u32):
         w.arg(b.gives[0])
         w.restoreFrame()
         w.byte(WASM_RETURN_CALL_INDIRECT)
-        w.o.fixed(&w.b, FIX_FORM, b.test, 0)
-        w.o.fixed(&w.b, FIX_TABLE, 1, 0)
+        w.b.leb(b.test)
+        w.b.leb(u32(0))
     else:
         w.byte(WASM_STOP)
 
@@ -10374,7 +10321,7 @@ fn restoreFrame(w: *mut Writer):
         w.number(w.frame)
         w.coded(0, W32)
         w.byte(WASM_SET_GLOBAL)
-        w.o.fixed(&w.b, FIX_GLOBAL, 0, 0)
+        w.b.leb(u32(0))
 
 
 // The stack as it was, and back.
@@ -10511,7 +10458,7 @@ fn sizeOf(w: *Writer, e: *Edge, from: u32) -> u32:
 // ---- a function in the file -------------------------------------------------
 
 
-fn written(o: *mut Object, f: *mut Func) throws:
+fn written(o: *mut Wasm, f: *mut Func) throws:
     g = graph(f)
 
     w = new Writer:
@@ -10554,12 +10501,12 @@ fn written(o: *mut Object, f: *mut Func) throws:
         w.base = w.newLocal(WASM_I32)
 
         w.byte(WASM_GET_GLOBAL)
-        o.fixed(&w.b, FIX_GLOBAL, 0, 0)
+        w.b.leb(u32(0))
         w.number(w.frame)
         w.coded(1, W32)
         w.tee(w.base)
         w.byte(WASM_SET_GLOBAL)
-        o.fixed(&w.b, FIX_GLOBAL, 0, 0)
+        w.b.leb(u32(0))
 
     w.tree(0)
 
@@ -10623,21 +10570,23 @@ enum:
     PART_DATA  = 11
 
 
-// Notes that a function's number is asked for.
-fn asks(o: *mut Object, f: u32):
+// Notes that a function's number is asked for, and gives its 1-based slot.
+fn asks(o: *mut Wasm, f: u32) -> u32:
     if not o.asked[f]:
         o.codes.pushBack(f)
 
         o.asked[f] = o.codes.size()
 
+    return o.asked[f]
 
-fn part(_: *mut Object, to_: *mut Buffer, kind: u32, of: *Buffer):
+
+fn part(_: *mut Wasm, to_: *mut Buffer, kind: u32, of: *Buffer):
     to_.pushBack(u8(kind))
     to_.leb(of.size())
     to_.append(of.all())
 
 
-fn part(o: *mut Object, to_: *mut Buffer, name: cstr, of: *Buffer):
+fn part(o: *mut Wasm, to_: *mut Buffer, name: cstr, of: *Buffer):
     b: Buffer
 
     b.named(name.bytesOf())
@@ -10658,7 +10607,7 @@ fn kindsTo(b: *mut Buffer, kinds: *Buffer):
 
 
 // What is not here: the kernel functions.
-fn imported(o: *Object) -> Buffer:
+fn imported(o: *Wasm) -> Buffer:
     b: Buffer
 
     count = u32(0)
@@ -10682,7 +10631,7 @@ fn formOf(m: *mut Module, f: *Func) -> u32:
 
 
 // The functions whose numbers are asked for, from 1: none is 0.
-fn codesTo(o: *Object) -> Buffer:
+fn codesTo(o: *Wasm) -> Buffer:
     b: Buffer
 
     b.leb(u32(1))
@@ -10717,11 +10666,11 @@ fn formsTo(m: *Module) -> Buffer:
 const DATA_FROM  = 65536 + 131072
 const MOST_PAGES = 65536
 
-fn isThere(o: *Object, f: *Func) -> bool return o.funcs[f.id]
+fn isThere(o: *Wasm, f: *Func) -> bool return o.funcs[f.id]
 
 
 // What a program comes to, from what the kernel may call.
-fn finds(o: *mut Object):
+fn finds(o: *mut Wasm):
     todo: Vec<u32> // functions, and data after all of those
 
     count = o.m.funcs.size()
@@ -10752,7 +10701,7 @@ fn finds(o: *mut Object):
                 o.finds(&todo, b.test)
 
 
-fn finds(o: *mut Object, todo: *mut Vec<u32>, x: u32):
+fn finds(o: *mut Wasm, todo: *mut Vec<u32>, x: u32):
     count = o.m.funcs.size()
 
     was = block if x < count:
@@ -10774,7 +10723,7 @@ fn swapped(of: *mut bool, to_: bool) -> bool:
 
 // Where all there is in memory is: what has something in it from the start
 // first.
-fn laid(o: *mut Object) -> u32:
+fn laid(o: *mut Wasm) -> u32:
     end_ = u32(DATA_FROM)
 
     o.places.resize(o.m.data.size())
@@ -10794,7 +10743,7 @@ fn isEmpty(d: *Datum) -> bool return not d.bytes.size() and not d.links.size()
 
 
 // The bytes of what is in memory from the start, with the addresses in it.
-fn dataTo(o: *mut Object) -> Buffer:
+fn dataTo(o: *mut Wasm) -> Buffer:
     b: Buffer
 
     many = u32(0)
@@ -10820,7 +10769,7 @@ fn dataTo(o: *mut Object) -> Buffer:
 
         for x in d.links:
             n = block if x.code:
-                break o.valueOf(FIX_CODE_IN, o.nameOf(x.of), 0)
+                break o.asks(x.of)
             else:
                 break wrapAdd(o.places[x.of], x.more)
 
@@ -10831,7 +10780,7 @@ fn dataTo(o: *mut Object) -> Buffer:
 
 
 // The names of the functions, for who looks where a program ended.
-fn wordsTo(o: *Object) -> Buffer:
+fn wordsTo(o: *Wasm) -> Buffer:
     names: Buffer
 
     many = u32(0)
@@ -10856,7 +10805,7 @@ fn wordsTo(o: *Object) -> Buffer:
 
 
 // The file of a whole program, whose functions are written.
-fn finished(o: *mut Object, known_: *Buffer) -> Str:
+fn finished(o: *mut Wasm, known_: *Buffer) -> Str:
     m     = o.m
     data  = o.dataTo()
     codes = o.codesTo()
@@ -10929,8 +10878,8 @@ fn finished(o: *mut Object, known_: *Buffer) -> Str:
 
 
 // The file of a program.
-fn object(m: *mut Module) throws -> Str:
-    o = new Object:
+fn binary(m: *mut Module) throws -> Str:
+    o = new Wasm:
         m = m
 
     o.funcs.resize(m.funcs.size())
@@ -10985,4 +10934,4 @@ fn asWasm(p: *mut Program, name: Str, said_: bool) throws -> Str:
     verify(m)
     m.needs()
 
-    return object(m)
+    return binary(m)

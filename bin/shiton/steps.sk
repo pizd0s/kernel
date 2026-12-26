@@ -408,8 +408,7 @@ fn forbidStepMut(acts: []Act, targets: []StepTarget) throws:
 
 
 // A for of what a function yields; of anything else, of what its each() does. A
-// local of it is not to be changed, which would change nothing, but an owner
-// is, to be taken from there.
+// local of it is not to be changed, which would change nothing.
 fn each(k: *mut Checker, s: *For, at: *Token) throws -> Act:
     first = s.of.at
     of    = k.value(&s.of, null, BY_FOR).some()

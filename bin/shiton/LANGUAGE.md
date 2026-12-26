@@ -1331,7 +1331,7 @@ is layered by target using `// sk:build`:
 - **Layer 0 (core):** `core.sk`, `core_generic.sk` / `core_python.sk`, `wasm.sk`.
 - **Layer 1 (OS, raw memory, GC):** `os_kernel.sk` / `os_host.sk`,
   `mem_wasm.sk` / `mem_generic.sk`, `gc_kernel.sk` / `gc_other.sk`.
-- **Layer 2 (memory model & `Array`):** `any.sk`, `array_gc.sk` (wasm),
+- **Layer 2 (memory model & `Array`):** `any.sk`, `array_generic.sk` (wasm),
   `array_vec.sk` (Go / Python over native `Vec`).
 - **Layer 3 (`Span` / `MutSpan`):** `span_generic.sk` (wasm), `span_go.sk`
   (native Go `[]T`), `span_python.sk` (native Python), `span_ops.sk`,
@@ -1339,7 +1339,7 @@ is layered by target using `// sk:build`:
 - **Layer 4 (containers & strings):** `vec_generic.sk` / `vec_go.sk` /
   `vec_python.sk` / `vec_ops.sk` / `vec_common.sk`, `map_generic.sk` /
   `map_python.sk`, `hashmap_generic.sk` / `hashmap_go.sk` / `hashmap_python.sk`,
-  `hash_generic.sk` / `hash_python.sk`, `str_gc.sk` / `str_gc_common.sk` /
+  `hash_generic.sk` / `hash_python.sk`, `str_generic.sk` / `str_common.sk` /
   `str_go.sk` / `str_python.sk`, `ring.sk`.
 - **Layer 5 (OS services):** `file.sk`, `dir.sk`, `net.sk`, `process.sk`,
   `time.sk`.

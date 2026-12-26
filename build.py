@@ -697,7 +697,7 @@ libc_wasm = command(
     color="green",
 )
 
-# What of C the kernel has (its Go and libc.wasm), for a program with a GC.
+# What of C the kernel has (its Go and libc.wasm), for .sk programs.
 libc_kernel = command(
     name="c_kernel_names",
     inputs=["$(S)/bin/shiton/kernel.py", "$(S)/bin/shiton/c.py", "$(S)/dev/wasm.py", "$(S)/bin/vm/kernel.go", "$(S)/lib/c/src/kernel.c",
@@ -710,8 +710,8 @@ libc_kernel = command(
     color="green",
 )
 
-# The library, which every program is given: what of it is of one with a GC, or of
-# one that has all of C, its files say. A service has the protocol too.
+# The library, which every program is given: each file says which targets build
+# it. A service has the protocol too.
 SK_CORE = build.glob("$(S)/lib/sk/*.sk")
 SK_LIBRARY = [*SK_CORE, *build.glob("$(S)/lib/protocol/sk/*.sk")]
 
@@ -973,17 +973,17 @@ inet_sockets = executable("inet_sockets_exe", command(
 # The program of tst/test_sk.py: a module as it is made, and made Python and Go too.
 # What tst/sk/common.sk has in it.
 SK_EMBEDDED = "$(S)/tst/sk/told.bin"
-SK_GC = [*SK_CORE, "$(S)/tst/sk/common.sk", "$(S)/tst/sk/gc.sk", "$(S)/tst/sk/shapes.sk"]
-sk_gc = executable("sk_gc_exe", sk_program("gc", SK_GC, "$(B)/tst/sk/gc.wasm", embedded=[SK_EMBEDDED]), "$(B)/tst/sk/gc")
-sk_gc_go = shiton_program("sk_gc_go", command(
-    name="gc_go",
-    inputs=[*SK_GC, SK_EMBEDDED],
-    outputs=["$(B)/tst/sk/gc.go"],
+SK_RUN = [*SK_CORE, "$(S)/tst/sk/common.sk", "$(S)/tst/sk/run.sk", "$(S)/tst/sk/shapes.sk"]
+sk_run = executable("sk_run_exe", sk_program("run", SK_RUN, "$(B)/tst/sk/run.wasm", embedded=[SK_EMBEDDED]), "$(B)/tst/sk/run")
+sk_run_go = shiton_program("sk_run_go", command(
+    name="run_go",
+    inputs=[*SK_RUN, SK_EMBEDDED],
+    outputs=["$(B)/tst/sk/run.go"],
     deps=[shiton],
-    cmd=[shiton.outputs[0], "--name", "gc", "-o", "$(B)/tst/sk/gc.go", *SK_GC],
+    cmd=[shiton.outputs[0], "--name", "run", "-o", "$(B)/tst/sk/run.go", *SK_RUN],
     descr="SK",
     color="cyan",
-), "$(B)/tst/sk/gc_go")
+), "$(B)/tst/sk/run_go")
 # Its header of odd things, as bin/shiton/c.py reads it.
 sk_names = command(
     name="sk_names",
@@ -1006,19 +1006,16 @@ language_page = command(
 )
 
 
-def language_code(word, of="sk"):
-    output = "$(B)/tst/language/%s.%s" % (word, of)
-    return command(
-        name="language_code_%s" % word,
-        inputs=[LANGUAGE, "$(S)/dev/page.py"],
-        outputs=[output],
-        cmd=["python3", "$(S)/dev/page.py", LANGUAGE, "--code", word, "--of", of, "-o", output],
-        descr="MD",
-        color="cyan",
-    )
+language_code = command(
+    name="language_code",
+    inputs=[LANGUAGE, "$(S)/dev/page.py"],
+    outputs=["$(B)/tst/language/language.sk"],
+    cmd=["python3", "$(S)/dev/page.py", LANGUAGE, "--code", "-o", "$(B)/tst/language/language.sk"],
+    descr="MD",
+    color="cyan",
+)
 
-
-language_gc = executable("language_gc_exe", sk_program("language_gc", SK_CORE, "$(B)/tst/language/gc.wasm", made=[language_code("gc")]), "$(B)/tst/language/gc")
+language_exe = executable("language_exe", sk_program("language", SK_CORE, "$(B)/tst/language/language.wasm", made=[language_code]), "$(B)/tst/language/language")
 
 # The program of tst/test_watchdir.py, which hands it to the system.
 watch_dir = executable("watch_dir_exe", command(
@@ -1938,9 +1935,9 @@ APPLICATION_TESTED = {
     "net": [vm, net_probe, inet_exe, rootfs, inet_sockets],
     "quic": [vm, rootfs, quic_sockets, quic_certificates],
     "fetch": [vm, rootfs, fetch_certificates, h3_server, quic_certificates],
-    "sk": [vm, vm_chaos, rootfs, sk_gc, shiton, libc_kernel, sk_names],
-    "shiton": [shiton_python, shiton_seed, shiton, shiton_go, shiton_again, sk_gc_go, libc_kernel, sk_names],
-    "language": [vm, rootfs, language_gc, shiton, libc_kernel],
+    "sk": [vm, vm_chaos, rootfs, sk_run, shiton, libc_kernel, sk_names],
+    "shiton": [shiton_python, shiton_seed, shiton, shiton_go, shiton_again, sk_run_go, libc_kernel, sk_names],
+    "language": [vm, rootfs, language_exe, shiton, libc_kernel],
     "watchdir": [vm, rootfs, watch_dir],
     "unix_sockets": [vm, rootfs, unix_sockets],
     "vfs": [vm, rootfs],
