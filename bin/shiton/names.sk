@@ -134,7 +134,7 @@ fn string(r: *mut JsonReader) -> Str:
 
 
 fn unescaped(letter: u8) -> u8:
-    of = escapes.bytesOf()
+    of = ESCAPES.bytesOf()
     i  = usize(0)
 
     while i < of.count step i += 2 if of[i] == letter:
@@ -190,7 +190,7 @@ enum:
     C_GROUPS
 
 
-const cGroups = "functions consts values vars types structs opaque absent"
+const C_GROUP_NAMES = "functions consts values vars types structs opaque absent"
 
 
 // What is said of a name, which is read when it is asked for.
@@ -256,8 +256,9 @@ fn add(n: *mut NamesOfC, file: Str):
 fn groupOf(name: []u8) -> ?u32:
     i = u32(0)
 
-    for word in cGroups.bytesOf().split(' ') step i += 1 if word.same(name):
-        return i
+    for word in C_GROUP_NAMES.bytesOf().split(' ') step i += 1:
+        if word.same(name):
+            return i
 
     return null
 
@@ -376,7 +377,7 @@ fn typeOfC(j: *Json) -> *Type:
         if s.is("f32") or s.is("f64"):
             return named(IS_FLOAT, s)
 
-        return plain.get(s) else fatal("shiton: a type of C's nobody knows")
+        return PLAIN.get(s) else fatal("shiton: a type of C's nobody knows")
 
     kind = j.of[0].text
     of   = j.of[1]

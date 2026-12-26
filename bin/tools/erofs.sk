@@ -27,7 +27,7 @@
 // with.
 
 
-const erofsNoEntry = u32(0xffffffff)
+const EROFS_NO_ENTRY = u32(0xffffffff)
 
 
 // ---- the image --------------------------------------------------------------
@@ -85,9 +85,9 @@ struct ErofsNode:
     at: u32
 
 
-var erofsImage: ErofsImage
+var EROFS_IMAGE: ErofsImage
 
-fn row(n: ErofsNode) -> *ErofsInode return &erofsImage.nodes[n.at]
+fn row(n: ErofsNode) -> *ErofsInode return &EROFS_IMAGE.nodes[n.at]
 fn mode(n: ErofsNode) -> u32 return n.row().mode
 fn up(n: ErofsNode) -> ErofsNode return ErofsNode(n.row().parent)
 
@@ -98,7 +98,7 @@ fn may(n: ErofsNode, h: *Header, want: u32) -> bool:
     return h.may(want, row.mode, row.uid, row.gid)
 
 
-fn text(e: *ErofsEntry) -> []u8 return erofsImage.names.part(e.name, e.length)
+fn text(e: *ErofsEntry) -> []u8 return EROFS_IMAGE.names.part(e.name, e.length)
 
 
 fn erofsCompare(a: []u8, b: []u8) -> i32:
@@ -120,7 +120,7 @@ fn child(dir: ErofsNode, name: []u8) -> ?ErofsNode:
 
     while low < high:
         mid   = low + (high - low) / 2
-        e     = &erofsImage.entries[mid]
+        e     = &EROFS_IMAGE.entries[mid]
         order = erofsCompare(e.text(), name)
 
         if not order:
@@ -157,16 +157,16 @@ fn stat(n: ErofsNode) -> Stat:
         nlink = row.nlink
         uid   = row.uid
         gid   = row.gid
-        dev   = erofsImage.dev
+        dev   = EROFS_IMAGE.dev
 
 
 // What the image holds, nothing left.
 fn statfs(_: ErofsNode) -> Statfs:
     return Statfs:
-        blocks  = (erofsImage.used + blockSize - 1) / blockSize
-        files   = erofsImage.nodes.size()
-        dev     = erofsImage.dev
-        bsize   = u32(blockSize)
+        blocks  = (EROFS_IMAGE.used + BLOCK_SIZE - 1) / BLOCK_SIZE
+        files   = EROFS_IMAGE.nodes.size()
+        dev     = EROFS_IMAGE.dev
+        bsize   = u32(BLOCK_SIZE)
         namemax = c.NAME_MAX
         flags   = c.ST_RDONLY
 
@@ -175,7 +175,7 @@ fn find(n: ErofsNode, name: []u8, h: *Header) throws -> ErofsNode:
     if not n.mode().isDir():
         throw c.ENOTDIR
 
-    if not n.may(h, Search):
+    if not n.may(h, SEARCH):
         throw c.EACCES
 
     if name.is(".."):
@@ -185,7 +185,7 @@ fn find(n: ErofsNode, name: []u8, h: *Header) throws -> ErofsNode:
         throw c.ENOENT
 
 
-var erofsPointed: Vec<u8> // the target of the link asked for last
+var EROFS_POINTED: Vec<u8> // the target of the link asked for last
 
 
 fn target(n: ErofsNode) throws -> []u8:
@@ -194,15 +194,15 @@ fn target(n: ErofsNode) throws -> []u8:
     if not row.mode.isLink():
         throw c.EINVAL
 
-    if row.size > bodyMax:
+    if row.size > BODY_MAX:
         throw c.EIO
 
-    erofsPointed.resize(row.size)
+    EROFS_POINTED.resize(row.size)
 
-    erofsImage.read(erofsPointed.all(), row.data) else:
+    EROFS_IMAGE.read(EROFS_POINTED.all(), row.data) else:
         throw c.EIO
 
-    return erofsPointed.all()
+    return EROFS_POINTED.all()
 
 
 fn entries(n: ErofsNode, after: u64) throws -> Named:
@@ -218,7 +218,7 @@ fn entries(n: ErofsNode, after: u64) throws -> Named:
         yield Named(n.up().at + 1, 2, n.up().mode(), bytesOf(".."))
 
     for i in range(u32(min(max(after, 2) - 2, u64(row.size))), row.size):
-        e = &erofsImage.entries[row.data + i]
+        e = &EROFS_IMAGE.entries[row.data + i]
 
         yield Named(e.node + 1, u64(i) + 3, ErofsNode(e.node).mode(), e.text())
 
@@ -229,8 +229,8 @@ fn wayUp(n: ErofsNode) throws -> []u8:
 
     at = n
 
-    while at.row().entry != erofsNoEntry step at = at.up():
-        yield erofsImage.entries[at.row().entry].text()
+    while at.row().entry != EROFS_NO_ENTRY step at = at.up():
+        yield EROFS_IMAGE.entries[at.row().entry].text()
 
 
 // What the kernel says of an open file: its stat and its id.
@@ -246,18 +246,18 @@ fn open(n: ErofsNode, call: *mut Call<bool>, made: bool) throws:
         throw c.EROFS
 
     row   = n.row()
-    said  = ErofsSaid(n.stat(), erofsImage.digests[n.at])
+    said  = ErofsSaid(n.stat(), EROFS_IMAGE.digests[n.at])
     space = n.statfs()
 
     file = Fd(
         c.subfile(
-            erofsImage.file.get(),
+            EROFS_IMAGE.file.get(),
             row.data,
             row.size,
             cast<*u8>(&said),
             sizeof(ErofsSaid),
             cast<*u8>(&space),
-            statfsSize
+            STATFS_SIZE
         )
     )
 
@@ -332,7 +332,7 @@ fn load(i: *mut ErofsImage):
         if (
             end > (block if dir break h.entries else break h.size)
             or dir and n.parent >= h.nodes
-            or dir and n.entry != erofsNoEntry and n.entry >= h.entries
+            or dir and n.entry != EROFS_NO_ENTRY and n.entry >= h.entries
         ):
             fatal("erofs: out of the image is its node", i32(at))
 
@@ -351,7 +351,7 @@ fn load(i: *mut ErofsImage):
 // ---- the program ------------------------------------------------------------
 
 
-var erofsService: Service<bool> // of rootfs's channel alone
+var EROFS_SERVICE: Service<bool> // of rootfs's channel alone
 
 
 fn erofsMain(args: []cstr) -> i32:
@@ -360,24 +360,24 @@ fn erofsMain(args: []cstr) -> i32:
 
         return 2
 
-    erofsImage.file = Fd(c.atoi(args[1]))
+    EROFS_IMAGE.file = Fd(c.atoi(args[1]))
 
-    defer erofsImage.file.close()
+    defer EROFS_IMAGE.file.close()
 
     channel = Fd(c.atoi(args[2]))
 
     defer channel.close()
 
     if (
-        c.fcntl(erofsImage.file.get(), c.F_SETFD, c.FD_CLOEXEC)
+        c.fcntl(EROFS_IMAGE.file.get(), c.F_SETFD, c.FD_CLOEXEC)
         or c.fcntl(channel.get(), c.F_SETFD, c.FD_CLOEXEC)
     ):
         fatal("erofs: errno", c.errno)
 
-    erofsImage.load()
-    erofsService.watch(&channel)
+    EROFS_IMAGE.load()
+    EROFS_SERVICE.watch(&channel)
 
-    for call in erofsService.calls():
-        answer(&erofsImage, call) else e call.fail(e)
+    for call in EROFS_SERVICE.calls():
+        answer(&EROFS_IMAGE, call) else e call.fail(e)
 
     return 0

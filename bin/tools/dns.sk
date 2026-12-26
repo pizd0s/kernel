@@ -31,12 +31,12 @@
 // when it has been.
 
 
-const dnsAnswerTime = u64(2_000_000_000) // what a server has to answer
+const DNS_ANSWER_TIME = u64(2_000_000_000) // what a server has to answer
 
 // an answer is kept no longer, in seconds
-const dnsLongest     = u32(86400)
-const dnsNameMax     = 253
-const dnsQuestionMax = 512
+const DNS_LONGEST      = u32(86400)
+const DNS_NAME_MAX     = 253
+const DNS_QUESTION_MAX = 512
 
 
 // A card that has a name server, and the socket that asks it.
@@ -85,11 +85,11 @@ struct DnsKept:
     over:   u64
 
 
-var dnsService: Service<DnsOf>
-var dnsQueries: Vec<*mut DnsQuery>
-var dnsCards: Vec<*mut DnsCard> // by their names
-var dnsKept: [32]DnsKept
-var dnsStats: [2]Stat // dns/query's, and dns/message's
+var DNS_SERVICE: Service<DnsOf>
+var DNS_QUERIES: Vec<*mut DnsQuery>
+var DNS_CARDS: Vec<*mut DnsCard> // by their names
+var DNS_KEPT: [32]DnsKept
+var DNS_STATS: [2]Stat // dns/query's, and dns/message's
 
 
 // ---- the servers ------------------------------------------------------------
@@ -102,28 +102,28 @@ fn dnsAfter(a: []u8, b: []u8) -> bool:
 
 
 fn dnsCardOf(name: []u8) -> *mut DnsCard:
-    for x in dnsCards if x.name.all().same(name):
+    for x in DNS_CARDS if x.name.all().same(name):
         return x
 
     card = new DnsCard:
         name = Str(name)
 
-    at = dnsCards.size()
+    at = DNS_CARDS.size()
 
-    block found for i in range(dnsCards.size()):
-        if dnsCards[i].name.all().dnsAfter(name):
+    block found for i in range(DNS_CARDS.size()):
+        if DNS_CARDS[i].name.all().dnsAfter(name):
             at = i
 
             break found
 
-    dnsCards.pushBack(card)
+    DNS_CARDS.pushBack(card)
 
-    i = dnsCards.size() - 1
+    i = DNS_CARDS.size() - 1
 
     while i > at step i -= 1:
-        dnsCards[i] = dnsCards[i - 1]
+        DNS_CARDS[i] = DNS_CARDS[i - 1]
 
-    dnsCards[at] = card
+    DNS_CARDS[at] = card
 
     return card
 
@@ -158,7 +158,7 @@ fn dnsServerOf(card: []u8) -> ?u32:
 // The servers there are now. A card that has none any more stays: a question
 // asked before may be on its way to it, and its name may come again.
 fn findServers(q: *mut DnsQuery):
-    for card in dnsCards:
+    for card in DNS_CARDS:
         card.server = 0
 
     for name in namesIn("/dev/net") if server = dnsServerOf(name):
@@ -166,7 +166,7 @@ fn findServers(q: *mut DnsQuery):
 
     q.servers.clear()
 
-    for card in dnsCards if card.server:
+    for card in DNS_CARDS if card.server:
         q.servers.pushBack(DnsServer(card, card.server))
 
 
@@ -191,7 +191,7 @@ fn open(card: *mut DnsCard) -> ?*mut Endpoint<DnsOf>:
     ):
         return null
 
-    e = dnsService.watch(&fd)
+    e = DNS_SERVICE.watch(&fd)
 
     e.raw       = true
     e.of.card   = card
@@ -229,7 +229,11 @@ fn dnsLowered(b: u8) -> u8:
 // The question of a name's addresses, of the internet, that wants all of the
 // answer: an error for what is no name, of labels of 1 to 63 bytes.
 fn dnsAskMsg(m: *mut Buffer, name: []u8) throws:
-    if not name.count or name.count > dnsNameMax or name[name.count - 1] == '.':
+    if (
+        not name.count
+        or name.count > DNS_NAME_MAX
+        or name[name.count - 1] == '.'
+    ):
         throw c.ENOENT
 
     m.clear()
@@ -287,7 +291,7 @@ fn nameAt(m: []u8, from: usize, name: *mut Buffer) throws -> usize:
             if name.size():
                 name.append(".")
 
-            if name.size() + length > dnsNameMax:
+            if name.size() + length > DNS_NAME_MAX:
                 throw c.EBADMSG
 
             for b in m.part(at, length):
@@ -355,8 +359,8 @@ fn dnsRecords(m: []u8) throws -> *DnsRecord:
 fn recall(q: *mut DnsQuery) -> bool:
     now = uptime()
 
-    for i in range(dnsKept.count):
-        k = &dnsKept[i]
+    for i in range(DNS_KEPT.count):
+        k = &DNS_KEPT[i]
 
         if k.over > now and k.name.all().same(q.name.all()):
             q.answer.append(k.answer.all())
@@ -373,10 +377,11 @@ fn keepAnswer(q: *DnsQuery, ttl: u32):
 
     first = u32(0)
 
-    for i in range(1, dnsKept.count) if dnsKept[i].over < dnsKept[first].over:
-        first = i
+    for i in range(1, DNS_KEPT.count):
+        if DNS_KEPT[i].over < DNS_KEPT[first].over:
+            first = i
 
-    dnsKept[first] = DnsKept:
+    DNS_KEPT[first] = DnsKept:
         name   = Str(q.name.all())
         answer = Buffer(q.answer.all())
         over   = uptime() + u64(ttl) * 1_000_000_000
@@ -395,7 +400,7 @@ fn finish(q: *mut DnsQuery, e: Errno):
     else:
         w.fd.get().ok(&q.count)
 
-    dnsService.close(w)
+    DNS_SERVICE.close(w)
 
 
 // Sends the question to a server, under an id of its own: false when it does
@@ -426,7 +431,7 @@ fn asks(q: *mut DnsQuery, server: *DnsServer) -> bool:
     )
 
     if n < 0 and c.errno != c.EAGAIN:
-        dnsService.close(socket)
+        DNS_SERVICE.close(socket)
 
     return n == i32(q.question.size())
 
@@ -440,7 +445,7 @@ fn ask(q: *mut DnsQuery):
         if q.asks(&server):
             w = q.waits.live() else fatal("dns: query has no waiter")
 
-            dnsService.wake(w, uptime() + dnsAnswerTime)
+            DNS_SERVICE.wake(w, uptime() + DNS_ANSWER_TIME)
 
             return
 
@@ -475,19 +480,19 @@ fn start(q: *mut DnsQuery, call: *mut Call<DnsOf>) throws:
 
 
 // What an answer's code says of it.
-const dnsCodeOf     = 0xf
-const dnsNoSuchName = 3
+const DNS_CODE_OF      = 0xf
+const DNS_NO_SUCH_NAME = 3
 
 
 // A server's answer to a message. One of another code than no error or no such
 // name is the asker's when no other server has a better.
 fn answeredWhole(q: *mut DnsQuery, m: []u8):
-    code = m[3] & dnsCodeOf
+    code = m[3] & DNS_CODE_OF
     said = Buffer(m)
 
     said.all().copy(q.asker.all())
 
-    if code and code != dnsNoSuchName:
+    if code and code != DNS_NO_SUCH_NAME:
         q.failed = said
 
         q.askNext()
@@ -499,9 +504,9 @@ fn answeredWhole(q: *mut DnsQuery, m: []u8):
 
 // A server's answer: the end of the question, or the next one's turn.
 fn answered(q: *mut DnsQuery, m: []u8) throws:
-    code = m[3] & dnsCodeOf
+    code = m[3] & DNS_CODE_OF
 
-    if code == dnsNoSuchName:
+    if code == DNS_NO_SUCH_NAME:
         q.finish(c.ENOENT)
 
         return
@@ -511,7 +516,7 @@ fn answered(q: *mut DnsQuery, m: []u8) throws:
 
         return
 
-    ttl   = dnsLongest
+    ttl   = DNS_LONGEST
     found = false
 
     text: Buffer
@@ -606,8 +611,8 @@ fn received(e: *mut Endpoint<DnsOf>) throws:
 
             address = from.sin_addr.s_addr
 
-            for i in range(dnsQueries.size()):
-                q = dnsQueries[i]
+            for i in range(DNS_QUERIES.size()):
+                q = DNS_QUERIES[i]
 
                 if not q.gone and q.wants(m, name.all(), card, address):
                     if q.whole:
@@ -624,10 +629,10 @@ fn received(e: *mut Endpoint<DnsOf>) throws:
 
 // A question written: "<name> a", a line.
 fn ask(q: *mut DnsQuery, call: *mut Call<DnsOf>) throws:
-    if call.h.arg > dnsNameMax + 16:
+    if call.h.arg > DNS_NAME_MAX + 16:
         throw c.ENOENT // longer than a name can be
 
-    text = call.written(dnsNameMax + 16)
+    text = call.written(DNS_NAME_MAX + 16)
     end  = text.size()
 
     while end and text[end - 1] <= ' ':
@@ -653,10 +658,10 @@ fn ask(q: *mut DnsQuery, call: *mut Call<DnsOf>) throws:
 // A message written, a question: the name of its first is what an answer is to
 // be of.
 fn askWhole(q: *mut DnsQuery, call: *mut Call<DnsOf>) throws:
-    if call.h.arg > dnsQuestionMax:
+    if call.h.arg > DNS_QUESTION_MAX:
         throw c.EMSGSIZE
 
-    m = call.written(dnsQuestionMax)
+    m = call.written(DNS_QUESTION_MAX)
 
     if m.size() < 12 or (m[2] & 0x80) != 0 or not m.all().dnsHalf(4):
         throw c.EINVAL
@@ -690,13 +695,13 @@ fn write(q: *mut DnsQuery, call: *mut Call<DnsOf>) throws:
 // A name is opened: a query is what is opened of it.
 fn opened(call: *mut Call<DnsOf>) throws:
     whole = call.on.of.whole
-    st    = &dnsStats[u32(whole)]
+    st    = &DNS_STATS[u32(whole)]
 
-    if call.h.op != opOpen:
+    if call.h.op != OP_OPEN:
         throw c.EINVAL
 
     what = Opened:
-        kind   = openedFile
+        kind   = OPENED_FILE
         dev    = st.dev
         ino    = st.ino
         events = c.POLLIN | c.POLLOUT
@@ -709,7 +714,7 @@ fn opened(call: *mut Call<DnsOf>) throws:
     e.of.query = q
     e.of.file  = true
 
-    dnsQueries.pushBack(q)
+    DNS_QUERIES.pushBack(q)
 
 
 fn answered(call: *mut Call<DnsOf>) throws:
@@ -717,7 +722,7 @@ fn answered(call: *mut Call<DnsOf>) throws:
     op = call.h.op
 
     if of.card:
-        call.on.received() else dnsService.close(call.on)
+        call.on.received() else DNS_SERVICE.close(call.on)
 
         return
 
@@ -733,16 +738,16 @@ fn answered(call: *mut Call<DnsOf>) throws:
         return
 
     if q_ = q:
-        if op == opDue:
+        if op == OP_DUE:
             q_.askNext()
-        else if op == opWrite:
+        else if op == OP_WRITE:
             q_.write(call)
-        else if op == opRead:
+        else if op == OP_READ:
             reads(&q_.answer, call)
-        else if op == opSeek:
+        else if op == OP_SEEK:
             call.ok(call.seek(u64(q_.answer.size())))
-        else if op == opFstat:
-            call.ok(dnsStats[u32(q_.whole)])
+        else if op == OP_FSTAT:
+            call.ok(DNS_STATS[u32(q_.whole)])
         else:
             throw unserved(op)
 
@@ -752,18 +757,18 @@ fn dnsOnClose(e: *mut Endpoint<DnsOf>):
         q.gone = true
 
         if w = q.waits.live():
-            dnsService.close(w)
+            DNS_SERVICE.close(w)
 
-        dnsQueries.only fn(x) return not (*x).gone
+        DNS_QUERIES.only fn(x) return not (*x).gone
 
 
 fn dnsRegister(name: cstr, whole: bool):
-    at, st = dnsService.enroll(name, c.S_IFREG | 0x1b6) else e: // 0666
+    at, st = DNS_SERVICE.enroll(name, c.S_IFREG | 0x1b6) else e: // 0666
         c.dprintf(c.STDERR_FILENO, "dns: /dev/%s: %s\n", name, e.words())
         c.exit(1)
 
-    at.of.whole          = whole
-    dnsStats[u32(whole)] = st
+    at.of.whole           = whole
+    DNS_STATS[u32(whole)] = st
 
 
 fn dnsMain(args: []cstr) -> i32:
@@ -774,7 +779,7 @@ fn dnsMain(args: []cstr) -> i32:
 
         return 2
 
-    dnsService.onClose = dnsOnClose
+    DNS_SERVICE.onClose = dnsOnClose
 
     dnsRegister("dns/query", false)
     dnsRegister("dns/message", true)
@@ -782,7 +787,7 @@ fn dnsMain(args: []cstr) -> i32:
     if up >= 0:
         c.close(up)
 
-    for call in dnsService.calls():
+    for call in DNS_SERVICE.calls():
         call.answered() else e call.fail(e)
 
     return 0

@@ -11,10 +11,10 @@ struct Line:
     at:    usize
 
 
-var gone: u32
+var GONE: u32
 
 
-const primes = [4]u32:
+const PRIMES = [4]u32:
     [0] = 2
     [1] = 3
     [3] = 7
@@ -23,7 +23,7 @@ const primes = [4]u32:
 type Rule = fn(n: u32) throws -> u32
 
 
-const rules = [3]?Rule:
+const RULES = [3]?Rule:
     [0] = half
     [2] = fails
 
@@ -77,10 +77,10 @@ fn overloads():
 
 
 fn early(leaves: bool) -> u32:
-    defer gone += 1
+    defer GONE += 1
 
     if leaves:
-        defer gone += 10
+        defer GONE += 10
 
         return 10
 
@@ -92,24 +92,24 @@ fn pushByVal(v: Vec<u32>, x: u32) v.pushBack(x)
 
 
 fn defers():
-    gone = 0
+    GONE = 0
 
-    need(early(false) == 0 and gone == 1, 21)
-    need(early(true) == 10 and gone == 12, 22)
+    need(early(false) == 0 and GONE == 1, 21)
+    need(early(true) == 10 and GONE == 12, 22)
 
     for i in irange(3):
-        defer gone += 100
+        defer GONE += 100
 
         need(i < 3, 23)
 
-    need(gone == 312, 24)
+    need(GONE == 312, 24)
 
     block out:
-        defer gone += 10000
+        defer GONE += 10000
 
         break out
 
-    need(gone == 10312, 28)
+    need(GONE == 10312, 28)
 
     text: Buffer
 
@@ -273,13 +273,13 @@ fn errors():
 
     need(why == 44, 41)
 
-    rule = rules[2] else:
+    rule = RULES[2] else:
         fatal("no rule")
 
     got = rule(12) else:
         fatal("it throws")
 
-    need(got == 3 and rules[1] == null, 42)
+    need(got == 3 and RULES[1] == null, 42)
 
 
 // ---- numbers ----------------------------------------------------------------
@@ -302,8 +302,8 @@ fn numbers(n: u32):
 
     small += 5
 
-    need(small == 255 and primes[n - 2] == 7 and primes[2] == 0, 58)
-    need(primes.count == 4 and sizeof(u64) == 8, 59)
+    need(small == 255 and PRIMES[n - 2] == 7 and PRIMES[2] == 0, 58)
+    need(PRIMES.count == 4 and sizeof(u64) == 8, 59)
 
 
 // ---- loops and slices -------------------------------------------------------
@@ -344,12 +344,12 @@ fn loops():
 
     n = u32(0)
 
-    block found for i in irange(3) for j in irange(4):
+    block FOUND for i in irange(3) for j in irange(4):
         grid[i][j]  = n
         n          += 1
 
         if n == 7:
-            break found
+            break FOUND
 
     need(grid[1][2] == 6 and grid[1][3] == 0 and grid[2][0] == 0, 63)
 
@@ -381,7 +381,7 @@ fn ends(v: *Vec<u32>) -> (u32, u32) return (v[0], v[v.size() - 1])
 
 
 fn upto(n: u32) -> u32:
-    defer gone += 1
+    defer GONE += 1
 
     for i in range(n):
         yield i
@@ -393,12 +393,12 @@ fn numbered(s: []T) -> (usize, T):
 
 
 fn halves(n: u32) throws -> u32:
-    still = n
+    STILL = n
 
     loop:
-        yield still
+        yield STILL
 
-        still = half(still)
+        STILL = half(STILL)
 
 
 fn texts(n: u32) -> Buffer:
@@ -442,22 +442,22 @@ fn lastHalf(n: u32) throws -> u32:
 
 
 fn yields():
-    before = gone
+    before = GONE
     total  = u32(0)
 
     for i in upto(5) if i != 2:
         total += i
 
-    need(total == 8 and gone == before + 1, 80)
+    need(total == 8 and GONE == before + 1, 80)
 
-    block found for i in upto(9) for j in upto(9):
+    block FOUND for i in upto(9) for j in upto(9):
         total = i * 10 + j
 
         if total == 34:
-            break found
+            break FOUND
 
     // The inner of them ended 4 times, and the outer.
-    need(total == 34 and gone == before + 6, 81)
+    need(total == 34 and GONE == before + 6, 81)
 
     row = [u32(2), 4, 5, 6]
 
@@ -475,13 +475,13 @@ fn yields():
 
     why = i32(0)
 
-    gone = 0
+    GONE = 0
 
     sumTo(5, 3) else e:
         why = e
 
     // One of each upto that began: the outer, and those of 0..4.
-    need(good == 10 and why == 7 and gone == 6, 84)
+    need(good == 10 and why == 7 and GONE == 6, 84)
 
     three = lastHalf(12) else:
         fatal("it throws")
@@ -562,7 +562,7 @@ fn construct(b: *mut Bag, r: Range) construct(b, r.each())
 
 
 fn construct(b: *mut Bag, n: u32) throws:
-    defer gone += 1
+    defer GONE += 1
 
     b.items.pushBack(half(n))
 
@@ -578,12 +578,12 @@ fn makes():
 
     need(r.low == 0 and r.high == 4 and s.low == 2, 100)
 
-    gone = 0
+    GONE = 0
 
     if r.high == 4:
         b = Bag(r)
 
-        need(b.items.size() == 4 and b.items[3] == 3 and gone == 0, 101)
+        need(b.items.size() == 4 and b.items[3] == 3 and GONE == 0, 101)
 
     why = i32(0)
 
@@ -591,7 +591,7 @@ fn makes():
     Bag(7) else e:
         why = e
 
-    need(why == 33 and gone == 1, 103)
+    need(why == 33 and GONE == 1, 103)
 
     three = Vec([1, 2, 3])
     text  = Vec("abc".bytesOf())
@@ -651,7 +651,7 @@ fn within(items: Iter<u32>, deep: u32) -> u32:
 
 
 fn totalOrThrow(items: Iter<u32>, most: u32) throws -> u32:
-    defer gone += 1
+    defer GONE += 1
 
     n = u32(0)
 
@@ -665,7 +665,7 @@ fn totalOrThrow(items: Iter<u32>, most: u32) throws -> u32:
 
 
 fn totalOrThrow(items: TryIter<u32>, most: u32) throws -> u32:
-    defer gone += 1
+    defer GONE += 1
 
     n = u32(0)
 
@@ -679,7 +679,7 @@ fn totalOrThrow(items: TryIter<u32>, most: u32) throws -> u32:
 
 
 fn throwsBy(row: []u32) throws -> u32:
-    defer gone += 10
+    defer GONE += 10
 
     return totalOrThrow((half(x) for x in row), 100) + 10
 
@@ -687,7 +687,7 @@ fn throwsBy(row: []u32) throws -> u32:
 fn keeps(row: []u32, kept: *mut Vec<u32>) throws:
     by = u32(100)
 
-    defer gone += by
+    defer GONE += by
 
     v = Vec(half(x) for x in row)
 
@@ -702,7 +702,7 @@ struct Work:
 
 
 fn done(w: *Work) throws -> u32:
-    defer gone += 1
+    defer GONE += 1
 
     return total(w.items)
 
@@ -718,8 +718,8 @@ fn loudly(items: TryIter<u32>) throws -> u32:
     defer block done:
         row = [u32(2), 5]
 
-        gone += row.works() else e:
-            gone += u32(e)
+        GONE += row.works() else e:
+            GONE += u32(e)
 
             break done
 
@@ -728,16 +728,16 @@ fn loudly(items: TryIter<u32>) throws -> u32:
 
 fn louder(row: []u32) throws -> u32 return loudly(half(x) for x in row)
 
-var still: u32
+var STILL: u32
 
 
 fn oneLess() -> ?u32:
-    if still == 0:
+    if STILL == 0:
         return null
 
-    still -= 1
+    STILL -= 1
 
-    return still
+    return STILL
 
 
 fn wordOf(n: u32) -> ?Buffer:
@@ -786,31 +786,31 @@ fn functions():
 
     // An error of what a for gives is of where that is written: who goes
     // through it knows nothing of it, and ends.
-    gone = 0
+    GONE = 0
 
     why = i32(0)
 
     good = row.throwsBy() else:
         fatal("it throws")
 
-    need(good == 20 and gone == 11, 127)
+    need(good == 20 and GONE == 11, 127)
 
     odd.throwsBy() else e:
         why = e
 
-    need(why == 33 and gone == 22, 128)
+    need(why == 33 and GONE == 22, 128)
 
     kept = Vec([u32(1)])
 
     odd.keeps(&kept) else e:
         why = e + 1
 
-    need(why == 34 and kept.size() == 1 and gone == 122, 129)
+    need(why == 34 and kept.size() == 1 and GONE == 122, 129)
 
     row.keeps(&kept) else:
         fatal("it throws")
 
-    need(kept.size() == 4 and kept[3] == 4 and gone == 123, 130)
+    need(kept.size() == 4 and kept[3] == 4 and GONE == 123, 130)
 
     // Its own error is not one of what it goes through.
     totalOrThrow(upto(9), 5) else e:
@@ -818,30 +818,30 @@ fn functions():
 
     need(why == 7, 131)
 
-    gone = 0
+    GONE = 0
 
     six = row.works() else:
         fatal("it throws")
 
-    need(six == 11 and gone == 1, 134)
+    need(six == 11 and GONE == 1, 134)
 
     odd.works() else e:
         why = e + 2
 
-    need(why == 35 and gone == 2, 135)
+    need(why == 35 and GONE == 2, 135)
 
     // Defer's own error, 33 and its nested defer, is not the one on its way.
-    gone = 0
+    GONE = 0
 
     odd.louder() else e:
         why = e + 3
 
-    need(why == 36 and gone == 34, 136)
+    need(why == 36 and GONE == 34, 136)
 
-    gone  = 0
-    still = 5
+    GONE  = 0
+    STILL = 5
 
-    need(total(iter(oneLess)) == 10 and still == 0, 137)
+    need(total(iter(oneLess)) == 10 and STILL == 0, 137)
 
     text = wordOf(3) else:
         fatal("no word")
@@ -917,7 +917,7 @@ fn seconds(n: u32) -> fn(a: u32, b: u32) -> u32:
     return fn(a, _) return a
 
 
-const ops = [3]?fn(a: u32, b: u32) -> u32:
+const OPS = [3]?fn(a: u32, b: u32) -> u32:
     [0] = fn(a, b) return a + b
     [2] = fn(a, b):
         if a > b:
@@ -1072,13 +1072,13 @@ fn deferMore():
 
 
 fn firstBad(row: []u32) throws -> u32:
-    defer gone += 1
+    defer GONE += 1
 
     return row.where(fn(x) throws return half(x) > 1).total() + 1
 
 
 fn thrower(row: []u32, n: u32) throws -> u32:
-    defer gone += 1
+    defer GONE += 1
 
     sum = u32(0)
 
@@ -1094,7 +1094,7 @@ fn thrower(row: []u32, n: u32) throws -> u32:
 
 
 fn sort2(s: []u32, less: fn(a: u32, b: u32) throws -> bool) throws -> u32:
-    defer gone += 1
+    defer GONE += 1
 
     n = u32(1)
 
@@ -1115,14 +1115,14 @@ fn leastOver(row: []u32, low: u32) -> *mut Least:
     return least
 
 
-const ofOne = [2]fn(n: i32) -> i32:
+const OF_ONE = [2]fn(n: i32) -> i32:
     [0] = c.abs
     [1] = fn(n) return n + 1
 
 
 fn unnamed():
-    theirs = ofOne[0]
-    ours   = ofOne[1]
+    theirs = OF_ONE[0]
+    ours   = OF_ONE[1]
 
     need(theirs(-3) == 3 and ours(-3) == -2, 385)
 
@@ -1183,13 +1183,13 @@ fn unnamed():
 
     need(one(1, 2) == 1 and two(1, 2) == 2, 171)
 
-    add = ops[0] else:
+    add = OPS[0] else:
         return
 
-    apart = ops[2] else:
+    apart = OPS[2] else:
         return
 
-    need(add(4, 3) == 7 and apart(3, 5) == 2 and ops[1] == null, 172)
+    need(add(4, 3) == 7 and apart(3, 5) == 2 and OPS[1] == null, 172)
 
     log: Vec<u32>
 
@@ -1203,33 +1203,33 @@ fn unnamed():
     need(said == 4352121, 173)
     deferMore()
 
-    gone = 0
+    GONE = 0
 
     evens = [u32(2), 4, 8]
     odds  = [u32(2), 3, 6]
 
     six = evens.thrower(4) else fatal("it throws")
 
-    need(six == 7 and gone == 2, 174)
+    need(six == 7 and GONE == 2, 174)
 
     evens.thrower(3) else e block _ why = e
 
-    need(why == 33 and gone == 3, 175)
+    need(why == 33 and GONE == 3, 175)
 
     odds.firstBad() else e block _ why = e + 1
 
-    need(why == 34 and gone == 4, 176)
+    need(why == 34 and GONE == 4, 176)
 
     ten = evens.firstBad() else fatal("it throws")
 
-    need(ten == 13 and gone == 5, 177)
+    need(ten == 13 and GONE == 5, 177)
 
     evens[1] = 60
     evens[2] = 6
 
     evens.thrower(2) else e block _ why = e
 
-    need(why == 44 and gone == 7, 178)
+    need(why == 44 and GONE == 7, 178)
 
 
 // ---- what a block gives -----------------------------------------------------
@@ -1259,7 +1259,7 @@ fn firstOf(v: []u32, than: u32) -> ?u32:
 // Out of a for of a function, and of one in that: by a value, by a name, and
 // from all.
 fn deepIn(v: []u32) -> u32:
-    x = block found:
+    x = block FOUND:
         for i in v:
             y = block inner:
                 for j in v:
@@ -1267,7 +1267,7 @@ fn deepIn(v: []u32) -> u32:
                         break inner j + i
 
                     if j == 77:
-                        break found j
+                        break FOUND j
 
                     if j == 99:
                         return 1
@@ -1275,9 +1275,9 @@ fn deepIn(v: []u32) -> u32:
                 break inner 5
 
             if y > 41:
-                break found y
+                break FOUND y
 
-        break found 6
+        break FOUND 6
 
     return x + 1
 
@@ -1304,18 +1304,18 @@ fn named(n: u32) throws -> Buffer:
 
 
 fn halving(n: u32) -> u32:
-    still = n
+    STILL = n
 
     loop:
-        next = block if still > 1:
-            yield still
+        next = block if STILL > 1:
+            yield STILL
 
-            break still / 2
+            break STILL / 2
         else:
             break null
 
         if to = next:
-            still = to
+            STILL = to
         else:
             return
 
@@ -1361,25 +1361,25 @@ fn blocks():
     need(all.size() == 4 and all[3] == 2, 230)
 
     // A defer inside a value-giving block runs when the block breaks.
-    was = gone
+    was = GONE
 
     held = block:
-        defer gone += 10
+        defer GONE += 10
 
         break u32(100)
 
-    need(gone == was + 10 and held == 100, 231)
+    need(GONE == was + 10 and held == 100, 231)
 
     pair = Pair<u32>:
-        first = block if gone break three[0] else break 0
+        first = block if GONE break three[0] else break 0
 
         second = 2
 
-    pair.second += block if gone break 5 else break 6
+    pair.second += block if GONE break 5 else break 6
 
     need(pair.first == 1 and pair.second == 7, 232)
 
-    big = u64(pair.first) << 40 | block if gone break 3 else break 4
+    big = u64(pair.first) << 40 | block if GONE break 3 else break 4
 
     need(big == 0x100_0000_0003, 233)
 
@@ -1397,7 +1397,7 @@ fn blocks():
 
 
 fn twice(f: fn() -> u32) -> u32 return f() + f()
-fn endOf(n: u32) gone += n
+fn endOf(n: u32) GONE += n
 
 
 fn dos():
@@ -1453,7 +1453,7 @@ fn dos():
     pair = Pair<u32>:
         first = 1
 
-    was = gone
+    was = GONE
 
     while pair.first < 100 step pair.first *= 3, endOf(pair.first) block next:
         if pair.first == 9:
@@ -1462,7 +1462,7 @@ fn dos():
         pair.second += pair.first
 
     need(pair.first == 243 and pair.second == 1 + 3 + 27 + 81, 245)
-    need(gone == was + 3 + 9 + 27 + 81 + 243, 246)
+    need(GONE == was + 3 + 9 + 27 + 81 + 243, 246)
 
     // It is a block as any: done where it stands, and by what comes to its end.
     odds = u32(0)
@@ -1498,8 +1498,8 @@ struct Square:
     name:   ?u32
 
 
-var squares: [2]Square
-var found: ?Pair<u32>
+var SQUARES: [2]Square
+var FOUND: ?Pair<u32>
 
 
 fn corners(s: *mut Square) -> (*mut Pair<u32>, *mut u32):
@@ -1561,23 +1561,23 @@ fn places():
 
     need(next.first == 2 and s.corner.first == 1, 264)
 
-    squares[1]                = s
-    squares[1].corner.second  = 7
-    s.sides[0]                = squares[1].corner
-    squares[1].corner.second += 1
+    SQUARES[1]                = s
+    SQUARES[1].corner.second  = 7
+    s.sides[0]                = SQUARES[1].corner
+    SQUARES[1].corner.second += 1
 
-    need(s.sides[0].second == 7 and squares[1].corner.second == 8, 265)
-    swap(&squares[0], &squares[1])
-    need(squares[0].corner.second == 8 and squares[1].corner.second == 0, 266)
+    need(s.sides[0].second == 7 and SQUARES[1].corner.second == 8, 265)
+    swap(&SQUARES[0], &SQUARES[1])
+    need(SQUARES[0].corner.second == 8 and SQUARES[1].corner.second == 0, 266)
 
     // What may be there, and what is of several, is given so too.
-    found          = s.corner
+    FOUND          = s.corner
     s.corner.first = 9
 
-    if p = found:
+    if p = FOUND:
         need(p.first == 1, 268)
 
-    pair = (s.corner, found)
+    pair = (s.corner, FOUND)
 
     s.corner.first = 8
 
@@ -1684,10 +1684,10 @@ fn below(n: u32, end: u32) throws -> u32:
 
 // Those from a number, one less each time: what it is given is its own.
 fn down(n: u32) -> u32:
-    still = n
+    STILL = n
 
-    while still step still -= 1:
-        yield still
+    while STILL step STILL -= 1:
+        yield STILL
 
 
 fn downTo(n: u32, end: u32) throws -> u32:
@@ -1756,18 +1756,18 @@ fn sumOf(which: u32) -> u32:
 
 // Each defer runs in LIFO order, however the function leaves.
 fn ends(n: u32) throws -> u32:
-    defer gone += 1
+    defer GONE += 1
 
     for x in down(n):
-        defer gone += 10
+        defer GONE += 10
 
         if x == 2:
-            throw i32(gone * 100 + 1)
+            throw i32(GONE * 100 + 1)
 
         if x == 7:
-            return gone * 100 + 10
+            return GONE * 100 + 10
 
-    return gone
+    return GONE
 
 
 fn orders():
@@ -1803,41 +1803,41 @@ fn orders():
     need(sumOf(0) == 6 and sumOf(1) == 500 and sumOf(2) == 4400, 299)
     need(sumOf(3) == 500 and sumOf(4) == 1022 and sumOf(5) == 300, 300)
 
-    was = gone
+    was = GONE
 
     got = ends(7) else:
         fatal("it throws")
 
-    need(got == was * 100 + 10 and gone == was + 11, 301)
+    need(got == was * 100 + 10 and GONE == was + 11, 301)
 
     why = i32(0)
 
-    was = gone
+    was = GONE
 
     ends(3) else e:
         why = e
 
-    need(why == i32(was + 10) * 100 + 1 and gone == was + 21, 302)
+    need(why == i32(was + 10) * 100 + 1 and GONE == was + 21, 302)
 
 
 // ---- a file in the program --------------------------------------------------
 
 
-const told = embed("told.bin")
+const TOLD = embed("told.bin")
 
 
 fn embeds():
-    need(told.count == 8 and told[0] == 'a' and told[3] == '?', 310)
-    need(told[4] == 0 and told[5] == 255 and told[6] == '\n', 311)
+    need(TOLD.count == 8 and TOLD[0] == 'a' and TOLD[3] == '?', 310)
+    need(TOLD[4] == 0 and TOLD[5] == 255 and TOLD[6] == '\n', 311)
 
     again = embed("./told.bin")
 
-    need(again.same(told) and again.rest(7).is("%"), 312)
+    need(again.same(TOLD) and again.rest(7).is("%"), 312)
 
     text: Buffer
 
-    text.append(told)
-    need(text.all().same(told) and embed("told.bin").part(1, 2).is("\"\\"), 313)
+    text.append(TOLD)
+    need(text.all().same(TOLD) and embed("told.bin").part(1, 2).is("\"\\"), 313)
 
 
 // ---- what is far in a variable ----------------------------------------------
@@ -1848,18 +1848,18 @@ struct Far:
     last: u64
 
 
-var farOne: Far
+var FAR_ONE: Far
 
 fn add(f: *mut Far, by: u32) f.last += by
 
 
 // By its name and by a pointer it is one place.
 fn isFar():
-    farOne.add(5)
+    FAR_ONE.add(5)
 
-    farOne.last += 2
+    FAR_ONE.last += 2
 
-    need(farOne.last == 7 and farOne.row[19] == 0, 303)
+    need(FAR_ONE.last == 7 and FAR_ONE.row[19] == 0, 303)
 
 
 // ---- what the compiler chooses ----------------------------------------------
@@ -1900,15 +1900,15 @@ fn whens():
     need(made == 1 and there_ == 6, 99)
 
     // A defer in a block runs even when a when branch inside is not taken.
-    was = gone
+    was = GONE
 
     block _:
-        defer gone += 5
+        defer GONE += 5
 
         when sk.go and sk.wasm:
             need(false, 100)
 
-    need(gone == was + 5, 100)
+    need(GONE == was + 5, 100)
 
 
 // ---- an else of what leaves, and of what is added to ------------------------
@@ -1977,7 +1977,7 @@ fn countedOf(by: u32) throws -> u32:
 
 
 fn heldOr(by: u32) -> u32:
-    defer gone += 1
+    defer GONE += 1
 
     return countedOf(by) else e:
         return u32(e) * 10
@@ -2042,12 +2042,12 @@ fn elses():
 
     need(got == 5, 103)
 
-    first = block found:
+    first = block FOUND:
         for x in row block next:
-            break found small(x * 2) else:
+            break FOUND small(x * 2) else:
                 break next
 
-        break found 0
+        break FOUND 0
 
     need(first == 4, 103)
 
@@ -2093,23 +2093,23 @@ fn elses():
 
     need(whole == 60, 104)
 
-    ended = gone
+    ended = GONE
 
     block _:
         a = heldOr(3)
 
-        need(a == 3 and gone == ended + 1, 105)
+        need(a == 3 and GONE == ended + 1, 105)
 
         b = heldOr(6)
 
-        need(b == 60 and gone == ended + 2, 105)
+        need(b == 60 and GONE == ended + 2, 105)
 
         c_ = block:
             break countedOf(8) else:
                 break countedOf(4) else:
                     fatal("counted", 105)
 
-        need(c_ == 4 and gone == ended + 2, 105)
+        need(c_ == 4 and GONE == ended + 2, 105)
 
     // A function with no name infers its result from all its returns.
     of = fn(x: u32):
@@ -2276,7 +2276,7 @@ fn tailStep(n: u32, acc: u64) -> u64:
 
 
 fn tailDefer(n: u32, acc: u32) -> u32:
-    defer gone += 1
+    defer GONE += 1
 
     if n == 0:
         return acc + 1
@@ -2302,9 +2302,9 @@ fn tailCalls():
     need(tailWide(deep, 1, 2, 3, 4, 5, 6, 7) == 28, 117)
     need(tailStep(deep, 0) == u64(deep / 2) * 4, 118)
 
-    was = gone
+    was = GONE
 
-    need(tailDefer(50, 0) == 51 and gone == was + 51, 119)
+    need(tailDefer(50, 0) == 51 and GONE == was + 51, 119)
     need(tailInFor(10, 0) == 45, 1191)
     need(callTailLam(fn(x) tail tailDirect(x, 0), 20) == 210, 1192)
 

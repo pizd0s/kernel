@@ -240,11 +240,10 @@ fn declared(k: *mut Checker, at: *Token, given_: *Type) throws -> *mut Var:
 
         return unread
 
+    at.isLocalName()
+
     if k.find(name):
         throw at.error("% is there already", name)
-
-    if k.p.shadows(at):
-        throw at.error("% is a global's name", name)
 
     if k.labelOf(name):
         throw at.error("% is the name of a block around this", name)
@@ -825,23 +824,23 @@ fn nameFitted(
 
     k.lasting(to_, v.at)
 
-    as__ = function(to_.to(), to_.takes(), to_.throws_)
+    asFn = function(to_.to(), to_.takes(), to_.throws_)
 
     fns = k.p.functions.get(name) else:
         return null
 
     for f in fns.of if not f.letters.size() and not f.yields:
-        if f.throws_ == as__.throws_ and f.params.size() == as__.takes().count:
+        if f.throws_ == asFn.throws_ and f.params.size() == asFn.takes().count:
             sameParams = true
 
-            for i in range(f.params.size()) if f.params[i] != as__.takes()[i]:
+            for i in range(f.params.size()) if f.params[i] != asFn.takes()[i]:
                 sameParams = false
 
             if sameParams:
                 if f.inferred if f.instances.size():
                     k.p.ensureResolved(f.instances[0], v.at)
 
-                if f.result == as__.to():
+                if f.result == asFn.to():
                     of = k.p.instance(f, new Letters, null)
 
                     return asValue(kFunction(of), t, v.at)
@@ -1350,7 +1349,7 @@ fn anything(k: *mut Checker, name: Str, v: *mut Value) throws -> *mut Value:
 
     if t.kind == IS_NUMBER:
         for name_ in "i32 u32 i64".bytesOf().split(' '):
-            if of = plain.get(name_) if v.suits(of):
+            if of = PLAIN.get(name_) if v.suits(of):
                 return k.given(v, of, v.at)
 
         return k.given(v, int(U64), v.at)
@@ -1716,10 +1715,10 @@ fn takes(
         if all.size() < count:
             return false
 
-        t    = function(all[0], all.all().rest(1), e.head.throws_)
-        as__ = asValue(kAs(), t, v.at)
+        t     = function(all[0], all.all().rest(1), e.head.throws_)
+        asVal = asValue(kAs(), t, v.at)
 
-        return k.matches(as__, of, letters, null)
+        return k.matches(asVal, of, letters, null)
 
     if (
         of.kind != IS_FUNCTION

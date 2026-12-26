@@ -15,8 +15,8 @@
 // the services of the file systems get too.
 
 
-const blkSector  = u64(512)
-const blkPathMax = 128
+const BLK_SECTOR   = u64(512)
+const BLK_PATH_MAX = 128
 
 
 // A block device, by its name and as it is open: the disk's bytes from the
@@ -27,8 +27,8 @@ struct Area:
     st:     Stat
 
 
-var blkDisk: Fd
-var blkService: Service<Area>
+var BLK_DISK: Fd
+var BLK_SERVICE: Service<Area>
 
 
 // Copies bytes of a file to another's: how many it did, an error when none.
@@ -62,7 +62,7 @@ fn read(a: *Area, call: *mut Call<Area>) throws:
     to    = call.memory()
     off   = min(block if io.there break io.off else break on.pos, a.length)
     count = min(u64(call.h.arg), a.length - off)
-    done  = copy(blkDisk.get(), a.first + off, to, 0, count)
+    done  = copy(BLK_DISK.get(), a.first + off, to, 0, count)
 
     if not io.there:
         on.pos += done
@@ -86,7 +86,7 @@ fn write(a: *Area, call: *mut Call<Area>) throws:
         throw c.ENOSPC
 
     count = min(u64(call.h.arg), a.length - min(off, a.length))
-    done  = copy(from, 0, blkDisk.get(), a.first + off, count)
+    done  = copy(from, 0, BLK_DISK.get(), a.first + off, count)
 
     if not io.there:
         on.pos += done
@@ -101,14 +101,14 @@ fn answered(call: *mut Call<Area>) throws:
     if call.opens():
         return
 
-    if op == opRead:
+    if op == OP_READ:
         a.read(call)
-    else if op == opWrite:
+    else if op == OP_WRITE:
         a.write(call)
-    else if op == opFstat:
+    else if op == OP_FSTAT:
         call.ok(a.st)
-    else if op == opFsync:
-        fd = blkDisk.get()
+    else if op == OP_FSYNC:
+        fd = BLK_DISK.get()
 
         if (
             block
@@ -120,9 +120,9 @@ fn answered(call: *mut Call<Area>) throws:
             throw c.errno
 
         call.ok()
-    else if op == opFchmod or op == opFchown or op == opFutimes:
+    else if op == OP_FCHMOD or op == OP_FCHOWN or op == OP_FUTIMES:
         throw c.EPERM
-    else if op == opSeek:
+    else if op == OP_SEEK:
         call.ok(call.seek(a.length))
     else:
         throw unserved(op)
@@ -130,7 +130,7 @@ fn answered(call: *mut Call<Area>) throws:
 
 // An area as a device of a name.
 fn registerBlk(name: cstr, first: u64, length: u64) throws:
-    at, st = blkService.enroll(name, c.S_IFBLK | 0x1b0) // 0660
+    at, st = BLK_SERVICE.enroll(name, c.S_IFBLK | 0x1b0) // 0660
 
     st.size = length
     at.of   = Area(first, length, st)
@@ -149,12 +149,12 @@ fn registeredBlk(name: cstr, first: u64, length: u64) -> bool:
 // Starts /bin/fuse2fs for the file system of a partition, with the descriptor
 // ready, which it closes once it is up.
 fn fileSystem(name: cstr, number: u32, ready: i32):
-    path: [blkPathMax]u8
-    fsName: [blkPathMax]u8
+    path: [BLK_PATH_MAX]u8
+    fsName: [BLK_PATH_MAX]u8
     options: [32]u8
 
-    c.snprintf(path.items, blkPathMax, "/dev/blk/%s/%u/data", name, number)
-    c.snprintf(fsName.items, blkPathMax, "blk/%s/%u/fs", name, number)
+    c.snprintf(path.items, BLK_PATH_MAX, "/dev/blk/%s/%u/data", name, number)
+    c.snprintf(fsName.items, BLK_PATH_MAX, "blk/%s/%u/fs", name, number)
     c.snprintf(options.items, 32, "ready=%d", ready)
 
     args: [6]?cstr
@@ -181,7 +181,7 @@ fn fileSystem(name: cstr, number: u32, ready: i32):
 
 // Bytes of the disk from a place on: whether there are as many.
 fn blkLoad(to: []mut u8, at: u64) -> bool:
-    n = c.pread(blkDisk.get(), to.items, to.count, i64(at))
+    n = c.pread(BLK_DISK.get(), to.items, to.count, i64(at))
 
     return n == i32(to.count)
 
@@ -208,7 +208,7 @@ struct GptEntry:
 fn partitions(name: cstr, size: u64, ready: i32):
     table: GptTable
 
-    if not blkLoad(bytesIn(&table), blkSector):
+    if not blkLoad(bytesIn(&table), BLK_SECTOR):
         return
 
     if not table.magic.is("EFI PART"):
@@ -223,30 +223,30 @@ fn partitions(name: cstr, size: u64, ready: i32):
 
         if not blkLoad(
             bytesIn(&e),
-            table.entries * blkSector + i * table.entrySize
+            table.entries * BLK_SECTOR + i * table.entrySize
         ):
             return
 
         if (
             not e.kind.same(none.all())
             and e.last >= e.first
-            and e.last < size / blkSector
+            and e.last < size / BLK_SECTOR
         ):
             partition(name, i + 1, &e, ready)
 
 
 fn partition(name: cstr, number: u32, e: *GptEntry, ready: i32):
-    first = e.first * blkSector
+    first = e.first * BLK_SECTOR
 
-    path: [blkPathMax]u8
+    path: [BLK_PATH_MAX]u8
     magic: [2]u8
 
-    c.snprintf(path.items, blkPathMax, "blk/%s/%u/data", name, number)
+    c.snprintf(path.items, BLK_PATH_MAX, "blk/%s/%u/data", name, number)
 
     if not registeredBlk(
         cast<cstr>(path.items),
         first,
-        (e.last - e.first + 1) * blkSector
+        (e.last - e.first + 1) * BLK_SECTOR
     ):
         return
 
@@ -265,20 +265,20 @@ fn blkMain(args: []cstr) -> i32:
 
     name = args[at]
 
-    blkDisk = Fd(c.atoi(args[at + 1]))
+    BLK_DISK = Fd(c.atoi(args[at + 1]))
 
-    defer blkDisk.close()
+    defer BLK_DISK.close()
 
-    size = c.lseek(blkDisk.get(), 0, c.SEEK_END)
+    size = c.lseek(BLK_DISK.get(), 0, c.SEEK_END)
 
-    if size < 0 or c.fcntl(blkDisk.get(), c.F_SETFD, c.FD_CLOEXEC):
+    if size < 0 or c.fcntl(BLK_DISK.get(), c.F_SETFD, c.FD_CLOEXEC):
         fatal("blk: the disk: errno", c.errno)
 
     c.signal(c.SIGCHLD, c.SIG_IGN)
 
-    path: [blkPathMax]u8
+    path: [BLK_PATH_MAX]u8
 
-    c.snprintf(path.items, blkPathMax, "blk/%s/data", name)
+    c.snprintf(path.items, BLK_PATH_MAX, "blk/%s/data", name)
 
     if not registeredBlk(cast<cstr>(path.items), 0, u64(size)):
         return 1
@@ -288,7 +288,7 @@ fn blkMain(args: []cstr) -> i32:
     if up >= 0:
         c.close(up)
 
-    for call in blkService.calls():
+    for call in BLK_SERVICE.calls():
         call.answered() else e call.fail(e)
 
     return 0

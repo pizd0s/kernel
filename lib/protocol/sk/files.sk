@@ -39,14 +39,14 @@
 // on of readonly.sk.
 
 
-const blockSize = u64(4096)
+const BLOCK_SIZE = u64(4096)
 
 
 // What who asks may want of a node.
 enum:
-    Search = 1 // or execute
-    Write  = 2
-    Read   = 4
+    SEARCH = 1 // or execute
+    WRITE  = 2
+    READ   = 4
 
 
 // A name of a directory: the next is after its pos.
@@ -69,7 +69,7 @@ fn isLink(mode: u32) -> bool return (mode & c.S_IFMT) == c.S_IFLNK
 fn may(h: *Header, want: u32, mode: u32, uid: u32, gid: u32) -> bool:
     if not h.uid:
         // 0111
-        return (want & Search) == 0 or mode.isDir() or (mode & 0x49) != 0
+        return (want & SEARCH) == 0 or mode.isDir() or (mode & 0x49) != 0
 
     bits = mode >> block if h.uid == uid:
         break 6
@@ -98,8 +98,8 @@ fn admit(n: N, call: *Call<T>, made: bool) throws:
     changes = access != c.O_RDONLY or (flags & c.O_TRUNC) != 0
 
     want = u32(
-        (block if access != c.O_WRONLY break Read else break 0)
-        | (block if changes break Write else break 0)
+        (block if access != c.O_WRONLY break READ else break 0)
+        | (block if changes break WRITE else break 0)
     )
 
     if not made and not n.may(&call.h, want):
@@ -126,10 +126,10 @@ fn answer(fs: *mut F, call: *mut Call<T>) throws:
     op = call.h.op
     h  = &call.h
 
-    if op == fsRoot:
+    if op == FS_ROOT:
         root = Root(
             fs.top().stat(),
-            block if fs.changes() break fsNocache else break 0
+            block if fs.changes() break FS_NOCACHE else break 0
         )
 
         call.ok(bytesOf(&root).part(0, sizeof(Stat) + sizeof(u32)))
@@ -139,62 +139,62 @@ fn answer(fs: *mut F, call: *mut Call<T>) throws:
     n = fs.node(call.take<u64>()) else:
         throw c.ENOENT
 
-    if op == fsLookup:
+    if op == FS_LOOKUP:
         call.ok(n.find(call.rest(), h).stat())
-    else if op == fsGetattr:
+    else if op == FS_GETATTR:
         call.ok(n.stat())
-    else if op == fsReadlink:
+    else if op == FS_READLINK:
         call.ok(n.target())
-    else if op == fsReaddir:
+    else if op == FS_READDIR:
         n.list(call)
-    else if op == fsOpen:
+    else if op == FS_OPEN:
         n.open(call, false)
-    else if op == fsCreate:
+    else if op == FS_CREATE:
         perm       = call.take<u32>()
         file, made = n.create(call.rest(), perm, h.arg, h)
 
         file.open(call, made)
-    else if op == fsMkdir:
+    else if op == FS_MKDIR:
         n.mkdir(call.rest(), h.arg, h)
         call.ok()
-    else if op == fsMknod:
+    else if op == FS_MKNOD:
         n.mknod(call.rest(), h.arg, h)
         call.ok()
-    else if op == fsSymlink:
+    else if op == FS_SYMLINK:
         target = call.text()
 
         n.symlink(call.rest(), target, h)
         call.ok()
-    else if op == fsLink:
+    else if op == FS_LINK:
         to = fs.node(call.take<u64>()) else:
             throw c.ENOENT
 
         n.link(to, call.rest(), h)
         call.ok()
-    else if op == fsUnlink:
+    else if op == FS_UNLINK:
         dir = (h.arg & c.AT_REMOVEDIR) != 0
 
         call.ok(n.unlink(call.rest(), dir, h))
-    else if op == fsRename:
+    else if op == FS_RENAME:
         to = fs.node(call.take<u64>()) else:
             throw c.ENOENT
 
         name = call.text()
 
         call.ok(n.rename(name, to, call.rest(), h))
-    else if op == fsChmod:
+    else if op == FS_CHMOD:
         n.chmod(h.arg, h)
         call.ok()
-    else if op == fsChown:
+    else if op == FS_CHOWN:
         n.owner(call)
-    else if op == fsUtimes:
+    else if op == FS_UTIMES:
         n.times(call)
-    else if op == fsTruncate:
+    else if op == FS_TRUNCATE:
         n.truncate(call.take<u64>(), h)
         call.ok()
-    else if op == fsStatfs:
+    else if op == FS_STATFS:
         n.space(call)
-    else if op == fsPath:
+    else if op == FS_PATH:
         n.path(call)
     else:
         throw c.ENOSYS
@@ -204,30 +204,30 @@ fn answer(fs: *mut F, call: *mut Call<T>) throws:
 fn answerOpen(n: N, call: *mut Call<T>) throws:
     op = call.h.op
 
-    if op == opRead:
+    if op == OP_READ:
         n.reads(call)
-    else if op == opWrite:
+    else if op == OP_WRITE:
         n.writes(call)
-    else if op == opFstat:
+    else if op == OP_FSTAT:
         call.ok(n.stat())
-    else if op == opFchmod:
+    else if op == OP_FCHMOD:
         n.chmod(call.h.arg, &call.h)
         call.ok()
-    else if op == opFchown:
+    else if op == OP_FCHOWN:
         n.owner(call)
-    else if op == opFutimes:
+    else if op == OP_FUTIMES:
         n.times(call)
-    else if op == opFtruncate:
+    else if op == OP_FTRUNCATE:
         if not call.on.writes:
             throw c.EINVAL
 
         n.resize(call.take<u64>())
         call.ok()
-    else if op == opFsync:
+    else if op == OP_FSYNC:
         call.ok()
-    else if op == opFstatfs:
+    else if op == OP_FSTATFS:
         n.space(call)
-    else if op == opSeek:
+    else if op == OP_SEEK:
         call.ok(call.seek(n.size()))
     else:
         throw unserved(op)
@@ -250,14 +250,14 @@ fn times(n: N, call: *mut Call<T>) throws:
 fn space(n: N, call: *mut Call<T>) throws:
     s = n.statfs()
 
-    call.ok(bytesOf(&s).part(0, statfsSize))
+    call.ok(bytesOf(&s).part(0, STATFS_SIZE))
 
 
 // The entries after a position, as many as who asks has room for: each takes
 // what it does of a struct dirent64 there.
 fn list(n: N, call: *mut Call<T>) throws:
     after = call.take<u64>()
-    room  = min(call.h.arg, bodyMax)
+    room  = min(call.h.arg, BODY_MAX)
     out   = &call.service.out
 
     out.resize(0)
@@ -286,7 +286,7 @@ fn path(n: N, call: *mut Call<T>) throws:
     for name in n.wayUp():
         size += name.count + 1
 
-        if size > bodyMax:
+        if size > BODY_MAX:
             throw c.ENAMETOOLONG
 
     out = &call.service.out

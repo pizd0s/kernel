@@ -17,12 +17,12 @@
 // when it has been.
 
 
-const mqDefaultLimit = u32(10)
-const mqDefaultSize  = u32(8192)
-const mqLimitMax     = u32(65536)
-const mqSizeMax      = u32(32768)
-const mqBytesMax     = u64(1 << 26)
-const mqPrioMax      = u32(32768)
+const MQ_DEFAULT_LIMIT = u32(10)
+const MQ_DEFAULT_SIZE  = u32(8192)
+const MQ_LIMIT_MAX     = u32(65536)
+const MQ_SIZE_MAX      = u32(32768)
+const MQ_BYTES_MAX     = u64(1 << 26)
+const MQ_PRIO_MAX      = u32(32768)
 
 
 struct MqMessage:
@@ -73,13 +73,13 @@ struct MqOf:
     message: ?*mut MqMessage
 
 
-var mqQueues: Vec<*mut MqQueue>
-var mqMade: u64
-var mqService: Service<MqOf>
+var MQ_QUEUES: Vec<*mut MqQueue>
+var MQ_MADE: u64
+var MQ_SERVICE: Service<MqOf>
 
 
 fn mqNamed(name: []u8) -> ?*mut MqQueue:
-    for q in mqQueues if not q.gone and q.name.all().same(name):
+    for q in MQ_QUEUES if not q.gone and q.name.all().same(name):
         return q
 
     return null
@@ -111,7 +111,7 @@ fn release(q: *mut MqQueue):
         q.gone = true
 
         q.messages.clear()
-        mqQueues.only fn(x) return not (*x).gone
+        MQ_QUEUES.only fn(x) return not (*x).gone
 
 
 // An endpoint closed: a call's message is no one's, and the calls a descriptor
@@ -140,7 +140,7 @@ fn mqForget(waiting: *mut Vec<*mut Endpoint<MqOf>>):
         w = (*waiting)[i]
 
         if not w.closed and not w.of.by.live():
-            mqService.close(w)
+            MQ_SERVICE.close(w)
 
     waiting.only fn(x) return not (*x).closed
 
@@ -189,7 +189,7 @@ fn put(q: *mut MqQueue, m: *mut MqMessage):
 
 // A message is what a receive has: its priority, and its bytes.
 fn give(to: i32, m: *mut MqMessage):
-    out = &mqService.out
+    out = &MQ_SERVICE.out
 
     out.resize(0)
     out.append(bytesOf(&m.prio))
@@ -263,7 +263,7 @@ fn wait(
     e.of.by    = on
 
     list.pushBack(e)
-    mqService.wake(e, due)
+    MQ_SERVICE.wake(e, due)
 
     return e
 
@@ -281,7 +281,7 @@ fn send(q: *mut MqQueue, call: *mut Call<MqOf>) throws:
     if bytes.count > q.size:
         throw c.EMSGSIZE
 
-    if prio >= mqPrioMax:
+    if prio >= MQ_PRIO_MAX:
         throw c.EINVAL
 
     if q.count >= q.limit:
@@ -300,7 +300,7 @@ fn send(q: *mut MqQueue, call: *mut Call<MqOf>) throws:
 
     if w = mqOldest(&q.receivers):
         w.fd.get().give(m)
-        mqService.close(w)
+        MQ_SERVICE.close(w)
 
         return
 
@@ -344,7 +344,7 @@ fn receive(q: *mut MqQueue, call: *mut Call<MqOf>) throws:
 
         q.put(sm)
         w.fd.get().ok()
-        mqService.close(w)
+        MQ_SERVICE.close(w)
 
     q.tell()
 
@@ -411,11 +411,11 @@ fn open(call: *mut Call<MqOf>) throws:
 
     if q = mqNamed(name):
         want = block -> u32 if access == c.O_RDONLY:
-            break Read
+            break READ
         else if access == c.O_WRONLY:
-            break Write
+            break WRITE
         else:
-            break Read | Write
+            break READ | WRITE
 
         if (flags & c.O_CREAT) != 0 and (flags & c.O_EXCL) != 0:
             throw c.EEXIST
@@ -430,16 +430,20 @@ fn open(call: *mut Call<MqOf>) throws:
     if (flags & c.O_CREAT) == 0:
         throw c.ENOENT
 
-    limit = block if limit == 0 break mqDefaultLimit else break limit
-    size  = block if size == 0 break mqDefaultSize else break size
+    limit = block if limit == 0 break MQ_DEFAULT_LIMIT else break limit
+    size  = block if size == 0 break MQ_DEFAULT_SIZE else break size
 
-    if limit > mqLimitMax or size > mqSizeMax or u64(limit) * size > mqBytesMax:
+    if (
+        limit > MQ_LIMIT_MAX
+        or size > MQ_SIZE_MAX
+        or u64(limit) * size > MQ_BYTES_MAX
+    ):
         throw c.EINVAL
 
-    mqMade += 1
+    MQ_MADE += 1
 
     q = new MqQueue:
-        ino   = mqMade
+        ino   = MQ_MADE
         name  = Str(name)
         perm  = perm & 0x1ff // 0777
         uid   = call.h.uid
@@ -448,14 +452,14 @@ fn open(call: *mut Call<MqOf>) throws:
         size  = size
         made  = now()
 
-    mqQueues.pushBack(q)
+    MQ_QUEUES.pushBack(q)
     q.open(call, flags)
 
 
 // A descriptor of a queue is the answer.
 fn open(q: *mut MqQueue, call: *mut Call<MqOf>, flags: u32) throws:
     what = Opened:
-        kind   = openedFile
+        kind   = OPENED_FILE
         events = q.events()
 
     e = call.open(&what, flags)
@@ -482,7 +486,7 @@ fn unlink(call: *mut Call<MqOf>) throws:
 
 
 fn answered(call: *mut Call<MqOf>) throws:
-    if call.h.op == opDue:
+    if call.h.op == OP_DUE:
         throw c.ETIMEDOUT
 
     if not call.on.isFile():
@@ -495,35 +499,35 @@ fn answered(call: *mut Call<MqOf>) throws:
     if q = call.on.of.queue if not q.gone:
         of = q
 
-    if call.h.op == opFstat if q = of:
+    if call.h.op == OP_FSTAT if q = of:
         call.ok(q.stat())
 
         return
 
-    if call.h.op != opCtl:
+    if call.h.op != OP_CTL:
         throw unserved(call.h.op)
 
     ctl = call.take<u32>()
 
     if q = of:
-        if ctl == ctlMqSend:
+        if ctl == CTL_MQ_SEND:
             q.send(call)
-        else if ctl == ctlMqReceive:
+        else if ctl == CTL_MQ_RECEIVE:
             q.receive(call)
-        else if ctl == ctlMqAttributes:
+        else if ctl == CTL_MQ_ATTRIBUTES:
             q.attributes(call)
-        else if ctl == ctlMqNotify:
+        else if ctl == CTL_MQ_NOTIFY:
             q.ask(call)
-        else if ctl == ctlMqUnnotify:
+        else if ctl == CTL_MQ_UNNOTIFY:
             q.unask(call)
         else:
             throw c.ENOTTY
 
         return
 
-    if ctl == ctlMqOpen:
+    if ctl == CTL_MQ_OPEN:
         call.open()
-    else if ctl == ctlMqUnlink:
+    else if ctl == CTL_MQ_UNLINK:
         call.unlink()
     else:
         throw c.ENOTTY
@@ -537,10 +541,10 @@ fn mqueueMain(args: []cstr) -> i32:
 
         return 2
 
-    mqService.onClose = mqOnClose
+    MQ_SERVICE.onClose = mqOnClose
 
     // 0666
-    mqService.enroll("ipc/mq", c.S_IFCHR | 0x1b6) else e:
+    MQ_SERVICE.enroll("ipc/mq", c.S_IFCHR | 0x1b6) else e:
         fatal("mqueue: no ipc/mq: errno", e)
 
     c.signal(c.SIGPIPE, c.SIG_IGN)
@@ -548,7 +552,7 @@ fn mqueueMain(args: []cstr) -> i32:
     if up >= 0:
         c.close(up)
 
-    for call in mqService.calls():
+    for call in MQ_SERVICE.calls():
         call.answered() else e call.fail(e)
 
     return 0

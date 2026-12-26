@@ -17,7 +17,7 @@ struct Class:
     bit:  u32
 
 
-const classes = [
+const CLASSES = [
     Class("system", c.TRACE_SYSTEM),
     Class("library", c.TRACE_LIBRARY),
     Class("process", c.TRACE_PROCESS),
@@ -34,7 +34,7 @@ fn spawnUsage() -> i32:
         "-- command [arg...]"
     )
 
-    for class in classes:
+    for class in CLASSES:
         c.dprintf(c.STDERR_FILENO, " %s", class.name)
 
     c.dprintf(c.STDERR_FILENO, "\n")
@@ -48,7 +48,7 @@ fn classesOf(list: []u8) -> u32:
 
     for name in list.split(','):
         all |= block:
-            for class in classes if name.is(class.name):
+            for class in CLASSES if name.is(class.name):
                 break class.bit
 
             return 0

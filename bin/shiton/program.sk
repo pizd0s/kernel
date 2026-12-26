@@ -745,7 +745,7 @@ fn lately(p: *mut Program) throws:
 // The error there is, of the steps of a function: one of letters says of which
 // types it is, and who called it so.
 fn blamed(x: *Instance) -> Errno:
-    if at = x.at if error = wrong if x.letters.names.size():
+    if at = x.at if error = WRONG if x.letters.names.size():
         b: Buffer
 
         b.append(x.fn_.name)
@@ -797,31 +797,63 @@ fn free(p: *Program, at: *Token) throws:
 
 fn isThere(p: *Program, name: Str) -> bool:
     return (
-        plain.has(name)
+        PLAIN.has(name)
         or p.records.has(name)
         or p.aliases.has(name)
         or p.globals.has(name)
     )
 
 
-// Whether a name is a global variable's, which a local may not have. It may
-// have a const's: one of a program's is not to change what a function of
-// another file says.
-fn isVariable(p: *Program, name: Str) -> bool:
-    if g = p.globals.get(name):
-        return not g.fixed
+// Whether a global's name is UPPER_SNAKE_CASE (XYZ_ABC).
+fn isUpperSnake(s: []u8) -> bool:
+    if not s.count or s[0] < 'A' or s[0] > 'Z' or s[s.count - 1] == '_':
+        return false
 
-    return false
+    for i in range(1, s.count):
+        b = s[i]
+
+        if b == '_':
+            if s[i - 1] == '_':
+                return false
+        else if (b < 'A' or b > 'Z') and (b < '0' or b > '9'):
+            return false
+
+    return true
 
 
-// Whether a name that is said to be a parameter's or a local's is a global
-// variable's of the same file; what another file has is not known to who writes
-// this one.
-fn shadows(p: *Program, at: *Token) -> bool:
-    if g = p.globals.get(at.text):
-        return not g.fixed and g.at.path.same(at.path)
+// Whether a local's or parameter's name is camelCase (with an optional trailing
+// _).
+fn isCamelCase(s: []u8) -> bool:
+    if not s.count or s[0] < 'a' or s[0] > 'z':
+        return false
 
-    return false
+    for i in range(1, s.count):
+        b = s[i]
+
+        if b == '_':
+            if i + 1 != s.count:
+                return false
+        else if (
+            (b < 'a' or b > 'z')
+            and (b < 'A' or b > 'Z')
+            and (b < '0' or b > '9')
+        ):
+            return false
+
+    return true
+
+
+fn isGlobalName(at: *Token) throws:
+    if not isUpperSnake(at.text.all()):
+        throw at.error(
+            "% is not UPPER_SNAKE_CASE: a global is XYZ_ABC",
+            at.text
+        )
+
+
+fn isLocalName(at: *Token) throws:
+    if not at.text.is("_") and not isCamelCase(at.text.all()):
+        throw at.error("% is not camelCase: a local is camelCase", at.text)
 
 
 fn named(p: *mut Program, item: *Item) throws:
@@ -857,6 +889,8 @@ fn named(p: *mut Program, item: *Item) throws:
         p.aliases.put(at.text, new Aliased(at.text, at, types, of.of, false))
 
     if of = item.is.global:
+        at.isGlobalName()
+
         g = new Global_:
             name  = at.text
             at    = at
@@ -927,6 +961,7 @@ fn enumerated(p: *mut Program, of: *Enum) throws:
         member = &of.members[i]
 
         p.free(member.name)
+        member.name.isGlobalName()
 
         if value = member.value:
             got = p.nobody().value(&value)
@@ -1298,8 +1333,8 @@ fn function(p: *mut Program, at: *Token, of: *mut Function) throws:
                 ]
             )
 
-    for each in f.names if param = each if p.shadows(param):
-        throw param.error("% is a global's name", param.text)
+    for each in f.names if param = each:
+        param.isLocalName()
 
     all = p.functions.get(name).orElse(new Fns)
 
@@ -1620,7 +1655,7 @@ fn typeOf(
     for x in s.args:
         args.pushBack(p.typeOf(&x, letters, auto))
 
-    if t = plain.get(name) if not args.size():
+    if t = PLAIN.get(name) if not args.size():
         return t
 
     if record = p.records.get(name):

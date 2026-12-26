@@ -369,7 +369,7 @@ fn valued(
         if isOfLanguage(name):
             return k.ofLanguage(e, at)
 
-        if t = plain.get(name):
+        if t = PLAIN.get(name):
             if e.types.size():
                 throw at.error("no % is made so", said(t))
 
@@ -616,7 +616,7 @@ fn isNamedSo(
     fns   = k.p.functions.get(name).orElse(new Fns)
 
     for f in fns.of if not f.letters.size() and not f.yields:
-        as__ = known_.copied()
+        asCopy = known_.copied()
 
         if f.inferred:
             if of.kind == IS_FUNCTION:
@@ -629,26 +629,29 @@ fn isNamedSo(
                     for i in range(f.params.size()):
                         paramsOk = (
                             paramsOk
-                            and f.params[i].unified(of.takes()[i], as__)
+                            and f.params[i].unified(of.takes()[i], asCopy)
                         )
 
                     if paramsOk if f.instances.size():
                         k.p.ensureResolved(f.instances[0], at)
 
-                        if f.result.unified(of.to(), as__):
-                            fits_  = as__
+                        if f.result.unified(of.to(), asCopy):
+                            fits_  = asCopy
                             count += 1
             else if of.kind == IS_LETTER and f.instances.size():
                 k.p.ensureResolved(f.instances[0], at)
 
                 if function(f.result, f.params.all(), f.throws_).unified(
                     of,
-                    as__
+                    asCopy
                 ):
-                    fits_  = as__
+                    fits_  = asCopy
                     count += 1
-        else if function(f.result, f.params.all(), f.throws_).unified(of, as__):
-            fits_  = as__
+        else if function(f.result, f.params.all(), f.throws_).unified(
+            of,
+            asCopy
+        ):
+            fits_  = asCopy
             count += 1
 
     if count != 1:
@@ -1050,12 +1053,12 @@ fn misgiven(
         v     = given_[i]
         of    = f.params[i]
         first = i == 0 and on
-        as__  = v
+        asVal = v
 
         if first:
-            as_is = received(v, of)
+            asIs = received(v, of)
 
-            as__ = as_is else:
+            asVal = asIs else:
                 if v.place:
                     throw at.error(
                         [
@@ -1073,10 +1076,10 @@ fn misgiven(
                 said(v.t)
             )
 
-        if not k.matches(as__, of, letters, null):
+        if not k.matches(asVal, of, letters, null):
             throw v.at.error(
                 "%, by %",
-                [k.misfit(as__, of.replaced(letters)), said(f)]
+                [k.misfit(asVal, of.replaced(letters)), said(f)]
             )
 
 

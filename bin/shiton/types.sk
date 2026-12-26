@@ -77,16 +77,16 @@ fn same(a: Form, b: Form) -> bool:
     return true
 
 
-var formed: Map<Form, *Type>
+var FORMED: Map<Form, *Type>
 
 
 fn theOne(made: *mut Type) -> *Type:
-    if t = formed.get(Form(made)):
+    if t = FORMED.get(Form(made)):
         return t
 
-    made.id = formed.size()
+    made.id = FORMED.size()
 
-    formed.put(Form(made), made)
+    FORMED.put(Form(made), made)
 
     return made
 
@@ -106,14 +106,14 @@ enum:
 
 
 // By which it is, those of no parts and no name of a program's.
-var basics: Vec<*Type>
-var ints: Vec<*Type>
+var BASICS: Vec<*Type>
+var INTS: Vec<*Type>
 
 // By name: a size is a u32, by another one, as there is one target, wasm32.
-var plain: HashMap<Str, *Type>
+var PLAIN: HashMap<Str, *Type>
 
-fn basic(kind: u32) -> *Type return basics[kind]
-fn int(which: u32) -> *Type return ints[which]
+fn basic(kind: u32) -> *Type return BASICS[kind]
+fn int(which: u32) -> *Type return INTS[which]
 fn nothing() -> *Type return basic(IS_VOID)
 fn boolean() -> *Type return basic(IS_BOOL)
 
@@ -125,7 +125,7 @@ fn knowTypes():
     kind_ = u32(0)
 
     for name in KINDS.bytesOf().split('|') step kind_ += 1:
-        basics.pushBack(named(kind_, Str(name)))
+        BASICS.pushBack(named(kind_, Str(name)))
 
     for name in "i8 i16 i32 i64 u8 u16 u32 u64".bytesOf().split(' '):
         t = new Type:
@@ -133,15 +133,15 @@ fn knowTypes():
             name  = Str(name)
             count = number(name.rest(1)).orElse(0)
 
-        ints.pushBack(t.theOne())
-        plain.put(t.name, t.theOne())
+        INTS.pushBack(t.theOne())
+        PLAIN.put(t.name, t.theOne())
 
-    plain.put(Str("usize"), int(U32))
-    plain.put(Str("isize"), int(I32))
-    plain.put(Str("bool"), boolean())
-    plain.put(Str("Unit"), nothing())
-    plain.put(Str("Never"), basic(IS_NEVER))
-    plain.put(Str("cstr"), basic(IS_CSTR))
+    PLAIN.put(Str("usize"), int(U32))
+    PLAIN.put(Str("isize"), int(I32))
+    PLAIN.put(Str("bool"), boolean())
+    PLAIN.put(Str("Unit"), nothing())
+    PLAIN.put(Str("Never"), basic(IS_NEVER))
+    PLAIN.put(Str("cstr"), basic(IS_CSTR))
 
 
 // ---- one of others ----------------------------------------------------------

@@ -2480,7 +2480,7 @@ fn filledLines(lines: *Vec<Str>, most: usize) -> Vec<Str>:
 
             out.pushBack(Str(ruler.all()))
         else if (
-            s.count == 2 or s.begins("//  ") or s.begins(building.bytesOf())
+            s.count == 2 or s.begins("//  ") or s.begins(BUILDING.bytesOf())
         ):
             out.prosed(&prose, most)
             out.pushBack(line)

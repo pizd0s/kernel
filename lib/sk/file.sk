@@ -1,7 +1,7 @@
 // The bytes of a file, all of them.
 
 
-const readSize = 65536
+const READ_SIZE = 65536
 
 
 // What is read until its end.
@@ -11,9 +11,9 @@ fn readAll(fd: i32) throws -> Buffer:
     loop:
         at = got.size()
 
-        got.resize(at + readSize)
+        got.resize(at + READ_SIZE)
 
-        n = c.read(fd, got.at(at), readSize)
+        n = c.read(fd, got.at(at), READ_SIZE)
 
         got.resize(at + u32(max(n, 0)))
 

@@ -55,7 +55,7 @@ struct Service<T>:
     timed:     Vec<*mut Endpoint<T>>
     ended:     bool
     events:    [64]Event
-    packet:    [packetMax]u8
+    packet:    [PACKET_MAX]u8
     rights:    Rights
     out:       Buffer // where a long answer is made
 
@@ -125,10 +125,10 @@ fn close(s: *mut Service<T>, e: *mut Endpoint<T>):
 
 
 // No packet's: the time of the endpoint it is on came.
-const opDue = u32(0)
+const OP_DUE = u32(0)
 
 // Nor is this: something came on a raw one. It is not answered.
-const opRaw = u32(1)
+const OP_RAW = u32(1)
 
 
 // Keeps a call to answer it later, on the endpoint this gives, which is closed
@@ -221,7 +221,7 @@ fn next(s: *mut Service<T>, e: *mut Endpoint<T>) -> *mut Call<T>:
             on      = e
             service = s
 
-        call.h.op = opRaw
+        call.h.op = OP_RAW
 
         yield &call
 
@@ -256,11 +256,11 @@ fn next(s: *mut Service<T>, e: *mut Endpoint<T>) -> *mut Call<T>:
     call.body = call.rest()
     call.at   = 0
 
-    if call.h.op >= opOk and call.h.op <= opMove:
+    if call.h.op >= OP_OK and call.h.op <= OP_MOVE:
         return
 
     if e.kept:
-        if call.h.op == opCancel:
+        if call.h.op == OP_CANCEL:
             if e.done:
                 call.ok(e.done)
             else:
@@ -271,12 +271,12 @@ fn next(s: *mut Service<T>, e: *mut Endpoint<T>) -> *mut Call<T>:
         return
 
     if e.isFile():
-        if call.h.op == opGetfl:
+        if call.h.op == OP_GETFL:
             call.ok(e.flags())
 
             return
 
-        if call.h.op == opSetfl:
+        if call.h.op == OP_SETFL:
             e.append   = (call.h.arg & c.O_APPEND) != 0
             e.nonblock = (call.h.arg & c.O_NONBLOCK) != 0
 
@@ -477,7 +477,7 @@ fn open(call: *Call<T>, what: *Opened, flags: u32) throws -> *mut Endpoint<T>:
 fn isFile(e: *Endpoint<T>) -> bool return e.reads or e.writes
 
 // What poll finds of it from now on.
-fn tell(e: *Endpoint<T>, events: u32) e.fd.get().send(opReady, events, [], [])
+fn tell(e: *Endpoint<T>, events: u32) e.fd.get().send(OP_READY, events, [], [])
 
 
 fn flags(e: *Endpoint<T>) -> u32:

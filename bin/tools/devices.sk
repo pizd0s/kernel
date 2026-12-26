@@ -12,10 +12,10 @@
 
 
 enum:
-    DevNull
-    DevZero
-    DevFull
-    DevRandom
+    DEV_NULL
+    DEV_ZERO
+    DEV_FULL
+    DEV_RANDOM
 
 
 // What a device's name is of, and an open file of it.
@@ -24,7 +24,7 @@ struct DevSource:
     st:   Stat
 
 
-const devNames = [5]cstr:
+const DEV_NAMES = [5]cstr:
     [0] = "null"
     [1] = "zero"
     [2] = "full"
@@ -32,11 +32,11 @@ const devNames = [5]cstr:
     [4] = "urandom"
 
 
-const devKinds = [u32(DevNull), DevZero, DevFull, DevRandom, DevRandom]
+const DEV_KINDS = [u32(DEV_NULL), DEV_ZERO, DEV_FULL, DEV_RANDOM, DEV_RANDOM]
 
-var devicesService: Service<DevSource>
-var devZeros: [65536]u8
-var devEntropy: [65536]u8
+var DEVICES_SERVICE: Service<DevSource>
+var DEV_ZEROS: [65536]u8
+var DEV_ENTROPY: [65536]u8
 
 
 fn fillRandom(to: []mut u8) throws:
@@ -54,18 +54,18 @@ fn read(s: *DevSource, call: *mut Call<DevSource>) throws:
     call.io()
     call.memory()
 
-    count = block if s.kind == DevNull break 0 else break call.h.arg
+    count = block if s.kind == DEV_NULL break 0 else break call.h.arg
     at    = u32(0)
 
     while at < count:
-        some = min(count - at, devZeros.count)
+        some = min(count - at, DEV_ZEROS.count)
 
-        bytes = block if s.kind == DevRandom:
-            fillRandom(devEntropy.part(0, some))
+        bytes = block if s.kind == DEV_RANDOM:
+            fillRandom(DEV_ENTROPY.part(0, some))
 
-            break devEntropy.part(0, some)
+            break DEV_ENTROPY.part(0, some)
         else:
-            break devZeros.part(0, some)
+            break DEV_ZEROS.part(0, some)
 
         call.give(bytes, u64(at))
 
@@ -81,7 +81,7 @@ fn write(s: *DevSource, call: *mut Call<DevSource>) throws:
     call.io()
     call.memory()
 
-    if s.kind == DevFull:
+    if s.kind == DEV_FULL:
         throw c.ENOSPC
 
     call.ok(call.h.arg)
@@ -94,17 +94,17 @@ fn answered(call: *mut Call<DevSource>) throws:
     if call.opens():
         return
 
-    if op == opRead:
+    if op == OP_READ:
         s.read(call)
-    else if op == opWrite:
+    else if op == OP_WRITE:
         s.write(call)
-    else if op == opFstat:
+    else if op == OP_FSTAT:
         call.ok(s.st)
-    else if op == opFsync:
+    else if op == OP_FSYNC:
         call.ok()
-    else if op == opFchmod or op == opFchown or op == opFutimes:
+    else if op == OP_FCHMOD or op == OP_FCHOWN or op == OP_FUTIMES:
         throw c.EPERM
-    else if op == opSeek:
+    else if op == OP_SEEK:
         // it has no position: every seek is at 0, as Linux's are
         call.ok(u64(0))
     else:
@@ -112,9 +112,9 @@ fn answered(call: *mut Call<DevSource>) throws:
 
 
 fn registerDevice(i: u32) throws:
-    at, st = devicesService.enroll(devNames[i], c.S_IFCHR | 0x1b6) // 0666
+    at, st = DEVICES_SERVICE.enroll(DEV_NAMES[i], c.S_IFCHR | 0x1b6) // 0666
 
-    at.of = DevSource(devKinds[i], st)
+    at.of = DevSource(DEV_KINDS[i], st)
 
 
 fn devicesMain(args: []cstr) -> i32:
@@ -125,12 +125,12 @@ fn devicesMain(args: []cstr) -> i32:
 
         return 2
 
-    for i in range(devNames.count):
+    for i in range(DEV_NAMES.count):
         registerDevice(i) else e:
             c.dprintf(
                 c.STDERR_FILENO,
                 "devices: /dev/%s: %s\n",
-                devNames[i],
+                DEV_NAMES[i],
                 e.words()
             )
 
@@ -139,7 +139,7 @@ fn devicesMain(args: []cstr) -> i32:
     if up >= 0:
         c.close(up)
 
-    for call in devicesService.calls():
+    for call in DEVICES_SERVICE.calls():
         call.answered() else e call.fail(e)
 
     return 0

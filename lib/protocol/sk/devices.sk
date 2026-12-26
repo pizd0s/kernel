@@ -10,7 +10,7 @@ struct Enrolled:
 
 // Where names are registered, open since the first is: pty has another for each
 // terminal.
-var registry: Fd
+var REGISTRY: Fd
 
 
 // Registers a name with a mode, of S_IFCHR, S_IFBLK, S_IFREG or S_IFSOCK: what
@@ -31,14 +31,14 @@ fn enroll(
     uid: u32,
     gid: u32
 ) throws -> (*mut Endpoint<T>, Stat):
-    if registry.none():
-        registry = Fd(c.open("/dev/init/ctl", c.O_RDWR | c.O_CLOEXEC))
+    if REGISTRY.none():
+        REGISTRY = Fd(c.open("/dev/init/ctl", c.O_RDWR | c.O_CLOEXEC))
 
-    if registry.none():
+    if REGISTRY.none():
         throw c.errno
 
     h = Header:
-        op  = opRegister
+        op  = OP_REGISTER
         arg = mode
         uid = uid
         gid = gid
@@ -47,16 +47,16 @@ fn enroll(
 
     defer ends.close()
 
-    registry.get().send(&h, bytesOf(name), [ends.theirs.get()])
+    REGISTRY.get().send(&h, bytesOf(name), [ends.theirs.get()])
 
     got: Enrolled
 
-    n = c.recv(registry.get(), cast<*mut u8>(&got), sizeof(Enrolled), 0)
+    n = c.recv(REGISTRY.get(), cast<*mut u8>(&got), sizeof(Enrolled), 0)
 
-    if n >= i32(sizeof(Header)) and got.h.op == opErr:
+    if n >= i32(sizeof(Header)) and got.h.op == OP_ERR:
         throw i32(got.h.arg)
 
-    if n != i32(sizeof(Enrolled)) or got.h.op != opOk:
+    if n != i32(sizeof(Enrolled)) or got.h.op != OP_OK:
         throw c.EIO
 
     return (s.watch(&ends.ours), got.st)
@@ -65,11 +65,11 @@ fn enroll(
 // An open file that is always ready is the answer to the call of a name, which
 // is an open: there is no other.
 fn openReady(call: *mut Call<T>) throws -> *mut Endpoint<T>:
-    if call.h.op != opOpen:
+    if call.h.op != OP_OPEN:
         throw c.EINVAL
 
     what = Opened:
-        kind   = openedFile
+        kind   = OPENED_FILE
         events = c.POLLIN | c.POLLOUT
 
     return call.open(&what)

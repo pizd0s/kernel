@@ -4,34 +4,34 @@
 
 // A terminal's, and ctlInq an events file's too.
 enum:
-    ctlInq = 1
-    ctlOutq
-    ctlTcgetattr
-    ctlTcsetattr
-    ctlTcflush
-    ctlTcflow
-    ctlTcdrain
-    ctlTcsbrk
-    ctlGetWinsize
-    ctlSetWinsize
-    ctlName
-    ctlGetPgrp
-    ctlSetPgrp
+    CTL_INQ = 1
+    CTL_OUTQ
+    CTL_TCGETATTR
+    CTL_TCSETATTR
+    CTL_TCFLUSH
+    CTL_TCFLOW
+    CTL_TCDRAIN
+    CTL_TCSBRK
+    CTL_GET_WINSIZE
+    CTL_SET_WINSIZE
+    CTL_NAME
+    CTL_GET_PGRP
+    CTL_SET_PGRP
 
 
 // A socket's: ctlSocket of an open of sockmgr's socket, the others of a socket.
 enum:
-    ctlSocket = 48
-    ctlBind
-    ctlConnect
-    ctlSendto
-    ctlListen
-    ctlAccept
-    ctlSockname
-    ctlGetsockopt
-    ctlSetsockopt
-    ctlShutdown
-    ctlHandshake // of a socket of quic's
+    CTL_SOCKET = 48
+    CTL_BIND
+    CTL_CONNECT
+    CTL_SENDTO
+    CTL_LISTEN
+    CTL_ACCEPT
+    CTL_SOCKNAME
+    CTL_GETSOCKOPT
+    CTL_SETSOCKOPT
+    CTL_SHUTDOWN
+    CTL_HANDSHAKE // of a socket of quic's
 
 
 // A ctl that is a socket's is that call itself: its number is the op then, what
@@ -41,12 +41,12 @@ fn unwrap(call: *mut Call<T>):
 
     size = sizeof([2]u32)
 
-    if call.h.op != opCtl or call.body.count < size:
+    if call.h.op != OP_CTL or call.body.count < size:
         return
 
     bytesIn(&head).copy(call.body.part(0, size))
 
-    if head[0] < ctlBind or head[0] > ctlShutdown:
+    if head[0] < CTL_BIND or head[0] > CTL_SHUTDOWN:
         return
 
     call.h.op  = head[0]
@@ -56,21 +56,21 @@ fn unwrap(call: *mut Call<T>):
 
 // mqueue's: the first two of an open of ipc/mq, the others of a queue.
 enum:
-    ctlMqOpen = 64
-    ctlMqUnlink
-    ctlMqSend
-    ctlMqReceive
-    ctlMqAttributes
-    ctlMqNotify
-    ctlMqUnnotify
+    CTL_MQ_OPEN = 64
+    CTL_MQ_UNLINK
+    CTL_MQ_SEND
+    CTL_MQ_RECEIVE
+    CTL_MQ_ATTRIBUTES
+    CTL_MQ_NOTIFY
+    CTL_MQ_UNNOTIFY
 
 
 // xsi's, of an open of ipc/xsi.
 enum:
-    ctlMsgget = 96
-    ctlMsgsnd
-    ctlMsgrcv
-    ctlMsgctl
-    ctlSemget
-    ctlSemop
-    ctlSemctl
+    CTL_MSGGET = 96
+    CTL_MSGSND
+    CTL_MSGRCV
+    CTL_MSGCTL
+    CTL_SEMGET
+    CTL_SEMOP
+    CTL_SEMCTL

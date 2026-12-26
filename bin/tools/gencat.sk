@@ -16,9 +16,9 @@
 // catfile.tmp and renamed over it.
 
 
-const catMagic    = u32(0xff88ff89)
-const catHeadSize = 20 // of a catalog, and of each set and message in it
-const catRowSize  = 12
+const CAT_MAGIC     = u32(0xff88ff89)
+const CAT_HEAD_SIZE = 20 // of a catalog, and of each set and message in it
+const CAT_ROW_SIZE  = 12
 
 
 // ---- the messages -----------------------------------------------------------
@@ -32,44 +32,44 @@ struct CatMessage:
 
 
 // In the order of their sets and numbers. A text no message has any more stays.
-var catMessages: Vec<CatMessage>
-var catTexts: Buffer
+var CAT_MESSAGES: Vec<CatMessage>
+var CAT_TEXTS: Buffer
 
 
 // Where a message is, or would be.
 fn catPlace(set: u32, number: u32) -> usize:
-    for i in range(catMessages.size()):
-        m = catMessages[i]
+    for i in range(CAT_MESSAGES.size()):
+        m = CAT_MESSAGES[i]
 
         if m.set > set or m.set == set and m.number >= number:
             return i
 
-    return catMessages.size()
+    return CAT_MESSAGES.size()
 
 
 fn catPut(set: u32, number: u32, text: []u8):
-    m  = CatMessage(set, number, catTexts.size(), text.count)
+    m  = CatMessage(set, number, CAT_TEXTS.size(), text.count)
     at = catPlace(set, number)
 
-    catTexts.append(text)
+    CAT_TEXTS.append(text)
 
-    if at < catMessages.size():
-        if catMessages[at].set == set and catMessages[at].number == number:
-            catMessages[at] = m
+    if at < CAT_MESSAGES.size():
+        if CAT_MESSAGES[at].set == set and CAT_MESSAGES[at].number == number:
+            CAT_MESSAGES[at] = m
 
             return
 
-    catMessages.pushBack(m)
+    CAT_MESSAGES.pushBack(m)
 
-    i = catMessages.size() - 1
+    i = CAT_MESSAGES.size() - 1
 
     while i > at step i -= 1:
-        swap(catMessages.at(i), catMessages.at(i - 1))
+        swap(CAT_MESSAGES.at(i), CAT_MESSAGES.at(i - 1))
 
 
 // Deletes a message of a set, or every one of it.
 fn catDrop(set: u32, number: ?u32):
-    catMessages.only fn(m):
+    CAT_MESSAGES.only fn(m):
         if n = number:
             return m.set != set or m.number != n
 
@@ -101,26 +101,26 @@ fn catPutWord(b: *mut Buffer, n: u32):
 // Puts what a catalog has, or throws for one that is none.
 fn catLoad(s: []u8) throws:
     sets = s.catWordAt(4)
-    rows = u64(catHeadSize) + s.catWordAt(12)
-    text = u64(catHeadSize) + s.catWordAt(16)
+    rows = u64(CAT_HEAD_SIZE) + s.catWordAt(12)
+    text = u64(CAT_HEAD_SIZE) + s.catWordAt(16)
 
     if (
-        s.catWordAt(0) != catMagic
-        or u64(catHeadSize) + s.catWordAt(8) != s.count
-        or u64(catHeadSize) + u64(sets) * catRowSize > rows
+        s.catWordAt(0) != CAT_MAGIC
+        or u64(CAT_HEAD_SIZE) + s.catWordAt(8) != s.count
+        or u64(CAT_HEAD_SIZE) + u64(sets) * CAT_ROW_SIZE > rows
         or rows > text
         or text > s.count
     ):
         throw c.EINVAL
 
     for i in range(sets):
-        set   = catHeadSize + i * catRowSize
+        set   = CAT_HEAD_SIZE + i * CAT_ROW_SIZE
         first = s.catWordAt(set + 8)
 
         for k in range(s.catWordAt(set + 4)):
-            row = rows + (u64(first) + k) * catRowSize
+            row = rows + (u64(first) + k) * CAT_ROW_SIZE
 
-            if row + catRowSize > text:
+            if row + CAT_ROW_SIZE > text:
                 throw c.EINVAL
 
             at = text + s.catWordAt(u32(row) + 8)
@@ -141,20 +141,20 @@ fn catLoad(s: []u8) throws:
 fn catalog() -> Buffer:
     sets: Vec<u32> // where the messages of each begin
 
-    for i in range(catMessages.size()):
-        if not i or catMessages[i].set != catMessages[i - 1].set:
+    for i in range(CAT_MESSAGES.size()):
+        if not i or CAT_MESSAGES[i].set != CAT_MESSAGES[i - 1].set:
             sets.pushBack(i)
 
-    rows = sets.size() * catRowSize
-    all  = rows + catMessages.size() * catRowSize
+    rows = sets.size() * CAT_ROW_SIZE
+    all  = rows + CAT_MESSAGES.size() * CAT_ROW_SIZE
     size = all
 
-    for m in catMessages:
+    for m in CAT_MESSAGES:
         size += m.length + 1
 
     out: Buffer
 
-    out.catPutWord(catMagic)
+    out.catPutWord(CAT_MAGIC)
     out.catPutWord(sets.size())
     out.catPutWord(size)
     out.catPutWord(rows)
@@ -164,21 +164,21 @@ fn catalog() -> Buffer:
         end = block if i + 1 < sets.size():
             break sets[i + 1]
         else:
-            break catMessages.size()
+            break CAT_MESSAGES.size()
 
-        out.catPutWord(catMessages[sets[i]].set)
+        out.catPutWord(CAT_MESSAGES[sets[i]].set)
         out.catPutWord(end - sets[i])
         out.catPutWord(sets[i])
 
     at = u32(0)
 
-    for m in catMessages step at += m.length + 1:
+    for m in CAT_MESSAGES step at += m.length + 1:
         out.catPutWord(m.number)
         out.catPutWord(m.length + 1)
         out.catPutWord(at)
 
-    for m in catMessages:
-        out.append(catTexts.part(m.at, m.length))
+    for m in CAT_MESSAGES:
+        out.append(CAT_TEXTS.part(m.at, m.length))
         out.pushBack(0)
 
     return out

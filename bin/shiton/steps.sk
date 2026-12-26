@@ -190,7 +190,7 @@ fn isType(k: *Checker, e: *Expr) -> bool:
 
     return (
         k.letters.has(of.name)
-        or plain.has(of.name)
+        or PLAIN.has(of.name)
         or k.p.records.has(of.name)
         or k.p.aliases.has(of.name)
     )
@@ -1327,7 +1327,7 @@ fn isNew(k: *Checker, name: Str) -> bool:
         not name.is("_")
         and not name.all().begins("c.")
         and not k.find(name)
-        and not k.p.isVariable(name)
+        and not k.p.globals.has(name)
     )
 
 

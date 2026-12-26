@@ -22,7 +22,7 @@ fn changes(dir: N, name: []u8, h: *Header) throws:
     if not dir.mode().isDir():
         throw c.ENOTDIR
 
-    if not dir.may(h, Search):
+    if not dir.may(h, SEARCH):
         throw c.EACCES
 
 

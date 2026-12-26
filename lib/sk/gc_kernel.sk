@@ -21,7 +21,7 @@ struct Heap:
     errno: i32 // why a call gave nothing
 
 
-var keptHeap: Heap
+var KEPT_HEAP: Heap
 
 
 // Before each of what is made: a map of the pointers in it, 0 of none, and how
@@ -35,13 +35,13 @@ struct Kept:
 // only when there is no room.
 @inline
 fn newKept(size: usize, map: ?*u8) -> *mut Kept:
-    at  = keptHeap.top
+    at  = KEPT_HEAP.top
     all = wrapAdd(size, 15) & 0xffff_fff8
 
-    if wrapSub(keptHeap.end, at) < all or size > 0x4000_0000:
+    if wrapSub(KEPT_HEAP.end, at) < all or size > 0x4000_0000:
         return moreKept(size, map)
 
-    keptHeap.top         = at + all
+    KEPT_HEAP.top        = at + all
     *cast<*mut Kept>(at) = Kept(cast<usize>(map), size)
 
     made = cast<*mut u8>(at + 8)
@@ -74,15 +74,15 @@ struct KeptFrame:
 // A frame, for a call that is seldom made.
 @cold
 fn pushed(map: *KeptMap) -> *mut u8:
-    last = keptHeap.stack
+    last = KEPT_HEAP.stack
 
-    if wrapAdd(keptHeap.limit, map.each) > last:
+    if wrapAdd(KEPT_HEAP.limit, map.each) > last:
         moreRoom(map.each)
 
-    at = wrapSub(keptHeap.stack, map.each)
+    at = wrapSub(KEPT_HEAP.stack, map.each)
 
     *cast<*mut KeptFrame>(at) = KeptFrame(cast<usize>(map), last)
-    keptHeap.stack            = at
+    KEPT_HEAP.stack           = at
 
     return cast<*mut u8>(at)
 
@@ -100,7 +100,7 @@ fn marked(to: *u8, size: usize):
 
 
 @cold
-fn moreRoom(size: usize) c.__kernel_gc_room(cast<*mut u8>(&keptHeap), size)
+fn moreRoom(size: usize) c.__kernel_gc_room(cast<*mut u8>(&KEPT_HEAP), size)
 
 
 // The items of an Array when they are so many, of those it had.
@@ -136,7 +136,7 @@ fn copiedBytes(from: ?*u8, count: usize) -> ?*mut Kept:
     return made
 
 
-var gcMark: usize
+var GC_MARK: usize
 
 
 fn gcManual(on: bool):
@@ -147,19 +147,19 @@ fn gcManual(on: bool):
 fn gcCollect():
     c.__kernel_gc_collect(0)
 
-    gcMark = keptHeap.top
+    GC_MARK = KEPT_HEAP.top
 
 
 @cold
 fn gcCollectAll():
     c.__kernel_gc_collect(1)
 
-    gcMark = keptHeap.top
+    GC_MARK = KEPT_HEAP.top
 
 
 @inline
 fn gcCollectIf(bytes: usize):
-    if keptHeap.top < gcMark or keptHeap.top - gcMark >= bytes:
+    if KEPT_HEAP.top < GC_MARK or KEPT_HEAP.top - GC_MARK >= bytes:
         gcCollect()
 
 
@@ -169,7 +169,7 @@ fn gcCollectIf(bytes: usize):
 fn started() -> *Heap:
     moreRoom(0)
 
-    return &keptHeap
+    return &KEPT_HEAP
 
 
 fn ended_(status: i32) leave(status)

@@ -49,9 +49,9 @@ struct DevTree:
 // What an endpoint is of: rootfs's channel, an open of init/ctl, or a file,
 // whose name goes when that is closed.
 enum:
-    DevChannel = 1
-    DevRegistry
-    DevFile
+    DEV_END_CHANNEL = 1
+    DEV_END_REGISTRY
+    DEV_END_FILE
 
 
 struct DevEnd:
@@ -59,14 +59,14 @@ struct DevEnd:
     node: ?*mut DevNode
 
 
-var devTree: DevTree
-var devChannel: ?*mut Endpoint<DevEnd>
-var devfsService: Service<DevEnd>
+var DEV_TREE: DevTree
+var DEV_CHANNEL: ?*mut Endpoint<DevEnd>
+var DEVFS_SERVICE: Service<DevEnd>
 
 
 // The names of a directory.
 fn names(dir: *mut DevNode) -> *mut DevNode:
-    for n in devTree.nodes if not n.gone and n.parent == dir and n != dir:
+    for n in DEV_TREE.nodes if not n.gone and n.parent == dir and n != dir:
         yield n
 
 
@@ -88,10 +88,10 @@ fn addDev(
     uid: u32,
     gid: u32
 ) -> *mut DevNode:
-    devTree.given += 1
+    DEV_TREE.given += 1
 
     n = new DevNode:
-        ino     = devTree.given
+        ino     = DEV_TREE.given
         bits    = mode
         uid     = uid
         gid     = gid
@@ -105,21 +105,21 @@ fn addDev(
         n.parent  = d
         d.changed = n.made
 
-    devTree.nodes.pushBack(n)
+    DEV_TREE.nodes.pushBack(n)
 
     return n
 
 
 // Tells rootfs a change of a directory's names, which it does not see.
 fn notice(dir: *DevNode, kind: u32, name: []u8):
-    to = devChannel.live() else:
+    to = DEV_CHANNEL.live() else:
         return
 
     body: Buffer
 
     body.append(bytesOf(&dir.ino))
     body.append(name)
-    to.fd.get().send(fsNotice, kind, body.all(), [])
+    to.fd.get().send(FS_NOTICE, kind, body.all(), [])
 
 
 // Takes a name out of its directory, and the directory with its last.
@@ -129,17 +129,17 @@ fn remove(n: *mut DevNode):
     isDir = n.bits.isDir()
 
     if isDir:
-        n.notice(noticeGone, [])
+        n.notice(NOTICE_GONE, [])
 
     dir.notice(
-        watchRemoved | (block if isDir break noticeDirectory else break 0),
+        WATCH_REMOVED | (block if isDir break NOTICE_DIRECTORY else break 0),
         n.name.all()
     )
 
     dir.changed = now()
     n.gone      = true
 
-    devTree.nodes.only fn(x) return not (*x).gone
+    DEV_TREE.nodes.only fn(x) return not (*x).gone
 
     if dir.isRoot():
         return
@@ -152,8 +152,8 @@ fn remove(n: *mut DevNode):
 
 // Its other end closed.
 fn devfsOnClose(e: *mut Endpoint<DevEnd>):
-    if e.of.kind == DevChannel:
-        devfsService.stop()
+    if e.of.kind == DEV_END_CHANNEL:
+        DEVFS_SERVICE.stop()
 
     if n = e.of.node if not n.gone:
         n.remove()
@@ -196,14 +196,14 @@ fn stat(n: *DevNode) -> Stat:
         atime = n.made
         mtime = n.changed
         ctime = n.changed
-        dev   = devTree.dev
+        dev   = DEV_TREE.dev
 
 
 fn statfs(_: *DevNode) -> Statfs:
     return Statfs:
-        files   = devTree.nodes.size()
-        dev     = devTree.dev
-        bsize   = u32(blockSize)
+        files   = DEV_TREE.nodes.size()
+        dev     = DEV_TREE.dev
+        bsize   = u32(BLOCK_SIZE)
         namemax = c.NAME_MAX
         flags   = c.ST_RDONLY
 
@@ -212,7 +212,7 @@ fn find(n: *mut DevNode, name: []u8, h: *Header) throws -> *mut DevNode:
     if not n.bits.isDir():
         throw c.ENOTDIR
 
-    if not n.may(h, Search):
+    if not n.may(h, SEARCH):
         throw c.EACCES
 
     if name.is(".."):
@@ -255,7 +255,7 @@ fn open(n: *mut DevNode, call: *mut Call<DevEnd>, made: bool) throws:
 
         e = call.service.watch(&ends.ours)
 
-        e.of.kind = DevRegistry
+        e.of.kind = DEV_END_REGISTRY
         e.answers = true
         e.writes  = (call.h.arg & c.O_ACCMODE) != c.O_RDONLY
 
@@ -265,7 +265,7 @@ fn open(n: *mut DevNode, call: *mut Call<DevEnd>, made: bool) throws:
 
     h = call.h
 
-    h.op = opOpen
+    h.op = OP_OPEN
 
     perm: u32
 
@@ -296,7 +296,7 @@ fn directory(dir: *mut DevNode, name: []u8) throws -> *mut DevNode:
 
     n = addDev(dir, name, c.S_IFDIR | 0x1ed, 0, 0) // 0755
 
-    dir.notice(watchAdded | noticeDirectory, name)
+    dir.notice(WATCH_ADDED | NOTICE_DIRECTORY, name)
 
     return n
 
@@ -333,7 +333,7 @@ fn register(call: *mut Call<DevEnd>) throws:
         if not part.count:
             throw c.EINVAL
 
-    dir = devTree.top()
+    dir = DEV_TREE.top()
 
     name: []u8
 
@@ -350,19 +350,19 @@ fn register(call: *mut Call<DevEnd>) throws:
     n    = addDev(dir, name, mode, call.h.uid, call.h.gid)
     e    = call.service.watch(&end)
 
-    e.of = DevEnd(DevFile, n)
+    e.of = DevEnd(DEV_END_FILE, n)
     n.to = e
 
-    dir.notice(watchAdded, name)
+    dir.notice(WATCH_ADDED, name)
     call.ok(n.stat())
 
 
 fn answered(call: *mut Call<DevEnd>) throws:
     kind = call.on.of.kind
 
-    if kind == DevChannel:
-        answer(&devTree, call)
-    else if kind == DevRegistry and call.h.op == opRegister:
+    if kind == DEV_END_CHANNEL:
+        answer(&DEV_TREE, call)
+    else if kind == DEV_END_REGISTRY and call.h.op == OP_REGISTER:
         call.register()
     else:
         throw c.EINVAL
@@ -408,7 +408,7 @@ fn devfsStart(name: cstr, every: []cstr, own: []cstr):
     c._exit(127)
 
 
-const devfsServices = [
+const DEVFS_SERVICES = [
     "devices",
     "pty",
     "sockmgr",
@@ -428,12 +428,12 @@ fn devfsMain(args: []cstr) -> i32:
 
         return 2
 
-    devfsService.onClose = devfsOnClose
+    DEVFS_SERVICE.onClose = devfsOnClose
 
     uid = c.geteuid()
     gid = c.getegid()
 
-    devTree.dev = device()
+    DEV_TREE.dev = device()
 
     root = addDev(null, [], c.S_IFDIR | 0x1ed, uid, gid) // 0755
 
@@ -449,10 +449,10 @@ fn devfsMain(args: []cstr) -> i32:
     if c.fcntl(asked.get(), c.F_SETFD, c.FD_CLOEXEC):
         fatal("devfs: errno", c.errno)
 
-    at = devfsService.watch(&asked)
+    at = DEVFS_SERVICE.watch(&asked)
 
-    at.of.kind = DevChannel
-    devChannel = at
+    at.of.kind  = DEV_END_CHANNEL
+    DEV_CHANNEL = at
 
     c.signal(c.SIGCHLD, c.SIG_IGN)
 
@@ -463,7 +463,7 @@ fn devfsMain(args: []cstr) -> i32:
 
     every = args.part(1, first - 1)
 
-    for name in devfsServices:
+    for name in DEVFS_SERVICES:
         devfsStart(name, every, [])
 
     devfsStart("inet", every, ["lo"])
@@ -481,7 +481,7 @@ fn devfsMain(args: []cstr) -> i32:
     if up >= 0:
         c.close(up)
 
-    for call in devfsService.calls():
+    for call in DEVFS_SERVICE.calls():
         call.answered() else e call.fail(e)
 
     return 0

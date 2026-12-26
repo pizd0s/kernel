@@ -4,7 +4,7 @@
 // OS primitives for programs running directly on the pizdos kernel.
 const CTL_OPEN = 128
 
-var errorWords: [64]u8
+var ERROR_WORDS: [64]u8
 
 // The end of the program, with a status.
 fn leave(status: i32) -> Never c._exit(status)
@@ -62,9 +62,9 @@ fn outside(at: usize, count: usize) -> Never:
 
 // What an error is, in words.
 fn words(e: Errno) -> cstr:
-    c.__kernel_strerror(e, errorWords.items, errorWords.count)
+    c.__kernel_strerror(e, ERROR_WORDS.items, ERROR_WORDS.count)
 
-    return cast<cstr>(&errorWords)
+    return cast<cstr>(&ERROR_WORDS)
 
 
 fn isAgain() -> bool return c.errno == c.EINTR

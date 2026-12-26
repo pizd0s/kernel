@@ -17,7 +17,7 @@ struct Tool:
     main: fn(args: []cstr) -> i32
 
 
-const tools = [15]Tool:
+const TOOLS = [15]Tool:
     [0]  = Tool("blk", blkMain)
     [1]  = Tool("console", consoleMain)
     [2]  = Tool("devfs", devfsMain)
@@ -49,7 +49,7 @@ fn main(args: []cstr) -> i32:
     block none for i in range(args.count):
         name = toolNameOf(bytesOf(args[i]))
 
-        for tool in tools.each() if name.is(tool.name):
+        for tool in TOOLS.each() if name.is(tool.name):
             return tool.main(args.rest(i))
 
         if not name.is("tools"):
@@ -57,7 +57,7 @@ fn main(args: []cstr) -> i32:
 
     c.dprintf(c.STDERR_FILENO, "usage: tools <tool> [arg...]\ntools:")
 
-    for tool in tools.each():
+    for tool in TOOLS.each():
         c.dprintf(c.STDERR_FILENO, " %s", tool.name)
 
     c.dprintf(c.STDERR_FILENO, "\n")

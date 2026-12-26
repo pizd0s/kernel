@@ -18,10 +18,10 @@
 // makes; kernel, for wasm; and host, when C is what bin/shiton/rt.go has.
 
 
-const hostNames = embed("host.json")
+const HOST_NAMES = embed("host.json")
 
 
-const usage = [
+const USAGE = [
     "usage: shiton --style FILE.sk...",
     "       shiton --check [--flag NAME]... [--c NAMES.json]...",
     "           FILE.sk...",
@@ -121,7 +121,7 @@ fn raiseAll(o: *Options) throws:
     ends_ = [".go", ".py", ".wasm"]
     made  = false
 
-    if not known.size():
+    if not KNOWN.size():
         knowAll()
 
     if not o.given:
@@ -168,12 +168,12 @@ fn isFlag(flag: Str) -> bool:
     for b in s if not isWord(b):
         return false
 
-    return s.count > 0 and not isDigit(s[0]) and not known.has(flag)
+    return s.count > 0 and not isDigit(s[0]) and not KNOWN.has(flag)
 
 
 // A flag nobody asks for is one that is written wrong, here or there.
 fn areAsked(o: *Options) throws:
-    for flag in o.flags if not flagsAsked.has(flag):
+    for flag in o.flags if not FLAGS_ASKED.has(flag):
         throw flag.wrongFlag("no file asks for it")
 
 
@@ -181,7 +181,7 @@ fn areAsked(o: *Options) throws:
 fn saidOf(path: cstr, e: Errno):
     said_: Buffer
 
-    if error = wrong:
+    if error = WRONG:
         said_.append(error)
     else:
         said_.append(path)
@@ -191,7 +191,7 @@ fn saidOf(path: cstr, e: Errno):
     said_.append("\n")
     c.write(c.STDERR_FILENO, said_.all().items, said_.size())
 
-    wrong = null
+    WRONG = null
 
 
 fn writeAs(path: Str, of: Str) throws:
@@ -232,7 +232,7 @@ fn program(args: []cstr) throws:
             throw e
 
     if not o.given:
-        o.names.add(Str(hostNames))
+        o.names.add(Str(HOST_NAMES))
 
     p = checked(&o.items, o.names) else e:
         saidOf("shiton", e)
@@ -295,7 +295,7 @@ fn main(args: []cstr) -> i32:
 
         return 0
 
-    for line in usage:
+    for line in USAGE:
         said("", line)
 
     return 2

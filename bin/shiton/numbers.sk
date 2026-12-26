@@ -246,7 +246,7 @@ fn hexed(n: u64) -> Str:
     return Str(made.all())
 
 
-const escapes = "a\ab\bf\fn\nr\rt\tv\v\\\\''\"\""
+const ESCAPES = "a\ab\bf\fn\nr\rt\tv\v\\\\''\"\""
 
 
 // The bytes of a string or a character.
@@ -281,7 +281,7 @@ fn escaped(at: *Token, letter: u8) throws -> u8:
     if letter == '0':
         return 0
 
-    of = escapes.bytesOf()
+    of = ESCAPES.bytesOf()
     i  = usize(0)
 
     while i < of.count step i += 2 if of[i] == letter:

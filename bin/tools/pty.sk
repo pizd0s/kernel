@@ -30,13 +30,15 @@
 // when it has been.
 
 
-const ptyTerminalsMax = 4096
-const ptyTtyGroup     = 5 // tty's, of /etc/group: nobody is of it by themselves
+const PTY_TERMINALS_MAX = 4096
+
+// tty's, of /etc/group: nobody is of it by themselves
+const PTY_TTY_GROUP = 5
 
 // What the slave is to read and the line being edited are at most this. A byte
 // more of the line is lost; the end of one always has room, but after as many
 // that nobody read, and is not taken then.
-const ptyInputMax = 4095
+const PTY_INPUT_MAX = 4095
 
 
 // A byte the slave reads.
@@ -53,11 +55,11 @@ fn construct(x: *mut PtyTyped, byte: u8) x.byte = byte
 // drains, which waits for its output to go; the master is shown that, and
 // types.
 enum:
-    PtyReads
-    PtyWrites
-    PtyDrains
-    PtyShows
-    PtyTypes
+    PTY_READS
+    PTY_WRITES
+    PTY_DRAINS
+    PTY_SHOWS
+    PTY_TYPES
 
 
 struct PtyTask:
@@ -106,12 +108,12 @@ struct PtyTerminal:
     stopped:    bool // the output
 
 
-var ptyTerminals: Vec<?*mut PtyTerminal> // by number
-var ptyPtmx: Stat
-var ptyService: Service<PtyOf>
+var PTY_TERMINALS: Vec<?*mut PtyTerminal> // by number
+var PTY_PTMX: Stat
+var PTY_SERVICE: Service<PtyOf>
 
 // What goes from one memory to another.
-var ptySome: [4096]u8
+var PTY_SOME: [4096]u8
 
 fn isHungUp(t: *PtyTerminal) -> bool return not t.master.live()
 
@@ -135,7 +137,7 @@ fn ptySignalGroup(group: u32, signal: i32):
 
 // The special characters of a new terminal, and that a read of it is of one
 // byte at least.
-const ptyKeys = [32]u8:
+const PTY_KEYS = [32]u8:
     [c.VINTR]    = 0x03 // ^C
     [c.VQUIT]    = 0x1c // ^\
     [c.VERASE]   = 0x7f
@@ -168,7 +170,7 @@ fn ptyNewSettings() -> c.termios:
             | c.ECHOKE
         )
 
-    s.c_cc.copy(ptyKeys.all())
+    s.c_cc.copy(PTY_KEYS.all())
     c.cfsetispeed(&s, c.B38400)
     c.cfsetospeed(&s, c.B38400)
 
@@ -344,7 +346,7 @@ fn end(t: *PtyTerminal) -> usize:
 
 // Puts a byte there. One there is no room for is lost, with a bell for IMAXBEL.
 fn edit(t: *mut PtyTerminal, b: u8):
-    if t.line.size() + t.input.count >= ptyInputMax:
+    if t.line.size() + t.input.count >= PTY_INPUT_MAX:
         if t.takes(c.IMAXBEL) and t.does(c.ECHO):
             t.show('\a')
 
@@ -594,7 +596,7 @@ fn isReadable(t: *PtyTerminal) -> bool:
 fn due(t: *PtyTerminal, k: *PtyTask) -> u64:
     time = u64(t.settings.c_cc[c.VTIME]) * 100_000_000
 
-    if k.kind != PtyReads or not time or t.does(c.ICANON):
+    if k.kind != PTY_READS or not time or t.does(c.ICANON):
         return 0
 
     if not t.settings.c_cc[c.VMIN]:
@@ -649,15 +651,15 @@ fn read(t: *mut PtyTerminal, to: []mut u8) -> usize:
 
 // Moves on what a write is of, as far as there is room: whether all of it went.
 fn move(t: *mut PtyTerminal, k: *PtyTask, done: *mut u32) -> bool:
-    while *done < k.length and (k.kind == PtyTypes or not t.stopped):
-        room = ptySome.part(0, min(k.length - *done, ptySome.count))
+    while *done < k.length and (k.kind == PTY_TYPES or not t.stopped):
+        room = PTY_SOME.part(0, min(k.length - *done, PTY_SOME.count))
         n    = c.pread(k.memory.get(), room.items, room.count, i64(*done))
 
         if n <= 0:
             return true
 
         for b in room.part(0, u32(n)) step *done += 1:
-            went = block if k.kind == PtyTypes:
+            went = block if k.kind == PTY_TYPES:
                 break t.type_(b)
             else:
                 break t.show(b)
@@ -671,10 +673,10 @@ fn move(t: *mut PtyTerminal, k: *PtyTask, done: *mut u32) -> bool:
 // Goes on with a call, whose done is how much of it is: whether it is over, or
 // why it is with nothing done.
 fn goesOn(t: *mut PtyTerminal, k: *mut PtyTask, done: *mut u32) throws -> bool:
-    room = ptySome.part(0, min(k.length, ptySome.count))
+    room = PTY_SOME.part(0, min(k.length, PTY_SOME.count))
 
-    if k.kind == PtyReads or k.kind == PtyShows:
-        if k.kind == PtyReads:
+    if k.kind == PTY_READS or k.kind == PTY_SHOWS:
+        if k.kind == PTY_READS:
             if not t.isOver(k):
                 return false
         else if k.length and not t.output.count:
@@ -683,7 +685,7 @@ fn goesOn(t: *mut PtyTerminal, k: *mut PtyTask, done: *mut u32) throws -> bool:
 
             return false
 
-        n = block if k.kind == PtyShows:
+        n = block if k.kind == PTY_SHOWS:
             break t.output.pop(room)
         else if t.isHungUp():
             break 0
@@ -696,7 +698,7 @@ fn goesOn(t: *mut PtyTerminal, k: *mut PtyTask, done: *mut u32) throws -> bool:
 
         return true
 
-    if k.kind == PtyTypes:
+    if k.kind == PTY_TYPES:
         all = t.move(k, done)
 
         if not t.typed:
@@ -704,7 +706,7 @@ fn goesOn(t: *mut PtyTerminal, k: *mut PtyTask, done: *mut u32) throws -> bool:
 
         return all
 
-    if k.kind == PtyWrites:
+    if k.kind == PTY_WRITES:
         if not t.isHungUp():
             return t.move(k, done)
 
@@ -743,7 +745,7 @@ fn isDone(
 
     t.tell()
 
-    if k.kind == PtyDrains:
+    if k.kind == PTY_DRAINS:
         to.ok()
     else:
         to.ok(done)
@@ -766,13 +768,13 @@ fn goOn(t: *mut PtyTerminal):
                 had = w.done
 
                 if t.isDone(&w.of.task, &w.done, w.fd.get()):
-                    ptyService.close(w)
+                    PTY_SERVICE.close(w)
 
                     more = true
                 else:
                     more = more or w.done != had
 
-                    ptyService.wake(w, t.due(&w.of.task))
+                    PTY_SERVICE.wake(w, t.due(&w.of.task))
 
         t.waiting.only fn(x) return not (*x).closed
     while more
@@ -783,7 +785,7 @@ fn goOn(t: *mut PtyTerminal):
 // A call that may wait, unless its open file is not to.
 fn start(t: *mut PtyTerminal, call: *mut Call<PtyOf>, k: *mut PtyTask) throws:
     on    = call.on
-    waits = not on.nonblock or k.kind == PtyDrains
+    waits = not on.nonblock or k.kind == PTY_DRAINS
     done  = u32(0)
 
     if t.isDone(k, &done, call.where()):
@@ -808,7 +810,7 @@ fn start(t: *mut PtyTerminal, call: *mut Call<PtyOf>, k: *mut PtyTask) throws:
     // What the others had no room for is as much as it does.
     if not waits if not w.closed:
         w.fd.get().ok(&w.done)
-        ptyService.close(w)
+        PTY_SERVICE.close(w)
 
 
 // ---- its readiness ----------------------------------------------------------
@@ -829,7 +831,7 @@ fn events(t: *PtyTerminal, master: bool) -> u32:
     alone = not t.hasSlaves()
 
     room = block if t.does(c.ICANON):
-        break t.line.size() + t.input.count < ptyInputMax
+        break t.line.size() + t.input.count < PTY_INPUT_MAX
     else:
         break t.input.left() != 0
 
@@ -877,7 +879,7 @@ fn holdsBack(t: *PtyTerminal, call: *Call<PtyOf>, signal: u32) -> bool:
     ):
         return false
 
-    call.where().send(opBackground, signal, [], [])
+    call.where().send(OP_BACKGROUND, signal, [], [])
 
     return true
 
@@ -921,7 +923,7 @@ fn setAttributes(t: *mut PtyTerminal, call: *mut Call<PtyOf>) throws:
 
     if how != c.TCSANOW and not call.on.of.master:
         k = PtyTask:
-            kind     = PtyDrains
+            kind     = PTY_DRAINS
             sets     = true
             flushes  = how == c.TCSAFLUSH
             settings = settings
@@ -1022,18 +1024,18 @@ fn control(t: *mut PtyTerminal, call: *mut Call<PtyOf>) throws:
     if call.on.of.master:
         throw c.ENOTTY
 
-    if how == cttyTake:
+    if how == CTTY_TAKE:
         if t.session and t.session != session:
             throw c.EPERM
 
         t.session    = session
         t.foreground = call.h.pgrp
-    else if how != cttyGone and how != cttyDropped:
+    else if how != CTTY_GONE and how != CTTY_DROPPED:
         throw c.EINVAL
     else if t.session == session and session:
         ptySignalGroup(t.foreground, c.SIGHUP)
 
-        if how == cttyDropped:
+        if how == CTTY_DROPPED:
             ptySignalGroup(t.foreground, c.SIGCONT)
 
         t.session    = 0
@@ -1084,47 +1086,47 @@ fn ctl(t: *mut PtyTerminal, call: *mut Call<PtyOf>) throws:
     master = call.on.of.master
 
     changes = (
-        ctl == ctlTcsetattr
-        or ctl == ctlTcflush
-        or ctl == ctlTcflow
-        or ctl == ctlTcdrain
-        or ctl == ctlTcsbrk
-        or ctl == ctlSetWinsize
+        ctl == CTL_TCSETATTR
+        or ctl == CTL_TCFLUSH
+        or ctl == CTL_TCFLOW
+        or ctl == CTL_TCDRAIN
+        or ctl == CTL_TCSBRK
+        or ctl == CTL_SET_WINSIZE
     )
 
     if changes and t.holdsBack(call, c.SIGTTOU):
         return
 
-    if ctl == ctlTcgetattr:
+    if ctl == CTL_TCGETATTR:
         call.ok(t.settings)
-    else if ctl == ctlTcsetattr:
+    else if ctl == CTL_TCSETATTR:
         t.setAttributes(call)
-    else if ctl == ctlTcflush:
+    else if ctl == CTL_TCFLUSH:
         t.flush(call)
-    else if ctl == ctlTcflow:
+    else if ctl == CTL_TCFLOW:
         t.flow(call)
-    else if ctl == ctlTcdrain and not master:
+    else if ctl == CTL_TCDRAIN and not master:
         k = PtyTask:
-            kind = PtyDrains
+            kind = PTY_DRAINS
 
         t.start(call, &k)
-    else if ctl == ctlTcdrain or ctl == ctlTcsbrk:
+    else if ctl == CTL_TCDRAIN or ctl == CTL_TCSBRK:
         call.ok()
-    else if ctl == ctlGetWinsize:
+    else if ctl == CTL_GET_WINSIZE:
         call.ok(t.size)
-    else if ctl == ctlSetWinsize:
+    else if ctl == CTL_SET_WINSIZE:
         t.setSize(call)
-    else if ctl == ctlInq:
+    else if ctl == CTL_INQ:
         call.ok(block if master break t.output.count else break t.unread())
-    else if ctl == ctlOutq:
+    else if ctl == CTL_OUTQ:
         typed = t.input.count + t.line.size()
 
         call.ok(block if master break typed else break t.output.count)
-    else if ctl == ctlName:
+    else if ctl == CTL_NAME:
         t.sayName(call)
-    else if ctl == ctlGetPgrp:
+    else if ctl == CTL_GET_PGRP:
         t.sayForeground(call)
-    else if ctl == ctlSetPgrp:
+    else if ctl == CTL_SET_PGRP:
         t.setForeground(call)
     else:
         throw c.ENOTTY
@@ -1132,7 +1134,7 @@ fn ctl(t: *mut PtyTerminal, call: *mut Call<PtyOf>) throws:
 
 fn stat(t: *PtyTerminal, master: bool) -> Stat:
     if master:
-        return ptyPtmx
+        return PTY_PTMX
 
     return t.st
 
@@ -1142,29 +1144,29 @@ fn answered(t: *mut PtyTerminal, call: *mut Call<PtyOf>) throws:
     master = on.of.master
     op     = call.h.op
 
-    if op == opRead:
+    if op == OP_READ:
         if not t.holdsBack(call, c.SIGTTIN):
             t.transfer(
                 call,
                 on.reads,
-                block if master break PtyShows else break PtyReads
+                block if master break PTY_SHOWS else break PTY_READS
             )
-    else if op == opWrite:
+    else if op == OP_WRITE:
         if not t.does(c.TOSTOP) or not t.holdsBack(call, c.SIGTTOU):
             t.transfer(
                 call,
                 on.writes,
-                block if master break PtyTypes else break PtyWrites
+                block if master break PTY_TYPES else break PTY_WRITES
             )
-    else if op == opCtl:
+    else if op == OP_CTL:
         t.ctl(call)
-    else if op == opSetCtty:
+    else if op == OP_SET_CTTY:
         t.control(call)
-    else if op == opFstat:
+    else if op == OP_FSTAT:
         call.ok(t.stat(master))
-    else if op == opFsync:
+    else if op == OP_FSYNC:
         call.ok()
-    else if op == opFchmod or op == opFchown or op == opFutimes:
+    else if op == OP_FCHMOD or op == OP_FCHOWN or op == OP_FUTIMES:
         throw c.EPERM
     else:
         throw unserved(op)
@@ -1176,18 +1178,18 @@ fn answered(t: *mut PtyTerminal, call: *mut Call<PtyOf>) throws:
 // One nobody has yet: its slave is who asks's, and the group's that writes.
 fn ptyNewTerminal(h: *Header) throws -> *mut PtyTerminal:
     number = block free:
-        for i in range(ptyTerminals.size()) if not ptyTerminals[i]:
+        for i in range(PTY_TERMINALS.size()) if not PTY_TERMINALS[i]:
             break free i
 
-        break free ptyTerminals.size()
+        break free PTY_TERMINALS.size()
 
-    if number == ptyTerminalsMax:
+    if number == PTY_TERMINALS_MAX:
         throw c.ENOSPC
 
     t = new PtyTerminal:
         number   = number
         settings = ptyNewSettings()
-        input    = Ring<PtyTyped>(ptyInputMax + 1)
+        input    = Ring<PtyTyped>(PTY_INPUT_MAX + 1)
         output   = Ring<u8>(16384)
 
     path: [32]u8
@@ -1197,20 +1199,20 @@ fn ptyNewTerminal(h: *Header) throws -> *mut PtyTerminal:
     t.path.append(path.part(0, u32(count)))
 
     // 0620
-    at, st = ptyService.enroll(
+    at, st = PTY_SERVICE.enroll(
         t.path.string().past(5),
         c.S_IFCHR | 0x190,
         h.uid,
-        ptyTtyGroup
+        PTY_TTY_GROUP
     )
 
     at.of.terminal = t
     t.name         = at
     t.st           = st
 
-    ptyTerminals.resize(max(ptyTerminals.size(), number + 1))
+    PTY_TERMINALS.resize(max(PTY_TERMINALS.size(), number + 1))
 
-    ptyTerminals[number] = t
+    PTY_TERMINALS[number] = t
 
     return t
 
@@ -1218,7 +1220,7 @@ fn ptyNewTerminal(h: *Header) throws -> *mut PtyTerminal:
 // The one that controls a session, and has its master: whose the slave is, and
 // what they let others do, is not asked.
 fn ptyControlling(session: u32) throws -> *mut PtyTerminal:
-    if session for entry in ptyTerminals if t = entry:
+    if session for entry in PTY_TERMINALS if t = entry:
         if not t.gone and t.session == session if not t.isHungUp():
             return t
 
@@ -1230,7 +1232,7 @@ fn open(t: *mut PtyTerminal, call: *mut Call<PtyOf>, master: bool) throws:
     st = t.stat(master)
 
     what = Opened:
-        kind   = openedTerminal
+        kind   = OPENED_TERMINAL
         dev    = st.dev
         ino    = st.ino
         events = t.events(master)
@@ -1255,7 +1257,7 @@ fn open(t: *mut PtyTerminal, call: *mut Call<PtyOf>, master: bool) throws:
 fn opened(call: *mut Call<PtyOf>) throws:
     of = &call.on.of
 
-    if call.h.op != opOpen:
+    if call.h.op != OP_OPEN:
         throw c.EINVAL
 
     if of.master:
@@ -1292,7 +1294,7 @@ fn unname(t: *mut PtyTerminal):
     if name = t.name.live():
         t.name = null
 
-        ptyService.close(name)
+        PTY_SERVICE.close(name)
 
 
 fn closeTerminal(t: *mut PtyTerminal):
@@ -1301,8 +1303,8 @@ fn closeTerminal(t: *mut PtyTerminal):
 
     t.gone = true
 
-    if t.number < ptyTerminals.size() and ptyTerminals[t.number] == t:
-        ptyTerminals[t.number] = null
+    if t.number < PTY_TERMINALS.size() and PTY_TERMINALS[t.number] == t:
+        PTY_TERMINALS[t.number] = null
 
     t.unname()
 
@@ -1325,7 +1327,7 @@ fn ptyOnClose(e: *mut Endpoint<PtyOf>):
         w = t.waiting[i]
 
         if not w.closed and not w.of.by.live():
-            ptyService.close(w)
+            PTY_SERVICE.close(w)
 
     t.slaves.only fn(x) return not (*x).closed
 
@@ -1342,7 +1344,7 @@ fn ptyOnClose(e: *mut Endpoint<PtyOf>):
 
 
 fn answered(call: *mut Call<PtyOf>) throws:
-    if not call.on.isFile() and call.h.op != opDue:
+    if not call.on.isFile() and call.h.op != OP_DUE:
         call.opened()
 
         return
@@ -1350,14 +1352,14 @@ fn answered(call: *mut Call<PtyOf>) throws:
     t = call.on.of.terminal else fatal("pty: missing terminal")
 
     // The time of a read came.
-    if call.h.op == opDue:
+    if call.h.op == OP_DUE:
         t.goOn()
     else:
         t.answered(call)
 
 
 fn ptyRegister(name: cstr, master: bool) throws -> Stat:
-    at, st = ptyService.enroll(name, c.S_IFCHR | 0x1b6) // 0666
+    at, st = PTY_SERVICE.enroll(name, c.S_IFCHR | 0x1b6) // 0666
 
     at.of.master = master
 
@@ -1372,9 +1374,9 @@ fn ptyMain(args: []cstr) -> i32:
 
         return 2
 
-    ptyService.onClose = ptyOnClose
+    PTY_SERVICE.onClose = ptyOnClose
 
-    ptyPtmx = ptyRegister("ptmx", true) else e:
+    PTY_PTMX = ptyRegister("ptmx", true) else e:
         fatal("pty: no /dev/ptmx: errno", e)
 
     ptyRegister("tty", false) else e:
@@ -1385,7 +1387,7 @@ fn ptyMain(args: []cstr) -> i32:
     if up >= 0:
         c.close(up)
 
-    for call in ptyService.calls():
+    for call in PTY_SERVICE.calls():
         call.answered() else e call.fail(e)
 
     return 0

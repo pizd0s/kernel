@@ -24,12 +24,12 @@
 // ---- signals ----------------------------------------------------------------
 
 
-var resized: bool
-var childEnded: bool
-var keyed: [3]bool // SIGINT's, SIGQUIT's and SIGTSTP's
+var RESIZED: bool
+var CHILD_ENDED: bool
+var KEYED: [3]bool // SIGINT's, SIGQUIT's and SIGTSTP's
 
-fn onResize(_: i32) resized = true
-fn onEnd(_: i32) childEnded = true
+fn onResize(_: i32) RESIZED = true
+fn onEnd(_: i32) CHILD_ENDED = true
 
 
 fn onKey(signal: i32):
@@ -40,7 +40,7 @@ fn onKey(signal: i32):
     else:
         break 2
 
-    keyed[which] = true
+    KEYED[which] = true
 
 
 fn consoleCatch():
@@ -64,18 +64,18 @@ fn consoleCatch():
 // ---- the terminals ----------------------------------------------------------
 
 
-const heldMax = 4096
+const HELD_MAX = 4096
 
 
 // A pseudoterminal's master, and what it is still to be given.
 struct ConsoleTerm:
     master: Fd
-    held:   [heldMax]u8
+    held:   [HELD_MAX]u8
     count:  u32
 
 
 fn hold(t: *mut ConsoleTerm, b: u8):
-    if t.count < heldMax:
+    if t.count < HELD_MAX:
         t.held[t.count]  = b
         t.count         += 1
 
@@ -83,7 +83,7 @@ fn hold(t: *mut ConsoleTerm, b: u8):
 // The characters of the keys the host's signals were, after what the console
 // gave before them.
 fn typeKeys(t: *mut ConsoleTerm):
-    if not keyed[0] and not keyed[1] and not keyed[2]:
+    if not KEYED[0] and not KEYED[1] and not KEYED[2]:
         return
 
     mode: c.termios
@@ -93,8 +93,8 @@ fn typeKeys(t: *mut ConsoleTerm):
     if c.tcgetattr(t.master.get(), &mode):
         return
 
-    for i in irange(3) if keyed[i]:
-        keyed[i] = false
+    for i in irange(3) if KEYED[i]:
+        KEYED[i] = false
 
         b = mode.c_cc[which[i]]
 
@@ -106,8 +106,8 @@ fn typeKeys(t: *mut ConsoleTerm):
 fn signalled(t: *mut ConsoleTerm):
     size: c.winsize
 
-    if resized:
-        resized = false
+    if RESIZED:
+        RESIZED = false
 
         if c.tcgetwinsize(c.STDIN_FILENO, &size) == 0:
             c.tcsetwinsize(t.master.get(), &size)
@@ -189,8 +189,8 @@ struct ConsoleSys:
     name:     ?*mut Endpoint<bool>
 
 
-var consoleSys: ConsoleSys
-var consoleService: Service<bool>
+var CONSOLE_SYS: ConsoleSys
+var CONSOLE_SERVICE: Service<bool>
 
 
 // A new pseudoterminal: its slave.
@@ -214,7 +214,7 @@ fn register(s: *mut ConsoleSys) throws:
 
     c.fcntl(s.slave.get(), c.F_SETFD, c.FD_CLOEXEC)
 
-    at, _ = consoleService.enroll("console", c.S_IFCHR | 0x192) // 0622
+    at, _ = CONSOLE_SERVICE.enroll("console", c.S_IFCHR | 0x192) // 0622
 
     s.name = at
 
@@ -222,12 +222,12 @@ fn register(s: *mut ConsoleSys) throws:
 // An open of /dev/console: another open of its slave, of the open's flags,
 // which goes as it is.
 fn consoleAnswered(call: *mut Call<bool>) throws:
-    if call.h.op != opOpen:
+    if call.h.op != OP_OPEN:
         throw c.EINVAL
 
     flags = call.h.arg & (c.O_ACCMODE | c.O_NONBLOCK | c.O_APPEND)
     how   = i32(flags | c.O_NOCTTY | c.O_CLOEXEC)
-    file  = Fd(c.open(cast<cstr>(consoleSys.path.items), how))
+    file  = Fd(c.open(cast<cstr>(CONSOLE_SYS.path.items), how))
 
     defer file.close()
 
@@ -275,12 +275,12 @@ fn pollAsked(fd: i32, events: i16) -> c.pollfd:
 fn turn(t: *mut ConsoleTerm, input: *mut bool) -> bool:
     // Once the input ended its descriptor is out of the poll, whose POLLHUP for
     // it would end every poll at once.
-    from = block if *input and t.count < heldMax:
+    from = block if *input and t.count < HELD_MAX:
         break c.STDIN_FILENO
     else:
         break -1
 
-    calls = block if name = consoleSys.name.live():
+    calls = block if name = CONSOLE_SYS.name.live():
         break name.fd.get()
     else:
         break -1
@@ -291,7 +291,7 @@ fn turn(t: *mut ConsoleTerm, input: *mut bool) -> bool:
             t.master.get(),
             c.POLLIN | (block if t.count != 0 break c.POLLOUT else break 0)
         ),
-        pollAsked(consoleSys.terminal.master.get(), c.POLLIN),
+        pollAsked(CONSOLE_SYS.terminal.master.get(), c.POLLIN),
         pollAsked(calls, c.POLLIN)
     ]
 
@@ -311,9 +311,9 @@ fn turn(t: *mut ConsoleTerm, input: *mut bool) -> bool:
             return false
 
     if fds[2].revents & c.POLLIN:
-        consoleSys.terminal.show(c.STDERR_FILENO)
+        CONSOLE_SYS.terminal.show(c.STDERR_FILENO)
 
-    if fds[3].revents for call in consoleService.came():
+    if fds[3].revents for call in CONSOLE_SERVICE.came():
         consoleAnswered(call) else e call.fail(e)
 
     return true
@@ -343,14 +343,14 @@ fn consoleMain(args: []cstr) -> i32:
 
     defer slave.close()
 
-    consoleSys.register() else e:
+    CONSOLE_SYS.register() else e:
         why = e.words()
 
         c.dprintf(c.STDERR_FILENO, "console: /dev/console: %s\n", why)
 
     defer:
-        consoleSys.terminal.master.close()
-        consoleSys.slave.close()
+        CONSOLE_SYS.terminal.master.close()
+        CONSOLE_SYS.slave.close()
 
     child = c.fork()
 
@@ -367,15 +367,15 @@ fn consoleMain(args: []cstr) -> i32:
 
     input = true
 
-    while not childEnded and t.turn(&input):
+    while not CHILD_ENDED and t.turn(&input):
         t.signalled()
         gcCollectIf(64 << 10)
 
     // What the program left on the terminals goes out first.
     t.showRest(c.STDOUT_FILENO)
 
-    if not consoleSys.terminal.master.none():
-        consoleSys.terminal.showRest(c.STDERR_FILENO)
+    if not CONSOLE_SYS.terminal.master.none():
+        CONSOLE_SYS.terminal.showRest(c.STDERR_FILENO)
 
     return ended(child) else:
         return 0

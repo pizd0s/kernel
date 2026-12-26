@@ -25,18 +25,18 @@ struct Counting:
     leaves: u32
 
 
-var newest: ?*Node
-var byName: Map<Str, *Node>
+var NEWEST: ?*Node
+var BY_NAME: Map<Str, *Node>
 
 
 fn node(name: cstr) -> *mut Node:
     n = new Node:
         name = Str(name)
-        next = newest
+        next = NEWEST
 
-    newest = n
+    NEWEST = n
 
-    byName.put(n.name, n)
+    BY_NAME.put(n.name, n)
 
     return n
 
@@ -66,7 +66,7 @@ fn listed(count: u32) -> ?*List<u32>:
 
 
 fn pointers():
-    need(newest == null and byName.size() == 0, 1)
+    need(NEWEST == null and BY_NAME.size() == 0, 1)
 
     one = node("one")
     two = node("two")
@@ -74,9 +74,9 @@ fn pointers():
     one.of.pushBack(two)
     two.of.pushBack(one)
     need(one.of[0].of[0] == one and two.next == one, 2)
-    need(newest == two, 3)
+    need(NEWEST == two, 3)
 
-    edges = Vec(Edge(n, n.next) for _, n in byName)
+    edges = Vec(Edge(n, n.next) for _, n in BY_NAME)
 
     need(edges.size() == 2 and edges[0].from == one, 4)
     edges.only fn(e) return e.to != null
@@ -85,7 +85,7 @@ fn pointers():
     // What a slice is of is there while the slice is.
     of = one.of.all()
 
-    one.of = Vec(n for _, n in byName)
+    one.of = Vec(n for _, n in BY_NAME)
 
     need(of.count == 1 and of[0] == two and one.of.size() == 2, 6)
 
@@ -388,7 +388,7 @@ fn hashMapsGC():
 // ---- unions -----------------------------------------------------------------
 
 
-var keptTree: Tree
+var KEPT_TREE: Tree
 
 
 fn unions() throws:
@@ -446,7 +446,7 @@ fn unions() throws:
     need(none.leaf == null and none.nothing != null, 35)
 
     // Global and stack unions holding pointers survive GC collections.
-    keptTree = tree
+    KEPT_TREE = tree
 
     forest: Vec<Tree>
 
@@ -476,7 +476,7 @@ fn unions() throws:
     for i in range(u64(0), 1000):
         need(new Few(i).n == i, 353)
 
-    need(all.count(&keptTree, 1) == 246 and all.count(&tree, 1) == 246, 354)
+    need(all.count(&KEPT_TREE, 1) == 246 and all.count(&tree, 1) == 246, 354)
 
     total = u32(0)
 
@@ -490,7 +490,7 @@ fn unions() throws:
 
     need(total == expected, 355)
 
-    keptTree = Tree:
+    KEPT_TREE = Tree:
         nothing = Unit()
 
     marks: Vec<Mark>
@@ -542,7 +542,7 @@ struct Chain:
     words: Array<u64>
 
 
-var nearAll: u64 // no pointer: what is there stays there
+var NEAR_ALL: u64 // no pointer: what is there stays there
 
 
 fn chain(n: u64, next: ?*mut Chain) -> *mut Chain:
@@ -590,7 +590,7 @@ fn held(deep: u64, before: []u64) -> u64:
 
     need(sum == 3 and x == null and count == 6 * deep, 42)
 
-    nearAll += near[0]
+    NEAR_ALL += near[0]
 
     return below + far[0] + before[0]
 
@@ -601,11 +601,11 @@ fn collected():
     first[0] = 1000
 
     for _ in irange(3):
-        nearAll = 0
+        NEAR_ALL = 0
 
         sum = held(100, first.all())
 
-        need(sum == 5050 + 5050 + 1000 and nearAll == 5050, 43)
+        need(sum == 5050 + 5050 + 1000 and NEAR_ALL == 5050, 43)
 
     need(deeper(3000, first.all()) == 3000 * 1000, 44)
     need(deeper(2000, first.all()) == 2000 * 1000, 45)
@@ -734,7 +734,7 @@ fn staleBoth(at: usize) -> u32:
 
     lessens()
 
-    if nearAll:
+    if NEAR_ALL:
         sum += 1
     else:
         sum += *p
@@ -768,7 +768,7 @@ struct Crowd:
     n:    u64
 
 
-var earlier: ?*List<u32>
+var EARLIER: ?*List<u32>
 
 
 // What was there before all the frames is dropped by the last who is called, so
@@ -777,7 +777,7 @@ fn dropped(n: u64) -> u64:
     mine = new Few(n)
 
     if not n:
-        earlier = null
+        EARLIER = null
 
         // So much is old at once, so all is collected.
         for _ in irange(8):
@@ -853,7 +853,7 @@ fn crowded():
 
     need(count == 400, 53)
 
-    earlier = listed(50_000)
+    EARLIER = listed(50_000)
 
     need(dropped(20_000) == 200_010_000, 55)
 

@@ -1141,7 +1141,7 @@ fn append(b: *mut Buffer, m: *Module, f: *mut Func):
         break p.of.all()
 
     if of == null:
-        wrong = null
+        WRONG = null
 
         b.append("    // not right\n")
 
@@ -2798,8 +2798,8 @@ fn heaped(w: *mut Low) throws:
 // Where the library has how full the heap is: there the kernel is told where in
 // the globals pointers are, the first of these how many.
 fn rooted(w: *mut Low) throws:
-    g = w.p.globals.get("keptHeap".bytesOf()) else:
-        throw noneOf("keptHeap")
+    g = w.p.globals.get("KEPT_HEAP".bytesOf()) else:
+        throw noneOf("KEPT_HEAP")
 
     w.m.heapAt = u32(w.now.f.vals[w.global(g)].n)
 
@@ -4392,7 +4392,7 @@ fn foreign(
 
     if name.is("copy"):
         size  = w.lay(v.of[0].t.to()).size
-        to__  = w.load(args[0], 0, IN_PTR)
+        dst   = w.load(args[0], 0, IN_PTR)
         room_ = w.load(args[0], 4, IN_U32)
         from  = w.load(args[1], 0, IN_PTR)
         count = w.load(args[1], 4, IN_U32)
@@ -4403,7 +4403,7 @@ fn foreign(
         bytes = w.pure(OP_MUL, W32, [count, w.number(size)])
         refs  = w.refsIn(v.of[0].t.to())
 
-        w.op(OP_COPY, refs, NOTHING, [to__, from, bytes], 0)
+        w.op(OP_COPY, refs, NOTHING, [dst, from, bytes], 0)
 
         return 0
 
@@ -5211,15 +5211,15 @@ fn do_(w: *mut Low, s: *DoYield) throws:
 
     put_ = t.put else fatal("shiton: a yield to nobody")
 
-    p     = w.reach(put_)
-    put_t = iterOf(s.value.t).takes()[0]
+    p    = w.reach(put_)
+    putT = iterOf(s.value.t).takes()[0]
 
     args: Vec<u32>
 
-    w.giveFrom(&args, p, w.lay(put_t))
+    w.giveFrom(&args, p, w.lay(putT))
     w.give(&args, s.value)
 
-    form     = w.formOf(true, put_t.takes(), boolean(), false)
+    form     = w.formOf(true, putT.takes(), boolean(), false)
     then, on = w.fork(w.through(form, args.all(), boolean(), 0))
 
     w.go(then)
@@ -5240,7 +5240,7 @@ fn givenTo(w: *mut Low, s: *DoEach) throws:
     v      = s.of
     given_ = v.t.iterated()
     t      = given_.orElse(v.t)
-    put_t  = iterOf(t).takes()[0]
+    putT   = iterOf(t).takes()[0]
     body_  = w.now.f.slot(Str("body"), 8, 4, w.pointAt(4, 1))
     out    = w.now.f.slot(Str("out"), 4, 4)
 
@@ -5261,7 +5261,7 @@ fn givenTo(w: *mut Low, s: *DoEach) throws:
     w.store(out, 0, IN_U32, w.number(0))
 
     out_ = w.spot(out)
-    form = w.formOf(true, put_t.takes(), boolean(), false)
+    form = w.formOf(true, putT.takes(), boolean(), false)
 
     w.inner("body", form, body_) fn(k):
         k.out = out_
@@ -5289,7 +5289,7 @@ fn givenTo(w: *mut Low, s: *DoEach) throws:
         all: Vec<u32>
 
         w.giveFrom(&all, from, w.lay(v.t))
-        w.giveFrom(&all, body_, w.lay(put_t))
+        w.giveFrom(&all, body_, w.lay(putT))
 
         form_ = w.formOf(true, v.t.takes(), result, false)
         got   = w.through(form_, all.all(), result, into)
@@ -5297,7 +5297,7 @@ fn givenTo(w: *mut Low, s: *DoEach) throws:
         if got:
             w.putAs(into, result, got)
     else:
-        w.giveFrom(&args, body_, w.lay(put_t))
+        w.giveFrom(&args, body_, w.lay(putT))
 
         call = x else fatal("shiton: a for of what gives nothing")
 
@@ -6209,11 +6209,11 @@ fn places(k: *mut Maker):
     edges_ = g.edges()
 
     // Of a block, which reg it was seen for last, and 1.
-    puts_in: Vec<u32>
+    putsIn: Vec<u32>
     read: Vec<u32>
     is_: Vec<u32>
 
-    puts_in.resize(count)
+    putsIn.resize(count)
     read.resize(count)
     is_.resize(count)
 
@@ -6221,7 +6221,7 @@ fn places(k: *mut Maker):
         todo: Vec<u32>
 
         for i in puts_[r]:
-            puts_in[i] = r + 1
+            putsIn[i] = r + 1
 
         for i in needs[r]:
             read[i] = r + 1
@@ -6233,7 +6233,7 @@ fn places(k: *mut Maker):
 
             todo.pop()
 
-            for j in g.from[i] if puts_in[j] != r + 1 and read[j] != r + 1:
+            for j in g.from[i] if putsIn[j] != r + 1 and read[j] != r + 1:
                 read[j] = r + 1
 
                 todo.pushBack(j)

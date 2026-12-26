@@ -84,8 +84,8 @@ fn construct(p: *mut Parser, path: Str, of: []u8) throws:
     p.takeOver(lex(path, of))
 
     for x in p.comments if x.token.line > 1:
-        if x.token.text.all().begins(building.bytesOf()):
-            throw x.token.error("% is what a file begins with", building)
+        if x.token.text.all().begins(BUILDING.bytesOf()):
+            throw x.token.error("% is what a file begins with", BUILDING)
 
 
 fn construct(p: *mut Parser, l: *mut Lexer) p.takeOver(l)
@@ -259,7 +259,7 @@ fn flag(p: *mut Parser) throws -> Str:
 
     name = p.name().text
 
-    flagsAsked.put(name, true)
+    FLAGS_ASKED.put(name, true)
 
     return filled("sk.%", name.all())
 
@@ -347,7 +347,7 @@ fn tried(p: *mut Parser, rule: fn() throws -> bool) -> bool:
     inside = p.inside
 
     right = rule() else:
-        wrong = null
+        WRONG = null
 
         p.i      = i
         p.inside = inside
@@ -930,21 +930,21 @@ fn isHeader(t: *Token) -> bool:
     if t.kind != IDENT or not t.word:
         return false
 
-    for word in headers.bytesOf().split(' ') if t.text.same(word):
+    for word in HEADERS.bytesOf().split(' ') if t.text.same(word):
         return true
 
     return t.text.is("return") or t.text.is("yield") or t.text.is("tail")
 
 
-const headers     = "if when for while loop do step block defer throw break"
-const bodyHeaders = "if when for while loop do step block defer"
+const HEADERS      = "if when for while loop do step block defer throw break"
+const BODY_HEADERS = "if when for while loop do step block defer"
 
 
 fn isBodyHeader(t: *Token) -> bool:
     if t.kind != IDENT or not t.word:
         return false
 
-    for word in bodyHeaders.bytesOf().split(' ') if t.text.same(word):
+    for word in BODY_HEADERS.bytesOf().split(' ') if t.text.same(word):
         return true
 
     return false
@@ -1001,13 +1001,13 @@ fn isAssign(t: *Token) -> bool:
     if t.kind != PUNCT:
         return false
 
-    for op in assigns.bytesOf().split(' ') if t.text.same(op):
+    for op in ASSIGNS.bytesOf().split(' ') if t.text.same(op):
         return true
 
     return false
 
 
-const assigns = "= += -= *= /= %= <<= >>= &= |= ^="
+const ASSIGNS = "= += -= *= /= %= <<= >>= &= |= ^="
 
 
 // What a step says: what is given a value, or a call, one after another.
@@ -1498,7 +1498,7 @@ fn item(p: *mut Parser) throws -> Item:
         if p.takes("="):
             if global.of:
                 throw p.tokens[p.i - 1].error(
-                    "no type is said with =: say var x = T(...)"
+                    "no type is said with =: say var X = T(...)"
                 )
 
             global.value = p.value()

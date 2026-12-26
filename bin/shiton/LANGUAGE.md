@@ -723,11 +723,11 @@ fn total(items: Iter<u32>) -> u32:
     return n
 
 
-const sample = "GET / 200 512\nGET /a 404 9\nno line\nPOST /b 200 64"
+const SAMPLE = "GET / 200 512\nGET /a 404 9\nno line\nPOST /b 200 64"
 
 
 fn sequences():
-    all = sample.bytesOf()
+    all = SAMPLE.bytesOf()
 
     need(total(h.size for h in hitsOf(all)) == 585)
     need(total(h.size for h in hitsOf(all) if h.failed()) == 9)
@@ -830,30 +830,30 @@ What goes by a number is a table:
 
 ```sk
 enum:
-    Get
-    Post
-    Other
+    GET
+    POST
+    OTHER
 
 
-const verbs = [2]cstr:
-    [Get]  = "GET"
-    [Post] = "POST"
+const VERBS = [2]cstr:
+    [GET]  = "GET"
+    [POST] = "POST"
 
 
-const rules = [3]?fn(h: *Hit) -> bool:
-    [Get]  = failed
-    [Post] = fn(h) return h.size == 0
+const RULES = [3]?fn(h: *Hit) -> bool:
+    [GET]  = failed
+    [POST] = fn(h) return h.size == 0
 
 
 fn verbOf(h: *Hit) -> u32:
-    for i in range(verbs.count) if h.verb.is(verbs[i]):
+    for i in range(VERBS.count) if h.verb.is(VERBS[i]):
         return i
 
-    return Other
+    return OTHER
 
 
 fn isWrong(h: *Hit) -> bool:
-    rule = rules[verbOf(h)] else:
+    rule = RULES[verbOf(h)] else:
         return true
 
     return rule(h)
@@ -948,16 +948,16 @@ struct Page:
     last: ?*Page
 
 
-var newest: ?*Page
+var NEWEST: ?*Page
 
 
 fn seen(pages: *mut Map<Str, *mut Page>, path: []u8):
     p = pages.get(path) else:
         made = new Page:
             path = Str(path)
-            last = newest
+            last = NEWEST
 
-        newest = made
+        NEWEST = made
 
         pages.put(made.path, made)
 
@@ -978,7 +978,7 @@ fn collected():
 
     need(pages.size() == 2 and a.hits == 1)
 
-    last = newest else:
+    last = NEWEST else:
         fatal("no page")
 
     need(last.path.is("/b") and last.last == a)
@@ -1201,6 +1201,9 @@ fn main(args: []cstr) -> i32:
 
 ### Names, calls, numbers
 
+- Globals (`var`, `const`, and `enum` members) must be `UPPER_SNAKE_CASE`
+  (`XYZ_ABC`); locals and parameters must be `camelCase` (with an optional
+  trailing `_` for keyword escapes, or `_` alone).
 - `type Iter<T> = ...` names a type. `a, b = f()` takes a value of several
   apart, and so does `for a, b in`.
 - A number is not made of another type to fit a call. In `x += f()`, `x` is read

@@ -3779,11 +3779,12 @@ struct Val:
 enum:
     OPEN // it has no end yet
     JUMPS
-    BRANCHES // by its test: to the first when it is so, or to the second
-    SWITCHES // to the one its test is the number of, or to the last
-    RETURNS  // with its args
-    TRAPS_   // with its code
-    INVOKES  // call at end of block: edge 0 = normal return, edge 1 = landing
+    BRANCHES    // by its test: to the first when it is so, or to the second
+    SWITCHES    // to the one its test is the number of, or to the last
+    RETURNS     // with its args
+    BLOCK_TRAPS // with its code
+    // call at end of block: edge 0 = normal return, edge 1 = landing
+    INVOKES
 
 
 // A way from a block to another: which of the ways into that it is, and the
@@ -4077,7 +4078,7 @@ fn returns(f: *mut Func, from: u32, values: []u32):
 fn traps(f: *mut Func, from: u32, code: u32):
     blk = f.blocks.at(from)
 
-    blk.end  = TRAPS_
+    blk.end  = BLOCK_TRAPS
     blk.code = code
 
 
@@ -6753,7 +6754,7 @@ fn order(o: *mut Order, f: *Func):
         o.heads.cut(0)
         o.at.fill(1, 0)
         o.back.fill(f.edges.size(), false)
-        o.cold.fill(1, f.blocks[0].end == TRAPS_)
+        o.cold.fill(1, f.blocks[0].end == BLOCK_TRAPS)
         o.over.fill(1, NOWHERE)
         o.first.fill(1, 0)
         o.under.fill(1, 1)
@@ -6878,7 +6879,7 @@ fn orderFinal(o: *mut Order, f: *Func):
         if nr == 1:
             b0 = o.blocks[0]
 
-            o.cold[b0] = f.blocks[b0].end == TRAPS_
+            o.cold[b0] = f.blocks[b0].end == BLOCK_TRAPS
 
         o.lined = true
 
@@ -6894,7 +6895,7 @@ fn orderFinal(o: *mut Order, f: *Func):
         b   = blks[nr - 1 - i]
         blk = fblocks[b]
 
-        if blk.end == TRAPS_:
+        if blk.end == BLOCK_TRAPS:
             cold_[b] = true
         else if blk.outs != 0:
             all = true
@@ -7637,7 +7638,7 @@ fn markSlowWays(ol: *mut OutOfLine):
             ):
                 (*hasCall)[b] = true
 
-        if (*hasCall)[b] or f.blocks[b].end == TRAPS_:
+        if (*hasCall)[b] or f.blocks[b].end == BLOCK_TRAPS:
             anySlow = true
 
     if not anySlow:
@@ -21828,7 +21829,7 @@ fn shown(f: *Func, to: *mut Buffer):
             for v in f.more.part(blk.code, blk.count):
                 to.append(" v")
                 to.append(v)
-        else if blk.end == TRAPS_:
+        else if blk.end == BLOCK_TRAPS:
             to.append("trap ")
             to.append(blk.code)
         else:
@@ -26647,7 +26648,7 @@ fn unrollLoops(
 
                                 if (
                                     bobj.end == INVOKES
-                                    or bobj.end == TRAPS_
+                                    or bobj.end == BLOCK_TRAPS
                                     or bobj.end == RETURNS
                                 ):
                                     valid = false
@@ -27584,7 +27585,7 @@ fn selectTriangles(
                         f.blocks[b].test   = 0
                         f.blocks[b].out    = dirEdge
                         f.blocks[b].outs   = 1
-                        f.blocks[arm].end  = TRAPS_
+                        f.blocks[arm].end  = BLOCK_TRAPS
                         f.blocks[arm].outs = 0
                         changed            = true
 
@@ -31255,14 +31256,14 @@ fn versionMemoryLoops(
 
                                             f.after(guardMemB, cnt64)
 
-                                            c1_64 = f.make(OP_CONST, I64, [], 1)
+                                            one64 = f.make(OP_CONST, I64, [], 1)
 
-                                            f.after(guardMemB, c1_64)
+                                            f.after(guardMemB, one64)
 
                                             iters = f.make(
                                                 OP_SUB,
                                                 I64,
-                                                [cnt64, c1_64],
+                                                [cnt64, one64],
                                                 0
                                             )
 

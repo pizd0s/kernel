@@ -11,7 +11,7 @@
 
 
 // Names a program's identifier must not collide with in Python.
-const pyWords = [
+const PY_WORDS = [
     "ArithmeticError AssertionError AttributeError BaseException",
     "BaseExceptionGroup BlockingIOError BrokenPipeError BufferError",
     "BytesWarning ChildProcessError ConnectionAbortedError",
@@ -54,7 +54,7 @@ const pyWords = [
 ]
 
 
-const pyRuntime = embed("rt.py")
+const PY_RUNTIME = embed("rt.py")
 
 
 // ---- planning structures ----------------------------------------------------
@@ -3655,9 +3655,9 @@ fn asPython(p: *mut Program, name: Str) throws -> Str:
         p     = p
         frame = new PyFrame
 
-    words(&y.words, pyWords.all())
+    words(&y.words, PY_WORDS.all())
 
-    for line in pyRuntime.split('\n') if of = line.after("def c__"):
+    for line in PY_RUNTIME.split('\n') if of = line.after("def c__"):
         y.cs.put(Str(of.upTo('(')), true)
 
     mainInst = p.wayIn(name)
@@ -3669,7 +3669,7 @@ fn asPython(p: *mut Program, name: Str) throws -> Str:
 
     b: Buffer
 
-    b.append(pyRuntime)
+    b.append(PY_RUNTIME)
     b.part([filled("# ---- % ----", [name])])
 
     for cls in y.classList:

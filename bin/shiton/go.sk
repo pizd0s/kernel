@@ -11,7 +11,7 @@
 
 
 // What a line of Go is never to have for a name of a program's.
-const goWords = [
+const GO_WORDS = [
     "break case chan const continue default defer else for func go ",
     "goto if import interface map package range return select ",
     "struct switch type var any bool string true false nil iota len ",
@@ -24,7 +24,7 @@ const goWords = [
 
 
 // What is before a program in its file, with what there is of C's here.
-const goRuntime = embed("rt.go")
+const GO_RUNTIME = embed("rt.go")
 
 
 // What is to be written yet: a struct, the end of a value of a type, or a
@@ -2226,9 +2226,9 @@ fn asGo(p: *mut Program, name: Str) throws -> Str:
     g = new Go:
         p = p
 
-    words(&g.words, goWords.all())
+    words(&g.words, GO_WORDS.all())
 
-    for line in goRuntime.split('\n') if of = line.after("func c__"):
+    for line in GO_RUNTIME.split('\n') if of = line.after("func c__"):
         g.cs.put(Str(of.upTo('(')), true)
 
     g.say("// ---- % ----", name)
@@ -2249,7 +2249,7 @@ fn asGo(p: *mut Program, name: Str) throws -> Str:
 
     b: Buffer
 
-    b.append(goRuntime)
+    b.append(GO_RUNTIME)
     b.append("\n")
 
     for line in g.lines:

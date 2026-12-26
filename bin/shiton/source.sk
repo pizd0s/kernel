@@ -42,12 +42,12 @@ struct Wrong:
     what: Str
 
 
-var wrong: ?*Wrong
+var WRONG: ?*Wrong
 
 
 // The error of a place, which who finds it throws.
 fn error(at: *Token, what: Str) -> Errno:
-    wrong = new Wrong(at, what)
+    WRONG = new Wrong(at, what)
 
     return c.EINVAL
 
@@ -242,7 +242,7 @@ fn begins(s: []u8, with: []u8) -> bool:
 
 // How each binds that is an operator, as in Python: of bits before a
 // comparison; 0 of any other.
-var known: HashMap<Str, u32>
+var KNOWN: HashMap<Str, u32>
 
 const NOT      = 3
 const COMPARES = 4
@@ -250,13 +250,13 @@ const SHIFTS   = 8
 
 
 fn bindsOf(op: Str) -> u32:
-    return known.get(op) else:
+    return KNOWN.get(op) else:
         return 0
 
 
 fn know(all: cstr, binds: u32):
     for word in all.bytesOf().split(' '):
-        known.put(Str(word), binds)
+        KNOWN.put(Str(word), binds)
 
 
 fn knowAll():
@@ -323,7 +323,7 @@ fn tokenOf(s: []u8) -> TokSpan:
         return TokSpan(COMMENT, s.count)
 
     if s.count > 1 and "=<>.".bytesOf().has(s[1]):
-        for mark in marks.bytesOf().split(' ') if s.begins(mark):
+        for mark in TOKEN_MARKS.bytesOf().split(' ') if s.begins(mark):
             return TokSpan(PUNCT, mark.count)
 
     if "{}[]();,:?~!+*/%&|^<>=.@-".bytesOf().has(b):
@@ -332,7 +332,7 @@ fn tokenOf(s: []u8) -> TokSpan:
     return TokSpan(NONE, 1)
 
 
-const marks = "<<= >>= -> <= >= == != << += -= *= /= %= &= |= ^="
+const TOKEN_MARKS = "<<= >>= -> <= >= == != << += -= *= /= %= &= |= ^="
 
 
 // How many of the first bytes are right.
@@ -362,7 +362,7 @@ fn token(l: *Lexer, kind: u32, of: []u8, column: usize) -> *Token:
         line   = l.line
         column = column
 
-    if kind == IDENT or kind == PUNCT if binds = known.get(of):
+    if kind == IDENT or kind == PUNCT if binds = KNOWN.get(of):
         t.binds = binds
         t.word  = kind == IDENT
 
@@ -479,7 +479,7 @@ fn bracket(l: *mut Lexer, t: *Token) throws:
 
 // What reads a file whose lines begin at so many bytes.
 fn lexer(path: Str, depth: usize) -> *mut Lexer:
-    if not known.size():
+    if not KNOWN.size():
         knowAll()
 
     l = new Lexer:

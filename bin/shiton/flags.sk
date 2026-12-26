@@ -3,23 +3,23 @@
 // is made, and whose C there is. The others are of who calls it.
 
 
-const building = "// sk:build"
+const BUILDING = "// sk:build"
 
-var flagsUp: HashMap<Str, bool>
+var FLAGS_UP: HashMap<Str, bool>
 
 // Those a program asks for, raised or not.
-var flagsAsked: HashMap<Str, bool>
+var FLAGS_ASKED: HashMap<Str, bool>
 
-fn raise(flag: Str) flagsUp.put(flag, true)
-fn isRaised(flag: []u8) -> bool return flagsUp.has(flag)
+fn raise(flag: Str) FLAGS_UP.put(flag, true)
+fn isRaised(flag: []u8) -> bool return FLAGS_UP.has(flag)
 
 
 // Whether a file is of the program that is made now.
 fn isBuilt(path: Str, of: []u8) throws -> bool:
     line  = of.upTo('\n')
-    count = building.bytesOf().count
+    count = BUILDING.bytesOf().count
 
-    if not line.begins(building.bytesOf()):
+    if not line.begins(BUILDING.bytesOf()):
         return true
 
     // Each word of it is where it is in the file.
@@ -66,7 +66,7 @@ fn isOf(e: *Expr) throws -> bool:
             return left or right
 
     if of = &e.is.name if not of.name.all().has('.'):
-        flagsAsked.put(of.name, true)
+        FLAGS_ASKED.put(of.name, true)
 
         return isRaised(of.name.all())
 

@@ -48,8 +48,8 @@ struct SockCard:
     router:  u32
 
 
-const sockValueMax   = 64
-const sockOptionsMax = 64
+const SOCK_VALUE_MAX   = 64
+const SOCK_OPTIONS_MAX = 64
 
 
 // An option, as it is handed to a stack: no more of the value than its length.
@@ -57,7 +57,7 @@ struct SockOption:
     level:  u32
     name:   u32
     length: u32
-    value:  [sockValueMax]u8
+    value:  [SOCK_VALUE_MAX]u8
 
 
 // A socket on no stack, or one that listens.
@@ -82,25 +82,25 @@ struct SockSocket:
 // call that waits; and the watches, of /dev, of /dev/net, of a card's directory
 // and of its iface.
 enum:
-    SockSockets = 1
-    SockCommands
-    SockOfSocket
-    SockOfCtl
-    SockOfStack
-    SockListens
-    SockAccepts
-    SockDev
-    SockNet
-    SockOfCard
-    SockFiles
+    SOCK_END_SOCKETS = 1
+    SOCK_END_COMMANDS
+    SOCK_END_OF_SOCKET
+    SOCK_END_OF_CTL
+    SOCK_END_OF_STACK
+    SOCK_END_LISTENS
+    SOCK_END_ACCEPTS
+    SOCK_END_DEV
+    SOCK_END_NET
+    SOCK_END_OF_CARD
+    SOCK_END_FILES
 
 
 // Whether a listener has a connection, as its stack said. One that was asked
 // for a connection says it again after that.
 enum:
-    SockNothing
-    SockReady
-    SockAsked
+    SOCK_NOTHING
+    SOCK_READY
+    SOCK_ASKED
 
 
 struct SockOf:
@@ -112,12 +112,12 @@ struct SockOf:
     once:   bool // it is one that is not to wait
 
 
-var sockService: Service<SockOf>
-var sockCards: Vec<*mut SockCard>
-var sockSockets: Vec<*mut SockSocket>
-var sockNet: ?*mut Endpoint<SockOf>
-var sockPattern: Buffer
-var sockCtlStat: Stat
+var SOCK_SERVICE: Service<SockOf>
+var SOCK_CARDS: Vec<*mut SockCard>
+var SOCK_SOCKETS: Vec<*mut SockSocket>
+var SOCK_NET: ?*mut Endpoint<SockOf>
+var SOCK_PATTERN: Buffer
+var SOCK_CTL_STAT: Stat
 
 
 // ---- the cards --------------------------------------------------------------
@@ -125,7 +125,7 @@ var sockCtlStat: Stat
 
 // Those whose stack is there.
 fn sockStacks() -> *mut SockCard:
-    for x in sockCards if not x.gone and x.told:
+    for x in SOCK_CARDS if not x.gone and x.told:
         yield x
 
 
@@ -202,7 +202,7 @@ fn hand(
     nonblock = u32(end.nonblock)
     said  = [u32(c.AF_INET), s.kind, s.protocol, nonblock, h.arg, bound.count]
     count = s.options.size()
-    out   = &sockService.out
+    out   = &SOCK_SERVICE.out
 
     out.resize(0)
     out.append(bytesOf(&said))
@@ -211,14 +211,14 @@ fn hand(
 
     for o in s.options:
         out.append(
-            bytesOf(&o).part(0, sizeof(SockOption) - sockValueMax + o.length)
+            bytesOf(&o).part(0, sizeof(SockOption) - SOCK_VALUE_MAX + o.length)
         )
 
     out.append(body)
 
     asked = *h
 
-    asked.op  = opHand
+    asked.op  = OP_HAND
     asked.arg = h.op
 
     to.fd.get().post(&asked, out.all(), fds, c.MSG_DONTWAIT) else e:
@@ -234,10 +234,10 @@ fn hand(
 fn go(s: *mut SockSocket, call: *mut Call<SockOf>, card: *SockCard) throws:
     count = call.brought
 
-    if count + 2 > rightsMax:
+    if count + 2 > RIGHTS_MAX:
         throw c.EINVAL
 
-    fds: [rightsMax]i32
+    fds: [RIGHTS_MAX]i32
 
     fds.copy(call.service.rights.fds.part(0, count))
 
@@ -247,7 +247,7 @@ fn go(s: *mut SockSocket, call: *mut Call<SockOf>, card: *SockCard) throws:
     fds[count + 1] = call.where()
 
     s.hand(card, &call.h, call.body, fds.part(0, count + 2))
-    sockService.close(end)
+    SOCK_SERVICE.close(end)
 
 
 // ---- sockets that listen ----------------------------------------------------
@@ -287,7 +287,7 @@ fn listenOn(s: *mut SockSocket, card: *mut SockCard) throws:
     defer ends.close()
 
     h = Header:
-        op  = ctlListen
+        op  = CTL_LISTEN
         arg = s.backlog
 
     s.hand(card, &h, [], [ends.theirs.get()]) else:
@@ -302,7 +302,7 @@ fn listenOn(s: *mut SockSocket, card: *mut SockCard) throws:
     came = ends.ours.get().receive(bytesIn(&got), &rights) else:
         return
 
-    if got.h.op == opErr:
+    if got.h.op == OP_ERR:
         for i in range(came.fds):
             c.close(rights.fds[i])
 
@@ -318,10 +318,10 @@ fn listenOn(s: *mut SockSocket, card: *mut SockCard) throws:
 
     defer end.close()
 
-    e = sockService.watch(&end)
+    e = SOCK_SERVICE.watch(&end)
 
     e.answers   = true
-    e.of.kind   = SockListens
+    e.of.kind   = SOCK_END_LISTENS
     e.of.socket = s
     e.of.card   = card
 
@@ -331,11 +331,11 @@ fn listenOn(s: *mut SockSocket, card: *mut SockCard) throws:
 
 // Has a stack with a connection answer an accept: false when there is none.
 fn accept(s: *mut SockSocket, to: i32, flags: u32) -> bool:
-    for l in s.listeners if not l.closed and l.of.ready == SockReady:
-        l.of.ready = SockAsked
+    for l in s.listeners if not l.closed and l.of.ready == SOCK_READY:
+        l.of.ready = SOCK_ASKED
 
         s.tell() // before the answer, after which a poll may come
-        l.fd.get().send(ctlAccept, flags, [], [to])
+        l.fd.get().send(CTL_ACCEPT, flags, [], [to])
 
         return true
 
@@ -351,7 +351,7 @@ fn is(s: *SockSocket, ready: u32) -> bool:
 
 // What poll finds of a socket that listens.
 fn tell(s: *mut SockSocket):
-    events = u32(block if s.is(SockReady) break c.POLLIN else break 0)
+    events = u32(block if s.is(SOCK_READY) break c.POLLIN else break 0)
 
     if events != s.told:
         s.told = events
@@ -368,10 +368,10 @@ fn goOn(s: *mut SockSocket):
 
         if not w.closed:
             if s.accept(w.fd.get(), w.of.flags):
-                sockService.close(w)
-            else if w.of.once and not s.is(SockAsked):
+                SOCK_SERVICE.close(w)
+            else if w.of.once and not s.is(SOCK_ASKED):
                 w.fd.get().fail(c.EAGAIN)
-                sockService.close(w)
+                SOCK_SERVICE.close(w)
 
     s.accepts.only fn(x) return not (*x).closed
     s.tell()
@@ -409,7 +409,7 @@ fn address(call: *mut Call<SockOf>) throws -> ?c.sockaddr_in:
 
 // What a socket is, which it is told once.
 fn make(s: *mut SockSocket, call: *mut Call<SockOf>) throws:
-    if call.take<u32>() != ctlSocket:
+    if call.take<u32>() != CTL_SOCKET:
         throw c.ENOTTY
 
     kind     = call.take<u32>() & 0xf // less SOCK_NONBLOCK and SOCK_CLOEXEC
@@ -466,7 +466,7 @@ fn clashes(s: *SockSocket, x: *SockSocket, address: u32) -> bool:
 
 
 fn isTaken(s: *SockSocket, at: *c.sockaddr_in) -> bool:
-    for x in sockSockets:
+    for x in SOCK_SOCKETS:
         if not x.gone and x.isBound() and x.bound.sin_port == at.sin_port:
             if s.clashes(x, at.sin_addr.s_addr):
                 return true
@@ -474,21 +474,21 @@ fn isTaken(s: *SockSocket, at: *c.sockaddr_in) -> bool:
     return false
 
 
-const sockFirstFree = u32(49152) // IANA's dynamic ports
+const SOCK_FIRST_FREE = u32(49152) // IANA's dynamic ports
 
-var sockNextFree: u32
+var SOCK_NEXT_FREE: u32
 
 
 // A port of all addresses for one that asks for none: the socket's name says it
 // before the socket listens or connects.
 fn freePort(s: *SockSocket) throws -> u16:
-    for _ in range(sockFirstFree, 65536):
-        port = sockFirstFree + sockNextFree
+    for _ in range(SOCK_FIRST_FREE, 65536):
+        port = SOCK_FIRST_FREE + SOCK_NEXT_FREE
 
         at = c.sockaddr_in:
             sin_port = network(u16(port))
 
-        sockNextFree = (sockNextFree + 1) % (65536 - sockFirstFree)
+        SOCK_NEXT_FREE = (SOCK_NEXT_FREE + 1) % (65536 - SOCK_FIRST_FREE)
 
         if not s.isTaken(&at):
             return at.sin_port
@@ -572,7 +572,7 @@ fn receive(s: *mut SockSocket, call: *mut Call<SockOf>) throws:
     if s.isStream():
         throw c.ENOTCONN
 
-    flags = block if call.h.op == opRecv break call.take<u32>() else break 0
+    flags = block if call.h.op == OP_RECV break call.take<u32>() else break 0
 
     if call.on.nonblock or (flags & c.MSG_DONTWAIT) != 0:
         throw c.EAGAIN
@@ -588,7 +588,7 @@ fn listen(s: *mut SockSocket, call: *mut Call<SockOf>) throws:
 
     if s.listening:
         for l in s.listeners if not l.closed:
-            l.fd.get().send(ctlListen, s.backlog, [], [])
+            l.fd.get().send(CTL_LISTEN, s.backlog, [], [])
 
         call.ok()
 
@@ -603,7 +603,7 @@ fn listen(s: *mut SockSocket, call: *mut Call<SockOf>) throws:
     for x in sockStacks() if s.isFor(x):
         s.listenOn(x) else e:
             for i in range(s.listeners.size()):
-                sockService.close(s.listeners[i])
+                SOCK_SERVICE.close(s.listeners[i])
 
             s.listeners.clear()
 
@@ -638,7 +638,7 @@ fn accept(s: *mut SockSocket, call: *mut Call<SockOf>) throws:
     flags = call.h.arg
     w     = call.keep()
 
-    w.of.kind  = SockAccepts
+    w.of.kind  = SOCK_END_ACCEPTS
     w.of.flags = flags
     w.of.once  = once
 
@@ -683,7 +683,7 @@ fn setOption(s: *mut SockSocket, call: *mut Call<SockOf>) throws:
 
         return
 
-    if value.count > sockValueMax:
+    if value.count > SOCK_VALUE_MAX:
         throw c.EINVAL
 
     o = SockOption:
@@ -695,18 +695,18 @@ fn setOption(s: *mut SockSocket, call: *mut Call<SockOf>) throws:
 
     if i = s.option(level, name):
         s.options[i] = o
-    else if s.options.size() == sockOptionsMax:
+    else if s.options.size() == SOCK_OPTIONS_MAX:
         throw c.ENOBUFS
     else:
         s.options.pushBack(o)
 
     for l in s.listeners if not l.closed:
-        l.fd.get().send(ctlSetsockopt, 0, body, [])
+        l.fd.get().send(CTL_SETSOCKOPT, 0, body, [])
 
     call.ok()
 
 
-const sockZeros = [
+const SOCK_ZEROS = [
     u32(c.SO_ERROR),
     c.SO_DEBUG,
     c.SO_REUSEADDR,
@@ -763,7 +763,7 @@ fn getOption(s: *SockSocket, call: *mut Call<SockOf>) throws:
     else if name == c.SO_SNDLOWAT:
         break 2048
     else:
-        for x in sockZeros if x == name:
+        for x in SOCK_ZEROS if x == name:
             break 0
 
         throw c.ENOPROTOOPT
@@ -776,39 +776,39 @@ fn answered(s: *mut SockSocket, call: *mut Call<SockOf>) throws:
 
     op = call.h.op
 
-    if op == opCtl:
+    if op == OP_CTL:
         s.make(call)
     else if not s.kind:
         throw c.EINVAL
-    else if op == ctlBind:
+    else if op == CTL_BIND:
         s.bind(call)
-    else if op == ctlConnect:
+    else if op == CTL_CONNECT:
         s.connect(call)
-    else if op == ctlSendto:
+    else if op == CTL_SENDTO:
         throw c.EAFNOSUPPORT // AF_UNIX's
-    else if op == ctlListen:
+    else if op == CTL_LISTEN:
         s.listen(call)
-    else if op == ctlAccept:
+    else if op == CTL_ACCEPT:
         s.accept(call)
-    else if op == ctlSetsockopt:
+    else if op == CTL_SETSOCKOPT:
         s.setOption(call)
-    else if op == ctlGetsockopt:
+    else if op == CTL_GETSOCKOPT:
         s.getOption(call)
-    else if op == ctlSockname and not call.h.arg:
+    else if op == CTL_SOCKNAME and not call.h.arg:
         name = s.bound
 
         name.sin_family = c.AF_INET
 
         call.ok(name)
-    else if op == ctlSockname or op == ctlShutdown:
+    else if op == CTL_SOCKNAME or op == CTL_SHUTDOWN:
         throw c.ENOTCONN
-    else if op == opSend:
+    else if op == OP_SEND:
         s.send(call)
-    else if op == opWrite:
+    else if op == OP_WRITE:
         throw (block if s.isStream() break c.ENOTCONN else break c.EDESTADDRREQ)
-    else if op == opRecv or op == opRead:
+    else if op == OP_RECV or op == OP_READ:
         s.receive(call)
-    else if op == opFstat:
+    else if op == OP_FSTAT:
         st = Stat:
             mode  = c.S_IFSOCK | 0x1ff // 0777
             nlink = 1
@@ -843,7 +843,7 @@ fn sockWatched(path: cstr, kind: u32) -> ?*mut Endpoint<SockOf>:
     if names.none():
         return null
 
-    e = sockService.watch(&names)
+    e = SOCK_SERVICE.watch(&names)
 
     e.raw     = true
     e.of.kind = kind
@@ -895,7 +895,7 @@ fn sockAttach(name: []u8) throws:
 
 
 fn sockCardCame(name: []u8):
-    for x in sockCards if not x.gone and x.name.all().same(name):
+    for x in SOCK_CARDS if not x.gone and x.name.all().same(name):
         return
 
     card = new SockCard:
@@ -903,14 +903,14 @@ fn sockCardCame(name: []u8):
 
     path = card.path("")
 
-    e = sockWatched(path.string(), SockOfCard) else:
+    e = sockWatched(path.string(), SOCK_END_OF_CARD) else:
         return
 
     e.of.card = card
 
-    sockCards.pushBack(card)
+    SOCK_CARDS.pushBack(card)
 
-    if c.fnmatch(sockPattern.string(), card.name.string(), 0) == 0:
+    if c.fnmatch(SOCK_PATTERN.string(), card.name.string(), 0) == 0:
         sockAttach(name) else:
             return
 
@@ -938,10 +938,10 @@ fn connect(card: *mut SockCard):
     if c.connect(to.get(), cast<*c.sockaddr>(&at), sizeof(c.sockaddr_un)):
         return
 
-    e = sockService.watch(&to)
+    e = SOCK_SERVICE.watch(&to)
 
     e.answers  = true
-    e.of.kind  = SockOfStack
+    e.of.kind  = SOCK_END_OF_STACK
     e.of.card  = card
     card.stack = e
 
@@ -951,22 +951,22 @@ fn changed(e: *mut Endpoint<SockOf>) throws:
     kind = e.of.kind
 
     for name in e.names():
-        if kind == SockDev:
-            if name.is("net") and not sockNet.live():
-                if at = sockWatched("/dev/net", SockNet):
-                    sockNet = at
-        else if kind == SockNet:
+        if kind == SOCK_END_DEV:
+            if name.is("net") and not SOCK_NET.live():
+                if at = sockWatched("/dev/net", SOCK_END_NET):
+                    SOCK_NET = at
+        else if kind == SOCK_END_NET:
             sockCardCame(name)
         else:
             card = e.of.card else fatal("sockmgr: missing card")
 
-            if kind == SockFiles:
+            if kind == SOCK_END_FILES:
                 if name.is("stack") or name.is("status"):
                     card.connect()
             else if name.is("iface") and not card.files.live():
                 path = card.path("/iface")
 
-                if at = sockWatched(path.string(), SockFiles):
+                if at = sockWatched(path.string(), SOCK_END_FILES):
                     at.of.card = card
                     card.files = at
 
@@ -986,7 +986,7 @@ fn said(card: *mut SockCard, text: []u8):
 
     card.told = true
 
-    for s in sockSockets if not s.gone and s.listening and s.isFor(card):
+    for s in SOCK_SOCKETS if not s.gone and s.listening and s.isFor(card):
         s.listenOn(card) else:
             return
 
@@ -996,7 +996,7 @@ fn said(card: *mut SockCard, text: []u8):
 
 fn openSocket(call: *mut Call<SockOf>) throws:
     what = Opened:
-        kind   = openedFile
+        kind   = OPENED_FILE
         events = c.POLLOUT
 
     e = call.open(&what)
@@ -1005,26 +1005,26 @@ fn openSocket(call: *mut Call<SockOf>) throws:
         end  = e
         told = c.POLLOUT
 
-    e.of.kind   = SockOfSocket
+    e.of.kind   = SOCK_END_OF_SOCKET
     e.of.socket = s
 
-    sockSockets.pushBack(s)
+    SOCK_SOCKETS.pushBack(s)
 
 
 fn openCtl(call: *mut Call<SockOf>) throws:
     what = Opened:
-        kind   = openedFile
-        dev    = sockCtlStat.dev
-        ino    = sockCtlStat.ino
+        kind   = OPENED_FILE
+        dev    = SOCK_CTL_STAT.dev
+        ino    = SOCK_CTL_STAT.ino
         events = c.POLLIN | c.POLLOUT
 
-    call.open(&what).of.kind = SockOfCtl
+    call.open(&what).of.kind = SOCK_END_OF_CTL
 
 
 fn sockState() -> Buffer:
     text = Buffer(bytesOf("auto "))
 
-    text.append(sockPattern.all())
+    text.append(SOCK_PATTERN.all())
     text.append("\n")
 
     for x in sockStacks():
@@ -1049,7 +1049,7 @@ fn command(call: *mut Call<SockOf>) throws:
             sockAttach(name) else e if e != c.EBUSY:
                 throw e
         else if name = line.after("auto "):
-            sockPattern = Buffer(name)
+            SOCK_PATTERN = Buffer(name)
         else:
             throw c.EINVAL
 
@@ -1059,15 +1059,15 @@ fn command(call: *mut Call<SockOf>) throws:
 fn ctl(call: *mut Call<SockOf>) throws:
     op = call.h.op
 
-    if op == opRead:
+    if op == OP_READ:
         text = sockState()
 
         reads(&text, call)
-    else if op == opWrite:
+    else if op == OP_WRITE:
         call.command()
-    else if op == opFstat:
-        call.ok(sockCtlStat)
-    else if op == opSeek:
+    else if op == OP_FSTAT:
+        call.ok(SOCK_CTL_STAT)
+    else if op == OP_SEEK:
         call.ok(call.seek(0))
     else:
         throw unserved(op)
@@ -1081,37 +1081,37 @@ fn answered(call: *mut Call<SockOf>) throws:
     kind = e.of.kind
     op   = call.h.op
 
-    if kind == SockOfSocket:
+    if kind == SOCK_END_OF_SOCKET:
         s = e.of.socket else fatal("sockmgr: missing socket")
 
         s.answered(call)
-    else if kind == SockOfCtl:
+    else if kind == SOCK_END_OF_CTL:
         call.ctl()
-    else if kind == SockSockets or kind == SockCommands:
-        if op != opOpen:
+    else if kind == SOCK_END_SOCKETS or kind == SOCK_END_COMMANDS:
+        if op != OP_OPEN:
             throw c.EINVAL
 
-        if kind == SockSockets:
+        if kind == SOCK_END_SOCKETS:
             call.openSocket()
         else:
             call.openCtl()
-    else if kind == SockOfStack:
-        if op == opStack:
+    else if kind == SOCK_END_OF_STACK:
+        if op == OP_STACK:
             card = e.of.card else fatal("sockmgr: missing card")
 
             card.said(call.body)
-    else if kind == SockListens:
-        if op == opReady:
+    else if kind == SOCK_END_LISTENS:
+        if op == OP_READY:
             e.of.ready = block if (call.h.arg & c.POLLIN) != 0:
-                break SockReady
+                break SOCK_READY
             else:
-                break SockNothing
+                break SOCK_NOTHING
 
             s = e.of.socket else fatal("sockmgr: missing socket")
 
             s.goOn()
-    else if op == opRaw:
-        e.changed() else sockService.close(e)
+    else if op == OP_RAW:
+        e.changed() else SOCK_SERVICE.close(e)
 
 
 fn closeSocket(s: *mut SockSocket):
@@ -1120,15 +1120,15 @@ fn closeSocket(s: *mut SockSocket):
 
     s.gone = true
 
-    sockSockets.only fn(x) return *x != s
+    SOCK_SOCKETS.only fn(x) return *x != s
 
     for i in range(s.listeners.size()):
-        sockService.close(s.listeners[i])
+        SOCK_SERVICE.close(s.listeners[i])
 
     s.listeners.clear()
 
     for i in range(s.accepts.size()):
-        sockService.close(s.accepts[i])
+        SOCK_SERVICE.close(s.accepts[i])
 
     s.accepts.clear()
 
@@ -1139,42 +1139,42 @@ fn closeCard(card: *mut SockCard):
 
     card.gone = true
 
-    sockCards.only fn(x) return *x != card
+    SOCK_CARDS.only fn(x) return *x != card
 
     if e = card.files.live():
-        sockService.close(e)
+        SOCK_SERVICE.close(e)
 
     if e = card.stack.live():
-        sockService.close(e)
+        SOCK_SERVICE.close(e)
 
 
 // An endpoint closed. The files are let go of as the system ends.
 fn sockOnClose(e: *mut Endpoint<SockOf>):
     o = &e.of
 
-    if o.kind == SockSockets or o.kind == SockCommands:
-        sockService.stop()
-    else if o.kind == SockNet:
-        sockNet = null
+    if o.kind == SOCK_END_SOCKETS or o.kind == SOCK_END_COMMANDS:
+        SOCK_SERVICE.stop()
+    else if o.kind == SOCK_END_NET:
+        SOCK_NET = null
 
     if s = o.socket if not s.gone:
-        if o.kind == SockOfSocket:
+        if o.kind == SOCK_END_OF_SOCKET:
             s.closeSocket()
-        else if o.kind == SockListens:
+        else if o.kind == SOCK_END_LISTENS:
             s.goOn()
 
     if card = o.card if not card.gone:
-        if o.kind == SockOfCard:
+        if o.kind == SOCK_END_OF_CARD:
             card.closeCard()
-        else if o.kind == SockOfStack:
+        else if o.kind == SOCK_END_OF_STACK:
             card.told  = false
             card.stack = null
-        else if o.kind == SockFiles:
+        else if o.kind == SOCK_END_FILES:
             card.files = null
 
 
 fn sockRegister(name: cstr, mode: u32, kind: u32) -> Stat:
-    at, st = sockService.enroll(name, mode) else e:
+    at, st = SOCK_SERVICE.enroll(name, mode) else e:
         c.dprintf(c.STDERR_FILENO, "sockmgr: /dev/%s: %s\n", name, e.words())
         c.exit(1)
 
@@ -1191,21 +1191,25 @@ fn sockmgrMain(args: []cstr) -> i32:
 
         return 2
 
-    sockService.onClose = sockOnClose
+    SOCK_SERVICE.onClose = sockOnClose
 
-    sockPattern.append("*")
-    sockRegister("sockmgr/socket", c.S_IFCHR | 0x1b6, SockSockets) // 0666
+    SOCK_PATTERN.append("*")
+    sockRegister("sockmgr/socket", c.S_IFCHR | 0x1b6, SOCK_END_SOCKETS) // 0666
 
     // 0644
-    sockCtlStat = sockRegister("sockmgr/ctl", c.S_IFREG | 0x1a4, SockCommands)
+    SOCK_CTL_STAT = sockRegister(
+        "sockmgr/ctl",
+        c.S_IFREG | 0x1a4,
+        SOCK_END_COMMANDS
+    )
 
-    if not sockWatched("/dev", SockDev):
+    if not sockWatched("/dev", SOCK_END_DEV):
         fatal("sockmgr: no watch of /dev: errno", c.errno)
 
     if up >= 0:
         c.close(up)
 
-    for call in sockService.calls():
+    for call in SOCK_SERVICE.calls():
         call.answered() else e call.fail(e)
 
     return 0
