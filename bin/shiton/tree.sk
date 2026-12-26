@@ -871,6 +871,7 @@ struct Function:
     head:    *Head
     body:    ?*Body
     foreign: bool
+    extName: ?Str
     said:    Said
 
 
@@ -878,6 +879,7 @@ struct Struct:
     types:   Vec<Str>
     fields:  Vec<Slot>
     foreign: bool
+    extName: ?Str
     isUnion: bool
     said:    Said
 
@@ -895,6 +897,7 @@ struct Global:
     constant: bool
     of:       ?Shape
     value:    ?Expr
+    said:     Said
 
 
 union ItemIs:

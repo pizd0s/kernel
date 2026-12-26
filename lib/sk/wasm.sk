@@ -16,12 +16,20 @@ fn stopped(text: cstr) -> Never:
     c.abort()
 
 
+@intrinsic("trap.notFits")
 fn notFits() -> Never stopped("a number does not fit")
+
+
+@intrinsic("trap.byZero")
 fn byZero() -> Never stopped("a division by 0")
+
+
+@intrinsic("trap.pastShift")
 fn pastShift() -> Never stopped("a shift by more than there is")
 
 
 // Numbers of 64 bits: what comes of these is as many, or it is the end.
+@intrinsic("math.mulU64")
 fn times64(a: u64, b: u64) -> u64:
     all = wrapMul(a, b)
 
@@ -31,6 +39,7 @@ fn times64(a: u64, b: u64) -> u64:
     return all
 
 
+@intrinsic("math.mulI64")
 fn times64(a: i64, b: i64) -> i64:
     all = wrapMul(a, b)
 
@@ -43,6 +52,7 @@ fn times64(a: i64, b: i64) -> i64:
     return all
 
 
+@intrinsic("trap.insidePart")
 fn insidePart(off: usize, count: usize, of: usize):
     if off > of or count > of - off:
         outside(off + count, of)

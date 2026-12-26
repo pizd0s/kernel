@@ -3,13 +3,13 @@
 
 // Native Go map[K]V-backed unordered HashMap<K, V>.
 @opaque
-extern struct HashMap<K, V>
+extern "hashmap" struct HashMap<K, V>
 
 
-extern fn construct(m: *mut HashMap<K, V>)
-extern fn size(m: *HashMap<K, V>) -> usize
-extern fn has(m: *HashMap<K, V>, key: Q) -> bool
-extern fn get(m: *HashMap<K, V>, key: Q) -> ?V
-extern fn put(m: *mut HashMap<K, V>, key: K, value: V)
-extern fn remove(m: *mut HashMap<K, V>, key: Q) -> bool
-extern fn clear(m: *mut HashMap<K, V>)
+extern "map.new" fn construct(m: *mut HashMap<K, V>)
+extern "map.size" fn size(m: *HashMap<K, V>) -> usize
+extern "map.has" fn has(m: *HashMap<K, V>, key: Q) -> bool
+extern "map.get" fn get(m: *HashMap<K, V>, key: Q) -> ?V
+extern "map.put" fn put(m: *mut HashMap<K, V>, key: K, value: V)
+extern "map.remove" fn remove(m: *mut HashMap<K, V>, key: Q) -> bool
+extern "map.clear" fn clear(m: *mut HashMap<K, V>)

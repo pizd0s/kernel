@@ -1,0 +1,1042 @@
+// Intrinsics: the explicit contract between the compiler and the library.
+//
+// Compiler-implemented items use `extern "id" fn ...` / `extern "id" struct
+// ...`. Library-implemented compiler hooks use `@intrinsic("id")` on fn,
+// struct/union, or var declarations.
+
+
+enum:
+    INT_NONE
+    // Extern types (compiler-implemented).
+    INT_T_ANY
+    INT_T_STR
+    INT_T_ARRAY
+    INT_T_SPAN
+    INT_T_MUT_SPAN
+    INT_T_VEC
+    INT_T_HASHMAP
+    INT_T_MAP
+    // Extern functions (compiler-implemented).
+    INT_SWAP
+    INT_COPY
+    INT_ANY_MAKE
+    INT_ANY_AS
+    INT_PTR_OFFSET
+    INT_ARRAY_ALL
+    INT_ARRAY_RESIZE_RAW
+    INT_STR_FROM_BYTES
+    INT_STR_FROM_CSTR
+    INT_STR_SIZE
+    INT_STR_ALL
+    INT_STR_IS
+    INT_STR_SAME
+    INT_STR_HASH
+    INT_SPAN_PART
+    INT_SPAN_REST
+    INT_SPAN_ALL
+    INT_SPAN_EACH
+    INT_SPAN_SAME
+    INT_SPAN_IS
+    INT_SPAN_BEGINS
+    INT_SPAN_ENDS
+    INT_SPAN_HAS
+    INT_SPAN_HASH
+    INT_CSTR_BYTES_OF
+    INT_VEC_NEW
+    INT_VEC_FROM_SLICE
+    INT_VEC_FROM_ITER
+    INT_VEC_SIZE
+    INT_VEC_ROOM
+    INT_VEC_ALL
+    INT_VEC_PART
+    INT_VEC_AT
+    INT_VEC_PUSH_BACK
+    INT_VEC_POP
+    INT_VEC_APPEND
+    INT_VEC_RESIZE
+    INT_VEC_CUT
+    INT_VEC_CLEAR
+    INT_VEC_ADDED
+    INT_VEC_EACH
+    INT_VEC_ONLY
+    INT_BUF_STRING
+    INT_MAP_NEW
+    INT_MAP_SIZE
+    INT_MAP_HAS
+    INT_MAP_GET
+    INT_MAP_FIND
+    INT_MAP_PUT
+    INT_MAP_REMOVE
+    INT_MAP_CLEAR
+    INT_MAP_EACH
+    INT_MATH_MIN
+    INT_MATH_MAX
+    INT_MATH_HASH
+    INT_ITER_RANGE
+    // Library-implemented compiler hooks (@intrinsic("id")).
+    INT_HOOK_ERROR
+    INT_HOOK_ERROR_OK
+    INT_HOOK_ERROR_WHY
+    INT_HOOK_NOT_FITS
+    INT_HOOK_BY_ZERO
+    INT_HOOK_PAST_SHIFT
+    INT_HOOK_OUTSIDE
+    INT_HOOK_INSIDE_PART
+    INT_HOOK_MUL_U64
+    INT_HOOK_MUL_I64
+    INT_HOOK_GC_HEAP
+    INT_HOOK_GC_NEW
+    INT_HOOK_GC_MORE
+    INT_HOOK_GC_ROOM
+    INT_HOOK_GC_PUSHED
+    INT_HOOK_GC_MARKED
+    INT_HOOK_GC_RESIZED_ARRAY
+    INT_HOOK_GC_COPIED_BYTES
+    INT_HOOK_RT_STARTED
+    INT_HOOK_RT_ENDED
+
+
+// Target bitmasks for extern intrinsics.
+const T_WASM   = u32(1)
+const T_GO     = u32(2)
+const T_PYTHON = u32(4)
+const T_ALL    = u32(7)
+
+
+fn targetBit() -> u32:
+    if isRaised("go".bytesOf()):
+        return T_GO
+
+    if isRaised("python".bytesOf()):
+        return T_PYTHON
+
+    return T_WASM
+
+
+fn intrinsicNeedsZero(id: u32) -> bool:
+    return id == INT_VEC_RESIZE or id == INT_VEC_ADDED
+
+
+fn typeIntrinsic(p: *Program, t: *Type) -> u32:
+    if not t.isRecord():
+        return INT_NONE
+
+    if rec = p.records.get(t.name):
+        return rec.intrinsic
+
+    return INT_NONE
+
+
+// ---- extern struct intrinsics -----------------------------------------------
+
+
+fn checkExternStruct(at: *Token, id: Str, typeCount: usize) throws -> u32:
+    got     = u32(INT_NONE)
+    targets = u32(0)
+    wantN   = usize(0)
+
+    if id.is("any"):
+        got     = INT_T_ANY
+        targets = T_ALL
+    else if id.is("str"):
+        got     = INT_T_STR
+        targets = T_ALL
+    else if id.is("array"):
+        got     = INT_T_ARRAY
+        targets = T_WASM
+        wantN   = 1
+    else if id.is("span"):
+        got     = INT_T_SPAN
+        targets = T_GO | T_PYTHON
+        wantN   = 1
+    else if id.is("mutSpan"):
+        got     = INT_T_MUT_SPAN
+        targets = T_GO | T_PYTHON
+        wantN   = 1
+    else if id.is("vec"):
+        got     = INT_T_VEC
+        targets = T_GO | T_PYTHON
+        wantN   = 1
+    else if id.is("hashmap"):
+        got     = INT_T_HASHMAP
+        targets = T_GO
+        wantN   = 2
+    else if id.is("map"):
+        got     = INT_T_MAP
+        targets = T_PYTHON
+        wantN   = 2
+
+    if got == INT_NONE or (targets & targetBit()) == 0:
+        throw at.error("the compiler makes no extern struct \"%\"", id)
+
+    if typeCount != wantN:
+        throw at.error(
+            "extern \"%\" takes % type parameters, not %",
+            [id, said(num(wantN)), said(num(typeCount))]
+        )
+
+    return got
+
+
+// ---- extern fn intrinsics ---------------------------------------------------
+
+
+fn externHit(id: u32, targets: u32) -> (u32, u32) return (id, targets)
+
+
+fn lookupExternFn(id: Str) -> (u32, u32):
+    if id.is("swap"):
+        return externHit(INT_SWAP, T_ALL)
+
+    if id.is("copy"):
+        return externHit(INT_COPY, T_ALL)
+
+    if id.is("any.make"):
+        return externHit(INT_ANY_MAKE, T_ALL)
+
+    if id.is("any.as"):
+        return externHit(INT_ANY_AS, T_ALL)
+
+    if id.is("ptr.offset"):
+        return externHit(INT_PTR_OFFSET, T_WASM)
+
+    if id.is("array.all"):
+        return externHit(INT_ARRAY_ALL, T_WASM)
+
+    if id.is("array.resizeRaw"):
+        return externHit(INT_ARRAY_RESIZE_RAW, T_WASM)
+
+    if id.is("str.fromBytes"):
+        return externHit(INT_STR_FROM_BYTES, T_ALL)
+
+    if id.is("str.fromCstr"):
+        return externHit(INT_STR_FROM_CSTR, T_GO | T_PYTHON)
+
+    if id.is("str.size"):
+        return externHit(INT_STR_SIZE, T_ALL)
+
+    if id.is("str.all"):
+        return externHit(INT_STR_ALL, T_ALL)
+
+    if id.is("str.is"):
+        return externHit(INT_STR_IS, T_GO | T_PYTHON)
+
+    if id.is("str.same"):
+        return externHit(INT_STR_SAME, T_GO | T_PYTHON)
+
+    if id.is("str.hash"):
+        return externHit(INT_STR_HASH, T_PYTHON)
+
+    if id.is("span.part"):
+        return externHit(INT_SPAN_PART, T_GO | T_PYTHON)
+
+    if id.is("span.rest"):
+        return externHit(INT_SPAN_REST, T_PYTHON)
+
+    if id.is("span.all"):
+        return externHit(INT_SPAN_ALL, T_PYTHON)
+
+    if id.is("span.each"):
+        return externHit(INT_SPAN_EACH, T_PYTHON)
+
+    if id.is("span.same"):
+        return externHit(INT_SPAN_SAME, T_PYTHON)
+
+    if id.is("span.is"):
+        return externHit(INT_SPAN_IS, T_PYTHON)
+
+    if id.is("span.begins"):
+        return externHit(INT_SPAN_BEGINS, T_PYTHON)
+
+    if id.is("span.ends"):
+        return externHit(INT_SPAN_ENDS, T_PYTHON)
+
+    if id.is("span.has"):
+        return externHit(INT_SPAN_HAS, T_PYTHON)
+
+    if id.is("span.hash"):
+        return externHit(INT_SPAN_HASH, T_PYTHON)
+
+    if id.is("cstr.bytesOf"):
+        return externHit(INT_CSTR_BYTES_OF, T_GO | T_PYTHON)
+
+    if id.is("vec.new"):
+        return externHit(INT_VEC_NEW, T_GO | T_PYTHON)
+
+    if id.is("vec.fromSlice"):
+        return externHit(INT_VEC_FROM_SLICE, T_PYTHON)
+
+    if id.is("vec.fromIter"):
+        return externHit(INT_VEC_FROM_ITER, T_PYTHON)
+
+    if id.is("vec.size"):
+        return externHit(INT_VEC_SIZE, T_GO | T_PYTHON)
+
+    if id.is("vec.room"):
+        return externHit(INT_VEC_ROOM, T_GO)
+
+    if id.is("vec.all"):
+        return externHit(INT_VEC_ALL, T_GO | T_PYTHON)
+
+    if id.is("vec.part"):
+        return externHit(INT_VEC_PART, T_PYTHON)
+
+    if id.is("vec.at"):
+        return externHit(INT_VEC_AT, T_GO | T_PYTHON)
+
+    if id.is("vec.pushBack"):
+        return externHit(INT_VEC_PUSH_BACK, T_GO | T_PYTHON)
+
+    if id.is("vec.pop"):
+        return externHit(INT_VEC_POP, T_GO | T_PYTHON)
+
+    if id.is("vec.append"):
+        return externHit(INT_VEC_APPEND, T_GO | T_PYTHON)
+
+    if id.is("vec.resize"):
+        return externHit(INT_VEC_RESIZE, T_GO | T_PYTHON)
+
+    if id.is("vec.cut"):
+        return externHit(INT_VEC_CUT, T_GO | T_PYTHON)
+
+    if id.is("vec.clear"):
+        return externHit(INT_VEC_CLEAR, T_GO | T_PYTHON)
+
+    if id.is("vec.added"):
+        return externHit(INT_VEC_ADDED, T_GO | T_PYTHON)
+
+    if id.is("vec.each"):
+        return externHit(INT_VEC_EACH, T_PYTHON)
+
+    if id.is("vec.only"):
+        return externHit(INT_VEC_ONLY, T_PYTHON)
+
+    if id.is("buf.string"):
+        return externHit(INT_BUF_STRING, T_PYTHON)
+
+    if id.is("map.new"):
+        return externHit(INT_MAP_NEW, T_GO | T_PYTHON)
+
+    if id.is("map.size"):
+        return externHit(INT_MAP_SIZE, T_GO | T_PYTHON)
+
+    if id.is("map.has"):
+        return externHit(INT_MAP_HAS, T_GO | T_PYTHON)
+
+    if id.is("map.get"):
+        return externHit(INT_MAP_GET, T_GO | T_PYTHON)
+
+    if id.is("map.find"):
+        return externHit(INT_MAP_FIND, T_PYTHON)
+
+    if id.is("map.put"):
+        return externHit(INT_MAP_PUT, T_GO | T_PYTHON)
+
+    if id.is("map.remove"):
+        return externHit(INT_MAP_REMOVE, T_GO | T_PYTHON)
+
+    if id.is("map.clear"):
+        return externHit(INT_MAP_CLEAR, T_GO | T_PYTHON)
+
+    if id.is("map.each"):
+        return externHit(INT_MAP_EACH, T_PYTHON)
+
+    if id.is("math.min"):
+        return externHit(INT_MATH_MIN, T_PYTHON)
+
+    if id.is("math.max"):
+        return externHit(INT_MATH_MAX, T_PYTHON)
+
+    if id.is("math.hash"):
+        return externHit(INT_MATH_HASH, T_PYTHON)
+
+    if id.is("iter.range"):
+        return externHit(INT_ITER_RANGE, T_PYTHON)
+
+    return externHit(INT_NONE, 0)
+
+
+fn isTypeInt(p: *Program, t: *Type, want: u32) -> bool:
+    return p.typeIntrinsic(t) == want
+
+
+fn isPtrTo(t: *Type, mutOnly: bool) -> bool:
+    return t.kind == IS_POINTER and (not mutOnly or t.changes)
+
+
+fn isPtrToInt(p: *Program, t: *Type, want: u32, mutOnly: bool) -> bool:
+    return isPtrTo(t, mutOnly) and p.typeIntrinsic(t.to()) == want
+
+
+fn isByteSlice(t: *Type, mutOnly: bool) -> bool:
+    return t.isSlice() and t.to() == int(U8) and (not mutOnly or t.sliceMut())
+
+
+fn isImmutBytes(t: *Type) -> bool:
+    return isByteSlice(t, false) and not t.sliceMut()
+
+
+fn isMapPtr(p: *Program, t: *Type, mutOnly: bool) -> bool:
+    return (
+        isPtrTo(t, mutOnly)
+        and (
+            p.typeIntrinsic(t.to()) == INT_T_MAP
+            or p.typeIntrinsic(t.to()) == INT_T_HASHMAP
+        )
+    )
+
+
+fn externFnFits(p: *Program, f: *Fn, got: u32) -> bool:
+    n   = f.params.size()
+    res = f.result
+    u   = int(U32)
+    b   = boolean()
+    v   = nothing()
+
+    if f.throws_ and got != INT_VEC_FROM_ITER:
+        return false
+
+    if got == INT_SWAP:
+        return (
+            n == 2
+            and isPtrTo(f.params[0], true)
+            and f.params[1] == f.params[0]
+            and f.params[0].to().kind == IS_LETTER
+            and res == v
+        )
+
+    if got == INT_COPY:
+        return (
+            n == 2
+            and f.params[0].isSlice()
+            and f.params[0].sliceMut()
+            and f.params[1].isSlice()
+            and not f.params[1].sliceMut()
+            and f.params[0].to() == f.params[1].to()
+            and res == v
+        )
+
+    if got == INT_ANY_MAKE:
+        return (
+            n == 1
+            and isPtrTo(f.params[0], true)
+            and f.params[0].to().kind == IS_LETTER
+            and p.isTypeInt(res, INT_T_ANY)
+        )
+
+    if got == INT_ANY_AS:
+        return (
+            n == 1
+            and p.isTypeInt(f.params[0], INT_T_ANY)
+            and res.kind == IS_MAYBE
+            and isPtrTo(res.to(), true)
+            and res.to().to().kind == IS_LETTER
+        )
+
+    if got == INT_PTR_OFFSET:
+        return (
+            n == 2
+            and f.params[0].kind == IS_POINTER
+            and f.params[0].to().kind == IS_LETTER
+            and f.params[1] == u
+            and res == f.params[0]
+        )
+
+    if got == INT_ARRAY_ALL:
+        return (
+            n == 1
+            and p.isPtrToInt(f.params[0], INT_T_ARRAY, false)
+            and res.isSlice()
+            and res.sliceMut() == f.params[0].changes
+            and res.to() == f.params[0].to().to()
+        )
+
+    if got == INT_ARRAY_RESIZE_RAW:
+        return (
+            n == 2
+            and p.isPtrToInt(f.params[0], INT_T_ARRAY, true)
+            and f.params[1] == u
+            and res == v
+        )
+
+    if got == INT_STR_FROM_BYTES:
+        return (
+            n == 2
+            and p.isPtrToInt(f.params[0], INT_T_STR, true)
+            and isByteSlice(f.params[1], false)
+            and not f.params[1].sliceMut()
+            and res == v
+        )
+
+    if got == INT_STR_FROM_CSTR:
+        return (
+            n == 2
+            and p.isPtrToInt(f.params[0], INT_T_STR, true)
+            and f.params[1] == basic(IS_CSTR)
+            and res == v
+        )
+
+    if got == INT_STR_SIZE:
+        return n == 1 and p.isTypeInt(f.params[0], INT_T_STR) and res == u
+
+    if got == INT_STR_ALL:
+        return (
+            n == 1
+            and p.isTypeInt(f.params[0], INT_T_STR)
+            and isByteSlice(res, false)
+            and not res.sliceMut()
+        )
+
+    if got == INT_STR_IS:
+        return (
+            n == 2
+            and p.isTypeInt(f.params[0], INT_T_STR)
+            and f.params[1] == basic(IS_CSTR)
+            and res == b
+        )
+
+    if got == INT_STR_SAME:
+        return (
+            n == 2
+            and p.isTypeInt(f.params[0], INT_T_STR)
+            and (
+                p.isTypeInt(f.params[1], INT_T_STR)
+                or isByteSlice(f.params[1], false)
+                and not f.params[1].sliceMut()
+            )
+            and res == b
+        )
+
+    if got == INT_STR_HASH:
+        return n == 1 and p.isTypeInt(f.params[0], INT_T_STR) and res == u
+
+    if got == INT_SPAN_PART:
+        return (
+            n == 3
+            and f.params[0].isSlice()
+            and f.params[1] == u
+            and f.params[2] == u
+            and res == f.params[0]
+        )
+
+    if got == INT_SPAN_REST:
+        return (
+            n == 2
+            and f.params[0].isSlice()
+            and f.params[1] == u
+            and res == f.params[0]
+        )
+
+    if got == INT_SPAN_ALL:
+        return n == 1 and f.params[0].isSlice() and res == f.params[0]
+
+    if got == INT_SPAN_EACH:
+        return (
+            n == 1
+            and f.params[0].isSlice()
+            and not f.params[0].sliceMut()
+            and res == iterOf(f.params[0].to())
+        )
+
+    if got == INT_SPAN_SAME:
+        return (
+            n == 2
+            and isImmutBytes(f.params[0])
+            and isImmutBytes(f.params[1])
+            and res == b
+        )
+
+    if got == INT_SPAN_IS or got == INT_SPAN_BEGINS:
+        return (
+            n == 2
+            and isImmutBytes(f.params[0])
+            and f.params[1] == basic(IS_CSTR)
+            and res == b
+        )
+
+    if got == INT_SPAN_ENDS:
+        return (
+            n == 2
+            and isImmutBytes(f.params[0])
+            and isImmutBytes(f.params[1])
+            and res == b
+        )
+
+    if got == INT_SPAN_HAS:
+        return (
+            n == 2
+            and isImmutBytes(f.params[0])
+            and f.params[1] == int(U8)
+            and res == b
+        )
+
+    if got == INT_SPAN_HASH:
+        return n == 1 and isImmutBytes(f.params[0]) and res == u
+
+    if got == INT_CSTR_BYTES_OF:
+        return (
+            n == 1
+            and f.params[0] == basic(IS_CSTR)
+            and isByteSlice(res, false)
+            and not res.sliceMut()
+        )
+
+    if got == INT_VEC_NEW:
+        return (
+            n == 1 and p.isPtrToInt(f.params[0], INT_T_VEC, true) and res == v
+        )
+
+    if got == INT_VEC_FROM_SLICE:
+        return (
+            n == 2
+            and p.isPtrToInt(f.params[0], INT_T_VEC, true)
+            and f.params[1].isSlice()
+            and not f.params[1].sliceMut()
+            and f.params[1].to() == f.params[0].to().to()
+            and res == v
+        )
+
+    if got == INT_VEC_FROM_ITER:
+        return (
+            n == 2
+            and p.isPtrToInt(f.params[0], INT_T_VEC, true)
+            and f.params[1] == iterOf(f.params[0].to().to(), f.throws_)
+            and res == v
+        )
+
+    if got == INT_VEC_SIZE or got == INT_VEC_ROOM:
+        return (
+            n == 1 and p.isPtrToInt(f.params[0], INT_T_VEC, false) and res == u
+        )
+
+    if got == INT_VEC_ALL:
+        return (
+            n == 1
+            and p.isPtrToInt(f.params[0], INT_T_VEC, false)
+            and res.isSlice()
+            and res.sliceMut() == f.params[0].changes
+            and res.to() == f.params[0].to().to()
+        )
+
+    if got == INT_VEC_PART:
+        return (
+            n == 3
+            and p.isPtrToInt(f.params[0], INT_T_VEC, false)
+            and f.params[1] == u
+            and f.params[2] == u
+            and res.isSlice()
+            and res.sliceMut() == f.params[0].changes
+            and res.to() == f.params[0].to().to()
+        )
+
+    if got == INT_VEC_AT:
+        return (
+            n == 2
+            and p.isPtrToInt(f.params[0], INT_T_VEC, false)
+            and f.params[1] == u
+            and res.kind == IS_POINTER
+            and res.changes == f.params[0].changes
+            and res.to() == f.params[0].to().to()
+        )
+
+    if got == INT_VEC_PUSH_BACK:
+        return (
+            n == 2
+            and p.isPtrToInt(f.params[0], INT_T_VEC, true)
+            and f.params[1] == f.params[0].to().to()
+            and res == v
+        )
+
+    if got == INT_VEC_POP:
+        return (
+            n == 1
+            and p.isPtrToInt(f.params[0], INT_T_VEC, true)
+            and res == maybe(f.params[0].to().to())
+        )
+
+    if got == INT_VEC_APPEND:
+        if not (
+            n == 2
+            and p.isPtrToInt(f.params[0], INT_T_VEC, true)
+            and res == v
+        ):
+            return false
+
+        elem = f.params[0].to().to()
+
+        return (
+            f.params[1].isSlice()
+            and not f.params[1].sliceMut()
+            and f.params[1].to() == elem
+            or elem == int(U8) and f.params[1] == basic(IS_CSTR)
+        )
+
+    if got == INT_VEC_RESIZE or got == INT_VEC_CUT:
+        return (
+            n == 2
+            and p.isPtrToInt(f.params[0], INT_T_VEC, true)
+            and f.params[1] == u
+            and res == v
+        )
+
+    if got == INT_VEC_CLEAR:
+        return (
+            n == 1 and p.isPtrToInt(f.params[0], INT_T_VEC, true) and res == v
+        )
+
+    if got == INT_VEC_ADDED:
+        return (
+            n == 1
+            and p.isPtrToInt(f.params[0], INT_T_VEC, true)
+            and res == pointer(f.params[0].to().to(), true)
+        )
+
+    if got == INT_VEC_EACH:
+        return (
+            n == 1
+            and p.isPtrToInt(f.params[0], INT_T_VEC, false)
+            and res == iterOf(f.params[0].to().to())
+        )
+
+    if got == INT_VEC_ONLY:
+        if not (
+            n == 2
+            and p.isPtrToInt(f.params[0], INT_T_VEC, true)
+            and res == v
+        ):
+            return false
+
+        elem = f.params[0].to().to()
+
+        return f.params[1] == function(b, [pointer(elem, false)], false)
+
+    if got == INT_BUF_STRING:
+        return (
+            n == 1
+            and p.isPtrToInt(f.params[0], INT_T_VEC, true)
+            and f.params[0].to().to() == int(U8)
+            and res == basic(IS_CSTR)
+        )
+
+    if got == INT_MAP_NEW or got == INT_MAP_CLEAR:
+        return n == 1 and p.isMapPtr(f.params[0], true) and res == v
+
+    if got == INT_MAP_SIZE:
+        return n == 1 and p.isMapPtr(f.params[0], false) and res == u
+
+    if got == INT_MAP_HAS:
+        return n == 2 and p.isMapPtr(f.params[0], false) and res == b
+
+    if got == INT_MAP_GET:
+        return (
+            n == 2
+            and p.isMapPtr(f.params[0], false)
+            and res == maybe(f.params[0].to().of[1])
+        )
+
+    if got == INT_MAP_FIND:
+        return (
+            n == 2
+            and p.isMapPtr(f.params[0], false)
+            and res
+            == maybe(pointer(f.params[0].to().of[1], f.params[0].changes))
+        )
+
+    if got == INT_MAP_PUT:
+        return (
+            n == 3
+            and p.isMapPtr(f.params[0], true)
+            and f.params[1] == f.params[0].to().of[0]
+            and f.params[2] == f.params[0].to().of[1]
+            and res == v
+        )
+
+    if got == INT_MAP_REMOVE:
+        return n == 2 and p.isMapPtr(f.params[0], true) and res == b
+
+    if got == INT_MAP_EACH:
+        if not (n == 1 and p.isMapPtr(f.params[0], false)):
+            return false
+
+        mt = f.params[0].to()
+
+        return res == iterOf(compound(IS_TUPLE, Str(""), [mt.of[0], mt.of[1]]))
+
+    if got == INT_MATH_MIN or got == INT_MATH_MAX:
+        return (
+            n == 2
+            and f.params[0].kind == IS_LETTER
+            and f.params[1] == f.params[0]
+            and res == f.params[0]
+        )
+
+    if got == INT_MATH_HASH:
+        return (
+            n == 1
+            and (f.params[0] == int(U32) or f.params[0] == int(U64))
+            and res == u
+        )
+
+    if got == INT_ITER_RANGE:
+        return (
+            (n == 1 or n == 2 and f.params[1] == f.params[0])
+            and (f.params[0].kind == IS_LETTER or f.params[0] == u)
+            and res == iterOf(f.params[0])
+        )
+
+    return false
+
+
+fn checkExternFn(p: *mut Program, f: *Fn, id: Str) throws -> u32:
+    got, targets = lookupExternFn(id)
+
+    if got == INT_NONE or (targets & targetBit()) == 0:
+        throw f.at.error("the compiler makes no extern \"%\"", id)
+
+    if not p.externFnFits(f, got):
+        throw f.at.error("extern \"%\" does not match %", [id, said(f)])
+
+    return got
+
+
+// ---- library-implemented compiler hooks (@intrinsic("id")) ------------------
+
+
+fn lookupHookFn(id: Str) -> u32:
+    if id.is("error.ok"):
+        return INT_HOOK_ERROR_OK
+
+    if id.is("error.why"):
+        return INT_HOOK_ERROR_WHY
+
+    if id.is("trap.notFits"):
+        return INT_HOOK_NOT_FITS
+
+    if id.is("trap.byZero"):
+        return INT_HOOK_BY_ZERO
+
+    if id.is("trap.pastShift"):
+        return INT_HOOK_PAST_SHIFT
+
+    if id.is("trap.outside"):
+        return INT_HOOK_OUTSIDE
+
+    if id.is("trap.insidePart"):
+        return INT_HOOK_INSIDE_PART
+
+    if id.is("math.mulU64"):
+        return INT_HOOK_MUL_U64
+
+    if id.is("math.mulI64"):
+        return INT_HOOK_MUL_I64
+
+    if id.is("gc.new"):
+        return INT_HOOK_GC_NEW
+
+    if id.is("gc.more"):
+        return INT_HOOK_GC_MORE
+
+    if id.is("gc.room"):
+        return INT_HOOK_GC_ROOM
+
+    if id.is("gc.pushed"):
+        return INT_HOOK_GC_PUSHED
+
+    if id.is("gc.marked"):
+        return INT_HOOK_GC_MARKED
+
+    if id.is("gc.resizedArray"):
+        return INT_HOOK_GC_RESIZED_ARRAY
+
+    if id.is("gc.copiedBytes"):
+        return INT_HOOK_GC_COPIED_BYTES
+
+    if id.is("rt.started"):
+        return INT_HOOK_RT_STARTED
+
+    if id.is("rt.ended"):
+        return INT_HOOK_RT_ENDED
+
+    return INT_NONE
+
+
+fn hookFn(p: *Program, id: u32) -> ?*mut Fn return p.intFn.get(id)
+fn hookRecord(p: *Program, id: u32) -> ?*mut Record return p.intRecord.get(id)
+fn hookGlobal(p: *Program, id: u32) -> ?*mut Global_ return p.intGlobal.get(id)
+
+
+fn registerHookStruct(p: *mut Program, r: *mut Record, id: Str) throws -> u32:
+    if not id.is("error"):
+        throw r.at.error("no struct intrinsic \"%\"", id)
+
+    if r.types.size() != 1:
+        throw r.at.error("@intrinsic(\"error\") takes 1 type parameter")
+
+    key = u32(INT_HOOK_ERROR)
+
+    if p.intRecord.has(key):
+        throw r.at.error("@intrinsic(\"error\") is already defined")
+
+    p.intRecord.put(key, r)
+
+    return key
+
+
+fn registerHookGlobal(p: *mut Program, g: *mut Global_, id: Str) throws -> u32:
+    if not id.is("gc.heap"):
+        throw g.at.error("no var intrinsic \"%\"", id)
+
+    key = u32(INT_HOOK_GC_HEAP)
+
+    if p.intGlobal.has(key):
+        throw g.at.error("@intrinsic(\"gc.heap\") is already defined")
+
+    p.intGlobal.put(key, g)
+
+    return key
+
+
+fn hookFnFits(p: *Program, f: *Fn, got: u32) -> bool:
+    if f.throws_ or f.yields:
+        return false
+
+    n   = f.params.size()
+    res = f.result
+    u   = int(U32)
+    v   = nothing()
+
+    if got == INT_HOOK_ERROR_OK:
+        return (
+            f.letters.size() == 1
+            and n == 1
+            and f.params[0].kind == IS_LETTER
+            and p.isTypeInt(res, INT_HOOK_ERROR)
+            and res.of[0] == f.params[0]
+        )
+
+    if got == INT_HOOK_ERROR_WHY:
+        return (
+            f.letters.size() == 1
+            and n == 1
+            and f.params[0] == int(I32)
+            and p.isTypeInt(res, INT_HOOK_ERROR)
+            and res.of[0].kind == IS_LETTER
+        )
+
+    if f.letters.size() != 0:
+        return false
+
+    if (
+        got == INT_HOOK_NOT_FITS
+        or got == INT_HOOK_BY_ZERO
+        or got == INT_HOOK_PAST_SHIFT
+    ):
+        return n == 0 and res == basic(IS_NEVER)
+
+    if got == INT_HOOK_OUTSIDE:
+        return (
+            n == 2
+            and f.params[0] == u
+            and f.params[1] == u
+            and res == basic(IS_NEVER)
+        )
+
+    if got == INT_HOOK_INSIDE_PART:
+        return (
+            n == 3
+            and f.params[0] == u
+            and f.params[1] == u
+            and f.params[2] == u
+            and res == v
+        )
+
+    if got == INT_HOOK_MUL_U64:
+        return (
+            n == 2
+            and f.params[0] == int(U64)
+            and f.params[1] == int(U64)
+            and res == int(U64)
+        )
+
+    if got == INT_HOOK_MUL_I64:
+        return (
+            n == 2
+            and f.params[0] == int(I64)
+            and f.params[1] == int(I64)
+            and res == int(I64)
+        )
+
+    if got == INT_HOOK_GC_NEW or got == INT_HOOK_GC_MORE:
+        return (
+            n == 2
+            and f.params[0] == u
+            and f.params[1] == maybe(pointer(int(U8), false))
+            and isPtrTo(res, true)
+        )
+
+    if got == INT_HOOK_GC_ROOM:
+        return n == 1 and f.params[0] == u and res == v
+
+    if got == INT_HOOK_GC_PUSHED:
+        return (
+            n == 1
+            and isPtrTo(f.params[0], false)
+            and res == pointer(int(U8), true)
+        )
+
+    if got == INT_HOOK_GC_MARKED:
+        return (
+            n == 2
+            and f.params[0] == pointer(int(U8), false)
+            and f.params[1] == u
+            and res == v
+        )
+
+    if got == INT_HOOK_GC_RESIZED_ARRAY:
+        return (
+            n == 5
+            and f.params[0].kind == IS_MAYBE
+            and isPtrTo(f.params[0].to(), true)
+            and f.params[1] == u
+            and f.params[2] == u
+            and f.params[3] == u
+            and f.params[4] == maybe(pointer(int(U8), false))
+            and res == f.params[0]
+        )
+
+    if got == INT_HOOK_GC_COPIED_BYTES:
+        return (
+            n == 2
+            and f.params[0] == maybe(pointer(int(U8), false))
+            and f.params[1] == u
+            and res.kind == IS_MAYBE
+            and isPtrTo(res.to(), true)
+        )
+
+    if got == INT_HOOK_RT_STARTED:
+        return n == 0 and isPtrTo(res, false)
+
+    if got == INT_HOOK_RT_ENDED:
+        return n == 1 and f.params[0] == int(I32) and res == v
+
+    return false
+
+
+fn registerHookFn(p: *mut Program, f: *mut Fn, id: Str) throws -> u32:
+    got = lookupHookFn(id)
+
+    if got == INT_NONE:
+        throw f.at.error("no function intrinsic \"%\"", id)
+
+    if not p.hookFnFits(f, got):
+        throw f.at.error("@intrinsic(\"%\") does not match %", [id, said(f)])
+
+    if p.intFn.has(got):
+        throw f.at.error("@intrinsic(\"%\") is already defined", id)
+
+    if f.inferred:
+        f.inferred = false
+
+    p.intFn.put(got, f)
+
+    return got

@@ -466,14 +466,15 @@ struct Column:
 
 // A struct of a program's or of C's: the letters it is of, and its fields.
 struct Record:
-    name:    Str
-    at:      *Token
-    types:   Vec<Str>
-    fields:  Vec<Column>
-    foreign: bool
-    isUnion: bool
-    opaque:  bool
-    layout:  ?*Layout
+    name:      Str
+    at:        *Token
+    types:     Vec<Str>
+    fields:    Vec<Column>
+    foreign:   bool
+    isUnion:   bool
+    opaque:    bool
+    intrinsic: u32
+    layout:    ?*Layout
 
 
 fn nowhere(name: Str) -> *Token:

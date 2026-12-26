@@ -2,8 +2,8 @@
 
 
 // Pointer i elements past p, for generic linear-memory slices.
-extern fn offset(p: *T, i: usize) -> *T
-extern fn offset(p: *mut T, i: usize) -> *mut T
+extern "ptr.offset" fn offset(p: *T, i: usize) -> *T
+extern "ptr.offset" fn offset(p: *mut T, i: usize) -> *mut T
 
 
 // A view of count items starting at items: []T is Span<T> and []mut T is
@@ -54,3 +54,8 @@ fn part(s: []mut T, off: usize, count: usize) -> []mut T:
 
 // The bytes of a string, without the 0 after them.
 fn bytesOf(text: cstr) -> []u8 return Span(cast<*u8>(text), c.strlen(text))
+
+
+// What of a string is after as many bytes.
+fn past(s: cstr, count: usize) -> cstr:
+    return cast<cstr>(wrapAdd(cast<usize>(s), count))

@@ -31,7 +31,7 @@ fn block_(k: *mut Checker, b: *Body, to_: *mut Vec<Act>) throws -> bool:
             to_.pushBack(done.act)
 
             leaves  = done.leaves
-            chosen_ = leaves and s.isWhen()
+            chosen_ = leaves and s.isWhenOpen()
 
     k.leave()
 
@@ -75,7 +75,7 @@ fn step_(k: *mut Checker, s: *If, at: *Token) throws -> Done:
     else:
         break false
 
-    made = new DoIf(named_, test, then, other, false)
+    made = new DoIf(named_, test, then, other)
 
     return Done(asAct(made, at), leaves and others)
 
@@ -83,9 +83,12 @@ fn step_(k: *mut Checker, s: *If, at: *Token) throws -> Done:
 // ---- when -------------------------------------------------------------------
 
 
-fn isWhen(s: *Step) -> bool:
-    if of = s.is.if_:
-        return of.word.is("when")
+fn isWhenOpen(s: *Step) -> bool:
+    if of = s.is.if_ if of.word.is("when"):
+        other = of.otherwise else:
+            return true
+
+        return other.steps.size() == 1 and other.steps[0].isWhenOpen()
 
     return false
 
@@ -266,7 +269,7 @@ fn stepTarget(v: *Value) -> ?StepTarget:
 
         return null
 
-    if v.is.vIndex or v.is.vVariant != null:
+    if v.is.vIndex:
         return stepTarget(v.of[0])
 
     return null
@@ -524,7 +527,7 @@ fn yields(k: *mut Checker, of: *mut Value, at: *Token) throws -> Done:
 
     made = new DoYield(v, null)
 
-    frame.yields.pushBack(Yields(at, made))
+    frame.yields.pushBack(made)
 
     return done(asAct(made, at))
 
@@ -644,9 +647,7 @@ fn valued(
         want_ = t_
 
     label = new Label:
-        giving = true
-        want   = want_
-        depth  = k.depth()
+        want = want_
 
     body: Vec<Act>
 
@@ -661,15 +662,15 @@ fn valued(
             "leaves"
         )
 
-    t = block if of = want_ break of else break k.agreed(at, label)
+    t = block if of = want_ break of else break agreed(at, label)
 
-    for x in label.gives if v = x.by.value:
+    for x in label.gives if v = x.value:
         got = block if t.kind == IS_NUMBER:
             break v
         else:
             break k.given(v, t, v.at)
 
-        x.by.value = got
+        x.value = got
 
     name = block if e.name.all().count != 0 break e.name else break Str("block")
     made = new DoBlock(name, label, body)
@@ -779,10 +780,10 @@ fn agreedReady(at: *Token, values: []*mut Value) throws -> *Type:
     )
 
 
-fn agreed(_: *mut Checker, at: *Token, label: *Label) throws -> *Type:
+fn agreed(at: *Token, label: *Label) throws -> *Type:
     values: Vec<*mut Value>
 
-    for x in label.gives if v = x.by.value:
+    for x in label.gives if v = x.value:
         values.pushBack(v)
 
     return agreedValues(
@@ -812,7 +813,7 @@ fn finishFrame(
         values: Vec<*mut Value>
 
         for y in frame.yields:
-            values.pushBack(y.by.value)
+            values.pushBack(y.value)
 
         t = agreedValues(
             at,
@@ -833,7 +834,7 @@ fn finishFrame(
             )
 
         for y in frame.yields:
-            y.by.value = k.given(y.by.value, t, y.by.value.at)
+            y.value = k.given(y.value, t, y.value.at)
 
         k.p.sound(t, at)
 
@@ -844,7 +845,7 @@ fn finishFrame(
 
     values: Vec<*mut Value>
 
-    for r in frame.returns if v = r.by.value:
+    for r in frame.returns if v = r.value:
         values.pushBack(v)
 
     for tl in frame.tails:
@@ -865,8 +866,8 @@ fn finishFrame(
     if bare = frame.bare if t != nothing():
         throw bare.error("% gives a %", [frame.name, said(t)])
 
-    for r in frame.returns if v = r.by.value:
-        r.by.value = k.given(v, t, v.at)
+    for r in frame.returns if v = r.value:
+        r.value = k.given(v, t, v.at)
 
     for tl in frame.tails if tl.value.t != t:
         throw tl.at.error(
@@ -915,7 +916,7 @@ fn give(
 
     label.used = true
 
-    label.gives.pushBack(Gives(at, made))
+    label.gives.pushBack(made)
 
     return Done(asAct(made, at), true)
 
@@ -991,7 +992,7 @@ fn returns(k: *mut Checker, v: *mut Value, at: *Token) throws -> Done:
 
     made = new DoReturn(got)
 
-    frame.returns.pushBack(Returns(at, made))
+    frame.returns.pushBack(made)
 
     return Done(asAct(made, at), true)
 
@@ -1014,6 +1015,9 @@ fn step_(k: *mut Checker, s: *Tail, at: *Token) throws -> Done:
 
     by = u32(block if frame.result == null break TAKEN_PENDING else break TAKEN)
     v  = k.value(&s.value, null, by)
+
+    if v.is.vCall == null and v.is.vThrough == null:
+        throw at.error("tail is of a call")
 
     if frame.throws_ and not v.throws_:
         throw at.error("% throws, and what it calls last does not", frame.name)
@@ -1134,11 +1138,21 @@ fn target(k: *mut Checker, e: *Expr) throws -> *mut Value:
 
         return place
 
-    if field = place.is.vField if k.p.isClosed(place.of[0].t, e.at):
-        throw e.at.error(
-            ["% is what a % knows of its memory: only its file changes ", "it"],
-            [field, said(place.of[0].t)]
-        )
+    if field = place.is.vField:
+        if place.of[0].t.isSlice():
+            throw e.at.error(
+                "% of a % is not to be changed",
+                [field, said(place.of[0].t)]
+            )
+
+        if k.p.isClosed(place.of[0].t, e.at):
+            throw e.at.error(
+                [
+                    "% is what a % knows of its memory: only its file changes ",
+                    "it"
+                ],
+                [field, said(place.of[0].t)]
+            )
 
     what = block:
         if of = name if own or not x:
@@ -1256,6 +1270,12 @@ fn functionOf(k: *mut Checker, v: *mut Value) throws -> *mut Value:
         throw v.at.error("which % is this? Give it a type", name)
 
     f = fns.of[0]
+
+    if f.foreign:
+        throw v.at.error(
+            "% is made by the compiler: wrap it in a fn(...)",
+            name
+        )
 
     if f.inferred if f.instances.size():
         k.p.ensureResolved(f.instances[0], v.at)

@@ -27,7 +27,7 @@ fn after(s: []u8, start: cstr) -> ?[]u8:
     if not s.begins(start):
         return null
 
-    return s.rest(c.strlen(start))
+    return s.rest(start.bytesOf().count)
 
 
 // The number that digits are: none of what is no number, or too great a one.
@@ -44,8 +44,3 @@ fn number(s: []u8) -> ?u32:
         return null
 
     return u32(n)
-
-
-// What of a string is after as many bytes.
-fn past(s: cstr, count: usize) -> cstr:
-    return cast<cstr>(wrapAdd(cast<usize>(s), count))

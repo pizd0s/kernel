@@ -212,7 +212,12 @@ enum:
     HELP_COUNT
 
 
-const HELPS = ["notFits", "byZero", "pastShift", "outside"]
+const HELP_NAMES = [
+    "trap.notFits",
+    "trap.byZero",
+    "trap.pastShift",
+    "trap.outside"
+]
 
 
 // ---- values and blocks ------------------------------------------------------
@@ -353,16 +358,21 @@ struct Module:
     // them; the library's of what is made, by its number and 1, and when there
     // is no room for it; what makes room for a frame, or a frame; what notes
     // where refs were put; and which functions may come to a collection.
-    maps:     HashMap<Str, u32>
-    roots:    Vec<Linked_>
-    tagRoots: Vec<TagRoot>
-    heapAt:   u32
-    made:     u32
-    more:     u32
-    room:     u32
-    pushed:   u32
-    marked:   u32
-    collects: Vec<bool>
+    maps:      HashMap<Str, u32>
+    roots:     Vec<Linked_>
+    tagRoots:  Vec<TagRoot>
+    heapAt:    u32
+    heapStack: u32
+    heapLimit: u32
+    heapRoots: u32
+    heapItems: u32
+    heapCount: u32
+    made:      u32
+    more:      u32
+    room:      u32
+    pushed:    u32
+    marked:    u32
+    collects:  Vec<bool>
 
 
 // ---- making one -------------------------------------------------------------
@@ -1256,7 +1266,7 @@ fn append(b: *mut Buffer, m: *Module, f: *Func, v: u32):
     else if op == OP_FIT:
         b.append(" from %", [Str(STORED[u32(x.n)].name)])
     else if op == OP_SURE:
-        b.append(", %", [Str(HELPS[u32(x.n)])])
+        b.append(", %", [Str(HELP_NAMES[u32(x.n)])])
 
     if x.line:
         b.append(" // %", [said(num(x.line))])
@@ -1697,7 +1707,7 @@ fn hasPointer(w: *mut Low, t: *Type) throws -> bool:
         return false
 
     if kind == IS_STRUCT:
-        if w.p.layout(t):
+        if not w.isPlain(t):
             return false
 
         if w.p.record(t.name).foreign:
@@ -1850,11 +1860,11 @@ fn parts(w: *mut Low, l: *mut Lay) throws:
     else if not w.p.record(t.name).foreign:
         for x in w.p.fieldsOf(t).types:
             l.has(w, x)
-    else if t.name.is("Any"):
+    else if w.p.typeIntrinsic(t) == INT_T_ANY:
         l.has(w, any)
         l.has(w, size)
     else:
-        // Array<T> and Str: offset 0 is a Kept pointer from newKept.
+        // Array<T> and Str: offset 0 is a Kept pointer from gc.new.
         l.has(w, w.kept.orElse(any))
         l.has(w, size)
 
@@ -2550,14 +2560,9 @@ fn giver(w: *mut Low, of: *mut Instance) throws -> *mut Func:
     return f
 
 
-// A function of a library's, which the compiler calls.
-fn ofLibrary(w: *mut Low, name: cstr) throws -> *mut Func:
-    return w.ofLibrary(name, 0)
-
-
-// The one of a name that is so many.
-fn ofLibrary(w: *mut Low, name: cstr, which_: usize) throws -> *mut Func:
-    if f = w.maybeOf(name, which_):
+// A library hook function (@intrinsic("id")) called by the compiler.
+fn ofHook(w: *mut Low, id: u32, name: cstr) throws -> *mut Func:
+    if f = w.maybeHook(id):
         return f
 
     throw name.noneOf()
@@ -2565,24 +2570,21 @@ fn ofLibrary(w: *mut Low, name: cstr, which_: usize) throws -> *mut Func:
 
 fn noneOf(name: cstr) -> Errno:
     return nowhere(Str(name)).error(
-        "a wasm is made with a %, which is of lib/sk",
+        "a wasm is made with @intrinsic(\"%\"), which is of lib/sk",
         name
     )
 
 
-fn maybeOf(w: *mut Low, name: cstr, which_: usize) throws -> ?*mut Func:
-    if fns = w.p.functions.get(Str(name)) if which_ < fns.of.size():
-        for x in fns.of[which_].instances:
-            return w.function(x)
+fn maybeHook(w: *mut Low, id: u32) throws -> ?*mut Func:
+    if f = w.p.hookFn(id) for x in f.instances:
+        return w.function(x)
 
     return null
 
 
 // The number of one that a program may do with none of.
-fn helpOf(w: *mut Low, name: cstr, which_: usize) throws -> u32:
-    f = w.maybeOf(name, which_)
-
-    if of = f:
+fn helpOf(w: *mut Low, id: u32) throws -> u32:
+    if of = w.maybeHook(id):
         return of.id
 
     return NOWHERE
@@ -2600,13 +2602,19 @@ fn needs(m: *Module) throws:
             break either(op == OP_BOUND, HELP_OUTSIDE, WHY_FITS)
 
         if m.helps[why] == NOWHERE:
-            throw noneOf(HELPS[why])
+            throw noneOf(HELP_NAMES[why])
 
         if op >= OP_DIV and op <= OP_REMS and m.helps[WHY_ZERO] == NOWHERE:
-            throw noneOf(HELPS[WHY_ZERO])
+            throw noneOf(HELP_NAMES[WHY_ZERO])
 
         if isTimes and m.times[either(isSignedIn(u32(x.of)), 1, 0)] == NOWHERE:
-            throw noneOf("times64")
+            throw noneOf(
+                block
+                if isSignedIn(u32(x.of))
+                break "math.mulI64"
+                else
+                break "math.mulU64"
+            )
 
 
 // What a function takes, put where its names are: from the param that is so
@@ -2780,13 +2788,12 @@ fn lowered(p: *mut Program, name: Str) throws -> *mut Module:
     entry = p.wayIn(name)
 
     w.heaped()
-
-    for name_ in HELPS:
-        m.helps.pushBack(w.helpOf(name_, 0))
-
-    for i in irange(2):
-        m.times.pushBack(w.helpOf("times64", i))
-
+    m.helps.pushBack(w.helpOf(INT_HOOK_NOT_FITS))
+    m.helps.pushBack(w.helpOf(INT_HOOK_BY_ZERO))
+    m.helps.pushBack(w.helpOf(INT_HOOK_PAST_SHIFT))
+    m.helps.pushBack(w.helpOf(INT_HOOK_OUTSIDE))
+    m.times.pushBack(w.helpOf(INT_HOOK_MUL_U64))
+    m.times.pushBack(w.helpOf(INT_HOOK_MUL_I64))
     w.starts(entry)
 
     i = usize(0)
@@ -2803,28 +2810,47 @@ fn lowered(p: *mut Program, name: Str) throws -> *mut Module:
     return m
 
 
+fn heapField(w: *mut Low, t: *Type, name: cstr) throws -> u32:
+    lay = w.lay(t)
+    fs  = w.p.fieldsOf(t)
+
+    i = fs.which(Str(name)) else:
+        throw noneOf(name)
+
+    return lay.at[i]
+
+
 // What the library has for what is made: Kept is any of that, so where one is
 // is a ref.
 fn heaped(w: *mut Low) throws:
-    fns = w.p.functions.get("newKept".bytesOf()) else:
-        throw noneOf("newKept")
+    f = w.p.hookFn(INT_HOOK_GC_NEW) else:
+        throw noneOf("gc.new")
 
-    f     = fns.of[0]
     made_ = f.instances[0]
 
-    w.kept     = made_.result
-    w.m.made   = w.function(made_).id + 1
-    w.m.more   = w.ofLibrary("moreKept").id
-    w.m.room   = w.ofLibrary("moreRoom").id
-    w.m.pushed = w.ofLibrary("pushed").id
-    w.m.marked = w.ofLibrary("marked").id
+    g = w.p.hookGlobal(INT_HOOK_GC_HEAP) else:
+        throw noneOf("gc.heap")
+
+    heapT = g.t else fatal("shiton: gc.heap has no type")
+
+    w.m.heapStack = w.heapField(heapT, "stack")
+    w.m.heapLimit = w.heapField(heapT, "limit")
+    w.m.heapRoots = w.heapField(heapT, "roots")
+    w.m.heapItems = w.heapField(heapT, "items")
+    w.m.heapCount = w.heapField(heapT, "count")
+    w.kept        = made_.result
+    w.m.made      = w.function(made_).id + 1
+    w.m.more      = w.ofHook(INT_HOOK_GC_MORE, "gc.more").id
+    w.m.room      = w.ofHook(INT_HOOK_GC_ROOM, "gc.room").id
+    w.m.pushed    = w.ofHook(INT_HOOK_GC_PUSHED, "gc.pushed").id
+    w.m.marked    = w.ofHook(INT_HOOK_GC_MARKED, "gc.marked").id
 
 
 // Where the library has how full the heap is: there the kernel is told where in
 // the globals pointers are, the first of these how many.
 fn rooted(w: *mut Low) throws:
-    g = w.p.globals.get("KEPT_HEAP".bytesOf()) else:
-        throw noneOf("KEPT_HEAP")
+    g = w.p.hookGlobal(INT_HOOK_GC_HEAP) else:
+        throw noneOf("gc.heap")
 
     w.m.heapAt = u32(w.now.f.vals[w.global(g)].n)
 
@@ -2883,7 +2909,7 @@ fn rooted(w: *mut Low) throws:
 
     all.size = all.bytes.size()
 
-    d.link(HEAP_ROOTS, false, w.m.data.size() - 1)
+    d.link(w.m.heapRoots, false, w.m.data.size() - 1)
 
 
 // The way into a program: the library asks the kernel what main is given, and
@@ -2897,13 +2923,15 @@ fn starts(w: *mut Low, of: *mut Instance) throws:
 
     w.now = made(out, null)
 
-    args   = w.op(OP_CALL, 0, PTR, [], u64(w.ofLibrary("started").id))
-    items_ = w.load(args, HEAP_ITEMS, IN_PTR)
-    count  = w.load(args, HEAP_COUNT, IN_U32)
-    id     = u64(w.function(of).id)
-    got    = w.op(OP_CALL, 0, W32, [items_, count], id)
+    startFn = w.ofHook(INT_HOOK_RT_STARTED, "rt.started").id
+    args    = w.op(OP_CALL, 0, PTR, [], u64(startFn))
+    items_  = w.load(args, w.m.heapItems, IN_PTR)
+    count   = w.load(args, w.m.heapCount, IN_U32)
+    id      = u64(w.function(of).id)
+    got     = w.op(OP_CALL, 0, W32, [items_, count], id)
+    endFn   = w.ofHook(INT_HOOK_RT_ENDED, "rt.ended").id
 
-    w.op(OP_CALL, 0, NOTHING, [got], u64(w.ofLibrary("ended_").id))
+    w.op(OP_CALL, 0, NOTHING, [got], u64(endFn))
     w.now.b.returns([])
     w.now.entry.jumps(w.now.b, [])
 
@@ -3537,16 +3565,6 @@ fn onAs(w: *mut Low, v: *mut Value, to_: u32) throws -> u32:
     return 0
 
 
-// How many times a type says that it may be none.
-fn maybes(t: *Type) -> u32:
-    n  = u32(0)
-    of = t
-
-    while of.kind == IS_MAYBE step of = of.to() block _ n += 1
-
-    return n
-
-
 // Whether a value of another type is what there may be of this, with a word of
 // whether it is.
 fn isMore(t: *Type, of: *Type) -> bool:
@@ -3601,7 +3619,7 @@ fn dataAt(w: *mut Low, which_: u32) -> u32:
 
 // The bytes of a string, once for all who say it.
 fn textAt(w: *mut Low, of: Str, ends_: bool) -> u32:
-    key = block if ends_ break of else break filled("%embedded", [of])
+    key = filled(block if ends_ break "t:%" else break "e:%", [of])
 
     if known_ = w.texts.get(key):
         return known_
@@ -3627,7 +3645,7 @@ fn onEmbed(w: *mut Low, x: Str, _: *mut Value, to_: u32) throws -> u32:
 
 
 fn global(w: *mut Low, g: *mut Global_) throws -> u32:
-    key = filled("var %", [g.name])
+    key = filled("v:%", [g.name])
 
     if known_ = w.texts.get(key):
         return w.dataAt(known_)
@@ -3659,7 +3677,7 @@ fn global(w: *mut Low, g: *mut Global_) throws -> u32:
 
 // A variable of C's, which is there.
 fn dataOfC(w: *mut Low, name: Str, t: *Type) throws -> u32:
-    key = filled("c.%", [name])
+    key = filled("c:%", [name])
 
     if known_ = w.texts.get(key):
         return w.dataAt(known_)
@@ -3735,6 +3753,11 @@ fn written(w: *mut Low, d: *mut Datum, at: u32, v: *mut Value) throws:
                 break at_
 
             w.written(d, at + from, v.of[i])
+    else if is_.vCast:
+        w.written(d, at, v.of[0])
+    else if is_.vTuple:
+        for i in range(v.of.size()):
+            w.written(d, at + of.at[i], v.of[i])
     else if is_.vMake:
         for i in range(v.of.size()):
             w.written(d, at + of.at[i], v.of[i])
@@ -4419,14 +4442,24 @@ fn foreign(
     v: *mut Value,
     to_: u32
 ) throws -> u32:
-    name = of.fn_.name
-
     args: Vec<u32>
 
     for x in v.of:
         args.pushBack(w.hold(x))
 
-    if name.is("swap"):
+    return w.foreignWith(of, v, args.all(), to_)
+
+
+fn foreignWith(
+    w: *mut Low,
+    of: *mut Instance,
+    v: *mut Value,
+    args: []u32,
+    to_: u32
+) throws -> u32:
+    id = of.fn_.intrinsic
+
+    if id == INT_SWAP:
         of_ = v.of[0].t.to()
         p   = w.room(of_, "was")
 
@@ -4436,13 +4469,13 @@ fn foreign(
 
         return 0
 
-    if name.is("copy"):
+    if id == INT_COPY:
         size  = w.lay(v.of[0].t.to()).size
         dst   = w.load(args[0], 0, IN_PTR)
         room_ = w.load(args[0], 4, IN_U32)
         from  = w.load(args[1], 0, IN_PTR)
         count = w.load(args[1], 4, IN_U32)
-        lib   = w.ofLibrary("insidePart")
+        lib   = w.ofHook(INT_HOOK_INSIDE_PART, "trap.insidePart")
 
         w.op(OP_CALL, 0, NOTHING, [w.number(0), count, room_], u64(lib.id))
 
@@ -4453,7 +4486,7 @@ fn foreign(
 
         return 0
 
-    if name.is("offset"):
+    if id == INT_PTR_OFFSET:
         size = w.lay(v.t.to()).size
 
         return w.now.f.pure(
@@ -4474,20 +4507,20 @@ fn foreignWasm(
     args: []u32,
     to_: u32
 ) throws -> u32:
-    name = of.fn_.name
+    id = of.fn_.intrinsic
 
-    if name.is("all"):
+    if id == INT_ARRAY_ALL or id == INT_STR_ALL:
         w.move(to_, args[0], v.t)
 
         return 0
 
-    if name.is("size"):
+    if id == INT_STR_SIZE:
         return w.load(args[0], 4, IN_U32)
 
-    if name.is("construct"):
+    if id == INT_STR_FROM_BYTES:
         from  = w.load(args[0], 0, IN_PTR)
         count = w.load(args[0], 4, IN_U32)
-        lib   = w.ofLibrary("copiedBytes")
+        lib   = w.ofHook(INT_HOOK_GC_COPIED_BYTES, "gc.copiedBytes")
         made_ = w.op(OP_CALL, 0, REF, [from, count], u64(lib.id))
 
         if to_:
@@ -4496,10 +4529,10 @@ fn foreignWasm(
 
         return 0
 
-    if name.is("resizeRaw"):
+    if id == INT_ARRAY_RESIZE_RAW:
         t    = v.of[0].t.to().of[0]
         size = w.number(w.lay(t).size)
-        lib  = w.ofLibrary("resizedArray")
+        lib  = w.ofHook(INT_HOOK_GC_RESIZED_ARRAY, "gc.resizedArray")
 
         given_: Vec<u32>
 
@@ -4516,7 +4549,7 @@ fn foreignWasm(
 
         return 0
 
-    if name.is("any"):
+    if id == INT_ANY_MAKE:
         t = v.of[0].t.to()
 
         w.store(to_, 0, IN_PTR, w.asPointer(args[0]))
@@ -4524,7 +4557,7 @@ fn foreignWasm(
 
         return 0
 
-    if name.is("as"):
+    if id == INT_ANY_AS:
         t   = v.t.there().to()
         p   = w.load(args[0], 0, IN_PTR)
         its = w.load(args[0], 4, IN_U32)
@@ -4533,7 +4566,7 @@ fn foreignWasm(
 
         return w.kindred(got, w.lay(v.t).kind())
 
-    throw v.at.error("the wasm has no % of the compiler's", name)
+    throw v.at.error("the wasm has no % of the compiler's", of.fn_.name)
 
 
 // ---- what is there before the wasm ------------------------------------------
@@ -4849,8 +4882,6 @@ fn do_(w: *mut Low, s: *DoIf) throws:
     other = f.newBlock()
     out   = f.newBlock()
 
-    then.cold = s.cold
-
     if x = s.named:
         t = s.test.t
 
@@ -5090,6 +5121,85 @@ fn do_(w: *mut Low, s: *DoTail) throws:
             w.endTo(0)
             w.now.b.tailsBy(n, args.all())
             w.lost()
+
+            return
+
+    if w.now == t.ret.of and w.now.ends.size() > t.ret.left:
+        // Fallback non-tail call with active defers: evaluate arguments first,
+        // run pending defers before the call, then invoke and jump to return.
+        to_ = block if w.lay(v.t).size break w.reach(t.into) else break u32(0)
+
+        if x = v.is.vCall:
+            if x.fn_.foreign:
+                args: Vec<u32>
+
+                for of in v.of:
+                    args.pushBack(w.hold(of))
+
+                w.endTo(t.ret.left)
+
+                got = w.foreignWith(x, v, args.all(), to_)
+
+                if w.lay(v.t).one:
+                    w.store(to_, 0, w.lay(v.t).of, got)
+
+                w.jump(t.ret.to)
+
+                return
+
+            f = w.function(x)
+
+            args: Vec<u32>
+
+            p = w.away(&args, v.t, to_)
+
+            for of in v.of:
+                w.give(&args, of)
+
+            w.endTo(t.ret.left)
+
+            got = w.called(f, args.all(), v.t, p)
+
+            if w.lay(v.t).one:
+                w.store(to_, 0, w.lay(v.t).of, got)
+
+            w.jump(t.ret.to)
+
+            return
+
+        if v.is.vThrough:
+            first_  = v.of[0]
+            ft      = first_.t
+            closes_ = w.p.closes(ft)
+
+            args: Vec<u32>
+
+            if closes_:
+                p = w.where(first_)
+
+                args.pushBack(w.load(p, 0, IN_U32))
+                args.pushBack(w.load(p, 4, IN_PTR))
+            else:
+                args.pushBack(w.value(first_))
+
+            away_ = w.away(&args, v.t, to_)
+
+            for of in v.of.all().rest(1):
+                w.give(&args, of)
+
+            form = block if ft.isFnOfC():
+                break w.formOfC(ft.takes(), ft.to(), ft.count != 0, v.at)
+            else:
+                break w.formOf(closes_, ft.takes(), v.t, false)
+
+            w.endTo(t.ret.left)
+
+            got = w.through(form, args.all(), v.t, away_)
+
+            if w.lay(v.t).one:
+                w.store(to_, 0, w.lay(v.t).of, got)
+
+            w.jump(t.ret.to)
 
             return
 
@@ -7485,7 +7595,7 @@ fn few(
         return false
 
     if of.name.is("memcpy"):
-        _ = k.puts(OP_COPY, 0, NOTHING, args, 0, line)
+        _ = k.puts(OP_COPY, IN_REF, NOTHING, args, 0, line)
     else if of.name.is("memset"):
         _ = k.puts(OP_FILL, 0, NOTHING, args, 0, line)
     else:
@@ -8063,11 +8173,6 @@ fn settle(m: *mut Module, id: u32) throws:
 // what was made since.
 
 
-const HEAP_STACK = 8 // where in the library's heap it is said
-const HEAP_LIMIT = 12
-const HEAP_ROOTS = 16
-const HEAP_ITEMS = 20
-const HEAP_COUNT = 24
 const FRAME_LAST = 4 // where in a frame that of who called is
 const FRAME_FROM = 8
 
@@ -8604,7 +8709,7 @@ fn rewrites(k: *mut Saver):
         ):
             last = k.reads(k.its(), FRAME_LAST, IN_U32)
 
-            k.writes(k.heap(), HEAP_STACK, IN_U32, last)
+            k.writes(k.heap(), k.m.heapStack, IN_U32, last)
 
 
 // A call that may come to a collection, with what is needed after it in a
@@ -8632,7 +8737,7 @@ fn around(k: *mut Saver, v: u32, all: *Pointers):
         k.writes(k.its(), 0, IN_PTR, k.map(k.size, points))
         k.b.does.pushBack(v)
         k.now.clear()
-        k.isAt(k.reads(k.heap(), HEAP_STACK, IN_PTR))
+        k.isAt(k.reads(k.heap(), k.m.heapStack, IN_PTR))
 
         for p in all.of:
             k.holds(p, k.reads(k.its(), k.at[p], k.inFrame(p)))
@@ -8658,14 +8763,19 @@ fn around(k: *mut Saver, v: u32, all: *Pointers):
     k.b.does.pushBack(v)
     k.now.clear()
 
-    again = k.reads(k.heap(), HEAP_STACK, IN_PTR)
+    again = k.reads(k.heap(), k.m.heapStack, IN_PTR)
 
     for i in range(all.of.size()):
         x = points.of[i]
 
         k.holds(all.of[i], k.reads(again, x.at, x.of))
 
-    k.writes(k.heap(), HEAP_STACK, IN_U32, k.reads(again, FRAME_LAST, IN_U32))
+    k.writes(
+        k.heap(),
+        k.m.heapStack,
+        IN_U32,
+        k.reads(again, FRAME_LAST, IN_U32)
+    )
 
 
 fn map(k: *mut Saver, size: u32, points: *Points) -> u32:
@@ -8678,7 +8788,7 @@ fn begins(k: *mut Saver):
     size = f.const_(W32, u64(k.size))
 
     if k.alone:
-        was = k.reads(k.heap(), HEAP_STACK, IN_U32)
+        was = k.reads(k.heap(), k.m.heapStack, IN_U32)
 
         k.isAt(
             f.pure(OP_POINTER, PTR, [f.pure(OP_SUB, W32, [was, size], 0)], 0)
@@ -8693,7 +8803,7 @@ fn begins(k: *mut Saver):
     k.pre = pre
     k.on  = on
     k.b   = pre
-    k.was = k.reads(k.heap(), HEAP_STACK, IN_U32)
+    k.was = k.reads(k.heap(), k.m.heapStack, IN_U32)
     k.b   = b
 
     at    = f.pure(OP_SUB, W32, [f.param(on, W32), size], 0)
@@ -8719,7 +8829,7 @@ fn begins(k: *mut Saver):
                 0
             )
 
-    k.writes(k.heap(), HEAP_STACK, IN_U32, at)
+    k.writes(k.heap(), k.m.heapStack, IN_U32, at)
     k.isAt(frame)
 
 
@@ -8752,7 +8862,7 @@ fn enters(k: *mut Saver):
 
     k.b = b
 
-    limit = k.reads(k.heap(), HEAP_LIMIT, IN_U32)
+    limit = k.reads(k.heap(), k.m.heapLimit, IN_U32)
     size  = f.const_(W32, u64(k.size))
     least = f.pure(OP_ADD, W32, [limit, size], 0)
     cold_ = f.newBlock()
@@ -8766,7 +8876,7 @@ fn enters(k: *mut Saver):
 
     _ = k.put(OP_CALL, 0, NOTHING, [size], k.m.room)
 
-    cold_.jumps(on, [k.reads(k.heap(), HEAP_STACK, IN_U32)])
+    cold_.jumps(on, [k.reads(k.heap(), k.m.heapStack, IN_U32)])
 
 
 // ---- where a ref is put -----------------------------------------------------
@@ -8816,9 +8926,9 @@ fn isNew(k: *Saver, v: u32) -> bool:
     x = k.f.vals[v]
     n = u32(x.n)
 
-    // No other pointer is made of a number.
+    // Only inlined newKept converts an address into a REF pointer.
     return (
-        x.op == OP_POINTER
+        x.op == OP_POINTER and x.kind == REF
         or x.op == OP_CALL and (n == k.m.more or n + 1 == k.m.made)
     )
 

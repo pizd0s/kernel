@@ -234,13 +234,17 @@ fn hasCustomSame(p: *Program, t: *Type) -> bool:
         p0 = f.params[0]
         p1 = f.params[1]
 
-        if (
-            p0.kind != IS_LETTER
-            and p1.kind != IS_LETTER
-            and p0 == t
-            and p1 == t
-        ):
-            return true
+        if p0.kind != IS_LETTER and p1.kind != IS_LETTER:
+            l = new Letters
+
+            if t.unified(p0, l) and t.unified(p1, l):
+                return true
+
+            if t.isRecord():
+                l2 = new Letters
+
+                if t.unified(p0.behind(), l2) and t.unified(p1.behind(), l2):
+                    return true
 
     return false
 
@@ -264,15 +268,17 @@ fn isComparableKey(g: *mut Go, t: *Type) throws -> bool:
         return true
 
     if kind == IS_STRUCT:
-        if t.name.is("Str"):
+        ti = g.p.typeIntrinsic(t)
+
+        if ti == INT_T_STR:
             return true
 
         if (
             t.isSlice()
-            or t.name.is("Vec")
-            or t.name.is("Map")
-            or t.name.is("HashMap")
-            or t.name.is("Any")
+            or ti == INT_T_VEC
+            or ti == INT_T_MAP
+            or ti == INT_T_HASHMAP
+            or ti == INT_T_ANY
         ):
             return false
 
@@ -288,16 +294,18 @@ fn isComparableKey(g: *mut Go, t: *Type) throws -> bool:
 
 
 fn structAs(g: *mut Go, t: *Type) throws -> Str:
-    if t.name.is("Any"):
+    ti = g.p.typeIntrinsic(t)
+
+    if ti == INT_T_ANY:
         return Str("any")
 
-    if t.name.is("Str"):
+    if ti == INT_T_STR:
         return Str("string")
 
-    if t.name.is("Vec"):
+    if ti == INT_T_VEC:
         return filled("*[]%", [g.goType(t.to())])
 
-    if t.name.is("HashMap"):
+    if ti == INT_T_HASHMAP:
         if not g.isComparableKey(t.of[0]):
             at = g.at else fatal("shiton: a HashMap nowhere")
 
@@ -1013,10 +1021,12 @@ fn whole(g: *mut Go, t: *Type, which: *Vec<Which>, v: *mut Value) throws -> Str:
         return filled("unsafe.Slice(%, %)", [items, count])
 
     if t.kind == IS_STRUCT:
-        if t.name.is("Vec") or t.name.is("HashMap"):
+        ti = g.p.typeIntrinsic(t)
+
+        if ti == INT_T_VEC or ti == INT_T_HASHMAP:
             return filled("(%)(nil)", [g.goType(t)])
 
-        if t.name.is("Str"):
+        if ti == INT_T_STR:
             return Str("\"\"")
 
     b: Buffer
@@ -1068,11 +1078,9 @@ fn onNew(g: *mut Go, x: *VNew, v: *mut Value) throws -> Str:
     if not x.which.size() and not v.of.size():
         return filled("new(%)", [g.goType(t)])
 
-    if (
-        t.isSlice()
-        or t.kind == IS_STRUCT
-        and (t.name.is("Vec") or t.name.is("HashMap") or t.name.is("Str"))
-    ):
+    ti = g.p.typeIntrinsic(t)
+
+    if t.isSlice() or ti == INT_T_VEC or ti == INT_T_HASHMAP or ti == INT_T_STR:
         return filled("ptr__(%)", [g.whole(t, &x.which, v)])
 
     return filled("(&%)", [g.whole(t, &x.which, v)])
@@ -1201,137 +1209,158 @@ fn foreign(
     v: *mut Value,
     args: []Str
 ) throws -> Str:
-    name = of.fn_.name
+    id = of.fn_.intrinsic
 
-    if of.params.size() > 0 and of.params[0].behind().name.is("HashMap"):
+    if id == INT_MAP_NEW:
+        hm = of.params[0].behind()
+
+        return filled("make(%)", [g.goType(hm)])
+
+    if id == INT_MAP_SIZE:
+        return filled("uint32(len(*%))", [args[0]])
+
+    if id == INT_MAP_CLEAR:
+        return filled("clearMap__(%)", [args[0]])
+
+    if id == INT_MAP_PUT:
+        return filled("putMap__(%, %, %)", [args[0], args[1], args[2]])
+
+    if id == INT_MAP_HAS or id == INT_MAP_GET or id == INT_MAP_REMOVE:
         hm = of.params[0].behind()
         k  = hm.of[0]
+        q  = of.params[1]
 
-        if name.is("construct"):
-            return filled("make(%)", [g.goType(hm)])
+        isBytes = (
+            g.p.typeIntrinsic(k) == INT_T_STR
+            and q.isSlice()
+            and q.to() == int(U8)
+        )
 
-        if name.is("size"):
-            return filled("uint32(len(*%))", [args[0]])
-
-        if name.is("clear"):
-            return filled("clearMap__(%)", [args[0]])
-
-        if name.is("put"):
-            return filled("putMap__(%, %, %)", [args[0], args[1], args[2]])
-
-        if name.is("has") or name.is("get") or name.is("remove"):
-            q = of.params[1]
-
-            isBytes = (
-                k.kind == IS_STRUCT
-                and k.name.is("Str")
-                and q.isSlice()
-                and q.to() == int(U8)
+        if not isBytes and not g.goType(q).same(g.goType(k)):
+            throw v.at.no(
+                "HashMap lookup of %",
+                filled("% with %", [said(k), said(q)])
             )
 
-            if not isBytes and not g.goType(q).same(g.goType(k)):
-                throw v.at.no(
-                    "HashMap lookup of % with %",
-                    filled("%, %", [said(k), said(q)])
-                )
-
-            if name.is("has"):
-                fn_ = block if isBytes:
-                    break "hasMapBytes__(%, %)"
-                else:
-                    break "hasMap__(%, %)"
-
-                return filled(fn_, [args[0], args[1]])
-
-            if name.is("remove"):
-                fn_ = block if isBytes:
-                    break "removeMapBytes__(%, %)"
-                else:
-                    break "removeMap__(%, %)"
-
-                return filled(fn_, [args[0], args[1]])
-
-            if v.t.isNil():
-                fn_ = block if isBytes:
-                    break "getMapBytesNil__(%, %)"
-                else:
-                    break "getMapNil__(%, %)"
-
-                return filled(fn_, [args[0], args[1]])
-
+        if id == INT_MAP_HAS:
             fn_ = block if isBytes:
-                break "getMapBytesMaybe__(%, %)"
+                break "hasMapBytes__(%, %)"
             else:
-                break "getMapMaybe__(%, %)"
+                break "hasMap__(%, %)"
 
             return filled(fn_, [args[0], args[1]])
 
-    if name.is("construct"):
-        b0 = of.params[0].behind()
+        if id == INT_MAP_REMOVE:
+            fn_ = block if isBytes:
+                break "removeMapBytes__(%, %)"
+            else:
+                break "removeMap__(%, %)"
 
-        if b0.name.is("Vec"):
-            return filled("new([]%)", [g.goType(b0.to())])
+            return filled(fn_, [args[0], args[1]])
 
-        if of.params[1].kind == IS_CSTR:
-            return args[0]
+        if v.t.isNil():
+            fn_ = block if isBytes:
+                break "getMapBytesNil__(%, %)"
+            else:
+                break "getMapNil__(%, %)"
 
+            return filled(fn_, [args[0], args[1]])
+
+        fn_ = block if isBytes:
+            break "getMapBytesMaybe__(%, %)"
+        else:
+            break "getMapMaybe__(%, %)"
+
+        return filled(fn_, [args[0], args[1]])
+
+    if id == INT_VEC_NEW:
+        return filled("new([]%)", [g.goType(of.params[0].behind().to())])
+
+    if id == INT_STR_FROM_CSTR:
+        return args[0]
+
+    if id == INT_STR_FROM_BYTES:
         return filled("string(%)", [args[0]])
 
-    if name.is("size"):
-        if of.params[0].kind == IS_POINTER:
-            return filled("sizeVec__(%)", [args[0]])
+    if id == INT_VEC_SIZE:
+        return filled("sizeVec__(%)", [args[0]])
 
+    if id == INT_STR_SIZE:
         return filled("uint32(len(%))", [args[0]])
 
-    if name.is("room"):
+    if id == INT_VEC_ROOM:
         return filled("roomVec__(%)", [args[0]])
 
-    if name.is("all"):
-        if of.params[0].kind == IS_POINTER:
-            return filled("allVec__(%)", [args[0]])
+    if id == INT_VEC_ALL:
+        return filled("allVec__(%)", [args[0]])
 
+    if id == INT_STR_ALL:
         return filled("bytesOf__(%)", [args[0]])
 
-    if name.is("is") or name.is("same"):
+    if id == INT_STR_IS or id == INT_STR_SAME:
         if of.params[1].isSlice():
             return filled("(% == string(%))", [args[0], args[1]])
 
         return filled("(% == %)", [args[0], args[1]])
 
-    if name.is("at"):
+    if id == INT_VEC_AT:
         return filled("atVec__(%, %)", [args[0], args[1]])
 
-    if name.is("resize"):
+    if id == INT_VEC_RESIZE:
         return filled("resizeVec__(%, %)", [args[0], args[1]])
 
-    if name.is("pop"):
+    if id == INT_VEC_POP:
         if v.t.isNil():
             return filled("popNil__(%)", [args[0]])
 
         return filled("popMaybe__(%)", [args[0]])
 
-    if name.is("as"):
+    if id == INT_ANY_AS:
         t = of.letters.types[0] else fatal("shiton: as<T>() of no T")
 
         return filled("as__[%](%)", [g.goType(t), args[0]])
 
-    if name.is("any"):
+    if id == INT_ANY_MAKE:
         return filled("any(%)", [args[0]])
 
-    return filled("%__(%)", [name, args.listed()])
+    helper = block:
+        if id == INT_SWAP:
+            break "swap"
+
+        if id == INT_COPY:
+            break "copy"
+
+        if id == INT_SPAN_PART:
+            break "part"
+
+        if id == INT_CSTR_BYTES_OF:
+            break "bytesOf"
+
+        if id == INT_VEC_PUSH_BACK:
+            break "pushBack"
+
+        if id == INT_VEC_APPEND:
+            break "append"
+
+        if id == INT_VEC_CUT:
+            break "cut"
+
+        if id == INT_VEC_CLEAR:
+            break "clear"
+
+        if id == INT_VEC_ADDED:
+            break "added"
+
+        fatal("shiton: unhandled extern in Go")
+
+    return filled("%__(%)", [Str(helper), args.listed()])
 
 
 // ---- functions made in others -----------------------------------------------
 
 
 // A function made here: its lines are in the piece it is.
-fn made(
-    g: *mut Go,
-    head: Str,
-    steps: []Act,
-    t: *Type,
-    _: []*mut Var
-) throws -> Str:
+fn made(g: *mut Go, head: Str, steps: []Act, t: *Type) throws -> Str:
     was: Vec<Str>
     defers: Vec<GoDefer>
 
@@ -1427,7 +1456,7 @@ fn onLambda(g: *mut Go, x: *mut Frame, v: *mut Value) throws -> Str:
         if v.t.throws_:
             g.yieldErr = Str("res__")
 
-        got = g.made(head, x.body.all(), basic(IS_NEVER), [])
+        got = g.made(head, x.body.all(), basic(IS_NEVER))
 
         g.yielding = was
         g.yieldErr = wasE
@@ -1461,7 +1490,7 @@ fn onLambda(g: *mut Go, x: *mut Frame, v: *mut Value) throws -> Str:
     g.yielding = false
     g.yieldErr = null
 
-    got = g.made(head, x.body.all(), result, x.vars.all())
+    got = g.made(head, x.body.all(), result)
 
     g.yielding = was
     g.yieldErr = wasE
@@ -1586,7 +1615,7 @@ fn target(g: *mut Go, x: *mut Var) throws -> Str:
 
 
 // Steps under a header.
-fn under(g: *mut Go, steps: []Act, _: []*mut Var) throws:
+fn under(g: *mut Go, steps: []Act) throws:
     g.deep += 1
 
     g.steps(steps)
@@ -1606,11 +1635,21 @@ fn steps(g: *mut Go, all: []Act) throws:
         does(g, &all[i])
 
 
-fn deferred(g: *mut Go, d: *DoDefer, rest: []Act) throws:
-    needFlag = hasTail(rest)
+fn inlineHasTail(e: ?*GoEach) -> bool:
+    cur = e
 
-    if not needFlag if e = g.inlineEach:
-        needFlag = hasTail(e.s.body.all())
+    loop:
+        of = cur else:
+            return false
+
+        if hasTail(of.s.body.all()):
+            return true
+
+        cur = of.around
+
+
+fn deferred(g: *mut Go, d: *DoDefer, rest: []Act) throws:
+    needFlag = hasTail(rest) or inlineHasTail(g.inlineEach)
 
     flag: ?Str
 
@@ -1631,12 +1670,12 @@ fn deferred(g: *mut Go, d: *DoDefer, rest: []Act) throws:
         g.deep += 1
 
         g.say("if !% {", name)
-        g.under(d.body.all(), [])
+        g.under(d.body.all())
         g.say("}")
 
         g.deep -= 1
     else:
-        g.under(d.body.all(), [])
+        g.under(d.body.all())
 
     swap(&saved, &g.defers)
     g.say("}) {")
@@ -1743,7 +1782,7 @@ fn does(g: *mut Go, s: *DoSay) throws:
 fn does(g: *mut Go, s: *DoIf) throws:
     x = s.named else:
         g.say("if % {", g.go(s.test))
-        g.under(s.then.all(), [])
+        g.under(s.then.all())
         g.otherwise(s)
 
         return
@@ -1768,14 +1807,14 @@ fn does(g: *mut Go, s: *DoIf) throws:
         if not s.test.t.isNil():
             g.say(form, [name, got])
 
-    g.under(s.then.all(), [x])
+    g.under(s.then.all())
     g.otherwise(s)
 
 
 fn otherwise(g: *mut Go, s: *DoIf) throws:
     if s.other.size():
         g.say("} else {")
-        g.under(s.other.all(), [])
+        g.under(s.other.all())
 
     g.say("}")
 
@@ -1911,15 +1950,12 @@ fn inlineFor(
 
     g.deep += 1
 
-    named_: Vec<*mut Var>
-
     for i in range(x.params.size()):
         if p = x.given(i):
             name = g.target(p)
 
             g.say("% := %", [name, args[i]])
             g.say("_ = %", name)
-            named_.pushBack(p)
         else if not s.of.of[i].isQuiet():
             g.say("_ = %", args[i])
 
@@ -1997,14 +2033,14 @@ fn does(g: *mut Go, s: *DoEach) throws:
             if not name.is("_"):
                 g.say("\t% := %.a%", [name, got, said(num(i))])
 
-    g.under(s.body.all(), s.named.all())
+    g.under(s.body.all())
     g.say("}")
 
 
 fn does(g: *mut Go, s: *DoLoop) throws:
     test = s.test else:
         g.say("for {")
-        g.under(s.body.all(), [])
+        g.under(s.body.all())
         g.say("}")
 
         return
@@ -2019,7 +2055,7 @@ fn does(g: *mut Go, s: *DoLoop) throws:
 
     if not last and not of.lines.size():
         g.say("for % {", of.text)
-        g.under(s.body.all(), [])
+        g.under(s.body.all())
         g.say("}")
 
         return
@@ -2027,7 +2063,7 @@ fn does(g: *mut Go, s: *DoLoop) throws:
     g.say("for {")
 
     if last:
-        g.under(s.body.all(), [])
+        g.under(s.body.all())
 
     g.lines.append(of.lines.all())
     g.say("\tif !% {", of.text)
@@ -2035,14 +2071,14 @@ fn does(g: *mut Go, s: *DoLoop) throws:
     g.say("\t}")
 
     if not last:
-        g.under(s.body.all(), [])
+        g.under(s.body.all())
 
     g.say("}")
 
 
 fn does(g: *mut Go, s: *DoStep) throws:
     g.say("{")
-    g.under(s.body.all(), [])
+    g.under(s.body.all())
     g.say("}")
     g.steps(s.steps.all())
 
@@ -2055,7 +2091,7 @@ fn does(_: *mut Go, _: *DoDefer) throws fatal("shiton: a defer, in Go")
 fn blockOf(g: *mut Go, s: *DoBlock) throws:
     label = s.label else:
         g.say("{")
-        g.under(s.body.all(), [])
+        g.under(s.body.all())
         g.say("}")
 
         return
@@ -2068,7 +2104,7 @@ fn blockOf(g: *mut Go, s: *DoBlock) throws:
     g.say("%:", name)
     g.say("switch {")
     g.say("default:")
-    g.under(s.body.all(), [])
+    g.under(s.body.all())
     g.say("}")
 
     label.called = was
@@ -2188,7 +2224,7 @@ fn does(g: *mut Go, s: *DoTail) throws:
 
             g.say("% = true", df.flag)
             g.say("{")
-            g.under(df.body.body.all(), [])
+            g.under(df.body.body.all())
             g.say("}")
 
         swap(&saved, &g.defers)
@@ -2217,7 +2253,7 @@ fn does(g: *mut Go, s: *DoOtherwise) throws:
     told.text = block if t.isNil() break got else break filled("%.v", [got])
 
     g.say(block if t.isNil() break "if % == nil {" else break "if !%.ok {", got)
-    g.under(s.body.all(), [])
+    g.under(s.body.all())
     g.say("}")
 
     if then = s.then:

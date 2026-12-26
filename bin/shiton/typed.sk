@@ -677,7 +677,6 @@ struct DoIf:
     test:  *mut Value
     then:  Vec<Act>
     other: Vec<Act>
-    cold:  bool
 
 
 struct DoEach:

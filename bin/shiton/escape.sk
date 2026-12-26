@@ -67,6 +67,7 @@ struct EscLambda:
 struct EscLater:
     val:       *mut Value
     addrNode:  u32
+    itemNode:  u32
     loopDepth: u32
     args:      Vec<u32>
 
@@ -459,9 +460,9 @@ fn evalForeign(
     args: []*mut Value,
     v: *mut Value
 ) throws -> u32:
-    name = calleeInst.fn_.name
+    id = calleeInst.fn_.intrinsic
 
-    if name.is("swap"):
+    if id == INT_SWAP:
         elemT = args[0].t.to()
 
         if not e.hasRefs(elemT):
@@ -498,7 +499,7 @@ fn evalForeign(
 
         return NODE_NONE
 
-    if name.is("copy"):
+    if id == INT_COPY:
         _  = e.eval(g, args[0])
         a1 = e.eval(g, args[1])
 
@@ -507,31 +508,35 @@ fn evalForeign(
 
         return NODE_NONE
 
-    if name.is("offset"):
+    if id == INT_PTR_OFFSET:
         p = e.eval(g, args[0])
         _ = e.eval(g, args[1])
 
         return p
 
-    if name.is("any") or name.is("as"):
+    if id == INT_ANY_MAKE or id == INT_ANY_AS:
         return e.eval(g, args[0])
 
-    if name.is("all"):
+    if id == INT_ARRAY_ALL:
         p = e.eval(g, args[0])
 
-        if args[0].t.kind == IS_POINTER:
-            if p == NODE_NONE:
-                return NODE_NONE
+        if p == NODE_NONE:
+            return NODE_NONE
 
-            r = g.newNode()
+        r = g.newNode()
 
-            g.addDeref(p, r)
+        g.addDeref(p, r)
 
-            return r
+        return r
 
-        return p
+    if id == INT_STR_ALL:
+        return e.eval(g, args[0])
 
-    if name.is("resizeRaw") or name.is("size") or name.is("construct"):
+    if (
+        id == INT_ARRAY_RESIZE_RAW
+        or id == INT_STR_SIZE
+        or id == INT_STR_FROM_BYTES
+    ):
         for arg in args:
             _ = e.eval(g, arg)
 
@@ -621,6 +626,9 @@ fn eval(e: *mut Escape, g: *mut EscFn, v: *mut Value) throws -> u32:
         of = e.eval(g, v.of[0])
 
         if not e.hasRefs(v.t):
+            if is_.vCast != null:
+                g.addEdge(of, NODE_HEAP)
+
             return NODE_NONE
 
         return of
@@ -719,11 +727,12 @@ fn eval(e: *mut Escape, g: *mut EscFn, v: *mut Value) throws -> u32:
         lat = new EscLater:
             val       = v
             addrNode  = g.newNode()
+            itemNode  = g.newNode()
             loopDepth = g.loopDepth
 
         lat.args.append(argNodes.all())
         g.laters.pushBack(lat)
-        g.calls.pushBack(new EscCall(callee, argNodes, lat.addrNode))
+        g.calls.pushBack(new EscCall(callee, argNodes, lat.itemNode))
 
         return lat.addrNode
 
@@ -771,9 +780,10 @@ fn walkAct(e: *mut Escape, g: *mut EscFn, act: *Act) throws:
         e.walkSteps(g, s.then.all())
         e.walkSteps(g, s.other.all())
     else if s = is_.doEach:
-        itemNode = u32(NODE_NONE)
+        iterated_ = s.of.t.iterated() != null
+        itemNode  = u32(NODE_NONE)
 
-        if not s.of.t.iterated():
+        if not iterated_:
             if callee = s.of.is.vCall:
                 itemNode = e.evalCall(g, callee, s.of.of.all(), s.of, false)
             else:
@@ -786,7 +796,10 @@ fn walkAct(e: *mut Escape, g: *mut EscFn, act: *Act) throws:
         for x in s.named:
             ev = e.addVar(g, x)
 
-            g.addEdge(itemNode, ev.valNode)
+            if iterated_:
+                g.addDeref(itemNode, ev.valNode)
+            else:
+                g.addEdge(itemNode, ev.valNode)
 
         e.walkSteps(g, s.body.all())
 
@@ -875,8 +888,6 @@ fn walkAct(e: *mut Escape, g: *mut EscFn, act: *Act) throws:
             vn = e.eval(g, v)
 
             g.addEdge(vn, sink)
-    else if s = &is_.doThrow:
-        _ = e.eval(g, s.value)
     else if s = &is_.doLocal:
         ev = e.addVar(g, s.named)
 
@@ -1128,6 +1139,7 @@ fn solveFn(g: *mut EscFn) -> bool:
 
         for lat in g.laters:
             a = lat.addrNode
+            m = lat.itemNode
 
             if lat.loopDepth > g.minLoop[a] and (g.flags[a] & REACH_HEAP) == 0:
                 g.flags[a] = g.flags[a] | REACH_HEAP
@@ -1137,6 +1149,23 @@ fn solveFn(g: *mut EscFn) -> bool:
                 if (g.flags[arg] & REACH_HEAP) == 0:
                     g.flags[arg] = g.flags[arg] | REACH_HEAP
                     more         = true
+
+            add = unDerefBits(g.flags[a])
+
+            if g.flags[a] & REACH_ANY:
+                add = add | REACH_HEAP
+
+            if add != 0:
+                before = g.flags[m]
+                after  = before | add
+
+                if after != before:
+                    g.flags[m] = after
+                    more       = true
+
+            if g.derefMinLoop[a] < g.minLoop[m]:
+                g.minLoop[m] = g.derefMinLoop[a]
+                more         = true
 
     changed = false
 

@@ -497,13 +497,6 @@ fn ratio1(a: ?u32, b: ?u32) -> u32:
 
 
 fn ratio2(a: ?u32, b: ?u32) -> u32:
-    if x = a if y = b if y:
-        return x / y
-
-    return 0
-
-
-fn ratio3(a: ?u32, b: ?u32) -> u32:
     x = a else:
         return 0
 
@@ -1169,8 +1162,8 @@ fn main(args: []cstr) -> i32:
     need(firstBad(hits.all()) == 9 and total(badOnes(hits.all())) == 9)
     ownHeaders()
     mixed(hits.all())
-    need(ratio1(6, 2) == 3 and ratio2(6, 2) == 3 and ratio3(6, 2) == 3)
-    need(ratio1(6, null) == 0 and ratio2(null, 2) == 0 and ratio3(6, 0) == 0)
+    need(ratio1(6, 2) == 3 and ratio2(6, 2) == 3)
+    need(ratio1(6, null) == 0 and ratio2(null, 2) == 0 and ratio2(6, 0) == 0)
     need(isWrong(&hits[1]) and not isWrong(&hits[2]))
     maybes()
     errors()
@@ -1224,10 +1217,11 @@ fn main(args: []cstr) -> i32:
   `return`/`tail` (or `yield`) statements, or `Unit` (0 bytes, constructed with
   `Unit()`) when it has none. Recursive functions whose result is used before
   they finish state `-> T`, and `-> Never` is always written explicitly.
-- `fn f() throws -> T` returns `Error<T>`, constructed via `errorOk`/`errorWhy`
+- `fn f() throws -> T` returns the `@intrinsic("error")` type (`Error<T>` in
+  `core.sk`), constructed via `@intrinsic("error.ok")` / `@intrinsic("error.why")`
   and read via `value(&e) -> ?T` and `error(&e) -> Errno` (`core.sk` defines
   `Error<T>` as a tagged `union`, though any `struct` or `union` implementing
-  those four functions works). Any type with `value` (and `error`, when named)
+  those hooks and methods works). Any type with `value` (and `error`, when named)
   works with `else`. A throwing yielding function or comprehension produces
   `TryIter<T> = fn(put: fn(x: T) -> bool) throws`.
 
@@ -1290,10 +1284,10 @@ fn main(args: []cstr) -> i32:
 - `new T`, `new T(args...)`, and `new T:` allocate any non-`Never`, non-opaque-C
   type `T` on the GC heap (including primitives, arrays, structs, unions, and
   generic type parameters). Any type can be used both by value and via `new`.
-- `Vec<T>`, `Map<K, V>`, and `HashMap<K, V>` are reference-header containers:
-  `Vec<T>()`, `Map<K, V>()`, and `HashMap<K, V>()` allocate an immediately
-  shareable header, while zero-initialized containers allocate lazily on first
-  write. `clear()` mutates the header in place.
+- `Vec<T>`, `Map<K, V>`, `HashMap<K, V>`, and `Ring<T>` are reference-header
+  containers: `Vec<T>()`, `Map<K, V>()`, `HashMap<K, V>()`, and `Ring<T>(cap)`
+  allocate an immediately shareable header, while zero-initialized containers
+  allocate lazily on first write. `clear()` mutates the header in place.
 - Synchronous C calls accept any pointer (syscalls do not trigger GC);
   `cast<usize>(p)` remains an unsafe cast.
 - `Str` is an immutable byte string (`Str(bytes)` or `Str("...")`): a value
@@ -1350,20 +1344,23 @@ is layered by target using `// sk:build`:
 - **Layer 5 (OS services):** `file.sk`, `dir.sk`, `net.sk`, `process.sk`,
   `time.sk`.
 
-What a target makes itself is declared explicitly as `extern` (`extern struct`
-may list interface fields such as `items`/`count` on `Span<T>`). Generic / wasm
-(Go and Python declare their own native `extern` slices/containers in `*_go.sk`
-and `*_python.sk` instead of `Array` / `offset`):
+What a target makes itself is declared explicitly with `extern "id"` (`extern
+"id" struct` may list interface fields such as `items`/`count` on `Span<T>`),
+and library-implemented hooks called by the compiler are marked with
+`@intrinsic("id")` (such as `@intrinsic("error")`, `@intrinsic("trap.byZero")`,
+`@intrinsic("gc.heap")`, `@intrinsic("gc.new")`). Generic / wasm (Go and Python
+declare their own native `extern` slices/containers in `*_go.sk` and
+`*_python.sk` instead of `Array` / `offset`):
 
 ```sk library
 @opaque
-extern struct Array<T>
-extern struct Any
-extern fn all(a: *Array<T>) -> []T // and of a *mut one
-extern fn resizeRaw(a: *mut Array<T>, count: usize) // unchecked capacity grow
-extern fn copy(to: []mut T, from: []T)
-extern fn offset(p: *T, i: usize) -> *T // and of a *mut one
-extern fn any(p: *mut T) -> Any
-extern fn as<T>(x: Any) -> ?*mut T
-extern fn swap(a: *mut T, b: *mut T)
+extern "array" struct Array<T>
+extern "any" struct Any
+extern "array.all" fn all(a: *Array<T>) -> []T // and of a *mut one
+extern "array.resizeRaw" fn resizeRaw(a: *mut Array<T>, count: usize)
+extern "copy" fn copy(to: []mut T, from: []T)
+extern "ptr.offset" fn offset(p: *T, i: usize) -> *T // and of a *mut one
+extern "any.make" fn any(p: *mut T) -> Any
+extern "any.as" fn as<T>(x: Any) -> ?*mut T
+extern "swap" fn swap(a: *mut T, b: *mut T)
 ```

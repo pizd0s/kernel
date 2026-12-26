@@ -13,9 +13,8 @@ struct Asks:
 // A function whose steps are looked at: what it says it gives, and what it does
 // give.
 struct Thrower:
-    throws_: bool
-    says:    *Type
-    gives:   *Type
+    says:  *Type
+    gives: *Type
 
 
 struct Errors:
@@ -38,12 +37,12 @@ struct Steps:
 
 // What a function gives that throws, and says it gives this.
 fn errorOf(p: *Program, says_: *Type) -> *Type:
-    kind = block if rec = p.records.get(Str("Error")):
-        break u32(block if rec.isUnion break IS_UNION else break IS_STRUCT)
-    else:
-        break u32(IS_UNION)
+    if rec = p.hookRecord(INT_HOOK_ERROR):
+        kind = u32(block if rec.isUnion break IS_UNION else break IS_STRUCT)
 
-    return compound(kind, Str("Error"), [says_])
+        return compound(kind, rec.name, [says_])
+
+    return compound(IS_UNION, Str("Error"), [says_])
 
 
 // What one of a function's type gives.
@@ -66,6 +65,9 @@ fn unthrown(p: *mut Program) throws:
 
     // Protocol functions of Error (errorOk, errorWhy, value, error) are
     // instantiated on demand and checked here.
+    for _, g in p.globals if v = g.value:
+        g.value = e.value(v)
+
     while i < p.all.size():
         while i < p.all.size() step i += 1:
             e.function(p.all[i])
@@ -85,9 +87,8 @@ fn function(e: *mut Errors, x: *mut Instance) throws:
     e.made.put(x.id, true)
 
     w = new Thrower:
-        throws_ = f.throws_
-        says    = x.result
-        gives   = x.result
+        says  = x.result
+        gives = x.result
 
     if f.yields:
         w.says = nothing()
@@ -154,7 +155,7 @@ fn there(x: *mut Var, at: *Token) -> *mut Value:
     return asValue(kAddress(), pointer(x.t, true), at).with(x.of(at))
 
 
-// An Error of a value, or of Unit, constructed via the library's errorOk.
+// An Error of a value, or of Unit, constructed via @intrinsic("error.ok").
 fn right(
     e: *mut Errors,
     t: *Type,
@@ -164,10 +165,9 @@ fn right(
     says_ = t.of[0]
     of_   = v.orElse(asValue(kUnit(), nothing(), at))
 
-    fns = e.p.functions.get(Str("errorOk")) else:
-        throw at.error("the library has no errorOk")
+    f = e.p.hookFn(INT_HOOK_ERROR_OK) else:
+        throw at.error("the library has no @intrinsic(\"error.ok\")")
 
-    f       = fns.of[0]
     letters = new Letters
 
     letters.put(f.letters[0], says_)
@@ -175,7 +175,7 @@ fn right(
     return call(e.p.instance(f, letters, at), of_)
 
 
-// One of why there is none, constructed via the library's errorWhy.
+// One of why there is none, constructed via @intrinsic("error.why").
 fn wrong_(
     e: *mut Errors,
     t: *Type,
@@ -184,10 +184,9 @@ fn wrong_(
 ) throws -> *mut Value:
     says_ = t.of[0]
 
-    fns = e.p.functions.get(Str("errorWhy")) else:
-        throw at.error("the library has no errorWhy")
+    f = e.p.hookFn(INT_HOOK_ERROR_WHY) else:
+        throw at.error("the library has no @intrinsic(\"error.why\")")
 
-    f       = fns.of[0]
     letters = new Letters
 
     letters.put(f.letters[0], says_)
@@ -218,8 +217,7 @@ fn asks(e: *mut Errors, x: *mut Var, at: *Token) throws -> *Asks:
 
 fn begun(at: *Token) -> *mut Steps:
     label = new Label:
-        used   = true
-        giving = true
+        used = true
 
     return new Steps:
         at    = at
@@ -408,9 +406,8 @@ fn value(e: *mut Errors, v: *mut Value) throws -> *mut Value:
         says_ = of_.result.orElse(nothing())
 
         w = new Thrower:
-            throws_ = of_.throws_
-            says    = says_
-            gives   = block if of_.throws_:
+            says  = says_
+            gives = block if of_.throws_:
                 break e.p.errorOf(says_)
             else:
                 break says_

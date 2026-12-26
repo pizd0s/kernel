@@ -52,6 +52,9 @@ class Field_:
     def v(self, value):
         setattr(self.of, self.name, value)
 
+    def __eq__(self, other):
+        return isinstance(other, Field_) and self.of is other.of and self.name == other.name
+
 
 class Item_:
     __slots__ = ("of", "at")
@@ -66,6 +69,9 @@ class Item_:
     @v.setter
     def v(self, value):
         self.of[self.at] = value
+
+    def __eq__(self, other):
+        return isinstance(other, Item_) and self.of is other.of and self.at == other.at
 
 
 class Struct_:
@@ -95,7 +101,11 @@ class Struct_:
         for name in self._field_names():
             v = getattr(other, name)
             if name in vals:
-                set_(getattr(self, name), v, vals[name])
+                cur = getattr(self, name)
+                if cur is None or v is None or isinstance(cur, tuple) or isinstance(v, tuple):
+                    setattr(self, name, copy_(v, vals[name]))
+                else:
+                    set_(cur, v, vals[name])
             else:
                 setattr(self, name, v)
 
@@ -105,7 +115,7 @@ class Struct_:
         vals = self._vals
         for name in self._field_names():
             a, b = getattr(self, name), getattr(other, name)
-            if name in vals:
+            if name in vals and not (a is None or b is None or isinstance(a, tuple) or isinstance(b, tuple)):
                 swap_(a, b, vals[name])
             else:
                 setattr(self, name, b)
@@ -148,7 +158,7 @@ class Union_:
 
     def set(self, other):
         self.tag = other.tag
-        self.val = other.val
+        self.val = copy_(other.val, self._vals[other.tag]) if other.tag in self._vals else other.val
 
     def swap(self, other):
         self.tag, other.tag = other.tag, self.tag
@@ -167,8 +177,12 @@ def copy_(x, deep=0):
 
 def set_(to, src, deep=0):
     if deep:
-        for a, b in zip(to, src):
-            set_(a, b, deep - 1)
+        for i, b in enumerate(src):
+            a = to[i]
+            if deep == 1 and (a is None or b is None or isinstance(a, tuple) or isinstance(b, tuple)):
+                to[i] = copy_(b)
+            else:
+                set_(a, b, deep - 1)
     elif isinstance(to, (Struct_, Union_)):
         to.set(src)
     else:
@@ -179,8 +193,12 @@ def swap_(a, b, deep=0):
     if a is b:
         return
     if deep:
-        for x, y in zip(a, b):
-            swap_(x, y, deep - 1)
+        for i in range(len(a)):
+            x, y = a[i], b[i]
+            if deep == 1 and (x is None or y is None or isinstance(x, tuple) or isinstance(y, tuple)):
+                a[i], b[i] = y, x
+            else:
+                swap_(x, y, deep - 1)
     elif isinstance(a, (Struct_, Union_)):
         a.swap(b)
     else:
@@ -404,8 +422,19 @@ def text_of_(p):
     return bytes(p.of[p.at:p.of.index(0, p.at)])
 
 
+class Any_:
+    __slots__ = ("v", "t")
+
+    def __init__(self, v, t):
+        self.v, self.t = v, t
+
+
 def as_type_(x, cls):
     return x if type(x) is cls else None
+
+
+def as_any_(x, t):
+    return x.v if isinstance(x, Any_) and x.t == t else None
 
 
 class Iter_:

@@ -952,6 +952,70 @@ fn unifiedGC():
     OLD_HOLDER = null
 
 
+fn escapeViaCast(v: u32) -> usize:
+    when sk.wasm:
+        local = v + 5
+
+        return cast<usize>(&local)
+
+    return v
+
+
+fn yieldEscPtr(v: u32) -> *u32:
+    local = v * 2
+
+    yield &local
+
+
+fn auditGC():
+    // w.texts key isolation: string literals matching internal prefixes.
+    s1 = "KEPT_HEAP"
+    s2 = "v:KEPT_HEAP"
+    s3 = "t:KEPT_HEAP"
+    s4 = "c:errno"
+
+    need(
+        s1.bytesOf().is("KEPT_HEAP")
+        and s2.bytesOf().is("v:KEPT_HEAP")
+        and s3.bytesOf().is("t:KEPT_HEAP")
+        and s4.bytesOf().is("c:errno"),
+        67
+    )
+
+    // cast<usize>(&local) forces local to escape off the stack frame.
+    when sk.wasm:
+        addr = escapeViaCast(40)
+
+        need(*cast<*u32>(addr) == 45, 68)
+
+    // Returning pointer yielded from an Iter keeps yielded target alive.
+    it = Iter<*u32>(yieldEscPtr(21))
+
+    kept = block -> ?*u32:
+        for p in it:
+            break p
+
+        break null
+
+    churn(2000)
+
+    kp = kept else fatal("kp null")
+
+    need(*kp == 42, 69)
+
+    // Ring<?*mut Dual> zeroes popped/cleared slots cleanly under GC churn.
+    rr = Ring<?*mut Dual>(4)
+
+    for i in irange(4):
+        rr.push(new Dual(i, i + 10))
+
+    _ = rr.pop()
+
+    rr.clear()
+    churn(2000)
+    need(rr.size() == 0, 70)
+
+
 fn main(args: []cstr) -> i32:
     which = args[1].bytesOf().number() else fatal("no number")
 
@@ -972,6 +1036,7 @@ fn main(args: []cstr) -> i32:
     collected()
     changed()
     unifiedGC()
+    auditGC()
 
     unions() else e:
         return e

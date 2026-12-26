@@ -2885,6 +2885,354 @@ fn unified():
     need(root.val == 1 and root.kids.size() == 2 and root.kids[1].val == 3, 204)
 
 
+var UNTYPED_VAR = 42
+
+const FOLDED_AND  = true and not false
+const FOLDED_EQ   = (true == true) and (true != false)
+const FOLDED_CAST = u32(true) + u32(false)
+const FOLDED_BIT  = (true | false) and not (true & false) and (true ^ false)
+const CONST_TUP   = (u32(7), u32(9))
+const CONST_LAM   = fn(x: u32) return x + 1
+
+
+struct EmptyRec:
+    u: Unit
+
+
+struct WideRec:
+    f1: u32
+    f2: u32
+    f3: u32
+    f4: u32
+    f5: u32
+    f6: u32
+    f7: u32
+    f8: u32
+
+
+struct GenBox<T>:
+    item: T
+
+
+struct OptTupRec:
+    opt: ?Dual
+    tup: (Dual, u32)
+
+
+union PayUnion:
+    num:  u32
+    dual: Dual
+
+
+union KeyUnion:
+    k1: u32
+    k2: u32
+
+
+fn hash(k: KeyUnion) -> u32:
+    if a = k.k1:
+        return hash(a) ^ 1
+
+    if b = k.k2:
+        return hash(b) ^ 2
+
+    return 0
+
+
+fn same(a: KeyUnion, b: KeyUnion) -> bool:
+    if x = a.k1 if y = b.k1:
+        return x == y
+
+    if x = a.k2 if y = b.k2:
+        return x == y
+
+    return false
+
+
+struct GenKey<T>:
+    id:  T
+    tag: u32
+
+
+fn hash(k: GenKey<T>) -> u32 return hash(k.id)
+fn same(a: GenKey<T>, b: GenKey<T>) -> bool return a.id == b.id
+
+
+fn wideTailCallee(w: WideRec, log: *mut Vec<u32>) -> u32:
+    log.pushBack(2)
+
+    return w.f1 + w.f2 + w.f3 + w.f4 + w.f5 + w.f6 + w.f7 + w.f8
+
+
+fn wideTailCaller(w: WideRec, log: *mut Vec<u32>) -> u32:
+    defer log.pushBack(1)
+
+    tail wideTailCallee(w, log)
+
+
+fn tripleMaybe(x: u32) -> ???u32 return x
+fn doubleMaybe(x: ?u32) -> ??u32 return x
+
+
+fn parensGen() -> u32:
+    yield 3
+    yield 4
+
+
+fn parensRec(n: u32):
+    if n == 0:
+        return u32(10)
+
+    return parensRec(n - 1)
+
+
+fn iterCopyStruct(d: Dual) -> u32:
+    cur = d
+
+    for _ in irange(2):
+        cur.a += 1
+
+        yield cur.a
+
+
+fn auditFixes():
+    // Multi-level ??T and ???T lifting.
+    m3 = tripleMaybe(77)
+
+    m2 = m3 else fatal("m3 null")
+
+    m1 = m2 else fatal("m2 null")
+
+    v1 = m1 else fatal("m1 null")
+
+    need(v1 == 77, 205)
+
+    dm = doubleMaybe(null)
+
+    if inner = dm:
+        need(inner == null, 206)
+    else:
+        fatal("dm null")
+
+    // Numeric truthiness, untyped var, folded bool/tuple/lambda consts.
+    flag = u32(0)
+
+    if 1:
+        flag = 1
+
+    if 0:
+        flag = 2
+
+    need(flag == 1 and UNTYPED_VAR == 42, 207)
+
+    ct0, ct1 = CONST_TUP
+
+    need(
+        FOLDED_AND
+        and FOLDED_EQ
+        and FOLDED_CAST == 1
+        and FOLDED_BIT
+        and ct0 + ct1 == 16
+        and CONST_LAM(5) == 6,
+        208
+    )
+
+    // Tuple want propagation, parenthesized &(u.a), (gen()), (rec()).
+    tup: (u8, ?u32)
+
+    tup = (5, null)
+
+    t0, t1 = tup
+
+    need(t0 == 5 and t1 == null, 209)
+
+    pu = PayUnion:
+        num = 33
+
+    pup = &(pu.num) else fatal("pup null")
+
+    need(*pup == 33, 210)
+
+    ps = u32(0)
+
+    for x in parensGen():
+        ps += x
+
+    need(ps == 7 and parensRec(3) == 10, 211)
+
+    // Wide-struct tail call with defer must run defer BEFORE callee.
+    tlog: Vec<u32>
+
+    w = WideRec(1, 2, 3, 4, 5, 6, 7, 8)
+
+    need(
+        wideTailCaller(w, &tlog) == 36
+        and tlog.size() == 2
+        and tlog[0] == 1
+        and tlog[1] == 2,
+        212
+    )
+
+    // Zero-sized Vec elements (Unit, EmptyRec) and Vec.fill on non-zeroable *T.
+    vu: Vec<Unit>
+
+    vu.pushBack(Unit())
+    vu.resize(5)
+    need(vu.size() == 5 and vu.pop() != null and vu.size() == 4, 213)
+
+    ve: Vec<EmptyRec>
+
+    ve.pushBack(EmptyRec(Unit()))
+    ve.resize(3)
+    need(ve.size() == 3, 214)
+
+    target = u32(99)
+
+    vp: Vec<*u32>
+
+    vp.fill(4, &target)
+    need(vp.size() == 4 and *vp[0] == 99 and *vp[3] == 99, 215)
+
+    // Ring reference header, size(), wrap-around, clear().
+    ring  = Ring<u32>(3)
+    alias = ring
+
+    need(
+        ring.push(10) and ring.push(20) and ring.push(30) and not ring.push(40),
+        216
+    )
+
+    need(alias.size() == 3, 217)
+
+    rp = ring.pop() else fatal("ring pop")
+
+    need(rp == 10 and ring.push(40) and alias.size() == 3, 218)
+    ring.clear()
+    need(alias.size() == 0 and ring.pop() == null, 219)
+
+    // Two distinct generic struct instantiations.
+    b1 = GenBox<u32>(11)
+    b2 = GenBox<Dual>(Dual(22, 33))
+    b3 = b2
+
+    b2.item.a = 99
+
+    need(b1.item == 11 and b3.item.a == 22 and b2.item.a == 99, 220)
+
+    a1 = (&b1).any()
+    a2 = (&b2).any()
+
+    need(a1.as<GenBox<u32>>() != null and a1.as<GenBox<Dual>>() == null, 221)
+    need(a2.as<GenBox<Dual>>() != null and a2.as<GenBox<u32>>() == null, 222)
+
+    // Struct containing ?Struct and (Struct, u32): copy, assign, swap.
+    r1 = OptTupRec(Dual(1, 2), (Dual(3, 4), u32(5)))
+    r2 = OptTupRec(null, (Dual(6, 7), u32(8)))
+    r3 = r1
+
+    r1.tup = (Dual(99, 4), 5)
+
+    r3d, _ = r3.tup
+
+    if d3 = r3.opt:
+        need(d3.a == 1 and r3d.a == 3, 223)
+    else:
+        fatal("r3.opt null")
+
+    swap(&r1, &r2)
+
+    r1d, _ = r1.tup
+    r2d, _ = r2.tup
+
+    need(r1.opt == null and r1d.a == 6 and r2d.a == 99, 224)
+
+    // Union containing struct deep copy on assignment.
+    u1 = PayUnion:
+        dual = Dual(10, 20)
+
+    u2 = u1
+
+    u1 = PayUnion:
+        dual = Dual(50, 60)
+
+    d2 = u2.dual else fatal("u2.dual null")
+
+    need(d2.a == 10 and d2.b == 20, 225)
+
+    // Any on non-struct values (u32, Str).
+    sv  = Str("abc")
+    as_ = (&sv).any()
+
+    gotS = as_.as<Str>() else fatal("as_.as<Str> null")
+
+    need(gotS.is("abc") and as_.as<u32>() == null, 226)
+
+    // Field and array-element pointer equality.
+    dd  = Dual(1, 2)
+    arr = [u32(10), 20, 30]
+
+    need(&dd.a == &dd.a and &dd.a != &dd.b, 227)
+    need(&arr[1] == &arr[1] and &arr[0] != &arr[1], 228)
+
+    // Buffer byte-slice hash matches Str hash.
+    hb: Buffer
+
+    hb.append("hello")
+    need(hash(hb.all()) == hash(Str("hello")), 229)
+
+    // Span.part evaluates offset expression once.
+    calls = u32(0)
+
+    bump = fn() -> u32:
+        calls += 1
+
+        return 1
+
+    sl = "abcdef".bytesOf().part(bump(), 3)
+
+    need(calls == 1 and sl.is("bcd"), 230)
+
+    // Iter<u32> over struct-value generator re-iterates cleanly.
+    it = Iter<u32>(iterCopyStruct(Dual(10, 0)))
+    s1 = u32(0)
+    s2 = u32(0)
+
+    for x in it:
+        s1 += x
+
+    for x in it:
+        s2 += x
+
+    need(s1 == 23 and s2 == 23, 231)
+
+    // Union keys in Map.
+    um: Map<KeyUnion, u32>
+
+    ku1 = KeyUnion:
+        k1 = 5
+
+    ku2 = KeyUnion:
+        k2 = 5
+
+    um.put(ku1, 100)
+    um.put(ku2, 200)
+
+    uv1 = um.get(ku1) else fatal("uv1")
+
+    uv2 = um.get(ku2) else fatal("uv2")
+
+    need(um.size() == 2 and uv1 == 100 and uv2 == 200, 232)
+
+    // Generic struct with custom same() as Map key (ignores .tag).
+    gm: Map<GenKey<u32>, u32>
+
+    gm.put(GenKey<u32>(7, 1), 55)
+
+    gv = gm.get(GenKey<u32>(7, 999)) else fatal("gv")
+
+    need(gv == 55, 233)
+
+
 // The case of that number, or all that comes out right.
 fn common(which: u32):
     if which:
@@ -2914,3 +3262,4 @@ fn common(which: u32):
     tailCalls()
     isFar()
     unified()
+    auditFixes()

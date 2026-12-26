@@ -147,7 +147,7 @@ fn partsOf(
     which: *mut Vec<Which>,
     values: *mut Vec<*mut Value>
 ) throws:
-    if not t.isRecord() and t.kind != IS_ARRAY:
+    if (not t.isRecord() or t.isSlice()) and t.kind != IS_ARRAY:
         throw at.error("a % has no parts", said(t))
 
     if k.p.isClosed(t, at):
@@ -627,7 +627,7 @@ fn isNamedSo(
     count = 0
     fns   = k.p.functions.get(name).orElse(new Fns)
 
-    for f in fns.of if not f.letters.size() and not f.yields:
+    for f in fns.of if not f.letters.size() and not f.yields and not f.foreign:
         asCopy = known_.copied()
 
         if f.inferred:
@@ -725,7 +725,7 @@ fn chosen(
     one_ = k.choice(name, at, fns, args, on, types)
     f    = one_.f
 
-    k.sure(f, one_.letters, one_.values.all(), at)
+    k.sure(f, one_.letters, at)
 
     instance = k.p.instance(f, one_.letters, at)
     result   = instance.result
@@ -902,26 +902,14 @@ fn fits(
     return new Choice(f, letters, values)
 
 
-// Checks that zero-initializing foreign Vec operations (resize, added) only
+// Checks that zero-initializing foreign intrinsics (vec.resize, vec.added) only
 // instantiate on types that have a valid zero value.
-fn sure(
-    k: *mut Checker,
-    f: *Fn,
-    letters: *Letters,
-    _: []*mut Value,
-    at: *Token
-) throws:
-    if not f.foreign:
+fn sure(k: *mut Checker, f: *Fn, letters: *Letters, at: *Token) throws:
+    if not f.foreign or not intrinsicNeedsZero(f.intrinsic):
         return
 
     for i in range(letters.names.size()) if t = letters.types[i]:
-        if (
-            (f.name.is("resize") or f.name.is("added"))
-            and f.params.size() >= 1
-            and f.params[0].kind == IS_POINTER
-            and f.params[0].to().name.is("Vec")
-        ):
-            k.p.zeroed(t, at, filled("% makes zeros", f.name.all()))
+        k.p.zeroed(t, at, filled("% makes zeros", f.name.all()))
 
 
 fn unchosen(
@@ -1183,6 +1171,9 @@ fn casting(
         return v.truth()
 
     if v.t == boolean():
+        if n = v.known:
+            return constant(n, t, at)
+
         return asValue(kWrap(), t, at).with(v)
 
     v.numeric(at)

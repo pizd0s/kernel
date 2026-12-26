@@ -21,6 +21,7 @@ struct Heap:
     errno: i32 // why a call gave nothing
 
 
+@intrinsic("gc.heap")
 var KEPT_HEAP: Heap
 
 
@@ -33,6 +34,7 @@ struct Kept:
 
 // Zeros. This is where each new is, so it is to be little: the kernel is asked
 // only when there is no room.
+@intrinsic("gc.new")
 @inline
 fn newKept(size: usize, map: ?*u8) -> *mut Kept:
     at  = KEPT_HEAP.top
@@ -51,6 +53,7 @@ fn newKept(size: usize, map: ?*u8) -> *mut Kept:
     return cast<*mut Kept>(made)
 
 
+@intrinsic("gc.more")
 @cold
 fn moreKept(size: usize, map: ?*u8) -> *mut Kept:
     made = c.__kernel_gc_new(size, map) else:
@@ -72,6 +75,7 @@ struct KeptFrame:
 
 
 // A frame, for a call that is seldom made.
+@intrinsic("gc.pushed")
 @cold
 fn pushed(map: *KeptMap) -> *mut u8:
     last = KEPT_HEAP.stack
@@ -90,6 +94,7 @@ fn pushed(map: *KeptMap) -> *mut u8:
 // Notes where refs were put: what is there may be of before the last
 // collection, and they of what was made since. There is a byte for each 4 KB,
 // from 0 on.
+@intrinsic("gc.marked")
 @cold
 fn marked(to: *u8, size: usize):
     if size:
@@ -99,11 +104,13 @@ fn marked(to: *u8, size: usize):
             *cast<*mut u8>(page & 0xffff) = 1
 
 
+@intrinsic("gc.room")
 @cold
 fn moreRoom(size: usize) c.__kernel_gc_room(cast<*mut u8>(&KEPT_HEAP), size)
 
 
 // The items of an Array when they are so many, of those it had.
+@intrinsic("gc.resizedArray")
 fn resizedArray(
     at: ?*mut Kept,
     had: usize,
@@ -125,6 +132,7 @@ fn resizedArray(
 
 
 // A GC-managed copy of bytes for an immutable Str (single allocation).
+@intrinsic("gc.copiedBytes")
 fn copiedBytes(from: ?*u8, count: usize) -> ?*mut Kept:
     if not count:
         return null
@@ -166,10 +174,12 @@ fn gcCollectIf(bytes: usize):
 // ---- the way in, and out ----------------------------------------------------
 
 
+@intrinsic("rt.started")
 fn started() -> *Heap:
     moreRoom(0)
 
     return &KEPT_HEAP
 
 
+@intrinsic("rt.ended")
 fn ended_(status: i32) leave(status)

@@ -3,23 +3,23 @@
 
 // Native Go slice-backed Vec<T> behind a reference header.
 @opaque
-extern struct Vec<T>
+extern "vec" struct Vec<T>
 
 
-extern fn construct(v: *mut Vec<T>)
-extern fn size(v: *Vec<T>) -> usize
-extern fn room(v: *Vec<T>) -> usize
-extern fn all(v: *Vec<T>) -> []T
-extern fn all(v: *mut Vec<T>) -> []mut T
-extern fn at(v: *Vec<T>, i: usize) -> *T
-extern fn at(v: *mut Vec<T>, i: usize) -> *mut T
-extern fn pushBack(v: *mut Vec<T>, item: T)
-extern fn pop(v: *mut Vec<T>) -> ?T
-extern fn append(v: *mut Vec<T>, items: []T)
-extern fn resize(v: *mut Vec<T>, count: usize)
-extern fn cut(v: *mut Vec<T>, count: usize)
-extern fn clear(v: *mut Vec<T>)
-extern fn added(v: *mut Vec<T>) -> *mut T
+extern "vec.new" fn construct(v: *mut Vec<T>)
+extern "vec.size" fn size(v: *Vec<T>) -> usize
+extern "vec.room" fn room(v: *Vec<T>) -> usize
+extern "vec.all" fn all(v: *Vec<T>) -> []T
+extern "vec.all" fn all(v: *mut Vec<T>) -> []mut T
+extern "vec.at" fn at(v: *Vec<T>, i: usize) -> *T
+extern "vec.at" fn at(v: *mut Vec<T>, i: usize) -> *mut T
+extern "vec.pushBack" fn pushBack(v: *mut Vec<T>, item: T)
+extern "vec.pop" fn pop(v: *mut Vec<T>) -> ?T
+extern "vec.append" fn append(v: *mut Vec<T>, items: []T)
+extern "vec.resize" fn resize(v: *mut Vec<T>, count: usize)
+extern "vec.cut" fn cut(v: *mut Vec<T>, count: usize)
+extern "vec.clear" fn clear(v: *mut Vec<T>)
+extern "vec.added" fn added(v: *mut Vec<T>) -> *mut T
 
 
 fn reserve(v: *mut Vec<T>, count: usize):
@@ -28,5 +28,7 @@ fn reserve(v: *mut Vec<T>, count: usize):
 
 
 fn fill(v: *mut Vec<T>, count: usize, x: T):
-    v.resize(count)
-    fillSlice(v.all(), x)
+    v.clear()
+
+    for _ in range(count):
+        v.pushBack(x)

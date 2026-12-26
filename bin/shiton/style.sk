@@ -2049,9 +2049,16 @@ fn isLarge(y: *Styler, item: *Item) -> bool:
         return false
 
     if struct_ = item.is.struct_:
-        return struct_.fields.size() > 0 or struct_.said.opaque
+        return (
+            struct_.fields.size() > 0
+            or struct_.said.opaque
+            or struct_.said.intrinsic != null
+        )
 
     if global = item.is.global:
+        if global.said.intrinsic != null:
+            return true
+
         if value = global.value:
             o: Pieces
 
@@ -2080,6 +2087,9 @@ fn isLarge(y: *Styler, item: *Item) -> bool:
 
 // What is said of a function above it, a line each.
 fn attributes(f: *Function) -> Str:
+    if id = f.said.intrinsic:
+        yield filled("@intrinsic(\"%\")", [id])
+
     if f.said.cold:
         yield Str("@cold")
 
@@ -2088,13 +2098,27 @@ fn attributes(f: *Function) -> Str:
 
 
 fn attributes(s: *Struct) -> Str:
+    if id = s.said.intrinsic:
+        yield filled("@intrinsic(\"%\")", [id])
+
     if s.said.opaque:
         yield Str("@opaque")
 
 
+fn attributes(g: *Global) -> Str:
+    if id = g.said.intrinsic:
+        yield filled("@intrinsic(\"%\")", [id])
+
+
 // What a function's first line says of it.
 fn named(o: *mut Pieces, item: *Item, f: *Function):
-    o.add(block if f.foreign break "extern fn " else break "fn ")
+    if f.foreign:
+        o.add("extern ")
+
+        if id = f.extName:
+            o.add(filled("\"%\" ", [id]))
+
+    o.add("fn ")
     o.add(item.at.text)
     o.lettered(&f.types)
     o.signed(f.head)
@@ -2161,9 +2185,16 @@ fn item(y: *mut Styler, item: *Item, small: bool):
 
             line = y.after(line)
 
-        word = block if s.isUnion break "union " else break "struct "
+        if s.foreign:
+            o.add("extern ")
 
-        o.add(block if s.foreign break "extern struct " else break word)
+            if id = s.extName:
+                o.add(filled("\"%\" ", [id]))
+
+            o.add("struct ")
+        else:
+            o.add(block if s.isUnion break "union " else break "struct ")
+
         o.add(item.at.text)
         o.lettered(&s.types)
         o.add(block if s.fields.size() > 0 break ":" else break "")
@@ -2219,6 +2250,12 @@ fn item(y: *mut Styler, item: *Item, small: bool):
         y.rows.pushBack(r)
 
     if global = item.is.global:
+        for attribute in attributes(global):
+            o.add(attribute)
+            y.line(line, &o, false)
+
+            line = y.after(line)
+
         o.add(block if global.constant break "const " else break "var ")
         o.add(item.at.text)
 

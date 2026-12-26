@@ -208,7 +208,7 @@ fn set(t: *mut PtyTerminal, settings: *c.termios):
         return
 
     if lines:
-        for _ in range(t.input.count) if x = t.input.pop() if not x.none:
+        for _ in range(t.input.size()) if x = t.input.pop() if not x.none:
             t.input.push(PtyTyped(x.byte))
 
         for b in t.line.all():
@@ -346,7 +346,7 @@ fn end(t: *PtyTerminal) -> usize:
 
 // Puts a byte there. One there is no room for is lost, with a bell for IMAXBEL.
 fn edit(t: *mut PtyTerminal, b: u8):
-    if t.line.size() + t.input.count >= PTY_INPUT_MAX:
+    if t.line.size() + t.input.size() >= PTY_INPUT_MAX:
         if t.takes(c.IMAXBEL) and t.does(c.ECHO):
             t.show('\a')
 
@@ -585,7 +585,7 @@ fn isReadable(t: *PtyTerminal) -> bool:
     timed = t.settings.c_cc[c.VTIME] != 0
 
     return (
-        t.input.count
+        t.input.size()
         >= (block if timed break 1 else break u32(t.settings.c_cc[c.VMIN]))
     )
 
@@ -602,7 +602,7 @@ fn due(t: *PtyTerminal, k: *PtyTask) -> u64:
     if not t.settings.c_cc[c.VMIN]:
         return k.since + time
 
-    if t.input.count != 0:
+    if t.input.size() != 0:
         return max(t.typed, k.since) + time
     else:
         return 0
@@ -622,7 +622,7 @@ fn isOver(t: *PtyTerminal, k: *PtyTask) -> bool:
         block if timed break 1 else break 0
     )
 
-    if t.input.count >= want:
+    if t.input.size() >= want:
         return true
 
     due = t.due(k)
@@ -679,7 +679,7 @@ fn goesOn(t: *mut PtyTerminal, k: *mut PtyTask, done: *mut u32) throws -> bool:
         if k.kind == PTY_READS:
             if not t.isOver(k):
                 return false
-        else if k.length and not t.output.count:
+        else if k.length and not t.output.size():
             if not t.hasSlaves():
                 throw c.EIO
 
@@ -715,7 +715,7 @@ fn goesOn(t: *mut PtyTerminal, k: *mut PtyTask, done: *mut u32) throws -> bool:
 
         return true
 
-    if t.output.count and not t.isHungUp():
+    if t.output.size() and not t.isHungUp():
         return false
 
     if k.flushes:
@@ -831,12 +831,12 @@ fn events(t: *PtyTerminal, master: bool) -> u32:
     alone = not t.hasSlaves()
 
     room = block if t.does(c.ICANON):
-        break t.line.size() + t.input.count < PTY_INPUT_MAX
+        break t.line.size() + t.input.size() < PTY_INPUT_MAX
     else:
         break t.input.left() != 0
 
     return (
-        (block if alone or t.output.count != 0 break c.POLLIN else break 0)
+        (block if alone or t.output.size() != 0 break c.POLLIN else break 0)
         | (block if room break c.POLLOUT else break 0)
         | (block if alone break c.POLLHUP else break 0)
     )
@@ -1117,11 +1117,11 @@ fn ctl(t: *mut PtyTerminal, call: *mut Call<PtyOf>) throws:
     else if ctl == CTL_SET_WINSIZE:
         t.setSize(call)
     else if ctl == CTL_INQ:
-        call.ok(block if master break t.output.count else break t.unread())
+        call.ok(block if master break t.output.size() else break t.unread())
     else if ctl == CTL_OUTQ:
-        typed = t.input.count + t.line.size()
+        typed = t.input.size() + t.line.size()
 
-        call.ok(block if master break typed else break t.output.count)
+        call.ok(block if master break typed else break t.output.size())
     else if ctl == CTL_NAME:
         t.sayName(call)
     else if ctl == CTL_GET_PGRP:

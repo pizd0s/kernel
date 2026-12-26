@@ -50,6 +50,7 @@ fn fatal(text: cstr, number: i32) -> Never:
 
 
 // The end of one that is to be past what there is.
+@intrinsic("trap.outside")
 fn outside(at: usize, count: usize) -> Never:
     // Nothing is made here: a program may end anywhere.
     c.write(c.STDERR_FILENO, cast<*u8>("sk: "), 4)

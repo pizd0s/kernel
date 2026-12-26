@@ -32,11 +32,10 @@ struct Type:
     kind:    u32
     name:    Str
     of:      Vec<*Type>
-    changes: bool // a *mut, a []mut
+    changes: bool // a *mut
     throws_: bool
     count:   usize // of an array; of a number, its bits
     id:      u32
-    text:    ?Str
 
 
 // A type by what it is of, for the one there is of it to be found.
@@ -267,6 +266,16 @@ fn there(t: *Type) -> *Type:
     return t
 
 
+// How many times a type says that it may be none.
+fn maybes(t: *Type) -> u32:
+    n  = u32(0)
+    of = t
+
+    while of.kind == IS_MAYBE step of = of.to() block _ n += 1
+
+    return n
+
+
 fn behind(t: *Type) -> *Type:
     if t.kind == IS_POINTER:
         return t.to()
@@ -342,9 +351,6 @@ fn says(t: *Type, letter: Str) -> bool:
 
 
 fn said(t: *Type) -> Str:
-    if known_ = t.text:
-        return known_
-
     b: Buffer
 
     b.append(t)

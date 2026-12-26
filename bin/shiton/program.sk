@@ -50,8 +50,8 @@ struct Frame:
     leaves:   bool // whether its end is not come to
     puts:     ?*mut DoYield
     bare:     ?*Token
-    returns:  Vec<Returns>
-    yields:   Vec<Yields>
+    returns:  Vec<*mut DoReturn>
+    yields:   Vec<*mut DoYield>
     tails:    Vec<Tails>
 
 
@@ -61,29 +61,12 @@ struct Label:
     used:   bool
     last:   bool // whether its last step is the one that leaves it
     passed: bool // whether a break of it is in a way no when takes
-    giving: bool
-    gives:  Vec<Gives>
+    gives:  Vec<*mut DoBreak>
     want:   ?*Type
-    depth:  u32
     called: ?Str // in what is made of the program, and what it gives there
     into:   ?Str
     t:      ?*Type
     home:   Any // as wasm, where a break of it goes
-
-
-struct Gives:
-    at: *Token
-    by: *mut DoBreak
-
-
-struct Returns:
-    at: *Token
-    by: *mut DoReturn
-
-
-struct Yields:
-    at: *Token
-    by: *mut DoYield
 
 
 struct Tails:
@@ -151,15 +134,16 @@ fn copied(v: *Value) -> *mut Value:
 
 
 struct Global_:
-    name:   Str
-    at:     *Token
-    fixed:  bool
-    said:   ?Shape
-    given:  ?Expr
-    t:      ?*Type
-    value:  ?*mut Value
-    open:   bool
-    called: ?Str
+    name:      Str
+    at:        *Token
+    fixed:     bool
+    said:      ?Shape
+    given:     ?Expr
+    t:         ?*Type
+    value:     ?*mut Value
+    open:      bool
+    intrinsic: u32
+    called:    ?Str
 
 
 struct Aliased:
@@ -185,6 +169,7 @@ struct Fn:
     fields:    bool
     foreign:   bool
     inferred:  bool
+    intrinsic: u32
     instances: Vec<*mut Instance>
 
 
@@ -294,14 +279,17 @@ struct Program:
     behind:  HashMap<*Type, bool>
     within:  Vec<*Type>
     // The types there are functions made in a call of.
-    closures: HashMap<*Type, *Token>
-    all:      Vec<*mut Instance>
-    waiting:  Vec<*mut Waiting>
-    pending:  Vec<PendingCall>
-    checked:  usize // so many of all are
-    count:    u32
-    spanOk:   bool
-    mspanOk:  bool
+    closures:  HashMap<*Type, bool>
+    intFn:     HashMap<u32, *mut Fn>
+    intRecord: HashMap<u32, *mut Record>
+    intGlobal: HashMap<u32, *mut Global_>
+    all:       Vec<*mut Instance>
+    waiting:   Vec<*mut Waiting>
+    pending:   Vec<PendingCall>
+    checked:   usize // so many of all are
+    count:     u32
+    spanOk:    bool
+    mspanOk:   bool
 
 
 fn checked(items: *Vec<Item>, names: *mut NamesOfC) throws -> *mut Program:
@@ -391,7 +379,7 @@ fn ensure(p: *mut Program, x: *mut Instance) throws:
 
         p.waiting.pushBack(waiting)
     else:
-        p.finishOne(waiting) else:
+        finishOne(waiting) else:
             throw x.blamed()
 
     p.drainWaiting()
@@ -410,7 +398,7 @@ fn ensureResolved(p: *mut Program, x: *mut Instance, at: *Token) throws:
 fn patchFrame(p: *mut Program, w: *mut Waiting) throws -> bool:
     still = false
 
-    for r in w.first.returns if v = r.by.value if of = pendingOf(v):
+    for r in w.first.returns if v = r.value if of = pendingOf(v):
         if of.state == INST_DONE:
             patchPending(v, of.result)
             p.sound(of.result, v.at)
@@ -455,7 +443,7 @@ fn drainWaiting(p: *mut Program) throws:
         w  = p.waiting[i]
         is = false
 
-        for r in w.first.returns if v = r.by.value if of = pendingOf(v):
+        for r in w.first.returns if v = r.value if of = pendingOf(v):
             if of.state == INST_CHECKING:
                 is = true
 
@@ -473,7 +461,7 @@ fn drainWaiting(p: *mut Program) throws:
         for i in range(p.waiting.size()) if not blocked[i]:
             w = p.waiting[i]
 
-            for r in w.first.returns if v = r.by.value if of = pendingOf(v):
+            for r in w.first.returns if v = r.value if of = pendingOf(v):
                 if of.state == INST_WAITING for j in range(p.waiting.size()):
                     if p.waiting[j].x == of and blocked[j]:
                         blocked[i] = true
@@ -511,7 +499,7 @@ fn propagateReady(ready: []*mut Waiting) throws:
         for w in ready:
             values: Vec<*mut Value>
 
-            for r in w.first.returns if v = r.by.value:
+            for r in w.first.returns if v = r.value:
                 if of = pendingOf(v):
                     if of.state == INST_DONE:
                         values.pushBack(asValue(kGot(), of.result, v.at))
@@ -586,7 +574,7 @@ fn resolveReady(p: *mut Program, ready: []*mut Waiting) throws:
     for w in ready:
         _ = p.patchFrame(w)
 
-        p.finishOne(w) else:
+        finishOne(w) else:
             throw w.x.blamed()
 
 
@@ -723,15 +711,20 @@ fn named(p: *mut Program, item: *Item) throws:
     p.free(at)
 
     if of = item.is.struct_:
+        intId = u32(INT_NONE)
+
         if of.foreign:
-            p.isMade(at, of)
+            ext = of.extName else fatal("shiton: extern struct without id")
+
+            intId = checkExternStruct(at, ext, of.types.size())
 
         record = new Record:
-            name    = at.text
-            at      = at
-            foreign = of.foreign
-            isUnion = of.isUnion
-            opaque  = of.said.opaque
+            name      = at.text
+            at        = at
+            foreign   = of.foreign
+            isUnion   = of.isUnion
+            opaque    = of.said.opaque
+            intrinsic = intId
 
         record.types.append(of.types.all())
 
@@ -739,6 +732,9 @@ fn named(p: *mut Program, item: *Item) throws:
             field = &of.fields[i]
 
             record.fields.pushBack(Column(field.name, field.of, null))
+
+        if hook = of.said.intrinsic:
+            record.intrinsic = p.registerHookStruct(record, hook)
 
         p.records.put(at.text, record)
 
@@ -758,31 +754,10 @@ fn named(p: *mut Program, item: *Item) throws:
             said  = of.of
             given = of.value
 
+        if hook = of.said.intrinsic:
+            g.intrinsic = p.registerHookGlobal(g, hook)
+
         p.globals.put(at.text, g)
-
-
-// An error for a struct that is extern, and that the compiler does not make.
-fn isMade(_: *Program, at: *Token, of: *Struct) throws:
-    name   = at.text
-    n      = of.types.size()
-    go     = isRaised("go".bytesOf())
-    python = isRaised("python".bytesOf())
-
-    right = (
-        (name.is("Any") or name.is("Str")) and not n
-        or not go and not python and name.is("Array") and n == 1
-        or (go or python)
-        and (name.is("Span") or name.is("MutSpan") or name.is("Vec"))
-        and n == 1
-        or go and name.is("HashMap") and n == 2
-        or python and name.is("Map") and n == 2
-    )
-
-    if not right:
-        throw at.error(
-            "the compiler makes no %: not a built-in extern struct",
-            at.text
-        )
 
 
 fn enumerated(p: *mut Program, of: *Enum) throws:
@@ -827,248 +802,6 @@ fn asLetters(types: *Vec<Str>) -> *mut Letters:
 
 
 // ---- functions --------------------------------------------------------------
-
-
-// What the compiler makes itself, for a program that says it, as extern: of
-// which types.
-fn madeAs(p: *Program, name: Str) -> ?cstr:
-    if name.is("swap"):
-        return "fn(*mut T, *mut T)"
-
-    if name.is("copy"):
-        return "fn([]mut T, []T)"
-
-    if not isRaised("go".bytesOf()) and not isRaised("python".bytesOf()):
-        if name.is("offset"):
-            return "fn(*T, u32) -> *T or fn(*mut T, u32) -> *mut T"
-
-    if isRaised("python".bytesOf()):
-        if made = madeForPython(name):
-            return made
-
-        if name.is("any"):
-            return "fn(*mut T) -> Any"
-
-        if name.is("as"):
-            return "fn(Any) -> ?*mut T"
-
-        return null
-
-    if isRaised("go".bytesOf()):
-        if made = madeForGo(name):
-            return made
-
-        if name.is("any"):
-            return "fn(*mut T) -> Any"
-
-        if name.is("as"):
-            return "fn(Any) -> ?*mut T"
-
-        return null
-
-    return madeForWasm(name)
-
-
-fn madeForWasm(name: Str) -> ?cstr:
-    if name.is("resizeRaw"):
-        return "fn(*mut Array<T>, u32)"
-
-    if name.is("all"):
-        return "fn(*Array<T>) -> []T or fn(*mut Array<T>) -> []mut T or fn(Str) -> []u8"
-
-    if name.is("construct"):
-        return "fn(*mut Str, []u8)"
-
-    if name.is("size"):
-        return "fn(Str) -> u32"
-
-    if name.is("any"):
-        return "fn(*mut T) -> Any"
-
-    if name.is("as"):
-        return "fn(Any) -> ?*mut T"
-
-    return null
-
-
-fn madeForGo(name: Str) -> ?cstr:
-    if name.is("part"):
-        return "fn([]T, u32, u32) -> []T or fn([]mut T, u32, u32) -> []mut T"
-
-    if name.is("bytesOf"):
-        return "fn(cstr) -> []u8"
-
-    if name.is("construct"):
-        return "fn(*mut Vec<T>) or fn(*mut HashMap<T, U>) or fn(*mut Str, []u8) or fn(*mut Str, cstr)"
-
-    if name.is("size"):
-        return "fn(*Vec<T>) -> u32 or fn(Str) -> u32 or fn(*HashMap<T, U>) -> u32"
-
-    if name.is("room"):
-        return "fn(*Vec<T>) -> u32"
-
-    if name.is("all"):
-        return "fn(*Vec<T>) -> []T or fn(*mut Vec<T>) -> []mut T or fn(Str) -> []u8"
-
-    if name.is("is"):
-        return "fn(Str, cstr) -> bool"
-
-    if name.is("same"):
-        return "fn(Str, Str) -> bool or fn(Str, []u8) -> bool"
-
-    if name.is("at"):
-        return "fn(*Vec<T>, u32) -> *T or fn(*mut Vec<T>, u32) -> *mut T"
-
-    if name.is("pushBack"):
-        return "fn(*mut Vec<T>, T)"
-
-    if name.is("pop"):
-        return "fn(*mut Vec<T>) -> ?T"
-
-    if name.is("append"):
-        return "fn(*mut Vec<T>, []T)"
-
-    if name.is("resize"):
-        return "fn(*mut Vec<T>, u32)"
-
-    if name.is("cut"):
-        return "fn(*mut Vec<T>, u32)"
-
-    if name.is("clear"):
-        return "fn(*mut Vec<T>) or fn(*mut HashMap<T, U>)"
-
-    if name.is("added"):
-        return "fn(*mut Vec<T>) -> *mut T"
-
-    if name.is("has"):
-        return "fn(*HashMap<T, U>, V) -> bool"
-
-    if name.is("get"):
-        return "fn(*HashMap<T, U>, V) -> ?U"
-
-    if name.is("put"):
-        return "fn(*mut HashMap<T, U>, T, U)"
-
-    if name.is("remove"):
-        return "fn(*mut HashMap<T, U>, V) -> bool"
-
-    return null
-
-
-fn madeForPython(name: Str) -> ?cstr:
-    if name.is("min") or name.is("max"):
-        return "fn(T, T) -> T"
-
-    if name.is("range"):
-        return "fn(T, T) -> Iter<T> or fn(T) -> Iter<T>"
-
-    if name.is("irange"):
-        return "fn(u32, u32) -> Iter<u32> or fn(u32) -> Iter<u32>"
-
-    if name.is("part"):
-        return "fn([]T, u32, u32) -> []T or fn([]mut T, u32, u32) -> []mut T or fn(*Vec<T>, u32, u32) -> []T or fn(*mut Vec<T>, u32, u32) -> []mut T"
-
-    if name.is("rest"):
-        return "fn([]T, u32) -> []T or fn([]mut T, u32) -> []mut T"
-
-    if name.is("bytesOf"):
-        return "fn(cstr) -> []u8"
-
-    if name.is("same"):
-        return "fn([]u8, []u8) -> bool or fn(Str, Str) -> bool or fn(Str, []u8) -> bool"
-
-    if name.is("is"):
-        return "fn([]u8, cstr) -> bool or fn(Str, cstr) -> bool"
-
-    if name.is("begins"):
-        return "fn([]u8, cstr) -> bool"
-
-    if name.is("ends"):
-        return "fn([]u8, []u8) -> bool"
-
-    if name.is("has"):
-        return "fn([]u8, u8) -> bool or fn(*Map<T, U>, V) -> bool"
-
-    if name.is("each"):
-        return "fn([]T) -> Iter<T> or fn(*Vec<T>) -> Iter<T> or fn(*Map<T, U>) -> Iter<(T, U)>"
-
-    if name.is("size"):
-        return "fn(*Vec<T>) -> u32 or fn(*Map<T, U>) -> u32 or fn(Str) -> u32"
-
-    if name.is("all"):
-        return "fn([]T) -> []T or fn([]mut T) -> []mut T or fn(*Vec<T>) -> []T or fn(*mut Vec<T>) -> []mut T or fn(Str) -> []u8"
-
-    if name.is("at"):
-        return "fn(*Vec<T>, u32) -> *T or fn(*mut Vec<T>, u32) -> *mut T"
-
-    if name.is("pushBack"):
-        return "fn(*mut Vec<T>, T)"
-
-    if name.is("pop"):
-        return "fn(*mut Vec<T>) -> ?T"
-
-    if name.is("append"):
-        return "fn(*mut Vec<T>, []T) or fn(*mut Vec<u8>, cstr)"
-
-    if name.is("resize"):
-        return "fn(*mut Vec<T>, u32)"
-
-    if name.is("cut"):
-        return "fn(*mut Vec<T>, u32)"
-
-    if name.is("clear"):
-        return "fn(*mut Vec<T>) or fn(*mut Map<T, U>)"
-
-    if name.is("added"):
-        return "fn(*mut Vec<T>) -> *mut T"
-
-    if name.is("only"):
-        return "fn(*mut Vec<T>, fn(*T) -> bool)"
-
-    if name.is("construct"):
-        return "fn(*mut Vec<T>) or fn(*mut Vec<T>, []T) or fn(*mut Vec<T>, Iter<T>) or fn(*mut Vec<T>, TryIter<T>) throws or fn(*mut Map<T, U>) or fn(*mut Str, []u8) or fn(*mut Str, cstr)"
-
-    if name.is("string"):
-        return "fn(*mut Vec<u8>) -> cstr"
-
-    if name.is("get"):
-        return "fn(*Map<T, U>, V) -> ?U"
-
-    if name.is("find"):
-        return "fn(*Map<T, U>, V) -> ?*U or fn(*mut Map<T, U>, V) -> ?*mut U"
-
-    if name.is("put"):
-        return "fn(*mut Map<T, U>, T, U)"
-
-    if name.is("remove"):
-        return "fn(*mut Map<T, U>, V) -> bool"
-
-    if name.is("hash"):
-        return "fn([]u8) -> u32 or fn(u32) -> u32 or fn(u64) -> u32 or fn(Str) -> u32"
-
-    return null
-
-
-// Whether words are one of those separated by " or ".
-fn isOneOf(words_: []u8, all: []u8) -> bool:
-    at = usize(0)
-
-    loop:
-        rest_ = all.rest(at)
-
-        end = block found:
-            for i in range(rest_.count) if rest_.rest(i).begins(" or "):
-                break found i
-
-            break found rest_.count
-
-        if rest_.part(0, end).same(words_):
-            return true
-
-        if end == rest_.count:
-            return false
-
-        at += end + 4
 
 
 // What the language has as functions.
@@ -1133,7 +866,11 @@ fn function(p: *mut Program, at: *Token, of: *mut Function) throws:
     f.yields = gives != null
 
     if f.foreign:
-        p.isMade(f)
+        ext = of.extName else fatal("shiton: extern fn without id")
+
+        f.intrinsic = p.checkExternFn(f, ext)
+    else if hook = of.said.intrinsic:
+        f.intrinsic = p.registerHookFn(f, hook)
 
     if yields = gives if not f.inferred:
         if f.result == nothing() or f.result == basic(IS_NEVER):
@@ -1177,35 +914,6 @@ fn function(p: *mut Program, at: *Token, of: *mut Function) throws:
 
     all.of.pushBack(f)
     p.functions.put(name, all)
-
-
-// An error for a function that is extern, and that the compiler does not make
-// so.
-fn isMade(p: *Program, f: *Fn) throws:
-    made = p.madeAs(f.name) else:
-        throw f.at.error(
-            [
-                "the compiler makes no %, which is what extern says: what C ",
-                "has is said by c."
-            ],
-            f.name
-        )
-
-    l     = new Letters
-    names = ["T", "U", "V"]
-
-    for i in range(f.letters.size()):
-        letter = block if i < names.count break names[i] else break "T"
-
-        l.put(f.letters[i], named(IS_LETTER, Str(letter)))
-
-    said_ = said(function(f.result, f.params.all(), f.throws_).replaced(l))
-
-    if not isOneOf(said_.all(), made.bytesOf()):
-        throw f.at.error(
-            "% is %, as the compiler makes it, not %",
-            [f.name, Str(made), said_]
-        )
 
 
 // Whether f takes everything g does.
@@ -1360,7 +1068,7 @@ fn defaultSpan(p: *mut Program, name: Str, changes: bool):
     p.records.put(name, r)
 
 
-fn spanOf(p: *mut Program, of: *Type, changes: bool, _: *Token) throws -> *Type:
+fn spanOf(p: *mut Program, of: *Type, changes: bool) throws -> *Type:
     name = Str(block if changes break "MutSpan" else break "Span")
     ok   = block if changes break p.mspanOk else break p.spanOk
 
@@ -1401,11 +1109,11 @@ fn spanOf(p: *mut Program, of: *Type, changes: bool, _: *Token) throws -> *Type:
 fn typeOf(
     p: *mut Program,
     s: *SliceOf,
-    at: *Token,
+    _: *Token,
     letters: *Letters,
     auto: ?*mut Vec<Str>
 ) throws -> *Type:
-    return p.spanOf(p.typeOf(&s.of, letters, auto), s.changes, at)
+    return p.spanOf(p.typeOf(&s.of, letters, auto), s.changes)
 
 
 fn typeOf(
@@ -1827,7 +1535,7 @@ fn sound(p: *mut Program, t: *Type, at: *Token, behind: bool) throws:
 
 // Whether a struct is @opaque and another file's: what it knows of its memory
 // is changed there and nowhere else.
-fn isClosed(p: *mut Program, t: *Type, at: *Token) throws -> bool:
+fn isClosed(p: *mut Program, t: *Type, at: *Token) -> bool:
     if not t.isRecord():
         return false
 
@@ -1857,7 +1565,14 @@ fn knownGlobal(p: *mut Program, g: *mut Global_) throws -> *Type:
     if value = g.given:
         got = checker.value(&value, g.t)
 
-        if g.t == null and got.t.kind == IS_LIST:
+        if (
+            g.t == null
+            and (
+                got.t.kind == IS_LIST
+                or not g.fixed and got.t.kind == IS_NUMBER
+                or got.is.vUntyped != null
+            )
+        ):
             got = checker.concrete(got)
 
         t = g.t.orElse(got.t)
@@ -1907,7 +1622,9 @@ fn isConstant(v: *Value) -> bool:
         is_.vWhole == null
         and is_.vList == null
         and is_.vMake == null
+        and is_.vTuple == null
         and is_.vAs == null
+        and is_.vCast == null
     ):
         return false
 

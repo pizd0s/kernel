@@ -23,6 +23,7 @@ fn fatal(text: cstr, number: i32) -> Never:
 
 
 // The end of one that is to be past what there is.
+@intrinsic("trap.outside")
 fn outside(at: usize, count: usize) -> Never:
     c.dprintf(c.STDERR_FILENO, "sk: %u of %u\n", at, count)
     c.abort()

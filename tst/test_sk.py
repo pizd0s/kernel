@@ -180,7 +180,7 @@ WRONG = {
     "struct Tree2:\n    left: Tree2": "2:5: a Tree2 has a Tree2 in it, which has no end: put it behind a *Tree2",
     "struct A:\n    b: B\n\nstruct B:\n    a: [2]A": "2:5: a B has a B in it, which has no end: put it behind a *B",
     "fn g() -> Buffer:\n    b: Buffer\n    return b\n\nfn f() -> usize:\n    return g().all().count": "6:16: none of these takes (Vec<u8>)\n    all(a: *Array<T>) -> []T\n    all(a: *mut Array<T>) -> []mut T\n    all(s: []T) -> []T\n    all(s: []mut T) -> []mut T\n    all(s: Str) -> []u8\n    all(v: *Vec<T>) -> []T\n    all(v: *mut Vec<T>) -> []mut T",
-    "fn f(v: *mut Vec<*Node>):\n    v.resize(4)": "2:7: zero is given no value: there is no *Node of zeros, *Node is one\n    in zeroSlice of T = *Node, mem_generic.sk:45:9\n    in resize of T = *Node, vec_generic.sk:97:9",
+    "fn f(v: *mut Vec<*Node>):\n    v.resize(4)": "2:7: zero is given no value: there is no *Node of zeros, *Node is one\n    in zeroSlice of T = *Node, mem_generic.sk:25:9\n    in resize of T = *Node, vec_generic.sk:97:9",
     "fn f(a: *mut Array<*Node>):\n    a.resize(4)": "2:7: zero is given no value: there is no *Node of zeros, *Node is one\n    in resize of T = *Node, array_generic.sk:20:9",
     "fn f(v: *mut Vec<*Node>) -> ?*Node:\n    return v.pop()": None,
     # Casts and C interop with unified pointers.
@@ -536,18 +536,20 @@ WRONG = {
     "const WAYS = [1]fn(n: i32) -> i32:\n    [0] = c.exit": "2:11: this is a c.fn(i32), and a fn(i32) -> i32 is needed",
     "type Way = fn(text: cstr) -> i32\n\nconst WAY = Way(c.printf)": "3:17: this is a c.fn(?cstr, ...) -> i32, and a fn(cstr) -> i32 is needed",
     # What the compiler makes itself is what it says it does.
-    "extern fn f(a: u32)": "1:11: the compiler makes no f, which is what extern says: what C has is said by c.",
-    "extern fn drain(a: u32)": "1:11: the compiler makes no drain, which is what extern says: what C has is said by c.",
-    "extern fn delete(p: *mut T)": "1:11: the compiler makes no delete, which is what extern says: what C has is said by c.",
-    "extern fn take(from: *X) -> X": "1:11: the compiler makes no take, which is what extern says: what C has is said by c.",
-    "extern fn swap(a: *T, b: *T)": "1:11: swap is fn(*mut T, *mut T), as the compiler makes it, not fn(*T, *T)",
-    "extern struct Pool<T>": "1:15: the compiler makes no Pool: not a built-in extern struct",
-    "extern struct Ref<T>": "1:15: the compiler makes no Ref: not a built-in extern struct",
+    "extern fn f(a: u32)": "1:8: extern needs an intrinsic name, e.g. extern \"...\" fn",
+    "extern \"nope\" fn f(a: u32)": "1:18: the compiler makes no extern \"nope\"",
+    "extern \"drain\" fn drain(a: u32)": "1:19: the compiler makes no extern \"drain\"",
+    "extern \"delete\" fn delete(p: *mut T)": "1:20: the compiler makes no extern \"delete\"",
+    "extern \"take\" fn take(from: *X) -> X": "1:18: the compiler makes no extern \"take\"",
+    "extern \"swap\" fn swap(a: *T, b: *T)": "1:18: extern \"swap\" does not match swap(a: *T, b: *T)",
+    "extern struct Pool<T>": "1:8: extern needs an intrinsic name, e.g. extern \"...\" struct",
+    "extern \"pool\" struct Pool<T>": "1:22: the compiler makes no extern struct \"pool\"",
+    "extern \"ref\" struct Ref<T>": "1:21: the compiler makes no extern struct \"ref\"",
     "extern const Big = 1": "1:1: extern is a function or a struct",
-    "@inline\nextern fn f(a: u32)": "2:1: @inline is of a function that is written here",
+    "@inline\nextern \"swap\" fn f(a: *mut T, b: *mut T)": "2:1: @inline is of a function that is written here",
     "inline f(a: u32) -> u32:\n    return a": "1:1: a file is of functions, structs, unions, enums, types, consts and vars, not 'inline'",
     "fn f(inline: u32) -> u32:\n    return inline": None,
-    "@cold\nextern fn f(a: u32)": "2:1: @cold is of a function that is written here",
+    "@cold\nextern \"swap\" fn f(a: *mut T, b: *mut T)": "2:1: @cold is of a function that is written here",
     "@cold\n@cold\nfn f():\n    return": "2:2: @cold is said twice",
     "@warm\nfn f():\n    return": "1:2: no attribute warm",
 
@@ -732,6 +734,31 @@ WRONG = {
     "fn f() -> Unit:\n    return Unit(1)": "2:12: Unit() takes nothing",
     "fn f(x: Never):\n    return": "1:6: this gives nothing to name x",
     "struct Bad:\n    x: Never\n\nfn f(b: Bad):\n    return": "4:6: nothing is a Never",
+    # Audit fixes & explicit intrinsics.
+    "fn f(s: []mut u8):\n    s.count = 1": "2:7: count of a []mut u8 is not to be changed",
+    "fn f(s: []mut u8):\n    s.items = null": "2:7: items of a []mut u8 is not to be changed",
+    "fn f() -> []u8:\n    return []u8:\n        count = 0": "2:12: a []u8 has no parts",
+    "fn f() -> u32:\n    if 1:\n        return 1\n    return 0": None,
+    "var N = 5\n\nfn f() -> i32 return N": None,
+    "const A = true and false\nconst B = true == false\nconst C = u32(true)\nconst D = true | false\nconst T = (u32(1), u32(2))\nconst F = fn(a: i32) return a + 1\n\nfn f() -> i32:\n    if A or B:\n        return i32(C)\n    if D:\n        a, _ = T\n        return F(i32(a))\n    return 0": None,
+    "fn f(x: u32) -> ???u32:\n    return x": None,
+    "fn g() -> u32:\n    yield 1\n\nfn f() -> u32:\n    n = u32(0)\n    for x in (g()):\n        n += x\n    return n": None,
+    "union U:\n    a: u32\n    b: u64\n\nfn f(u: *U) -> ?*u32:\n    return &(u.a)": None,
+    "fn f() -> (u8, ?u32):\n    return (1, null)": None,
+    "fn f() -> u32:\n    tail u32(1)": "2:5: tail is of a call",
+    "fn f() -> fn(s: Str) -> u32:\n    return size": "2:12: this is size, and a fn(Str) -> u32 is needed",
+    "fn f() -> u32:\n    when true:\n        return 1\n    else:\n        return 2\n    return 3": "6:5: nothing comes here",
+    "fn f() -> Any:\n    return Any:\n        x = 1": "2:12: an Any is what its file makes: nobody else knows of its memory",
+    "@intrinsic(\"nope\")\nfn f() return": "2:4: no function intrinsic \"nope\"",
+    "@intrinsic(\"trap.byZero\")\nfn f() -> u32 return 1": "2:4: @intrinsic(\"trap.byZero\") does not match f() -> u32",
+    "@intrinsic(\"trap.byZero\")\nfn a() -> Never c.abort()\n@intrinsic(\"trap.byZero\")\nfn b() -> Never c.abort()": "4:4: @intrinsic(\"trap.byZero\") is already defined",
+    "@intrinsic(\"nope\")\nstruct Bad:\n    x: u32": "2:8: no struct intrinsic \"nope\"",
+    "@intrinsic(\"nope\")\nvar BAD: u32": "2:5: no var intrinsic \"nope\"",
+    "@intrinsic(123)\nfn f() return": "1:12: @intrinsic takes a string",
+    "@intrinsic(\"error\")\nconst BAD = 1": "2:1: @intrinsic is not of a const",
+    "@intrinsic(\"error\")\nenum:\n    BAD": "2:1: @intrinsic is not of an enum",
+    "@intrinsic(\"error\")\ntype Bad = u32": "2:1: @intrinsic is not of a type alias",
+    "@intrinsic(\"error\")\nextern \"any\" struct Bad": "2:1: @intrinsic is of a struct that is written here",
 }
 
 # What a file has, and what the style makes of it.
@@ -1187,7 +1214,8 @@ STYLE_SHORT = {
     "fn f() return a < b >> d\n": "fn f() return a < b >> d\n",
     "fn f() return a<T>(b) >> d\n": "fn f() return a<T>(b) >> d\n",
     "enum:\n    A\n    BCD = 2 // two\n    E\n": "enum:\n    A\n    BCD = 2 // two\n    E\n",
-    "extern fn f<T>(a: *T) -> ?[]mut T\n": "extern fn f<T>(a: *T) -> ?[]mut T\n",
+    "extern \"id\" fn f<T>(a: *T) -> ?[]mut T\n": "extern \"id\" fn f<T>(a: *T) -> ?[]mut T\n",
+    "@intrinsic(\"error\")\nunion MyErr<T>:\n    why: i32\n    got: T\n": "@intrinsic(\"error\")\nunion MyErr<T>:\n    why: i32\n    got: T\n",
     "fn f():\n    if a:\n        g()\n    // of a\n    else: // other\n        h()\n": "fn f():\n    if a:\n        g()\n        // of a\n    else: // other\n        h()\n",
     "fn f():\n    do:\n        g()\n    // of g\n    while a // more\n": "fn f():\n    do:\n        g()\n        // of g\n    while a // more\n",
     "fn f():\n    g(1):\n        2\n        fn(x):\n            return x\n        new A:\n            b = 3\n            cd = 4\n": "fn f():\n    g(1):\n        2\n        fn(x):\n            return x\n\n        new A:\n            b  = 3\n            cd = 4\n",
@@ -1241,7 +1269,7 @@ UNSTYLED = {
     "fn f():\n    g(fn(x): x)\n": "2:14: no block is in brackets: what a function does there goes on from it, fn(x) return x, or it is under the call, f fn(x):",
     "const a =\n": "1:10: a name is needed here, not the end of a line",
     "fn f() -> return\n": "1:11: a name is needed here, not 'return'",
-    "extern fn f() return\n": "1:15: a line ends here, not with 'return'",
+    "extern \"id\" fn f() return\n": "1:20: a line ends here, not with 'return'",
     "const a=1\nfn f(  a:u32,b :u32 )->u32 :\n    x=a+b    //  x\n    long = a*b // y\n    if (a): return x\n": "5:13: a block begins on the next line",
     "fn f():\n    a: u32 = 1\n": "2:12: no type is said with =: say x = T(...)",
     "const a: u32 = 1\n": "1:8: a const has no : T: say const X = T(...)",
@@ -1357,24 +1385,27 @@ fn sum(n: u32) -> u32:
     """
 type Errno = i32
 
-struct Error<T>:
+@intrinsic("error")
+struct MyErr<T>:
     ok:   bool
     code: Errno
     val:  T
 
-fn errorOk(v: T) -> Error<T>:
-    return Error(true, 0, v)
+@intrinsic("error.ok")
+fn makeOk(v: T) -> MyErr<T>:
+    return MyErr(true, 0, v)
 
-fn errorWhy<T>(why: Errno) -> Error<T>:
+@intrinsic("error.why")
+fn makeWhy<T>(why: Errno) -> MyErr<T>:
     zero: T
-    return Error(false, why, zero)
+    return MyErr(false, why, zero)
 
-fn value(e: *Error<T>) -> ?T:
+fn value(e: *MyErr<T>) -> ?T:
     if e.ok:
         return e.val
     return null
 
-fn error(e: *Error<T>) -> Errno return e.code
+fn error(e: *MyErr<T>) -> Errno return e.code
 
 fn div(a: u32, b: u32) throws -> u32:
     if b == 0:

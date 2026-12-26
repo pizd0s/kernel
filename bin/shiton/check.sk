@@ -101,7 +101,7 @@ fn runBody(p: *mut Program, x: *mut Instance) throws -> ?*mut Waiting:
     return new Waiting(x, k, first, leaves, null)
 
 
-fn finishOne(_: *mut Program, w: *mut Waiting) throws:
+fn finishOne(w: *mut Waiting) throws:
     x = w.x
     f = x.fn_
     k = w.k
@@ -349,7 +349,7 @@ fn value(k: *mut Checker, e: *Expr, want: ?*Type, by: u32) throws -> *mut Value:
         if by == BY_FOR:
             return v
 
-        return k.later(v)
+        return later(v)
 
     if v.throws_ and by != TAKEN and by != TAKEN_PENDING:
         k.passes(v)
@@ -375,7 +375,7 @@ fn isYielding(v: *Value) -> bool:
 
 // The call of a function that yields as a value: what a for may go through, or
 // who is given it.
-fn later(_: *mut Checker, v: *mut Value) throws -> *mut Value:
+fn later(v: *mut Value) -> *mut Value:
     return asValue(kLater(v), iterOf(v.t, v.throws_), v.at)
 
 
@@ -466,7 +466,7 @@ fn fitted(
 
     if (
         t.kind == IS_MAYBE
-        and s.kind != IS_MAYBE
+        and maybes(t) > maybes(s)
         and s.kind != IS_NULL
         and s.kind != IS_NAME
     ):
@@ -605,7 +605,7 @@ fn nameFitted(
     fns = k.p.functions.get(name) else:
         return null
 
-    for f in fns.of if not f.letters.size() and not f.yields:
+    for f in fns.of if not f.letters.size() and not f.yields and not f.foreign:
         if f.throws_ == asFn.throws_ and f.params.size() == asFn.takes().count:
             sameParams = true
 
@@ -673,11 +673,7 @@ fn misfit(k: *mut Checker, v: *Value, t: *Type) throws -> Str:
     if of = v.is.vUntyped:
         return filled("this is %, and a % is needed", [k.saidOf(of), said(t)])
 
-    return filled("this is %, and a % is needed", [t.article(s), said(t)])
-
-
-// How a value of a type is said when it is not of another.
-fn article(_: *Type, s: *Type) -> Str return article(s)
+    return filled("this is %, and a % is needed", [article(s), said(t)])
 
 
 // A function of no name as it says itself.
@@ -713,7 +709,7 @@ fn truth(v: *mut Value) throws -> *mut Value:
     if v.t == boolean():
         return v
 
-    if v.t.kind == IS_INT or v.t.kind == IS_MAYBE:
+    if v.t.isNumeric() or v.t.kind == IS_MAYBE:
         made = asValue(kTruth(), boolean(), v.at).with(v)
 
         if n = v.known:
@@ -763,7 +759,7 @@ struct Vec_:
 // The values one is of: what a block's breaks give.
 fn ways(v: *Value) -> *mut Value:
     if of = v.is.vBlock if label = of.label for x in label.gives:
-        if value = x.by.value:
+        if value = x.value:
             yield value
 
 
@@ -817,6 +813,10 @@ fn numbered(v: *mut Value, t: *Type) -> *mut Value:
     for i in range(made.of.size()) if made.of[i].t.kind == IS_NUMBER:
         made.of[i] = made.of[i].numbered(t)
 
+    if of = made.is.vBlock if label = of.label for x in label.gives:
+        if val = x.value if val.t.kind == IS_NUMBER:
+            x.value = val.numbered(t)
+
     return made
 
 
@@ -841,7 +841,7 @@ fn valued(
     _: *Token,
     want: ?*Type
 ) throws -> *mut Value:
-    return k.value(&e.of, want, TAKEN)
+    return k.valued(&e.of, e.of.at, want)
 
 
 fn valued(
@@ -1138,13 +1138,29 @@ fn valued(
     k: *mut Checker,
     e: *Several,
     at: *Token,
-    _: ?*Type
+    want: ?*Type
 ) throws -> *mut Value:
     types: Vec<*Type>
     items: Vec<*mut Value>
 
+    of = block if t = want:
+        u = t.there()
+
+        if u.kind == IS_TUPLE and u.of.size() == e.items.size():
+            break u
+
+        break null
+    else:
+        break null
+
     for i in range(e.items.size()):
-        v = k.concrete(k.value(&e.items[i]).some())
+        itemWant = block if u = of break u.of[i] else break null
+        v        = k.value(&e.items[i], itemWant).some()
+
+        if wt = itemWant:
+            v = k.given(v, wt, v.at)
+        else:
+            v = k.concrete(v)
 
         items.pushBack(v)
         types.pushBack(v.t)
@@ -1399,7 +1415,7 @@ fn lambda(
         frame.leaves = leaves
 
         if not k.p.closures.has(t):
-            k.p.closures.put(t, v.at)
+            k.p.closures.put(t, true)
 
         return asValue(kLambda(frame), t, v.at)
 
@@ -1646,7 +1662,7 @@ fn fieldOf(
 
     got.place   = v.place
     got.root    = v.root
-    got.changes = v.changes and not k.p.isClosed(t, at)
+    got.changes = v.changes and not k.p.isClosed(t, at) and not t.isSlice()
 
     // C's char name[], of as many as only who has it knows.
     if to_.kind == IS_ARRAY and not to_.count and v.place:
@@ -1733,6 +1749,16 @@ fn valued(
 // ---- operators --------------------------------------------------------------
 
 
+fn unwrapped(e: *Expr) -> *Expr:
+    of = e
+
+    loop:
+        inner = of.is.within else:
+            return of
+
+        of = &inner.of
+
+
 fn valued(
     k: *mut Checker,
     e: *Unary,
@@ -1743,8 +1769,10 @@ fn valued(
         return k.value(&e.of).some().behind(at)
 
     if e.op.is("&"):
-        if field = e.of.is.field:
-            return k.variantOrAddress(field, e.of.at, at)
+        of = e.of.unwrapped()
+
+        if field = of.is.field:
+            return k.variantOrAddress(field, of.at, at)
 
         return k.value(&e.of).some().address(at)
 
@@ -1872,6 +1900,14 @@ fn valued(
         a = k.value(&e.left).truth()
         b = k.value(&e.right).truth()
 
+        if x = a.known if y = b.known:
+            right = block if op.is("and"):
+                break not x.isZero() and not y.isZero()
+            else:
+                break not x.isZero() or not y.isZero()
+
+            return constant(num(right), boolean(), at)
+
         return asValue(kLogic(op), boolean(), at).with(a).with(b)
 
     a = k.value(&e.left).some()
@@ -1882,6 +1918,9 @@ fn valued(
 
     if a.t == boolean() and b.t == boolean():
         if op.is("&") or op.is("|") or op.is("^"):
+            if x = a.known if y = b.known:
+                return constant(folded(op, x, y, at, null), boolean(), at)
+
             return asValue(kBinary(op), boolean(), at).with(a).with(b)
 
     if op.is("<<") or op.is(">>"):
@@ -1952,12 +1991,13 @@ fn comparison(
             s.kind == IS_POINTER and t.kind == IS_POINTER and s.to() == t.to()
         )
 
-        if (
-            pointers
-            or nulls
-            or s == t and s.isFnOfC()
-            or a.t == boolean() and b.t == boolean()
-        ):
+        if a.t == boolean() and b.t == boolean():
+            if x = a.known if y = b.known:
+                return constant(num(isRight(op, x, y)), boolean(), at)
+
+            return asValue(kCompare(op), boolean(), at).with(a).with(b)
+
+        if pointers or nulls or s == t and s.isFnOfC():
             return asValue(kCompare(op), boolean(), at).with(a).with(b)
 
     throw at.error("no % of % and %", [op, article(a.t), article(b.t)])

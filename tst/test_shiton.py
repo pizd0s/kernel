@@ -183,7 +183,7 @@ WRONG_PYTHON = {
 WRONG_WASM = {
     "fn main() -> i32 return 0": "text:1:4: main is fn main(args: []cstr) -> i32",
     "fn f() return": "it:1:1: no way in: a program has a fn main(args: []cstr) -> i32",
-    "fn main(args: []cstr) -> i32 return 0": "<none>:1:1: a wasm is made with a newKept, which is of lib/sk",
+    "fn main(args: []cstr) -> i32 return 0": "<none>:1:1: a wasm is made with @intrinsic(\"gc.new\"), which is of lib/sk",
     "fn main(args: []cstr) -> i32:\n    when sk.wasm and not sk.go and not sk.python:\n        nobody()\n\n    return i32(args.count)": "text:3:9: no function is named nobody",
 }
 WRONG_WASM_IN = {

@@ -1,73 +1,126 @@
 // Items in the order they came, no more of them than it was made for.
-struct Ring<T>:
+struct RingData<T>:
     items: Vec<T>
     from:  usize // where the first is
     count: usize
 
 
-fn construct(r: *mut Ring<T>, room: usize) r.items.resize(room)
+@opaque
+struct Ring<T>:
+    data: ?*mut RingData<T>
+
+
+fn construct(r: *mut Ring<T>, room: usize):
+    d = new RingData<T>
+
+    d.items.resize(room)
+
+    r.data = d
+
+
+fn size(r: *Ring<T>) -> usize:
+    d = r.data else:
+        return 0
+
+    return d.count
+
 
 // How many more it takes.
-fn left(r: *Ring<T>) -> usize return r.items.size() - r.count
+fn left(r: *Ring<T>) -> usize:
+    d = r.data else:
+        return 0
+
+    return d.items.size() - d.count
 
 
 // Where the item i is.
-fn place(r: *Ring<T>, i: usize) -> usize:
-    at = r.from + i
+fn ringPlace(d: *RingData<T>, i: usize) -> usize:
+    at = d.from + i
 
-    return at - (block if at < r.items.size() break 0 else break r.items.size())
+    return at - (block if at < d.items.size() break 0 else break d.items.size())
 
 
 // Puts one after the others: false when there is no room for it.
 fn push(r: *mut Ring<T>, x: T) -> bool:
-    if not r.left():
+    d = r.data else:
         return false
 
-    r.items[r.place(r.count)]  = x
-    r.count                   += 1
+    if d.count >= d.items.size():
+        return false
+
+    d.items[ringPlace(d, d.count)]  = x
+    d.count                        += 1
 
     return true
 
 
 // Takes the first.
 fn pop(r: *mut Ring<T>) -> ?T:
-    if not r.count:
+    d = r.data else:
         return null
 
-    x = r.items[r.from]
+    if not d.count:
+        return null
 
-    r.from   = r.place(1)
-    r.count -= 1
+    x = d.items[d.from]
+
+    zero: T
+
+    d.items[d.from]  = zero
+    d.from           = ringPlace(d, 1)
+    d.count         -= 1
 
     return x
 
 
 // Takes as many as there are and go there.
 fn pop(r: *mut Ring<T>, to: []mut T) -> usize:
-    count = min(r.count, to.count)
-    head  = min(count, r.items.size() - r.from)
+    d = r.data else:
+        return 0
 
-    to.copy(r.items.part(r.from, head))
-    to.rest(head).copy(r.items.part(0, count - head))
+    count = min(d.count, to.count)
+    head  = min(count, d.items.size() - d.from)
 
-    r.from   = block if count == r.count break 0 else break r.place(count)
-    r.count -= count
+    to.copy(d.items.part(d.from, head))
+    to.rest(head).copy(d.items.part(0, count - head))
+
+    zero: T
+
+    for i in range(count):
+        d.items[ringPlace(d, i)] = zero
+
+    d.from   = block if count == d.count break 0 else break ringPlace(d, count)
+    d.count -= count
 
     return count
 
 
-fn last(r: *mut Ring<T>) -> ?*mut T:
-    if not r.count:
+fn last(r: *Ring<T>) -> ?*mut T:
+    d = r.data else:
         return null
 
-    return r.items.at(r.place(r.count - 1))
+    if not d.count:
+        return null
+
+    return d.items.at(ringPlace(d, d.count - 1))
 
 
 fn each(r: *Ring<T>) -> T:
-    for i in range(r.count):
-        yield r.items[r.place(i)]
+    d = r.data else:
+        return
+
+    for i in range(d.count):
+        yield d.items[ringPlace(d, i)]
 
 
 fn clear(r: *mut Ring<T>):
-    r.from  = 0
-    r.count = 0
+    d = r.data else:
+        return
+
+    zero: T
+
+    for i in range(d.count):
+        d.items[ringPlace(d, i)] = zero
+
+    d.from  = 0
+    d.count = 0

@@ -3,12 +3,12 @@
 
 // Immutable GC-managed byte string (single allocation, value type).
 @opaque
-extern struct Str
+extern "str" struct Str
 
 
-extern fn construct(s: *mut Str, bytes: []u8)
-extern fn size(s: Str) -> usize
-extern fn all(s: Str) -> []u8
+extern "str.fromBytes" fn construct(s: *mut Str, bytes: []u8)
+extern "str.size" fn size(s: Str) -> usize
+extern "str.all" fn all(s: Str) -> []u8
 fn construct(s: *mut Str, of: cstr) *s = Str(of.bytesOf())
 fn is(s: Str, of: cstr) -> bool return s.all().is(of)
 fn hash(s: Str) -> u32 return hash(s.all())

@@ -25,7 +25,13 @@ fn memHas(s: []u8, b: u8) -> bool:
 
 
 @inline
-fn minRoom<T>() -> usize return max(16 / sizeof(T), 4)
+fn minRoom<T>() -> usize:
+    size = sizeof(T)
+
+    if not size:
+        return 4
+
+    return max(16 / size, 4)
 
 
 @inline

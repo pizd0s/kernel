@@ -63,10 +63,13 @@ One that has a single output is made so too, by `SHITON_SEEDS` in `build.py`.
 - `names.sk` is what C has, of the files `c.py` writes: a name is read when a
   program says it.
 - `typed.sk` is what a program does, with the type of every value: what is made
-  of it is made of this. `program.sk` has all that is known of a program: its
-  types, its globals and its functions, one of each types they are called with.
-  `check.sk` is the values a function has, `calls.sk` is which function a call is
-  of, `steps.sk` is its statements, `errors.sk` lowers `throws` to `Error<T>`.
+  of it is made of this. `intrinsics.sk` defines the explicit contract between
+  the compiler and `lib/sk` (`extern "id"` compiler intrinsics and
+  `@intrinsic("id")` library hooks). `program.sk` has all that is known of a
+  program: its types, its globals and its functions, one of each types they are
+  called with. `check.sk` is the values a function has, `calls.sk` is which
+  function a call is of, `steps.sk` is its statements, `errors.sk` lowers
+  `throws` to the `@intrinsic("error")` type.
 - `out.sk` is what the outputs have in common. Each is a file that nothing else
   names but `main.sk`, in a `when`: what makes a piece of any of them of a value is
   one function of `typed.sk`, for whichever output it is given.
@@ -81,8 +84,9 @@ One that has a single output is made so too, by `SHITON_SEEDS` in `build.py`.
   small ones are put where they are called, what of the frame nobody else has is
   values and no memory, what is read again or is known is not read, and a check
   of what is so already is no more.
-  What it calls by name, for the end of a program and for `new`, is
-  `lib/sk/wasm.sk`.
+  What it calls in the library, for traps, GC, and startup, is bound via
+  `@intrinsic("...")` in `lib/sk/wasm.sk`, `lib/sk/gc_kernel.sk`, and
+  `lib/sk/os_kernel.sk`.
 - `go.sk` is one as Go, over `rt.go`. The GC is Go's. A function that yields and
   a `for` over it use Go's `range`-over-func, and `defer` lowers directly to
   block-scoped cleanup. It is simple, and slower than it might be.

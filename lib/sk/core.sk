@@ -11,17 +11,20 @@ type Errno = i32
 // What a function gives that throws: fn f() throws -> T is fn f() -> Error<T>
 // to who calls it, and Error<Unit> when it gives Unit. An else is of any type
 // that has a value() like this one's; one that names why asks error() too.
+@intrinsic("error")
 union Error<T>:
     why: Errno
     got: T
 
 
+@intrinsic("error.ok")
 @inline
 fn errorOk(v: T) -> Error<T>:
     return Error<T>:
         got = v
 
 
+@intrinsic("error.why")
 @inline
 fn errorWhy<T>(why: Errno) -> Error<T>:
     return Error<T>:
@@ -82,7 +85,7 @@ fn least(items: Iter<T>) -> ?T:
 // ---- values -----------------------------------------------------------------
 
 
-extern fn swap(a: *mut T, b: *mut T)
+extern "swap" fn swap(a: *mut T, b: *mut T)
 
 // Puts items where others are: there is as much room, or the program ends.
-extern fn copy(to: []mut T, from: []T)
+extern "copy" fn copy(to: []mut T, from: []T)
