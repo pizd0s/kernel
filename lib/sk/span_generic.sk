@@ -2,8 +2,12 @@
 
 
 // Pointer i elements past p, for generic linear-memory slices.
-extern "ptr.offset" fn offset(p: *T, i: usize) -> *T
-extern "ptr.offset" fn offset(p: *mut T, i: usize) -> *mut T
+@intrinsic("ptr.offset")
+fn offset(p: *T, i: usize) -> *T
+
+
+@intrinsic("ptr.offset")
+fn offset(p: *mut T, i: usize) -> *mut T
 
 
 // A view of count items starting at items: []T is Span<T> and []mut T is

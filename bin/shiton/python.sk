@@ -2724,7 +2724,7 @@ fn foreignOf(
 
         return filled("Iter_(iter, %)", [rng])
 
-    fatal("shiton: unhandled extern in Python")
+    fatal("shiton: unhandled intrinsic in Python")
 
 
 fn isExactBytes(y: *Py, v: *Value) -> bool:
@@ -3854,7 +3854,7 @@ fn asPython(p: *mut Program, name: Str) throws -> Str:
     y.reachInst(mainInst)
     y.plan()
 
-    mainPf = y.byInst.get(mainInst.id) else fatal("shiton: missing main")
+    mainPf = y.byInst.get(mainInst.id) else fatal("shiton: missing entry")
 
     b: Buffer
 

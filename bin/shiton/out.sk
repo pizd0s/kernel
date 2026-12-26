@@ -105,27 +105,17 @@ fn words(of: *mut HashMap<Str, bool>, all: []cstr):
         of.put(Str(word), true)
 
 
-// The main of a program, whose name this is.
+// The way into a program, whose name this is.
 fn wayIn(p: *mut Program, name: Str) throws -> *mut Instance:
-    if fns = p.functions.get(Str("main")) for f in fns.of if f.instances.size():
-        of = f.instances[0]
-
-        if (
-            of.params.size() != 1
-            or of.params[0] != slice_(basic(IS_CSTR), false)
-            or of.result != int(I32)
-            or f.throws_
-        ):
-            throw f.at.error("main is fn main(args: []cstr) -> i32")
-
-        return of
+    if f = p.entry if f.instances.size():
+        return f.instances[0]
 
     throw name.noWayIn()
 
 
 fn noWayIn(name: Str) -> Errno:
     return placeOf(name, 1).error(
-        "no way in: a program has a fn main(args: []cstr) -> i32"
+        "no way in: a program has an @entry fn(args: []cstr) -> i32"
     )
 
 

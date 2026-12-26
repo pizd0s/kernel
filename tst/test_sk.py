@@ -55,6 +55,7 @@ fn find(n: *Node) -> ?*Node:
         return null
     return n
 
+@entry
 fn main(args: []cstr) -> i32:
     return i32(args.size())
 """
@@ -181,7 +182,7 @@ WRONG = {
     "struct A:\n    b: B\n\nstruct B:\n    a: [2]A": "2:5: a B has a B in it, which has no end: put it behind a *B",
     "fn g() -> Buffer:\n    b: Buffer\n    return b\n\nfn f() -> usize:\n    return g().all().size()": "6:16: none of these takes (Vec<u8>)\n    all(a: *Array<T>) -> []T\n    all(a: *mut Array<T>) -> []mut T\n    all(s: []T) -> []T\n    all(s: []mut T) -> []mut T\n    all(s: Str) -> []u8\n    all(v: *Vec<T>) -> []T\n    all(v: *mut Vec<T>) -> []mut T",
     "fn f(v: *mut Vec<*Node>):\n    v.resize(4)": "2:7: zero is given no value: there is no *Node of zeros, *Node is one\n    in zeroSlice of T = *Node, mem_generic.sk:25:9\n    in resize of T = *Node, vec_generic.sk:97:9",
-    "fn f(a: *mut Array<*Node>):\n    a.resize(4)": "2:7: zero is given no value: there is no *Node of zeros, *Node is one\n    in resize of T = *Node, array_generic.sk:20:9",
+    "fn f(a: *mut Array<*Node>):\n    a.resize(4)": "2:7: zero is given no value: there is no *Node of zeros, *Node is one\n    in resize of T = *Node, array_generic.sk:27:9",
     "fn f(v: *mut Vec<*Node>) -> ?*Node:\n    return v.pop()": None,
     # Casts and C interop with unified pointers.
     "fn f(n: *Node) -> usize:\n    return cast<usize>(n)": None,
@@ -541,20 +542,26 @@ WRONG = {
     "const WAYS = [1]fn(n: i32) -> i32:\n    [0] = c.exit": "2:11: this is a c.fn(i32), and a fn(i32) -> i32 is needed",
     "type Way = fn(text: cstr) -> i32\n\nconst WAY = Way(c.printf)": "3:17: this is a c.fn(?cstr, ...) -> i32, and a fn(cstr) -> i32 is needed",
     # What the compiler makes itself is what it says it does.
-    "extern fn f(a: u32)": "1:8: extern needs an intrinsic name, e.g. extern \"...\" fn",
-    "extern \"nope\" fn f(a: u32)": "1:18: the compiler makes no extern \"nope\"",
-    "extern \"drain\" fn drain(a: u32)": "1:19: the compiler makes no extern \"drain\"",
-    "extern \"delete\" fn delete(p: *mut T)": "1:20: the compiler makes no extern \"delete\"",
-    "extern \"take\" fn take(from: *X) -> X": "1:18: the compiler makes no extern \"take\"",
-    "extern \"swap\" fn swap(a: *T, b: *T)": "1:18: extern \"swap\" does not match swap(a: *T, b: *T)",
-    "extern struct Pool<T>": "1:8: extern needs an intrinsic name, e.g. extern \"...\" struct",
-    "extern \"pool\" struct Pool<T>": "1:22: the compiler makes no extern struct \"pool\"",
-    "extern \"ref\" struct Ref<T>": "1:21: the compiler makes no extern struct \"ref\"",
-    "extern const Big = 1": "1:1: extern is a function or a struct",
-    "@inline\nextern \"swap\" fn f(a: *mut T, b: *mut T)": "2:1: @inline is of a function that is written here",
+    "extern fn f(a: u32)": "1:1: a file is of functions, structs, unions, enums, types, consts and vars, not 'extern'",
+    "fn f(extern: u32) -> u32:\n    return extern": None,
+    "@intrinsic(\"nope\")\nfn f(a: u32)": "2:4: the compiler makes no @intrinsic(\"nope\")",
+    "@intrinsic(\"drain\")\nfn drain(a: u32)": "2:4: the compiler makes no @intrinsic(\"drain\")",
+    "@intrinsic(\"delete\")\nfn delete(p: *mut T)": "2:4: the compiler makes no @intrinsic(\"delete\")",
+    "@intrinsic(\"take\")\nfn take(from: *X) -> X": "2:4: the compiler makes no @intrinsic(\"take\")",
+    "@intrinsic(\"swap\")\nfn swap(a: *T, b: *T)": "2:4: @intrinsic(\"swap\") does not match swap(a: *T, b: *T)",
+    "@intrinsic(\"pool\")\nstruct Pool<T>": "2:8: the compiler makes no struct @intrinsic(\"pool\")",
+    "@intrinsic(\"ref\")\nstruct Ref<T>": "2:8: the compiler makes no struct @intrinsic(\"ref\")",
+    "@intrinsic(\"any\")\nstruct BadAny<T>": "2:8: @intrinsic(\"any\") takes 0 type parameters, not 1",
+    "@inline\n@intrinsic(\"swap\")\nfn f(a: *mut T, b: *mut T)": "3:1: @inline is of a function that is written here",
     "inline f(a: u32) -> u32:\n    return a": "1:1: a file is of functions, structs, unions, enums, types, consts and vars, not 'inline'",
     "fn f(inline: u32) -> u32:\n    return inline": None,
-    "@cold\nextern \"swap\" fn f(a: *mut T, b: *mut T)": "2:1: @cold is of a function that is written here",
+    "@cold\n@intrinsic(\"swap\")\nfn f(a: *mut T, b: *mut T)": "3:1: @cold is of a function that is written here",
+    "@entry\n@intrinsic(\"swap\")\nfn f(a: *mut T, b: *mut T)": "3:1: @entry is of a function that is written here",
+    "@entry\n@intrinsic(\"rt.ended\")\nfn f(args: []cstr) -> i32 return 0": "3:1: @entry is not an @intrinsic",
+    "@entry\nstruct NotEntry:\n    n: u32": "2:1: @entry is of a function",
+    "@entry\n@entry\nfn f(args: []cstr) -> i32 return 0": "2:2: @entry is said twice",
+    "@entry\nfn secondEntry(args: []cstr) -> i32 return 0": "2:4: @entry is already defined",
+    "fn main() return": None,
     "@cold\n@cold\nfn f():\n    return": "2:2: @cold is said twice",
     "@warm\nfn f():\n    return": "1:2: no attribute warm",
 
@@ -763,7 +770,9 @@ WRONG = {
     "@intrinsic(\"error\")\nconst BAD = 1": "2:1: @intrinsic is not of a const",
     "@intrinsic(\"error\")\nenum:\n    BAD": "2:1: @intrinsic is not of an enum",
     "@intrinsic(\"error\")\ntype Bad = u32": "2:1: @intrinsic is not of a type alias",
-    "@intrinsic(\"error\")\nextern \"any\" struct Bad": "2:1: @intrinsic is of a struct that is written here",
+    "@intrinsic(\"error\")\nstruct BadErr<T>": "2:8: the compiler makes no struct @intrinsic(\"error\")",
+    "@intrinsic(\"any\")\nstruct BadAnyFields:\n    x: u32": "2:8: no struct intrinsic \"any\"",
+    "@intrinsic(\"swap\")\nfn badSwapBody(a: *mut T, b: *mut T) return": "2:4: no function intrinsic \"swap\"",
 }
 
 # What a file has, and what the style makes of it.
@@ -797,6 +806,7 @@ fn g(a: u32) -> u32 return a
 fn h(a: u32) -> u32 return a
 // the way in
 @cold
+@entry
 fn main(args: []cstr) -> i32: // seldom
     return 0
 """, """// what it is of
@@ -812,6 +822,7 @@ fn h(a: u32) -> u32 return a
 
 
 // the way in
+@entry
 @cold
 fn main(args: []cstr) -> i32: // seldom
     return 0
@@ -1219,7 +1230,8 @@ STYLE_SHORT = {
     "fn f() return a < b >> d\n": "fn f() return a < b >> d\n",
     "fn f() return a<T>(b) >> d\n": "fn f() return a<T>(b) >> d\n",
     "enum:\n    A\n    BCD = 2 // two\n    E\n": "enum:\n    A\n    BCD = 2 // two\n    E\n",
-    "extern \"id\" fn f<T>(a: *T) -> ?[]mut T\n": "extern \"id\" fn f<T>(a: *T) -> ?[]mut T\n",
+    "@intrinsic(\"id\")\nfn f<T>(a: *T) -> ?[]mut T\n": "@intrinsic(\"id\")\nfn f<T>(a: *T) -> ?[]mut T\n",
+    "@opaque\n@intrinsic(\"id\")\nstruct Box<T>\n": "@intrinsic(\"id\")\n@opaque\nstruct Box<T>\n",
     "@intrinsic(\"error\")\nunion MyErr<T>:\n    why: i32\n    got: T\n": "@intrinsic(\"error\")\nunion MyErr<T>:\n    why: i32\n    got: T\n",
     "fn f():\n    if a:\n        g()\n    // of a\n    else: // other\n        h()\n": "fn f():\n    if a:\n        g()\n        // of a\n    else: // other\n        h()\n",
     "fn f():\n    do:\n        g()\n    // of g\n    while a // more\n": "fn f():\n    do:\n        g()\n        // of g\n    while a // more\n",
@@ -1254,7 +1266,7 @@ UNSTYLED = {
     "@cold\n@cold\nfn f() return\n": "2:2: @cold is said twice",
     "@what\nfn f() return\n": "1:2: no attribute what",
     "@cold\nstruct A:\n    a: u32\n": "2:1: @cold is of a function",
-    "extern type A = u32\n": "1:1: extern is a function or a struct",
+    "@entry\nstruct A:\n    a: u32\n": "2:1: @entry is of a function",
     "fn f():\n    break\n": "2:10: a name is needed here, not the end of a line",
     "fn f():\n    x = block a:\n        break\n": "3:9: this block has a name, and its break says it: break a, and what it gives",
     "fn f():\n    x = block a:\n        break 1\n": "3:9: this block has a name, and its break says it: break a, and what it gives",
@@ -1274,7 +1286,8 @@ UNSTYLED = {
     "fn f():\n    g(fn(x): x)\n": "2:14: no block is in brackets: what a function does there goes on from it, fn(x) return x, or it is under the call, f fn(x):",
     "const a =\n": "1:10: a name is needed here, not the end of a line",
     "fn f() -> return\n": "1:11: a name is needed here, not 'return'",
-    "extern \"id\" fn f() return\n": "1:20: a line ends here, not with 'return'",
+    "extern \"id\" fn f() return\n": "1:1: a file is of functions, structs, unions, enums, types, consts and vars, not 'extern'",
+    "@inline\n@intrinsic(\"id\")\nfn f()\n": "3:1: @inline is of a function that is written here",
     "const a=1\nfn f(  a:u32,b :u32 )->u32 :\n    x=a+b    //  x\n    long = a*b // y\n    if (a): return x\n": "5:13: a block begins on the next line",
     "fn f():\n    a: u32 = 1\n": "2:12: no type is said with =: say x = T(...)",
     "const a: u32 = 1\n": "1:8: a const has no : T: say const X = T(...)",
@@ -1421,6 +1434,13 @@ fn safe(a: u32, b: u32) -> u32:
     return div(a, b) else e:
         return u32(e)
 """: None,
+    "@entry\nfn run(args: []cstr) return 0": None,
+    "@entry\nfn badArgs() -> i32 return 0": "2:4: @entry is fn(args: []cstr) -> i32",
+    "@entry\nfn badRet(args: []cstr) -> u32 return 0": "2:4: @entry is fn(args: []cstr) -> i32",
+    "@entry\nfn badInferred(args: []cstr):\n    _ = args": "2:4: @entry is fn(args: []cstr) -> i32",
+    "@entry\nfn badThrows(args: []cstr) throws -> i32 return 0": "2:4: @entry is fn(args: []cstr) -> i32",
+    "@entry\nfn badGeneric<T>(args: []cstr) -> i32 return 0": "2:4: @entry is fn(args: []cstr) -> i32",
+    "@entry\nfn first(args: []cstr) -> i32 return 0\n\n@entry\nfn second(args: []cstr) -> i32 return 0": "5:4: @entry is already defined",
 }
 
 # What a when leaves of a program, and which files a program is of. None is right,
@@ -1491,8 +1511,7 @@ FLAGS = [
 ]
 
 MAIN = """
-fn main(args: []cstr) -> i32:
-    return 0
+fn helper() return
 """
 
 

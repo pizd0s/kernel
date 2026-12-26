@@ -40200,6 +40200,7 @@ fn pass3(o: Options):
     p3.writePclnAndTrailer()
 
 
+@entry
 fn main(args: []cstr) -> i32:
     o = parseOptions(args)
 

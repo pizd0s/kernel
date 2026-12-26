@@ -63,9 +63,9 @@ One that has a single output is made so too, by `SHITON_SEEDS` in `build.py`.
 - `names.sk` is what C has, of the files `c.py` writes: a name is read when a
   program says it.
 - `typed.sk` is what a program does, with the type of every value: what is made
-  of it is made of this. `intrinsics.sk` defines the explicit contract between
-  the compiler and `lib/sk` (`extern "id"` compiler intrinsics and
-  `@intrinsic("id")` library hooks). `program.sk` has all that is known of a
+  of it is made of this. `intrinsics.sk` defines the explicit `@intrinsic("id")`
+  contract between the compiler and `lib/sk` (both compiler-implemented
+  intrinsics and library hooks). `program.sk` has all that is known of a
   program: its types, its globals and its functions, one of each types they are
   called with. `check.sk` is the values a function has, `calls.sk` is which
   function a call is of, `steps.sk` is its statements, `errors.sk` lowers

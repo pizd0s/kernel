@@ -2022,10 +2022,10 @@ fn said(y: *mut Styler, group: Range):
 
 fn isLarge(y: *Styler, item: *Item) -> bool:
     if fn_ = item.is.function:
-        if body = fn_.body:
-            for _ in attributes(fn_):
-                return true
+        for _ in attributes(fn_):
+            return true
 
+        if body = fn_.body:
             all: Links
             o: Pieces
 
@@ -2090,6 +2090,9 @@ fn attributes(f: *Function) -> Str:
     if id = f.said.intrinsic:
         yield filled("@intrinsic(\"%\")", [id])
 
+    if f.said.entry:
+        yield Str("@entry")
+
     if f.said.cold:
         yield Str("@cold")
 
@@ -2112,12 +2115,6 @@ fn attributes(g: *Global) -> Str:
 
 // What a function's first line says of it.
 fn named(o: *mut Pieces, item: *Item, f: *Function):
-    if f.foreign:
-        o.add("extern ")
-
-        if id = f.extName:
-            o.add(filled("\"%\" ", [id]))
-
     o.add("fn ")
     o.add(item.at.text)
     o.lettered(&f.types)
@@ -2185,16 +2182,7 @@ fn item(y: *mut Styler, item: *Item, small: bool):
 
             line = y.after(line)
 
-        if s.foreign:
-            o.add("extern ")
-
-            if id = s.extName:
-                o.add(filled("\"%\" ", [id]))
-
-            o.add("struct ")
-        else:
-            o.add(block if s.isUnion break "union " else break "struct ")
-
+        o.add(block if s.isUnion break "union " else break "struct ")
         o.add(item.at.text)
         o.lettered(&s.types)
         o.add(block if s.fields.size() > 0 break ":" else break "")

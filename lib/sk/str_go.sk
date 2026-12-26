@@ -2,15 +2,37 @@
 
 
 // Native Go string-backed immutable Str.
+@intrinsic("str")
 @opaque
-extern "str" struct Str
+struct Str
 
 
-extern "str.fromBytes" fn construct(s: *mut Str, bytes: []u8)
-extern "str.fromCstr" fn construct(s: *mut Str, of: cstr)
-extern "str.size" fn size(s: Str) -> usize
-extern "str.all" fn all(s: Str) -> []u8
-extern "str.is" fn is(s: Str, of: cstr) -> bool
-extern "str.same" fn same(a: Str, b: Str) -> bool
-extern "str.same" fn same(a: Str, b: []u8) -> bool
+@intrinsic("str.fromBytes")
+fn construct(s: *mut Str, bytes: []u8)
+
+
+@intrinsic("str.fromCstr")
+fn construct(s: *mut Str, of: cstr)
+
+
+@intrinsic("str.size")
+fn size(s: Str) -> usize
+
+
+@intrinsic("str.all")
+fn all(s: Str) -> []u8
+
+
+@intrinsic("str.is")
+fn is(s: Str, of: cstr) -> bool
+
+
+@intrinsic("str.same")
+fn same(a: Str, b: Str) -> bool
+
+
+@intrinsic("str.same")
+fn same(a: Str, b: []u8) -> bool
+
+
 fn hash(s: Str) -> u32 return hash(s.all())

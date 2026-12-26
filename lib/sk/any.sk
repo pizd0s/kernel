@@ -1,8 +1,13 @@
 // What new made, of any type: a zero of it is of none. x.as<T>() is there when
 // it is a T.
+@intrinsic("any")
 @opaque
-extern "any" struct Any
+struct Any
 
 
-extern "any.make" fn any(p: *mut T) -> Any
-extern "any.as" fn as<T>(x: Any) -> ?*mut T
+@intrinsic("any.make")
+fn any(p: *mut T) -> Any
+
+
+@intrinsic("any.as")
+fn as<T>(x: Any) -> ?*mut T

@@ -2,9 +2,25 @@
 
 
 // Native Python builtins for min, max, range, and irange.
-extern "math.min" fn min(a: T, b: T) -> T
-extern "math.max" fn max(a: T, b: T) -> T
-extern "iter.range" fn range(low: T, high: T) -> Iter<T>
-extern "iter.range" fn range(high: T) -> Iter<T>
-extern "iter.range" fn irange(low: usize, high: usize) -> Iter<usize>
-extern "iter.range" fn irange(high: usize) -> Iter<usize>
+@intrinsic("math.min")
+fn min(a: T, b: T) -> T
+
+
+@intrinsic("math.max")
+fn max(a: T, b: T) -> T
+
+
+@intrinsic("iter.range")
+fn range(low: T, high: T) -> Iter<T>
+
+
+@intrinsic("iter.range")
+fn range(high: T) -> Iter<T>
+
+
+@intrinsic("iter.range")
+fn irange(low: usize, high: usize) -> Iter<usize>
+
+
+@intrinsic("iter.range")
+fn irange(high: usize) -> Iter<usize>

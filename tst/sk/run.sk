@@ -1016,6 +1016,7 @@ fn auditGC():
     need(rr.size() == 0, 70)
 
 
+@entry
 fn main(args: []cstr) -> i32:
     which = args[1].bytesOf().number() else fatal("no number")
 

@@ -1,13 +1,13 @@
 // Intrinsics: the explicit contract between the compiler and the library.
 //
-// Compiler-implemented items use `extern "id" fn ...` / `extern "id" struct
-// ...`. Library-implemented compiler hooks use `@intrinsic("id")` on fn,
-// struct/union, or var declarations.
+// Both compiler-implemented intrinsics (bodyless `fn` / fieldless `struct`) and
+// library-implemented compiler hooks (`fn` with body, `struct`/`union` with
+// fields, or `var`) are declared with `@intrinsic("id")`.
 
 
 enum:
     INT_NONE
-    // Extern types (compiler-implemented).
+    // Compiler-implemented intrinsic types.
     INT_T_ANY
     INT_T_STR
     INT_T_ARRAY
@@ -16,7 +16,7 @@ enum:
     INT_T_VEC
     INT_T_HASHMAP
     INT_T_MAP
-    // Extern functions (compiler-implemented).
+    // Compiler-implemented intrinsic functions.
     INT_SWAP
     INT_COPY
     INT_ANY_MAKE
@@ -99,7 +99,7 @@ enum:
     INT_HOOK_RT_ENDED
 
 
-// Target bitmasks for extern intrinsics.
+// Target bitmasks for compiler-implemented intrinsics.
 const T_WASM   = u32(1)
 const T_GO     = u32(2)
 const T_PYTHON = u32(4)
@@ -130,10 +130,10 @@ fn typeIntrinsic(p: *Program, t: *Type) -> u32:
     return INT_NONE
 
 
-// ---- extern struct intrinsics -----------------------------------------------
+// ---- compiler-implemented struct intrinsics ---------------------------------
 
 
-fn checkExternStruct(at: *Token, id: Str, typeCount: usize) throws -> u32:
+fn checkCompilerStruct(at: *Token, id: Str, typeCount: usize) throws -> u32:
     got     = u32(INT_NONE)
     targets = u32(0)
     wantN   = usize(0)
@@ -170,202 +170,202 @@ fn checkExternStruct(at: *Token, id: Str, typeCount: usize) throws -> u32:
         wantN   = 2
 
     if got == INT_NONE or (targets & targetBit()) == 0:
-        throw at.error("the compiler makes no extern struct \"%\"", id)
+        throw at.error("the compiler makes no struct @intrinsic(\"%\")", id)
 
     if typeCount != wantN:
         throw at.error(
-            "extern \"%\" takes % type parameters, not %",
+            "@intrinsic(\"%\") takes % type parameters, not %",
             [id, said(num(wantN)), said(num(typeCount))]
         )
 
     return got
 
 
-// ---- extern fn intrinsics ---------------------------------------------------
+// ---- compiler-implemented fn intrinsics -------------------------------------
 
 
-fn externHit(id: u32, targets: u32) -> (u32, u32) return (id, targets)
+fn intHit(id: u32, targets: u32) -> (u32, u32) return (id, targets)
 
 
-fn lookupExternFn(id: Str) -> (u32, u32):
+fn lookupCompilerFn(id: Str) -> (u32, u32):
     if id.is("swap"):
-        return externHit(INT_SWAP, T_ALL)
+        return intHit(INT_SWAP, T_ALL)
 
     if id.is("copy"):
-        return externHit(INT_COPY, T_ALL)
+        return intHit(INT_COPY, T_ALL)
 
     if id.is("any.make"):
-        return externHit(INT_ANY_MAKE, T_ALL)
+        return intHit(INT_ANY_MAKE, T_ALL)
 
     if id.is("any.as"):
-        return externHit(INT_ANY_AS, T_ALL)
+        return intHit(INT_ANY_AS, T_ALL)
 
     if id.is("ptr.offset"):
-        return externHit(INT_PTR_OFFSET, T_WASM)
+        return intHit(INT_PTR_OFFSET, T_WASM)
 
     if id.is("array.all"):
-        return externHit(INT_ARRAY_ALL, T_WASM)
+        return intHit(INT_ARRAY_ALL, T_WASM)
 
     if id.is("array.resizeRaw"):
-        return externHit(INT_ARRAY_RESIZE_RAW, T_WASM)
+        return intHit(INT_ARRAY_RESIZE_RAW, T_WASM)
 
     if id.is("str.fromBytes"):
-        return externHit(INT_STR_FROM_BYTES, T_ALL)
+        return intHit(INT_STR_FROM_BYTES, T_ALL)
 
     if id.is("str.fromCstr"):
-        return externHit(INT_STR_FROM_CSTR, T_GO | T_PYTHON)
+        return intHit(INT_STR_FROM_CSTR, T_GO | T_PYTHON)
 
     if id.is("str.size"):
-        return externHit(INT_STR_SIZE, T_ALL)
+        return intHit(INT_STR_SIZE, T_ALL)
 
     if id.is("str.all"):
-        return externHit(INT_STR_ALL, T_ALL)
+        return intHit(INT_STR_ALL, T_ALL)
 
     if id.is("str.is"):
-        return externHit(INT_STR_IS, T_GO | T_PYTHON)
+        return intHit(INT_STR_IS, T_GO | T_PYTHON)
 
     if id.is("str.same"):
-        return externHit(INT_STR_SAME, T_GO | T_PYTHON)
+        return intHit(INT_STR_SAME, T_GO | T_PYTHON)
 
     if id.is("str.hash"):
-        return externHit(INT_STR_HASH, T_PYTHON)
+        return intHit(INT_STR_HASH, T_PYTHON)
 
     if id.is("span.new"):
-        return externHit(INT_SPAN_NEW, T_GO | T_PYTHON)
+        return intHit(INT_SPAN_NEW, T_GO | T_PYTHON)
 
     if id.is("span.size"):
-        return externHit(INT_SPAN_SIZE, T_GO | T_PYTHON)
+        return intHit(INT_SPAN_SIZE, T_GO | T_PYTHON)
 
     if id.is("span.items"):
-        return externHit(INT_SPAN_ITEMS, T_GO | T_PYTHON)
+        return intHit(INT_SPAN_ITEMS, T_GO | T_PYTHON)
 
     if id.is("span.part"):
-        return externHit(INT_SPAN_PART, T_GO | T_PYTHON)
+        return intHit(INT_SPAN_PART, T_GO | T_PYTHON)
 
     if id.is("span.rest"):
-        return externHit(INT_SPAN_REST, T_PYTHON)
+        return intHit(INT_SPAN_REST, T_PYTHON)
 
     if id.is("span.all"):
-        return externHit(INT_SPAN_ALL, T_PYTHON)
+        return intHit(INT_SPAN_ALL, T_PYTHON)
 
     if id.is("span.each"):
-        return externHit(INT_SPAN_EACH, T_PYTHON)
+        return intHit(INT_SPAN_EACH, T_PYTHON)
 
     if id.is("span.same"):
-        return externHit(INT_SPAN_SAME, T_PYTHON)
+        return intHit(INT_SPAN_SAME, T_PYTHON)
 
     if id.is("span.is"):
-        return externHit(INT_SPAN_IS, T_PYTHON)
+        return intHit(INT_SPAN_IS, T_PYTHON)
 
     if id.is("span.begins"):
-        return externHit(INT_SPAN_BEGINS, T_PYTHON)
+        return intHit(INT_SPAN_BEGINS, T_PYTHON)
 
     if id.is("span.ends"):
-        return externHit(INT_SPAN_ENDS, T_PYTHON)
+        return intHit(INT_SPAN_ENDS, T_PYTHON)
 
     if id.is("span.has"):
-        return externHit(INT_SPAN_HAS, T_PYTHON)
+        return intHit(INT_SPAN_HAS, T_PYTHON)
 
     if id.is("span.hash"):
-        return externHit(INT_SPAN_HASH, T_PYTHON)
+        return intHit(INT_SPAN_HASH, T_PYTHON)
 
     if id.is("cstr.bytesOf"):
-        return externHit(INT_CSTR_BYTES_OF, T_GO | T_PYTHON)
+        return intHit(INT_CSTR_BYTES_OF, T_GO | T_PYTHON)
 
     if id.is("vec.new"):
-        return externHit(INT_VEC_NEW, T_GO | T_PYTHON)
+        return intHit(INT_VEC_NEW, T_GO | T_PYTHON)
 
     if id.is("vec.fromSlice"):
-        return externHit(INT_VEC_FROM_SLICE, T_PYTHON)
+        return intHit(INT_VEC_FROM_SLICE, T_PYTHON)
 
     if id.is("vec.fromIter"):
-        return externHit(INT_VEC_FROM_ITER, T_PYTHON)
+        return intHit(INT_VEC_FROM_ITER, T_PYTHON)
 
     if id.is("vec.size"):
-        return externHit(INT_VEC_SIZE, T_GO | T_PYTHON)
+        return intHit(INT_VEC_SIZE, T_GO | T_PYTHON)
 
     if id.is("vec.room"):
-        return externHit(INT_VEC_ROOM, T_GO)
+        return intHit(INT_VEC_ROOM, T_GO)
 
     if id.is("vec.all"):
-        return externHit(INT_VEC_ALL, T_GO | T_PYTHON)
+        return intHit(INT_VEC_ALL, T_GO | T_PYTHON)
 
     if id.is("vec.part"):
-        return externHit(INT_VEC_PART, T_PYTHON)
+        return intHit(INT_VEC_PART, T_PYTHON)
 
     if id.is("vec.at"):
-        return externHit(INT_VEC_AT, T_GO | T_PYTHON)
+        return intHit(INT_VEC_AT, T_GO | T_PYTHON)
 
     if id.is("vec.pushBack"):
-        return externHit(INT_VEC_PUSH_BACK, T_GO | T_PYTHON)
+        return intHit(INT_VEC_PUSH_BACK, T_GO | T_PYTHON)
 
     if id.is("vec.pop"):
-        return externHit(INT_VEC_POP, T_GO | T_PYTHON)
+        return intHit(INT_VEC_POP, T_GO | T_PYTHON)
 
     if id.is("vec.append"):
-        return externHit(INT_VEC_APPEND, T_GO | T_PYTHON)
+        return intHit(INT_VEC_APPEND, T_GO | T_PYTHON)
 
     if id.is("vec.resize"):
-        return externHit(INT_VEC_RESIZE, T_GO | T_PYTHON)
+        return intHit(INT_VEC_RESIZE, T_GO | T_PYTHON)
 
     if id.is("vec.cut"):
-        return externHit(INT_VEC_CUT, T_GO | T_PYTHON)
+        return intHit(INT_VEC_CUT, T_GO | T_PYTHON)
 
     if id.is("vec.clear"):
-        return externHit(INT_VEC_CLEAR, T_GO | T_PYTHON)
+        return intHit(INT_VEC_CLEAR, T_GO | T_PYTHON)
 
     if id.is("vec.added"):
-        return externHit(INT_VEC_ADDED, T_GO | T_PYTHON)
+        return intHit(INT_VEC_ADDED, T_GO | T_PYTHON)
 
     if id.is("vec.each"):
-        return externHit(INT_VEC_EACH, T_PYTHON)
+        return intHit(INT_VEC_EACH, T_PYTHON)
 
     if id.is("vec.only"):
-        return externHit(INT_VEC_ONLY, T_PYTHON)
+        return intHit(INT_VEC_ONLY, T_PYTHON)
 
     if id.is("buf.string"):
-        return externHit(INT_BUF_STRING, T_PYTHON)
+        return intHit(INT_BUF_STRING, T_PYTHON)
 
     if id.is("map.new"):
-        return externHit(INT_MAP_NEW, T_GO | T_PYTHON)
+        return intHit(INT_MAP_NEW, T_GO | T_PYTHON)
 
     if id.is("map.size"):
-        return externHit(INT_MAP_SIZE, T_GO | T_PYTHON)
+        return intHit(INT_MAP_SIZE, T_GO | T_PYTHON)
 
     if id.is("map.has"):
-        return externHit(INT_MAP_HAS, T_GO | T_PYTHON)
+        return intHit(INT_MAP_HAS, T_GO | T_PYTHON)
 
     if id.is("map.get"):
-        return externHit(INT_MAP_GET, T_GO | T_PYTHON)
+        return intHit(INT_MAP_GET, T_GO | T_PYTHON)
 
     if id.is("map.find"):
-        return externHit(INT_MAP_FIND, T_PYTHON)
+        return intHit(INT_MAP_FIND, T_PYTHON)
 
     if id.is("map.put"):
-        return externHit(INT_MAP_PUT, T_GO | T_PYTHON)
+        return intHit(INT_MAP_PUT, T_GO | T_PYTHON)
 
     if id.is("map.remove"):
-        return externHit(INT_MAP_REMOVE, T_GO | T_PYTHON)
+        return intHit(INT_MAP_REMOVE, T_GO | T_PYTHON)
 
     if id.is("map.clear"):
-        return externHit(INT_MAP_CLEAR, T_GO | T_PYTHON)
+        return intHit(INT_MAP_CLEAR, T_GO | T_PYTHON)
 
     if id.is("map.each"):
-        return externHit(INT_MAP_EACH, T_PYTHON)
+        return intHit(INT_MAP_EACH, T_PYTHON)
 
     if id.is("math.min"):
-        return externHit(INT_MATH_MIN, T_PYTHON)
+        return intHit(INT_MATH_MIN, T_PYTHON)
 
     if id.is("math.max"):
-        return externHit(INT_MATH_MAX, T_PYTHON)
+        return intHit(INT_MATH_MAX, T_PYTHON)
 
     if id.is("math.hash"):
-        return externHit(INT_MATH_HASH, T_PYTHON)
+        return intHit(INT_MATH_HASH, T_PYTHON)
 
     if id.is("iter.range"):
-        return externHit(INT_ITER_RANGE, T_PYTHON)
+        return intHit(INT_ITER_RANGE, T_PYTHON)
 
-    return externHit(INT_NONE, 0)
+    return intHit(INT_NONE, 0)
 
 
 fn isTypeInt(p: *Program, t: *Type, want: u32) -> bool:
@@ -398,7 +398,7 @@ fn isMapPtr(p: *Program, t: *Type, mutOnly: bool) -> bool:
     )
 
 
-fn externFnFits(p: *Program, f: *Fn, got: u32) -> bool:
+fn compilerFnFits(p: *Program, f: *Fn, got: u32) -> bool:
     n   = f.params.size()
     res = f.result
     u   = int(U32)
@@ -821,14 +821,14 @@ fn externFnFits(p: *Program, f: *Fn, got: u32) -> bool:
     return false
 
 
-fn checkExternFn(p: *mut Program, f: *Fn, id: Str) throws -> u32:
-    got, targets = lookupExternFn(id)
+fn checkCompilerFn(p: *mut Program, f: *Fn, id: Str) throws -> u32:
+    got, targets = lookupCompilerFn(id)
 
     if got == INT_NONE or (targets & targetBit()) == 0:
-        throw f.at.error("the compiler makes no extern \"%\"", id)
+        throw f.at.error("the compiler makes no @intrinsic(\"%\")", id)
 
-    if not p.externFnFits(f, got):
-        throw f.at.error("extern \"%\" does not match %", [id, said(f)])
+    if not p.compilerFnFits(f, got):
+        throw f.at.error("@intrinsic(\"%\") does not match %", [id, said(f)])
 
     return got
 

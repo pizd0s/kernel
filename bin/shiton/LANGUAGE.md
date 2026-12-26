@@ -1138,6 +1138,7 @@ fn report(log: []u8, to: *mut Buffer):
         to.put(often)
 
 
+@entry
 fn main(args: []cstr) -> i32:
     hits = [
         Hit("GET".bytesOf(), "/".bytesOf(), 200, 512),
@@ -1212,7 +1213,8 @@ fn main(args: []cstr) -> i32:
   there. One `-> Never` is cold.
 - Above a `struct` or `union`: `@opaque` limits all field access and struct
   literals to its own file.
-- A program's entry point is `fn main(args: []cstr) -> i32`.
+- A program's entry point is any function marked `@entry` with signature
+  `fn(args: []cstr) -> i32` (at most one per program).
 - A function with no `-> T` infers its return (or yielded) type from all its
   `return`/`tail` (or `yield`) statements, or `Unit` (0 bytes, constructed with
   `Unit()`) when it has none. Recursive functions whose result is used before
@@ -1344,23 +1346,44 @@ is layered by target using `// sk:build`:
 - **Layer 5 (OS services):** `file.sk`, `dir.sk`, `net.sk`, `process.sk`,
   `time.sk`.
 
-What a target makes itself is declared explicitly with `extern "id"` (`@opaque
-extern "id" struct` has no visible fields; accessors like `size()` and `items()`
-are declared as `extern` functions), and library-implemented hooks called by the
-compiler are marked with `@intrinsic("id")` (such as `@intrinsic("error")`,
-`@intrinsic("trap.byZero")`, `@intrinsic("gc.heap")`, `@intrinsic("gc.new")`).
-Generic / wasm (Go and Python declare their own native `extern`
-slices/containers in `*_go.sk` and `*_python.sk` instead of `Array` / `offset`):
+What a target makes itself and library-implemented hooks called by the compiler
+are both declared explicitly with `@intrinsic("id")`: bodyless `fn` and
+fieldless `struct` declarations (`@opaque` with no visible fields; accessors
+like `size()` and `items()` are bodyless `@intrinsic` functions) are implemented
+by the compiler, while `@intrinsic("id")` on a `fn` with a body, a
+`struct`/`union` with fields, or a `var` binds a library-implemented hook (such
+as `@intrinsic("error")`, `@intrinsic("trap.byZero")`, `@intrinsic("gc.heap")`,
+`@intrinsic("gc.new")`). Generic / wasm (Go and Python declare their own native
+`@intrinsic` slices/containers in `*_go.sk` and `*_python.sk` instead of
+`Array` / `offset`):
 
 ```sk library
+@intrinsic("array")
 @opaque
-extern "array" struct Array<T>
-extern "any" struct Any
-extern "array.all" fn all(a: *Array<T>) -> []T // and of a *mut one
-extern "array.resizeRaw" fn resizeRaw(a: *mut Array<T>, count: usize)
-extern "copy" fn copy(to: []mut T, from: []T)
-extern "ptr.offset" fn offset(p: *T, i: usize) -> *T // and of a *mut one
-extern "any.make" fn any(p: *mut T) -> Any
-extern "any.as" fn as<T>(x: Any) -> ?*mut T
-extern "swap" fn swap(a: *mut T, b: *mut T)
+struct Array<T>
+
+@intrinsic("any")
+@opaque
+struct Any
+
+@intrinsic("array.all")
+fn all(a: *Array<T>) -> []T // and of a *mut one
+
+@intrinsic("array.resizeRaw")
+fn resizeRaw(a: *mut Array<T>, count: usize)
+
+@intrinsic("copy")
+fn copy(to: []mut T, from: []T)
+
+@intrinsic("ptr.offset")
+fn offset(p: *T, i: usize) -> *T // and of a *mut one
+
+@intrinsic("any.make")
+fn any(p: *mut T) -> Any
+
+@intrinsic("any.as")
+fn as<T>(x: Any) -> ?*mut T
+
+@intrinsic("swap")
+fn swap(a: *mut T, b: *mut T)
 ```

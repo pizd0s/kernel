@@ -2,32 +2,99 @@
 
 
 // Native Python list / bytearray-backed Vec<T>.
+@intrinsic("vec")
 @opaque
-extern "vec" struct Vec<T>
+struct Vec<T>
 
 
-extern "vec.new" fn construct(v: *mut Vec<T>)
-extern "vec.size" fn size(v: *Vec<T>) -> usize
-extern "vec.all" fn all(v: *Vec<T>) -> []T
-extern "vec.all" fn all(v: *mut Vec<T>) -> []mut T
-extern "vec.part" fn part(v: *Vec<T>, off: usize, count: usize) -> []T
-extern "vec.part" fn part(v: *mut Vec<T>, off: usize, count: usize) -> []mut T
-extern "vec.at" fn at(v: *Vec<T>, i: usize) -> *T
-extern "vec.at" fn at(v: *mut Vec<T>, i: usize) -> *mut T
-extern "vec.pushBack" fn pushBack(v: *mut Vec<T>, item: T)
-extern "vec.pop" fn pop(v: *mut Vec<T>) -> ?T
-extern "vec.append" fn append(v: *mut Vec<T>, items: []T)
-extern "vec.append" fn append(b: *mut Buffer, text: cstr)
-extern "vec.resize" fn resize(v: *mut Vec<T>, count: usize)
-extern "vec.cut" fn cut(v: *mut Vec<T>, count: usize)
-extern "vec.clear" fn clear(v: *mut Vec<T>)
-extern "vec.added" fn added(v: *mut Vec<T>) -> *mut T
-extern "vec.each" fn each(v: *Vec<T>) -> Iter<T>
-extern "vec.only" fn only(v: *mut Vec<T>, right: fn(x: *T) -> bool)
-extern "vec.fromSlice" fn construct(v: *mut Vec<T>, items: []T)
-extern "vec.fromIter" fn construct(v: *mut Vec<T>, items: Iter<T>)
-extern "vec.fromIter" fn construct(v: *mut Vec<T>, items: TryIter<T>) throws
-extern "buf.string" fn string(b: *mut Buffer) -> cstr
+@intrinsic("vec.new")
+fn construct(v: *mut Vec<T>)
+
+
+@intrinsic("vec.size")
+fn size(v: *Vec<T>) -> usize
+
+
+@intrinsic("vec.all")
+fn all(v: *Vec<T>) -> []T
+
+
+@intrinsic("vec.all")
+fn all(v: *mut Vec<T>) -> []mut T
+
+
+@intrinsic("vec.part")
+fn part(v: *Vec<T>, off: usize, count: usize) -> []T
+
+
+@intrinsic("vec.part")
+fn part(v: *mut Vec<T>, off: usize, count: usize) -> []mut T
+
+
+@intrinsic("vec.at")
+fn at(v: *Vec<T>, i: usize) -> *T
+
+
+@intrinsic("vec.at")
+fn at(v: *mut Vec<T>, i: usize) -> *mut T
+
+
+@intrinsic("vec.pushBack")
+fn pushBack(v: *mut Vec<T>, item: T)
+
+
+@intrinsic("vec.pop")
+fn pop(v: *mut Vec<T>) -> ?T
+
+
+@intrinsic("vec.append")
+fn append(v: *mut Vec<T>, items: []T)
+
+
+@intrinsic("vec.append")
+fn append(b: *mut Buffer, text: cstr)
+
+
+@intrinsic("vec.resize")
+fn resize(v: *mut Vec<T>, count: usize)
+
+
+@intrinsic("vec.cut")
+fn cut(v: *mut Vec<T>, count: usize)
+
+
+@intrinsic("vec.clear")
+fn clear(v: *mut Vec<T>)
+
+
+@intrinsic("vec.added")
+fn added(v: *mut Vec<T>) -> *mut T
+
+
+@intrinsic("vec.each")
+fn each(v: *Vec<T>) -> Iter<T>
+
+
+@intrinsic("vec.only")
+fn only(v: *mut Vec<T>, right: fn(x: *T) -> bool)
+
+
+@intrinsic("vec.fromSlice")
+fn construct(v: *mut Vec<T>, items: []T)
+
+
+@intrinsic("vec.fromIter")
+fn construct(v: *mut Vec<T>, items: Iter<T>)
+
+
+@intrinsic("vec.fromIter")
+fn construct(v: *mut Vec<T>, items: TryIter<T>) throws
+
+
+@intrinsic("buf.string")
+fn string(b: *mut Buffer) -> cstr
+
+
 fn room(v: *Vec<T>) -> usize return v.size()
 
 

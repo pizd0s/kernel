@@ -283,6 +283,7 @@ struct Program:
     intFn:     HashMap<u32, *mut Fn>
     intRecord: HashMap<u32, *mut Record>
     intGlobal: HashMap<u32, *mut Global_>
+    entry:     ?*mut Fn
     all:       Vec<*mut Instance>
     waiting:   Vec<*mut Waiting>
     pending:   Vec<PendingCall>
@@ -333,6 +334,9 @@ fn checked(items: *Vec<Item>, names: *mut NamesOfC) throws -> *mut Program:
             p.sound(p.typeOf(field, new Letters), field.name)
 
     p.checkAll()
+
+    if f = p.entry if f.instances.size() if f.instances[0].result != int(I32):
+        throw f.at.error("@entry is fn(args: []cstr) -> i32")
 
     return p
 
@@ -714,9 +718,10 @@ fn named(p: *mut Program, item: *Item) throws:
         intId = u32(INT_NONE)
 
         if of.foreign:
-            ext = of.extName else fatal("shiton: extern struct without id")
+            id = of.said.intrinsic else:
+                fatal("shiton: intrinsic struct without id")
 
-            intId = checkExternStruct(at, ext, of.types.size())
+            intId = checkCompilerStruct(at, id, of.types.size())
 
         record = new Record:
             name      = at.text
@@ -733,7 +738,7 @@ fn named(p: *mut Program, item: *Item) throws:
 
             record.fields.pushBack(Column(field.name, field.of, null))
 
-        if hook = of.said.intrinsic:
+        if not of.foreign if hook = of.said.intrinsic:
             record.intrinsic = p.registerHookStruct(record, hook)
 
         p.records.put(at.text, record)
@@ -866,11 +871,27 @@ fn function(p: *mut Program, at: *Token, of: *mut Function) throws:
     f.yields = gives != null
 
     if f.foreign:
-        ext = of.extName else fatal("shiton: extern fn without id")
+        id = of.said.intrinsic else fatal("shiton: intrinsic fn without id")
 
-        f.intrinsic = p.checkExternFn(f, ext)
+        f.intrinsic = p.checkCompilerFn(f, id)
     else if hook = of.said.intrinsic:
         f.intrinsic = p.registerHookFn(f, hook)
+
+    if of.said.entry:
+        if p.entry != null:
+            throw at.error("@entry is already defined")
+
+        if (
+            f.letters.size() > 0
+            or f.params.size() != 1
+            or f.params[0] != slice_(basic(IS_CSTR), false)
+            or not f.inferred and f.result != int(I32)
+            or f.throws_
+            or f.yields
+        ):
+            throw at.error("@entry is fn(args: []cstr) -> i32")
+
+        p.entry = f
 
     if yields = gives if not f.inferred:
         if f.result == nothing() or f.result == basic(IS_NEVER):
@@ -1084,7 +1105,7 @@ fn spanOf(p: *mut Program, of: *Type, changes: bool) throws -> *Type:
 
         if record.foreign:
             if record.fields.size() > 0:
-                throw record.at.error("extern % has no fields", name)
+                throw record.at.error("intrinsic % has no fields", name)
         else:
             letter = record.types[0]
             made   = compound(IS_STRUCT, name, [named(IS_LETTER, letter)])
@@ -1430,9 +1451,7 @@ fn makersOf(p: *mut Program, name: Str) throws -> *Fns:
         fields.names.pushBack(field.name)
         fields.params.pushBack(p.typeOf(field, letters))
 
-    right = (
-        (not record.foreign or record.fields.size() > 0) and not record.isUnion
-    )
+    right = not record.foreign and not record.isUnion
 
     if layout = record.layout:
         right = layout.plain
@@ -1506,9 +1525,9 @@ fn sound(p: *mut Program, t: *Type, at: *Token, behind: bool) throws:
     if not behind:
         p.within.append(around.all())
 
-    // Extern generic containers (Array, Vec, Map, HashMap) store their type
-    // arguments on the heap behind a pointer, so recursive types like
-    // `struct Node: kids: Vec<Node>` are finite, while Never and opaque C
+    // Compiler-implemented generic containers (Array, Vec, Map, HashMap) store
+    // their type arguments on the heap behind a pointer, so recursive types
+    // like `struct Node: kids: Vec<Node>` are finite, while Never and opaque C
     // types still cannot be stored by value.
     if p.record(t.name).foreign and not t.isSlice() and t.of.size():
         saved: Vec<*Type>

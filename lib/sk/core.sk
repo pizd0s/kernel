@@ -1,5 +1,6 @@
 // What the language is short of without it, for a program that has none of its
-// own. What is extern the compiler makes itself (bin/shiton/LANGUAGE.md).
+// own. What is bodyless @intrinsic the compiler makes itself
+// (bin/shiton/LANGUAGE.md).
 
 
 type Buffer = Vec<u8>
@@ -85,7 +86,10 @@ fn least(items: Iter<T>) -> ?T:
 // ---- values -----------------------------------------------------------------
 
 
-extern "swap" fn swap(a: *mut T, b: *mut T)
+@intrinsic("swap")
+fn swap(a: *mut T, b: *mut T)
+
 
 // Puts items where others are: there is as much room, or the program ends.
-extern "copy" fn copy(to: []mut T, from: []T)
+@intrinsic("copy")
+fn copy(to: []mut T, from: []T)

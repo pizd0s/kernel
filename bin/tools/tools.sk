@@ -45,6 +45,7 @@ fn toolNameOf(path: []u8) -> []u8:
     return name
 
 
+@entry
 fn main(args: []cstr) -> i32:
     block none for i in range(args.size()):
         name = toolNameOf(bytesOf(args[i]))

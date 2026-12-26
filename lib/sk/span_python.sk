@@ -2,29 +2,83 @@
 
 
 // Native Python slices (bytes / bytearray / list).
+@intrinsic("span")
 @opaque
-extern "span" struct Span<T>
+struct Span<T>
 
 
+@intrinsic("mutSpan")
 @opaque
-extern "mutSpan" struct MutSpan<T>
+struct MutSpan<T>
 
 
-extern "span.new" fn construct(s: *mut Span<T>, items: ?*T, count: usize)
-extern "span.new" fn construct(s: *mut MutSpan<T>, items: ?*mut T, count: usize)
-extern "span.size" fn size(s: []T) -> usize
-extern "span.items" fn items(s: []T) -> ?*T
-extern "span.items" fn items(s: []mut T) -> ?*mut T
-extern "span.all" fn all(s: []T) -> []T
-extern "span.all" fn all(s: []mut T) -> []mut T
-extern "span.part" fn part(s: []T, off: usize, count: usize) -> []T
-extern "span.part" fn part(s: []mut T, off: usize, count: usize) -> []mut T
-extern "span.rest" fn rest(s: []T, off: usize) -> []T
-extern "span.rest" fn rest(s: []mut T, off: usize) -> []mut T
-extern "cstr.bytesOf" fn bytesOf(text: cstr) -> []u8
-extern "span.same" fn same(a: []u8, b: []u8) -> bool
-extern "span.is" fn is(s: []u8, text: cstr) -> bool
-extern "span.each" fn each(s: []T) -> Iter<T>
-extern "span.begins" fn begins(s: []u8, with: cstr) -> bool
-extern "span.ends" fn ends(s: []u8, with: []u8) -> bool
-extern "span.has" fn has(s: []u8, b: u8) -> bool
+@intrinsic("span.new")
+fn construct(s: *mut Span<T>, items: ?*T, count: usize)
+
+
+@intrinsic("span.new")
+fn construct(s: *mut MutSpan<T>, items: ?*mut T, count: usize)
+
+
+@intrinsic("span.size")
+fn size(s: []T) -> usize
+
+
+@intrinsic("span.items")
+fn items(s: []T) -> ?*T
+
+
+@intrinsic("span.items")
+fn items(s: []mut T) -> ?*mut T
+
+
+@intrinsic("span.all")
+fn all(s: []T) -> []T
+
+
+@intrinsic("span.all")
+fn all(s: []mut T) -> []mut T
+
+
+@intrinsic("span.part")
+fn part(s: []T, off: usize, count: usize) -> []T
+
+
+@intrinsic("span.part")
+fn part(s: []mut T, off: usize, count: usize) -> []mut T
+
+
+@intrinsic("span.rest")
+fn rest(s: []T, off: usize) -> []T
+
+
+@intrinsic("span.rest")
+fn rest(s: []mut T, off: usize) -> []mut T
+
+
+@intrinsic("cstr.bytesOf")
+fn bytesOf(text: cstr) -> []u8
+
+
+@intrinsic("span.same")
+fn same(a: []u8, b: []u8) -> bool
+
+
+@intrinsic("span.is")
+fn is(s: []u8, text: cstr) -> bool
+
+
+@intrinsic("span.each")
+fn each(s: []T) -> Iter<T>
+
+
+@intrinsic("span.begins")
+fn begins(s: []u8, with: cstr) -> bool
+
+
+@intrinsic("span.ends")
+fn ends(s: []u8, with: []u8) -> bool
+
+
+@intrinsic("span.has")
+fn has(s: []u8, b: u8) -> bool

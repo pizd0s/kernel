@@ -57,6 +57,7 @@ struct Said:
     cold:      bool
     inline:    bool
     opaque:    bool
+    entry:     bool
     intrinsic: ?Str
 
 
@@ -1335,8 +1336,8 @@ fn file(p: *mut Parser) throws -> Vec<Item>:
     return items
 
 
-// What is said of a function or a struct on lines above it.
-fn attributes(p: *mut Parser, last: *mut ?Str) throws -> Said:
+// What is said of a function, struct, union, or var on lines above it.
+fn attributes(p: *mut Parser) throws -> Said:
     noted: Said
 
     while p.takes("@"):
@@ -1347,6 +1348,7 @@ fn attributes(p: *mut Parser, last: *mut ?Str) throws -> Said:
             name.is("cold") and noted.cold
             or name.is("inline") and noted.inline
             or name.is("opaque") and noted.opaque
+            or name.is("entry") and noted.entry
             or name.is("intrinsic") and noted.intrinsic != null
         ):
             throw what.error("@% is said twice", name.all())
@@ -1357,6 +1359,8 @@ fn attributes(p: *mut Parser, last: *mut ?Str) throws -> Said:
             noted.inline = true
         else if name.is("opaque"):
             noted.opaque = true
+        else if name.is("entry"):
+            noted.entry = true
         else if name.is("intrinsic"):
             p.need("(")
 
@@ -1370,15 +1374,15 @@ fn attributes(p: *mut Parser, last: *mut ?Str) throws -> Said:
         else:
             throw what.error("no attribute %", name.all())
 
-        if not *last:
-            *last = name
-
         p.ends()
 
     return noted
 
 
 fn fnAttr(s: Said) -> ?Str:
+    if s.entry:
+        return Str("entry")
+
     if s.cold:
         return Str("cold")
 
@@ -1397,24 +1401,8 @@ fn typeAttr(s: Said) -> ?Str:
 
 fn item(p: *mut Parser) throws -> Item:
     first = p.now()
-
-    attribute: ?Str
-
-    noted   = p.attributes(&attribute)
-    at      = p.now()
-    foreign = p.takes("extern")
-
-    extName: ?Str
-
-    if foreign:
-        if p.now().kind == STRING:
-            extName  = p.now().string()
-            p.i     += 1
-        else if p.sees("fn") or p.sees("struct"):
-            throw p.now().error(
-                "extern needs an intrinsic name, e.g. extern \"...\" %",
-                p.now().text
-            )
+    noted = p.attributes()
+    at    = p.now()
 
     if p.takes("fn"):
         name  = p.name()
@@ -1424,11 +1412,19 @@ fn item(p: *mut Parser) throws -> Item:
         if word = typeAttr(noted):
             throw at.error("@% is of a struct", word.all())
 
-        if word = attribute if foreign:
-            throw at.error(
-                "@% is of a function that is written here",
-                word.all()
-            )
+        foreign = (
+            noted.intrinsic != null
+            and (p.now().kind == NEWLINE or p.now().kind == END)
+        )
+
+        if foreign:
+            if word = fnAttr(noted):
+                throw at.error(
+                    "@% is of a function that is written here",
+                    word.all()
+                )
+        else if noted.entry and noted.intrinsic != null:
+            throw at.error("@entry is not an @intrinsic")
 
         if noted.cold and noted.inline:
             throw at.error(
@@ -1443,7 +1439,7 @@ fn item(p: *mut Parser) throws -> Item:
         else:
             body = p.under(true, true)
 
-        made = new Function(types, head, body, foreign, extName, noted)
+        made = new Function(types, head, body, foreign, noted)
 
         return asItem(made, name, first)
 
@@ -1451,19 +1447,13 @@ fn item(p: *mut Parser) throws -> Item:
         if word = fnAttr(noted):
             throw at.error("@% is of a function", word.all())
 
-        if foreign and noted.intrinsic != null:
-            throw at.error("@intrinsic is of a struct that is written here")
-
-        return p.struct_(first, foreign, extName, false, noted)
-
-    if foreign:
-        throw at.error("extern is a function or a struct")
+        return p.struct_(first, false, noted)
 
     if p.takes("union"):
         if word = fnAttr(noted):
             throw at.error("@% is of a function", word.all())
 
-        return p.struct_(first, false, null, true, noted)
+        return p.struct_(first, true, noted)
 
     if word = typeAttr(noted):
         throw at.error("@% is of a struct", word.all())
@@ -1557,8 +1547,6 @@ fn item(p: *mut Parser) throws -> Item:
 fn struct_(
     p: *mut Parser,
     first: *Token,
-    foreign: bool,
-    extName: ?Str,
     isUnion: bool,
     noted: Said
 ) throws -> Item:
@@ -1567,12 +1555,12 @@ fn struct_(
 
     fields: Vec<Slot>
 
-    if foreign and not p.takes(":"):
+    foreign = not isUnion and noted.intrinsic != null and not p.sees(":")
+
+    if foreign:
         p.ends()
     else:
-        if not foreign:
-            p.need(":")
-
+        p.need(":")
         p.begins()
 
         while not p.takes(DEDENT):
@@ -1582,7 +1570,7 @@ fn struct_(
             fields.pushBack(Slot(part, p.shape()))
             p.ends()
 
-    made = new Struct(types, fields, foreign, extName, isUnion, noted)
+    made = new Struct(types, fields, foreign, isUnion, noted)
 
     return asItem(made, name, first)
 

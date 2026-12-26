@@ -260,10 +260,7 @@ fn know(all: cstr, binds: u32):
 
 
 fn knowAll():
-    know(
-        "fn extern struct union enum type const var new if when else for in",
-        0
-    )
+    know("fn struct union enum type const var new if when else for in", 0)
 
     know(
         "while loop do step block defer break return tail throw throws yield",

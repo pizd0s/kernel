@@ -57,8 +57,9 @@ def rejected(shiton, names, codes):
 
 def uncalled(code):
     """The functions that nobody names but where they are."""
+    entries = set(re.findall(r"(?m)^@entry\n(?:@\w+(?:\([^)]*\))?\n)*fn (\w+)", code))
     for name in dict.fromkeys(re.findall(r"(?m)^fn (\w+)", code)):
-        if name != "main" and len(re.findall(r"\b%s\b" % name, code)) == len(re.findall(r"(?m)^fn %s\b" % name, code)):
+        if name not in entries and len(re.findall(r"\b%s\b" % name, code)) == len(re.findall(r"(?m)^fn %s\b" % name, code)):
             yield "nobody calls " + name
 
 

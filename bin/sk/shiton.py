@@ -1264,7 +1264,7 @@ class Token(Struct_):
         if self.text == b'_':
             raise Err(self.error_4(b'_ is a local or a parameter nobody reads: it names nothing here'))
 
-    def checkExternStruct(self, id_, typeCount):
+    def checkCompilerStruct(self, id_, typeCount):
         got = 0
         targets = 0
         wantN = 0
@@ -1299,9 +1299,9 @@ class Token(Struct_):
             targets = 4
             wantN = 2
         if got == 0 or targets & targetBit() == 0:
-            raise Err(self.error_7(b'the compiler makes no extern struct "%"', id_))
+            raise Err(self.error_7(b'the compiler makes no struct @intrinsic("%")', id_))
         if typeCount != wantN:
-            raise Err(self.error_9(b'extern "%" takes % type parameters, not %', [id_, num_1(wantN).said(), num_1(typeCount).said()]))
+            raise Err(self.error_9(b'@intrinsic("%") takes % type parameters, not %', [id_, num_1(wantN).said(), num_1(typeCount).said()]))
         return got
 
     def error_9(self, what, of):
@@ -1436,7 +1436,6 @@ class Function(Struct_):
     head: object = None
     body: object = None
     foreign: bool = False
-    extName: object = None
     said: object = _field(default_factory=lambda: Said())
 
     def asItem(self, at, first):
@@ -2255,6 +2254,7 @@ class Said(Struct_):
     cold: bool = False
     inline: bool = False
     opaque: bool = False
+    entry: bool = False
     intrinsic: object = None
 
     def typeAttr(self):
@@ -2263,6 +2263,8 @@ class Said(Struct_):
         return None
 
     def fnAttr(self):
+        if self.entry:
+            return b'entry'
         if self.cold:
             return b'cold'
         if self.inline:
@@ -2276,7 +2278,6 @@ class Struct(Struct_):
     types: object = None
     fields: object = None
     foreign: bool = False
-    extName: object = None
     isUnion: bool = False
     said: object = _field(default_factory=lambda: Said())
 
@@ -3145,26 +3146,20 @@ class Parser(Struct_):
 
     def item(self):
         first = self.now()
-        attribute = Box_(None)
-        noted = self.attributes(attribute)
+        noted = self.attributes()
         at = self.now()
-        foreign = self.takes(b'extern')
-        extName = None
-        if foreign:
-            if self.now().kind == 3:
-                extName = self.now().string()
-                self.i += 1
-            elif self.sees(b'fn') or self.sees(b'struct'):
-                raise Err(self.now().error_7(b'extern needs an intrinsic name, e.g. extern "..." %', self.now().text))
         if self.takes(b'fn'):
             name = self.name()
             types = self.letters()
             head = self.head(True, True)
             if (word := noted.copy().typeAttr()) is not None:
                 raise Err(at.error_2(b'@% is of a struct', word))
-            if (word := attribute.v) is not None:
-                if foreign:
+            foreign = noted.intrinsic is not None and (self.now().kind == 10 or self.now().kind == 11)
+            if foreign:
+                if (word := noted.copy().fnAttr()) is not None:
                     raise Err(at.error_2(b'@% is of a function that is written here', word))
+            elif noted.entry and noted.intrinsic is not None:
+                raise Err(at.error_4(b'@entry is not an @intrinsic'))
             if noted.cold and noted.inline:
                 raise Err(at.error(b'@cold keeps a function out of who calls it, and %', b'@inline puts it there'))
             body = None
@@ -3172,20 +3167,16 @@ class Parser(Struct_):
                 self.ends()
             else:
                 body = self.under(True, True)
-            made = Function(types=types, head=head, body=body, foreign=foreign, extName=extName, said=noted.copy())
+            made = Function(types=types, head=head, body=body, foreign=foreign, said=noted.copy())
             return made.asItem(name, first)
         if self.takes(b'struct'):
             if (word := noted.copy().fnAttr()) is not None:
                 raise Err(at.error_2(b'@% is of a function', word))
-            if foreign and noted.intrinsic is not None:
-                raise Err(at.error_4(b'@intrinsic is of a struct that is written here'))
-            return self.struct_(first, foreign, extName, False, noted.copy())
-        if foreign:
-            raise Err(at.error_4(b'extern is a function or a struct'))
+            return self.struct_(first, False, noted.copy())
         if self.takes(b'union'):
             if (word := noted.copy().fnAttr()) is not None:
                 raise Err(at.error_2(b'@% is of a function', word))
-            return self.struct_(first, False, None, True, noted.copy())
+            return self.struct_(first, True, noted.copy())
         if (word := noted.copy().typeAttr()) is not None:
             raise Err(at.error_2(b'@% is of a struct', word))
         if (word := noted.copy().fnAttr()) is not None:
@@ -3235,12 +3226,12 @@ class Parser(Struct_):
             raise Err(at.error(b'a when is in a function: which files are of a program %', b'their first lines say, // sk:build'))
         raise Err(at.error_8([b'a file is of functions, structs, unions, enums, types, consts ', b'and vars, not %'], at.said()))
 
-    def attributes(self, last):
+    def attributes(self):
         noted = Said()
         while self.takes(b'@'):
             what = self.name()
             name = what.text
-            if name == b'cold' and noted.cold or name == b'inline' and noted.inline or name == b'opaque' and noted.opaque or name == b'intrinsic' and noted.intrinsic is not None:
+            if name == b'cold' and noted.cold or name == b'inline' and noted.inline or name == b'opaque' and noted.opaque or name == b'entry' and noted.entry or name == b'intrinsic' and noted.intrinsic is not None:
                 raise Err(what.error_2(b'@% is said twice', name))
             if name == b'cold':
                 noted.cold = True
@@ -3248,6 +3239,8 @@ class Parser(Struct_):
                 noted.inline = True
             elif name == b'opaque':
                 noted.opaque = True
+            elif name == b'entry':
+                noted.entry = True
             elif name == b'intrinsic':
                 self.need(b'(')
                 if self.now().kind != 3:
@@ -3257,8 +3250,6 @@ class Parser(Struct_):
                 self.need(b')')
             else:
                 raise Err(what.error_2(b'no attribute %', name))
-            if last.v is None:
-                last.v = name
             self.ends()
         return noted.copy()
 
@@ -3277,22 +3268,22 @@ class Parser(Struct_):
         self.need(b'>')
         return types.v
 
-    def struct_(self, first, foreign, extName, isUnion, noted):
+    def struct_(self, first, isUnion, noted):
         name = self.name()
         types = self.letters()
         fields = Box_(None)
-        if foreign and not self.takes(b':'):
+        foreign = not isUnion and noted.intrinsic is not None and not self.sees(b':')
+        if foreign:
             self.ends()
         else:
-            if not foreign:
-                self.need(b':')
+            self.need(b':')
             self.begins()
             while not self.takes_2(9):
                 part = self.name()
                 self.need(b':')
                 push_vec_(fields, Slot(part, self.shape()))
                 self.ends()
-        made = Struct(types=types, fields=fields.v, foreign=foreign, extName=extName, isUnion=isUnion, said=noted.copy())
+        made = Struct(types=types, fields=fields.v, foreign=foreign, isUnion=isUnion, said=noted.copy())
         return made.asItem(name, first)
 
 
@@ -3319,6 +3310,7 @@ class Program(Struct_):
     intFn: object = None
     intRecord: object = None
     intGlobal: object = None
+    entry: object = None
     all_: object = None
     waiting: object = None
     pending: object = None
@@ -3333,16 +3325,17 @@ class Program(Struct_):
         if (of := item.is_.get('struct_')) is not None:
             intId = 0
             if of.foreign:
-                if (ext := of.extName) is None:
-                    fatal(b'shiton: extern struct without id')
-                intId = at.checkExternStruct(ext, len_vec_(Field_(of, 'types')))
+                if (id_ := of.said.intrinsic) is None:
+                    fatal(b'shiton: intrinsic struct without id')
+                intId = at.checkCompilerStruct(id_, len_vec_(Field_(of, 'types')))
             record = Record(name=at.text, at=at, foreign=of.foreign, isUnion=of.isUnion, opaque=of.said.opaque, intrinsic=intId)
             extend_vec_(Field_(record, 'types'), vec_all_(Field_(of, 'types')))
             for i in range(len_vec_(Field_(of, 'fields'))):
                 field = Field_(of, 'fields').v[i]
                 push_vec_(Field_(record, 'fields'), Column(field.name, field.of.copy(), None))
-            if (hook := of.said.intrinsic) is not None:
-                record.intrinsic = self.registerHookStruct(record, hook)
+            if not of.foreign:
+                if (hook := of.said.intrinsic) is not None:
+                    record.intrinsic = self.registerHookStruct(record, hook)
             put_map_(Field_(self, 'records'), at.text, record)
         if (of := item.is_.get('alias')) is not None:
             types = Box_(None)
@@ -3456,7 +3449,7 @@ class Program(Struct_):
                 raise Err(record.at.error_9(b'% is struct %<T>', [name, name]))
             if record.foreign:
                 if len_vec_(Field_(record, 'fields')) > 0:
-                    raise Err(record.at.error_7(b'extern % has no fields', name))
+                    raise Err(record.at.error_7(b'intrinsic % has no fields', name))
             else:
                 letter = Field_(record, 'types').v[0]
                 made = compound(5, name, [named(12, letter)])
@@ -3912,7 +3905,7 @@ class Program(Struct_):
             field = Field_(record, 'fields').v[i]
             push_vec_(Field_(fields, 'names'), field.name)
             push_vec_(Field_(fields, 'params'), self.typeOf_7(field, letters))
-        right = (not record.foreign or len_vec_(Field_(record, 'fields')) > 0) and not record.isUnion
+        right = not record.foreign and not record.isUnion
         if (layout := record.layout) is not None:
             right = layout.plain
         for f in (Field_(of, 'of').v or ()):
@@ -3981,11 +3974,17 @@ class Program(Struct_):
             gives = None
         f.yields = gives is not None
         if f.foreign:
-            if (ext := of.extName) is None:
-                fatal(b'shiton: extern fn without id')
-            f.intrinsic = self.checkExternFn(f, ext)
+            if (id_ := of.said.intrinsic) is None:
+                fatal(b'shiton: intrinsic fn without id')
+            f.intrinsic = self.checkCompilerFn(f, id_)
         elif (hook := of.said.intrinsic) is not None:
             f.intrinsic = self.registerHookFn(f, hook)
+        if of.said.entry:
+            if self.entry is not None:
+                raise Err(at.error_4(b'@entry is already defined'))
+            if len_vec_(Field_(f, 'letters')) > 0 or len_vec_(Field_(f, 'params')) != 1 or Field_(f, 'params').v[0] is not basic(4).slice_(False) or not f.inferred and f.result is not int_(2) or f.throws_ or f.yields:
+                raise Err(at.error_4(b'@entry is fn(args: []cstr) -> i32'))
+            self.entry = f
         if (yields := gives) is not None:
             if not f.inferred:
                 if f.result is nothing() or f.result is basic(18):
@@ -4013,15 +4012,15 @@ class Program(Struct_):
         push_vec_(Field_(all_, 'of'), f)
         put_map_(Field_(self, 'functions'), name, all_)
 
-    def checkExternFn(self, f, id_):
-        got, targets = lookupExternFn(id_)
+    def checkCompilerFn(self, f, id_):
+        got, targets = lookupCompilerFn(id_)
         if got == 0 or targets & targetBit() == 0:
-            raise Err(f.at.error_7(b'the compiler makes no extern "%"', id_))
-        if not self.externFnFits(f, got):
-            raise Err(f.at.error_9(b'extern "%" does not match %', [id_, f.said()]))
+            raise Err(f.at.error_7(b'the compiler makes no @intrinsic("%")', id_))
+        if not self.compilerFnFits(f, got):
+            raise Err(f.at.error_9(b'@intrinsic("%") does not match %', [id_, f.said()]))
         return got
 
-    def externFnFits(self, f, got):
+    def compilerFnFits(self, f, got):
         n = len_vec_(Field_(f, 'params'))
         res = f.result
         u = int_(6)
@@ -4294,13 +4293,9 @@ class Program(Struct_):
         return bytes(buf_all_(b))
 
     def wayIn(self, name):
-        if (fns := get_map_(Field_(self, 'functions'), b'main')) is not None:
-            for f in (Field_(fns, 'of').v or ()):
-                if len_vec_(Field_(f, 'instances')) != 0:
-                    of = Field_(f, 'instances').v[0]
-                    if len_vec_(Field_(of, 'params')) != 1 or Field_(of, 'params').v[0] is not basic(4).slice_(False) or of.result is not int_(2) or f.throws_:
-                        raise Err(f.at.error_4(b'main is fn main(args: []cstr) -> i32'))
-                    return of
+        if (f := self.entry) is not None:
+            if len_vec_(Field_(f, 'instances')) != 0:
+                return Field_(f, 'instances').v[0]
         raise Err(noWayIn(name))
 
     def gives(self, t):
@@ -4335,7 +4330,7 @@ class Program(Struct_):
         y.reachInst(mainInst)
         y.plan()
         if (mainPf := get_map_(Field_(y, 'byInst'), mainInst.id_)) is None:
-            fatal(b'shiton: missing main')
+            fatal(b'shiton: missing entry')
         b = Box_(None)
         extend_buf_(b, G.PY_RUNTIME)
         part_2(b, [filled_5(b'# ---- % ----', [name])])
@@ -9110,7 +9105,7 @@ class Go(Struct_):
             if id_ == 51:
                 _gives_107 = b'added'
                 break
-            fatal(b'shiton: unhandled extern in Go')
+            fatal(b'shiton: unhandled intrinsic in Go')
             break
         helper = _gives_107
         return filled_5(b'%__(%)', [helper, listed_2(args)])
@@ -11407,7 +11402,7 @@ class Py(Struct_):
             if direct:
                 return rng
             return filled_5(b'Iter_(iter, %)', [rng])
-        fatal(b'shiton: unhandled extern in Python')
+        fatal(b'shiton: unhandled intrinsic in Python')
 
     def isBuffer(self, t):
         return self.isVec(t) and t.to().isByte()
@@ -12150,7 +12145,7 @@ def part(t, off, count):
 
 
 def knowAll():
-    know(b'fn extern struct union enum type const var new if when else for in', 0)
+    know(b'fn struct union enum type const var new if when else for in', 0)
     know(b'while loop do step block defer break return tail throw throws yield', 0)
     know(b'not mut true false null sizeof c sk', 0)
     know(b'or', 1)
@@ -12393,6 +12388,10 @@ def checked(items, names):
                 field = Field_(record, 'fields').v[i]
                 p.sound(p.typeOf_7(field, Letters()), field.name)
     p.checkAll()
+    if (f := p.entry) is not None:
+        if len_vec_(Field_(f, 'instances')) != 0:
+            if Field_(f, 'instances').v[0].result is not int_(2):
+                raise Err(f.at.error_4(b'@entry is fn(args: []cstr) -> i32'))
     return p
 
 
@@ -12999,129 +12998,129 @@ def kRaise():
     return Kind('vRaise', ())
 
 
-def lookupExternFn(id_):
+def lookupCompilerFn(id_):
     if id_ == b'swap':
-        return externHit(9, 7)
+        return intHit(9, 7)
     if id_ == b'copy':
-        return externHit(10, 7)
+        return intHit(10, 7)
     if id_ == b'any.make':
-        return externHit(11, 7)
+        return intHit(11, 7)
     if id_ == b'any.as':
-        return externHit(12, 7)
+        return intHit(12, 7)
     if id_ == b'ptr.offset':
-        return externHit(13, 1)
+        return intHit(13, 1)
     if id_ == b'array.all':
-        return externHit(14, 1)
+        return intHit(14, 1)
     if id_ == b'array.resizeRaw':
-        return externHit(15, 1)
+        return intHit(15, 1)
     if id_ == b'str.fromBytes':
-        return externHit(16, 7)
+        return intHit(16, 7)
     if id_ == b'str.fromCstr':
-        return externHit(17, 6)
+        return intHit(17, 6)
     if id_ == b'str.size':
-        return externHit(18, 7)
+        return intHit(18, 7)
     if id_ == b'str.all':
-        return externHit(19, 7)
+        return intHit(19, 7)
     if id_ == b'str.is':
-        return externHit(20, 6)
+        return intHit(20, 6)
     if id_ == b'str.same':
-        return externHit(21, 6)
+        return intHit(21, 6)
     if id_ == b'str.hash':
-        return externHit(22, 4)
+        return intHit(22, 4)
     if id_ == b'span.new':
-        return externHit(23, 6)
+        return intHit(23, 6)
     if id_ == b'span.size':
-        return externHit(24, 6)
+        return intHit(24, 6)
     if id_ == b'span.items':
-        return externHit(25, 6)
+        return intHit(25, 6)
     if id_ == b'span.part':
-        return externHit(26, 6)
+        return intHit(26, 6)
     if id_ == b'span.rest':
-        return externHit(27, 4)
+        return intHit(27, 4)
     if id_ == b'span.all':
-        return externHit(28, 4)
+        return intHit(28, 4)
     if id_ == b'span.each':
-        return externHit(29, 4)
+        return intHit(29, 4)
     if id_ == b'span.same':
-        return externHit(30, 4)
+        return intHit(30, 4)
     if id_ == b'span.is':
-        return externHit(31, 4)
+        return intHit(31, 4)
     if id_ == b'span.begins':
-        return externHit(32, 4)
+        return intHit(32, 4)
     if id_ == b'span.ends':
-        return externHit(33, 4)
+        return intHit(33, 4)
     if id_ == b'span.has':
-        return externHit(34, 4)
+        return intHit(34, 4)
     if id_ == b'span.hash':
-        return externHit(35, 4)
+        return intHit(35, 4)
     if id_ == b'cstr.bytesOf':
-        return externHit(36, 6)
+        return intHit(36, 6)
     if id_ == b'vec.new':
-        return externHit(37, 6)
+        return intHit(37, 6)
     if id_ == b'vec.fromSlice':
-        return externHit(38, 4)
+        return intHit(38, 4)
     if id_ == b'vec.fromIter':
-        return externHit(39, 4)
+        return intHit(39, 4)
     if id_ == b'vec.size':
-        return externHit(40, 6)
+        return intHit(40, 6)
     if id_ == b'vec.room':
-        return externHit(41, 2)
+        return intHit(41, 2)
     if id_ == b'vec.all':
-        return externHit(42, 6)
+        return intHit(42, 6)
     if id_ == b'vec.part':
-        return externHit(43, 4)
+        return intHit(43, 4)
     if id_ == b'vec.at':
-        return externHit(44, 6)
+        return intHit(44, 6)
     if id_ == b'vec.pushBack':
-        return externHit(45, 6)
+        return intHit(45, 6)
     if id_ == b'vec.pop':
-        return externHit(46, 6)
+        return intHit(46, 6)
     if id_ == b'vec.append':
-        return externHit(47, 6)
+        return intHit(47, 6)
     if id_ == b'vec.resize':
-        return externHit(48, 6)
+        return intHit(48, 6)
     if id_ == b'vec.cut':
-        return externHit(49, 6)
+        return intHit(49, 6)
     if id_ == b'vec.clear':
-        return externHit(50, 6)
+        return intHit(50, 6)
     if id_ == b'vec.added':
-        return externHit(51, 6)
+        return intHit(51, 6)
     if id_ == b'vec.each':
-        return externHit(52, 4)
+        return intHit(52, 4)
     if id_ == b'vec.only':
-        return externHit(53, 4)
+        return intHit(53, 4)
     if id_ == b'buf.string':
-        return externHit(54, 4)
+        return intHit(54, 4)
     if id_ == b'map.new':
-        return externHit(55, 6)
+        return intHit(55, 6)
     if id_ == b'map.size':
-        return externHit(56, 6)
+        return intHit(56, 6)
     if id_ == b'map.has':
-        return externHit(57, 6)
+        return intHit(57, 6)
     if id_ == b'map.get':
-        return externHit(58, 6)
+        return intHit(58, 6)
     if id_ == b'map.find':
-        return externHit(59, 4)
+        return intHit(59, 4)
     if id_ == b'map.put':
-        return externHit(60, 6)
+        return intHit(60, 6)
     if id_ == b'map.remove':
-        return externHit(61, 6)
+        return intHit(61, 6)
     if id_ == b'map.clear':
-        return externHit(62, 6)
+        return intHit(62, 6)
     if id_ == b'map.each':
-        return externHit(63, 4)
+        return intHit(63, 4)
     if id_ == b'math.min':
-        return externHit(64, 4)
+        return intHit(64, 4)
     if id_ == b'math.max':
-        return externHit(65, 4)
+        return intHit(65, 4)
     if id_ == b'math.hash':
-        return externHit(66, 4)
+        return intHit(66, 4)
     if id_ == b'iter.range':
-        return externHit(67, 4)
-    return externHit(0, 0)
+        return intHit(67, 4)
+    return intHit(0, 0)
 
 
-def externHit(id_, targets):
+def intHit(id_, targets):
     return (id_, targets)
 
 
@@ -13178,7 +13177,7 @@ def after(s, start):
 
 
 def noWayIn(name):
-    return placeOf(name, 1).error_4(b'no way in: a program has a fn main(args: []cstr) -> i32')
+    return placeOf(name, 1).error_4(b'no way in: a program has an @entry fn(args: []cstr) -> i32')
 
 
 def fileOf(path):

@@ -73,7 +73,7 @@ WRONG_GO = {
     "fn f() need(true)\nfn g() return": None,
     "fn f() need(true)\n\n": "text:2:1: not in the style, which has here\n    nothing\nshiton --style writes it",
     # A file that is of another program is to be in it too.
-    "// sk:build wasm or host\n\n\nfn f() return": "common:42:5: no function is named f",
+    "// sk:build wasm or host\n\n\nfn f() return": "common:43:5: no function is named f",
     "// sk:build wasm\n\nfn f() return": "text:3:1: not in the style, which has here\n    an empty line\nshiton --style writes it",
     # What it is made as, it may ask.
     "fn f():\n    when sk.go and not sk.wasm:\n        c.fork()": "text:3:9: the Go has no c.fork: bin/shiton/rt.go is where it would be",
@@ -181,10 +181,11 @@ WRONG_PYTHON = {
     ): None,
 }
 WRONG_WASM = {
-    "fn main() -> i32 return 0": "text:1:4: main is fn main(args: []cstr) -> i32",
-    "fn f() return": "it:1:1: no way in: a program has a fn main(args: []cstr) -> i32",
-    "fn main(args: []cstr) -> i32 return 0": "<none>:1:1: a wasm is made with @intrinsic(\"gc.new\"), which is of lib/sk",
-    "fn main(args: []cstr) -> i32:\n    when sk.wasm and not sk.go and not sk.python:\n        nobody()\n\n    return i32(args.size())": "text:3:9: no function is named nobody",
+    "@entry\nfn start() -> i32 return 0": "text:2:4: @entry is fn(args: []cstr) -> i32",
+    "fn main(args: []cstr) -> i32 return 0": "it:1:1: no way in: a program has an @entry fn(args: []cstr) -> i32",
+    "fn f() return": "it:1:1: no way in: a program has an @entry fn(args: []cstr) -> i32",
+    "@entry\nfn start(args: []cstr) -> i32 return 0": "<none>:1:1: a wasm is made with @intrinsic(\"gc.new\"), which is of lib/sk",
+    "@entry\nfn start(args: []cstr) -> i32:\n    when sk.wasm and not sk.go and not sk.python:\n        nobody()\n\n    return i32(args.size())": "text:4:9: no function is named nobody",
 }
 WRONG_WASM_IN = {
     "fn f():\n    when sk.kernel and sk.wasm and not sk.go:\n        c.getpid()": None,
@@ -198,7 +199,8 @@ fn need(right: bool):
         c.abort()
 
 
-fn main(args: []cstr) -> i32:
+@entry
+fn startApp(args: []cstr) -> i32:
     f()
 
     return 0
@@ -361,7 +363,7 @@ def of_c():
 def made(program, paths):
     """How what the Go, the Python and the wasm have not is not what they are to
     have not. A f() is called by the main of these, or a wasm is of its own."""
-    common = test_sk.COMMON[:test_sk.COMMON.index("fn main")]
+    common = test_sk.COMMON[:test_sk.COMMON.index("@entry")]
     ((common, _),) = test_sk.styled([program], [common + MAIN])
     others = [*test_sk.CORE, ("common", common)]
     failed = []
@@ -409,7 +411,7 @@ def fewer(compiled, seed):
             ends = slow.result(), fast.result()
 
         failed += ["a shiton.go, status %d: %s" % end for end in ends if end != (0, "")] or differ(Path(where, "seed.go").read_text(), Path(where, "it.go").read_text(), "by the seed", "by the compiler")
-        Path(where, "loose").write_text("fn main(args:[]cstr)->i32 return 0\n")
+        Path(where, "loose").write_text("@entry\nfn startApp(args:[]cstr)->i32 return 0\n")
         want = {"it.go": (0, ""), "it.py": (0, ""), "it.wasm": (1, "it.wasm: this compiler has no such output\n")}
         failed += ["the seed, -o %s: %d, %s" % (output, *got) for output, end in want.items() if (got := run(where, sys.executable, "-B", seed, "--name", "it", "-o", output, "loose")) != end]
 

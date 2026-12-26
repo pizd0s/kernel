@@ -2,15 +2,22 @@
 
 
 // Items one after another, a zero of it none.
+@intrinsic("array")
 @opaque
-extern "array" struct Array<T>
+struct Array<T>
 
 
-extern "array.all" fn all(a: *Array<T>) -> []T
-extern "array.all" fn all(a: *mut Array<T>) -> []mut T
+@intrinsic("array.all")
+fn all(a: *Array<T>) -> []T
+
+
+@intrinsic("array.all")
+fn all(a: *mut Array<T>) -> []mut T
+
 
 // Unchecked resize for internal container backing storage (Vec, HashMap).
-extern "array.resizeRaw" fn resizeRaw(a: *mut Array<T>, count: usize)
+@intrinsic("array.resizeRaw")
+fn resizeRaw(a: *mut Array<T>, count: usize)
 
 
 // As many as a count: those there were, and zeros. A slice of it that was

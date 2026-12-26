@@ -2,19 +2,43 @@
 
 
 // Native Go slices: []T and []mut T map directly to Go []T.
+@intrinsic("span")
 @opaque
-extern "span" struct Span<T>
+struct Span<T>
 
 
+@intrinsic("mutSpan")
 @opaque
-extern "mutSpan" struct MutSpan<T>
+struct MutSpan<T>
 
 
-extern "span.new" fn construct(s: *mut Span<T>, items: ?*T, count: usize)
-extern "span.new" fn construct(s: *mut MutSpan<T>, items: ?*mut T, count: usize)
-extern "span.size" fn size(s: []T) -> usize
-extern "span.items" fn items(s: []T) -> ?*T
-extern "span.items" fn items(s: []mut T) -> ?*mut T
-extern "span.part" fn part(s: []T, off: usize, count: usize) -> []T
-extern "span.part" fn part(s: []mut T, off: usize, count: usize) -> []mut T
-extern "cstr.bytesOf" fn bytesOf(text: cstr) -> []u8
+@intrinsic("span.new")
+fn construct(s: *mut Span<T>, items: ?*T, count: usize)
+
+
+@intrinsic("span.new")
+fn construct(s: *mut MutSpan<T>, items: ?*mut T, count: usize)
+
+
+@intrinsic("span.size")
+fn size(s: []T) -> usize
+
+
+@intrinsic("span.items")
+fn items(s: []T) -> ?*T
+
+
+@intrinsic("span.items")
+fn items(s: []mut T) -> ?*mut T
+
+
+@intrinsic("span.part")
+fn part(s: []T, off: usize, count: usize) -> []T
+
+
+@intrinsic("span.part")
+fn part(s: []mut T, off: usize, count: usize) -> []mut T
+
+
+@intrinsic("cstr.bytesOf")
+fn bytesOf(text: cstr) -> []u8

@@ -2,17 +2,46 @@
 
 
 // Native Python dict-backed Map<K, V> (insertion-ordered).
+@intrinsic("map")
 @opaque
-extern "map" struct Map<K, V>
+struct Map<K, V>
 
 
-extern "map.new" fn construct(m: *mut Map<K, V>)
-extern "map.size" fn size(m: *Map<K, V>) -> usize
-extern "map.has" fn has(m: *Map<K, V>, key: Q) -> bool
-extern "map.get" fn get(m: *Map<K, V>, key: Q) -> ?V
-extern "map.find" fn find(m: *Map<K, V>, key: Q) -> ?*V
-extern "map.find" fn find(m: *mut Map<K, V>, key: Q) -> ?*mut V
-extern "map.put" fn put(m: *mut Map<K, V>, key: K, value: V)
-extern "map.remove" fn remove(m: *mut Map<K, V>, key: Q) -> bool
-extern "map.clear" fn clear(m: *mut Map<K, V>)
-extern "map.each" fn each(m: *Map<K, V>) -> Iter<(K, V)>
+@intrinsic("map.new")
+fn construct(m: *mut Map<K, V>)
+
+
+@intrinsic("map.size")
+fn size(m: *Map<K, V>) -> usize
+
+
+@intrinsic("map.has")
+fn has(m: *Map<K, V>, key: Q) -> bool
+
+
+@intrinsic("map.get")
+fn get(m: *Map<K, V>, key: Q) -> ?V
+
+
+@intrinsic("map.find")
+fn find(m: *Map<K, V>, key: Q) -> ?*V
+
+
+@intrinsic("map.find")
+fn find(m: *mut Map<K, V>, key: Q) -> ?*mut V
+
+
+@intrinsic("map.put")
+fn put(m: *mut Map<K, V>, key: K, value: V)
+
+
+@intrinsic("map.remove")
+fn remove(m: *mut Map<K, V>, key: Q) -> bool
+
+
+@intrinsic("map.clear")
+fn clear(m: *mut Map<K, V>)
+
+
+@intrinsic("map.each")
+fn each(m: *Map<K, V>) -> Iter<(K, V)>

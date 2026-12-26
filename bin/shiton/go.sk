@@ -1336,7 +1336,7 @@ fn foreign(
         if id == INT_VEC_ADDED:
             break "added"
 
-        fatal("shiton: unhandled extern in Go")
+        fatal("shiton: unhandled intrinsic in Go")
 
     return filled("%__(%)", [Str(helper), args.listed()])
 
