@@ -9,7 +9,6 @@ struct VecData<T>:
 
 
 @opaque
-@holds
 struct Vec<T>:
     data: ?*mut VecData<T>
 
@@ -68,7 +67,7 @@ fn grow(d: *mut VecData<T>, count: usize):
 
     while room_ < count block _ room_ *= 2
 
-    d.items.resize(room_)
+    d.items.resizeRaw(room_)
 
 
 // Reserves room for at least count items without changing size.
@@ -78,7 +77,7 @@ fn reserve(v: *mut Vec<T>, count: usize):
 
     if count > r:
         if r == 0:
-            d.items.resize(max(count, minRoom<T>()))
+            d.items.resizeRaw(max(count, minRoom<T>()))
         else:
             d.grow(count)
 
@@ -90,7 +89,7 @@ fn resize(v: *mut Vec<T>, count: usize):
 
     if count > r:
         if r == 0:
-            d.items.resize(max(count, minRoom<T>()))
+            d.items.resizeRaw(max(count, minRoom<T>()))
         else:
             d.grow(count)
 
@@ -109,7 +108,7 @@ fn fill(v: *mut Vec<T>, count: usize, x: T):
 
     if count > r:
         if r == 0:
-            d.items.resize(max(count, minRoom<T>()))
+            d.items.resizeRaw(max(count, minRoom<T>()))
         else:
             d.grow(count)
 
@@ -224,6 +223,6 @@ fn at(v: *mut Vec<T>, i: usize) -> *mut T:
 // No items, and no backing memory; keeps the shared header alive.
 fn clear(v: *mut Vec<T>):
     if d = v.data:
-        d.items.resize(0)
+        d.items.resizeRaw(0)
 
         d.count = 0

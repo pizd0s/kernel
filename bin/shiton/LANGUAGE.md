@@ -913,33 +913,30 @@ fn chosen():
 
 ## Memory
 
-Heap allocations (`new T`) are garbage-collected: a pointer to what `new` made
-may be kept in globals, structs, and containers, and there is no `delete` or
-`destroy`.
+Pointers (`*T`, `*mut T`), slices (`[]T`), and closures (`fn(...)`) are unified
+and garbage-collected: any type `T` can be created by value or on the heap with
+`new T`, and any pointer, slice, or closure may be returned from functions or
+stored in globals, structs, and containers. There is no `delete` or `destroy`.
 
-Pointers to locals (`&x`) and slices (`[]T`) are **short**: only parameters and
-locals have them, so no pointer outlives what it points to:
+On linear-memory (wasm) targets, interprocedural escape analysis keeps
+non-escaping locals, slices, and closure environments on the stack with zero
+allocations, and automatically heap-allocates values whose addresses escape
+(including per-iteration allocations inside loops).
 
-```sk wrong
-// a pointer returned: it may be to n, which ends before that
-fn dangling() -> *u32:
-    n = u32(1)
-    return &n
+```sk
+fn makeCounter(start: u32) -> fn() -> u32:
+    n = start
+
+    return fn() -> u32:
+        n += 1
+
+        return n
 ```
 
-```sk wrong
-// new makes no Kept, which would be kept: Kept.path is []u8
-struct Kept:
-    path: []u8
-
-
-fn keep(path: []u8) -> *mut Kept return new Kept(path)
-```
-
-To keep bytes, store a `Str` (immutable) or a `Buffer` (`Vec<u8>`). `Vec<T>`,
-`Map<K, V>`, and `HashMap<K, V>` are reference-header handles: copying a
-constructed container shares its backing header (and `clear()` clears in place),
-while a zero-initialized container allocates lazily on first write.
+`Vec<T>`, `Map<K, V>`, and `HashMap<K, V>` are reference-header handles: copying
+a constructed container shares its backing header (and `clear()` clears in
+place), while a zero-initialized container allocates lazily on first write.
+`Str` is an immutable byte string.
 
 ```sk
 struct Page:
@@ -984,15 +981,16 @@ fn collected():
     need(last.path.is("/b") and last.last == a)
 ```
 
-- All pointers to locals and slices are short, so none is kept into the middle
-  of a heap object, and the GC can relocate live objects freely.
+- Pointers into the middle of heap objects (struct fields, array elements,
+  slices) are tracked by the GC, so the collector can relocate live objects
+  freely while updating interior pointers.
 - The kernel collects the heap (`bin/vm/gc.go`). Mostly it looks only at what is
   new. When there is twice as much as lived the last time, what lives is moved
   close together, so there are no holes, and the rest is given back. Services
   may call `gcManual(true)` and run `gcCollect()` / `gcCollectIf(bytes)` between
   requests.
-- `x.any()` is an `Any`, a pointer of any heap type, and `a.as<Page>()` is a
-  `?*mut Page`.
+- `x.any()` is an `Any`, a type-erased pointer to any `*mut T`, and
+  `a.as<Page>()` is a `?*mut Page`.
 
 ## Unions
 
@@ -1190,6 +1188,10 @@ fn main(args: []cstr) -> i32:
     marks.clear()
     report("G /a 200 1\nG /b 404 1\nG /c 404 1\n".bytesOf(), &marks)
     need(marks.all().is("404 often, 200 once"))
+
+    cnt = makeCounter(10)
+
+    need(cnt() == 11 and cnt() == 12)
     collected()
     ruled()
     ofC()
@@ -1209,14 +1211,14 @@ fn main(args: []cstr) -> i32:
 - A number is not made of another type to fit a call. In `x += f()`, `x` is read
   after `f()`.
 - `usize` is `u32`. Operators bind as in Python. A `f64` is only given on.
-- `tail f(x)` is a last call that may have no pointer to a local. Pending
-  `defer`s run before the call, and in Wasm/AOT it lowers to `return_call` /
-  `return_call_indirect` and an x86-64 tail jump (`JMP`).
+- `tail f(x)` is a last call; pending `defer`s run before the call, escaping
+  local addresses passed to `f` are heap-allocated automatically, and in
+  Wasm/AOT it lowers to `return_call` / `return_call_indirect` and an x86-64
+  tail jump (`JMP`).
 - `@inline` puts a function where it is called, and `@cold` keeps it out of
   there. One `-> Never` is cold.
 - Above a `struct` or `union`: `@opaque` limits field writes and struct literals
-  to its own file; `@holds` marks a generic container holding values behind raw
-  or GC memory (rejecting short pointers).
+  to its own file.
 - A program's entry point is `fn main(args: []cstr) -> i32`.
 - A function with no `-> T` infers its return (or yielded) type from all its
   `return`/`tail` (or `yield`) statements, or `Unit` (0 bytes, constructed with
@@ -1250,16 +1252,16 @@ fn main(args: []cstr) -> i32:
 - `return` is its own. Without `-> T`, the result is the common type of all its
   `return` statements (or `Unit` when there are none). Where the place says no
   types, the function does: `fn(a: u32) -> u32`.
-- One that sees a local is as short as a pointer to it. One that does not may be
-  kept anywhere.
+- Capturing closures may be returned or stored anywhere; non-capturing lambdas
+  compile as plain top-level functions with no environment.
 - An error in it is allowed only when its type `throws` (`fn(a) throws`).
 - It has no `yield` and no `break` out of it. In brackets it has no block.
 
 ### `for` and `yield`
 
 - A slice and a `Vec` give copies of the items there were at the start.
-- What is yielded may be a pointer to a local, which is there until the body
-  ends. A function that yields may go through itself.
+- What is yielded may be a pointer to a local (automatically heap-allocated if
+  the loop body lets it escape). A function that yields may go through itself.
 - A throwing comprehension `g(x) for x in s` has type `TryIter<T>`, and its
   errors are returned by the function iterating over it.
 - `iter(next)` is what `next() -> ?T` gives, until it gives null.
@@ -1285,14 +1287,15 @@ fn main(args: []cstr) -> i32:
 - The compiler takes your word for three things: `cast<*mut T>(p)` and
   `cast<usize>(p)`; `Span(p, n)` / `MutSpan(p, n)` / `offset(p, i)`; and a call
   of C.
-- `new` says a struct by its name. A type that `new` makes has no values
-  elsewhere, so a pointer to it is to no local and can be kept anywhere.
+- `new T`, `new T(args...)`, and `new T:` allocate any non-`Never`, non-opaque-C
+  type `T` on the GC heap (including primitives, arrays, structs, unions, and
+  generic type parameters). Any type can be used both by value and via `new`.
 - `Vec<T>`, `Map<K, V>`, and `HashMap<K, V>` are reference-header containers:
   `Vec<T>()`, `Map<K, V>()`, and `HashMap<K, V>()` allocate an immediately
   shareable header, while zero-initialized containers allocate lazily on first
   write. `clear()` mutates the header in place.
-- There is no `cast` of a pointer to what `new` made. C is given `v.all().items`
-  for its call.
+- Synchronous C calls accept any pointer (syscalls do not trigger GC);
+  `cast<usize>(p)` remains an unsafe cast.
 - `Str` is an immutable byte string (`Str(bytes)` or `Str("...")`): a value
   type (a single GC allocation on wasm, native `string` in Go, `bytes` in
   Python).
@@ -1354,11 +1357,10 @@ and `*_python.sk` instead of `Array` / `offset`):
 
 ```sk library
 @opaque
-@holds
 extern struct Array<T>
 extern struct Any
 extern fn all(a: *Array<T>) -> []T // and of a *mut one
-extern fn resize(a: *mut Array<T>, count: usize) // what it adds is zeros
+extern fn resizeRaw(a: *mut Array<T>, count: usize) // unchecked capacity grow
 extern fn copy(to: []mut T, from: []T)
 extern fn offset(p: *T, i: usize) -> *T // and of a *mut one
 extern fn any(p: *mut T) -> Any

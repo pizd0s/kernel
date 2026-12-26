@@ -16,7 +16,6 @@ struct MapData<K, V>:
 
 // Values by their keys. A for goes through them in the order they came.
 @opaque
-@holds
 struct Map<K, V>:
     data: ?*mut MapData<K, V>
 

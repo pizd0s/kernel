@@ -9,7 +9,6 @@ struct ArrayBuf<T>:
 
 
 @opaque
-@holds
 struct Array<T>:
     buf: ?*mut ArrayBuf<T>
 

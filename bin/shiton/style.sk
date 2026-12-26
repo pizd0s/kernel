@@ -2049,11 +2049,7 @@ fn isLarge(y: *Styler, item: *Item) -> bool:
         return false
 
     if struct_ = item.is.struct_:
-        return (
-            struct_.fields.size() > 0
-            or struct_.said.opaque
-            or struct_.said.holds
-        )
+        return struct_.fields.size() > 0 or struct_.said.opaque
 
     if global = item.is.global:
         if value = global.value:
@@ -2094,9 +2090,6 @@ fn attributes(f: *Function) -> Str:
 fn attributes(s: *Struct) -> Str:
     if s.said.opaque:
         yield Str("@opaque")
-
-    if s.said.holds:
-        yield Str("@holds")
 
 
 // What a function's first line says of it.

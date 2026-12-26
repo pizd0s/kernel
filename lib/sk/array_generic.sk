@@ -3,13 +3,22 @@
 
 // Items one after another, a zero of it none.
 @opaque
-@holds
 extern struct Array<T>
 
 
 extern fn all(a: *Array<T>) -> []T
 extern fn all(a: *mut Array<T>) -> []mut T
 
+// Unchecked resize for internal container backing storage (Vec, HashMap).
+extern fn resizeRaw(a: *mut Array<T>, count: usize)
+
+
 // As many as a count: those there were, and zeros. A slice of it that was
 // taken before is of what was there.
-extern fn resize(a: *mut Array<T>, count: usize)
+fn resize(a: *mut Array<T>, count: usize):
+    if false:
+        zero: T
+
+        _ = &zero
+
+    a.resizeRaw(count)

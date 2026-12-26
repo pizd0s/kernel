@@ -1654,7 +1654,9 @@ fn lay(w: *mut Low, t: *Type) throws -> *mut Lay:
     else if kind == IS_CSTR or kind == IS_NULL:
         l.ones(IN_PTR)
     else if kind == IS_POINTER:
-        l.ones(either(w.p.heap.has(t.to()), IN_REF, IN_PTR))
+        isKept = block if k = w.kept break t.to() == k.to() else break false
+
+        l.ones(either(isKept, IN_REF, IN_PTR))
     else if kind == IS_FUNCTION and not w.p.closes(t):
         l.ones(IN_U32)
     else if kind == IS_MAYBE and t.to().isNullable():
@@ -1848,12 +1850,11 @@ fn parts(w: *mut Low, l: *mut Lay) throws:
     else if not w.p.record(t.name).foreign:
         for x in w.p.fieldsOf(t).types:
             l.has(w, x)
-    else if t.name.is("Ref"):
-        l.has(w, pointer(t.of[0], true))
+    else if t.name.is("Any"):
+        l.has(w, any)
         l.has(w, size)
     else:
-        // An Array is as a slice is; and an Any a pointer, and to which type:
-        // both of what new made.
+        // Array<T> and Str: offset 0 is a Kept pointer from newKept.
         l.has(w, w.kept.orElse(any))
         l.has(w, size)
 
@@ -2257,14 +2258,10 @@ fn points(w: *mut Low, t: *Type, at: u32, to_: *mut Points) throws:
         w.points(of.types[i], at + of.at[i], to_)
 
 
-// Whether a ref is in what is copied, as what an op is of.
+// Whether any pointer is in what is copied, as what an op is of.
 fn refsIn(w: *mut Low, t: *Type) throws -> u32:
-    if all = w.pointsOf(t):
-        if all.tags.size():
-            return IN_REF
-
-        for x in all.of if x.of == IN_REF:
-            return IN_REF
+    if all = w.pointsOf(t) if all.tags.size() or all.of.size():
+        return IN_REF
 
     return IN_NONE
 
@@ -2426,13 +2423,22 @@ fn reach(k: *mut Made, s: *Spot) -> u32:
 
 
 // All that a function made here goes through, one after another.
-fn through(w: *mut Low, of: *mut Made) -> u32:
+fn through(w: *mut Low, of: *mut Made, escapes: bool) -> u32:
     count = of.of.size()
 
     if not count:
         return w.now.f.const_(PTR, 0)
 
-    p = w.now.f.slot(Str("through"), count * 4, 4, w.pointAt(0, count))
+    p = block if escapes:
+        all = w.pointAt(0, count) else fatal("shiton: empty through")
+
+        map = w.dataAt(w.m.mapOf(count * 4, all))
+
+        break w.asPointer(
+            w.op(OP_CALL, 0, REF, [w.number(count * 4), map], u64(w.m.made - 1))
+        )
+    else:
+        break w.now.f.slot(Str("through"), count * 4, 4, w.pointAt(0, count))
 
     for i in range(count):
         w.store(p, i * 4, IN_PTR, w.now.reach(of.of[i]))
@@ -2610,6 +2616,26 @@ fn taken(w: *mut Low, x: *mut Var, from: u32) throws -> u32:
     params = &w.now.entry.params
     n      = from
 
+    if x.escapes:
+        p = w.heapRoom(x.t)
+
+        x.home = w.spot(p).any()
+
+        if of.few:
+            for leaf in of.leaves:
+                w.store(p, leaf.at, leaf.of, params[n])
+
+                n += 1
+
+            return n
+
+        if not of.size:
+            return n
+
+        w.move(p, params[n], x.t)
+
+        return n + 1
+
     if of.few:
         p = w.room(x.t, "")
 
@@ -2729,6 +2755,8 @@ fn body(w: *mut Low, of: *Task_) throws:
 
 // All that is come to from the way in, and from that.
 fn lowered(p: *mut Program, name: Str) throws -> *mut Module:
+    analyzeEscapes(p)
+
     m    = new Module
     none = m.func(Str("none"))
 
@@ -2784,10 +2812,7 @@ fn heaped(w: *mut Low) throws:
     f     = fns.of[0]
     made_ = f.instances[0]
 
-    w.kept = made_.result
-
-    w.p.heap.put(made_.result.to(), f.at)
-
+    w.kept     = made_.result
     w.m.made   = w.function(made_).id + 1
     w.m.more   = w.ofLibrary("moreKept").id
     w.m.room   = w.ofLibrary("moreRoom").id
@@ -2909,11 +2934,14 @@ fn into(w: *mut Low, v: *mut Value, to_: u32) throws:
 
 
 // Where a value is to be read: its place, or one that is made for it.
-fn where(w: *mut Low, v: *mut Value) throws -> u32:
+fn where(w: *mut Low, v: *mut Value) throws -> u32 return w.where(v, false)
+
+
+fn where(w: *mut Low, v: *mut Value, escapes: bool) throws -> u32:
     if v.place or v.is.vDeref:
         return w.place(v)
 
-    p = w.room(v.t, "")
+    p = block if escapes break w.heapRoom(v.t) else break w.room(v.t, "")
 
     w.into(v, p)
 
@@ -3451,12 +3479,12 @@ fn onAddress(w: *mut Low, v: *mut Value, _: u32) throws -> u32:
 
 
 fn onItems(w: *mut Low, v: *mut Value, _: u32) throws -> u32:
-    return w.where(v.of[0])
+    return w.where(v.of[0], v.escapes)
 
 
 fn onSlice(w: *mut Low, v: *mut Value, to_: u32) throws -> u32:
     of = v.of[0]
-    p  = w.where(of)
+    p  = w.where(of, v.escapes)
 
     w.store(to_, 0, IN_PTR, p)
     w.store(to_, 4, IN_U32, w.number(u32(of.t.count)))
@@ -3470,7 +3498,10 @@ fn onListed(w: *mut Low, v: *mut Value, to_: u32) throws -> u32:
     p  = w.null_(PTR)
 
     if of.of.size():
-        p = w.room(of.t, "list")
+        p = block if v.escapes:
+            break w.heapRoom(of.t)
+        else:
+            break w.room(of.t, "list")
 
         w.into(of, p)
 
@@ -4239,9 +4270,20 @@ fn fresh(w: *mut Low, t: *Type) throws -> u32:
     return w.op(OP_CALL, 0, REF, [size, w.mapAt(t)], u64(w.m.made - 1))
 
 
+fn heapRoom(w: *mut Low, t: *Type) throws -> u32 return w.asPointer(w.fresh(t))
+
+
 // What is said of it first: one that throws makes nothing.
 fn onNew(w: *mut Low, x: *VNew, v: *mut Value, _: u32) throws -> u32:
     t = v.t.to()
+
+    if not x.which.size() and v.of.size() == 1:
+        held = w.hold(v.of[0])
+        p    = w.fresh(t)
+
+        w.putAs(w.asPointer(p), t, held)
+
+        return w.kindred(p, w.lay(v.t).kind())
 
     held: Vec<u32>
 
@@ -4291,6 +4333,10 @@ fn settingAs(
 
         w.store(p, 0, of_.tagOf, w.number(which_.index))
         w.putAs(w.past(p, of_.payAt), of, held)
+    else if t.kind == IS_ARRAY:
+        size = w.lay(t.to()).size
+
+        w.putAs(w.past(p, which_.index * size), of, held)
     else if w.isBits(t, which_):
         w.setBits(p, t, which_.name, held)
     else:
@@ -4417,11 +4463,11 @@ fn foreign(
             u64(size)
         )
 
-    return w.foreignWithGC(of, v, args.all(), to_)
+    return w.foreignWasm(of, v, args.all(), to_)
 
 
 // Array, Str, and Any intrinsics.
-fn foreignWithGC(
+fn foreignWasm(
     w: *mut Low,
     of: *mut Instance,
     v: *mut Value,
@@ -4450,7 +4496,7 @@ fn foreignWithGC(
 
         return 0
 
-    if name.is("resize"):
+    if name.is("resizeRaw"):
         t    = v.of[0].t.to().of[0]
         size = w.number(w.lay(t).size)
         lib  = w.ofLibrary("resizedArray")
@@ -4515,6 +4561,7 @@ fn inner(
     name: cstr,
     form: *mut Shape_,
     to_: u32,
+    escapes: bool,
     rule: fn(k: *mut Made) throws
 ) throws:
     f = w.m.func(w.unique(filled("%.%", [w.now.f.name, Str(name)])))
@@ -4536,7 +4583,7 @@ fn inner(
     w.turn = turn_
 
     w.store(to_, 0, IN_U32, w.now.f.pure(OP_CODE, W32, [], u64(f.id)))
-    w.store(to_, 4, IN_PTR, w.through(k))
+    w.store(to_, 4, IN_PTR, w.through(k, escapes))
 
 
 fn onLambda(w: *mut Low, x: *mut Frame, v: *mut Value, to_: u32) throws -> u32:
@@ -4546,14 +4593,15 @@ fn onLambda(w: *mut Low, x: *mut Frame, v: *mut Value, to_: u32) throws -> u32:
     if of.gather:
         puts = of.puts else fatal("shiton: a for that gives nothing")
 
-        w.giving(puts.value.t, result, to_) fn() w.steps(of.body.all())
+        w.giving(puts.value.t, result, to_, of.escapes) fn():
+            w.steps(of.body.all())
 
         return 0
 
     t    = v.t.there()
     form = w.formOf(true, t.takes(), result, false)
 
-    w.inner("fn", form, to_) fn(k):
+    w.inner("fn", form, to_, of.escapes) fn(k):
         from  = u32(1)
         away_ = u32(0)
 
@@ -4578,11 +4626,12 @@ fn giving(
     item: *Type,
     result: *Type,
     to_: u32,
+    escapes: bool,
     rule: fn() throws
 ) throws:
     form = w.formOf(true, iterOf(item).takes(), result, false)
 
-    w.inner("each", form, to_) fn(k):
+    w.inner("each", form, to_, escapes) fn(k):
         from  = u32(1)
         away_ = u32(0)
 
@@ -4612,7 +4661,10 @@ fn onLater(w: *mut Low, x: *mut Value, v: *mut Value, to_: u32) throws -> u32:
     held: Vec<*mut Spot>
 
     for arg in call.of:
-        p = w.room(arg.t, "later")
+        p = block if v.escapes:
+            break w.heapRoom(arg.t)
+        else:
+            break w.room(arg.t, "later")
 
         w.into(arg, p)
         held.pushBack(w.spot(p))
@@ -4622,7 +4674,7 @@ fn onLater(w: *mut Low, x: *mut Value, v: *mut Value, to_: u32) throws -> u32:
     else:
         break nothing()
 
-    w.giving(call.t, result, to_) fn():
+    w.giving(call.t, result, to_, v.escapes) fn():
         args: Vec<u32>
 
         for i in range(held.size()):
@@ -4672,11 +4724,17 @@ fn steps(w: *mut Low, all: []Act) throws:
     w.close(left_)
 
 
-// A name of what is there: its place in the frame, and its end when it has one.
+// A name of what is there: its place in the frame, or on the heap if it
+// escapes.
 fn local(w: *mut Low, x: *mut Var) throws -> u32:
-    p = w.room(x.t, "")
+    p = block if x.escapes:
+        break w.heapRoom(x.t)
+    else:
+        slot = w.room(x.t, "")
 
-    w.now.f.slots[w.now.f.slots.size() - 1].name = x.name
+        w.now.f.slots[w.now.f.slots.size() - 1].name = x.name
+
+        break slot
 
     if w.turn.each != null:
         w.turn.saved.pushBack(SavedHome(x, x.home))
@@ -4691,7 +4749,7 @@ fn do_(w: *mut Low, s: *DoLocal) throws:
 
     if v = s.value:
         w.into(v, p)
-    else:
+    else if not s.named.escapes:
         w.zero(p, w.lay(s.named.t).size)
 
 
@@ -5263,7 +5321,7 @@ fn givenTo(w: *mut Low, s: *DoEach) throws:
     out_ = w.spot(out)
     form = w.formOf(true, putT.takes(), boolean(), false)
 
-    w.inner("body", form, body_) fn(k):
+    w.inner("body", form, body_, false) fn(k):
         k.out = out_
 
         w.itemed(s, k, t)
@@ -8714,15 +8772,15 @@ fn enters(k: *mut Saver):
 // ---- where a ref is put -----------------------------------------------------
 
 
-// Whether it puts a ref where the kernel does not look by itself: that is in
-// what new made, unless nothing was made since.
+// Whether it puts a pointer where the kernel does not look by itself: that is
+// in a heap object, unless nothing was made since.
 fn isMarked(k: *Saver, x: *Val) -> bool:
     f = k.f
 
-    if x.op == OP_STORE and x.of == IN_REF:
+    if x.op == OP_STORE and (x.of == IN_REF or x.of == IN_PTR):
         what = f.vals[f.rootOf(x.args[1])]
 
-        if what.op == OP_CONST or what.op == OP_DATA:
+        if what.op == OP_CONST or what.op == OP_DATA or what.op == OP_SLOT:
             return false
     else if x.op != OP_COPY or x.of != IN_REF:
         return false

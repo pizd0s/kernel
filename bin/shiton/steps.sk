@@ -62,8 +62,6 @@ fn step_(k: *mut Checker, s: *If, at: *Token) throws -> Done:
 
         x = k.fresh(name, v.t.to())
 
-        x.holds.add(v.holds)
-
         named_ = x
 
         break k.bound([x], s.body, &then)
@@ -480,16 +478,6 @@ fn each(k: *mut Checker, s: *For, at: *Token) throws -> Act:
 
         made.named.pushBack(x)
 
-    for x in made.named:
-        x.holds.add(of.holds)
-
-        if by = of.callOf():
-            turn_ = variable(Str("a turn"), nothing(), at, x.depth)
-
-            turn_.turns = by
-
-            x.holds.add(holding(TURN, turn_))
-
     k.bound(made.named.all(), s.body, &made.body)
 
     return asAct(made, at)
@@ -506,18 +494,6 @@ fn step_(k: *mut Checker, s: *Yield, at: *Token) throws -> Done:
 
         if not v.isNumber():
             v = k.concrete(v)
-
-        if here_ = frame.here:
-            here_.holds.add(v.holds)
-
-            if k.p.isHolding(v.t):
-                k.lasts(
-                    v.holds,
-                    i32(here_.depth),
-                    at,
-                    Str("given by a for"),
-                    v.t
-                )
 
         made = new DoYield(v, null)
 
@@ -536,9 +512,6 @@ fn yields(k: *mut Checker, of: *mut Value, at: *Token) throws -> Done:
 
     if t = frame.result:
         v = k.given(of, t, of.at)
-
-        if k.p.isHolding(v.t):
-            k.lasts(v.holds, 0, at, Str("yielded"), v.t)
 
         return done(asAct(new DoYield(v, null), at))
 
@@ -690,8 +663,6 @@ fn valued(
 
     t = block if of = want_ break of else break k.agreed(at, label)
 
-    held: ?*Holds
-
     for x in label.gives if v = x.by.value:
         got = block if t.kind == IS_NUMBER:
             break v
@@ -699,17 +670,11 @@ fn valued(
             break k.given(v, t, v.at)
 
         x.by.value = got
-        held       = both(held, got.holds)
-
-        if k.p.isHolding(t):
-            what = Str("given by this block")
-
-            k.lasts(got.holds, i32(label.depth), x.at, what, t)
 
     name = block if e.name.all().count != 0 break e.name else break Str("block")
     made = new DoBlock(name, label, body)
 
-    return asValue(kBlock(made), t, at).holding(held)
+    return asValue(kBlock(made), t, at)
 
 
 // Whether a value goes where one of a type is given by a block.
@@ -868,12 +833,7 @@ fn finishFrame(
             )
 
         for y in frame.yields:
-            got = k.given(y.by.value, t, y.by.value.at)
-
-            y.by.value = got
-
-            if k.p.isHolding(t):
-                k.lasts(got.holds, 0, y.at, Str("yielded"), t)
+            y.by.value = k.given(y.by.value, t, y.by.value.at)
 
         k.p.sound(t, at)
 
@@ -906,11 +866,7 @@ fn finishFrame(
         throw bare.error("% gives a %", [frame.name, said(t)])
 
     for r in frame.returns if v = r.by.value:
-        got = k.given(v, t, v.at)
-
-        r.by.value = got
-
-        k.returned(got, r.at)
+        r.by.value = k.given(v, t, v.at)
 
     for tl in frame.tails if tl.value.t != t:
         throw tl.at.error(
@@ -1020,8 +976,6 @@ fn returns(k: *mut Checker, v: *mut Value, at: *Token) throws -> Done:
     if t = frame.result:
         got = k.given(v, t, v.at)
 
-        k.returned(got, at)
-
         return Done(asAct(new DoReturn(got), at), true)
 
     got = v.some()
@@ -1040,19 +994,6 @@ fn returns(k: *mut Checker, v: *mut Value, at: *Token) throws -> Done:
     frame.returns.pushBack(Returns(at, made))
 
     return Done(asAct(made, at), true)
-
-
-fn returned(k: *mut Checker, v: *Value, at: *Token) throws:
-    if not k.p.isHolding(v.t):
-        return
-
-    what = Str("returned")
-
-    if here_ = k.frame().here:
-        k.lasts(v.holds, i32(here_.depth), at, what, v.t, k.frames.size() - 1)
-        here_.holds.add(v.holds)
-    else:
-        k.lasts(v.holds, 0, at, what, v.t)
 
 
 // The last call: nothing of this one's is there while it runs.
@@ -1089,23 +1030,6 @@ fn step_(k: *mut Checker, s: *Tail, at: *Token) throws -> Done:
     else:
         frame.tails.pushBack(Tails(at, v))
 
-    what = Str("given to a tail call")
-
-    for arg in v.of if k.p.isHolding(arg.t):
-        if here_ = frame.here:
-            k.lasts(
-                arg.holds,
-                i32(here_.depth),
-                at,
-                what,
-                arg.t,
-                k.frames.size() - 1
-            )
-
-            here_.holds.add(arg.holds)
-        else:
-            k.lasts(arg.holds, 0, at, what, arg.t)
-
     return Done(asAct(DoTail(v), at), true)
 
 
@@ -1140,16 +1064,7 @@ fn new_(
     t: *Type,
     given_: ?*mut Value
 ) throws -> Act:
-    x = k.declared(at, t)
-
-    if v = given_ if k.p.isHolding(x.t):
-        x.holds.add(v.holds)
-
-        what = filled("in %", x.name.all())
-
-        k.lasts(v.holds, i32(x.depth), at, what, x.t)
-
-    return asAct(DoLocal(x, given_), at)
+    return asAct(DoLocal(k.declared(at, t), given_), at)
 
 
 fn step_(k: *mut Checker, s: *Names, at: *Token) throws -> Done:
@@ -1177,8 +1092,7 @@ fn apart(k: *mut Checker, s: *Names, at: *Token, v: *mut Value) throws -> Act:
             )
 
         t   = v.t.of[i]
-        got = asValue(kGot(), t, name).holding(v.holds)
-        act = k.new_(name, t, got)
+        act = k.new_(name, t, asValue(kGot(), t, name))
 
         if local = &act.is.doLocal:
             made.named.pushBack(local.named)
@@ -1215,8 +1129,8 @@ fn target(k: *mut Checker, e: *Expr) throws -> *mut Value:
             of.changed = true
 
             // One made in this call changes what is another's.
-            for i in range(1, k.frames.size()) if here_ = k.frames[i].here:
-                of.shared = of.shared or of.depth <= here_.depth
+            for i in range(1, k.frames.size()):
+                of.shared = of.shared or of.depth <= k.frames[i].depth
 
         return place
 
@@ -1276,8 +1190,6 @@ fn step_(k: *mut Checker, s: *Assign, at: *Token) throws -> Done:
 
     if s.op.is("="):
         v = k.given(k.value(e, t), t, e.at)
-
-        k.put(place, v, at)
 
         return done(asAct(DoAssign(place, v), at))
 
@@ -1351,37 +1263,6 @@ fn functionOf(k: *mut Checker, v: *mut Value) throws -> *mut Value:
     return k.given(v, function(f.result, f.params.all(), f.throws_), v.at)
 
 
-fn put(k: *mut Checker, place: *Value, v: *Value, at: *Token) throws:
-    if not k.p.isHolding(place.t):
-        return
-
-    if root = place.root:
-        root.holds.add(v.holds)
-
-        what = filled("in %", root.name.all())
-
-        k.lasts(v.holds, i32(root.depth), at, what, place.t)
-    else if k.isMaking(place):
-        k.lasts(v.holds, 0, at, Str("in what construct makes"), place.t)
-    else:
-        k.lasts(v.holds, -1, at, Str("kept behind a pointer"), place.t)
-
-
-// Whether a place is in what a construct makes, which is its caller's: what
-// that gave it may be there.
-fn isMaking(k: *Checker, of: *Value) -> bool:
-    place = of
-
-    while place.is.vField or place.is.vIndex and place.of[0].t.kind == IS_ARRAY:
-        place = place.of[0]
-
-    if x = k.of if x.fn_.name.is("construct") if place.is.vDeref:
-        if local = place.of[0].is.vLocal:
-            return local == x.vars[0]
-
-    return false
-
-
 fn step_(k: *mut Checker, s: *Say, at: *Token) throws -> Done:
     v = k.value(&s.value, null, PENDING)
 
@@ -1420,9 +1301,6 @@ fn step_(k: *mut Checker, s: *Otherwise, _: *Token) throws -> Done:
         value = test
         got   = asValue(kGot(), t, v.at)
         cold  = throws_
-
-    // It is moved out of what gave it, not a place of that.
-    made.got.holds = block if throws_ break v.holds else break test.holds
 
     // What leaves with it names nothing the else would see, and says before the
     // else does what a function or a block gives.
@@ -1473,7 +1351,7 @@ fn aside(
 
         k.p.sound(t, v.at)
 
-        break asValue(kCaught(), t, v.at).with(v).holding(v.holds)
+        break asValue(kCaught(), t, v.at).with(v)
     else if v.is.vLocal:
         return v
     else if v.place:
@@ -1493,10 +1371,9 @@ fn aside(
 
     x.number = k.count
 
-    x.holds.add(of.holds)
     ahead.pushBack(asAct(DoLocal(x, of), v.at))
 
-    got = asValue(kLocal(x), x.t, v.at).holding(holding(IN, x))
+    got = asValue(kLocal(x), x.t, v.at)
 
     got.place   = true
     got.changes = true
@@ -1613,10 +1490,7 @@ fn afterElse(k: *mut Checker, s: *Otherwise, made: *mut DoOtherwise) throws:
             return
 
         place = k.target(&x.to)
-
-        k.put(place, got, at)
-
-        v = k.given(got, place.t, at)
+        v     = k.given(got, place.t, at)
 
         made.then = asAct(DoAssign(place, v), at)
 

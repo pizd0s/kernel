@@ -17,7 +17,6 @@ struct HashMapData<K, V>:
 
 
 @opaque
-@holds
 struct HashMap<K, V>:
     data: ?*mut HashMapData<K, V>
 
@@ -83,8 +82,8 @@ fn rehash(d: *mut HashMapData<K, V>, cap: usize):
     newCtrl: Array<u8>
     newSlots: Array<HashSlot<K, V>>
 
-    newCtrl.resize(cap)
-    newSlots.resize(cap)
+    newCtrl.resizeRaw(cap)
+    newSlots.resizeRaw(cap)
 
     oldC = d.ctrl.all()
     oldS = d.slots.all()
@@ -172,8 +171,8 @@ fn remove(m: *mut HashMap<K, V>, key: Q) -> bool:
 
 fn clear(m: *mut HashMap<K, V>):
     if d = m.data:
-        d.ctrl.resize(0)
-        d.slots.resize(0)
+        d.ctrl.resizeRaw(0)
+        d.slots.resizeRaw(0)
 
         d.count = 0
         d.used  = 0

@@ -1,0 +1,1205 @@
+// sk:build to_wasm
+
+
+// Interprocedural escape analysis for linear-memory (Wasm) targets.
+//
+// Determines which local variables, parameters, closure environments, and
+// temporary slice/array literals may outlive their declaring stack frame (or
+// loop iteration) and must be heap-allocated via newKept. Everything else stays
+// on the stack with zero allocations.
+
+
+const ESC_INF_LOOP = u32(0xffff_ffff)
+
+
+// Fixed node indices in every per-function escape graph.
+enum:
+    NODE_NONE
+    NODE_HEAP
+    NODE_RET
+    NODE_TAIL
+    NODE_FIRST
+
+
+// 6-bit backward reachability mask per node: direct reach to HEAP/RET/TAIL and
+// dereferenced (*node) reach to HEAP/RET/TAIL.
+const REACH_HEAP = u8(1)
+const REACH_RET  = u8(2)
+const REACH_TAIL = u8(4)
+const REACH_ANY  = u8(7)
+const DEREF_HEAP = u8(8)
+const DEREF_RET  = u8(16)
+const DEREF_TAIL = u8(32)
+
+
+struct EscEdge:
+    src: u32
+    dst: u32
+
+
+struct EscLoop:
+    node:    u32
+    maxLoop: u32
+
+
+struct EscVar:
+    var_:      *mut Var
+    addrNode:  u32
+    valNode:   u32
+    loopDepth: u32
+    owner:     ?*mut Frame
+
+
+struct EscAlloc:
+    val:       *mut Value
+    addrNode:  u32
+    valNode:   u32
+    loopDepth: u32
+
+
+struct EscLambda:
+    frame:     *mut Frame
+    addrNode:  u32
+    loopDepth: u32
+    caps:      Vec<u32> // addrNode of each captured outer Var
+
+
+struct EscLater:
+    val:       *mut Value
+    addrNode:  u32
+    loopDepth: u32
+    args:      Vec<u32>
+
+
+struct EscLabel:
+    label:     *Label
+    node:      u32
+    loopDepth: u32
+
+
+struct EscGot:
+    val:  *Value
+    node: u32
+
+
+struct EscCall:
+    callee: *mut EscFn
+    args:   Vec<u32>
+    result: u32
+
+
+struct EscFn:
+    inst:  *mut Instance
+    nodes: u32
+    // valNode of each parameter (NODE_NONE if unnamed/no refs)
+    params:  Vec<u32>
+    vars:    Vec<*mut EscVar>
+    allocs:  Vec<*mut EscAlloc>
+    lambdas: Vec<*mut EscLambda>
+    laters:  Vec<*mut EscLater>
+    labels:  Vec<*mut EscLabel>
+    gots:    Vec<*mut EscGot>
+    edges:   Vec<EscEdge>
+    derefs:  Vec<EscEdge>
+    loops:   Vec<EscLoop>
+    calls:   Vec<*mut EscCall>
+    // Summary for callers: whether param i's value or *param reaches HEAP/RET.
+    leaksVal:     Vec<bool>
+    leaksDeref:   Vec<bool>
+    returnsVal:   Vec<bool>
+    returnsDeref: Vec<bool>
+    // Solving state.
+    flags:        Vec<u8>
+    minLoop:      Vec<u32>
+    derefMinLoop: Vec<u32>
+    // Graph construction state.
+    loopDepth: u32
+    frames:    Vec<*mut EscLambda>
+    built:     bool
+
+
+struct Escape:
+    p:     *mut Program
+    refs:  HashMap<*Type, bool>
+    byId:  HashMap<u32, *mut EscFn>
+    order: Vec<*mut EscFn>
+
+
+enum:
+    BASE_LOCAL
+    BASE_INDIRECT
+    BASE_STATIC
+    BASE_RVALUE
+
+
+struct BaseOf:
+    kind: u32
+    var_: ?*mut Var
+    node: u32
+
+
+// ---- type reference classification ------------------------------------------
+
+
+fn hasRefs(e: *mut Escape, t: *Type) throws -> bool:
+    kind = t.kind
+
+    if kind == IS_POINTER or kind == IS_CSTR:
+        return true
+
+    if kind == IS_FUNCTION:
+        return e.p.closes(t)
+
+    if kind == IS_MAYBE or kind == IS_ARRAY or kind == IS_TUPLE:
+        for of in t.of if e.hasRefs(of):
+            return true
+
+        return false
+
+    if not t.isRecord():
+        return false
+
+    if known_ = e.refs.get(t):
+        return known_
+
+    e.refs.put(t, false)
+
+    is_ = false
+
+    if e.p.record(t.name).foreign:
+        is_ = true
+    else for of in e.p.fieldsOf(t).types if e.hasRefs(of):
+        is_ = true
+
+    e.refs.put(t, is_)
+
+    return is_
+
+
+// ---- function registration --------------------------------------------------
+
+
+fn fnOf(e: *mut Escape, inst: *mut Instance) -> *mut EscFn:
+    if known_ = e.byId.get(inst.id):
+        return known_
+
+    g = new EscFn:
+        inst  = inst
+        nodes = NODE_FIRST
+
+    n = inst.params.size()
+
+    g.leaksVal.resize(n)
+    g.leaksDeref.resize(n)
+    g.returnsVal.resize(n)
+    g.returnsDeref.resize(n)
+    e.byId.put(inst.id, g)
+    e.order.pushBack(g)
+
+    return g
+
+
+// ---- graph helpers ----------------------------------------------------------
+
+
+fn newNode(g: *mut EscFn) -> u32:
+    id = g.nodes
+
+    g.nodes += 1
+
+    return id
+
+
+fn addEdge(g: *mut EscFn, src: u32, dst: u32):
+    if src != NODE_NONE and dst != NODE_NONE and src != dst:
+        g.edges.pushBack(EscEdge(src, dst))
+
+
+fn addDeref(g: *mut EscFn, ptr: u32, dst: u32):
+    if ptr != NODE_NONE and dst != NODE_NONE:
+        g.derefs.pushBack(EscEdge(ptr, dst))
+
+
+fn addLoop(g: *mut EscFn, node: u32, maxLoop: u32):
+    if node != NODE_NONE:
+        g.loops.pushBack(EscLoop(node, maxLoop))
+
+
+fn curFrame(g: *EscFn) -> ?*mut Frame:
+    if g.frames.size():
+        return g.frames[g.frames.size() - 1].frame
+
+    return null
+
+
+fn findVar(g: *EscFn, x: *Var) -> ?*mut EscVar:
+    for ev in g.vars if ev.var_ == x:
+        return ev
+
+    return null
+
+
+fn addVar(e: *mut Escape, g: *mut EscFn, x: *mut Var) throws -> *mut EscVar:
+    if known_ = g.findVar(x):
+        return known_
+
+    val = u32(NODE_NONE)
+
+    if e.hasRefs(x.t):
+        val = g.newNode()
+
+    ev = new EscVar:
+        var_      = x
+        addrNode  = g.newNode()
+        valNode   = val
+        loopDepth = g.loopDepth
+        owner     = g.curFrame()
+
+    g.vars.pushBack(ev)
+
+    return ev
+
+
+fn noteCapture(
+    e: *mut Escape,
+    g: *mut EscFn,
+    x: *mut Var
+) throws -> *mut EscVar:
+    ev = e.addVar(g, x)
+
+    if not g.frames.size():
+        return ev
+
+    // Every active enclosing lambda strictly inside ev.owner captures ev.
+    start = usize(0)
+
+    if own = ev.owner:
+        found = false
+
+        for i in range(g.frames.size()) if g.frames[i].frame == own:
+            start = i + 1
+            found = true
+
+        if not found:
+            return ev
+
+    for i in range(start, g.frames.size()):
+        lam = g.frames[i]
+        has = false
+
+        for cap in lam.caps if cap == ev.addrNode:
+            has = true
+
+        if not has:
+            lam.caps.pushBack(ev.addrNode)
+
+    return ev
+
+
+fn labelOf(g: *mut EscFn, label: *Label) -> *mut EscLabel:
+    for l in g.labels if l.label == label:
+        return l
+
+    made = new EscLabel:
+        label     = label
+        node      = g.newNode()
+        loopDepth = g.loopDepth
+
+    g.labels.pushBack(made)
+
+    return made
+
+
+fn setGot(g: *mut EscFn, val: *Value, node: u32):
+    for x in g.gots if x.val == val:
+        x.node = node
+
+        return
+
+    g.gots.pushBack(new EscGot(val, node))
+
+
+fn getGot(g: *EscFn, val: *Value) -> u32:
+    for x in g.gots if x.val == val:
+        return x.node
+
+    return NODE_NONE
+
+
+fn merge(g: *mut EscFn, nodes: []u32) -> u32:
+    first = u32(NODE_NONE)
+    count = u32(0)
+
+    for n in nodes if n != NODE_NONE:
+        if count == 0:
+            first = n
+
+        count += 1
+
+    if count <= 1:
+        return first
+
+    m = g.newNode()
+
+    for n in nodes if n != NODE_NONE:
+        g.addEdge(n, m)
+
+    return m
+
+
+// ---- AST graph builder ------------------------------------------------------
+
+
+fn buildFn(e: *mut Escape, g: *mut EscFn) throws:
+    if g.built:
+        return
+
+    g.built = true
+
+    inst = g.inst
+
+    if inst.fn_.foreign:
+        return
+
+    for i in range(inst.params.size()):
+        if x = inst.given(i):
+            ev = e.addVar(g, x)
+
+            g.params.pushBack(ev.valNode)
+        else:
+            g.params.pushBack(NODE_NONE)
+
+    e.walkSteps(g, inst.body.all())
+
+
+fn placeBase(e: *mut Escape, g: *mut EscFn, v: *mut Value) throws -> BaseOf:
+    is_ = &v.is
+
+    if x = is_.vLocal:
+        _ = e.noteCapture(g, x)
+
+        return BaseOf(BASE_LOCAL, x, NODE_NONE)
+
+    if is_.vField != null:
+        return e.placeBase(g, v.of[0])
+
+    if is_.vIndex != null:
+        _ = e.eval(g, v.of[1])
+
+        if v.of[0].t.isSlice():
+            return BaseOf(BASE_INDIRECT, null, e.eval(g, v.of[0]))
+
+        return e.placeBase(g, v.of[0])
+
+    if is_.vDeref != null:
+        return BaseOf(BASE_INDIRECT, null, e.eval(g, v.of[0]))
+
+    if is_.vGlobal != null or &is_.vPlaceOfC != null:
+        return BaseOf(BASE_STATIC, null, NODE_NONE)
+
+    return BaseOf(BASE_RVALUE, null, e.eval(g, v))
+
+
+fn allocRvalue(
+    e: *mut Escape,
+    g: *mut EscFn,
+    v: *mut Value,
+    innerNode: u32
+) -> u32:
+    addr = g.newNode()
+    val  = innerNode
+
+    alloc = new EscAlloc:
+        val       = v
+        addrNode  = addr
+        valNode   = val
+        loopDepth = g.loopDepth
+
+    g.allocs.pushBack(alloc)
+
+    return addr
+
+
+fn evalCall(
+    e: *mut Escape,
+    g: *mut EscFn,
+    calleeInst: *mut Instance,
+    args: []*mut Value,
+    v: *mut Value,
+    hasSelf: bool
+) throws -> u32:
+    if calleeInst.fn_.foreign:
+        return e.evalForeign(g, calleeInst, args, v)
+
+    callee = e.fnOf(calleeInst)
+
+    argNodes: Vec<u32>
+
+    if hasSelf:
+        argNodes.pushBack(NODE_NONE)
+
+    for arg in args:
+        argNodes.pushBack(e.eval(g, arg))
+
+    res  = u32(NODE_NONE)
+    retT = block if calleeInst.fn_.yields break calleeInst.result else break v.t
+
+    if e.hasRefs(retT):
+        res = g.newNode()
+
+    g.calls.pushBack(new EscCall(callee, argNodes, res))
+
+    return res
+
+
+fn evalForeign(
+    e: *mut Escape,
+    g: *mut EscFn,
+    calleeInst: *mut Instance,
+    args: []*mut Value,
+    v: *mut Value
+) throws -> u32:
+    name = calleeInst.fn_.name
+
+    if name.is("swap"):
+        elemT = args[0].t.to()
+
+        if not e.hasRefs(elemT):
+            _ = e.eval(g, args[0])
+            _ = e.eval(g, args[1])
+
+            return NODE_NONE
+
+        if args[0].is.vAddress != null and args[1].is.vAddress != null:
+            b0 = e.placeBase(g, args[0].of[0])
+            b1 = e.placeBase(g, args[1].of[0])
+
+            if b0.kind == BASE_LOCAL and b1.kind == BASE_LOCAL if x0 = b0.var_:
+                if x1 = b1.var_:
+                    ev0 = e.addVar(g, x0)
+                    ev1 = e.addVar(g, x1)
+
+                    g.addEdge(ev0.valNode, ev1.valNode)
+                    g.addEdge(ev1.valNode, ev0.valNode)
+
+                    if ev0.loopDepth < g.loopDepth:
+                        g.addLoop(ev1.valNode, ev0.loopDepth)
+
+                    if ev1.loopDepth < g.loopDepth:
+                        g.addLoop(ev0.valNode, ev1.loopDepth)
+
+                    return NODE_NONE
+
+        a0 = e.eval(g, args[0])
+        a1 = e.eval(g, args[1])
+
+        g.addDeref(a0, NODE_HEAP)
+        g.addDeref(a1, NODE_HEAP)
+
+        return NODE_NONE
+
+    if name.is("copy"):
+        _  = e.eval(g, args[0])
+        a1 = e.eval(g, args[1])
+
+        if e.hasRefs(args[0].t.to()):
+            g.addDeref(a1, NODE_HEAP)
+
+        return NODE_NONE
+
+    if name.is("offset"):
+        p = e.eval(g, args[0])
+        _ = e.eval(g, args[1])
+
+        return p
+
+    if name.is("any") or name.is("as"):
+        return e.eval(g, args[0])
+
+    if name.is("all"):
+        p = e.eval(g, args[0])
+
+        if args[0].t.kind == IS_POINTER:
+            if p == NODE_NONE:
+                return NODE_NONE
+
+            r = g.newNode()
+
+            g.addDeref(p, r)
+
+            return r
+
+        return p
+
+    if name.is("resizeRaw") or name.is("size") or name.is("construct"):
+        for arg in args:
+            _ = e.eval(g, arg)
+
+        return NODE_NONE
+
+    for arg in args:
+        g.addEdge(e.eval(g, arg), NODE_HEAP)
+
+    return NODE_NONE
+
+
+fn eval(e: *mut Escape, g: *mut EscFn, v: *mut Value) throws -> u32:
+    is_ = &v.is
+
+    if x = is_.vLocal:
+        ev = e.noteCapture(g, x)
+
+        return ev.valNode
+
+    if is_.vAddress != null or is_.vVariantAt != null:
+        base = e.placeBase(g, v.of[0])
+
+        if base.kind == BASE_LOCAL if x = base.var_:
+            return e.addVar(g, x).addrNode
+
+        if base.kind == BASE_INDIRECT:
+            return base.node
+
+        return NODE_NONE
+
+    if is_.vItems != null or is_.vSlice != null:
+        base = e.placeBase(g, v.of[0])
+
+        if base.kind == BASE_LOCAL if x = base.var_:
+            return e.addVar(g, x).addrNode
+
+        if base.kind == BASE_INDIRECT:
+            return base.node
+
+        if base.kind == BASE_RVALUE:
+            return e.allocRvalue(g, v, base.node)
+
+        return NODE_NONE
+
+    if is_.vListed != null:
+        inner = e.eval(g, v.of[0])
+
+        return e.allocRvalue(g, v, inner)
+
+    if is_.vDeref != null:
+        p = e.eval(g, v.of[0])
+
+        if not e.hasRefs(v.t) or p == NODE_NONE:
+            return NODE_NONE
+
+        r = g.newNode()
+
+        g.addDeref(p, r)
+
+        return r
+
+    if is_.vField != null:
+        of = e.eval(g, v.of[0])
+
+        if not e.hasRefs(v.t):
+            return NODE_NONE
+
+        return of
+
+    if is_.vIndex != null:
+        of = e.eval(g, v.of[0])
+        _  = e.eval(g, v.of[1])
+
+        if not e.hasRefs(v.t) or of == NODE_NONE:
+            return NODE_NONE
+
+        if v.of[0].t.isSlice():
+            r = g.newNode()
+
+            g.addDeref(of, r)
+
+            return r
+
+        return of
+
+    if is_.vVariant != null or is_.vAs != null or is_.vCast != null:
+        of = e.eval(g, v.of[0])
+
+        if not e.hasRefs(v.t):
+            return NODE_NONE
+
+        return of
+
+    if (
+        is_.vMake != null
+        or is_.vWhole != null
+        or is_.vTuple != null
+        or is_.vList != null
+    ):
+        parts: Vec<u32>
+
+        for arg in v.of:
+            parts.pushBack(e.eval(g, arg))
+
+        if not e.hasRefs(v.t):
+            return NODE_NONE
+
+        return g.merge(parts.all())
+
+    if is_.vNew != null:
+        for arg in v.of:
+            g.addEdge(e.eval(g, arg), NODE_HEAP)
+
+        return NODE_NONE
+
+    if callee = is_.vNewConstruct:
+        _ = e.evalCall(g, callee, v.of.all(), v, not callee.fn_.foreign)
+
+        return NODE_NONE
+
+    if callee = is_.vConstruct:
+        _ = e.evalCall(g, callee, v.of.all(), v, not callee.fn_.foreign)
+
+        return NODE_NONE
+
+    if callee = is_.vCall:
+        return e.evalCall(g, callee, v.of.all(), v, false)
+
+    if &is_.vCallOfC != null:
+        parts: Vec<u32>
+
+        for arg in v.of:
+            parts.pushBack(e.eval(g, arg))
+
+        if e.hasRefs(v.t):
+            return g.merge(parts.all())
+
+        return NODE_NONE
+
+    if is_.vThrough != null:
+        _ = e.eval(g, v.of[0])
+
+        for i in range(1, v.of.size()):
+            g.addEdge(e.eval(g, v.of[i]), NODE_HEAP)
+
+        return NODE_NONE
+
+    if inst = is_.vFunction:
+        _ = e.fnOf(inst)
+
+        return NODE_NONE
+
+    if frame = is_.vLambda:
+        lam = new EscLambda:
+            frame     = frame
+            addrNode  = g.newNode()
+            loopDepth = g.loopDepth
+
+        g.lambdas.pushBack(lam)
+        g.frames.pushBack(lam)
+
+        g.loopDepth += 1
+
+        for x in frame.vars:
+            _ = e.addVar(g, x)
+
+        e.walkSteps(g, frame.body.all())
+
+        g.loopDepth -= 1
+
+        g.frames.pop()
+
+        return lam.addrNode
+
+    if call = is_.vLater:
+        calleeInst = call.is.vCall else fatal("shiton: escape later of no call")
+
+        callee = e.fnOf(calleeInst)
+
+        argNodes: Vec<u32>
+
+        for arg in call.of:
+            argNodes.pushBack(e.eval(g, arg))
+
+        lat = new EscLater:
+            val       = v
+            addrNode  = g.newNode()
+            loopDepth = g.loopDepth
+
+        lat.args.append(argNodes.all())
+        g.laters.pushBack(lat)
+        g.calls.pushBack(new EscCall(callee, argNodes, lat.addrNode))
+
+        return lat.addrNode
+
+    if blk = is_.vBlock:
+        node = u32(NODE_NONE)
+
+        if label = blk.label:
+            node = g.labelOf(label).node
+
+        e.walkSteps(g, blk.body.all())
+
+        if not e.hasRefs(v.t):
+            return NODE_NONE
+
+        return node
+
+    if &is_.vGot != null:
+        if not e.hasRefs(v.t):
+            return NODE_NONE
+
+        return g.getGot(v)
+
+    for arg in v.of:
+        _ = e.eval(g, arg)
+
+    return NODE_NONE
+
+
+fn walkSteps(e: *mut Escape, g: *mut EscFn, steps: []Act) throws:
+    for i in range(steps.count):
+        e.walkAct(g, &steps[i])
+
+
+fn walkAct(e: *mut Escape, g: *mut EscFn, act: *Act) throws:
+    is_ = &act.is
+
+    if s = is_.doIf:
+        testNode = e.eval(g, s.test)
+
+        if x = s.named:
+            ev = e.addVar(g, x)
+
+            g.addEdge(testNode, ev.valNode)
+
+        e.walkSteps(g, s.then.all())
+        e.walkSteps(g, s.other.all())
+    else if s = is_.doEach:
+        itemNode = u32(NODE_NONE)
+
+        if not s.of.t.iterated():
+            if callee = s.of.is.vCall:
+                itemNode = e.evalCall(g, callee, s.of.of.all(), s.of, false)
+            else:
+                itemNode = e.eval(g, s.of)
+        else:
+            itemNode = e.eval(g, s.of)
+
+        g.loopDepth += 1
+
+        for x in s.named:
+            ev = e.addVar(g, x)
+
+            g.addEdge(itemNode, ev.valNode)
+
+        e.walkSteps(g, s.body.all())
+
+        g.loopDepth -= 1
+    else if s = is_.doLoop:
+        g.loopDepth += 1
+
+        if test = s.test:
+            _ = e.eval(g, test)
+
+        e.walkSteps(g, s.body.all())
+
+        g.loopDepth -= 1
+    else if s = is_.doStep:
+        e.walkSteps(g, s.body.all())
+        e.walkSteps(g, s.steps.all())
+    else if s = is_.doBlock:
+        if label = s.label:
+            _ = g.labelOf(label)
+
+        e.walkSteps(g, s.body.all())
+    else if s = is_.doDefer:
+        e.walkSteps(g, s.body.all())
+    else if s = is_.doBreak:
+        if v = s.value:
+            vn = e.eval(g, v)
+            lb = g.labelOf(s.label)
+
+            g.addEdge(vn, lb.node)
+
+            if lb.loopDepth < g.loopDepth:
+                g.addLoop(vn, lb.loopDepth)
+    else if s = is_.doYield:
+        vn = e.eval(g, s.value)
+
+        // Yielding inside a comprehension lambda escapes to whoever iterates
+        // it; yielding from a top-level yielding function flows to RET.
+        sink = u32(
+            block if g.frames.size() != 0 break NODE_HEAP else break NODE_RET
+        )
+
+        g.addEdge(vn, sink)
+
+        if stop = s.stop:
+            _ = e.eval(g, stop)
+    else if s = is_.doReturn:
+        if v = s.value:
+            vn = e.eval(g, v)
+
+            sink = u32(
+                block
+                if g.frames.size() != 0
+                break NODE_HEAP
+                else
+                break NODE_RET
+            )
+
+            g.addEdge(vn, sink)
+    else if s = &is_.doTail:
+        v = s.value
+
+        sink = u32(
+            block if g.frames.size() != 0 break NODE_HEAP else break NODE_RET
+        )
+
+        if callee = v.is.vCall:
+            before = g.calls.size()
+            res    = e.evalCall(g, callee, v.of.all(), v, false)
+
+            g.addEdge(res, sink)
+
+            // Every tail argument must outlive this function's stack frame.
+            if g.calls.size() > before:
+                lastCall = g.calls[g.calls.size() - 1]
+
+                for a in lastCall.args:
+                    g.addEdge(a, NODE_TAIL)
+        else if v.is.vThrough != null:
+            calleeNode = e.eval(g, v.of[0])
+
+            g.addEdge(calleeNode, NODE_TAIL)
+
+            for i in range(1, v.of.size()):
+                g.addEdge(e.eval(g, v.of[i]), NODE_HEAP)
+        else:
+            vn = e.eval(g, v)
+
+            g.addEdge(vn, sink)
+    else if s = &is_.doThrow:
+        _ = e.eval(g, s.value)
+    else if s = &is_.doLocal:
+        ev = e.addVar(g, s.named)
+
+        if v = s.value:
+            g.addEdge(e.eval(g, v), ev.valNode)
+    else if s = is_.doNames:
+        vn = e.eval(g, s.value)
+
+        for x in s.named:
+            ev = e.addVar(g, x)
+
+            g.addEdge(vn, ev.valNode)
+    else if s = &is_.doAssign:
+        vn   = e.eval(g, s.value)
+        base = e.placeBase(g, s.to)
+
+        if e.hasRefs(s.value.t):
+            if base.kind == BASE_LOCAL:
+                if x = base.var_:
+                    ev = e.addVar(g, x)
+
+                    g.addEdge(vn, ev.valNode)
+
+                    if ev.loopDepth < g.loopDepth:
+                        g.addLoop(vn, ev.loopDepth)
+            else:
+                g.addEdge(vn, NODE_HEAP)
+    else if s = &is_.doChange:
+        _ = e.placeBase(g, s.to)
+        _ = e.eval(g, s.value)
+    else if s = &is_.doSay:
+        _ = e.eval(g, s.value)
+    else if s = is_.doOtherwise:
+        vn = e.eval(g, s.value)
+
+        g.setGot(s.got, vn)
+        e.walkSteps(g, s.body.all())
+
+        if then = s.then:
+            e.walkAct(g, &then)
+
+
+// ---- fixed-point solver -----------------------------------------------------
+
+
+fn derefBits(bits: u8) -> u8:
+    out = u8(0)
+
+    if bits & (REACH_HEAP | DEREF_HEAP):
+        out = out | DEREF_HEAP
+
+    if bits & (REACH_RET | DEREF_RET):
+        out = out | DEREF_RET
+
+    if bits & (REACH_TAIL | DEREF_TAIL):
+        out = out | DEREF_TAIL
+
+    return out
+
+
+fn unDerefBits(bits: u8) -> u8:
+    out = u8(0)
+
+    if bits & DEREF_HEAP:
+        out = out | REACH_HEAP
+
+    if bits & DEREF_RET:
+        out = out | REACH_RET
+
+    if bits & DEREF_TAIL:
+        out = out | REACH_TAIL
+
+    return out
+
+
+fn solveFn(g: *mut EscFn) -> bool:
+    if g.flags.size() < g.nodes:
+        g.flags.resize(g.nodes)
+        g.minLoop.fill(g.nodes, ESC_INF_LOOP)
+        g.derefMinLoop.fill(g.nodes, ESC_INF_LOOP)
+
+        g.flags[NODE_HEAP] = REACH_HEAP
+        g.flags[NODE_RET]  = REACH_RET
+        g.flags[NODE_TAIL] = REACH_TAIL
+
+        for lp in g.loops if lp.maxLoop < g.minLoop[lp.node]:
+            g.minLoop[lp.node] = lp.maxLoop
+
+    more = true
+
+    while more:
+        more = false
+
+        for ed in g.edges:
+            before = g.flags[ed.src]
+            after  = before | g.flags[ed.dst]
+
+            if after != before:
+                g.flags[ed.src] = after
+                more            = true
+
+            if g.minLoop[ed.dst] < g.minLoop[ed.src]:
+                g.minLoop[ed.src] = g.minLoop[ed.dst]
+                more              = true
+
+            if g.derefMinLoop[ed.dst] < g.derefMinLoop[ed.src]:
+                g.derefMinLoop[ed.src] = g.derefMinLoop[ed.dst]
+                more                   = true
+
+        for ed in g.derefs:
+            add = derefBits(g.flags[ed.dst])
+
+            if add != 0:
+                before = g.flags[ed.src]
+                after  = before | add
+
+                if after != before:
+                    g.flags[ed.src] = after
+                    more            = true
+
+            dm = min(g.minLoop[ed.dst], g.derefMinLoop[ed.dst])
+
+            if dm < g.derefMinLoop[ed.src]:
+                g.derefMinLoop[ed.src] = dm
+                more                   = true
+
+        for call in g.calls:
+            cal = call.callee
+            res = call.result
+
+            resFlags = block if res != NODE_NONE:
+                break g.flags[res]
+            else:
+                break u8(0)
+
+            resLoop = block if res != NODE_NONE:
+                break g.minLoop[res]
+            else:
+                break ESC_INF_LOOP
+
+            resDLoop = block if res != NODE_NONE:
+                break g.derefMinLoop[res]
+            else:
+                break ESC_INF_LOOP
+
+            for i in range(call.args.size()):
+                a = call.args[i]
+
+                if a != NODE_NONE:
+                    add = u8(0)
+
+                    if cal.leaksVal[i]:
+                        add = add | REACH_HEAP
+
+                    if cal.leaksDeref[i]:
+                        add = add | DEREF_HEAP
+
+                    if cal.returnsVal[i]:
+                        add = add | resFlags
+
+                        if resLoop < g.minLoop[a]:
+                            g.minLoop[a] = resLoop
+                            more         = true
+
+                        if resDLoop < g.derefMinLoop[a]:
+                            g.derefMinLoop[a] = resDLoop
+                            more              = true
+
+                    if cal.returnsDeref[i]:
+                        add = add | derefBits(resFlags)
+
+                        dm = min(resLoop, resDLoop)
+
+                        if dm < g.derefMinLoop[a]:
+                            g.derefMinLoop[a] = dm
+                            more              = true
+
+                    if add != 0:
+                        before = g.flags[a]
+                        after  = before | add
+
+                        if after != before:
+                            g.flags[a] = after
+                            more       = true
+
+        for ev in g.vars:
+            a = ev.addrNode
+            v = ev.valNode
+
+            if ev.loopDepth > g.minLoop[a] and (g.flags[a] & REACH_HEAP) == 0:
+                g.flags[a] = g.flags[a] | REACH_HEAP
+                more       = true
+
+            if v != NODE_NONE:
+                add = unDerefBits(g.flags[a])
+
+                if g.flags[a] & REACH_ANY:
+                    add = add | REACH_HEAP
+
+                if add != 0:
+                    before = g.flags[v]
+                    after  = before | add
+
+                    if after != before:
+                        g.flags[v] = after
+                        more       = true
+
+                if g.derefMinLoop[a] < g.minLoop[v]:
+                    g.minLoop[v] = g.derefMinLoop[a]
+                    more         = true
+
+        for al in g.allocs:
+            a = al.addrNode
+            v = al.valNode
+
+            if al.loopDepth > g.minLoop[a] and (g.flags[a] & REACH_HEAP) == 0:
+                g.flags[a] = g.flags[a] | REACH_HEAP
+                more       = true
+
+            if v != NODE_NONE:
+                add = unDerefBits(g.flags[a])
+
+                if g.flags[a] & REACH_ANY:
+                    add = add | REACH_HEAP
+
+                if add != 0:
+                    before = g.flags[v]
+                    after  = before | add
+
+                    if after != before:
+                        g.flags[v] = after
+                        more       = true
+
+                if g.derefMinLoop[a] < g.minLoop[v]:
+                    g.minLoop[v] = g.derefMinLoop[a]
+                    more         = true
+
+        for lam in g.lambdas:
+            a = lam.addrNode
+
+            if lam.loopDepth > g.minLoop[a] and (g.flags[a] & REACH_HEAP) == 0:
+                g.flags[a] = g.flags[a] | REACH_HEAP
+                more       = true
+
+            if g.flags[a] & REACH_ANY for cap in lam.caps:
+                if (g.flags[cap] & REACH_HEAP) == 0:
+                    g.flags[cap] = g.flags[cap] | REACH_HEAP
+                    more         = true
+
+        for lat in g.laters:
+            a = lat.addrNode
+
+            if lat.loopDepth > g.minLoop[a] and (g.flags[a] & REACH_HEAP) == 0:
+                g.flags[a] = g.flags[a] | REACH_HEAP
+                more       = true
+
+            if g.flags[a] & REACH_ANY for arg in lat.args if arg != NODE_NONE:
+                if (g.flags[arg] & REACH_HEAP) == 0:
+                    g.flags[arg] = g.flags[arg] | REACH_HEAP
+                    more         = true
+
+    changed = false
+
+    for i in range(g.params.size()):
+        p = g.params[i]
+
+        if p != NODE_NONE:
+            fl = g.flags[p]
+            lv = (fl & REACH_HEAP) != 0
+            ld = (fl & DEREF_HEAP) != 0
+            rv = (fl & REACH_RET) != 0
+            rd = (fl & DEREF_RET) != 0
+
+            if lv and not g.leaksVal[i]:
+                g.leaksVal[i] = true
+                changed       = true
+
+            if ld and not g.leaksDeref[i]:
+                g.leaksDeref[i] = true
+                changed         = true
+
+            if rv and not g.returnsVal[i]:
+                g.returnsVal[i] = true
+                changed         = true
+
+            if rd and not g.returnsDeref[i]:
+                g.returnsDeref[i] = true
+                changed           = true
+
+    return changed
+
+
+fn analyzeEscapes(p: *mut Program) throws:
+    e = new Escape:
+        p = p
+
+    for inst in p.all:
+        _ = e.fnOf(inst)
+
+    i = usize(0)
+
+    while i < e.order.size():
+        e.buildFn(e.order[i])
+
+        i += 1
+
+    changed = true
+
+    while changed:
+        changed = false
+
+        for g in e.order if g.solveFn():
+            changed = true
+
+    for g in e.order:
+        for ev in g.vars:
+            ev.var_.escapes = (g.flags[ev.addrNode] & REACH_ANY) != 0
+
+        for al in g.allocs:
+            al.val.escapes = (g.flags[al.addrNode] & REACH_ANY) != 0
+
+        for lam in g.lambdas:
+            lam.frame.escapes = (g.flags[lam.addrNode] & REACH_ANY) != 0
+
+        for lat in g.laters:
+            lat.val.escapes = (g.flags[lat.addrNode] & REACH_ANY) != 0

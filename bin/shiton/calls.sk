@@ -35,8 +35,6 @@ fn valued(
 
     made.of.append(parts.all())
 
-    made.holds = heldBy(parts.all())
-
     return made
 
 
@@ -44,35 +42,54 @@ fn valued(k: *mut Checker, e: *New, at: *Token, _: ?*Type) throws -> *mut Value:
     p = k.p
     t = p.typeOf(&e.of, k.letters)
 
+    if t.kind == IS_NEVER:
+        throw at.error("nothing is a Never")
+
+    p.sound(t, at, false)
+
     if not t.isRecord():
-        throw at.error("new makes a struct or a union, not a %", said(t))
+        if args = e.args:
+            v = block:
+                if t.kind == IS_INT or t.kind == IS_BOOL or t == nothing():
+                    if t == nothing() and args.of.size() == 1:
+                        arg = &args.of[0]
 
-    if p.isShort(t):
-        throw at.error(
-            "new makes no %, which would be kept: %",
-            [said(t), p.why(t)]
-        )
+                        break k.given(k.value(arg, t), t, arg.at)
 
-    if not p.lives(t):
-        throw at.error(
-            [
-                "new makes a struct by its name: which is a % here ",
-                "is known too late"
-            ],
-            said(t)
-        )
+                    break k.casting(args, t, at)
+                else if args.of.size() == 1:
+                    arg = &args.of[0]
 
-    p.sound(t, at, true)
+                    break k.given(k.value(arg, t), t, arg.at)
+                else:
+                    throw at.error("no % is made so", said(t))
+
+            made = asValue(kNew(new VNew), pointer(t, true), at)
+
+            if t != nothing():
+                made.of.pushBack(v)
+
+            return made
+
+        if under = e.parts:
+            of = new VNew
+
+            parts: Vec<*mut Value>
+
+            k.partsOf(under, t, at, &of.which, &parts)
+
+            made = asValue(kNew(of), pointer(t, true), at)
+
+            made.of.append(parts.all())
+
+            return made
+
+        p.zeroed(t, at, filled("new % is given no value", said(t).all()))
+
+        return asValue(kNew(new VNew), pointer(t, true), at)
 
     fields = p.fieldsOf(t)
-
-    for of in fields.types:
-        p.sound(of, at)
-
-    if not p.heap.has(t):
-        p.heap.put(t, at)
-
-    of = new VNew
+    of     = new VNew
 
     parts: Vec<*mut Value>
 
@@ -88,6 +105,13 @@ fn valued(k: *mut Checker, e: *New, at: *Token, _: ?*Type) throws -> *mut Value:
 
             return got
 
+        if made.is.vAs:
+            got = asValue(kNew(of), pointer(t, true), at)
+
+            got.of.append(made.of.all())
+
+            return got
+
         parts.append(made.of.all())
 
         for name in fields.names:
@@ -96,9 +120,6 @@ fn valued(k: *mut Checker, e: *New, at: *Token, _: ?*Type) throws -> *mut Value:
         said_ = block if under = e.parts break under else break new Parts
 
         k.partsOf(said_, t, at, &of.which, &parts)
-
-    for v in parts if p.isFunctional(v.t):
-        k.lasts(v.holds, -1, v.at, Str("kept in what new makes"), v.t)
 
     made = asValue(kNew(of), pointer(t, true), at)
 
@@ -262,6 +283,9 @@ fn madeOf(
 
     count = args.of.size()
 
+    if heap and count == 1 if t = said_ if got = k.fitted(given_[1], t, false):
+        return asValue(kAs(), t, at).with(got)
+
     if not fns.of.size():
         throw at.error(
             "%(...) is of a construct(x: *mut %, ...), and there is none",
@@ -305,11 +329,10 @@ fn madeOf(
 
     made = said_.orElse(of.orElse(f.params[0].to().replaced(letters)))
 
-    if not heap:
-        k.p.sound(made, at)
+    k.p.sound(made, at)
 
     if f.fields:
-        got = asValue(kMake(), made, at).holding(heldBy(values.all()))
+        got = asValue(kMake(), made, at)
 
         got.of.append(values.all())
 
@@ -320,18 +343,8 @@ fn madeOf(
     got.of.append(values.all())
 
     got.throws_ = f.throws_
-    got.holds   = k.heldIn(values.all())
 
     return got
-
-
-fn heldIn(k: *mut Checker, all: []*mut Value) throws -> ?*Holds:
-    some_: Vec<*mut Value>
-
-    for v in all if k.p.isHolding(v.t):
-        some_.pushBack(v)
-
-    return heldBy(some_.all())
 
 
 // ---- calls ------------------------------------------------------------------
@@ -373,7 +386,7 @@ fn valued(
             if e.types.size():
                 throw at.error("no % is made so", said(t))
 
-            return k.casting(e, t, at)
+            return k.casting(e.args, t, at)
 
         if p.records.has(name) or p.aliases.has(name):
             if record = p.records.get(name):
@@ -386,7 +399,7 @@ fn valued(
                 return k.madeOf(t.name, t, e.args, at, false)
 
             if t.kind == IS_INT or t.kind == IS_BOOL or t == nothing():
-                return k.casting(e, t, at)
+                return k.casting(e.args, t, at)
 
             if e.args.of.size() == 1:
                 p.sound(t, at)
@@ -490,7 +503,6 @@ fn through(
 
         made.of.pushBack(k.given(k.value(arg), takes_[i], arg.at, false))
 
-    made.holds   = k.heldIn(made.of.all())
     made.throws_ = v.t.throws_
 
     return made
@@ -686,10 +698,10 @@ fn received(on: *mut Value, of: *Type) throws -> ?*mut Value:
         if array_.t.kind != IS_ARRAY or not array_.place:
             return null
 
-        to_ = array_.address(on.at)
-        s   = slice_(array_.t.to(), array_.changes)
+        _ = array_.address(on.at)
+        s = slice_(array_.t.to(), array_.changes)
 
-        return asValue(kSlice(), s, on.at).with(array_).holding(to_.holds)
+        return asValue(kSlice(), s, on.at).with(array_)
 
     if t.kind == IS_POINTER and of.kind != IS_POINTER and of.kind != IS_MAYBE:
         return on.behind(on.at)
@@ -730,30 +742,13 @@ fn chosen(
     else:
         k.p.sound(result, at)
 
-    if name.is("construct"):
-        first = one_.values[0]
-
-        to_ = block if first.is.vAddress:
-            break first.of[0]
-        else:
-            break first.derefed(at)
-
-        held = k.heldIn(one_.values.all().rest(1))
-
-        k.put(to_, asValue(kGot(), nothing(), at).holding(held), at)
-
     made = asValue(kCall(instance), result, at)
 
     made.of.append(one_.values.all())
 
     made.throws_ = f.throws_
-    made.holds   = k.heldIn(one_.values.all())
 
     return made
-
-
-fn derefed(v: *mut Value, at: *Token) -> *mut Value:
-    return asValue(kDeref(), v.t.to(), at).with(v)
 
 
 struct Choice:
@@ -907,70 +902,26 @@ fn fits(
     return new Choice(f, letters, values)
 
 
-// What a function that is not ours is not to be given, and what one of any
-// types may keep of what it is: a function.
+// Checks that zero-initializing foreign Vec operations (resize, added) only
+// instantiate on types that have a valid zero value.
 fn sure(
     k: *mut Checker,
     f: *Fn,
     letters: *Letters,
-    values: []*mut Value,
+    _: []*mut Value,
     at: *Token
 ) throws:
-    p = k.p
-
-    for i in range(letters.names.size()) if t = letters.types[i]:
-        name = letters.names[i]
-        into = 0
-
-        for of in f.params if of.mayChange(name):
-            into += 1
-
-        if p.isFunctional(t) and into for j in range(values.count):
-            if f.params[j].says(name):
-                if into > 1 or not f.params[j].mayChange(name):
-                    what = filled("kept by %", f.name.all())
-
-                    k.lasts(values[j].holds, -1, at, what, t)
-
     if not f.foreign:
         return
 
     for i in range(letters.names.size()) if t = letters.types[i]:
-        name   = letters.names[i]
-        writes = false
-
-        for of in f.params:
-            writes = writes or of.mayChange(name)
-
-        // What offset/part/rest do keeps no new value in its place.
-        if (
-            writes
-            and p.isShort(t)
-            and not f.name.is("offset")
-            and not f.name.is("part")
-            and not f.name.is("rest")
-        ):
-            throw at.error(
-                [
-                    "% would keep a %: a pointer is a parameter's or a ",
-                    "local's, and %"
-                ],
-                [f.name, said(t), p.why(t)]
-            )
-
-        if (f.name.is("any") or f.name.is("as")) and not p.lives(t):
-            throw at.error(
-                "an Any is of what new makes, and nothing makes % so",
-                filled("a %", said(t).all())
-            )
-
         if (
             (f.name.is("resize") or f.name.is("added"))
             and f.params.size() >= 1
             and f.params[0].kind == IS_POINTER
             and f.params[0].to().name.is("Vec")
         ):
-            p.zeroed(t, at, filled("% makes zeros", f.name.all()))
+            k.p.zeroed(t, at, filled("% makes zeros", f.name.all()))
 
 
 fn unchosen(
@@ -1156,21 +1107,9 @@ fn pointed(k: *mut Checker, e: *Call, at: *Token) throws -> *mut Value:
             said(v.t)
         )
 
-    for x in [t.there(), v.t.there()] if x.kind == IS_POINTER:
-        if k.p.lives(x.to()):
-            throw at.error(
-                "no cast is of a %: a GC has it, and moves it",
-                said(x)
-            )
-
     k.p.sound(t, at)
 
-    made = asValue(kCast(), t, at).with(v)
-
-    if t != size:
-        made.holds = v.holds
-
-    return made
+    return asValue(kCast(), t, at).with(v)
 
 
 // embed("a.txt"): the bytes of a file, which is where the one that says it is.
@@ -1225,20 +1164,20 @@ fn wrapsOf(k: *mut Checker, e: *Call, at: *Token) throws -> *mut Value:
 // u32(x): the number x is, or the end of the program.
 fn casting(
     k: *mut Checker,
-    e: *Call,
+    args: *Args,
     t: *Type,
     at: *Token
 ) throws -> *mut Value:
     if t == nothing():
-        if e.args.of.size():
+        if args.of.size():
             throw at.error("Unit() takes nothing")
 
         return asValue(kUnit(), nothing(), at)
 
-    if e.args.of.size() != 1 or t.kind != IS_INT and t.kind != IS_BOOL:
+    if args.of.size() != 1 or t.kind != IS_INT and t.kind != IS_BOOL:
         throw at.error("no % is made so", said(t))
 
-    v = k.value(&e.args.of[0]).some()
+    v = k.value(&args.of[0]).some()
 
     if t == boolean():
         return v.truth()

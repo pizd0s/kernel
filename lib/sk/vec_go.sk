@@ -3,7 +3,6 @@
 
 // Native Go slice-backed Vec<T> behind a reference header.
 @opaque
-@holds
 extern struct Vec<T>
 
 

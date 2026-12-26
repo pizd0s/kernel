@@ -3,7 +3,6 @@
 
 // Native Python list / bytearray-backed Vec<T>.
 @opaque
-@holds
 extern struct Vec<T>
 
 

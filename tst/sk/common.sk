@@ -2499,6 +2499,392 @@ fn hashMaps():
     need(moved.size() == 0 and wide.size() == 1 and wide.has(u64(2) << 40), 165)
 
 
+// ---- unified pointers, new T, and escape analysis ---------------------------
+
+
+struct Dual:
+    a: u32
+    b: u32
+
+
+struct PtrBox:
+    p: *u32
+
+
+union TagU:
+    num:  u32
+    pair: Dual
+
+
+struct TreeNode:
+    val:  u32
+    kids: Vec<TreeNode>
+
+
+var SAVED_SLICE: []u32
+var SAVED_FN: ?fn() -> u32
+
+fn boxVal(x: T) -> *mut T return new T(x)
+fn idPtr(p: *u32) -> *u32 return p
+fn readPtr(p: *u32) -> u32 return *p
+
+
+fn retLocal(n: u32) -> *mut u32:
+    x = n + 1
+
+    return &x
+
+
+fn retParam(n: u32) -> *mut u32 return &n
+
+
+fn retField(a: u32, b: u32) -> *mut u32:
+    d = Dual(a, b)
+
+    return &d.b
+
+
+fn retElem(k: u32) -> *mut u32:
+    arr = [k, k + 1, k + 2]
+
+    return &arr[1]
+
+
+fn retThroughId(n: u32) -> *u32:
+    x = n
+
+    return idPtr(&x)
+
+
+fn retDerefBox(n: u32) -> *u32:
+    x = n
+    b = PtrBox(&x)
+    p = &b
+
+    return p.p
+
+
+fn retVariant(n: u32) -> ?*u32:
+    u = TagU:
+        num = n
+
+    return &u.num
+
+
+fn retSwapped(a: u32, b: u32) -> (*mut u32, *mut u32):
+    x  = a
+    y  = b
+    p1 = &x
+    p2 = &y
+
+    swap(&p1, &p2)
+
+    return (p1, p2)
+
+
+fn tailLocal(n: u32) -> u32:
+    x = n * 3
+
+    tail readPtr(&x)
+
+
+fn retListed(a: u32, b: u32) -> []u32 return [a, b, a + b]
+
+
+fn retSlice(a: u32, b: u32) -> []u32:
+    arr = [a, b, a + b]
+
+    return arr.part(1, 2)
+
+
+fn makeCounter(start: u32) -> fn() -> u32:
+    n = start
+
+    return fn() -> u32:
+        n += 1
+
+        return n
+
+
+fn makeAdder(k: u32) -> fn(u32) -> u32 return fn(x) return x + k
+
+
+fn makeNested(a: u32) -> fn(u32) -> u32:
+    mid = fn() -> fn(u32) -> u32:
+        b = a * 2
+
+        return fn(x) return a + b + x
+
+    return mid()
+
+
+fn makeReader(p: *u32) -> fn() -> u32 return fn() return *p
+
+
+fn callReader(v: u32) -> fn() -> u32:
+    x = v
+
+    return makeReader(&x)
+
+
+fn onlyEvens(n: u32) -> u32:
+    for i in range(n) if i % 2 == 0:
+        yield i
+
+
+fn compIter(n: u32) -> Iter<u32> return (i * 2 for i in range(n))
+fn yieldIter(n: u32) -> Iter<u32> return onlyEvens(n)
+
+
+fn retAny(n: u32) -> Any:
+    x = n
+
+    return x.any()
+
+
+fn retFieldAny(a: u32, b: u32) -> Any:
+    d = Dual(a, b)
+
+    return (&d.b).any()
+
+
+fn unified():
+    // new T for arbitrary types.
+    pZero = new u32
+
+    need(*pZero == 0, 170)
+
+    *pZero = 7
+
+    need(*pZero == 7, 171)
+
+    pVal = new u32(42)
+
+    need(*pVal == 42, 172)
+
+    *pVal = 99
+
+    need(*pVal == 99, 173)
+
+    pArr0 = new [4]u8
+
+    need((*pArr0)[0] == 0 and (*pArr0)[3] == 0, 174)
+
+    pArr1 = new [4]u8:
+        [1] = 7
+        [3] = 9
+
+    need((*pArr1)[0] == 0 and (*pArr1)[1] == 7 and (*pArr1)[3] == 9, 175)
+
+    pArr2 = new [3]u32([10, 20, 30])
+
+    need((*pArr2)[0] == 10 and (*pArr2)[1] == 20 and (*pArr2)[2] == 30, 176)
+
+    pNull = new ?u32(null)
+    pSome = new ?u32(55)
+
+    need(*pNull == null, 177)
+
+    vSome = *pSome else fatal("pSome null")
+
+    need(vSome == 55, 178)
+
+    pTup   = new (u32, u32)((u32(3), u32(4)))
+    ta, tb = *pTup
+
+    need(ta == 3 and tb == 4, 179)
+
+    _ = new Unit()
+
+    // Same struct by value and by new, plus generic new T(x).
+    dVal  = Dual(1, 2)
+    dHeap = new Dual(3, 4)
+    dCopy = new Dual(dVal)
+
+    dVal.a = 99
+
+    need(dHeap.a == 3 and dHeap.b == 4 and dCopy.a == 1 and dCopy.b == 2, 180)
+
+    bu = boxVal(u32(123))
+    bd = boxVal(Dual(5, 6))
+
+    tu = TagU:
+        pair = Dual(7, 8)
+
+    bt   = boxVal(tu)
+    arr3 = [u8(4), 5, 6]
+    ba   = boxVal(arr3)
+    _    = boxVal(Unit())
+
+    need(*bu == 123 and bd.a == 5 and bd.b == 6 and (*ba)[2] == 6, 181)
+
+    if bp = bt.pair:
+        need(bp.a == 7 and bp.b == 8, 182)
+    else:
+        fatal("bt.pair null")
+
+    // Escaping pointers.
+    rl = retLocal(10)
+    rp = retParam(20)
+    rf = retField(30, 31)
+    re = retElem(40)
+    ri = retThroughId(50)
+    rb = retDerefBox(60)
+
+    rv = retVariant(70) else fatal("retVariant null")
+
+    *rl += 100
+    *rp += 100
+    *rf += 100
+    *re += 100
+
+    need(*rl == 111 and *rp == 120 and *rf == 131 and *re == 141, 183)
+    need(*ri == 50 and *rb == 60 and *rv == 70, 184)
+
+    sa, sb = retSwapped(11, 22)
+
+    need(*sa == 22 and *sb == 11, 185)
+    need(tailLocal(9) == 27, 186)
+
+    // Loop per-iteration escaping locals (Vec and outer local).
+    ptrs: Vec<*mut u32>
+    savedPtr: ?*mut u32
+
+    for i in irange(4):
+        x = i * 10 + 1
+
+        ptrs.pushBack(&x)
+
+        if i == 1:
+            savedPtr = &x
+
+    need(
+        *ptrs[0] == 1 and *ptrs[1] == 11 and *ptrs[2] == 21 and *ptrs[3] == 31,
+        187
+    )
+
+    sp = savedPtr else fatal("savedPtr null")
+
+    *sp = 999
+
+    need(*ptrs[1] == 999 and *ptrs[2] == 21, 188)
+
+    // Escaping slices (VListed, VSlice, Vec<[]u32>, global, loop).
+    sl1 = retListed(5, 6)
+    sl2 = retSlice(7, 8)
+
+    need(sl1.count == 3 and sl1[0] == 5 and sl1[1] == 6 and sl1[2] == 11, 189)
+    need(sl2.count == 2 and sl2[0] == 8 and sl2[1] == 15, 190)
+
+    SAVED_SLICE = retListed(100, 200)
+
+    need(SAVED_SLICE.count == 3 and SAVED_SLICE[2] == 300, 191)
+
+    slices: Vec<[]u32>
+    outerSl: []u32
+
+    for i in irange(3):
+        a = [i, i + 10]
+
+        slices.pushBack(a.all())
+
+        if i == 0:
+            outerSl = a.all()
+
+    need(
+        slices[0][0] == 0
+        and slices[0][1] == 10
+        and slices[2][0] == 2
+        and slices[2][1] == 12,
+        192
+    )
+
+    need(outerSl.count == 2 and outerSl[0] == 0 and outerSl[1] == 10, 193)
+
+    // Escaping closures (mutable capture, param capture, nested, loop, global).
+    c1 = makeCounter(10)
+    c2 = makeCounter(100)
+
+    need(c1() == 11 and c1() == 12 and c2() == 101 and c1() == 13, 194)
+
+    add5 = makeAdder(5)
+
+    need(add5(7) == 12, 195)
+
+    nest = makeNested(4)
+
+    need(nest(3) == 15, 196)
+
+    rdr = callReader(77)
+
+    need(rdr() == 77, 197)
+
+    SAVED_FN = makeCounter(50)
+
+    sf = SAVED_FN else fatal("SAVED_FN null")
+
+    need(sf() == 51 and sf() == 52, 198)
+
+    fns: Vec<fn() -> u32>
+    arrFns: [3]?fn() -> u32
+
+    for i in irange(3):
+        base = i * 10
+        cur  = base
+
+        fns.pushBack fn() -> u32:
+            cur += 1
+
+            return cur
+
+        arrFns[i] = fn() -> u32 return i * 100 + base
+
+    f0 = fns[0]
+    f1 = fns[1]
+    f2 = fns[2]
+
+    need(f0() == 1 and f1() == 11 and f2() == 21, 199)
+    need(f0() == 2 and f2() == 22, 200)
+
+    af0 = arrFns[0] else fatal("af0")
+
+    af1 = arrFns[1] else fatal("af1")
+
+    af2 = arrFns[2] else fatal("af2")
+
+    need(af0() == 0 and af1() == 110 and af2() == 220, 201)
+
+    // Escaping Iter<T> from comprehension and yielding function.
+    sum1 = u32(0)
+
+    for v in compIter(5):
+        sum1 += v
+
+    sum2 = u32(0)
+
+    for v in yieldIter(8):
+        sum2 += v
+
+    need(sum1 == 20 and sum2 == 12, 202)
+
+    // Any on any *mut T (including &local and &struct.field).
+    a1 = retAny(88)
+    a2 = retFieldAny(1, 99)
+
+    p1 = a1.as<u32>() else fatal("a1.as<u32> null")
+
+    p2 = a2.as<u32>() else fatal("a2.as<u32> null")
+
+    need(*p1 == 88 and *p2 == 99 and a1.as<Dual>() == null, 203)
+
+    // Recursive struct containing Vec<Self>.
+    root = TreeNode(1, Vec<TreeNode>())
+
+    root.kids.pushBack(TreeNode(2, Vec<TreeNode>()))
+    root.kids.pushBack(TreeNode(3, Vec<TreeNode>()))
+    need(root.val == 1 and root.kids.size() == 2 and root.kids[1].val == 3, 204)
+
+
 // The case of that number, or all that comes out right.
 fn common(which: u32):
     if which:
@@ -2527,3 +2913,4 @@ fn common(which: u32):
     inferred()
     tailCalls()
     isFar()
+    unified()

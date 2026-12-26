@@ -101,6 +101,11 @@ struct PyDefer:
     flag: Str
 
 
+struct PyCap:
+    frame: *Frame
+    vars:  Vec<*mut Var>
+
+
 struct PyFrame:
     around:   ?*mut PyFrame
     levels:   Vec<*mut Level>
@@ -124,14 +129,19 @@ struct Py:
     seenGlobal: HashMap<Str, bool>
     seenType:   HashMap<*Type, bool>
     // Current emission state.
-    lines:   Vec<Str>
-    globals: Vec<Str>
-    deep:    u32
-    count:   u32
-    frame:   *mut PyFrame
-    aliased: HashMap<u32, bool>
-    usedTop: HashMap<Str, bool>
-    at:      ?*Token
+    lines:     Vec<Str>
+    globals:   Vec<Str>
+    deep:      u32
+    count:     u32
+    frame:     *mut PyFrame
+    aliased:   HashMap<u32, bool>
+    usedTop:   HashMap<Str, bool>
+    boxLoop:   u32
+    inLoop:    HashMap<u32, bool>
+    varFrame:  HashMap<u32, usize>
+    boxFrames: Vec<*mut PyCap>
+    pyCaps:    Vec<*mut PyCap>
+    at:        ?*Token
 
 
 fn noPython(at: *Token, what: cstr, of: []Str) -> Errno:
@@ -681,7 +691,6 @@ fn isReservedMethod(cls: *PyClass, name: Str) -> bool:
             or name.is("get")
             or name.is("at")
             or name.is("field")
-            or name.is("take")
         )
 
     return false
@@ -1251,6 +1260,16 @@ fn isSame(v: *Value) -> bool:
     return v.isFixed() and not &v.is.vGot and not v.is.vBlock
 
 
+fn noteVar(y: *mut Py, x: *Var):
+    if x.name.is("_"):
+        return
+
+    y.varFrame.put(x.number, y.boxFrames.size())
+
+    if y.boxLoop > 0:
+        y.inLoop.put(x.number, true)
+
+
 fn box(y: *mut Py, v: *mut Value):
     is_ = &v.is
 
@@ -1259,6 +1278,25 @@ fn box(y: *mut Py, v: *mut Value):
             y.aliased.put(x.number, true)
         else:
             x.boxed = true
+
+    if x = is_.vLocal if y.boxFrames.size() > 0 if y.inLoop.has(x.number):
+        own = y.varFrame.get(x.number).orElse(0)
+
+        if own < y.boxFrames.size():
+            if x.t.isThing():
+                y.aliased.put(x.number, true)
+            else:
+                x.boxed = true
+
+            for i in range(own, y.boxFrames.size()):
+                cap = y.boxFrames[i]
+                has = false
+
+                for existing in cap.vars if existing.number == x.number:
+                    has = true
+
+                if not has:
+                    cap.vars.pushBack(x)
 
     if x = is_.vCall:
         if not x.fn_.foreign if pf = y.byInst.get(x.id) if pf.owner == null:
@@ -1285,7 +1323,17 @@ fn box(y: *mut Py, v: *mut Value):
         y.box(x)
 
     if x = is_.vLambda:
+        cap = new PyCap:
+            frame = x
+
+        y.pyCaps.pushBack(cap)
+        y.boxFrames.pushBack(cap)
+
+        for v_ in x.vars:
+            y.noteVar(v_)
+
         y.box(x.body.all())
+        y.boxFrames.pop()
 
     if x = is_.vBlock:
         y.box(x.body.all())
@@ -1306,18 +1354,34 @@ fn box(y: *mut Py, steps: []Act):
 
 fn box(y: *mut Py, s: *DoIf):
     y.box(s.test)
+
+    if x = s.named:
+        y.noteVar(x)
+
     y.box(s.then.all())
     y.box(s.other.all())
 
 
 fn box(y: *mut Py, s: *DoEach):
     y.box(s.of)
+
+    y.boxLoop += 1
+
+    for x in s.named:
+        y.noteVar(x)
+
     y.box(s.body.all())
+
+    y.boxLoop -= 1
 
 
 fn box(y: *mut Py, s: *DoLoop):
+    y.boxLoop += 1
+
     y.box(s.test)
     y.box(s.body.all())
+
+    y.boxLoop -= 1
 
 
 fn box(y: *mut Py, s: *DoStep):
@@ -1350,8 +1414,20 @@ fn box(y: *mut Py, s: *DoYield) y.box(s.value)
 fn box(y: *mut Py, s: *DoReturn) y.box(s.value)
 fn box(y: *mut Py, s: *DoTail) y.box(s.value)
 fn box(y: *mut Py, s: *DoThrow) y.box(s.value)
-fn box(y: *mut Py, s: *DoLocal) y.box(s.value)
-fn box(y: *mut Py, s: *DoNames) y.box(s.value)
+
+
+fn box(y: *mut Py, s: *DoLocal):
+    y.box(s.value)
+    y.noteVar(s.named)
+
+
+fn box(y: *mut Py, s: *DoNames):
+    y.box(s.value)
+
+    for x in s.named:
+        y.noteVar(x)
+
+
 fn box(y: *mut Py, s: *DoSay) y.box(s.value)
 
 
@@ -2125,10 +2201,18 @@ fn onWhole(y: *mut Py, x: *VWhole, v: *mut Value) throws -> Str:
 
 
 fn onNew(y: *mut Py, x: *VNew, v: *mut Value) throws -> Str:
-    all = y.several(v.of.all())
-    got = y.whole(v.t.to(), &x.which, all.of.all())
+    t = v.t.to()
 
-    if not v.t.to().isThing():
+    got = block if not x.which.size() and v.of.size() == 1:
+        break y.given(v.of[0])
+    else if not x.which.size() and not v.of.size():
+        break y.zero(t)
+    else:
+        all = y.several(v.of.all())
+
+        break y.whole(t, &x.which, all.of.all())
+
+    if not t.isThing():
         return filled("Box_(%)", [got])
 
     return got
@@ -2646,7 +2730,8 @@ fn made(
     y: *mut Py,
     vars: []?*mut Var,
     steps: []Act,
-    yielding: bool
+    yielding: bool,
+    frame: *Frame
 ) throws -> Str:
     name = y.named("fn")
 
@@ -2661,6 +2746,19 @@ fn made(
     y.deep += 1
 
     heads_ = y.heads(vars, false)
+
+    for cap in y.pyCaps if cap.frame == frame if cap.vars.size():
+        caps: Vec<Str>
+
+        for cv in cap.vars:
+            cname = cv.called.orElse(y.own(cv.name))
+
+            caps.pushBack(filled("%=%", [cname, cname]))
+
+        if heads_.all().count:
+            heads_ = filled("%, *, %", [heads_, caps.all().listed()])
+        else:
+            heads_ = filled("*, %", [caps.all().listed()])
 
     y.steps(steps)
     y.framed()
@@ -2710,7 +2808,7 @@ fn framed(y: *mut Py):
 
 fn onLambda(y: *mut Py, x: *mut Frame, v: *mut Value) throws -> Str:
     if x.gather:
-        return filled("Iter_(%)", [y.made([], x.body.all(), true)])
+        return filled("Iter_(%)", [y.made([], x.body.all(), true, x)])
 
     v.notByHand()
 
@@ -2719,7 +2817,7 @@ fn onLambda(y: *mut Py, x: *mut Frame, v: *mut Value) throws -> Str:
     for of in x.vars:
         vars.pushBack(of)
 
-    return y.made(vars.all(), x.body.all(), false)
+    return y.made(vars.all(), x.body.all(), false, x)
 
 
 fn onLater(y: *mut Py, x: *mut Value, _: *mut Value) throws -> Str:
@@ -2752,6 +2850,13 @@ fn emitFn(y: *mut Py, pf: *mut PyFn, indent: u32) throws:
 
     y.aliased.clear()
     y.usedTop.clear()
+    y.inLoop.clear()
+    y.varFrame.clear()
+    y.boxFrames.clear()
+    y.pyCaps.clear()
+
+    y.boxLoop = 0
+
     y.box(of.body.all())
 
     vars: Vec<?*mut Var>

@@ -858,6 +858,100 @@ fn crowded():
     need(dropped(20_000) == 200_010_000, 55)
 
 
+// ---- unified pointers + interior write barriers under sliding GC ------------
+
+
+struct OldHolder:
+    p:   ?*mut u32
+    sl:  []u32
+    cl:  ?fn() -> u32
+    any: Any
+    it:  ?Iter<u32>
+
+
+var OLD_HOLDER: ?*mut OldHolder
+
+
+fn findInLocal(ch: u8) -> ?*mut u8:
+    a = [u8('a'), 'b', 'c', 'd']
+
+    return c.memchr(a.items, i32(ch), 4)
+
+
+fn makeShared(start: u32) -> (*mut u32, fn() -> u32, Any):
+    d = Dual(start, start + 10)
+
+    inc = fn() -> u32:
+        d.b += 1
+
+        return d.b
+
+    return (&d.b, inc, (&d.b).any())
+
+
+fn churn(count: u32):
+    for i in range(count):
+        _ = new Dual(i, i + 1)
+
+
+fn unifiedGC():
+    // Allocate OLD_HOLDER first, then churn to age it before storing fresh
+    // interior pointers / slices / closures / Any into it (tests write barrier
+    // + sliding GC relocation on IN_PTR fields).
+    old = new OldHolder
+
+    OLD_HOLDER = old
+
+    churn(2000)
+
+    p, inc, anyP = makeShared(50)
+
+    old.p   = p
+    old.sl  = retSlice(10, 20)
+    old.cl  = inc
+    old.any = anyP
+    old.it  = yieldIter(10)
+
+    // Heavy churn forces minor + major + sliding collections under chaos modes.
+    churn(4000)
+
+    h = OLD_HOLDER else fatal("OLD_HOLDER null")
+
+    hp = h.p else fatal("h.p null")
+
+    need(*hp == 60, 60)
+
+    hcl = h.cl else fatal("h.cl null")
+
+    need(hcl() == 61 and *hp == 61, 61)
+
+    *hp = 777
+
+    need(hcl() == 778, 62)
+
+    ha = h.any.as<u32>() else fatal("h.any.as<u32> null")
+
+    need(*ha == 778, 63)
+    need(h.sl.count == 2 and h.sl[0] == 20 and h.sl[1] == 30, 64)
+
+    hit = h.it else fatal("h.it null")
+
+    sum = u32(0)
+
+    for v in hit:
+        sum += v
+
+    need(sum == 20, 65)
+
+    // c.memchr returning interior pointer into escaped local array.
+    found = findInLocal('c') else fatal("memchr null")
+
+    churn(500)
+    need(*found == 'c', 66)
+
+    OLD_HOLDER = null
+
+
 fn main(args: []cstr) -> i32:
     which = args[1].bytesOf().number() else fatal("no number")
 
@@ -877,6 +971,7 @@ fn main(args: []cstr) -> i32:
     hashMapsGC()
     collected()
     changed()
+    unifiedGC()
 
     unions() else e:
         return e

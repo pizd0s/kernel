@@ -1062,6 +1062,12 @@ fn onWhole(g: *mut Go, x: *VWhole, v: *mut Value) throws -> Str:
 fn onNew(g: *mut Go, x: *VNew, v: *mut Value) throws -> Str:
     t = v.t.to()
 
+    if not x.which.size() and v.of.size() == 1:
+        return filled("ptr__[%](%)", [g.goType(t), g.go(v.of[0])])
+
+    if not x.which.size() and not v.of.size():
+        return filled("new(%)", [g.goType(t)])
+
     if (
         t.isSlice()
         or t.kind == IS_STRUCT

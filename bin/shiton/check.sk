@@ -11,26 +11,12 @@ struct Labelled:
     label: *mut Label
 
 
-// What is looked at when all of a function is known: a value of a type that
-// goes where it may be longer than what it is of. depth is how deep the block
-// of where it goes is, 0 for the caller, -1 for where not even a parameter's is
-// kept; within are the functions it is given in.
-struct Lasting:
-    held:   ?*Holds
-    depth:  i32
-    at:     *Token
-    what:   Str
-    t:      *Type
-    within: Vec<*mut Var>
-
-
 struct Checker:
     p:       *mut Program
     of:      ?*mut Instance
     letters: *Letters
     scopes:  Vec<*mut Scope>
     labels:  Vec<Labelled>
-    checks:  Vec<*Lasting>
     // What is before a step that is a step too: a name of what an else asks.
     ahead: Vec<Act>
     count: u32
@@ -138,9 +124,6 @@ fn finishOne(_: *mut Program, w: *mut Waiting) throws:
             "% ends without the % it gives",
             [f.name, said(x.result)]
         )
-
-    for check in k.checks:
-        k.outlives(check)
 
     x.state   = INST_DONE
     x.waiting = null
@@ -324,192 +307,6 @@ fn labelOf(k: *Checker, name: Str) -> ?*mut Label:
     return null
 
 
-// ---- what is longer than what it is of --------------------------------------
-
-
-fn lasts(
-    k: *mut Checker,
-    held: ?*Holds,
-    depth_: i32,
-    at: *Token,
-    what: Str,
-    t: *Type
-):
-    k.lasts(held, depth_, at, what, t, k.frames.size())
-
-
-// The functions it is given in are those up to a count.
-fn lasts(
-    k: *mut Checker,
-    held: ?*Holds,
-    depth_: i32,
-    at: *Token,
-    what: Str,
-    t: *Type,
-    count: usize
-):
-    made = new Lasting:
-        held  = held
-        depth = depth_
-        at    = at
-        what  = what
-        t     = t
-
-    for i in range(1, count) if here = k.frames[i].here:
-        made.within.pushBack(here)
-
-    k.checks.pushBack(made)
-
-
-// An error when a value of a type goes where it is longer than what it is of.
-// What is given to a function of no name is so for its call, as within that is
-// seen.
-fn outlives(k: *mut Checker, x: *Lasting) throws:
-    calls = k.p.isFunctional(x.t)
-
-    seen: Vec<Hold>
-    todo: Vec<Hold>
-
-    todo.add(x.held)
-
-    of = k.of else:
-        return
-
-    yielded = x.depth == 0 and x.what.is("yielded")
-
-    what = filled(
-        block
-        if calls and not k.p.isShort(x.t)
-        break "a function %"
-        else
-        break "a pointer %",
-        x.what.all()
-    )
-
-    while todo.size():
-        h = todo.pop() else:
-            return
-
-        deep = h.of.depth
-
-        block next:
-            if seen.contains(h):
-                break next
-
-            seen.pushBack(h)
-
-            if h.how == AT and i32(deep) > x.depth:
-                if yielded and of.fn_.yields:
-                    of.near = true
-                else:
-                    k.p.late.pushBack(
-                        Late(
-                            x.t,
-                            null,
-                            of,
-                            x.at,
-                            filled(
-                                "%: it may be to %, which ends before that",
-                                [what, h.of.name]
-                            )
-                        )
-                    )
-
-            // What a for is given: of what has its own for as long as a turn.
-            if h.how == TURN and i32(deep) > x.depth if by = h.of.turns:
-                if yielded:
-                    by.after.pushBack(of)
-                else:
-                    k.turn(by, x.at, what, x.t)
-
-            if h.how == FN:
-                if calls and i32(deep) > x.depth:
-                    throw x.at.error(
-                        [
-                            "%: it goes through what is of this block, which ",
-                            "ends before that"
-                        ],
-                        what
-                    )
-
-                todo.append(h.of.holds.all())
-
-            if h.how == IN:
-                kept = (
-                    h.of.param
-                    and (
-                        x.depth < 0 and not k.isTrusted(h.of)
-                        or x.depth < i32(deep) and x.isWithin(h.of)
-                    )
-                )
-
-                if kept:
-                    throw x.at.error(
-                        [
-                            "%: it is one that % was given with, and is not ",
-                            "kept past the call"
-                        ],
-                        [what, h.of.name]
-                    )
-
-                todo.append(h.of.holds.all())
-
-
-fn isWithin(x: *Lasting, of: *Var) -> bool:
-    if maker = of.maker for y in x.within if y == maker:
-        return true
-
-    return false
-
-
-// An error when what a function yields is its own, there for a turn of the for,
-// and is kept for longer; what new made is nobody's own.
-fn turn(k: *mut Checker, by: *mut Instance, at: *Token, what: Str, t: *Type):
-    k.p.late.pushBack(
-        Late(
-            t,
-            by,
-            k.of,
-            at,
-            filled(
-                "%: it may be to what % has for this turn of the for",
-                [what, by.fn_.name]
-            )
-        )
-    )
-
-
-// Whether a type has a letter of what a function may change behind a parameter
-// of a type.
-fn mayChange(t: *Type, name: Str) -> bool:
-    if t.kind == IS_POINTER:
-        return t.changes and t.says(name)
-
-    if t.isSlice():
-        return t.sliceMut() and t.says(name)
-
-    return false
-
-
-// Whether a parameter's type is of a letter of what this function may change:
-// sure() has seen to what it is given, where it is called.
-fn isTrusted(k: *Checker, x: *Var) -> bool:
-    of = k.of else:
-        return false
-
-    f = of.fn_
-
-    if x.maker:
-        return false
-
-    for i in range(f.params.size()) if name = f.names[i]:
-        if name.text.same(x.name) for letter in f.params[i].lettersOf():
-            for t in f.params if t.mayChange(letter):
-                return true
-
-    return false
-
-
 // ---- values -----------------------------------------------------------------
 
 
@@ -557,7 +354,7 @@ fn value(k: *mut Checker, e: *Expr, want: ?*Type, by: u32) throws -> *mut Value:
     if v.throws_ and by != TAKEN and by != TAKEN_PENDING:
         k.passes(v)
 
-        return asValue(kRaise(), v.t, v.at).with(v).holding(v.holds)
+        return asValue(kRaise(), v.t, v.at).with(v)
 
     return v
 
@@ -576,25 +373,10 @@ fn isYielding(v: *Value) -> bool:
     return false
 
 
-// What a function made here goes through: it is of this block.
-fn here(k: *Checker, at: *Token) -> *mut Var:
-    return variable(Str("what is here"), nothing(), at, k.depth())
-
-
 // The call of a function that yields as a value: what a for may go through, or
 // who is given it.
-fn later(k: *mut Checker, v: *mut Value) throws -> *mut Value:
-    here_ = k.here(v.at)
-
-    here_.holds.add(v.holds)
-
-    item = iterOf(v.t, v.throws_)
-
-    // Who is given it may keep what it gives.
-    if k.p.isHolding(v.t) if of = v.callOf():
-        k.turn(of, v.at, filled("a pointer in an %", said(item).all()), v.t)
-
-    return asValue(kLater(v), item, v.at).holding(holding(FN, here_))
+fn later(_: *mut Checker, v: *mut Value) throws -> *mut Value:
+    return asValue(kLater(v), iterOf(v.t, v.throws_), v.at)
 
 
 // An error of a call passed on, by a function that throws.
@@ -664,7 +446,7 @@ fn some(v: *mut Value) throws -> *mut Value:
 
 // A value as one of another type that is as it.
 fn as_(v: *mut Value, t: *Type) -> *mut Value:
-    return asValue(kAs(), t, v.at).with(v).holding(v.holds)
+    return asValue(kAs(), t, v.at).with(v)
 
 
 // A value as one of a type, or none.
@@ -738,8 +520,6 @@ fn fitted(
         if to_.isOpen() or not k.takes(v, of, to_, new Letters):
             return null
 
-        k.lasting(to_, v.at)
-
         got = k.lambda(v, of, to_.takes(), to_.to(), to_.throws_)
 
         if got.is.vLambda if t != to_:
@@ -790,14 +570,12 @@ fn listFitted(
         of = of_ else:
             return null
 
-        return asValue(kListed(), t, v.at).with(of).holding(
-            both(v.holds, holding(AT, k.here(v.at)))
-        )
+        return asValue(kListed(), t, v.at).with(of)
 
     if t.kind != IS_ARRAY or t.count != v.of.size():
         return null
 
-    made = asValue(kList(), t, v.at).holding(v.holds)
+    made = asValue(kList(), t, v.at)
 
     for item in v.of:
         got_ = k.fitted(item, t.to(), widen)
@@ -822,8 +600,6 @@ fn nameFitted(
     if to_.kind != IS_FUNCTION:
         return null
 
-    k.lasting(to_, v.at)
-
     asFn = function(to_.to(), to_.takes(), to_.throws_)
 
     fns = k.p.functions.get(name) else:
@@ -846,19 +622,6 @@ fn nameFitted(
                     return asValue(kFunction(of), t, v.at)
 
     return null
-
-
-// What a for goes through gives what is there after that: only one that yields
-// is known to.
-fn lasting(k: *mut Checker, t: *Type, at: *Token) throws:
-    if item = t.iterated() if k.p.isShort(item):
-        throw at.error(
-            [
-                "a for keeps no % of this: only what yields, or x for x in y, ",
-                "gives what is there after it"
-            ],
-            said(item)
-        )
 
 
 // A value given to a place of a type, or an error.
@@ -1149,14 +912,10 @@ fn nameOf(k: *mut Checker, name: Str, at: *Token) throws -> *mut Value:
     if x = k.find(name):
         x.read = true
 
-        for i in range(1, k.frames.size()) if here_ = k.frames[i].here:
-            if x.depth <= here_.depth:
-                k.frames[i].near = true
+        for i in range(1, k.frames.size()) if x.depth <= k.frames[i].depth:
+            k.frames[i].closes = true
 
-                if k.p.isFunctional(x.t):
-                    here_.holds.add(holding(IN, x))
-
-        v = asValue(kLocal(x), x.t, at).holding(holding(IN, x))
+        v = asValue(kLocal(x), x.t, at)
 
         v.place   = true
         v.changes = not x.fixed
@@ -1335,9 +1094,6 @@ fn callOfC(
 
     made.of.append(given_.all())
 
-    if k.p.isHolding(t):
-        made.holds = k.heldIn(given_.all())
-
     return made
 
 
@@ -1358,17 +1114,6 @@ fn anything(k: *mut Checker, name: Str, v: *mut Value) throws -> *mut Value:
         return k.given(v, maybe(pointer(int(U8), false)), v.at)
 
     if t.kind == IS_POINTER:
-        of = block if t.to().kind == IS_ARRAY:
-            break t.to().to()
-        else:
-            break t.to()
-
-        if k.p.lives(of):
-            throw v.at.error(
-                "C is given no % as a %: a GC has it, and moves it",
-                [said(t), said(pointer(int(U8), false))]
-            )
-
         return asValue(kCast(), maybe(pointer(int(U8), false)), v.at).with(v)
 
     if (
@@ -1405,8 +1150,6 @@ fn valued(
         types.pushBack(v.t)
 
     made = asValue(kTuple(), compound(IS_TUPLE, Str(""), types.all()), at)
-
-    made.holds = heldBy(items.all())
 
     made.of.append(items.all())
 
@@ -1512,8 +1255,6 @@ fn valued(
     for i in range(e.items.size()):
         made.of.pushBack(k.value(&e.items[i], item))
 
-    made.holds = heldBy(made.of.all())
-
     return made
 
 
@@ -1524,10 +1265,9 @@ fn valued(
     at: *Token,
     _: ?*Type
 ) throws -> *mut Value:
-    here_ = k.here(at)
     frame = frameOf(Str("what a for gives"), nothing(), false)
 
-    frame.here   = here_
+    frame.depth  = k.depth()
     frame.gather = true
 
     k.frames.pushBack(frame)
@@ -1546,7 +1286,7 @@ fn valued(
 
     t = iterOf(puts.value.t, frame.throws_)
 
-    return asValue(kLambda(frame), t, at).holding(holding(FN, here_))
+    return asValue(kLambda(frame), t, at)
 
 
 // ---- a function of no name --------------------------------------------------
@@ -1613,10 +1353,9 @@ fn lambda(
     says_: ?*Type,
     throws_: bool
 ) throws -> *mut Value:
-    here_ = k.here(v.at)
     frame = frameOf(Str("this function"), says_, throws_)
 
-    frame.here = here_
+    frame.depth = k.depth()
 
     k.frames.pushBack(frame)
 
@@ -1631,7 +1370,6 @@ fn lambda(
         x = k.declared(name, params[i])
 
         x.param = true
-        x.maker = here_
 
         frame.vars.pushBack(x)
 
@@ -1656,14 +1394,14 @@ fn lambda(
 
     t = function(result, params, throws_)
 
-    if frame.near:
+    if frame.closes:
         frame.result = result
         frame.leaves = leaves
 
         if not k.p.closures.has(t):
             k.p.closures.put(t, v.at)
 
-        return asValue(kLambda(frame), t, v.at).holding(holding(FN, here_))
+        return asValue(kLambda(frame), t, v.at)
 
     f = new Fn:
         name    = Str("unnamed")
@@ -1787,7 +1525,7 @@ fn behind(v: *mut Value, at: *Token) throws -> *mut Value:
     if v.t.kind != IS_POINTER:
         throw at.error("a * is of a pointer, not of a %", said(v.t))
 
-    made = asValue(kDeref(), v.t.to(), at).with(v).holding(v.holds)
+    made = asValue(kDeref(), v.t.to(), at).with(v)
 
     made.place   = true
     made.changes = v.t.changes
@@ -1807,11 +1545,6 @@ fn address(v: *mut Value, at: *Token) throws -> *mut Value:
     if x = v.root:
         x.changed = true
         x.shared  = true
-
-    made.holds = block if root = v.root:
-        break both(v.holds, holding(AT, root))
-    else:
-        break v.holds
 
     return made
 
@@ -1843,15 +1576,10 @@ fn variantOrAddress(
             x.changed = true
             x.shared  = true
 
-        holds = block if root = v.root:
-            break both(v.holds, holding(AT, root))
-        else:
-            break v.holds
-
         changes = v.changes and not k.p.isClosed(v.t, at)
         to_     = maybe(pointer(fields.types[i], changes))
 
-        return asValue(kVariantAt(u32(i)), to_, at).with(v).holding(holds)
+        return asValue(kVariantAt(u32(i)), to_, at).with(v)
 
     return k.fieldOf(of, field.name, fieldAt).some().address(at)
 
@@ -1893,11 +1621,8 @@ fn fieldOf(
             throw at.error("a % has no %", [said(t), name])
 
         to_ = fields.types[i]
-        got = asValue(kVariant(u32(i)), maybe(to_), at).with(v)
 
-        got.holds = v.holds
-
-        return got
+        return asValue(kVariant(u32(i)), maybe(to_), at).with(v)
 
     fields = block if t.kind == IS_STRUCT:
         break k.p.fieldsOf(t)
@@ -1921,7 +1646,6 @@ fn fieldOf(
 
     got.place   = v.place
     got.root    = v.root
-    got.holds   = v.holds
     got.changes = v.changes and not k.p.isClosed(t, at)
 
     // C's char name[], of as many as only who has it knows.
@@ -1934,8 +1658,9 @@ fn fieldOf(
 // Where the first is of what is in an array.
 fn items(v: *mut Value, at: *Token) throws -> *mut Value:
     t = pointer(v.t.to(), v.changes)
+    _ = v.address(at)
 
-    return asValue(kItems(), t, at).with(v).holding(v.address(at).holds)
+    return asValue(kItems(), t, at).with(v)
 
 
 fn valued(
@@ -1959,7 +1684,6 @@ fn valued(
         made.place   = v.place
         made.changes = v.changes
         made.root    = v.root
-        made.holds   = v.holds
 
         return made
 
@@ -1969,7 +1693,6 @@ fn valued(
 
         made.place   = true
         made.changes = t.sliceMut()
-        made.holds   = v.holds
 
         return made
 

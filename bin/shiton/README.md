@@ -70,6 +70,9 @@ One that has a single output is made so too, by `SHITON_SEEDS` in `build.py`.
 - `out.sk` is what the outputs have in common. Each is a file that nothing else
   names but `main.sk`, in a `when`: what makes a piece of any of them of a value is
   one function of `typed.sk`, for whichever output it is given.
+- `escape.sk` is interprocedural escape analysis for wasm: it determines which
+  locals, parameters, slices, and closure environments outlive their stack frame
+  or loop iteration and must be heap-allocated via `newKept`.
 - `wasm.sk` is a checked program as wasm. The tree is made IR first: a
   function is blocks of what is done one after another, a value is made once, a
   pointer is no number, and what may end the program is one op. That is looked at

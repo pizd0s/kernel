@@ -3,7 +3,6 @@
 
 // Native Go map[K]V-backed unordered HashMap<K, V>.
 @opaque
-@holds
 extern struct HashMap<K, V>
 
 

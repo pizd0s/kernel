@@ -57,7 +57,6 @@ struct Said:
     cold:   bool
     inline: bool
     opaque: bool
-    holds:  bool
 
 
 // A block around what is read, and whether it gives a value: one that does need
@@ -1347,7 +1346,6 @@ fn attributes(p: *mut Parser, last: *mut ?Str) throws -> Said:
             name.is("cold") and noted.cold
             or name.is("inline") and noted.inline
             or name.is("opaque") and noted.opaque
-            or name.is("holds") and noted.holds
         ):
             throw what.error("@% is said twice", name.all())
 
@@ -1357,8 +1355,6 @@ fn attributes(p: *mut Parser, last: *mut ?Str) throws -> Said:
             noted.inline = true
         else if name.is("opaque"):
             noted.opaque = true
-        else if name.is("holds"):
-            noted.holds = true
         else:
             throw what.error("no attribute %", name.all())
 
@@ -1383,9 +1379,6 @@ fn fnAttr(s: Said) -> ?Str:
 fn typeAttr(s: Said) -> ?Str:
     if s.opaque:
         return Str("opaque")
-
-    if s.holds:
-        return Str("holds")
 
     return null
 

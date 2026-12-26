@@ -1,79 +1,17 @@
 // A program: what its files name, and what is known of its types.
 //
-// Memory. A *T, and what holds one, is short: it is a parameter's or a local's,
-// given to a call or returned, and kept nowhere else. Of what a place of this
-// call's frame is, no pointer leaves it. What is kept is a *T of what new
-// makes, which is then as a number is. A function is a value with what it goes
-// through: one that is made in a call, of what a for gives, is as short as a
-// pointer to what is there. All this ends where C is called, and at cast and
-// slice.
+// Memory. Pointers (*T, []T) and closures (fn(...)) are unified: any type T
+// may be created by value or with `new T`, and any pointer, slice, or closure
+// may be returned or stored anywhere. On linear-memory targets, escape analysis
+// keeps non-escaping locals, slices, and closure environments on the stack and
+// heap-allocates escaping ones automatically.
 
 
 // ---- what is in one ---------------------------------------------------------
 
 
-// How a value may be of a place: it points there; it has all that a local has;
-// it is a function made here, which is there as long as the block that is of;
-// or it is there for a turn of a for.
-enum:
-    AT
-    IN
-    FN
-    TURN
-
-
-struct Hold:
-    how: u32
-    of:  *mut Var
-
-
-struct Holds:
-    of: Vec<Hold>
-
-
-fn has(all: *Holds, h: Hold) -> bool:
-    for x in all.of if x.how == h.how and x.of == h.of:
-        return true
-
-    return false
-
-
-fn holding(how: u32, of: *mut Var) -> *mut Holds:
-    all = new Holds
-
-    all.of.pushBack(Hold(how, of))
-
-    return all
-
-
-// What either has.
-fn both(a: ?*Holds, b: ?*Holds) -> ?*Holds:
-    if x = a if y = b:
-        made = new Holds
-
-        made.of.append(x.of.all())
-        made.of.add(y)
-
-        return made
-
-    return a else:
-        return b
-
-
-fn add(to_: *mut Vec<Hold>, of: ?*Holds):
-    if all = of for h in all.of if not to_.contains(h):
-        to_.pushBack(h)
-
-
-fn contains(all: *Vec<Hold>, h: Hold) -> bool:
-    for x in *all if x.how == h.how and x.of == h.of:
-        return true
-
-    return false
-
-
-// A parameter or a local: how deep its block is, whether it is read, and whose
-// places what it holds may be of.
+// A parameter or a local: how deep its block is, whether it is read, and
+// whether its address escapes to the heap.
 struct Var:
     name:   Str
     t:      *Type
@@ -82,14 +20,12 @@ struct Var:
     fixed:  bool
     param:  bool
     read:   bool
-    holds:  Vec<Hold>
     number: u32
-    maker:  ?*mut Var      // of the function of no name it is a parameter of
-    turns:  ?*mut Instance // what yields it, of a turn of a for
     // Whether it is given what it is again, or a pointer is to it; and whether
     // that may be while something else is called.
     changed: bool
     shared:  bool
+    escapes: bool
     called:  ?Str // in what is made of the program
     // As Python: whether it is in a box, and the function it is a local of.
     boxed: bool
@@ -97,16 +33,17 @@ struct Var:
 
 
 // A function whose steps are being checked: the program's one; one of no name;
-// or what gives a for's items, which says no result. here is what one made in a
-// call goes through, and near whether that is of this call.
+// or what gives a for's items, which says no result. depth is the scope depth
+// at which it is made, and closes whether it captures an outer variable.
 struct Frame:
     name:     Str
     result:   ?*Type
     throws_:  bool
     deferred: bool
     gather:   bool
-    here:     ?*mut Var
-    near:     bool
+    depth:    u32
+    closes:   bool
+    escapes:  bool
     named:    bool
     vars:     Vec<*mut Var>
     body:     Vec<Act>
@@ -170,8 +107,8 @@ struct Value:
     known:   ?Num
     place:   bool
     changes: bool
+    escapes: bool
     root:    ?*mut Var
-    holds:   ?*Holds
     throws_: bool
 
 
@@ -184,12 +121,6 @@ fn asValue(is_: Kind, t: *Type, at: *Token) -> *mut Value:
 
 fn with(v: *mut Value, part: *mut Value) -> *mut Value:
     v.of.pushBack(part)
-
-    return v
-
-
-fn holding(v: *mut Value, holds: ?*Holds) -> *mut Value:
-    v.holds = holds
 
     return v
 
@@ -210,22 +141,13 @@ fn copied(v: *Value) -> *mut Value:
         known   = v.known
         place   = v.place
         changes = v.changes
+        escapes = v.escapes
         root    = v.root
-        holds   = v.holds
         throws_ = v.throws_
 
     made.of.append(v.of.all())
 
     return made
-
-
-fn heldBy(all: []*mut Value) -> ?*Holds:
-    got: ?*Holds
-
-    for v in all if v.holds:
-        got = both(got, v.holds)
-
-    return got
 
 
 struct Global_:
@@ -304,9 +226,6 @@ struct Instance:
     leaves:  bool    // whether its end is not come to
     gives:   ?*Type  // Error<Unit> when one that yields also throws
     at:      ?*Token // where it is first called
-    // It yields what is its own, and is there for a turn of the for.
-    near:    bool
-    after:   Vec<*mut Instance> // the ones that yield what this does
     id:      u32
     state:   u32
     waiting: ?*mut Waiting
@@ -341,16 +260,6 @@ fn said(f: *Fn) -> Str:
 // ---- a program --------------------------------------------------------------
 
 
-// An error that is one when all is known: of what new made, or of what a
-// function has for a turn of a for.
-struct Late:
-    t:     *Type
-    turns: ?*mut Instance
-    of:    ?*mut Instance // in whose steps it is
-    at:    *Token
-    what:  Str
-
-
 // The fields of a struct of its types.
 struct Fields:
     names: Vec<Str>
@@ -377,24 +286,16 @@ struct Program:
     aliases:   Map<Str, *mut Aliased>
     globals:   Map<Str, *mut Global_>
     functions: Map<Str, *mut Fns>
-    // The structs that new makes, by name: a program says it anywhere.
-    news: HashMap<Str, bool>
     // What is known of types.
     fielded: HashMap<*Type, *Fields>
-    shorts:  HashMap<*Type, bool>
     zeros:   HashMap<*Type, ?Str>
-    calls:   HashMap<*Type, bool>
     makes:   HashMap<Str, *Fns>
     known:   HashMap<*Type, bool>
     behind:  HashMap<*Type, bool>
     within:  Vec<*Type>
-    // Types new makes and those there is a value of: where.
-    heap:   HashMap<*Type, *Token>
-    values: Map<*Type, *Token>
     // The types there are functions made in a call of.
     closures: HashMap<*Type, *Token>
     all:      Vec<*mut Instance>
-    late:     Vec<Late>
     waiting:  Vec<*mut Waiting>
     pending:  Vec<PendingCall>
     checked:  usize // so many of all are
@@ -416,9 +317,6 @@ fn checked(items: *Vec<Item>, names: *mut NamesOfC) throws -> *mut Program:
 
     for item in *items if not item.is.function and not item.is.enum_:
         p.named(&item)
-
-    for item in *items:
-        p.newIn(&item)
 
     for item in *items if enum_ = item.is.enum_:
         p.enumerated(enum_)
@@ -704,43 +602,6 @@ fn checkAll(p: *mut Program) throws:
     if p.waiting.size() or p.pending.size():
         fatal("shiton: pending left")
 
-    p.lately()
-
-    for t, at in p.values if p.heap.has(t):
-        throw at.error(
-            "a % is made by new: there is no value of it, only a *%",
-            [said(t), said(t)]
-        )
-
-
-// The errors of what only all the functions say: which of them yields its own,
-// and what new makes.
-fn lately(p: *mut Program) throws:
-    todo: Vec<*mut Instance>
-
-    for x in p.all if x.near:
-        todo.pushBack(x)
-
-    while todo.size():
-        x = todo.pop() else:
-            return
-
-        for after in x.after if not after.near:
-            after.near = true
-
-            todo.pushBack(after)
-
-    for l in p.late:
-        near = block if of = l.turns break of.near else break true
-
-        if near and not p.nobodys(l.t):
-            e = l.at.error(l.what)
-
-            if of = l.of:
-                throw of.blamed()
-
-            throw e
-
 
 // The error there is, of the steps of a function: one of letters says of which
 // types it is, and who called it so.
@@ -871,7 +732,6 @@ fn named(p: *mut Program, item: *Item) throws:
             foreign = of.foreign
             isUnion = of.isUnion
             opaque  = of.said.opaque
-            holds   = of.said.holds
 
         record.types.append(of.types.all())
 
@@ -920,38 +780,9 @@ fn isMade(_: *Program, at: *Token, of: *Struct) throws:
 
     if not right:
         throw at.error(
-            "the compiler makes no %: an extern struct is Array<T> or Any",
+            "the compiler makes no %: not a built-in extern struct",
             at.text
         )
-
-
-// Notes the structs that new makes in a part of a program.
-fn newIn(p: *mut Program, item: *Item):
-    look = fn(s: ?*Step, e: ?*Expr) -> u32:
-        if of = e if new_ = of.is.new_:
-            p.newOf(&new_.of)
-
-        return GO
-
-    if f = item.is.function if body = f.body:
-        body.walk(look)
-
-    if g = item.is.global if value = g.value:
-        walk(&value, look)
-
-
-fn newOf(p: *mut Program, s: *Shape):
-    if named_ = s.is.named:
-        if alias = p.aliases.get(named_.name):
-            p.newOf(&alias.of)
-        else if p.records.has(named_.name):
-            p.news.put(named_.name, true)
-
-
-// Whether a type is of what new makes and a GC keeps: a pointer to it is to all
-// of one, and may be anywhere.
-fn lives(p: *Program, t: *Type) -> bool:
-    return t.isRecord() and p.news.has(t.name)
 
 
 fn enumerated(p: *mut Program, of: *Enum) throws:
@@ -1039,7 +870,7 @@ fn madeAs(p: *Program, name: Str) -> ?cstr:
 
 
 fn madeForWasm(name: Str) -> ?cstr:
-    if name.is("resize"):
+    if name.is("resizeRaw"):
         return "fn(*mut Array<T>, u32)"
 
     if name.is("all"):
@@ -1800,44 +1631,6 @@ fn fieldsOf(p: *mut Program, t: *Type) throws -> *Fields:
     return found
 
 
-fn anyOf(all: *Vec<*Type>, right: fn(t: *Type) throws -> bool) throws -> bool:
-    for t in *all if right(t):
-        return true
-
-    return false
-
-
-// Whether a type is one that others are in as they are.
-fn isAround(t: *Type) -> bool:
-    return t.kind == IS_MAYBE or t.kind == IS_ARRAY or t.kind == IS_TUPLE
-
-
-// Whether a type is a pointer, or holds one, that is kept nowhere.
-fn isShort(p: *mut Program, t: *Type) throws -> bool:
-    if t.isSlice() or t.kind == IS_CSTR:
-        return true
-
-    if t.kind == IS_POINTER:
-        return not p.lives(t.to())
-
-    if t.isAround():
-        return t.of.anyOf fn(x) return p.isShort(x)
-
-    if not t.isRecord():
-        return false
-
-    if known_ = p.shorts.get(t):
-        return known_
-
-    p.shorts.put(t, false)
-
-    is_ = p.fieldsOf(t).types.anyOf fn(x) return p.isShort(x)
-
-    p.shorts.put(t, is_)
-
-    return is_
-
-
 // What keeps a T of zeros from being a T, a *T that is to nothing or a function
 // that is none; none when it is one.
 fn lacks(p: *mut Program, t: *Type) throws -> ?Str:
@@ -1886,48 +1679,6 @@ fn lacks(p: *mut Program, t: *Type) throws -> ?Str:
 fn zeroed(p: *mut Program, t: *Type, at: *Token, what: Str) throws:
     if why = p.lacks(t):
         throw at.error("%: there is no % of zeros, %", [what, said(t), why])
-
-
-// Whether a value of a type is a function, or has one in it.
-fn isFunctional(p: *mut Program, t: *Type) throws -> bool:
-    if t.kind == IS_FUNCTION:
-        return true
-
-    if t.isAround():
-        return t.of.anyOf fn(x) return p.isFunctional(x)
-
-    if not t.isRecord():
-        return false
-
-    if known_ = p.calls.get(t):
-        return known_
-
-    p.calls.put(t, false)
-
-    is_ = p.fieldsOf(t).types.anyOf fn(x) return p.isFunctional(x)
-
-    p.calls.put(t, is_)
-
-    return is_
-
-
-// Whether a value of a type may be of places of a call's.
-fn isHolding(p: *mut Program, t: *Type) throws -> bool:
-    return p.isShort(t) or p.isFunctional(t)
-
-
-// Whether all the places a value of a type may be of are what new made, of
-// which there is no local: known when all functions are.
-fn nobodys(p: *mut Program, t: *Type) throws -> bool:
-    if t.kind == IS_POINTER:
-        return p.heap.has(t.to())
-
-    if t.isSlice() or t.kind == IS_CSTR or t.kind == IS_FUNCTION:
-        return false
-
-    all = block if t.isRecord() break &p.fieldsOf(t).types else break &t.of
-
-    return not all.anyOf(fn(x) return not p.nobodys(x))
 
 
 // What makes a T of T(a, b): the functions construct of it, and the one of all
@@ -1986,40 +1737,12 @@ fn makersOf(p: *mut Program, name: Str) throws -> *Fns:
     return of
 
 
-// What makes a type short: the field that is a pointer.
-fn why(p: *mut Program, t: *Type) throws -> Str:
-    if t.isSlice():
-        return filled("% is one", said(t).all())
-
-    if t.isRecord():
-        fields = p.fieldsOf(t)
-
-        for i in range(fields.names.size()) if p.isShort(fields.types[i]):
-            inner = p.why(fields.types[i])
-
-            if fields.types[i].isRecord() and not fields.types[i].isSlice():
-                return inner
-
-            return filled(
-                "%.% is %",
-                [t.name, fields.names[i], said(fields.types[i])]
-            )
-
-    if t.isAround() for x in t.of if p.isShort(x):
-        return p.why(x)
-
-    return filled("% is one", said(t).all())
-
-
 fn sound(p: *mut Program, t: *Type, at: *Token) throws p.sound(t, at, false)
 
 
-// An error for a type that keeps what is not to be kept; where there is a value
-// of one.
+// An error for a type that is ill-formed (infinite recursion by value, Never,
+// or an opaque C struct by value).
 fn sound(p: *mut Program, t: *Type, at: *Token, behind: bool) throws:
-    if t.isRecord() and not behind and not p.values.has(t):
-        p.values.put(t, at)
-
     if not behind for x in p.within if x == t:
         throw at.error(
             "a % has a % in it, which has no end: put it behind a *%",
@@ -2064,9 +1787,6 @@ fn sound(p: *mut Program, t: *Type, at: *Token, behind: bool) throws:
 
         return
 
-    if t.of.size():
-        p.keepsSound(t, at)
-
     // What is behind a pointer is in nothing that has that.
     around: Vec<*Type>
 
@@ -2074,6 +1794,23 @@ fn sound(p: *mut Program, t: *Type, at: *Token, behind: bool) throws:
 
     if not behind:
         p.within.append(around.all())
+
+    // Extern generic containers (Array, Vec, Map, HashMap) store their type
+    // arguments on the heap behind a pointer, so recursive types like
+    // `struct Node: kids: Vec<Node>` are finite, while Never and opaque C
+    // types still cannot be stored by value.
+    if p.record(t.name).foreign and not t.isSlice() and t.of.size():
+        saved: Vec<*Type>
+
+        swap(&saved, &p.within)
+
+        for of in t.of:
+            if of.kind == IS_NEVER:
+                throw at.error("nothing is a Never")
+
+            p.sound(of, at, false)
+
+        swap(&saved, &p.within)
 
     p.within.pushBack(t)
 
@@ -2086,47 +1823,6 @@ fn sound(p: *mut Program, t: *Type, at: *Token, behind: bool) throws:
         p.sound(of, at)
 
     swap(&around, &p.within)
-
-
-// The name a program has for what keeps one of a type: that of the Vec it says,
-// and not of the Array which that has in it.
-fn keeperOf(p: *Program, t: *Type, of: *Type) -> Str:
-    name = t.name
-    i    = p.within.size()
-
-    block out while i step i -= 1:
-        around = p.within[i - 1]
-        has_   = false
-
-        for x in around.of:
-            has_ = has_ or x == of
-
-        if not has_:
-            break out
-
-        name = around.name
-
-    return name
-
-
-// What a @holds struct keeps by where it is.
-fn keepsSound(p: *mut Program, t: *Type, at: *Token) throws:
-    record = p.record(t.name)
-
-    if not record.holds:
-        return
-
-    for of in t.of:
-        if p.isShort(of):
-            throw at.error(
-                [
-                    "a % keeps no %: a pointer is a parameter's or a local's, ",
-                    "and %"
-                ],
-                [p.keeperOf(t, of), said(of), p.why(of)]
-            )
-
-        p.sound(of, at, false)
 
 
 // Whether a struct is @opaque and another file's: what it knows of its memory
@@ -2182,10 +1878,6 @@ fn knownGlobal(p: *mut Program, g: *mut Global_) throws -> *Type:
             "which type is % of? Say it, % = T(...)",
             [g.name, g.name]
         )
-
-    // A const is of what the compiler knows: of the strings of the program.
-    if p.isShort(t) and t.kind != IS_CSTR and not g.fixed:
-        throw g.at.error("a global keeps no pointer: %", p.why(t))
 
     if not g.given:
         p.zeroed(t, g.at, filled("% is given no value", g.name.all()))
