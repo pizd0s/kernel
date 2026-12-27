@@ -6952,6 +6952,11 @@ fn learns(k: *mut Maker, v: u32, is_: bool):
 
             return
 
+        if k.f.isConst(a, 0):
+            k.learns(b, is_ == (op == OP_NE))
+
+            return
+
         if is_ == (op == OP_EQ):
             k.notes(OP_EQ, a, b)
             k.lowers(a, k.top(b))
@@ -6964,6 +6969,9 @@ fn learns(k: *mut Maker, v: u32, is_: bool):
             b    = x.args[0]
 
         k.notesLess(u32(x.op), a, b)
+
+        if x.op == OP_LT and k.f.isConst(a, 0):
+            k.notes(OP_NE, b, 0)
 
         most_ = k.top(b)
 
@@ -7899,7 +7907,11 @@ fn fitting(k: *mut Maker, op: u32, of: u32, kind: u32, a: u32, b: u32) -> ?u32:
     y = k.top(b)
 
     if op == OP_LESS:
-        isUnder = k.isFact(OP_LE, b, a) or k.isLess(b, a)
+        isUnder = (
+            k.isFact(OP_LE, b, a)
+            or k.isLess(b, a)
+            or (f.isConst(b, 1) and k.isFact(OP_NE, a, 0))
+        )
 
         if not isUnder and f.constOf(a).orElse(0) < y:
             return null
@@ -8209,12 +8221,15 @@ struct Saver:
     points:   *mut Points // those of the slots
     tagSlots: Vec<Leaf>   // (at, size) of slots that hold a tagged union
     // What each is as a value now: 0 is the frame.
-    now:  HashMap<u32, u32>
-    var0: u32
-    pre:  ?*mut Basic // what is done before the look whether there is room
-    on:   ?*mut Basic
-    was:  u32
-    last: u32 // the last call here that may have come to a collection
+    now:      HashMap<u32, u32>
+    var0:     u32
+    pre:      ?*mut Basic // what is done before the look whether there is room
+    on:       ?*mut Basic
+    was:      u32
+    last:     u32      // the last call here that may have come to a collection
+    wrapAt:   u32      // RPO index where GC frame begins (0 = function entry)
+    inFramed: bool     // whether current rewritten block is inside GC frame
+    deferred: Vec<u32> // unframed dominator pointers to store at wrapAt
 
 
 struct Pointers:
@@ -8346,6 +8361,9 @@ fn saves(k: *mut Saver) throws -> bool:
 
     if k.framed:
         k.lays()
+
+        if not k.alone:
+            k.chooseWrapAt()
     else if not k.after.size() and not isPut:
         return false
 
@@ -8619,12 +8637,123 @@ fn holds(k: *mut Saver, p: u32, v: u32):
     k.now.put(p, v)
 
 
+fn usesFrameSlot(k: *mut Saver, v: u32) -> bool:
+    for p in k.pointersOf(v).of if p == 0:
+        return true
+
+    return false
+
+
+fn blockNeedsGcFrame(k: *mut Saver, b: *Basic) -> bool:
+    f        = k.f
+    hasSlots = f.slots.size() != 0
+
+    for v in b.does:
+        if k.after.get(v) != null or k.m.isCollecting(f.vals.at(v)):
+            return true
+
+        if hasSlots for a in f.argsOf(v) if k.usesFrameSlot(a):
+            return true
+
+    if hasSlots:
+        if b.end == BRANCHES and k.usesFrameSlot(b.test):
+            return true
+
+        for v in b.gives if k.usesFrameSlot(v):
+            return true
+
+        for e in b.to for v in e.gives if k.usesFrameSlot(v):
+            return true
+
+    return false
+
+
+// Shrink-wrap the GC shadow-stack frame to the nearest loop-free, param-free
+// common dominator of all blocks that call a collecting function or use a stack
+// slot, so fast early-exit paths avoid pushing/popping the GC frame.
+fn chooseWrapAt(k: *mut Saver):
+    g     = k.g
+    count = g.order.size()
+
+    if count < 2:
+        return
+
+    need: Vec<bool>
+
+    need.resize(count)
+
+    common: ?u32
+
+    for i in range(count) if k.blockNeedsGcFrame(g.order[i]):
+        need[i] = true
+
+        if i == 0:
+            return
+
+        common = block if c0 = common break g.meet(c0, i) else break i
+
+    at = common else:
+        return
+
+    depth = loopsOf(g)
+
+    while at > 0 and (depth[at] > 0 or g.order[at].params.size() != 0):
+        at = g.over[at]
+
+    if at == 0:
+        return
+
+    reach: Vec<bool>
+
+    reach.resize(count)
+
+    work: Vec<u32>
+
+    reach[at] = true
+
+    work.pushBack(at)
+
+    wi = u32(0)
+
+    while wi < work.size() step wi += 1:
+        u  = work[wi]
+        ub = g.order[u]
+
+        for e in ub.to:
+            v  = g.at(e.to)
+            vb = g.order[v]
+
+            if not g.isOver(at, v):
+                if (
+                    need[v]
+                    or (
+                        vb.end != RETURNS
+                        and vb.end != TAILS
+                        and vb.end != TAILS_BY
+                    )
+                ):
+                    return
+
+                if g.isOver(at, u) and ub.end != JUMPS:
+                    return
+
+            if not reach[v]:
+                reach[v] = true
+
+                work.pushBack(v)
+
+    k.wrapAt = at
+
+
 // One that is made here is in the frame too, unless it is seldom needed there.
 fn makes(k: *mut Saver, p: u32):
     k.holds(p, p)
 
     if k.framed and not k.late[p]:
-        k.writes(k.its(), k.at[p], k.inFrame(p), p)
+        if k.inFramed:
+            k.writes(k.its(), k.at[p], k.inFrame(p), p)
+        else if k.g.isOver(k.g.at(k.b), k.wrapAt):
+            k.deferred.pushBack(p)
 
 
 fn rewrites(k: *mut Saver):
@@ -8648,8 +8777,9 @@ fn rewrites(k: *mut Saver):
     for i in range(k.g.order.size()):
         b = k.g.order[i]
 
-        k.b    = b
-        k.last = 0
+        k.b        = b
+        k.last     = 0
+        k.inFramed = k.wrapAt == 0 or k.g.isOver(k.wrapAt, i)
 
         k.now.clear()
 
@@ -8659,8 +8789,11 @@ fn rewrites(k: *mut Saver):
 
         b.does = fresh
 
-        if not i and k.framed:
+        if i == k.wrapAt and k.framed:
             k.begins()
+
+            for p in k.deferred:
+                k.writes(k.its(), k.at[p], k.inFrame(p), k.value(p))
 
         for p in b.params if k.at[p]:
             k.makes(p)
@@ -8702,14 +8835,23 @@ fn rewrites(k: *mut Saver):
         for e in b.to for n in range(e.gives.size()):
             e.gives[n] = k.value(e.gives[n])
 
-        if (
-            (b.end == RETURNS or b.end == TAILS or b.end == TAILS_BY)
-            and k.framed
-            and not k.alone
-        ):
-            last = k.reads(k.its(), FRAME_LAST, IN_U32)
+        if k.inFramed and k.framed and not k.alone:
+            leavesFrame = (
+                b.end == RETURNS
+                or b.end == TAILS
+                or b.end == TAILS_BY
+                or (
+                    k.wrapAt > 0
+                    and b.end == JUMPS
+                    and b.to.size() == 1
+                    and not k.g.isOver(k.wrapAt, k.g.at(b.to[0].to))
+                )
+            )
 
-            k.writes(k.heap(), k.m.heapStack, IN_U32, last)
+            if leavesFrame:
+                last = k.reads(k.its(), FRAME_LAST, IN_U32)
+
+                k.writes(k.heap(), k.m.heapStack, IN_U32, last)
 
 
 // A call that may come to a collection, with what is needed after it in a
@@ -8840,11 +8982,12 @@ fn enters(k: *mut Saver):
     on = k.on else fatal("shiton: a frame with no start")
 
     f = k.f
-    b = f.blocks[0]
+    b = k.g.order[k.wrapAt]
 
     noGives: Vec<u32>
     noTo: Vec<*mut Edge>
 
+    on.cold  = b.cold
     on.does  = b.does
     on.end   = b.end
     on.test  = b.test
@@ -9409,6 +9552,168 @@ fn temp(w: *mut Writer, kind: u32) -> u32:
 
 fn given(w: *mut Writer, local: u32):
     w.free[w.kinds[local] - WASM_F64].pushBack(local)
+
+
+fn markFarUse(
+    w: *Writer,
+    v: u32,
+    blk: u32,
+    lo: *mut Vec<u32>,
+    hi: *mut Vec<u32>
+):
+    x = w.f.vals[v]
+
+    if isFree(u32(x.op)):
+        for a in w.f.argsOf(v):
+            w.markFarUse(a, blk, lo, hi)
+
+        return
+
+    if w.far[v] and w.local[v] == 0:
+        if blk < (*lo)[v]:
+            (*lo)[v] = blk
+
+        if blk > (*hi)[v]:
+            (*hi)[v] = blk
+
+
+// FTLC share_locals: color non-overlapping cross-block (`w.far`) Wasm locals
+// by RPO block interval (with loop-body extension) so dead cross-block locals
+// are reused instead of inflating Wasm function local counts.
+fn shareLocals(w: *mut Writer):
+    f     = w.f
+    g     = w.g
+    nb    = g.order.size()
+    nvals = f.vals.size()
+
+    if nb <= 1 or nvals == 0:
+        return
+
+    lo: Vec<u32>
+    hi: Vec<u32>
+
+    lo.resize(nvals)
+    hi.resize(nvals)
+
+    for v in range(nvals):
+        lo[v] = nb
+        hi[v] = 0
+
+    for i in range(nb):
+        b = g.order[i]
+
+        for v in b.params if w.far[v] and w.local[v] == 0:
+            lo[v] = min(lo[v], i)
+            hi[v] = max(hi[v], i)
+
+            for pred in g.from[i]:
+                lo[v] = min(lo[v], pred)
+                hi[v] = max(hi[v], pred)
+
+        for v in w.p.of[i]:
+            if w.far[v] and w.local[v] == 0:
+                lo[v] = min(lo[v], i)
+                hi[v] = max(hi[v], i)
+
+            x = f.vals[v]
+
+            if x.op == OP_MORE:
+                if w.far[v] and w.local[v] == 0:
+                    callV = x.args[0]
+
+                    if w.p.home[callV] > 0:
+                        ci = w.p.home[callV] - 1
+
+                        lo[v] = min(lo[v], ci)
+                        hi[v] = max(hi[v], ci)
+            else if not isFree(u32(x.op)) for a in f.argsOf(v):
+                w.markFarUse(a, i, &lo, &hi)
+
+        if b.end == BRANCHES:
+            w.markFarUse(b.test, i, &lo, &hi)
+
+        for v in b.gives:
+            w.markFarUse(v, i, &lo, &hi)
+
+        for e in b.to for v in e.gives:
+            w.markFarUse(v, i, &lo, &hi)
+
+    // Extend any value live across a loop header to cover the entire loop.
+    loopEnd: Vec<u32>
+    loopHeads: Vec<u32>
+
+    loopEnd.resize(nb)
+
+    for i in range(nb):
+        if w.isLoop(i):
+            loopHeads.pushBack(i)
+
+        at = w.loops[i]
+
+        while at:
+            h = at - 1
+
+            if i > loopEnd[h]:
+                loopEnd[h] = i
+
+            at = w.outer[h]
+
+    // Bucket far values by start block `lo[v]` (counting sort in O(nb +
+    // nvals)).
+    head: Vec<u32>
+    next: Vec<u32>
+
+    head.resize(nb)
+    next.resize(nvals)
+
+    farList: Vec<u32>
+
+    nLoops = loopHeads.size()
+
+    for v in range(1, nvals) if w.far[v] and w.local[v] == 0 and lo[v] < nb:
+        for li in range(nLoops):
+            h = loopHeads[nLoops - 1 - li]
+
+            if lo[v] <= h and hi[v] >= h and loopEnd[h] > hi[v]:
+                hi[v] = loopEnd[h]
+
+        farList.pushBack(v)
+
+    if farList.size() < 2:
+        return
+
+    for v in farList:
+        b0 = lo[v]
+
+        next[v]  = head[b0]
+        head[b0] = v
+
+    poolLoc: [4]Vec<u32>
+    poolEnd: [4]Vec<u32>
+
+    for b0 in range(nb):
+        v = head[b0]
+
+        while v != 0:
+            wk  = wasmOf(f.kindOf(v))
+            idx = u32(wk - WASM_F64)
+            loc = NOWHERE
+
+            block pick for pi in range(poolLoc[idx].size()):
+                if poolEnd[idx][pi] < lo[v]:
+                    loc              = poolLoc[idx][pi]
+                    poolEnd[idx][pi] = hi[v]
+
+                    break pick
+
+            if loc == NOWHERE:
+                loc = w.newLocal(wk)
+
+                poolLoc[idx].pushBack(loc)
+                poolEnd[idx].pushBack(hi[v])
+
+            w.local[v] = loc + 1
+            v          = next[v]
 
 
 // The local of a value that is made now.
@@ -10676,6 +10981,7 @@ fn written(o: *mut Wasm, f: *mut Func) throws:
         w.byte(WASM_SET_GLOBAL)
         w.b.leb(u32(0))
 
+    w.shareLocals()
     w.tree(0)
 
     for why in w.whys:

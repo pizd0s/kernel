@@ -706,6 +706,9 @@ struct Module:
     // Function forwarders: target import index for trivial wrappers, or
     // NOWHERE.
     forwards: Vec<u32>
+    // Pass 1 Wasm-body ICF: canonical body index for each body (0..bodies-1),
+    // empty when ICF is disabled or no duplicates were found.
+    icfCanon: Vec<u32>
     // Constant table entries (table slot -> func index or NOWHERE) when table
     // is immutable; tableNoNull when every slot in 0..table.min is populated.
     constTable:  Vec<u32>
@@ -2251,6 +2254,15 @@ struct CodePatch:
     width:  u8
 
 
+fn memEq(a: Mem, b: Mem) -> bool:
+    return (
+        a.base == b.base
+        and a.index == b.index
+        and a.scale == b.scale
+        and a.disp == b.disp
+    )
+
+
 // The code of one function as it is made.
 struct Asm:
     code:       Buffer
@@ -2265,6 +2277,21 @@ struct Asm:
     lines:      Vec<LineMark>
     patches:    Vec<CodePatch>
     logPatches: bool
+    // Store-to-load forwarding state (FTLC x64_asm.h): valid iff a.pos() ==
+    // *End.
+    storedMem:   Mem
+    storedReg:   u32
+    storedSize:  u32
+    storedEnd:   u32
+    storedFMem:  Mem
+    storedFReg:  u32
+    storedFSize: u32
+    storedFEnd:  u32
+
+
+fn clearStored(a: *mut Asm):
+    a.storedEnd  = NOWHERE
+    a.storedFEnd = NOWHERE
 
 
 // Nothing of the last function is left.
@@ -2281,6 +2308,8 @@ fn reset(a: *mut Asm, from: i32):
     a.logPatches = false
     a.from       = from
     a.sp         = 0
+
+    a.clearStored()
 
 
 fn markPos(a: *mut Asm, pos: u32):
@@ -2305,6 +2334,8 @@ fn word(a: *mut Asm, x: u32) a.code.word(x)
 // just written.
 fn setSp(a: *mut Asm, delta: i32):
     a.sp = delta
+
+    a.clearStored()
 
     if a.sps.size() and a.sps[a.sps.size() - 1].pc == a.pos():
         a.sps[a.sps.size() - 1].delta = delta
@@ -2458,6 +2489,21 @@ fn movImm(a: *mut Asm, size: u32, dst: u32, x: u64, flags: bool):
 
 // What is in memory, of so many bytes, as a number of the register's size.
 fn load(a: *mut Asm, width: u32, size: u32, signed: bool, dst: u32, m: Mem):
+    if a.pos() == a.storedEnd and memEq(m, a.storedMem):
+        if width == 8 and a.storedSize == 8:
+            if dst != a.storedReg:
+                a.mov(8, dst, a.storedReg)
+
+            return
+
+        if width == 4 and (a.storedSize == 4 or a.storedSize == 8):
+            if signed and size == 8:
+                a.extend(4, 8, dst, a.storedReg, true)
+            else:
+                a.mov(4, dst, a.storedReg)
+
+            return
+
     if width == 8:
         a.rm(8, 0x8b, dst, m, 0)
     else if width == 4 and signed and size == 8:
@@ -2472,6 +2518,12 @@ fn load(a: *mut Asm, width: u32, size: u32, signed: bool, dst: u32, m: Mem):
 
 fn store(a: *mut Asm, width: u32, src: u32, m: Mem):
     a.rm(width, block if width == 1 break 0x88 else break 0x89, src, m, 0)
+
+    if (width == 4 or width == 8) and m.base != NO_REG:
+        a.storedMem  = m
+        a.storedReg  = src
+        a.storedSize = width
+        a.storedEnd  = a.pos()
 
 
 fn storeImm(a: *mut Asm, width: u32, m: Mem, x: u32):
@@ -2494,6 +2546,15 @@ fn alu(a: *mut Asm, op: u32, size: u32, dst: u32, src: u32):
 
 
 fn aluFrom(a: *mut Asm, op: u32, size: u32, dst: u32, m: Mem):
+    if (
+        a.pos() == a.storedEnd
+        and memEq(m, a.storedMem)
+        and (size == a.storedSize or (size == 4 and a.storedSize == 8))
+    ):
+        a.alu(op, size, dst, a.storedReg)
+
+        return
+
     a.rm(size, op * 8 + 2 + u32(size != 1), dst, m, 0)
 
 
@@ -2508,15 +2569,29 @@ fn aluImm(a: *mut Asm, op: u32, size: u32, dst: u32, x: i32):
     else if dst == RSP and op == ADD:
         a.sp -= x
 
-    if size == 1:
+    sz = size
+
+    // 32-bit `and r32, pos_imm32` zero-extends to 64 bits and sets identical
+    // ZF/SF/OF/CF/PF flags while dropping the REX.W byte.
+    if op == AND and sz == 8 and x >= 0:
+        sz = 4
+
+    if sz == 1:
         a.rr(1, 0x80, op, dst)
         a.b(wrap<u32>(x))
     else if fits8(x):
-        a.rr(size, 0x83, op, dst)
+        a.rr(sz, 0x83, op, dst)
         a.b(wrap<u32>(x))
+    else if dst == RAX:
+        if sz == 2:
+            a.b(0x66)
+
+        a.rex(sz == 8, 0, NO_REG, NO_REG, false)
+        a.b(op * 8 + 5)
+        a.imm(min(sz, 4), wrap<u32>(x))
     else:
-        a.rr(size, 0x81, op, dst)
-        a.imm(min(size, 4), wrap<u32>(x))
+        a.rr(sz, 0x81, op, dst)
+        a.imm(min(sz, 4), wrap<u32>(x))
 
     if dst == RSP:
         a.setSp(a.sp)
@@ -2538,6 +2613,15 @@ fn imul(a: *mut Asm, size: u32, dst: u32, src: u32) a.rr(size, 0x0faf, dst, src)
 
 
 fn imulFrom(a: *mut Asm, size: u32, dst: u32, m: Mem):
+    if (
+        a.pos() == a.storedEnd
+        and memEq(m, a.storedMem)
+        and (size == a.storedSize or (size == 4 and a.storedSize == 8))
+    ):
+        a.imul(size, dst, a.storedReg)
+
+        return
+
     a.rm(size, 0x0faf, dst, m, 0)
 
 
@@ -2551,6 +2635,15 @@ fn imulImm(a: *mut Asm, size: u32, dst: u32, src: u32, x: i32):
 
 
 fn imulFromImm(a: *mut Asm, size: u32, dst: u32, m: Mem, x: i32):
+    if (
+        a.pos() == a.storedEnd
+        and memEq(m, a.storedMem)
+        and (size == a.storedSize or (size == 4 and a.storedSize == 8))
+    ):
+        a.imulImm(size, dst, a.storedReg, x)
+
+        return
+
     if fits8(x):
         a.rm(size, 0x6b, dst, m, 1)
         a.b(wrap<u32>(x))
@@ -2569,11 +2662,25 @@ fn test(a: *mut Asm, size: u32, x: u32, y: u32):
 
 fn testImm(a: *mut Asm, size: u32, x: u32, mask: u32):
     if mask <= 0xff and x & 0xc != 4:
-        a.rr(1, 0xf6, 0, x)
-        a.b(mask)
+        if x == RAX:
+            a.b(0xa8)
+            a.b(mask)
+        else:
+            a.rr(1, 0xf6, 0, x)
+            a.b(mask)
     else:
-        a.rr(size, 0xf7, 0, x)
-        a.word(mask)
+        sz = block if size == 8 and mask <= 0x7fff_ffff:
+            break u32(4)
+        else:
+            break size
+
+        if x == RAX:
+            a.rex(sz == 8, 0, NO_REG, NO_REG, false)
+            a.b(0xa9)
+            a.word(mask)
+        else:
+            a.rr(sz, 0xf7, 0, x)
+            a.word(mask)
 
 
 fn testAtImm(a: *mut Asm, size: u32, m: Mem, mask: u64):
@@ -2608,6 +2715,15 @@ fn cmov(a: *mut Asm, cc: u32, size: u32, dst: u32, src: u32):
 
 
 fn cmovFrom(a: *mut Asm, cc: u32, size: u32, dst: u32, m: Mem):
+    if (
+        a.pos() == a.storedEnd
+        and memEq(m, a.storedMem)
+        and (size == a.storedSize or (size == 4 and a.storedSize == 8))
+    ):
+        a.cmov(cc, size, dst, a.storedReg)
+
+        return
+
     a.rm(size, 0x0f40 + cc, dst, m, 0)
 
 
@@ -2693,6 +2809,29 @@ fn shiftBy(a: *mut Asm, kind: u32, size: u32, dst: u32, src: u32, count: u32):
         break u32(2)
 
     a.vexRr(prefix, 2, size == 8, 0xf7, dst, count, src)
+
+
+// BMI1/BMI2 helpers: andn (~notSrc & other), blsr (src & (src - 1)),
+// blsi (src & -src), and non-destructive constant rotate rorx.
+fn andn(a: *mut Asm, size: u32, dst: u32, notSrc: u32, other: u32):
+    a.vexRr(0, 2, size == 8, 0xf2, dst, notSrc, other)
+
+
+fn andnFrom(a: *mut Asm, size: u32, dst: u32, notSrc: u32, m: Mem):
+    a.vexRm(0, 2, size == 8, 0xf2, dst, notSrc, m, 0)
+
+
+fn blsr(a: *mut Asm, size: u32, dst: u32, src: u32):
+    a.vexRr(0, 2, size == 8, 0xf3, 1, dst, src)
+
+
+fn blsi(a: *mut Asm, size: u32, dst: u32, src: u32):
+    a.vexRr(0, 2, size == 8, 0xf3, 3, dst, src)
+
+
+fn rorx(a: *mut Asm, size: u32, dst: u32, src: u32, n: u32):
+    a.vexRr(3, 3, size == 8, 0xf0, dst, 0, src)
+    a.b(n)
 
 
 enum:
@@ -2837,6 +2976,8 @@ fn lands8(a: *mut Asm, at: u32, to: u32):
 
 // A near one goes to here.
 fn here(a: *mut Asm, at: u32):
+    a.clearStored()
+
     d = a.pos() - at - 1
 
     if d > 127:
@@ -2940,6 +3081,16 @@ fn fmov(a: *mut Asm, dst: u32, src: u32) a.vexRr(0, 1, false, 0x28, dst, 0, src)
 
 
 fn fload(a: *mut Asm, size: u32, dst: u32, m: Mem):
+    if (
+        a.pos() == a.storedFEnd
+        and memEq(m, a.storedFMem)
+        and size == a.storedFSize
+    ):
+        if dst != a.storedFReg:
+            a.fmov(dst, a.storedFReg)
+
+        return
+
     a.vexRm(
         block if size == 16 break u32(0) else break prefixOf(size),
         1,
@@ -2964,6 +3115,16 @@ fn fstore(a: *mut Asm, size: u32, src: u32, m: Mem):
         0
     )
 
+    if (
+        (size == 4 or size == 8 or size == 16)
+        and m.base != NO_REG
+        and src != SPARE
+    ):
+        a.storedFMem  = m
+        a.storedFReg  = src
+        a.storedFSize = size
+        a.storedFEnd  = a.pos()
+
 
 // dst = x op y. The bitwise ones are of all of the register.
 fn falu(a: *mut Asm, op: u32, size: u32, dst: u32, x: u32, y: u32):
@@ -2973,6 +3134,16 @@ fn falu(a: *mut Asm, op: u32, size: u32, dst: u32, x: u32, y: u32):
 
 
 fn faluFrom(a: *mut Asm, op: u32, size: u32, dst: u32, x: u32, m: Mem):
+    if (
+        op < F_AND
+        and a.pos() == a.storedFEnd
+        and memEq(m, a.storedFMem)
+        and size == a.storedFSize
+    ):
+        a.falu(op, size, dst, x, a.storedFReg)
+
+        return
+
     prefix = block if op >= F_AND break u32(size == 8) else break prefixOf(size)
 
     a.vexRm(prefix, 1, false, u32(F_CODES[op]), dst, x, m, 0)
@@ -3002,6 +3173,15 @@ fn fcmp(a: *mut Asm, size: u32, x: u32, y: u32):
 
 
 fn fcmpFrom(a: *mut Asm, size: u32, x: u32, m: Mem):
+    if (
+        a.pos() == a.storedFEnd
+        and memEq(m, a.storedFMem)
+        and size == a.storedFSize
+    ):
+        a.fcmp(size, x, a.storedFReg)
+
+        return
+
     a.vexRm(u32(size == 8), 1, false, 0x2e, x, 0, m, 0)
 
 
@@ -10286,6 +10466,71 @@ fn narrowShiftLoad(k: *Code, v: u32) -> bool:
     return (lw == 4 and (sh == 16 or sh == 24)) or (lw == 2 and sh == 8)
 
 
+// Whether `v` is a bitwise NOT (`x ^ all_ones`).
+fn isBitNot(f: *Func, v: u32) -> bool:
+    x = f.vals.at(v)
+
+    if x.op != OP_XOR:
+        return false
+
+    b = f.vals.at(x.args[1])
+
+    return (
+        b.op == OP_CONST
+        and (b.n & bitsMask(u32(x.kind))) == bitsMask(u32(x.kind))
+    )
+
+
+// Whether `v` is `a - 1` or `a + (-1)` (for BMI1 `blsr`).
+fn isBlsrPartner(f: *Func, v: u32, a: u32) -> bool:
+    x = f.vals.at(v)
+
+    if x.op == OP_SUB and x.args[0] == a:
+        b = f.vals.at(x.args[1])
+
+        return b.op == OP_CONST and (b.n & bitsMask(u32(x.kind))) == 1
+
+    if x.op == OP_ADD and x.args[0] == a:
+        b = f.vals.at(x.args[1])
+
+        return (
+            b.op == OP_CONST
+            and (b.n & bitsMask(u32(x.kind))) == bitsMask(u32(x.kind))
+        )
+
+    return false
+
+
+// Whether `v` is `0 - a` (for BMI1 `blsi`).
+fn isBlsiPartner(f: *Func, v: u32, a: u32) -> bool:
+    x = f.vals.at(v)
+
+    if x.op != OP_SUB or x.args[1] != a:
+        return false
+
+    z = f.vals.at(x.args[0])
+
+    return z.op == OP_CONST and (z.n & bitsMask(u32(x.kind))) == 0
+
+
+// If `v` is `x * k` with `k in {3, 5, 9}`, returns `k`; else 0.
+fn leaMul359(f: *Func, v: u32) -> u32:
+    x = f.vals.at(v)
+
+    if x.op != OP_MUL:
+        return 0
+
+    if f.vals[x.args[0]].op == OP_CONST or f.vals[x.args[1]].op != OP_CONST:
+        return 0
+
+    cv = f.vals[x.args[1]].n & bitsMask(u32(x.kind))
+
+    if cv == 3 or cv == 5 or cv == 9:
+        return u32(cv)
+
+    return 0
+
+
 // What each op takes, and how.
 fn needsAddMulBit(k: *mut Code, v: u32, op: u32, size: u32):
     f = k.f
@@ -10333,6 +10578,48 @@ fn needsAddMulBit(k: *mut Code, v: u32, op: u32, size: u32):
         else:
             k.wants(a0, IN_REG)
             k.wants(a1, IN_REG)
+    else if (
+        op == OP_ADD and k.mine(a) and leaMul359(f, a) != 0 and f.isShort(b)
+    ):
+        k.picked[a] = INSIDE
+
+        k.wants(f.vals[a].args[0], IN_REG)
+    else if (
+        op == OP_AND
+        and k.mine(b)
+        and (isBlsrPartner(f, b, a) or isBlsiPartner(f, b, a))
+    ):
+        k.picked[b] = INSIDE
+
+        k.wants(a, IN_REG)
+    else if (
+        op == OP_AND
+        and k.mine(a)
+        and (isBlsrPartner(f, a, b) or isBlsiPartner(f, a, b))
+    ):
+        k.picked[a] = INSIDE
+
+        k.wants(b, IN_REG)
+    else if (
+        op == OP_AND
+        and k.mine(a)
+        and isBitNot(f, a)
+        and f.vals[b].op != OP_CONST
+    ):
+        k.picked[a] = INSIDE
+
+        k.wants(f.vals[a].args[0], IN_REG)
+        k.operand(b, IN_ANY, size, false)
+    else if (
+        op == OP_AND
+        and k.mine(b)
+        and isBitNot(f, b)
+        and f.vals[a].op != OP_CONST
+    ):
+        k.picked[b] = INSIDE
+
+        k.wants(f.vals[b].args[0], IN_REG)
+        k.operand(a, IN_ANY, size, false)
     else if (
         op == OP_MUL
         and isShort(f, b)
@@ -11013,6 +11300,27 @@ fn compared(k: *mut Code, t: u32):
             k.address(a, IN_REG)
         else:
             k.operand(a, k.solid(a), size, false)
+    else if (
+        (x.op == OP_EQ or x.op == OP_NE)
+        and f.vals[b].op == OP_CONST
+        and (f.vals[b].n & bitsMask(f.kindOf(a))) == 0
+        and f.vals[a].op == OP_AND
+        and k.mine(a)
+    ):
+        k.picked[a] = INSIDE
+
+        k.testedAnd(a, size)
+    else if (
+        (x.op == OP_EQ or x.op == OP_NE)
+        and f.vals[b].op == OP_CONST
+        and (f.vals[b].n & bitsMask(f.kindOf(a))) == 0
+        and f.vals[a].op == OP_LOAD
+        and k.mine(a)
+        and k.epochs[a] == k.epoch
+    ):
+        k.picked[a] = INSIDE
+
+        k.address(a, IN_REG)
     else if k.narrowConstLoad(a, b):
         k.picked[a] = INSIDE
 
@@ -12222,6 +12530,9 @@ fn gives(r: *mut Regs):
 
     r.splitAtJoins(&webPart)
 
+    if not r.home.size():
+        r.splitAtFastExit(&webPart)
+
     for qi in range(r.parts.size()):
         r.queues(qi)
 
@@ -12310,6 +12621,128 @@ fn splitAtJoins(r: *mut Regs, webPart: *mut Vec<u32>):
 
             for w in range(l.webs.size()):
                 r.splitJoinWeb(w, from, back, webPart, &homeBack)
+
+
+fn isFastExitTarget(k: *Code, b: u32) -> bool:
+    f = k.f
+    o = k.o
+
+    if o.depth[b] != 0 or k.callsIn[b]:
+        return false
+
+    end = f.blocks[b].end
+
+    if end == RETURNS or end == TRAPS:
+        return true
+
+    if end == JUMPS:
+        t = f.edges[f.blocks[b].out].to
+
+        return (
+            o.depth[t] == 0
+            and not k.callsIn[t]
+            and (f.blocks[t].end == RETURNS or f.blocks[t].end == TRAPS)
+        )
+
+    return false
+
+
+// When the entry prefix (up to 3 call-free branches) peels off fast early exits
+// before a single-pred slow body `slowB`, split live webs entering `slowB` so
+// the entry/exit prefix stays in caller-saved ABI registers and Maker can
+// shrink-wrap the prologue into `slowB`.
+fn splitAtFastExit(r: *mut Regs, webPart: *mut Vec<u32>):
+    l = r.l
+    k = l.k
+    f = k.f
+    o = k.o
+
+    if (
+        f.blocks.size() < 3
+        or k.returnsTwice
+        or (not k.calls and l.webs.size() < 8)
+        or k.callsIn[0]
+    ):
+        return
+
+    st0 = k.steps[k.begins[0]]
+
+    for n in k.needs.part(st0.first, st0.count):
+        if f.vals[n.v].op == OP_PARAM and n.wish == NO_REG:
+            return
+
+    cur   = u32(0)
+    slowB = NOWHERE
+
+    exits: Vec<u32>
+
+    block walk for _ in irange(3):
+        blk = f.blocks[cur]
+
+        if blk.end != BRANCHES or blk.outs != 2:
+            break walk
+
+        s0 = f.edges[blk.out].to
+        s1 = f.edges[blk.out + 1].to
+
+        if s0 == s1 or o.at[s0] == NOWHERE or o.at[s1] == NOWHERE:
+            break walk
+
+        e0 = isFastExitTarget(k, s0)
+        e1 = isFastExitTarget(k, s1)
+
+        if e0 == e1:
+            break walk
+
+        ex  = block if e0 break s0 else break s1
+        nxt = block if e0 break s1 else break s0
+
+        if f.blocks[nxt].preds != 1 or o.depth[nxt] != 0:
+            break walk
+
+        exits.pushBack(ex)
+
+        slowB = nxt
+
+        if k.callsIn[nxt]:
+            break walk
+
+        cur = nxt
+
+    if slowB == NOWHERE:
+        return
+
+    prefixClean = true
+
+    for oi in range(o.at[slowB]) if k.callsIn[o.blocks[oi]]:
+        prefixClean = false
+
+    cut1 = block if prefixClean break k.beginOf(slowB) else break k.endOf(cur)
+
+    // Collect post-slowB exit cut positions sorted ascending.
+    cuts2: Vec<u32>
+
+    if not prefixClean:
+        for ex in exits if o.at[ex] > o.at[slowB]:
+            cuts2.pushBack(k.beginOf(ex))
+
+        sortUniqueU32(&cuts2)
+
+    for w in range(l.webs.size()):
+        q = (*webPart)[w]
+
+        if q != NOWHERE:
+            if r.parts[q].from < cut1 and r.parts[q].to > cut1:
+                child = r.splits(q, cut1)
+
+                (*webPart)[w] = child
+                q             = child
+
+            for c2 in cuts2 if r.parts[q].from < c2 and r.parts[q].to > c2:
+                child = r.splits(q, c2)
+
+                (*webPart)[w] = child
+                q             = child
 
 
 // Adds a part to those that wait: the one that begins first is the first, and
@@ -12738,6 +13171,22 @@ fn place(r: *mut Regs, q: u32):
         return
 
     if best != NO_REG and (not r.isNew(best) or r.pays(q)):
+        if (
+            r.isNew(best)
+            and longest != NO_REG
+            and not r.isNew(longest)
+            and r.isUsed(q, longest)
+            and r.till[longest] > p.from
+            and r.till[longest] < p.to
+            and r.till[longest] / 4 < r.l.k.steps.size()
+            and r.l.k.o.outCold[r.l.k.steps[r.till[longest] / 4].b]
+            and r.sumOf(q, r.till[longest], p.to) < u64(r.l.k.o.often[0])
+        ):
+            r.shortens(q, r.till[longest])
+            r.holds(q, longest)
+
+            return
+
         r.holds(q, best)
 
         return
@@ -13036,13 +13485,35 @@ fn isBound(r: *Regs, i: u32, at: u32) -> bool:
     return at & 3 == 0 or untilOf(*n) > at
 
 
+fn firstRealUseIn(r: *Regs, q: u32, lo: u32, hi: u32) -> u32:
+    p = r.parts.at(q)
+    l = r.l
+    k = l.k
+    i = r.needFrom(q, lo)
+
+    while i < p.last step i += 1:
+        n = k.needs[l.list[i]]
+
+        if n.at >= hi:
+            return FOREVER
+
+        if isRealNeed(n.how) and not r.isMemNeed(p.web, n):
+            return n.at
+
+    return FOREVER
+
+
 struct BlockedPick:
-    r:        *mut Regs
-    q:        u32
-    mask:     u32
-    nextUse:  [32]u32
-    blockPos: [32]u32
-    defined:  [32]bool
+    r:         *mut Regs
+    q:         u32
+    mask:      u32
+    loopStart: u32
+    loopEnd:   u32
+    nextUse:   [32]u32
+    blockPos:  [32]u32
+    wrapUse:   [32]u32
+    inLoop:    [32]bool
+    defined:   [32]bool
 
 
 fn scanHolders(bp: *mut BlockedPick):
@@ -13059,11 +13530,24 @@ fn scanHolders(bp: *mut BlockedPick):
             if not l.k.needs[l.list[web.need]].v or r.isHeldAt(a, p.from):
                 bp.nextUse[loc]  = 0
                 bp.blockPos[loc] = 0
+                bp.inLoop[loc]   = true
             else:
                 u = r.nextRealUse(a, p.from)
 
                 if u < bp.nextUse[loc]:
                     bp.nextUse[loc] = u
+
+                if bp.loopEnd > 0:
+                    if u < bp.loopEnd:
+                        bp.inLoop[loc] = true
+                    else if r.parts[a].to >= bp.loopEnd:
+                        wu = r.firstRealUseIn(a, bp.loopStart, p.from)
+
+                        if wu < FOREVER:
+                            bp.inLoop[loc] = true
+
+                            if wu < bp.wrapUse[loc]:
+                                bp.wrapUse[loc] = wu
 
     if p.to <= r.nextAsleep:
         return
@@ -13083,11 +13567,17 @@ fn scanHolders(bp: *mut BlockedPick):
 
                     if x < bp.nextUse[loc]:
                         bp.nextUse[loc] = x
+
+                    if bp.loopEnd > 0 and x < bp.loopEnd:
+                        bp.inLoop[loc] = true
                 else:
                     u = r.nextRealUse(a, p.from)
 
                     if u < bp.nextUse[loc]:
                         bp.nextUse[loc] = u
+
+                    if bp.loopEnd > 0 and u < bp.loopEnd:
+                        bp.inLoop[loc] = true
 
                     if x <= p.from + 3 and u == x:
                         bp.defined[loc] = true
@@ -13097,8 +13587,14 @@ fn isBetterEvict(bp: *BlockedPick, i: u32, reg: u32) -> bool:
     if reg == NO_REG:
         return true
 
+    if bp.inLoop[i] != bp.inLoop[reg]:
+        return not bp.inLoop[i]
+
     if bp.nextUse[i] != bp.nextUse[reg]:
         return bp.nextUse[i] > bp.nextUse[reg]
+
+    if bp.inLoop[i] and bp.wrapUse[i] != bp.wrapUse[reg]:
+        return bp.wrapUse[i] > bp.wrapUse[reg]
 
     r    = bp.r
     newI = r.isNew(i)
@@ -13118,26 +13614,56 @@ fn isBetterEvict(bp: *BlockedPick, i: u32, reg: u32) -> bool:
 // comes no sooner than the best evictable holder's next use.
 fn allocateBlocked(r: *mut Regs, q: u32, minTo: u32, homeReg: u32):
     p     = r.parts[q]
+    k     = r.l.k
+    o     = k.o
     float = isFloat(r.l.webs[p.web].kind)
     regs  = block if float break ALLOC_XMMS.all() else break ALLOC_GPRS.all()
+    loopStart = u32(0)
+    loopEnd   = u32(0)
+
+    if o.hasBack and not o.irreducible:
+        h = o.loop_[k.steps[p.from / 4].b]
+
+        if h != NOWHERE:
+            loopStart = k.beginOf(h)
+            loopEnd   = k.endOf(o.blocks[o.ends[h]])
 
     bp = BlockedPick:
         r    = r
         q    = q
-        mask = block if float break FLOAT_REGS else break FEW_REGS | KEPT_REGS
+        mask = block if float:
+            break FLOAT_REGS
+        else:
+            break FEW_REGS | KEPT_REGS
+        loopStart = loopStart
+        loopEnd   = loopEnd
 
     for rb in regs:
         i = u32(rb)
 
         bp.blockPos[i] = r.barred[i]
         bp.nextUse[i]  = r.barred[i]
+        bp.wrapUse[i]  = FOREVER
+        bp.inLoop[i]   = loopEnd > 0 and r.barred[i] < loopEnd
         bp.defined[i]  = false
 
     bp.scanHolders()
 
     firstUse = r.nextRealUse(q, p.from)
-    urgent   = r.isUrgent(q)
-    reg      = u32(NO_REG)
+
+    qInLoop = (
+        loopEnd > 0
+        and (
+            firstUse < loopEnd
+            or (
+                p.to >= loopEnd
+                and r.firstRealUseIn(q, loopStart, p.from) < FOREVER
+            )
+        )
+    )
+
+    urgent = r.isUrgent(q)
+    reg    = u32(NO_REG)
 
     for rb in regs:
         i = u32(rb)
@@ -13155,6 +13681,7 @@ fn allocateBlocked(r: *mut Regs, q: u32, minTo: u32, homeReg: u32):
         and bp.blockPos[homeReg] >= minTo
         and bp.nextUse[homeReg] > firstUse
         and not bp.defined[homeReg]
+        and (not bp.inLoop[homeReg] or qInLoop)
         and (
             bp.blockPos[homeReg] >= p.to
             or (bp.blockPos[homeReg] & ~u32(3)) > p.from
@@ -13173,8 +13700,14 @@ fn allocateBlocked(r: *mut Regs, q: u32, minTo: u32, homeReg: u32):
     if (
         not urgent
         and (
-            firstUse > bp.nextUse[reg]
-            or (firstUse == bp.nextUse[reg] and reg != homeReg)
+            (not qInLoop and bp.inLoop[reg])
+            or (
+                not (qInLoop and not bp.inLoop[reg])
+                and (
+                    firstUse > bp.nextUse[reg]
+                    or (firstUse == bp.nextUse[reg] and reg != homeReg)
+                )
+            )
             or (
                 bp.blockPos[reg] < p.to
                 and (bp.blockPos[reg] & ~u32(3)) <= p.from
@@ -16875,8 +17408,22 @@ struct Maker:
     flagsSize:    u32
     flagsLogical: bool
     // reg holding setcc result while flags still hold its condition, or NO_REG
-    setccReg:      u32
-    setccCc:       u32
+    setccReg: u32
+    setccCc:  u32
+    // Live CMP/SUB flags for intra-block and fallthrough reuse (FTLC
+    // cmp_inst_).
+    cmpValid: bool
+    cmpA:     u32 // SSA value id (or NOWHERE for implicit 0)
+    cmpB:     u32 // SSA value id (or NOWHERE for implicit 0)
+    cmpSize:  u32
+    // Live ADD carry flags for unsigned overflow checks s <u a (FTLC
+    // add_carry).
+    addSum:        u32
+    addA:          u32
+    addB:          u32
+    addSize:       u32
+    prevBlock:     u32
+    fallFlags:     bool
     entryCopyMask: u32
     entryCopyAt:   u32
     entryCopySrc:  [32]u8
@@ -16888,8 +17435,11 @@ struct Maker:
     alignLatch: Vec<u32> // last back-edge predecessor per aligned header
     // first e.targets index per switch block, or NOWHERE
     tableFirst: Vec<u32>
-    checkAt:    u32      // sunk stack-check block, or 0 for prologue check
-    aligned:    Vec<u32> // post-padding offsets of aligned loop headers
+    checkAt:    u32       // sunk stack-check block, or 0 for prologue check
+    wrapAt:     u32       // shrink-wrapped prologue block, or 0 for entry
+    framed:     Vec<bool> // whether each block runs with prologue/frame active
+    inFramed:   bool      // current emitted block's framed state
+    aligned:    Vec<u32>  // post-padding offsets of aligned loop headers
     // padding bytes emitted before each aligned header
     padded:    Vec<u32>
     spans:     Vec<u32>      // byte spans of aligned loops (0bc5685)
@@ -16959,6 +17509,56 @@ fn clearFlags(e: *mut Maker):
     e.flagsReg     = NO_REG
     e.flagsLogical = false
     e.setccReg     = NO_REG
+    e.cmpValid     = false
+    e.cmpA         = 0
+    e.cmpB         = 0
+    e.addSum       = 0
+    e.addA         = 0
+    e.addB         = 0
+
+
+fn setZFlags(e: *mut Maker, reg: u32, size: u32, logical: bool):
+    e.flagsReg     = reg
+    e.flagsSize    = size
+    e.flagsLogical = logical
+    e.setccReg     = NO_REG
+    e.cmpValid     = false
+    e.cmpA         = 0
+    e.cmpB         = 0
+    e.addSum       = 0
+    e.addA         = 0
+    e.addB         = 0
+
+
+fn sameCmpVal(f: *Func, u: u32, v: u32) -> bool:
+    if u == v:
+        return true
+
+    if u == NOWHERE:
+        return v != 0 and f.vals[v].op == OP_CONST and f.vals[v].n == 0
+
+    if v == NOWHERE:
+        return u != 0 and f.vals[u].op == OP_CONST and f.vals[u].n == 0
+
+    if u == 0 or v == 0:
+        return false
+
+    xu = f.vals[u]
+    xv = f.vals[v]
+
+    return (
+        xu.op == OP_CONST
+        and xv.op == OP_CONST
+        and xu.kind == xv.kind
+        and xu.n == xv.n
+    )
+
+
+fn isZeroCmpVal(f: *Func, v: u32) -> bool:
+    return (
+        v == NOWHERE
+        or (v != 0 and f.vals[v].op == OP_CONST and f.vals[v].n == 0)
+    )
 
 
 fn killFlagReg(e: *mut Maker, reg: u32):
@@ -16973,7 +17573,12 @@ fn killFlagReg(e: *mut Maker, reg: u32):
 // Whether the step at `e.at` can reuse the currently live CPU flags without
 // recomputing them (5663df7).
 fn stepReadsFlags(e: *Maker) -> bool:
-    if e.flagsReg == NO_REG and e.setccReg == NO_REG:
+    if (
+        e.flagsReg == NO_REG
+        and e.setccReg == NO_REG
+        and not e.cmpValid
+        and e.addSum == 0
+    ):
         return false
 
     if e.at >= e.k.steps.size():
@@ -17260,6 +17865,85 @@ fn pair(e: *mut Maker, a: u32, b: u32, size: u32, bits: bool, eqOnly: bool):
             e.a.alu(op, size, x, y.reg)
 
 
+// Consumes the exact step needs of `pair(a, b, ...)` when reusing live flags.
+fn consumePair(e: *mut Maker, a: u32, b: u32):
+    if e.f.isShort(b):
+        _ = e.solid(a)
+    else if e.k.picked[a] == INSIDE:
+        _ = e.where(a)
+        _ = e.next()
+    else:
+        _ = e.next()
+        _ = e.operand(b)
+
+
+// Whether `t` can reuse currently live CMP/SUB or ADD-carry flags.
+fn cmpReusesFlags(e: *Maker, t: u32) -> bool:
+    f  = e.f
+    x  = f.vals[t]
+    op = u32(x.op)
+
+    if not isTest(op):
+        return false
+
+    a    = x.args[0]
+    size = sizeOf(f.kindOf(a))
+
+    if op == OP_EQZ:
+        if e.k.picked[a] == INSIDE:
+            return false
+
+        return (
+            e.cmpValid
+            and size == e.cmpSize
+            and (
+                (sameCmpVal(f, a, e.cmpA) and isZeroCmpVal(f, e.cmpB))
+                or (sameCmpVal(f, a, e.cmpB) and isZeroCmpVal(f, e.cmpA))
+            )
+        )
+
+    b = x.args[1]
+
+    if (
+        e.k.picked[a] == INSIDE
+        and (
+            f.vals[a].op == OP_AND
+            or (f.vals[a].op == OP_LOAD and f.isShort(b))
+        )
+    ):
+        return false
+
+    if (
+        e.addSum != 0
+        and size == e.addSize
+        and (op == OP_LT_U or op == OP_GE_U or op == OP_GT_U or op == OP_LE_U)
+    ):
+        isLt = op == OP_LT_U or op == OP_GE_U
+
+        if (
+            (
+                isLt
+                and a == e.addSum
+                and (sameCmpVal(f, b, e.addA) or sameCmpVal(f, b, e.addB))
+            )
+            or (
+                not isLt
+                and b == e.addSum
+                and (sameCmpVal(f, a, e.addA) or sameCmpVal(f, a, e.addB))
+            )
+        ):
+            return true
+
+    if e.cmpValid and size == e.cmpSize:
+        if (
+            (sameCmpVal(f, a, e.cmpA) and sameCmpVal(f, b, e.cmpB))
+            or (sameCmpVal(f, a, e.cmpB) and sameCmpVal(f, b, e.cmpA))
+        ):
+            return true
+
+    return false
+
+
 // Makes the flags of a test, and says how to read them.
 fn compares(e: *mut Maker, t: u32) -> Asked:
     f    = e.f
@@ -17315,10 +17999,40 @@ fn compares(e: *mut Maker, t: u32) -> Asked:
             ):
                 return Asked(CC_E, ALONE)
 
+            if (
+                e.cmpValid
+                and size == e.cmpSize
+                and (
+                    (sameCmpVal(f, a, e.cmpA) and isZeroCmpVal(f, e.cmpB))
+                    or (sameCmpVal(f, a, e.cmpB) and isZeroCmpVal(f, e.cmpA))
+                )
+            ):
+                return Asked(CC_E, ALONE)
+
             e.clearFlags()
             e.isZero(ax, size)
 
+            if ax.reg != NO_REG:
+                e.setZFlags(ax.reg, size, true)
+
+            e.cmpValid = true
+            e.cmpA     = a
+            e.cmpB     = NOWHERE
+            e.cmpSize  = size
+
         return Asked(u32(CCS[0]), ALONE)
+
+    if (
+        (op == OP_EQ or op == OP_NE)
+        and f.vals[b].op == OP_CONST
+        and (f.vals[b].n & bitsMask(f.kindOf(a))) == 0
+        and e.k.picked[a] == INSIDE
+        and f.vals[a].op == OP_AND
+    ):
+        e.clearFlags()
+        e.testedAnd(a, size)
+
+        return Asked(block if op == OP_EQ break CC_E else break CC_NE, ALONE)
 
     if e.k.picked[a] == INSIDE and f.vals[a].op == OP_LOAD and f.isShort(b):
         e.clearFlags()
@@ -17345,10 +18059,18 @@ fn compares(e: *mut Maker, t: u32) -> Asked:
         ax = e.solid(a)
 
         if ax.reg != NO_REG:
-            if ax.reg == e.setccReg and (op == OP_EQ or op == OP_NE):
+            if (
+                ax.reg == e.setccReg
+                and (
+                    op == OP_EQ
+                    or op == OP_NE
+                    or op == OP_GT_U
+                    or op == OP_LE_U
+                )
+            ):
                 return Asked(
                     block
-                    if op == OP_EQ
+                    if op == OP_EQ or op == OP_LE_U
                     break negated(e.setccCc)
                     else
                     break e.setccCc,
@@ -17356,10 +18078,10 @@ fn compares(e: *mut Maker, t: u32) -> Asked:
                 )
 
             if ax.reg == e.flagsReg and size == e.flagsSize:
-                if op == OP_EQ:
+                if op == OP_EQ or op == OP_LE_U:
                     return Asked(CC_E, ALONE)
 
-                if op == OP_NE:
+                if op == OP_NE or op == OP_GT_U:
                     return Asked(CC_NE, ALONE)
 
                 if op == OP_LT_S:
@@ -17374,13 +18096,85 @@ fn compares(e: *mut Maker, t: u32) -> Asked:
                 if e.flagsLogical and op == OP_GT_S:
                     return Asked(CC_G, ALONE)
 
+        if e.cmpValid and size == e.cmpSize:
+            fwd = sameCmpVal(f, a, e.cmpA) and isZeroCmpVal(f, e.cmpB)
+
+            rev = (
+                not fwd and isZeroCmpVal(f, e.cmpA) and sameCmpVal(f, a, e.cmpB)
+            )
+
+            if fwd or rev:
+                cc = u32(CCS[op - OP_EQZ])
+
+                if rev:
+                    cc = turned(cc)
+
+                return Asked(cc, ALONE)
+
         e.clearFlags()
         e.isZero(ax, size)
 
+        if ax.reg != NO_REG:
+            e.setZFlags(ax.reg, size, true)
+
+        e.cmpValid = true
+        e.cmpA     = a
+        e.cmpB     = NOWHERE
+        e.cmpSize  = size
+
         return Asked(u32(CCS[op - OP_EQZ]), ALONE)
+
+    if (
+        e.addSum != 0
+        and size == e.addSize
+        and (op == OP_LT_U or op == OP_GE_U or op == OP_GT_U or op == OP_LE_U)
+    ):
+        isLt = op == OP_LT_U or op == OP_GE_U
+
+        if (
+            (
+                isLt
+                and a == e.addSum
+                and (sameCmpVal(f, b, e.addA) or sameCmpVal(f, b, e.addB))
+            )
+            or (
+                not isLt
+                and b == e.addSum
+                and (sameCmpVal(f, a, e.addA) or sameCmpVal(f, a, e.addB))
+            )
+        ):
+            e.consumePair(a, b)
+
+            return Asked(
+                block
+                if op == OP_LT_U or op == OP_GT_U
+                break CC_B
+                else
+                break CC_AE,
+                ALONE
+            )
+
+    if e.cmpValid and size == e.cmpSize:
+        fwd = sameCmpVal(f, a, e.cmpA) and sameCmpVal(f, b, e.cmpB)
+        rev = not fwd and sameCmpVal(f, a, e.cmpB) and sameCmpVal(f, b, e.cmpA)
+
+        if fwd or rev:
+            e.consumePair(a, b)
+
+            cc = u32(CCS[op - OP_EQZ])
+
+            if rev:
+                cc = turned(cc)
+
+            return Asked(cc, ALONE)
 
     e.clearFlags()
     e.pair(a, b, size, false, false)
+
+    e.cmpValid = true
+    e.cmpA     = a
+    e.cmpB     = b
+    e.cmpSize  = size
 
     return Asked(u32(CCS[op - OP_EQZ]), ALONE)
 
@@ -17453,8 +18247,26 @@ fn isSo(e: *mut Maker, t: u32) -> Asked:
         if loc == e.flagsReg and e.flagsSize == 4:
             return Asked(CC_NE, ALONE)
 
+    if (
+        e.cmpValid
+        and e.cmpSize == 4
+        and (
+            (sameCmpVal(e.f, t, e.cmpA) and isZeroCmpVal(e.f, e.cmpB))
+            or (sameCmpVal(e.f, t, e.cmpB) and isZeroCmpVal(e.f, e.cmpA))
+        )
+    ):
+        return Asked(CC_NE, ALONE)
+
     e.clearFlags()
     e.isZero(e.taken(loc), 4)
+
+    if loc < SLOT:
+        e.setZFlags(loc, 4, true)
+
+    e.cmpValid = true
+    e.cmpA     = t
+    e.cmpB     = NOWHERE
+    e.cmpSize  = 4
 
     return Asked(CC_NE, ALONE)
 
@@ -17486,6 +18298,7 @@ fn profileCountN(e: *mut Maker, kind: u32, pos: u32, delta: u32):
 
     e.sites.of.pushBack(ProfileSite(e.f.index, kind, off))
     e.a.aluToImm(ADD, 8, at(BASE, slot), i32(delta))
+    e.clearFlags()
 
 
 fn profileCount(e: *mut Maker, kind: u32, pos: u32):
@@ -17504,11 +18317,12 @@ fn stepSub(e: *mut Maker, v: u32, size: u32):
 
         e.brought(size, dst, q)
         a.unary(NEG, size, dst)
+        e.setZFlags(dst, size, false)
 
-        e.flagsReg     = dst
-        e.flagsSize    = size
-        e.flagsLogical = false
-        e.setccReg     = NO_REG
+        e.cmpValid = true
+        e.cmpA     = NOWHERE
+        e.cmpB     = x.args[1]
+        e.cmpSize  = size
 
         return
 
@@ -17527,11 +18341,12 @@ fn stepSub(e: *mut Maker, v: u32, size: u32):
     else:
         e.brought(size, dst, p)
         e.does(SUB, size, dst, q)
+        e.setZFlags(dst, size, false)
 
-        e.flagsReg     = dst
-        e.flagsSize    = size
-        e.flagsLogical = false
-        e.setccReg     = NO_REG
+        e.cmpValid = true
+        e.cmpA     = x.args[0]
+        e.cmpB     = x.args[1]
+        e.cmpSize  = size
 
 
 fn isAlreadyZext32(f: *Func, v: u32) -> bool:
@@ -17614,7 +18429,6 @@ fn step_(e: *mut Maker, v: u32):
     else if op == OP_ADD:
         e.sum(v, size)
     else if op == OP_MUL:
-        e.clearFlags()
         e.product(v, size)
     else if op >= OP_AND and op <= OP_XOR:
         e.bitwise(v, size)
@@ -17624,7 +18438,6 @@ fn step_(e: *mut Maker, v: u32):
         e.clearFlags()
         e.divides(v, size)
     else if op >= OP_SHL and op <= OP_ROTR:
-        e.clearFlags()
         e.shifts(v, size)
     else if op >= OP_CLZ and op <= OP_POPCNT:
         e.clearFlags()
@@ -17655,16 +18468,42 @@ fn step_(e: *mut Maker, v: u32):
 
         e.extended(width, size)
     else if isTest(op):
-        q   = e.compares(v)
-        dst = e.next()
+        if (
+            op == OP_LT_S
+            and f.isShort(x.args[1])
+            and f.vals[x.args[1]].n == 0
+            and e.k.picked[x.args[0]] != INSIDE
+            and f.vals[x.args[0]].op != OP_CONST
+        ):
+            sz  = sizeOf(f.kindOf(x.args[0]))
+            ax  = e.solid(x.args[0])
+            dst = e.next()
 
-        a.setcc(q.cc, dst)
-        a.extend(1, 4, dst, dst, false)
-        e.killFlagReg(dst)
+            e.brought(sz, dst, ax)
+            a.shiftImm(SHR, sz, dst, 8 * sz - 1)
+            e.setZFlags(dst, 4, true)
+        else:
+            st      = e.k.steps[e.at]
+            peekDst = e.k.needs[st.first + st.count - 1].loc
+            preZero = peekDst < SLOT and e.canPreZeroTest(v, peekDst, st)
 
-        if q.pair == ALONE:
-            e.setccReg = dst
-            e.setccCc  = q.cc
+            if preZero:
+                a.movImm(4, peekDst, 0, false)
+                e.clearFlags()
+
+            q   = e.compares(v)
+            dst = e.next()
+
+            a.setcc(q.cc, dst)
+
+            if not preZero:
+                a.extend(1, 4, dst, dst, false)
+
+            e.killFlagReg(dst)
+
+            if q.pair == ALONE:
+                e.setccReg = dst
+                e.setccCc  = q.cc
     else if isFloatTest(op):
         e.testsFloats(v)
     else if op >= OP_FADD and op <= OP_FDIV:
@@ -17846,9 +18685,14 @@ fn step_(e: *mut Maker, v: u32):
         r   = e.next()
         dst = e.next()
 
+        if dst != r:
+            a.movImm(4, dst, 0, false)
+
         a.alu(CMP, 8, r, BOUND)
         a.setcc(CC_LE, dst)
-        a.extend(1, 4, dst, dst, false)
+
+        if dst == r:
+            a.extend(1, 4, dst, dst, false)
 
         e.setccReg = dst
         e.setccCc  = CC_LE
@@ -17869,6 +18713,48 @@ fn step_(e: *mut Maker, v: u32):
         e.next()
     else:
         fail("aot: no code for an op", op)
+
+
+// Whether emitting `xor dst, dst` before the comparison of `v` is safe (dst is
+// not read by any input need of this step and the comparison will not reuse
+// currently live CPU flags).
+fn canPreZeroTest(e: *Maker, v: u32, dst: u32, st: Step) -> bool:
+    if st.count < 2:
+        return false
+
+    for ni in range(st.first, st.first + st.count - 1):
+        if e.k.needs[ni].loc == dst:
+            return false
+
+    if e.cmpReusesFlags(v):
+        return false
+
+    if e.flagsReg == NO_REG and e.setccReg == NO_REG:
+        return true
+
+    f  = e.f
+    x  = f.vals[v]
+    op = u32(x.op)
+
+    if op == OP_EQZ:
+        if e.k.picked[x.args[0]] == INSIDE:
+            return true
+
+        loc = e.k.needs[st.first].loc
+
+        return loc != e.setccReg and loc != e.flagsReg
+
+    if (
+        isTest(op)
+        and f.isShort(x.args[1])
+        and f.vals[x.args[1]].n == 0
+        and e.k.picked[x.args[0]] != INSIDE
+    ):
+        loc = e.k.needs[st.first].loc
+
+        return loc != e.setccReg and loc != e.flagsReg
+
+    return true
 
 
 // What a call takes is asked to be where it takes it.
@@ -17957,25 +18843,37 @@ fn sum(e: *mut Maker, v: u32, size: u32):
 
         return
 
+    if e.k.picked[a] == INSIDE and f.vals[a].op == OP_MUL:
+        km  = leaMul359(f, a)
+        i   = e.next()
+        dst = e.next()
+
+        e.a.lea(size, dst, at(i, i, km - 1, wrap<i32>(f.vals[q].n)))
+        e.killFlagReg(dst)
+
+        return
+
     p   = e.any(x.args[0])
     y   = e.far(e.operand(q), size)
     dst = e.next()
 
     if y.reg == dst:
         e.does(ADD, size, dst, p)
+        e.setZFlags(dst, size, false)
 
-        e.flagsReg     = dst
-        e.flagsSize    = size
-        e.flagsLogical = false
-        e.setccReg     = NO_REG
+        e.addSum  = v
+        e.addA    = x.args[0]
+        e.addB    = x.args[1]
+        e.addSize = size
     else if p.reg == dst or p.reg == NO_REG:
         e.brought(size, dst, p)
         e.does(ADD, size, dst, y)
+        e.setZFlags(dst, size, false)
 
-        e.flagsReg     = dst
-        e.flagsSize    = size
-        e.flagsLogical = false
-        e.setccReg     = NO_REG
+        e.addSum  = v
+        e.addA    = x.args[0]
+        e.addB    = x.args[1]
+        e.addSize = size
     else if y.reg != NO_REG:
         e.a.lea(size, dst, at(p.reg, y.reg, 1, 0))
         e.killFlagReg(dst)
@@ -17985,15 +18883,80 @@ fn sum(e: *mut Maker, v: u32, size: u32):
     else:
         e.a.mov(size, dst, p.reg)
         e.does(ADD, size, dst, y)
+        e.setZFlags(dst, size, false)
 
-        e.flagsReg     = dst
-        e.flagsSize    = size
-        e.flagsLogical = false
-        e.setccReg     = NO_REG
+        e.addSum  = v
+        e.addA    = x.args[0]
+        e.addB    = x.args[1]
+        e.addSize = size
 
 
 fn bitwise(e: *mut Maker, v: u32, size: u32):
     x = e.f.vals[v]
+
+    if x.op == OP_AND:
+        a = x.args[0]
+        b = x.args[1]
+
+        if (
+            e.k.picked[b] == INSIDE
+            and (isBlsrPartner(e.f, b, a) or isBlsiPartner(e.f, b, a))
+        ):
+            src = e.next()
+            dst = e.next()
+
+            if isBlsrPartner(e.f, b, a):
+                e.a.blsr(size, dst, src)
+            else:
+                e.a.blsi(size, dst, src)
+
+            e.setZFlags(dst, size, false)
+
+            return
+
+        if (
+            e.k.picked[a] == INSIDE
+            and (isBlsrPartner(e.f, a, b) or isBlsiPartner(e.f, a, b))
+        ):
+            src = e.next()
+            dst = e.next()
+
+            if isBlsrPartner(e.f, a, b):
+                e.a.blsr(size, dst, src)
+            else:
+                e.a.blsi(size, dst, src)
+
+            e.setZFlags(dst, size, false)
+
+            return
+
+        if e.k.picked[a] == INSIDE and isBitNot(e.f, a):
+            ns  = e.next()
+            y   = e.operand(b)
+            dst = e.next()
+
+            if y.reg == NO_REG:
+                e.a.andnFrom(size, dst, ns, y.mem)
+            else:
+                e.a.andn(size, dst, ns, y.reg)
+
+            e.setZFlags(dst, size, true)
+
+            return
+
+        if e.k.picked[b] == INSIDE and isBitNot(e.f, b):
+            ns  = e.next()
+            y   = e.operand(a)
+            dst = e.next()
+
+            if y.reg == NO_REG:
+                e.a.andnFrom(size, dst, ns, y.mem)
+            else:
+                e.a.andn(size, dst, ns, y.reg)
+
+            e.setZFlags(dst, size, true)
+
+            return
 
     op = block -> u32 if x.op == OP_AND:
         break AND
@@ -18051,10 +19014,7 @@ fn bitwise(e: *mut Maker, v: u32, size: u32):
         e.brought(size, dst, p)
         e.does(op, size, dst, y)
 
-    e.flagsReg     = dst
-    e.flagsSize    = size
-    e.flagsLogical = true
-    e.setccReg     = NO_REG
+    e.setZFlags(dst, size, true)
 
 
 fn product(e: *mut Maker, v: u32, size: u32):
@@ -18065,6 +19025,7 @@ fn product(e: *mut Maker, v: u32, size: u32):
         m   = e.where(x.args[0])
         dst = e.next()
 
+        e.clearFlags()
         a.imulFromImm(size, dst, m, wrap<i32>(e.f.vals[x.args[1]].n))
 
         return
@@ -18072,6 +19033,17 @@ fn product(e: *mut Maker, v: u32, size: u32):
     p   = e.any(x.args[0])
     y   = e.far(e.operand(x.args[1]), size)
     dst = e.next()
+
+    if y.number and p.reg != NO_REG:
+        cv = y.n & bitsMask(u32(x.kind))
+
+        if cv == 3 or cv == 5 or cv == 9:
+            a.lea(size, dst, at(p.reg, p.reg, u32(cv) - 1, 0))
+            e.killFlagReg(dst)
+
+            return
+
+    e.clearFlags()
 
     if y.number:
         if p.reg == NO_REG:
@@ -18320,7 +19292,10 @@ fn shifts(e: *mut Maker, v: u32, size: u32):
     y = e.f.vals[x.args[1]]
 
     if x.op == OP_SHL and e.k.picked[x.args[0]] == INSIDE:
-        a.load(8, 8, false, e.next(), e.instance(AT_SIZE))
+        dst = e.next()
+
+        a.load(8, 8, false, dst, e.instance(AT_SIZE))
+        e.killFlagReg(dst)
 
         return
 
@@ -18335,6 +19310,7 @@ fn shifts(e: *mut Maker, v: u32, size: u32):
         dst = e.next()
 
         a.load(newW, 4, false, dst, m)
+        e.killFlagReg(dst)
 
         return
 
@@ -18357,6 +19333,7 @@ fn shifts(e: *mut Maker, v: u32, size: u32):
 
         if how == SHL and n == 1 and p.reg != NO_REG and p.reg != dst:
             a.lea(size, dst, at(p.reg, p.reg, 1, 0))
+            e.killFlagReg(dst)
         else if (
             how == SHL
             and (n == 2 or n == 3)
@@ -18364,18 +19341,33 @@ fn shifts(e: *mut Maker, v: u32, size: u32):
             and p.reg != dst
         ):
             a.lea(size, dst, Mem(NO_REG, u8(p.reg), u8(u32(1) << n), 0))
+            e.killFlagReg(dst)
+        else if (
+            (how == ROR or how == ROL)
+            and n != 0
+            and p.reg != NO_REG
+            and p.reg != dst
+        ):
+            rot = block if how == ROR:
+                break n
+            else:
+                break (8 * size - n) & (8 * size - 1)
+
+            a.rorx(size, dst, p.reg, rot)
+            e.killFlagReg(dst)
         else:
             e.brought(size, dst, p)
 
             if n:
+                e.clearFlags()
                 a.shiftImm(how, size, dst, n)
 
                 if how >= SHL:
-                    e.flagsReg     = dst
-                    e.flagsSize    = size
-                    e.flagsLogical = false
-                    e.setccReg     = NO_REG
+                    e.setZFlags(dst, size, false)
+            else:
+                e.killFlagReg(dst)
     else if how < SHL:
+        e.clearFlags()
         e.asksFor(x.args[1], RCX)
         e.moves()
 
@@ -18392,6 +19384,8 @@ fn shifts(e: *mut Maker, v: u32, size: u32):
             a.shiftBy(how, size, dst, dst, by)
         else:
             a.shiftBy(how, size, dst, p.reg, by)
+
+        e.killFlagReg(dst)
 
 
 // A number of fewer bytes, of a register or of a slot.
@@ -18421,11 +19415,7 @@ fn testsFloats(e: *mut Maker, v: u32):
         e.masks(size, t, p, q, block if x.op == OP_FEQ break 0 else break 4)
         a.fromFloat(4, dst, t)
         a.aluImm(AND, 4, dst, 1)
-
-        e.flagsReg     = dst
-        e.flagsSize    = 4
-        e.flagsLogical = true
-        e.setccReg     = NO_REG
+        e.setZFlags(dst, 4, true)
     else:
         q   = e.compares(v)
         dst = e.next()
@@ -18690,6 +19680,89 @@ fn selects(e: *mut Maker, v: u32, size: u32):
         e.selectsFloats(v, size)
 
         return
+
+    // FTLC const_select: when selecting between 0 and 1 (c ? 1 : 0 or
+    // c ? 0 : 1), emit xor+setcc instead of mov + cmov from the literal pool.
+    tv = e.f.vals[x.args[1]]
+    fv = e.f.vals[x.args[2]]
+
+    if tv.op == OP_CONST and fv.op == OP_CONST:
+        mask = bitsMask(u32(x.kind))
+        k1   = tv.n & mask
+        k0   = fv.n & mask
+
+        if (k1 == 1 and k0 == 0) or (k1 == 0 and k0 == 1):
+            inv    = k1 == 0
+            condV  = x.args[0]
+            condOp = u32(e.f.vals[condV].op)
+
+            isPair = (
+                e.k.picked[condV] == INSIDE
+                and (condOp == OP_FEQ or condOp == OP_FNE)
+            )
+
+            if not isPair:
+                st      = e.k.steps[e.at]
+                peekDst = e.k.needs[st.first + st.count - 1].loc
+                preZero = peekDst < SLOT
+
+                if preZero:
+                    for ni in range(st.first, st.first + st.count - 1):
+                        if e.k.needs[ni].loc == peekDst:
+                            preZero = false
+
+                    if (
+                        preZero
+                        and (
+                            e.flagsReg != NO_REG
+                            or e.setccReg != NO_REG
+                            or e.cmpValid
+                            or e.addSum != 0
+                        )
+                    ):
+                        if e.k.picked[condV] == INSIDE:
+                            preZero = e.canPreZeroTest(condV, peekDst, st)
+                        else:
+                            loc = e.k.needs[st.first].loc
+
+                            preZero = (
+                                loc != e.setccReg
+                                and loc != e.flagsReg
+                                and not (
+                                    e.cmpValid
+                                    and e.cmpSize == 4
+                                    and (
+                                        (
+                                            sameCmpVal(e.f, condV, e.cmpA)
+                                            and isZeroCmpVal(e.f, e.cmpB)
+                                        )
+                                        or (
+                                            sameCmpVal(e.f, condV, e.cmpB)
+                                            and isZeroCmpVal(e.f, e.cmpA)
+                                        )
+                                    )
+                                )
+                            )
+
+                if preZero:
+                    a.movImm(4, peekDst, 0, false)
+                    e.clearFlags()
+
+                q   = e.isSo(condV)
+                dst = e.next()
+                cc  = block if inv break negated(q.cc) else break q.cc
+
+                a.setcc(cc, dst)
+
+                if not preZero:
+                    a.extend(1, 4, dst, dst, false)
+
+                e.killFlagReg(dst)
+
+                e.setccReg = dst
+                e.setccCc  = cc
+
+                return
 
     q = e.isSo(x.args[0])
 
@@ -20065,21 +21138,51 @@ fn writeBlock(e: *mut Maker, b: u32, bodySp: i32):
     k = e.k
     a = e.a
 
-    a.setSp(bodySp)
+    e.inFramed = e.framed[b]
 
-    if e.alignHead[b]:
-        pad   = alignPad(a.pos(), 0)
-        width = block if pad != 0 break pad else break u32(32)
+    if b == e.wrapAt and e.wrapAt != 0:
+        a.setSp(0)
 
-        a.nops(width)
-        e.aligned.pushBack(a.pos())
-        e.padded.pushBack(width)
-        e.mFilled.pushBack(e.mFilled[e.mFilled.size() - 1] + width - pad)
-        e.mHeaders.pushBack(b)
+        e.places[b] = a.pos()
 
-    e.places[b] = a.pos()
+        a.clearStored()
+        e.clearFlags()
 
-    e.clearFlags()
+        e.curPos = 0
+
+        e.emitPrologue()
+        e.clearFlags()
+    else:
+        a.setSp(block if e.framed[b] break bodySp else break i32(0))
+
+        if e.alignHead[b]:
+            pad   = alignPad(a.pos(), 0)
+            width = block if pad != 0 break pad else break u32(32)
+
+            a.nops(width)
+            e.aligned.pushBack(a.pos())
+            e.padded.pushBack(width)
+            e.mFilled.pushBack(e.mFilled[e.mFilled.size() - 1] + width - pad)
+            e.mHeaders.pushBack(b)
+
+        e.places[b] = a.pos()
+
+        a.clearStored()
+
+    keepEntryFlags = (
+        b != 0
+        and b != e.wrapAt
+        and e.fallFlags
+        and e.f.blocks[b].preds == 1
+        and e.f.blocks[b].ins != 0
+        and e.f.edges[e.f.blocks[b].ins - 1].from == e.prevBlock
+        and b != e.checkAt
+    )
+
+    e.fallFlags = false
+
+    if not keepEntryFlags:
+        e.clearFlags()
 
     if b == e.checkAt and e.checkAt != 0:
         e.curPos = 0
@@ -20106,13 +21209,17 @@ fn writeBlock(e: *mut Maker, b: u32, bodySp: i32):
             e.curPos = 0
 
             e.enters(b)
-            e.clearFlags()
+
+            if not keepEntryFlags:
+                e.clearFlags()
         else if at == k.ends[b]:
             e.curPos = e.f.blocks[b].pos
 
             a.markPos(e.curPos)
             e.leaves(b)
-            e.clearFlags()
+
+            if not e.fallFlags:
+                e.clearFlags()
         else if not e.s.deadStep[at]:
             sv = k.steps[at].v
 
@@ -20122,6 +21229,7 @@ fn writeBlock(e: *mut Maker, b: u32, bodySp: i32):
             e.step_(sv)
             e.saves()
 
+    e.prevBlock    = b
     e.mBlockEnd[b] = a.pos()
 
 
@@ -20174,6 +21282,8 @@ fn writes(e: *mut Maker):
     e.frame = k.outs + 8 * e.s.slots
     e.extra = block if k.returnsTwice break u32(16) else break u32(0)
 
+    bodySize = e.initPrologue()
+
     e.lines()
 
     a.logPatches    = true
@@ -20181,19 +21291,10 @@ fn writes(e: *mut Maker):
     e.entryCopyAt   = NOWHERE
     e.curPos        = 0
 
-    e.begins()
-
-    bodySize = e.extra + 8 * e.pushed + e.frame
-
-    if bodySize >= u32(1) << 26:
-        fail("unsupported: a frame of 64 MiB or more")
-
-    pushedBits = block if k.returnsTwice break u32(32) else break u32(0)
-
-    for ki in irange(5) if e.kept >> u32(KEEPS[ki]) & 1:
-        pushedBits |= u32(1) << ki
-
-    e.frameInfo = pushedBits | bodySize << 6
+    if e.wrapAt == 0:
+        e.emitPrologue()
+    else:
+        a.setSp(0)
 
     bodySp = i32(bodySize)
 
@@ -20201,6 +21302,9 @@ fn writes(e: *mut Maker):
     e.mHeaders.cut(0)
     e.mFilled.cut(0)
     e.mFilled.pushBack(0)
+
+    e.prevBlock = NOWHERE
+    e.fallFlags = false
 
     for i in range(e.line.size()):
         e.after = block if i + 1 < e.line.size():
@@ -20218,6 +21322,7 @@ fn writes(e: *mut Maker):
     while i < e.lates.size() step i += 1:
         x = e.lates[i]
 
+        a.clearStored()
         a.lands(x.at, a.pos())
         a.setSp(x.sp)
 
@@ -20710,7 +21815,7 @@ fn canDispatch(e: *mut Maker, b: u32) -> bool:
 // Whether block b is a short call-free block that returns (at most 3 non-dead
 // steps besides its return), so jumps to it emit its code inline (d914acc).
 fn canShortReturn(e: *mut Maker, b: u32) -> bool:
-    if not b or b == e.checkAt:
+    if not b or b == e.checkAt or b == e.wrapAt:
         return false
 
     f   = e.f
@@ -20857,6 +21962,218 @@ fn layoutRpo(e: *mut Maker, skipCold: bool, out: *mut Vec<u32>):
 // Finds the blocks that have nothing to do but to go on, and the order the
 // others are written in: hot blocks first in condition-shape RPO, cold/slow/
 // rare/caught blocks after, aligning loop headers in both halves.
+fn locNeedsFrame(loc: u32, kept: u32) -> bool:
+    if loc == ANEW:
+        return false
+
+    return loc >= SLOT or (loc < 16 and (kept >> loc & 1) != 0)
+
+
+fn opNeedsFrame(op: u32) -> bool:
+    return (
+        op == OP_CALL
+        or op == OP_CALL_BY
+        or op == OP_TAIL
+        or op == OP_TAIL_BY
+        or op == OP_THROW
+        or op == OP_STACK_ALLOC
+        or op == OP_MEM_GROW
+        or op == OP_MEM_COPY
+        or op == OP_MEM_FILL
+        or op == OP_SHADOW
+        or op == OP_STRLEN
+        or op == OP_STRNLEN
+        or op == OP_MEMCMP
+        or op == OP_MEMCHR
+        or op == OP_STR_PAIR
+        or op == OP_MEMMEM
+        or op == OP_STR_PUT
+        or op == OP_RANGE_CHECK
+    )
+
+
+fn blockNeedsFrame(e: *Maker, b: u32) -> bool:
+    k    = e.k
+    f    = e.f
+    s    = e.s
+    kept = e.kept
+
+    if k.callsIn[b]:
+        return true
+
+    for at in range(k.begins[b], k.ends[b] + 1):
+        for m in s.steps.part(s.onStep[at], s.onStep[at + 1] - s.onStep[at]):
+            if locNeedsFrame(m.from, kept) or locNeedsFrame(m.to, kept):
+                return true
+
+        st = k.steps[at]
+
+        if at != k.begins[b] and at != k.ends[b] and not s.deadStep[at]:
+            if opNeedsFrame(u32(f.vals[st.v].op)):
+                return true
+
+        for n in k.needs.part(st.first, st.count):
+            if f.vals[n.v].op == OP_LANDING:
+                return true
+
+            if locNeedsFrame(n.loc, kept):
+                return true
+
+            if n.loc < SLOT:
+                slot = s.l.webs[n.web].slot
+
+                if slot >= SLOT and slot != ANEW and s.l.webs[n.web].saveAtDef:
+                    if at == k.begins[b]:
+                        if b == 0 and f.vals[n.v].op == OP_PARAM:
+                            return true
+                    else if (
+                        at != k.ends[b]
+                        and not s.deadStep[at]
+                        and n.how >= OUT
+                        and n.how <= OUT_BACK
+                        and not (s.deadSave.size() and s.deadSave[at])
+                        and not (
+                            s.wideCopyReg.size()
+                            and s.wideCopyReg[at] < 32
+                        )
+                    ):
+                        return true
+
+    for x in f.into(b) if k.o.at[f.edges[x].from] != NOWHERE:
+        if f.blocks[f.edges[x].from].outs > 1:
+            for m in s.edges.part(s.onEdge[x], s.onEdge[x + 1] - s.onEdge[x]):
+                if locNeedsFrame(m.from, kept) or locNeedsFrame(m.to, kept):
+                    return true
+
+    if f.blocks[b].end == JUMPS:
+        x  = f.blocks[b].out
+        to = f.edges[x].to
+
+        for m in s.edges.part(s.onEdge[x], s.onEdge[x + 1] - s.onEdge[x]):
+            if locNeedsFrame(m.from, kept) or locNeedsFrame(m.to, kept):
+                return true
+
+        if k.steps[k.begins[to]].count != 0:
+            given = k.steps[k.begins[to]].first
+
+            for pv in f.valsOf(to) if f.vals[pv].op == OP_PHI step given += 1:
+                n    = k.needs[given]
+                slot = s.l.webs[n.web].slot
+
+                if locNeedsFrame(n.loc, kept):
+                    return true
+
+                if (
+                    slot >= SLOT
+                    and slot != ANEW
+                    and n.loc < SLOT
+                    and s.l.webs[n.web].saveAtDef
+                ):
+                    return true
+
+    return false
+
+
+// FTLC shrink_wrap: sinks the prologue (`push KEEPS`, stack check, `sub rsp`)
+// from block 0 to the nearest loop-free common dominator of all frame-using
+// blocks so fast early-exit paths pay zero prologue/epilogue overhead.
+fn computeShrinkWrap(e: *mut Maker):
+    k  = e.k
+    f  = e.f
+    o  = k.o
+    nb = f.blocks.size()
+
+    e.wrapAt = 0
+
+    e.framed.fill(nb, true)
+
+    if k.returnsTwice or (e.kept == 0 and e.frame == 0) or o.blocks.size() < 2:
+        return
+
+    takesPast = k.placed(e.m.takes(f.form), 0)
+    givesPast = k.placed(e.m.gives(f.form), takesPast)
+
+    if takesPast != 0 or givesPast != 0:
+        return
+
+    need: Vec<bool>
+
+    need.fill(nb, false)
+
+    common = NOWHERE
+
+    for b in o.blocks if e.blockNeedsFrame(b):
+        need[b] = true
+
+        if b == 0:
+            return
+
+        common = block if common == NOWHERE:
+            break b
+        else:
+            break o.common(common, b)
+
+    if common == NOWHERE or common == 0:
+        return
+
+    while common != NOWHERE and common != 0 and o.depth[common] > 0:
+        common = o.over[common]
+
+    if common == NOWHERE or common == 0 or e.dispatches[common]:
+        return
+
+    // BFS all blocks reachable from `common`. Any reachable block not dominated
+    // by `common` is only allowed if it is a frame-free shared RETURNS block
+    // whose framed predecessors all end in JUMPS (so teardown runs on those
+    // edges before jumping/falling into the unframed RETURNS block).
+    reach: Vec<bool>
+
+    reach.fill(nb, false)
+
+    work: Vec<u32>
+
+    reach[common] = true
+
+    work.pushBack(common)
+
+    wi = u32(0)
+
+    while wi < work.size() step wi += 1:
+        u   = work[wi]
+        blk = f.blocks[u]
+
+        for ei in range(blk.out, blk.out + blk.outs):
+            v = f.edges[ei].to
+
+            if o.at[v] != NOWHERE and not reach[v]:
+                if not o.leads(common, v):
+                    if need[v] or f.blocks[v].end != RETURNS:
+                        return
+
+                reach[v] = true
+
+                work.pushBack(v)
+
+            if (
+                o.at[v] != NOWHERE
+                and o.leads(common, u)
+                and not o.leads(common, v)
+            ):
+                if blk.end != JUMPS:
+                    return
+
+    e.wrapAt = common
+
+    for b in o.blocks:
+        e.framed[b] = o.leads(common, b)
+
+    if (
+        e.checkAt != 0
+        and (e.checkAt == common or not o.leads(common, e.checkAt))
+    ):
+        e.checkAt = 0
+
+
 fn lines(e: *mut Maker):
     k  = e.k
     f  = e.f
@@ -20870,6 +22187,9 @@ fn lines(e: *mut Maker):
     e.tableFirst.fill(nb, NOWHERE)
 
     e.checkAt = 0
+    e.wrapAt  = 0
+
+    e.framed.fill(nb, true)
 
     if o.blocks.size() == 1:
         b0 = o.blocks[0]
@@ -20907,6 +22227,8 @@ fn lines(e: *mut Maker):
         if common != NOWHERE and common != 0 and not e.dispatches[common]:
             e.checkAt = common
 
+    e.computeShrinkWrap()
+
     for b in o.blocks:
         if b != 0 and f.blocks[b].end == RETURNS and not k.callsIn[b]:
             if e.canShortReturn(b):
@@ -20920,8 +22242,10 @@ fn lines(e: *mut Maker):
         if (
             b
             and b != e.checkAt
+            and b != e.wrapAt
             and k.ends[b] == k.begins[b] + 1
             and f.blocks[b].end == JUMPS
+            and e.framed[b] == e.framed[f.edges[f.blocks[b].out].to]
             and not e.dispatches[f.edges[f.blocks[b].out].to]
             and e.isStill(b)
         ):
@@ -21174,9 +22498,8 @@ fn along(e: *mut Maker, x: u32):
         s.asks(m.v, m.from, m.to)
 
 
-// Where a function begins: the registers it keeps, and its frame.
-fn begins(e: *mut Maker):
-    a     = e.a
+// Computes kept registers, pushed count, and unwind frameInfo before lines().
+fn initPrologue(e: *mut Maker) -> u32:
     taken = e.s.r.taken & KEPT_REGS
 
     if e.frame > SMALL and not taken:
@@ -21185,6 +22508,29 @@ fn begins(e: *mut Maker):
     e.pushed = 0
     e.kept   = taken
 
+    for reg in KEEPS if taken >> reg & 1:
+        e.pushed += 1
+
+    bodySize = e.extra + 8 * e.pushed + e.frame
+
+    if bodySize >= u32(1) << 26:
+        fail("unsupported: a frame of 64 MiB or more")
+
+    pushedBits = block if e.k.returnsTwice break u32(32) else break u32(0)
+
+    for ki in irange(5) if e.kept >> u32(KEEPS[ki]) & 1:
+        pushedBits |= u32(1) << ki
+
+    e.frameInfo = pushedBits | bodySize << 6
+
+    return bodySize
+
+
+// Emits the prologue: saved registers, stack check, and frame allocation.
+fn emitPrologue(e: *mut Maker):
+    a     = e.a
+    taken = e.kept
+
     if e.k.returnsTwice:
         a.push(RBP)
         a.mov(8, RBP, RSP)
@@ -21192,8 +22538,6 @@ fn begins(e: *mut Maker):
 
     for reg in KEEPS if taken >> reg & 1:
         a.push(u32(reg))
-
-        e.pushed += 1
 
     if (e.k.calls and e.checkAt == 0) or e.frame > LEAF:
         retry = a.pos()
@@ -21235,7 +22579,9 @@ fn ends(e: *mut Maker):
     a  = e.a
     sp = a.sp
 
-    e.teardown()
+    if e.inFramed:
+        e.teardown()
+
     a.ret()
     a.setSp(sp)
 
@@ -21342,6 +22688,11 @@ fn leaves(e: *mut Maker, b: u32):
             e.emitDispatch(to)
         else if to != e.after and e.shortRet[to]:
             e.emitReturn(to)
+        else if e.inFramed and not e.framed[to]:
+            e.teardown()
+
+            if to != e.after:
+                e.hops.pushBack(Hop(e.a.jump(), to))
         else:
             e.jumps(to)
     else if blk.end == INVOKES:
@@ -21375,6 +22726,13 @@ fn leaves(e: *mut Maker, b: u32):
             q = e.isSo(blk.test)
 
             e.branches(q, so, other)
+
+            if (
+                q.pair == ALONE
+                and so != other
+                and (so == e.after or other == e.after)
+            ):
+                e.fallFlags = true
     else if blk.end == SWITCHES:
         e.switches(b)
     else if blk.end == RETURNS:
@@ -23969,7 +25327,7 @@ fn simplifyFunc(
 
                             changed = true
                             done    = true
-                        else if kv == 0 and op == OP_EQ and ak == I32:
+                        else if kv == 0 and op == OP_EQ:
                             f.vals[v].op = OP_EQZ
 
                             setValArgs1(f, v, a)
@@ -24066,6 +25424,37 @@ fn simplifyFunc(
 
                             f.noteOp(OP_AND)
                             setValArgs2(f, v, aa0, cv)
+
+                            changed = true
+                            done    = true
+
+                    if (
+                        not done
+                        and op >= OP_SHL
+                        and op <= OP_ROTR
+                        and f.vals[rb].op == OP_AND
+                    ):
+                        maskBits = block if ak == I32:
+                            break u64(31)
+                        else:
+                            break u64(63)
+
+                        ba0 = s.is(f.vals[rb].args[0])
+                        ba1 = s.is(f.vals[rb].args[1])
+
+                        if (
+                            f.vals[ba1].op == OP_CONST
+                            and (f.vals[ba1].n & maskBits) == maskBits
+                        ):
+                            setValArgs2(f, v, a, ba0)
+
+                            changed = true
+                            done    = true
+                        else if (
+                            f.vals[ba0].op == OP_CONST
+                            and (f.vals[ba0].n & maskBits) == maskBits
+                        ):
+                            setValArgs2(f, v, a, ba1)
 
                             changed = true
                             done    = true
@@ -32444,6 +33833,87 @@ fn compactVals(f: *mut Func, o: *mut Order, s: *mut Same, sc: *mut OptScratch):
         s.of.fill(nextId, 0)
 
 
+// FTLC rebase_on_increment: rewrite `phi + c` dominated by loop increment
+// `next = phi + step` into `next + (c - step)` to shorten `phi`'s live range.
+fn rebaseOnIncrement(f: *mut Func, o: *mut Order):
+    if not o.hasBack and not o.dirty:
+        return
+
+    if o.dirty:
+        o.order(f)
+
+    if not o.hasBack:
+        return
+
+    adds: Vec<u32>
+    ord: Vec<u32>
+
+    for b in o.blocks:
+        idx = u32(0)
+
+        for v in f.valsOf(b):
+            x = f.vals[v]
+
+            if (
+                x.op == OP_ADD
+                and (x.kind == I32 or x.kind == I64)
+                and f.vals[x.args[0]].op == OP_PHI
+                and f.vals[x.args[1]].op == OP_CONST
+                and o.depth[f.vals[x.args[0]].home] > 0
+            ):
+                adds.pushBack(v)
+                ord.pushBack(idx)
+
+            idx += 1
+
+    if adds.size() < 2:
+        return
+
+    for i in range(adds.size()):
+        nextV = adds[i]
+        nx    = f.vals[nextV]
+        phi   = nx.args[0]
+        nb    = nx.home
+
+        if o.depth[nb] != 0:
+            isBack = false
+
+            for a in f.argsOf(phi) if a == nextV:
+                isBack = true
+
+            if isBack:
+                kind  = u32(nx.kind)
+                mask  = kindMask(kind)
+                cNext = f.vals[nx.args[1]].n & mask
+
+                for j in range(adds.size()) if j != i:
+                    u  = adds[j]
+                    ux = f.vals[u]
+
+                    if (
+                        ux.op == OP_ADD
+                        and u32(ux.kind) == kind
+                        and ux.args[0] == phi
+                        and f.vals[ux.args[1]].op == OP_CONST
+                    ):
+                        ub = ux.home
+
+                        dom = block if ub == nb:
+                            break ord[j] > ord[i]
+                        else:
+                            break o.leads(nb, ub)
+
+                        if dom:
+                            cU    = f.vals[ux.args[1]].n & mask
+                            delta = wrapSub(cU, cNext) & mask
+
+                            if delta != 0:
+                                cv = f.make(OP_CONST, kind, [], delta)
+
+                                f.puts(cv, u)
+                                setValArgs2(f, u, nextV, cv)
+
+
 fn optimizeFunc(
     c_: *mut Compiler,
     f: *mut Func,
@@ -32542,6 +34012,7 @@ fn optimizeFunc(
             if not ch:
                 break simpVer
 
+    rebaseOnIncrement(f, o)
     integerPatterns(f, o, s)
     deadCode(f, o, sc)
     compactVals(f, o, s, sc)
@@ -37372,6 +38843,17 @@ fn writePrep1(m: *mut Module, libcSegs: *LibcSegs, out: *mut Sink):
 
             out.putByte(byte)
 
+    nIcf = u32(0)
+
+    for bi in range(m.icfCanon.size()) if m.icfCanon[bi] != bi:
+        nIcf += 1
+
+    out.putWord(nIcf)
+
+    for bi in range(m.icfCanon.size()) if m.icfCanon[bi] != bi:
+        out.putWord(bi)
+        out.putWord(m.icfCanon[bi])
+
     out.putWord(m.funcMap.size())
 
     for idx in m.funcMap:
@@ -37495,6 +38977,21 @@ fn readPrep1(
 
                 if idx < qCount and byte >> bit & 1:
                     m.quiet[idx] = true
+
+    nIcf = s.word()
+
+    if nIcf:
+        m.icfCanon.reserve(m.bodies)
+
+        for bi in range(m.bodies):
+            m.icfCanon.pushBack(bi)
+
+        for _ in range(nIcf):
+            bi = s.word()
+            ci = s.word()
+
+            if bi < m.bodies and ci < m.bodies:
+                m.icfCanon[bi] = ci
 
     nMap = s.word()
 
@@ -37878,6 +39375,456 @@ fn checkForward(
         fwdLater.pushBack(target)
 
 
+struct IcfHash:
+    h0: u64
+    h1: u64
+    h2: u64
+    h3: u64
+
+
+struct IcfEntry:
+    h0:      u64
+    h1:      u64
+    h2:      u64
+    h3:      u64
+    bodyIdx: u32
+    next:    u32
+
+
+struct IcfTable:
+    entries: Vec<IcfEntry>
+    heads:   Vec<u32>
+
+
+fn initIcf(t: *mut IcfTable, progBodies: u32):
+    cap = u32(64)
+
+    while cap < progBodies * 2 and cap < (u32(1) << 20):
+        cap <<= 1
+
+    t.heads.fill(cap, 0)
+
+
+const BLAKE2B_IV = [
+    u64(0x6a09_e667_f3bc_c908),
+    u64(0xbb67_ae85_84ca_a73b),
+    u64(0x3c6e_f372_fe94_f82b),
+    u64(0xa54f_f53a_5f1d_36f1),
+    u64(0x510e_527f_ade6_82d1),
+    u64(0x9b05_688c_2b3e_6c1f),
+    u64(0x1f83_d9ab_fb41_bd6b),
+    u64(0x5be0_cd19_137e_2179)
+]
+
+
+const BLAKE2B_SIGMA = [
+    u8(0),
+    1,
+    2,
+    3,
+    4,
+    5,
+    6,
+    7,
+    8,
+    9,
+    10,
+    11,
+    12,
+    13,
+    14,
+    15,
+    14,
+    10,
+    4,
+    8,
+    9,
+    15,
+    13,
+    6,
+    1,
+    12,
+    0,
+    2,
+    11,
+    7,
+    5,
+    3,
+    11,
+    8,
+    12,
+    0,
+    5,
+    2,
+    15,
+    13,
+    10,
+    14,
+    3,
+    6,
+    7,
+    1,
+    9,
+    4,
+    7,
+    9,
+    3,
+    1,
+    13,
+    12,
+    11,
+    14,
+    2,
+    6,
+    5,
+    10,
+    4,
+    0,
+    15,
+    8,
+    9,
+    0,
+    5,
+    7,
+    2,
+    4,
+    10,
+    15,
+    14,
+    1,
+    11,
+    12,
+    6,
+    8,
+    3,
+    13,
+    2,
+    12,
+    6,
+    10,
+    0,
+    11,
+    8,
+    3,
+    4,
+    13,
+    7,
+    5,
+    15,
+    14,
+    1,
+    9,
+    12,
+    5,
+    1,
+    15,
+    14,
+    13,
+    4,
+    10,
+    0,
+    7,
+    6,
+    3,
+    9,
+    2,
+    8,
+    11,
+    13,
+    11,
+    7,
+    14,
+    12,
+    1,
+    3,
+    9,
+    5,
+    0,
+    15,
+    4,
+    8,
+    6,
+    2,
+    10,
+    6,
+    15,
+    14,
+    9,
+    11,
+    3,
+    0,
+    8,
+    12,
+    2,
+    13,
+    7,
+    1,
+    4,
+    10,
+    5,
+    10,
+    2,
+    8,
+    4,
+    7,
+    6,
+    1,
+    5,
+    15,
+    11,
+    9,
+    14,
+    3,
+    12,
+    13,
+    0
+]
+
+
+@inline
+fn rotr64(x: u64, n: u32) -> u64 return (x >> n) | (x << (64 - n))
+
+
+@inline
+fn blake2bG(
+    v: *mut [16]u64,
+    ia: u32,
+    ib: u32,
+    ic: u32,
+    id: u32,
+    x: u64,
+    y: u64
+):
+    (*v)[ia] = wrapAdd(wrapAdd((*v)[ia], (*v)[ib]), x)
+    (*v)[id] = rotr64((*v)[id] ^ (*v)[ia], 32)
+    (*v)[ic] = wrapAdd((*v)[ic], (*v)[id])
+    (*v)[ib] = rotr64((*v)[ib] ^ (*v)[ic], 24)
+    (*v)[ia] = wrapAdd(wrapAdd((*v)[ia], (*v)[ib]), y)
+    (*v)[id] = rotr64((*v)[id] ^ (*v)[ia], 16)
+    (*v)[ic] = wrapAdd((*v)[ic], (*v)[id])
+    (*v)[ib] = rotr64((*v)[ib] ^ (*v)[ic], 63)
+
+
+fn blake2bCompress(h: *mut [8]u64, m: *[16]u64, t: u64, isLast: bool):
+    v: [16]u64
+
+    for i in irange(8):
+        v[i]     = (*h)[i]
+        v[i + 8] = BLAKE2B_IV[i]
+
+    v[12] ^= t
+
+    if isLast:
+        v[14] = ~v[14]
+
+    for r in irange(12):
+        s = (r % 10) * 16
+
+        blake2bG(
+            &v,
+            0,
+            4,
+            8,
+            12,
+            (*m)[u32(BLAKE2B_SIGMA[s + 0])],
+            (*m)[u32(BLAKE2B_SIGMA[s + 1])]
+        )
+
+        blake2bG(
+            &v,
+            1,
+            5,
+            9,
+            13,
+            (*m)[u32(BLAKE2B_SIGMA[s + 2])],
+            (*m)[u32(BLAKE2B_SIGMA[s + 3])]
+        )
+
+        blake2bG(
+            &v,
+            2,
+            6,
+            10,
+            14,
+            (*m)[u32(BLAKE2B_SIGMA[s + 4])],
+            (*m)[u32(BLAKE2B_SIGMA[s + 5])]
+        )
+
+        blake2bG(
+            &v,
+            3,
+            7,
+            11,
+            15,
+            (*m)[u32(BLAKE2B_SIGMA[s + 6])],
+            (*m)[u32(BLAKE2B_SIGMA[s + 7])]
+        )
+
+        blake2bG(
+            &v,
+            0,
+            5,
+            10,
+            15,
+            (*m)[u32(BLAKE2B_SIGMA[s + 8])],
+            (*m)[u32(BLAKE2B_SIGMA[s + 9])]
+        )
+
+        blake2bG(
+            &v,
+            1,
+            6,
+            11,
+            12,
+            (*m)[u32(BLAKE2B_SIGMA[s + 10])],
+            (*m)[u32(BLAKE2B_SIGMA[s + 11])]
+        )
+
+        blake2bG(
+            &v,
+            2,
+            7,
+            8,
+            13,
+            (*m)[u32(BLAKE2B_SIGMA[s + 12])],
+            (*m)[u32(BLAKE2B_SIGMA[s + 13])]
+        )
+
+        blake2bG(
+            &v,
+            3,
+            4,
+            9,
+            14,
+            (*m)[u32(BLAKE2B_SIGMA[s + 14])],
+            (*m)[u32(BLAKE2B_SIGMA[s + 15])]
+        )
+
+    for i in irange(8):
+        (*h)[i] ^= v[i] ^ v[i + 8]
+
+
+@inline
+fn longAt(b: []u8, at: usize) -> u64:
+    return (
+        u64(b[at])
+        | (u64(b[at + 1]) << 8)
+        | (u64(b[at + 2]) << 16)
+        | (u64(b[at + 3]) << 24)
+        | (u64(b[at + 4]) << 32)
+        | (u64(b[at + 5]) << 40)
+        | (u64(b[at + 6]) << 48)
+        | (u64(b[at + 7]) << 56)
+    )
+
+
+fn loadBlake2bTail(m: *mut [16]u64, startWord: u32, body: []u8, pos: usize):
+    blen = body.size()
+    wi   = startWord
+    p    = pos
+
+    while p + 8 <= blen:
+        (*m)[wi]  = longAt(body, p)
+        p        += 8
+        wi       += 1
+
+    if p < blen:
+        w = u64(0)
+        s = u32(0)
+
+        while p < blen:
+            w |= u64(body[p]) << s
+            p += 1
+            s += 8
+
+        (*m)[wi]  = w
+        wi       += 1
+
+    while wi < 16 step wi += 1:
+        (*m)[wi] = 0
+
+
+// Standard RFC 7693 BLAKE2b-256 over (fid LE64 || body.size() LE64 || body).
+fn icfHash(fid: u64, body: []u8) -> IcfHash:
+    h: [8]u64
+
+    for i in irange(8):
+        h[i] = BLAKE2B_IV[i]
+
+    h[0] ^= u64(0x0101_0020)
+
+    blen = body.size()
+
+    m: [16]u64
+
+    m[0] = fid
+    m[1] = u64(blen)
+
+    if blen <= 112:
+        loadBlake2bTail(&m, 2, body, 0)
+        blake2bCompress(&h, &m, u64(16 + blen), true)
+
+        return IcfHash(h[0], h[1], h[2], h[3])
+
+    for wi in irange(14):
+        m[wi + 2] = longAt(body, wi * 8)
+
+    blake2bCompress(&h, &m, 128, false)
+
+    pos = usize(112)
+
+    while pos + 128 < blen step pos += 128:
+        for wi in irange(16):
+            m[wi] = longAt(body, pos + wi * 8)
+
+        blake2bCompress(&h, &m, u64(16 + pos + 128), false)
+
+    loadBlake2bTail(&m, 0, body, pos)
+    blake2bCompress(&h, &m, u64(16 + blen), true)
+
+    return IcfHash(h[0], h[1], h[2], h[3])
+
+
+fn icfLookupOrAdd(
+    t: *mut IcfTable,
+    m: *Module,
+    bodyIdx: u32,
+    body: []u8,
+    isExported: bool
+) -> u32:
+    blen = body.size()
+
+    if blen < 8 or t.heads.size() == 0:
+        return bodyIdx
+
+    fnIdx  = m.imports.size() + bodyIdx
+    fid    = m.formId(m.funcs[fnIdx])
+    h      = icfHash(fid, body)
+    bucket = wrap<u32>(h.h0) & (t.heads.size() - 1)
+    cur    = t.heads[bucket]
+
+    while cur != 0:
+        e = t.entries[cur - 1]
+
+        if e.h0 == h.h0 and e.h1 == h.h1 and e.h2 == h.h2 and e.h3 == h.h3:
+            if isExported:
+                return bodyIdx
+
+            return e.bodyIdx
+
+        cur = e.next
+
+    ei = t.entries.size()
+
+    t.entries.pushBack(
+        IcfEntry(h.h0, h.h1, h.h2, h.h3, bodyIdx, t.heads[bucket])
+    )
+
+    t.heads[bucket] = ei + 1
+
+    return bodyIdx
+
+
 fn pass1(o: Options):
     m   = new Module
     s   = source(0)
@@ -37909,6 +39856,25 @@ fn pass1(o: Options):
         break u32(0)
 
     wantInline = m.tail_ and not m.asan and not m.profile
+    wantIcf    = not m.profile and m.progBodies >= 2
+
+    exported: Vec<bool>
+    icf: IcfTable
+
+    anyIcf = false
+
+    if wantIcf:
+        exported.fill(nfuncs, false)
+
+        for e in m.exports if e.kind == OF_FUNC and e.of < nfuncs:
+            exported[e.of] = true
+
+        m.icfCanon.reserve(m.bodies)
+
+        for bi in range(m.bodies):
+            m.icfCanon.pushBack(bi)
+
+        icf.initIcf(m.progBodies)
 
     if m.tags.size():
         m.quiet.fill(nfuncs, true)
@@ -37931,6 +39897,13 @@ fn pass1(o: Options):
                 base      = wrap<u32>(bodyStart - m.codeAt - u64(m.codeShift))
 
                 m.recordInlineCandidate(fnIdx, body, base, remap)
+
+            if wantIcf:
+                canon = icf.icfLookupOrAdd(m, i, body, exported[fnIdx])
+
+                if canon != i:
+                    m.icfCanon[i] = canon
+                    anyIcf        = true
 
             if m.scanQuietBody(fnIdx, body, remap, &heads, &calls):
                 m.quiet[fnIdx] = false
@@ -37975,17 +39948,28 @@ fn pass1(o: Options):
         for i in range(m.progBodies):
             len       = s.u32leb()
             bodyStart = s.place()
+            takeIcf   = wantIcf and len >= 8 and len <= 4096
 
-            if len <= maxScan:
+            if len <= maxScan or takeIcf:
                 body  = s.take(len)
                 fnIdx = m.imports.size() + i
 
-                m.checkForward(fnIdx, body, remap, &fwdLater)
+                if len <= maxScan:
+                    m.checkForward(fnIdx, body, remap, &fwdLater)
 
-                if wantInline:
-                    base = wrap<u32>(bodyStart - m.codeAt - u64(m.codeShift))
+                    if wantInline:
+                        base = wrap<u32>(
+                            bodyStart - m.codeAt - u64(m.codeShift)
+                        )
 
-                    m.recordInlineCandidate(fnIdx, body, base, remap)
+                        m.recordInlineCandidate(fnIdx, body, base, remap)
+
+                if takeIcf:
+                    canon = icf.icfLookupOrAdd(m, i, body, exported[fnIdx])
+
+                    if canon != i:
+                        m.icfCanon[i] = canon
+                        anyIcf        = true
             else:
                 s.skip(u64(len))
 
@@ -38001,6 +39985,9 @@ fn pass1(o: Options):
                 m.recordInlineCandidate(fnIdx, body, 0, false)
 
     minDataOff = m.scanDataAndTail(&s, &libcSegs)
+
+    if not anyIcf or m.debugLine.size() != 0:
+        m.icfCanon.cut(0)
 
     m.stackPointer = m.findStackPointer(minDataOff)
 
@@ -38246,6 +40233,10 @@ struct Pass2Out:
     trampSeen:  Vec<bool>
 
 
+fn isIcfFolded(m: *Module, bodyIdx: u32) -> bool:
+    return m.icfCanon.size() > 0 and m.icfCanon[bodyIdx] != bodyIdx
+
+
 fn compilePass2Body(
     out: *mut Pass2Out,
     c_: *mut Compiler,
@@ -38256,6 +40247,11 @@ fn compilePass2Body(
     remap: bool,
     resolveLines: bool
 ):
+    if isIcfFolded(m, fnBody):
+        out.summaries.pushBack(FuncSummary(fnBody, 0, 0, 0, 1, 0))
+
+        return
+
     res     = c_.compiles(m.imports.size() + fnBody, body, base, remap)
     a       = res.a
     codeLen = a.code.size()
@@ -39685,12 +41681,22 @@ fn layoutCode(p3: *mut Pass3):
 
     p3.functionsAt = block if m.bodies > 0 break p3.cursor else break u32(0)
 
-    for i in range(m.bodies):
+    canonBodies = u32(0)
+
+    for i in range(m.bodies) if not isIcfFolded(m, i):
         fnIdx = nimports + i
 
         p3.funcAt[fnIdx]   = p3.cursor
         p3.hasCode[fnIdx]  = true
         p3.cursor         += p3.summaries[i].codeLen
+        canonBodies       += 1
+
+    for i in range(m.bodies) if isIcfFolded(m, i):
+        fnIdx = nimports + i
+        canon = m.icfCanon[i]
+
+        p3.funcAt[fnIdx]  = p3.funcAt[nimports + canon]
+        p3.hasCode[fnIdx] = true
 
     p3.functionsEnd = block if m.bodies > 0 break p3.cursor else break u32(0)
     p3.tramps.base  = p3.cursor
@@ -39738,7 +41744,7 @@ fn layoutCode(p3: *mut Pass3):
     p3.unwindOff  = 16 * u64(nfuncs)
 
     unwindSize = block if p3.hasUnwind:
-        break 16 + 8 * u64(p3.p2Landings.size()) + 8 * u64(m.bodies)
+        break 16 + 8 * u64(p3.p2Landings.size()) + 8 * u64(canonBodies)
     else:
         break u64(0)
 
@@ -39801,7 +41807,7 @@ fn writeTextAndRodata(p3: *mut Pass3):
     fnCalls: Vec<CallAt>
     fnGots: Vec<GotAt>
 
-    for i in range(m.bodies):
+    for i in range(m.bodies) if not isIcfFolded(m, i):
         fnIdx   = nimports + i
         bs      = &bodyStreams[p3.bodyOwner[i]].s
         codeLen = bs.word()
@@ -39854,10 +41860,15 @@ fn writeTextAndRodata(p3: *mut Pass3):
             p3.out.putLong(0)
 
     if p3.hasUnwind:
+        canonBodies = u32(0)
+
+        for i in range(m.bodies) if not isIcfFolded(m, i):
+            canonBodies += 1
+
         p3.out.putWord(p3.functionsAt)
         p3.out.putWord(p3.functionsEnd)
         p3.out.putWord(p3.p2Landings.size())
-        p3.out.putWord(m.bodies)
+        p3.out.putWord(canonBodies)
 
         for ld in p3.p2Landings:
             base = p3.funcAt[nimports + ld.fnBody]
@@ -39865,7 +41876,7 @@ fn writeTextAndRodata(p3: *mut Pass3):
             p3.out.putWord(base + ld.retPc)
             p3.out.putWord(base + ld.landPc)
 
-        for i in range(m.bodies):
+        for i in range(m.bodies) if not isIcfFolded(m, i):
             p3.out.putWord(p3.funcAt[nimports + i])
             p3.out.putWord(p3.summaries[i].frameInfo)
 
@@ -39913,7 +41924,7 @@ fn buildRegionsAndGot(p3: *mut Pass3):
             )
         )
 
-    for i in range(m.bodies):
+    for i in range(m.bodies) if not isIcfFolded(m, i):
         fnIdx = nimports + i
         s     = p3.summaries[i]
 
