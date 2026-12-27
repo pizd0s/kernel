@@ -403,7 +403,7 @@ fn isCall(v: *Value) -> bool:
     if ctor = is_.vNewConstruct:
         return not ctor.fn_.foreign
 
-    return &is_.vCallOfC != null or is_.vThrough != null or is_.vLater != null
+    return is_.vCallOfC != null or is_.vThrough != null or is_.vLater != null
 
 
 fn piece(g: *mut Go, v: *mut Value) throws -> *mut GoPiece:
@@ -512,7 +512,7 @@ fn isMade(v: *Value) -> bool:
     return (
         is_.vFunction != null
         or is_.vLambda != null
-        or &is_.vOfC != null
+        or is_.vOfC != null
         or is_.vLater != null
     )
 
@@ -890,24 +890,6 @@ fn onVariant(g: *mut Go, x: u32, v: *mut Value) throws -> Str:
     return got
 
 
-fn onVariantAt(g: *mut Go, x: u32, v: *mut Value) throws -> Str:
-    of = v.of[0]
-
-    g.goType(of.t)
-
-    fields = g.p.fieldsOf(of.t)
-    fname  = g.own(fields.names[x])
-    p      = g.kept(g.placeOf(of))
-    got    = g.named("t")
-
-    g.say("var % %", [got, g.goType(v.t)])
-    g.say("if %.tag__ == % {", [p, said(num(x))])
-    g.say("\t% = &%.%", [got, p, fname])
-    g.say("}")
-
-    return got
-
-
 fn onBits(_: *mut Go, x: Str, v: *mut Value) throws -> Str:
     throw v.at.no("%, which is some bits", x)
 
@@ -1133,7 +1115,7 @@ fn called(g: *mut Go, v: *mut Value, args: []Str) throws -> Str:
 
         return filled("%(%)", [args[0].within(), args.rest(1).listed()])
 
-    if x = &v.is.vCallOfC:
+    if x = v.is.vCallOfC:
         return filled("%(%)", [g.ofC(x.name, v.at), args.listed()])
 
     if x = v.is.vCall:
@@ -1837,9 +1819,9 @@ fn scanYieldActs(all: []Act, sc: *mut YieldScan):
 
             if v = r.value:
                 scanYieldVal(v, sc)
-        else if &is_.doTail != null:
+        else if is_.doTail != null:
             sc.ok = false
-        else if l = &is_.doLocal:
+        else if l = is_.doLocal:
             sc.locals.pushBack(l.named)
 
             if v = l.value:
@@ -1847,13 +1829,13 @@ fn scanYieldActs(all: []Act, sc: *mut YieldScan):
         else if n = is_.doNames:
             sc.locals.append(n.named.all())
             scanYieldVal(n.value, sc)
-        else if as_ = &is_.doAssign:
+        else if as_ = is_.doAssign:
             scanYieldVal(as_.to, sc)
             scanYieldVal(as_.value, sc)
-        else if ch = &is_.doChange:
+        else if ch = is_.doChange:
             scanYieldVal(ch.to, sc)
             scanYieldVal(ch.value, sc)
-        else if e = &is_.doSay:
+        else if e = is_.doSay:
             scanYieldVal(e.value, sc)
         else if fi = is_.doIf:
             if nm = fi.named:
@@ -2233,7 +2215,7 @@ fn does(g: *mut Go, s: *DoOtherwise) throws:
     t   = s.value.t
     got = g.kept(g.go(s.value))
 
-    told = &s.got.is.vGot else fatal("shiton: an else of nothing")
+    told = s.got.is.vGot else fatal("shiton: an else of nothing")
 
     told.text = block if t.isNil() break got else break filled("%.v", [got])
 

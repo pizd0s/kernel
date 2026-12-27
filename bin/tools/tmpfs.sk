@@ -906,19 +906,20 @@ fn answered(call: *mut Call<TmpOpen>) throws:
 
 fn tmpfsMain(args: []cstr) -> i32:
     if args.size() != 2:
-        c.dprintf(c.STDERR_FILENO, "usage: tmpfs <channel>\n")
+        unsafe c.dprintf(c.STDERR_FILENO, "usage: tmpfs <channel>\n")
 
         return 2
 
-    channel = Fd(c.atoi(args[1]))
+    channel = block unsafe break Fd(c.atoi(args[1]))
 
     defer channel.close()
 
     TMP_TREE.root       = tmpNewNode(TMP_DIR, 0x3ff, 0, 0) // 01777
     TMP_SERVICE.onClose = tmpOnClose
 
-    if c.fcntl(channel.get(), c.F_SETFD, c.FD_CLOEXEC):
-        fatal("tmpfs: errno", c.errno)
+    unsafe:
+        if c.fcntl(channel.get(), c.F_SETFD, c.FD_CLOEXEC):
+            fatal("tmpfs: errno", c.errno)
 
     TMP_SERVICE.watch(&channel)
 

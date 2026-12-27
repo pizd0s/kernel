@@ -27,17 +27,18 @@ const CLASSES = [
 
 
 fn spawnUsage() -> i32:
-    c.dprintf(
-        c.STDERR_FILENO,
-        "usage: spawn %s %s\nclasses:",
-        "[--asan] [--strace[=class,...]] [--out file] [--exec | --wait]",
-        "-- command [arg...]"
-    )
+    unsafe:
+        c.dprintf(
+            c.STDERR_FILENO,
+            "usage: spawn %s %s\nclasses:",
+            "[--asan] [--strace[=class,...]] [--out file] [--exec | --wait]",
+            "-- command [arg...]"
+        )
 
-    for class in CLASSES:
-        c.dprintf(c.STDERR_FILENO, " %s", class.name)
+        for class in CLASSES:
+            c.dprintf(c.STDERR_FILENO, " %s", class.name)
 
-    c.dprintf(c.STDERR_FILENO, "\n")
+        c.dprintf(c.STDERR_FILENO, "\n")
 
     return 2
 
@@ -109,8 +110,9 @@ fn asked(args: []cstr) -> ?Asked:
 
 // The end of who could not do what it was to.
 fn spawnFailed(what: cstr, e: Errno, status: i32) -> Never:
-    c.dprintf(c.STDERR_FILENO, "spawn: %s: %s\n", what, e.words())
-    c._exit(status)
+    unsafe:
+        c.dprintf(c.STDERR_FILENO, "spawn: %s: %s\n", what, e.words())
+        c._exit(status)
 
 
 fn spawnMain(args: []cstr) -> i32:
@@ -118,33 +120,42 @@ fn spawnMain(args: []cstr) -> i32:
         return spawnUsage()
 
     sink = block if out = a.out:
-        how = c.O_WRONLY | c.O_CREAT | c.O_APPEND | c.O_CLOEXEC
-        fd  = c.open(out, how, 0x1a4) // 0644
+        unsafe:
+            how = c.O_WRONLY | c.O_CREAT | c.O_APPEND | c.O_CLOEXEC
+            fd  = c.open(out, how, 0x1a4) // 0644
 
-        if fd < 0:
-            spawnFailed(out, c.errno, 1)
+            if fd < 0:
+                spawnFailed(out, c.errno, 1)
 
-        break fd
+            break fd
     else:
         break (block if a.traced != 0 break c.STDERR_FILENO else break -1)
 
-    child = block if a.waits break c.fork() else break 0
+    child = block unsafe:
+        got = block if a.waits break c.fork() else break 0
 
-    if child < 0:
-        spawnFailed("fork", c.errno, 1)
+        if got < 0:
+            spawnFailed("fork", c.errno, 1)
+
+        break got
 
     if not child:
         modes = (
             a.modes | (block if a.traced != 0 break c.EXEC_TRACE else break 0)
         )
 
-        if c.execmode(modes, a.traced, sink):
-            spawnFailed("execmode", c.errno, 126)
+        unsafe:
+            if c.execmode(modes, a.traced, sink):
+                spawnFailed("execmode", c.errno, 126)
 
-        command = args[a.command]
-        e       = exec(command, &args[a.command])
+            command = args[a.command]
+            e       = exec(command, &args[a.command])
 
-        spawnFailed(command, e, block if e == c.ENOENT break 127 else break 126)
+            spawnFailed(
+                command,
+                e,
+                block if e == c.ENOENT break 127 else break 126
+            )
 
     return ended(child) else:
         return 1

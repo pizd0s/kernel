@@ -65,7 +65,7 @@ fn isOf(e: *Expr) throws -> bool:
         else:
             return left or right
 
-    if of = &e.is.name if not of.name.all().has('.'):
+    if of = e.is.name if not of.name.all().has('.'):
         FLAGS_ASKED.put(of.name, true)
 
         return isRaised(of.name.all())

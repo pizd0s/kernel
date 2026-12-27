@@ -399,14 +399,15 @@ fn catTell(name: cstr, text: []u8, start: usize):
 
     bad = text.part(start, s.at - start)
 
-    c.dprintf(
-        c.STDERR_FILENO,
-        "gencat: %s:%d: %.*s: not a line of a message file\n",
-        name,
-        number,
-        i32(bad.size()),
-        bad.items()
-    )
+    unsafe:
+        c.dprintf(
+            c.STDERR_FILENO,
+            "gencat: %s:%d: %.*s: not a line of a message file\n",
+            name,
+            number,
+            i32(bad.size()),
+            bad.items()
+        )
 
 
 // ---- the program ------------------------------------------------------------
@@ -416,11 +417,11 @@ fn catContents(path: cstr) throws -> Buffer:
     if bytesOf(path).is("-"):
         return readAll(c.STDIN_FILENO)
 
-    fd = Fd(c.open(path, c.O_RDONLY | c.O_CLOEXEC))
+    fd = block unsafe break Fd(c.open(path, c.O_RDONLY | c.O_CLOEXEC))
 
     defer fd.close()
 
-    if fd.none():
+    if fd.none() unsafe:
         throw c.errno
 
     return readAll(fd.get())
@@ -438,17 +439,19 @@ fn catSave(path: cstr, bytes: []u8) throws:
     name.append(bytesOf(path))
     name.append(bytesOf(".tmp"))
 
-    beside = name.string()
+    beside = block unsafe break name.string()
     how    = c.O_WRONLY | c.O_CREAT | c.O_TRUNC | c.O_CLOEXEC
-    fd     = Fd(c.open(beside, how, 0x1b6)) // 0666
+
+    fd = block unsafe: // 0666
+        break Fd(c.open(beside, how, 0x1b6))
 
     defer fd.close()
 
-    if fd.none():
+    if fd.none() unsafe:
         throw c.errno
 
     catReplace(&fd, beside, path, bytes) else e:
-        c.unlink(beside)
+        unsafe c.unlink(beside)
 
         throw e
 
@@ -456,20 +459,22 @@ fn catSave(path: cstr, bytes: []u8) throws:
 fn catReplace(fd: *mut Fd, beside: cstr, path: cstr, bytes: []u8) throws:
     writeAll(fd.get(), bytes)
 
-    if c.close(fd.give()) or c.rename(beside, path):
-        throw c.errno
+    unsafe:
+        if c.close(fd.give()) or c.rename(beside, path):
+            throw c.errno
 
 
 // The end of who could not do what it was to do with a file.
 fn catFailed(path: cstr, why: cstr) -> i32:
-    c.dprintf(c.STDERR_FILENO, "gencat: %s: %s\n", path, why)
+    unsafe c.dprintf(c.STDERR_FILENO, "gencat: %s: %s\n", path, why)
 
     return 1
 
 
 fn gencatMain(args: []cstr) -> i32:
     if args.size() < 3:
-        c.dprintf(c.STDERR_FILENO, "usage: gencat <catfile> <msgfile>...\n")
+        unsafe:
+            c.dprintf(c.STDERR_FILENO, "usage: gencat <catfile> <msgfile>...\n")
 
         return 2
 

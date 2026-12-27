@@ -23,7 +23,7 @@ fn isQuiet(v: *Value) -> bool:
 
     if (
         is_.vCall
-        or &is_.vCallOfC
+        or is_.vCallOfC != null
         or is_.vThrough
         or is_.vConstruct
         or is_.vNewConstruct
@@ -56,7 +56,7 @@ fn isFixed(v: *Value) -> bool:
         or is_.vEmbed != null
         or is_.vFunction != null
         or is_.vSize != null
-        or &is_.vGot != null
+        or is_.vGot != null
     )
 
 
@@ -70,7 +70,7 @@ fn isIdle(v: *Value) -> bool:
         or is_.vNew
         or is_.vListed
         or is_.vLambda
-        or &is_.vPlaceOfC
+        or is_.vPlaceOfC != null
         or is_.vBits
     ):
         return false

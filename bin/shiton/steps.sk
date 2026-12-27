@@ -130,13 +130,13 @@ fn pass(k: *mut Checker, step_: *Step, to_: *mut Vec<Act>) throws:
     unread: Vec<*mut Var>
 
     walk(step_) fn(s, e):
-        if of = e if name = &of.is.name if x = k.find(name.name):
+        if of = e if name = of.is.name if x = k.find(name.name):
             if not x.read:
                 unread.pushBack(x)
 
             x.read = true
 
-        if of = s if left = &of.is.break_ if label = k.labelOf(left.name):
+        if of = s if left = of.is.break_ if label = k.labelOf(left.name):
             label.passed = true
 
         return GO
@@ -186,7 +186,7 @@ fn knows(k: *mut Checker, e: *Expr) throws -> bool:
 
 // Whether a name is one of a type.
 fn isType(k: *Checker, e: *Expr) -> bool:
-    of = &e.is.name else:
+    of = e.is.name else:
         return false
 
     return (
@@ -198,7 +198,7 @@ fn isType(k: *Checker, e: *Expr) -> bool:
 
 
 fn typeSaid(k: *mut Checker, e: *Expr) throws -> *Type:
-    of = &e.is.name else:
+    of = e.is.name else:
         throw e.at.error("a when asks of a type that has a name")
 
     none: Vec<Shape>
@@ -233,7 +233,7 @@ fn step_(k: *mut Checker, s: *Stepping, at: *Token) throws -> Done:
         steps.append(k.ahead.all())
         k.ahead.clear()
 
-        if x = &done.act.is.doLocal:
+        if x = done.act.is.doLocal:
             throw x.named.at.error(
                 "a step names nothing: % is to be there before it",
                 x.named.at.text
@@ -362,7 +362,7 @@ fn forbidStepMut(acts: []Act, targets: []StepTarget) throws:
 
             forbidStepMutVal(ch.to, targets)
             forbidStepMutVal(ch.value, targets)
-        else if l = &is_.doLocal:
+        else if l = is_.doLocal:
             if v = l.value:
                 forbidStepMutVal(v, targets)
         else if n = is_.doNames:
@@ -591,6 +591,21 @@ fn step_(k: *mut Checker, s: *Deferred, at: *Token) throws -> Done:
     swap(&labels, &k.labels)
 
     return done(asAct(new DoDefer(body), at))
+
+
+fn step_(k: *mut Checker, s: *Unsafe, at: *Token) throws -> Done:
+    frame     = k.frame()
+    wasUnsafe = frame.inUnsafe
+
+    frame.inUnsafe = true
+
+    body: Vec<Act>
+
+    leaves = k.block_(s.body, &body)
+
+    frame.inUnsafe = wasUnsafe
+
+    return Done(asAct(new DoBlock(Str(""), null, body), at), leaves)
 
 
 fn labelled(
@@ -1102,7 +1117,7 @@ fn apart(k: *mut Checker, s: *Names, at: *Token, v: *mut Value) throws -> Act:
         t   = v.t.of[i]
         act = k.new_(name, t, asValue(kGot(), t, name))
 
-        if local = &act.is.doLocal:
+        if local = act.is.doLocal:
             made.named.pushBack(local.named)
 
     return asAct(made, at)
@@ -1162,7 +1177,7 @@ fn rootOf(e: *Expr) -> ?Str:
     if within = e.is.within:
         return rootOf(&within.of)
 
-    if name = &e.is.name:
+    if name = e.is.name:
         return name.name
 
     return null
@@ -1171,7 +1186,7 @@ fn rootOf(e: *Expr) -> ?Str:
 fn step_(k: *mut Checker, s: *Assign, at: *Token) throws -> Done:
     e = &s.value
 
-    if s.op.is("=") if name = &s.to.is.name:
+    if s.op.is("=") if name = s.to.is.name:
         if k.isNew(name.name):
             v = k.value(e).some()
 
@@ -1265,6 +1280,9 @@ fn functionOf(k: *mut Checker, v: *mut Value) throws -> *mut Value:
             name
         )
 
+    if f.unsafe_:
+        throw v.at.error("% is @unsafe: wrap it in a fn(...) with unsafe", name)
+
     if f.inferred if f.instances.size():
         k.p.ensureResolved(f.instances[0], v.at)
 
@@ -1276,7 +1294,7 @@ fn step_(k: *mut Checker, s: *Say, at: *Token) throws -> Done:
 
     if (
         not v.is.vCall
-        and not &v.is.vCallOfC
+        and v.is.vCallOfC == null
         and not v.is.vThrough
         and not v.is.vRaise
     ):
@@ -1327,7 +1345,7 @@ fn step_(k: *mut Checker, s: *Otherwise, _: *Token) throws -> Done:
     else:
         break k.block_(s.body, &made.body)
 
-    if not leaves and not &s.of.is.say_:
+    if not leaves and s.of.is.say_ == null:
         throw s.of.first.error(
             [
                 "this else goes on, and there is no % then: it returns, ",
@@ -1455,18 +1473,18 @@ fn leaving(
     v: *mut Value,
     at: *Token
 ) throws -> ?Done:
-    if of = &s.is.break_:
-        return k.give(k.left(of, at), v.some(), at)
+    if of = s.is.break_:
+        return k.give(k.left(&of, at), v.some(), at)
 
-    if &s.is.return_:
+    if s.is.return_ != null:
         k.gives(at)
 
         return k.returns(v.some(), at)
 
-    if &s.is.yield_:
+    if s.is.yield_ != null:
         return k.yields(v.some(), at)
 
-    if &s.is.throw_:
+    if s.is.throw_ != null:
         return k.throws_(v.some(), at)
 
     return null
@@ -1478,7 +1496,7 @@ fn afterElse(k: *mut Checker, s: *Otherwise, made: *mut DoOtherwise) throws:
     at  = of.first
     got = made.got
 
-    if &of.is.say_:
+    if of.is.say_ != null:
         return
 
     got.some()
@@ -1492,7 +1510,7 @@ fn afterElse(k: *mut Checker, s: *Otherwise, made: *mut DoOtherwise) throws:
 
             return
 
-        if name = &x.to.is.name if name.name.is("_") or k.isNew(name.name):
+        if name = x.to.is.name if name.name.is("_") or k.isNew(name.name):
             made.then = k.new_(x.to.at, got.t, got)
 
             return
@@ -1508,7 +1526,7 @@ fn nameIn(s: *Step) -> Str:
     if names = s.is.names_:
         return names.names[0].text
 
-    if assign = s.is.assign_ if assign.op.is("=") if name = &assign.to.is.name:
+    if assign = s.is.assign_ if assign.op.is("=") if name = assign.to.is.name:
         return name.name
 
     return Str("value")

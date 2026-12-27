@@ -38,10 +38,14 @@ fn copy(from: i32, at: u64, to: i32, there: u64, count: u64) throws -> u64:
     while done < count:
         off  = i64(at + done)
         off2 = i64(there + done)
-        n    = c.copy_file_range(from, &off, to, &off2, u32(count - done), 0)
 
-        if n < 0 and not done:
-            throw c.errno
+        n = block unsafe:
+            got = c.copy_file_range(from, &off, to, &off2, u32(count - done), 0)
+
+            if got < 0 and not done:
+                throw c.errno
+
+            break got
 
         if n <= 0:
             return done
@@ -110,14 +114,15 @@ fn answered(call: *mut Call<Area>) throws:
     else if op == OP_FSYNC:
         fd = BLK_DISK.get()
 
-        if (
-            block
-            if call.h.arg != 0
-            break c.fdatasync(fd)
-            else
-            break c.fsync(fd)
-        ):
-            throw c.errno
+        unsafe:
+            if (
+                block
+                if call.h.arg != 0
+                break c.fdatasync(fd)
+                else
+                break c.fsync(fd)
+            ):
+                throw c.errno
 
         call.ok()
     else if op == OP_FCHMOD or op == OP_FCHOWN or op == OP_FUTIMES:
@@ -139,7 +144,7 @@ fn registerBlk(name: cstr, first: u64, length: u64) throws:
 // The same, and whether it is there: what is not is told.
 fn registeredBlk(name: cstr, first: u64, length: u64) -> bool:
     registerBlk(name, first, length) else e:
-        c.dprintf(c.STDERR_FILENO, "blk: /dev/%s: %s\n", name, e.words())
+        unsafe c.dprintf(c.STDERR_FILENO, "blk: /dev/%s: %s\n", name, e.words())
 
         return false
 
@@ -153,35 +158,37 @@ fn fileSystem(name: cstr, number: u32, ready: i32):
     fsName: [BLK_PATH_MAX]u8
     options: [32]u8
 
-    c.snprintf(&path[0], BLK_PATH_MAX, "/dev/blk/%s/%u/data", name, number)
-    c.snprintf(&fsName[0], BLK_PATH_MAX, "blk/%s/%u/fs", name, number)
-    c.snprintf(&options[0], 32, "ready=%d", ready)
+    unsafe:
+        c.snprintf(&path[0], BLK_PATH_MAX, "/dev/blk/%s/%u/data", name, number)
+        c.snprintf(&fsName[0], BLK_PATH_MAX, "blk/%s/%u/fs", name, number)
+        c.snprintf(&options[0], 32, "ready=%d", ready)
 
-    args: [6]?cstr
+        args: [6]?cstr
 
-    args[0] = "fuse2fs"
-    args[1] = cast<cstr>(&path[0])
-    args[2] = cast<cstr>(&fsName[0])
+        args[0] = "fuse2fs"
+        args[1] = cast<cstr>(&path[0])
+        args[2] = cast<cstr>(&fsName[0])
 
-    if ready >= 0:
-        args[3] = "-o"
-        args[4] = cast<cstr>(&options[0])
+        if ready >= 0:
+            args[3] = "-o"
+            args[4] = cast<cstr>(&options[0])
 
-    pid = c.fork()
+        pid = c.fork()
 
-    if not pid:
-        e = exec("/bin/fuse2fs", &args[0])
+        if not pid:
+            e = exec("/bin/fuse2fs", &args[0])
 
-        c.dprintf(c.STDERR_FILENO, "blk: /bin/fuse2fs: %s\n", e.words())
-        c._exit(127)
+            c.dprintf(c.STDERR_FILENO, "blk: /bin/fuse2fs: %s\n", e.words())
+            c._exit(127)
 
-    if pid < 0:
-        c.dprintf(c.STDERR_FILENO, "blk: fork: %s\n", c.errno.words())
+        if pid < 0:
+            c.dprintf(c.STDERR_FILENO, "blk: fork: %s\n", c.errno.words())
 
 
 // Bytes of the disk from a place on: whether there are as many.
 fn blkLoad(to: []mut u8, at: u64) -> bool:
-    n = c.pread(BLK_DISK.get(), to.items(), to.size(), i64(at))
+    n = block unsafe:
+        break c.pread(BLK_DISK.get(), to.items(), to.size(), i64(at))
 
     return n == i32(to.size())
 
@@ -208,7 +215,9 @@ struct GptEntry:
 fn partitions(name: cstr, size: u64, ready: i32):
     table: GptTable
 
-    if not blkLoad(bytesIn(&table), BLK_SECTOR):
+    loaded = block unsafe break blkLoad(bytesIn(&table), BLK_SECTOR)
+
+    if not loaded:
         return
 
     if not table.magic.is("EFI PART"):
@@ -221,10 +230,10 @@ fn partitions(name: cstr, size: u64, ready: i32):
         e: GptEntry
         none: [16]u8
 
-        if not blkLoad(
-            bytesIn(&e),
-            table.entries * BLK_SECTOR + i * table.entrySize
-        ):
+        at = table.entries * BLK_SECTOR + i * table.entrySize
+        ok = block unsafe break blkLoad(bytesIn(&e), at)
+
+        if not ok:
             return
 
         if (
@@ -241,14 +250,15 @@ fn partition(name: cstr, number: u32, e: *GptEntry, ready: i32):
     path: [BLK_PATH_MAX]u8
     magic: [2]u8
 
-    c.snprintf(&path[0], BLK_PATH_MAX, "blk/%s/%u/data", name, number)
+    unsafe:
+        c.snprintf(&path[0], BLK_PATH_MAX, "blk/%s/%u/data", name, number)
 
-    if not registeredBlk(
-        cast<cstr>(&path[0]),
-        first,
-        (e.last - e.first + 1) * BLK_SECTOR
-    ):
-        return
+        if not registeredBlk(
+            cast<cstr>(&path[0]),
+            first,
+            (e.last - e.first + 1) * BLK_SECTOR
+        ):
+            return
 
     if blkLoad(magic.all(), first + 1024 + 56):
         if magic[0] == 0x53 and magic[1] == 0xef:
@@ -259,34 +269,37 @@ fn blkMain(args: []cstr) -> i32:
     up, at = ready(args)
 
     if args.size() - at != 2:
-        c.dprintf(c.STDERR_FILENO, "usage: blk [-r fd] <name> <fd>\n")
+        unsafe c.dprintf(c.STDERR_FILENO, "usage: blk [-r fd] <name> <fd>\n")
 
         return 2
 
     name = args[at]
 
-    BLK_DISK = Fd(c.atoi(args[at + 1]))
+    unsafe BLK_DISK = Fd(c.atoi(args[at + 1]))
 
     defer BLK_DISK.close()
 
-    size = c.lseek(BLK_DISK.get(), 0, c.SEEK_END)
+    size = block unsafe:
+        got = c.lseek(BLK_DISK.get(), 0, c.SEEK_END)
 
-    if size < 0 or c.fcntl(BLK_DISK.get(), c.F_SETFD, c.FD_CLOEXEC):
-        fatal("blk: the disk: errno", c.errno)
+        if got < 0 or c.fcntl(BLK_DISK.get(), c.F_SETFD, c.FD_CLOEXEC):
+            fatal("blk: the disk: errno", c.errno)
 
-    c.signal(c.SIGCHLD, c.SIG_IGN)
+        c.signal(c.SIGCHLD, c.SIG_IGN)
+
+        break got
 
     path: [BLK_PATH_MAX]u8
 
-    c.snprintf(&path[0], BLK_PATH_MAX, "blk/%s/data", name)
+    unsafe:
+        c.snprintf(&path[0], BLK_PATH_MAX, "blk/%s/data", name)
 
-    if not registeredBlk(cast<cstr>(&path[0]), 0, u64(size)):
-        return 1
+        if not registeredBlk(cast<cstr>(&path[0]), 0, u64(size)):
+            return 1
 
     partitions(name, u64(size), up)
 
-    if up >= 0:
-        c.close(up)
+    if up >= 0 unsafe c.close(up)
 
     for call in BLK_SERVICE.calls():
         call.answered() else e call.fail(e)

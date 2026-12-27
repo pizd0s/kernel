@@ -20,7 +20,7 @@ fn enroll(
     name: cstr,
     mode: u32
 ) throws -> (*mut Endpoint<T>, Stat):
-    return s.enroll(name, mode, c.geteuid(), c.getegid())
+    unsafe return s.enroll(name, mode, c.geteuid(), c.getegid())
 
 
 // The same of one that is another's.
@@ -31,11 +31,12 @@ fn enroll(
     uid: u32,
     gid: u32
 ) throws -> (*mut Endpoint<T>, Stat):
-    if REGISTRY.none():
-        REGISTRY = Fd(c.open("/dev/init/ctl", c.O_RDWR | c.O_CLOEXEC))
+    unsafe:
+        if REGISTRY.none():
+            REGISTRY = Fd(c.open("/dev/init/ctl", c.O_RDWR | c.O_CLOEXEC))
 
-    if REGISTRY.none():
-        throw c.errno
+        if REGISTRY.none():
+            throw c.errno
 
     h = Header:
         op  = OP_REGISTER
@@ -51,7 +52,8 @@ fn enroll(
 
     got: Enrolled
 
-    n = c.recv(REGISTRY.get(), cast<*mut u8>(&got), sizeof(Enrolled), 0)
+    n = block unsafe:
+        break c.recv(REGISTRY.get(), cast<*mut u8>(&got), sizeof(Enrolled), 0)
 
     if n >= i32(sizeof(Header)) and got.h.op == OP_ERR:
         throw i32(got.h.arg)
@@ -112,7 +114,8 @@ fn written(call: *mut Call<T>, most: u32) throws -> Buffer:
 
     text.resize(call.h.arg)
 
-    n = c.pread(call.memory(), text.all().items(), text.size(), 0)
+    n = block unsafe:
+        break c.pread(call.memory(), text.all().items(), text.size(), 0)
 
     if n != i32(text.size()):
         throw c.EIO
@@ -126,7 +129,7 @@ fn written(call: *mut Call<T>, most: u32) throws -> Buffer:
 // -r fd, before what else a service is given: what it closes once it is up. And
 // where its other arguments begin.
 fn ready(args: []cstr) -> (i32, usize):
-    if args.size() > 2 and bytesOf(args[1]).is("-r"):
+    if args.size() > 2 and bytesOf(args[1]).is("-r") unsafe:
         return (c.atoi(args[2]), u32(3))
 
     return (-1, u32(1))

@@ -44,7 +44,7 @@ fn unwrap(call: *mut Call<T>):
     if call.h.op != OP_CTL or call.body.size() < size:
         return
 
-    bytesIn(&head).copy(call.body.part(0, size))
+    unsafe bytesIn(&head).copy(call.body.part(0, size))
 
     if head[0] < CTL_BIND or head[0] > CTL_SHUTDOWN:
         return

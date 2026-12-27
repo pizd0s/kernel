@@ -7,12 +7,12 @@ const CTL_OPEN = 128
 var ERROR_WORDS: [64]u8
 
 // The end of the program, with a status.
-fn leave(status: i32) -> Never c._exit(status)
+fn leave(status: i32) -> Never unsafe c._exit(status)
 
 
 // A line for who ran the program.
 fn said(what: cstr, text: cstr):
-    for s in [what, text, "\n"]:
+    for s in [what, text, "\n"] unsafe:
         c.write(c.STDERR_FILENO, cast<*u8>(s), c.strlen(s))
 
 
@@ -21,7 +21,7 @@ fn saidOf(n: u32):
 
     digits = n.digitsIn(room.all())
 
-    c.write(c.STDERR_FILENO, digits.items(), digits.size())
+    unsafe c.write(c.STDERR_FILENO, digits.items(), digits.size())
 
 
 // The end of the program: its words, and status 1.
@@ -31,13 +31,14 @@ fn fatal(text: cstr) -> Never:
 
 
 fn fatal(text: cstr, number: i32) -> Never:
-    c.write(c.STDERR_FILENO, cast<*u8>(text), c.strlen(text))
+    unsafe:
+        c.write(c.STDERR_FILENO, cast<*u8>(text), c.strlen(text))
 
-    c.write(
-        c.STDERR_FILENO,
-        cast<*u8>(" -"),
-        block if number < 0 break 2 else break 1
-    )
+        c.write(
+            c.STDERR_FILENO,
+            cast<*u8>(" -"),
+            block if number < 0 break 2 else break 1
+        )
 
     saidOf(
         wrap<u32>(
@@ -53,22 +54,27 @@ fn fatal(text: cstr, number: i32) -> Never:
 @intrinsic("trap.outside")
 fn outside(at: usize, count: usize) -> Never:
     // Nothing is made here: a program may end anywhere.
-    c.write(c.STDERR_FILENO, cast<*u8>("sk: "), 4)
+    unsafe c.write(c.STDERR_FILENO, cast<*u8>("sk: "), 4)
+
     saidOf(at)
-    c.write(c.STDERR_FILENO, cast<*u8>(" of "), 4)
+
+    unsafe c.write(c.STDERR_FILENO, cast<*u8>(" of "), 4)
+
     saidOf(count)
     said("", "")
-    c.abort()
+
+    unsafe c.abort()
 
 
 // What an error is, in words.
 fn words(e: Errno) -> cstr:
-    c.__kernel_strerror(e, &ERROR_WORDS[0], ERROR_WORDS.size())
+    unsafe:
+        c.__kernel_strerror(e, &ERROR_WORDS[0], ERROR_WORDS.size())
 
-    return cast<cstr>(&ERROR_WORDS)
+        return cast<cstr>(&ERROR_WORDS)
 
 
-fn isAgain() -> bool return c.errno == c.EINTR
+fn isAgain() -> bool unsafe return c.errno == c.EINTR
 
 
 fn onWriteZero() throws:
@@ -87,7 +93,8 @@ fn openFile(path: cstr, flags: i32, bits: i32) throws -> i32:
         throw c.ENAMETOOLONG
 
     mode = block if flags & c.O_CREAT:
-        break u32(bits) & 0xfff & ~c.getumask()
+        unsafe:
+            break u32(bits) & 0xfff & ~c.getumask()
     else:
         break u32(0)
 
@@ -112,8 +119,11 @@ fn openFile(path: cstr, flags: i32, bits: i32) throws -> i32:
 
     at = block if s[0] == '/' break c.AT_FDROOT else break c.AT_FDCWD
 
-    if c.ctl(at, &x, flags & (c.O_CLOEXEC | c.O_NONBLOCK | c.O_NOCTTY)):
-        throw (block if c.errno == c.ENOTTY break c.ENOTDIR else break c.errno)
+    unsafe:
+        if c.ctl(at, &x, flags & (c.O_CLOEXEC | c.O_NONBLOCK | c.O_NOCTTY)):
+            throw (
+                block if c.errno == c.ENOTTY break c.ENOTDIR else break c.errno
+            )
 
     if x.ngot != 1:
         throw c.EIO

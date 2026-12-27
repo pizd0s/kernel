@@ -340,7 +340,7 @@ fn writes(n: N, call: *mut Call<T>) throws:
     bytes  = n.write(to, call.h.arg)
 
     if bytes.size():
-        got = c.pread(memory, bytes.items(), bytes.size(), 0)
+        got = block unsafe break c.pread(memory, bytes.items(), bytes.size(), 0)
 
         if got != i32(bytes.size()):
             throw c.EIO

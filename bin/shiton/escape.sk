@@ -395,7 +395,7 @@ fn placeBase(e: *mut Escape, g: *mut EscFn, v: *mut Value) throws -> BaseOf:
     if is_.vDeref != null:
         return BaseOf(BASE_INDIRECT, null, e.eval(g, v.of[0]))
 
-    if is_.vGlobal != null or &is_.vPlaceOfC != null:
+    if is_.vGlobal != null or is_.vPlaceOfC != null:
         return BaseOf(BASE_STATIC, null, NODE_NONE)
 
     return BaseOf(BASE_RVALUE, null, e.eval(g, v))
@@ -560,7 +560,7 @@ fn eval(e: *mut Escape, g: *mut EscFn, v: *mut Value) throws -> u32:
 
         return ev.valNode
 
-    if is_.vAddress != null or is_.vVariantAt != null:
+    if is_.vAddress != null:
         base = e.placeBase(g, v.of[0])
 
         if base.kind == BASE_LOCAL if x = base.var_:
@@ -679,7 +679,7 @@ fn eval(e: *mut Escape, g: *mut EscFn, v: *mut Value) throws -> u32:
 
         return res
 
-    if &is_.vCallOfC != null:
+    if is_.vCallOfC != null:
         parts: Vec<u32>
 
         for arg in v.of:
@@ -760,7 +760,7 @@ fn eval(e: *mut Escape, g: *mut EscFn, v: *mut Value) throws -> u32:
 
         return node
 
-    if &is_.vGot != null:
+    if is_.vGot != null:
         if not e.hasRefs(v.t):
             return NODE_NONE
 
@@ -869,7 +869,7 @@ fn walkAct(e: *mut Escape, g: *mut EscFn, act: *Act) throws:
             )
 
             g.addEdge(vn, sink)
-    else if s = &is_.doTail:
+    else if s = is_.doTail:
         v = s.value
 
         sink = u32(
@@ -899,7 +899,7 @@ fn walkAct(e: *mut Escape, g: *mut EscFn, act: *Act) throws:
             vn = e.eval(g, v)
 
             g.addEdge(vn, sink)
-    else if s = &is_.doLocal:
+    else if s = is_.doLocal:
         ev = e.addVar(g, s.named)
 
         if v = s.value:
@@ -911,7 +911,7 @@ fn walkAct(e: *mut Escape, g: *mut EscFn, act: *Act) throws:
             ev = e.addVar(g, x)
 
             g.addEdge(vn, ev.valNode)
-    else if s = &is_.doAssign:
+    else if s = is_.doAssign:
         vn   = e.eval(g, s.value)
         base = e.placeBase(g, s.to)
 
@@ -933,10 +933,10 @@ fn walkAct(e: *mut Escape, g: *mut EscFn, act: *Act) throws:
                 g.addEdge(vn, NODE_RET)
             else:
                 g.addEdge(vn, NODE_HEAP)
-    else if s = &is_.doChange:
+    else if s = is_.doChange:
         _ = e.placeBase(g, s.to)
         _ = e.eval(g, s.value)
-    else if s = &is_.doSay:
+    else if s = is_.doSay:
         _ = e.eval(g, s.value)
     else if s = is_.doOtherwise:
         vn = e.eval(g, s.value)

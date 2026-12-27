@@ -128,8 +128,7 @@ fn hasSlaves(t: *PtyTerminal) -> bool:
 fn ptySignalGroup(group: u32, signal: i32):
     id = wrap<i32>(group)
 
-    if id > 0:
-        c.kill(-id, signal)
+    if id > 0 unsafe c.kill(-id, signal)
 
 
 // ---- settings ---------------------------------------------------------------
@@ -171,8 +170,10 @@ fn ptyNewSettings() -> c.termios:
         )
 
     s.c_cc.copy(PTY_KEYS.all())
-    c.cfsetispeed(&s, c.B38400)
-    c.cfsetospeed(&s, c.B38400)
+
+    unsafe:
+        c.cfsetispeed(&s, c.B38400)
+        c.cfsetospeed(&s, c.B38400)
 
     return s
 
@@ -653,7 +654,9 @@ fn read(t: *mut PtyTerminal, to: []mut u8) -> usize:
 fn move(t: *mut PtyTerminal, k: *PtyTask, done: *mut u32) -> bool:
     while *done < k.length and (k.kind == PTY_TYPES or not t.stopped):
         room = PTY_SOME.part(0, min(k.length - *done, PTY_SOME.size()))
-        n    = c.pread(k.memory.get(), room.items(), room.size(), i64(*done))
+
+        n = block unsafe:
+            break c.pread(k.memory.get(), room.items(), room.size(), i64(*done))
 
         if n <= 0:
             return true
@@ -692,7 +695,7 @@ fn goesOn(t: *mut PtyTerminal, k: *mut PtyTask, done: *mut u32) throws -> bool:
         else:
             break t.read(room)
 
-        c.pwrite(k.memory.get(), room.items(), n, 0)
+        unsafe c.pwrite(k.memory.get(), room.items(), n, 0)
 
         *done = n
 
@@ -1194,13 +1197,14 @@ fn ptyNewTerminal(h: *Header) throws -> *mut PtyTerminal:
 
     path: [32]u8
 
-    count = c.snprintf(&path[0], path.size(), "/dev/pts/%u", number)
+    count = block unsafe:
+        break c.snprintf(&path[0], path.size(), "/dev/pts/%u", number)
 
     t.path.append(path.part(0, u32(count)))
 
     // 0620
     at, st = PTY_SERVICE.enroll(
-        t.path.string().past(5),
+        block unsafe break t.path.string().past(5),
         c.S_IFCHR | 0x190,
         h.uid,
         PTY_TTY_GROUP
@@ -1280,7 +1284,7 @@ fn opened(call: *mut Call<PtyOf>) throws:
 // and SIGCONT, and its name goes. The reads the slave waits on find the end of
 // it all, as any after them.
 fn hangUp(t: *mut PtyTerminal):
-    if t.session:
+    if t.session unsafe:
         c.kill(wrap<i32>(t.session), c.SIGHUP)
         c.kill(wrap<i32>(t.session), c.SIGCONT)
 
@@ -1370,7 +1374,7 @@ fn ptyMain(args: []cstr) -> i32:
     up, first = ready(args)
 
     if first != args.size():
-        c.dprintf(c.STDERR_FILENO, "usage: pty [-r fd]\n")
+        unsafe c.dprintf(c.STDERR_FILENO, "usage: pty [-r fd]\n")
 
         return 2
 
@@ -1382,10 +1386,9 @@ fn ptyMain(args: []cstr) -> i32:
     ptyRegister("tty", false) else e:
         fatal("pty: no /dev/tty: errno", e)
 
-    c.signal(c.SIGPIPE, c.SIG_IGN)
+    unsafe c.signal(c.SIGPIPE, c.SIG_IGN)
 
-    if up >= 0:
-        c.close(up)
+    if up >= 0 unsafe c.close(up)
 
     for call in PTY_SERVICE.calls():
         call.answered() else e call.fail(e)

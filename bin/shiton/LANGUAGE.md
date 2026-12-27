@@ -1037,7 +1037,9 @@ fn ruled():
 
 - Variant 0 is the zero value of a `union`, when its type has zeros. An empty
   variant has type `Unit`, and its value is `Unit()`.
-- `u.v` is a `?T`; `&u.v` is a `?*T` or `?*mut T` into the union.
+- `u.v` is a `?T` (read by value). Taking `&u.v` is forbidden: reassigning `u`
+  would cause type confusion through the pointer; put large or mutable payloads
+  behind `*T` / `*mut T`.
 - A union is made with one variant (`Rule:\n    over = 100`) or by zeroing when
   variant 0 has zeros; `u.v = x` is not allowed — assign the whole union.
 
@@ -1048,12 +1050,13 @@ Everything of C's is said by `c.`: functions, constants, structs, `errno`.
 
 ```sk
 fn opened(path: cstr) throws -> i32:
-    fd = c.open(path, c.O_RDONLY | c.O_CLOEXEC)
+    unsafe:
+        fd = c.open(path, c.O_RDONLY | c.O_CLOEXEC)
 
-    if fd < 0:
-        throw c.errno
+        if fd < 0:
+            throw c.errno
 
-    return fd
+        return fd
 
 
 fn ofC():
@@ -1061,7 +1064,7 @@ fn ofC():
         fd = opened("/no/such") else e:
             break e
 
-        defer c.close(fd)
+        defer unsafe c.close(fd)
 
         break 0
 
@@ -1070,18 +1073,20 @@ fn ofC():
     fd = opened("/dev/null") else:
         fatal("no /dev/null")
 
-    defer c.close(fd)
+    defer unsafe c.close(fd)
 
     event = c.epoll_event: // a struct of C's, by its fields
         events = c.EPOLLIN
 
-    event.data.fd = fd
+    unsafe:
+        event.data.fd = fd
 
-    need(event.data.u32 == u32(fd))
+        need(event.data.u32 == u32(fd))
 
     row = [3, 1, 2]
 
-    c.qsort(cast<*mut u8>(&row), 3, sizeof(i32), upwards)
+    unsafe c.qsort(cast<*mut u8>(&row), 3, sizeof(i32), upwards)
+
     need(row[0] == 1)
 
 
@@ -1092,11 +1097,13 @@ fn asked(p: ?*u8) -> i32:
     at = p else:
         return 0
 
-    return *cast<*i32>(at)
+    unsafe return *cast<*i32>(at)
 ```
 
-A pointer from C may be null, so it is a `?*T`. `cast`, `Span(p, n)`/`MutSpan(p, n)`
-and calls of C are where the compiler takes your word.
+A pointer from C may be null, so it is a `?*T`. Calls into C, C variables and
+macros (`c.errno`), C union fields, `cast`, and `@unsafe` functions such as
+`Span(p, n)` / `MutSpan(p, n)` / `offset(p, i)` are only allowed inside
+`unsafe` blocks or `@unsafe` functions.
 
 ## All of it together
 
@@ -1211,6 +1218,10 @@ fn main(args: []cstr) -> i32:
   tail jump (`JMP`).
 - `@inline` puts a function where it is called, and `@cold` keeps it out of
   there. One `-> Never` is cold.
+- `@unsafe` marks a function whose callers must be inside `unsafe`. The body of
+  an `@unsafe` function is itself an unsafe context; `@entry` cannot be
+  `@unsafe`; an `@unsafe` function cannot be taken directly as a `fn(...)`
+  value (wrap it in a lambda with `unsafe`).
 - Above a `struct` or `union`: `@opaque` limits all field access and struct
   literals to its own file.
 - A program's entry point is any function marked `@entry` with signature
@@ -1280,9 +1291,20 @@ fn main(args: []cstr) -> i32:
 
 ### Memory
 
-- The compiler takes your word for three things: `cast<*mut T>(p)` and
-  `cast<usize>(p)`; `Span(p, n)` / `MutSpan(p, n)` / `offset(p, i)`; and a call
-  of C.
+- Operations where the compiler trusts the programmer require an unsafe context
+  (`unsafe:` block, single-line `unsafe stmt`, `defer unsafe stmt`,
+  `block unsafe break expr`, or the body of an `@unsafe` function):
+  - `cast<*T>(p)`, `cast<*mut T>(p)`, `cast<cstr>(p)`, and `cast<usize>(p)`;
+  - calling C functions (`c.foo(...)` or through a `c.fn(...)` value), reading
+    or writing C variables/macros (`c.errno`, `c.environ`), non-zero C pointer
+    constants (`c.MAP_FAILED`, `c.SIG_IGN`), accessing C union fields or C
+    flexible array fields (plain C structs and integer/string C constants are
+    safe);
+  - calling any `@unsafe` function, including `Span(p, n)`, `MutSpan(p, n)`,
+    `offset(p, i)`, `past(s, n)`, `Buffer.string()`, `Array.resizeRaw`,
+    `Fam.items`, `Fam.resizeRaw`, `rawZero`/`rawFill`/`rawCopy`, and `exec`.
+  - A lambda (`fn(...) ...`) inside `unsafe:` or `@unsafe fn` does not inherit
+    the unsafe context.
 - `new T`, `new T(args...)`, and `new T:` allocate any non-`Never`, non-opaque-C
   type `T` on the GC heap (including primitives, arrays, structs, unions, and
   generic type parameters). Any type can be used both by value and via `new`.
@@ -1380,21 +1402,25 @@ struct Any
 fn all(a: *Array<T>) -> []T // and of a *mut one
 
 @intrinsic("array.resizeRaw")
+@unsafe
 fn resizeRaw(a: *mut Array<T>, count: usize)
 
 @intrinsic("fam.head")
 fn head(f: *Fam<S, T>) -> ?*S // and of a *mut one
 
 @intrinsic("fam.items")
+@unsafe
 fn items(f: *Fam<S, T>, h: *S) -> *T // and of a *mut one
 
 @intrinsic("fam.resizeRaw")
+@unsafe
 fn resizeRaw(f: *mut Fam<S, T>, had: usize, count: usize)
 
 @intrinsic("copy")
 fn copy(to: []mut T, from: []T)
 
 @intrinsic("ptr.offset")
+@unsafe
 fn offset(p: *T, i: usize) -> *T // and of a *mut one
 
 @intrinsic("any.make")

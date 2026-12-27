@@ -40,6 +40,7 @@ struct Frame:
     result:   ?*Type
     throws_:  bool
     deferred: bool
+    inUnsafe: bool
     gather:   bool
     depth:    u32
     closes:   bool
@@ -168,6 +169,7 @@ struct Fn:
     yields:    bool
     fields:    bool
     foreign:   bool
+    unsafe_:   bool
     inferred:  bool
     intrinsic: u32
     instances: Vec<*mut Instance>
@@ -853,6 +855,7 @@ fn function(p: *mut Program, at: *Token, of: *mut Function) throws:
         result   = nothing()
         throws_  = head.throws_
         foreign  = of.foreign
+        unsafe_  = of.said.unsafe_
         inferred = head.result == null and not of.foreign
 
     for param in head.params:
@@ -1636,7 +1639,7 @@ fn isConstant(v: *Value) -> bool:
         or is_.vText != null
         or is_.vEmbed != null
         or is_.vFunction != null
-        or &is_.vOfC != null
+        or is_.vOfC != null
     ):
         return true
 

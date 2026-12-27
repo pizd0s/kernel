@@ -131,6 +131,7 @@ fn inner(s: *Stepping, look: Look) -> bool:
 
 fn inner(s: *Block, look: Look) -> bool return walk(s.body, look)
 fn inner(s: *Deferred, look: Look) -> bool return walk(s.body, look)
+fn inner(s: *Unsafe, look: Look) -> bool return walk(s.body, look)
 fn inner(s: *Break, look: Look) -> bool return walk(s.value, look)
 fn inner(s: *Yield, look: Look) -> bool return walk(&s.value, look)
 fn inner(s: *Return, look: Look) -> bool return walk(s.value, look)
@@ -160,7 +161,7 @@ fn yielding(b: *Body) -> ?*Token:
     found: ?*Token
 
     b.walk fn(s, e):
-        if step_ = s if &step_.is.yield_:
+        if step_ = s if step_.is.yield_ != null:
             found = step_.at
 
             return FOUND
@@ -176,9 +177,9 @@ fn yielding(b: *Body) -> ?*Token:
 // Whether what is looked at is a name, or, of none, a return.
 fn isMention(s: ?*Step, e: ?*Expr, name: ?Str) -> u32:
     if of = name:
-        if x = e if named_ = &x.is.name if named_.name.same(of):
+        if x = e if named_ = x.is.name if named_.name.same(of):
             return FOUND
-    else if step_ = s if &step_.is.return_:
+    else if step_ = s if step_.is.return_ != null:
         return FOUND
 
     return GO
@@ -196,16 +197,16 @@ fn mentions(of: *Expr, name: ?Str) -> bool:
 // The value that a statement ends with, but for a tail's, which is a call and
 // is said with its word.
 fn valueOf(s: *Step) -> ?Expr:
-    if return_ = &s.is.return_:
+    if return_ = s.is.return_:
         return return_.value
 
-    if break_ = &s.is.break_:
+    if break_ = s.is.break_:
         return break_.value
 
-    if yield_ = &s.is.yield_:
+    if yield_ = s.is.yield_:
         return yield_.value
 
-    if throw_ = &s.is.throw_:
+    if throw_ = s.is.throw_:
         return throw_.value
 
     if names = s.is.names_:
@@ -214,7 +215,7 @@ fn valueOf(s: *Step) -> ?Expr:
     if assign = s.is.assign_:
         return assign.value
 
-    if say = &s.is.say_:
+    if say = s.is.say_:
         return say.value
 
     return null

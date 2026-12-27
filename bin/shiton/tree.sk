@@ -105,8 +105,8 @@ fn shape(o: *mut O, t: *Shape):
         o.shape(x)
     else if x = t.is.tupleOf:
         o.shape(x)
-    else if x = &t.is.fnOf:
-        o.shape(x)
+    else if x = t.is.fnOf:
+        o.shape(&x)
     else if x = t.is.named:
         o.shape(x)
     else:
@@ -135,8 +135,8 @@ fn typeOf(
     if x = s.is.tupleOf:
         return p.typeOf(x, at, letters, auto)
 
-    if x = &s.is.fnOf:
-        return p.typeOf(x, at, letters, auto)
+    if x = s.is.fnOf:
+        return p.typeOf(&x, at, letters, auto)
 
     if x = s.is.named:
         return p.typeOf(x, at, letters, auto)
@@ -381,18 +381,18 @@ fn express(o: *mut O, e: *Expr):
         o.express(x)
     else if x = e.is.lambda:
         o.express(x)
-    else if x = &e.is.sizeOf:
-        o.express(x)
+    else if x = e.is.sizeOf:
+        o.express(&x)
     else if x = e.is.new_:
         o.express(x)
-    else if x = &e.is.whole:
-        o.express(x)
-    else if x = &e.is.name:
-        o.express(x)
-    else if x = &e.is.literal:
-        o.express(x)
-    else if x = &e.is.giving:
-        o.express(x)
+    else if x = e.is.whole:
+        o.express(&x)
+    else if x = e.is.name:
+        o.express(&x)
+    else if x = e.is.literal:
+        o.express(&x)
+    else if x = e.is.giving:
+        o.express(&x)
     else if x = e.is.maybe:
         o.express(x)
     else:
@@ -430,22 +430,22 @@ fn inner(e: *Expr, look: Look) -> bool:
     if x = e.is.lambda:
         return x.inner(look)
 
-    if x = &e.is.sizeOf:
+    if x = e.is.sizeOf:
         return x.inner(look)
 
     if x = e.is.new_:
         return x.inner(look)
 
-    if x = &e.is.whole:
+    if x = e.is.whole:
         return x.inner(look)
 
-    if x = &e.is.name:
+    if x = e.is.name:
         return x.inner(look)
 
-    if x = &e.is.literal:
+    if x = e.is.literal:
         return x.inner(look)
 
-    if x = &e.is.giving:
+    if x = e.is.giving:
         return x.inner(look)
 
     if x = e.is.maybe:
@@ -490,23 +490,23 @@ fn valued(
     if x = e.is.lambda:
         return k.valued(x, at, want)
 
-    if x = &e.is.sizeOf:
-        return k.valued(x, at, want)
+    if x = e.is.sizeOf:
+        return k.valued(&x, at, want)
 
     if x = e.is.new_:
         return k.valued(x, at, want)
 
-    if x = &e.is.whole:
-        return k.valued(x, at, want)
+    if x = e.is.whole:
+        return k.valued(&x, at, want)
 
-    if x = &e.is.name:
-        return k.valued(x, at, want)
+    if x = e.is.name:
+        return k.valued(&x, at, want)
 
-    if x = &e.is.literal:
-        return k.valued(x, at, want)
+    if x = e.is.literal:
+        return k.valued(&x, at, want)
 
-    if x = &e.is.giving:
-        return k.valued(x, at, want)
+    if x = e.is.giving:
+        return k.valued(&x, at, want)
 
     if x = e.is.maybe:
         return k.valued(x, at, want)
@@ -550,6 +550,10 @@ struct Block:
 
 
 struct Deferred:
+    body: *Body
+
+
+struct Unsafe:
     body: *Body
 
 
@@ -607,6 +611,7 @@ union StepIs:
     stepping:   *Stepping
     block_:     Block
     defer_:     Deferred
+    unsafe_:    Unsafe
     break_:     Break
     yield_:     Yield
     return_:    Return
@@ -660,6 +665,12 @@ fn asStep(of: Deferred, at: *Token, first: *Token) -> Step:
     return Step(at, first):
         StepIs:
             defer_ = of
+
+
+fn asStep(of: Unsafe, at: *Token, first: *Token) -> Step:
+    return Step(at, first):
+        StepIs:
+            unsafe_ = of
 
 
 fn asStep(of: Break, at: *Token, first: *Token) -> Step:
@@ -731,28 +742,30 @@ fn simple(o: *mut O, s: *Step):
         o.simple(x)
     else if x = s.is.stepping:
         o.simple(x)
-    else if x = &s.is.block_:
-        o.simple(x)
-    else if x = &s.is.defer_:
-        o.simple(x)
-    else if x = &s.is.break_:
-        o.simple(x)
-    else if x = &s.is.yield_:
-        o.simple(x)
-    else if x = &s.is.return_:
-        o.simple(x)
-    else if x = &s.is.tail_:
-        o.simple(x)
-    else if x = &s.is.throw_:
-        o.simple(x)
+    else if x = s.is.block_:
+        o.simple(&x)
+    else if x = s.is.defer_:
+        o.simple(&x)
+    else if x = s.is.unsafe_:
+        o.simple(&x)
+    else if x = s.is.break_:
+        o.simple(&x)
+    else if x = s.is.yield_:
+        o.simple(&x)
+    else if x = s.is.return_:
+        o.simple(&x)
+    else if x = s.is.tail_:
+        o.simple(&x)
+    else if x = s.is.throw_:
+        o.simple(&x)
     else if x = s.is.local_:
         o.simple(x)
     else if x = s.is.names_:
         o.simple(x)
     else if x = s.is.assign_:
         o.simple(x)
-    else if x = &s.is.say_:
-        o.simple(x)
+    else if x = s.is.say_:
+        o.simple(&x)
     else if x = s.is.otherwise_:
         o.simple(x)
     else:
@@ -772,25 +785,28 @@ fn inner(s: *Step, look: Look) -> bool:
     if x = s.is.stepping:
         return x.inner(look)
 
-    if x = &s.is.block_:
+    if x = s.is.block_:
         return x.inner(look)
 
-    if x = &s.is.defer_:
+    if x = s.is.defer_:
         return x.inner(look)
 
-    if x = &s.is.break_:
+    if x = s.is.unsafe_:
         return x.inner(look)
 
-    if x = &s.is.yield_:
+    if x = s.is.break_:
         return x.inner(look)
 
-    if x = &s.is.return_:
+    if x = s.is.yield_:
         return x.inner(look)
 
-    if x = &s.is.tail_:
+    if x = s.is.return_:
         return x.inner(look)
 
-    if x = &s.is.throw_:
+    if x = s.is.tail_:
+        return x.inner(look)
+
+    if x = s.is.throw_:
         return x.inner(look)
 
     if x = s.is.local_:
@@ -802,7 +818,7 @@ fn inner(s: *Step, look: Look) -> bool:
     if x = s.is.assign_:
         return x.inner(look)
 
-    if x = &s.is.say_:
+    if x = s.is.say_:
         return x.inner(look)
 
     if x = s.is.otherwise_:
@@ -824,26 +840,29 @@ fn step_(k: *mut Checker, s: *Step, at: *Token) throws -> Done:
     if x = s.is.stepping:
         return k.step_(x, at)
 
-    if x = &s.is.block_:
-        return k.step_(x, at)
+    if x = s.is.block_:
+        return k.step_(&x, at)
 
-    if x = &s.is.defer_:
-        return k.step_(x, at)
+    if x = s.is.defer_:
+        return k.step_(&x, at)
 
-    if x = &s.is.break_:
-        return k.step_(x, at)
+    if x = s.is.unsafe_:
+        return k.step_(&x, at)
 
-    if x = &s.is.yield_:
-        return k.step_(x, at)
+    if x = s.is.break_:
+        return k.step_(&x, at)
 
-    if x = &s.is.return_:
-        return k.step_(x, at)
+    if x = s.is.yield_:
+        return k.step_(&x, at)
 
-    if x = &s.is.tail_:
-        return k.step_(x, at)
+    if x = s.is.return_:
+        return k.step_(&x, at)
 
-    if x = &s.is.throw_:
-        return k.step_(x, at)
+    if x = s.is.tail_:
+        return k.step_(&x, at)
+
+    if x = s.is.throw_:
+        return k.step_(&x, at)
 
     if x = s.is.local_:
         return k.step_(x, at)
@@ -854,8 +873,8 @@ fn step_(k: *mut Checker, s: *Step, at: *Token) throws -> Done:
     if x = s.is.assign_:
         return k.step_(x, at)
 
-    if x = &s.is.say_:
-        return k.step_(x, at)
+    if x = s.is.say_:
+        return k.step_(&x, at)
 
     if x = s.is.otherwise_:
         return k.step_(x, at)

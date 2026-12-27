@@ -16,6 +16,7 @@ fn all(a: *mut Array<T>) -> []mut T
 
 // Unchecked resize for internal container backing storage (Vec, HashMap).
 @intrinsic("array.resizeRaw")
+@unsafe
 fn resizeRaw(a: *mut Array<T>, count: usize)
 
 
@@ -27,4 +28,4 @@ fn resize(a: *mut Array<T>, count: usize):
 
         _ = &zero
 
-    a.resizeRaw(count)
+    unsafe a.resizeRaw(count)

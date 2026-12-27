@@ -63,30 +63,30 @@ def spoiled(text, seed):
 # style, which is an error of one that is to be made.
 WRONG_GO = {
     "fn f():\n    n = node(1)\n\n    n.next = n": None,
-    "fn f() c.fork()": "text:1:8: the Go has no c.fork: bin/shiton/rt.go is where it would be",
-    "fn f():\n    how = c.fork\n\n    need(how() == 0)": "text:2:11: the Go has no c.fork: bin/shiton/rt.go is where it would be",
+    "fn f():\n    unsafe c.fork()": "text:2:12: the Go has no c.fork: bin/shiton/rt.go is where it would be",
+    "fn f():\n    unsafe:\n        how = c.fork\n\n        need(how() == 0)": "text:3:15: the Go has no c.fork: bin/shiton/rt.go is where it would be",
     "fn f():\n    n = node(1)\n\n    need(sizeof(Vec<u8>) > n.number)": "text:4:10: the Go has no size of a Vec<u8>",
-    "fn f() need(cast<usize>(c.strerror(1)) > 0)": "text:1:13: the Go has no cast of a ?*mut u8 so",
+    "fn f():\n    unsafe need(cast<usize>(c.strerror(1)) > 0)": "text:2:17: the Go has no cast of a ?*mut u8 so",
     "fn f():\n    s: c.stat\n\n    need(s.st_size == 0)": "text:2:5: the Go has no c.stat, a struct of C's",
     "fn f() need(embed(\"told.bin\").size() == 8)": None,
     "fn f() need(1  == 1)": "text:1:1: not in the style, which has here\n    fn f() need(1 == 1)\nshiton --style writes it",
     "fn f() need(true)\nfn g() return": None,
     "fn f() need(true)\n\n": "text:2:1: not in the style, which has here\n    nothing\nshiton --style writes it",
     # A file that is of another program is to be in it too.
-    "// sk:build wasm or host\n\n\nfn f() return": "common:43:5: no function is named f",
+    "// sk:build wasm or host\n\n\nfn f() return": "common:42:5: no function is named f",
     "// sk:build wasm\n\nfn f() return": "text:3:1: not in the style, which has here\n    an empty line\nshiton --style writes it",
     # What it is made as, it may ask.
-    "fn f():\n    when sk.go and not sk.wasm:\n        c.fork()": "text:3:9: the Go has no c.fork: bin/shiton/rt.go is where it would be",
-    "fn f():\n    when not sk.go or sk.python or sk.wasm:\n        c.fork()": None,
+    "fn f():\n    when sk.go and not sk.wasm unsafe c.fork()": "text:2:39: the Go has no c.fork: bin/shiton/rt.go is where it would be",
+    "fn f():\n    when not sk.go or sk.python or sk.wasm unsafe c.fork()": None,
     "struct CustomKey:\n    n: u32\n\n\nfn hash(k: CustomKey) -> u32 return hash(k.n)\nfn same(a: CustomKey, b: CustomKey) -> bool return a.n == b.n\n\n\nfn f():\n    m: HashMap<CustomKey, u32>\n\n    m.put(CustomKey(1), 2)": "text:10:5: the Go has no HashMap of CustomKey, which Go cannot compare as a key: use Map",
 }
 WRONG_PYTHON = {
     "fn f():\n    n = node(1)\n\n    n.next = n": None,
-    "fn f() c.fork()": "text:1:8: the Python has no c.fork: bin/shiton/rt.py is where it would be",
-    "fn f():\n    when sk.python and not sk.wasm:\n        c.fork()": "text:3:9: the Python has no c.fork: bin/shiton/rt.py is where it would be",
-    "fn f():\n    when not sk.python or sk.go or sk.wasm:\n        c.fork()": None,
+    "fn f():\n    unsafe c.fork()": "text:2:12: the Python has no c.fork: bin/shiton/rt.py is where it would be",
+    "fn f():\n    when sk.python and not sk.wasm unsafe c.fork()": "text:2:43: the Python has no c.fork: bin/shiton/rt.py is where it would be",
+    "fn f():\n    when not sk.python or sk.go or sk.wasm unsafe c.fork()": None,
     "fn f():\n    n = node(1)\n\n    need(sizeof(Vec<u8>) > n.number)": "text:4:10: the Python does not know how large a Vec<u8> is",
-    "fn f() need(cast<usize>(c.strerror(1)) > 0)": "text:1:13: the Python has no cast of a ?*mut u8 to a u32",
+    "fn f():\n    unsafe need(cast<usize>(c.strerror(1)) > 0)": "text:2:17: the Python has no cast of a ?*mut u8 to a u32",
     "fn f():\n    s: c.stat\n\n    need(s.st_size == 0)": "text:2:5: the Python has no c.stat, a struct of C's",
     "struct Two:\n    a: u32\n\n\nfn f():\n    row: [2]Two\n\n    need(row.all().items() != null)": "text:8:20: the Python has no pointer to several Two",
     (
@@ -96,8 +96,8 @@ WRONG_PYTHON = {
         "    m.put(2, 99)\n\n"
         "    if p = m.find(u32(1)):\n"
         "        *p += 8\n\n"
-        "    v1 = m.get(u32(1)) else c.abort()\n\n"
-        "    v2 = m.get(u32(2)) else c.abort()\n\n"
+        "    v1 = m.get(u32(1)) else unsafe c.abort()\n\n"
+        "    v2 = m.get(u32(2)) else unsafe c.abort()\n\n"
         "    need(v1 == 50 and v2 == 99 and m.find(u32(3)) == null)\n\n"
         "    a: Array<u32>\n\n"
         "    a.resize(3)\n\n"
@@ -118,18 +118,17 @@ WRONG_PYTHON = {
         "    sm1 = Map<u32, u32>()\n"
         "    sm2 = sm1\n\n"
         "    sm2.put(1, 5)\n\n"
-        "    smv1 = sm1.get(u32(1)) else c.abort()\n\n"
+        "    smv1 = sm1.get(u32(1)) else unsafe c.abort()\n\n"
         "    need(sm1.size() == 1 and smv1 == 5)\n"
         "    sm2.clear()\n"
         "    sm2.put(2, 6)\n\n"
-        "    smv2 = sm1.get(u32(2)) else c.abort()\n\n"
+        "    smv2 = sm1.get(u32(2)) else unsafe c.abort()\n\n"
         "    need(sm1.size() == 1 and smv2 == 6)\n\n"
         "    ev: Vec<u32>\n\n"
         "    ov = ?Vec<u32>(ev)\n\n"
         "    if gv = ov:\n"
         "        need(gv.size() == 0)\n"
-        "    else:\n"
-        "        c.abort()\n\n"
+        "    else unsafe c.abort()\n\n"
         "    it  = Iter<u32>(irange(2, 5))\n"
         "    sum = u32(0)\n\n"
         "    for x in it:\n"
@@ -155,11 +154,10 @@ WRONG_PYTHON = {
         "    need(opt != null and opt)\n\n"
         "    if g = opt:\n"
         "        need(g.size() == 0 and g.is(\"\"))\n"
-        "    else:\n"
-        "        c.abort()\n\n"
+        "    else unsafe c.abort()\n\n"
         "    sm: Map<Str, u32>\n\n"
         "    sm.put(s1, 7)\n\n"
-        "    sv = sm.get(\"hello\".bytesOf()) else c.abort()\n\n"
+        "    sv = sm.get(\"hello\".bytesOf()) else unsafe c.abort()\n\n"
         "    need(sm.has(\"hello\".bytesOf()) and sv == 7)\n\n"
         "    out: Buffer\n\n"
         "    out.append(s1)\n"
@@ -169,7 +167,7 @@ WRONG_PYTHON = {
         "    hm.put(Str(\"a\"), 1)\n"
         "    hm.put(Str(\"b\"), 2)\n"
         "    need(hm.size() == 2 and hm.has(\"a\".bytesOf()) and not hm.has(\"c\".bytesOf()))\n\n"
-        "    hv = hm.get(\"a\".bytesOf()) else c.abort()\n\n"
+        "    hv = hm.get(\"a\".bytesOf()) else unsafe c.abort()\n\n"
         "    need(hv == 1 and hm.remove(\"a\".bytesOf()) and not hm.remove(\"a\".bytesOf()))\n"
         "    need(hm.size() == 1 and hm.get(\"a\".bytesOf()) == null)\n"
         "    hm.clear()\n"
@@ -188,15 +186,15 @@ WRONG_WASM = {
     "@entry\nfn start(args: []cstr) -> i32:\n    when sk.wasm and not sk.go and not sk.python:\n        nobody()\n\n    return i32(args.size())": "text:4:9: no function is named nobody",
 }
 WRONG_WASM_IN = {
-    "fn f():\n    when sk.kernel and sk.wasm and not sk.go:\n        c.getpid()": None,
+    "fn f():\n    when sk.kernel and sk.wasm and not sk.go unsafe c.getpid()": None,
     "fn f():\n    when not sk.wasm or sk.go or sk.python:\n        nobody()": None,
-    "fn f() c.fork()": None,
-    "fn f():\n    a: c.in_addr\n\n    c.inet_ntoa(a)": "text:4:5: the wasm gives C no c.in_addr itself, only where it is",
+    "fn f():\n    unsafe c.fork()": None,
+    "fn f():\n    a: c.in_addr\n\n    unsafe c.inet_ntoa(a)": "text:4:12: the wasm gives C no c.in_addr itself, only where it is",
 }
 MAIN = """
 fn need(right: bool):
     if not right:
-        c.abort()
+        unsafe c.abort()
 
 
 @entry

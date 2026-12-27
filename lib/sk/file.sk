@@ -13,14 +13,14 @@ fn readAll(fd: i32) throws -> Buffer:
 
         got.resize(at + READ_SIZE)
 
-        n = c.read(fd, got.at(at), READ_SIZE)
+        n = block unsafe break c.read(fd, got.at(at), READ_SIZE)
 
         got.resize(at + u32(max(n, 0)))
 
         if not n:
             return got
 
-        if n < 0 and not isAgain():
+        if n < 0 and not isAgain() unsafe:
             throw c.errno
 
 
@@ -28,12 +28,12 @@ fn writeAll(fd: i32, bytes: []u8) throws:
     left = bytes
 
     while left.size():
-        n = c.write(fd, left.items(), left.size())
+        n = block unsafe break c.write(fd, left.items(), left.size())
 
         if not n:
             onWriteZero()
 
-        if n < 0 and not isAgain():
+        if n < 0 and not isAgain() unsafe:
             throw c.errno
 
         left = left.rest(u32(max(n, 0)))

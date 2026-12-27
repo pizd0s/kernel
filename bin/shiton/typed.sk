@@ -65,7 +65,6 @@ union Kind:
     vFlip:         Unit
     vField:        Str
     vVariant:      u32
-    vVariantAt:    u32
     vBits:         Str
     vIndex:        Unit
     vDeref:        Unit
@@ -84,7 +83,7 @@ union Kind:
     vCallOfC:      VOfC
     vThrough:      Str
     vBlock:        *mut DoBlock
-    vGot:          VGot
+    vGot:          *mut VGot
 
 
 fn kConst() -> Kind:
@@ -247,11 +246,6 @@ fn kVariant(tag: u32) -> Kind:
         vVariant = tag
 
 
-fn kVariantAt(tag: u32) -> Kind:
-    return Kind:
-        vVariantAt = tag
-
-
 fn kBits(name: Str) -> Kind:
     return Kind:
         vBits = name
@@ -343,10 +337,8 @@ fn kBlock(of: *mut DoBlock) -> Kind:
 
 
 fn kGot() -> Kind:
-    got: VGot
-
     return Kind:
-        vGot = got
+        vGot = new VGot
 
 
 fn written(o: *mut O, x: *Kind, v: *mut Value) throws -> Str:
@@ -368,11 +360,11 @@ fn written(o: *mut O, x: *Kind, v: *mut Value) throws -> Str:
     if y = x.vFunction:
         return o.onFunction(y, v)
 
-    if y = &x.vOfC:
-        return o.onOfC(y, v)
+    if y = x.vOfC:
+        return o.onOfC(&y, v)
 
-    if y = &x.vPlaceOfC:
-        return o.onPlaceOfC(y, v)
+    if y = x.vPlaceOfC:
+        return o.onPlaceOfC(&y, v)
 
     if y = x.vSize:
         return o.onSize(y, v)
@@ -386,8 +378,8 @@ fn written(o: *mut O, x: *Kind, v: *mut Value) throws -> Str:
     if y = x.vNamed:
         return o.onNamed(y, v)
 
-    if y = &x.vMade:
-        return o.onMade(y, v)
+    if y = x.vMade:
+        return o.onMade(&y, v)
 
     if y = x.vUntyped:
         return o.onUntyped(y, v)
@@ -446,9 +438,6 @@ fn written(o: *mut O, x: *Kind, v: *mut Value) throws -> Str:
     if y = x.vVariant:
         return o.onVariant(y, v)
 
-    if y = x.vVariantAt:
-        return o.onVariantAt(y, v)
-
     if y = x.vBits:
         return o.onBits(y, v)
 
@@ -494,8 +483,8 @@ fn written(o: *mut O, x: *Kind, v: *mut Value) throws -> Str:
     if y = x.vCall:
         return o.onCall(y, v)
 
-    if y = &x.vCallOfC:
-        return o.onCallOfC(y, v)
+    if y = x.vCallOfC:
+        return o.onCallOfC(&y, v)
 
     if y = x.vThrough:
         return o.onThrough(y, v)
@@ -503,7 +492,7 @@ fn written(o: *mut O, x: *Kind, v: *mut Value) throws -> Str:
     if y = x.vBlock:
         return o.onBlock(y, v)
 
-    if y = &x.vGot:
+    if y = x.vGot:
         return o.onGot(y, v)
 
     fatal("sk: a Kind of none")
@@ -528,11 +517,11 @@ fn low(o: *mut O, x: *Kind, v: *mut Value, to: u32) throws -> u32:
     if y = x.vFunction:
         return o.onFunction(y, v, to)
 
-    if y = &x.vOfC:
-        return o.onOfC(y, v, to)
+    if y = x.vOfC:
+        return o.onOfC(&y, v, to)
 
-    if y = &x.vPlaceOfC:
-        return o.onPlaceOfC(y, v, to)
+    if y = x.vPlaceOfC:
+        return o.onPlaceOfC(&y, v, to)
 
     if y = x.vSize:
         return o.onSize(y, v, to)
@@ -546,8 +535,8 @@ fn low(o: *mut O, x: *Kind, v: *mut Value, to: u32) throws -> u32:
     if y = x.vNamed:
         return o.onNamed(y, v, to)
 
-    if y = &x.vMade:
-        return o.onMade(y, v, to)
+    if y = x.vMade:
+        return o.onMade(&y, v, to)
 
     if y = x.vUntyped:
         return o.onUntyped(y, v, to)
@@ -606,9 +595,6 @@ fn low(o: *mut O, x: *Kind, v: *mut Value, to: u32) throws -> u32:
     if y = x.vVariant:
         return o.onVariant(y, v, to)
 
-    if y = x.vVariantAt:
-        return o.onVariantAt(y, v, to)
-
     if y = x.vBits:
         return o.onBits(y, v, to)
 
@@ -654,8 +640,8 @@ fn low(o: *mut O, x: *Kind, v: *mut Value, to: u32) throws -> u32:
     if y = x.vCall:
         return o.onCall(y, v, to)
 
-    if y = &x.vCallOfC:
-        return o.onCallOfC(y, v, to)
+    if y = x.vCallOfC:
+        return o.onCallOfC(&y, v, to)
 
     if y = x.vThrough:
         return o.onThrough(y, v, to)
@@ -663,7 +649,7 @@ fn low(o: *mut O, x: *Kind, v: *mut Value, to: u32) throws -> u32:
     if y = x.vBlock:
         return o.onBlock(y, v, to)
 
-    if y = &x.vGot:
+    if y = x.vGot:
         return o.onGot(y, v, to)
 
     fatal("sk: a Kind of none")
@@ -909,20 +895,20 @@ fn does(o: *mut O, s: *Act) throws:
         o.does(x)
     else if x = s.is.doReturn:
         o.does(x)
-    else if x = &s.is.doTail:
-        o.does(x)
-    else if x = &s.is.doThrow:
-        o.does(x)
-    else if x = &s.is.doLocal:
-        o.does(x)
+    else if x = s.is.doTail:
+        o.does(&x)
+    else if x = s.is.doThrow:
+        o.does(&x)
+    else if x = s.is.doLocal:
+        o.does(&x)
     else if x = s.is.doNames:
         o.does(x)
-    else if x = &s.is.doAssign:
-        o.does(x)
-    else if x = &s.is.doChange:
-        o.does(x)
-    else if x = &s.is.doSay:
-        o.does(x)
+    else if x = s.is.doAssign:
+        o.does(&x)
+    else if x = s.is.doChange:
+        o.does(&x)
+    else if x = s.is.doSay:
+        o.does(&x)
     else if x = s.is.doOtherwise:
         o.does(x)
     else:
@@ -948,20 +934,20 @@ fn do_(o: *mut O, s: *Act) throws:
         o.do_(x)
     else if x = s.is.doReturn:
         o.do_(x)
-    else if x = &s.is.doTail:
-        o.do_(x)
-    else if x = &s.is.doThrow:
-        o.do_(x)
-    else if x = &s.is.doLocal:
-        o.do_(x)
+    else if x = s.is.doTail:
+        o.do_(&x)
+    else if x = s.is.doThrow:
+        o.do_(&x)
+    else if x = s.is.doLocal:
+        o.do_(&x)
     else if x = s.is.doNames:
         o.do_(x)
-    else if x = &s.is.doAssign:
-        o.do_(x)
-    else if x = &s.is.doChange:
-        o.do_(x)
-    else if x = &s.is.doSay:
-        o.do_(x)
+    else if x = s.is.doAssign:
+        o.do_(&x)
+    else if x = s.is.doChange:
+        o.do_(&x)
+    else if x = s.is.doSay:
+        o.do_(&x)
     else if x = s.is.doOtherwise:
         o.do_(x)
     else:
@@ -987,20 +973,20 @@ fn box(o: *mut O, s: *Act):
         o.box(x)
     else if x = s.is.doReturn:
         o.box(x)
-    else if x = &s.is.doTail:
-        o.box(x)
-    else if x = &s.is.doThrow:
-        o.box(x)
-    else if x = &s.is.doLocal:
-        o.box(x)
+    else if x = s.is.doTail:
+        o.box(&x)
+    else if x = s.is.doThrow:
+        o.box(&x)
+    else if x = s.is.doLocal:
+        o.box(&x)
     else if x = s.is.doNames:
         o.box(x)
-    else if x = &s.is.doAssign:
-        o.box(x)
-    else if x = &s.is.doChange:
-        o.box(x)
-    else if x = &s.is.doSay:
-        o.box(x)
+    else if x = s.is.doAssign:
+        o.box(&x)
+    else if x = s.is.doChange:
+        o.box(&x)
+    else if x = s.is.doSay:
+        o.box(&x)
     else if x = s.is.doOtherwise:
         o.box(x)
     else:
@@ -1026,20 +1012,20 @@ fn step_(e: *mut Errors, s: *mut Act, at: *Token, to_: *mut Vec<Act>) throws:
         e.step_(x, at, to_)
     else if x = s.is.doReturn:
         e.step_(x, at, to_)
-    else if x = &s.is.doTail:
-        e.step_(x, at, to_)
-    else if x = &s.is.doThrow:
-        e.step_(x, at, to_)
-    else if x = &s.is.doLocal:
-        e.step_(x, at, to_)
+    else if x = s.is.doTail:
+        e.step_(&x, at, to_)
+    else if x = s.is.doThrow:
+        e.step_(&x, at, to_)
+    else if x = s.is.doLocal:
+        e.step_(&x, at, to_)
     else if x = s.is.doNames:
         e.step_(x, at, to_)
-    else if x = &s.is.doAssign:
-        e.step_(x, at, to_)
-    else if x = &s.is.doChange:
-        e.step_(x, at, to_)
-    else if x = &s.is.doSay:
-        e.step_(x, at, to_)
+    else if x = s.is.doAssign:
+        e.step_(&x, at, to_)
+    else if x = s.is.doChange:
+        e.step_(&x, at, to_)
+    else if x = s.is.doSay:
+        e.step_(&x, at, to_)
     else if x = s.is.doOtherwise:
         e.step_(x, at, to_)
     else:
@@ -1063,7 +1049,7 @@ fn hasTail(all: []Act) -> bool:
     for i in range(all.size()):
         is_ = &all[i].is
 
-        if &is_.doTail != null:
+        if is_.doTail != null:
             return true
 
         if s = is_.doIf:
@@ -1097,22 +1083,22 @@ fn hasTail(all: []Act) -> bool:
         else if s = is_.doReturn:
             if v = s.value if hasTailVal(v):
                 return true
-        else if s = &is_.doThrow:
+        else if s = is_.doThrow:
             if hasTailVal(s.value):
                 return true
-        else if s = &is_.doLocal:
+        else if s = is_.doLocal:
             if v = s.value if hasTailVal(v):
                 return true
         else if s = is_.doNames:
             if hasTailVal(s.value):
                 return true
-        else if s = &is_.doAssign:
+        else if s = is_.doAssign:
             if hasTailVal(s.to) or hasTailVal(s.value):
                 return true
-        else if s = &is_.doChange:
+        else if s = is_.doChange:
             if hasTailVal(s.to) or hasTailVal(s.value):
                 return true
-        else if s = &is_.doSay:
+        else if s = is_.doSay:
             if hasTailVal(s.value):
                 return true
         else if s = is_.doOtherwise:

@@ -78,8 +78,7 @@ struct Call<T>:
 // What comes on a descriptor is the service's to answer from now on. Who asks
 // for that says what it is of.
 fn watch(s: *mut Service<T>, fd: *mut Fd) -> *mut Endpoint<T>:
-    if s.epoll.none():
-        s.epoll = Fd(c.epoll_create1(c.EPOLL_CLOEXEC))
+    if s.epoll.none() unsafe s.epoll = Fd(c.epoll_create1(c.EPOLL_CLOEXEC))
 
     s.nextId += 1
 
@@ -93,10 +92,11 @@ fn watch(s: *mut Service<T>, fd: *mut Fd) -> *mut Endpoint<T>:
         events = c.EPOLLIN
         id     = e.id
 
-    what = cast<*mut c.epoll_event>(&event)
+    unsafe:
+        what = cast<*mut c.epoll_event>(&event)
 
-    if c.epoll_ctl(s.epoll.get(), c.EPOLL_CTL_ADD, e.fd.get(), what):
-        fatal("service: epoll_ctl: errno", c.errno)
+        if c.epoll_ctl(s.epoll.get(), c.EPOLL_CTL_ADD, e.fd.get(), what):
+            fatal("service: epoll_ctl: errno", c.errno)
 
     s.count += 1
 
@@ -110,7 +110,8 @@ fn close(s: *mut Service<T>, e: *mut Endpoint<T>):
 
     e.closed = true
 
-    c.epoll_ctl(s.epoll.get(), c.EPOLL_CTL_DEL, e.fd.get(), null)
+    unsafe c.epoll_ctl(s.epoll.get(), c.EPOLL_CTL_DEL, e.fd.get(), null)
+
     s.endpoints.remove(e.id)
 
     s.count -= 1
@@ -174,11 +175,22 @@ fn ended(e: *Event) -> bool return (e.events & (c.EPOLLHUP | c.EPOLLERR)) != 0
 // The endpoints something came on, those that ended first: what else came was
 // sent by who saw them end.
 fn wait(s: *mut Service<T>, last: *mut Fd, time: i32) -> *mut Endpoint<T>:
-    events = cast<*mut c.epoll_event>(&s.events[0])
-    n = c.epoll_reply_wait(s.epoll.get(), last.give(), events, 64, time, null)
+    n = block unsafe:
+        events = cast<*mut c.epoll_event>(&s.events[0])
 
-    if n < 0 and c.errno != c.EINTR:
-        fatal("service: epoll_reply_wait: errno", c.errno)
+        got = c.epoll_reply_wait(
+            s.epoll.get(),
+            last.give(),
+            events,
+            64,
+            time,
+            null
+        )
+
+        if got < 0 and c.errno != c.EINTR:
+            fatal("service: epoll_reply_wait: errno", c.errno)
+
+        break got
 
     count = u32(max(n, 0))
 
@@ -337,7 +349,7 @@ fn came(s: *mut Service<T>) -> *mut Call<T>:
 fn closeUnused(call: *mut Call<T>):
     call.to.close()
 
-    for i in range(call.given, call.brought):
+    for i in range(call.given, call.brought) unsafe:
         c.close(call.service.rights.fds[i])
 
 
@@ -353,7 +365,8 @@ fn take<T>(call: *mut Call<U>) throws -> T:
 
     x: T
 
-    c.memcpy(cast<*mut u8>(&x), call.body.part(call.at, size).items(), size)
+    unsafe:
+        c.memcpy(cast<*mut u8>(&x), call.body.part(call.at, size).items(), size)
 
     call.at += size
 
@@ -416,7 +429,8 @@ fn give(call: *Call<T>, bytes: []u8, past: u64) throws:
     to = call.memory()
 
     if bytes.size():
-        n = c.pwrite(to, bytes.items(), bytes.size(), i64(past))
+        n = block unsafe:
+            break c.pwrite(to, bytes.items(), bytes.size(), i64(past))
 
         if n != i32(bytes.size()):
             throw c.EIO
@@ -550,7 +564,8 @@ fn device() -> u64:
 
     st: c.stat
 
-    if c.fstat(ends.ours.get(), &st):
-        fatal("service: a pair for a device: errno", c.errno)
+    unsafe:
+        if c.fstat(ends.ours.get(), &st):
+            fatal("service: a pair for a device: errno", c.errno)
 
     return st.st_ino

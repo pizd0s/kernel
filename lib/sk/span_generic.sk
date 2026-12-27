@@ -3,10 +3,12 @@
 
 // Pointer i elements past p, for generic linear-memory slices.
 @intrinsic("ptr.offset")
+@unsafe
 fn offset(p: *T, i: usize) -> *T
 
 
 @intrinsic("ptr.offset")
+@unsafe
 fn offset(p: *mut T, i: usize) -> *mut T
 
 
@@ -24,12 +26,14 @@ struct MutSpan<T>:
     len: usize
 
 
+@unsafe
 @inline
 fn construct(s: *mut Span<T>, items: ?*T, count: usize):
     s.ptr = items
     s.len = count
 
 
+@unsafe
 @inline
 fn construct(s: *mut MutSpan<T>, items: ?*mut T, count: usize):
     s.ptr = items
@@ -53,14 +57,11 @@ fn part(s: []T, off: usize, count: usize) -> []T:
     if off > s.len or count > s.len - off:
         outside(wrapAdd(off, count), s.len)
 
-    if not off:
-        return Span(s.ptr, count)
+    if not off unsafe return Span(s.ptr, count)
 
-    if not count:
-        return Span<T>(null, 0)
+    if not count unsafe return Span<T>(null, 0)
 
-    if p = s.ptr:
-        return Span(offset(p, off), count)
+    if p = s.ptr unsafe return Span(offset(p, off), count)
 
     outside(off, s.len)
 
@@ -70,22 +71,21 @@ fn part(s: []mut T, off: usize, count: usize) -> []mut T:
     if off > s.len or count > s.len - off:
         outside(wrapAdd(off, count), s.len)
 
-    if not off:
-        return MutSpan(s.ptr, count)
+    if not off unsafe return MutSpan(s.ptr, count)
 
-    if not count:
-        return MutSpan<T>(null, 0)
+    if not count unsafe return MutSpan<T>(null, 0)
 
-    if p = s.ptr:
-        return MutSpan(offset(p, off), count)
+    if p = s.ptr unsafe return MutSpan(offset(p, off), count)
 
     outside(off, s.len)
 
 
 // The bytes of a string, without the 0 after them.
-fn bytesOf(text: cstr) -> []u8 return Span(cast<*u8>(text), c.strlen(text))
+fn bytesOf(text: cstr) -> []u8:
+    unsafe return Span(cast<*u8>(text), c.strlen(text))
 
 
 // What of a string is after as many bytes.
+@unsafe
 fn past(s: cstr, count: usize) -> cstr:
     return cast<cstr>(wrapAdd(cast<usize>(s), count))

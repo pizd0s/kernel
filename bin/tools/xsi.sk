@@ -97,7 +97,10 @@ var XSI_PROCESSES: Vec<*mut Endpoint<XsiOf>>
 var XSI_WAITING: Vec<*mut Endpoint<XsiOf>>
 var XSI_SERVICE: Service<XsiOf>
 
-fn xsiSeconds() -> i64 return c.time(null)
+
+fn xsiSeconds() -> i64 unsafe return c.time(null)
+
+
 fn xsiMayCreate(flags: u32) -> bool return (flags & c.IPC_CREAT) != 0
 fn xsiPut(out: *mut Buffer, x: T) out.append(bytesOf(&x))
 
@@ -759,7 +762,7 @@ fn xsiMain(args: []cstr) -> i32:
     up, first = ready(args)
 
     if first != args.size():
-        c.dprintf(c.STDERR_FILENO, "usage: xsi [-r fd]\n")
+        unsafe c.dprintf(c.STDERR_FILENO, "usage: xsi [-r fd]\n")
 
         return 2
 
@@ -769,10 +772,9 @@ fn xsiMain(args: []cstr) -> i32:
     XSI_SERVICE.enroll("ipc/xsi", c.S_IFCHR | 0x1b6) else e:
         fatal("xsi: no ipc/xsi: errno", e)
 
-    c.signal(c.SIGPIPE, c.SIG_IGN)
+    unsafe c.signal(c.SIGPIPE, c.SIG_IGN)
 
-    if up >= 0:
-        c.close(up)
+    if up >= 0 unsafe c.close(up)
 
     for call in XSI_SERVICE.calls():
         call.answered() else e call.fail(e)

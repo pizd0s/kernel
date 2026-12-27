@@ -345,7 +345,7 @@ fn isThrowsPair(all: []Act, i: usize) -> bool:
     if i + 1 >= all.size():
         return false
 
-    loc = &all[i].is.doLocal else:
+    loc = all[i].is.doLocal else:
         return false
 
     v = loc.value else:
@@ -365,7 +365,7 @@ fn errorBind(body: []Act, asked: *Var) -> ?*mut Var:
     if not body.size():
         return null
 
-    loc = &body[0].is.doLocal else:
+    loc = body[0].is.doLocal else:
         return null
 
     v = loc.value else:
@@ -591,7 +591,7 @@ fn reachSteps(y: *mut Py, all: []Act) throws:
 
     while i < all.size():
         if all.isThrowsPair(i):
-            loc = &all[i].is.doLocal else fatal("shiton: throws pair")
+            loc = all[i].is.doLocal else fatal("shiton: throws pair")
 
             v = loc.value else fatal("shiton: throws pair")
 
@@ -652,11 +652,11 @@ fn reachAct(y: *mut Py, act: *Act) throws:
         y.reachVal(s.value)
     else if s = is_.doReturn:
         y.reachVal(s.value)
-    else if s = &is_.doTail:
+    else if s = is_.doTail:
         y.reachVal(s.value)
-    else if s = &is_.doThrow:
+    else if s = is_.doThrow:
         y.reachVal(s.value)
-    else if s = &is_.doLocal:
+    else if s = is_.doLocal:
         y.reachType(s.named.t)
         y.reachVal(s.value)
     else if s = is_.doNames:
@@ -664,13 +664,13 @@ fn reachAct(y: *mut Py, act: *Act) throws:
             y.reachType(x.t)
 
         y.reachVal(s.value)
-    else if s = &is_.doAssign:
+    else if s = is_.doAssign:
         y.reachVal(s.to)
         y.reachVal(s.value)
-    else if s = &is_.doChange:
+    else if s = is_.doChange:
         y.reachVal(s.to)
         y.reachVal(s.value)
-    else if s = &is_.doSay:
+    else if s = is_.doSay:
         y.reachVal(s.value)
     else if s = is_.doOtherwise:
         y.reachVal(s.value)
@@ -802,13 +802,13 @@ fn callsKey(y: *Py, all: []Act, out: *mut Buffer) -> bool:
         else if s = is_.doReturn:
             if v = s.value if not y.valCallsKey(v, out):
                 return false
-        else if s = &is_.doTail:
+        else if s = is_.doTail:
             if not y.valCallsKey(s.value, out):
                 return false
-        else if s = &is_.doThrow:
+        else if s = is_.doThrow:
             if not y.valCallsKey(s.value, out):
                 return false
-        else if s = &is_.doLocal:
+        else if s = is_.doLocal:
             if s.value == null:
                 return false
 
@@ -817,13 +817,13 @@ fn callsKey(y: *Py, all: []Act, out: *mut Buffer) -> bool:
         else if s = is_.doNames:
             if not y.valCallsKey(s.value, out):
                 return false
-        else if s = &is_.doAssign:
+        else if s = is_.doAssign:
             if not y.valCallsKey(s.to, out) or not y.valCallsKey(s.value, out):
                 return false
-        else if s = &is_.doChange:
+        else if s = is_.doChange:
             if not y.valCallsKey(s.to, out) or not y.valCallsKey(s.value, out):
                 return false
-        else if s = &is_.doSay:
+        else if s = is_.doSay:
             if not y.valCallsKey(s.value, out):
                 return false
         else if s = is_.doOtherwise:
@@ -1266,7 +1266,7 @@ fn hasSteps(v: *Value) -> bool:
 
 
 fn isSame(v: *Value) -> bool:
-    return v.isFixed() and not &v.is.vGot and not v.is.vBlock
+    return v.isFixed() and not v.is.vGot and not v.is.vBlock
 
 
 fn noteVar(y: *mut Py, x: *Var):
@@ -1787,18 +1787,6 @@ fn onVariant(y: *mut Py, x: u32, v: *mut Value) throws -> Str:
     return filled("%.get(%)", [y.pySub(of, 100), tag])
 
 
-fn onVariantAt(y: *mut Py, x: u32, v: *mut Value) throws -> Str:
-    of = v.of[0]
-
-    y.className(of.t)
-
-    tag    = y.variantTag(of.t, x)
-    tv     = v.t.to().to()
-    method = block if y.isThing(tv) break "at" else break "field"
-
-    return filled("%.%(%)", [y.pySub(of, 100), Str(method), tag])
-
-
 fn onBits(_: *mut Py, x: Str, v: *mut Value) throws -> Str:
     throw v.at.noPython("has no %, which is some bits", [x])
 
@@ -1988,14 +1976,6 @@ fn onNot(y: *mut Py, v: *mut Value) throws -> Str:
                 [y.pySub(u, 100), y.variantTag(u.t, idx)]
             )
 
-        if idx = of.is.vVariantAt:
-            u = of.of[0]
-
-            return filled(
-                "%.tag != %",
-                [y.pySub(u, 100), y.variantTag(u.t, idx)]
-            )
-
         may = of.t.kind == IS_MAYBE
 
         return filled(
@@ -2061,13 +2041,8 @@ fn onLogic(y: *mut Py, x: Str, v: *mut Value) throws -> Str:
 fn onTruth(y: *mut Py, v: *mut Value) throws -> Str:
     of = v.of[0]
 
-    // `if x.vConst:` or `if &x.vDoIf:` -> `if x.tag == 'vConst':` directly.
+    // `if x.vConst:` -> `if x.tag == 'vConst':` directly.
     if idx = of.is.vVariant:
-        u = of.of[0]
-
-        return filled("%.tag == %", [y.pySub(u, 100), y.variantTag(u.t, idx)])
-
-    if idx = of.is.vVariantAt:
         u = of.of[0]
 
         return filled("%.tag == %", [y.pySub(u, 100), y.variantTag(u.t, idx)])
@@ -2311,7 +2286,7 @@ fn called(y: *mut Py, v: *mut Value, args: []Str) throws -> Str:
             [y.paren(args[0], v.of[0], 100), args.rest(1).listed()]
         )
 
-    if x = &v.is.vCallOfC:
+    if x = v.is.vCallOfC:
         if x.name.is("strlen") and args.size() == 1:
             return filled("len(%)", [args[0]])
 
@@ -3123,7 +3098,7 @@ fn deferred(y: *mut Py, d: *DoDefer, rest: []Act) throws:
 
 // Emit `try: ... except Err: ...` for a throws-else pair.
 fn throwsElse(y: *mut Py, locAct: *Act, otherAct: *Act) throws:
-    loc = &locAct.is.doLocal else fatal("shiton: throwsElse")
+    loc = locAct.is.doLocal else fatal("shiton: throwsElse")
 
     v = loc.value else fatal("shiton: throwsElse")
 
@@ -3131,22 +3106,22 @@ fn throwsElse(y: *mut Py, locAct: *Act, otherAct: *Act) throws:
 
     other = otherAct.is.doOtherwise else fatal("shiton: throwsElse")
 
-    told = &other.got.is.vGot else fatal("shiton: throwsElse")
+    told = other.got.is.vGot else fatal("shiton: throwsElse")
 
     errVar = other.body.all().errorBind(loc.named)
 
     // Simple case 1: `x = f() else:` (local binding of VGot, not boxed).
     directLocal: ?*mut Var
 
-    if then = other.then if dl = &then.is.doLocal if dv = dl.value:
-        if &dv.is.vGot != null and not dl.named.boxed:
+    if then = other.then if dl = then.is.doLocal if dv = dl.value:
+        if dv.is.vGot != null and not dl.named.boxed:
             directLocal = dl.named
 
     // Simple case 2: `return f() else:` (direct return of VGot).
     directReturn = false
 
     if then = other.then if dr = then.is.doReturn if dv = dr.value:
-        if &dv.is.vGot != null:
+        if dv.is.vGot != null:
             directReturn = true
 
     y.say("try:")
@@ -3231,20 +3206,20 @@ fn doStep(y: *mut Py, act: *Act) throws:
         y.say("yield %", y.given(s.value))
     else if s = is_.doReturn:
         y.doReturn(s)
-    else if s = &is_.doTail:
-        y.doTail(s)
-    else if s = &is_.doThrow:
+    else if s = is_.doTail:
+        y.doTail(&s)
+    else if s = is_.doThrow:
         y.say("raise Err(%)", y.py(s.value))
-    else if s = &is_.doLocal:
-        y.doLocal(s)
+    else if s = is_.doLocal:
+        y.doLocal(&s)
     else if s = is_.doNames:
         y.doNames(s)
-    else if s = &is_.doAssign:
-        y.doAssign(s)
-    else if s = &is_.doChange:
-        y.doChange(s)
-    else if s = &is_.doSay:
-        y.doSay(s)
+    else if s = is_.doAssign:
+        y.doAssign(&s)
+    else if s = is_.doChange:
+        y.doChange(&s)
+    else if s = is_.doSay:
+        y.doSay(&s)
     else if s = is_.doOtherwise:
         y.doOtherwise(s)
 
@@ -3669,11 +3644,11 @@ fn doReturn(y: *mut Py, s: *DoReturn) throws:
 fn doOtherwise(y: *mut Py, s: *DoOtherwise) throws:
     t = s.value.t
 
-    told = &s.got.is.vGot else fatal("shiton: an else of nothing")
+    told = s.got.is.vGot else fatal("shiton: an else of nothing")
 
     // Idiomatic walrus form: `if (x := expr) is None:` for `x = expr else: ...`
     if not y.isDouble(t) and not s.value.hasSteps() if then = s.then:
-        if dl = &then.is.doLocal if dv = dl.value if &dv.is.vGot != null:
+        if dl = then.is.doLocal if dv = dl.value if dv.is.vGot != null:
             if not dl.named.boxed and not dl.named.name.is("_"):
                 tname = y.target(dl.named)
 

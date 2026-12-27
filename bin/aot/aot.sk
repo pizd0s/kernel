@@ -78,7 +78,7 @@ fn fail(what: cstr, n: u32) -> Never:
     p      = putU32(buf.all(), p, n)
     buf[p] = 0
 
-    fail(cast<cstr>(&buf[0]))
+    unsafe fail(cast<cstr>(&buf[0]))
 
 
 fn fail(what: cstr, n: u32, rest: cstr) -> Never:
@@ -91,7 +91,7 @@ fn fail(what: cstr, n: u32, rest: cstr) -> Never:
     p      = putCstr(buf.all(), p, rest)
     buf[p] = 0
 
-    fail(cast<cstr>(&buf[0]))
+    unsafe fail(cast<cstr>(&buf[0]))
 
 
 fn failHex(what: cstr, b: u8) -> Never:
@@ -110,7 +110,7 @@ fn failHex(what: cstr, b: u8) -> Never:
 
     buf[p] = 0
 
-    fail(cast<cstr>(&buf[0]))
+    unsafe fail(cast<cstr>(&buf[0]))
 
 
 fn failPair(what: cstr, n: u32, mid: cstr, m: u32) -> Never:
@@ -124,7 +124,7 @@ fn failPair(what: cstr, n: u32, mid: cstr, m: u32) -> Never:
     p      = putU32(buf.all(), p, m)
     buf[p] = 0
 
-    fail(cast<cstr>(&buf[0]))
+    unsafe fail(cast<cstr>(&buf[0]))
 
 
 fn need(right: bool, what: cstr):
@@ -389,7 +389,7 @@ fn ahead(s: *mut Source, count: usize) -> bool:
 
     while kept < count and not s.over:
         to = s.have.part(kept, room - kept)
-        n  = c.read(s.fd, to.items(), to.size())
+        n  = block unsafe break c.read(s.fd, to.items(), to.size())
 
         if n > 0:
             kept += u32(n)
@@ -40169,7 +40169,8 @@ fn linkFail(before: cstr, name: []u8, after: cstr) -> Never:
     b.append(before)
     b.append(name)
     b.append(after)
-    fail(b.string())
+
+    unsafe fail(b.string())
 
 
 fn lebWidth(v: u64) -> u32:

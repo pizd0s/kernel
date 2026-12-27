@@ -91,6 +91,7 @@ fn construct(v: *mut Vec<T>, items: TryIter<T>) throws
 
 
 @intrinsic("buf.string")
+@unsafe
 fn string(b: *mut Buffer) -> cstr
 
 

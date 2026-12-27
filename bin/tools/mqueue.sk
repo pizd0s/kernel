@@ -214,9 +214,10 @@ fn notify(q: *mut MqQueue, pid: u32, uid: u32):
         si_pid   = i32(pid)
         si_uid   = uid
 
-    info.si_value.sival_int = wrap<i32>(n.value)
+    unsafe:
+        info.si_value.sival_int = wrap<i32>(n.value)
 
-    c.sigqueueinfo(i32(n.pid), i32(n.signo), &info)
+        c.sigqueueinfo(i32(n.pid), i32(n.signo), &info)
 
 
 // ---- calls of a queue -------------------------------------------------------
@@ -357,7 +358,7 @@ fn ask(q: *mut MqQueue, call: *mut Call<MqOf>) throws:
     signo = call.take<u32>()
     value = call.take<u32>()
 
-    if q.notice.of.live():
+    if q.notice.of.live() unsafe:
         if c.kill(i32(q.notice.pid), 0) == 0 or c.errno == c.EPERM:
             throw c.EBUSY
 
@@ -537,7 +538,7 @@ fn mqueueMain(args: []cstr) -> i32:
     up, first = ready(args)
 
     if first != args.size():
-        c.dprintf(c.STDERR_FILENO, "usage: mqueue [-r fd]\n")
+        unsafe c.dprintf(c.STDERR_FILENO, "usage: mqueue [-r fd]\n")
 
         return 2
 
@@ -547,10 +548,9 @@ fn mqueueMain(args: []cstr) -> i32:
     MQ_SERVICE.enroll("ipc/mq", c.S_IFCHR | 0x1b6) else e:
         fatal("mqueue: no ipc/mq: errno", e)
 
-    c.signal(c.SIGPIPE, c.SIG_IGN)
+    unsafe c.signal(c.SIGPIPE, c.SIG_IGN)
 
-    if up >= 0:
-        c.close(up)
+    if up >= 0 unsafe c.close(up)
 
     for call in MQ_SERVICE.calls():
         call.answered() else e call.fail(e)

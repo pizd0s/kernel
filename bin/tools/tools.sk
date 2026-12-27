@@ -56,11 +56,12 @@ fn main(args: []cstr) -> i32:
         if not name.is("tools"):
             break none
 
-    c.dprintf(c.STDERR_FILENO, "usage: tools <tool> [arg...]\ntools:")
+    unsafe:
+        c.dprintf(c.STDERR_FILENO, "usage: tools <tool> [arg...]\ntools:")
 
-    for tool in TOOLS.each():
-        c.dprintf(c.STDERR_FILENO, " %s", tool.name)
+        for tool in TOOLS.each():
+            c.dprintf(c.STDERR_FILENO, " %s", tool.name)
 
-    c.dprintf(c.STDERR_FILENO, "\n")
+        c.dprintf(c.STDERR_FILENO, "\n")
 
     return 2

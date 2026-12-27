@@ -11,10 +11,12 @@ struct MutSpan<T>
 
 
 @intrinsic("span.new")
+@unsafe
 fn construct(s: *mut Span<T>, items: ?*T, count: usize)
 
 
 @intrinsic("span.new")
+@unsafe
 fn construct(s: *mut MutSpan<T>, items: ?*mut T, count: usize)
 
 

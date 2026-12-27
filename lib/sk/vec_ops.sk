@@ -47,6 +47,7 @@ fn append(b: *mut Buffer, text: cstr) b.append(bytesOf(text))
 
 // The bytes as a string of C's: the 0 after them is none of theirs. It is there
 // until something is put after them.
+@unsafe
 fn string(b: *mut Buffer) -> cstr:
     count = b.size()
 

@@ -213,10 +213,12 @@ struct Layout:
     align: u32
     bits:  Vec<Str> // the names of those that are some bits
     // Where each field is, at bytes; or at which bits, and how many.
-    at:     Vec<u32>
-    wide:   Vec<u32>
-    plain:  bool
-    opaque: bool
+    at:   Vec<u32>
+    wide: Vec<u32>
+    // fields sharing bytes/bits with another field (C unions)
+    overlaps: Vec<Str>
+    plain:    bool
+    opaque:   bool
 
 
 fn noNames() -> *mut NamesOfC:
@@ -512,6 +514,9 @@ fn record(n: *NamesOfC, name: Str) -> *mut Record:
     end  = u32(0)
     most = u32(1)
 
+    bitStart: Vec<u32>
+    bitEnd: Vec<u32>
+
     for field in fields.of:
         room = n.room(field.of[1]) else:
             return made
@@ -521,8 +526,9 @@ fn record(n: *NamesOfC, name: Str) -> *mut Record:
         )
 
         some = field.of.size() == 4
+        at_  = field.of[2].count()
 
-        layout.at.pushBack(field.of[2].count())
+        layout.at.pushBack(at_)
 
         wide = block if some break field.of[3].count() else break 0
 
@@ -530,13 +536,25 @@ fn record(n: *NamesOfC, name: Str) -> *mut Record:
 
         if some:
             layout.bits.pushBack(field.of[0].text)
+            bitStart.pushBack(at_)
+            bitEnd.pushBack(at_ + wide)
+        else:
+            bitStart.pushBack(at_ * 8)
+            bitEnd.pushBack((at_ + room.size) * 8)
 
         most = max(most, room.align)
         end  = (end + room.align - 1) / room.align * room.align
 
-        fits = end == field.of[2].count() and room.size != 0
+        fits = end == at_ and room.size != 0
 
         end = block if fits break end + room.size else break size + 1
+
+    for i in range(bitStart.size()) if bitEnd[i] > bitStart[i] block hit:
+        for j in range(bitStart.size()):
+            if i != j and bitStart[i] < bitEnd[j] and bitStart[j] < bitEnd[i]:
+                layout.overlaps.pushBack(fields.of[i].of[0].text)
+
+                break hit
 
     layout.size   = size
     layout.align  = of.must("align").count()
@@ -553,6 +571,13 @@ fn record(n: *NamesOfC, name: Str) -> *mut Record:
 
 fn hasBits(l: *Layout, name: Str) -> bool:
     for x in l.bits if x.same(name):
+        return true
+
+    return false
+
+
+fn hasOverlap(l: *Layout, name: Str) -> bool:
+    for x in l.overlaps if x.same(name):
         return true
 
     return false

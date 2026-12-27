@@ -35,6 +35,7 @@ struct Kept:
 // Zeros. This is where each new is, so it is to be little: the kernel is asked
 // only when there is no room.
 @intrinsic("gc.new")
+@unsafe
 @inline
 fn newKept(size: usize, map: ?*u8) -> *mut Kept:
     at  = KEPT_HEAP.top
@@ -54,6 +55,7 @@ fn newKept(size: usize, map: ?*u8) -> *mut Kept:
 
 
 @intrinsic("gc.more")
+@unsafe
 @cold
 fn moreKept(size: usize, map: ?*u8) -> *mut Kept:
     made = c.__kernel_gc_new(size, map) else:
@@ -76,6 +78,7 @@ struct KeptFrame:
 
 // A frame, for a call that is seldom made.
 @intrinsic("gc.pushed")
+@unsafe
 @cold
 fn pushed(map: *KeptMap) -> *mut u8:
     last = KEPT_HEAP.stack
@@ -95,6 +98,7 @@ fn pushed(map: *KeptMap) -> *mut u8:
 // collection, and they of what was made since. There is a byte for each 4 KB,
 // from 0 on.
 @intrinsic("gc.marked")
+@unsafe
 @cold
 fn marked(to: *u8, size: usize):
     if size:
@@ -105,12 +109,14 @@ fn marked(to: *u8, size: usize):
 
 
 @intrinsic("gc.room")
+@unsafe
 @cold
 fn moreRoom(size: usize) c.__kernel_gc_room(cast<*mut u8>(&KEPT_HEAP), size)
 
 
 // The items of an Array when they are so many, of those it had.
 @intrinsic("gc.resizedArray")
+@unsafe
 fn resizedArray(
     at: ?*mut Kept,
     had: usize,
@@ -155,6 +161,7 @@ fn resizedArray(
 // `size` bytes starting at `tailOff`, copying H and min(had, count) tail items
 // from `at` (if non-null) and zeroing the remainder.
 @intrinsic("gc.resizedFam")
+@unsafe
 fn resizedFam(
     at: ?*mut Kept,
     had: usize,
@@ -206,19 +213,19 @@ var GC_MARK: usize
 
 
 fn gcManual(on: bool):
-    c.__kernel_gc_manual(block if on break u32(1) else break u32(0))
+    unsafe c.__kernel_gc_manual(block if on break u32(1) else break u32(0))
 
 
 @cold
 fn gcCollect():
-    c.__kernel_gc_collect(0)
+    unsafe c.__kernel_gc_collect(0)
 
     GC_MARK = KEPT_HEAP.top
 
 
 @cold
 fn gcCollectAll():
-    c.__kernel_gc_collect(1)
+    unsafe c.__kernel_gc_collect(1)
 
     GC_MARK = KEPT_HEAP.top
 
@@ -234,7 +241,7 @@ fn gcCollectIf(bytes: usize):
 
 @intrinsic("rt.started")
 fn started() -> *Heap:
-    moreRoom(0)
+    unsafe moreRoom(0)
 
     return &KEPT_HEAP
 

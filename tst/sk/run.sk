@@ -433,10 +433,9 @@ fn unions() throws:
 
     need(same == sum, 33)
 
-    // A pointer into a union's payload mutates it in place.
-    leaf = &sum.of[3].leaf else fatal("no leaf")
-
-    *leaf = 100
+    // Reassigning a union replaces its variant cleanly.
+    sum.of[3] = Tree:
+        leaf = 100
 
     need(all.count(&tree, 1) == 246, 34)
 
@@ -688,7 +687,7 @@ fn far() -> usize:
 
     much.resize(64 << 20)
 
-    at = cast<usize>(&much.all()[much.all().size() - 64])
+    at = block unsafe break cast<usize>(&much.all()[much.all().size() - 64])
 
     much.resize(0)
 
@@ -712,34 +711,36 @@ fn stale(which: u32) -> u32:
         if which == 24:
             return staleAll(far(), 8)
 
-        p   = cast<*u8>(far())
-        sum = u32(*p)
+        unsafe:
+            p   = cast<*u8>(far())
+            sum = u32(*p)
 
-        if which == 21:
-            lessens()
-        else if sum == 0:
-            lessens()
+            if which == 21:
+                lessens()
+            else if sum == 0:
+                lessens()
 
-            sum += 1
+                sum += 1
 
-        return sum + *p
+            return sum + *p
     else:
         return which
 
 
 @cold
 fn staleBoth(at: usize) -> u32:
-    p   = cast<*u8>(at)
-    sum = u32(*p)
+    unsafe:
+        p   = cast<*u8>(at)
+        sum = u32(*p)
 
-    lessens()
+        lessens()
 
-    if NEAR_ALL:
-        sum += 1
-    else:
-        sum += *p
+        if NEAR_ALL:
+            sum += 1
+        else:
+            sum += *p
 
-    return sum
+        return sum
 
 
 @cold
@@ -747,7 +748,7 @@ fn staleAll(at: usize, count: u32) -> u32:
     sum = u32(0)
     i   = u32(0)
 
-    while i != count step i = wrapAdd(i, 1):
+    while i != count step i = wrapAdd(i, 1) unsafe:
         p = cast<*mut u32>(wrapAdd(at, wrapMul(i, 4)))
 
         *p = i
@@ -875,7 +876,7 @@ var OLD_HOLDER: ?*mut OldHolder
 fn findInLocal(ch: u8) -> ?*mut u8:
     a = [u8('a'), 'b', 'c', 'd']
 
-    return c.memchr(&a[0], i32(ch), 4)
+    unsafe return c.memchr(&a[0], i32(ch), 4)
 
 
 fn makeShared(start: u32) -> (*mut u32, fn() -> u32, Any):
@@ -956,7 +957,7 @@ fn escapeViaCast(v: u32) -> usize:
     when sk.wasm:
         local = v + 5
 
-        return cast<usize>(&local)
+        unsafe return cast<usize>(&local)
 
     return v
 
@@ -986,7 +987,7 @@ fn auditGC():
     when sk.wasm:
         addr = escapeViaCast(40)
 
-        need(*cast<*u32>(addr) == 45, 68)
+        unsafe need(*cast<*u32>(addr) == 45, 68)
 
     // Returning pointer yielded from an Iter keeps yielded target alive.
     it = Iter<*u32>(yieldEscPtr(21))
@@ -1026,7 +1027,7 @@ struct FamUnionHead:
 
 
 fn famGC():
-    when sk.wasm:
+    when sk.wasm unsafe:
         // 1. Pointer in header + align-8 u64 tail (4B header -> 8B tailOff
         // pad).
         f1: Fam<FamPtrHead, u64>
@@ -1054,8 +1055,9 @@ fn famGC():
 
         need(o1.n == 12345 and t1b[5] == 507 and t1b[11] == 0, 71)
 
-        // 2. Pointers in both header and tail, spanning multiple 4 KiB pages
-        //    so old-to-young write barriers trigger m.part() on FAM maps.
+        // 2. Pointers in both header and tail, spanning multiple 4 KiB
+        //    pages so old-to-young write barriers trigger m.part() on FAM
+        //    maps.
         f2: Fam<FamPtrHead, ?*mut Few>
 
         f2.resizeRaw(0, 2000)

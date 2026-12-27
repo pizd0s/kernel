@@ -33,7 +33,7 @@ const USAGE = [
 fn readFile(path: cstr) throws -> Buffer:
     fd = openFile(path, c.O_RDONLY | c.O_CLOEXEC, 0)
 
-    defer c.close(fd)
+    defer unsafe c.close(fd)
 
     all = readAll(fd)
 
@@ -44,7 +44,7 @@ fn writeFile(path: cstr, of: []u8) throws:
     flags = c.O_WRONLY | c.O_CREAT | c.O_TRUNC | c.O_CLOEXEC
     fd    = openFile(path, flags, 0x1b6)
 
-    defer c.close(fd)
+    defer unsafe c.close(fd)
 
     writeAll(fd, of)
 
@@ -189,7 +189,8 @@ fn saidOf(path: cstr, e: Errno):
         said_.append(words(e))
 
     said_.append("\n")
-    c.write(c.STDERR_FILENO, said_.all().items(), said_.size())
+
+    unsafe c.write(c.STDERR_FILENO, said_.all().items(), said_.size())
 
     WRONG = null
 
@@ -199,8 +200,10 @@ fn writeAs(path: Str, of: Str) throws:
 
     b.append(path)
 
-    writeFile(b.string(), of.all()) else e:
-        saidOf(b.string(), e)
+    cpath = block unsafe break b.string()
+
+    writeFile(cpath, of.all()) else e:
+        saidOf(cpath, e)
 
         throw e
 

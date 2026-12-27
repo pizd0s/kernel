@@ -43,8 +43,9 @@ fn fillRandom(to: []mut u8) throws:
     for at in range((to.size() + 255) / 256):
         some = min(256, to.size() - at * 256)
 
-        if c.getentropy(to.part(at * 256, some).items(), some):
-            throw c.EIO
+        unsafe:
+            if c.getentropy(to.part(at * 256, some).items(), some):
+                throw c.EIO
 
 
 fn read(s: *DevSource, call: *mut Call<DevSource>) throws:
@@ -121,23 +122,23 @@ fn devicesMain(args: []cstr) -> i32:
     up, first = ready(args)
 
     if first != args.size():
-        c.dprintf(c.STDERR_FILENO, "usage: devices [-r fd]\n")
+        unsafe c.dprintf(c.STDERR_FILENO, "usage: devices [-r fd]\n")
 
         return 2
 
     for i in range(DEV_NAMES.size()):
         registerDevice(i) else e:
-            c.dprintf(
-                c.STDERR_FILENO,
-                "devices: /dev/%s: %s\n",
-                DEV_NAMES[i],
-                e.words()
-            )
+            unsafe:
+                c.dprintf(
+                    c.STDERR_FILENO,
+                    "devices: /dev/%s: %s\n",
+                    DEV_NAMES[i],
+                    e.words()
+                )
 
             return 1
 
-    if up >= 0:
-        c.close(up)
+    if up >= 0 unsafe c.close(up)
 
     for call in DEVICES_SERVICE.calls():
         call.answered() else e call.fail(e)

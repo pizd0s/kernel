@@ -13,7 +13,8 @@
 @cold
 fn stopped(text: cstr) -> Never:
     said("sk: ", text)
-    c.abort()
+
+    unsafe c.abort()
 
 
 @intrinsic("trap.notFits")

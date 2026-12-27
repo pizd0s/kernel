@@ -3078,7 +3078,7 @@ fn place(w: *mut Low, v: *mut Value) throws -> u32:
     if x = is_.vGlobal:
         return w.global(x)
 
-    if x = &is_.vPlaceOfC:
+    if x = is_.vPlaceOfC:
         return w.dataOfC(x.name, v.t)
 
     if is_.vDeref:
@@ -3093,7 +3093,7 @@ fn place(w: *mut Low, v: *mut Value) throws -> u32:
     if is_.vIndex:
         return w.item(v)
 
-    if &is_.vGot:
+    if is_.vGot != null:
         return w.gotAt(v)
 
     p = w.room(v.t, "")
@@ -3532,18 +3532,6 @@ fn onVariant(w: *mut Low, x: u32, v: *mut Value, to_: u32) throws -> u32:
     return 0
 
 
-fn onVariantAt(w: *mut Low, x: u32, v: *mut Value, _: u32) throws -> u32:
-    of   = v.of[0]
-    ul   = w.lay(of.t)
-    ml   = w.lay(v.t)
-    p    = w.place(of)
-    tag  = w.load(p, 0, ul.tagOf)
-    same = w.pure(OP_EQ, W32, [tag, w.number(x)])
-    at   = w.kindred(w.past(p, ul.payAt), ml.kind())
-
-    return w.pure(OP_SELECT, ml.kind(), [same, at, w.null_(ml.kind())])
-
-
 fn onIndex(w: *mut Low, v: *mut Value, to_: u32) throws -> u32:
     return w.read(w.place(v), v.t, to_)
 
@@ -3772,7 +3760,7 @@ fn written(w: *mut Low, d: *mut Datum, at: u32, v: *mut Value) throws:
         d.put(at + 4, 4, u64(x.all().size()))
     else if x = is_.vFunction:
         d.link(at, true, w.codeOf(x, w.p.closes(v.t.there())).id)
-    else if x = &is_.vOfC:
+    else if x = is_.vOfC:
         f = w.functionOfC(x.name, x.of, v.at)
 
         d.link(at, true, w.thunkOf(f, w.p.closes(v.t.there())).id)
@@ -5302,7 +5290,7 @@ fn do_(w: *mut Low, s: *DoOtherwise) throws:
     t  = v.t
     of = w.lay(t)
 
-    told = &s.got.is.vGot else fatal("shiton: an else of nothing")
+    told = s.got.is.vGot else fatal("shiton: an else of nothing")
 
     held = w.hold(v)
 
@@ -5353,7 +5341,7 @@ fn onGot(w: *mut Low, _: *VGot, v: *mut Value, to_: u32) throws -> u32:
 
 
 fn gotAt(_: *mut Low, v: *mut Value) -> u32:
-    got = &v.is.vGot else fatal("shiton: what is no else's")
+    got = v.is.vGot else fatal("shiton: what is no else's")
 
     of = got.home.as<Got_>() else fatal("shiton: what an else is of, and none")
 

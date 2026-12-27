@@ -96,7 +96,8 @@ var DNS_STATS: [2]Stat // dns/query's, and dns/message's
 
 
 fn dnsAfter(a: []u8, b: []u8) -> bool:
-    order = c.memcmp(a.items(), b.items(), min(a.size(), b.size()))
+    order = block unsafe:
+        break c.memcmp(a.items(), b.items(), min(a.size(), b.size()))
 
     return order > 0 or order == 0 and a.size() > b.size()
 
@@ -136,7 +137,8 @@ fn dnsServerOf(card: []u8) -> ?u32:
     path.append(card)
     path.append("/iface/status")
 
-    status = Fd(c.open(path.string(), c.O_RDONLY | c.O_CLOEXEC))
+    status = block unsafe:
+        break Fd(c.open(path.string(), c.O_RDONLY | c.O_CLOEXEC))
 
     defer status.close()
 
@@ -176,20 +178,21 @@ fn open(card: *mut DnsCard) -> ?*mut Endpoint<DnsOf>:
         return e
 
     kind = c.SOCK_DGRAM | c.SOCK_NONBLOCK | c.SOCK_CLOEXEC
-    fd   = Fd(c.socket(c.AF_INET, kind, 0))
+    fd   = block unsafe break Fd(c.socket(c.AF_INET, kind, 0))
 
     defer fd.close()
 
     name = card.name.all()
 
-    if c.setsockopt(
-        fd.get(),
-        c.SOL_SOCKET,
-        c.SO_BINDTODEVICE,
-        name.items(),
-        name.size()
-    ):
-        return null
+    unsafe:
+        if c.setsockopt(
+            fd.get(),
+            c.SOL_SOCKET,
+            c.SO_BINDTODEVICE,
+            name.items(),
+            name.size()
+        ):
+            return null
 
     e = DNS_SERVICE.watch(&fd)
 
@@ -409,8 +412,9 @@ fn asks(q: *mut DnsQuery, server: *DnsServer) -> bool:
     socket = server.card.open() else:
         return false
 
-    if c.getentropy(cast<*mut u8>(&q.id), 2):
-        fatal("dns: getentropy: errno", c.errno)
+    unsafe:
+        if c.getentropy(cast<*mut u8>(&q.id), 2):
+            fatal("dns: getentropy: errno", c.errno)
 
     q.question[0] = wrap<u8>(q.id >> 8)
     q.question[1] = wrap<u8>(q.id)
@@ -421,19 +425,20 @@ fn asks(q: *mut DnsQuery, server: *DnsServer) -> bool:
 
     to.sin_addr.s_addr = server.address
 
-    n = c.sendto(
-        socket.fd.get(),
-        q.question.all().items(),
-        q.question.size(),
-        0,
-        cast<*c.sockaddr>(&to),
-        sizeof(c.sockaddr_in)
-    )
+    unsafe:
+        n = c.sendto(
+            socket.fd.get(),
+            q.question.all().items(),
+            q.question.size(),
+            0,
+            cast<*c.sockaddr>(&to),
+            sizeof(c.sockaddr_in)
+        )
 
-    if n < 0 and c.errno != c.EAGAIN:
-        DNS_SERVICE.close(socket)
+        if n < 0 and c.errno != c.EAGAIN:
+            DNS_SERVICE.close(socket)
 
-    return n == i32(q.question.size())
+        return n == i32(q.question.size())
 
 
 // Asks the server whose turn it is, or the next that can be: past the last of
@@ -583,20 +588,23 @@ fn received(e: *mut Endpoint<DnsOf>) throws:
 
         size = sizeof(c.sockaddr_in)
 
-        n = c.recvfrom(
-            e.fd.get(),
-            &got[0],
-            got.size(),
-            0,
-            cast<*mut c.sockaddr>(&from),
-            &size
-        )
+        n = block unsafe:
+            got_ = c.recvfrom(
+                e.fd.get(),
+                &got[0],
+                got.size(),
+                0,
+                cast<*mut c.sockaddr>(&from),
+                &size
+            )
 
-        if n < 0 and c.errno == c.EAGAIN:
-            return
+            if got_ < 0 and c.errno == c.EAGAIN:
+                return
 
-        if n < 0:
-            throw c.errno
+            if got_ < 0:
+                throw c.errno
+
+            break got_
 
         m = got.part(0, u32(n))
 
@@ -764,8 +772,9 @@ fn dnsOnClose(e: *mut Endpoint<DnsOf>):
 
 fn dnsRegister(name: cstr, whole: bool):
     at, st = DNS_SERVICE.enroll(name, c.S_IFREG | 0x1b6) else e: // 0666
-        c.dprintf(c.STDERR_FILENO, "dns: /dev/%s: %s\n", name, e.words())
-        c.exit(1)
+        unsafe:
+            c.dprintf(c.STDERR_FILENO, "dns: /dev/%s: %s\n", name, e.words())
+            c.exit(1)
 
     at.of.whole           = whole
     DNS_STATS[u32(whole)] = st
@@ -775,7 +784,7 @@ fn dnsMain(args: []cstr) -> i32:
     up, first = ready(args)
 
     if first != args.size():
-        c.dprintf(c.STDERR_FILENO, "usage: dns [-r fd]\n")
+        unsafe c.dprintf(c.STDERR_FILENO, "usage: dns [-r fd]\n")
 
         return 2
 
@@ -784,8 +793,7 @@ fn dnsMain(args: []cstr) -> i32:
     dnsRegister("dns/query", false)
     dnsRegister("dns/message", true)
 
-    if up >= 0:
-        c.close(up)
+    if up >= 0 unsafe c.close(up)
 
     for call in DNS_SERVICE.calls():
         call.answered() else e call.fail(e)

@@ -432,8 +432,8 @@ fn whole(o: *mut Pieces, e: *Expr):
 
     if long:
         o.bracketed(e)
-    else if g = &e.is.giving:
-        o.givingHead(g)
+    else if g = e.is.giving:
+        o.givingHead(&g)
     else:
         o.express(e)
 
@@ -454,10 +454,12 @@ fn header(o: *mut Pieces, s: *Step):
         o.names(&for_.names)
         o.add(" in ")
         o.whole(&for_.of)
-    else if block_ = &s.is.block_:
+    else if block_ = s.is.block_:
         o.block_(block_.name)
-    else if &s.is.defer_:
+    else if s.is.defer_ != null:
         o.add("defer")
+    else if s.is.unsafe_ != null:
+        o.add("unsafe")
     else if stepping = s.is.stepping:
         for i in range(stepping.steps.size()):
             o.add(block if i == 0 break "step " else break ", ")
@@ -549,16 +551,16 @@ fn useFlat(all: *Links, depth: usize) -> bool:
 
 fn isFlatLeaf(s: *Step) -> bool:
     if (
-        &s.is.return_ == null
-        and &s.is.break_ == null
-        and &s.is.yield_ == null
-        and &s.is.throw_ == null
-        and &s.is.tail_ == null
+        s.is.return_ == null
+        and s.is.break_ == null
+        and s.is.yield_ == null
+        and s.is.throw_ == null
+        and s.is.tail_ == null
     ):
         return false
 
     if v = valueOf(s):
-        if v.is.lambda != null or ending(&v) != null or &v.is.whole != null:
+        if v.is.lambda != null or ending(&v) != null or v.is.whole != null:
             return false
 
         if m = v.is.new_:
@@ -574,7 +576,47 @@ fn isFlatLeaf(s: *Step) -> bool:
     return true
 
 
-fn canFlatIf(y: ?*Styler, s: *Step) -> bool:
+// A single-body header that is over by itself (no expression in its header,
+// and no closing keyword like do..while).
+fn isOverHeader(s: *Step) -> bool:
+    if loop_ = s.is.loop_:
+        return loop_.word.is("loop")
+
+    return s.is.block_ != null or s.is.defer_ != null or s.is.unsafe_ != null
+
+
+fn canFlatOver(y: ?*Styler, s: *Step) -> bool:
+    if not isOverHeader(s):
+        return false
+
+    body = bodyOf(s) else:
+        return false
+
+    if body.steps.size() != 1:
+        return false
+
+    only = &body.steps[0]
+
+    if not isFlatLeaf(only) and not canFlatOver(y, only):
+        return false
+
+    if st = y:
+        if st.hasBeside(s.first.line) or st.hasBeside(only.first.line):
+            return false
+
+        if (
+            st.hasBetween(s.first.line, only.first.line)
+            or st.hasAfterStep(only)
+        ):
+            return false
+
+    return true
+
+
+fn canFlat(y: ?*Styler, s: *Step) -> bool:
+    if canFlatOver(y, s):
+        return true
+
     if_ = s.is.if_ else:
         return false
 
@@ -590,7 +632,7 @@ fn canFlatIf(y: ?*Styler, s: *Step) -> bool:
     if not isFlatLeaf(then_):
         return false
 
-    if not isFlatLeaf(other) and not canFlatIf(y, other):
+    if not isFlatLeaf(other) and not canFlat(y, other):
         return false
 
     if st = y:
@@ -625,10 +667,10 @@ fn leaves(s: *Step, function: bool) -> bool:
     if other = s.is.otherwise_:
         return leaves(&other.of, false)
 
-    if &s.is.return_ != null or &s.is.yield_ != null or &s.is.tail_ != null:
+    if s.is.return_ != null or s.is.yield_ != null or s.is.tail_ != null:
         return not function
 
-    return &s.is.break_ != null or &s.is.throw_ != null
+    return s.is.break_ != null or s.is.throw_ != null
 
 
 // A header with its block, and what goes on from it: all, in brackets.
@@ -652,7 +694,7 @@ fn goes(
 
     if body.chains:
         if function and not inside and body.steps.size() == 1:
-            if foldFn and canFlatIf(y, &body.steps[0]):
+            if foldFn and canFlat(y, &body.steps[0]):
                 sub: Links
 
                 sub.links(null, &body.steps[0], true)
@@ -685,7 +727,7 @@ fn goes(
         return
 
     if function:
-        if foldFn and canFlatIf(y, s):
+        if foldFn and canFlat(y, s):
             sub: Links
 
             sub.links(null, s, true)
@@ -739,8 +781,8 @@ fn before(o: *mut Pieces, e: *Expr):
         o.add(unary.op)
         o.add(block if unary.op.is("not") break " " else break "")
         o.before(&unary.of)
-    else if g = &e.is.giving:
-        o.givingHead(g)
+    else if g = e.is.giving:
+        o.givingHead(&g)
     else:
         o.express(e)
 
@@ -797,6 +839,7 @@ fn simple(_: *mut Pieces, _: *Loop) return
 fn simple(_: *mut Pieces, _: *Stepping) return
 fn simple(_: *mut Pieces, _: *Block) return
 fn simple(_: *mut Pieces, _: *Deferred) return
+fn simple(_: *mut Pieces, _: *Unsafe) return
 fn simple(_: *mut Pieces, _: *Otherwise) return
 
 
@@ -814,11 +857,14 @@ fn bodyOf(s: *Step) -> ?*Body:
     if stepping = s.is.stepping:
         return stepping.body
 
-    if block_ = &s.is.block_:
+    if block_ = s.is.block_:
         return block_.body
 
-    if defer_ = &s.is.defer_:
+    if defer_ = s.is.defer_:
         return defer_.body
+
+    if unsafe_ = s.is.unsafe_:
+        return unsafe_.body
 
     return null
 
@@ -853,12 +899,12 @@ fn links(all: *mut Links, y: ?*Styler, s: *Step, inside: bool):
             &o,
             body,
             s.first.line,
-            &s.is.defer_ != null,
+            s.is.defer_ != null or s.is.unsafe_ != null,
             open,
             false,
-            &s.is.block_ != null,
+            s.is.block_ != null,
             inside,
-            &s.is.defer_ != null
+            s.is.defer_ != null or s.is.unsafe_ != null
         )
 
         if for_ = s.is.for_ for tok in for_.names:
@@ -888,7 +934,7 @@ fn links(all: *mut Links, y: ?*Styler, s: *Step, inside: bool):
         o.simple(&other.of)
 
         if value = valueOf(&other.of):
-            if &other.of.is.say_:
+            if other.of.is.say_ != null:
                 o.express(&value)
             else:
                 o.whole(&value)
@@ -925,7 +971,7 @@ fn links(all: *mut Links, y: ?*Styler, s: *Step, inside: bool):
             all.links(y, &value, inside)
 
             // What is said alone keeps the brackets it has.
-            if &s.is.say_ != null and not all[from].isUnder():
+            if s.is.say_ != null and not all[from].isUnder():
                 all[from].text.clear()
                 all[from].text.express(&value)
 
@@ -984,7 +1030,7 @@ fn links(all: *mut Links, y: ?*Styler, e: *Expr, inside: bool):
 
         if not inside and giving.body.steps.size() == 1:
             s0 = &giving.body.steps[0]
-            ok = canFlatIf(y, s0)
+            ok = canFlat(y, s0)
 
             if ok if st = y:
                 if (
@@ -1003,7 +1049,7 @@ fn links(all: *mut Links, y: ?*Styler, e: *Expr, inside: bool):
 
         return
 
-    if value = &e.is.whole:
+    if value = e.is.whole:
         o.add(typed(&value.of))
 
         all.link(&o).parts = value.parts
@@ -1489,7 +1535,7 @@ fn bindStep(y: *mut Styler, s: *Step):
         for tok in n.names:
             y.bindName(tok.text)
     else if a = s.is.assign_:
-        if a.op.is("=") if nm = &a.to.is.name:
+        if a.op.is("=") if nm = a.to.is.name:
             y.bindName(nm.name)
     else if other = s.is.otherwise_:
         y.bindStep(&other.of)
@@ -1505,7 +1551,7 @@ fn stepKind(
 ) -> u32:
     if all.useFlat(depth):
         if a = s.is.assign_:
-            if a.op.is("=") if nm = &a.to.is.name if not y.hasName(nm.name):
+            if a.op.is("=") if nm = a.to.is.name if not y.hasName(nm.name):
                 return STEP_BIND
 
             return STEP_ASSIGN
@@ -1516,7 +1562,7 @@ fn stepKind(
         return STEP_CALL
 
     if (
-        &s.is.defer_ != null
+        s.is.defer_ != null
         and all[0].open == null
         and not all[count - 1].isUnder()
         and not isWrapped(all, count, depth)
@@ -1532,7 +1578,7 @@ fn stepKind(
     ):
         return STEP_TALL
 
-    if &s.is.yield_ != null:
+    if s.is.yield_ != null:
         return STEP_YIELD
 
     if leaves(s, false):
@@ -1545,7 +1591,7 @@ fn stepKind(
         return STEP_BIND
 
     if a = s.is.assign_:
-        if a.op.is("=") if nm = &a.to.is.name if not y.hasName(nm.name):
+        if a.op.is("=") if nm = a.to.is.name if not y.hasName(nm.name):
             return STEP_BIND
 
         return STEP_ASSIGN
@@ -1678,7 +1724,7 @@ fn lastLine(e: *Expr, line: u32) -> u32:
     if giving = ending(e):
         return lastLine(giving.body)
 
-    if value = &e.is.whole:
+    if value = e.is.whole:
         return lastLine(value.parts)
 
     if made = e.is.new_:
@@ -2092,6 +2138,9 @@ fn attributes(f: *Function) -> Str:
 
     if f.said.entry:
         yield Str("@entry")
+
+    if f.said.unsafe_:
+        yield Str("@unsafe")
 
     if f.said.cold:
         yield Str("@cold")

@@ -102,7 +102,8 @@ fn text(e: *ErofsEntry) -> []u8 return EROFS_IMAGE.names.part(e.name, e.length)
 
 
 fn erofsCompare(a: []u8, b: []u8) -> i32:
-    order = c.memcmp(a.items(), b.items(), min(a.size(), b.size()))
+    order = block unsafe:
+        break c.memcmp(a.items(), b.items(), min(a.size(), b.size()))
 
     if order:
         return order
@@ -249,21 +250,22 @@ fn open(n: ErofsNode, call: *mut Call<bool>, made: bool) throws:
     said  = ErofsSaid(n.stat(), EROFS_IMAGE.digests[n.at])
     space = n.statfs()
 
-    file = Fd(
-        c.subfile(
-            EROFS_IMAGE.file.get(),
-            row.data,
-            row.size,
-            cast<*u8>(&said),
-            sizeof(ErofsSaid),
-            cast<*u8>(&space),
-            STATFS_SIZE
+    file = block unsafe:
+        break Fd(
+            c.subfile(
+                EROFS_IMAGE.file.get(),
+                row.data,
+                row.size,
+                cast<*u8>(&said),
+                sizeof(ErofsSaid),
+                cast<*u8>(&space),
+                STATFS_SIZE
+            )
         )
-    )
 
     defer file.close()
 
-    if file.none():
+    if file.none() unsafe:
         throw c.errno
 
     call.handed(&file)
@@ -274,8 +276,12 @@ fn open(n: ErofsNode, call: *mut Call<bool>, made: bool) throws:
 
 // Bytes of the image from a place, all there is room for.
 fn read(i: *ErofsImage, to: []mut u8, at: u32) throws:
-    if c.pread(i.file.get(), to.items(), to.size(), i64(at)) != i32(to.size()):
-        throw c.EIO
+    unsafe:
+        if (
+            c.pread(i.file.get(), to.items(), to.size(), i64(at))
+            != i32(to.size())
+        ):
+            throw c.EIO
 
 
 // A table of the image, which is before its end.
@@ -289,8 +295,9 @@ fn load(i: *ErofsImage, table: *mut Vec<T>, at: u32, count: u32, end: u32):
 
     rows = table.all()
 
-    i.read(MutSpan(cast<?*mut u8>(rows.items()), u32(size)), at) else:
-        fatal("erofs: the image's tables: errno", c.errno)
+    unsafe:
+        i.read(MutSpan(cast<?*mut u8>(rows.items()), u32(size)), at) else:
+            fatal("erofs: the image's tables: errno", c.errno)
 
 
 // The tables of the image, checked to be of one another: a node's entries and
@@ -300,11 +307,12 @@ fn load(i: *mut ErofsImage):
     st: c.stat
     h: ErofsHead
 
-    if c.fstat(i.file.get(), &st):
-        fatal("erofs: no image: errno", c.errno)
+    unsafe:
+        if c.fstat(i.file.get(), &st):
+            fatal("erofs: no image: errno", c.errno)
 
-    i.read(bytesIn(&h), 0) else:
-        fatal("erofs: no image: errno", c.errno)
+        i.read(bytesIn(&h), 0) else:
+            fatal("erofs: no image: errno", c.errno)
 
     if (
         not h.magic.is("PZIM")
@@ -356,23 +364,24 @@ var EROFS_SERVICE: Service<bool> // of rootfs's channel alone
 
 fn erofsMain(args: []cstr) -> i32:
     if args.size() != 3:
-        c.dprintf(c.STDERR_FILENO, "usage: erofs <image> <channel>\n")
+        unsafe c.dprintf(c.STDERR_FILENO, "usage: erofs <image> <channel>\n")
 
         return 2
 
-    EROFS_IMAGE.file = Fd(c.atoi(args[1]))
+    unsafe EROFS_IMAGE.file = Fd(c.atoi(args[1]))
 
     defer EROFS_IMAGE.file.close()
 
-    channel = Fd(c.atoi(args[2]))
+    channel = block unsafe break Fd(c.atoi(args[2]))
 
     defer channel.close()
 
-    if (
-        c.fcntl(EROFS_IMAGE.file.get(), c.F_SETFD, c.FD_CLOEXEC)
-        or c.fcntl(channel.get(), c.F_SETFD, c.FD_CLOEXEC)
-    ):
-        fatal("erofs: errno", c.errno)
+    unsafe:
+        if (
+            c.fcntl(EROFS_IMAGE.file.get(), c.F_SETFD, c.FD_CLOEXEC)
+            or c.fcntl(channel.get(), c.F_SETFD, c.FD_CLOEXEC)
+        ):
+            fatal("erofs: errno", c.errno)
 
     EROFS_IMAGE.load()
     EROFS_SERVICE.watch(&channel)

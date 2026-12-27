@@ -61,7 +61,7 @@ fn overloads():
     large = u64(1)
     line  = Line(bytesOf("a"), 1)
     pair  = Pair(small, small + 1)
-    fixed = cast<*Line>(&line)
+    fixed = block unsafe break cast<*Line>(&line)
 
     need(small.what() == 1, 1)
     need(large.what() == 2, 2)
@@ -1112,7 +1112,7 @@ fn leastOver(row: []u32, low: u32) -> *mut Least:
 
 
 const OF_ONE = [2]fn(n: i32) -> i32:
-    [0] = c.abs
+    [0] = fn(n) unsafe return c.abs(n)
     [1] = fn(n) return n + 1
 
 
@@ -1121,6 +1121,10 @@ fn unnamed():
     ours   = OF_ONE[1]
 
     need(theirs(-3) == 3 and ours(-3) == -2, 385)
+
+    theirs2 = block -> fn(n: i32) -> i32 unsafe break c.abs
+
+    need(theirs2(-3) == 3, 386)
 
     row   = [u32(5), 2, 9, 4, 1]
     first = leastOver(row.all(), 8)
@@ -2560,13 +2564,6 @@ fn retDerefBox(n: u32) -> *u32:
     return p.p
 
 
-fn retVariant(n: u32) -> ?*u32:
-    u = TagU:
-        num = n
-
-    return &u.num
-
-
 fn retSwapped(a: u32, b: u32) -> (*mut u32, *mut u32):
     x  = a
     y  = b
@@ -2727,15 +2724,13 @@ fn unified():
     ri = retThroughId(50)
     rb = retDerefBox(60)
 
-    rv = retVariant(70) else fatal("retVariant null")
-
     *rl += 100
     *rp += 100
     *rf += 100
     *re += 100
 
     need(*rl == 111 and *rp == 120 and *rf == 131 and *re == 141, 183)
-    need(*ri == 50 and *rb == 60 and *rv == 70, 184)
+    need(*ri == 50 and *rb == 60, 184)
 
     sa, sb = retSwapped(11, 22)
 
@@ -3033,7 +3028,7 @@ fn auditFixes():
         208
     )
 
-    // Tuple want propagation, parenthesized &(u.a), (gen()), (rec()).
+    // Tuple want propagation, union value read, (gen()), (rec()).
     tup: (u8, ?u32)
 
     tup = (5, null)
@@ -3045,9 +3040,9 @@ fn auditFixes():
     pu = PayUnion:
         num = 33
 
-    pup = &(pu.num) else fatal("pup null")
+    puv = pu.num else fatal("puv null")
 
-    need(*pup == 33, 210)
+    need(puv == 33, 210)
 
     ps = u32(0)
 

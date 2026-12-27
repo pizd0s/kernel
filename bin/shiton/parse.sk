@@ -58,6 +58,7 @@ struct Said:
     inline:    bool
     opaque:    bool
     entry:     bool
+    unsafe_:   bool
     intrinsic: ?Str
 
 
@@ -616,7 +617,7 @@ fn postfix(p: *mut Parser, first: Expr) throws -> Expr:
             p.need("]")
 
             left = asExpr(new Index(left, index), at)
-        else if name = &left.is.name:
+        else if name = left.is.name:
             types: Vec<Shape>
 
             if not p.explicit(&types) and not p.sees("("):
@@ -796,7 +797,7 @@ fn given(p: *mut Parser, call: Expr) throws -> Expr:
 
     types: Vec<Shape>
 
-    args = block if name = &call.is.name:
+    args = block if name = call.is.name:
         args = new Args
 
         made = asExpr(new Call(null, name.name, types, args), call.at)
@@ -869,14 +870,14 @@ fn within(p: *mut Parser, name: Str, gives: bool) throws -> *Body:
 
 
 // What an expression ends with: a block, when one is in it.
-fn ending(e: *Expr) -> ?*Giving:
+fn ending(e: *Expr) -> ?Giving:
     if binary = e.is.binary:
         return ending(&binary.right)
 
     if unary = e.is.unary:
         return ending(&unary.of)
 
-    return &e.is.giving
+    return e.is.giving
 
 
 // The value of what leaves: with a block for it, each way of that would leave
@@ -937,8 +938,8 @@ fn isHeader(t: *Token) -> bool:
     return t.text.is("return") or t.text.is("yield") or t.text.is("tail")
 
 
-const HEADERS      = "if when for while loop do step block defer throw break"
-const BODY_HEADERS = "if when for while loop do step block defer"
+const HEADERS = "if when for while loop do step block defer unsafe throw break"
+const BODY_HEADERS = "if when for while loop do step block defer unsafe"
 
 
 fn isBodyHeader(t: *Token) -> bool:
@@ -1092,6 +1093,9 @@ fn statement(p: *mut Parser, chained: bool) throws -> Step:
 
         return asStep(Deferred(body), at, at)
 
+    if p.takes("unsafe"):
+        return asStep(Unsafe(p.under(true, false)), at, at)
+
     if p.takes("break"):
         return p.leaving(at)
 
@@ -1165,7 +1169,7 @@ fn names(p: *mut Parser, left: Expr, at: *Token) throws -> Step:
     names: Vec<*Token>
 
     for e in all:
-        if not &e.is.name:
+        if e.is.name == null:
             throw e.at.error("a value of several is given to names")
 
         names.pushBack(e.at)
@@ -1318,8 +1322,9 @@ fn hasBody(s: *Step) -> bool:
         or s.is.for_ != null
         or s.is.loop_ != null
         or s.is.stepping != null
-        or &s.is.block_ != null
-        or &s.is.defer_ != null
+        or s.is.block_ != null
+        or s.is.defer_ != null
+        or s.is.unsafe_ != null
         or s.is.otherwise_ != null
     )
 
@@ -1341,7 +1346,7 @@ fn attributes(p: *mut Parser) throws -> Said:
     noted: Said
 
     while p.takes("@"):
-        what = p.name()
+        what = p.member()
         name = what.text
 
         if (
@@ -1349,6 +1354,7 @@ fn attributes(p: *mut Parser) throws -> Said:
             or name.is("inline") and noted.inline
             or name.is("opaque") and noted.opaque
             or name.is("entry") and noted.entry
+            or name.is("unsafe") and noted.unsafe_
             or name.is("intrinsic") and noted.intrinsic != null
         ):
             throw what.error("@% is said twice", name.all())
@@ -1361,6 +1367,8 @@ fn attributes(p: *mut Parser) throws -> Said:
             noted.opaque = true
         else if name.is("entry"):
             noted.entry = true
+        else if name.is("unsafe"):
+            noted.unsafe_ = true
         else if name.is("intrinsic"):
             p.need("(")
 
@@ -1426,6 +1434,9 @@ fn item(p: *mut Parser) throws -> Item:
         else if noted.entry and noted.intrinsic != null:
             throw at.error("@entry is not an @intrinsic")
 
+        if noted.entry and noted.unsafe_:
+            throw at.error("@entry is not @unsafe")
+
         if noted.cold and noted.inline:
             throw at.error(
                 "@cold keeps a function out of who calls it, and %",
@@ -1447,11 +1458,17 @@ fn item(p: *mut Parser) throws -> Item:
         if word = fnAttr(noted):
             throw at.error("@% is of a function", word.all())
 
+        if noted.unsafe_:
+            throw at.error("@unsafe is of a function")
+
         return p.struct_(first, at, false, noted)
 
     if p.takes("union"):
         if word = fnAttr(noted):
             throw at.error("@% is of a function", word.all())
+
+        if noted.unsafe_:
+            throw at.error("@unsafe is of a function")
 
         return p.struct_(first, at, true, noted)
 
@@ -1460,6 +1477,9 @@ fn item(p: *mut Parser) throws -> Item:
 
     if word = fnAttr(noted):
         throw at.error("@% is of a function", word.all())
+
+    if noted.unsafe_:
+        throw at.error("@unsafe is of a function")
 
     if p.takes("enum"):
         if noted.intrinsic != null:

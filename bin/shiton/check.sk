@@ -31,6 +31,22 @@ fn frameOf(name: Str, result: ?*Type, throws_: bool) -> *mut Frame:
         throws_ = throws_
 
 
+fn inUnsafe(k: *Checker) -> bool:
+    if not k.frames.size():
+        return false
+
+    return k.frames[k.frames.size() - 1].inUnsafe
+
+
+fn needUnsafe(k: *Checker, what: Str, at: *Token) throws:
+    if not k.inUnsafe():
+        throw at.error("% is only inside unsafe", what)
+
+
+fn needUnsafe(k: *Checker, what: cstr, at: *Token) throws:
+    k.needUnsafe(Str(what), at)
+
+
 // What says a value where no function is.
 fn nobody(p: *mut Program) -> *mut Checker:
     k = new Checker:
@@ -61,7 +77,8 @@ fn runBody(p: *mut Program, x: *mut Instance) throws -> ?*mut Waiting:
 
     first = frameOf(f.name, want, f.throws_)
 
-    first.named = true
+    first.named    = true
+    first.inUnsafe = f.unsafe_
 
     k.frames.pushBack(first)
 
@@ -162,7 +179,7 @@ fn wholeOf(k: *mut Checker, t: *Type, body: *Body) throws:
 
         block next:
             if of = s.is.assign_ if of.op.is("=") if field = of.to.is.field:
-                if to_ = &field.of.is.name if to_.name.same(name):
+                if to_ = field.of.is.name if to_.name.same(name):
                     if not of.value.mentions(name):
                         left.only fn(y) return not same(*y, field.name)
 
@@ -408,7 +425,7 @@ fn callee(v: *Value) -> Str:
     if of = v.is.vThrough:
         return of
 
-    if of = &v.is.vCallOfC:
+    if of = v.is.vCallOfC:
         return of.name
 
     if of = v.is.vLocal:
@@ -461,7 +478,7 @@ fn fitted(
     if s == t:
         return v.some()
 
-    if &v.is.vMade:
+    if v.is.vMade != null:
         return v
 
     if (
@@ -534,7 +551,7 @@ fn fitted(
     if of = v.is.vNamed:
         return k.nameFitted(v, of, t)
 
-    if &v.is.vOfC:
+    if v.is.vOfC != null:
         if not s.count and function(s.to(), s.takes(), false) == t.there():
             made = v.copied()
 
@@ -605,21 +622,31 @@ fn nameFitted(
     fns = k.p.functions.get(name) else:
         return null
 
-    for f in fns.of if not f.letters.size() and not f.yields and not f.foreign:
-        if f.throws_ == asFn.throws_ and f.params.size() == asFn.takes().size():
-            sameParams = true
+    for f in fns.of:
+        if (
+            not f.letters.size()
+            and not f.yields
+            and not f.foreign
+            and not f.unsafe_
+        ):
+            if (
+                f.throws_ == asFn.throws_
+                and f.params.size() == asFn.takes().size()
+            ):
+                sameParams = true
 
-            for i in range(f.params.size()) if f.params[i] != asFn.takes()[i]:
-                sameParams = false
+                for i in range(f.params.size()):
+                    if f.params[i] != asFn.takes()[i]:
+                        sameParams = false
 
-            if sameParams:
-                if f.inferred if f.instances.size():
-                    k.p.ensureResolved(f.instances[0], v.at)
+                if sameParams:
+                    if f.inferred if f.instances.size():
+                        k.p.ensureResolved(f.instances[0], v.at)
 
-                if f.result == asFn.to():
-                    of = k.p.instance(f, new Letters, null)
+                    if f.result == asFn.to():
+                        of = k.p.instance(f, new Letters, null)
 
-                    return asValue(kFunction(of), t, v.at)
+                        return asValue(kFunction(of), t, v.at)
 
     return null
 
@@ -672,6 +699,13 @@ fn misfit(k: *mut Checker, v: *Value, t: *Type) throws -> Str:
 
     if of = v.is.vUntyped:
         return filled("this is %, and a % is needed", [k.saidOf(of), said(t)])
+
+    if of = v.is.vNamed if t.there().kind == IS_FUNCTION:
+        if fns = k.p.functions.get(of) for f in fns.of if f.unsafe_:
+            return filled(
+                "% is @unsafe: wrap it in a fn(...) with unsafe",
+                of.all()
+            )
 
     return filled("this is %, and a % is needed", [article(s), said(t)])
 
@@ -954,6 +988,7 @@ fn ofC(k: *mut Checker, name: Str, at: *Token) throws -> *mut Value:
 
     if got.group == C_FUNCTIONS:
         what.isCallable(name, at)
+        k.needUnsafe(name, at)
 
         takes_ = what.takesOfC()
 
@@ -966,6 +1001,8 @@ fn ofC(k: *mut Checker, name: Str, at: *Token) throws -> *mut Value:
         return asValue(kOfC(what.symbolOf(short_), what), t, at)
 
     if got.group == C_VARS:
+        k.needUnsafe(name, at)
+
         v = asValue(kPlaceOfC(short_, what), typeOfC(what), at)
 
         v.place   = true
@@ -974,6 +1011,8 @@ fn ofC(k: *mut Checker, name: Str, at: *Token) throws -> *mut Value:
         return v
 
     if got.group == C_VALUES:
+        k.needUnsafe(name, at)
+
         how = what.keys[0]
         of  = filled("c.%", what.of[0].text.all())
 
@@ -1005,7 +1044,12 @@ fn ofC(k: *mut Checker, name: Str, at: *Token) throws -> *mut Value:
     if value.kind == J_STRING:
         return asValue(kText(value.text), basic(IS_CSTR), at)
 
-    return asValue(kCast(), t, at).with(constant(value.numeral(), int(U32), at))
+    n = value.numeral()
+
+    if n.size:
+        k.needUnsafe(name, at)
+
+    return asValue(kCast(), t, at).with(constant(n, int(U32), at))
 
 
 struct Types:
@@ -1056,6 +1100,7 @@ fn callOfC(
     what = got.of
 
     what.isCallable(name, at)
+    k.needUnsafe(name, at)
 
     params = what.takesOfC()
     count  = params.of.size()
@@ -1283,8 +1328,9 @@ fn valued(
 ) throws -> *mut Value:
     frame = frameOf(Str("what a for gives"), nothing(), false)
 
-    frame.depth  = k.depth()
-    frame.gather = true
+    frame.depth    = k.depth()
+    frame.gather   = true
+    frame.inUnsafe = k.inUnsafe()
 
     k.frames.pushBack(frame)
 
@@ -1565,7 +1611,8 @@ fn address(v: *mut Value, at: *Token) throws -> *mut Value:
     return made
 
 
-// &u.v: a pointer into a union variant, or an ordinary address of a field.
+// &u.v: taking the address of a union variant is forbidden (type confusion on
+// union reassignment); otherwise an ordinary address of a struct field.
 fn variantOrAddress(
     k: *mut Checker,
     field: *Field,
@@ -1578,32 +1625,9 @@ fn variantOrAddress(
         of.t.kind == IS_UNION
         or of.t.kind == IS_POINTER and of.t.to().kind == IS_UNION
     ):
-        v = block if of.t.kind == IS_POINTER break of.behind(at) else break of
-
-        if not v.place:
-            throw at.error("this is nowhere: name it, and then say where it is")
-
-        fields = k.p.fieldsOf(v.t)
-
-        i = fields.which(field.name) else:
-            throw fieldAt.error("a % has no %", [said(v.t), field.name])
-
-        if k.p.isClosed(v.t, fieldAt):
-            throw fieldAt.error(
-                [
-                    "% is what a % knows of its memory: only its file uses ",
-                    "it"
-                ],
-                [field.name, said(v.t)]
-            )
-
-        if x = v.root:
-            x.changed = true
-            x.shared  = true
-
-        to_ = maybe(pointer(fields.types[i], v.changes))
-
-        return asValue(kVariantAt(u32(i)), to_, at).with(v)
+        throw at.error(
+            "no pointer is to a variant of a union: read it by value"
+        )
 
     return k.fieldOf(of, field.name, fieldAt).some().address(at)
 
@@ -1665,10 +1689,13 @@ fn fieldOf(
             [name, said(t)]
         )
 
-    isBits = block if layout = k.p.layout(t):
-        break layout.hasBits(name)
-    else:
-        break false
+    isBits = false
+
+    if layout = k.p.layout(t):
+        if layout.hasOverlap(name):
+            k.needUnsafe(filled("field % of %", [name, said(t)]), at)
+
+        isBits = layout.hasBits(name)
 
     got = block if isBits:
         break asValue(kBits(name), to_, at)
@@ -1683,6 +1710,8 @@ fn fieldOf(
 
     // C's char name[], of as many as only who has it knows.
     if to_.kind == IS_ARRAY and not to_.count and v.place:
+        k.needUnsafe(filled("flexible array %", name.all()), at)
+
         return got.items(at)
 
     return got
