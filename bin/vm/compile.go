@@ -98,6 +98,14 @@ func prep1Bodies(p1 []byte) uint32 {
 	return binary.LittleEndian.Uint32(p1[17:21])
 }
 
+func prep1AfterCode(p1 []byte) uint64 {
+	if len(p1) < 29 {
+		return 0
+	}
+
+	return binary.LittleEndian.Uint64(p1[21:29])
+}
+
 func aotShardCount(bodies uint32, poolBytes int) int {
 	if v := os.Getenv("VM_AOT_SHARDS"); v != "" {
 		if n, err := strconv.Atoi(v); err == nil && n >= 1 {
@@ -446,7 +454,16 @@ func (k *Kernel) compileObject(module []byte, options CompileOptions) ([]byte, e
 	fds[1] = out
 	fds[3] = newMemfd(&LinearMemory{data: p1Bytes}, 0, int64(len(p1Bytes)))
 	fds[4] = newMemfd(&LinearMemory{data: p20}, 0, int64(len(p20)))
-	fds[5] = newMemfd(&LinearMemory{data: module}, 0, int64(len(module)))
+	afterCode := prep1AfterCode(p1Bytes)
+	wasmTail := module
+
+	if afterCode > 0 && afterCode <= uint64(len(module)) {
+		wasmTail = module[afterCode:]
+	} else {
+		afterCode = 0
+	}
+
+	fds[5] = newMemfd(&LinearMemory{data: wasmTail}, 0, int64(len(wasmTail)))
 
 	for s := 1; s < shards; s++ {
 		bds := bodiesCaps[s].bytes()
@@ -455,11 +472,15 @@ func (k *Kernel) compileObject(module []byte, options CompileOptions) ([]byte, e
 		fds[6+2*(s-1)+1] = newMemfd(&LinearMemory{data: p2s}, 0, int64(len(p2s)))
 	}
 
-	p3Args := make([]string, 0, 3+len(args))
+	p3Args := make([]string, 0, 4+len(args))
 	p3Args = append(p3Args, "3")
 
 	if shards > 1 {
 		p3Args = append(p3Args, "--shards", strconv.Itoa(shards))
+	}
+
+	if afterCode > 0 {
+		p3Args = append(p3Args, "--after-code")
 	}
 
 	p3Args = append(p3Args, args...)

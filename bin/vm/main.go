@@ -146,7 +146,8 @@ func compileCommand(args []string) {
 	k := newKernel(Cred{}, defaultMemory)
 	start := time.Now()
 
-	p1Writer := bufio.NewWriterSize(prep1, 64<<10)
+	p1Start := time.Now()
+	p1Writer := bufio.NewWriterSize(prep1, 256<<10)
 	in1 := newCompilerStream(r1, nil)
 	out1 := newCompilerStream(nil, p1Writer)
 	err := k.runAotPass(
@@ -157,12 +158,17 @@ func compileCommand(args []string) {
 	throw2(out1.result())
 	throw(err)
 	throw(p1Writer.Flush())
+	p1Dur := time.Since(p1Start)
+	p2Start := time.Now()
+	var shardDurs []time.Duration
 
-	var p1Hdr [21]byte
+	var p1Hdr [29]byte
 	var bodiesCount uint32
+	var afterCodeAt uint64
 
 	if n, rerr := prep1.ReadAt(p1Hdr[:], 0); rerr == nil && n == len(p1Hdr) {
 		bodiesCount = binary.LittleEndian.Uint32(p1Hdr[17:21])
+		afterCodeAt = binary.LittleEndian.Uint64(p1Hdr[21:29])
 	}
 
 	shards := aotShardCount(bodiesCount, defaultMemory)
@@ -212,10 +218,10 @@ func compileCommand(args []string) {
 		}
 
 		throw2(prep1.Seek(0, io.SeekStart))
-		bdWriter := bufio.NewWriterSize(bodyFiles[0], 64<<10)
-		p2Writer := bufio.NewWriterSize(prep2Files[0], 64<<10)
+		bdWriter := bufio.NewWriterSize(bodyFiles[0], 256<<10)
+		p2Writer := bufio.NewWriterSize(prep2Files[0], 256<<10)
 		in2 := newCompilerStream(r2, nil)
-		p1In2 := newCompilerStream(bufio.NewReaderSize(prep1, 64<<10), nil)
+		p1In2 := newCompilerStream(bufio.NewReaderSize(prep1, 256<<10), nil)
 		bdOut := newCompilerStream(nil, bdWriter)
 		p2Out := newCompilerStream(nil, p2Writer)
 		err = k.runAotPass(
@@ -264,6 +270,7 @@ func compileCommand(args []string) {
 		}()
 
 		errs := make([]error, shards)
+		shardDurs = make([]time.Duration, shards)
 
 		var wg sync.WaitGroup
 
@@ -272,9 +279,10 @@ func compileCommand(args []string) {
 		for s := 0; s < shards; s++ {
 			go func(idx int) {
 				defer wg.Done()
+				shStart := time.Now()
 
-				bdWriter := bufio.NewWriterSize(bodyFiles[idx], 64<<10)
-				p2Writer := bufio.NewWriterSize(prep2Files[idx], 64<<10)
+				bdWriter := bufio.NewWriterSize(bodyFiles[idx], 256<<10)
+				p2Writer := bufio.NewWriterSize(prep2Files[idx], 256<<10)
 				in2 := newCompilerStream(&BatchReader{jobs: jobs}, nil)
 				p1In2 := newMemfd(&LinearMemory{data: p1Bytes}, 0, int64(len(p1Bytes)))
 				bdOut := newCompilerStream(nil, bdWriter)
@@ -305,6 +313,7 @@ func compileCommand(args []string) {
 				}
 
 				errs[idx] = perr
+				shardDurs[idx] = time.Since(shStart)
 
 				if perr != nil {
 					cancel()
@@ -323,13 +332,15 @@ func compileCommand(args []string) {
 		throw(prodErr)
 	}
 
+	p2Dur := time.Since(p2Start)
+	p3Start := time.Now()
 	var r3 io.Reader
 
 	if saved != nil {
-		throw2(saved.Seek(0, io.SeekStart))
+		throw2(saved.Seek(int64(afterCodeAt), io.SeekStart))
 		r3 = saved
 	} else {
-		throw2(source.Seek(0, io.SeekStart))
+		throw2(source.Seek(int64(afterCodeAt), io.SeekStart))
 		r3 = source
 	}
 
@@ -340,16 +351,16 @@ func compileCommand(args []string) {
 		throw2(prep2Files[s].Seek(0, io.SeekStart))
 	}
 
-	writer := bufio.NewWriterSize(destination, 64<<10)
-	p1In3 := newCompilerStream(bufio.NewReaderSize(prep1, 64<<10), nil)
-	in3 := newCompilerStream(bufio.NewReaderSize(r3, 64<<10), nil)
+	writer := bufio.NewWriterSize(destination, 256<<10)
+	p1In3 := newCompilerStream(bufio.NewReaderSize(prep1, 256<<10), nil)
+	in3 := newCompilerStream(bufio.NewReaderSize(r3, 256<<10), nil)
 	out := newCompilerStream(nil, writer)
 	bdIns := make([]*CompilerStream, shards)
 	p2Ins := make([]*CompilerStream, shards)
 
 	for s := 0; s < shards; s++ {
-		bdIns[s] = newCompilerStream(bufio.NewReaderSize(bodyFiles[s], 64<<10), nil)
-		p2Ins[s] = newCompilerStream(bufio.NewReaderSize(prep2Files[s], 64<<10), nil)
+		bdIns[s] = newCompilerStream(bufio.NewReaderSize(bodyFiles[s], 256<<10), nil)
+		p2Ins[s] = newCompilerStream(bufio.NewReaderSize(prep2Files[s], 256<<10), nil)
 	}
 
 	fds := make([]Object, 6+2*(shards-1))
@@ -364,11 +375,15 @@ func compileCommand(args []string) {
 		fds[6+2*(s-1)+1] = p2Ins[s]
 	}
 
-	p3Args := make([]string, 0, 3+len(passArgs))
+	p3Args := make([]string, 0, 4+len(passArgs))
 	p3Args = append(p3Args, "3")
 
 	if shards > 1 {
 		p3Args = append(p3Args, "--shards", strconv.Itoa(shards))
+	}
+
+	if afterCodeAt > 0 {
+		p3Args = append(p3Args, "--after-code")
 	}
 
 	p3Args = append(p3Args, passArgs...)
@@ -394,6 +409,25 @@ func compileCommand(args []string) {
 
 	if verbose {
 		fmt.Fprintf(os.Stderr, "vm: %d bytes -> %d bytes in %s\n", read, written, elapsed)
+	}
+	if os.Getenv("VM_AOT_TIMING") != "" {
+		p3Dur := time.Since(p3Start)
+		fmt.Fprintf(os.Stderr, "timing: p1=%s p2=%s p3=%s", p1Dur, p2Dur, p3Dur)
+		if len(shardDurs) > 0 {
+			minD, maxD := shardDurs[0], shardDurs[0]
+			var sumD time.Duration
+			for _, d := range shardDurs {
+				if d < minD {
+					minD = d
+				}
+				if d > maxD {
+					maxD = d
+				}
+				sumD += d
+			}
+			fmt.Fprintf(os.Stderr, " shards(min=%s avg=%s max=%s spread=%s) all=%v", minD, sumD/time.Duration(len(shardDurs)), maxD, maxD-minD, shardDurs)
+		}
+		fmt.Fprintln(os.Stderr)
 	}
 }
 

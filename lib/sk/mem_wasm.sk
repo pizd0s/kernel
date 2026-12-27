@@ -54,9 +54,9 @@ fn clearSlice(dst: []mut T):
 
 fn fillSlice(dst: []mut T, x: T):
     if dst.size():
-        when T == u8 or T == bool:
+        when T == u8 or T == i8 or T == bool:
             if p = dst.items():
-                rawFill(cast<*mut u8>(p), i32(x), dst.size())
+                rawFill(cast<*mut u8>(p), i32(x) & 0xff, dst.size())
 
             return
         else when T == u16:

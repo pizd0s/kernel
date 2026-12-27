@@ -269,7 +269,7 @@ func (p *Process) libc__kernel_gc_collect(whole uint32) {
 
 	if k.manual {
 		want := (uint64(k.young) + uint64(keptMost(k.young-k.low)) + pageSize - 1) / pageSize
-		if p.inst.memory.pages > want+8 {
+		if p.inst.memory.pages > want+256 {
 			p.inst.cut(want)
 			p.inst.pool.less(p.inst.extent, uint64(len(p.inst.region)))
 		}
@@ -297,7 +297,7 @@ func (p *Process) nursery(top uint32) {
 
 	if end < uint64(top)+keptYoung/4 {
 		if k.manual {
-			step := min(max(uint64(top-k.young)/4, uint64(keptYoung)), 512<<10)
+			step := min(max(uint64(top-k.young), uint64(512<<10)), 4<<20)
 			end = uint64(top) + step
 		} else {
 			end = uint64(top) + keptYoung/4

@@ -36,7 +36,7 @@ fn size(v: *Vec<T>) -> usize:
 
 fn all(v: *Vec<T>) -> []T:
     if d = v.data:
-        return d.items.all().part(0, d.count)
+        return Span(d.items.all().items(), d.count)
 
     empty: []T
 
@@ -45,7 +45,7 @@ fn all(v: *Vec<T>) -> []T:
 
 fn all(v: *mut Vec<T>) -> []mut T:
     if d = v.data:
-        return d.items.all().part(0, d.count)
+        return MutSpan(d.items.all().items(), d.count)
 
     empty: []mut T
 
@@ -84,17 +84,19 @@ fn reserve(v: *mut Vec<T>, count: usize):
 
 // As many items as a count: those past what there was are zeros.
 fn resize(v: *mut Vec<T>, count: usize):
-    d = v.ensure()
-    r = d.items.all().size()
+    d       = v.ensure()
+    oldRoom = d.items.all().size()
 
-    if count > r:
-        if r == 0:
+    if count > oldRoom:
+        if oldRoom == 0:
             d.items.resizeRaw(max(count, minRoom<T>()))
         else:
             d.grow(count)
 
-    if count > d.count:
-        zeroSlice(d.items.all().part(d.count, count - d.count))
+    zeroEnd = min(count, oldRoom)
+
+    if zeroEnd > d.count:
+        zeroSlice(d.items.all().part(d.count, zeroEnd - d.count))
     else if count < d.count:
         clearSlice(d.items.all().part(count, d.count - count))
 
@@ -103,21 +105,43 @@ fn resize(v: *mut Vec<T>, count: usize):
 
 // As many items as a count, all equal to x.
 fn fill(v: *mut Vec<T>, count: usize, x: T):
-    d = v.ensure()
-    r = d.items.all().size()
+    d     = v.ensure()
+    r     = d.items.all().size()
+    fresh = false
 
     if count > r:
         if r == 0:
             d.items.resizeRaw(max(count, minRoom<T>()))
         else:
-            d.grow(count)
+            room_ = max(r, minRoom<T>())
 
-    if count < d.count:
+            while room_ < count block _ room_ *= 2
+
+            d.items.resizeRaw(0)
+            d.items.resizeRaw(room_)
+
+        fresh = true
+    else if count < d.count:
         clearSlice(d.items.all().part(count, d.count - count))
 
     d.count = count
 
-    fillSlice(d.items.all().part(0, count), x)
+    if fresh:
+        when (
+            T == u8
+            or T == i8
+            or T == bool
+            or T == u16
+            or T == i16
+            or T == u32
+            or T == i32
+            or T == u64
+            or T == i64
+        ):
+            if not x:
+                return
+
+    fillSlice(MutSpan(d.items.all().items(), count), x)
 
 
 // The first of them, no more than there are.
@@ -196,28 +220,8 @@ fn append(v: *mut Vec<T>, items: []T):
     d.count = count
 
 
-fn at(v: *Vec<T>, i: usize) -> *T:
-    d = v.data else outside(i, 0)
-
-    items = d.items.all()
-    n     = min(d.count, items.size())
-
-    if i >= n:
-        outside(i, d.count)
-
-    return &items[i]
-
-
-fn at(v: *mut Vec<T>, i: usize) -> *mut T:
-    d = v.data else outside(i, 0)
-
-    items = d.items.all()
-    n     = min(d.count, items.size())
-
-    if i >= n:
-        outside(i, d.count)
-
-    return &items[i]
+fn at(v: *Vec<T>, i: usize) -> *T return &v.all()[i]
+fn at(v: *mut Vec<T>, i: usize) -> *mut T return &v.all()[i]
 
 
 // No items, and no backing memory; keeps the shared header alive.
