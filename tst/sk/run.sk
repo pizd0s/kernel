@@ -232,7 +232,7 @@ fn maps():
 
 fn strings():
     when sk.wasm:
-        need(sizeof(Str) == 8, 290)
+        need(sizeof(Str) == 4, 290)
 
     empty: Str
 

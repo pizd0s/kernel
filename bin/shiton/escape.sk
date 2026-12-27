@@ -540,15 +540,7 @@ fn evalForeign(
 
         return e.eval(g, args[1])
 
-    if id == INT_STR_ALL:
-        return e.eval(g, args[0])
-
-    if (
-        id == INT_ARRAY_RESIZE_RAW
-        or id == INT_FAM_RESIZE_RAW
-        or id == INT_STR_SIZE
-        or id == INT_STR_FROM_BYTES
-    ):
+    if id == INT_ARRAY_RESIZE_RAW or id == INT_FAM_RESIZE_RAW:
         for arg in args:
             _ = e.eval(g, arg)
 

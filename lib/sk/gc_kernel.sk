@@ -202,32 +202,6 @@ fn resizedFam(
     return more
 
 
-// A GC-managed copy of bytes for an immutable Str (single allocation).
-@intrinsic("gc.copiedBytes")
-fn copiedBytes(from: ?*u8, count: usize) -> ?*mut Kept:
-    if not count:
-        return null
-
-    atTop = KEPT_HEAP.top
-    all   = wrapAdd(count, 15) & 0xffff_fff8
-
-    if wrapSub(KEPT_HEAP.end, atTop) >= all and count <= 0x4000_0000:
-        KEPT_HEAP.top           = atTop + all
-        *cast<*mut Kept>(atTop) = Kept(0, count)
-
-        made = cast<*mut u8>(atTop + 8)
-
-        rawCopy(made, from, count)
-
-        return cast<*mut Kept>(made)
-
-    made = moreKept(count, null)
-
-    rawCopy(cast<*mut u8>(made), from, count)
-
-    return made
-
-
 var GC_MARK: usize
 
 

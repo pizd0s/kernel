@@ -1273,7 +1273,7 @@ class Token(Struct_):
             targets = 7
         elif id_ == b'str':
             got = 2
-            targets = 7
+            targets = 6
         elif id_ == b'array':
             got = 3
             targets = 1
@@ -4227,10 +4227,8 @@ class Program(Struct_):
         if got == 89:
             return n == 6 and Field_(f, 'params').v[0].kind == 8 and Field_(f, 'params').v[0].to().isPtrTo(True) and Field_(f, 'params').v[1] is u and Field_(f, 'params').v[2] is u and Field_(f, 'params').v[3] is u and Field_(f, 'params').v[4] is u and Field_(f, 'params').v[5] is int_(4).pointer(False).maybe() and res is Field_(f, 'params').v[0]
         if got == 90:
-            return n == 2 and Field_(f, 'params').v[0] is int_(4).pointer(False).maybe() and Field_(f, 'params').v[1] is u and res.kind == 8 and res.to().isPtrTo(True)
-        if got == 91:
             return n == 0 and res.isPtrTo(False)
-        if got == 92:
+        if got == 91:
             return n == 1 and Field_(f, 'params').v[0] is int_(2) and res is v
         return False
 
@@ -13034,13 +13032,13 @@ def lookupCompilerFn(id_):
     if id_ == b'fam.resizeRaw':
         return intHit(19, 1)
     if id_ == b'str.fromBytes':
-        return intHit(20, 7)
+        return intHit(20, 6)
     if id_ == b'str.fromCstr':
         return intHit(21, 6)
     if id_ == b'str.size':
-        return intHit(22, 7)
+        return intHit(22, 6)
     if id_ == b'str.all':
-        return intHit(23, 7)
+        return intHit(23, 6)
     if id_ == b'str.is':
         return intHit(24, 6)
     if id_ == b'str.same':
@@ -13177,12 +13175,10 @@ def lookupHookFn(id_):
         return 88
     if id_ == b'gc.resizedFam':
         return 89
-    if id_ == b'gc.copiedBytes':
-        return 90
     if id_ == b'rt.started':
-        return 91
+        return 90
     if id_ == b'rt.ended':
-        return 92
+        return 91
     return 0
 
 

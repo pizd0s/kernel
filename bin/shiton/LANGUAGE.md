@@ -1300,8 +1300,8 @@ fn main(args: []cstr) -> i32:
 - Synchronous C calls accept any pointer (syscalls do not trigger GC);
   `cast<usize>(p)` remains an unsafe cast.
 - `Str` is an immutable byte string (`Str(bytes)` or `Str("...")`): a value
-  type (a single GC allocation on wasm, native `string` in Go, `bytes` in
-  Python).
+  type (a single 4-byte `Fam<StrHead, u8>` GC allocation on wasm, native
+  `string` in Go, `bytes` in Python).
 - A key of a `Map` has a `hash(key)` and a `same(key, another)`. A `for` goes
   through a `Map` in the order its keys came; `HashMap<K, V>` is an unordered
   hash table (`size`, `has`, `get`, `put`, `remove`, `clear`, no `each` or

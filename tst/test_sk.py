@@ -759,7 +759,7 @@ WRONG = {
     "union U:\n    a: u32\n    b: u64\n\nfn f(u: *U) -> ?*u32:\n    return &(u.a)": None,
     "fn f() -> (u8, ?u32):\n    return (1, null)": None,
     "fn f() -> u32:\n    tail u32(1)": "2:5: tail is of a call",
-    "fn f() -> fn(s: Str) -> u32:\n    return size": "2:12: this is size, and a fn(Str) -> u32 is needed",
+    "fn f() -> fn(p: *mut u32) -> Any:\n    return any": "2:12: this is any, and a fn(*mut u32) -> Any is needed",
     "fn f() -> u32:\n    when true:\n        return 1\n    else:\n        return 2\n    return 3": "6:5: nothing comes here",
     "fn f() -> Any:\n    return Any:\n        x = 1": "2:12: an Any is what its file makes: nobody else knows of its memory",
     "@intrinsic(\"nope\")\nfn f() return": "2:4: no function intrinsic \"nope\"",

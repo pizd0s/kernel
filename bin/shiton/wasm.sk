@@ -1867,7 +1867,7 @@ fn parts(w: *mut Low, l: *mut Lay) throws:
         // Fam<H, T>: offset 0 is a single Kept pointer from gc.resizedFam.
         l.has(w, w.kept.orElse(any))
     else:
-        // Array<T> and Str: offset 0 is a Kept pointer from gc.new.
+        // Array<T>: offset 0 is a Kept pointer from gc.resizedArray.
         l.has(w, w.kept.orElse(any))
         l.has(w, size)
 
@@ -4550,7 +4550,7 @@ fn foreignWith(
     return w.foreignWasm(of, v, args.all(), to_)
 
 
-// Array, Str, and Any intrinsics.
+// Array, Fam, and Any intrinsics.
 fn foreignWasm(
     w: *mut Low,
     of: *mut Instance,
@@ -4560,23 +4560,8 @@ fn foreignWasm(
 ) throws -> u32:
     id = of.fn_.intrinsic
 
-    if id == INT_ARRAY_ALL or id == INT_STR_ALL:
+    if id == INT_ARRAY_ALL:
         w.move(to_, args[0], v.t)
-
-        return 0
-
-    if id == INT_STR_SIZE:
-        return w.load(args[0], 4, IN_U32)
-
-    if id == INT_STR_FROM_BYTES:
-        from  = w.load(args[0], 0, IN_PTR)
-        count = w.load(args[0], 4, IN_U32)
-        lib   = w.ofHook(INT_HOOK_GC_COPIED_BYTES, "gc.copiedBytes")
-        made_ = w.op(OP_CALL, 0, REF, [from, count], u64(lib.id))
-
-        if to_:
-            w.store(to_, 0, IN_REF, made_)
-            w.store(to_, 4, IN_U32, count)
 
         return 0
 
