@@ -43,23 +43,22 @@ fn onKey(signal: i32):
     KEYED[which] = true
 
 
-fn consoleCatch():
-    unsafe:
-        action: c.sigaction
+fn consoleCatch() unsafe:
+    action: c.sigaction
 
-        action.__sa_handler.sa_handler = onResize
+    action.__sa_handler.sa_handler = onResize
 
-        c.sigaction(c.SIGWINCH, &action, null)
+    c.sigaction(c.SIGWINCH, &action, null)
 
-        action.__sa_handler.sa_handler = onEnd
+    action.__sa_handler.sa_handler = onEnd
 
-        c.sigaction(c.SIGCHLD, &action, null)
+    c.sigaction(c.SIGCHLD, &action, null)
 
-        action.__sa_handler.sa_handler = onKey
+    action.__sa_handler.sa_handler = onKey
 
-        c.sigaction(c.SIGINT, &action, null)
-        c.sigaction(c.SIGQUIT, &action, null)
-        c.sigaction(c.SIGTSTP, &action, null)
+    c.sigaction(c.SIGINT, &action, null)
+    c.sigaction(c.SIGQUIT, &action, null)
+    c.sigaction(c.SIGTSTP, &action, null)
 
 
 // ---- the terminals ----------------------------------------------------------
@@ -111,9 +110,8 @@ fn signalled(t: *mut ConsoleTerm):
     if RESIZED:
         RESIZED = false
 
-        unsafe:
-            if c.tcgetwinsize(c.STDIN_FILENO, &size) == 0:
-                c.tcsetwinsize(t.master.get(), &size)
+        unsafe if c.tcgetwinsize(c.STDIN_FILENO, &size) == 0:
+            c.tcsetwinsize(t.master.get(), &size)
 
     t.typeKeys()
 
@@ -253,27 +251,26 @@ fn consoleAnswered(call: *mut Call<bool>) throws:
 
 
 // Runs a program on a terminal, whose slave this is, in a session of its own.
-fn consoleStart(slave: i32, args: []cstr) -> Never:
-    unsafe:
-        if (
-            c.setsid() < 0
-            or c.ioctl(slave, c.TIOCSCTTY, 0)
-            or c.dup2(slave, c.STDIN_FILENO) < 0
-            or c.dup2(slave, c.STDOUT_FILENO) < 0
-            or c.dup2(slave, c.STDERR_FILENO) < 0
-        ):
-            why = c.errno.words()
+fn consoleStart(slave: i32, args: []cstr) -> Never unsafe:
+    if (
+        c.setsid() < 0
+        or c.ioctl(slave, c.TIOCSCTTY, 0)
+        or c.dup2(slave, c.STDIN_FILENO) < 0
+        or c.dup2(slave, c.STDOUT_FILENO) < 0
+        or c.dup2(slave, c.STDERR_FILENO) < 0
+    ):
+        why = c.errno.words()
 
-            c.dprintf(c.STDERR_FILENO, "console: the terminal: %s\n", why)
-            c._exit(127)
-
-        if slave > c.STDERR_FILENO:
-            c.close(slave)
-
-        e = exec(args[1], &args[2])
-
-        c.dprintf(c.STDERR_FILENO, "console: %s: %s\n", args[1], e.words())
+        c.dprintf(c.STDERR_FILENO, "console: the terminal: %s\n", why)
         c._exit(127)
+
+    if slave > c.STDERR_FILENO:
+        c.close(slave)
+
+    e = exec(args[1], &args[2])
+
+    c.dprintf(c.STDERR_FILENO, "console: %s: %s\n", args[1], e.words())
+    c._exit(127)
 
 
 // What poll is asked of a descriptor, of none for -1.
@@ -308,9 +305,8 @@ fn turn(t: *mut ConsoleTerm, input: *mut bool) -> bool:
         pollAsked(calls, c.POLLIN)
     ]
 
-    unsafe:
-        if c.poll(&fds[0], 4, -1) < 0:
-            return c.errno == c.EINTR
+    unsafe if c.poll(&fds[0], 4, -1) < 0:
+        return c.errno == c.EINTR
 
     if fds[0].revents and not t.fill():
         *input = false

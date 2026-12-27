@@ -694,7 +694,7 @@ fn goes(
 
     if body.chains:
         if function and not inside and body.steps.size() == 1:
-            if foldFn and canFlat(y, &body.steps[0]):
+            if canFlat(y, &body.steps[0]):
                 sub: Links
 
                 sub.links(null, &body.steps[0], true)
@@ -702,7 +702,8 @@ fn goes(
                 l.flat.add(" ")
                 l.flat.joined(&sub, sub.size())
 
-                return
+                if not isOverHeader(&body.steps[0]):
+                    return
 
         if inside or not leaves(&body.steps[0], function):
             all.links(y, &body.steps[0], inside)
@@ -735,6 +736,16 @@ fn goes(
             l.flat.add(" ")
             l.flat.joined(&sub, sub.size())
 
+            if not isOverHeader(s):
+                return
+
+            all.links(y, s, false)
+
+            return
+
+        if foldFn and (s.is.defer_ != null or s.is.unsafe_ != null):
+            all.links(y, s, false)
+
             return
 
         if not foldFn or s.hasBody() or leaves(s, true):
@@ -750,6 +761,16 @@ fn goes(
         return
 
     if bodyOf(s) == null:
+        if not foldFn or s.hasBody() or leaves(s, false):
+            return
+
+        sub: Links
+
+        sub.links(y, s, false)
+
+        if sub.size() == 1 and not sub[0].isUnder() and sub[0].open == null:
+            all.pushBack(sub[0])
+
         return
 
     if op = open if op.is.if_ != null:
@@ -899,7 +920,7 @@ fn links(all: *mut Links, y: ?*Styler, s: *Step, inside: bool):
             &o,
             body,
             s.first.line,
-            s.is.defer_ != null or s.is.unsafe_ != null,
+            false,
             open,
             false,
             s.is.block_ != null,
@@ -2090,7 +2111,7 @@ fn isLarge(y: *Styler, item: *Item) -> bool:
                 true
             )
 
-            return all[all.fit(0) - 1].isUnder()
+            return not all.useFlat(0) and all[all.fit(0) - 1].isUnder()
 
         return false
 

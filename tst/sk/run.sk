@@ -728,19 +728,18 @@ fn stale(which: u32) -> u32:
 
 
 @cold
-fn staleBoth(at: usize) -> u32:
-    unsafe:
-        p   = cast<*u8>(at)
-        sum = u32(*p)
+fn staleBoth(at: usize) -> u32 unsafe:
+    p   = cast<*u8>(at)
+    sum = u32(*p)
 
-        lessens()
+    lessens()
 
-        if NEAR_ALL:
-            sum += 1
-        else:
-            sum += *p
+    if NEAR_ALL:
+        sum += 1
+    else:
+        sum += *p
 
-        return sum
+    return sum
 
 
 @cold
@@ -876,7 +875,8 @@ var OLD_HOLDER: ?*mut OldHolder
 fn findInLocal(ch: u8) -> ?*mut u8:
     a = [u8('a'), 'b', 'c', 'd']
 
-    unsafe return c.memchr(&a[0], i32(ch), 4)
+    unsafe:
+        return c.memchr(&a[0], i32(ch), 4)
 
 
 fn makeShared(start: u32) -> (*mut u32, fn() -> u32, Any):
@@ -957,7 +957,8 @@ fn escapeViaCast(v: u32) -> usize:
     when sk.wasm:
         local = v + 5
 
-        unsafe return cast<usize>(&local)
+        unsafe:
+            return cast<usize>(&local)
 
     return v
 

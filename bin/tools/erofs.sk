@@ -275,13 +275,9 @@ fn open(n: ErofsNode, call: *mut Call<bool>, made: bool) throws:
 
 
 // Bytes of the image from a place, all there is room for.
-fn read(i: *ErofsImage, to: []mut u8, at: u32) throws:
-    unsafe:
-        if (
-            c.pread(i.file.get(), to.items(), to.size(), i64(at))
-            != i32(to.size())
-        ):
-            throw c.EIO
+fn read(i: *ErofsImage, to: []mut u8, at: u32) throws unsafe:
+    if c.pread(i.file.get(), to.items(), to.size(), i64(at)) != i32(to.size()):
+        throw c.EIO
 
 
 // A table of the image, which is before its end.

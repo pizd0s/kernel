@@ -459,9 +459,8 @@ fn catSave(path: cstr, bytes: []u8) throws:
 fn catReplace(fd: *mut Fd, beside: cstr, path: cstr, bytes: []u8) throws:
     writeAll(fd.get(), bytes)
 
-    unsafe:
-        if c.close(fd.give()) or c.rename(beside, path):
-            throw c.errno
+    unsafe if c.close(fd.give()) or c.rename(beside, path):
+        throw c.errno
 
 
 // The end of who could not do what it was to do with a file.

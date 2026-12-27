@@ -1049,14 +1049,13 @@ Everything of C's is said by `c.`: functions, constants, structs, `errno`.
 `c.py` reads them from the headers with clang, so there is nothing to declare.
 
 ```sk
-fn opened(path: cstr) throws -> i32:
-    unsafe:
-        fd = c.open(path, c.O_RDONLY | c.O_CLOEXEC)
+fn opened(path: cstr) throws -> i32 unsafe:
+    fd = c.open(path, c.O_RDONLY | c.O_CLOEXEC)
 
-        if fd < 0:
-            throw c.errno
+    if fd < 0:
+        throw c.errno
 
-        return fd
+    return fd
 
 
 fn ofC():
@@ -1097,7 +1096,8 @@ fn asked(p: ?*u8) -> i32:
     at = p else:
         return 0
 
-    unsafe return *cast<*i32>(at)
+    unsafe:
+        return *cast<*i32>(at)
 ```
 
 A pointer from C may be null, so it is a `?*T`. Calls into C, C variables and

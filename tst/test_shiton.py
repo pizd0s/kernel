@@ -63,10 +63,10 @@ def spoiled(text, seed):
 # style, which is an error of one that is to be made.
 WRONG_GO = {
     "fn f():\n    n = node(1)\n\n    n.next = n": None,
-    "fn f():\n    unsafe c.fork()": "text:2:12: the Go has no c.fork: bin/shiton/rt.go is where it would be",
-    "fn f():\n    unsafe:\n        how = c.fork\n\n        need(how() == 0)": "text:3:15: the Go has no c.fork: bin/shiton/rt.go is where it would be",
+    "fn f() unsafe c.fork()": "text:1:15: the Go has no c.fork: bin/shiton/rt.go is where it would be",
+    "fn f() unsafe:\n    how = c.fork\n\n    need(how() == 0)": "text:2:11: the Go has no c.fork: bin/shiton/rt.go is where it would be",
     "fn f():\n    n = node(1)\n\n    need(sizeof(Vec<u8>) > n.number)": "text:4:10: the Go has no size of a Vec<u8>",
-    "fn f():\n    unsafe need(cast<usize>(c.strerror(1)) > 0)": "text:2:17: the Go has no cast of a ?*mut u8 so",
+    "fn f() unsafe need(cast<usize>(c.strerror(1)) > 0)": "text:1:20: the Go has no cast of a ?*mut u8 so",
     "fn f():\n    s: c.stat\n\n    need(s.st_size == 0)": "text:2:5: the Go has no c.stat, a struct of C's",
     "fn f() need(embed(\"told.bin\").size() == 8)": None,
     "fn f() need(1  == 1)": "text:1:1: not in the style, which has here\n    fn f() need(1 == 1)\nshiton --style writes it",
@@ -82,11 +82,11 @@ WRONG_GO = {
 }
 WRONG_PYTHON = {
     "fn f():\n    n = node(1)\n\n    n.next = n": None,
-    "fn f():\n    unsafe c.fork()": "text:2:12: the Python has no c.fork: bin/shiton/rt.py is where it would be",
+    "fn f() unsafe c.fork()": "text:1:15: the Python has no c.fork: bin/shiton/rt.py is where it would be",
     "fn f():\n    when sk.python and not sk.wasm unsafe c.fork()": "text:2:43: the Python has no c.fork: bin/shiton/rt.py is where it would be",
     "fn f():\n    when not sk.python or sk.go or sk.wasm unsafe c.fork()": None,
     "fn f():\n    n = node(1)\n\n    need(sizeof(Vec<u8>) > n.number)": "text:4:10: the Python does not know how large a Vec<u8> is",
-    "fn f():\n    unsafe need(cast<usize>(c.strerror(1)) > 0)": "text:2:17: the Python has no cast of a ?*mut u8 to a u32",
+    "fn f() unsafe need(cast<usize>(c.strerror(1)) > 0)": "text:1:20: the Python has no cast of a ?*mut u8 to a u32",
     "fn f():\n    s: c.stat\n\n    need(s.st_size == 0)": "text:2:5: the Python has no c.stat, a struct of C's",
     "struct Two:\n    a: u32\n\n\nfn f():\n    row: [2]Two\n\n    need(row.all().items() != null)": "text:8:20: the Python has no pointer to several Two",
     (
@@ -188,7 +188,7 @@ WRONG_WASM = {
 WRONG_WASM_IN = {
     "fn f():\n    when sk.kernel and sk.wasm and not sk.go unsafe c.getpid()": None,
     "fn f():\n    when not sk.wasm or sk.go or sk.python:\n        nobody()": None,
-    "fn f():\n    unsafe c.fork()": None,
+    "fn f() unsafe c.fork()": None,
     "fn f():\n    a: c.in_addr\n\n    unsafe c.inet_ntoa(a)": "text:4:12: the wasm gives C no c.in_addr itself, only where it is",
 }
 MAIN = """

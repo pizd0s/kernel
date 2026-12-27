@@ -109,10 +109,9 @@ fn asked(args: []cstr) -> ?Asked:
 
 
 // The end of who could not do what it was to.
-fn spawnFailed(what: cstr, e: Errno, status: i32) -> Never:
-    unsafe:
-        c.dprintf(c.STDERR_FILENO, "spawn: %s: %s\n", what, e.words())
-        c._exit(status)
+fn spawnFailed(what: cstr, e: Errno, status: i32) -> Never unsafe:
+    c.dprintf(c.STDERR_FILENO, "spawn: %s: %s\n", what, e.words())
+    c._exit(status)
 
 
 fn spawnMain(args: []cstr) -> i32:

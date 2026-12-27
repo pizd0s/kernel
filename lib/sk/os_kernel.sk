@@ -67,11 +67,10 @@ fn outside(at: usize, count: usize) -> Never:
 
 
 // What an error is, in words.
-fn words(e: Errno) -> cstr:
-    unsafe:
-        c.__kernel_strerror(e, &ERROR_WORDS[0], ERROR_WORDS.size())
+fn words(e: Errno) -> cstr unsafe:
+    c.__kernel_strerror(e, &ERROR_WORDS[0], ERROR_WORDS.size())
 
-        return cast<cstr>(&ERROR_WORDS)
+    return cast<cstr>(&ERROR_WORDS)
 
 
 fn isAgain() -> bool unsafe return c.errno == c.EINTR
@@ -119,11 +118,8 @@ fn openFile(path: cstr, flags: i32, bits: i32) throws -> i32:
 
     at = block if s[0] == '/' break c.AT_FDROOT else break c.AT_FDCWD
 
-    unsafe:
-        if c.ctl(at, &x, flags & (c.O_CLOEXEC | c.O_NONBLOCK | c.O_NOCTTY)):
-            throw (
-                block if c.errno == c.ENOTTY break c.ENOTDIR else break c.errno
-            )
+    unsafe if c.ctl(at, &x, flags & (c.O_CLOEXEC | c.O_NONBLOCK | c.O_NOCTTY)):
+        throw (block if c.errno == c.ENOTTY break c.ENOTDIR else break c.errno)
 
     if x.ngot != 1:
         throw c.EIO

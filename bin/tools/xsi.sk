@@ -97,10 +97,7 @@ var XSI_PROCESSES: Vec<*mut Endpoint<XsiOf>>
 var XSI_WAITING: Vec<*mut Endpoint<XsiOf>>
 var XSI_SERVICE: Service<XsiOf>
 
-
 fn xsiSeconds() -> i64 unsafe return c.time(null)
-
-
 fn xsiMayCreate(flags: u32) -> bool return (flags & c.IPC_CREAT) != 0
 fn xsiPut(out: *mut Buffer, x: T) out.append(bytesOf(&x))
 

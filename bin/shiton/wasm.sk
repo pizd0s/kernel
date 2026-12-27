@@ -5682,7 +5682,6 @@ fn most(f: *Func, v: u32, deep: u32) -> u64:
 
 fn bitsMask(kind: u32) -> u64 if kind == W64 return u64(63) else return 31
 
-
 // Whether a value is 0 or 1.
 fn isTruth(f: *Func, v: u32) -> bool return f.most(v, 3) <= 1
 

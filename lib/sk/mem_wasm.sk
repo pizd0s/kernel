@@ -18,13 +18,13 @@ fn rawCopy(to: *mut u8, from: ?*u8, count: usize) c.memcpy(to, from, count)
 
 
 @inline
-fn memSame(a: []u8, b: []u8) -> bool:
-    unsafe return c.memcmp(a.items(), b.items(), a.size()) == 0
+fn memSame(a: []u8, b: []u8) -> bool unsafe:
+    return c.memcmp(a.items(), b.items(), a.size()) == 0
 
 
 @inline
-fn memHas(s: []u8, b: u8) -> bool:
-    unsafe return s.size() != 0 and c.memchr(s.items(), b, s.size()) != null
+fn memHas(s: []u8, b: u8) -> bool unsafe:
+    return s.size() != 0 and c.memchr(s.items(), b, s.size()) != null
 
 
 @inline

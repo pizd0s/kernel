@@ -9,12 +9,11 @@ fn umountMain(args: []cstr) -> i32:
 
         return 2
 
-    unsafe:
-        if c.umount(args[1]):
-            why = c.errno.words()
+    unsafe if c.umount(args[1]):
+        why = c.errno.words()
 
-            c.dprintf(c.STDERR_FILENO, "umount: %s: %s\n", args[1], why)
+        c.dprintf(c.STDERR_FILENO, "umount: %s: %s\n", args[1], why)
 
-            return 1
+        return 1
 
     return 0

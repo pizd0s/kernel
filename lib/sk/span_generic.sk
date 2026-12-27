@@ -57,11 +57,14 @@ fn part(s: []T, off: usize, count: usize) -> []T:
     if off > s.len or count > s.len - off:
         outside(wrapAdd(off, count), s.len)
 
-    if not off unsafe return Span(s.ptr, count)
+    if not off unsafe:
+        return Span(s.ptr, count)
 
-    if not count unsafe return Span<T>(null, 0)
+    if not count unsafe:
+        return Span<T>(null, 0)
 
-    if p = s.ptr unsafe return Span(offset(p, off), count)
+    if p = s.ptr unsafe:
+        return Span(offset(p, off), count)
 
     outside(off, s.len)
 
@@ -71,18 +74,21 @@ fn part(s: []mut T, off: usize, count: usize) -> []mut T:
     if off > s.len or count > s.len - off:
         outside(wrapAdd(off, count), s.len)
 
-    if not off unsafe return MutSpan(s.ptr, count)
+    if not off unsafe:
+        return MutSpan(s.ptr, count)
 
-    if not count unsafe return MutSpan<T>(null, 0)
+    if not count unsafe:
+        return MutSpan<T>(null, 0)
 
-    if p = s.ptr unsafe return MutSpan(offset(p, off), count)
+    if p = s.ptr unsafe:
+        return MutSpan(offset(p, off), count)
 
     outside(off, s.len)
 
 
 // The bytes of a string, without the 0 after them.
-fn bytesOf(text: cstr) -> []u8:
-    unsafe return Span(cast<*u8>(text), c.strlen(text))
+fn bytesOf(text: cstr) -> []u8 unsafe:
+    return Span(cast<*u8>(text), c.strlen(text))
 
 
 // What of a string is after as many bytes.

@@ -564,8 +564,7 @@ fn device() -> u64:
 
     st: c.stat
 
-    unsafe:
-        if c.fstat(ends.ours.get(), &st):
-            fatal("service: a pair for a device: errno", c.errno)
+    unsafe if c.fstat(ends.ours.get(), &st):
+        fatal("service: a pair for a device: errno", c.errno)
 
     return st.st_ino

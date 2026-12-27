@@ -455,9 +455,8 @@ fn devfsMain(args: []cstr) -> i32:
 
     defer asked.close()
 
-    unsafe:
-        if c.fcntl(asked.get(), c.F_SETFD, c.FD_CLOEXEC):
-            fatal("devfs: errno", c.errno)
+    unsafe if c.fcntl(asked.get(), c.F_SETFD, c.FD_CLOEXEC):
+        fatal("devfs: errno", c.errno)
 
     at = DEVFS_SERVICE.watch(&asked)
 

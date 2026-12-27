@@ -24,7 +24,8 @@ fn size(v: *Vec<T>) -> usize:
 
 
 fn all(v: *Vec<T>) -> []T:
-    if h = v.data.head() unsafe return Span(v.data.items(h), h.count)
+    if h = v.data.head() unsafe:
+        return Span(v.data.items(h), h.count)
 
     empty: []T
 
@@ -32,7 +33,8 @@ fn all(v: *Vec<T>) -> []T:
 
 
 fn all(v: *mut Vec<T>) -> []mut T:
-    if h = v.data.head() unsafe return MutSpan(v.data.items(h), h.count)
+    if h = v.data.head() unsafe:
+        return MutSpan(v.data.items(h), h.count)
 
     empty: []mut T
 

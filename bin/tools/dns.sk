@@ -412,9 +412,8 @@ fn asks(q: *mut DnsQuery, server: *DnsServer) -> bool:
     socket = server.card.open() else:
         return false
 
-    unsafe:
-        if c.getentropy(cast<*mut u8>(&q.id), 2):
-            fatal("dns: getentropy: errno", c.errno)
+    unsafe if c.getentropy(cast<*mut u8>(&q.id), 2):
+        fatal("dns: getentropy: errno", c.errno)
 
     q.question[0] = wrap<u8>(q.id >> 8)
     q.question[1] = wrap<u8>(q.id)

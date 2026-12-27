@@ -5,18 +5,17 @@
 
 
 // The names a directory has, but "." and "..": none when it is not there.
-fn namesIn(path: cstr) -> []u8:
-    unsafe:
-        from = c.opendir(path) else:
+fn namesIn(path: cstr) -> []u8 unsafe:
+    from = c.opendir(path) else:
+        return
+
+    defer c.closedir(from)
+
+    loop:
+        entry = c.readdir(from) else:
             return
 
-        defer c.closedir(from)
+        name = bytesOf(cast<cstr>(&entry.d_name[0]))
 
-        loop:
-            entry = c.readdir(from) else:
-                return
-
-            name = bytesOf(cast<cstr>(&entry.d_name[0]))
-
-            if not name.is(".") and not name.is(".."):
-                yield name
+        if not name.is(".") and not name.is(".."):
+            yield name

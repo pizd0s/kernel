@@ -2196,7 +2196,6 @@ fn instanceSize(m: *Module) -> u32:
 // How far below the memory the block begins.
 fn below(m: *Module) -> u32 return aligned(m.instanceSize() + 8, 4096)
 
-
 // Where the block says where the memory ends for an access.
 fn endAt(m: *Module) -> u32 if m.tail_ return HEADER else return 8
 
@@ -3250,8 +3249,6 @@ fn nops(a: *mut Asm, count: u32):
 
 
 fn prefixOf(size: u32) -> u32 if size == 4 return 2 else return 3
-
-
 fn fmov(a: *mut Asm, dst: u32, src: u32) a.vexRr(0, 1, false, 0x28, dst, 0, src)
 
 
@@ -3431,8 +3428,6 @@ enum:
 // How many bits a type of floats keeps of sig, and the least power it has at
 // their top.
 fn precision(kind: u32) -> u32 if kind == F32 return 24 else return 53
-
-
 fn lowest(kind: u32) -> i32 if kind == F32 return -126 else return -1022
 
 
@@ -10935,8 +10930,6 @@ struct Code:
 
 
 fn sizeOf(kind: u32) -> u32 if kind == I32 or kind == F32 return 4 else return 8
-
-
 fn isTest(op: u32) -> bool return op >= OP_EQZ and op <= OP_GE_U
 fn isFloatTest(op: u32) -> bool return op >= OP_FEQ and op <= OP_FGE
 fn isCall(op: u32) -> bool return op == OP_CALL or op == OP_CALL_BY

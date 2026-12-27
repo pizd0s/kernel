@@ -917,9 +917,8 @@ fn tmpfsMain(args: []cstr) -> i32:
     TMP_TREE.root       = tmpNewNode(TMP_DIR, 0x3ff, 0, 0) // 01777
     TMP_SERVICE.onClose = tmpOnClose
 
-    unsafe:
-        if c.fcntl(channel.get(), c.F_SETFD, c.FD_CLOEXEC):
-            fatal("tmpfs: errno", c.errno)
+    unsafe if c.fcntl(channel.get(), c.F_SETFD, c.FD_CLOEXEC):
+        fatal("tmpfs: errno", c.errno)
 
     TMP_SERVICE.watch(&channel)
 

@@ -43,9 +43,8 @@ fn fillRandom(to: []mut u8) throws:
     for at in range((to.size() + 255) / 256):
         some = min(256, to.size() - at * 256)
 
-        unsafe:
-            if c.getentropy(to.part(at * 256, some).items(), some):
-                throw c.EIO
+        unsafe if c.getentropy(to.part(at * 256, some).items(), some):
+            throw c.EIO
 
 
 fn read(s: *DevSource, call: *mut Call<DevSource>) throws:

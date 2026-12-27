@@ -41,7 +41,8 @@ fn size(s: Str) -> usize:
 
 @inline
 fn all(s: Str) -> []u8:
-    if h = s.data.head() unsafe return Span(s.data.items(h), h.count)
+    if h = s.data.head() unsafe:
+        return Span(s.data.items(h), h.count)
 
     empty: []u8
 

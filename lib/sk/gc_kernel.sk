@@ -212,8 +212,8 @@ fn resizedFam(
 var GC_MARK: usize
 
 
-fn gcManual(on: bool):
-    unsafe c.__kernel_gc_manual(block if on break u32(1) else break u32(0))
+fn gcManual(on: bool) unsafe:
+    c.__kernel_gc_manual(block if on break u32(1) else break u32(0))
 
 
 @cold

@@ -20,7 +20,8 @@ fn enroll(
     name: cstr,
     mode: u32
 ) throws -> (*mut Endpoint<T>, Stat):
-    unsafe return s.enroll(name, mode, c.geteuid(), c.getegid())
+    unsafe:
+        return s.enroll(name, mode, c.geteuid(), c.getegid())
 
 
 // The same of one that is another's.

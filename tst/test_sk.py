@@ -181,7 +181,7 @@ WRONG = {
     "struct Tree2:\n    left: Tree2": "2:5: a Tree2 has a Tree2 in it, which has no end: put it behind a *Tree2",
     "struct A:\n    b: B\n\nstruct B:\n    a: [2]A": "2:5: a B has a B in it, which has no end: put it behind a *B",
     "fn g() -> Buffer:\n    b: Buffer\n    return b\n\nfn f() -> usize:\n    return g().all().size()": "6:16: none of these takes (Vec<u8>)\n    all(a: *Array<T>) -> []T\n    all(a: *mut Array<T>) -> []mut T\n    all(s: []T) -> []T\n    all(s: []mut T) -> []mut T\n    all(s: Str) -> []u8\n    all(v: *Vec<T>) -> []T\n    all(v: *mut Vec<T>) -> []mut T",
-    "fn f(v: *mut Vec<*Node>):\n    v.resize(4)": "2:7: zero is given no value: there is no *Node of zeros, *Node is one\n    in zeroSlice of T = *Node, mem_generic.sk:25:9\n    in resize of T = *Node, vec_generic.sk:99:13",
+    "fn f(v: *mut Vec<*Node>):\n    v.resize(4)": "2:7: zero is given no value: there is no *Node of zeros, *Node is one\n    in zeroSlice of T = *Node, mem_generic.sk:25:9\n    in resize of T = *Node, vec_generic.sk:101:13",
     "fn f(a: *mut Array<*Node>):\n    a.resize(4)": "2:7: zero is given no value: there is no *Node of zeros, *Node is one\n    in resize of T = *Node, array_generic.sk:27:9",
     "fn f(v: *mut Vec<*Node>) -> ?*Node:\n    return v.pop()": None,
     # Casts and C interop with unified pointers.
@@ -1288,9 +1288,11 @@ STYLE_SHORT = {
     "fn f() -> u32:\n    x = block:\n        if a:\n            break 1\n        else:\n            break 2\n    return x\n": "fn f() -> u32:\n    x = block if a break 1 else break 2\n\n    return x\n",
     "fn f() -> u32:\n    x = block -> u32:\n        if a:\n            break 1\n        else:\n            break 2\n    return x\n": "fn f() -> u32:\n    x = block -> u32 if a break 1 else break 2\n\n    return x\n",
     "@unsafe\nfn f() return\n": "@unsafe\nfn f() return\n",
-    "fn f():\n    unsafe:\n        c.close(fd)\n": "fn f():\n    unsafe c.close(fd)\n",
-    "fn f():\n    defer unsafe:\n        c.close(fd)\n": "fn f():\n    defer unsafe c.close(fd)\n",
+    "fn f():\n    unsafe:\n        c.close(fd)\n": "fn f() unsafe c.close(fd)\n",
+    "fn f():\n    defer unsafe:\n        c.close(fd)\n": "fn f() defer unsafe c.close(fd)\n",
     "fn f(p: *u8) -> usize:\n    unsafe:\n        return cast<usize>(p)\n": "fn f(p: *u8) -> usize unsafe return cast<usize>(p)\n",
+    "fn f(a: bool, p: *u8) -> usize:\n    if a unsafe return cast<usize>(p)\n    return 0\n": "fn f(a: bool, p: *u8) -> usize:\n    if a unsafe:\n        return cast<usize>(p)\n\n    return 0\n",
+    "fn bytesOf(text: cstr) -> []u8:\n    unsafe return Span(cast<*u8>(text), c.strlen(text))\n": "fn bytesOf(text: cstr) -> []u8 unsafe:\n    return Span(cast<*u8>(text), c.strlen(text))\n",
     "fn f() -> usize:\n    x = block:\n        unsafe:\n            break cast<usize>(p)\n    return x\n": "fn f() -> usize:\n    x = block unsafe break cast<usize>(p)\n\n    return x\n",
     "fn f() -> u32:\n    x = block:\n        if a:\n            break 1\n        else:\n            unsafe:\n                break c.open(p, 0)\n    return x\n": "fn f() -> u32:\n    x = block if a break 1 else unsafe break c.open(p, 0)\n\n    return x\n",
 }
