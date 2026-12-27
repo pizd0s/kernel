@@ -73,10 +73,6 @@ fn headers(rows: []u32) -> u32:
     while n % 7 != 0:
         n += 1
 
-    do:
-        n += 1
-    while n % 5 != 0
-
     loop:
         if n % 3 == 0:
             return n
@@ -84,8 +80,8 @@ fn headers(rows: []u32) -> u32:
         n += 5
 ```
 
-Headers are `if`, `else`, `for`, `while`, `loop`, `do`, `when`, `step`,
-`block`, `defer`, `fn`, a value `T:` and a call `f(x):`. `step` runs its updates
+Headers are `if`, `else`, `for`, `while`, `loop`, `when`, `step`,
+`block`, `defer`, `unsafe`, `fn`, a value `T:` and a call `f(x):`. `step` runs its updates
 at the end of its block, and variables updated by `step` are not modified inside
 its body. A nameless `block:` opens a scope without a label. There are four
 things to do with a block, and each works with every header, in any mix:
@@ -526,8 +522,8 @@ fn ratio2(a: ?u32, b: ?u32) -> u32:
 ### On the line
 
 - After a header, what goes on is a word of the language, or `block _`. After
-  one that is over by itself, `else`, `loop`, `do`, `block name`, `fn(...)`, it
-  is anything.
+  one that is over by itself, `else`, `loop`, `block name`, `defer`, `unsafe`,
+  `fn(...)`, it is anything.
 - What leaves, `return`, `yield`, `throw`, `break`, has a line of its own, where
   it is seen. The exceptions are a function that is all on one line, and
   brackets.
@@ -1155,7 +1151,7 @@ fn main(args: []cstr) -> i32:
 
     need(args.size() == 1)
     first()
-    need(headers([1, 2]) == 15)
+    need(headers([1, 2]) == 24)
     leaves()
     leavesToo()
 

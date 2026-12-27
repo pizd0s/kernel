@@ -329,7 +329,7 @@ fn express(o: *mut Pieces, e: *Lambda):
 
     o_.add("fn")
     o_.signed(e.head)
-    all.goes(null, &o_, e.body, 0, true, null, false, false, true, false)
+    all.goes(null, &o_, e.body, 0, true, null, false, true, false)
     o.joined(&all, all.size())
 
 
@@ -368,7 +368,7 @@ fn express(o: *mut Pieces, e: *Giving):
     o_: Pieces
 
     o_.givingHead(e)
-    all.goes(null, &o_, e.body, 0, false, null, true, true, true, false)
+    all.goes(null, &o_, e.body, 0, false, null, true, true, false)
     o.mark(GROUP)
 
     for i in range(all.size()):
@@ -465,11 +465,11 @@ fn header(o: *mut Pieces, s: *Step):
             o.add(block if i == 0 break "step " else break ", ")
             o.stepped(&stepping.steps[i])
     else if loop_ = s.is.loop_:
-        o.add(loop_.word)
-
-        if test = loop_.test if not loop_.word.is("do"):
-            o.add(" ")
+        if test = loop_.test:
+            o.add("while ")
             o.whole(&test)
+        else:
+            o.add("loop")
 
 
 fn stepped(o: *mut Pieces, s: *Step):
@@ -490,8 +490,8 @@ fn names(o: *mut Pieces, names: *Vec<*Token>):
 
 // A header, and what is under it, as a block, as the parts of a value or as
 // what a call is given; or, with nothing under it, what a line ends with. And
-// whether it is what leaves; and the if whose else, or the do whose while,
-// comes after what is under it.
+// whether it is what leaves; and the if whose else comes after what is under
+// it.
 struct Link:
     text:   Pieces
     flat:   Pieces
@@ -576,11 +576,10 @@ fn isFlatLeaf(s: *Step) -> bool:
     return true
 
 
-// A single-body header that is over by itself (no expression in its header,
-// and no closing keyword like do..while).
+// A single-body header that is over by itself (no expression in its header).
 fn isOverHeader(s: *Step) -> bool:
     if loop_ = s.is.loop_:
-        return loop_.word.is("loop")
+        return loop_.test == null
 
     return s.is.block_ != null or s.is.defer_ != null or s.is.unsafe_ != null
 
@@ -683,7 +682,6 @@ fn goes(
     function: bool,
     open: ?Step,
     allowElse: bool,
-    isBlock: bool,
     inside: bool,
     foldFn: bool
 ):
@@ -777,9 +775,6 @@ fn goes(
         return
 
     if if_ = s.is.if_ if if_.otherwise != null and not allowElse:
-        return
-
-    if loop_ = s.is.loop_ if loop_.close != null and not isBlock:
         return
 
     all.links(y, s, false)
@@ -895,9 +890,6 @@ fn isOpen(s: *Step) -> bool:
     if if_ = s.is.if_:
         return if_.otherwise != null
 
-    if loop_ = s.is.loop_:
-        return loop_.close != null
-
     return false
 
 
@@ -923,7 +915,6 @@ fn links(all: *mut Links, y: ?*Styler, s: *Step, inside: bool):
             false,
             open,
             false,
-            s.is.block_ != null,
             inside,
             s.is.defer_ != null or s.is.unsafe_ != null
         )
@@ -938,19 +929,7 @@ fn links(all: *mut Links, y: ?*Styler, s: *Step, inside: bool):
             o_: Pieces
 
             o_.add("else")
-
-            all.goes(
-                null,
-                &o_,
-                otherwise,
-                0,
-                false,
-                null,
-                true,
-                false,
-                true,
-                false
-            )
+            all.goes(null, &o_, otherwise, 0, false, null, true, true, false)
     else if other = s.is.otherwise_:
         o.simple(&other.of)
 
@@ -975,7 +954,6 @@ fn links(all: *mut Links, y: ?*Styler, s: *Step, inside: bool):
             s.first.line,
             false,
             null,
-            false,
             false,
             inside,
             false
@@ -1021,7 +999,6 @@ fn links(all: *mut Links, y: ?*Styler, e: *Expr, inside: bool):
             true,
             null,
             false,
-            false,
             inside,
             false
         )
@@ -1043,7 +1020,6 @@ fn links(all: *mut Links, y: ?*Styler, e: *Expr, inside: bool):
             giving.word.line,
             false,
             null,
-            true,
             true,
             inside,
             false
@@ -1137,7 +1113,6 @@ struct Row:
     comment:    Str
     own:        bool
     inside:     bool // a comment too long for the line goes under it
-    closes:     bool // or above it, as deep as the block this is the end of
     sepComment: bool // a moved comment above this row gets an empty line first
 
 
@@ -1720,12 +1695,6 @@ fn lastLine(s: *Step) -> u32:
 
         return lastLine(if_.body)
 
-    if loop_ = s.is.loop_:
-        if close = loop_.close:
-            return close.line
-
-        return lastLine(loop_.body)
-
     if body = bodyOf(s):
         return lastLine(body)
 
@@ -1916,27 +1885,8 @@ fn linked(
 
 
 // What comes after all that is under a header, as deep as it is: the else of an
-// if, the while of a do. A comment before that is of what is above it.
+// if. A comment before that is of what is above it.
 fn closed(y: *mut Styler, s: *Step, depth: usize):
-    if loop_ = s.is.loop_:
-        close = loop_.close else:
-            return
-
-        test = loop_.test else:
-            return
-
-        y.above(close.line, depth + STEP, 0)
-
-        r = row(depth)
-
-        r.rest.add("while ")
-        r.rest.whole(&test)
-
-        r.closes  = true
-        r.comment = y.beside(close.line)
-
-        y.rows.pushBack(r)
-
     if if_ = s.is.if_:
         other = if_.other else:
             return
@@ -1961,19 +1911,7 @@ fn closed(y: *mut Styler, s: *Step, depth: usize):
             all.begin(0, &o)
         else:
             o.add("else")
-
-            all.goes(
-                y,
-                &o,
-                body,
-                other.line,
-                false,
-                null,
-                true,
-                false,
-                false,
-                false
-            )
+            all.goes(y, &o, body, other.line, false, null, true, false, false)
 
         y.linked(&all, depth, other.line, Str(""), 0, true, false)
 
@@ -2097,19 +2035,7 @@ fn isLarge(y: *Styler, item: *Item) -> bool:
             o: Pieces
 
             o.named(item, fn_)
-
-            all.goes(
-                y,
-                &o,
-                body,
-                item.at.line,
-                true,
-                null,
-                false,
-                false,
-                false,
-                true
-            )
+            all.goes(y, &o, body, item.at.line, true, null, false, false, true)
 
             return not all.useFlat(0) and all[all.fit(0) - 1].isUnder()
 
@@ -2225,18 +2151,7 @@ fn item(y: *mut Styler, item: *Item, small: bool):
         if body = f.body:
             all: Links
 
-            all.goes(
-                y,
-                &o,
-                body,
-                item.at.line,
-                true,
-                null,
-                false,
-                false,
-                false,
-                true
-            )
+            all.goes(y, &o, body, item.at.line, true, null, false, false, true)
 
             for param in f.head.params if name = param.name:
                 all[0].names.pushBack(name.text)
@@ -2394,14 +2309,14 @@ fn styled(y: *mut Styler) throws -> Str:
 
         rows: Vec<?*mut Row>
 
-        if r.sepComment and not r.inside and not r.closes and long > 0:
+        if r.sepComment and not r.inside and long > 0:
             if prev = y.rows[long - 1]:
                 if not prev.own and prev.depth >= r.depth:
                     rows.pushBack(null)
 
         rows.addLines(
             &lines,
-            r.depth + (block if r.inside or r.closes break STEP else break 0)
+            r.depth + (block if r.inside break STEP else break 0)
         )
 
         y.insert(long + (block if r.inside break 1 else break 0), &rows)

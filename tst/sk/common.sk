@@ -1400,26 +1400,27 @@ fn twice(f: fn() -> u32) -> u32 return f() + f()
 fn endOf(n: u32) GONE += n
 
 
-fn dos():
+fn steps():
     n = u32(0)
 
-    do:
+    block done loop:
         n += 1
-    while n < 0
+
+        if n >= 1:
+            break done
 
     need(n == 1, 240)
 
     turns = u32(0)
 
-    do step n += 1:
+    while n < 5 step n += 1:
         turns += n
-    while n < 5
 
     need(turns == 1 + 2 + 3 + 4 and n == 5, 241)
 
     odd = u32(0)
 
-    block done do step n += 1 block next:
+    block done loop step n += 1 block next:
         if n % 2 == 0:
             break next
 
@@ -1427,7 +1428,6 @@ fn dos():
             break done
 
         odd += n
-    while n < 100
 
     need(n == 11 and odd == 5 + 7 + 9, 242)
 
@@ -3243,7 +3243,7 @@ fn common(which: u32):
     functions()
     unnamed()
     blocks()
-    dos()
+    steps()
     places()
     orders()
     embeds()

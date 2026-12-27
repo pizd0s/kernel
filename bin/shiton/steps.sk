@@ -540,10 +540,9 @@ fn step_(k: *mut Checker, s: *Loop, at: *Token) throws -> Done:
 
     body: Vec<Act>
 
-    leaves = k.block_(s.body, &body)
-    never  = block if s.word.is("do") break leaves else break test == null
+    _ = k.block_(s.body, &body)
 
-    return Done(asAct(new DoLoop(s.word, test, body), at), never)
+    return Done(asAct(new DoLoop(test, body), at), test == null)
 
 
 fn step_(k: *mut Checker, s: *Block, at: *Token) throws -> Done:

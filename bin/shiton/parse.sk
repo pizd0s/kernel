@@ -938,8 +938,8 @@ fn isHeader(t: *Token) -> bool:
     return t.text.is("return") or t.text.is("yield") or t.text.is("tail")
 
 
-const HEADERS = "if when for while loop do step block defer unsafe throw break"
-const BODY_HEADERS = "if when for while loop do step block defer unsafe"
+const HEADERS = "if when for while loop step block defer unsafe throw break"
+const BODY_HEADERS = "if when for while loop step block defer unsafe"
 
 
 fn isBodyHeader(t: *Token) -> bool:
@@ -1050,23 +1050,14 @@ fn statement(p: *mut Parser, chained: bool) throws -> Step:
 
     if p.takes("while"):
         test  = p.expression()
-        loop_ = new Loop(at.text, test, p.under(false, false), null)
+        loop_ = new Loop(test, p.under(false, false))
 
         return asStep(loop_, at, at)
 
     if p.takes("loop"):
         body = p.under(true, false)
 
-        return asStep(new Loop(at.text, null, body, null), at, at)
-
-    if p.takes("do"):
-        body  = p.under(true, false)
-        close = p.need("while")
-        test  = p.expression()
-
-        p.ends()
-
-        return asStep(new Loop(at.text, test, body, close), at, at)
+        return asStep(new Loop(null, body), at, at)
 
     if p.takes("step"):
         steps = p.stepping()
@@ -1606,7 +1597,7 @@ fn letters(p: *mut Parser) throws -> Vec<Str>:
     if not p.takes("<"):
         return types
 
-    do:
+    block done loop:
         name   = p.name()
         letter = name.text.all()
 
@@ -1616,7 +1607,9 @@ fn letters(p: *mut Parser) throws -> Vec<Str>:
             )
 
         types.pushBack(name.text)
-    while p.takes(",")
+
+        if not p.takes(","):
+            break done
 
     p.need(">")
 

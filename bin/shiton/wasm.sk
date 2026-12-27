@@ -4998,9 +4998,8 @@ fn do_(w: *mut Low, s: *DoLoop) throws:
     head_ = f.newBlock()
     body_ = f.newBlock()
     out   = f.newBlock()
-    last  = s.word.is("do")
 
-    w.jump(block if last break body_ else break head_)
+    w.jump(head_)
     w.go(head_)
 
     if test = s.test:

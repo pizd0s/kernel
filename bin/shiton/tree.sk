@@ -533,10 +533,8 @@ struct For:
 
 
 struct Loop:
-    word:  Str
-    test:  ?Expr
-    body:  *Body
-    close: ?*Token
+    test: ?Expr
+    body: *Body
 
 
 struct Stepping:

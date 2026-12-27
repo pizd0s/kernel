@@ -400,7 +400,7 @@ fn erase(t: *mut PtyTerminal, key: u8):
 
     found = false // a letter of the word
 
-    do:
+    loop:
         at = t.line.size() - 1
 
         while at and t.goesOn(t.line[at]):
@@ -415,7 +415,9 @@ fn erase(t: *mut PtyTerminal, key: u8):
 
         t.line.resize(at)
         t.rub(was, key, word)
-    while (all or word) and t.line.size()
+
+        if not ((all or word) and t.line.size()):
+            return
 
 
 // It is over: the slave reads it, and its last byte, a newline or VEOL's, or
@@ -759,9 +761,7 @@ fn isDone(
 // Goes on with all that wait, for as long as one lets another: a read of the
 // master's makes room for a write of the slave's, and ends its drain.
 fn goOn(t: *mut PtyTerminal):
-    more: bool
-
-    do:
+    block done loop:
         more = false
 
         for i in range(t.waiting.size()):
@@ -780,7 +780,9 @@ fn goOn(t: *mut PtyTerminal):
                     PTY_SERVICE.wake(w, t.due(&w.of.task))
 
         t.waiting.only fn(x) return not (*x).closed
-    while more
+
+        if not more:
+            break done
 
     t.tell()
 

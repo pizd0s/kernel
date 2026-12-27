@@ -699,9 +699,7 @@ fn answered(call: *mut Call<XsiOf>) throws:
 // Something changed: the calls that wait are tried in their order, until none
 // goes on.
 fn xsiRetry():
-    more: bool
-
-    do:
+    block done loop:
         more = false
 
         for i in range(XSI_WAITING.size()):
@@ -711,7 +709,9 @@ fn xsiRetry():
                 more = true
 
         XSI_WAITING.only fn(x) return not (*x).closed
-    while more
+
+        if not more:
+            break done
 
 
 fn goesOn(e: *mut Endpoint<XsiOf>) -> bool:

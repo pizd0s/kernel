@@ -2018,9 +2018,7 @@ fn does(g: *mut Go, s: *DoLoop) throws:
 
     g.deep -= 1
 
-    last = s.word.is("do")
-
-    if not last and not of.lines.size():
+    if not of.lines.size():
         g.say("for % {", of.text)
         g.under(s.body.all())
         g.say("}")
@@ -2028,18 +2026,11 @@ fn does(g: *mut Go, s: *DoLoop) throws:
         return
 
     g.say("for {")
-
-    if last:
-        g.under(s.body.all())
-
     g.lines.append(of.lines.all())
     g.say("\tif !% {", of.text)
     g.say("\t\tbreak")
     g.say("\t}")
-
-    if not last:
-        g.under(s.body.all())
-
+    g.under(s.body.all())
     g.say("}")
 
 

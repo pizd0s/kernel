@@ -673,7 +673,6 @@ struct DoEach:
 
 
 struct DoLoop:
-    word: Str
     test: ?*mut Value
     body: Vec<Act>
 

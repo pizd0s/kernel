@@ -381,7 +381,7 @@ WRONG = {
     "fn f():\n\treturn": "2:1: a tab: a line is indented by spaces",
     "fn f(\n    a: u32, // one\n    b: u32\n):\n    return": "2:13: a comment within brackets: it goes above the line, or after its end",
 
-    # What a block gives, and a do.
+    # What a block gives, and step.
     "fn f(a: u32) -> u32:\n    x = block if a:\n        break u32(6)\n    else:\n        break 3\n    return x": None,
     "fn f(a: u32) -> u32:\n    x = a >> block if a > 9:\n        break 6\n    else if a > 5:\n        break 3\n    else:\n        break 0\n    return x": None,
     "fn f(a: u32) -> u32:\n    x = a + block if a > 9:\n        break 6\n    else:\n        break 3\n    return x": None,
@@ -402,9 +402,9 @@ WRONG = {
     "fn f(a: u32) -> u32:\n    x = block last:\n        block b:\n            if a:\n                break last u32(1)\n            break b\n        return 3\n    return x": None,
     "fn f(a: u32) -> u32:\n    x = block last -> u32:\n        if a:\n            break last 1\n        break last 2\n    return x": None,
     "fn f(a: u32) -> u32:\n    x = block:\n        y = block:\n            break a\n        break y\n    return x": None,
-    "fn f(a: u32) -> u32:\n    i = u32(0)\n    do:\n        i += 1\n    while i < a\n    return i": None,
-    "fn f(a: u32) -> u32:\n    i = u32(0)\n    n = u32(0)\n    do step i += 1:\n        n += i\n    while i < a\n    return n": None,
-    "fn f(a: u32):\n    i = u32(0)\n    block done do block next:\n        i += 1\n        if i == 3:\n            break next\n        if i == 7:\n            break done\n    while i < a": None,
+    "fn f(do: u32) -> u32:\n    return do": None,
+    "fn f(a: u32) -> u32:\n    i = u32(0)\n    n = u32(0)\n    block done loop step i += 1:\n        n += i\n        if i >= a:\n            break done\n    return n": None,
+    "fn f(a: u32):\n    i = u32(0)\n    block done loop block next:\n        i += 1\n        if i == 3:\n            break next\n        if i == 7 or i >= a:\n            break done": None,
     "fn f(a: u32) -> u32:\n    n = u32(0)\n    for i in range(a) step n += i block next:\n        if i == 2:\n            break next\n        node(1)\n    return n": None,
     "fn f(v: *Vec<u32>) -> u32:\n    n = u32(0)\n    for x in v step n += x if x == 3:\n        return n\n    return n": None,
     "fn f(a: u32) -> u32:\n    i = u32(0)\n    while i < a step i += 1:\n        i += 7\n    return i": "4:11: i is changed by step: not inside its block",
@@ -422,8 +422,6 @@ WRONG = {
     "fn f(a: u32) -> u32:\n    i = u32(0)\n    while i < a step i += 1\n    return i": "3:28: ':' is needed here, not the end of a line",
     "fn f(a: u32):\n    for i in range(a) step i + 1:\n        node(1)": "2:28: this says nothing by itself",
     "fn f(a: u32):\n    for _ in range(a) step k += 1:\n        k = a\n        node(u64(k))": "2:28: nothing is named k",
-    "fn f(a: u32) -> u32:\n    do:\n        node(1)\n    return a": "4:5: 'while' is needed here, not 'return'",
-    "fn f(a: u32) -> u32:\n    do:\n        x = a\n        node(u64(x))\n    while x\n    return a": "5:11: nothing is named x",
     "fn f(a: u32) -> i32:\n    x = block if a:\n        break 1\n    return x": "2:9: this block has a way with no value: each ends with a break, or leaves",
     "fn f(a: u32) -> i32:\n    x = block for _ in range(a):\n        break 1\n    return x": "2:9: this block has a way with no value: each ends with a break, or leaves",
     "fn f(a: u32) -> i32:\n    x = block:\n        return 1\n    return x": "2:9: no break gives this block's value",
@@ -1132,10 +1130,6 @@ fn o(a: u32) -> u32 yield a
       else:
           break 2
       kind = a
-    do:
-      i += 1
-    // until then
-    while i<a // of i
     for x in s step n+=x, k -= 1 if x > 2:
       g(n)
     for i in range(n) step k.a*=1, g(i,k) , at=at.up():
@@ -1144,9 +1138,8 @@ fn o(a: u32) -> u32 yield a
       g()
     for x in s if x step i += 1:
       g()
-    block done do step i += 1:
+    block done loop step i += 1:
       g()
-    while not (a | b)
     g()
 """, """fn f(a: u32) -> u32:
     bits = mode >> block if a == 1:
@@ -1185,11 +1178,6 @@ fn o(a: u32) -> u32 yield a
         mode = block if a break 1 else break 2
         kind = a
 
-    do:
-        i += 1
-        // until then
-    while i < a // of i
-
     for x in s step n += x, k -= 1 if x > 2:
         g(n)
 
@@ -1203,9 +1191,8 @@ fn o(a: u32) -> u32 yield a
     for x in s if x step i += 1:
         g()
 
-    block done do step i += 1:
+    block done loop step i += 1:
         g()
-    while not (a | b)
 
     g()
 """),
@@ -1235,17 +1222,6 @@ fn f():
 
     x = block when sizeof(T) == 4 break 1 else break 2
 """ % " and not ab and ".join(["a"] * 9)),
-    # A comment that has no place after the while of a do is above it.
-    ("""fn f():
-    do:
-        g()
-    while %s or b // more
-""" % ("n" * 60), """fn f():
-    do:
-        g()
-        // more
-    while %s or b
-""" % ("n" * 60)),
 ]
 # Such texts of some lines: what is made of each, and those there is nothing to be
 # made of.
@@ -1276,7 +1252,6 @@ STYLE_SHORT = {
     "@opaque\n@intrinsic(\"error\")\nstruct Box<T>:\n    x: T\n": "@intrinsic(\"error\")\n@opaque\nstruct Box<T>:\n    x: T\n",
     "@intrinsic(\"error\")\nunion MyErr<T>:\n    why: i32\n    got: T\n": "@intrinsic(\"error\")\nunion MyErr<T>:\n    why: i32\n    got: T\n",
     "fn f():\n    if a:\n        g()\n    // of a\n    else: // other\n        h()\n": "fn f():\n    if a:\n        g()\n        // of a\n    else: // other\n        h()\n",
-    "fn f():\n    do:\n        g()\n    // of g\n    while a // more\n": "fn f():\n    do:\n        g()\n        // of g\n    while a // more\n",
     "fn f():\n    g(1):\n        2\n        fn(x):\n            return x\n        new A:\n            b = 3\n            cd = 4\n": "fn f():\n    g(1):\n        2\n        fn(x):\n            return x\n\n        new A:\n            b  = 3\n            cd = 4\n",
     "fn f():\n    x = A:\n        [B] = 1\n        [B + 1] = fn() return 1\n": "fn f():\n    x = A:\n        [B]     = 1\n        [B + 1] = fn() return 1\n",
     "fn f():\n    x = ?(u32, *mut fn(a: u32) throws -> [4]u8)(null)\n": "fn f() x = ?(u32, *mut fn(a: u32) throws -> [4]u8)(null)\n",
@@ -1364,8 +1339,6 @@ STYLE_WIDE = {
     "const a = 1 // of a %s b\n": {44: "const a = 1 // of a %s b\n", 59: "// of a %s b\nconst a = 1\n", 71: "// of a %s\n// b\nconst a = 1\n", 73: "// of a\n// %s b\nconst a = 1\n", 76: "// of a\n// %s\n// b\nconst a = 1\n"},
     "fn f():\n    step_ = g(%s, (x for x in y))\n": {44: "fn f() step_ = g(%s, (x for x in y))\n", 47: "fn f():\n    step_ = g(%s, (x for x in y))\n", 50: "fn f():\n    step_ = g(\n        %s,\n        (x for x in y)\n    )\n"},
     "fn f():\n    while a step %s += 1:\n        g()\n": {44: "fn f():\n    while a step %s += 1:\n        g()\n", 58: "fn f():\n    while a:\n        step %s += 1:\n            g()\n"},
-    "fn f():\n    do:\n        g()\n    while %s or b // more\n": {44: "fn f():\n    do:\n        g()\n    while %s or b // more\n", 58: "fn f():\n    do:\n        g()\n        // more\n    while %s or b\n", 66: "fn f():\n    do:\n        g()\n    while (\n        %s or b\n    ) // more\n", 68: "fn f():\n    do:\n        g()\n    while (\n        %s\n        or b\n    ) // more\n"},
-    "fn f():\n    do:\n        g()\n    // of g\n    while %s or b // more\n    h()\n": {44: "fn f():\n    do:\n        g()\n        // of g\n    while %s or b // more\n\n    h()\n", 58: "fn f():\n    do:\n        g()\n        // of g\n        // more\n    while %s or b\n\n    h()\n", 66: "fn f():\n    do:\n        g()\n        // of g\n    while (\n        %s or b\n    ) // more\n\n    h()\n", 68: "fn f():\n    do:\n        g()\n        // of g\n    while (\n        %s\n        or b\n    ) // more\n\n    h()\n"},
     "fn f():\n    if a:\n        g()\n    else: // %s\n        h()\n": {44: "fn f():\n    if a:\n        g()\n    else: // %s\n        h()\n", 68: "fn f():\n    if a:\n        g()\n    else:\n        // %s\n        h()\n"},
     "fn f():\n    block _ for x in %s block next:\n        g()\n": {44: "fn f():\n    block _ for x in %s block next:\n        g()\n", 48: "fn f():\n    block _ for x in %s:\n        block next:\n            g()\n", 59: "fn f():\n    block _:\n        for x in %s:\n            block next:\n                g()\n"},
     "struct A:\n    a: %s // one\n": {44: "struct A:\n    a: %s // one\n", 67: "struct A:\n    // one\n    a: %s\n"},

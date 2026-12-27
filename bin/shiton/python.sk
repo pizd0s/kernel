@@ -3458,8 +3458,7 @@ fn level(
     label: ?*mut Label,
     steps: []Act,
     vars: []*mut Var,
-    first: ?*mut Value,
-    last: ?*mut Value
+    first: ?*mut Value
 ) throws:
     level_ = new Level:
         label = label
@@ -3478,9 +3477,6 @@ fn level(
         y.leaves(test)
 
     y.within(steps, vars)
-
-    if test = last:
-        y.leaves(test)
 
     if label:
         y.say("break")
@@ -3528,18 +3524,11 @@ fn doEach(y: *mut Py, s: *DoEach) throws:
 
     head = filled("for % in %:", [names.all().listed(), of])
 
-    y.level(head, null, s.body.all(), s.named.all(), null, null)
+    y.level(head, null, s.body.all(), s.named.all(), null)
 
 
 fn doLoop(y: *mut Py, s: *DoLoop) throws:
-    always = Str("while True:")
-
-    if s.word.is("do"):
-        y.level(always, null, s.body.all(), [], null, s.test)
-
-        return
-
-    head = always
+    head = Str("while True:")
 
     first: ?*mut Value
 
@@ -3549,7 +3538,7 @@ fn doLoop(y: *mut Py, s: *DoLoop) throws:
         else:
             head = filled("while %:", [y.py(test)])
 
-    y.level(head, null, s.body.all(), [], first, null)
+    y.level(head, null, s.body.all(), [], first)
 
 
 fn doBlock(y: *mut Py, s: *DoBlock) throws:
@@ -3558,7 +3547,7 @@ fn doBlock(y: *mut Py, s: *DoBlock) throws:
 
         return
 
-    y.level(Str("while True:"), s.label, s.body.all(), [], null, null)
+    y.level(Str("while True:"), s.label, s.body.all(), [], null)
 
 
 fn doBreak(y: *mut Py, s: *DoBreak) throws:
