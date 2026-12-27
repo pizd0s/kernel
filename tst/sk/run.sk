@@ -1016,6 +1016,166 @@ fn auditGC():
     need(rr.size() == 0, 70)
 
 
+struct FamPtrHead:
+    owner: ?*mut Few
+
+
+struct FamUnionHead:
+    tag: Tree
+    n:   u32
+
+
+fn famGC():
+    when sk.wasm:
+        // 1. Pointer in header + align-8 u64 tail (4B header -> 8B tailOff
+        // pad).
+        f1: Fam<FamPtrHead, u64>
+
+        f1.resizeRaw(0, 6)
+
+        h1 = f1.head() else fatal("f1 head null")
+
+        h1.owner = new Few(12345)
+
+        t1 = MutSpan(f1.items(h1), 6)
+
+        for i in range(u64(0), 6):
+            t1[usize(i)] = i * 100 + 7
+
+        churn(4000)
+        f1.resizeRaw(6, 12)
+        churn(4000)
+
+        h1b = f1.head() else fatal("f1b head null")
+
+        o1 = h1b.owner else fatal("f1b owner null")
+
+        t1b = Span(f1.items(h1b), 12)
+
+        need(o1.n == 12345 and t1b[5] == 507 and t1b[11] == 0, 71)
+
+        // 2. Pointers in both header and tail, spanning multiple 4 KiB pages
+        //    so old-to-young write barriers trigger m.part() on FAM maps.
+        f2: Fam<FamPtrHead, ?*mut Few>
+
+        f2.resizeRaw(0, 2000)
+
+        h2 = f2.head() else fatal("f2 head null")
+
+        h2.owner = new Few(9999)
+
+        t2 = MutSpan(f2.items(h2), 2000)
+
+        for i in irange(2000):
+            t2[i] = new Few(u64(i) + 1)
+
+        // Promote f2 to old gen, then overwrite both header and tail across
+        // pages with young pointers and collect again.
+        churn(8000)
+
+        h2m = f2.head() else fatal("f2m head null")
+
+        h2m.owner = new Few(77777)
+
+        t2m = MutSpan(f2.items(h2m), 2000)
+
+        for i in range(usize(0), 2000) if i % 500 == 0 or i == 1999:
+            t2m[i] = new Few(u64(i) + 10000)
+
+        churn(8000)
+
+        h2c = f2.head() else fatal("f2c head null")
+
+        o2 = h2c.owner else fatal("f2c owner null")
+
+        t2c = Span(f2.items(h2c), 2000)
+
+        e0 = t2c[0] else fatal("f2c e0 null")
+
+        e1 = t2c[1] else fatal("f2c e1 null")
+
+        e2 = t2c[1500] else fatal("f2c e1500 null")
+
+        e3 = t2c[1999] else fatal("f2c e1999 null")
+
+        need(
+            o2.n == 77777
+            and e0.n == 10000
+            and e1.n == 2
+            and e2.n == 11500
+            and e3.n == 11999,
+            72
+        )
+
+        // 3. Tagged unions in both header and tail under GC churn.
+        f3: Fam<FamUnionHead, Tree>
+
+        f3.resizeRaw(0, 8)
+
+        h3 = f3.head() else fatal("f3 head null")
+
+        h3.n = 55
+
+        h3.tag = Tree:
+            twice = new Twice:
+                of = Tree:
+                    leaf = 21
+
+        t3 = MutSpan(f3.items(h3), 8)
+
+        for i in range(u32(0), 8):
+            t3[i] = Tree:
+                twice = new Twice:
+                    of = Tree:
+                        leaf = i + 1
+
+        churn(4000)
+        f3.resizeRaw(8, 16)
+        churn(4000)
+
+        h3c = f3.head() else fatal("f3c head null")
+
+        t3c = Span(f3.items(h3c), 16)
+
+        tc: Counting
+
+        need(
+            h3c.n == 55
+            and tc.count(&h3c.tag, 1) == 42
+            and tc.count(&t3c[7], 1) == 16,
+            73
+        )
+
+    // 4. Large Vec<?*mut Few> crossing pages with write barriers and resize.
+    big: Vec<?*mut Few>
+
+    for i in irange(2500):
+        big.pushBack(new Few(u64(i) + 10))
+
+    churn(8000)
+
+    for i in range(usize(0), 2500) if i % 400 == 0 or i == 2499:
+        big[i] = new Few(u64(i) + 50000)
+
+    churn(8000)
+
+    b0 = big[0] else fatal("big[0] null")
+
+    b1 = big[1] else fatal("big[1] null")
+
+    b2 = big[2000] else fatal("big[2000] null")
+
+    b3 = big[2499] else fatal("big[2499] null")
+
+    need(b0.n == 50000 and b1.n == 11 and b2.n == 52000 and b3.n == 52499, 74)
+    big.cut(5)
+    churn(4000)
+    big.resize(10)
+    need(big.size() == 10 and big[5] == null and big[9] == null, 75)
+    big.clear()
+    need(big.size() == 0 and big.room() == 0, 76)
+
+
 @entry
 fn main(args: []cstr) -> i32:
     which = args[1].bytesOf().number() else fatal("no number")
@@ -1038,6 +1198,7 @@ fn main(args: []cstr) -> i32:
     changed()
     unifiedGC()
     auditGC()
+    famGC()
 
     unions() else e:
         return e

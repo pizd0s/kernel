@@ -11,6 +11,7 @@ enum:
     INT_T_ANY
     INT_T_STR
     INT_T_ARRAY
+    INT_T_FAM
     INT_T_SPAN
     INT_T_MUT_SPAN
     INT_T_VEC
@@ -24,6 +25,9 @@ enum:
     INT_PTR_OFFSET
     INT_ARRAY_ALL
     INT_ARRAY_RESIZE_RAW
+    INT_FAM_HEAD
+    INT_FAM_ITEMS
+    INT_FAM_RESIZE_RAW
     INT_STR_FROM_BYTES
     INT_STR_FROM_CSTR
     INT_STR_SIZE
@@ -94,6 +98,7 @@ enum:
     INT_HOOK_GC_PUSHED
     INT_HOOK_GC_MARKED
     INT_HOOK_GC_RESIZED_ARRAY
+    INT_HOOK_GC_RESIZED_FAM
     INT_HOOK_GC_COPIED_BYTES
     INT_HOOK_RT_STARTED
     INT_HOOK_RT_ENDED
@@ -148,6 +153,10 @@ fn checkCompilerStruct(at: *Token, id: Str, typeCount: usize) throws -> u32:
         got     = INT_T_ARRAY
         targets = T_WASM
         wantN   = 1
+    else if id.is("fam"):
+        got     = INT_T_FAM
+        targets = T_WASM
+        wantN   = 2
     else if id.is("span"):
         got     = INT_T_SPAN
         targets = T_GO | T_PYTHON
@@ -208,6 +217,15 @@ fn lookupCompilerFn(id: Str) -> (u32, u32):
 
     if id.is("array.resizeRaw"):
         return intHit(INT_ARRAY_RESIZE_RAW, T_WASM)
+
+    if id.is("fam.head"):
+        return intHit(INT_FAM_HEAD, T_WASM)
+
+    if id.is("fam.items"):
+        return intHit(INT_FAM_ITEMS, T_WASM)
+
+    if id.is("fam.resizeRaw"):
+        return intHit(INT_FAM_RESIZE_RAW, T_WASM)
 
     if id.is("str.fromBytes"):
         return intHit(INT_STR_FROM_BYTES, T_ALL)
@@ -468,6 +486,37 @@ fn compilerFnFits(p: *Program, f: *Fn, got: u32) -> bool:
             n == 2
             and p.isPtrToInt(f.params[0], INT_T_ARRAY, true)
             and f.params[1] == u
+            and res == v
+        )
+
+    if got == INT_FAM_HEAD:
+        return (
+            n == 1
+            and p.isPtrToInt(f.params[0], INT_T_FAM, false)
+            and res.kind == IS_MAYBE
+            and res.to().kind == IS_POINTER
+            and res.to().changes == f.params[0].changes
+            and res.to().to() == f.params[0].to().of[0]
+        )
+
+    if got == INT_FAM_ITEMS:
+        return (
+            n == 2
+            and p.isPtrToInt(f.params[0], INT_T_FAM, false)
+            and f.params[1].kind == IS_POINTER
+            and f.params[1].changes == f.params[0].changes
+            and f.params[1].to() == f.params[0].to().of[0]
+            and res.kind == IS_POINTER
+            and res.changes == f.params[0].changes
+            and res.to() == f.params[0].to().of[1]
+        )
+
+    if got == INT_FAM_RESIZE_RAW:
+        return (
+            n == 3
+            and p.isPtrToInt(f.params[0], INT_T_FAM, true)
+            and f.params[1] == u
+            and f.params[2] == u
             and res == v
         )
 
@@ -882,6 +931,9 @@ fn lookupHookFn(id: Str) -> u32:
     if id.is("gc.resizedArray"):
         return INT_HOOK_GC_RESIZED_ARRAY
 
+    if id.is("gc.resizedFam"):
+        return INT_HOOK_GC_RESIZED_FAM
+
     if id.is("gc.copiedBytes"):
         return INT_HOOK_GC_COPIED_BYTES
 
@@ -1035,6 +1087,19 @@ fn hookFnFits(p: *Program, f: *Fn, got: u32) -> bool:
             and f.params[2] == u
             and f.params[3] == u
             and f.params[4] == maybe(pointer(int(U8), false))
+            and res == f.params[0]
+        )
+
+    if got == INT_HOOK_GC_RESIZED_FAM:
+        return (
+            n == 6
+            and f.params[0].kind == IS_MAYBE
+            and isPtrTo(f.params[0].to(), true)
+            and f.params[1] == u
+            and f.params[2] == u
+            and f.params[3] == u
+            and f.params[4] == u
+            and f.params[5] == maybe(pointer(int(U8), false))
             and res == f.params[0]
         )
 

@@ -88,7 +88,7 @@ fn early(leaves: bool) -> u32:
 
 
 fn rebindVec(p: *mut Vec<u32>, other: Vec<u32>) *p = other
-fn pushByVal(v: Vec<u32>, x: u32) v.pushBack(x)
+fn pushByPtr(v: *mut Vec<u32>, x: u32) v.pushBack(x)
 
 
 fn defers():
@@ -125,7 +125,7 @@ fn defers():
 
 
 fn containers():
-    // Zero-initialized containers allocate lazily (detached when copied empty).
+    // Zero-initialized Vec allocates lazily.
     z1: Vec<u32>
 
     z2 = z1
@@ -133,33 +133,30 @@ fn containers():
     z2.pushBack(9)
     need(z1.size() == 0 and z2.size() == 1 and z2[0] == 9, 2501)
 
-    // Constructed Vec<T>() immediately allocates a shareable header.
-    v  = Vec<u32>()
-    v2 = v
+    // Constructed Vec<T>() starts empty and grows in place via *mut Vec.
+    v = Vec<u32>()
 
-    v2.pushBack(42)
-    need(v.size() == 1 and v[0] == 42, 2502)
+    need(v.size() == 0, 2502)
+    pushByPtr(&v, 42)
+    pushByPtr(&v, 99)
+    need(v.size() == 2 and v[0] == 42 and v[1] == 99, 2503)
 
-    // Passing by value shares the header.
-    pushByVal(v, 99)
-    need(v.size() == 2 and v[1] == 99 and v2.size() == 2, 2503)
-
-    // clear() mutates in place without detaching aliases.
-    v2.clear()
-    need(v.size() == 0 and v2.size() == 0, 2504)
-    v2.pushBack(7)
+    // clear() empties the Vec and allows reuse.
+    v.clear()
+    need(v.size() == 0, 2504)
+    v.pushBack(7)
     need(v.size() == 1 and v[0] == 7, 2505)
 
-    // Rebinding through *mut Vec and swap() preserve existing aliases.
+    // Rebinding through *mut Vec, cloning via Vec(v.all()), and swap().
     other = Vec([u32(10), 20])
-    alias = v
+    saved = v
 
-    rebindVec(&v, other)
+    rebindVec(&v, Vec(other.all()))
     v.pushBack(30)
-    need(other.size() == 3 and other[2] == 30, 2506)
-    need(alias.size() == 1 and alias[0] == 7, 2507)
-    swap(&v, &alias)
-    need(v.size() == 1 and v[0] == 7 and alias.size() == 3, 2508)
+    need(other.size() == 2 and v.size() == 3 and v[2] == 30, 2506)
+    need(saved.size() == 1 and saved[0] == 7, 2507)
+    swap(&v, &saved)
+    need(v.size() == 1 and v[0] == 7 and saved.size() == 3, 2508)
 
     // ?Vec<T> distinguishes null from a present zero-initialized Vec<T>.
     emptyVec: Vec<u32>
@@ -171,14 +168,13 @@ fn containers():
     else:
         fatal("empty ?Vec was null")
 
-    // Buffer reference-header semantics.
-    b  = Buffer()
-    b2 = b
+    // Buffer construct, append, clear, reuse.
+    b = Buffer()
 
-    b2.append("hi")
+    b.append("hi")
     need(b.all().is("hi"), 2510)
-    b2.clear()
-    b2.append("ok")
+    b.clear()
+    b.append("ok")
     need(b.all().is("ok"), 2511)
 
     // Map<K, V> reference-header semantics.

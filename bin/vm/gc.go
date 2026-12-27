@@ -74,8 +74,11 @@ const (
 	keptTodo = 64 << 10
 
 	// Bit 31 of a map's count says tagged-union descriptors follow the flat
-	// offsets; bit 31 of a descriptor's tag offset says the tag is u16 (else u8).
+	// offsets; bit 30 says the map is a 4-word FAM descriptor
+	// [tailOff, keptFam, headMap, tailMap]; bit 31 of a descriptor's tag
+	// offset says the tag is u16 (else u8).
 	keptTagged = uint32(1 << 31)
+	keptFam    = uint32(1 << 30)
 	keptWide   = uint32(1 << 31)
 )
 
@@ -865,6 +868,24 @@ func (m *Collection) page(page uint32) {
 // part moves what is pointed to from a thing, but only from where it is within a
 // page: each pointer is seen once, for then it is to where nothing was yet.
 func (m *Collection) part(of, at, size, from, end uint32) {
+	if tailOff, headMap, tailMap, ok := m.fam(of); ok {
+		if headMap != 0 {
+			headSize := m.famHeadSize(headMap, tailOff, size)
+
+			if at < end && at+headSize > from {
+				m.part(headMap, at, headSize, from, end)
+			}
+		}
+
+		if tailMap != 0 && size > tailOff {
+			if at+tailOff < end && at+size > from {
+				m.part(tailMap, at+tailOff, size-tailOff, from, end)
+			}
+		}
+
+		return
+	}
+
 	each, leaves, tags := m.leaves(of)
 
 	if at < from {
@@ -919,6 +940,44 @@ func (m *Collection) lives() {
 	}
 }
 
+// fam checks whether map of is a 4-word FAM descriptor:
+// [tailOff, keptFam, headMap, tailMap].
+func (m *Collection) fam(of uint32) (uint32, uint32, uint32, bool) {
+	low := uint64(m.k.low)
+
+	if of&3 != 0 || uint64(of)+8 > low {
+		m.p.keptBroken()
+	}
+
+	raw := get32(m.own, of+4)
+
+	if raw&keptFam == 0 {
+		return 0, 0, 0, false
+	}
+
+	if raw != keptFam || uint64(of)+16 > low {
+		m.p.keptBroken()
+	}
+
+	return get32(m.own, of), get32(m.own, of+8), get32(m.own, of+12), true
+}
+
+func (m *Collection) famHeadSize(headMap, tailOff, size uint32) uint32 {
+	low := uint64(m.k.low)
+
+	if headMap&3 != 0 || uint64(headMap)+8 > low || get32(m.own, headMap+4)&keptFam != 0 {
+		m.p.keptBroken()
+	}
+
+	headSize := get32(m.own, headMap)
+
+	if headSize > tailOff || headSize > size {
+		m.p.keptBroken()
+	}
+
+	return headSize
+}
+
 // leaves are what a map says: flat pointer offsets, and any tagged-union
 // descriptors (four words each: tagAt, payAt, variants, table).
 func (m *Collection) leaves(of uint32) (uint32, []uint32, []uint32) {
@@ -929,6 +988,11 @@ func (m *Collection) leaves(of uint32) (uint32, []uint32, []uint32) {
 	}
 
 	each, raw := get32(m.own, of), get32(m.own, of+4)
+
+	if raw&keptFam != 0 {
+		m.p.keptBroken()
+	}
+
 	count := raw &^ keptTagged
 
 	if each < 4 || count > each/4 || uint64(of)+8+4*uint64(count) > low {
@@ -1008,6 +1072,19 @@ func (m *Collection) tagged(in []byte, at, each uint32, d []uint32) (uint32, uin
 
 // points moves what is pointed to from so many bytes, by a map.
 func (m *Collection) points(in *[]byte, of, at, size uint32) {
+	if tailOff, headMap, tailMap, ok := m.fam(of); ok {
+		if headMap != 0 {
+			headSize := m.famHeadSize(headMap, tailOff, size)
+			m.points(in, headMap, at, headSize)
+		}
+
+		if tailMap != 0 && size > tailOff {
+			m.points(in, tailMap, at+tailOff, size-tailOff)
+		}
+
+		return
+	}
+
 	each, leaves, tags := m.leaves(of)
 
 	for ; size >= each; size -= each {

@@ -523,7 +523,7 @@ fn evalForeign(
     if id == INT_ANY_MAKE or id == INT_ANY_AS:
         return e.eval(g, args[0])
 
-    if id == INT_ARRAY_ALL:
+    if id == INT_ARRAY_ALL or id == INT_FAM_HEAD:
         p = e.eval(g, args[0])
 
         if p == NODE_NONE:
@@ -535,11 +535,17 @@ fn evalForeign(
 
         return r
 
+    if id == INT_FAM_ITEMS:
+        _ = e.eval(g, args[0])
+
+        return e.eval(g, args[1])
+
     if id == INT_STR_ALL:
         return e.eval(g, args[0])
 
     if (
         id == INT_ARRAY_RESIZE_RAW
+        or id == INT_FAM_RESIZE_RAW
         or id == INT_STR_SIZE
         or id == INT_STR_FROM_BYTES
     ):

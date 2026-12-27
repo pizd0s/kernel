@@ -1286,10 +1286,17 @@ fn main(args: []cstr) -> i32:
 - `new T`, `new T(args...)`, and `new T:` allocate any non-`Never`, non-opaque-C
   type `T` on the GC heap (including primitives, arrays, structs, unions, and
   generic type parameters). Any type can be used both by value and via `new`.
-- `Vec<T>`, `Map<K, V>`, `HashMap<K, V>`, and `Ring<T>` are reference-header
-  containers: `Vec<T>()`, `Map<K, V>()`, `HashMap<K, V>()`, and `Ring<T>(cap)`
-  allocate an immediately shareable header, while zero-initialized containers
-  allocate lazily on first write. `clear()` mutates the header in place.
+- `Vec<T>` is a flat dynamic array with Go-slice-like rebinding semantics (a
+  single 4-byte `Fam<VecHead, T>` pointer to `[cap, count | items...]` on wasm,
+  a native `[]T` in Go, and a native `list`/`bytearray` in bootstrap Python):
+  size-mutating operations (`pushBack`, `append`, `resize`, `fill`, `cut`,
+  `clear`) rebind the `Vec<T>` in place through `*mut Vec<T>` when reallocating,
+  so copies made via `b = a` must not be relied on across mutations (pass
+  `*mut Vec<T>` to share, or `Vec(v.all())` to clone).
+- `Map<K, V>`, `HashMap<K, V>`, and `Ring<T>` are reference-header containers:
+  `Map<K, V>()`, `HashMap<K, V>()`, and `Ring<T>(cap)` allocate an immediately
+  shareable header, while zero-initialized containers allocate lazily on first
+  write. `clear()` mutates the header in place.
 - Synchronous C calls accept any pointer (syscalls do not trigger GC);
   `cast<usize>(p)` remains an unsafe cast.
 - `Str` is an immutable byte string (`Str(bytes)` or `Str("...")`): a value
@@ -1317,11 +1324,12 @@ fn main(args: []cstr) -> i32:
 
 ### Go and Python
 
-A program is made one file of Go or of Python too, and does the same: the
-compiler is made so where there is no system yet. Of C they have what `rt.go`
-and `rt.py` say, `c__open` for `c.open`, and no structs. The size of anything
-but a number is an error there, and so is a `cast`, but between a string and its
-bytes.
+A program is made one file of Go or of Python too: wasm and Go are the primary
+targets, while the Python backend exists for bootstrapping the compiler (so
+minor semantic differences on Python, such as `Vec` aliasing, are acceptable as
+long as bootstrap works). Of C they have what `rt.go` and `rt.py` say,
+`c__open` for `c.open`, and no structs. The size of anything but a number is an
+error there, and so is a `cast`, but between a string and its bytes.
 
 ### What the compiler asks of a library
 
@@ -1333,8 +1341,9 @@ is layered by target using `// sk:build`:
 - **Layer 0 (core):** `core.sk`, `core_generic.sk` / `core_python.sk`, `wasm.sk`.
 - **Layer 1 (OS, raw memory, GC):** `os_kernel.sk` / `os_host.sk`,
   `mem_wasm.sk` / `mem_generic.sk`, `gc_kernel.sk` / `gc_other.sk`.
-- **Layer 2 (memory model & `Array`):** `any.sk`, `array_generic.sk` (wasm),
-  `array_vec.sk` (Go / Python over native `Vec`).
+- **Layer 2 (memory model & `Array` / `Fam`):** `any.sk`, `array_generic.sk`
+  (wasm), `fam_generic.sk` (wasm), `array_vec.sk` (Go / Python over native
+  `Vec`).
 - **Layer 3 (`Span` / `MutSpan`):** `span_generic.sk` (wasm), `span_go.sk`
   (native Go `[]T`), `span_python.sk` (native Python), `span_ops.sk`,
   `span_common.sk`.
@@ -1361,6 +1370,9 @@ as `@intrinsic("error")`, `@intrinsic("trap.byZero")`, `@intrinsic("gc.heap")`,
 @intrinsic("array")
 struct Array<T>
 
+@intrinsic("fam")
+struct Fam<S, T>
+
 @intrinsic("any")
 struct Any
 
@@ -1369,6 +1381,15 @@ fn all(a: *Array<T>) -> []T // and of a *mut one
 
 @intrinsic("array.resizeRaw")
 fn resizeRaw(a: *mut Array<T>, count: usize)
+
+@intrinsic("fam.head")
+fn head(f: *Fam<S, T>) -> ?*S // and of a *mut one
+
+@intrinsic("fam.items")
+fn items(f: *Fam<S, T>, h: *S) -> *T // and of a *mut one
+
+@intrinsic("fam.resizeRaw")
+fn resizeRaw(f: *mut Fam<S, T>, had: usize, count: usize)
 
 @intrinsic("copy")
 fn copy(to: []mut T, from: []T)

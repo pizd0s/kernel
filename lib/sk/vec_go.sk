@@ -1,7 +1,7 @@
 // sk:build go
 
 
-// Native Go slice-backed Vec<T> behind a reference header.
+// Native Go slice-backed Vec<T>.
 @intrinsic("vec")
 struct Vec<T>
 

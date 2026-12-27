@@ -303,7 +303,7 @@ fn structAs(g: *mut Go, t: *Type) throws -> Str:
         return Str("string")
 
     if ti == INT_T_VEC:
-        return filled("*[]%", [g.goType(t.to())])
+        return filled("[]%", [g.goType(t.to())])
 
     if ti == INT_T_HASHMAP:
         if not g.isComparableKey(t.of[0]):
@@ -1250,7 +1250,7 @@ fn foreign(
         return filled(fn_, [args[0], args[1]])
 
     if id == INT_VEC_NEW:
-        return filled("new([]%)", [g.goType(of.params[0].behind().to())])
+        return filled("([]%)(nil)", [g.goType(of.params[0].behind().to())])
 
     if id == INT_STR_FROM_CSTR:
         return args[0]
@@ -1259,16 +1259,16 @@ fn foreign(
         return filled("string(%)", [args[0]])
 
     if id == INT_VEC_SIZE:
-        return filled("sizeVec__(%)", [args[0]])
+        return filled("uint32(len(*%))", [args[0]])
 
     if id == INT_STR_SIZE:
         return filled("uint32(len(%))", [args[0]])
 
     if id == INT_VEC_ROOM:
-        return filled("roomVec__(%)", [args[0]])
+        return filled("uint32(cap(*%))", [args[0]])
 
     if id == INT_VEC_ALL:
-        return filled("allVec__(%)", [args[0]])
+        return filled("(*%)", [args[0]])
 
     if id == INT_STR_ALL:
         return filled("bytesOf__(%)", [args[0]])
@@ -1280,7 +1280,7 @@ fn foreign(
         return filled("(% == %)", [args[0], args[1]])
 
     if id == INT_VEC_AT:
-        return filled("atVec__(%, %)", [args[0], args[1]])
+        return filled("at__(*%, %)", [args[0], args[1]])
 
     if id == INT_VEC_RESIZE:
         return filled("resizeVec__(%, %)", [args[0], args[1]])

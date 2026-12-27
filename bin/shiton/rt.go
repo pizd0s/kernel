@@ -170,71 +170,31 @@ func part__[T any](s []T, off, count uint32) []T {
 	return s[off : off+count]
 }
 
-func sizeVec__[T any](v **[]T) uint32 {
-	if *v == nil {
-		return 0
-	}
-	return uint32(len(**v))
-}
-
-func roomVec__[T any](v **[]T) uint32 {
-	if *v == nil {
-		return 0
-	}
-	return uint32(cap(**v))
-}
-
-func allVec__[T any](v **[]T) []T {
-	if *v == nil {
-		return nil
-	}
-	return **v
-}
-
-func atVec__[T any](v **[]T, i uint32) *T {
-	if *v == nil {
-		outside__(int(i), 0)
-	}
-	return at__(**v, i)
-}
-
-func pushBack__[T any](v **[]T, item T) struct{} {
-	if *v == nil {
-		*v = new([]T)
-	}
-	**v = append(**v, item)
+func pushBack__[T any](v *[]T, item T) struct{} {
+	*v = append(*v, item)
 	return struct{}{}
 }
 
-func append__[T any](v **[]T, items []T) struct{} {
-	if *v == nil {
-		*v = new([]T)
-	}
-	**v = append(**v, items...)
+func append__[T any](v *[]T, items []T) struct{} {
+	*v = append(*v, items...)
 	return struct{}{}
 }
 
-func popNil__[T any](v **[]T) T {
+func popNil__[T any](v *[]T) T {
 	var zero T
-	if *v == nil {
-		return zero
-	}
-	s := **v
+	s := *v
 	n := len(s)
 	if n == 0 {
 		return zero
 	}
 	x := s[n-1]
 	s[n-1] = zero
-	**v = s[:n-1]
+	*v = s[:n-1]
 	return x
 }
 
-func popMaybe__[T any](v **[]T) maybe__[T] {
-	if *v == nil {
-		return maybe__[T]{}
-	}
-	s := **v
+func popMaybe__[T any](v *[]T) maybe__[T] {
+	s := *v
 	n := len(s)
 	if n == 0 {
 		return maybe__[T]{}
@@ -242,31 +202,23 @@ func popMaybe__[T any](v **[]T) maybe__[T] {
 	var zero T
 	x := s[n-1]
 	s[n-1] = zero
-	**v = s[:n-1]
+	*v = s[:n-1]
 	return some__(x)
 }
 
-func cut__[T any](v **[]T, count uint32) struct{} {
-	if *v == nil {
-		if count != 0 {
-			outside__(int(count), 0)
-		}
-		return struct{}{}
-	}
-	s := **v
+func cut__[T any](v *[]T, count uint32) struct{} {
+	s := *v
 	if uint64(count) > uint64(len(s)) {
 		outside__(int(count), len(s))
 	}
 	clear(s[count:])
-	**v = s[:count]
+	*v = s[:count]
 	return struct{}{}
 }
 
-func clear__[T any](v **[]T) struct{} {
-	if *v != nil {
-		clear(**v)
-		**v = nil
-	}
+func clear__[T any](v *[]T) struct{} {
+	clear(*v)
+	*v = nil
 	return struct{}{}
 }
 
@@ -339,13 +291,10 @@ func clearMap__[K comparable, V any](m *map[K]V) struct{} {
 	return struct{}{}
 }
 
-func added__[T any](v **[]T) *T {
-	if *v == nil {
-		*v = new([]T)
-	}
+func added__[T any](v *[]T) *T {
 	var zero T
-	**v = append(**v, zero)
-	return &(**v)[len(**v)-1]
+	*v = append(*v, zero)
+	return &(*v)[len(*v)-1]
 }
 
 func copy__[T any](to, of []T) struct{} {
@@ -356,29 +305,23 @@ func copy__[T any](to, of []T) struct{} {
 	return struct{}{}
 }
 
-func resizeVec__[T any](v **[]T, count uint32) struct{} {
-	if *v == nil {
-		if count == 0 {
-			return struct{}{}
-		}
-		*v = new([]T)
-	}
-	s := **v
+func resizeVec__[T any](v *[]T, count uint32) struct{} {
+	s := *v
 	n := int(count)
 	if n <= len(s) {
 		clear(s[n:])
-		**v = s[:n]
+		*v = s[:n]
 		return struct{}{}
 	}
 	if n <= cap(s) {
 		old := len(s)
-		**v = s[:n]
-		clear((**v)[old:])
+		*v = s[:n]
+		clear((*v)[old:])
 		return struct{}{}
 	}
 	more := make([]T, n, max(cap(s)*2, n))
 	copy(more, s)
-	**v = more
+	*v = more
 	return struct{}{}
 }
 

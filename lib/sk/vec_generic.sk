@@ -1,42 +1,31 @@
 // sk:build not go and not python
 
 
-// Generic growable vector implemented on top of Array<T>, behind a reference
-// header.
-struct VecData<T>:
-    items: Array<T> // and room for more, where what was there may be yet
+// Generic growable vector stored as a single flat GC-managed FAM block:
+// [cap, count | items...].
+struct VecHead:
+    cap:   usize
     count: usize
 
 
 @opaque
 struct Vec<T>:
-    data: ?*mut VecData<T>
+    data: Fam<VecHead, T>
 
 
-fn construct(v: *mut Vec<T>) v.data = new VecData<T>
-
-
-fn ensure(v: *mut Vec<T>) -> *mut VecData<T>:
-    if d = v.data:
-        return d
-
-    d = new VecData<T>
-
-    v.data = d
-
-    return d
+fn construct(v: *mut Vec<T>) _ = v
 
 
 fn size(v: *Vec<T>) -> usize:
-    if d = v.data:
-        return d.count
+    if h = v.data.head():
+        return h.count
 
     return 0
 
 
 fn all(v: *Vec<T>) -> []T:
-    if d = v.data:
-        return Span(d.items.all().items(), d.count)
+    if h = v.data.head():
+        return Span(v.data.items(h), h.count)
 
     empty: []T
 
@@ -44,8 +33,8 @@ fn all(v: *Vec<T>) -> []T:
 
 
 fn all(v: *mut Vec<T>) -> []mut T:
-    if d = v.data:
-        return MutSpan(d.items.all().items(), d.count)
+    if h = v.data.head():
+        return MutSpan(v.data.items(h), h.count)
 
     empty: []mut T
 
@@ -54,77 +43,101 @@ fn all(v: *mut Vec<T>) -> []mut T:
 
 // How many there is room for.
 fn room(v: *Vec<T>) -> usize:
-    if d = v.data:
-        return d.items.all().size()
+    if h = v.data.head():
+        return h.cap
 
     return 0
 
 
+@cold
+fn growTo(v: *mut Vec<T>, had: usize, room_: usize) -> *mut VecHead:
+    v.data.resizeRaw(had, room_)
+
+    h = v.data.head() else fatal("out of memory")
+
+    h.cap = room_
+
+    return h
+
+
 // Room for a count, and for more to come.
 @cold
-fn grow(d: *mut VecData<T>, count: usize):
-    room_ = max(d.items.all().size(), minRoom<T>())
+fn grow(v: *mut Vec<T>, count: usize) -> *mut VecHead:
+    had   = usize(0)
+    room_ = minRoom<T>()
+
+    if h = v.data.head():
+        had   = h.count
+        room_ = max(h.cap, room_)
 
     while room_ < count block _ room_ *= 2
 
-    d.items.resizeRaw(room_)
+    return v.growTo(had, room_)
 
 
 // Reserves room for at least count items without changing size.
 fn reserve(v: *mut Vec<T>, count: usize):
-    d = v.ensure()
-    r = d.items.all().size()
-
-    if count > r:
-        if r == 0:
-            d.items.resizeRaw(max(count, minRoom<T>()))
-        else:
-            d.grow(count)
+    if h = v.data.head():
+        if count > h.cap:
+            _ = v.grow(count)
+    else if count:
+        _ = v.growTo(0, max(count, minRoom<T>()))
 
 
 // As many items as a count: those past what there was are zeros.
 fn resize(v: *mut Vec<T>, count: usize):
-    d       = v.ensure()
-    oldRoom = d.items.all().size()
+    h = v.data.head() else:
+        if count:
+            h = v.growTo(0, max(count, minRoom<T>()))
 
-    if count > oldRoom:
-        if oldRoom == 0:
-            d.items.resizeRaw(max(count, minRoom<T>()))
-        else:
-            d.grow(count)
+            h.count = count
 
-    zeroEnd = min(count, oldRoom)
+        return
 
-    if zeroEnd > d.count:
-        zeroSlice(d.items.all().part(d.count, zeroEnd - d.count))
-    else if count < d.count:
-        clearSlice(d.items.all().part(count, d.count - count))
+    if count > h.cap:
+        h = v.grow(count)
+    else if count > h.count:
+        zeroSlice(
+            MutSpan(v.data.items(h), h.cap).part(h.count, count - h.count)
+        )
+    else if count < h.count:
+        clearSlice(MutSpan(v.data.items(h), h.cap).part(count, h.count - count))
 
-    d.count = count
+    h.count = count
 
 
 // As many items as a count, all equal to x.
 fn fill(v: *mut Vec<T>, count: usize, x: T):
-    d     = v.ensure()
-    r     = d.items.all().size()
+    if not count:
+        if h = v.data.head() if h.count:
+            clearSlice(MutSpan(v.data.items(h), h.count))
+
+            h.count = 0
+
+        return
+
     fresh = false
 
-    if count > r:
-        if r == 0:
-            d.items.resizeRaw(max(count, minRoom<T>()))
-        else:
-            room_ = max(r, minRoom<T>())
-
-            while room_ < count block _ room_ *= 2
-
-            d.items.resizeRaw(0)
-            d.items.resizeRaw(room_)
-
+    h = block if existing = v.data.head():
+        break existing
+    else:
         fresh = true
-    else if count < d.count:
-        clearSlice(d.items.all().part(count, d.count - count))
 
-    d.count = count
+        break v.growTo(0, max(count, minRoom<T>()))
+
+    if count > h.cap:
+        room_ = max(h.cap, minRoom<T>())
+
+        while room_ < count block _ room_ *= 2
+
+        v.data.resizeRaw(0, 0)
+
+        h     = v.growTo(0, room_)
+        fresh = true
+    else if count < h.count:
+        clearSlice(MutSpan(v.data.items(h), h.cap).part(count, h.count - count))
+
+    h.count = count
 
     if fresh:
         when (
@@ -141,92 +154,107 @@ fn fill(v: *mut Vec<T>, count: usize, x: T):
             if not x:
                 return
 
-    fillSlice(MutSpan(d.items.all().items(), count), x)
+    fillSlice(MutSpan(v.data.items(h), count), x)
 
 
 // The first of them, no more than there are.
 fn cut(v: *mut Vec<T>, count: usize):
-    d = v.data else:
+    h = v.data.head() else:
         if count:
             outside(count, 0)
 
         return
 
-    if count > d.count:
-        outside(count, d.count)
+    if count > h.count:
+        outside(count, h.count)
 
-    if count < d.count:
-        clearSlice(d.items.all().part(count, d.count - count))
+    if count < h.count:
+        clearSlice(MutSpan(v.data.items(h), h.cap).part(count, h.count - count))
 
-    d.count = count
+    h.count = count
 
 
+@cold
+fn pushSlow(v: *mut Vec<T>, item: T):
+    n = v.size()
+    h = v.grow(n + 1)
+
+    MutSpan(v.data.items(h), h.cap)[n] = item
+    h.count                            = wrapAdd(n, 1)
+
+
+@inline
 fn pushBack(v: *mut Vec<T>, item: T):
-    d     = v.ensure()
-    items = d.items.all()
-    n     = d.count
+    if h = v.data.head():
+        n = h.count
 
-    if n >= items.size():
-        d.grow(n + 1)
+        if n < h.cap:
+            MutSpan(v.data.items(h), h.cap)[n] = item
+            h.count                            = wrapAdd(n, 1)
 
-        d.items.all()[n] = item
-    else:
-        items[n] = item
+            return
 
-    d.count = wrapAdd(n, 1) // no more than the room
+    v.pushSlow(item)
 
 
 // One more, of zeros: where it is.
 fn added(v: *mut Vec<T>) -> *mut T:
-    d = v.ensure()
-    n = d.count
+    h = block if existing = v.data.head() break existing else break v.grow(1)
+    n = h.count
 
-    if n >= d.items.all().size():
-        d.grow(n + 1)
+    if n >= h.cap:
+        h = v.grow(n + 1)
 
-    d.count = n + 1
+    h.count = n + 1
 
-    zeroSlice(d.items.all().part(n, 1))
+    items = MutSpan(v.data.items(h), h.cap)
 
-    return &d.items.all()[n]
+    zeroSlice(items.part(n, 1))
+
+    return &items[n]
 
 
 // The last of them, taken from there.
 fn pop(v: *mut Vec<T>) -> ?T:
-    d = v.data else:
+    h = v.data.head() else:
         return null
 
-    if not d.count:
+    if not h.count:
         return null
 
-    d.count -= 1
+    n = h.count - 1
 
-    x = d.items.all()[d.count]
+    h.count = n
 
-    clearSlice(d.items.all().part(d.count, 1))
+    items = MutSpan(v.data.items(h), h.cap)
+    x     = items[n]
+
+    clearSlice(items.part(n, 1))
 
     return x
 
 
 fn append(v: *mut Vec<T>, items: []T):
-    d     = v.ensure()
-    count = d.count + items.size()
+    if not items.size():
+        return
 
-    if count > d.items.all().size():
-        d.grow(count)
+    h = block if existing = v.data.head():
+        break existing
+    else:
+        break v.growTo(0, max(items.size(), minRoom<T>()))
 
-    d.items.all().part(d.count, items.size()).copy(items)
+    count = h.count + items.size()
 
-    d.count = count
+    if count > h.cap:
+        h = v.grow(count)
+
+    MutSpan(v.data.items(h), h.cap).part(h.count, items.size()).copy(items)
+
+    h.count = count
 
 
 fn at(v: *Vec<T>, i: usize) -> *T return &v.all()[i]
 fn at(v: *mut Vec<T>, i: usize) -> *mut T return &v.all()[i]
 
-
-// No items, and no backing memory; keeps the shared header alive.
-fn clear(v: *mut Vec<T>):
-    if d = v.data:
-        d.items.resizeRaw(0)
-
-        d.count = 0
+// No items, and no backing memory.
+fn clear(v: *mut Vec<T>) v.data.resizeRaw(0, 0)

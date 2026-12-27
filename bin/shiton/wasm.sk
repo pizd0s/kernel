@@ -1863,6 +1863,9 @@ fn parts(w: *mut Low, l: *mut Lay) throws:
     else if w.p.typeIntrinsic(t) == INT_T_ANY:
         l.has(w, any)
         l.has(w, size)
+    else if w.p.typeIntrinsic(t) == INT_T_FAM:
+        // Fam<H, T>: offset 0 is a single Kept pointer from gc.resizedFam.
+        l.has(w, w.kept.orElse(any))
     else:
         // Array<T> and Str: offset 0 is a Kept pointer from gc.new.
         l.has(w, w.kept.orElse(any))
@@ -2351,6 +2354,54 @@ fn mapAt(w: *mut Low, t: *Type) throws -> u32:
         return w.dataAt(w.m.mapOf(w.lay(t).size, all))
 
     return w.null_(PTR)
+
+
+// A 4-word FAM map descriptor: [tailOff, 0x4000_0000, headMap, tailMap].
+fn famMapOf(m: *mut Module, tailOff: u32, headMap: ?u32, tailMap: ?u32) -> u32:
+    b: Buffer
+
+    b.word(tailOff)
+    b.word(0x4000_0000)
+    b.word(block if h = headMap break h + 1 else break u32(0))
+    b.word(block if t = tailMap break t + 1 else break u32(0))
+
+    key = Str(b.all())
+
+    if known_ = m.maps.get(key):
+        return known_
+
+    d = m.datum(Str("map"), 16, 4)
+
+    d.bytes.resize(16)
+    d.put(0, 4, u64(tailOff))
+    d.put(4, 4, 0x4000_0000)
+
+    if h = headMap:
+        d.link(8, false, h)
+
+    if t = tailMap:
+        d.link(12, false, t)
+
+    m.maps.put(key, m.data.size() - 1)
+
+    return m.data.size() - 1
+
+
+fn famMapAt(w: *mut Low, h: *Type, t: *Type, tailOff: u32) throws -> u32:
+    headMap = block if hp = w.pointsOf(h):
+        break ?u32(w.m.mapOf(w.lay(h).size, hp))
+    else:
+        break null
+
+    tailMap = block if tp = w.pointsOf(t):
+        break ?u32(w.m.mapOf(w.lay(t).size, tp))
+    else:
+        break null
+
+    if headMap == null and tailMap == null:
+        return w.null_(PTR)
+
+    return w.dataAt(w.m.famMapOf(tailOff, headMap, tailMap))
 
 
 fn zero(w: *mut Low, p: u32, size: u32):
@@ -4546,6 +4597,52 @@ fn foreignWasm(
 
         w.store(args[0], 0, IN_REF, made_)
         w.store(args[0], 4, IN_U32, args[1])
+
+        return 0
+
+    if id == INT_FAM_HEAD:
+        p = w.load(args[0], 0, IN_REF)
+
+        return w.kindred(p, w.lay(v.t).kind())
+
+    if id == INT_FAM_ITEMS:
+        fam     = v.of[0].t.to()
+        h       = fam.of[0]
+        t       = fam.of[1]
+        tailOff = rounded(w.lay(h).size, w.lay(t).align)
+
+        if tailOff == 0:
+            return w.kindred(args[1], w.lay(v.t).kind())
+
+        return w.now.f.past(w.asPointer(args[1]), tailOff)
+
+    if id == INT_FAM_RESIZE_RAW:
+        cnt = w.now.f.vals[args[2]]
+
+        if cnt.op == OP_CONST and cnt.n == 0:
+            w.store(args[0], 0, IN_REF, w.null_(REF))
+
+            return 0
+
+        fam     = v.of[0].t.to()
+        h       = fam.of[0]
+        t       = fam.of[1]
+        tailOff = rounded(w.lay(h).size, w.lay(t).align)
+        size    = w.number(w.lay(t).size)
+        lib     = w.ofHook(INT_HOOK_GC_RESIZED_FAM, "gc.resizedFam")
+
+        given_: Vec<u32>
+
+        given_.pushBack(w.load(args[0], 0, IN_REF))
+        given_.pushBack(args[1])
+        given_.pushBack(args[2])
+        given_.pushBack(w.number(tailOff))
+        given_.pushBack(size)
+        given_.pushBack(w.famMapAt(h, t, tailOff))
+
+        made_ = w.op(OP_CALL, 0, REF, given_.all(), u64(lib.id))
+
+        w.store(args[0], 0, IN_REF, made_)
 
         return 0
 

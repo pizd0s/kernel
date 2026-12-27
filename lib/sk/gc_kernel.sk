@@ -151,6 +151,57 @@ fn resizedArray(
     return more
 
 
+// A flat header+tail block for Fam<H, T> with room for `count` tail items of
+// `size` bytes starting at `tailOff`, copying H and min(had, count) tail items
+// from `at` (if non-null) and zeroing the remainder.
+@intrinsic("gc.resizedFam")
+fn resizedFam(
+    at: ?*mut Kept,
+    had: usize,
+    count: usize,
+    tailOff: usize,
+    size: usize,
+    map: ?*u8
+) -> ?*mut Kept:
+    if not count:
+        return null
+
+    if tailOff > 0x4000_0000 or size and count > (0x4000_0000 - tailOff) / size:
+        stopped("out of memory")
+
+    total     = tailOff + count * size
+    copyBytes = usize(0)
+
+    if old = at:
+        oldSize = (*cast<*Kept>(cast<usize>(old) - 8)).size
+
+        copyBytes = min(tailOff + min(count, had) * size, oldSize)
+
+    atTop = KEPT_HEAP.top
+    all   = wrapAdd(total, 15) & 0xffff_fff8
+
+    if wrapSub(KEPT_HEAP.end, atTop) >= all and total <= 0x4000_0000:
+        KEPT_HEAP.top           = atTop + all
+        *cast<*mut Kept>(atTop) = Kept(cast<usize>(map), total)
+
+        made = cast<*mut u8>(atTop + 8)
+
+        if copyBytes:
+            rawCopy(made, cast<?*u8>(at), copyBytes)
+
+        if total > copyBytes:
+            rawZero(cast<*mut u8>(atTop + 8 + copyBytes), total - copyBytes)
+
+        return cast<*mut Kept>(made)
+
+    more = moreKept(total, map)
+
+    if copyBytes:
+        rawCopy(cast<*mut u8>(more), cast<?*u8>(at), copyBytes)
+
+    return more
+
+
 // A GC-managed copy of bytes for an immutable Str (single allocation).
 @intrinsic("gc.copiedBytes")
 fn copiedBytes(from: ?*u8, count: usize) -> ?*mut Kept:
