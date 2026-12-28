@@ -85,11 +85,11 @@ struct DnsKept:
     over:   u64
 
 
-var DNS_SERVICE: Service<DnsOf>
-var DNS_QUERIES: Vec<*mut DnsQuery>
-var DNS_CARDS: Vec<*mut DnsCard> // by their names
-var DNS_KEPT: [32]DnsKept
-var DNS_STATS: [2]Stat // dns/query's, and dns/message's
+var DNS_SERVICE = Service<DnsOf>()
+var DNS_QUERIES = Vec<*mut DnsQuery>()
+var DNS_CARDS   = Vec<*mut DnsCard>() // by their names
+var DNS_KEPT    = [32]DnsKept()
+var DNS_STATS   = [2]Stat() // dns/query's, and dns/message's
 
 
 // ---- the servers ------------------------------------------------------------
@@ -324,9 +324,8 @@ struct DnsRecord:
 // The records of a message's answer, of the internet, until one that is not
 // whole: an error for one whose questions are not.
 fn dnsRecords(m: []u8) throws -> *DnsRecord:
-    at = usize(12)
-
-    record: DnsRecord
+    at     = usize(12)
+    record = DnsRecord()
 
     for _ in range(m.dnsHalf(4)):
         at = m.nameAt(at, &record.owner) + 4
@@ -521,11 +520,9 @@ fn answered(q: *mut DnsQuery, m: []u8) throws:
 
     ttl   = DNS_LONGEST
     found = false
-
-    text: Buffer
-    name: Buffer
-
-    f = Fmt(&text)
+    text  = Buffer()
+    name  = Buffer()
+    f     = Fmt(&text)
 
     for r in m.dnsRecords() block next:
         if r.kind == c.ns_t_a and r.length == 4:
@@ -578,12 +575,11 @@ fn wants(q: *DnsQuery, m: []u8, name: []u8, card: *DnsCard, from: u32) -> bool:
 fn received(e: *mut Endpoint<DnsOf>) throws:
     card = e.of.card else fatal("dns: no card")
 
-    got: [1500]u8
-    name: Buffer
+    got  = [1500]u8()
+    name = Buffer()
 
     while card.socket.live() == e:
-        from: c.sockaddr_in
-
+        from = c.sockaddr_in()
         size = sizeof(c.sockaddr_in)
 
         n = block unsafe:

@@ -32,8 +32,8 @@ struct CatMessage:
 
 
 // In the order of their sets and numbers. A text no message has any more stays.
-var CAT_MESSAGES: Vec<CatMessage>
-var CAT_TEXTS: Buffer
+var CAT_MESSAGES = Vec<CatMessage>()
+var CAT_TEXTS    = Buffer()
 
 
 // Where a message is, or would be.
@@ -139,7 +139,7 @@ fn catLoad(s: []u8) throws:
 // The catalog's bytes: the header, the sets, the messages' rows and their
 // texts, each with a 0 after it.
 fn catalog() -> Buffer:
-    sets: Vec<u32> // where the messages of each begin
+    sets = Vec<u32>() // where the messages of each begin
 
     for i in range(CAT_MESSAGES.size()):
         if not i or CAT_MESSAGES[i].set != CAT_MESSAGES[i - 1].set:
@@ -152,7 +152,7 @@ fn catalog() -> Buffer:
     for m in CAT_MESSAGES:
         size += m.length + 1
 
-    out: Buffer
+    out = Buffer()
 
     out.catPutWord(CAT_MAGIC)
     out.catPutWord(sets.size())

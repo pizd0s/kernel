@@ -112,12 +112,12 @@ struct SockOf:
     once:   bool // it is one that is not to wait
 
 
-var SOCK_SERVICE: Service<SockOf>
-var SOCK_CARDS: Vec<*mut SockCard>
-var SOCK_SOCKETS: Vec<*mut SockSocket>
-var SOCK_NET: ?*mut Endpoint<SockOf>
-var SOCK_PATTERN: Buffer
-var SOCK_CTL_STAT: Stat
+var SOCK_SERVICE  = Service<SockOf>()
+var SOCK_CARDS    = Vec<*mut SockCard>()
+var SOCK_SOCKETS  = Vec<*mut SockSocket>()
+var SOCK_NET      = ?*mut Endpoint<SockOf>()
+var SOCK_PATTERN  = Buffer()
+var SOCK_CTL_STAT = Stat()
 
 
 // ---- the cards --------------------------------------------------------------
@@ -152,7 +152,7 @@ fn route(s: *SockSocket, to: u32) throws -> *mut SockCard:
         if (x.address ^ to) & maskOf(x.prefix) == 0:
             return x
 
-    found: ?*mut SockCard
+    found = ?*mut SockCard()
 
     for x in sockStacks() if x.router:
         if found:
@@ -237,7 +237,7 @@ fn go(s: *mut SockSocket, call: *mut Call<SockOf>, card: *SockCard) throws:
     if count + 2 > RIGHTS_MAX:
         throw c.EINVAL
 
-    fds: [RIGHTS_MAX]i32
+    fds = [RIGHTS_MAX]i32()
 
     fds.copy(call.service.rights.fds.part(0, count))
 
@@ -296,9 +296,8 @@ fn listenOn(s: *mut SockSocket, card: *mut SockCard) throws:
     // the end of the answer is when the stack closes its own
     ends.theirs.close()
 
-    got: SockListening
-    rights: Rights
-
+    got      = SockListening()
+    rights   = Rights()
     gotBytes = block unsafe break bytesIn(&got)
 
     came = ends.ours.get().receive(gotBytes, &rights) else:
@@ -392,8 +391,7 @@ fn address(call: *mut Call<SockOf>) throws -> ?c.sockaddr_in:
     if not length:
         return null
 
-    a: c.sockaddr_in
-
+    a    = c.sockaddr_in()
     size = sizeof(c.sockaddr_in)
 
     if length > given.size() or length < sizeof(c.sa_family_t):
@@ -476,7 +474,7 @@ fn isTaken(s: *SockSocket, at: *c.sockaddr_in) -> bool:
 
 const SOCK_FIRST_FREE = u32(49152) // IANA's dynamic ports
 
-var SOCK_NEXT_FREE: u32
+var SOCK_NEXT_FREE = u32()
 
 
 // A port of all addresses for one that asks for none: the socket's name says it
@@ -737,14 +735,14 @@ fn getOption(s: *SockSocket, call: *mut Call<SockOf>) throws:
         throw c.ENOPROTOOPT
 
     if name == c.SO_LINGER:
-        never: c.linger
+        never = c.linger()
 
         call.ok(never)
 
         return
 
     if name == c.SO_RCVTIMEO or name == c.SO_SNDTIMEO:
-        forever: c.timeval
+        forever = c.timeval()
 
         call.ok(forever)
 
@@ -855,7 +853,7 @@ fn sockWatched(path: []u8, kind: u32) -> ?*mut Endpoint<SockOf>:
 // The names a watched directory has and gets, until now: an error when it is no
 // more, or its file system is not.
 fn names(e: *Endpoint<SockOf>) throws -> []u8:
-    got: [1024]u8
+    got = [1024]u8()
 
     loop:
         n = block unsafe:
@@ -1047,9 +1045,8 @@ fn writeSockState(f: *mut Fmt) throws:
 
 
 fn sockState() -> Buffer:
-    text: Buffer
-
-    f = Fmt(&text)
+    text = Buffer()
+    f    = Fmt(&text)
 
     writeSockState(&f) else fatal("sockmgr: state format failed")
 

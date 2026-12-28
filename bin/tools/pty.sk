@@ -108,12 +108,12 @@ struct PtyTerminal:
     stopped:    bool // the output
 
 
-var PTY_TERMINALS: Vec<?*mut PtyTerminal> // by number
-var PTY_PTMX: Stat
-var PTY_SERVICE: Service<PtyOf>
+var PTY_TERMINALS = Vec<?*mut PtyTerminal>() // by number
+var PTY_PTMX      = Stat()
+var PTY_SERVICE   = Service<PtyOf>()
 
 // What goes from one memory to another.
-var PTY_SOME: [4096]u8
+var PTY_SOME = [4096]u8()
 
 fn isHungUp(t: *PtyTerminal) -> bool return not t.master.live()
 

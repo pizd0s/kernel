@@ -27,8 +27,8 @@ struct Area:
     st:     Stat
 
 
-var BLK_DISK: Fd
-var BLK_SERVICE: Service<Area>
+var BLK_DISK    = Fd()
+var BLK_SERVICE = Service<Area>()
 
 
 // Copies bytes of a file to another's: how many it did, an error when none.
@@ -166,7 +166,7 @@ fn fileSystem(name: Str, number: u32, ready: i32):
         fn(f) _ = f.out("blk/").out(name).outChar('/').out(number).out("/fs")
     )
 
-    args: Vec<Str>
+    args = Vec<Str>()
 
     args.pushBack("fuse2fs")
     args.pushBack(path)
@@ -216,8 +216,7 @@ struct GptEntry:
 // registered, and one with an ext2, ext3 or ext4 file system, its superblock's
 // magic at 1024 + 56, gets its service.
 fn partitions(name: Str, size: u64, ready: i32):
-    table: GptTable
-
+    table  = GptTable()
     loaded = block unsafe break blkLoad(bytesIn(&table), BLK_SECTOR)
 
     if not loaded:
@@ -230,11 +229,10 @@ fn partitions(name: Str, size: u64, ready: i32):
         return
 
     for i in range(table.count):
-        e: GptEntry
-        none: [16]u8
-
-        at = table.entries * BLK_SECTOR + i * table.entrySize
-        ok = block unsafe break blkLoad(bytesIn(&e), at)
+        e    = GptEntry()
+        none = [16]u8()
+        at   = table.entries * BLK_SECTOR + i * table.entrySize
+        ok   = block unsafe break blkLoad(bytesIn(&e), at)
 
         if not ok:
             return
@@ -257,7 +255,7 @@ fn partition(name: Str, number: u32, e: *GptEntry, ready: i32):
     if not registeredBlk(path, first, (e.last - e.first + 1) * BLK_SECTOR):
         return
 
-    magic: [2]u8
+    magic = [2]u8()
 
     if blkLoad(magic.all(), first + 1024 + 56):
         if magic[0] == 0x53 and magic[1] == 0xef:

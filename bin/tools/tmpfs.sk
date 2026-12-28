@@ -197,7 +197,7 @@ struct TmpTree:
     byName: TmpTable<TmpEntry>
 
 
-var TMP_TREE: TmpTree
+var TMP_TREE = TmpTree()
 
 fn has(n: *TmpNode, ino: u64) -> bool return n.ino == ino
 
@@ -811,7 +811,7 @@ struct TmpOpen:
     node: ?*mut TmpNode
 
 
-var TMP_SERVICE: Service<TmpOpen>
+var TMP_SERVICE = Service<TmpOpen>()
 
 
 fn tmpOnClose(e: *mut Endpoint<TmpOpen>):

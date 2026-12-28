@@ -318,7 +318,7 @@ fn ofTime(s: *mut Service<T>, e: *mut Endpoint<T>) -> *mut Call<T>:
 fn calls(s: *mut Service<T>) -> *mut Call<T>:
     gcManual(true)
 
-    last: Fd // where the call before was answered, which the wait closes
+    last = Fd() // where the call before was answered, which the wait closes
 
     defer last.close()
 
@@ -339,7 +339,7 @@ fn stop(s: *mut Service<T>) s.ended = true
 
 // Those that came by now, for who waits for them with what else it waits for.
 fn came(s: *mut Service<T>) -> *mut Call<T>:
-    none: Fd
+    none = Fd()
 
     if s.count for e in s.wait(&none, 0) for call in s.next(e):
         yield call
@@ -363,7 +363,7 @@ fn take<T>(call: *mut Call<U>) throws -> T:
     if call.body.size() - call.at < size:
         throw c.EINVAL
 
-    x: T
+    x = T()
 
     unsafe:
         c.memcpy(cast<*mut u8>(&x), call.body.part(call.at, size).items(), size)
@@ -563,7 +563,7 @@ fn device() -> u64:
 
     defer ends.close()
 
-    st: c.stat
+    st = c.stat()
 
     unsafe if c.fstat(ends.ours.get(), &st):
         fatal("service: a pair for a device: errno", c.errno)

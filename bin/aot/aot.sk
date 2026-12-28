@@ -553,9 +553,8 @@ fn putLeb(t: *mut Sink, x: u64):
 
 
 fn putZeros(t: *mut Sink, count: u64):
-    zeros: [256]u8
-
-    left = count
+    zeros = [256]u8()
+    left  = count
 
     while left:
         n = usize(min(left, u64(256)))
@@ -1376,7 +1375,7 @@ fn readOptionalNamesStream(
     else:
         break m.funcs.size()
 
-    scratch: Buffer
+    scratch = Buffer()
 
     block done while s.place() < endPos:
         if s.ended():
@@ -1489,7 +1488,7 @@ fn customFromSource(
 
         return
 
-    nameBuf: Buffer
+    nameBuf = Buffer()
 
     nameBuf.append(s.take(nameLen))
 
@@ -1497,7 +1496,7 @@ fn customFromSource(
 
     if nm.is("vm.code_shift"):
         if onlyKernel:
-            buf: Buffer
+            buf = Buffer()
 
             s.readIntoBuf(&buf, rem)
 
@@ -1801,8 +1800,7 @@ fn readFilesV4(d: *mut DwarfLineDecoder):
 
 
 fn readFilesV5(d: *mut DwarfLineDecoder):
-    fmts: Vec<DwarfFmt>
-
+    fmts    = Vec<DwarfFmt>()
     nDirFmt = u32(d.r.dFixed(1))
 
     for _ in range(nDirFmt):
@@ -5524,11 +5522,9 @@ fn handle(w: *mut Front, h: u32):
     taken = false
 
     block done for i in range(hd.first, hd.first + hd.count):
-        cl = w.catches[i]
-        fr = w.frames[cl.frame]
-
-        args: [2]u32
-
+        cl    = w.catches[i]
+        fr    = w.frames[cl.frame]
+        args  = [2]u32()
         nargs = u32(0)
 
         if cl.kind < 2 and m.takes(m.tags[cl.tag]).size() != 0:
@@ -7146,10 +7142,9 @@ fn rebuildIns(es: *mut EdgeSplitter):
 
 
 fn compactMergedPhis(es: *mut EdgeSplitter):
-    f = es.f
-
-    oldSlots: Vec<u32>
-    newArgs: Vec<u32>
+    f        = es.f
+    oldSlots = Vec<u32>()
+    newArgs  = Vec<u32>()
 
     for b in range(es.origBlocks) if es.mergedTarget[b]:
         oldSlots.cut(0)
@@ -8683,11 +8678,11 @@ fn checkJoinedFrames(sa: *StackAllocs):
     f = sa.f
 
     for start in sa.others:
-        seen: Vec<bool>
+        seen = Vec<bool>()
 
         seen.fill(sa.nv, false)
 
-        work: Vec<u32>
+        work = Vec<u32>()
 
         work.pushBack(start)
 
@@ -14152,8 +14147,7 @@ fn splitAtFastExit(r: *mut Regs):
 
     cur   = u32(0)
     slowB = NOWHERE
-
-    exits: Vec<u32>
+    exits = Vec<u32>()
 
     block walk for _ in irange(3):
         blk = f.blocks[cur]
@@ -14199,7 +14193,7 @@ fn splitAtFastExit(r: *mut Regs):
     cut1 = block if prefixClean break k.beginOf(slowB) else break k.endOf(cur)
 
     // Collect post-slowB exit cut positions sorted ascending.
-    cuts2: Vec<u32>
+    cuts2 = Vec<u32>()
 
     if not prefixClean:
         for ex in exits if o.at[ex] > o.at[slowB]:
@@ -18861,8 +18855,7 @@ fn deadSpills(s: *mut Places):
         return
 
     oldSlots = s.slots
-
-    used: Vec<bool>
+    used     = Vec<bool>()
 
     used.fill(oldSlots, false)
 
@@ -18889,7 +18882,7 @@ fn deadSpills(s: *mut Places):
         if m.to >= SLOT and m.to < SLOT + oldSlots:
             used[m.to - SLOT] = true
 
-    remap: Vec<u32>
+    remap = Vec<u32>()
 
     remap.fill(oldSlots, NO_SLOT)
 
@@ -19188,7 +19181,7 @@ fn sortHotSlots(sl: *mut Slotter):
     if s.slots <= 16:
         return
 
-    weights: Vec<u64>
+    weights = Vec<u64>()
 
     weights.fill(s.slots, 0)
 
@@ -19198,14 +19191,14 @@ fn sortHotSlots(sl: *mut Slotter):
 
         weights[col] += l.sums[x.need + x.needs] - l.sums[x.need]
 
-    order: Vec<u32>
+    order = Vec<u32>()
 
     for col in range(s.slots):
         order.pushBack(col)
 
     order.all().sorts fn(col) return ~u32(min(weights[col], u64(0xffff_ffff)))
 
-    remap: Vec<u32>
+    remap = Vec<u32>()
 
     remap.resize(s.slots)
 
@@ -24617,7 +24610,7 @@ fn computeShrinkWrap(e: *mut Maker):
     if takesPast != 0 or givesPast != 0:
         return
 
-    need: Vec<bool>
+    need = Vec<bool>()
 
     need.fill(nb, false)
 
@@ -24651,11 +24644,11 @@ fn computeShrinkWrap(e: *mut Maker):
     // by `common` is only allowed if it is a frame-free shared RETURNS block
     // whose framed predecessors all end in JUMPS (so teardown runs on those
     // edges before jumping/falling into the unframed RETURNS block).
-    reach: Vec<bool>
+    reach = Vec<bool>()
 
     reach.fill(nb, false)
 
-    work: Vec<u32>
+    work = Vec<u32>()
 
     reach[common] = true
 
@@ -26016,8 +26009,8 @@ struct Compiler:
 
 
 fn compiler(m: *Module) -> Compiler:
-    inState: Vec<u8>
-    inMap: Vec<u32>
+    inState = Vec<u8>()
+    inMap   = Vec<u32>()
 
     if m.inlineIdx.size():
         inState.fill(m.inlineIdx.size(), 0)
@@ -26070,15 +26063,13 @@ fn memChunks(n: u32, out: []mut MemChunk) -> u32:
 
 
 fn inlineMemCopy(f: *mut Func, v: u32, total: u32):
-    x   = f.vals.at(v)
-    dst = x.args[0]
-    src = x.args[1]
-    pos = x.pos
-
-    chunks: [9]MemChunk
-    loaded: [9]u32
-
-    count = memChunks(total, chunks.all())
+    x      = f.vals.at(v)
+    dst    = x.args[0]
+    src    = x.args[1]
+    pos    = x.pos
+    chunks = [9]MemChunk()
+    loaded = [9]u32()
+    count  = memChunks(total, chunks.all())
 
     for i in range(count):
         k = count - 1 - i
@@ -26131,13 +26122,12 @@ fn inlineMemFill(f: *mut Func, v: u32, total: u32) -> bool:
 
         return true
 
-    chunks: [9]MemChunk
-
-    byte  = fillVal.n & 255
-    pat   = byte * u64(0x0101_0101_0101_0101)
-    count = memChunks(total, chunks.all())
-    c64   = u32(0)
-    c32   = u32(0)
+    chunks = [9]MemChunk()
+    byte   = fillVal.n & 255
+    pat    = byte * u64(0x0101_0101_0101_0101)
+    count  = memChunks(total, chunks.all())
+    c64    = u32(0)
+    c32    = u32(0)
 
     for i in range(count):
         k  = count - 1 - i
@@ -26293,17 +26283,15 @@ fn recordInline(
     nparams = takes.size()
     hasRet  = gives.size() == 1
     retKind = u8(block if hasRet break gives[0] else break I32)
-
-    mapped: Vec<i32>
+    mapped  = Vec<i32>()
 
     mapped.fill(cf.vals.size(), INLINE_UNMAPPED)
 
     for u in cf.valsOf(0) if cf.vals[u].op == OP_PARAM:
         mapped[u] = i32(cf.vals[u].n)
 
-    consts: Vec<InlineConst>
-    insts: Vec<InlineInst>
-
+    consts    = Vec<InlineConst>()
+    insts     = Vec<InlineInst>()
     keepLines = c_.keepLines
 
     if liveBlocks == 1:
@@ -26397,15 +26385,15 @@ fn recordInline(
         return idx
 
     // Multi-block DAG (2..4 blocks, strictly forward in RPO, <= 4 phis/block).
-    rpoIdx: Vec<i32>
+    rpoIdx = Vec<i32>()
 
     rpoIdx.fill(cf.blocks.size(), -1)
 
     for k in range(liveBlocks):
         rpoIdx[co.blocks[k]] = i32(k)
 
-    blockPhis: [4][4]u32
-    blockPhiCnt: [4]u32
+    blockPhis   = [4][4]u32()
+    blockPhiCnt = [4]u32()
 
     for k in range(liveBlocks):
         b  = co.blocks[k]
@@ -26439,8 +26427,7 @@ fn recordInline(
 
     // First assign mapped codes for phis and instructions in RPO order,
     // verifying all ops before populating outgoing edge args.
-    iblocks: Vec<InlineBlock>
-
+    iblocks  = Vec<InlineBlock>()
     nextCode = i32(nparams)
 
     for k in range(liveBlocks):
@@ -26735,12 +26722,10 @@ fn inlineCalls(
     budget     = block if depth == 0 break i32(320) else break i32(28)
     changed    = false
     cfgChanged = false
-
-    callArgs: [32]u32
-    matConsts: [32]u32
-    emitted: [64]u32
-
-    origCount = o.blocks.size()
+    callArgs   = [32]u32()
+    matConsts  = [32]u32()
+    emitted    = [64]u32()
+    origCount  = o.blocks.size()
 
     for bi in range(origCount):
         curB = o.blocks[bi]
@@ -26837,9 +26822,8 @@ fn inlineCalls(
 
                             if nblocks == 0:
                                 for k in range(ninsts):
-                                    ii = c_.inlineInsts[inf.instFrom + k]
-
-                                    iargs: [3]u32
+                                    ii    = c_.inlineInsts[inf.instFrom + k]
+                                    iargs = [3]u32()
 
                                     for ai in range(u32(ii.nargs)):
                                         iargs[ai] = inlineDecode(
@@ -26942,7 +26926,7 @@ fn inlineCalls(
                                 curBlk.out   = 0
                                 curBlk.outs  = 0
 
-                                mb: [4]u32
+                                mb = [4]u32()
 
                                 mb[0] = curB
 
@@ -26959,13 +26943,12 @@ fn inlineCalls(
                                     else:
                                         break callPos
 
-                                phiIds: [4][4]u32
-                                phiArgVal: [4][4][8]u32
-                                retVals: [4]u32
-                                retSlots: [4]u32
-
-                                nRets  = u32(0)
-                                valOff = u32(0)
+                                phiIds    = [4][4]u32()
+                                phiArgVal = [4][4][8]u32()
+                                retVals   = [4]u32()
+                                retSlots  = [4]u32()
+                                nRets     = u32(0)
+                                valOff    = u32(0)
 
                                 for k in range(nblocks):
                                     ib   = c_.inlineBlocks[inf.blockFrom + k]
@@ -26989,8 +26972,7 @@ fn inlineCalls(
                                         u32(ib.instTo)
                                     ):
                                         ii = c_.inlineInsts[inf.instFrom + idx]
-
-                                        iargs: [3]u32
+                                        iargs = [3]u32()
 
                                         for ai in range(u32(ii.nargs)):
                                             iargs[ai] = inlineDecode(
@@ -31359,12 +31341,11 @@ fn unrollLoops(
                                         sc.iterPhiVals.pushBack(0)
                                         sc.iterPhiOk.pushBack(false)
 
-                                trips  = u32(0)
-                                simOk  = true
-                                nHPhis = sc.headerPhis.size()
-
-                                nextVals: Vec<u64>
-                                nextOk: Vec<bool>
+                                trips    = u32(0)
+                                simOk    = true
+                                nHPhis   = sc.headerPhis.size()
+                                nextVals = Vec<u64>()
+                                nextOk   = Vec<bool>()
 
                                 nextVals.resize(nHPhis)
                                 nextOk.resize(nHPhis)
@@ -32993,19 +32974,18 @@ fn threadJumps(
     s: *mut Same,
     sc: *mut OptScratch
 ) -> bool:
-    any    = false
-    rounds = u32(0)
-
-    phiIdx: Vec<u32>
-    bypOf: Vec<u32>
-    memo: Vec<u32>
-    hPhis: Vec<u32>
-    outTarget: Vec<u32>
-    outSlot: Vec<u32>
-    inEdges: Vec<u32>
-    bypBlocks: Vec<u32>
-    bypPred: Vec<u32>
-    bypArgs: Vec<u32>
+    any       = false
+    rounds    = u32(0)
+    phiIdx    = Vec<u32>()
+    bypOf     = Vec<u32>()
+    memo      = Vec<u32>()
+    hPhis     = Vec<u32>()
+    outTarget = Vec<u32>()
+    outSlot   = Vec<u32>()
+    inEdges   = Vec<u32>()
+    bypBlocks = Vec<u32>()
+    bypPred   = Vec<u32>()
+    bypArgs   = Vec<u32>()
 
     block threadDone while rounds < 32:
         didOne = false
@@ -33153,10 +33133,9 @@ fn threadJumps(
                                     f.blocks[byp].out  = eByp
                                     f.blocks[byp].outs = 1
 
-                                    newPreds = f.blocks[target].preds
-                                    oldPreds = newPreds - 1
-
-                                    targetPhis: Vec<u32>
+                                    newPreds   = f.blocks[target].preds
+                                    oldPreds   = newPreds - 1
+                                    targetPhis = Vec<u32>()
 
                                     for tp in f.valsOf(target):
                                         if f.vals[tp].op == OP_PHI:
@@ -33165,8 +33144,7 @@ fn threadJumps(
                                     for tp in targetPhis:
                                         targs = f.argsOf(tp)
                                         hArg  = s.is(targs[hToTargetSlot])
-
-                                        nargs: Vec<u32>
+                                        nargs = Vec<u32>()
 
                                         for pi in range(oldPreds):
                                             nargs.pushBack(s.is(targs[pi]))
@@ -37735,8 +37713,8 @@ fn rebaseOnIncrement(f: *mut Func, o: *mut Order):
     if not o.hasBack:
         return
 
-    adds: Vec<u32>
-    ord: Vec<u32>
+    adds = Vec<u32>()
+    ord  = Vec<u32>()
 
     for b in o.blocks:
         idx = u32(0)
@@ -38733,8 +38711,7 @@ fn versionTailRanges(
     for i in range(origBlocks):
         sc.tailOrigList.pushBack(o.blocks[i])
 
-    groups: [8]TailGroup
-
+    groups         = [8]TailGroup()
     tailArraysInit = false
 
     for bi in range(origBlocks):
@@ -39933,7 +39910,7 @@ fn validateModule(m: *Module):
         for fnIdx in m.listedOf(&e) if fnIdx >= m.funcs.size():
             fail("unknown function", fnIdx)
 
-    seen: HashMap<Str, bool>
+    seen = HashMap<Str, bool>()
 
     for e in m.exports:
         name = Str(m.text(e.name))
@@ -40076,7 +40053,7 @@ fn bytesBefore(a: []u8, b: []u8) -> bool:
 
 
 fn linkFail(before: Str, name: []u8, after: Str) -> Never:
-    b: Buffer
+    b = Buffer()
 
     b.append(before)
     b.append(name)
@@ -40139,9 +40116,8 @@ fn putSection(out: *mut Sink, id: u8, body: []u8):
 
 
 fn readFdAll(fd: i32) -> Buffer:
-    out: Buffer
-
-    s = source(fd)
+    out = Buffer()
+    s   = source(fd)
 
     block done while not s.ended():
         _     = s.ahead(READ_AHEAD)
@@ -40602,7 +40578,7 @@ fn buildObjectSymbols(lr: *mut LinkObjReader):
 
     lo.names.fill(allFuncs, LinkSlice(0, 0))
 
-    expSeen: HashMap<Str, u32>
+    expSeen = HashMap<Str, u32>()
 
     for sym in lo.symbols if sym.kind == LINKED_FUNCTION and sym.name.count:
         sname = lo.raw.partOf(sym.name)
@@ -40690,7 +40666,7 @@ fn readLinkObject(fd: i32) -> *mut LinkObject:
 
 
 fn formRawBytes(m: *Module, form: u32) -> Buffer:
-    b: Buffer
+    b = Buffer()
 
     b.pushBack(0x60)
 
@@ -40779,8 +40755,8 @@ fn linkMarkState(ls: *mut LinkState):
     ls.used.fill(imported, false)
     ls.segLive.fill(lo.segments.size(), false)
 
-    fwork: Vec<u32>
-    swork: Vec<u32>
+    fwork = Vec<u32>()
+    swork = Vec<u32>()
 
     for i in range(ls.bound.size()) if ls.bound[i] != UNLINKED:
         fnIdx = ls.bound[i]
@@ -41015,9 +40991,8 @@ fn linkPatchPiece(
 
 
 fn buildLibcSegs(ls: *mut LinkState, segs: *mut LibcSegs, m: ?*mut Module):
-    lo = ls.lo
-
-    kept: Vec<u32>
+    lo   = ls.lo
+    kept = Vec<u32>()
 
     for s in range(ls.segLive.size()) if ls.segLive[s]:
         pc    = lo.segments[s]
@@ -41189,14 +41164,14 @@ fn layoutCompileFuncs(cl: *mut CompileLinker):
     ls.funcMap.fill(cl.oldImports + cl.oldBodies, 0)
     ls.objMap.fill(loImported + lo.funcs.size(), UNLINKED)
 
-    haveImp: HashMap<Str, u32>
+    haveImp = HashMap<Str, u32>()
 
     for i in range(cl.oldImports) if ls.bound[i] == UNLINKED:
         imp = m.imports[i]
 
         ls.funcMap[i] = cl.newImports.size()
 
-        kb: Buffer
+        kb = Buffer()
 
         kb.append(m.text(imp.module))
         kb.pushBack(0)
@@ -41216,7 +41191,7 @@ fn layoutCompileFuncs(cl: *mut CompileLinker):
 
         need(imp.typ < lo.types.size(), "libc.wasm: an import of no type")
 
-        kb: Buffer
+        kb = Buffer()
 
         kb.append(modB)
         kb.pushBack(0)
@@ -41337,8 +41312,7 @@ fn finishCompileModule(cl: *mut CompileLinker):
     lo         = cl.lo
     ls         = cl.ls
     loImported = lo.funcImports.size()
-
-    newFuncs: Vec<u32>
+    newFuncs   = Vec<u32>()
 
     for imp in cl.newImports:
         newFuncs.pushBack(imp.form)
@@ -41360,7 +41334,7 @@ fn finishCompileModule(cl: *mut CompileLinker):
         if nm.size():
             m.setFuncName(ls.objMap[loImported + f], nm)
 
-    expHave: HashMap<Str, bool>
+    expHave = HashMap<Str, bool>()
 
     for i in range(m.exports.size()):
         if m.exports[i].kind == OF_FUNC:
@@ -41466,9 +41440,8 @@ fn linkKeptProg(ls: *LinkState, idx: u32) -> bool:
 
 
 fn linkNameSection(ls: *LinkState, subsections: []u8) -> Buffer:
-    lo = ls.lo
-
-    out: Buffer
+    lo  = ls.lo
+    out = Buffer()
 
     out.named("name".all())
 
@@ -41483,12 +41456,11 @@ fn linkNameSection(ls: *LinkState, subsections: []u8) -> Buffer:
             out.leb(body.size())
             out.append(body)
         else if id == 1:
-            sub: Buffer
-            named: HashMap<u32, LinkSlice>
-            fromProg: HashMap<u32, bool>
-            order: Vec<u32>
-
-            sr = reader(body)
+            sub      = Buffer()
+            named    = HashMap<u32, LinkSlice>()
+            fromProg = HashMap<u32, bool>()
+            order    = Vec<u32>()
+            sr       = reader(body)
 
             for _ in range(sr.u32leb()):
                 idx  = sr.u32leb()
@@ -41540,11 +41512,10 @@ fn linkNameSection(ls: *LinkState, subsections: []u8) -> Buffer:
             out.leb(sub.size())
             out.append(sub.all())
         else:
-            sub: Buffer
-            nested: HashMap<u32, LinkSlice>
-            order: Vec<u32>
-
-            sr = reader(body)
+            sub    = Buffer()
+            nested = HashMap<u32, LinkSlice>()
+            order  = Vec<u32>()
+            sr     = reader(body)
 
             for _ in range(sr.u32leb()):
                 idx = sr.u32leb()
@@ -41856,14 +41827,14 @@ fn layoutLinkedFuncs(wl: *mut WasmLinker):
     ls.funcMap.fill(wl.progImports.size() + wl.progFuncs.size(), 0)
     ls.objMap.fill(loImported + lo.funcs.size(), UNLINKED)
 
-    haveImp: HashMap<Str, u32>
+    haveImp = HashMap<Str, u32>()
 
     for i in range(wl.progImports.size()) if ls.bound[i] == UNLINKED:
         imp = wl.progImports[i]
 
         ls.funcMap[i] = wl.mergedTyp.size()
 
-        kb: Buffer
+        kb = Buffer()
 
         kb.append(wl.prog.partOf(imp.module))
         kb.pushBack(0)
@@ -41886,7 +41857,7 @@ fn layoutLinkedFuncs(wl: *mut WasmLinker):
 
         need(imp.typ < lo.types.size(), "libc.wasm: an import of no type")
 
-        kb: Buffer
+        kb = Buffer()
 
         kb.append(modB)
         kb.pushBack(0)
@@ -41939,10 +41910,9 @@ fn layoutLinkedFuncs(wl: *mut WasmLinker):
 
 
 fn buildBodiesAndCode(wl: *mut WasmLinker):
-    lo = wl.lo
-    ls = wl.ls
-
-    libcBodies: Buffer
+    lo         = wl.lo
+    ls         = wl.ls
+    libcBodies = Buffer()
 
     for f in range(ls.live.size()) if ls.live[f]:
         pc = lo.bodies[f]
@@ -41958,7 +41928,7 @@ fn buildBodiesAndCode(wl: *mut WasmLinker):
 
         wl.addedBodies += 1
 
-    libcSegs: LibcSegs
+    libcSegs = LibcSegs()
 
     ls.buildLibcSegs(&libcSegs, null)
 
@@ -41979,7 +41949,7 @@ fn buildBodiesAndCode(wl: *mut WasmLinker):
 
     wl.addedSegs = libcSegs.offs.size()
 
-    scratch: Buffer
+    scratch = Buffer()
 
     if cSec = findProgSec(wl.secs.all(), 10):
         sr         = reader(wl.prog.partOf(cSec))
@@ -42015,10 +41985,9 @@ fn buildBodiesAndCode(wl: *mut WasmLinker):
 
 
 fn buildCoreSections(wl: *mut WasmLinker):
-    lo = wl.lo
-    ls = wl.ls
-
-    addedTypes: Buffer
+    lo         = wl.lo
+    ls         = wl.ls
+    addedTypes = Buffer()
 
     for f in range(ls.live.size()) if ls.live[f]:
         addedTypes.leb(ls.linkTypeIndex(lo.funcs[f], null))
@@ -42128,11 +42097,10 @@ fn buildCoreSections(wl: *mut WasmLinker):
 
 
 fn buildAuxSections(wl: *mut WasmLinker):
-    lo = wl.lo
-    ls = wl.ls
-
-    expEntries: Buffer
-    expHave: HashMap<Str, bool>
+    lo         = wl.lo
+    ls         = wl.ls
+    expEntries = Buffer()
+    expHave    = HashMap<Str, bool>()
 
     if eSec = findProgSec(wl.secs.all(), 7):
         sr = reader(wl.prog.partOf(eSec))
@@ -42175,7 +42143,7 @@ fn buildAuxSections(wl: *mut WasmLinker):
 
         wl.startBuf.leb(ls.funcMap[sr.u32leb()])
 
-    elemEntries: Buffer
+    elemEntries = Buffer()
 
     if elSec = findProgSec(wl.secs.all(), 9):
         sr = reader(wl.prog.partOf(elSec))
@@ -42241,7 +42209,7 @@ fn writeLinkedOutput(wl: *mut WasmLinker):
     wl.out.putWord(1)
 
     if wl.shift and not wl.moved:
-        cs: Buffer
+        cs = Buffer()
 
         cs.named("vm.code_shift".all())
         cs.leb(wl.shift)
@@ -42329,12 +42297,11 @@ fn writeLinkedOutput(wl: *mut WasmLinker):
 
 
 fn runLink():
-    prog: Buffer
-    secs: Vec<ProgSec>
-    progImports: Vec<LinkImport>
-
-    hasKernel = readProgramHeader(&prog, &secs, &progImports)
-    out       = sink(1)
+    prog        = Buffer()
+    secs        = Vec<ProgSec>()
+    progImports = Vec<LinkImport>()
+    hasKernel   = readProgramHeader(&prog, &secs, &progImports)
+    out         = sink(1)
 
     if not hasKernel:
         out.put(prog.all())
@@ -43055,9 +43022,8 @@ fn readPrep1(
         if segBytes:
             s.skip(u64(segBytes))
 
-    nSparse = s.word()
-
-    nameScratch: Buffer
+    nSparse     = s.word()
+    nameScratch = Buffer()
 
     for _ in range(nSparse):
         fnIdx = s.word()
@@ -43624,7 +43590,7 @@ fn blake2bG(
 
 
 fn blake2bCompress(h: *mut [8]u64, m: *[16]u64, t: u64, isLast: bool):
-    v: [16]u64
+    v = [16]u64()
 
     for i in irange(8):
         v[i]     = (*h)[i]
@@ -43750,7 +43716,7 @@ fn loadBlake2bTail(m: *mut [16]u64, startWord: u32, body: []u8, pos: usize):
 
 // Standard RFC 7693 BLAKE2b-256 over (fid LE64 || body.size() LE64 || body).
 fn icfHash(fid: u64, body: []u8) -> IcfHash:
-    h: [8]u64
+    h = [8]u64()
 
     for i in irange(8):
         h[i] = BLAKE2B_IV[i]
@@ -43758,8 +43724,7 @@ fn icfHash(fid: u64, body: []u8) -> IcfHash:
     h[0] ^= u64(0x0101_0020)
 
     blen = body.size()
-
-    m: [16]u64
+    m    = [16]u64()
 
     m[0] = fid
     m[1] = u64(blen)
@@ -43838,7 +43803,7 @@ fn pass1(o: Options):
 
     m.progBodies = m.bodies
 
-    libcSegs: LibcSegs
+    libcSegs = LibcSegs()
 
     if o.libc:
         m.linkModuleForCompile(3, &libcSegs)
@@ -43850,9 +43815,8 @@ fn pass1(o: Options):
 
     m.forwards.fill(nfuncs, NOWHERE)
 
-    fwdLater: Vec<u32>
-
-    remap = m.funcMap.size() > 0
+    fwdLater = Vec<u32>()
+    remap    = m.funcMap.size() > 0
 
     libcCount = block if m.libcBodyAt.size() > 1:
         break m.libcBodyAt.size() - 1
@@ -43863,11 +43827,9 @@ fn pass1(o: Options):
     wantIcf    = not m.profile and m.progBodies >= 2
     wantQuiet  = m.tags.size() > 0
     wantShrink = m.shrinks
-
-    exported: Vec<bool>
-    icf: IcfTable
-
-    anyIcf = false
+    exported   = Vec<bool>()
+    icf        = IcfTable()
+    anyIcf     = false
 
     if wantIcf:
         exported.fill(nfuncs, false)
@@ -43886,13 +43848,13 @@ fn pass1(o: Options):
         if wantQuiet:
             m.quiet.fill(nfuncs, true)
 
-        heads: Vec<u32>
+        heads = Vec<u32>()
 
         heads.fill(nfuncs, 0)
 
-        calls: Vec<QuietCall>
-        qWork: Vec<u32>
-        sWork: Vec<u32>
+        calls = Vec<QuietCall>()
+        qWork = Vec<u32>()
+        sWork = Vec<u32>()
 
         if wantShrink:
             m.mayShrink.fill(nfuncs, false)
@@ -44151,8 +44113,8 @@ fn encodePcValues(entries: []SpAt, size: u32, out: *mut Buffer):
 
         return
 
-    pcs: Vec<u32>
-    deltas: Vec<i32>
+    pcs    = Vec<u32>()
+    deltas = Vec<i32>()
 
     pcs.pushBack(0)
     deltas.pushBack(entries[0].delta)
@@ -44627,8 +44589,7 @@ struct GoFrame:
 
 
 fn goAssign(takes: []u8, gives: []u8, hasInst: bool) -> GoFrame:
-    gf: GoFrame
-
+    gf  = GoFrame()
     off = u32(0)
 
     for part in irange(2):
@@ -44678,8 +44639,7 @@ struct IntLocs:
 
 
 fn internalAssign(takes: []u8, gives: []u8) -> IntLocs:
-    out: IntLocs
-
+    out   = IntLocs()
     slots = u32(0)
 
     for part in irange(2):
@@ -44862,7 +44822,7 @@ fn emitImportAdapter(a: *mut Asm, m: *Module, impIdx: u32, record: bool):
         a.emitRecordJumpFrame(m, gf.size)
 
     // Params: internal -> Go.
-    moves: Vec<RegMove>
+    moves = Vec<RegMove>()
 
     for i in range(takes.size()):
         p   = il.params[i]
@@ -44986,7 +44946,7 @@ fn emitExportThunk(a: *mut Asm, m: *Module, fnIdx: u32):
     a.load(8, 8, false, BOUND, at(RAX, 8))
 
     // Params: Go -> internal.
-    moves: Vec<RegMove>
+    moves = Vec<RegMove>()
 
     for i in range(takes.size()):
         p   = il.params[i]
@@ -45302,7 +45262,7 @@ fn encodeMeta(
     p2Sites: []ProfileSite,
     funcAt: []u32
 ) -> Buffer:
-    b: Buffer
+    b = Buffer()
 
     b.leb(m.instanceSize())
     b.leb(u32(m.memories != 0))
@@ -45586,15 +45546,15 @@ fn readShards(p3: *mut Pass3):
     p3.summaries.resize(m.bodies)
     p3.bodyOwner.fill(m.bodies, NOWHERE)
 
-    shardLandings: Vec<PrepLanding>
-    landAt: Vec<u32>
-    landEnd: Vec<u32>
-    shardLines: Vec<PrepLine>
-    lineAt: Vec<u32>
-    lineEnd: Vec<u32>
-    shardSites: Vec<ProfileSite>
-    siteAt: Vec<u32>
-    siteEnd: Vec<u32>
+    shardLandings = Vec<PrepLanding>()
+    landAt        = Vec<u32>()
+    landEnd       = Vec<u32>()
+    shardLines    = Vec<PrepLine>()
+    lineAt        = Vec<u32>()
+    lineEnd       = Vec<u32>()
+    shardSites    = Vec<ProfileSite>()
+    siteAt        = Vec<u32>()
+    siteEnd       = Vec<u32>()
 
     for k in range(nShards):
         p2fd = block if k == 0 break i32(4) else break i32(6 + 2 * (k - 1) + 1)
@@ -45747,8 +45707,7 @@ fn layoutCode(p3: *mut Pass3):
     m        = p3.m
     nfuncs   = m.funcs.size()
     nimports = m.imports.size()
-
-    named: Vec<bool>
+    named    = Vec<bool>()
 
     named.fill(nfuncs, false)
 
@@ -45869,11 +45828,10 @@ fn patchAndWrite(p3: *mut Pass3, piece: *mut PieceBuf):
 
 
 fn writeTextAndRodata(p3: *mut Pass3):
-    m        = p3.m
-    nfuncs   = m.funcs.size()
-    nimports = m.imports.size()
-
-    bodyStreams: Vec<*mut BodyStream>
+    m           = p3.m
+    nfuncs      = m.funcs.size()
+    nimports    = m.imports.size()
+    bodyStreams = Vec<*mut BodyStream>()
 
     for k in range(p3.o.shardCount):
         bfd = block if k == 0 break i32(0) else break i32(6 + 2 * (k - 1))
@@ -45897,15 +45855,13 @@ fn writeTextAndRodata(p3: *mut Pass3):
     p3.out.putZeros(p3.head - PZO4_HEAD)
     p3.patchAndWrite(&p3.adapters)
 
-    fnCode: Buffer
-
-    funcAt_  = p3.funcAt.all()
-    trampAt_ = p3.trampAt.all()
-    gotList_ = p3.gotList.all()
-    maxFunc  = max(nfuncs, 1) - 1
-    gotLim   = K_COUNT + nimports
-
-    gotSlotOf: Vec<i32>
+    fnCode    = Buffer()
+    funcAt_   = p3.funcAt.all()
+    trampAt_  = p3.trampAt.all()
+    gotList_  = p3.gotList.all()
+    maxFunc   = max(nfuncs, 1) - 1
+    gotLim    = K_COUNT + nimports
+    gotSlotOf = Vec<i32>()
 
     gotSlotOf.fill(gotLim, 0)
 
@@ -46191,9 +46147,8 @@ fn buildPcln(p3: *mut Pass3):
     p3.pctab.pushBack(0) // offset 0 in pctab is reserved
 
     lineCursor = u32(0)
-
-    fileVals: Vec<SpAt>
-    lineVals: Vec<SpAt>
+    fileVals   = Vec<SpAt>()
+    lineVals   = Vec<SpAt>()
 
     for idx in range(nreg):
         r     = p3.regions[idx]

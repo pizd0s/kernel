@@ -24,9 +24,9 @@
 // ---- signals ----------------------------------------------------------------
 
 
-var RESIZED: bool
-var CHILD_ENDED: bool
-var KEYED: [3]bool // SIGINT's, SIGQUIT's and SIGTSTP's
+var RESIZED     = bool()
+var CHILD_ENDED = bool()
+var KEYED       = [3]bool() // SIGINT's, SIGQUIT's and SIGTSTP's
 
 fn onResize(_: i32) RESIZED = true
 fn onEnd(_: i32) CHILD_ENDED = true
@@ -44,7 +44,7 @@ fn onKey(signal: i32):
 
 
 fn consoleCatch() unsafe:
-    action: c.sigaction
+    action = c.sigaction()
 
     action.__sa_handler.sa_handler = onResize
 
@@ -86,8 +86,7 @@ fn typeKeys(t: *mut ConsoleTerm):
     if not KEYED[0] and not KEYED[1] and not KEYED[2]:
         return
 
-    mode: c.termios
-
+    mode  = c.termios()
     which = [u32(c.VINTR), c.VQUIT, c.VSUSP]
     got   = block unsafe break c.tcgetattr(t.master.get(), &mode)
 
@@ -105,7 +104,7 @@ fn typeKeys(t: *mut ConsoleTerm):
 
 // What the signals that came ask for.
 fn signalled(t: *mut ConsoleTerm):
-    size: c.winsize
+    size = c.winsize()
 
     if RESIZED:
         RESIZED = false
@@ -120,9 +119,8 @@ fn signalled(t: *mut ConsoleTerm):
 // what it has, the end of a line it holds and then its end of file; one in raw
 // mode has no end of file, and gets nothing.
 fn inputEnded(t: *mut ConsoleTerm):
-    mode: c.termios
-
-    got = block unsafe break c.tcgetattr(t.master.get(), &mode)
+    mode = c.termios()
+    got  = block unsafe break c.tcgetattr(t.master.get(), &mode)
 
     if got:
         return
@@ -161,7 +159,7 @@ fn drainHeld(t: *mut ConsoleTerm):
 // Moves what a master has to a descriptor of the console's: false once it has
 // no more to give, its slave closed.
 fn show(t: *ConsoleTerm, to: i32) -> bool:
-    bytes: [4096]u8
+    bytes = [4096]u8()
 
     unsafe:
         n = c.read(t.master.get(), &bytes[0], 4096)
@@ -200,14 +198,14 @@ struct ConsoleSys:
     name:     ?*mut Endpoint<bool>
 
 
-var CONSOLE_SYS: ConsoleSys
-var CONSOLE_SERVICE: Service<bool>
+var CONSOLE_SYS     = ConsoleSys()
+var CONSOLE_SERVICE = Service<bool>()
 
 
 // A new pseudoterminal: its slave.
 fn open(t: *mut ConsoleTerm, path: ?*mut u8, size: ?*c.winsize) throws -> Fd:
-    master: i32
-    slave: i32
+    master = i32()
+    slave  = i32()
 
     unsafe:
         if c.openpty(&master, &slave, path, null, size):
@@ -335,7 +333,7 @@ fn consoleMain(args: []Str) -> i32:
 
         return 2
 
-    size: c.winsize
+    size = c.winsize()
 
     window = block unsafe:
         if c.tcgetwinsize(c.STDIN_FILENO, &size) == 0:
@@ -343,7 +341,7 @@ fn consoleMain(args: []Str) -> i32:
         else:
             break null
 
-    t: ConsoleTerm
+    t = ConsoleTerm()
 
     defer t.master.close()
 

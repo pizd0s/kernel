@@ -16,8 +16,7 @@ fn said(what: Str, text: Str):
 
 
 fn saidOf(n: u32):
-    room: [10]u8
-
+    room   = [10]u8()
     digits = n.digitsIn(room.all())
 
     unsafe c.write(c.STDERR_FILENO, digits.items(), digits.size())
@@ -68,7 +67,7 @@ fn outside(at: usize, count: usize) -> Never:
 
 // What an error is, in words.
 fn words(e: Errno) -> Str:
-    room: [64]u8
+    room = [64]u8()
 
     unsafe:
         c.__kernel_strerror(e, &room[0], room.size())
@@ -100,7 +99,7 @@ fn openFile(path: Str, flags: i32, bits: i32) throws -> i32:
     else:
         break u32(0)
 
-    asked: Buffer
+    asked = Buffer()
 
     asked.putWord(CTL_OPEN)
     asked.putWord(u32(flags & ~c.O_CLOEXEC))
@@ -108,9 +107,8 @@ fn openFile(path: Str, flags: i32, bits: i32) throws -> i32:
     asked.append(s)
 
     root = c.AT_FDROOT
-
-    fd: i32
-    x: c.ctl
+    fd   = i32()
+    x    = c.ctl()
 
     x.in   = asked.at(0)
     x.size = asked.size()
@@ -140,7 +138,7 @@ fn started() -> []Str:
     when sk.wasm:
         unsafe moreRoom(0)
 
-        out: Vec<Str>
+        out = Vec<Str>()
 
         if KEPT_HEAP.count unsafe:
             raw = Span(cast<*?*u8>(KEPT_HEAP.items), KEPT_HEAP.count)

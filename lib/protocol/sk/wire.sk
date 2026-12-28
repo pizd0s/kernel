@@ -214,7 +214,7 @@ fn close(p: *mut Pair):
 
 
 fn pair() throws -> Pair:
-    ends: [2]i32
+    ends = [2]i32()
 
     unsafe:
         if c.socketpair(
@@ -251,7 +251,7 @@ fn bytesIn(x: *mut T) -> []mut u8 return MutSpan(cast<*mut u8>(x), sizeof(T))
 // Sends a packet: a header, what is under it, and descriptors. how: sendmsg's
 // flags.
 fn post(to: i32, h: *Header, body: []u8, fds: []i32, how: i32) throws unsafe:
-    parts: [2]c.iovec
+    parts = [2]c.iovec()
 
     parts[0].iov_base = cast<*mut u8>(h)
     parts[0].iov_len  = sizeof(Header)
@@ -262,7 +262,7 @@ fn post(to: i32, h: *Header, body: []u8, fds: []i32, how: i32) throws unsafe:
         msg_iov    = &parts[0]
         msg_iovlen = block if body.size() != 0 break 2 else break 1
 
-    rights: Rights
+    rights = Rights()
 
     if fds.size():
         rights.head = c.cmsghdr:
@@ -302,7 +302,7 @@ struct Came:
 
 // Receives a packet: of no bytes at the end of it all.
 fn receive(from: i32, to: []mut u8, rights: *mut Rights) throws -> Came unsafe:
-    parts: [1]c.iovec
+    parts = [1]c.iovec()
 
     parts[0].iov_base = to.items()
     parts[0].iov_len  = to.size()

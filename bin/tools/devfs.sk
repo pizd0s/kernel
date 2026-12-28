@@ -59,9 +59,9 @@ struct DevEnd:
     node: ?*mut DevNode
 
 
-var DEV_TREE: DevTree
-var DEV_CHANNEL: ?*mut Endpoint<DevEnd>
-var DEVFS_SERVICE: Service<DevEnd>
+var DEV_TREE      = DevTree()
+var DEV_CHANNEL   = ?*mut Endpoint<DevEnd>()
+var DEVFS_SERVICE = Service<DevEnd>()
 
 
 // The names of a directory.
@@ -115,7 +115,7 @@ fn notice(dir: *DevNode, kind: u32, name: []u8):
     to = DEV_CHANNEL.live() else:
         return
 
-    body: Buffer
+    body = Buffer()
 
     body.append(bytesOf(&dir.ino))
     body.append(name)
@@ -267,9 +267,8 @@ fn open(n: *mut DevNode, call: *mut Call<DevEnd>, made: bool) throws:
 
     h.op = OP_OPEN
 
-    perm: u32
-
-    at = to.fd.get()
+    perm = u32()
+    at   = to.fd.get()
 
     at.post(&h, bytesOf(&perm), [call.where()], c.MSG_DONTWAIT) else e:
         throw (block if e.errno() == c.EAGAIN break c.EAGAIN else break c.ENXIO)
@@ -333,9 +332,8 @@ fn register(call: *mut Call<DevEnd>) throws:
         if not part.size():
             throw c.EINVAL
 
-    dir = DEV_TREE.top()
-
-    name: []u8
+    dir  = DEV_TREE.top()
+    name = []u8()
 
     for part in path.split('/'):
         if name.size():
@@ -386,8 +384,7 @@ fn devfsStart(name: Str, every: []Str, own: []Str):
         return
 
     full = fmtStr(fn(f) _ = f.out("/bin/").out(name))
-
-    args: Vec<Str>
+    args = Vec<Str>()
 
     args.pushBack(name)
     args.append(every)

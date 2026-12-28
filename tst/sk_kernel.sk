@@ -11,7 +11,7 @@ struct Node:
     next: ?*mut Node
 
 
-var NEAR_ALL: u64
+var NEAR_ALL = u64()
 
 
 fn need(ok: bool, which: i32):
@@ -21,7 +21,7 @@ fn need(ok: bool, which: i32):
 
 @cold
 fn far() -> usize:
-    much: Buffer
+    much = Buffer()
 
     much.resize(64 << 20)
 
@@ -125,14 +125,14 @@ fn kernelIO():
     need(t0 >= 0 and t1 >= 0, 3)
 
     // GC churn + linked list + interior pointers + Map + Str under vm/gc.go.
-    head: ?*mut Node
-    m: Map<Str, *mut Few>
+    head = ?*mut Node()
+    m    = Map<Str, *mut Few>()
 
     for i in range(u64(0), 1500):
         head = &Node(i, head)
 
         if i % 50 == 0:
-            room: [16]u8
+            room = [16]u8()
 
             m[Str(u32(i).digitsIn(room.all()))] = &Few(i * 10 + 3)
 

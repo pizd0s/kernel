@@ -24,8 +24,7 @@ fn maskOf(prefix: u32) -> u32:
 // none.
 fn addressOf(text: []u8) -> u32:
     said = cBytes(text)
-
-    at: c.in_addr
+    at   = c.in_addr()
 
     unsafe:
         if c.inet_pton(c.AF_INET, said.all().items(), cast<*mut u8>(&at)) != 1:

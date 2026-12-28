@@ -68,8 +68,7 @@ struct Asked:
 
 
 fn asked(args: []Str) -> ?Asked:
-    a: Asked
-
+    a  = Asked()
     at = usize(1)
 
     while at < args.size() and not args[at].is("--"):

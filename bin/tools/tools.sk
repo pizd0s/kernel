@@ -40,7 +40,7 @@ fn errOut(text: []u8):
 
 
 fn errOut(parts: []Str):
-    b: Buffer
+    b = Buffer()
 
     for p in parts:
         b.append(p)
@@ -57,7 +57,7 @@ fn parseFd(s: Str) -> i32:
 
 // What of a path is after its last "/".
 fn toolNameOf(path: []u8) -> []u8:
-    name: []u8
+    name = []u8()
 
     for part in path.split('/'):
         name = part

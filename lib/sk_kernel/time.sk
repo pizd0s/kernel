@@ -5,7 +5,7 @@
 
 
 fn clockTime(clock: i32) -> u64:
-    ts: c.timespec
+    ts = c.timespec()
 
     unsafe c.clock_gettime(clock, &ts)
 

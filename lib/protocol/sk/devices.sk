@@ -10,7 +10,7 @@ struct Enrolled:
 
 // Where names are registered, open since the first is: pty has another for each
 // terminal.
-var REGISTRY: Fd
+var REGISTRY = Fd()
 
 
 // Registers a name with a mode, of S_IFCHR, S_IFBLK, S_IFREG or S_IFSOCK: what
@@ -52,7 +52,7 @@ fn enroll(
 
     REGISTRY.get().send(&h, name.all(), [ends.theirs.get()])
 
-    got: Enrolled
+    got = Enrolled()
 
     n = block unsafe:
         break c.recv(REGISTRY.get(), cast<*mut u8>(&got), sizeof(Enrolled), 0)
@@ -112,7 +112,7 @@ fn written(call: *mut Call<T>, most: u32) throws -> Buffer:
     if call.h.arg > most:
         throw c.EINVAL
 
-    text: Buffer
+    text = Buffer()
 
     text.resize(call.h.arg)
 

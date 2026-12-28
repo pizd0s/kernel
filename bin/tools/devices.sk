@@ -34,9 +34,9 @@ const DEV_NAMES = [5]Str:
 
 const DEV_KINDS = [u32(DEV_NULL), DEV_ZERO, DEV_FULL, DEV_RANDOM, DEV_RANDOM]
 
-var DEVICES_SERVICE: Service<DevSource>
-var DEV_ZEROS: [65536]u8
-var DEV_ENTROPY: [65536]u8
+var DEVICES_SERVICE = Service<DevSource>()
+var DEV_ZEROS       = [65536]u8()
+var DEV_ENTROPY     = [65536]u8()
 
 
 fn fillRandom(to: []mut u8) throws:

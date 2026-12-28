@@ -6,10 +6,9 @@
 
 // Becomes the program of a path, or of a name in PATH.
 fn exec(path: Str, args: []Str) -> Errno:
-    p = cBytes(path)
-
-    bufs: Vec<Buffer>
-    ptrs: Vec<?*mut u8>
+    p    = cBytes(path)
+    bufs = Vec<Buffer>()
+    ptrs = Vec<?*mut u8>()
 
     bufs.reserve(args.size())
     ptrs.reserve(args.size() + 1)
@@ -31,7 +30,7 @@ fn exec(path: Str, args: []Str) -> Errno:
 // A program that a child was, as a shell says it ended: its status, or 128 and
 // the signal that ended it.
 fn ended(child: i32) throws -> i32:
-    status: i32
+    status = i32()
 
     unsafe while c.waitpid(child, &status, 0) < 0 if c.errno != c.EINTR:
         throw c.errno

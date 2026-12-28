@@ -85,7 +85,7 @@ struct ErofsNode:
     at: u32
 
 
-var EROFS_IMAGE: ErofsImage
+var EROFS_IMAGE = ErofsImage()
 
 fn row(n: ErofsNode) -> *ErofsInode return &EROFS_IMAGE.nodes[n.at]
 fn mode(n: ErofsNode) -> u32 return n.row().mode
@@ -186,7 +186,7 @@ fn find(n: ErofsNode, name: []u8, h: *Header) throws -> ErofsNode:
         throw c.ENOENT
 
 
-var EROFS_POINTED: Vec<u8> // the target of the link asked for last
+var EROFS_POINTED = Vec<u8>() // the target of the link asked for last
 
 
 fn target(n: ErofsNode) throws -> []u8:
@@ -300,8 +300,8 @@ fn load(i: *ErofsImage, table: *mut Vec<T>, at: u32, count: u32, end: u32):
 // parent, an entry's name and node; a file's and a link's bytes, inside the
 // image.
 fn load(i: *mut ErofsImage):
-    st: c.stat
-    h: ErofsHead
+    st = c.stat()
+    h  = ErofsHead()
 
     unsafe:
         if c.fstat(i.file.get(), &st):
@@ -355,7 +355,7 @@ fn load(i: *mut ErofsImage):
 // ---- the program ------------------------------------------------------------
 
 
-var EROFS_SERVICE: Service<bool> // of rootfs's channel alone
+var EROFS_SERVICE = Service<bool>() // of rootfs's channel alone
 
 
 fn erofsMain(args: []Str) -> i32:

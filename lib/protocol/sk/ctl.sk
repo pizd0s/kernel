@@ -37,8 +37,7 @@ enum:
 // A ctl that is a socket's is that call itself: its number is the op then, what
 // follows it the arg, and the body what is after the two.
 fn unwrap(call: *mut Call<T>):
-    head: [2]u32
-
+    head = [2]u32()
     size = sizeof([2]u32)
 
     if call.h.op != OP_CTL or call.body.size() < size:

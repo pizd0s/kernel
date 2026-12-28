@@ -73,9 +73,9 @@ struct MqOf:
     message: ?*mut MqMessage
 
 
-var MQ_QUEUES: Vec<*mut MqQueue>
-var MQ_MADE: u64
-var MQ_SERVICE: Service<MqOf>
+var MQ_QUEUES  = Vec<*mut MqQueue>()
+var MQ_MADE    = u64()
+var MQ_SERVICE = Service<MqOf>()
 
 
 fn mqNamed(name: []u8) -> ?*mut MqQueue:
@@ -495,7 +495,7 @@ fn answered(call: *mut Call<MqOf>) throws:
 
         return
 
-    of: ?*mut MqQueue
+    of = ?*mut MqQueue()
 
     if q = call.on.of.queue if not q.gone:
         of = q

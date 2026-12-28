@@ -89,13 +89,13 @@ struct XsiOf:
     wait:  XsiWait
 
 
-var XSI_QUEUES: Vec<*mut XsiQueue>
-var XSI_QUEUE_IDS: i32
-var XSI_SETS: Vec<*mut XsiSet>
-var XSI_SET_IDS: i32
-var XSI_PROCESSES: Vec<*mut Endpoint<XsiOf>>
-var XSI_WAITING: Vec<*mut Endpoint<XsiOf>>
-var XSI_SERVICE: Service<XsiOf>
+var XSI_QUEUES    = Vec<*mut XsiQueue>()
+var XSI_QUEUE_IDS = i32()
+var XSI_SETS      = Vec<*mut XsiSet>()
+var XSI_SET_IDS   = i32()
+var XSI_PROCESSES = Vec<*mut Endpoint<XsiOf>>()
+var XSI_WAITING   = Vec<*mut Endpoint<XsiOf>>()
+var XSI_SERVICE   = Service<XsiOf>()
 
 fn xsiSeconds() -> i64 unsafe return c.time(null)
 fn xsiMayCreate(flags: u32) -> bool return (flags & c.IPC_CREAT) != 0
@@ -246,7 +246,7 @@ fn msgsnd(call: *mut Call<XsiOf>, id: i32) throws -> bool:
 // The first message of a kind, of any for 0, or, for one below 0, of the least
 // kind that is no greater than its opposite.
 fn first(q: *XsiQueue, kind: i32) -> ?*mut XsiText:
-    least: ?*mut XsiText
+    least = ?*mut XsiText()
 
     for m in q.texts:
         if not kind or m.kind == kind:
@@ -362,8 +362,8 @@ struct XsiOp:
     flags: i16
 
 
-var XSI_OPS: Vec<XsiOp> // the semop's that is being done
-var XSI_TRIAL: Vec<i32> // the values it gives the set
+var XSI_OPS   = Vec<XsiOp>() // the semop's that is being done
+var XSI_TRIAL = Vec<i32>()   // the values it gives the set
 
 
 fn semget(call: *mut Call<XsiOf>, key: i32, out: *mut Buffer) throws:
@@ -676,7 +676,7 @@ fn answered(call: *mut Call<XsiOf>) throws:
     if call.h.op != OP_CTL:
         throw unserved(call.h.op)
 
-    wait: XsiWait
+    wait = XsiWait()
 
     if call.done(&wait):
         call.ok(XSI_SERVICE.out.all())
