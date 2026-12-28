@@ -1612,12 +1612,12 @@ def rejects(shiton, paths, case):
     with tempfile.TemporaryDirectory() as where:
         files = program([*others, ("text", text + "\n")], where)
         flags = [arg for flag in raised for arg in ("--flag", flag)]
-        ended, said = run(shiton, "--check", *flags, *of_names(paths), *files)
+        ended, said = run(shiton, "check", *flags, *of_names(paths), *files)
         says = "%s\n" % (want if want.startswith("--") else "text:%s" % want) if want else ""
 
         if emit and not (said or ended or want):
-            ended, said = run(shiton, "--style", *files)
-            ended, said = (ended, said) if ended else run(shiton, "--name", "right", *flags, *of_names(paths), "-o", "it.wasm", *files)
+            ended, said = run(shiton, "fmt", *files)
+            ended, said = (ended, said) if ended else run(shiton, "cc", "--name", "right", *flags, *of_names(paths), "-o", "it.wasm", *files)
 
     return "" if (said, ended) == (says, bool(want)) else "---\n%s\n  want: %s\n  says, with status %d: %s" % (text, want, ended, said[:2000])
 
@@ -1644,7 +1644,7 @@ def styled(shiton, texts):
         for path, text in zip(paths, texts):
             path.write_text(text)
 
-        got = subprocess.run([*shiton, "--style", *(path.name for path in paths)], cwd=where, stdin=subprocess.DEVNULL, capture_output=True, text=True)
+        got = subprocess.run([*shiton, "fmt", *(path.name for path in paths)], cwd=where, stdin=subprocess.DEVNULL, capture_output=True, text=True)
         said = [""] * len(texts)
 
         for line in got.stderr.splitlines():
@@ -1652,7 +1652,7 @@ def styled(shiton, texts):
             said[int(number)] += line
 
         if got.returncode != any(said) or got.stdout:
-            raise SystemExit("%s --style: status %d: %s" % (shiton[-1], got.returncode, got.stdout + got.stderr))
+            raise SystemExit("%s fmt: status %d: %s" % (shiton[-1], got.returncode, got.stdout + got.stderr))
 
         return [(path.read_text(), of) for path, of in zip(paths, said)]
 

@@ -1,7 +1,8 @@
 """What a program has of C, which is what the kernel has (its Go and libc.wasm),
-as JSON for the compiler: of what c.py wrote of lib/c, its numbers and types and
-the functions of the kernel. A program is linked with no libc.a: it calls the
-kernel's import, which is given the size after each pointer to a struct of its.
+as JSON for the compiler: of what bin/shiton/c.py wrote of lib/c, its numbers
+and types and the functions of the kernel. A program is linked with no libc.a:
+it calls the kernel's import, which is given the size after each pointer to a
+struct of its.
 
     kernel.py <out.json> <names.json> <kernel.go> <kernel.c> <libc.wasm>
 
@@ -13,9 +14,7 @@ import os
 import re
 import sys
 
-import c
-
-sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", "..", "lib", "libc"))
+sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", "libc"))
 import symbols
 
 # What gives a program memory of C's, or comes back where C's stack was: there is
@@ -38,6 +37,18 @@ OWN = {
 
 DECLARED = re.compile(r"^KERNEL(?:_VOID|_NORETURN)?(_SIZED)?\((.*)\)$", re.M)
 DIRECT = re.compile(r"^[^/\n#][^;\n]*?\b__kernel_(\w+)\(([^)]*)\)[^;\n]*\b__KERNEL\(\1\);", re.M)
+
+
+def written(out):
+    """JSON, a name a line."""
+    groups = []
+
+    for group, of in out.items():
+        items = ["%s: %s" % (json.dumps(name), json.dumps(of[name])) for name in sorted(of)] if isinstance(of, dict) else [json.dumps(name) for name in of]
+        ends = "{}" if isinstance(of, dict) else "[]"
+        groups.append('"%s": %s\n%s\n%s' % (group, ends[0], ",\n".join(items), ends[1]))
+
+    return "{\n%s\n}\n" % ",\n".join(groups)
 
 
 def split(text):
@@ -121,7 +132,7 @@ def main():
         assert name in kernels, name
         functions[name] = {"params": [["", param] for param in params], "result": result, "import": []}
 
-    open(out, "w").write(c.written({**of, "functions": functions, "vars": {}}))
+    open(out, "w").write(written({**of, "functions": functions, "vars": {}}))
 
 
 if __name__ == "__main__":

@@ -529,7 +529,7 @@ fn ratio2(a: ?u32, b: ?u32) -> u32:
   brackets.
 - `else` belongs to what stands in its column. An `if` that went on from
   something else has none, but for `x = block if`.
-- A file has one form, and `--style` writes it: lines of 80 characters, columns
+- A file has one form, and `shiton fmt` writes it: lines of 80 characters, columns
   as gofmt has them, two empty lines around a function. A file not in it does
   not compile.
 

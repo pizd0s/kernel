@@ -1,32 +1,32 @@
 // The compiler of Shiton, written in it.
 //
-//     shiton --style FILE.sk...
-//     shiton --check [--flag NAME]... [--c NAMES.json]... FILE.sk...
-//     shiton --name NAME [--flag NAME]... [--c NAMES.json]...
-//         -o OUT.wasm|OUT.go|OUT.py FILE.sk...
+//     shiton cc -o OUT.wasm|OUT.go|OUT.py|OUT.ir [--name NAME]
+//         [--flag NAME]... [--c NAMES.json]... FILE.sk|LIB.a...
+//     shiton ar -o OUT.a [--c NAMES.json]... FILE...
+//     shiton ar -t LIB.a
+//     shiton check [--flag NAME]... [--c NAMES.json]... FILE.sk|LIB.a...
+//     shiton fmt FILE.sk...
 //
-// --style writes the files in the one form a file has. --check says what is
-// wrong with a program, which is all of its files; what bin/shiton/c.py wrote
-// of the headers of a library is a --c, and with none C is what
-// bin/shiton/rt.go has. What is made of a program is a module of wasm, all
-// there is for the kernel, whose C is what bin/shiton/kernel.py wrote; a file
-// of Go, all there is to compile; or of Python, all there is to run. A file
-// that is not in the style is then an error too.
+// `fmt` writes files in the one form a file has; `check` says what is wrong
+// with a program; `ar` packs sources, assets, and C name manifests into a .a
+// archive (checking style of packed .sk files); `cc` compiles sources and .a
+// libraries into a standalone wasm module, Go file, Python file, or IR text.
 //
 // --flag raises a flag, which a when asks for, sk.NAME, and the first line of a
 // file, // sk:build NAME. The compiler raises go, python or wasm, by what it
-// makes; kernel, for wasm; and host, when C is what bin/shiton/rt.go has.
+// makes; kernel, for wasm; and host, when no C names are given.
 
 
 const HOST_NAMES = embed("host.json")
 
 
 const USAGE = [
-    "usage: shiton --style FILE.sk...",
-    "       shiton --check [--flag NAME]... [--c NAMES.json]...",
-    "           FILE.sk...",
-    "       shiton --name NAME [--flag NAME]... [--c NAMES.json]...",
-    "           -o OUT.wasm|OUT.go|OUT.py FILE.sk..."
+    "usage: shiton cc -o OUT.wasm|OUT.go|OUT.py|OUT.ir [--name NAME]",
+    "           [--flag NAME]... [--c NAMES.json]... FILE.sk|LIB.a...",
+    "       shiton ar -o OUT.a [--c NAMES.json]... FILE...",
+    "       shiton ar -t LIB.a",
+    "       shiton check [--flag NAME]... [--c NAMES.json]... FILE.sk|LIB.a...",
+    "       shiton fmt FILE.sk..."
 ]
 
 
@@ -47,13 +47,29 @@ fn writeFile(path: Str, of: []u8) throws:
     writeAll(Writer(&f), of)
 
 
+// Base filename without its final extension ("dir/foo.wasm" -> "foo").
+fn stemOf(path: Str) -> Str:
+    base = fileOf(path).all()
+    dot  = base.size()
+
+    for i in range(base.size()) if base[i] == '.':
+        dot = i
+
+    if dot == 0:
+        return Str(base)
+
+    return Str(base.part(0, dot))
+
+
 // What a command says of a program.
 struct Options:
-    flags: Vec<Str>
-    names: *mut NamesOfC
-    given: bool       // whether these are of a --c
-    files: Vec<usize> // which of the arguments they are
-    items: Vec<Item>
+    flags:    Vec<Str>
+    names:    *mut NamesOfC
+    assets:   HashMap<Str, Str>
+    archives: HashMap<Str, *LoadedArchive>
+    given:    bool       // whether C names were supplied (--c or .a)
+    files:    Vec<usize> // which of the arguments they are
+    items:    Vec<Item>
     // What is made, and of which name: none when a program is only looked at.
     name: ?Str
     to:   ?Str
@@ -77,6 +93,33 @@ fn parsed(o: *mut Options, path: Str) throws:
 
     if built:
         o.items.append(items.all())
+
+
+fn parsedArchive(o: *mut Options, ar: *LoadedArchive) throws:
+    for e in ar.entries if e.kind == AR_SOURCE if isBuilt(e.name, e.data.all()):
+        p     = Parser(e.name, e.data.all())
+        items = p.file()
+
+        o.items.append(items.all())
+
+
+fn loadArchive(o: *mut Options, path: Str) throws:
+    if o.archives.has(path):
+        return
+
+    raw     = readFile(path)
+    entries = readArchive(path, raw.all())
+    ar      = new LoadedArchive(path, entries)
+
+    o.archives[path] = ar
+
+    for e in ar.entries:
+        if e.kind == AR_CNAMES:
+            o.names.add(e.data)
+
+            o.given = true
+        else if e.kind == AR_ASSET:
+            o.assets[e.name] = e.data
 
 
 // What there is after a command: names of C's, and files.
@@ -201,7 +244,7 @@ fn writeAs(path: Str, of: Str) throws:
 
 
 // Looks at a program, and makes what is to be made of it.
-fn program(args: []Str) throws:
+fn program(args: []Str, emit: bool) throws:
     knowTypes()
 
     o = Options:
@@ -209,16 +252,49 @@ fn program(args: []Str) throws:
 
     o.options(args)
 
+    if emit and o.to == null:
+        e = placeOf("shiton cc", 0).error("missing -o OUT")
+
+        saidOf("shiton", e)
+
+        throw e
+
+    // Pre-load archives so bundled C names affect target flags (host/kernel)
+    // and embedded assets are ready before parsing and checking.
+    for i in o.files:
+        path = args[i]
+
+        if isArchivePath(path):
+            o.loadArchive(path) else e:
+                saidOf(path, e)
+
+                throw e
+
     o.raiseAll() else e:
         saidOf("shiton", e)
 
         throw e
 
-    for i in o.files:
-        o.parsed(args[i]) else e:
-            saidOf(args[i], e)
+    seenAr: HashMap<Str, bool>
 
-            throw e
+    for i in o.files:
+        path = args[i]
+
+        if isArchivePath(path):
+            if not seenAr.has(path):
+                seenAr[path] = true
+
+                ar = o.archives[path] else fatal("shiton: missing archive")
+
+                o.parsedArchive(ar) else e:
+                    saidOf(path, e)
+
+                    throw e
+        else:
+            o.parsed(path) else e:
+                saidOf(path, e)
+
+                throw e
 
     when sk.style:
         o.areAsked() else e:
@@ -229,7 +305,7 @@ fn program(args: []Str) throws:
     if not o.given:
         o.names.add(Str(HOST_NAMES))
 
-    p = checked(&o.items, o.names) else e:
+    p = checked(&o.items, o.names, &o.assets) else e:
         saidOf("shiton", e)
 
         throw e
@@ -243,7 +319,9 @@ fn program(args: []Str) throws:
 
             throw e
 
-    made = p.madeAs(o.name.orElse("program"), to_) else e:
+    outName = o.name.orElse(stemOf(to_))
+
+    made = p.madeAs(outName, to_) else e:
         saidOf("shiton", e)
 
         throw e
@@ -270,26 +348,35 @@ fn madeAs(p: *mut Program, name: Str, to_: Str) throws -> Str:
 fn main(args: []Str) -> i32:
     status = 0
 
-    if args.size() > 2 and args[1].all().is("--style") when sk.style:
-        for path in args.rest(2):
-            style(path) else e:
-                saidOf(path, e)
+    if args.size() > 1:
+        cmd = args[1].all()
 
-                status = 1
+        if cmd.is("fmt") and args.size() > 2 when sk.style:
+            for path in args.rest(2):
+                style(path) else e:
+                    saidOf(path, e)
 
-        return status
+                    status = 1
 
-    if args.size() > 2 and args[1].all().is("--check"):
-        program(args.rest(2)) else:
-            return 1
+            return status
 
-        return 0
+        if cmd.is("ar") and args.size() > 2:
+            buildArchive(args.rest(2)) else:
+                return 1
 
-    if args.size() > 4 and args[1].all().is("--name"):
-        program(args.rest(1)) else:
-            return 1
+            return 0
 
-        return 0
+        if cmd.is("check") and args.size() > 2:
+            program(args.rest(2), false) else:
+                return 1
+
+            return 0
+
+        if cmd.is("cc") and args.size() > 2:
+            program(args.rest(2), true) else:
+                return 1
+
+            return 0
 
     for line in USAGE:
         said("", line)

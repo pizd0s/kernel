@@ -4,18 +4,24 @@ The compiler of Shiton, written in it. The language is in `LANGUAGE.md`, whose
 code is a program that `tst/test_language.py` runs; `./build language` makes a
 page of it, by `dev/page.py`.
 
-    shiton --style FILE.sk...
-    shiton --check [--flag NAME]... [--c NAMES.json]... FILE.sk...
-    shiton --name NAME [--flag NAME]... [--c NAMES.json]...
-        -o OUT.wasm|OUT.go|OUT.py|OUT.ir FILE.sk...
+    shiton cc -o OUT.wasm|OUT.go|OUT.py|OUT.ir [--name NAME]
+        [--flag NAME]... [--c NAMES.json]... FILE.sk|LIB.a...
+    shiton ar -o OUT.a [--c NAMES.json]... FILE...
+    shiton ar -t LIB.a
+    shiton check [--flag NAME]... [--c NAMES.json]... FILE.sk|LIB.a...
+    shiton fmt FILE.sk...
 
-`--style` writes a file in the one form a file has; `--check` says what is wrong
-with a program, which is all of its files, and nothing when it is right. `-o`
-makes one file of it, all there is to compile or to run:
+`fmt` writes files in the one form a file has; `check` says what is wrong with
+a program, and nothing when it is right; `ar` packs `.sk` sources (checking
+their style), embedded assets, and optional `--c` C-ABI manifests into a `.a`
+archive (`SKAR` format: header + index + raw bytes, with no preprocessing, so a
+single `.a` works across all `// sk:build` targets); `cc` compiles `.sk`
+sources and `.a` libraries into one standalone file (defaulting `--name` to the
+output basename):
 
 - of wasm, a module as the kernel runs it (`bin/vm/gc.go`): what it has of C
-  is what the kernel and `libc.wasm` export, which `kernel.py` picks from what
-  `c.py` wrote;
+  is what the kernel and `libc.wasm` export, which `lib/c/kernel.py` picks from
+  what `c.py` wrote and packs into `libkernel.a`;
 - of Go, `go build OUT.go`: what a machine that builds the system has;
 - of Python: what there is where nothing is made yet.
 
@@ -53,6 +59,8 @@ compiler first, and then the compiler in `bin/sk`:
 
 One that has a single output is made so too, by `SHITON_SEEDS` in `build.py`.
 
+- `archive.sk` reads and writes `.a` (`SKAR`) source/asset/C-names archives for
+  `shiton ar` and `shiton cc`.
 - `source.sk` is the tokens of a file, and its errors; `flags.sk` is the flags, and
   the first line of a file.
 - `tree.sk` is what a program says, as tagged unions; `parse.sk` makes these,
@@ -99,8 +107,9 @@ One that has a single output is made so too, by `SHITON_SEEDS` in `build.py`.
   `c.py` writes such names: it is what C is where no `--c` says other, and no
   clang is asked for it. All three are in the compiler, by `embed`.
 
-What stands beside it is Python: `c.py` has clang read the headers of a library,
-and `kernel.py` picks what the kernel and `libc.wasm` export.
+What stands beside it is `c.py` (which has clang read the headers of a C
+library into a `names.json`), while `lib/c/kernel.py` picks what the kernel and
+`libc.wasm` export into `kernel.json` / `libkernel.a`.
 
 `./build shiton` goes all the way, to what the machine runs; `shiton_again` is the
 Go of it that it makes itself, `shiton_python` is the Python, and `shiton_seed` is

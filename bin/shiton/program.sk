@@ -327,6 +327,7 @@ fn get(f: *Fields, name: Str) -> ?*Type:
 
 struct Program:
     names:      *mut NamesOfC
+    assets:     *HashMap<Str, Str>
     records:    Map<Str, *mut Record>
     ifaces:     Map<Str, *mut IfaceDef>
     aliases:    Map<Str, *mut Aliased>
@@ -356,9 +357,14 @@ struct Program:
     strOk:     bool
 
 
-fn checked(items: *Vec<Item>, names: *mut NamesOfC) throws -> *mut Program:
+fn checked(
+    items: *Vec<Item>,
+    names: *mut NamesOfC,
+    assets: *HashMap<Str, Str>
+) throws -> *mut Program:
     p = new Program:
-        names = names
+        names  = names
+        assets = assets
 
     for item in *items:
         if item.is.function:

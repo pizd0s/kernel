@@ -69,12 +69,12 @@ WRONG_GO = {
     "fn f() unsafe need(cast<usize>(c.strerror(1)) > 0)": "text:1:20: the Go has no cast of a ?*mut u8 so",
     "fn f():\n    s: c.stat\n\n    need(s.st_size == 0)": "text:2:5: the Go has no c.stat, a struct of C's",
     "fn f() need(embed(\"told.bin\").size() == 8)": None,
-    "fn f() need(1  == 1)": "text:1:1: not in the style, which has here\n    fn f() need(1 == 1)\nshiton --style writes it",
+    "fn f() need(1  == 1)": "text:1:1: not in the style, which has here\n    fn f() need(1 == 1)\nshiton fmt writes it",
     "fn f() need(true)\nfn g() return": None,
-    "fn f() need(true)\n\n": "text:2:1: not in the style, which has here\n    nothing\nshiton --style writes it",
+    "fn f() need(true)\n\n": "text:2:1: not in the style, which has here\n    nothing\nshiton fmt writes it",
     # A file that is of another program is to be in it too.
     "// sk:build wasm or host\n\n\nfn f() return": "common:38:5: no function is named f",
-    "// sk:build wasm\n\nfn f() return": "text:3:1: not in the style, which has here\n    an empty line\nshiton --style writes it",
+    "// sk:build wasm\n\nfn f() return": "text:3:1: not in the style, which has here\n    an empty line\nshiton fmt writes it",
     # What it is made as, it may ask.
     "fn f():\n    when sk.go and not sk.wasm unsafe c.fork()": "text:2:39: the Go has no c.fork: bin/shiton/rt.go is where it would be",
     "fn f():\n    when not sk.go or sk.python or sk.wasm unsafe c.fork()": None,
@@ -283,7 +283,7 @@ def says(flags, files, where):
         said = os.open("said", os.O_CREAT | os.O_WRONLY)
         os.dup2(said, 1)
         os.dup2(said, 2)
-        sys.argv = ["shiton", "--check", *options(flags, shiton["paths"]), *files]
+        sys.argv = ["shiton", "check", *options(flags, shiton["paths"]), *files]
         shiton["run_"](shiton["main"])
         os._exit(99)
 
@@ -297,7 +297,7 @@ def differs(program):
     with tempfile.TemporaryDirectory() as where:
         files = written(texts, where)
         of_python = says(flags, files, where)
-        ran = subprocess.run([native, "--check", *options(flags, shiton["paths"]), *files], cwd=where, stdin=subprocess.DEVNULL, capture_output=True, text=True)
+        ran = subprocess.run([native, "check", *options(flags, shiton["paths"]), *files], cwd=where, stdin=subprocess.DEVNULL, capture_output=True, text=True)
         of_go = ran.returncode, ran.stdout + ran.stderr
 
     good = of_go == (0, "") if right or not of_go[1] else of_go[0] == 1 and re.match(r"[\w. ]+:\d+:\d+: ", of_go[1])
@@ -371,7 +371,7 @@ def made(program, paths):
         for text, want in of.items():
             with tempfile.TemporaryDirectory() as where:
                 files = written([*first, ("text", text + "\n")], where)
-                got = subprocess.run([program, "--name", "it", *options(False, paths), "-o", output, *files], cwd=where, stdin=subprocess.DEVNULL, capture_output=True, text=True)
+                got = subprocess.run([program, "cc", "--name", "it", *options(False, paths), "-o", output, *files], cwd=where, stdin=subprocess.DEVNULL, capture_output=True, text=True)
 
                 if (got.returncode, got.stderr) != (bool(want), want + "\n" if want else "") or got.stdout or Path(where, output).exists() == bool(want):
                     failed.append("---\n%s\n  as %s, want: %s\n  says, with status %d: %s" % (text, output, want, got.returncode, got.stderr))
@@ -399,10 +399,10 @@ def fewer(compiled, seed):
         files = written([*(path.read_text() for path in paths), *texts], where)
 
         def check(some):
-            return some, run(where, compiled, "--check", *(arg for flag in some for arg in ("--flag", flag)), *files)
+            return some, run(where, compiled, "check", *(arg for flag in some for arg in ("--flag", flag)), *files)
 
         def make(output, *program):
-            return run(where, *program, "--name", "shiton", "--flag", "to_go", "-o", output, *files)
+            return run(where, *program, "cc", "--name", "shiton", "--flag", "to_go", "-o", output, *files)
 
         with ThreadPoolExecutor(PARTS) as pool:
             slow, fast = pool.submit(make, "seed.go", sys.executable, "-B", seed), pool.submit(make, "it.go", compiled)
@@ -414,7 +414,7 @@ def fewer(compiled, seed):
         Path(where, "str_wasm").write_text("// sk:build not go and not python\n@intrinsic(\"fam\")\nstruct Fam<S, T>\nstruct StrHead:\n    count: usize\n@intrinsic(\"str\")\nstruct Str:\n    data: Fam<StrHead, u8>\n")
         Path(where, "loose").write_text("@entry\nfn startApp(args:[]Str)->i32 return 0\n")
         want = {"it.go": (0, ""), "it.py": (0, ""), "it.wasm": (1, "it.wasm: this compiler has no such output\n")}
-        failed += ["the seed, -o %s: %d, %s" % (output, *got) for output, end in want.items() if (got := run(where, sys.executable, "-B", seed, "--name", "it", "-o", output, "str_host", "str_wasm", "loose")) != end]
+        failed += ["the seed, -o %s: %d, %s" % (output, *got) for output, end in want.items() if (got := run(where, sys.executable, "-B", seed, "cc", "--name", "it", "-o", output, "str_host", "str_wasm", "loose")) != end]
 
     return failed
 
@@ -427,7 +427,7 @@ def alike(of_python, compiled, paths):
         files = written([path.read_text() for path in files], where)
 
         def make(output, *program):
-            got = subprocess.run([*program, "--name", "it", *options(False, paths), "-o", output, *files], cwd=where, stdin=subprocess.DEVNULL, capture_output=True, text=True)
+            got = subprocess.run([*program, "cc", "--name", "it", *options(False, paths), "-o", output, *files], cwd=where, stdin=subprocess.DEVNULL, capture_output=True, text=True)
             return ["%s of run.sk: status %d: %s" % (output, got.returncode, got.stdout + got.stderr)] if got.returncode or got.stdout + got.stderr else []
 
         with ThreadPoolExecutor(PARTS) as pool:
@@ -446,6 +446,111 @@ def differ(of, again, name, another_):
     return ["\n".join([*difflib.unified_diff(of.split("\n"), again.split("\n"), name, another_, lineterm="", n=0)][:40])] if of != again else []
 
 
+def archives(compiled, of_python, seed, paths):
+    """shiton ar and shiton cc with .a libraries: deterministic archives across
+    Go and Python, style checks at ar time (not re-checked in cc), embedded
+    assets inside .a, bundled C names (--c in ar), deduplication, default
+    output stem --name, and corrupt/invalid archive errors."""
+    failed = []
+    core = sorted((ROOT / "lib" / "sk").glob("*.sk"))
+
+    def run(where, *args):
+        got = subprocess.run(args, cwd=where, stdin=subprocess.DEVNULL, capture_output=True, text=True)
+        return got.returncode, got.stdout, got.stderr
+
+    with tempfile.TemporaryDirectory() as where:
+        w = Path(where)
+        # 1. ar in Go and Python produces byte-identical libsk.a; ar -t lists entries.
+        r1 = run(where, compiled, "ar", "-o", "libsk_go.a", *(str(p) for p in core))
+        r2 = run(where, sys.executable, "-B", of_python, "ar", "-o", "libsk_py.a", *(str(p) for p in reversed(core)))
+
+        if r1 != (0, "", "") or r2 != (0, "", ""):
+            return ["ar libsk.a failed: go=%r py=%r" % (r1, r2)]
+
+        if (w / "libsk_go.a").read_bytes() != (w / "libsk_py.a").read_bytes():
+            failed.append("libsk.a differs between Go and Python (or input order)")
+
+        listed = run(where, compiled, "ar", "-t", "libsk_go.a")
+
+        if listed[0] or listed[2] or "src\tio.sk\n" not in listed[1]:
+            failed.append("ar -t libsk.a unexpected: %r" % (listed,))
+
+        # 2. Bundle kernel.json into libkernel.a and compare cc output vs raw files + --c.
+        rk = run(where, compiled, "ar", "-o", "libkernel.a", "--c", paths[0])
+
+        if rk != (0, "", ""):
+            return ["ar libkernel.a failed: %r" % (rk,)]
+
+        app = w / "app.sk"
+        app.write_text("@entry\nfn main(args: []Str) -> i32:\n    _ = args\n\n    return 0\n")
+        c_ar = run(where, compiled, "cc", "-o", "app.wasm", "libkernel.a", "libsk_go.a", "libsk_go.a", "app.sk")
+        c_raw = run(where, compiled, "cc", "-o", "raw.wasm", "--name", "app", "--c", paths[0], *(str(p) for p in core), "app.sk")
+
+        if c_ar != (0, "", "") or c_raw != (0, "", ""):
+            failed.append("cc with .a failed: ar=%r raw=%r" % (c_ar, c_raw))
+        elif (w / "app.wasm").read_bytes() != (w / "raw.wasm").read_bytes():
+            failed.append("cc wasm with libkernel.a + libsk.a differs from raw sources")
+
+        # 3. Embedded asset inside .a works even after original files are deleted.
+        sub = w / "sub"
+        sub.mkdir()
+        (sub / "blob.bin").write_bytes(b"hello-ar")
+        (sub / "mod.sk").write_text("const BLOB = embed(\"blob.bin\")\n\nfn blobSize() -> usize return BLOB.size()\n")
+        ra = run(where, compiled, "ar", "-o", "libmod.a", "sub/mod.sk", "sub/blob.bin")
+
+        if ra != (0, "", ""):
+            failed.append("ar libmod.a failed: %r" % (ra,))
+
+        shutil.rmtree(sub)
+        use_mod = w / "use_mod.sk"
+        use_mod.write_text("@entry\nfn main(args: []Str) -> i32:\n    _ = args\n\n    return i32(blobSize() - 8)\n")
+        cm = run(where, compiled, "cc", "-o", "use_mod.py", "libsk_go.a", "libmod.a", "use_mod.sk")
+
+        if cm != (0, "", ""):
+            failed.append("cc with asset .a failed: %r" % (cm,))
+        else:
+            rm = run(where, sys.executable, "-B", "use_mod.py")
+
+            if rm != (0, "", ""):
+                failed.append("running use_mod.py failed: %r" % (rm,))
+
+        # 4. ar enforces style on .sk files; cc does not re-check style inside .a.
+        bad = w / "bad.sk"
+        bad.write_text("fn looseHelper() -> u32 return 1  + 2\n")
+        rb = run(where, compiled, "ar", "-o", "bad.a", "bad.sk")
+
+        if rb[0] != 1 or "shiton fmt writes it" not in rb[2] or (w / "bad.a").exists():
+            failed.append("ar should reject unstyled .sk: %r" % (rb,))
+
+        # Seed (built without style) can pack bad.sk; full compiler cc accepts it in .a.
+        rs = run(where, sys.executable, "-B", seed, "ar", "-o", "loose.a", "bad.sk")
+        caller = w / "caller.sk"
+        caller.write_text("@entry\nfn main(args: []Str) -> i32:\n    _ = args\n\n    return i32(looseHelper() - 3)\n")
+        cc_loose = run(where, compiled, "cc", "-o", "caller.py", "libsk_go.a", "loose.a", "caller.sk")
+
+        if rs != (0, "", "") or cc_loose != (0, "", ""):
+            failed.append("cc should not re-check style inside .a: seed=%r cc=%r" % (rs, cc_loose))
+
+        # 5. Error handling: bad magic, missing -o in cc, duplicate entry in ar.
+        (w / "corrupt.a").write_bytes(b"NOPE12345678")
+        rc = run(where, compiled, "cc", "-o", "x.py", "corrupt.a")
+
+        if rc[0] != 1 or "not a shiton archive" not in rc[2]:
+            failed.append("cc corrupt.a unexpected: %r" % (rc,))
+
+        rno = run(where, compiled, "cc", "app.sk")
+
+        if rno[0] != 1 or "missing -o OUT" not in rno[2]:
+            failed.append("cc without -o unexpected: %r" % (rno,))
+
+        rdup = run(where, compiled, "ar", "-o", "dup.a", "app.sk", "./app.sk")
+
+        if rdup[0] != 1 or "duplicate archive entry" not in rdup[2]:
+            failed.append("ar duplicate entry unexpected: %r" % (rdup,))
+
+    return failed
+
+
 def main():
     if len(sys.argv) != 9:
         raise SystemExit(__doc__)
@@ -455,7 +560,7 @@ def main():
 
     with ProcessPoolExecutor(PARTS, initializer=begin, initargs=(of_python, compiled, paths)) as pool:
         ends = pool.map(differs, all_)
-        failed = [*itself(before, after), *of_c(), *made(compiled, paths), *alike(of_python, compiled, paths), *fewer(compiled, seed)]
+        failed = [*itself(before, after), *of_c(), *made(compiled, paths), *alike(of_python, compiled, paths), *fewer(compiled, seed), *archives(compiled, of_python, seed, paths)]
         failed += [said for case, end in zip(test_sk.RUNS.values(), test_sk.here(test_sk.RUNS, run)) if (said := test_sk.unlike(*case, *end))]
         texts, wrong = styles([sys.executable, "-B", of_python], compiled)
         failed += [*wrong, *(text for text in ends if text)]

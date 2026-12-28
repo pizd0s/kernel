@@ -6,7 +6,8 @@
 "O_RDONLY": ["i32", 0],
 "O_TRUNC": ["i32", 512],
 "O_WRONLY": ["i32", 1],
-"STDERR_FILENO": ["i32", 2]
+"STDERR_FILENO": ["i32", 2],
+"STDOUT_FILENO": ["i32", 1]
 },
 "values": {
 "errno": {"at": "__errno_location"}

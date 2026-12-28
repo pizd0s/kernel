@@ -1279,7 +1279,7 @@ fn ofLanguage(k: *mut Checker, e: *Call, at: *Token) throws -> *mut Value:
         return k.pointed(e, at)
 
     if e.name.is("embed"):
-        return embedded(e, at)
+        return k.embedded(e, at)
 
     return k.wrapsOf(e, at)
 
@@ -1349,7 +1349,7 @@ fn pointed(k: *mut Checker, e: *Call, at: *Token) throws -> *mut Value:
 
 
 // embed("a.txt"): the bytes of a file, which is where the one that says it is.
-fn embedded(e: *Call, at: *Token) throws -> *mut Value:
+fn embedded(k: *mut Checker, e: *Call, at: *Token) throws -> *mut Value:
     args = &e.args.of
 
     if args.size() != 1 or e.types.size() or not args[0].isString():
@@ -1365,7 +1365,12 @@ fn embedded(e: *Call, at: *Token) throws -> *mut Value:
     path.append(at.path.all().part(0, at.path.all().directory()))
     path.append(name)
 
-    of = readFile(Str(path.all())) else:
+    rawPath = Str(path.all())
+
+    if data = k.p.assets[normPath(rawPath)]:
+        return asValue(kEmbed(data), slice_(int(U8), false), at)
+
+    of = readFile(rawPath) else:
         throw args[0].at.error("there is no file %", name)
 
     return asValue(kEmbed(Str(of.all())), slice_(int(U8), false), at)

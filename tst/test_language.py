@@ -48,7 +48,7 @@ def rejected(shiton, names, codes):
                 continue
 
             wrong.write_text(code)
-            got = subprocess.run([shiton, "--check", "--c", names, *library, str(right), str(wrong)], stdin=subprocess.DEVNULL, capture_output=True, text=True)
+            got = subprocess.run([shiton, "check", "--c", names, *library, str(right), str(wrong)], stdin=subprocess.DEVNULL, capture_output=True, text=True)
             said, want = got.stdout + got.stderr, code.splitlines()[0].removeprefix("// ")
 
             if not got.returncode or "wrong.sk:" not in said or want not in said:

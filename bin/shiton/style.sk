@@ -2680,7 +2680,7 @@ fn notInStyle(path: Str, number: u32, want: []u8) -> Errno:
         break "nothing".all()
 
     return placeOf(path, number).error(
-        "not in the style, which has here\n    %\nshiton --style writes it",
+        "not in the style, which has here\n    %\nshiton fmt writes it",
         said_
     )
 
