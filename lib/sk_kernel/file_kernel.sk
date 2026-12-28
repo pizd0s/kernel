@@ -65,3 +65,7 @@ fn writeFile(path: Str, data: []u8) throws:
     defer f.close()
 
     writeAll(Writer(&f), data)
+
+
+fn sysO() -> Fmt return Fmt(new File(c.STDOUT_FILENO))
+fn sysE() -> Fmt return Fmt(new File(c.STDERR_FILENO))
