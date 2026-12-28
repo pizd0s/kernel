@@ -21,13 +21,13 @@ fn need(ok: bool, which: i32):
 
 @cold
 fn far() -> usize:
-    much: Array<u8>
+    much: Buffer
 
     much.resize(64 << 20)
 
-    at = block unsafe break cast<usize>(&much[much.all().size() - 64])
+    at = block unsafe break cast<usize>(&much[much.size() - 64])
 
-    much.resize(0)
+    much.clear()
 
     return at
 

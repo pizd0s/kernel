@@ -158,7 +158,7 @@ fn wake(s: *mut Service<T>, e: *mut Endpoint<T>, at: u64):
 
 // How long to wait for what comes, until the first of the times: epoll's.
 fn patience(s: *Service<T>) -> i32:
-    first = least(e.due for e in s.timed if not e.closed and e.due) else:
+    first = min(e.due for e in s.timed if not e.closed and e.due) else:
         return -1
 
     left = first - min(uptime(), first)
