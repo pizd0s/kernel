@@ -190,6 +190,18 @@ fn close(f: *mut Fd):
     if f.past unsafe c.close(f.give())
 
 
+fn read(f: *mut Fd, buf: []mut u8) throws -> usize:
+    file = File(f.get())
+
+    return file.read(buf)
+
+
+fn write(f: *mut Fd, bytes: []u8) throws -> usize:
+    file = File(f.get())
+
+    return file.write(bytes)
+
+
 // The two ends of what goes both ways.
 struct Pair:
     ours:   Fd

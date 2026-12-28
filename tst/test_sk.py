@@ -831,6 +831,23 @@ WRONG = {
     "@unsafe\nstruct A:\n    n: u32": "2:1: @unsafe is of a function",
     "@unsafe\nvar X: u32": "2:1: @unsafe is of a function",
     "@intrinsic(\"swap\")\nfn badSwapBody(a: *mut T, b: *mut T) return": "2:4: no function intrinsic \"swap\"",
+    # Interfaces: lazy duck-typed construction, embedding, nullability, errors.
+    "struct NoMethod:\n    n: u32\n\nfn f():\n    x = NoMethod(1)\n    _ = Reader(&x)": "6:9: none of these takes (*mut NoMethod, []mut u8)\n    read(f: *mut File, buf: []mut u8) throws -> u32\n    read(r: *mut BytesReader, buf: []mut u8) -> u32\n    read(r: Reader, buf: []mut u8) throws -> u32\n    read(r: ReadCloser, buf: []mut u8) throws -> u32\n    read(r: ReadWriteCloser, buf: []mut u8) throws -> u32",
+    "struct BadRet:\n    n: u32\n\nfn read(b: *mut BadRet, buf: []mut u8) -> bool:\n    _ = buf\n    return b.n != 0\n\nfn f():\n    x = BadRet(1)\n    _ = Reader(&x)": "10:9: this is a bool, and a u32 is needed",
+    "interface NoThrow:\n    fn ping(p: *mut NoThrow)\n\nstruct Throwing:\n    n: u32\n\nfn ping(t: *mut Throwing) throws:\n    if t.n == 0:\n        throw 1\n\nfn f():\n    x = Throwing(1)\n    _ = NoThrow(&x)": "13:9: ping throws, and NoThrow.ping does not say so",
+    "fn f(x: *File) -> Reader:\n    return Reader(x)": "2:19: Reader needs a *mut File, not a *File",
+    "fn f(x: File) -> Reader:\n    return Reader(x)": "2:19: Reader takes a *mut T, not a File",
+    "fn f():\n    r: Reader\n    _ = r": "2:5: r is given no value: there is no Reader of zeros, Reader is one",
+    "fn f(a: Reader, b: Reader) -> bool:\n    return a == b": "2:14: no == of a Reader and a Reader",
+    "interface CycA:\n    CycB\n\ninterface CycB:\n    CycA": "1:11: interface CycA embeds itself",
+    "interface DupA:\n    fn m(a: *DupA)\n\ninterface DupB:\n    DupA\n    fn m(b: *DupB)": "6:8: method m is declared twice in interface DupB",
+    "fn f(r: Reader) -> Closer:\n    return Closer(r)": "2:19: a Reader does not embed Closer: pass &x to adapt",
+    "interface BadFirst:\n    fn m(x: u32)": "2:13: first parameter of m in interface BadFirst is BadFirst, *BadFirst or *mut BadFirst",
+    "fn f() -> fn(r: Reader, buf: []mut u8) throws -> usize:\n    return read": "2:12: interface method read cannot be taken as a function value",
+    "@opaque\ninterface BadAttr:\n    fn m(x: *BadAttr)": "2:1: @opaque is of a struct",
+    "@unsafe\ninterface BadUnsafe:\n    fn m(x: *BadUnsafe)": "2:1: @unsafe is of a function",
+    "interface ReadOnly:\n    fn ro(x: *ReadOnly) -> usize\n\nstruct MutOnly:\n    n: u32\n\nfn ro(m: *mut MutOnly) -> usize return m.n\n\nfn f():\n    x = MutOnly(1)\n    _ = ReadOnly(&x)": "11:9: none of these takes (*MutOnly)\n    ro(m: *mut MutOnly) -> u32\n    ro(x: ReadOnly) -> u32",
+    "interface GenI<T>:\n    fn put(g: *mut GenI<T>, v: T)\n\nfn f():\n    x = u32(1)\n    _ = GenI(&x)": "6:9: GenI is of 1 types, not of 0",
 }
 
 # What a file has, and what the style makes of it.
@@ -1240,6 +1257,7 @@ fn f():
 
     x = block when sizeof(T) == 4 break 1 else break 2
 """ % " and not ab and ".join(["a"] * 9)),
+    ("interface A:\n    B\n    fn f(a: *mut A, n: u32) throws -> usize\n", "interface A:\n    B\n    fn f(a: *mut A, n: u32) throws -> usize\n"),
 ]
 # Such texts of some lines: what is made of each, and those there is nothing to be
 # made of.

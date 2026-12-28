@@ -129,6 +129,8 @@ struct Py:
     globalList: Vec<*mut Global_>
     seenGlobal: HashMap<Str, bool>
     seenType:   HashMap<*Type, bool>
+    ifaceImpls: Vec<*mut IfaceImpl>
+    ifaceNames: HashMap<Str, Str>
     // Current emission state.
     lines:     Vec<Str>
     globals:   Vec<Str>
@@ -500,6 +502,64 @@ fn reachInst(y: *mut Py, of: *mut Instance) throws:
     y.at = was
 
 
+fn pyIfaceKey(impl: *IfaceImpl) -> Str:
+    return filled(
+        "%:%",
+        [said(num(impl.ifaceT.id)), said(num(impl.concreteT.id))]
+    )
+
+
+fn pyIfaceOrigin(y: *Py, ifaceT: *Type, slot: *IfaceSlot) -> *Type:
+    def = y.p.ifaces[ifaceT.name] else fatal("shiton: missing iface")
+
+    if slot.originName.same(def.name) and not def.types.size():
+        return ifaceT
+
+    letters = new Letters
+
+    for i in range(def.types.size()):
+        letters[def.types[i]] = ifaceT.of[i]
+
+    args: Vec<*Type>
+
+    for a in slot.originArgs:
+        args.pushBack(a.replaced(letters))
+
+    return compound(IS_INTERFACE, slot.originName, args.all())
+
+
+fn pyIfaceMethodName(y: *Py, ifaceT: *Type, slotIdx: usize) -> Str:
+    def = y.p.ifaces[ifaceT.name] else fatal("shiton: missing iface")
+
+    slot    = &def.slots[slotIdx]
+    originT = y.pyIfaceOrigin(ifaceT, slot)
+
+    return filled("%_I%_", [slot.name, said(num(originT.id))])
+
+
+fn reachIfaceImpl(y: *mut Py, impl: *mut IfaceImpl) throws:
+    key = pyIfaceKey(impl)
+
+    if y.ifaceNames.has(key):
+        return
+
+    base = filled("Iface_%_", [impl.ifaceT.name])
+    name = base
+    n    = u32(2)
+
+    while y.classNames.has(name):
+        name  = filled("%_%_", [base, said(num(n))])
+        n    += 1
+
+    y.classNames[name] = true
+    y.ifaceNames[key]  = name
+
+    y.ifaceImpls.pushBack(impl)
+
+    for thunk in impl.thunks:
+        y.reachInst(thunk)
+
+
 fn reachVal(y: *mut Py, v: *mut Value) throws:
     was = y.at
 
@@ -530,12 +590,14 @@ fn reachVal(y: *mut Py, v: *mut Value) throws:
         if x.fn_.foreign:
             for lt in x.letters.types if t = lt:
                 y.reachType(t)
-        else:
+        else if not x.fn_.isIface:
             y.reachInst(x)
 
         y.at = was
 
         return
+    else if impl = is_.vIfaceMake:
+        y.reachIfaceImpl(impl)
     else if x = is_.vConstruct:
         for a in v.of:
             y.reachVal(a)
@@ -842,7 +904,15 @@ fn valCallsKey(y: *Py, v: *Value, out: *mut Buffer) -> bool:
 
     is_ = &v.is
 
-    if is_.vSize or is_.vWhole or is_.vNew or is_.vMake or is_.vCast:
+    if (
+        is_.vSize
+        or is_.vWhole
+        or is_.vNew
+        or is_.vMake
+        or is_.vCast
+        or is_.vIfaceMake
+        or is_.vIfaceNarrow
+    ):
         return false
 
     if x = is_.vCall:
@@ -1002,6 +1072,9 @@ fn plan(y: *mut Py):
 
     for cls in y.classList:
         topUsed[cls.name] = true
+
+    for impl in y.ifaceImpls if name = y.ifaceNames[pyIfaceKey(impl)]:
+        topUsed[name] = true
 
     classUsed: Vec<HashMap<Str, bool>>
 
@@ -1307,8 +1380,12 @@ fn box(y: *mut Py, v: *mut Value):
                     cap.vars.pushBack(x)
 
     if x = is_.vCall:
-        if not x.fn_.foreign if pf = y.byInst[x.id] if pf.owner == null:
-            y.usedTop[pf.name] = true
+        if not x.fn_.foreign and not x.fn_.isIface if pf = y.byInst[x.id]:
+            if pf.owner == null:
+                y.usedTop[pf.name] = true
+    else if impl = is_.vIfaceMake:
+        if name = y.ifaceNames[pyIfaceKey(impl)]:
+            y.usedTop[name] = true
     else if x = is_.vConstruct:
         if not x.fn_.foreign if pf = y.byInst[x.id] if cls = pf.owner:
             y.usedTop[cls.name] = true
@@ -1521,7 +1598,7 @@ fn precOf(y: *Py, v: *Value) -> u32:
         else:
             return u32(50)
 
-    if is_.vWiden or is_.vTo or is_.vRaise:
+    if is_.vWiden or is_.vTo or is_.vRaise or is_.vIfaceNarrow:
         return y.precOf(v.of[0])
 
     if is_.vAs:
@@ -2250,6 +2327,17 @@ fn onBlock(y: *mut Py, x: *mut DoBlock, v: *mut Value) throws -> Str:
     return got
 
 
+fn onIfaceMake(y: *mut Py, impl: *mut IfaceImpl, v: *mut Value) throws -> Str:
+    name = y.ifaceNames[pyIfaceKey(impl)] else:
+        fatal("shiton: unreached iface impl in Python")
+
+    return filled("%(%)", [name, y.py(v.of[0])])
+
+
+fn onIfaceNarrow(y: *mut Py, _: u32, v: *mut Value) throws -> Str:
+    return y.py(v.of[0])
+
+
 // ---- calls ------------------------------------------------------------------
 
 
@@ -2291,6 +2379,18 @@ fn called(y: *mut Py, v: *mut Value, args: []Str) throws -> Str:
     if x = v.is.vCall:
         if x.fn_.foreign:
             return y.foreign(x, v, args)
+
+        if x.fn_.isIface:
+            recvT  = x.params[0]
+            ifaceT = recvT.behind()
+            mname  = y.pyIfaceMethodName(ifaceT, usize(x.fn_.ifaceSlot))
+
+            recv = block if recvT.kind == IS_POINTER:
+                break filled("%.v", [y.paren(args[0], v.of[0], 100)])
+            else:
+                break y.paren(args[0], v.of[0], 100)
+
+            return filled("%.%(%)", [recv, mname, args.rest(1).listed()])
 
         return y.callFn(x, v.of.all(), args)
 
@@ -3777,6 +3877,53 @@ fn part(b: *mut Buffer, lines: []Str):
         b.append("\n")
 
 
+fn emitIfaceImpl(y: *mut Py, impl: *IfaceImpl) throws:
+    name = y.ifaceNames[pyIfaceKey(impl)] else:
+        fatal("shiton: missing iface class name")
+
+    y.deep = 0
+
+    y.say("class %:", name)
+
+    y.deep = 1
+
+    y.say("__slots__ = ('v',)")
+    y.say("")
+    y.say("def __init__(self, v):")
+    y.say("    self.v = v")
+
+    for i in range(impl.thunks.size()):
+        thunk = impl.thunks[i]
+
+        pf = y.byInst[thunk.id] else:
+            fatal("shiton: unreached iface thunk in Python")
+
+        mname = y.pyIfaceMethodName(impl.ifaceT, i)
+
+        params: Vec<Str>
+        callArgs: Vec<Str>
+
+        params.pushBack("self")
+
+        for j in range(1, thunk.params.size()):
+            p = filled("p%", [said(num(j - 1))])
+
+            params.pushBack(p)
+            callArgs.pushBack(p)
+
+        y.say("")
+        y.say("def %(%):", [mname, params.all().listed()])
+
+        if pf.owner != null:
+            y.say("    return self.v.%(%)", [pf.name, callArgs.all().listed()])
+        else:
+            allArgs: Vec<Str>
+
+            allArgs.pushBack("self.v")
+            allArgs.append(callArgs.all())
+            y.say("    return %(%)", [pf.name, allArgs.all().listed()])
+
+
 fn asPython(p: *mut Program, name: Str) throws -> Str:
     y = new Py:
         p     = p
@@ -3802,6 +3949,11 @@ fn asPython(p: *mut Program, name: Str) throws -> Str:
     for cls in y.classList:
         y.lines.clear()
         y.emitClass(cls)
+        b.part(y.lines.all())
+
+    for impl in y.ifaceImpls:
+        y.lines.clear()
+        y.emitIfaceImpl(impl)
         b.part(y.lines.all())
 
     for pf in y.freeFns:

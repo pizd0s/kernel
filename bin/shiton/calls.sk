@@ -49,6 +49,11 @@ fn valued(k: *mut Checker, e: *New, at: *Token, _: ?*Type) throws -> *mut Value:
 
     if not t.isRecord():
         if args = e.args:
+            if t.kind == IS_INTERFACE:
+                v = k.madeIface(t, args, at)
+
+                return asValue(kNew(new VNew), pointer(t, true), at).with(v)
+
             v = block:
                 if t.kind == IS_INT or t.kind == IS_BOOL or t == nothing():
                     if t == nothing() and args.of.size() == 1:
@@ -388,15 +393,25 @@ fn valued(
 
             return k.casting(e.args, t, at)
 
-        if p.records.has(name) or p.aliases.has(name):
+        if p.records.has(name) or p.ifaces.has(name) or p.aliases.has(name):
             if record = p.records[name]:
                 if record.types.size() and not e.types.size():
                     return k.madeOf(name, null, e.args, at, false)
+
+            if iface = p.ifaces[name]:
+                if iface.types.size() and not e.types.size():
+                    throw at.error(
+                        "% is of % types, not of 0",
+                        [name, said(num(iface.types.size()))]
+                    )
 
             t = k.saidIn(e, at)
 
             if t.isRecord():
                 return k.madeOf(t.name, t, e.args, at, false)
+
+            if t.kind == IS_INTERFACE:
+                return k.madeIface(t, e.args, at)
 
             if t.kind == IS_INT or t.kind == IS_BOOL or t == nothing():
                 return k.casting(e.args, t, at)
@@ -424,6 +439,215 @@ fn valued(
         args.pushBack(k.value(&e.args.of[i]).some())
 
     return k.chosen(name, at, args.all(), on, types.all())
+
+
+// Synthesizes a token at `at` with a synthetic parameter name.
+fn atNamed(at: *Token, name: Str) -> *Token:
+    return new Token:
+        kind   = IDENT
+        text   = name
+        path   = at.path
+        line   = at.line
+        column = at.column
+
+
+// Interface construction: Reader(&x) via lazy duck-typed thunk synthesis, or
+// Reader(rc) via zero-cost embedded interface narrowing.
+fn madeIface(
+    k: *mut Checker,
+    ifaceT: *Type,
+    args: *Args,
+    at: *Token
+) throws -> *mut Value:
+    def = k.p.ifaces[ifaceT.name] else fatal("shiton: missing interface")
+
+    if args.of.size() != 1:
+        throw at.error(
+            "% takes 1, not %",
+            [said(ifaceT), said(num(args.of.size()))]
+        )
+
+    arg = k.value(&args.of[0]).some()
+
+    if arg.t == ifaceT:
+        return arg
+
+    if arg.t.kind == IS_INTERFACE:
+        srcDef = k.p.ifaces[arg.t.name] else fatal("shiton: missing src iface")
+
+        srcLetters = new Letters
+
+        for j in range(srcDef.types.size()):
+            srcLetters[srcDef.types[j]] = arg.t.of[j]
+
+        for emb in srcDef.embeds if emb.name.same(ifaceT.name):
+            same_ = emb.args.size() == ifaceT.of.size()
+
+            if same_ for j in range(emb.args.size()):
+                if emb.args[j].replaced(srcLetters) != ifaceT.of[j]:
+                    same_ = false
+
+            if same_:
+                return asValue(kIfaceNarrow(emb.offset), ifaceT, at).with(arg)
+
+        throw arg.at.error(
+            "a % does not embed %: pass &x to adapt",
+            [said(arg.t), said(ifaceT)]
+        )
+
+    if arg.t.kind != IS_POINTER:
+        want = block if def.isMut break "*mut T" else break "*T"
+
+        throw arg.at.error(
+            "% takes a %, not a %",
+            [said(ifaceT), want, said(arg.t)]
+        )
+
+    if def.isMut and not arg.t.changes:
+        throw arg.at.error(
+            "% needs a *mut %, not a %",
+            [said(ifaceT), said(arg.t.to()), said(arg.t)]
+        )
+
+    concreteT = arg.t.to()
+
+    k.p.sound(ifaceT, at)
+    k.p.sound(arg.t, at)
+
+    key = filled("%:%", [said(num(ifaceT.id)), said(num(concreteT.id))])
+
+    if known_ = k.p.ifaceImpls[key]:
+        return asValue(kIfaceMake(known_), ifaceT, at).with(arg)
+
+    impl = k.buildIfaceImpl(ifaceT, def, concreteT, at)
+
+    k.p.ifaceImpls[key] = impl
+
+    return asValue(kIfaceMake(impl), ifaceT, at).with(arg)
+
+
+fn buildIfaceImpl(
+    k: *mut Checker,
+    ifaceT: *Type,
+    def: *IfaceDef,
+    concreteT: *Type,
+    at: *Token
+) throws -> *mut IfaceImpl:
+    ifaceLetters = new Letters
+
+    for j in range(def.types.size()):
+        ifaceLetters[def.types[j]] = ifaceT.of[j]
+
+    impl = new IfaceImpl:
+        ifaceT    = ifaceT
+        concreteT = concreteT
+
+    for slot in def.slots:
+        recvT      = pointer(concreteT, slot.recMut)
+        slotResult = slot.result.replaced(ifaceLetters)
+
+        tf = new Fn:
+            name    = filled("iface_%_%", [def.name, slot.name])
+            at      = at
+            result  = slotResult
+            throws_ = slot.throws_
+
+        selfTok = atNamed(at, "self")
+
+        tf.params.pushBack(recvT)
+        tf.names.pushBack(selfTok)
+
+        slotParams: Vec<*Type>
+
+        for j in range(slot.params.size()):
+            pt   = slot.params[j].replaced(ifaceLetters)
+            ptok = atNamed(at, filled("p%", [said(num(j))]))
+
+            slotParams.pushBack(pt)
+            tf.params.pushBack(pt)
+            tf.names.pushBack(ptok)
+
+        k.p.count += 1
+
+        inst = new Instance:
+            fn_     = tf
+            letters = new Letters
+            result  = slotResult
+            at      = at
+            id      = k.p.count
+            state   = INST_DONE
+
+        inst.params.append(tf.params.all())
+
+        selfVar = variable("self", recvT, selfTok, 1)
+
+        selfVar.param = true
+        selfVar.read  = true
+
+        inst.vars.pushBack(selfVar)
+
+        selfVal = asValue(kLocal(selfVar), recvT, at)
+
+        selfVal.place   = true
+        selfVal.changes = true
+        selfVal.root    = selfVar
+
+        paramVals: Vec<*mut Value>
+
+        for j in range(slotParams.size()):
+            ptok = tf.names[j + 1] else fatal("shiton: missing param tok")
+
+            pv = variable(ptok.text, slotParams[j], ptok, 1)
+
+            pv.param = true
+            pv.read  = true
+
+            inst.vars.pushBack(pv)
+
+            pval = asValue(kLocal(pv), slotParams[j], at)
+
+            pval.place   = true
+            pval.changes = true
+            pval.root    = pv
+
+            paramVals.pushBack(pval)
+
+        tk = k.p.nobody()
+
+        tk.frame().throws_ = slot.throws_
+        tk.frame().name    = filled("%.%", [def.name, slot.name])
+
+        callVal = tk.chosen(slot.name, at, paramVals.all(), selfVal, [])
+
+        tk.resolved(callVal)
+
+        if callVal.isYielding():
+            throw at.error("a method of an interface yields nothing")
+
+        if callVal.throws_:
+            if not slot.throws_:
+                throw at.error(
+                    "% throws, and %.% does not say so",
+                    [slot.name, def.name, slot.name]
+                )
+
+            callVal = asValue(kRaise(), callVal.t, at).with(callVal)
+
+        if slotResult == nothing():
+            inst.body.pushBack(asAct(DoSay(callVal), at))
+
+            inst.leaves = callVal.t.kind == IS_NEVER
+        else:
+            resVal = tk.given(callVal, slotResult, at)
+
+            inst.body.pushBack(asAct(new DoReturn(resVal), at))
+
+            inst.leaves = true
+
+        k.p.all.pushBack(inst)
+        impl.thunks.pushBack(inst)
+
+    return impl
 
 
 // The type a call is of by its name.

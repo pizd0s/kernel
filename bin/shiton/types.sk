@@ -9,6 +9,7 @@ enum:
     IS_VOID
     IS_STRUCT
     IS_UNION
+    IS_INTERFACE
     IS_POINTER
     IS_MAYBE
     IS_ARRAY
@@ -115,7 +116,7 @@ fn nothing() -> *Type return basic(IS_VOID)
 fn boolean() -> *Type return basic(IS_BOOL)
 
 // The name of a type of each kind, when it has one of its own.
-const KINDS = "||bool|Unit|||||||||a number|null|a list|||Never|pending"
+const KINDS = "||bool|Unit||||||||||a number|null|a list|||Never|pending"
 
 
 fn knowTypes():

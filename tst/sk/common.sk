@@ -3352,6 +3352,287 @@ fn mapIndexing():
     need(arr[0] == 10 and arr[1] == 0 and arr[3] == 40, 243)
 
 
+// ---- interfaces -------------------------------------------------------------
+
+
+interface IfaceSizer:
+    fn sizeOf(s: *IfaceSizer) -> usize
+
+
+interface IfaceNamed:
+    fn labelOf(n: IfaceNamed) -> Str
+
+
+interface IfaceSink<T>:
+    fn pushTo(s: *mut IfaceSink<T>, v: T)
+
+
+interface IfaceEmpty:
+    fn noop(e: *IfaceEmpty)
+
+
+interface IfaceBare:
+    IfaceEmpty
+
+
+interface IfaceBigRes:
+    fn bigOf(b: *IfaceBigRes) -> IfaceBig
+
+
+struct IfaceBig:
+    a: u64
+    b: u64
+    d: u64
+
+
+struct IfaceMem:
+    src:    BytesReader
+    dst:    Buffer
+    closed: bool
+    failOn: i32
+
+
+fn read(m: *mut IfaceMem, buf: []mut u8) throws -> usize:
+    if m.failOn != 0:
+        throw m.failOn
+
+    return m.src.read(buf)
+
+
+fn write(m: *mut IfaceMem, data: []u8) throws -> usize:
+    if m.failOn != 0:
+        throw m.failOn
+
+    return m.dst.write(data)
+
+
+fn close(m: *mut IfaceMem) m.closed = true
+fn sizeOf(m: *IfaceMem) -> usize return m.src.data.size()
+fn labelOf(m: *IfaceMem) -> Str return "mem"
+fn noop(_: *IfaceMem) return
+fn bigOf(m: *IfaceMem) -> IfaceBig return IfaceBig(u64(m.src.data.size()), 7, 9)
+
+
+struct IfaceDualSink:
+    nums: Vec<u32>
+    strs: Vec<Str>
+
+
+fn pushTo(s: *mut IfaceDualSink, v: u32) s.nums.pushBack(v)
+fn pushTo(s: *mut IfaceDualSink, v: Str) s.strs.pushBack(v)
+fn sizeOf(n: *u32) -> usize return usize(*n)
+
+
+fn sizeOf(p: *?*u32) -> usize:
+    if q = *p:
+        return usize(*q)
+
+    return 0
+
+
+@vec
+interface IfaceVec<T>:
+    fn at(v: *mut IfaceVec<T>, i: usize) -> *mut T
+
+
+@map
+interface IfaceMap:
+    fn get(m: *IfaceMap, k: Str) -> ?u32
+    fn put(m: *mut IfaceMap, k: Str, v: u32)
+
+
+fn readAllTail(r: Reader, buf: []mut u8) throws -> usize tail r.read(buf)
+
+
+fn readAllTailDefer(r: Reader, buf: []mut u8, done: *mut bool) throws -> usize:
+    defer *done = true
+
+    tail r.read(buf)
+
+
+fn makeEscapingReader() -> Reader:
+    br = BytesReader("escaped!".all())
+
+    return Reader(&br)
+
+
+fn readConst(s: *IfaceMem) -> usize:
+    sz = IfaceSizer(s)
+    nm = IfaceNamed(s)
+
+    return sz.sizeOf() + nm.labelOf().size()
+
+
+fn interfaces():
+    // BytesReader + Buffer + copy + readAll + writeAll.
+    br = BytesReader("abcdef".all())
+
+    got = readAll(Reader(&br)) else fatal("iface readAll")
+
+    need(got.all().is("abcdef"), 244)
+
+    br2 = BytesReader("0123456789".all())
+
+    dst: Buffer
+
+    copied = copy(Writer(&dst), Reader(&br2)) else fatal("iface copy")
+
+    need(copied == 10 and dst.all().is("0123456789"), 245)
+
+    writeAll(Writer(&dst), "!".all()) else fatal("iface writeAll")
+
+    need(dst.all().is("0123456789!"), 246)
+
+    // Embedded interfaces & multi-level narrowing.
+    mem = IfaceMem(BytesReader("hello".all()), Buffer(), false, 0)
+    rwc = ReadWriteCloser(&mem)
+
+    writeAll(Writer(rwc), "world".all()) else fatal("iface rwc write")
+
+    out = readAll(Reader(rwc)) else fatal("iface rwc read")
+
+    Closer(rwc).close()
+
+    need(
+        out.all().is("hello") and mem.dst.all().is("world") and mem.closed,
+        247
+    )
+
+    // Throwing implementation caught across interface boundary.
+    bad = IfaceMem(BytesReader("x".all()), Buffer(), false, 42)
+
+    err = block:
+        _ = readAll(Reader(&bad)) else e:
+            break e
+
+        break i32(0)
+
+    need(err == 42, 248)
+
+    // Read-only interfaces (*I and I) accepting *T (const pointer).
+    need(readConst(&mem) == 8, 249)
+
+    // Generic interfaces with multiple instantiations on the same struct.
+    dual: IfaceDualSink
+
+    su = IfaceSink<u32>(&dual)
+    ss = IfaceSink<Str>(&dual)
+
+    su.pushTo(11)
+    su.pushTo(22)
+    ss.pushTo("a")
+    ss.pushTo("bc")
+
+    need(
+        dual.nums.size() == 2
+        and dual.nums[0] == 11
+        and dual.nums[1] == 22
+        and dual.strs.size() == 2
+        and dual.strs[1].is("bc"),
+        250
+    )
+
+    // Nullable ?I and ??I.
+    mr: ?Reader
+
+    need(mr == null, 251)
+
+    br3 = BytesReader("ok".all())
+
+    mr = Reader(&br3)
+
+    need(mr != null, 252)
+
+    if r = mr:
+        b = readAll(r) else fatal("iface mr")
+
+        need(b.all().is("ok"), 253)
+
+    mmr: ??Reader
+
+    need(mmr == null, 254)
+
+    mmr = mr
+
+    need(mmr != null, 255)
+
+    if inner = mmr if r2 = inner:
+        b2 = readAll(r2) else fatal("iface mmr")
+
+        need(b2.size() == 0, 256)
+
+    // Large (non-few) struct return value through interface.
+    bigI = IfaceBigRes(&mem)
+    bigV = bigI.bigOf()
+
+    need(bigV.a == 5 and bigV.b == 7 and bigV.d == 9, 257)
+
+    // Tail call & tail call with defer through interface.
+    br4 = BytesReader("tail".all())
+
+    tb: [4]u8
+
+    n1 = readAllTail(Reader(&br4), tb.part(0, 2)) else fatal("iface tail")
+
+    done = false
+
+    n2 = readAllTailDefer(Reader(&br4), tb.part(2, 2), &done) else:
+        fatal("iface tail defer")
+
+    need(n1 == 2 and n2 == 2 and done and tb.all().is("tail"), 258)
+
+    // Non-struct types adapted to interfaces (u32, ?*u32, Buffer).
+    num_ = u32(123)
+
+    optP: ?*u32
+
+    optP = &num_
+
+    need(IfaceSizer(&num_).sizeOf() == 123, 259)
+    need(IfaceSizer(&optP).sizeOf() == 123, 260)
+
+    // @vec and @map on interfaces.
+    v  = Vec([u32(10), 20, 30])
+    iv = IfaceVec<u32>(&v)
+
+    iv[1] = 99
+
+    need(iv[0] == 10 and iv[1] == 99 and v[1] == 99, 261)
+
+    mp: Map<Str, u32>
+
+    im = IfaceMap(&mp)
+
+    im["k"] = 77
+
+    kv = im["k"] else fatal("iface map")
+
+    mv = mp["k"] else fatal("iface map orig")
+
+    need(kv == 77 and mv == 77, 262)
+
+    // Heap-allocated interface pointer (new I(&x)) and escaping local.
+    br5 = BytesReader("heap".all())
+    pr  = new Reader(&br5)
+
+    hb: [4]u8
+
+    hn = pr.read(hb.all()) else fatal("iface heap ptr")
+
+    need(hn == 4 and hb.all().is("heap"), 263)
+
+    er = makeEscapingReader()
+
+    eb = readAll(er) else fatal("iface escape")
+
+    need(eb.all().is("escaped!"), 264)
+
+    // Embedded empty/void-return interface.
+    be = IfaceBare(&mem)
+
+    IfaceEmpty(be).noop()
+
+
 // The case of that number, or all that comes out right.
 fn common(which: u32):
     if which:
@@ -3383,3 +3664,4 @@ fn common(which: u32):
     unified()
     auditFixes()
     mapIndexing()
+    interfaces()

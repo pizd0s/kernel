@@ -68,6 +68,7 @@ fn isIdle(v: *Value) -> bool:
         is_.vCast
         or is_.vWhole
         or is_.vNew
+        or is_.vIfaceMake
         or is_.vListed
         or is_.vLambda
         or is_.vPlaceOfC != null
@@ -132,7 +133,9 @@ fn closes(p: *Program, t: *Type) -> bool:
 
 // Whether what may be none of a type is null then.
 fn isNullable(t: *Type) -> bool:
-    return t.kind == IS_POINTER or t.kind == IS_FUNCTION
+    return (
+        t.kind == IS_POINTER or t.kind == IS_FUNCTION or t.kind == IS_INTERFACE
+    )
 
 
 // The local that what a function is given is, when somebody reads it.

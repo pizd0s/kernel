@@ -131,17 +131,17 @@ fn need(right: bool, what: Str):
 
 
 // Bytes that are read one after another.
-struct Reader:
+struct ByteReader:
     bytes: []u8
     at:    usize
 
 
-fn reader(bytes: []u8) -> Reader return Reader(bytes, 0)
-fn left(r: *Reader) -> usize return r.bytes.size() - r.at
-fn done(r: *Reader) -> bool return r.at == r.bytes.size()
+fn reader(bytes: []u8) -> ByteReader return ByteReader(bytes, 0)
+fn left(r: *ByteReader) -> usize return r.bytes.size() - r.at
+fn done(r: *ByteReader) -> bool return r.at == r.bytes.size()
 
 
-fn byte(r: *mut Reader) -> u8:
+fn byte(r: *mut ByteReader) -> u8:
     if r.at >= r.bytes.size():
         fail("malformed module: it ends too soon")
 
@@ -153,7 +153,7 @@ fn byte(r: *mut Reader) -> u8:
 
 
 // So many bytes, as they are.
-fn take(r: *mut Reader, count: usize) -> []u8:
+fn take(r: *mut ByteReader, count: usize) -> []u8:
     if count > r.left():
         fail("malformed module: it ends too soon")
 
@@ -164,11 +164,11 @@ fn take(r: *mut Reader, count: usize) -> []u8:
     return got
 
 
-fn skip(r: *mut Reader, count: usize) _ = r.take(count)
+fn skip(r: *mut ByteReader, count: usize) _ = r.take(count)
 
 
 // A number of no sign, of at most so many bits.
-fn uleb(r: *mut Reader, bits: u32) -> u64:
+fn uleb(r: *mut ByteReader, bits: u32) -> u64:
     n     = u64(0)
     shift = u32(0)
 
@@ -189,7 +189,7 @@ fn uleb(r: *mut Reader, bits: u32) -> u64:
 
 
 @inline
-fn u32leb(r: *mut Reader) -> u32:
+fn u32leb(r: *mut ByteReader) -> u32:
     if r.at < r.bytes.size():
         b = r.bytes[r.at]
 
@@ -202,7 +202,7 @@ fn u32leb(r: *mut Reader) -> u32:
 
 
 // A number with a sign, of at most so many bits, as its bits.
-fn sleb(r: *mut Reader, bits: u32) -> u64:
+fn sleb(r: *mut ByteReader, bits: u32) -> u64:
     n     = u64(0)
     shift = u32(0)
 
@@ -222,18 +222,18 @@ fn sleb(r: *mut Reader, bits: u32) -> u64:
             fail("malformed module: a number too long")
 
 
-fn i32leb(r: *mut Reader) -> u32 return wrap<u32>(r.sleb(32))
-fn i64leb(r: *mut Reader) -> u64 return r.sleb(64)
-fn word(r: *mut Reader) -> u32 return r.take(4).wordAt(0)
+fn i32leb(r: *mut ByteReader) -> u32 return wrap<u32>(r.sleb(32))
+fn i64leb(r: *mut ByteReader) -> u64 return r.sleb(64)
+fn word(r: *mut ByteReader) -> u32 return r.take(4).wordAt(0)
 
 
-fn long(r: *mut Reader) -> u64:
+fn long(r: *mut ByteReader) -> u64:
     low_ = r.word()
 
     return u64(low_) | u64(r.word()) << 32
 
 
-fn name(r: *mut Reader) -> []u8 return r.take(r.u32leb())
+fn name(r: *mut ByteReader) -> []u8 return r.take(r.u32leb())
 
 
 @inline
@@ -629,7 +629,9 @@ fn flush(t: *mut Sink):
 
 
 fn writeTo(fd: i32, bytes: []u8):
-    writeAll(fd, bytes) else:
+    f = File(fd)
+
+    writeAll(Writer(&f), bytes) else:
         fail("aot: what is written cannot be written")
 
 
@@ -963,7 +965,7 @@ fn named(m: *mut Module, bytes: []u8) -> Named:
     return Named(m.names.size() - bytes.size(), bytes.size())
 
 
-fn valType(r: *mut Reader) -> u8:
+fn valType(r: *mut ByteReader) -> u8:
     t = r.byte()
 
     if t == 0x7b:
@@ -982,7 +984,7 @@ fn valType(r: *mut Reader) -> u8:
     return t
 
 
-fn limits(r: *mut Reader, pages: bool) -> Limits:
+fn limits(r: *mut ByteReader, pages: bool) -> Limits:
     flags = r.byte()
 
     if flags > 1:
@@ -1006,7 +1008,7 @@ fn limits(r: *mut Reader, pages: bool) -> Limits:
 
 // The value of what is said at the start of a module: a constant of its type,
 // as its bits.
-fn constOf(r: *mut Reader, kind: u8) -> u64:
+fn constOf(r: *mut ByteReader, kind: u8) -> u64:
     op = r.byte()
 
     bits = block if op == 0x41 and kind == I32:
@@ -1028,7 +1030,7 @@ fn constOf(r: *mut Reader, kind: u8) -> u64:
     return bits
 
 
-fn typeSection(m: *mut Module, r: *mut Reader):
+fn typeSection(m: *mut Module, r: *mut ByteReader):
     for _ in range(r.u32leb()):
         if r.byte() != 0x60:
             fail("malformed type: no function type")
@@ -1049,7 +1051,7 @@ fn typeSection(m: *mut Module, r: *mut Reader):
         m.forms.pushBack(f)
 
 
-fn importSection(m: *mut Module, r: *mut Reader):
+fn importSection(m: *mut Module, r: *mut ByteReader):
     for _ in range(r.u32leb()):
         module = m.named(r.name())
         name   = m.named(r.name())
@@ -1078,7 +1080,7 @@ fn formed(m: *Module, form: u32):
         fail("unknown type", form)
 
 
-fn exportSection(m: *mut Module, r: *mut Reader):
+fn exportSection(m: *mut Module, r: *mut ByteReader):
     for _ in range(r.u32leb()):
         name = m.named(r.name())
         kind = r.byte()
@@ -1089,7 +1091,7 @@ fn exportSection(m: *mut Module, r: *mut Reader):
         m.exports.pushBack(Export(name, kind, r.u32leb()))
 
 
-fn elemSection(m: *mut Module, r: *mut Reader):
+fn elemSection(m: *mut Module, r: *mut ByteReader):
     for i in range(r.u32leb()):
         kind = r.u32leb()
 
@@ -1122,7 +1124,7 @@ fn elemSection(m: *mut Module, r: *mut Reader):
 
 
 // A section that is before the code, all of it.
-fn section(m: *mut Module, id: u8, r: *mut Reader):
+fn section(m: *mut Module, id: u8, r: *mut ByteReader):
     if id == SEC_TYPE:
         m.typeSection(r)
     else if id == SEC_IMPORT:
@@ -5382,7 +5384,12 @@ fn binary(w: *mut Front, op: u32, kind: u32, from: u32):
 
 // The types of what there is at the end of a block, as the body says them:
 // none, one, or those a form gives.
-fn opens(w: *mut Front, r: *mut Reader, kind: u32, target: u32) -> *mut Frame:
+fn opens(
+    w: *mut Front,
+    r: *mut ByteReader,
+    kind: u32,
+    target: u32
+) -> *mut Frame:
     fr = w.frames.added()
 
     fr.kind   = u8(kind)
@@ -5437,7 +5444,7 @@ fn frameOf(w: *Front, depth: u32) -> Frame:
     return w.frames[w.frames.size() - 1 - depth]
 
 
-fn tagOf(w: *Front, r: *mut Reader) -> u32:
+fn tagOf(w: *Front, r: *mut ByteReader) -> u32:
     idx = r.u32leb()
 
     if idx >= w.m.tags.size():
@@ -5446,7 +5453,7 @@ fn tagOf(w: *Front, r: *mut Reader) -> u32:
     return idx
 
 
-fn readNullType(r: *mut Reader):
+fn readNullType(r: *mut ByteReader):
     heap = r.byte()
 
     if heap != 0x69 and heap != 0x74:
@@ -5454,7 +5461,7 @@ fn readNullType(r: *mut Reader):
 
 
 // Reads catch clauses of a try_table, validating each against enclosing frames.
-fn readCatches(w: *mut Front, r: *mut Reader, enclosing: u32) -> (u32, u32):
+fn readCatches(w: *mut Front, r: *mut ByteReader, enclosing: u32) -> (u32, u32):
     first = w.catches.size()
     count = r.u32leb()
 
@@ -5839,7 +5846,7 @@ fn ends(w: *mut Front, op: u8) -> bool:
 
 
 // An instruction of a place nobody comes to: only what opens and ends counts.
-fn passes(w: *mut Front, r: *mut Reader, op: u8):
+fn passes(w: *mut Front, r: *mut ByteReader, op: u8):
     if op == 0x02 or op == 0x03 or op == 0x04 or op == 0x1f:
         enclosing = w.frames.size()
 
@@ -5867,7 +5874,7 @@ fn passes(w: *mut Front, r: *mut Reader, op: u8):
 
 
 // Reads past what an instruction has after its number.
-fn immediates(r: *mut Reader, op: u8):
+fn immediates(r: *mut ByteReader, op: u8):
     if (
         op == 0x08
         or op == 0x0c
@@ -5923,7 +5930,7 @@ fn immediates(r: *mut Reader, op: u8):
 
 
 // One instruction, of a place somebody comes to.
-fn one(w: *mut Front, r: *mut Reader, op: u8):
+fn one(w: *mut Front, r: *mut ByteReader, op: u8):
     f = w.f
     m = w.m
 
@@ -6190,7 +6197,7 @@ fn one(w: *mut Front, r: *mut Reader, op: u8):
 
 
 @inline
-fn localOf(w: *mut Front, r: *mut Reader) -> u32:
+fn localOf(w: *mut Front, r: *mut ByteReader) -> u32:
     l = r.u32leb()
 
     if l >= w.f.kinds.size():
@@ -6199,7 +6206,7 @@ fn localOf(w: *mut Front, r: *mut Reader) -> u32:
     return l
 
 
-fn globalOf(w: *mut Front, r: *mut Reader) -> u32:
+fn globalOf(w: *mut Front, r: *mut ByteReader) -> u32:
     g = r.u32leb()
 
     if g >= w.m.globals.size():
@@ -6209,7 +6216,7 @@ fn globalOf(w: *mut Front, r: *mut Reader) -> u32:
 
 
 // How far past its address a load or a store is.
-fn memarg(w: *mut Front, r: *mut Reader, of: u8) -> u32:
+fn memarg(w: *mut Front, r: *mut ByteReader, of: u8) -> u32:
     align = r.u32leb()
 
     if align & 64 != 0:
@@ -6233,7 +6240,7 @@ fn memarg(w: *mut Front, r: *mut Reader, of: u8) -> u32:
 
 
 // A br by a number: to one of several, or to the last of them.
-fn table(w: *mut Front, r: *mut Reader):
+fn table(w: *mut Front, r: *mut ByteReader):
     f     = w.f
     count = r.u32leb()
 
@@ -6992,7 +6999,7 @@ fn tailCalled(w: *mut Front, by: bool, form: u32, n: u64, which: u32):
 
 
 // The instructions after 0xfc.
-fn prefixed(w: *mut Front, r: *mut Reader):
+fn prefixed(w: *mut Front, r: *mut ByteReader):
     sub = r.u32leb()
 
     if sub <= 7:
@@ -40231,14 +40238,14 @@ fn readFdAll(fd: i32) -> Buffer:
     return out
 
 
-fn linkLeb(r: *mut Reader) -> (u32, u32):
+fn linkLeb(r: *mut ByteReader) -> (u32, u32):
     at = r.at
     v  = r.u32leb()
 
     return (v, u32(r.at - at))
 
 
-fn linkSkip(r: *mut Reader, most: u32):
+fn linkSkip(r: *mut ByteReader, most: u32):
     n = u32(1)
 
     while r.byte() >= 0x80:
@@ -40247,7 +40254,7 @@ fn linkSkip(r: *mut Reader, most: u32):
     need(n <= most, "wasm: a number too long")
 
 
-fn linkLimits(r: *mut Reader):
+fn linkLimits(r: *mut ByteReader):
     flags = r.u32leb()
 
     linkSkip(r, 10)
@@ -40268,7 +40275,7 @@ fn linkRelocWidth(kind: u8) -> u32:
     return 5
 
 
-fn linkImmediates(r: *mut Reader, op: u8):
+fn linkImmediates(r: *mut ByteReader, op: u8):
     if (
         op <= 0x01
         or op == 0x05
@@ -40337,7 +40344,7 @@ fn linkImmediates(r: *mut Reader, op: u8):
             linkSkip(r, 5)
 
 
-fn linkExpr(r: *mut Reader, out: ?*mut Buffer, funcs: []u32):
+fn linkExpr(r: *mut ByteReader, out: ?*mut Buffer, funcs: []u32):
     start = r.at
 
     block done loop:
@@ -40376,7 +40383,7 @@ fn linkExpr(r: *mut Reader, out: ?*mut Buffer, funcs: []u32):
         dst.append(r.bytes.part(start, r.at - start))
 
 
-fn parseLinkRelocs(r: *mut Reader, dst: *mut Vec<LinkReloc>):
+fn parseLinkRelocs(r: *mut ByteReader, dst: *mut Vec<LinkReloc>):
     for _ in range(r.u32leb()):
         kind   = r.byte()
         offset = r.u32leb()
@@ -43195,7 +43202,7 @@ fn readPrep1(
 
 
 // Skips a safe LEB128 without trapping on malformed Pass 1 bodies.
-fn safeSkipLeb(r: *mut Reader, maxBytes: u32) -> bool:
+fn safeSkipLeb(r: *mut ByteReader, maxBytes: u32) -> bool:
     for _ in range(maxBytes):
         if r.done():
             return false
@@ -43206,7 +43213,7 @@ fn safeSkipLeb(r: *mut Reader, maxBytes: u32) -> bool:
     return false
 
 
-fn safeReadU32Leb(r: *mut Reader) -> (bool, u32):
+fn safeReadU32Leb(r: *mut ByteReader) -> (bool, u32):
     val = u32(0)
     sh  = u32(0)
 

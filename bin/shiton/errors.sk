@@ -81,7 +81,7 @@ fn unthrown(p: *mut Program) throws:
 fn function(e: *mut Errors, x: *mut Instance) throws:
     f = x.fn_
 
-    if f.foreign or e.made.has(x.id):
+    if f.foreign or f.isIface or e.made.has(x.id):
         return
 
     e.made[x.id] = true

@@ -146,7 +146,7 @@ fn dnsServerOf(card: []u8) -> ?u32:
     if status.none():
         return null
 
-    text = readAll(status.get()) else:
+    text = readAll(Reader(&status)) else:
         return null
 
     for line in text.all().split('\n') if server = line.after("dns "):

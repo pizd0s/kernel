@@ -1047,6 +1047,90 @@ fn ruled():
 - A union is made with one variant (`Rule:\n    over = 100`) or by zeroing when
   variant 0 has zeros; `u.v = x` is not allowed — assign the whole union.
 
+## Interfaces
+
+An `interface` names a set of methods (and may embed other interfaces). Any type
+with matching functions satisfies it lazily by duck typing when constructed
+explicitly with `I(&x)`:
+
+```sk
+interface Sizer:
+    fn sizeOf(s: *Sizer) -> usize
+
+
+struct PrefixReader:
+    head:   BytesReader
+    closed: bool
+
+
+fn read(r: *mut PrefixReader, buf: []mut u8) -> usize return r.head.read(buf)
+fn close(r: *mut PrefixReader) r.closed = true
+fn sizeOf(r: *PrefixReader) -> usize return r.head.data.size()
+fn measure(s: Sizer) -> usize return s.sizeOf()
+
+
+fn drainAndClose(rc: ReadCloser) throws -> Buffer:
+    defer Closer(rc).close()
+
+    return readAll(Reader(rc))
+
+
+fn streamed():
+    src = PrefixReader(BytesReader("hello".all()), false)
+
+    need(measure(Sizer(&src)) == 5)
+
+    out = drainAndClose(ReadCloser(&src)) else fatal("stream")
+
+    need(out.all().is("hello") and src.closed)
+
+    dst: Buffer
+
+    src2 = BytesReader("world".all())
+
+    n = copy(Writer(&dst), Reader(&src2)) else fatal("copy")
+
+    need(n == 5 and dst.all().is("world"))
+
+    maybeR: ?Reader
+
+    need(maybeR == null)
+
+    maybeR = Reader(&src2)
+
+    need(maybeR != null)
+```
+
+```sk wrong
+// needs a *mut
+fn badMut(s: *PrefixReader) -> Reader:
+    return Reader(s)
+```
+
+```sk wrong
+// no Reader of zeros
+fn badZero():
+    r: Reader
+
+    _ = r
+```
+
+- A method taking `*mut I` makes the interface mutating (`I(&x)` requires
+  `*mut T`); an interface whose methods all take `*I` or `I` accepts `*T` (and
+  `*mut T`).
+- Satisfaction is checked lazily on `I(&x)` by compiling a synthetic thunk per
+  slot calling `self.m(args...)`: a non-throwing function satisfies a `throws`
+  interface method automatically.
+- Embedded interfaces narrow by value with zero allocation (`Reader(rc)`,
+  `Closer(rc)`).
+- Interfaces have no zero value (`r: Reader` without initialization is an error)
+  and no `==` between values (only `== null` / `!= null` on `?I`). On wasm an
+  interface is `(vtable, data)` (8 bytes, `?I` uses `vtable == 0` for `null`);
+  in Go it compiles directly to a native Go `interface`.
+- Standard streaming I/O lives in `lib/sk/io.sk` (`Reader`, `Writer`, `Closer`,
+  `ReadCloser`, `WriteCloser`, `ReadWriteCloser`, `BytesReader`, `Buffer.write`,
+  `copy`, `readAll`, `writeAll`) and `lib/sk/file.sk` (`File`).
+
 ## C
 
 Everything of C's is said by `c.`: functions, constants, structs, `errno`.
@@ -1202,6 +1286,7 @@ fn main(args: []Str) -> i32:
     need(cnt() == 11 and cnt() == 12)
     collected()
     ruled()
+    streamed()
     ofC()
 
     return 0
@@ -1375,9 +1460,8 @@ is layered by target using `// sk:build`:
 - **Layer 0 (core):** `core.sk`, `core_generic.sk` / `core_python.sk`, `wasm.sk`.
 - **Layer 1 (OS, raw memory, GC):** `os_kernel.sk` / `os_host.sk`,
   `mem_wasm.sk` / `mem_generic.sk`, `gc_kernel.sk` / `gc_other.sk`.
-- **Layer 2 (memory model & `Array` / `Fam`):** `any.sk`, `array_generic.sk`
-  (wasm), `fam_generic.sk` (wasm), `array_vec.sk` (Go / Python over native
-  `Vec`).
+- **Layer 2 (memory model & `Array` / `Fam`):** `array_generic.sk` (wasm),
+  `fam_generic.sk` (wasm), `array_vec.sk` (Go / Python over native `Vec`).
 - **Layer 3 (`Span` / `MutSpan`):** `span_generic.sk` (wasm), `span_go.sk`
   (native Go `[]T`), `span_python.sk` (native Python), `span_ops.sk`,
   `span_common.sk`.
@@ -1386,8 +1470,8 @@ is layered by target using `// sk:build`:
   `map_python.sk`, `hashmap_generic.sk` / `hashmap_go.sk` / `hashmap_python.sk`,
   `hash_generic.sk` / `hash_python.sk`, `str_generic.sk` / `str_common.sk` /
   `str_go.sk` / `str_python.sk`, `ring.sk`.
-- **Layer 5 (OS services):** `file.sk`, `dir.sk`, `net.sk`, `process.sk`,
-  `time.sk`.
+- **Layer 5 (OS & I/O services):** `io.sk`, `file.sk`, `dir.sk`, `net.sk`,
+  `process.sk`, `time.sk`.
 
 What a target makes itself and library-implemented hooks called by the compiler
 are both declared explicitly with `@intrinsic("id")`: bodyless `fn` and

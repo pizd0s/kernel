@@ -1170,6 +1170,52 @@ fn famGC():
     need(big.size() == 0 and big.room() == 0, 76)
 
 
+struct GcHolder:
+    pad: u64
+    br:  BytesReader
+    out: Buffer
+
+
+union GcIfaceUnion:
+    none: Unit
+    rd:   Reader
+
+
+fn interfacesGC():
+    h = new GcHolder(99, BytesReader("gc-interface-data".all()), Buffer())
+    r = Reader(&h.br)
+    w = Writer(&h.out)
+
+    u = GcIfaceUnion:
+        rd = r
+
+    rs: Vec<Reader>
+
+    rs.pushBack(r)
+    churn(8000)
+
+    head: [3]u8
+
+    n1 = r.read(head.all()) else fatal("iface gc r")
+
+    need(n1 == 3 and head.all().is("gc-"), 77)
+    churn(4000)
+
+    if ur = u.rd:
+        _ = copy(w, ur) else fatal("iface gc copy")
+    else:
+        fatal("iface gc union")
+
+    churn(4000)
+
+    rest = readAll(rs[0]) else fatal("iface gc vec")
+
+    need(
+        h.pad == 99 and h.out.all().is("interface-data") and rest.size() == 0,
+        78
+    )
+
+
 @entry
 fn main(args: []Str) -> i32:
     which = args[1].all().number() else fatal("no number")
@@ -1193,6 +1239,7 @@ fn main(args: []Str) -> i32:
     unifiedGC()
     auditGC()
     famGC()
+    interfacesGC()
 
     unions() else e:
         return e

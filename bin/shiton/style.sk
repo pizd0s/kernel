@@ -1932,7 +1932,7 @@ fn itemKind(item: *Item) -> u32:
     if item.is.function != null:
         return ITEM_FN
 
-    if item.is.struct_ != null:
+    if item.is.struct_ != null or item.is.iface != null:
         return ITEM_STRUCT
 
     if item.is.alias != null:
@@ -2076,6 +2076,9 @@ fn isLarge(y: *Styler, item: *Item) -> bool:
 
         return false
 
+    if item.is.iface != null:
+        return true
+
     return item.is.enum_ != null
 
 
@@ -2108,6 +2111,14 @@ fn attributes(s: *Struct) -> Str:
         yield "@vec"
 
     if s.said.map:
+        yield "@map"
+
+
+fn attributes(i: *Interface) -> Str:
+    if i.said.vec:
+        yield "@vec"
+
+    if i.said.map:
         yield "@map"
 
 
@@ -2188,6 +2199,39 @@ fn item(y: *mut Styler, item: *Item, small: bool):
 
         if s.fields.size():
             y.columned(s.fields[s.fields.size() - 1].name)
+
+    if iface = item.is.iface:
+        for attribute in attributes(iface):
+            o.add(attribute)
+            y.line(line, &o, false)
+
+            line = y.after(line)
+
+        o.add("interface ")
+        o.add(item.at.text)
+        o.lettered(&iface.types)
+        o.add(":")
+        y.line(line, &o, small)
+
+        for i in range(iface.embeds.size()):
+            sh = &iface.embeds[i]
+
+            o.add(typed(sh))
+            y.column(sh.at, "", &o, i == 0)
+
+        if iface.embeds.size():
+            y.columned(iface.embeds[iface.embeds.size() - 1].at)
+
+        for i in range(iface.methods.size()):
+            m = iface.methods[i]
+
+            o.add("fn ")
+            o.add(m.name.text)
+            o.signed(m.head)
+            y.column(m.name, "", &o, i == 0 and not iface.embeds.size())
+
+        if iface.methods.size():
+            y.columned(iface.methods[iface.methods.size() - 1].name)
 
     if e = item.is.enum_:
         o.add("enum:")

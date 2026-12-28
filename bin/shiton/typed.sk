@@ -79,6 +79,8 @@ union Kind:
     vMake:         Unit
     vConstruct:    *mut Instance
     vNewConstruct: *mut Instance
+    vIfaceMake:    *mut IfaceImpl
+    vIfaceNarrow:  u32
     vCall:         *mut Instance
     vCallOfC:      VOfC
     vThrough:      Str
@@ -316,6 +318,16 @@ fn kNewConstruct(of: *mut Instance) -> Kind:
         vNewConstruct = of
 
 
+fn kIfaceMake(of: *mut IfaceImpl) -> Kind:
+    return Kind:
+        vIfaceMake = of
+
+
+fn kIfaceNarrow(offset: u32) -> Kind:
+    return Kind:
+        vIfaceNarrow = offset
+
+
 fn kCall(of: *mut Instance) -> Kind:
     return Kind:
         vCall = of
@@ -486,6 +498,12 @@ fn written(o: *mut O, x: *Kind, v: *mut Value) throws -> Str:
     if y = x.vNewConstruct:
         return o.onNewConstruct(y, v)
 
+    if y = x.vIfaceMake:
+        return o.onIfaceMake(y, v)
+
+    if y = x.vIfaceNarrow:
+        return o.onIfaceNarrow(y, v)
+
     if y = x.vCall:
         return o.onCall(y, v)
 
@@ -642,6 +660,12 @@ fn low(o: *mut O, x: *Kind, v: *mut Value, to: u32) throws -> u32:
 
     if y = x.vNewConstruct:
         return o.onNewConstruct(y, v, to)
+
+    if y = x.vIfaceMake:
+        return o.onIfaceMake(y, v, to)
+
+    if y = x.vIfaceNarrow:
+        return o.onIfaceNarrow(y, v, to)
 
     if y = x.vCall:
         return o.onCall(y, v, to)

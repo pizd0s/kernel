@@ -629,6 +629,7 @@ fn nameFitted(
             and not f.yields
             and not f.foreign
             and not f.unsafe_
+            and not f.isIface
         ):
             if (
                 f.throws_ == asFn.throws_
@@ -702,11 +703,24 @@ fn misfit(k: *mut Checker, v: *Value, t: *Type) throws -> Str:
         return filled("this is %, and a % is needed", [k.saidOf(of), said(t)])
 
     if of = v.is.vNamed if t.there().kind == IS_FUNCTION:
-        if fns = k.p.functions[of] for f in fns.of if f.unsafe_:
-            return filled(
-                "% is @unsafe: wrap it in a fn(...) with unsafe",
-                of.all()
-            )
+        if fns = k.p.functions[of]:
+            for f in fns.of if f.unsafe_:
+                return filled(
+                    "% is @unsafe: wrap it in a fn(...) with unsafe",
+                    of.all()
+                )
+
+            asFn = t.there()
+
+            for f in fns.of if f.isIface:
+                if (
+                    f.throws_ == asFn.throws_
+                    and f.params.size() == asFn.takes().size()
+                ):
+                    return filled(
+                        "interface method % cannot be taken as a function value",
+                        of.all()
+                    )
 
     return filled("this is %, and a % is needed", [article(s), said(t)])
 
@@ -1757,38 +1771,46 @@ fn indexed(
             said(t)
         )
 
-    to_ = t.behind()
+    to_   = t.behind()
+    isVec = false
+    isMap = false
 
     if to_.isRecord():
         rec = k.p.record(to_.name)
 
-        if rec.vec:
-            if index.t.isNumeric():
-                index = k.given(index, int(U32), indexAt)
+        isVec = rec.vec
+        isMap = rec.map
+    else if to_.kind == IS_INTERFACE if def = k.p.ifaces[to_.name]:
+        isVec = def.vec
+        isMap = def.map
 
-            got = k.chosen("at", at, [index], v, [])
+    if isVec:
+        if index.t.isNumeric():
+            index = k.given(index, int(U32), indexAt)
 
-            k.resolved(got)
+        got = k.chosen("at", at, [index], v, [])
 
-            if got.isYielding() or got.throws_:
-                throw at.error(
-                    [
-                        "an at() of an index gives a pointer: it yields ",
-                        "nothing and throws nothing"
-                    ]
-                )
+        k.resolved(got)
 
-            return got.behind(at)
+        if got.isYielding() or got.throws_:
+            throw at.error(
+                [
+                    "an at() of an index gives a pointer: it yields ",
+                    "nothing and throws nothing"
+                ]
+            )
 
-        if rec.map:
-            got = k.chosen("get", at, [index], v, [])
+        return got.behind(at)
 
-            k.resolved(got)
+    if isMap:
+        got = k.chosen("get", at, [index], v, [])
 
-            if got.t == nothing():
-                throw at.error("a get() of an index gives a value")
+        k.resolved(got)
 
-            return got
+        if got.t == nothing():
+            throw at.error("a get() of an index gives a value")
+
+        return got
 
     if t.kind == IS_POINTER:
         throw at.error(

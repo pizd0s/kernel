@@ -48,17 +48,20 @@ struct Go:
     counts: HashMap<Str, u32>
     types:  HashMap<*Type, Str>
     todo:   Vec<Todo>
-    // The globals, and the lines of what is being written.
-    globals:    Vec<Str>
-    lines:      Vec<Str>
-    deep:       u32
-    count:      u32
-    defers:     Vec<GoDefer>
-    at:         ?*Token
-    yielding:   bool
-    yieldErr:   ?Str
-    inlineEach: ?*mut GoEach
-    within:     Vec<*mut Instance>
+    // The globals, interface helpers, and the lines of what is being written.
+    globals:      Vec<Str>
+    ifaceWraps:   HashMap<*Type, Str>
+    ifaceMethods: HashMap<Str, bool>
+    ifaceDecls:   Vec<Str>
+    lines:        Vec<Str>
+    deep:         u32
+    count:        u32
+    defers:       Vec<GoDefer>
+    at:           ?*Token
+    yielding:     bool
+    yieldErr:     ?Str
+    inlineEach:   ?*mut GoEach
+    within:       Vec<*mut Instance>
 
 
 // State for an inlined yielding call in `for ... in f(...):`.
@@ -216,6 +219,9 @@ fn typeAs(g: *mut Go, t: *Type) throws -> Str:
 
         return Str(b.all().trimmed())
 
+    if kind == IS_INTERFACE:
+        return g.ifaceAs(t)
+
     if t.isRecord():
         return g.structAs(t)
 
@@ -323,9 +329,62 @@ fn structAs(g: *mut Go, t: *Type) throws -> Str:
     return name
 
 
-// Whether none of a ?T is a pointer to nothing.
+fn ifaceAs(g: *mut Go, t: *Type) throws -> Str:
+    name = g.once(t.name)
+
+    g.todo.pushBack(Todo(name, t, null))
+
+    g.types[t] = name
+
+    return name
+
+
+fn isGoStruct(g: *Go, t: *Type) -> bool:
+    if not t.isRecord() or t.isSlice():
+        return false
+
+    ti = g.p.typeIntrinsic(t)
+
+    if ti == INT_T_STR or ti == INT_T_VEC or ti == INT_T_HASHMAP:
+        return false
+
+    return g.p.layout(t) == null
+
+
+fn ifaceOrigin(g: *Go, ifaceT: *Type, slot: *IfaceSlot) -> *Type:
+    def = g.p.ifaces[ifaceT.name] else fatal("shiton: missing iface")
+
+    if slot.originName.same(def.name) and not def.types.size():
+        return ifaceT
+
+    letters = new Letters
+
+    for i in range(def.types.size()):
+        letters[def.types[i]] = ifaceT.of[i]
+
+    args: Vec<*Type>
+
+    for a in slot.originArgs:
+        args.pushBack(a.replaced(letters))
+
+    return compound(IS_INTERFACE, slot.originName, args.all())
+
+
+fn ifaceMethodName(g: *mut Go, ifaceT: *Type, slotIdx: usize) throws -> Str:
+    def = g.p.ifaces[ifaceT.name] else fatal("shiton: missing iface")
+
+    slot    = &def.slots[slotIdx]
+    originT = g.ifaceOrigin(ifaceT, slot)
+
+    return filled("%__%", [slot.name, g.goType(originT)])
+
+
+// Whether none of a ?T is nil in Go.
 fn isNil(t: *Type) -> bool:
-    return t.kind == IS_MAYBE and t.to().kind == IS_POINTER
+    return (
+        t.kind == IS_MAYBE
+        and (t.to().kind == IS_POINTER or t.to().kind == IS_INTERFACE)
+    )
 
 
 // ---- when a value is looked at ----------------------------------------------
@@ -1055,6 +1114,99 @@ fn onBlock(g: *mut Go, x: *mut DoBlock, v: *mut Value) throws -> Str:
     return got
 
 
+fn onIfaceMake(g: *mut Go, impl: *mut IfaceImpl, v: *mut Value) throws -> Str:
+    arg       = g.go(v.of[0])
+    ifaceName = g.goType(impl.ifaceT)
+    concreteT = impl.concreteT
+    isDef     = g.isGoStruct(concreteT)
+
+    needsBox = (
+        not isDef
+        and (
+            concreteT.kind == IS_POINTER
+            or concreteT.kind == IS_INTERFACE
+            or concreteT.isNil()
+        )
+    )
+
+    recvType = block if isDef:
+        break g.goType(concreteT)
+    else if existing = g.ifaceWraps[concreteT]:
+        break existing
+    else:
+        wname = g.once("ifaceWrap")
+
+        g.ifaceWraps[concreteT] = wname
+
+        if needsBox:
+            g.ifaceDecls.pushBack(
+                filled("type % struct { p *% }", [wname, g.goType(concreteT)])
+            )
+        else:
+            g.ifaceDecls.pushBack(
+                filled("type % %", [wname, g.goType(concreteT)])
+            )
+
+        break wname
+
+    for i in range(impl.thunks.size()):
+        mname = g.ifaceMethodName(impl.ifaceT, i)
+        mkey  = filled("%:%", [recvType, mname])
+
+        if not g.ifaceMethods.has(mkey):
+            g.ifaceMethods[mkey] = true
+
+            thunk = impl.thunks[i]
+            tfn   = g.function(thunk)
+
+            params: Vec<Str>
+            callArgs: Vec<Str>
+
+            selfArg = block if isDef:
+                break "self__"
+            else if needsBox:
+                break "self__.p"
+            else:
+                break filled("(*%)(self__)", [g.goType(concreteT)])
+
+            callArgs.pushBack(selfArg)
+
+            for j in range(1, thunk.params.size()):
+                pname = filled("p%", [said(num(j - 1))])
+
+                params.pushBack(
+                    filled("% %", [pname, g.goType(thunk.params[j])])
+                )
+
+                callArgs.pushBack(pname)
+
+            retStr = g.resulting(thunk.result)
+
+            bodyStr = block if thunk.result.kind == IS_NEVER:
+                break filled("%(%)", [tfn, callArgs.all().listed()])
+            else:
+                break filled("return %(%)", [tfn, callArgs.all().listed()])
+
+            g.ifaceDecls.pushBack(
+                filled(
+                    "func (self__ *%) %(%)% { % }",
+                    [recvType, mname, params.all().listed(), retStr, bodyStr]
+                )
+            )
+
+    if isDef:
+        return filled("%(%)", [ifaceName, arg])
+
+    if needsBox:
+        return filled("%(&%{p: %})", [ifaceName, recvType, arg])
+
+    return filled("%((*%)(%))", [ifaceName, recvType, arg])
+
+
+fn onIfaceNarrow(g: *mut Go, _: u32, v: *mut Value) throws -> Str:
+    return filled("%(%)", [g.goType(v.t), g.go(v.of[0])])
+
+
 // ---- calls ------------------------------------------------------------------
 
 
@@ -1109,6 +1261,18 @@ fn called(g: *mut Go, v: *mut Value, args: []Str) throws -> Str:
     if x = v.is.vCall:
         if x.fn_.foreign:
             return g.foreign(x, v, args)
+
+        if x.fn_.isIface:
+            recvT  = x.params[0]
+            ifaceT = recvT.behind()
+            mname  = g.ifaceMethodName(ifaceT, usize(x.fn_.ifaceSlot))
+
+            recv = block if recvT.kind == IS_POINTER:
+                break filled("(*%)", [args[0]])
+            else:
+                break args[0].within()
+
+            return filled("%.%(%)", [recv, mname, args.rest(1).listed()])
 
         return filled("%(%)", [g.function(x), args.listed()])
 
@@ -2219,7 +2383,10 @@ fn asGo(p: *mut Program, name: Str) throws -> Str:
         if x = of.of:
             g.body(x, of.name)
         else if t = of.struct_:
-            g.structOf(t, of.name)
+            if t.kind == IS_INTERFACE:
+                g.ifaceOf(t, of.name)
+            else:
+                g.structOf(t, of.name)
 
     b: Buffer
 
@@ -2230,6 +2397,13 @@ fn asGo(p: *mut Program, name: Str) throws -> Str:
         b.append(line)
         b.append("\n")
 
+    if g.ifaceDecls.size():
+        b.append("\n")
+
+        for line in g.ifaceDecls:
+            b.append(line)
+            b.append("\n")
+
     b.append("\n")
 
     for line in g.globals:
@@ -2237,6 +2411,50 @@ fn asGo(p: *mut Program, name: Str) throws -> Str:
         b.append("\n")
 
     return Str(b.all())
+
+
+fn ifaceOf(g: *mut Go, t: *Type, name: Str) throws:
+    def = g.p.ifaces[t.name] else fatal("shiton: missing iface")
+
+    letters = new Letters
+
+    for i in range(def.types.size()):
+        letters[def.types[i]] = t.of[i]
+
+    g.say("type % interface {", name)
+
+    for emb in def.embeds if emb.direct:
+        args: Vec<*Type>
+
+        for a in emb.args:
+            args.pushBack(a.replaced(letters))
+
+        embT = compound(IS_INTERFACE, emb.name, args.all())
+
+        g.say("\t%", g.goType(embT))
+
+    for i in range(def.slots.size()):
+        slot    = &def.slots[i]
+        originT = g.ifaceOrigin(t, slot)
+
+        if originT == t:
+            mname = filled("%__%", [slot.name, name])
+
+            params: Vec<Str>
+
+            for j in range(slot.params.size()):
+                pt = slot.params[j].replaced(letters)
+
+                params.pushBack(filled("p% %", [said(num(j)), g.goType(pt)]))
+
+            resT = slot.result.replaced(letters)
+
+            if slot.throws_:
+                resT = g.p.errorOf(resT)
+
+            g.say("\t%(%)%", [mname, params.all().listed(), g.resulting(resT)])
+
+    g.say("}")
 
 
 fn structOf(g: *mut Go, t: *Type, name: Str) throws:

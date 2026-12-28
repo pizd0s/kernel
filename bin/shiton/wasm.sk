@@ -1680,7 +1680,7 @@ fn lay(w: *mut Low, t: *Type) throws -> *mut Lay:
 fn hasPointer(w: *mut Low, t: *Type) throws -> bool:
     kind = t.kind
 
-    if kind == IS_POINTER:
+    if kind == IS_POINTER or kind == IS_INTERFACE:
         return true
 
     if kind == IS_FUNCTION:
@@ -1840,7 +1840,7 @@ fn parts(w: *mut Low, l: *mut Lay) throws:
     if t.kind == IS_MAYBE:
         l.has(w, boolean())
         l.has(w, t.to())
-    else if t.kind == IS_FUNCTION:
+    else if t.kind == IS_FUNCTION or t.kind == IS_INTERFACE:
         l.has(w, size)
         l.has(w, any)
     else if t.kind == IS_TUPLE:
@@ -3310,8 +3310,8 @@ fn thereAt(w: *mut Low, p: u32, t: *Type) throws -> u32:
     if of.one:
         return w.pure(OP_NE, W32, [w.load(p, 0, of.of), w.null_(of.kind())])
 
-    // A bool, or a function of some.
-    if w.p.closes(t.there()):
+    // A bool, a closure, or an interface.
+    if w.p.closes(t.there()) or t.there().kind == IS_INTERFACE:
         return w.pure(OP_NE, W32, [w.load(p, 0, IN_U32), w.number(0)])
 
     return w.load(p, 0, IN_U8)
@@ -3506,10 +3506,14 @@ fn onVariant(w: *mut Low, x: u32, v: *mut Value, to_: u32) throws -> u32:
 
     w.go(then)
 
-    if w.lay(tv).size:
-        w.move(w.past(to_, ml.at[1]), w.past(p, ul.payAt), tv)
+    if tv.isNullable():
+        w.move(to_, w.past(p, ul.payAt), tv)
+    else:
+        if w.lay(tv).size:
+            w.move(w.past(to_, ml.at[1]), w.past(p, ul.payAt), tv)
 
-    w.store(to_, 0, IN_U8, w.number(1))
+        w.store(to_, 0, IN_U8, w.number(1))
+
     w.jump(out)
     w.go(other)
     w.zero(to_, ml.size)
@@ -4198,9 +4202,106 @@ fn called(
 
 // What a call gives, when that is more than one value, is put where to says,
 // unless nobody asks.
+fn vtableAt(w: *mut Low, impl: *IfaceImpl) throws -> u32:
+    key = filled(
+        "vt:%:%",
+        [said(num(impl.ifaceT.id)), said(num(impl.concreteT.id))]
+    )
+
+    if known_ = w.texts[key]:
+        return w.asNumber(w.dataAt(known_))
+
+    n      = impl.thunks.size()
+    size   = block if n > 0 break u32(n) * 4 else break u32(4)
+    d      = w.m.datum(filled("vt_%", [impl.ifaceT.name]), size, 4)
+    which_ = w.m.data.size() - 1
+
+    w.texts[key] = which_
+
+    if n == 0:
+        d.put(0, 4, 1)
+    else for i in range(n):
+        f = w.function(impl.thunks[i])
+
+        d.link(u32(i) * 4, true, f.id)
+
+    return w.asNumber(w.dataAt(which_))
+
+
+fn onIfaceMake(
+    w: *mut Low,
+    impl: *mut IfaceImpl,
+    v: *mut Value,
+    to_: u32
+) throws -> u32:
+    data = w.asPointer(w.value(v.of[0]))
+    vt   = w.vtableAt(impl)
+
+    if to_:
+        w.store(to_, 0, IN_U32, vt)
+        w.store(to_, 4, IN_PTR, data)
+
+    return 0
+
+
+fn onIfaceNarrow(
+    w: *mut Low,
+    offset: u32,
+    v: *mut Value,
+    to_: u32
+) throws -> u32:
+    src  = w.where(v.of[0])
+    vt   = w.load(src, 0, IN_U32)
+    data = w.load(src, 4, IN_PTR)
+
+    if offset > 0:
+        vt = w.pure(OP_ADD, W32, [vt, w.number(offset * 4)])
+
+    if to_:
+        w.store(to_, 0, IN_U32, vt)
+        w.store(to_, 4, IN_PTR, data)
+
+    return 0
+
+
+fn ifaceForm(w: *mut Low, x: *Instance, resT: *Type) throws -> *mut Shape_:
+    takes_: Vec<*Type>
+
+    takes_.pushBack(pointer(int(U8), true))
+
+    for i in range(1, x.params.size()):
+        takes_.pushBack(x.params[i])
+
+    return w.formOf(false, takes_.all(), resT, false)
+
+
 fn onCall(w: *mut Low, x: *mut Instance, v: *mut Value, to_: u32) throws -> u32:
     if x.fn_.foreign:
         return w.foreign(x, v, to_)
+
+    if x.fn_.isIface:
+        p = block if x.params[0].kind == IS_POINTER:
+            break w.value(v.of[0])
+        else:
+            break w.where(v.of[0])
+
+        vt    = w.load(p, 0, IN_U32)
+        data  = w.load(p, 4, IN_PTR)
+        vtPtr = w.pure(OP_POINTER, PTR, [vt])
+        fnIdx = w.load(vtPtr, x.fn_.ifaceSlot * 4, IN_U32)
+
+        args: Vec<u32>
+
+        args.pushBack(fnIdx)
+
+        away_ = w.away(&args, v.t, to_)
+
+        args.pushBack(data)
+
+        for of in v.of.all().rest(1):
+            w.give(&args, of)
+
+        return w.through(w.ifaceForm(x, v.t), args.all(), v.t, away_)
 
     f = w.function(x)
 
@@ -4256,6 +4357,11 @@ fn through(
         kind = u32(form.gives[0])
 
     got = w.op(OP_THROUGH, 0, kind, args, u64(n))
+
+    if t.kind == IS_NEVER:
+        w.now.b.end = STOPS
+
+        w.lost()
 
     return w.answer(got, form, t, to_)
 
@@ -5125,7 +5231,7 @@ fn canTail(w: *mut Low, v: *Value) throws -> bool:
         return false
 
     if x = v.is.vCall:
-        if x.fn_.foreign:
+        if x.fn_.foreign or x.fn_.isIface:
             return false
 
         for arg in v.of if not w.lay(arg.t).few:
@@ -5215,6 +5321,39 @@ fn do_(w: *mut Low, s: *DoTail) throws:
                 w.endTo(t.ret.left)
 
                 got = w.foreignWith(x, v, args.all(), to_)
+
+                if w.lay(v.t).one:
+                    w.store(to_, 0, w.lay(v.t).of, got)
+
+                w.jump(t.ret.to)
+
+                return
+
+            if x.fn_.isIface:
+                p = block if x.params[0].kind == IS_POINTER:
+                    break w.value(v.of[0])
+                else:
+                    break w.where(v.of[0])
+
+                vt    = w.load(p, 0, IN_U32)
+                data  = w.load(p, 4, IN_PTR)
+                vtPtr = w.pure(OP_POINTER, PTR, [vt])
+                fnIdx = w.load(vtPtr, x.fn_.ifaceSlot * 4, IN_U32)
+
+                args: Vec<u32>
+
+                args.pushBack(fnIdx)
+
+                away_ = w.away(&args, v.t, to_)
+
+                args.pushBack(data)
+
+                for of in v.of.all().rest(1):
+                    w.give(&args, of)
+
+                w.endTo(t.ret.left)
+
+                got = w.through(w.ifaceForm(x, v.t), args.all(), v.t, away_)
 
                 if w.lay(v.t).one:
                     w.store(to_, 0, w.lay(v.t).of, got)
@@ -9408,7 +9547,7 @@ struct Frame_:
 // out where that is; so is one that costs nothing, wherever it is asked for.
 // Any other is a local: of its own when it goes from block to block, or one of
 // those that are free again after the last use.
-struct Writer:
+struct WasmWriter:
     o:    *mut Wasm
     f:    *mut Func
     g:    *mut Graph
@@ -9449,10 +9588,10 @@ struct Writer:
     whys: Vec<u32>
 
 
-fn byte(w: *mut Writer, n: u32) w.b.pushBack(u8(n))
+fn byte(w: *mut WasmWriter, n: u32) w.b.pushBack(u8(n))
 
 
-fn byte(w: *mut Writer, n: u32, of: u32):
+fn byte(w: *mut WasmWriter, n: u32, of: u32):
     w.b.pushBack(u8(n))
     w.b.leb(of)
 
@@ -9477,7 +9616,7 @@ fn isRepeated(op: u32) -> bool:
     return op >= OP_SUM and op <= OP_REMS
 
 
-fn use(w: *mut Writer, v: u32, at: u32, by: u32):
+fn use(w: *mut WasmWriter, v: u32, at: u32, by: u32):
     x = w.f.vals[v]
 
     if isFree(u32(x.op)):
@@ -9495,7 +9634,7 @@ fn use(w: *mut Writer, v: u32, at: u32, by: u32):
         w.whole[v] = true
 
 
-fn counted(w: *mut Writer):
+fn counted(w: *mut WasmWriter):
     f = w.f
 
     for i in range(w.g.order.size()):
@@ -9523,7 +9662,7 @@ fn counted(w: *mut Writer):
 
 
 // Whether a value is worked out where it is asked for.
-fn isInline(w: *Writer, v: u32) -> bool:
+fn isInline(w: *WasmWriter, v: u32) -> bool:
     op = u32(w.f.vals[v].op)
 
     if isFree(op) or w.late[v]:
@@ -9540,7 +9679,7 @@ fn isInline(w: *Writer, v: u32) -> bool:
 
 
 // Finds what a block reads for one that is before it writes anything.
-fn delays(w: *mut Writer, i: u32):
+fn delays(w: *mut WasmWriter, i: u32):
     f   = w.f
     all = &w.p.of[i]
 
@@ -9563,7 +9702,7 @@ fn delays(w: *mut Writer, i: u32):
 
 
 // Those of the open ones that something asks for.
-fn delays(w: *mut Writer, v: u32, i: u32, ends_: bool, open: *Vec<u32>):
+fn delays(w: *mut WasmWriter, v: u32, i: u32, ends_: bool, open: *Vec<u32>):
     if not open.size():
         return
 
@@ -9585,7 +9724,7 @@ fn delays(w: *mut Writer, v: u32, i: u32, ends_: bool, open: *Vec<u32>):
         w.delayed(x, open)
 
 
-fn delayed(w: *mut Writer, v: u32, open: *Vec<u32>):
+fn delayed(w: *mut WasmWriter, v: u32, open: *Vec<u32>):
     if w.f.vals[v].op == OP_LOAD:
         for x in *open if x == v:
             w.late[v] = true
@@ -9610,13 +9749,13 @@ fn writes(op: u32) -> bool:
 // ---- locals -----------------------------------------------------------------
 
 
-fn newLocal(w: *mut Writer, kind: u8) -> u32:
+fn newLocal(w: *mut WasmWriter, kind: u8) -> u32:
     w.kinds.pushBack(kind)
 
     return w.kinds.size() - 1
 
 
-fn temp(w: *mut Writer, kind: u32) -> u32:
+fn temp(w: *mut WasmWriter, kind: u32) -> u32:
     free = &w.free[wasmOf(kind) - WASM_F64]
 
     if free.size():
@@ -9629,12 +9768,12 @@ fn temp(w: *mut Writer, kind: u32) -> u32:
     return w.newLocal(wasmOf(kind))
 
 
-fn given(w: *mut Writer, local: u32):
+fn given(w: *mut WasmWriter, local: u32):
     w.free[w.kinds[local] - WASM_F64].pushBack(local)
 
 
 fn markFarUse(
-    w: *Writer,
+    w: *WasmWriter,
     v: u32,
     blk: u32,
     lo: *mut Vec<u32>,
@@ -9659,7 +9798,7 @@ fn markFarUse(
 // FTLC share_locals: color non-overlapping cross-block (`w.far`) Wasm locals
 // by RPO block interval (with loop-body extension) so dead cross-block locals
 // are reused instead of inflating Wasm function local counts.
-fn shareLocals(w: *mut Writer):
+fn shareLocals(w: *mut WasmWriter):
     f     = w.f
     g     = w.g
     nb    = g.order.size()
@@ -9796,7 +9935,7 @@ fn shareLocals(w: *mut Writer):
 
 
 // The local of a value that is made now.
-fn localOf(w: *mut Writer, v: u32) -> u32:
+fn localOf(w: *mut WasmWriter, v: u32) -> u32:
     if w.local[v]:
         return w.local[v] - 1
 
@@ -9809,7 +9948,7 @@ fn localOf(w: *mut Writer, v: u32) -> u32:
 
 
 // Those whose last use was written are free.
-fn released(w: *mut Writer):
+fn released(w: *mut WasmWriter):
     for v in w.done_ if w.local[v]:
         w.given(w.local[v] - 1)
 
@@ -9819,7 +9958,7 @@ fn released(w: *mut Writer):
 
 
 // Notes the last use of each value of a block that is of it only.
-fn lasts(w: *mut Writer, v: u32, at: u32):
+fn lasts(w: *mut WasmWriter, v: u32, at: u32):
     if w.isInline(v):
         for a in w.f.argsOf(v):
             w.lasts(a, at)
@@ -9827,7 +9966,7 @@ fn lasts(w: *mut Writer, v: u32, at: u32):
         w.last[v] = at
 
 
-fn lasts(w: *mut Writer, i: u32):
+fn lasts(w: *mut WasmWriter, i: u32):
     f   = w.f
     b   = w.g.order[i]
     all = &w.p.of[i]
@@ -9853,17 +9992,17 @@ fn lasts(w: *mut Writer, i: u32):
 // ---- values -----------------------------------------------------------------
 
 
-fn number(w: *mut Writer, n: u32):
+fn number(w: *mut WasmWriter, n: u32):
     w.byte(WASM_CONST)
     w.b.signedLeb(wrap<u64>(i64(wrap<i32>(n))))
 
 
-fn number64(w: *mut Writer, n: u64):
+fn number64(w: *mut WasmWriter, n: u64):
     w.byte(WASM_CONST64)
     w.b.signedLeb(n)
 
 
-fn number(w: *mut Writer, kind: u32, n: u64):
+fn number(w: *mut WasmWriter, kind: u32, n: u64):
     if kind == W64:
         w.number64(n)
     else:
@@ -9871,7 +10010,7 @@ fn number(w: *mut Writer, kind: u32, n: u64):
 
 
 // A value on the stack of wasm.
-fn arg(w: *mut Writer, v: u32):
+fn arg(w: *mut WasmWriter, v: u32):
     if not w.isInline(v):
         if w.far[v]:
             w.get(w.localOf(v))
@@ -9916,7 +10055,7 @@ fn arg(w: *mut Writer, v: u32):
 
 
 // What is read, on the stack.
-fn loads(w: *mut Writer, v: u32):
+fn loads(w: *mut WasmWriter, v: u32):
     x     = w.f.vals[v]
     count = w.reached(x.args[0], u32(x.n))
 
@@ -9924,7 +10063,7 @@ fn loads(w: *mut Writer, v: u32):
 
 
 // So many bytes past a pointer.
-fn at(w: *mut Writer, p: u32, count: u32):
+fn at(w: *mut WasmWriter, p: u32, count: u32):
     x = w.f.vals[p]
 
     if x.op == OP_DATA:
@@ -9948,7 +10087,7 @@ fn at(w: *mut Writer, p: u32, count: u32):
 
 
 // The pointer of what reads or writes, and how far past it that is.
-fn reached(w: *mut Writer, p: u32, count: u32) -> u32:
+fn reached(w: *mut WasmWriter, p: u32, count: u32) -> u32:
     x = w.f.vals[p]
 
     if x.op == OP_DATA:
@@ -9966,7 +10105,7 @@ fn reached(w: *mut Writer, p: u32, count: u32) -> u32:
     return count
 
 
-fn memory(w: *mut Writer, op: u32, size: u32, count: u32):
+fn memory(w: *mut WasmWriter, op: u32, size: u32, count: u32):
     w.byte(op)
 
     align = block if size == 8 break u32(3) else break size >> 1
@@ -9975,7 +10114,7 @@ fn memory(w: *mut Writer, op: u32, size: u32, count: u32):
     w.b.leb(count)
 
 
-fn coded(w: *mut Writer, op: u32, kind: u32):
+fn coded(w: *mut WasmWriter, op: u32, kind: u32):
     w.byte(
         block if kind == W64 break CODES[op].long_ else break CODES[op].short_
     )
@@ -9991,7 +10130,7 @@ fn whichCode(op: u32) -> u32:
 
 
 // What an op gives, of what it is of.
-fn made(w: *mut Writer, v: u32):
+fn made(w: *mut WasmWriter, v: u32):
     f    = w.f
     x    = f.vals[v]
     op   = u32(x.op)
@@ -10041,21 +10180,21 @@ fn made(w: *mut Writer, v: u32):
         w.byte(WASM_SELECT)
 
 
-fn isZero(w: *Writer, v: u32) -> bool:
+fn isZero(w: *WasmWriter, v: u32) -> bool:
     x = w.f.vals[v]
 
     return x.op == OP_CONST and x.n == 0
 
 
 // Whether a value is a number of bits, and not one with a point.
-fn isWhole(w: *Writer, v: u32) -> bool:
+fn isWhole(w: *WasmWriter, v: u32) -> bool:
     kind = w.f.kindOf(v)
 
     return kind != F32 and kind != F64
 
 
 // The low bits as a number with a sign.
-fn signs(w: *mut Writer, kind: u32, bits: u32):
+fn signs(w: *mut WasmWriter, kind: u32, bits: u32):
     if kind == W64:
         w.byte(WASM_SIGN8_64 + (bits >> 4))
     else:
@@ -10063,7 +10202,7 @@ fn signs(w: *mut Writer, kind: u32, bits: u32):
 
 
 // Whether something is so, or is not.
-fn ask(w: *mut Writer, v: u32, not_: bool):
+fn ask(w: *mut WasmWriter, v: u32, not_: bool):
     f  = w.f
     x  = f.vals[v]
     op = u32(x.op)
@@ -10102,7 +10241,7 @@ fn ask(w: *mut Writer, v: u32, not_: bool):
 
 
 // The end of a program, when what is on the stack is so.
-fn stops(w: *mut Writer, why: u32):
+fn stops(w: *mut WasmWriter, why: u32):
     i = u32(0)
 
     while i < w.whys.size() and w.whys[i] != why block _ i += 1
@@ -10113,20 +10252,20 @@ fn stops(w: *mut Writer, why: u32):
     w.byte(WASM_BR_IF, w.around.size() + i)
 
 
-fn call(w: *mut Writer, f: u32):
+fn call(w: *mut WasmWriter, f: u32):
     w.byte(WASM_CALL)
     w.b.leb(w.o.which[f])
 
 
 // What a value was made is put in its local, if anyone asks for it.
-fn kept(w: *mut Writer, v: u32):
+fn kept(w: *mut WasmWriter, v: u32):
     if w.uses[v]:
         w.set(w.localOf(v))
     else:
         w.byte(WASM_DROP)
 
 
-fn does(w: *mut Writer, v: u32):
+fn does(w: *mut WasmWriter, v: u32):
     f    = w.f
     x    = f.vals[v]
     op   = u32(x.op)
@@ -10188,7 +10327,7 @@ fn does(w: *mut Writer, v: u32):
 
 
 // What a call gives: the last is on top.
-fn given(w: *mut Writer, v: u32, shape: *Shape_):
+fn given(w: *mut WasmWriter, v: u32, shape: *Shape_):
     count = shape.gives.size()
 
     for j in range(count):
@@ -10230,13 +10369,13 @@ fn storedBy(size: u32) -> u32:
     return either(size == 2, IN_U16, IN_U8)
 
 
-fn isFewBytes(w: *Writer, count: u32) -> bool:
+fn isFewBytes(w: *WasmWriter, count: u32) -> bool:
     x = w.f.vals[count]
 
     return x.op == OP_CONST and x.n <= FEW_BYTES
 
 
-fn copies(w: *mut Writer, args: []u32):
+fn copies(w: *mut WasmWriter, args: []u32):
     if not w.isFewBytes(args[2]):
         for a in args:
             w.arg(a)
@@ -10263,7 +10402,7 @@ fn copies(w: *mut Writer, args: []u32):
         at += its
 
 
-fn fills(w: *mut Writer, args: []u32):
+fn fills(w: *mut WasmWriter, args: []u32):
     if not w.isFewBytes(args[2]) or not w.isZero(args[1]):
         for a in args:
             w.arg(a)
@@ -10300,7 +10439,7 @@ fn mostIn(of: u32) -> u64:
 
 
 // A number that is known, with its sign: of so many bits at most.
-fn knownOf(w: *Writer, v: u32) -> ?i64:
+fn knownOf(w: *WasmWriter, v: u32) -> ?i64:
     x = w.f.vals[v]
 
     if x.op != OP_CONST:
@@ -10313,10 +10452,10 @@ fn knownOf(w: *Writer, v: u32) -> ?i64:
 
 
 // What is on the stack put in a local, and there still.
-fn tee(w: *mut Writer, local: u32) w.byte(WASM_TEE, local)
+fn tee(w: *mut WasmWriter, local: u32) w.byte(WASM_TEE, local)
 
 
-fn set(w: *mut Writer, local: u32):
+fn set(w: *mut WasmWriter, local: u32):
     w.put_ = local
     w.from = w.b.size()
 
@@ -10325,12 +10464,12 @@ fn set(w: *mut Writer, local: u32):
     w.to = w.b.size()
 
 
-fn get(w: *mut Writer, local: u32) w.get(local, false)
+fn get(w: *mut WasmWriter, local: u32) w.get(local, false)
 
 
 // What is in a local. What was put there right before is on the stack still,
 // and in no local, when nobody else asks for it.
-fn get(w: *mut Writer, local: u32, only: bool):
+fn get(w: *mut WasmWriter, local: u32, only: bool):
     if w.to == w.b.size() and w.to and w.put_ == local:
         w.to = 0
 
@@ -10344,7 +10483,7 @@ fn get(w: *mut Writer, local: u32, only: bool):
     w.byte(WASM_GET, local)
 
 
-fn checks(w: *mut Writer, v: u32):
+fn checks(w: *mut WasmWriter, v: u32):
     x    = w.f.vals[v]
     op   = u32(x.op)
     args = w.f.argsOf(v)
@@ -10366,7 +10505,7 @@ fn checks(w: *mut Writer, v: u32):
         w.done_.pushBack(v)
 
 
-fn sums(w: *mut Writer, v: u32, a: u32, b: u32, less: bool):
+fn sums(w: *mut WasmWriter, v: u32, a: u32, b: u32, less: bool):
     x    = w.f.vals[v]
     of   = u32(x.of)
     kind = u32(x.kind)
@@ -10449,7 +10588,7 @@ fn sums(w: *mut Writer, v: u32, a: u32, b: u32, less: bool):
     w.stops(WHY_FITS)
 
 
-fn timesOf(w: *mut Writer, v: u32, a: u32, b: u32):
+fn timesOf(w: *mut WasmWriter, v: u32, a: u32, b: u32):
     x       = w.f.vals[v]
     of      = u32(x.of)
     to_     = w.localOf(v)
@@ -10514,7 +10653,7 @@ fn timesOf(w: *mut Writer, v: u32, a: u32, b: u32):
     w.given(all)
 
 
-fn divides(w: *mut Writer, v: u32, a: u32, b: u32):
+fn divides(w: *mut WasmWriter, v: u32, a: u32, b: u32):
     x       = w.f.vals[v]
     op      = u32(x.op)
     kind    = u32(x.kind)
@@ -10545,7 +10684,7 @@ fn divides(w: *mut Writer, v: u32, a: u32, b: u32):
 
 
 // A number of one type as one of another, when it is one of that.
-fn fits(w: *mut Writer, v: u32, a: u32, from: u32, of: u32):
+fn fits(w: *mut WasmWriter, v: u32, a: u32, from: u32, of: u32):
     kind    = STORED[from].kind
     bits    = bitsIn(of)
     its     = bitsIn(from)
@@ -10595,7 +10734,7 @@ fn fits(w: *mut Writer, v: u32, a: u32, from: u32, of: u32):
 
 // Which blocks more than one goes to, the loops, and how much there is under
 // each.
-fn shaped(w: *mut Writer):
+fn shaped(w: *mut WasmWriter):
     g     = w.g
     count = g.order.size()
 
@@ -10630,7 +10769,7 @@ fn shaped(w: *mut Writer):
 
 // Each block there is a way from to the end of a loop is in it. The loops in it
 // were looked at before.
-fn looped(w: *mut Writer, head: u32, from: u32):
+fn looped(w: *mut WasmWriter, head: u32, from: u32):
     todo: Vec<u32>
 
     todo.pushBack(from)
@@ -10657,11 +10796,11 @@ fn looped(w: *mut Writer, head: u32, from: u32):
             todo.pushBack(x)
 
 
-fn isLoop(w: *Writer, i: u32) -> bool return w.loops[i] == i + 1
+fn isLoop(w: *WasmWriter, i: u32) -> bool return w.loops[i] == i + 1
 
 
 // Whether a block is in a loop, or in one that is in it.
-fn isWithin(w: *Writer, i: u32, head: u32) -> bool:
+fn isWithin(w: *WasmWriter, i: u32, head: u32) -> bool:
     at = w.loops[i]
 
     while at and at != head + 1 block _ at = w.outer[at - 1]
@@ -10670,7 +10809,7 @@ fn isWithin(w: *Writer, i: u32, head: u32) -> bool:
 
 
 // A block, and those it is over.
-fn tree(w: *mut Writer, i: u32):
+fn tree(w: *mut WasmWriter, i: u32):
     out: Vec<u32>
     in_: Vec<u32>
 
@@ -10723,7 +10862,7 @@ const TWICE = 8
 
 // Which way of the first block of a loop is in it, when that only asks whether
 // to go on.
-fn whichStays(w: *mut Writer, i: u32) -> u32:
+fn whichStays(w: *mut WasmWriter, i: u32) -> u32:
     b = w.g.order[i]
 
     if b.end != BRANCHES or w.p.of[i].size() > TWICE:
@@ -10750,7 +10889,7 @@ fn whichStays(w: *mut Writer, i: u32) -> u32:
 
 
 // What the first block of a loop makes and asks, and the way out of it.
-fn asksOut(w: *mut Writer, i: u32, stays: u32):
+fn asksOut(w: *mut WasmWriter, i: u32, stays: u32):
     w.makes(i)
 
     b   = w.g.order[i]
@@ -10773,7 +10912,7 @@ fn asksOut(w: *mut Writer, i: u32, stays: u32):
 
 
 // The same at an end of the loop: to its start, or on to the way out.
-fn asksBack(w: *mut Writer, i: u32, depth_: u32):
+fn asksBack(w: *mut WasmWriter, i: u32, depth_: u32):
     now = w.now
 
     w.makes(i)
@@ -10789,14 +10928,14 @@ fn asksBack(w: *mut Writer, i: u32, depth_: u32):
 
 
 // What is before each of some blocks, the last around all.
-fn opens(w: *mut Writer, all: *Vec<u32>):
+fn opens(w: *mut WasmWriter, all: *Vec<u32>):
     for i in range(all.size()):
         w.byte(WASM_BLOCK)
         w.byte(WASM_NONE)
         w.around.pushBack(Frame_(all[all.size() - 1 - i], false))
 
 
-fn closes(w: *mut Writer, all: *Vec<u32>):
+fn closes(w: *mut WasmWriter, all: *Vec<u32>):
     for i in *all:
         w.gone(true)
         w.byte(WASM_END)
@@ -10806,7 +10945,7 @@ fn closes(w: *mut Writer, all: *Vec<u32>):
 
 // The way from here, before the end of what is around: none is needed to what
 // is right after that.
-fn gone(w: *mut Writer, isNext: bool):
+fn gone(w: *mut WasmWriter, isNext: bool):
     top = w.around.size()
 
     if w.way and not (isNext and w.way == top):
@@ -10815,7 +10954,7 @@ fn gone(w: *mut Writer, isNext: bool):
     w.way = 0
 
 
-fn makes(w: *mut Writer, i: u32):
+fn makes(w: *mut WasmWriter, i: u32):
     w.lasts(i)
 
     all = &w.p.of[i]
@@ -10831,7 +10970,7 @@ fn makes(w: *mut Writer, i: u32):
     w.now = all.size()
 
 
-fn block_(w: *mut Writer, i: u32):
+fn block_(w: *mut WasmWriter, i: u32):
     b = w.g.order[i]
 
     w.makes(i)
@@ -10867,7 +11006,7 @@ fn block_(w: *mut Writer, i: u32):
     w.released()
 
 
-fn restoreFrame(w: *mut Writer):
+fn restoreFrame(w: *mut WasmWriter):
     if w.frame:
         w.get(w.base)
         w.number(w.frame)
@@ -10877,20 +11016,20 @@ fn restoreFrame(w: *mut Writer):
 
 
 // The stack as it was, and back.
-fn leaves(w: *mut Writer):
+fn leaves(w: *mut WasmWriter):
     w.restoreFrame()
     w.byte(WASM_RETURN)
 
 
 // Whether a way to a block is a br, and not the block itself.
-fn isFar(w: *Writer, e: *Edge, from: u32) -> bool:
+fn isFar(w: *WasmWriter, e: *Edge, from: u32) -> bool:
     to_ = w.g.at(e.to)
 
     return to_ <= from or w.merges[to_]
 
 
 // How many blocks of wasm are to be left on the way.
-fn depth(w: *Writer, e: *Edge, from: u32) -> u32:
+fn depth(w: *WasmWriter, e: *Edge, from: u32) -> u32:
     to_  = w.g.at(e.to)
     back = to_ <= from
     n    = u32(0)
@@ -10904,7 +11043,7 @@ fn depth(w: *Writer, e: *Edge, from: u32) -> u32:
         n += 1
 
 
-fn goes(w: *mut Writer, e: *Edge, from: u32):
+fn goes(w: *mut WasmWriter, e: *Edge, from: u32):
     for v in e.gives:
         w.arg(v)
 
@@ -10926,7 +11065,7 @@ fn goes(w: *mut Writer, e: *Edge, from: u32):
         w.tree(w.g.at(e.to))
 
 
-fn forks(w: *mut Writer, b: *Basic, i: u32):
+fn forks(w: *mut WasmWriter, b: *Basic, i: u32):
     then  = b.to[0]
     other = b.to[1]
 
@@ -10989,7 +11128,7 @@ fn forks(w: *mut Writer, b: *Basic, i: u32):
 
 
 // Whether there is nothing but ends from here to one of those around.
-fn isAfter(w: *Writer, way: u32) -> bool:
+fn isAfter(w: *WasmWriter, way: u32) -> bool:
     if not way or w.around[way - 1].loop_:
         return false
 
@@ -11000,7 +11139,7 @@ fn isAfter(w: *Writer, way: u32) -> bool:
     return true
 
 
-fn sizeOf(w: *Writer, e: *Edge, from: u32) -> u32:
+fn sizeOf(w: *WasmWriter, e: *Edge, from: u32) -> u32:
     if w.isFar(e, from):
         return 0
 
@@ -11013,7 +11152,7 @@ fn sizeOf(w: *Writer, e: *Edge, from: u32) -> u32:
 fn written(o: *mut Wasm, f: *mut Func) throws:
     g = graph(f)
 
-    w = new Writer:
+    w = new WasmWriter:
         o = o
         f = f
         g = g

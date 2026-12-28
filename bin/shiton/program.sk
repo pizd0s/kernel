@@ -183,8 +183,53 @@ struct Fn:
     foreign:   bool
     unsafe_:   bool
     inferred:  bool
+    isIface:   bool
+    ifaceSlot: u32
     intrinsic: u32
     instances: Vec<*mut Instance>
+
+
+// A flattened method of an interface (own or inherited from an embed).
+struct IfaceSlot:
+    name:       Str
+    at:         *Token
+    originName: Str
+    originArgs: Vec<*Type>
+    recMut:     bool
+    recPtr:     bool
+    params:     Vec<*Type>
+    names:      Vec<?*Token>
+    result:     *Type
+    throws_:    bool
+    slot:       u32
+
+
+struct IfaceEmbed:
+    name:   Str
+    args:   Vec<*Type>
+    offset: u32
+    direct: bool
+
+
+struct IfaceDef:
+    name:       Str
+    at:         *Token
+    types:      Vec<Str>
+    vec:        bool
+    map:        bool
+    ast:        *Interface
+    isMut:      bool
+    flat:       bool
+    flattening: bool
+    slots:      Vec<IfaceSlot>
+    embeds:     Vec<IfaceEmbed>
+
+
+// A lazy duck-typed implementation of concrete interface ifaceT for concreteT.
+struct IfaceImpl:
+    ifaceT:    *Type
+    concreteT: *Type
+    thunks:    Vec<*mut Instance>
 
 
 struct Fns:
@@ -281,11 +326,13 @@ fn get(f: *Fields, name: Str) -> ?*Type:
 
 
 struct Program:
-    names:     *mut NamesOfC
-    records:   Map<Str, *mut Record>
-    aliases:   Map<Str, *mut Aliased>
-    globals:   Map<Str, *mut Global_>
-    functions: Map<Str, *mut Fns>
+    names:      *mut NamesOfC
+    records:    Map<Str, *mut Record>
+    ifaces:     Map<Str, *mut IfaceDef>
+    aliases:    Map<Str, *mut Aliased>
+    globals:    Map<Str, *mut Global_>
+    functions:  Map<Str, *mut Fns>
+    ifaceImpls: HashMap<Str, *mut IfaceImpl>
     // What is known of types.
     fielded: HashMap<*Type, *Fields>
     zeros:   HashMap<*Type, ?Str>
@@ -329,6 +376,7 @@ fn checked(items: *Vec<Item>, names: *mut NamesOfC) throws -> *mut Program:
     for item in *items if f = item.is.function:
         p.function(item.at, f)
 
+    p.flattenIfaces()
     p.apart()
 
     for _, alias in p.aliases:
@@ -340,7 +388,7 @@ fn checked(items: *Vec<Item>, names: *mut NamesOfC) throws -> *mut Program:
         p.knownGlobal(g)
 
     for _, fns in p.functions for f in fns.of:
-        if not f.letters.size() and not f.foreign:
+        if not f.letters.size() and not f.foreign and not f.isIface:
             p.instance(f, new Letters, null)
 
     for _, record in p.records if not record.types.size():
@@ -668,6 +716,7 @@ fn isThere(p: *Program, name: Str) -> bool:
     return (
         PLAIN.has(name)
         or p.records.has(name)
+        or p.ifaces.has(name)
         or p.aliases.has(name)
         or p.globals.has(name)
     )
@@ -765,6 +814,18 @@ fn named(p: *mut Program, item: *Item) throws:
             record.intrinsic = p.registerHookStruct(record, hook)
 
         p.records[at.text] = record
+
+    if of = item.is.iface:
+        def = new IfaceDef:
+            name = at.text
+            at   = at
+            vec  = of.said.vec
+            map  = of.said.map
+            ast  = of
+
+        def.types.append(of.types.all())
+
+        p.ifaces[at.text] = def
 
     if of = item.is.alias:
         types: Vec<Str>
@@ -986,6 +1047,207 @@ fn takesAll(p: *Program, f: *Fn, g: *Fn) -> bool:
     return true
 
 
+// Flattens embedded interfaces and registers each interface's method
+// dispatchers as normal functions in p.functions.
+fn flattenIfaces(p: *mut Program) throws:
+    for _, def in p.ifaces:
+        p.flattenIface(def)
+
+
+fn flattenIface(p: *mut Program, def: *mut IfaceDef) throws:
+    if def.flat:
+        return
+
+    if def.flattening:
+        throw def.at.error("interface % embeds itself", def.name)
+
+    def.flattening = true
+
+    letters = def.types.asLetters()
+
+    selfArgs: Vec<*Type>
+
+    for x in letters.types if t = x:
+        selfArgs.pushBack(t)
+
+    selfT = compound(IS_INTERFACE, def.name, selfArgs.all())
+
+    for i in range(def.ast.embeds.size()):
+        sh = &def.ast.embeds[i]
+        et = p.typeOf(sh, letters)
+
+        if et.kind != IS_INTERFACE:
+            throw sh.at.error(
+                "interface % embeds only interfaces, not %",
+                [def.name, said(et)]
+            )
+
+        sub = p.ifaces[et.name] else fatal("shiton: missing embedded interface")
+
+        p.flattenIface(sub)
+
+        subLetters = new Letters
+
+        for j in range(sub.types.size()):
+            subLetters[sub.types[j]] = et.of[j]
+
+        base = def.slots.size()
+
+        eArgs: Vec<*Type>
+
+        eArgs.append(et.of.all())
+        def.embeds.pushBack(IfaceEmbed(sub.name, eArgs, base, true))
+
+        for emb in sub.embeds:
+            rArgs: Vec<*Type>
+
+            for a in emb.args:
+                rArgs.pushBack(a.replaced(subLetters))
+
+            def.embeds.pushBack(
+                IfaceEmbed(emb.name, rArgs, base + emb.offset, false)
+            )
+
+        for slot in sub.slots:
+            for prev in def.slots if prev.name.same(slot.name):
+                throw sh.at.error(
+                    "method % is declared twice in interface %",
+                    [slot.name, def.name]
+                )
+
+            oArgs: Vec<*Type>
+
+            for a in slot.originArgs:
+                oArgs.pushBack(a.replaced(subLetters))
+
+            sParams: Vec<*Type>
+
+            for pt in slot.params:
+                sParams.pushBack(pt.replaced(subLetters))
+
+            sNames: Vec<?*Token>
+
+            sNames.append(slot.names.all())
+
+            sRes = slot.result.replaced(subLetters)
+
+            def.slots.pushBack(
+                IfaceSlot(
+                    slot.name,
+                    slot.at,
+                    slot.originName,
+                    oArgs,
+                    slot.recMut,
+                    slot.recPtr,
+                    sParams,
+                    sNames,
+                    sRes,
+                    slot.throws_,
+                    def.slots.size()
+                )
+            )
+
+            def.isMut = def.isMut or slot.recMut
+
+    for m in def.ast.methods:
+        m.name.isNamed()
+
+        for prev in def.slots if prev.name.same(m.name.text):
+            throw m.name.error(
+                "method % is declared twice in interface %",
+                [m.name.text, def.name]
+            )
+
+        if not m.head.params.size():
+            throw m.name.error(
+                "first parameter of % in interface % is %, *% or *mut %",
+                [m.name.text, def.name, def.name, def.name, def.name]
+            )
+
+        sh0 = m.head.params[0].of else fatal("shiton: untyped iface param")
+
+        p0     = p.typeOf(&sh0, letters)
+        recPtr = p0.kind == IS_POINTER
+        recMut = recPtr and p0.changes
+        recTo  = block if recPtr break p0.to() else break p0
+
+        if recTo != selfT:
+            throw sh0.at.error(
+                "first parameter of % in interface % is %, *% or *mut %",
+                [m.name.text, def.name, def.name, def.name, def.name]
+            )
+
+        sParams: Vec<*Type>
+        sNames: Vec<?*Token>
+
+        sNames.pushBack(m.head.params[0].name)
+
+        for i in range(1, m.head.params.size()):
+            shi = m.head.params[i].of else fatal("shiton: untyped iface param")
+
+            sParams.pushBack(p.typeOf(&shi, letters))
+            sNames.pushBack(m.head.params[i].name)
+
+        sRes = block if res = m.head.result:
+            break p.typeOf(&res, letters)
+        else:
+            break nothing()
+
+        oArgs: Vec<*Type>
+
+        oArgs.append(selfArgs.all())
+
+        def.slots.pushBack(
+            IfaceSlot(
+                m.name.text,
+                m.name,
+                def.name,
+                oArgs,
+                recMut,
+                recPtr,
+                sParams,
+                sNames,
+                sRes,
+                m.head.throws_,
+                def.slots.size()
+            )
+        )
+
+        def.isMut = def.isMut or recMut
+
+    for slot in def.slots:
+        f = new Fn:
+            name      = slot.name
+            at        = slot.at
+            result    = slot.result
+            throws_   = slot.throws_
+            isIface   = true
+            ifaceSlot = slot.slot
+
+        f.letters.append(def.types.all())
+        f.params.pushBack(selfT)
+        f.names.pushBack(slot.names[0])
+
+        for i in range(slot.params.size()):
+            f.params.pushBack(slot.params[i])
+            f.names.pushBack(slot.names[i + 1])
+
+        all = p.functions[slot.name].orElse(new Fns)
+
+        for other in all.of if p.takesAll(f, other) and p.takesAll(other, f):
+            throw slot.at.error(
+                "% is there already, at %:%",
+                [said(f), other.at.path, said(num(other.at.line))]
+            )
+
+        all.of.pushBack(f)
+
+        p.functions[slot.name] = all
+
+    def.flattening = false
+    def.flat       = true
+
+
 // An error for a function that is named as a field of what it is first given.
 fn apart(p: *mut Program) throws:
     for name, record in p.records for i in range(record.fields.size()):
@@ -1031,7 +1293,7 @@ fn instance(
 
     f.instances.pushBack(made)
 
-    if not f.foreign:
+    if not f.foreign and not f.isIface:
         p.all.pushBack(made)
 
     return made
@@ -1295,6 +1557,11 @@ fn typeOf(
 
         return compound(kind_, name, args.all())
 
+    if iface = p.ifaces[name]:
+        at.areAll(name, iface.types.size(), args.size())
+
+        return compound(IS_INTERFACE, name, args.all())
+
     if alias = p.aliases[name]:
         at.areAll(name, alias.types.size(), args.size())
 
@@ -1436,7 +1703,7 @@ fn lacks(p: *mut Program, t: *Type) throws -> ?Str:
     if t.kind == IS_NEVER:
         return "Never has none"
 
-    if t.kind == IS_POINTER or t.kind == IS_FUNCTION:
+    if t.kind == IS_POINTER or t.kind == IS_FUNCTION or t.kind == IS_INTERFACE:
         return filled("% is one", said(t).all())
 
     if t.kind == IS_ARRAY or t.kind == IS_TUPLE for x in t.of:
@@ -1571,6 +1838,15 @@ fn sound(p: *mut Program, t: *Type, at: *Token, behind: bool) throws:
                     throw at.error("nothing is a Never")
 
                 p.sound(t.of[i], at, false)
+
+            return
+
+        if t.kind == IS_INTERFACE:
+            for of in t.of:
+                if of.kind == IS_NEVER:
+                    throw at.error("nothing is a Never")
+
+                p.sound(of, at, false)
 
             return
 

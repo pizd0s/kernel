@@ -1,39 +1,40 @@
-// The bytes of a file, all of them.
+// Open file descriptor wrapper implementing Reader, Writer, and Closer.
 
 
-const READ_SIZE = 65536
+struct File:
+    fd: i32
 
 
-// What is read until its end.
-fn readAll(fd: i32) throws -> Buffer:
-    got: Buffer
+fn read(f: *mut File, buf: []mut u8) throws -> usize:
+    if not buf.size():
+        return 0
 
     loop:
-        at = got.size()
+        n = block unsafe break c.read(f.fd, buf.items(), buf.size())
 
-        got.resize(at + READ_SIZE)
+        if n >= 0:
+            return usize(n)
 
-        n = block unsafe break c.read(fd, got.at(at), READ_SIZE)
-
-        got.resize(at + u32(max(n, 0)))
-
-        if not n:
-            return got
-
-        if n < 0 and not isAgain() unsafe:
+        if not isAgain() unsafe:
             throw c.errno
 
 
-fn writeAll(fd: i32, bytes: []u8) throws:
-    left = bytes
+fn write(f: *mut File, bytes: []u8) throws -> usize:
+    if not bytes.size():
+        return 0
 
-    while left.size():
-        n = block unsafe break c.write(fd, left.items(), left.size())
+    loop:
+        n = block unsafe break c.write(f.fd, bytes.items(), bytes.size())
 
-        if not n:
-            onWriteZero()
+        if n >= 0:
+            return usize(n)
 
-        if n < 0 and not isAgain() unsafe:
+        if not isAgain() unsafe:
             throw c.errno
 
-        left = left.rest(u32(max(n, 0)))
+
+fn close(f: *mut File):
+    if f.fd >= 0:
+        unsafe c.close(f.fd)
+
+        f.fd = -1

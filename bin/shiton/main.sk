@@ -31,22 +31,20 @@ const USAGE = [
 
 
 fn readFile(path: Str) throws -> Buffer:
-    fd = openFile(path, c.O_RDONLY | c.O_CLOEXEC, 0)
+    f = File(openFile(path, c.O_RDONLY | c.O_CLOEXEC, 0))
 
-    defer unsafe c.close(fd)
+    defer f.close()
 
-    all = readAll(fd)
-
-    return all
+    return readAll(Reader(&f))
 
 
 fn writeFile(path: Str, of: []u8) throws:
     flags = c.O_WRONLY | c.O_CREAT | c.O_TRUNC | c.O_CLOEXEC
-    fd    = openFile(path, flags, 0x1b6)
+    f     = File(openFile(path, flags, 0x1b6))
 
-    defer unsafe c.close(fd)
+    defer f.close()
 
-    writeAll(fd, of)
+    writeAll(Writer(&f), of)
 
 
 // What a command says of a program.

@@ -902,7 +902,7 @@ fn sockAttach(name: []u8) throws:
     if ctl.none() unsafe:
         throw c.errno
 
-    writeAll(ctl.get(), "stack\n".all())
+    writeAll(Writer(&ctl), "stack\n".all())
 
 
 fn sockCardCame(name: []u8):

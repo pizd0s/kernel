@@ -193,6 +193,7 @@ fn isType(k: *Checker, e: *Expr) -> bool:
         k.letters.has(of.name)
         or PLAIN.has(of.name)
         or k.p.records.has(of.name)
+        or k.p.ifaces.has(of.name)
         or k.p.aliases.has(of.name)
     )
 
@@ -1189,7 +1190,17 @@ fn assign(
         if t.kind != IS_ARRAY and not t.isSlice() and t.kind != IS_MAYBE:
             rec = t.behind()
 
-            if rec.isRecord() if k.p.record(rec.name).map:
+            isMap = block if rec.isRecord():
+                break k.p.record(rec.name).map
+            else if rec.kind == IS_INTERFACE:
+                if def = k.p.ifaces[rec.name]:
+                    break def.map
+
+                break false
+            else:
+                break false
+
+            if isMap:
                 val = block if g = given_:
                     break g
                 else if e = rhs:
@@ -1346,6 +1357,9 @@ fn functionOf(k: *mut Checker, v: *mut Value) throws -> *mut Value:
         throw v.at.error("which % is this? Give it a type", name)
 
     f = fns.of[0]
+
+    if f.isIface:
+        throw v.at.error("% is an interface method: wrap it in a fn(...)", name)
 
     if f.foreign:
         throw v.at.error(

@@ -167,7 +167,9 @@ fn show(t: *ConsoleTerm, to: i32) -> bool:
         n = c.read(t.master.get(), &bytes[0], 4096)
 
         if n > 0:
-            writeAll(to, bytes.part(0, u32(n))) else:
+            f = File(to)
+
+            writeAll(Writer(&f), bytes.part(0, u32(n))) else:
                 return false
 
             return true

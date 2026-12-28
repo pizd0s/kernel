@@ -1477,6 +1477,21 @@ fn item(p: *mut Parser) throws -> Item:
 
         return p.struct_(first, at, true, noted)
 
+    if p.takes("interface"):
+        if word = fnAttr(noted):
+            throw at.error("@% is of a function", word.all())
+
+        if noted.unsafe_:
+            throw at.error("@unsafe is of a function")
+
+        if noted.opaque:
+            throw at.error("@opaque is of a struct")
+
+        if noted.intrinsic != null:
+            throw at.error("@intrinsic is not of an interface")
+
+        return p.iface_(first, at, noted)
+
     if word = typeAttr(noted):
         throw at.error("@% is of a struct", word.all())
 
@@ -1605,6 +1620,38 @@ fn struct_(
     made = new Struct(types, fields, foreign, isUnion, noted)
 
     return asItem(made, name, first)
+
+
+fn iface_(
+    p: *mut Parser,
+    first: *Token,
+    at: *Token,
+    noted: Said
+) throws -> Item:
+    name  = p.name()
+    types = p.letters()
+
+    if noted.vec and noted.map:
+        throw at.error("@vec and @map are not on the same struct")
+
+    embeds: Vec<Shape>
+    methods: Vec<IfaceMethod>
+
+    p.need(":")
+    p.begins()
+
+    while not p.takes(DEDENT):
+        if p.takes("fn"):
+            mname = p.name()
+            head  = p.head(true, true)
+
+            methods.pushBack(IfaceMethod(mname, head))
+            p.ends()
+        else:
+            embeds.pushBack(p.shape())
+            p.ends()
+
+    return asItem(new Interface(types, embeds, methods, noted), name, first)
 
 
 // The types a function or a struct is of: a letter each.

@@ -416,7 +416,9 @@ fn catTell(name: Str, text: []u8, start: usize):
 
 fn catContents(path: Str) throws -> Buffer:
     if path.is("-"):
-        return readAll(c.STDIN_FILENO)
+        f = File(c.STDIN_FILENO)
+
+        return readAll(Reader(&f))
 
     z = cBytes(path)
 
@@ -428,13 +430,15 @@ fn catContents(path: Str) throws -> Buffer:
     if fd.none() unsafe:
         throw c.errno
 
-    return readAll(fd.get())
+    return readAll(Reader(&fd))
 
 
 // The catalog in place of what its path has.
 fn catSave(path: Str, bytes: []u8) throws:
     if path.is("-"):
-        writeAll(c.STDOUT_FILENO, bytes)
+        f = File(c.STDOUT_FILENO)
+
+        writeAll(Writer(&f), bytes)
 
         return
 
@@ -461,7 +465,7 @@ fn catSave(path: Str, bytes: []u8) throws:
 
 
 fn catReplace(fd: *mut Fd, beside: *Buffer, path: Str, bytes: []u8) throws:
-    writeAll(fd.get(), bytes)
+    writeAll(Writer(fd), bytes)
 
     z = cBytes(path)
 

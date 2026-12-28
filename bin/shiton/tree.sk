@@ -899,6 +899,18 @@ struct Struct:
     said:    Said
 
 
+struct IfaceMethod:
+    name: *Token
+    head: *Head
+
+
+struct Interface:
+    types:   Vec<Str>
+    embeds:  Vec<Shape>
+    methods: Vec<IfaceMethod>
+    said:    Said
+
+
 struct Enum:
     members: Vec<Member>
 
@@ -918,6 +930,7 @@ struct Global:
 union ItemIs:
     function: *mut Function
     struct_:  *mut Struct
+    iface:    *mut Interface
     enum_:    *mut Enum
     alias:    *mut Alias
     global:   *mut Global
@@ -940,6 +953,12 @@ fn asItem(of: *mut Struct, at: *Token, first: *Token) -> Item:
     return Item(at, first):
         ItemIs:
             struct_ = of
+
+
+fn asItem(of: *mut Interface, at: *Token, first: *Token) -> Item:
+    return Item(at, first):
+        ItemIs:
+            iface = of
 
 
 fn asItem(of: *mut Enum, at: *Token, first: *Token) -> Item:
