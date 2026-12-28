@@ -38,7 +38,7 @@ E2FSPROGS = "1.47.4"
 DOOMGENERIC = "e257a09527062bfb986b6e5e0780839b6cbd5b71"
 PYTHON = "3.14.10"
 STR = "e96fca3f07464a01a4a0f52deb0f6e69be293bd3"
-SHITON = "0cf8181a8705499c62775811a01d29a1b9e3d46a"
+SHITON = "c66052274829b02fd2443da0dc65a9d2849fb1cd"
 LLVM = "23.1.5"
 FREEBSD = "14.3"
 OPTIMIZED_ROUTINES = "26.07"
@@ -174,7 +174,7 @@ str_tarball = fetch(
 shiton_tarball = fetch(
     "shiton_tarball",
     f"https://github.com/pizd0s/shiton/archive/{SHITON}.tar.gz",
-    "04dec953b7bda63517f969a631a64d2906c2cfca207acca3d27565e8d20163e9",
+    "d002e88f5ce4c782421fae231e278e97d89eca3885fabaeaf2465c7177eef66c",
     f"$(B)/ext/shiton-{SHITON}.tar.gz",
 )
 
