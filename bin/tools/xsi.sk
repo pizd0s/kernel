@@ -460,7 +460,8 @@ fn semop(call: *mut Call<XsiOf>, id: i32, w: *mut XsiWait) throws -> bool:
         XSI_TRIAL[i] = s.sems[i].value
 
     for o in XSI_OPS:
-        value = XSI_TRIAL[o.num] + o.by
+        idx   = usize(o.num)
+        value = XSI_TRIAL[idx] + o.by
 
         if o.by > 0 and value > c.SEMVMX:
             throw c.ERANGE
@@ -480,14 +481,16 @@ fn semop(call: *mut Call<XsiOf>, id: i32, w: *mut XsiWait) throws -> bool:
 
             return false
 
-        XSI_TRIAL[o.num] = value
+        XSI_TRIAL[idx] = value
 
     for o in XSI_OPS:
-        s.sems[o.num] = XsiSem(XSI_TRIAL[o.num], pid)
+        idx = usize(o.num)
+
+        s.sems[idx] = XsiSem(XSI_TRIAL[idx], pid)
 
         if (o.flags & c.SEM_UNDO) != 0 and o.by if p = call.process():
-            p.of.undo(s).by[o.num] -= o.by
-            p.of.pid                = pid
+            p.of.undo(s).by[idx] -= o.by
+            p.of.pid              = pid
 
     s.operated = xsiSeconds()
 
