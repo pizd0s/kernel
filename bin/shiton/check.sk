@@ -215,9 +215,14 @@ fn find(k: *Checker, name: Str) -> ?*mut Var:
 fn frame(k: *Checker) -> *mut Frame return k.frames[k.frames.size() - 1]
 fn depth(k: *Checker) -> u32 return k.scopes.size()
 
+var NEXT_VAR_ID: u32
+
 
 fn variable(name: Str, t: *Type, at: *Token, depth_: u32) -> *mut Var:
+    NEXT_VAR_ID += 1
+
     return new Var:
+        id    = NEXT_VAR_ID
         name  = name
         t     = t
         at    = at

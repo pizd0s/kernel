@@ -13,6 +13,7 @@
 // A parameter or a local: how deep its block is, whether it is read, and
 // whether its address escapes to the heap.
 struct Var:
+    id:     u32
     name:   Str
     t:      *Type
     at:     *Token
@@ -27,9 +28,8 @@ struct Var:
     shared:  bool
     escapes: bool
     called:  ?Str // in what is made of the program
-    // As Python: whether it is in a box, and the function it is a local of.
+    // As Python: whether it is in a box.
     boxed: bool
-    home:  Any
 
 
 // A function whose steps are being checked: the program's one; one of no name;
@@ -59,6 +59,7 @@ struct Frame:
 // A block that is left by a break: whether there is one. What it gives, if it
 // does: the breaks that say so, and the type its place has for that.
 struct Label:
+    id:     u32
     used:   bool
     last:   bool // whether its last step is the one that leaves it
     passed: bool // whether a break of it is in a way no when takes
@@ -67,7 +68,18 @@ struct Label:
     called: ?Str // in what is made of the program, and what it gives there
     into:   ?Str
     t:      ?*Type
-    home:   Any // as wasm, where a break of it goes
+
+
+var NEXT_LABEL_ID: u32
+
+
+fn newLabel(used_: bool, want_: ?*Type) -> *mut Label:
+    NEXT_LABEL_ID += 1
+
+    return new Label:
+        id   = NEXT_LABEL_ID
+        used = used_
+        want = want_
 
 
 struct Tails:

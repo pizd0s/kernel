@@ -343,11 +343,6 @@ func text__(p *uint8) string {
 
 func ofText__(text string) *uint8 { return &append([]byte(text), 0)[0] }
 
-func as__[T any](x any) *T {
-	p, _ := x.(*T)
-	return p
-}
-
 // ---- what is made, and what ends --------------------------------------------
 
 func made__[T any](construct func(x *T)) T {

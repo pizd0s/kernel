@@ -1849,9 +1849,6 @@ fn parts(w: *mut Low, l: *mut Lay) throws:
     else if not w.p.record(t.name).foreign:
         for x in w.p.fieldsOf(t).types:
             l.has(w, x)
-    else if w.p.typeIntrinsic(t) == INT_T_ANY:
-        l.has(w, any)
-        l.has(w, size)
     else if w.p.typeIntrinsic(t) == INT_T_FAM:
         // Fam<H, T>: offset 0 is a single Kept pointer from gc.resizedFam.
         l.has(w, w.kept.orElse(any))
@@ -2057,7 +2054,7 @@ struct Made:
 // call, or one a for goes through, where that is.
 struct SavedHome:
     var_: *mut Var
-    home: Any
+    home: ?*mut Spot
 
 
 struct Turn:
@@ -2089,6 +2086,9 @@ struct Low:
     texts:       HashMap<Str, u32>
     unionTables: HashMap<*Type, u32>
     named:       HashMap<Str, u32>
+    spots:       HashMap<u32, *mut Spot>
+    lefts:       HashMap<u32, *mut Left_>
+    gots:        HashMap<u32, u32>
     todo:        Vec<Task_>
     // Those whose steps are being put where a for is.
     within: Vec<*mut Instance>
@@ -2668,7 +2668,7 @@ fn taken(w: *mut Low, x: *mut Var, from: u32) throws -> u32:
     if x.escapes:
         p = w.heapRoom(x.t)
 
-        x.home = w.spot(p).any()
+        w.spots[x.id] = w.spot(p)
 
         if of.few:
             for leaf in of.leaves:
@@ -2689,7 +2689,7 @@ fn taken(w: *mut Low, x: *mut Var, from: u32) throws -> u32:
         p = w.room(x.t, "")
 
         w.now.f.slots[w.now.f.slots.size() - 1].name = x.name
-        x.home                                       = w.spot(p).any()
+        w.spots[x.id]                                = w.spot(p)
 
         was = w.now.b
 
@@ -2705,11 +2705,11 @@ fn taken(w: *mut Low, x: *mut Var, from: u32) throws -> u32:
         return n
 
     if not of.size:
-        x.home = w.spot(w.now.f.const_(PTR, 0)).any()
+        w.spots[x.id] = w.spot(w.now.f.const_(PTR, 0))
 
         return n
 
-    x.home = w.spot(params[n]).any()
+    w.spots[x.id] = w.spot(params[n])
 
     return n + 1
 
@@ -3052,15 +3052,15 @@ fn isZero(w: *Low, v: u32) -> bool:
 // ---- places -----------------------------------------------------------------
 
 
-fn homeOf(x: *Var) -> *Spot:
-    return x.home.as<Spot>() else fatal("shiton: a local that is nowhere")
+fn homeOf(w: *Low, x: *Var) -> *Spot:
+    return w.spots[x.id] else fatal("shiton: a local that is nowhere")
 
 
 fn place(w: *mut Low, v: *mut Value) throws -> u32:
     is_ = &v.is
 
     if x = is_.vLocal:
-        return w.reach(homeOf(x))
+        return w.reach(w.homeOf(x))
 
     if x = is_.vGlobal:
         return w.global(x)
@@ -4555,7 +4555,7 @@ fn foreignWith(
     return w.foreignWasm(of, v, args.all(), to_)
 
 
-// Array, Fam, and Any intrinsics.
+// Array and Fam intrinsics.
 fn foreignWasm(
     w: *mut Low,
     of: *mut Instance,
@@ -4635,23 +4635,6 @@ fn foreignWasm(
         w.store(args[0], 0, IN_REF, made_)
 
         return 0
-
-    if id == INT_ANY_MAKE:
-        t = v.of[0].t.to()
-
-        w.store(to_, 0, IN_PTR, w.asPointer(args[0]))
-        w.store(to_, 4, IN_U32, w.number(t.id + 1))
-
-        return 0
-
-    if id == INT_ANY_AS:
-        t   = v.t.there().to()
-        p   = w.load(args[0], 0, IN_PTR)
-        its = w.load(args[0], 4, IN_U32)
-        is_ = w.pure(OP_EQ, W32, [its, w.number(t.id + 1)])
-        got = w.pure(OP_SELECT, PTR, [is_, p, w.null_(PTR)])
-
-        return w.kindred(got, w.lay(v.t).kind())
 
     throw v.at.error("the wasm has no % of the compiler's", of.fn_.name)
 
@@ -4857,9 +4840,9 @@ fn local(w: *mut Low, x: *mut Var) throws -> u32:
         break slot
 
     if w.turn.each != null:
-        w.turn.saved.pushBack(SavedHome(x, x.home))
+        w.turn.saved.pushBack(SavedHome(x, w.spots[x.id]))
 
-    x.home = w.spot(p).any()
+    w.spots[x.id] = w.spot(p)
 
     return p
 
@@ -5043,16 +5026,19 @@ fn do_(w: *mut Low, s: *DoBlock) throws:
 
         return
 
-    was = label.home
+    was = w.lefts[label.id]
     out = w.now.f.newBlock()
 
-    label.home = new Left_(w.exit(out), null).any()
+    w.lefts[label.id] = new Left_(w.exit(out), null)
 
     w.steps(s.body.all())
     w.jump(out)
     w.go(out)
 
-    label.home = was
+    if prev = was:
+        w.lefts[label.id] = prev
+    else:
+        _ = w.lefts.remove(label.id)
 
 
 // Where a block goes that is left, and where what it gives is put.
@@ -5078,12 +5064,12 @@ fn onBlock(w: *mut Low, x: *mut DoBlock, v: *mut Value, to_: u32) throws -> u32:
 
     of   = w.lay(v.t)
     p    = w.room(v.t, "gives")
-    was  = label.home
+    was  = w.lefts[label.id]
     was_ = label.t
     out  = w.now.f.newBlock()
 
-    label.home = new Left_(w.exit(out), w.spot(p)).any()
-    label.t    = v.t
+    w.lefts[label.id] = new Left_(w.exit(out), w.spot(p))
+    label.t           = v.t
 
     w.steps(x.body.all())
 
@@ -5091,8 +5077,12 @@ fn onBlock(w: *mut Low, x: *mut DoBlock, v: *mut Value, to_: u32) throws -> u32:
 
     w.go(out)
 
-    label.home = was
-    label.t    = was_
+    if prev = was:
+        w.lefts[label.id] = prev
+    else:
+        _ = w.lefts.remove(label.id)
+
+    label.t = was_
 
     if of.one:
         return w.load(p, 0, of.of)
@@ -5106,7 +5096,7 @@ fn do_(w: *mut Low, s: *DoDefer) throws w.now.ends.pushBack(s)
 
 
 fn do_(w: *mut Low, s: *DoBreak) throws:
-    left_ = s.label.home.as<Left_>() else fatal("shiton: a break of no block")
+    left_ = w.lefts[s.label.id] else fatal("shiton: a break of no block")
 
     if v = s.value if into_ = left_.into if t = s.label.t:
         of = block if v.isNumber() break v.numbered(t) else break v
@@ -5326,23 +5316,21 @@ fn do_(w: *mut Low, s: *DoOtherwise) throws:
     w.go(on)
 
     if then = s.then:
-        wasHome = told.home
+        wasHome = w.gots[told.id]
 
-        told.home = new Got_(w.inside(held, t)).any()
+        w.gots[told.id] = w.inside(held, t)
 
         w.do_(&then)
 
-        told.home = wasHome
+        if prev = wasHome:
+            w.gots[told.id] = prev
+        else:
+            _ = w.gots.remove(told.id)
     else:
-        told.home = new Got_(w.inside(held, t)).any()
+        w.gots[told.id] = w.inside(held, t)
 
     w.jump(out)
     w.go(out)
-
-
-// What an else is of: a value, or where it is.
-struct Got_:
-    v: u32
 
 
 fn onGot(w: *mut Low, _: *VGot, v: *mut Value, to_: u32) throws -> u32:
@@ -5356,12 +5344,10 @@ fn onGot(w: *mut Low, _: *VGot, v: *mut Value, to_: u32) throws -> u32:
     return 0
 
 
-fn gotAt(_: *mut Low, v: *mut Value) -> u32:
+fn gotAt(w: *mut Low, v: *mut Value) -> u32:
     got = v.is.vGot else fatal("shiton: what is no else's")
 
-    of = got.home.as<Got_>() else fatal("shiton: what an else is of, and none")
-
-    return of.v
+    return w.gots[got.id] else fatal("shiton: what an else is of, and none")
 
 
 // ---- what a for goes through ------------------------------------------------
@@ -5399,7 +5385,7 @@ fn gone(w: *mut Low, s: *DoEach, x: *mut Instance) throws:
     result = x.gives.orElse(nothing())
 
     into = block if err = s.err:
-        break err.home.as<Spot>() else fatal("shiton: a for error of nowhere")
+        break w.spots[err.id] else fatal("shiton: a for error of nowhere")
     else:
         break w.spot(0)
 
@@ -5434,8 +5420,12 @@ fn gone(w: *mut Low, s: *DoEach, x: *mut Instance) throws:
     i = t.saved.size()
 
     while i:
-        i                    -= 1
-        t.saved[i].var_.home  = t.saved[i].home
+        i -= 1
+
+        if prev = t.saved[i].home:
+            w.spots[t.saved[i].var_.id] = prev
+        else:
+            _ = w.spots.remove(t.saved[i].var_.id)
 
     w.go(out.to)
 
@@ -5533,7 +5523,7 @@ fn givenTo(w: *mut Low, s: *DoEach) throws:
     result = block if err = s.err break err.t else break nothing()
 
     into = block if err = s.err:
-        sp = err.home.as<Spot>() else fatal("shiton: a for error of nowhere")
+        sp = w.spots[err.id] else fatal("shiton: a for error of nowhere")
 
         break w.reach(sp)
     else:

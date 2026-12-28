@@ -551,7 +551,7 @@ fn step_(k: *mut Checker, s: *Block, at: *Token) throws -> Done:
 
         return Done(asAct(new DoBlock(s.name, null, body), at), leaves)
 
-    label  = new Label
+    label  = newLabel(false, null)
     leaves = k.labelled(s.name, s.body, at, label, &body)
 
     if label.used:
@@ -657,8 +657,7 @@ fn valued(
 
         want_ = t_
 
-    label = new Label:
-        want = want_
+    label = newLabel(false, want_)
 
     body: Vec<Act>
 

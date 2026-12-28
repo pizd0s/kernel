@@ -25,8 +25,8 @@ struct VNew:
 
 
 struct VGot:
+    id:   u32
     text: ?Str
-    home: Any
 
 
 // What a value is; what it is of are the parts of the Value.
@@ -336,9 +336,15 @@ fn kBlock(of: *mut DoBlock) -> Kind:
         vBlock = of
 
 
+var NEXT_GOT_ID: u32
+
+
 fn kGot() -> Kind:
+    NEXT_GOT_ID += 1
+
     return Kind:
-        vGot = new VGot
+        vGot = new VGot:
+            id = NEXT_GOT_ID
 
 
 fn written(o: *mut O, x: *Kind, v: *mut Value) throws -> Str:

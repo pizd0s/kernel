@@ -432,21 +432,6 @@ def text_of_(p):
     return bytes(p if i < 0 else p[:i])
 
 
-class Any_:
-    __slots__ = ("v", "t")
-
-    def __init__(self, v, t):
-        self.v, self.t = v, t
-
-
-def as_type_(x, cls):
-    return x if type(x) is cls else None
-
-
-def as_any_(x, t):
-    return x.v if isinstance(x, Any_) and x.t == t else None
-
-
 class Iter_:
     __slots__ = ("make", "args")
 

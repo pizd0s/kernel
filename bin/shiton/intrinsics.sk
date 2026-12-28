@@ -8,7 +8,6 @@
 enum:
     INT_NONE
     // Compiler-implemented intrinsic types.
-    INT_T_ANY
     INT_T_STR
     INT_T_ARRAY
     INT_T_FAM
@@ -20,8 +19,6 @@ enum:
     // Compiler-implemented intrinsic functions.
     INT_SWAP
     INT_COPY
-    INT_ANY_MAKE
-    INT_ANY_AS
     INT_PTR_OFFSET
     INT_ARRAY_ALL
     INT_ARRAY_RESIZE_RAW
@@ -139,10 +136,7 @@ fn checkCompilerStruct(at: *Token, id: Str, typeCount: usize) throws -> u32:
     targets = u32(0)
     wantN   = usize(0)
 
-    if id.is("any"):
-        got     = INT_T_ANY
-        targets = T_ALL
-    else if id.is("str"):
+    if id.is("str"):
         got     = INT_T_STR
         targets = T_GO | T_PYTHON
     else if id.is("array"):
@@ -198,12 +192,6 @@ fn lookupCompilerFn(id: Str) -> (u32, u32):
 
     if id.is("copy"):
         return intHit(INT_COPY, T_ALL)
-
-    if id.is("any.make"):
-        return intHit(INT_ANY_MAKE, T_ALL)
-
-    if id.is("any.as"):
-        return intHit(INT_ANY_AS, T_ALL)
 
     if id.is("ptr.offset"):
         return intHit(INT_PTR_OFFSET, T_WASM)
@@ -431,23 +419,6 @@ fn compilerFnFits(p: *Program, f: *Fn, got: u32) -> bool:
             and not f.params[1].sliceMut()
             and f.params[0].to() == f.params[1].to()
             and res == v
-        )
-
-    if got == INT_ANY_MAKE:
-        return (
-            n == 1
-            and isPtrTo(f.params[0], true)
-            and f.params[0].to().kind == IS_LETTER
-            and p.isTypeInt(res, INT_T_ANY)
-        )
-
-    if got == INT_ANY_AS:
-        return (
-            n == 1
-            and p.isTypeInt(f.params[0], INT_T_ANY)
-            and res.kind == IS_MAYBE
-            and isPtrTo(res.to(), true)
-            and res.to().to().kind == IS_LETTER
         )
 
     if got == INT_PTR_OFFSET:

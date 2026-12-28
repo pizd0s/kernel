@@ -988,8 +988,6 @@ fn collected():
   close together, so there are no holes, and the rest is given back. Services
   may call `gcManual(true)` and run `gcCollect()` / `gcCollectIf(bytes)` between
   requests.
-- `x.any()` is an `Any`, a type-erased pointer to any `*mut T`, and
-  `a.as<Page>()` is a `?*mut Page`.
 
 ## Unions
 
@@ -1409,9 +1407,6 @@ struct Array<T>
 @intrinsic("fam")
 struct Fam<S, T>
 
-@intrinsic("any")
-struct Any
-
 @intrinsic("array.all")
 fn all(a: *Array<T>) -> []T // and of a *mut one
 
@@ -1436,12 +1431,6 @@ fn copy(to: []mut T, from: []T)
 @intrinsic("ptr.offset")
 @unsafe
 fn offset(p: *T, i: usize) -> *T // and of a *mut one
-
-@intrinsic("any.make")
-fn any(p: *mut T) -> Any
-
-@intrinsic("any.as")
-fn as<T>(x: Any) -> ?*mut T
 
 @intrinsic("swap")
 fn swap(a: *mut T, b: *mut T)

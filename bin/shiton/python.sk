@@ -135,6 +135,7 @@ struct Py:
     deep:      u32
     count:     u32
     frame:     *mut PyFrame
+    homes:     HashMap<u32, *mut PyFrame>
     aliased:   HashMap<u32, bool>
     usedTop:   HashMap<Str, bool>
     boxLoop:   u32
@@ -184,7 +185,6 @@ fn isVec(y: *Py, t: *Type) -> bool return y.p.typeIntrinsic(t) == INT_T_VEC
 fn isBuffer(y: *Py, t: *Type) -> bool return y.isVec(t) and t.to().isByte()
 fn isMap(y: *Py, t: *Type) -> bool return y.p.typeIntrinsic(t) == INT_T_MAP
 fn isStr(y: *Py, t: *Type) -> bool return y.p.typeIntrinsic(t) == INT_T_STR
-fn isAny(y: *Py, t: *Type) -> bool return y.p.typeIntrinsic(t) == INT_T_ANY
 
 
 fn isOwnRecord(y: *Py, t: *Type) -> bool:
@@ -193,12 +193,7 @@ fn isOwnRecord(y: *Py, t: *Type) -> bool:
 
     ti = y.p.typeIntrinsic(t)
 
-    return (
-        ti != INT_T_VEC
-        and ti != INT_T_MAP
-        and ti != INT_T_STR
-        and ti != INT_T_ANY
-    )
+    return ti != INT_T_VEC and ti != INT_T_MAP and ti != INT_T_STR
 
 
 // Mutable in-place value types in Python (Struct_, Union_, fixed arrays).
@@ -1735,7 +1730,7 @@ fn local(y: *mut Py, x: *Var, changed: bool) -> Str:
     if x.boxed:
         return filled("%.v", [name])
 
-    if changed and x.home.as<PyFrame>() != y.frame:
+    if changed and y.homes[x.id] != y.frame:
         put(&y.frame.outer, name)
 
     return name
@@ -2362,22 +2357,6 @@ fn foreignOf(
 ) throws -> Str:
     id = of.fn_.intrinsic
 
-    if id == INT_ANY_MAKE:
-        t = of.letters.types[0] else fatal("shiton: a call of no type")
-
-        if y.isOwnRecord(t):
-            return args[0]
-
-        return filled("Any_(%, '%')", [args[0], said(t)])
-
-    if id == INT_ANY_AS:
-        t = of.letters.types[0] else fatal("shiton: a call of no type")
-
-        if y.isOwnRecord(t):
-            return filled("as_type_(%, %)", [args[0], y.className(t)])
-
-        return filled("as_any_(%, '%')", [args[0], said(t)])
-
     if id == INT_COPY:
         t = of.letters.types[0] else fatal("shiton: a call of no type")
 
@@ -2938,7 +2917,7 @@ fn emitFn(y: *mut Py, pf: *mut PyFn, indent: u32) throws:
         y.say("self = cls()")
 
         if x0 = vars[0]:
-            x0.home = y.frame.any()
+            y.homes[x0.id] = y.frame
 
         for i in range(1, vars.size()) if x = vars[i]:
             y.boxes(x)
@@ -2994,7 +2973,7 @@ fn target(y: *mut Py, x: *mut Var) -> Str:
 
 
 fn boxes(y: *mut Py, x: *mut Var):
-    x.home = y.frame.any()
+    y.homes[x.id] = y.frame
 
     if x.boxed:
         name = x.called.orElse(y.own(x.name))
@@ -3130,7 +3109,7 @@ fn throwsElse(y: *mut Py, locAct: *Act, otherAct: *Act) throws:
 
         y.say("% = %", [y.target(x), rhs])
 
-        x.home = y.frame.any()
+        y.homes[x.id] = y.frame
     else if directReturn:
         rhs = y.given(call)
 
@@ -3161,7 +3140,7 @@ fn throwsElse(y: *mut Py, locAct: *Act, otherAct: *Act) throws:
             [y.target(ev), en]
         )
 
-        ev.home = y.frame.any()
+        y.homes[ev.id] = y.frame
 
         y.within(other.body.all().rest(1), [])
 
@@ -3311,7 +3290,7 @@ fn doLocal(y: *mut Py, s: *DoLocal) throws:
             y.steps(b.body.all())
             y.frame.levels.pop()
 
-            x.home = y.frame.any()
+            y.homes[x.id] = y.frame
 
             return
 
@@ -3320,7 +3299,7 @@ fn doLocal(y: *mut Py, s: *DoLocal) throws:
 
     y.say(form, [y.target(x), value])
 
-    x.home = y.frame.any()
+    y.homes[x.id] = y.frame
 
 
 fn doNames(y: *mut Py, s: *DoNames) throws:
@@ -3639,7 +3618,7 @@ fn doOtherwise(y: *mut Py, s: *DoOtherwise) throws:
                 y.say("if (% := %) is None:", [tname, y.given(s.value)])
                 y.under(s.body.all(), [])
 
-                dl.named.home = y.frame.any()
+                y.homes[dl.named.id] = y.frame
 
                 return
 

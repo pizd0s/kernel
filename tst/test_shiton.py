@@ -73,7 +73,7 @@ WRONG_GO = {
     "fn f() need(true)\nfn g() return": None,
     "fn f() need(true)\n\n": "text:2:1: not in the style, which has here\n    nothing\nshiton --style writes it",
     # A file that is of another program is to be in it too.
-    "// sk:build wasm or host\n\n\nfn f() return": "common:42:5: no function is named f",
+    "// sk:build wasm or host\n\n\nfn f() return": "common:38:5: no function is named f",
     "// sk:build wasm\n\nfn f() return": "text:3:1: not in the style, which has here\n    an empty line\nshiton --style writes it",
     # What it is made as, it may ask.
     "fn f():\n    when sk.go and not sk.wasm unsafe c.fork()": "text:2:39: the Go has no c.fork: bin/shiton/rt.go is where it would be",

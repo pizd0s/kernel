@@ -2635,18 +2635,6 @@ fn compIter(n: u32) -> Iter<u32> return (i * 2 for i in range(n))
 fn yieldIter(n: u32) -> Iter<u32> return onlyEvens(n)
 
 
-fn retAny(n: u32) -> Any:
-    x = n
-
-    return x.any()
-
-
-fn retFieldAny(a: u32, b: u32) -> Any:
-    d = Dual(a, b)
-
-    return (&d.b).any()
-
-
 fn unified():
     // new T for arbitrary types.
     pZero = new u32
@@ -2863,16 +2851,6 @@ fn unified():
         sum2 += v
 
     need(sum1 == 20 and sum2 == 12, 202)
-
-    // Any on any *mut T (including &local and &struct.field).
-    a1 = retAny(88)
-    a2 = retFieldAny(1, 99)
-
-    p1 = a1.as<u32>() else fatal("a1.as<u32> null")
-
-    p2 = a2.as<u32>() else fatal("a2.as<u32> null")
-
-    need(*p1 == 88 and *p2 == 99 and a1.as<Dual>() == null, 203)
 
     // Recursive struct containing Vec<Self>.
     root = TreeNode(1, Vec<TreeNode>())
@@ -3116,12 +3094,6 @@ fn auditFixes():
 
     need(b1.item == 11 and b3.item.a == 22 and b2.item.a == 99, 220)
 
-    a1 = (&b1).any()
-    a2 = (&b2).any()
-
-    need(a1.as<GenBox<u32>>() != null and a1.as<GenBox<Dual>>() == null, 221)
-    need(a2.as<GenBox<Dual>>() != null and a2.as<GenBox<u32>>() == null, 222)
-
     // Struct containing ?Struct and (Struct, u32): copy, assign, swap.
     r1 = OptTupRec(Dual(1, 2), (Dual(3, 4), u32(5)))
     r2 = OptTupRec(null, (Dual(6, 7), u32(8)))
@@ -3155,14 +3127,6 @@ fn auditFixes():
     d2 = u2.dual else fatal("u2.dual null")
 
     need(d2.a == 10 and d2.b == 20, 225)
-
-    // Any on non-struct values (u32, Str).
-    sv  = "abc"
-    as_ = (&sv).any()
-
-    gotS = as_.as<Str>() else fatal("as_.as<Str> null")
-
-    need(gotS.is("abc") and as_.as<u32>() == null, 226)
 
     // Field and array-element pointer equality.
     dd  = Dual(1, 2)

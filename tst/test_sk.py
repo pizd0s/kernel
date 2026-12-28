@@ -34,9 +34,6 @@ struct Node:
     next: ?*Node
     of: Vec<*Node>
 
-struct Tree:
-    is: Any
-
 struct View:
     of: *Node
     name: []u8
@@ -191,11 +188,6 @@ WRONG = {
     "@unsafe\nfn f(n: *mut Node):\n    c.fclose(n)": "3:14: this is a *mut Node, and a ?*mut c.__sFILE is needed",
     "@unsafe\nfn f(n: *mut Node):\n    c.printf(null, n)": None,
     "@unsafe\nfn f(b: *mut Vec<u8>):\n    c.read(0, b.all().items(), b.size())": None,
-    # An Any works with any *mut T.
-    "fn f(n: *mut Node) -> bool:\n    t = Tree(n.any())\n    return t.is.as<Node>() == n": None,
-    "fn f(x: *mut u32) -> Any:\n    return x.any()": None,
-    "fn f(x: Any) -> ?*View:\n    return x.as<View>()": None,
-    "fn f(n: *Node) -> Any:\n    return n.any()": "2:12: this is a *Node, and a *mut T is needed, by any(p: *mut T) -> Any",
     # Calls.
     "fn f(a: u32):\n    return\n\nfn f(a: u64):\n    return\n\nfn g():\n    f(0)": "8:5: each of these takes (a number), and none is of less than the others\n    f(a: u32)\n    f(a: u64)",
     "fn f(a: u32):\n    return\n\nfn f(b: u32):\n    return": "4:4: f(b: u32) is there already, at text:1",
@@ -550,8 +542,8 @@ WRONG = {
     "@intrinsic(\"swap\")\nfn swap(a: *T, b: *T)": "2:4: @intrinsic(\"swap\") does not match swap(a: *T, b: *T)",
     "@intrinsic(\"pool\")\nstruct Pool<T>": "2:8: the compiler makes no struct @intrinsic(\"pool\")",
     "@intrinsic(\"ref\")\nstruct Ref<T>": "2:8: the compiler makes no struct @intrinsic(\"ref\")",
-    "@intrinsic(\"any\")\nstruct BadAny<T>": "2:8: @intrinsic(\"any\") takes 0 type parameters, not 1",
-    "@opaque\n@intrinsic(\"any\")\nstruct BadOpaqueAny": "3:1: @opaque is of a struct that is written here",
+    "@intrinsic(\"array\")\nstruct BadArray<A, B>": "2:8: @intrinsic(\"array\") takes 1 type parameters, not 2",
+    "@opaque\n@intrinsic(\"array\")\nstruct BadOpaqueArray": "3:1: @opaque is of a struct that is written here",
     "@inline\n@intrinsic(\"swap\")\nfn f(a: *mut T, b: *mut T)": "3:1: @inline is of a function that is written here",
     "inline f(a: u32) -> u32:\n    return a": "1:1: a file is of functions, structs, unions, enums, types, consts and vars, not 'inline'",
     "fn f(inline: u32) -> u32:\n    return inline": None,
@@ -784,9 +776,9 @@ WRONG = {
     "union U:\n    a: u32\n    b: u64\n\nfn f(u: *U) -> ?*u32:\n    return &(u.a)": "6:12: no pointer is to a variant of a union: read it by value",
     "fn f() -> (u8, ?u32):\n    return (1, null)": None,
     "fn f() -> u32:\n    tail u32(1)": "2:5: tail is of a call",
-    "fn f() -> fn(p: *mut u32) -> Any:\n    return any": "2:12: this is any, and a fn(*mut u32) -> Any is needed",
+    "fn f() -> fn(a: *mut u32, b: *mut u32):\n    return swap": "2:12: this is swap, and a fn(*mut u32, *mut u32) is needed",
     "fn f() -> u32:\n    when true:\n        return 1\n    else:\n        return 2\n    return 3": "6:5: nothing comes here",
-    "fn f() -> Any:\n    return Any:\n        x = 1": "2:12: an Any is what its file makes: nobody else knows of its memory",
+    "fn f() -> Array<u32>:\n    return Array<u32>:\n        x = 1": "2:12: an Array<u32> is what its file makes: nobody else knows of its memory",
     "@intrinsic(\"nope\")\nfn f() return": "2:4: no function intrinsic \"nope\"",
     "@intrinsic(\"trap.byZero\")\nfn f() -> u32 return 1": "2:4: @intrinsic(\"trap.byZero\") does not match f() -> u32",
     "@intrinsic(\"trap.byZero\")\nfn a() -> Never unsafe c.abort()\n@intrinsic(\"trap.byZero\")\nfn b() -> Never unsafe c.abort()": "4:4: @intrinsic(\"trap.byZero\") is already defined",
@@ -797,7 +789,7 @@ WRONG = {
     "@intrinsic(\"error\")\nenum:\n    BAD": "2:1: @intrinsic is not of an enum",
     "@intrinsic(\"error\")\ntype Bad = u32": "2:1: @intrinsic is not of a type alias",
     "@intrinsic(\"error\")\nstruct BadErr<T>": "2:8: the compiler makes no struct @intrinsic(\"error\")",
-    "@intrinsic(\"any\")\nstruct BadAnyFields:\n    x: u32": "2:8: no struct intrinsic \"any\"",
+    "@intrinsic(\"array\")\nstruct BadArrFields<T>:\n    x: T": "2:8: no struct intrinsic \"array\"",
 
     # @unsafe functions, unsafe blocks, and union variant address prohibition.
     "union U:\n    a: *Node\n    b: u32\n\nfn f(u: *U) -> ?*Node:\n    return u.a": None,

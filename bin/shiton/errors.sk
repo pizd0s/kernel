@@ -216,12 +216,9 @@ fn asks(e: *mut Errors, x: *mut Var, at: *Token) throws -> *Asks:
 
 
 fn begun(at: *Token) -> *mut Steps:
-    label = new Label:
-        used = true
-
     return new Steps:
         at    = at
-        label = label
+        label = newLabel(true, null)
 
 
 fn put(s: *mut Steps, of_: T) s.of.pushBack(asAct(of_, s.at))

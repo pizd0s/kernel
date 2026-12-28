@@ -854,11 +854,10 @@ fn crowded():
 
 
 struct OldHolder:
-    p:   ?*mut u32
-    sl:  []u32
-    cl:  ?fn() -> u32
-    any: Any
-    it:  ?Iter<u32>
+    p:  ?*mut u32
+    sl: []u32
+    cl: ?fn() -> u32
+    it: ?Iter<u32>
 
 
 var OLD_HOLDER: ?*mut OldHolder
@@ -871,7 +870,7 @@ fn findInLocal(ch: u8) -> ?*mut u8:
         return c.memchr(&a[0], i32(ch), 4)
 
 
-fn makeShared(start: u32) -> (*mut u32, fn() -> u32, Any):
+fn makeShared(start: u32) -> (*mut u32, fn() -> u32):
     d = Dual(start, start + 10)
 
     inc = fn() -> u32:
@@ -879,7 +878,7 @@ fn makeShared(start: u32) -> (*mut u32, fn() -> u32, Any):
 
         return d.b
 
-    return (&d.b, inc, (&d.b).any())
+    return (&d.b, inc)
 
 
 fn churn(count: u32):
@@ -889,7 +888,7 @@ fn churn(count: u32):
 
 fn unifiedGC():
     // Allocate OLD_HOLDER first, then churn to age it before storing fresh
-    // interior pointers / slices / closures / Any into it (tests write barrier
+    // interior pointers / slices / closures into it (tests write barrier
     // + sliding GC relocation on IN_PTR fields).
     old = new OldHolder
 
@@ -897,13 +896,12 @@ fn unifiedGC():
 
     churn(2000)
 
-    p, inc, anyP = makeShared(50)
+    p, inc = makeShared(50)
 
-    old.p   = p
-    old.sl  = retSlice(10, 20)
-    old.cl  = inc
-    old.any = anyP
-    old.it  = yieldIter(10)
+    old.p  = p
+    old.sl = retSlice(10, 20)
+    old.cl = inc
+    old.it = yieldIter(10)
 
     // Heavy churn forces minor + major + sliding collections under chaos modes.
     churn(4000)
@@ -921,10 +919,6 @@ fn unifiedGC():
     *hp = 777
 
     need(hcl() == 778, 62)
-
-    ha = h.any.as<u32>() else fatal("h.any.as<u32> null")
-
-    need(*ha == 778, 63)
     need(h.sl.size() == 2 and h.sl[0] == 20 and h.sl[1] == 30, 64)
 
     hit = h.it else fatal("h.it null")

@@ -274,7 +274,6 @@ fn isComparableKey(g: *mut Go, t: *Type) throws -> bool:
             or ti == INT_T_VEC
             or ti == INT_T_MAP
             or ti == INT_T_HASHMAP
-            or ti == INT_T_ANY
         ):
             return false
 
@@ -291,9 +290,6 @@ fn isComparableKey(g: *mut Go, t: *Type) throws -> bool:
 
 fn structAs(g: *mut Go, t: *Type) throws -> Str:
     ti = g.p.typeIntrinsic(t)
-
-    if ti == INT_T_ANY:
-        return "any"
 
     if ti == INT_T_STR:
         return "string"
@@ -1261,14 +1257,6 @@ fn foreign(
             return filled("popNil__(%)", [args[0]])
 
         return filled("popMaybe__(%)", [args[0]])
-
-    if id == INT_ANY_AS:
-        t = of.letters.types[0] else fatal("shiton: as<T>() of no T")
-
-        return filled("as__[%](%)", [g.goType(t), args[0]])
-
-    if id == INT_ANY_MAKE:
-        return filled("any(%)", [args[0]])
 
     if id == INT_SPAN_NEW:
         return filled("unsafe.Slice(%, %)", [args[0], args[1]])

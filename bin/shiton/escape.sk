@@ -522,9 +522,6 @@ fn evalForeign(
 
         return p
 
-    if id == INT_ANY_MAKE or id == INT_ANY_AS:
-        return e.eval(g, args[0])
-
     if id == INT_ARRAY_ALL or id == INT_FAM_HEAD:
         p = e.eval(g, args[0])
 
