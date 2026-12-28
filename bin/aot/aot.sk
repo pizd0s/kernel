@@ -1294,7 +1294,7 @@ fn optU32(bytes: []u8, pos: *mut u32) -> ?u32:
     v     = u32(0)
     shift = u32(0)
 
-    loop:
+    loop step shift += 7:
         if *pos >= bytes.size():
             return null
 
@@ -1309,8 +1309,6 @@ fn optU32(bytes: []u8, pos: *mut u32) -> ?u32:
 
         if b & 128 == 0:
             return v
-
-        shift += 7
 
 
 fn setFuncName(m: *mut Module, idx: u32, bytes: []u8):
@@ -1342,7 +1340,7 @@ fn optSourceU32(s: *mut Source, endPos: u64) -> ?u32:
     v     = u32(0)
     shift = u32(0)
 
-    loop:
+    loop step shift += 7:
         if s.place() >= endPos or shift >= 35 or s.ended():
             return null
 
@@ -1355,8 +1353,6 @@ fn optSourceU32(s: *mut Source, endPos: u64) -> ?u32:
 
         if b & 128 == 0:
             return v
-
-        shift += 7
 
 
 // Streams an optional Wasm "name" custom section directly from Source without
@@ -4322,10 +4318,8 @@ fn way(f: *mut Func, from: u32, to: u32) -> u32:
 fn into(f: *Func, b: u32) -> u32:
     e = f.blocks[b].ins
 
-    while e:
+    while e step e = f.edges[e - 1].next:
         yield e - 1
-
-        e = f.edges[e - 1].next
 
 
 // The ways out of a block.
@@ -5026,7 +5020,7 @@ fn valueAt(w: *mut Front, l: u32, b: u32) -> u32:
     blocks_     = w.f.blocks.all()
     edges_      = w.f.edges.all()
 
-    while true:
+    while true step hops += 1:
         if cur == curB:
             return w.local(l)
 
@@ -5081,8 +5075,7 @@ fn valueAt(w: *mut Front, l: u32, b: u32) -> u32:
 
             return v
 
-        cur   = pred
-        hops += 1
+        cur = pred
 
     return 0
 
@@ -5257,7 +5250,7 @@ fn seal(w: *mut Front, b: u32, loopStartSeq: u32):
 
     v = f.blocks[b].first
 
-    block sealDone while v:
+    block sealDone while v step v = f.vals[v].next:
         op = f.vals[v].op
 
         if op == OP_PHI:
@@ -5265,8 +5258,6 @@ fn seal(w: *mut Front, b: u32, loopStartSeq: u32):
                 w.fill(v, loopStartSeq)
         else if op != OP_CONST and op != OP_LANDING:
             break sealDone
-
-        v = f.vals[v].next
 
 
 // ---- the stack --------------------------------------------------------------
@@ -6241,7 +6232,7 @@ fn sigIs(takes: []u8, gives: []u8, spec: Str) -> bool:
     s  = spec.all()
     at = u32(0)
 
-    for k in takes:
+    for k in takes step at += 1:
         if at >= s.size():
             return false
 
@@ -6258,15 +6249,13 @@ fn sigIs(takes: []u8, gives: []u8, spec: Str) -> bool:
 
         if s[at] != want:
             return false
-
-        at += 1
 
     if at >= s.size() or s[at] != '>':
         return false
 
     at += 1
 
-    for k in gives:
+    for k in gives step at += 1:
         if at >= s.size():
             return false
 
@@ -6283,8 +6272,6 @@ fn sigIs(takes: []u8, gives: []u8, spec: Str) -> bool:
 
         if s[at] != want:
             return false
-
-        at += 1
 
     return at == s.size()
 
@@ -7151,11 +7138,10 @@ fn compactMergedPhis(es: *mut EdgeSplitter):
 
         newPreds = u32(0)
 
-        for ie in f.into(b):
+        for ie in f.into(b) step newPreds += 1:
             oldSlots.pushBack(f.edges[ie].slot)
 
-            f.edges[ie].slot  = newPreds
-            newPreds         += 1
+            f.edges[ie].slot = newPreds
 
         f.blocks[b].preds = newPreds
 
@@ -7481,10 +7467,8 @@ fn updateAfterSplits(o: *mut Order, f: *Func, origBlocks: u32, origEdges: u32):
 
         m = midHead[b]
 
-        while m != NOWHERE:
-            work_[nw]  = m
-            nw        += 1
-            m          = midNext[m - origBlocks]
+        while m != NOWHERE step nw += 1, m = midNext[m - origBlocks]:
+            work_[nw] = m
 
     o.blocks.resize(nw)
 
@@ -7739,7 +7723,7 @@ fn over_(o: *mut Order, f: *Func):
             else:
                 top = NOWHERE
 
-                while e:
+                while e step e = fedges[e - 1].next:
                     from = fedges[e - 1].from
 
                     if over_[from] != NOWHERE:
@@ -7756,8 +7740,6 @@ fn over_(o: *mut Order, f: *Func):
                                     y = over_[y]
 
                             top = x
-
-                    e = fedges[e - 1].next
 
                 if top != over_[b]:
                     over_[b] = top
@@ -7906,11 +7888,8 @@ fn looped(o: *mut Order, f: *Func, head: u32):
                 anc = false
                 cur = head
 
-                while cur != NOWHERE:
-                    if cur == top:
-                        anc = true
-
-                    cur = o.around[cur]
+                while cur != NOWHERE step cur = o.around[cur] if cur == top:
+                    anc = true
 
                 if anc:
                     o.irreducible = true
@@ -8955,15 +8934,13 @@ fn unites(s: *mut Same, f: *mut Func, o: *Order):
     for b in o.blocks.all() if b != 0 and blocks_[b].preds > 0:
         p = blocks_[b].first
 
-        block phiEnd while p:
+        block phiEnd while p step p = vals_[p].next:
             op = vals_[p].op
 
             if op == OP_PHI:
                 s.phis.pushBack(p)
             else if op != OP_CONST and op != OP_LANDING:
                 break phiEnd
-
-            p = vals_[p].next
 
     if s.phis.size() == 0:
         return
@@ -8995,7 +8972,7 @@ fn unites(s: *mut Same, f: *mut Func, o: *Order):
                 base     = xp.args[0]
                 e        = blocks_[b].ins
 
-                while e:
+                while e step e = edges_[e - 1].next:
                     ei = e - 1
 
                     if oat_[edges_[ei].from] != NOWHERE:
@@ -9021,8 +8998,6 @@ fn unites(s: *mut Same, f: *mut Func, o: *Order):
                             if v != only:
                                 many = many or only != 0
                                 only = v
-
-                    e = edges_[ei].next
 
                 if only and (not many or allConst):
                     phis_[pi] = 0
@@ -10980,11 +10955,8 @@ fn sweeps(k: *mut Code):
 
     wi = u32(0)
 
-    while wi < work.size():
-        v = (*work)[wi]
-
-        wi += 1
-
+    while wi < work.size() step wi += 1:
+        v   = (*work)[wi]
         x   = &vals[v]
         cnt = x.count
 
@@ -11081,10 +11053,9 @@ fn plans(k: *mut Code):
         if needEpochs:
             v = blocks_[b].first
 
-            while v:
+            while v step v = vals_[v].next:
                 epochs_[v]  = k.epoch
                 k.epoch    += u32(DOES[vals_[v].op].how >> 1 & 1)
-                v           = vals_[v].next
 
         k.ends[b] = k.steps.size()
 
@@ -11117,7 +11088,7 @@ fn plans(k: *mut Code):
         if hasPhi and b != 0:
             p = blocks_[b].first
 
-            block phiEnd while p:
+            block phiEnd while p step p = vals_[p].next:
                 op = vals_[p].op
 
                 if op == OP_PHI:
@@ -11125,12 +11096,10 @@ fn plans(k: *mut Code):
                 else if op != OP_CONST and op != OP_LANDING:
                     break phiEnd
 
-                p = vals_[p].next
-
         if hasLanding:
             lv = blocks_[b].first
 
-            block landEnd while lv:
+            block landEnd while lv step lv = vals_[lv].next:
                 op = vals_[lv].op
 
                 if op == OP_LANDING:
@@ -11138,8 +11107,6 @@ fn plans(k: *mut Code):
                         k.gives(lv, OUT_FIRST, RAX)
                 else if op != OP_PHI and op != OP_CONST:
                     break landEnd
-
-                lv = vals_[lv].next
 
     k.numbers()
 
@@ -11981,11 +11948,9 @@ fn isRmwLoadFor(k: *Code, st: u32, y: u32, lv: u32) -> bool:
     if lb == b:
         u = a.next
 
-        while u != 0 and u != st:
+        while u != 0 and u != st step u = f.vals[u].next:
             if u != y and not isRmwTransparent(u32(f.vals[u].op)):
                 return false
-
-            u = f.vals[u].next
 
         return u == st
 
@@ -12002,19 +11967,15 @@ fn isRmwLoadFor(k: *Code, st: u32, y: u32, lv: u32) -> bool:
 
     u = a.next
 
-    while u != 0:
+    while u != 0 step u = f.vals[u].next:
         if not isRmwTransparent(u32(f.vals[u].op)):
             return false
 
-        u = f.vals[u].next
-
     u = f.blocks[b].first
 
-    while u != 0 and u != st:
+    while u != 0 and u != st step u = f.vals[u].next:
         if u != y and not isRmwTransparent(u32(f.vals[u].op)):
             return false
-
-        u = f.vals[u].next
 
     return u == st
 
@@ -13072,7 +13033,7 @@ fn lives(l: *mut Lives, v: u32, home: u32, at: u32):
         // It is alive at the end of each block that comes to this one.
         e = fblocks[b].ins
 
-        while e:
+        while e step e = fedges[e - 1].next:
             ei = e - 1
 
             if irred or not oback[ei]:
@@ -13083,8 +13044,6 @@ fn lives(l: *mut Lives, v: u32, home: u32, at: u32):
                         l.spans[first].to = endHome
                 else if oat[from] != NOWHERE:
                     l.reaches(v, home, first, from, k.endOf(from))
-
-            e = fedges[ei].next
 
     _      = seen_
     _      = kept_
@@ -13351,7 +13310,7 @@ fn joins(l: *mut Lives):
                 base  = xp.args[0]
                 e     = blocks_[b].ins
 
-                while e:
+                while e step e = edges_[e - 1].next:
                     ei   = e - 1
                     sl   = edges_[ei].slot
                     from = edges_[ei].from
@@ -13364,8 +13323,6 @@ fn joins(l: *mut Lives):
 
                         if of_[a] != NOWHERE:
                             l.meetings.pushBack(Meeting(p, a, often_[from]))
-
-                    e = edges_[ei].next
             else if op != OP_CONST and op != OP_LANDING:
                 break phiEnd
 
@@ -13881,16 +13838,14 @@ fn sortInitOrder(r: *mut Regs):
             ):
                 j = i
 
-                block ins while j > 0:
+                block ins while j > 0 step j -= 1, shifts += 1:
                     yj = ord_[j - 1]
                     yf = parts_[yj].from
 
                     if not (xf < yf or (xf == yf and xt < parts_[yj].to)):
                         break ins
 
-                    ord_[j]  = yj
-                    j       -= 1
-                    shifts  += 1
+                    ord_[j] = yj
 
                 ord_[j] = x
 
@@ -13973,10 +13928,8 @@ fn sortInitOrder(r: *mut Regs):
         if r.sooner(x, ord_[i - 1]):
             j = i
 
-            while j > 0 and r.sooner(x, ord_[j - 1]):
-                ord_[j]  = ord_[j - 1]
-                j       -= 1
-                shifts  += 1
+            while j > 0 and r.sooner(x, ord_[j - 1]) step j -= 1, shifts += 1:
+                ord_[j] = ord_[j - 1]
 
             ord_[j] = x
 
@@ -14475,9 +14428,8 @@ fn frees(r: *mut Regs, q: u32):
             left &= ~hit
             j    += 1
 
-            while hit:
-                r.barred[ctz(u64(hit))]  = at
-                hit                     &= hit - 1
+            while hit step hit &= hit - 1:
+                r.barred[ctz(u64(hit))] = at
 
     for rb in regs:
         i = u32(rb)
@@ -14654,8 +14606,8 @@ fn place(r: *mut Regs, q: u32):
                 bj = r.bar
 
                 while bj < bars.size() and bars[bj].at < p.to and candM != 0:
-                    candM &= ~bars[bj].mask
-                    bj    += 1
+                    step bj += 1:
+                        candM &= ~bars[bj].mask
             else:
                 candM = 0
 
@@ -15763,17 +15715,15 @@ fn compactMoves(s: *mut Places):
     k  = s.k
     ks = u32(0)
 
-    for i in range(s.steps.size()) if s.steps[i].to != NOWHERE:
-        s.steps[ks]  = s.steps[i]
-        ks          += 1
+    for i in range(s.steps.size()) if s.steps[i].to != NOWHERE step ks += 1:
+        s.steps[ks] = s.steps[i]
 
     s.steps.cut(ks)
 
     ke = u32(0)
 
-    for i in range(s.edges.size()) if s.edges[i].to != NOWHERE:
-        s.edges[ke]  = s.edges[i]
-        ke          += 1
+    for i in range(s.edges.size()) if s.edges[i].to != NOWHERE step ke += 1:
+        s.edges[ke] = s.edges[i]
 
     s.edges.cut(ke)
     s.steps.buckets(&s.onStep, k.steps.size(), &s.moveTmp, &s.moveCur)
@@ -15907,7 +15857,7 @@ fn isReloadedPart(s: *Places, x: *Web, i: u32) -> bool:
     blk = k.steps[s.parts[i].from / 4].b
     j   = i - 1
 
-    while j > x.part:
+    while j > x.part step j -= 1:
         cur  = s.parts[j]
         prev = s.parts[j - 1]
 
@@ -15923,8 +15873,6 @@ fn isReloadedPart(s: *Places, x: *Web, i: u32) -> bool:
 
         if prev.loc == x.slot:
             return true
-
-        j -= 1
 
     return false
 
@@ -16831,14 +16779,12 @@ fn prevCleanStep(s: *Places, b: u32, at: u32) -> u32:
     j     = at - 1
     first = s.k.begins[b] + 1
 
-    while j >= first:
+    while j >= first step j -= 1:
         if not s.deadStep[j]:
             return j
 
         if s.onStep[j] < s.onStep[j + 1]:
             return 0
-
-        j -= 1
 
     return 0
 
@@ -17078,7 +17024,7 @@ fn jumpPhiMasks(
     givenN = k.steps[k.begins[to]].first
     p      = f.blocks[to].first
 
-    block phiEnd while p:
+    block phiEnd while p step p = vals_[p].next:
         op = vals_[p].op
 
         if op == OP_PHI:
@@ -17099,8 +17045,6 @@ fn jumpPhiMasks(
                     rMask |= u32(1) << hloc
         else if op != OP_CONST and op != OP_LANDING:
             break phiEnd
-
-        p = vals_[p].next
 
     return (wMask, rMask)
 
@@ -17732,7 +17676,7 @@ fn dropJump64(d: *mut DeadSlots64, s: *mut Places, b: u32, x: u32) -> u64:
         givenN = k.steps[k.begins[to]].first
         p      = f.blocks[to].first
 
-        block phiEnd while p:
+        block phiEnd while p step p = vals_[p].next:
             op = vals_[p].op
 
             if op == OP_PHI:
@@ -17769,8 +17713,6 @@ fn dropJump64(d: *mut DeadSlots64, s: *mut Places, b: u32, x: u32) -> u64:
                     rBits |= slotBitMask(had.loc, nslots)
             else if op != OP_CONST and op != OP_LANDING:
                 break phiEnd
-
-            p = vals_[p].next
 
     for mi in range(s.onEdge[x], s.onEdge[x + 1]):
         m = s.edges[mi]
@@ -17986,7 +17928,7 @@ fn buildKillGen64(d: *DeadSlots64, s: *Places, b: u32) -> (u64, u64):
             givenN = steps_[k.begins[to]].first
             p      = f.blocks[to].first
 
-            block phiEnd while p:
+            block phiEnd while p step p = vals_[p].next:
                 op = vals_[p].op
 
                 if op == OP_PHI:
@@ -18023,8 +17965,6 @@ fn buildKillGen64(d: *DeadSlots64, s: *Places, b: u32) -> (u64, u64):
                         rBits |= slotBitMask(had.loc, nslots)
                 else if op != OP_CONST and op != OP_LANDING:
                     break phiEnd
-
-                p = vals_[p].next
 
         kill |= killPhi
         gen  &= ~killPhi
@@ -18888,9 +18828,8 @@ fn deadSpills(s: *mut Places):
 
     newSlots = u32(0)
 
-    for i in range(oldSlots) if used[i]:
-        remap[i]  = SLOT + newSlots
-        newSlots += 1
+    for i in range(oldSlots) if used[i] step newSlots += 1:
+        remap[i] = SLOT + newSlots
 
     if newSlots == oldSlots:
         return
@@ -24332,7 +24271,7 @@ fn hasPhi(e: *Maker, b: u32) -> bool:
     vals_ = e.f.vals.all()
     v     = e.f.blocks[b].first
 
-    while v:
+    while v step v = vals_[v].next:
         op = vals_[v].op
 
         if op == OP_PHI:
@@ -24340,8 +24279,6 @@ fn hasPhi(e: *Maker, b: u32) -> bool:
 
         if op != OP_CONST and op != OP_LANDING:
             return false
-
-        v = vals_[v].next
 
     return false
 
@@ -24930,7 +24867,7 @@ fn goesBy(e: *mut Maker, b: u32):
         given  = k.steps[k.begins[to]].first
         p      = f.blocks[to].first
 
-        block phiEnd while p:
+        block phiEnd while p step p = vals_[p].next:
             op = vals_[p].op
 
             if op == OP_PHI:
@@ -24961,8 +24898,6 @@ fn goesBy(e: *mut Maker, b: u32):
             else if op != OP_CONST and op != OP_LANDING:
                 break phiEnd
 
-            p = vals_[p].next
-
     e.along(x)
 
 
@@ -24983,7 +24918,7 @@ fn needsGoesBySave(e: *Maker, b: u32) -> bool:
     given  = k.steps[k.begins[to]].first
     p      = f.blocks[to].first
 
-    block phiEnd while p:
+    block phiEnd while p step p = vals_[p].next:
         op = vals_[p].op
 
         if op == OP_PHI:
@@ -25019,8 +24954,6 @@ fn needsGoesBySave(e: *Maker, b: u32) -> bool:
                     return true
         else if op != OP_CONST and op != OP_LANDING:
             break phiEnd
-
-        p = vals_[p].next
 
     return false
 
@@ -25042,7 +24975,7 @@ fn saveGoesBy(e: *mut Maker, b: u32):
     given  = k.steps[k.begins[to]].first
     p      = f.blocks[to].first
 
-    block phiEnd while p:
+    block phiEnd while p step p = vals_[p].next:
         op = vals_[p].op
 
         if op == OP_PHI:
@@ -25078,8 +25011,6 @@ fn saveGoesBy(e: *mut Maker, b: u32):
                     e.puts(n.loc, e.slotAt(slot))
         else if op != OP_CONST and op != OP_LANDING:
             break phiEnd
-
-        p = vals_[p].next
 
 
 fn along(e: *mut Maker, x: u32):
@@ -26035,10 +25966,8 @@ fn memChunks(n: u32, out: []mut MemChunk) -> u32:
     count = u32(0)
     at    = u32(0)
 
-    while n - at >= 8:
-        out[count]  = MemChunk(at, 8)
-        count      += 1
-        at         += 8
+    while n - at >= 8 step count += 1, at += 8:
+        out[count] = MemChunk(at, 8)
 
     rest = n - at
 
@@ -26406,14 +26335,13 @@ fn recordInline(
 
         np = u32(0)
 
-        for u in cf.valsOf(b) if cf.vals[u].op == OP_PHI:
+        for u in cf.valsOf(b) if cf.vals[u].op == OP_PHI step np += 1:
             if k == 0 or np >= 4:
                 c_.inlineState[slot] = failState
 
                 return NOWHERE
 
-            blockPhis[k][np]  = u
-            np               += 1
+            blockPhis[k][np] = u
 
         blockPhiCnt[k] = np
 
@@ -26441,12 +26369,11 @@ fn recordInline(
             nedges  = u8(cb.outs)
             pos     = cb.pos
 
-        for j in range(blockPhiCnt[k]):
+        for j in range(blockPhiCnt[k]) step nextCode += 1:
             p = blockPhis[k][j]
 
-            ib.phiKinds[j]  = cf.vals[p].kind
-            mapped[p]       = nextCode
-            nextCode       += 1
+            ib.phiKinds[j] = cf.vals[p].kind
+            mapped[p]      = nextCode
 
         ib.instFrom = u16(insts.size())
 
@@ -26910,9 +26837,8 @@ fn inlineCalls(
 
                                 u = tailFirst
 
-                                while u:
+                                while u step u = f.vals[u].next:
                                     f.vals[u].home = contB
-                                    u              = f.vals[u].next
 
                                 for ei in range(origOuts):
                                     f.edges[origOut + ei].from = contB
@@ -26955,51 +26881,56 @@ fn inlineCalls(
                                     dstB = mb[k]
 
                                     if k > 0 for j in range(u32(ib.nphis)):
-                                        p = f.put(
-                                            dstB,
-                                            OP_PHI,
-                                            u32(ib.phiKinds[j]),
-                                            [],
-                                            0
-                                        )
+                                        step valOff += 1:
+                                            p = f.put(
+                                                dstB,
+                                                OP_PHI,
+                                                u32(ib.phiKinds[j]),
+                                                [],
+                                                0
+                                            )
 
-                                        phiIds[k][j]     = p
-                                        emitted[valOff]  = p
-                                        valOff          += 1
+                                            phiIds[k][j]    = p
+                                            emitted[valOff] = p
 
                                     for idx in range(
                                         u32(ib.instFrom),
                                         u32(ib.instTo)
                                     ):
-                                        ii = c_.inlineInsts[inf.instFrom + idx]
-                                        iargs = [3]u32()
+                                        step valOff += 1:
+                                            ii = c_.inlineInsts[
+                                                inf.instFrom
+                                                + idx
+                                            ]
 
-                                        for ai in range(u32(ii.nargs)):
-                                            iargs[ai] = inlineDecode(
-                                                ii.args[ai],
-                                                inf.nparams,
-                                                callArgs.all(),
-                                                matConsts.all(),
-                                                emitted.all()
+                                            iargs = [3]u32()
+
+                                            for ai in range(u32(ii.nargs)):
+                                                iargs[ai] = inlineDecode(
+                                                    ii.args[ai],
+                                                    inf.nparams,
+                                                    callArgs.all(),
+                                                    matConsts.all(),
+                                                    emitted.all()
+                                                )
+
+                                            nv = f.put(
+                                                dstB,
+                                                u32(ii.op),
+                                                u32(ii.kind),
+                                                iargs.part(0, u32(ii.nargs)),
+                                                ii.n
                                             )
 
-                                        nv = f.put(
-                                            dstB,
-                                            u32(ii.op),
-                                            u32(ii.kind),
-                                            iargs.part(0, u32(ii.nargs)),
-                                            ii.n
-                                        )
+                                            f.vals[nv].of = ii.of
 
-                                        f.vals[nv].of = ii.of
+                                            f.vals[nv].pos = block:
+                                                if ii.pos != 0:
+                                                    break ii.pos
+                                                else:
+                                                    break callPos
 
-                                        f.vals[nv].pos = block if ii.pos != 0:
-                                            break ii.pos
-                                        else:
-                                            break callPos
-
-                                        emitted[valOff]  = nv
-                                        valOff          += 1
+                                            emitted[valOff] = nv
 
                                     if ib.end == RETURNS:
                                         ed = f.jumps(dstB, contB)
@@ -27156,8 +27087,7 @@ fn popcnt64(x: u64) -> u32:
     v = x
     n = u32(0)
 
-    while v:
-        v &= v - 1
+    while v step v &= v - 1:
         n += 1
 
     return n
@@ -27213,11 +27143,8 @@ fn rebuildPredsAndPhis(f: *mut Func, o: *mut Order, sc: *mut OptScratch):
     wi = u32(0)
     nw = u32(1)
 
-    while wi < nw:
-        b = work_[wi]
-
-        wi += 1
-
+    while wi < nw step wi += 1:
+        b   = work_[wi]
         blk = &blocks_[b]
 
         for e in range(blk.out, blk.out + blk.outs):
@@ -27322,7 +27249,7 @@ fn rebuildPredsAndPhis(f: *mut Func, o: *mut Order, sc: *mut OptScratch):
                 diff  = slotDiff_[b]
                 p     = blocks_[b].first
 
-                block phiEnd while p:
+                block phiEnd while p step p = vals_[p].next:
                     op = vals_[p].op
 
                     if op == OP_PHI:
@@ -27342,15 +27269,12 @@ fn rebuildPredsAndPhis(f: *mut Func, o: *mut Order, sc: *mut OptScratch):
                             newArgs = f.argsOf(p)
                             e       = blocks_[b].ins
 
-                            while e:
+                            while e step e = edges_[e - 1].next:
                                 ei = e - 1
 
                                 newArgs[edges_[ei].slot] = sc.tmp[oldSlots_[ei]]
-                                e                        = edges_[ei].next
                     else if op != OP_CONST and op != OP_LANDING:
                         break phiEnd
-
-                    p = vals_[p].next
 
     o.at.fill(nb, NOWHERE)
     o.blocks.resize(nw)
@@ -28606,7 +28530,7 @@ fn simplifyFunc(
                             if hasPhi:
                                 p = blocks_[e0.to].first
 
-                                block phiEnd while p:
+                                block phiEnd while p step p = vals_[p].next:
                                     pop = vals_[p].op
 
                                     if pop == OP_PHI:
@@ -28623,8 +28547,6 @@ fn simplifyFunc(
                                         pop != OP_CONST and pop != OP_LANDING
                                     ):
                                         break phiEnd
-
-                                    p = vals_[p].next
 
                             if samePhis:
                                 blk.end    = JUMPS
@@ -28730,7 +28652,7 @@ fn cleanupCfg(
             if hasPhi:
                 p = blocks_[to].first
 
-                block chkPhi while p:
+                block chkPhi while p step p = vals_[p].next:
                     op = vals_[p].op
 
                     if op == OP_PHI:
@@ -28740,12 +28662,10 @@ fn cleanupCfg(
                     else if op != OP_CONST and op != OP_LANDING:
                         break chkPhi
 
-                    p = vals_[p].next
-
             if not toHasPhi:
                 e = blk.ins
 
-                while e:
+                while e step e = edges_[e - 1].next:
                     ei   = e - 1
                     from = edges_[ei].from
 
@@ -28757,8 +28677,6 @@ fn cleanupCfg(
                     ):
                         edges_[ei].to = to
                         bypassed      = true
-
-                    e = edges_[ei].next
             else if blk.preds == 1 and edges_[blk.out].from == b:
                 e    = blk.ins - 1
                 from = edges_[e].from
@@ -29238,7 +29156,7 @@ fn cseAnalyzeStacks(
                         base  = val.args[0]
                         e     = blocks_[b].ins
 
-                        while e:
+                        while e step e = edges_[e - 1].next:
                             ei = e - 1
                             pr = edges_[ei].from
 
@@ -29265,8 +29183,6 @@ fn cseAnalyzeStacks(
 
                                     lb_[si * nb + b]  = true
                                     lb_[si * nb + pr] = true
-
-                            e = edges_[ei].next
                     else if val.count > 0:
                         cnt   = val.count
                         isFew = cnt <= FEW
@@ -29349,16 +29265,13 @@ fn cseAnalyzeStacks(
                 nw = u32(0)
 
                 for b in oblocks if fe_[baseOff + b] < u32(0x3fff_ffff):
-                    work_[nw]  = b
-                    nw        += 1
+                    step nw += 1:
+                        work_[nw] = b
 
                 wi = u32(0)
 
-                while wi < nw:
-                    wb = work_[wi]
-
-                    wi += 1
-
+                while wi < nw step wi += 1:
+                    wb   = work_[wi]
                     wblk = &blocks_[wb]
 
                     for ei in range(wblk.out, wblk.out + wblk.outs):
@@ -29373,20 +29286,16 @@ fn cseAnalyzeStacks(
 
             nw = u32(0)
 
-            for b in oblocks if lb_[baseOff + b]:
-                work_[nw]  = b
-                nw        += 1
+            for b in oblocks if lb_[baseOff + b] step nw += 1:
+                work_[nw] = b
 
             wi = u32(0)
 
-            while wi < nw:
+            while wi < nw step wi += 1:
                 wb = work_[wi]
+                e  = blocks_[wb].ins
 
-                wi += 1
-
-                e = blocks_[wb].ins
-
-                while e:
+                while e step e = edges_[e - 1].next:
                     ei = e - 1
                     pr = edges_[ei].from
 
@@ -29396,8 +29305,6 @@ fn cseAnalyzeStacks(
                         if not lb_[baseOff + pr]:
                             work_[nw]  = pr
                             nw        += 1
-
-                    e = edges_[ei].next
 
     return (nStacks, hasStackStore)
 
@@ -29573,7 +29480,7 @@ fn cseHandleEntryStack(
                         pargs = f.argsOf(v)
                         e     = blk.ins
 
-                        while e:
+                        while e step e = edges_[e - 1].next:
                             ei = e - 1
                             pr = edges_[ei].from
 
@@ -29593,8 +29500,6 @@ fn cseHandleEntryStack(
                                         ok = false
 
                                         break chkSink
-
-                            e = edges_[ei].next
                     else:
                         usesFrame = false
 
@@ -29689,23 +29594,19 @@ fn cseHandleEntryStack(
 
             pwi = u32(0)
 
-            while pwi < postWork.size() and ok:
+            while pwi < postWork.size() and ok step pwi += 1:
                 pb = (*postWork)[pwi]
-
-                pwi += 1
 
                 if st0.escaped:
                     v = blocks_[pb].first
 
-                    block chkCall while v:
+                    block chkCall while v step v = vals_[v].next:
                         pop = vals_[v].op
 
                         if pop == OP_CALL or pop == OP_CALL_BY:
                             ok = false
 
                             break chkCall
-
-                        v = vals_[v].next
 
                 if ok:
                     pblk = &blocks_[pb]
@@ -29757,14 +29658,12 @@ fn cseHandleEntryStack(
                     else:
                         v = blocks_[b].first
 
-                        while v:
+                        while v step v = vals_[v].next:
                             if (
                                 vals_[v].op == OP_GLOBAL_SET
                                 and vals_[v].n == sp64
                             ):
                                 setValArgs1(f, v, st0.top)
-
-                            v = vals_[v].next
 
                         if (
                             blocks_[b].end == JUMPS
@@ -29857,7 +29756,7 @@ fn commonExpressions(
             if memOps < 2:
                 v = blocks0[b].first
 
-                while v:
+                while v step v = vals0[v].next:
                     op = vals0[v].op
 
                     if op == OP_LOAD or op == OP_STORE:
@@ -29868,8 +29767,6 @@ fn commonExpressions(
 
                         if memOps >= 1 and hasStackAlloc and hasInvokes:
                             break memScan
-
-                    v = vals0[v].next
             else if hasInvokes:
                 break memScan
 
@@ -30073,7 +29970,7 @@ fn commonExpressions(
                     mutated   = false
                     k         = i32(nm) - 1
 
-                    while k >= 0 and not forwarded and not mutated:
+                    while k >= 0 and not forwarded and not mutated step k -= 1:
                         ent = memEntries[u32(k)]
 
                         if (
@@ -30305,8 +30202,6 @@ fn commonExpressions(
                                 simplified = true
                                 mutated    = true
 
-                        k -= 1
-
                     // Combine two adjacent 4-byte writes/loads into an 8-byte
                     // I64 load to avoid x86 store-to-load forwarding stalls.
                     if (
@@ -30320,7 +30215,7 @@ fn commonExpressions(
                         hiEv = u32(0)
                         j    = i32(nm) - 1
 
-                        while j >= 0 and (loEv == 0 or hiEv == 0):
+                        while j >= 0 and (loEv == 0 or hiEv == 0) step j -= 1:
                             ent = memEntries[u32(j)]
 
                             if (
@@ -30338,8 +30233,6 @@ fn commonExpressions(
                                         break s.is(ent.val)
                                     else:
                                         break ent.val
-
-                            j -= 1
 
                         if loEv != 0 and hiEv != 0:
                             if (
@@ -30645,7 +30538,7 @@ fn commonExpressions(
                     redundant   = false
                     k           = i32(nm) - 1
 
-                    while k >= 0 and not redundant:
+                    while k >= 0 and not redundant step k -= 1:
                         ent = memEntries[u32(k)]
 
                         if (
@@ -30678,8 +30571,6 @@ fn commonExpressions(
                                 memEntries[u32(k)].storeInst = 0
                                 storeProven = storeProven and ent.proven
                                 memChanged  = true
-
-                        k -= 1
 
                     if redundant:
                         f.out(v)
@@ -30968,25 +30859,22 @@ fn commonExpressions(
                     anySingle = false
                     ch        = childFirst_[curB]
 
-                    while ch != NOWHERE:
+                    while ch != NOWHERE step ch = childNext_[ch]:
                         if (
                             blocks_[ch].preds == 1
                             and edges_[blocks_[ch].ins - 1].from == curB
                         ):
                             anySingle = true
 
-                        ch = childNext_[ch]
-
                     if anySingle:
                         childMemFrom  = memStackLen
                         childMemCount = nm
 
-                        for j in range(nm):
+                        for j in range(nm) step memStackLen += 1:
                             inh = memEntries[j]
 
-                            inh.storeInst          = 0
-                            memStack[memStackLen]  = inh
-                            memStackLen           += 1
+                            inh.storeInst         = 0
+                            memStack[memStackLen] = inh
 
                 if stack.size() > 0 and not stack[stack.size() - 1].leave:
                     stack.pushBack(
@@ -30995,7 +30883,7 @@ fn commonExpressions(
 
                 ch = childFirst_[curB]
 
-                while ch != NOWHERE:
+                while ch != NOWHERE step ch = childNext_[ch]:
                     inherit = (
                         childMemCount > 0
                         and blocks_[ch].preds == 1
@@ -31020,8 +30908,6 @@ fn commonExpressions(
                             break u32(0)
                         )
                     )
-
-                    ch = childNext_[ch]
 
     if hasSame:
         s.renames(f, o)
@@ -31893,7 +31779,7 @@ fn tzOf(
         pargs  = f.argsOf(v)
         e      = blocks0[x.home].ins
 
-        while e:
+        while e step e = edges0[e - 1].next:
             ei = e - 1
 
             pa = block if hasSame:
@@ -31916,8 +31802,6 @@ fn tzOf(
 
                 nt     = min(nt, tp)
                 anyArg = true
-
-            e = edges0[ei].next
 
         if not anyArg:
             nt = 0
@@ -32111,15 +31995,13 @@ fn disjointOrs(
                         pargs  = f.argsOf(v)
                         e      = blocks0[b].ins
 
-                        while e:
+                        while e step e = edges0[e - 1].next:
                             ei = e - 1
                             pa = s.is(pargs[edges0[ei].slot])
 
                             if pa != v:
                                 nt     = min(nt, u32(tz_[pa]))
                                 anyArg = true
-
-                            e = edges0[ei].next
 
                         if not anyArg:
                             nt = 0
@@ -32533,12 +32415,16 @@ fn selectTriangles(
                     nPhis = u32(0)
 
                     if ok for p in f.valsOf(merge) if f.vals[p].op == OP_PHI:
-                        pk = f.vals[p].kind
+                        step nPhis += 1:
+                            pk = f.vals[p].kind
 
-                        if pk != I32 and pk != I64 and pk != F32 and pk != F64:
-                            ok = false
-
-                        nPhis += 1
+                            if (
+                                pk != I32
+                                and pk != I64
+                                and pk != F32
+                                and pk != F64
+                            ):
+                                ok = false
 
                     if ok and nPhis > 2:
                         ok = false
@@ -35189,11 +35075,10 @@ fn versionMemoryLoops(
                                                     ]
                                                     > keyAt
                                                 ):
-                                                    sc.loopBlks[
-                                                        lj
-                                                    ] = sc.loopBlks[lj - 1]
-
-                                                    lj -= 1
+                                                    step lj -= 1:
+                                                        sc.loopBlks[
+                                                            lj
+                                                        ] = sc.loopBlks[lj - 1]
 
                                                 sc.loopBlks[lj] = keyB
 
@@ -36919,38 +36804,38 @@ fn versionMemoryLoops(
                                                             for a in f.argsOf(
                                                                 v
                                                             ):
-                                                                ra = block:
-                                                                    if (
-                                                                        argIdx
-                                                                        == 0
-                                                                        and foldedBase
-                                                                        != 0
-                                                                    ):
-                                                                        break foldedBase
-                                                                    else:
-                                                                        break s.is(
-                                                                            a
-                                                                        )
+                                                                step argIdx += 1:
+                                                                    ra = block:
+                                                                        if (
+                                                                            argIdx
+                                                                            == 0
+                                                                            and foldedBase
+                                                                            != 0
+                                                                        ):
+                                                                            break foldedBase
+                                                                        else:
+                                                                            break s.is(
+                                                                                a
+                                                                            )
 
-                                                                ma = block:
-                                                                    if (
-                                                                        ra < nv
-                                                                        and sc.loopValMap[
+                                                                    ma = block:
+                                                                        if (
                                                                             ra
-                                                                        ]
-                                                                        != 0
-                                                                    ):
-                                                                        break sc.loopValMap[
-                                                                            ra
-                                                                        ]
-                                                                    else:
-                                                                        break ra
+                                                                            < nv
+                                                                            and sc.loopValMap[
+                                                                                ra
+                                                                            ]
+                                                                            != 0
+                                                                        ):
+                                                                            break sc.loopValMap[
+                                                                                ra
+                                                                            ]
+                                                                        else:
+                                                                            break ra
 
-                                                                sc.tmp.pushBack(
-                                                                    ma
-                                                                )
-
-                                                                argIdx += 1
+                                                                    sc.tmp.pushBack(
+                                                                        ma
+                                                                    )
 
                                                             nv2 = f.make(
                                                                 u32(ov.op),
@@ -37501,11 +37386,8 @@ fn deadCode(f: *mut Func, o: *Order, sc: *mut OptScratch):
 
     wi = u32(0)
 
-    while wi < work.size():
-        v = (*work)[wi]
-
-        wi += 1
-
+    while wi < work.size() step wi += 1:
+        v   = (*work)[wi]
         x   = &vals[v]
         cnt = x.count
 
@@ -37555,9 +37437,8 @@ fn compactVals(f: *mut Func, o: *Order, s: *mut Same, sc: *mut OptScratch):
     for b in o.blocks.all():
         v = blocks[b].first
 
-        while v:
+        while v step v = vals[v].next:
             linked += 1
-            v       = vals[v].next
 
     if linked * 5 >= oldNv * 4:
         return
@@ -37719,7 +37600,7 @@ fn rebaseOnIncrement(f: *mut Func, o: *mut Order):
     for b in o.blocks:
         idx = u32(0)
 
-        for v in f.valsOf(b):
+        for v in f.valsOf(b) step idx += 1:
             x = f.vals[v]
 
             if (
@@ -37731,8 +37612,6 @@ fn rebaseOnIncrement(f: *mut Func, o: *mut Order):
             ):
                 adds.pushBack(v)
                 ord.pushBack(idx)
-
-            idx += 1
 
     if adds.size() < 2:
         return
@@ -38724,7 +38603,7 @@ fn versionTailRanges(
             idx     = u32(0)
             hasCall = false
 
-            for v in f.valsOf(b):
+            for v in f.valsOf(b) step idx += 1:
                 op = f.vals[v].op
 
                 if (
@@ -38755,8 +38634,6 @@ fn versionTailRanges(
                             sc.tailChecks.pushBack(
                                 TailCheckInfo(v, baseVal, off, end, idx)
                             )
-
-                idx += 1
 
             if sc.tailChecks.size() >= 2:
                 nGroups = u32(0)
@@ -38813,13 +38690,12 @@ fn versionTailRanges(
                 validGroups = u32(0)
 
                 for gi in range(nGroups) if groups[gi].count >= 2:
-                    if groups[gi].firstPos < firstPos:
-                        firstPos = groups[gi].firstPos
+                    step validGroups += 1:
+                        if groups[gi].firstPos < firstPos:
+                            firstPos = groups[gi].firstPos
 
-                    if groups[gi].lastPos > lastPos:
-                        lastPos = groups[gi].lastPos
-
-                    validGroups += 1
+                        if groups[gi].lastPos > lastPos:
+                            lastPos = groups[gi].lastPos
 
                 // Ensure every selected group's base dominates firstPos.
                 if validGroups > 0:
@@ -38842,15 +38718,13 @@ fn versionTailRanges(
                         v    = f.blocks[b].first
 
                         while v != 0 and pIdx < firstPos:
-                            for gi in range(nGroups):
-                                if (
-                                    groups[gi].count >= 2
-                                    and groups[gi].base == v
-                                ):
-                                    groups[gi].baseReady = true
-
-                            pIdx += 1
-                            v     = f.vals[v].next
+                            step pIdx += 1, v = f.vals[v].next:
+                                for gi in range(nGroups):
+                                    if (
+                                        groups[gi].count >= 2
+                                        and groups[gi].base == v
+                                    ):
+                                        groups[gi].baseReady = true
 
                     keptGroups = u32(0)
 
@@ -39306,11 +39180,9 @@ fn tryNarrowShift(f: *mut Func, b: u32, v: u32):
 
     iv = lv.next
 
-    while iv != 0 and iv != v:
+    while iv != 0 and iv != v step iv = f.vals[iv].next:
         if DOES[f.vals[iv].op].how >= WRITES:
             return
-
-        iv = f.vals[iv].next
 
     newOff = wrap<i64>(lv.n) + i64(shift / 8)
 
@@ -41228,13 +41100,11 @@ fn layoutCompileFuncs(cl: *mut CompileLinker):
 
     next = cl.newImports.size()
 
-    for j in range(cl.oldBodies):
-        ls.funcMap[cl.oldImports + j]  = next
-        next                          += 1
+    for j in range(cl.oldBodies) step next += 1:
+        ls.funcMap[cl.oldImports + j] = next
 
-    for f in range(ls.live.size()) if ls.live[f]:
-        ls.objMap[loImported + f]  = next
-        next                      += 1
+    for f in range(ls.live.size()) if ls.live[f] step next += 1:
+        ls.objMap[loImported + f] = next
 
     for i in range(cl.oldImports) if ls.bound[i] != UNLINKED:
         ls.funcMap[i] = ls.objMap[ls.bound[i]]
@@ -41264,7 +41134,7 @@ fn patchBodiesAndTables(cl: *mut CompileLinker):
     m.libcBodies.cut(0)
     m.libcBodyAt.pushBack(0)
 
-    for f in range(ls.live.size()) if ls.live[f]:
+    for f in range(ls.live.size()) if ls.live[f] step cl.addedBodies += 1:
         pc = lo.bodies[f]
 
         ls.linkPatchPiece(
@@ -41275,8 +41145,6 @@ fn patchBodiesAndTables(cl: *mut CompileLinker):
         )
 
         m.libcBodyAt.pushBack(m.libcBodies.size())
-
-        cl.addedBodies += 1
 
     ls.buildLibcSegs(cl.libcSegs, m)
 
@@ -41895,13 +41763,11 @@ fn layoutLinkedFuncs(wl: *mut WasmLinker):
 
     next = wl.mergedTyp.size()
 
-    for j in range(wl.progFuncs.size()):
-        ls.funcMap[wl.progImports.size() + j]  = next
-        next                                  += 1
+    for j in range(wl.progFuncs.size()) step next += 1:
+        ls.funcMap[wl.progImports.size() + j] = next
 
-    for f in range(ls.live.size()) if ls.live[f]:
-        ls.objMap[loImported + f]  = next
-        next                      += 1
+    for f in range(ls.live.size()) if ls.live[f] step next += 1:
+        ls.objMap[loImported + f] = next
 
     for i in range(wl.progImports.size()) if ls.bound[i] != UNLINKED:
         ls.funcMap[i] = ls.objMap[ls.bound[i]]
@@ -41914,7 +41780,7 @@ fn buildBodiesAndCode(wl: *mut WasmLinker):
     ls         = wl.ls
     libcBodies = Buffer()
 
-    for f in range(ls.live.size()) if ls.live[f]:
+    for f in range(ls.live.size()) if ls.live[f] step wl.addedBodies += 1:
         pc = lo.bodies[f]
 
         libcBodies.leb(pc.count)
@@ -41925,8 +41791,6 @@ fn buildBodiesAndCode(wl: *mut WasmLinker):
             lo.bodyRelocs.part(pc.relocAt, pc.relocCount),
             null
         )
-
-        wl.addedBodies += 1
 
     libcSegs = LibcSegs()
 
@@ -42105,7 +41969,7 @@ fn buildAuxSections(wl: *mut WasmLinker):
     if eSec = findProgSec(wl.secs.all(), 7):
         sr = reader(wl.prog.partOf(eSec))
 
-        for _ in range(sr.u32leb()):
+        for _ in range(sr.u32leb()) step wl.expCount += 1:
             nm   = sr.name()
             kind = sr.byte()
             idx  = sr.u32leb()
@@ -42117,10 +41981,9 @@ fn buildAuxSections(wl: *mut WasmLinker):
             expEntries.pushBack(kind)
             expEntries.leb(idx)
 
-            expHave[Str(nm)]  = true
-            wl.expCount      += 1
+            expHave[Str(nm)] = true
 
-    for i in range(lo.exportedNames.size()):
+    for i in range(lo.exportedNames.size()) step wl.expCount += 1:
         nm = lo.raw.partOf(lo.exportedNames[i])
 
         if expHave.has(nm):
@@ -42129,8 +41992,6 @@ fn buildAuxSections(wl: *mut WasmLinker):
         expEntries.named(nm)
         expEntries.pushBack(0)
         expEntries.leb(ls.objMap[lo.exportedFuncs[i]])
-
-        wl.expCount += 1
 
     if wl.expCount:
         wl.expBuf.leb(wl.expCount)
@@ -43094,7 +42955,7 @@ fn safeReadU32Leb(r: *mut ByteReader) -> (bool, u32):
     val = u32(0)
     sh  = u32(0)
 
-    loop:
+    loop step sh += 7:
         if r.done() or sh >= 35:
             return (false, u32(0))
 
@@ -43104,8 +42965,6 @@ fn safeReadU32Leb(r: *mut ByteReader) -> (bool, u32):
 
         if b & 128 == 0:
             return (true, val)
-
-        sh += 7
 
 
 fn inlineCallOk(m: *Module, fnIdx: u32, callee0: u32, remap: bool) -> bool:
@@ -43310,11 +43169,9 @@ fn checkForward(
 
     at = u32(1)
 
-    for i in range(count):
+    for i in range(count) step at += 2:
         if body[at] != 0x20 or body[at + 1] != u8(i):
             return
-
-        at += 2
 
     if body[at] != 0x10:
         return
@@ -43324,7 +43181,7 @@ fn checkForward(
     target = u32(0)
     shift  = u32(0)
 
-    block done loop:
+    block done loop step shift += 7:
         if at >= body.size() or shift >= 35:
             return
 
@@ -43335,8 +43192,6 @@ fn checkForward(
 
         if b & 128 == 0:
             break done
-
-        shift += 7
 
     if at + 1 != body.size() or body[at] != 0x0b:
         return
@@ -43693,19 +43548,15 @@ fn loadBlake2bTail(m: *mut [16]u64, startWord: u32, body: []u8, pos: usize):
     wi   = startWord
     p    = pos
 
-    while p + 8 <= blen:
-        (*m)[wi]  = longAt(body, p)
-        p        += 8
-        wi       += 1
+    while p + 8 <= blen step p += 8, wi += 1:
+        (*m)[wi] = longAt(body, p)
 
     if p < blen:
         w = u64(0)
         s = u32(0)
 
-        while p < blen:
+        while p < blen step p += 1, s += 8:
             w |= u64(body[p]) << s
-            p += 1
-            s += 8
 
         (*m)[wi]  = w
         wi       += 1
@@ -43937,15 +43788,13 @@ fn pass1(o: Options):
 
             at = heads[callee]
 
-            while at:
+            while at step at = calls[at - 1].next:
                 caller = calls[at - 1].caller
 
                 if m.quiet[caller]:
                     m.quiet[caller] = false
 
                     qWork.pushBack(caller)
-
-                at = calls[at - 1].next
 
         if wantShrink while sWork.size():
             callee = sWork[sWork.size() - 1]
@@ -43954,15 +43803,13 @@ fn pass1(o: Options):
 
             at = heads[callee]
 
-            while at:
+            while at step at = calls[at - 1].next:
                 caller = calls[at - 1].caller
 
                 if not m.mayShrink[caller]:
                     m.mayShrink[caller] = true
 
                     sWork.pushBack(caller)
-
-                at = calls[at - 1].next
     else:
         maxScan = block if wantInline break u32(384) else break u32(264)
 
@@ -44139,7 +43986,7 @@ fn encodePcValues(entries: []SpAt, size: u32, out: *mut Buffer):
 
     prev = i32(-1)
 
-    for k in range(pcs.size()):
+    for k in range(pcs.size()) step prev = deltas[k]:
         end = block if k + 1 < pcs.size():
             break pcs[min(k + 1, pcs.size() - 1)]
         else:
@@ -44150,8 +43997,6 @@ fn encodePcValues(entries: []SpAt, size: u32, out: *mut Buffer):
 
         out.leb(zz)
         out.leb(end - pcs[k])
-
-        prev = deltas[k]
 
     out.pushBack(0)
 
@@ -45167,17 +45012,15 @@ fn sortUniqueU32(list: *mut Vec<u32>):
         x = list[i]
         j = i
 
-        while j > 0 and list[j - 1] > x:
-            list[j]  = list[j - 1]
-            j       -= 1
+        while j > 0 and list[j - 1] > x step j -= 1:
+            list[j] = list[j - 1]
 
         list[j] = x
 
     out = u32(1)
 
-    for i in range(1, n) if list[i] != list[out - 1]:
-        list[out]  = list[i]
-        out       += 1
+    for i in range(1, n) if list[i] != list[out - 1] step out += 1:
+        list[out] = list[i]
 
     list.cut(out)
 
@@ -45640,14 +45483,12 @@ fn readShards(p3: *mut Pass3):
             while (
                 landAt[k] < landEnd[k] and shardLandings[landAt[k]].fnBody == i
             ):
-                p3.p2Landings.pushBack(shardLandings[landAt[k]])
-
-                landAt[k] += 1
+                step landAt[k] += 1:
+                    p3.p2Landings.pushBack(shardLandings[landAt[k]])
 
             while lineAt[k] < lineEnd[k] and shardLines[lineAt[k]].fnBody == i:
-                p3.p2Lines.pushBack(shardLines[lineAt[k]])
-
-                lineAt[k] += 1
+                step lineAt[k] += 1:
+                    p3.p2Lines.pushBack(shardLines[lineAt[k]])
 
         nimports0 = m.imports.size()
 
@@ -45658,9 +45499,8 @@ fn readShards(p3: *mut Pass3):
             while (
                 siteAt[k] < siteEnd[k] and shardSites[siteAt[k]].fnIdx == fnIdx
             ):
-                p3.p2Sites.pushBack(shardSites[siteAt[k]])
-
-                siteAt[k] += 1
+                step siteAt[k] += 1:
+                    p3.p2Sites.pushBack(shardSites[siteAt[k]])
 
     sortUniqueU32(&p3.usedTramps)
 
@@ -45737,12 +45577,11 @@ fn layoutCode(p3: *mut Pass3):
     canonBodies = u32(0)
 
     for i in range(m.bodies) if not isIcfFolded(m, i):
-        fnIdx = nimports + i
+        step p3.cursor += p3.summaries[i].codeLen, canonBodies += 1:
+            fnIdx = nimports + i
 
-        p3.funcAt[fnIdx]   = p3.cursor
-        p3.hasCode[fnIdx]  = true
-        p3.cursor         += p3.summaries[i].codeLen
-        canonBodies       += 1
+            p3.funcAt[fnIdx]  = p3.cursor
+            p3.hasCode[fnIdx] = true
 
     for i in range(m.bodies) if isIcfFolded(m, i):
         fnIdx = nimports + i
@@ -45756,37 +45595,47 @@ fn layoutCode(p3: *mut Pass3):
     p3.throwUnwindPatch = NOWHERE
 
     for kind in p3.usedTramps if kind < BY_COUNT:
-        patchOff = a.emitTrampoline(kind, p3.cursor)
+        step p3.cursor += a.code.size():
+            patchOff = a.emitTrampoline(kind, p3.cursor)
 
-        if patchOff != NOWHERE:
-            p3.throwUnwindPatch = p3.tramps.code.size() + patchOff
+            if patchOff != NOWHERE:
+                p3.throwUnwindPatch = p3.tramps.code.size() + patchOff
 
-        pcOff, pcLen = p3.addExtraPcsp(a)
+            pcOff, pcLen = p3.addExtraPcsp(a)
 
-        p3.trampAt[kind] = p3.cursor
+            p3.trampAt[kind] = p3.cursor
 
-        p3.trampMetas.pushBack(
-            TrampMeta(p3.cursor, p3.cursor + a.code.size(), pcOff, pcLen, kind)
-        )
+            p3.trampMetas.pushBack(
+                TrampMeta(
+                    p3.cursor,
+                    p3.cursor + a.code.size(),
+                    pcOff,
+                    pcLen,
+                    kind
+                )
+            )
 
-        p3.tramps.addPiece(a, &p3.gotList)
-
-        p3.cursor += a.code.size()
+            p3.tramps.addPiece(a, &p3.gotList)
 
     p3.thunks.base = p3.cursor
 
     for ei in range(m.exports.size()) if m.exports[ei].kind == OF_FUNC:
-        a.emitExportThunk(m, m.exports[ei].of)
+        step p3.cursor += a.code.size():
+            a.emitExportThunk(m, m.exports[ei].of)
 
-        pcOff, pcLen = p3.addExtraPcsp(a)
+            pcOff, pcLen = p3.addExtraPcsp(a)
 
-        p3.thunkMetas.pushBack(
-            ThunkMeta(p3.cursor, p3.cursor + a.code.size(), pcOff, pcLen, ei)
-        )
+            p3.thunkMetas.pushBack(
+                ThunkMeta(
+                    p3.cursor,
+                    p3.cursor + a.code.size(),
+                    pcOff,
+                    pcLen,
+                    ei
+                )
+            )
 
-        p3.thunks.addPiece(a, &p3.gotList)
-
-        p3.cursor += a.code.size()
+            p3.thunks.addPiece(a, &p3.gotList)
 
     sortUniqueU32(&p3.gotList)
 
