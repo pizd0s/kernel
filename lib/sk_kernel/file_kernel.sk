@@ -10,9 +10,9 @@ struct File:
 
 
 const:
-    _ = Reader(new File)
-    _ = Writer(new File)
-    _ = Closer(new File)
+    _ = Reader(&File())
+    _ = Writer(&File())
+    _ = Closer(&File())
 
 
 fn read(f: *mut File, buf: []mut u8) throws -> usize:
@@ -67,5 +67,5 @@ fn writeFile(path: Str, data: []u8) throws:
     writeAll(Writer(&f), data)
 
 
-fn sysO() -> Fmt return Fmt(new File(c.STDOUT_FILENO))
-fn sysE() -> Fmt return Fmt(new File(c.STDERR_FILENO))
+fn sysO() -> Fmt return Fmt(&File(c.STDOUT_FILENO))
+fn sysE() -> Fmt return Fmt(&File(c.STDERR_FILENO))

@@ -255,7 +255,7 @@ fn tmpNewNode(kind: u32, perm: u32, uid: u32, gid: u32) -> *mut TmpNode:
 
     t = now()
 
-    n = new TmpNode:
+    n = &TmpNode:
         ino   = TMP_TREE.inodes
         kind  = kind
         perm  = perm
@@ -311,7 +311,7 @@ fn firstAfter(slots: *Vec<TmpSlot>, pos: u64) -> usize:
 fn place(dir: *mut TmpNode, name: []u8, n: *mut TmpNode, t: u64):
     dir.given += 1
 
-    e = new TmpEntry:
+    e = &TmpEntry:
         dir  = dir
         node = n
         pos  = 2 + dir.given // after "." and ".."

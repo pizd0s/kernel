@@ -106,7 +106,7 @@ fn dnsCardOf(name: []u8) -> *mut DnsCard:
     for x in DNS_CARDS if x.name.all().same(name):
         return x
 
-    card = new DnsCard:
+    card = &DnsCard:
         name = Str(name)
 
     at = DNS_CARDS.size()
@@ -714,7 +714,7 @@ fn opened(call: *mut Call<DnsOf>) throws:
 
     e = call.open(&what)
 
-    q = new DnsQuery:
+    q = &DnsQuery:
         whole = whole
 
     e.of.query = q

@@ -90,7 +90,7 @@ fn addDev(
 ) -> *mut DevNode:
     DEV_TREE.given += 1
 
-    n = new DevNode:
+    n = &DevNode:
         ino     = DEV_TREE.given
         bits    = mode
         uid     = uid

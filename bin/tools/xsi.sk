@@ -198,7 +198,7 @@ fn msgget(call: *mut Call<XsiOf>, key: i32, out: *mut Buffer) throws:
 
         return
 
-    q = new XsiQueue:
+    q = &XsiQueue:
         id      = XSI_QUEUE_IDS
         perm    = xsiPermOf(&call.h, key, flags)
         room    = c.MSGMNB
@@ -229,7 +229,7 @@ fn msgsnd(call: *mut Call<XsiOf>, id: i32) throws -> bool:
 
         return false
 
-    m = new XsiText:
+    m = &XsiText:
         kind = kind
 
     m.bytes.append(bytes)
@@ -386,7 +386,7 @@ fn semget(call: *mut Call<XsiOf>, key: i32, out: *mut Buffer) throws:
     if not count:
         throw c.EINVAL
 
-    s = new XsiSet:
+    s = &XsiSet:
         id      = XSI_SET_IDS
         perm    = xsiPermOf(&call.h, key, flags)
         changed = xsiSeconds()
@@ -411,7 +411,7 @@ fn undo(p: *mut XsiOf, s: *mut XsiSet) -> *mut XsiUndo:
     for u in p.undos if u.set == s:
         return u
 
-    u = new XsiUndo:
+    u = &XsiUndo:
         set = s
 
     u.by.resize(s.sems.size())

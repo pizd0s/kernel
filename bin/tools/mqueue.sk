@@ -291,11 +291,11 @@ fn send(q: *mut MqQueue, call: *mut Call<MqOf>) throws:
 
         e = call.wait(&q.senders, term.due())
 
-        e.of.message = new MqMessage(prio, bytes)
+        e.of.message = &MqMessage(prio, bytes)
 
         return
 
-    m = new MqMessage(prio, bytes)
+    m = &MqMessage(prio, bytes)
 
     call.ok()
 
@@ -443,7 +443,7 @@ fn open(call: *mut Call<MqOf>) throws:
 
     MQ_MADE += 1
 
-    q = new MqQueue:
+    q = &MqQueue:
         ino   = MQ_MADE
         name  = Str(name)
         perm  = perm & 0x1ff // 0777

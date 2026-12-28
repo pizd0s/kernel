@@ -82,7 +82,7 @@ fn watch(s: *mut Service<T>, fd: *mut Fd) -> *mut Endpoint<T>:
 
     s.nextId += 1
 
-    e = new Endpoint<T>:
+    e = &Endpoint<T>:
         fd = fd.grab()
         id = s.nextId
 

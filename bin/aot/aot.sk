@@ -26026,7 +26026,7 @@ fn compiler(m: *Module) -> Compiler:
     return Compiler:
         m           = m
         keepLines   = m.lineRows.size() > 0
-        sites       = new ProfileSites
+        sites       = &ProfileSites()
         inlineState = inState
         inlineMap   = inMap
 
@@ -26633,11 +26633,11 @@ fn getInlineFunc(c_: *mut Compiler, target: u32, depth: u32) -> u32:
 
     c_.inlineState[slot] = 1
 
-    tf = new Func
-    to = new Order
-    ts = new Same
+    tf = &Func()
+    to = &Order()
+    ts = &Same()
 
-    tw = new Front:
+    tw = &Front:
         m = m
         f = tf
         remap = (
@@ -26658,7 +26658,7 @@ fn getInlineFunc(c_: *mut Compiler, target: u32, depth: u32) -> u32:
 
     c_.inlineTransient = false
 
-    c_.optimizeFunc(tf, to, ts, new ValueRanges, depth + 1)
+    c_.optimizeFunc(tf, to, ts, &ValueRanges(), depth + 1)
 
     subTrans = c_.inlineTransient
 
@@ -37812,7 +37812,7 @@ fn optimizeFunc(
     vr: *mut ValueRanges,
     depth: u32
 ):
-    sc = new OptScratch:
+    sc = &OptScratch:
         vr = vr
 
     canHaveLoops = o.hasBack or o.dirty
@@ -39540,9 +39540,9 @@ fn buildStage(
     base: u32,
     remap: bool
 ) -> *mut Func:
-    f = new Func
+    f = &Func()
 
-    w = new Front:
+    w = &Front:
         m     = m
         f     = f
         remap = remap
@@ -39553,7 +39553,7 @@ fn buildStage(
 
 
 fn checkStage(m: *Module, f: *mut Func, o: *Order, vr: *mut ValueRanges) -> u32:
-    h = new Checks:
+    h = &Checks:
         m  = m
         f  = f
         o  = o
@@ -39565,15 +39565,15 @@ fn checkStage(m: *Module, f: *mut Func, o: *Order, vr: *mut ValueRanges) -> u32:
 
 
 fn tailStage(f: *mut Func, o: *mut Order, s: *mut Same, m: *Module) -> bool:
-    sc = new OptScratch:
-        vr = new ValueRanges
+    sc = &OptScratch:
+        vr = &ValueRanges()
 
     return versionTailRanges(f, o, s, m, sc)
 
 
 fn optAndCheckStage(c_: *mut Compiler, f: *mut Func, o: *mut Order):
-    s  = new Same
-    vr = new ValueRanges
+    s  = &Same()
+    vr = &ValueRanges()
 
     c_.optimizeFunc(f, o, s, vr, 0)
 
@@ -39605,10 +39605,10 @@ fn emitStage(
     keepLines: bool,
     sites: *mut ProfileSites
 ) -> CompiledBody:
-    a = new Asm:
+    a = &Asm:
         keepLines = keepLines
 
-    k = new Code:
+    k = &Code:
         m = m
         f = f
         o = o
@@ -39616,24 +39616,24 @@ fn emitStage(
     narrowLoads(f, o, k)
     k.plans()
 
-    l = new Lives:
+    l = &Lives:
         k = k
 
     l.finds()
 
-    r = new Regs:
+    r = &Regs:
         l = l
 
     r.gives()
 
-    p = new Places:
+    p = &Places:
         r = r
         k = k
         l = l
 
     p.settles()
 
-    e = new Maker:
+    e = &Maker:
         a     = a
         s     = p
         k     = k
@@ -39655,7 +39655,7 @@ fn compiles(
     remap: bool
 ) -> CompiledBody:
     f = buildStage(c_.m, index, body, base, remap)
-    o = new Order
+    o = &Order()
 
     o.order(f)
 
@@ -40662,7 +40662,7 @@ fn buildObjectSymbols(lr: *mut LinkObjReader):
 
 
 fn readLinkObject(fd: i32) -> *mut LinkObject:
-    lo = new LinkObject
+    lo = &LinkObject()
 
     lo.raw = readFdAll(fd)
 
@@ -41392,7 +41392,7 @@ fn linkModuleForCompile(m: *mut Module, libcFd: i32, libcSegs: *mut LibcSegs):
 
     lo = readLinkObject(libcFd)
 
-    ls = new LinkState:
+    ls = &LinkState:
         lo = lo
 
     cl = CompileLinker:
@@ -42344,7 +42344,7 @@ fn runLink():
 
     lo = readLinkObject(3)
 
-    ls = new LinkState:
+    ls = &LinkState:
         lo = lo
 
     wl = WasmLinker:
@@ -43830,7 +43830,7 @@ fn icfLookupOrAdd(
 
 
 fn pass1(o: Options):
-    m   = new Module
+    m   = &Module()
     s   = source(0)
     out = sink(1)
 
@@ -44388,7 +44388,7 @@ fn compilePass2Body(
 
 @cold
 fn loadPass2Module() -> *mut Module:
-    m  = new Module
+    m  = &Module()
     p1 = source(3)
 
     m.readPrep1(null, true, &p1)
@@ -45762,7 +45762,7 @@ fn layoutCode(p3: *mut Pass3):
     p3.hasCode.fill(nfuncs, false)
     p3.trampAt.fill(BY_COUNT + nimports, 0)
 
-    a = new Asm
+    a = &Asm()
 
     p3.adapters.base = 0
 
@@ -45878,7 +45878,7 @@ fn writeTextAndRodata(p3: *mut Pass3):
     for k in range(p3.o.shardCount):
         bfd = block if k == 0 break i32(0) else break i32(6 + 2 * (k - 1))
 
-        bs = new BodyStream:
+        bs = &BodyStream:
             s = source(bfd)
 
         if bs.s.word() != PZBD_MAGIC:
@@ -46374,7 +46374,7 @@ fn writePclnAndTrailer(p3: *mut Pass3):
 fn pass3(o: Options):
     p3 = Pass3:
         o   = o
-        m   = new Module
+        m   = &Module()
         out = sink(1)
 
     p3.readShards()

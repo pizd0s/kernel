@@ -35,7 +35,7 @@ fn far() -> usize:
 @cold
 fn lessens():
     for i in irange(300_000):
-        need(new Few(u64(i)).n == u64(i), 50)
+        need((&Few(u64(i))).n == u64(i), 50)
 
 
 fn stale(which: u32) -> u32:
@@ -129,12 +129,12 @@ fn kernelIO():
     m: Map<Str, *mut Few>
 
     for i in range(u64(0), 1500):
-        head = new Node(i, head)
+        head = &Node(i, head)
 
         if i % 50 == 0:
             room: [16]u8
 
-            m[Str(u32(i).digitsIn(room.all()))] = new Few(i * 10 + 3)
+            m[Str(u32(i).digitsIn(room.all()))] = &Few(i * 10 + 3)
 
     gcCollect()
     gcCollectAll()

@@ -900,7 +900,7 @@ fn sockCardCame(name: []u8):
     for x in SOCK_CARDS if not x.gone and x.name.all().same(name):
         return
 
-    card = new SockCard:
+    card = &SockCard:
         name = Buffer(name)
 
     path = card.path("")
@@ -1011,7 +1011,7 @@ fn openSocket(call: *mut Call<SockOf>) throws:
 
     e = call.open(&what)
 
-    s = new SockSocket:
+    s = &SockSocket:
         end  = e
         told = c.POLLOUT
 

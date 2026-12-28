@@ -1191,7 +1191,7 @@ fn ptyNewTerminal(h: *Header) throws -> *mut PtyTerminal:
     if number == PTY_TERMINALS_MAX:
         throw c.ENOSPC
 
-    t = new PtyTerminal:
+    t = &PtyTerminal:
         number   = number
         path     = fmtStr(fn(f) _ = f.out("/dev/pts/").out(number))
         settings = ptyNewSettings()
