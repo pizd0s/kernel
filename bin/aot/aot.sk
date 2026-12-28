@@ -382,16 +382,18 @@ fn ahead(s: *mut Source, count: usize) -> bool:
 
     s.have.resize(room)
 
+    f = File(s.fd)
+
     while kept < count and not s.over:
         to = s.have.part(kept, room - kept)
-        n  = block unsafe break c.read(s.fd, to.items(), to.size())
+
+        n = f.read(to) else:
+            fail("aot: what is read cannot be read")
 
         if n > 0:
-            kept += u32(n)
-        else if n == 0:
+            kept += n
+        else:
             s.over = true
-        else if not isAgain():
-            fail("aot: what is read cannot be read")
 
     s.have.resize(kept)
 

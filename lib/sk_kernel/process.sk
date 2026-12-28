@@ -1,4 +1,4 @@
-// sk:build not host and not wasi
+// sk:build not wasi
 
 
 // Programs, and how they end.

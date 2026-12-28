@@ -1,4 +1,4 @@
-// sk:build not host and not wasi
+// sk:build not wasi
 
 
 // OS primitives for programs running directly on the pizdos kernel.
