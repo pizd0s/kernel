@@ -23,16 +23,31 @@ def main():
 
         tree = next(work.glob("shiton-*"))
         core = [str(p) for p in sorted((tree / "lib" / "sk").glob("*.sk"))]
+        ragel_srcs = [str(p) for p in sorted((tree / "bin" / "ragel").glob("*.sk"))]
         srcs = [str(p) for p in sorted((tree / "bin" / "shiton").glob("*.sk"))]
         seed = str(tree / "bin" / "sk" / "shiton.py")
 
+        ragel_py = work / "ragel.py"
+        json_scan = work / "json_scan.sk"
+        toml_scan = work / "toml_scan.sk"
         first_go = work / "first.go"
         first_bin = work / "first"
         shiton_go = work / "shiton.go"
 
+        # Stage 0: bootstrap ragel.py directly from the checked-in Python seed
+        # (Python uses native json/tomllib intrinsics, so no generated .rl scanners are needed).
+        subprocess.run(
+            [sys.executable, "-B", seed, "cc", "--name", "ragel", "-o", str(ragel_py), *core, *ragel_srcs],
+            check=True,
+        )
+        subprocess.run([sys.executable, "-B", str(ragel_py), "-o", str(json_scan), str(tree / "lib" / "sk" / "json.rl")], check=True)
+        subprocess.run([sys.executable, "-B", str(ragel_py), "-o", str(toml_scan), str(tree / "lib" / "sk" / "toml.rl")], check=True)
+
+        full_core = [*core, str(json_scan), str(toml_scan)]
+
         # Stage 1: bootstrap from checked-in Python seed -> Go -> first compiler.
         subprocess.run(
-            [sys.executable, "-B", seed, "cc", "--name", "shiton", "--flag", "to_go", "--flag", "style", "-o", str(first_go), *core, *srcs],
+            [sys.executable, "-B", seed, "cc", "--name", "shiton", "--flag", "to_go", "--flag", "style", "-o", str(first_go), *full_core, *srcs],
             check=True,
         )
         subprocess.run([sys.executable, "-B", go_py, "build", go, str(first_go), str(first_bin)], check=True)
@@ -42,7 +57,7 @@ def main():
             [
                 str(first_bin), "cc", "--name", "shiton",
                 "--flag", "to_go", "--flag", "to_python", "--flag", "to_wasm", "--flag", "style",
-                "-o", str(shiton_go), *core, *srcs,
+                "-o", str(shiton_go), *full_core, *srcs,
             ],
             check=True,
         )
@@ -51,7 +66,7 @@ def main():
 
         # Standard library archive (libsk.a) and Clang header extractor (c.py).
         Path(out_libsk).parent.mkdir(parents=True, exist_ok=True)
-        subprocess.run([out_shiton, "ar", "-o", out_libsk, *core], check=True)
+        subprocess.run([out_shiton, "ar", "-o", out_libsk, *full_core], check=True)
 
         Path(out_c_py).parent.mkdir(parents=True, exist_ok=True)
         shutil.copyfile(tree / "bin" / "shiton" / "c.py", out_c_py)
