@@ -771,6 +771,7 @@ through it need not say that it throws.
 ## What is made
 
 ```sk
+@vec
 struct Range:
     low:  u32
     high: u32
@@ -809,11 +810,21 @@ fn makes():
     three = Vec([u32(1), 2, 3]) // T of Vec<T> is said by what it is given
 
     need(three.size() == 3)
+
+    ages: Map<Str, u32>
+
+    ages["ada"] = 36 // ages.put("ada", 36)
+
+    age = ages["ada"] else fatal("missing") // ages.get("ada")
+
+    need(age == 36 and ages["none"] == null)
 ```
 
-`T(...)`, `x[i]` and `for y in x` are calls of `construct`, `at` and `each`.
-Write such a function, and the type has that form. `Vec`, `Map`, `HashMap` and
-`Buffer` are written this way, in `lib/sk`.
+`T(...)` and `for y in x` are calls of `construct` and `each`. Indexing on a
+`struct` or `union` is explicit: mark it `@vec` for `x[i]` via `*x.at(i)`
+(returning `*T` or `*mut T`), or `@map` for `x[k]` via `x.get(k)` and `x[k] = v`
+via `x.put(k, v)`. `Vec`, `Map`, `HashMap` and `Buffer` are written this way, in
+`lib/sk`.
 
 What goes by a number is a table:
 
@@ -1222,7 +1233,10 @@ fn main(args: []Str) -> i32:
   `@unsafe`; an `@unsafe` function cannot be taken directly as a `fn(...)`
   value (wrap it in a lambda with `unsafe`).
 - Above a `struct` or `union`: `@opaque` limits all field access and struct
-  literals to its own file.
+  literals to its own file; `@vec` enables `x[i]` (including assignment and `&`)
+  via `at(x, i) -> *T / *mut T`; `@map` enables `x[k]` via `get(x, k)` and
+  `x[k] = v` via `put(x, k, v)`. `@vec` and `@map` are mutually exclusive and
+  verified to declare `at` / `get`.
 - A program's entry point is any function marked `@entry` with signature
   `fn(args: []Str) -> i32` (at most one per program).
 - A function with no `-> T` infers its return (or yielded) type from all its
@@ -1327,7 +1341,8 @@ fn main(args: []Str) -> i32:
 - A key of a `Map` has a `hash(key)` and a `same(key, another)`. A `for` goes
   through a `Map` in the order its keys came; `HashMap<K, V>` is an unordered
   hash table (`size`, `has`, `get`, `put`, `remove`, `clear`, no `each` or
-  `find`) lowered to native `map` in Go and `dict` in Python.
+  `find`) lowered to native `map` in Go and `dict` in Python. Both support
+  `m[k]` (`m.get(k) -> ?V`) and `m[k] = v` (`m.put(k, v)`).
 - The code looks at each address anew after a call, for there may be less memory
   by then: `aot --shrinks`, which the kernel says for what imports
   `__kernel_gc_new`.

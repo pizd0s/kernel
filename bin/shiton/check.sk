@@ -1714,21 +1714,20 @@ fn items(v: *mut Value, at: *Token) throws -> *mut Value:
     return asValue(kItems(), t, at).with(v)
 
 
-fn valued(
+fn indexed(
     k: *mut Checker,
-    e: *Index,
-    at: *Token,
-    _: ?*Type
+    v: *mut Value,
+    index: *mut Value,
+    indexAt: *Token,
+    at: *Token
 ) throws -> *mut Value:
-    v     = k.value(&e.of).some()
-    index = k.value(&e.index)
-    t     = v.t
+    t = v.t
 
     if t.kind == IS_ARRAY:
-        i = k.given(index, int(U32), e.index.at)
+        i = k.given(index, int(U32), indexAt)
 
         if n = i.known if n.size >= t.count:
-            throw e.index.at.error("% of %", [said(n), said(num(t.count))])
+            throw indexAt.error("% of %", [said(n), said(num(t.count))])
 
         made = asValue(kIndex(), t.to(), at).with(v).with(i)
 
@@ -1739,7 +1738,7 @@ fn valued(
         return made
 
     if t.isSlice():
-        i    = k.given(index, int(U32), e.index.at)
+        i    = k.given(index, int(U32), indexAt)
         made = asValue(kIndex(), t.to(), at).with(v).with(i)
 
         made.place   = true
@@ -1747,38 +1746,66 @@ fn valued(
 
         return made
 
-    to_ = t.there().behind()
-
     if t.kind == IS_MAYBE:
-        to_ = t.to()
+        throw at.error(
+            "this is a %, which may be none: if x = ..., or an else",
+            said(t)
+        )
 
-    if not to_.isRecord() or not k.p.functions.has("at"):
-        if t.kind == IS_POINTER:
-            throw at.error(
-                [
-                    "a *T is to one T: an index is of an array, a slice or ",
-                    "what has an at()"
-                ]
-            )
+    to_ = t.behind()
 
-        throw at.error("a % has no index", said(t))
+    if to_.isRecord():
+        rec = k.p.record(to_.name)
 
-    if index.t.isNumeric():
-        index = k.given(index, int(U32), e.index.at)
+        if rec.vec:
+            if index.t.isNumeric():
+                index = k.given(index, int(U32), indexAt)
 
-    got = k.chosen("at", at, [index], v, [])
+            got = k.chosen("at", at, [index], v, [])
 
-    k.resolved(got)
+            k.resolved(got)
 
-    if got.isYielding() or got.throws_:
+            if got.isYielding() or got.throws_:
+                throw at.error(
+                    [
+                        "an at() of an index gives a pointer: it yields ",
+                        "nothing and throws nothing"
+                    ]
+                )
+
+            return got.behind(at)
+
+        if rec.map:
+            got = k.chosen("get", at, [index], v, [])
+
+            k.resolved(got)
+
+            if got.t == nothing():
+                throw at.error("a get() of an index gives a value")
+
+            return got
+
+    if t.kind == IS_POINTER:
         throw at.error(
             [
-                "an at() of an index gives a pointer: it yields nothing and ",
-                "throws nothing"
+                "a *T is to one T: an index is of an array, a slice, @vec or ",
+                "@map"
             ]
         )
 
-    return got.behind(at)
+    throw at.error("a % has no index", said(t))
+
+
+fn valued(
+    k: *mut Checker,
+    e: *Index,
+    at: *Token,
+    _: ?*Type
+) throws -> *mut Value:
+    v     = k.value(&e.of).some()
+    index = k.value(&e.index).some()
+
+    return k.indexed(v, index, e.index.at, at)
 
 
 // ---- operators --------------------------------------------------------------

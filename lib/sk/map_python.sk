@@ -3,6 +3,7 @@
 
 // Native Python dict-backed Map<K, V> (insertion-ordered).
 @intrinsic("map")
+@map
 struct Map<K, V>
 
 
@@ -16,6 +17,10 @@ fn size(m: *Map<K, V>) -> usize
 
 @intrinsic("map.has")
 fn has(m: *Map<K, V>, key: Q) -> bool
+
+
+@intrinsic("map.get")
+fn get(m: *Map<K, V>, key: K) -> ?V
 
 
 @intrinsic("map.get")

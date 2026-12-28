@@ -469,6 +469,8 @@ struct Record:
     foreign:   bool
     isUnion:   bool
     opaque:    bool
+    vec:       bool
+    map:       bool
     intrinsic: u32
     layout:    ?*Layout
 

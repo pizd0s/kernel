@@ -3,6 +3,7 @@
 
 // Native Go map[K]V-backed unordered HashMap<K, V>.
 @intrinsic("hashmap")
+@map
 struct HashMap<K, V>
 
 
@@ -16,6 +17,10 @@ fn size(m: *HashMap<K, V>) -> usize
 
 @intrinsic("map.has")
 fn has(m: *HashMap<K, V>, key: Q) -> bool
+
+
+@intrinsic("map.get")
+fn get(m: *HashMap<K, V>, key: K) -> ?V
 
 
 @intrinsic("map.get")

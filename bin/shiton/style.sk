@@ -2044,6 +2044,8 @@ fn isLarge(y: *Styler, item: *Item) -> bool:
         return (
             struct_.fields.size() > 0
             or struct_.said.opaque
+            or struct_.said.vec
+            or struct_.said.map
             or struct_.said.intrinsic != null
         )
 
@@ -2101,6 +2103,12 @@ fn attributes(s: *Struct) -> Str:
 
     if s.said.opaque:
         yield "@opaque"
+
+    if s.said.vec:
+        yield "@vec"
+
+    if s.said.map:
+        yield "@map"
 
 
 fn attributes(g: *Global) -> Str:

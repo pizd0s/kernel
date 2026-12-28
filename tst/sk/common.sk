@@ -3224,6 +3224,150 @@ fn auditFixes():
     need(gv == 55, 233)
 
 
+@map
+struct PairStore:
+    a: u32
+    b: u32
+
+
+fn get(s: *PairStore, key: Str) -> ?u32:
+    if key.is("a"):
+        return s.a
+
+    if key.is("b"):
+        return s.b
+
+    return null
+
+
+fn put(s: *mut PairStore, key: Str, value: u32):
+    if key.is("a"):
+        s.a = value
+    else if key.is("b"):
+        s.b = value
+
+
+@map
+struct FallibleStore:
+    v: u32
+
+
+fn get(s: *FallibleStore, key: u32) throws -> u32:
+    if key != 1:
+        throw 7
+
+    return s.v
+
+
+fn put(s: *mut FallibleStore, key: u32, value: u32) throws:
+    if key != 1:
+        throw 8
+
+    s.v = value
+
+
+fn maybeNum(ok: bool) -> ?u32:
+    if ok:
+        return 77
+
+    return null
+
+
+fn setFallible(s: *mut FallibleStore, key: u32, value: u32) throws:
+    s[key] = value
+
+
+fn mapIndexing():
+    // Map<Str, u32>: put via m[k] = v, get via m[k], including []u8 lookup.
+    m: Map<Str, u32>
+
+    m["one"] = 1
+    m["two"] = 2
+
+    v1 = m["one"] else fatal("m[one]")
+
+    need(v1 == 1 and m["missing"] == null, 234)
+
+    bytes = "two".all()
+
+    v2 = m[bytes] else fatal("m[bytes]")
+
+    need(v2 == 2, 235)
+
+    // Map[k] = expr else: ... (afterElse path).
+    m["three"] = maybeNum(true) else fatal("maybeNum")
+
+    v3 = m["three"] else fatal("m[three]")
+
+    need(v3 == 77, 236)
+
+    // Non-nullable pointer values + untyped numeric keys.
+    x = u32(123)
+
+    p: Map<u32, *u32>
+
+    p[1] = &x
+
+    got = p[1] else fatal("p[1]")
+
+    need(*got == 123 and p[2] == null, 237)
+
+    // HashMap<u64, u64>: untyped literal and 64-bit keys.
+    hm: HashMap<u64, u64>
+
+    hm[1]            = 10
+    hm[u64(1) << 40] = 20
+
+    h1 = hm[1] else fatal("hm[1]")
+
+    h2 = hm[u64(1) << 40] else fatal("hm[big]")
+
+    need(h1 == 10 and h2 == 20 and hm[999] == null, 238)
+
+    // Nested Vec<Map<Str, u32>>.
+    vm: Vec<Map<Str, u32>>
+
+    vm.pushBack(Map<Str, u32>())
+
+    vm[0]["k"] = 9
+
+    vk = vm[0]["k"] else fatal("vm[0][k]")
+
+    need(vk == 9, 239)
+
+    // Custom @map struct with get/put.
+    ps: PairStore
+
+    ps["a"] = 11
+    ps["b"] = 22
+
+    pa = ps["a"] else fatal("ps[a]")
+
+    pb = ps["b"] else fatal("ps[b]")
+
+    need(pa == 11 and pb == 22 and ps["c"] == null, 240)
+
+    // Custom struct with throwing get/put.
+    fs: FallibleStore
+
+    setFallible(&fs, 1, 55) else fatal("setFallible ok")
+
+    errPut = i32(0)
+
+    setFallible(&fs, 2, 66) else e:
+        errPut = e
+
+    fv = fs[1] else fatal("fs[1]")
+
+    errGet = block:
+        _ = fs[2] else e:
+            break e
+
+        break i32(0)
+
+    need(fv == 55 and errPut == 8 and errGet == 7, 241)
+
+
 // The case of that number, or all that comes out right.
 fn common(which: u32):
     if which:
@@ -3254,3 +3398,4 @@ fn common(which: u32):
     isFar()
     unified()
     auditFixes()
+    mapIndexing()

@@ -317,6 +317,7 @@ fn checked(items: *Vec<Item>, names: *mut NamesOfC) throws -> *mut Program:
         p.function(item.at, f)
 
     p.apart()
+    p.protocols()
 
     for _, alias in p.aliases:
         letters = alias.types.asLetters()
@@ -732,6 +733,8 @@ fn named(p: *mut Program, item: *Item) throws:
             foreign   = of.foreign
             isUnion   = of.isUnion
             opaque    = of.said.opaque or of.foreign
+            vec       = of.said.vec
+            map       = of.said.map
             intrinsic = intId
 
         record.types.append(of.types.all())
@@ -984,6 +987,30 @@ fn apart(p: *mut Program) throws:
                     "% is a field of %: x.% would be two things",
                     [part.text, name, part.text]
                 )
+
+
+// Whether a record has a function of a name and parameter count on it.
+fn hasRecordFn(p: *Program, name: Str, record: Str, count: usize) -> bool:
+    fns = p.functions.get(name) else:
+        return false
+
+    for f in fns.of if f.params.size() == count:
+        of = f.params[0].behind()
+
+        if of.isRecord() and of.name.same(record):
+            return true
+
+    return false
+
+
+// Checks that every @vec has at(x, i) and every @map has get(x, k).
+fn protocols(p: *Program) throws:
+    for name, record in p.records:
+        if record.vec and not p.hasRecordFn("at", name, 2):
+            throw record.at.error("@vec % has no at(x, i)", name)
+
+        if record.map and not p.hasRecordFn("get", name, 2):
+            throw record.at.error("@map % has no get(x, k)", name)
 
 
 // The function of these types: one is made of it when there is none.

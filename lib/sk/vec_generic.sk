@@ -9,6 +9,7 @@ struct VecHead:
 
 
 @opaque
+@vec
 struct Vec<T>:
     data: Fam<VecHead, T>
 

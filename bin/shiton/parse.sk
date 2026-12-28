@@ -57,6 +57,8 @@ struct Said:
     cold:      bool
     inline:    bool
     opaque:    bool
+    vec:       bool
+    map:       bool
     entry:     bool
     unsafe_:   bool
     intrinsic: ?Str
@@ -1344,6 +1346,8 @@ fn attributes(p: *mut Parser) throws -> Said:
             name.is("cold") and noted.cold
             or name.is("inline") and noted.inline
             or name.is("opaque") and noted.opaque
+            or name.is("vec") and noted.vec
+            or name.is("map") and noted.map
             or name.is("entry") and noted.entry
             or name.is("unsafe") and noted.unsafe_
             or name.is("intrinsic") and noted.intrinsic != null
@@ -1356,6 +1360,10 @@ fn attributes(p: *mut Parser) throws -> Said:
             noted.inline = true
         else if name.is("opaque"):
             noted.opaque = true
+        else if name.is("vec"):
+            noted.vec = true
+        else if name.is("map"):
+            noted.map = true
         else if name.is("entry"):
             noted.entry = true
         else if name.is("unsafe"):
@@ -1394,6 +1402,12 @@ fn fnAttr(s: Said) -> ?Str:
 fn typeAttr(s: Said) -> ?Str:
     if s.opaque:
         return "opaque"
+
+    if s.vec:
+        return "vec"
+
+    if s.map:
+        return "map"
 
     return null
 
@@ -1566,6 +1580,9 @@ fn struct_(
     types = p.letters()
 
     fields: Vec<Slot>
+
+    if noted.vec and noted.map:
+        throw at.error("@vec and @map are not on the same struct")
 
     foreign = not isUnion and noted.intrinsic != null and not p.sees(":")
 

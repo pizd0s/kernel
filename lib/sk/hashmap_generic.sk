@@ -17,6 +17,7 @@ struct HashMapData<K, V>:
 
 
 @opaque
+@map
 struct HashMap<K, V>:
     data: ?*mut HashMapData<K, V>
 
@@ -68,7 +69,8 @@ fn has(m: *HashMap<K, V>, key: Q) -> bool:
     return false
 
 
-fn get(m: *HashMap<K, V>, key: Q) -> ?V:
+@inline
+fn getBy(m: *HashMap<K, V>, key: Q) -> ?V:
     d = m.data else:
         return null
 
@@ -76,6 +78,10 @@ fn get(m: *HashMap<K, V>, key: Q) -> ?V:
         return null
 
     return d.slots.all()[at].value
+
+
+fn get(m: *HashMap<K, V>, key: K) -> ?V return m.getBy(key)
+fn get(m: *HashMap<K, V>, key: Q) -> ?V return m.getBy(key)
 
 
 fn rehash(d: *mut HashMapData<K, V>, cap: usize):

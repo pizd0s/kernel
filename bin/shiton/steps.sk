@@ -1115,13 +1115,16 @@ fn apart(k: *mut Checker, s: *Names, at: *Token, v: *mut Value) throws -> Act:
     return asAct(made, at)
 
 
-// The place a value is put in. To put one there is not to read it.
-fn target(k: *mut Checker, e: *Expr) throws -> *mut Value:
-    name  = rootOf(e)
-    x     = block if of = name break k.find(of) else break null
-    was   = block if of = x break of.read else break false
-    place = k.value(e)
-
+// Validates that a value is a mutable place, restoring unread tracking when
+// writing to a local itself.
+fn checkPlace(
+    k: *mut Checker,
+    place: *mut Value,
+    name: ?Str,
+    x: ?*mut Var,
+    was: bool,
+    at: *Token
+) throws -> *mut Value:
     own = block:
         if of = x if root = place.root:
             break root == of
@@ -1133,11 +1136,11 @@ fn target(k: *mut Checker, e: *Expr) throws -> *mut Value:
 
     if not place.place:
         if place.is.vVariant:
-            throw e.at.error(
+            throw at.error(
                 "a union is changed as a whole: u = U: variant = ..."
             )
 
-        throw e.at.error("this is no place to put a value in")
+        throw at.error("this is no place to put a value in")
 
     if place.changes:
         if of = place.root:
@@ -1155,7 +1158,91 @@ fn target(k: *mut Checker, e: *Expr) throws -> *mut Value:
 
         break "what is behind a *T, with no mut,"
 
-    throw e.at.error("% is not to be changed", what)
+    throw at.error("% is not to be changed", what)
+
+
+// The place a value is put in. To put one there is not to read it.
+fn target(k: *mut Checker, e: *Expr) throws -> *mut Value:
+    name  = rootOf(e)
+    x     = block if of = name break k.find(of) else break null
+    was   = block if of = x break of.read else break false
+    place = k.value(e)
+
+    return k.checkPlace(place, name, x, was, e.at)
+
+
+// Assigns to a place, or calls put(x, k, v) for x[k] = v on a @map type.
+fn assign(
+    k: *mut Checker,
+    to_: *Expr,
+    rhs: ?*Expr,
+    given_: ?*mut Value,
+    at: *Token
+) throws -> Done:
+    if idx = to_.unwrapped().is.index:
+        name = rootOf(to_)
+        x    = block if of = name break k.find(of) else break null
+        was  = block if of = x break of.read else break false
+        v    = k.value(&idx.of).some()
+        i    = k.value(&idx.index).some()
+        t    = v.t
+
+        if t.kind != IS_ARRAY and not t.isSlice() and t.kind != IS_MAYBE:
+            rec = t.behind()
+
+            if rec.isRecord() if k.p.record(rec.name).map:
+                if not k.p.hasRecordFn("put", rec.name, 3):
+                    throw at.error("@map % has no put(x, k, v)", rec.name)
+
+                val = block if g = given_:
+                    break g
+                else if e = rhs:
+                    break k.value(e).some()
+                else:
+                    fatal("shiton: an assign of nothing")
+
+                got = k.chosen("put", at, [i, val], v, [])
+
+                if got.isYielding():
+                    throw at.error("a put() of an index yields nothing")
+
+                if got.throws_:
+                    k.passes(got)
+
+                    got = asValue(kRaise(), got.t, at).with(got)
+
+                if of = pendingOf(got):
+                    k.p.pending.pushBack(PendingCall(got, of))
+
+                return Done(asAct(DoSay(got), at), got.t.kind == IS_NEVER)
+
+        place = k.checkPlace(
+            k.indexed(v, i, idx.index.at, to_.at),
+            name,
+            x,
+            was,
+            to_.at
+        )
+
+        val = block if g = given_:
+            break k.given(g, place.t, at)
+        else if e = rhs:
+            break k.given(k.value(e, place.t), place.t, e.at)
+        else:
+            fatal("shiton: an assign of nothing")
+
+        return done(asAct(DoAssign(place, val), at))
+
+    place = k.target(to_)
+
+    val = block if g = given_:
+        break k.given(g, place.t, at)
+    else if e = rhs:
+        break k.given(k.value(e, place.t), place.t, e.at)
+    else:
+        fatal("shiton: an assign of nothing")
+
+    return done(asAct(DoAssign(place, val), at))
 
 
 // The name a place is of.
@@ -1194,13 +1281,11 @@ fn step_(k: *mut Checker, s: *Assign, at: *Token) throws -> Done:
 
             return done(k.new_(s.to.at, v.t, v))
 
+    if s.op.is("="):
+        return k.assign(&s.to, e, null, at)
+
     place = k.target(&s.to)
     t     = place.t
-
-    if s.op.is("="):
-        v = k.given(k.value(e, t), t, e.at)
-
-        return done(asAct(DoAssign(place, v), at))
 
     want: ?*Type
 
@@ -1282,6 +1367,9 @@ fn functionOf(k: *mut Checker, v: *mut Value) throws -> *mut Value:
 
 
 fn step_(k: *mut Checker, s: *Say, at: *Token) throws -> Done:
+    if s.value.unwrapped().is.index != null:
+        throw at.error("this says nothing by itself")
+
     v = k.value(&s.value, null, PENDING)
 
     if (
@@ -1507,10 +1595,7 @@ fn afterElse(k: *mut Checker, s: *Otherwise, made: *mut DoOtherwise) throws:
 
             return
 
-        place = k.target(&x.to)
-        v     = k.given(got, place.t, at)
-
-        made.then = asAct(DoAssign(place, v), at)
+        made.then = k.assign(&x.to, null, got, at).act
 
 
 // What a statement gives a value to, as an error says it.
