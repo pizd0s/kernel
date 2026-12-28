@@ -1,8 +1,0 @@
-// Vec<T> and Buffer helpers built on top of Vec<T>, common to all targets.
-
-
-// The digits of a number.
-fn append(b: *mut Buffer, n: u32):
-    room: [10]u8
-
-    b.append(n.digitsIn(room.all()))

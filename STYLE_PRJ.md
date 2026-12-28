@@ -7,9 +7,9 @@ Per-project settings that the shared [STYLE.md](STYLE.md) delegates here.
   own `STYLE.md` next to its `go.mod`, as `trustme/bin/cargo` does. C++ for the system's own programs will follow
   STYLE.md as written once it appears.
 - **Shiton.** The language of the system's services, in files `.sk`
-  (`bin/shiton/LANGUAGE.md`). Its layout is the compiler's: a file not as
-  `shiton --style` writes it does not compile. Names are as STYLE.md has
-  them.
+  (`https://github.com/pizd0s/shiton`, fetched via `build.py`; kernel overlay
+  in `lib/sk_kernel`). Its layout is the compiler's: a file not as `shiton fmt`
+  writes it does not compile. Names are as STYLE.md has them.
 - **Headers.** Every header except `assert.h` starts with `#pragma once`.
 - **Names.** Functions, types and macros of the libc ABI keep their external
   spelling (`__stdio_write`, `struct stat`, `O_CLOEXEC`). Our own helpers and

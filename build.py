@@ -38,6 +38,7 @@ E2FSPROGS = "1.47.4"
 DOOMGENERIC = "e257a09527062bfb986b6e5e0780839b6cbd5b71"
 PYTHON = "3.14.10"
 STR = "e96fca3f07464a01a4a0f52deb0f6e69be293bd3"
+SHITON = "ce624f0853b3d096591959d3d5b0b7f4b43c045e"
 LLVM = "23.1.5"
 FREEBSD = "14.3"
 OPTIMIZED_ROUTINES = "26.07"
@@ -168,6 +169,28 @@ str_tarball = fetch(
     f"https://github.com/pg83/str/archive/{STR}.tar.gz",
     "0ecc2afb9b111cf0890c0482c81bdbfdb30d1b83cb3f9ea738c82b64b3f2bbec",
     f"$(B)/ext/str-{STR}.tar.gz",
+)
+
+shiton_tarball = fetch(
+    "shiton_tarball",
+    f"https://github.com/pizd0s/shiton/archive/{SHITON}.tar.gz",
+    "926764eb7fac84f40b9fc8bc53ef27964ca00c870ce7a17906754f35bf43b0c5",
+    f"$(B)/ext/shiton-{SHITON}.tar.gz",
+)
+
+# Upstream Shiton compiler, standard library archive (libsk.a), and Clang header
+# extractor (c.py), bootstrapped from the pinned pizd0s/shiton release tarball.
+shiton = command(
+    name="shiton",
+    inputs=["$(S)/dev/shiton.py", "$(S)/dev/go.py"],
+    outputs=["$(B)/bin/shiton/shiton", "$(B)/lib/sk/libsk.a", "$(B)/bin/shiton/c.py"],
+    deps=[shiton_tarball],
+    cmd=[
+        "python3", "$(S)/dev/shiton.py", GO, "$(S)/dev/go.py", shiton_tarball.outputs[0],
+        "$(B)/bin/shiton/shiton", "$(B)/lib/sk/libsk.a", "$(B)/bin/shiton/c.py",
+    ],
+    descr="SK",
+    color="cyan",
 )
 
 llvm_tarball = fetch(
@@ -415,17 +438,17 @@ libc = command(
     color="green",
 )
 
-# What the headers of a C library say, for a program of .sk (bin/shiton/c.py):
+# What the headers of a C library say, for a program of .sk (upstream c.py):
 # its structs, functions and constants, as names.json, made again when a
 # header of it changes; uses are the libraries whose headers its own include.
 def names(name, headers, library=None, uses=()):
     output = f"$(B)/lib/{name}/names.json"
     return command(
         name=f"{name}_names",
-        inputs=[*LIBC_HEADERS, "$(S)/bin/shiton/c.py", "$(S)/dev/wasm.py"],
+        inputs=[*LIBC_HEADERS],
         outputs=[output],
-        deps=[*([library] if library else []), *uses],
-        cmd=["python3", "$(S)/bin/shiton/c.py", CLANG, output, "$(S)/lib/c/include", *(["--of", library.outputs[1]] if library else []),
+        deps=[shiton, *([library] if library else []), *uses],
+        cmd=["python3", shiton.outputs[2], CLANG, output, "$(S)/lib/c/include", *(["--of", library.outputs[1]] if library else []),
              *(arg for used in uses for arg in ("--with", used.outputs[1])), *headers],
         descr="HD",
         color="green",
@@ -709,66 +732,13 @@ libc_kernel = command(
     color="green",
 )
 
-# The standard libraries, packed into .a source archives by `shiton ar`: each
-# file says which targets build it (`// sk:build`), so one .a serves all targets.
-SK_CORE = build.glob("$(S)/lib/sk/*.sk")
+# Kernel-specific Shiton overlay libraries, packed into .a source archives by
+# upstream `shiton ar`: libkernel.a overlays the pizdos kernel OS/I/O bindings
+# and kernel.json ABI onto upstream libsk.a; libprotocol.a holds IPC helpers.
+SK_KERNEL = build.glob("$(S)/lib/sk_kernel/*.sk")
 SK_PROTOCOL = build.glob("$(S)/lib/protocol/sk/*.sk")
 
-# The compiler, which is written in its language. bin/sk/shiton.py is what it
-# once made of itself: that makes the one there is now Go, which is the first
-# compiler; and what the first makes of the same is the compiler, for the machine
-# it is built on. What it has of C is what the runtimes have, bin/shiton/rt.*, and
-# no clang is asked for it. These are in it: one file is made of a program, and is
-# all there is to compile.
-#
-# Its flags say what it can: which outputs it has, and whether it looks at the
-# style, which is most of the time it takes as Python. All is what there is to
-# have; the others are steps to that. The seed makes Go where there is Go, and
-# Python where there is nothing else (boot/bin/tools.sh), and looks at no style.
-SHITON_SEED = "$(S)/bin/sk/shiton.py"
-SHITON_EMBEDDED = ["$(S)/bin/shiton/host.json", *("$(S)/bin/shiton/rt.%s" % name for name in ("go", "py"))]
-SHITON_ALL = ["to_go", "to_python", "to_wasm", "style"]
-SHITON_FIRST = ["to_go", "style"]
-SHITON_SEEDS = ["to_go", "to_python"]
-SHITON_SRCS = build.glob("$(S)/bin/shiton/*.sk")
-SHITON = [*SK_CORE, *SHITON_SRCS]
 
-
-def shiton_by(name, compiler, output, *made, inputs=(), flags=SHITON_ALL, libs=()):
-    srcs = SHITON_SRCS if libs else SHITON
-    return command(
-        name=name,
-        inputs=[*srcs, *SHITON_EMBEDDED, *inputs],
-        outputs=[output],
-        deps=[*made, *libs],
-        cmd=[*compiler, "cc", "--name", "shiton", *(arg for flag in flags for arg in ("--flag", flag)), "-o", output,
-             *(lib.outputs[0] for lib in libs), *srcs],
-        descr="SK",
-        color="cyan",
-    )
-
-
-# A program of Go's that shiton makes, for the machine it is built on.
-def shiton_program(name, source, output):
-    return command(
-        name=name,
-        inputs=["$(S)/dev/go.py"],
-        outputs=[output],
-        deps=[source],
-        cmd=["python3", "$(S)/dev/go.py", "build", GO, source.outputs[0], output],
-        descr="GO",
-        color="light-blue",
-    )
-
-
-shiton_first_go = shiton_by("shiton_first_go", ["python3", SHITON_SEED], "$(B)/bin/shiton/first/shiton.go",
-                            inputs=[SHITON_SEED], flags=SHITON_FIRST)
-shiton_first = shiton_program("shiton_first", shiton_first_go, "$(B)/bin/shiton/first/shiton")
-shiton_go = shiton_by("shiton_go", [shiton_first.outputs[0]], "$(B)/bin/shiton/go/shiton.go", shiton_first)
-shiton = shiton_program("shiton", shiton_go, "$(B)/bin/shiton/shiton")
-
-
-# A .a archive of .sk sources (and optional C names JSON), built by `shiton ar`.
 def sk_library(name, sources, output, c_names=()):
     return command(
         name=name,
@@ -782,27 +752,20 @@ def sk_library(name, sources, output, c_names=()):
     )
 
 
-libsk = sk_library("libsk", SK_CORE, "$(B)/lib/sk/libsk.a")
 libprotocol = sk_library("libprotocol", SK_PROTOCOL, "$(B)/lib/protocol/libprotocol.a")
-libkernel = sk_library("libkernel", [], "$(B)/lib/c/libkernel.a", c_names=[libc_kernel])
-
-# What it makes of itself (using libsk.a): the same Go, or it was not made
-# right; Python, which is to do the same; and the seed there would be now.
-shiton_again = shiton_by("shiton_again", [shiton.outputs[0]], "$(B)/bin/shiton/again/shiton.go", shiton, libs=[libsk])
-shiton_python = shiton_by("shiton_python", [shiton.outputs[0]], "$(B)/bin/shiton/shiton.py", shiton, libs=[libsk])
-shiton_seed = shiton_by("shiton_seed", [shiton.outputs[0]], "$(B)/bin/shiton/seed/shiton.py", shiton, flags=SHITON_SEEDS, libs=[libsk])
+libkernel = sk_library("libkernel", SK_KERNEL, "$(B)/lib/c/libkernel.a", c_names=[libc_kernel])
 
 
 # A program of .sk: what the compiler makes of its sources and .a libraries,
-# with the kernel's C ABI (libkernel.a). embedded are files the sources embed.
-def sk_program(name, sources, output, libs=(libsk,), made=(), embedded=()):
+# with upstream libsk.a and the kernel's overlay (libkernel.a).
+def sk_program(name, sources, output, libs=(), made=(), embedded=()):
     return command(
         name="%s_sk" % name,
         inputs=[*sources, *embedded],
         outputs=[output],
         deps=[shiton, libkernel, *libs, *made],
         cmd=[shiton.outputs[0], "cc", "--name", name, "-o", output,
-             libkernel.outputs[0], *(lib.outputs[0] for lib in libs),
+             libkernel.outputs[0], shiton.outputs[1], *(lib.outputs[0] for lib in libs),
              *sources, *(node.outputs[0] for node in made)],
         descr="SK",
         color="cyan",
@@ -817,8 +780,8 @@ aot = command(
     name="aot",
     inputs=["$(S)/bin/aot/aot.sk"],
     outputs=["$(B)/bin/aot/aot.wasm"],
-    deps=[shiton, libkernel, libsk],
-    cmd=[shiton.outputs[0], "cc", "-o", "$(B)/bin/aot/aot.wasm", libkernel.outputs[0], libsk.outputs[0], "$(S)/bin/aot/aot.sk"],
+    deps=[shiton, libkernel],
+    cmd=[shiton.outputs[0], "cc", "-o", "$(B)/bin/aot/aot.wasm", libkernel.outputs[0], shiton.outputs[1], "$(S)/bin/aot/aot.sk"],
     descr="SK", color="cyan",
 )
 
@@ -826,8 +789,8 @@ aot_native_go = command(
     name="aot_native_go",
     inputs=["$(S)/bin/aot/aot.sk"],
     outputs=["$(B)/bin/aot/aot.go"],
-    deps=[shiton, libsk],
-    cmd=[shiton.outputs[0], "cc", "-o", "$(B)/bin/aot/aot.go", libsk.outputs[0], "$(S)/bin/aot/aot.sk"],
+    deps=[shiton],
+    cmd=[shiton.outputs[0], "cc", "-o", "$(B)/bin/aot/aot.go", shiton.outputs[1], "$(S)/bin/aot/aot.sk"],
     descr="SK", color="cyan",
 )
 
@@ -917,7 +880,7 @@ PROTOCOL_SOURCES = build.glob("$(S)/lib/protocol/*.cpp")
 PROTOCOL_HEADERS = build.glob("$(S)/lib/protocol/*.h")
 TOOL_INPUTS = [*PROTOCOL_HEADERS, "$(S)/bin/tools/make.py", "$(S)/dev/wasm.py", *LIBC_HEADERS]
 
-tools_module = sk_program("tools", build.glob("$(S)/bin/tools/*.sk"), "$(B)/bin/tools/tools.wasm", libs=(libsk, libprotocol))
+tools_module = sk_program("tools", build.glob("$(S)/bin/tools/*.sk"), "$(B)/bin/tools/tools.wasm", libs=(libprotocol,))
 tools = executable("tools_exe", tools_module, "$(B)/bin/tools/tools")
 tools_pkg = package("bin/tools", ["--file", "bin/tools", tools.outputs[0], *(arg for tool in TOOLS for arg in ("--link", "bin/" + tool, "tools"))],
                     deps=[tools])
@@ -992,52 +955,12 @@ inet_sockets = executable("inet_sockets_exe", command(
     color="cyan",
 ), "$(B)/tst/inet_sockets")
 
-# The program of tst/test_sk.py: a module as it is made, and made Python and Go too.
-# What tst/sk/common.sk has in it.
-SK_EMBEDDED = "$(S)/tst/sk/told.bin"
-SK_RUN_SRCS = ["$(S)/tst/sk/common.sk", "$(S)/tst/sk/run.sk", "$(S)/tst/sk/shapes.sk"]
-sk_run = executable("sk_run_exe", sk_program("run", SK_RUN_SRCS, "$(B)/tst/sk/run.wasm", embedded=[SK_EMBEDDED]), "$(B)/tst/sk/run")
-sk_run_go = shiton_program("sk_run_go", command(
-    name="run_go",
-    inputs=[*SK_RUN_SRCS, SK_EMBEDDED],
-    outputs=["$(B)/tst/sk/run.go"],
-    deps=[shiton, libsk],
-    cmd=[shiton.outputs[0], "cc", "-o", "$(B)/tst/sk/run.go", libsk.outputs[0], *SK_RUN_SRCS],
-    descr="SK",
-    color="cyan",
-), "$(B)/tst/sk/run_go")
-# Its header of odd things, as bin/shiton/c.py reads it.
-sk_names = command(
-    name="sk_names",
-    inputs=[*LIBC_HEADERS, "$(S)/tst/sk/c/include/odd.h", "$(S)/bin/shiton/c.py", "$(S)/dev/wasm.py"],
-    outputs=["$(B)/tst/sk/names.json"],
-    cmd=["python3", "$(S)/bin/shiton/c.py", CLANG, "$(B)/tst/sk/names.json", "$(S)/lib/c/include", "--of", "$(S)/tst/sk/c", "odd.h"],
-    descr="HD",
-    color="green",
+# Kernel integration test for the Shiton overlay (lib/sk_kernel + libkernel.a).
+sk_kernel_exe = executable(
+    "sk_kernel_exe",
+    sk_program("sk_kernel", ["$(S)/tst/sk_kernel.sk"], "$(B)/tst/sk_kernel.wasm"),
+    "$(B)/tst/sk_kernel",
 )
-
-# The text on the language as a page, and the program it is, of tst/test_language.py.
-LANGUAGE = "$(S)/bin/shiton/LANGUAGE.md"
-language_page = command(
-    name="language",
-    inputs=[LANGUAGE, "$(S)/dev/page.py"],
-    outputs=["$(B)/doc/language.html"],
-    cmd=["python3", "$(S)/dev/page.py", LANGUAGE, "-o", "$(B)/doc/language.html"],
-    descr="MD",
-    color="cyan",
-)
-
-
-language_code = command(
-    name="language_code",
-    inputs=[LANGUAGE, "$(S)/dev/page.py"],
-    outputs=["$(B)/tst/language/language.sk"],
-    cmd=["python3", "$(S)/dev/page.py", LANGUAGE, "--code", "-o", "$(B)/tst/language/language.sk"],
-    descr="MD",
-    color="cyan",
-)
-
-language_exe = executable("language_exe", sk_program("language", [], "$(B)/tst/language/language.wasm", made=[language_code]), "$(B)/tst/language/language")
 
 # The program of tst/test_watchdir.py, which hands it to the system.
 watch_dir = executable("watch_dir_exe", command(
@@ -1881,7 +1804,7 @@ boot_sources = command(
 BOOT_RELEASES = [ncurses_tarball, libedit_tarball, dash_tarball, zlib_tarball, bzip2_tarball, xz_tarball, zstd_tarball, sqlite_tarball,
                  python_tarball, llvm_tarball, make_tarball, ninja_tarball, cmake_tarball, gawk_tarball, doomgeneric_tarball, doom_wad,
                  busybox_tarball, bash_tarball, *bash_patches, pcre2_tarball, glib_tarball, slang_tarball, mc_tarball, e2fsprogs_tarball,
-                 fstack_tarball, freebsd_slice, llvm_libc_slice, arm_tarball, str_tarball, mbedtls_tarball, picotls_tarball,
+                 fstack_tarball, freebsd_slice, llvm_libc_slice, arm_tarball, str_tarball, shiton_tarball, mbedtls_tarball, picotls_tarball,
                  ngtcp2_tarball, nghttp2_tarball, nghttp3_tarball, curl_tarball, wget_tarball, cacert]
 boot_releases = command(
     name="boot_releases",
@@ -1957,9 +1880,7 @@ APPLICATION_TESTED = {
     "net": [vm, net_probe, inet_exe, rootfs, inet_sockets],
     "quic": [vm, rootfs, quic_sockets, quic_certificates],
     "fetch": [vm, rootfs, fetch_certificates, h3_server, quic_certificates],
-    "sk": [vm, vm_chaos, rootfs, sk_run, shiton, libc_kernel, sk_names],
-    "shiton": [shiton_python, shiton_seed, shiton, shiton_go, shiton_again, sk_run_go, libc_kernel, sk_names],
-    "language": [vm, rootfs, language_exe, shiton, libc_kernel],
+    "sk_kernel": [vm, vm_chaos, rootfs, sk_kernel_exe],
     "watchdir": [vm, rootfs, watch_dir],
     "unix_sockets": [vm, rootfs, unix_sockets],
     "vfs": [vm, rootfs],
@@ -1977,9 +1898,7 @@ APPLICATION_TESTED = {
 }
 TESTED = {**E2E_TESTED, **APPLICATION_TESTED}
 # What a test reads beside what is made for it.
-READ = {"language": [*SK_CORE, LANGUAGE, "$(S)/dev/page.py"],
-        "sk": [*SK_CORE, "$(S)/tst/sk/c/names.json", *LIBC_HEADERS],
-        "shiton": ["$(S)/tst/test_sk.py", *SHITON_EMBEDDED, SK_EMBEDDED, *build.glob("$(S)/bin/**/*.sk"), *build.glob("$(S)/lib/**/*.sk"), *build.glob("$(S)/tst/**/*.sk")]}
+READ = {}
 tests = []
 e2e_tests = []
 # Tests of groups of their own, run when asked, not of test's: test_boot's,

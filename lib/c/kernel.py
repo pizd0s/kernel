@@ -26,13 +26,13 @@ GONE = re.compile(r"malloc.*|calloc|realloc.*|free|(posix_)?memalign|aligned_all
 
 NUMBER, PLACE, TEXT = "i32", ["*mut", "u8"], ["*", "char"]
 
-# What only the library calls.
+# What only the library calls: abstract name -> (kernel import symbol, params, result, collects).
 OWN = {
-    "__kernel_gc_new": (["u32", ["*", "u8"]], PLACE),
-    "__kernel_gc_room": ([PLACE, "u32"], "void"),
-    "__kernel_gc_collect": (["u32"], "void"),
-    "__kernel_gc_manual": (["u32"], "void"),
-    "__kernel_strerror": ([NUMBER, PLACE, "u32"], "void"),
+    "gc_new": ("__kernel_gc_new", ["u32", ["*", "u8"]], PLACE, True),
+    "gc_room": ("__kernel_gc_room", [PLACE, "u32"], "void", False),
+    "gc_collect": ("__kernel_gc_collect", ["u32"], "void", True),
+    "gc_manual": ("__kernel_gc_manual", ["u32"], "void", False),
+    "__kernel_strerror": ("__kernel_strerror", [NUMBER, PLACE, "u32"], "void", False),
 }
 
 DECLARED = re.compile(r"^KERNEL(?:_VOID|_NORETURN)?(_SIZED)?\((.*)\)$", re.M)
@@ -108,7 +108,7 @@ def main():
             else:
                 at += 1
 
-        functions[name] = {**of["functions"][name], "import": sizes}
+        functions[name] = {**of["functions"][name], "module": "kernel", "import": sizes}
 
     # Direct __kernel_X declarations (variadics and _Fork).
     EXTRA_SIZES = {
@@ -124,13 +124,21 @@ def main():
         params = [p.strip() for p in split(params_text)] if params_text.strip() != "void" else []
 
         if name in EXTRA_SIZES:
-            functions[name] = {**of["functions"][name], "import": EXTRA_SIZES[name]}
+            functions[name] = {**of["functions"][name], "module": "kernel", "import": EXTRA_SIZES[name]}
         elif not params or params[-1] == "va_list":
-            functions[name] = {**of["functions"][name], "import": []}
+            functions[name] = {**of["functions"][name], "module": "kernel", "import": []}
 
-    for name, (params, result) in OWN.items():
-        assert name in kernels, name
-        functions[name] = {"params": [["", param] for param in params], "result": result, "import": []}
+    for name, (sym, params, result, collects) in OWN.items():
+        assert sym in kernels, sym
+        entry = {"params": [["", param] for param in params], "result": result, "module": "kernel", "import": []}
+
+        if sym != name:
+            entry["symbol"] = sym
+
+        if collects:
+            entry["collects"] = True
+
+        functions[name] = entry
 
     open(out, "w").write(written({**of, "functions": functions, "vars": {}}))
 

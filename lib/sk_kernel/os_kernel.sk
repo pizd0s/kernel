@@ -1,4 +1,4 @@
-// sk:build not host
+// sk:build not host and not wasi
 
 
 // OS primitives for programs running directly on the pizdos kernel.
@@ -6,6 +6,7 @@ const CTL_OPEN = 128
 
 // The end of the program, with a status.
 fn leave(status: i32) -> Never unsafe c._exit(status)
+fn abort() -> Never unsafe c.abort()
 
 
 // A line for who ran the program.
@@ -132,3 +133,24 @@ fn openFile(path: Str, flags: i32, bits: i32) throws -> i32:
 fn putWord(b: *mut Buffer, n: u32):
     for i in irange(4):
         b.pushBack(u8(n >> 8 * i & 255))
+
+
+@intrinsic("rt.started")
+fn started() -> []Str:
+    when sk.wasm:
+        unsafe moreRoom(0)
+
+        out: Vec<Str>
+
+        if KEPT_HEAP.count unsafe:
+            raw = Span(cast<*?*u8>(KEPT_HEAP.items), KEPT_HEAP.count)
+
+            for i in range(KEPT_HEAP.count):
+                if p = raw[i]:
+                    out.pushBack(Str(fromC(p)))
+                else:
+                    out.pushBack("")
+
+        return out.all()
+    else:
+        return []

@@ -1,7 +1,0 @@
-// sk:build not kernel
-
-
-fn gcManual(on: bool) _ = on
-fn gcCollect() return
-fn gcCollectAll() return
-fn gcCollectIf(bytes: usize) _ = bytes

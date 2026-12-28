@@ -1,4 +1,4 @@
-// sk:build not host
+// sk:build not host and not wasi
 
 
 // The names of a directory.

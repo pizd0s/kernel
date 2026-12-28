@@ -1,4 +1,8 @@
-// Open file descriptor wrapper implementing Reader, Writer, and Closer.
+// sk:build not host and not wasi
+
+
+// Open file descriptor wrapper implementing Reader, Writer, and Closer on the
+// pizdos kernel.
 
 
 struct File:
