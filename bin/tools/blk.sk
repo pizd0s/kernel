@@ -155,9 +155,11 @@ fn registeredBlk(name: Str, first: u64, length: u64) -> bool:
 // ready, which it closes once it is up.
 fn fileSystem(name: Str, number: u32, ready: i32):
     path = fmtStr(
-        fn(f) _ = f.out("/dev/blk/").out(name).outChar('/').out(number).out(
-            "/data"
-        )
+        fn(f) _ = f.out("/dev/blk/")
+            .out(name)
+            .outChar('/')
+            .out(number)
+            .out("/data")
     )
 
     fsName = fmtStr(

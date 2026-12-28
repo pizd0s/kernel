@@ -529,9 +529,9 @@ fn answered(q: *mut DnsQuery, m: []u8) throws:
 
     for r in m.dnsRecords() block next:
         if r.kind == c.ns_t_a and r.length == 4:
-            _ = f.out(r.owner.all()).out(" a ").out(
-                Ipv4(network(m.dnsWord(r.at)))
-            )
+            _ = f.out(r.owner.all())
+                .out(" a ")
+                .out(Ipv4(network(m.dnsWord(r.at))))
 
             found = true
         else if r.kind == c.ns_t_cname:

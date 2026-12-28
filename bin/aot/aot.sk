@@ -25732,9 +25732,12 @@ fn shownFmt(f: *Func, o: *mut Fmt) throws:
         for v in f.valsOf(b):
             x = f.vals[v]
 
-            _ = o.out("    v").out(v).out(" = ").out(DOES[x.op].name).outChar(
-                ' '
-            ).out(kindName(u32(x.kind)))
+            _ = o.out("    v")
+                .out(v)
+                .out(" = ")
+                .out(DOES[x.op].name)
+                .outChar(' ')
+                .out(kindName(u32(x.kind)))
 
             for a in f.argsOf(v):
                 _ = o.out(" v").out(a)
@@ -25787,24 +25790,28 @@ fn shownCodeFmt(k: *Code, o: *mut Fmt) throws:
         _ = o.out(2 * i).out(" b").out(s.b).outChar(' ')
 
         if s.v:
-            _ = o.outChar('v').out(s.v).outChar(' ').out(
-                DOES[k.f.vals[s.v].op].name
-            )
+            _ = o.outChar('v')
+                .out(s.v)
+                .outChar(' ')
+                .out(DOES[k.f.vals[s.v].op].name)
         else:
             _ = o.out(
                 block if k.begins[s.b] == i break "begins" else break "ends"
             )
 
         for n in k.needs.part(s.first, s.count):
-            _ = o.outChar(' ').out(
-                block
-                if n.how < OUT
-                break HOWS[min(u32(n.how), ROOM)]
-                else
-                break "="
-            ).out(":v").out(n.v).outChar('@').out(
-                block if n.loc > 0xffff break 0xffff else break n.loc
-            )
+            _ = o.outChar(' ')
+                .out(
+                    block
+                    if n.how < OUT
+                    break HOWS[min(u32(n.how), ROOM)]
+                    else
+                    break "="
+                )
+                .out(":v")
+                .out(n.v)
+                .outChar('@')
+                .out(block if n.loc > 0xffff break 0xffff else break n.loc)
 
         _ = o.nl()
 
@@ -40935,9 +40942,8 @@ fn linkGlobalIdx(ls: *LinkState, symbol: u32) -> u32:
     ok = (
         sym.flags & LINKED_UNDEFINED != 0
         and sym.index < lo.globalImports.size()
-        and lo.raw.partOf(lo.globalImports[sym.index].name).is(
-            "__stack_pointer"
-        )
+        and lo.raw.partOf(lo.globalImports[sym.index].name)
+            .is("__stack_pointer")
     )
 
     need(ok, "libc.wasm: a global that is no __stack_pointer")
@@ -40953,9 +40959,8 @@ fn linkTableIdx(ls: *mut LinkState, symbol: u32) -> u32:
     ok = (
         sym.flags & LINKED_UNDEFINED != 0
         and sym.index < lo.tableImports.size()
-        and lo.raw.partOf(lo.tableImports[sym.index].name).is(
-            "__indirect_function_table"
-        )
+        and lo.raw.partOf(lo.tableImports[sym.index].name)
+            .is("__indirect_function_table")
     )
 
     need(ok, "libc.wasm: a table that is no __indirect_function_table")
@@ -41130,9 +41135,8 @@ fn bindAndCheck(cl: *mut CompileLinker) -> bool:
         same_ = (
             have < ls.types.size()
             and want < lo.types.size()
-            and ls.typeBuf.partOf(ls.types[have]).same(
-                lo.raw.partOf(lo.types[want])
-            )
+            and ls.typeBuf.partOf(ls.types[have])
+                .same(lo.raw.partOf(lo.types[want]))
         )
 
         if not same_:
@@ -41225,9 +41229,8 @@ fn layoutCompileFuncs(cl: *mut CompileLinker):
 
             same_ = (
                 t < ls.types.size()
-                and ls.typeBuf.partOf(ls.types[t]).same(
-                    lo.raw.partOf(lo.types[imp.typ])
-                )
+                and ls.typeBuf.partOf(ls.types[t])
+                    .same(lo.raw.partOf(lo.types[imp.typ]))
             )
 
             if not same_:
@@ -41781,9 +41784,8 @@ fn bindAndReadMeta(wl: *mut WasmLinker) -> bool:
         same_ = (
             have < ls.types.size()
             and want < lo.types.size()
-            and ls.typeBuf.partOf(ls.types[have]).same(
-                lo.raw.partOf(lo.types[want])
-            )
+            and ls.typeBuf.partOf(ls.types[have])
+                .same(lo.raw.partOf(lo.types[want]))
         )
 
         if not same_:
@@ -41897,9 +41899,8 @@ fn layoutLinkedFuncs(wl: *mut WasmLinker):
 
             same_ = (
                 t < ls.types.size()
-                and ls.typeBuf.partOf(ls.types[t]).same(
-                    lo.raw.partOf(lo.types[imp.typ])
-                )
+                and ls.typeBuf.partOf(ls.types[t])
+                    .same(lo.raw.partOf(lo.types[imp.typ]))
             )
 
             if not same_:

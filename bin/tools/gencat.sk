@@ -400,9 +400,14 @@ fn catTell(name: Str, text: []u8, start: usize):
     bad = text.part(start, s.at - start)
 
     msg = fmtStr fn(f):
-        _ = f.out("gencat: ").out(name).outChar(':').out(number).out(": ").out(
-            bad
-        ).out(": not a line of a message file").nl()
+        _ = f.out("gencat: ")
+            .out(name)
+            .outChar(':')
+            .out(number)
+            .out(": ")
+            .out(bad)
+            .out(": not a line of a message file")
+            .nl()
 
     errOut(msg.all())
 

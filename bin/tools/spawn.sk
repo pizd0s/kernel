@@ -28,9 +28,11 @@ const CLASSES = [
 
 fn spawnUsage() -> i32:
     msg = fmtStr fn(f):
-        _ = f.out("usage: spawn ").out(
-            "[--asan] [--strace[=class,...]] [--out file] [--exec | --wait]"
-        ).out(" -- command [arg...]\nclasses:")
+        _ = f.out("usage: spawn ")
+            .out(
+                "[--asan] [--strace[=class,...]] [--out file] [--exec | --wait]"
+            )
+            .out(" -- command [arg...]\nclasses:")
 
         for class in CLASSES:
             _ = f.outChar(' ').out(class.name)

@@ -192,10 +192,8 @@ fn hand(
     to = card.stack.live() else:
         throw c.ENETDOWN
 
-    bound = bytesOf(&s.bound).part(
-        0,
-        block if s.isBound() break sizeof(c.sockaddr_in) else break 0
-    )
+    bound = bytesOf(&s.bound)
+        .part(0, block if s.isBound() break sizeof(c.sockaddr_in) else break 0)
 
     end = s.end.live() else fatal("sockmgr: closed socket")
 
@@ -1046,9 +1044,15 @@ fn writeSockState(f: *mut Fmt) throws:
     _ = f.out("auto ").out(SOCK_PATTERN.all()).nl()
 
     for x in sockStacks():
-        _ = f.out("stack ").out(x.name.all()).out(" inet ").out(
-            Ipv4(x.address)
-        ).outChar('/').out(x.prefix).out(" gateway ").out(Ipv4(x.router)).nl()
+        _ = f.out("stack ")
+            .out(x.name.all())
+            .out(" inet ")
+            .out(Ipv4(x.address))
+            .outChar('/')
+            .out(x.prefix)
+            .out(" gateway ")
+            .out(Ipv4(x.router))
+            .nl()
 
 
 fn sockState() -> Buffer:
