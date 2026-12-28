@@ -949,14 +949,13 @@ var NEWEST: ?*Page
 
 
 fn seen(pages: *mut Map<Str, *mut Page>, path: []u8):
-    p = pages.get(path) else:
+    p = pages[path] else:
         made = new Page:
             path = Str(path)
             last = NEWEST
 
-        NEWEST = made
-
-        pages.put(made.path, made)
+        NEWEST           = made
+        pages[made.path] = made
 
         return
 
@@ -1132,7 +1131,7 @@ fn counted(items: Iter<u32>) -> Vec<Count>:
         if n = all.find(x):
             *n += 1
         else:
-            all.put(x, 1)
+            all[x] = 1
 
     counts = Vec(Count(x, n) for x, n in all)
 
@@ -1235,8 +1234,7 @@ fn main(args: []Str) -> i32:
 - Above a `struct` or `union`: `@opaque` limits all field access and struct
   literals to its own file; `@vec` enables `x[i]` (including assignment and `&`)
   via `at(x, i) -> *T / *mut T`; `@map` enables `x[k]` via `get(x, k)` and
-  `x[k] = v` via `put(x, k, v)`. `@vec` and `@map` are mutually exclusive and
-  verified to declare `at` / `get`.
+  `x[k] = v` via `put(x, k, v)`. `@vec` and `@map` are mutually exclusive.
 - A program's entry point is any function marked `@entry` with signature
   `fn(args: []Str) -> i32` (at most one per program).
 - A function with no `-> T` infers its return (or yielded) type from all its

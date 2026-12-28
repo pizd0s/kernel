@@ -248,7 +248,7 @@ fn className(y: *mut Py, t: *Type) throws -> Str:
 
         throw at.noPython("has no %, a struct of C's", [said(t)])
 
-    if cls = y.classes.get(t):
+    if cls = y.classes[t]:
         return cls.name
 
     return y.own(t.name)
@@ -397,7 +397,7 @@ fn reachType(y: *mut Py, t: *Type) throws:
     if y.seenType.has(t):
         return
 
-    y.seenType.put(t, true)
+    y.seenType[t] = true
 
     if (
         t.kind == IS_POINTER
@@ -451,30 +451,31 @@ fn reachType(y: *mut Py, t: *Type) throws:
             name  = filled("%_%", [base, said(num(n))])
             n    += 1
 
-        y.classNames.put(name, true)
+        y.classNames[name] = true
 
         cls = new PyClass:
             name = name
             t    = t
 
-        y.classes.put(t, cls)
+        y.classes[t] = cls
+
         y.classList.pushBack(cls)
 
         fields = y.p.fieldsOf(t)
 
         for fname in fields.names:
-            cls.fields.put(y.own(fname), true)
+            cls.fields[y.own(fname)] = true
 
         for ft in fields.types:
             y.reachType(ft)
 
 
 fn reachMapKey(y: *mut Py, k: *Type) throws:
-    if fns = y.p.functions.get("hash") for f in fns.of for inst in f.instances:
+    if fns = y.p.functions["hash"] for f in fns.of for inst in f.instances:
         if inst.params.size() == 1 and inst.params[0].behind() == k:
             y.reachInst(inst)
 
-    if fns = y.p.functions.get("same") for f in fns.of for inst in f.instances:
+    if fns = y.p.functions["same"] for f in fns.of for inst in f.instances:
         if (
             inst.params.size() == 2
             and inst.params[0].behind() == k
@@ -487,7 +488,8 @@ fn reachInst(y: *mut Py, of: *mut Instance) throws:
     if y.seenInst.has(of.id):
         return
 
-    y.seenInst.put(of.id, true)
+    y.seenInst[of.id] = true
+
     y.reached.pushBack(of)
 
     was = y.at
@@ -514,7 +516,7 @@ fn reachVal(y: *mut Py, v: *mut Value) throws:
 
     if x = is_.vGlobal:
         if not y.seenGlobal.has(x.name):
-            y.seenGlobal.put(x.name, true)
+            y.seenGlobal[x.name] = true
 
             t = y.p.knownGlobal(x)
 
@@ -720,7 +722,7 @@ fn ownerOf(y: *Py, of: *Instance) -> ?*mut PyClass:
     if not y.isOwnRecord(b0):
         return null
 
-    cls = y.classes.get(b0) else:
+    cls = y.classes[b0] else:
         return null
 
     if of.fn_.name.is("construct"):
@@ -871,7 +873,7 @@ fn valCallsKey(y: *Py, v: *Value, out: *mut Buffer) -> bool:
             out.append("B:")
             out.append(said(num(id)))
             out.pushBack(';')
-        else if f = y.byInst.get(x.id):
+        else if f = y.byInst[x.id]:
             if f.owner != null:
                 out.append("M:")
                 out.append(f.name)
@@ -883,7 +885,7 @@ fn valCallsKey(y: *Py, v: *Value, out: *mut Buffer) -> bool:
         else:
             return false
     else if x = is_.vConstruct:
-        if f = y.byInst.get(x.id):
+        if f = y.byInst[x.id]:
             out.append("C:")
 
             if cls = f.owner:
@@ -895,7 +897,7 @@ fn valCallsKey(y: *Py, v: *Value, out: *mut Buffer) -> bool:
         else:
             return false
     else if x = is_.vNewConstruct:
-        if f = y.byInst.get(x.id):
+        if f = y.byInst[x.id]:
             out.append("C:")
 
             if cls = f.owner:
@@ -934,8 +936,7 @@ fn nameGroup(
 ):
     if group.size() == 1 and not used.has(base):
         group[0].name = base
-
-        used.put(base, true)
+        used[base]    = true
 
         return
 
@@ -957,7 +958,7 @@ fn nameGroup(
 
             break done
 
-        seen.put(bt.name, true)
+        seen[bt.name] = true
 
     if distinct:
         for f in group:
@@ -969,9 +970,8 @@ fn nameGroup(
                 cand  = filled("%_%_%", [base, tname, said(num(n))])
                 n    += 1
 
-            f.name = cand
-
-            used.put(cand, true)
+            f.name     = cand
+            used[cand] = true
 
         return
 
@@ -988,8 +988,7 @@ fn nameGroup(
                 n    += 1
 
         group[i].name = cand
-
-        used.put(cand, true)
+        used[cand]    = true
 
 
 fn plan(y: *mut Py):
@@ -1007,7 +1006,7 @@ fn plan(y: *mut Py):
     topUsed: HashMap<Str, bool>
 
     for cls in y.classList:
-        topUsed.put(cls.name, true)
+        topUsed[cls.name] = true
 
     classUsed: Vec<HashMap<Str, bool>>
 
@@ -1017,7 +1016,7 @@ fn plan(y: *mut Py):
         cls = y.classList[i]
 
         for k, _ in cls.fields:
-            classUsed[i].put(k, true)
+            classUsed[i][k] = true
 
         y.nameClassMethods(cls, &classUsed[i])
 
@@ -1035,12 +1034,13 @@ fn plan(y: *mut Py):
             [inst.fn_.name, inst.fn_.at.path, said(num(inst.fn_.at.line))]
         )
 
-        grp = block if g = byFn.get(key):
+        grp = block if g = byFn[key]:
             break g
         else:
             made = new InstGroup
 
-            byFn.put(key, made)
+            byFn[key] = made
+
             fnKeys.pushBack(key)
 
             break made
@@ -1051,7 +1051,7 @@ fn plan(y: *mut Py):
 
     addedOnClass: HashMap<Str, bool>
 
-    for key in fnKeys if grp = byFn.get(key):
+    for key in fnKeys if grp = byFn[key]:
         groups: Vec<*mut PyFn>
 
         for inst in grp.of:
@@ -1077,9 +1077,9 @@ fn plan(y: *mut Py):
                         and gk.all().same(ck.all())
                     ):
                         g.insts.pushBack(inst)
-                        y.byInst.put(inst.id, g)
 
-                        merged = true
+                        y.byInst[inst.id] = g
+                        merged            = true
 
                         break done
 
@@ -1092,7 +1092,9 @@ fn plan(y: *mut Py):
                     poly  = hasKey
 
                 pf.insts.pushBack(inst)
-                y.byInst.put(inst.id, pf)
+
+                y.byInst[inst.id] = pf
+
                 groups.pushBack(pf)
 
                 if cls = owner:
@@ -1101,7 +1103,7 @@ fn plan(y: *mut Py):
                     else:
                         cls.methods.pushBack(pf)
 
-                    addedOnClass.put(cls.name, true)
+                    addedOnClass[cls.name] = true
                 else:
                     y.freeFns.pushBack(pf)
 
@@ -1139,7 +1141,8 @@ fn registerOne(y: *mut Py, inst: *mut Instance):
         name  = ""
 
     pf.insts.pushBack(inst)
-    y.byInst.put(inst.id, pf)
+
+    y.byInst[inst.id] = pf
 
     if cls = owner:
         if ctor:
@@ -1167,19 +1170,20 @@ fn nameClassMethods(y: *Py, cls: *mut PyClass, used: *mut HashMap<Str, bool>):
     for m in cls.methods if m.name.all().size() == 0:
         base = y.own(m.of.fn_.name)
 
-        g = block if g_ = groups.get(base):
+        g = block if g_ = groups[base]:
             break g_
         else:
             made = new PyGroup
 
-            groups.put(base, made)
+            groups[base] = made
+
             order.pushBack(base)
 
             break made
 
         g.of.pushBack(m)
 
-    for base in order if g = groups.get(base):
+    for base in order if g = groups[base]:
         y.nameGroup(base, g.of.all(), 1, used, true)
 
 
@@ -1193,19 +1197,20 @@ fn nameFreeFns(y: *Py, used: *mut HashMap<Str, bool>, from: usize):
         if f.name.all().size() == 0:
             base = y.own(f.of.fn_.name)
 
-            g = block if g_ = groups.get(base):
+            g = block if g_ = groups[base]:
                 break g_
             else:
                 made = new PyGroup
 
-                groups.put(base, made)
+                groups[base] = made
+
                 order.pushBack(base)
 
                 break made
 
             g.of.pushBack(f)
 
-    for base in order if g = groups.get(base):
+    for base in order if g = groups[base]:
         y.nameGroup(base, g.of.all(), 0, used, false)
 
 
@@ -1272,10 +1277,10 @@ fn noteVar(y: *mut Py, x: *Var):
     if x.name.is("_"):
         return
 
-    y.varFrame.put(x.number, y.boxFrames.size())
+    y.varFrame[x.number] = y.boxFrames.size()
 
     if y.boxLoop > 0:
-        y.inLoop.put(x.number, true)
+        y.inLoop[x.number] = true
 
 
 fn box(y: *mut Py, v: *mut Value):
@@ -1283,16 +1288,16 @@ fn box(y: *mut Py, v: *mut Value):
 
     if is_.vAddress if x = v.of[0].is.vLocal:
         if y.isThing(x.t):
-            y.aliased.put(x.number, true)
+            y.aliased[x.number] = true
         else:
             x.boxed = true
 
     if x = is_.vLocal if y.boxFrames.size() > 0 if y.inLoop.has(x.number):
-        own = y.varFrame.get(x.number).orElse(0)
+        own = y.varFrame[x.number].orElse(0)
 
         if own < y.boxFrames.size():
             if y.isThing(x.t):
-                y.aliased.put(x.number, true)
+                y.aliased[x.number] = true
             else:
                 x.boxed = true
 
@@ -1307,25 +1312,25 @@ fn box(y: *mut Py, v: *mut Value):
                     cap.vars.pushBack(x)
 
     if x = is_.vCall:
-        if not x.fn_.foreign if pf = y.byInst.get(x.id) if pf.owner == null:
-            y.usedTop.put(pf.name, true)
+        if not x.fn_.foreign if pf = y.byInst[x.id] if pf.owner == null:
+            y.usedTop[pf.name] = true
     else if x = is_.vConstruct:
-        if not x.fn_.foreign if pf = y.byInst.get(x.id) if cls = pf.owner:
-            y.usedTop.put(cls.name, true)
+        if not x.fn_.foreign if pf = y.byInst[x.id] if cls = pf.owner:
+            y.usedTop[cls.name] = true
     else if x = is_.vNewConstruct:
-        if not x.fn_.foreign if pf = y.byInst.get(x.id) if cls = pf.owner:
-            y.usedTop.put(cls.name, true)
+        if not x.fn_.foreign if pf = y.byInst[x.id] if cls = pf.owner:
+            y.usedTop[cls.name] = true
     else if x = is_.vFunction:
-        if pf = y.byInst.get(x.id):
+        if pf = y.byInst[x.id]:
             if cls = pf.owner:
-                y.usedTop.put(cls.name, true)
+                y.usedTop[cls.name] = true
             else:
-                y.usedTop.put(pf.name, true)
+                y.usedTop[pf.name] = true
     else if is_.vMake or is_.vWhole or is_.vNew:
         bt = v.t.behind()
 
-        if y.isOwnRecord(bt) if cls = y.classes.get(bt):
-            y.usedTop.put(cls.name, true)
+        if y.isOwnRecord(bt) if cls = y.classes[bt]:
+            y.usedTop[cls.name] = true
 
     for x in v.of:
         y.box(x)
@@ -1666,8 +1671,8 @@ fn inPython(s: []u8) -> Str:
             b.pushBack(x)
         else:
             b.append("\\x")
-            b.pushBack("0123456789abcdef".all()[x >> 4])
-            b.pushBack("0123456789abcdef".all()[x & 15])
+            b.pushBack("0123456789abcdef"[x >> 4])
+            b.pushBack("0123456789abcdef"[x & 15])
 
     b.pushBack(quote)
 
@@ -1677,7 +1682,7 @@ fn inPython(s: []u8) -> Str:
 fn onFunction(y: *mut Py, x: *mut Instance, v: *mut Value) throws -> Str:
     v.notByHand()
 
-    pf = y.byInst.get(x.id) else fatal("shiton: unreached function in Python")
+    pf = y.byInst[x.id] else fatal("shiton: unreached function in Python")
 
     if cls = pf.owner:
         return filled("%.%", [cls.name, pf.name])
@@ -2320,7 +2325,7 @@ fn callFn(
     argVals: []*mut Value,
     args: []Str
 ) throws -> Str:
-    pf = y.byInst.get(of.id) else fatal("shiton: unreached call in Python")
+    pf = y.byInst[of.id] else fatal("shiton: unreached call in Python")
 
     if pf.owner != null:
         recv = y.paren(args[0], argVals[0], 100)
@@ -2331,7 +2336,7 @@ fn callFn(
 
 
 fn callCtor(y: *mut Py, of: *mut Instance, args: []Str) throws -> Str:
-    pf = y.byInst.get(of.id) else fatal("shiton: unreached ctor in Python")
+    pf = y.byInst[of.id] else fatal("shiton: unreached ctor in Python")
 
     cls = pf.owner else fatal("shiton: ctor with no class")
 
@@ -2836,7 +2841,7 @@ fn onLambda(y: *mut Py, x: *mut Frame, v: *mut Value) throws -> Str:
 fn onLater(y: *mut Py, x: *mut Value, _: *mut Value) throws -> Str:
     of = x.is.vCall else fatal("shiton: a call for later of nothing")
 
-    pf = y.byInst.get(of.id) else fatal("shiton: unreached later in Python")
+    pf = y.byInst[of.id] else fatal("shiton: unreached later in Python")
 
     args = y.several(x.of.all())
 
@@ -3801,14 +3806,14 @@ fn asPython(p: *mut Program, name: Str) throws -> Str:
     words(&y.words, PY_WORDS.all())
 
     for line in PY_RUNTIME.split('\n') if of = line.after("def c__"):
-        y.cs.put(Str(of.upTo('(')), true)
+        y.cs[Str(of.upTo('('))] = true
 
     mainInst = p.wayIn(name)
 
     y.reachInst(mainInst)
     y.plan()
 
-    mainPf = y.byInst.get(mainInst.id) else fatal("shiton: missing entry")
+    mainPf = y.byInst[mainInst.id] else fatal("shiton: missing entry")
 
     b: Buffer
 

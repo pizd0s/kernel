@@ -110,9 +110,9 @@ fn namedText(g: *mut Go, name: Str) -> Str:
 
 // The name of what there is one of, of all that have this one.
 fn once(g: *mut Go, name: Str) -> Str:
-    count = g.counts.get(name).orElse(0) + 1
+    count = g.counts[name].orElse(0) + 1
 
-    g.counts.put(name, count)
+    g.counts[name] = count
 
     return filled("%__%", [name, said(num(count))])
 
@@ -128,12 +128,12 @@ fn own(g: *Go, name: Str) -> Str:
 
 
 fn goType(g: *mut Go, t: *Type) throws -> Str:
-    if known_ = g.types.get(t):
+    if known_ = g.types[t]:
         return known_
 
     made = g.typeAs(t)
 
-    g.types.put(t, made)
+    g.types[t] = made
 
     return made
 
@@ -223,7 +223,7 @@ fn typeAs(g: *mut Go, t: *Type) throws -> Str:
 
 
 fn hasCustomSame(p: *Program, t: *Type) -> bool:
-    fns = p.functions.get("same") else:
+    fns = p.functions["same"] else:
         return false
 
     for f in fns.of if f.params.size() == 2:
@@ -322,7 +322,7 @@ fn structAs(g: *mut Go, t: *Type) throws -> Str:
     g.todo.pushBack(Todo(name, t, null))
 
     // What it is of may have it: its name is there before that is written.
-    g.types.put(t, name)
+    g.types[t] = name
 
     return name
 
@@ -518,7 +518,7 @@ fn isMade(v: *Value) -> bool:
 
 // Before a '.' or a '[' and what is after it.
 fn within(s: Str) -> Str:
-    first = s.all()[0]
+    first = s[0]
 
     if first == '(' or first.isWord():
         return s
@@ -581,8 +581,8 @@ fn inGo(s: []u8) -> Str:
             b.pushBack(x)
         else:
             b.append("\\x")
-            b.pushBack("0123456789abcdef".all()[x >> 4])
-            b.pushBack("0123456789abcdef".all()[x & 15])
+            b.pushBack("0123456789abcdef"[x >> 4])
+            b.pushBack("0123456789abcdef"[x & 15])
 
     b.append("\"")
 
@@ -2215,7 +2215,7 @@ fn asGo(p: *mut Program, name: Str) throws -> Str:
     words(&g.words, GO_WORDS.all())
 
     for line in GO_RUNTIME.split('\n') if of = line.after("func c__"):
-        g.cs.put(Str(of.upTo('(')), true)
+        g.cs[Str(of.upTo('('))] = true
 
     g.say("// ---- % ----", name)
     g.say("")

@@ -3,6 +3,7 @@
 
 // Items one after another, a zero of it none.
 @intrinsic("array")
+@vec
 struct Array<T>
 
 

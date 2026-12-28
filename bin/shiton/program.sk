@@ -248,6 +248,7 @@ fn said(f: *Fn) -> Str:
 
 
 // The fields of a struct of its types.
+@map
 struct Fields:
     names: Vec<Str>
     types: Vec<*Type>
@@ -317,7 +318,6 @@ fn checked(items: *Vec<Item>, names: *mut NamesOfC) throws -> *mut Program:
         p.function(item.at, f)
 
     p.apart()
-    p.protocols()
 
     for _, alias in p.aliases:
         letters = alias.types.asLetters()
@@ -748,17 +748,18 @@ fn named(p: *mut Program, item: *Item) throws:
             if p.intRecord.has(intId):
                 throw at.error("@intrinsic(\"str\") is already defined")
 
-            p.intRecord.put(intId, record)
+            p.intRecord[intId] = record
         else if not of.foreign if hook = of.said.intrinsic:
             record.intrinsic = p.registerHookStruct(record, hook)
 
-        p.records.put(at.text, record)
+        p.records[at.text] = record
 
     if of = item.is.alias:
         types: Vec<Str>
 
         types.append(of.types.all())
-        p.aliases.put(at.text, new Aliased(at.text, at, types, of.of, false))
+
+        p.aliases[at.text] = new Aliased(at.text, at, types, of.of, false)
 
     if of = item.is.global:
         at.isGlobalName()
@@ -773,7 +774,7 @@ fn named(p: *mut Program, item: *Item) throws:
         if hook = of.said.intrinsic:
             g.intrinsic = p.registerHookGlobal(g, hook)
 
-        p.globals.put(at.text, g)
+        p.globals[at.text] = g
 
 
 fn enumerated(p: *mut Program, of: *Enum) throws:
@@ -803,16 +804,15 @@ fn enumerated(p: *mut Program, of: *Enum) throws:
             t     = basic(IS_NUMBER)
             value = constant(after, basic(IS_NUMBER), member.name)
 
-        p.globals.put(g.name, g)
-
-        after = after.plus(num(1)).orElse(num(0))
+        p.globals[g.name] = g
+        after             = after.plus(num(1)).orElse(num(0))
 
 
 fn asLetters(types: *Vec<Str>) -> *mut Letters:
     l = new Letters
 
     for name in *types:
-        l.put(name, named(IS_LETTER, name))
+        l[name] = named(IS_LETTER, name)
 
     return l
 
@@ -893,7 +893,7 @@ fn function(p: *mut Program, at: *Token, of: *mut Function) throws:
         if p.entry != null:
             throw at.error("@entry is already defined")
 
-        strArg = block if r = p.intRecord.get(u32(INT_T_STR)):
+        strArg = block if r = p.intRecord[INT_T_STR]:
             break slice_(compound(IS_STRUCT, r.name, []), false)
         else:
             break nothing()
@@ -942,7 +942,7 @@ fn function(p: *mut Program, at: *Token, of: *mut Function) throws:
     for each in f.names if param = each:
         param.isLocalName()
 
-    all = p.functions.get(name).orElse(new Fns)
+    all = p.functions[name].orElse(new Fns)
 
     for other in all.of if p.takesAll(f, other) and p.takesAll(other, f):
         throw at.error(
@@ -951,7 +951,8 @@ fn function(p: *mut Program, at: *Token, of: *mut Function) throws:
         )
 
     all.of.pushBack(f)
-    p.functions.put(name, all)
+
+    p.functions[name] = all
 
 
 // Whether f takes everything g does.
@@ -962,7 +963,7 @@ fn takesAll(p: *Program, f: *Fn, g: *Fn) -> bool:
     opaque = new Letters
 
     for name in g.letters:
-        opaque.put(name, named(IS_STRUCT, filled("% of another", name.all())))
+        opaque[name] = named(IS_STRUCT, filled("% of another", name.all()))
 
     letters = new Letters
 
@@ -977,7 +978,7 @@ fn takesAll(p: *Program, f: *Fn, g: *Fn) -> bool:
 fn apart(p: *mut Program) throws:
     for name, record in p.records for i in range(record.fields.size()):
         part = record.fields[i].name
-        fns  = p.functions.get(part.text).orElse(new Fns)
+        fns  = p.functions[part.text].orElse(new Fns)
 
         for f in fns.of if f.params.size():
             to_ = f.params[0].behind()
@@ -987,30 +988,6 @@ fn apart(p: *mut Program) throws:
                     "% is a field of %: x.% would be two things",
                     [part.text, name, part.text]
                 )
-
-
-// Whether a record has a function of a name and parameter count on it.
-fn hasRecordFn(p: *Program, name: Str, record: Str, count: usize) -> bool:
-    fns = p.functions.get(name) else:
-        return false
-
-    for f in fns.of if f.params.size() == count:
-        of = f.params[0].behind()
-
-        if of.isRecord() and of.name.same(record):
-            return true
-
-    return false
-
-
-// Checks that every @vec has at(x, i) and every @map has get(x, k).
-fn protocols(p: *Program) throws:
-    for name, record in p.records:
-        if record.vec and not p.hasRecordFn("at", name, 2):
-            throw record.at.error("@vec % has no at(x, i)", name)
-
-        if record.map and not p.hasRecordFn("get", name, 2):
-            throw record.at.error("@map % has no get(x, k)", name)
 
 
 // The function of these types: one is made of it when there is none.
@@ -1023,7 +1000,7 @@ fn instance(
     own = new Letters
 
     for name in f.letters:
-        own.put(name, letters.get(name))
+        own[name] = letters[name]
 
     for x in f.instances if x.letters.isSame(own):
         return x
@@ -1128,7 +1105,8 @@ fn defaultSpan(p: *mut Program, name: Str, changes: bool):
     )
 
     r.fields.pushBack(Column(nowhere("len"), null, int(U32)))
-    p.records.put(name, r)
+
+    p.records[name] = r
 
 
 fn spanOf(p: *mut Program, of: *Type, changes: bool) throws -> *Type:
@@ -1172,7 +1150,7 @@ fn spanOf(p: *mut Program, of: *Type, changes: bool) throws -> *Type:
 
 
 fn strOf(p: *mut Program, at: *Token) throws -> *Type:
-    r = p.intRecord.get(u32(INT_T_STR)) else:
+    r = p.intRecord[INT_T_STR] else:
         throw at.error("a string needs @intrinsic(\"str\")")
 
     t = compound(IS_STRUCT, r.name, [])
@@ -1281,7 +1259,7 @@ fn typeOf(
     if name.all().begins("c."):
         return p.names.typeNamed(name, at)
 
-    if t = letters.get(name):
+    if t = letters[name]:
         return t
 
     if new_ = auto if new_.says(name) or p.isLetter(name):
@@ -1295,17 +1273,17 @@ fn typeOf(
     for x in s.args:
         args.pushBack(p.typeOf(&x, letters, auto))
 
-    if t = PLAIN.get(name) if not args.size():
+    if t = PLAIN[name] if not args.size():
         return t
 
-    if record = p.records.get(name):
+    if record = p.records[name]:
         at.areAll(name, record.types.size(), args.size())
 
         kind_ = u32(block if record.isUnion break IS_UNION else break IS_STRUCT)
 
         return compound(kind_, name, args.all())
 
-    if alias = p.aliases.get(name):
+    if alias = p.aliases[name]:
         at.areAll(name, alias.types.size(), args.size())
 
         return p.aliased(alias, args.all(), at)
@@ -1350,7 +1328,7 @@ fn aliased(
     l = new Letters
 
     for i in range(args.size()):
-        l.put(of.types[i], args[i])
+        l[of.types[i]] = args[i]
 
     if of.open:
         throw at.error("% is of itself", of.name)
@@ -1383,12 +1361,12 @@ fn aliased(
 
 // A struct of a program's, or of C's, whose names are asked for it once.
 fn record(p: *mut Program, name: Str) -> *mut Record:
-    if record = p.records.get(name):
+    if record = p.records[name]:
         return record
 
     made = p.names.record(name)
 
-    p.records.put(name, made)
+    p.records[name] = made
 
     return made
 
@@ -1410,18 +1388,18 @@ fn isOpaque(p: *mut Program, t: *Type) -> bool:
 
 // The fields of a struct's type, by name.
 fn fieldsOf(p: *mut Program, t: *Type) throws -> *Fields:
-    if known_ = p.fielded.get(t):
+    if known_ = p.fielded[t]:
         return known_
 
     record  = p.record(t.name)
     letters = new Letters
 
     for i in range(record.types.size()):
-        letters.put(record.types[i], t.of[i])
+        letters[record.types[i]] = t.of[i]
 
     made = new Fields
 
-    p.fielded.put(t, made)
+    p.fielded[t] = made
 
     found = new Fields
 
@@ -1429,13 +1407,13 @@ fn fieldsOf(p: *mut Program, t: *Type) throws -> *Fields:
         field = &record.fields[i]
         name  = field.name.text
 
-        if found.get(name):
+        if found[name]:
             throw field.name.error("% has a % already", [t.name, name])
 
         found.names.pushBack(name)
         found.types.pushBack(p.typeOf(field, letters))
 
-    p.fielded.put(t, found)
+    p.fielded[t] = found
 
     return found
 
@@ -1456,10 +1434,10 @@ fn lacks(p: *mut Program, t: *Type) throws -> ?Str:
     if not t.isRecord():
         return null
 
-    if known_ = p.zeros.get(t):
+    if known_ = p.zeros[t]:
         return known_
 
-    p.zeros.put(t, null)
+    p.zeros[t] = null
 
     fields = p.fieldsOf(t)
 
@@ -1477,7 +1455,7 @@ fn lacks(p: *mut Program, t: *Type) throws -> ?Str:
             else:
                 break filled("%.% is %", [t.name, fields.names[i], said(of)])
 
-            p.zeros.put(t, all)
+            p.zeros[t] = all
 
             return all
 
@@ -1493,14 +1471,14 @@ fn zeroed(p: *mut Program, t: *Type, at: *Token, what: Str) throws:
 // What makes a T of T(a, b): the functions construct of it, and the one of all
 // its fields, unless one of those takes the same.
 fn makersOf(p: *mut Program, name: Str) throws -> *Fns:
-    if known_ = p.makes.get(name):
+    if known_ = p.makes[name]:
         return known_
 
     record  = p.record(name)
     letters = record.types.asLetters()
     of      = new Fns
 
-    if fns = p.functions.get("construct") for f in fns.of:
+    if fns = p.functions["construct"] for f in fns.of:
         if f.params[0].to().name.same(name):
             of.of.pushBack(f)
 
@@ -1539,7 +1517,7 @@ fn makersOf(p: *mut Program, name: Str) throws -> *Fns:
     if right:
         of.of.pushBack(fields)
 
-    p.makes.put(name, of)
+    p.makes[name] = of
 
     return of
 
@@ -1561,7 +1539,7 @@ fn sound(p: *mut Program, t: *Type, at: *Token, behind: bool) throws:
     if known_.has(t):
         return
 
-    known_.put(t, true)
+    known_[t] = true
 
     if layout = p.layout(t):
         if layout.opaque and not behind:

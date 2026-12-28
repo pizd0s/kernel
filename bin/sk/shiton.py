@@ -645,7 +645,7 @@ class Type(Struct_):
         return n.size <= 18446744073709551615 >> 64 - bits
 
     def isSigned(self):
-        return self.name[0] == 105
+        return at(self.name, 0).v == 105
 
     def maybe(self):
         return one(7, self, False)
@@ -2452,7 +2452,7 @@ class Lexer(Struct_):
     def bracket(self, t):
         if t.kind != 5 or len(t.text) != 1:
             return
-        b = t.text[0]
+        b = at(t.text, 0).v
         if b == 40 or b == 91 or b == 123:
             push_vec_(Field_(self, 'brackets'), t)
         elif b == 41 or b == 93 or b == 125:
@@ -3825,16 +3825,6 @@ class Program(Struct_):
             push_vec_(Field_(self, 'all_'), made)
         return made
 
-    def hasRecordFn(self, name, record, count):
-        if (fns := get_map_(Field_(self, 'functions'), name)) is None:
-            return False
-        for f in (Field_(fns, 'of').v or ()):
-            if len_vec_(Field_(f, 'params')) == count:
-                of = Field_(f, 'params').v[0].behind()
-                if of.isRecord() and of.name == record:
-                    return True
-        return False
-
     def errorOf(self, says_):
         if (rec := self.hookRecord(69)) is not None:
             kind = 5 if rec.isUnion else 4
@@ -4347,13 +4337,6 @@ class Program(Struct_):
                         to_ = Field_(f, 'params').v[0].behind()
                         if to_.isRecord() and to_.name == name:
                             raise Err(f.at.error_7(b'% is a field of %: x.% would be two things', [part.text, name, part.text]))
-
-    def protocols(self):
-        for name, record in map_items_(Field_(self, 'records')):
-            if record.vec and not self.hasRecordFn(b'at', name, 2):
-                raise Err(record.at.error(b'@vec % has no at(x, i)', name))
-            if record.map_ and not self.hasRecordFn(b'get', name, 2):
-                raise Err(record.at.error(b'@map % has no get(x, k)', name))
 
     def checkAll(self):
         while self.checked < len_vec_(Field_(self, 'all_')):
@@ -6767,8 +6750,6 @@ class Checker(Struct_):
                 rec = t.behind()
                 if rec.isRecord():
                     if self.p.record(rec.name).map_:
-                        if not self.p.hasRecordFn(b'put', rec.name, 3):
-                            raise Err(at.error(b'@map % has no put(x, k, v)', rec.name))
                         while True:
                             if (g := given_) is not None:
                                 _gives_64 = g
@@ -7715,19 +7696,19 @@ class Checker(Struct_):
     def valued_Name(self, e, at, _u_86):
         return self.nameOf(e.name, at)
 
-    def valued_Literal(self, _u_87, at, _u_88):
-        if at.kind == 2:
-            return at.number().constant(basic(12), at)
-        if at.kind == 4:
-            s = at.literal()
+    def valued_Literal(self, _u_87, at_, _u_88):
+        if at_.kind == 2:
+            return at_.number().constant(basic(12), at_)
+        if at_.kind == 4:
+            s = at_.literal()
             if len(s) != 1:
-                raise Err(at.error_2(b'a character is one byte'))
-            return num_4(s[0]).constant(basic(12), at)
-        if at.kind == 3:
-            return kText(at.string()).asValue(self.p.strOf(at), at)
-        if at.text == b'null':
-            return kNull().asValue(basic(13), at)
-        return num(at.text == b'true').constant(boolean(), at)
+                raise Err(at_.error_2(b'a character is one byte'))
+            return num_4(at(s, 0).v).constant(basic(12), at_)
+        if at_.kind == 3:
+            return kText(at_.string()).asValue(self.p.strOf(at_), at_)
+        if at_.text == b'null':
+            return kNull().asValue(basic(13), at_)
+        return num(at_.text == b'true').constant(boolean(), at_)
 
     def valued_Giving(self, e, _u_89, want):
         at = e.word
@@ -12521,6 +12502,10 @@ def quotedIn(s):
     return None
 
 
+def at(s, i):
+    return Item_(s, i)
+
+
 def width(s):
     count = 0
     for b in s:
@@ -12575,7 +12560,6 @@ def checked(items, names):
         if (f := item.is_.get('function')) is not None:
             p.function(item.at, f)
     p.apart()
-    p.protocols()
     for _u_164, alias in map_items_(Field_(p, 'aliases')):
         letters = asLetters(Field_(alias, 'types'))
         p.aliased_2(alias, vec_all_(Field_(letters, 'types')), alias.at)
@@ -13181,7 +13165,7 @@ def hexed(n):
     _out_170 = False
     while True:
         while True:
-            push_buf_(digits, b'0123456789abcdef'[left & 15 & 4294967295])
+            push_buf_(digits, at(b'0123456789abcdef', left & 15 & 4294967295).v)
             left >>= 4
             if left == 0:
                 _out_170 = True
@@ -13470,14 +13454,14 @@ def inGo(s):
             push_buf_(b, x)
         else:
             extend_buf_(b, b'\\x')
-            push_buf_(b, b'0123456789abcdef'[x >> 4])
-            push_buf_(b, b'0123456789abcdef'[x & 15])
+            push_buf_(b, at(b'0123456789abcdef', x >> 4).v)
+            push_buf_(b, at(b'0123456789abcdef', x & 15).v)
     extend_buf_(b, b'"')
     return bytes(buf_all_(b))
 
 
 def within(s):
-    first = s[0]
+    first = at(s, 0).v
     if first == 40 or isWord(first):
         return s
     return filled_5(b'(%)', [s])
@@ -13613,8 +13597,8 @@ def inPython(s):
             push_buf_(b, x)
         else:
             extend_buf_(b, b'\\x')
-            push_buf_(b, b'0123456789abcdef'[x >> 4])
-            push_buf_(b, b'0123456789abcdef'[x & 15])
+            push_buf_(b, at(b'0123456789abcdef', x >> 4).v)
+            push_buf_(b, at(b'0123456789abcdef', x & 15).v)
     push_buf_(b, quote)
     return bytes(buf_all_(b))
 

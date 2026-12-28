@@ -443,10 +443,11 @@ fn pure(f: *mut Func, op: u32, kind: u32, args: []u32, n: u64) -> u32:
     for i in range(args.size()):
         v.args[i] = args[i]
 
-    if is_ = f.once.get(v):
+    if is_ = f.once[v]:
         return is_
 
-    f.once.put(v, f.vals.size())
+    f.once[v] = f.vals.size()
+
     f.vals.pushBack(v)
 
     return f.vals.size() - 1
@@ -1630,14 +1631,14 @@ fn rounded(n: u32, align: u32) -> u32 return (n + align - 1) / align * align
 
 
 fn lay(w: *mut Low, t: *Type) throws -> *mut Lay:
-    if known_ = w.lays.get(t):
+    if known_ = w.lays[t]:
         return known_
 
     l = new Lay:
         t     = t
         align = 1
 
-    w.lays.put(t, l)
+    w.lays[t] = l
 
     kind = t.kind
 
@@ -2172,7 +2173,7 @@ fn pointsOf(w: *mut Low, t: *Type) throws -> ?*Points:
 
 
 fn unionTable(w: *mut Low, t: *Type) throws -> u32:
-    if known_ = w.unionTables.get(t):
+    if known_ = w.unionTables[t]:
         return known_
 
     fields = w.p.fieldsOf(t)
@@ -2180,7 +2181,7 @@ fn unionTable(w: *mut Low, t: *Type) throws -> u32:
     d      = w.m.datum("union", count * 4, 4)
     which_ = w.m.data.size() - 1
 
-    w.unionTables.put(t, which_)
+    w.unionTables[t] = which_
 
     for i in range(count):
         ft = fields.types[i]
@@ -2317,7 +2318,7 @@ fn mapOf(m: *mut Module, size: u32, all: *Points) -> u32:
 
     key = Str(b.all())
 
-    if known_ = m.maps.get(key):
+    if known_ = m.maps[key]:
         return known_
 
     d = m.datum("map", b.size(), 4)
@@ -2332,7 +2333,7 @@ fn mapOf(m: *mut Module, size: u32, all: *Points) -> u32:
 
             at += 16
 
-    m.maps.put(key, m.data.size() - 1)
+    m.maps[key] = m.data.size() - 1
 
     return m.data.size() - 1
 
@@ -2355,7 +2356,7 @@ fn famMapOf(m: *mut Module, tailOff: u32, headMap: ?u32, tailMap: ?u32) -> u32:
 
     key = Str(b.all())
 
-    if known_ = m.maps.get(key):
+    if known_ = m.maps[key]:
         return known_
 
     d = m.datum("map", 16, 4)
@@ -2370,7 +2371,7 @@ fn famMapOf(m: *mut Module, tailOff: u32, headMap: ?u32, tailMap: ?u32) -> u32:
     if t = tailMap:
         d.link(12, false, t)
 
-    m.maps.put(key, m.data.size() - 1)
+    m.maps[key] = m.data.size() - 1
 
     return m.data.size() - 1
 
@@ -2553,9 +2554,9 @@ fn leave(w: *mut Low, x: *mut Exit) throws:
 
 // A name no other function has.
 fn unique(w: *mut Low, name: Str) -> Str:
-    n = w.named.get(name).orElse(0)
+    n = w.named[name].orElse(0)
 
-    w.named.put(name, n + 1)
+    w.named[name] = n + 1
 
     if not n:
         return name
@@ -2564,7 +2565,7 @@ fn unique(w: *mut Low, name: Str) -> Str:
 
 
 fn function(w: *mut Low, of: *mut Instance) throws -> *mut Func:
-    if known_ = w.funcs.get(of.id):
+    if known_ = w.funcs[of.id]:
         return known_
 
     f = w.m.func(w.unique(of.fn_.name))
@@ -2577,7 +2578,8 @@ fn function(w: *mut Low, of: *mut Instance) throws -> *mut Func:
         f.cold   = f.cold or item.said.cold
         f.inline = item.said.inline
 
-    w.funcs.put(of.id, f)
+    w.funcs[of.id] = f
+
     w.todo.pushBack(Task_(of, f, false))
 
     return f
@@ -2585,15 +2587,15 @@ fn function(w: *mut Low, of: *mut Instance) throws -> *mut Func:
 
 // One that yields, as a function: it is given another, for each thing.
 fn giver(w: *mut Low, of: *mut Instance) throws -> *mut Func:
-    if known_ = w.givers.get(of.id):
+    if known_ = w.givers[of.id]:
         return known_
 
     f = w.m.func(w.unique(filled("%.each", [of.fn_.name])))
 
     f.shape = w.formOf(false, of.params.all(), of.gives.orElse(nothing()), true)
     f.file  = fileOf(of.fn_.at.path)
+    w.givers[of.id] = f
 
-    w.givers.put(of.id, f)
     w.todo.pushBack(Task_(of, f, true))
 
     return f
@@ -3649,13 +3651,14 @@ fn dataRef(w: *mut Low, which_: u32) -> u32:
 fn textAt(w: *mut Low, of: Str) -> u32:
     key = filled("e:%", [of])
 
-    if known_ = w.texts.get(key):
+    if known_ = w.texts[key]:
         return known_
 
     d = w.m.datum("text", of.all().size(), 1)
 
     d.bytes.append(of.all())
-    w.texts.put(key, w.m.data.size() - 1)
+
+    w.texts[key] = w.m.data.size() - 1
 
     return w.m.data.size() - 1
 
@@ -3664,7 +3667,7 @@ fn textAt(w: *mut Low, of: Str) -> u32:
 fn strAt(w: *mut Low, of: Str) -> u32:
     key = filled("s:%", [of])
 
-    if known_ = w.texts.get(key):
+    if known_ = w.texts[key]:
         return known_
 
     n = of.all().size()
@@ -3672,7 +3675,8 @@ fn strAt(w: *mut Low, of: Str) -> u32:
 
     d.put(0, 4, u64(n))
     d.bytes.append(of.all())
-    w.texts.put(key, w.m.data.size() - 1)
+
+    w.texts[key] = w.m.data.size() - 1
 
     return w.m.data.size() - 1
 
@@ -3698,7 +3702,7 @@ fn onEmbed(w: *mut Low, x: Str, _: *mut Value, to_: u32) throws -> u32:
 fn global(w: *mut Low, g: *mut Global_) throws -> u32:
     key = filled("v:%", [g.name])
 
-    if known_ = w.texts.get(key):
+    if known_ = w.texts[key]:
         return w.dataAt(known_)
 
     t      = w.p.knownGlobal(g)
@@ -3706,9 +3710,8 @@ fn global(w: *mut Low, g: *mut Global_) throws -> u32:
     d      = w.m.datum(g.name, of.size, of.align)
     which_ = w.m.data.size() - 1
 
-    d.changes = not g.fixed
-
-    w.texts.put(key, which_)
+    d.changes    = not g.fixed
+    w.texts[key] = which_
 
     if v = g.value:
         w.written(d, 0, v)
@@ -3730,14 +3733,13 @@ fn global(w: *mut Low, g: *mut Global_) throws -> u32:
 fn dataOfC(w: *mut Low, name: Str, t: *Type) throws -> u32:
     key = filled("c:%", [name])
 
-    if known_ = w.texts.get(key):
+    if known_ = w.texts[key]:
         return w.dataAt(known_)
 
     d = w.m.datum(name, w.lay(t).size, w.lay(t).align)
 
-    d.foreign = true
-
-    w.texts.put(key, w.m.data.size() - 1)
+    d.foreign    = true
+    w.texts[key] = w.m.data.size() - 1
 
     return w.dataAt(w.m.data.size() - 1)
 
@@ -3951,7 +3953,7 @@ fn setBits(w: *mut Low, p: u32, t: *Type, name: Str, v: u32) throws:
     b      = w.bitsOf(t, name)
     fields = w.p.fieldsOf(t)
 
-    of = fields.get(name) else fatal("shiton: bits of no field")
+    of = fields[name] else fatal("shiton: bits of no field")
 
     kind  = STORED[b.of].kind
     ones_ = u64(0xffff_ffff_ffff_ffff) >> 64 - b.wide << b.from
@@ -3995,7 +3997,7 @@ fn thunkOf(w: *mut Low, of: *mut Func, through: bool) -> *mut Func:
 
     key = filled("% through", [of.name])
 
-    if known_ = w.cs.get(key):
+    if known_ = w.cs[key]:
         return known_
 
     f = w.m.func(w.unique(filled("%.through", [of.name])))
@@ -4003,7 +4005,8 @@ fn thunkOf(w: *mut Low, of: *mut Func, through: bool) -> *mut Func:
     f.shape.takes.pushBack(PTR)
     f.shape.takes.append(of.shape.takes.all())
     f.shape.gives.append(of.shape.gives.all())
-    w.cs.put(key, f)
+
+    w.cs[key] = f
 
     was = w.now
 
@@ -4057,7 +4060,7 @@ fn functionOfC(
 ) throws -> *mut Func:
     key = filled("c.%", [name])
 
-    if known_ = w.cs.get(key):
+    if known_ = w.cs[key]:
         return known_
 
     f = w.m.func(name)
@@ -4071,13 +4074,12 @@ fn functionOfC(
 
     // The sizes the kernel is given: which are where is of no matter for a form
     // whose every pointer is a number.
-    if sizes = of.get("import"):
+    if sizes = of["import"]:
         f.shape.sized(sizes)
 
-    f.cold  = of.has("never")
-    f.given = true
-
-    w.cs.put(key, f)
+    f.cold    = of.has("never")
+    f.given   = true
+    w.cs[key] = f
 
     return f
 
@@ -4298,7 +4300,7 @@ fn onCallOfC(w: *mut Low, x: *VOfC, v: *mut Value, _: u32) throws -> u32:
 
         args.pushBack(p)
 
-    sizes = x.of.get("import") else:
+    sizes = x.of["import"] else:
         throw v.at.error("the kernel has no c.%", x.name)
 
     given_: Vec<u32>
@@ -6543,8 +6545,8 @@ fn held(k: *mut Maker, r: u32, i: u32) -> u32:
     x = i
 
     loop:
-        if v = k.now[x].get(r):
-            k.now[i].put(r, v)
+        if v = k.now[x][r]:
+            k.now[i][r] = v
 
             return v
 
@@ -6974,7 +6976,7 @@ fn fact(op: u32, a: u32, b: u32) -> u64 return u64(op) << 56 | u64(a) << 28 | b
 
 
 fn notes(k: *mut Maker, op: u32, a: u32, b: u32):
-    k.facts[k.at].put(fact(op, a, b), true)
+    k.facts[k.at][fact(op, a, b)] = true
 
 
 fn isFact(k: *Maker, op: u32, a: u32, b: u32) -> bool:
@@ -7083,7 +7085,7 @@ fn learns(k: *mut Maker, v: u32, is_: bool):
 // A number is so much at most, from here on.
 fn lowers(k: *mut Maker, v: u32, to_: u64):
     if to_ < k.top(v):
-        k.tops[k.at].put(v, to_)
+        k.tops[k.at][v] = to_
 
 
 fn top(k: *Maker, v: u32) -> u64:
@@ -7098,7 +7100,7 @@ fn top(k: *Maker, v: u32) -> u64:
         return k.top(x.args[0])
 
     for _ in irange(64):
-        if n = k.tops[i].get(v):
+        if n = k.tops[i][v]:
             most_ = min(most_, n)
 
         if not i:
@@ -7234,7 +7236,7 @@ fn blockOf(k: *mut Maker, i: u32) -> *mut Basic:
         k.old.map[p] = k.f.param(b, k.old.f.kindOf(p))
 
     for r in k.given[i]:
-        k.now[i].put(r, k.f.param(b, STORED[k.regs[r].of].kind))
+        k.now[i][r] = k.f.param(b, STORED[k.regs[r].of].kind)
 
     return b
 
@@ -7471,7 +7473,7 @@ fn value(k: *mut Maker, o: *mut Old, v: u32) throws -> u32:
 
     args: Vec<u32>
 
-    if x.op == OP_MORE if all = o.gives.get(x.args[0]):
+    if x.op == OP_MORE if all = o.gives[x.args[0]]:
         return all.of[u32(n)]
 
     for y in o.f.argsOf(a):
@@ -7569,9 +7571,8 @@ fn does(k: *mut Maker, o: *mut Old, v: u32) throws:
             its  = k.regs[r - 1].of
             what = k.value(o, x.args[1])
 
-            k.now[k.at].put(r - 1, k.f.asOf(what, of, its))
-
-            k.more += 1
+            k.now[k.at][r - 1]  = k.f.asOf(what, of, its)
+            k.more             += 1
 
             return
 
@@ -7582,7 +7583,7 @@ fn does(k: *mut Maker, o: *mut Old, v: u32) throws:
             for r in k.zeroed(v):
                 its = STORED[k.regs[r].of].kind
 
-                k.now[k.at].put(r, k.f.const_(its, 0))
+                k.now[k.at][r] = k.f.const_(its, 0)
 
             return
 
@@ -8182,7 +8183,8 @@ fn within(
     several_ = new Several_
 
     several_.of.append(all.all())
-    o.gives.put(v, several_)
+
+    o.gives[v] = several_
 
 
 // ---- all of them ------------------------------------------------------------
@@ -8460,7 +8462,7 @@ fn saves(k: *mut Saver) throws -> bool:
 
 // Whether what is needed after such a call is needed where it is not seldom.
 fn isOften(k: *Saver) -> bool:
-    for b in k.g.order if not b.cold for v in b.does if all = k.after.get(v):
+    for b in k.g.order if not b.cold for v in b.does if all = k.after[v]:
         if all.of.size():
             return true
 
@@ -8536,14 +8538,15 @@ fn homeOf(k: *Saver, p: u32) -> u32:
 
 fn asksOf(k: *mut Saver, asks: *mut Map<u32, *mut Pointers>, v: u32, i: u32):
     for p in k.pointersOf(v).of:
-        if all = asks.get(p):
+        if all = asks[p]:
             if all.of[all.of.size() - 1] != i:
                 all.of.pushBack(i)
         else:
             all_ = new Pointers
 
             all_.of.pushBack(i)
-            asks.put(p, all_)
+
+            asks[p] = all_
 
 
 // From the end of a block to its start: what is needed after each call there.
@@ -8553,7 +8556,7 @@ fn crosses(k: *mut Saver, b: *Basic, ends: *Vec<u32>):
     live: Map<u32, bool>
 
     for p in *ends:
-        live.put(p, true)
+        live[p] = true
 
     if b.end == BRANCHES:
         k.needs(&live, b.test)
@@ -8571,9 +8574,9 @@ fn crosses(k: *mut Saver, b: *Basic, ends: *Vec<u32>):
         // What it makes is not there before it.
         if x.op == OP_CALL or x.op == OP_THROUGH for p, is_ in live:
             if is_ and f.vals[p].op == OP_MORE if f.vals[p].args[0] == v:
-                live.put(p, false)
+                live[p] = false
 
-        live.put(v, false)
+        live[v] = false
 
         if k.m.isCollecting(&x):
             all = new Pointers
@@ -8584,7 +8587,7 @@ fn crosses(k: *mut Saver, b: *Basic, ends: *Vec<u32>):
 
                 k.late[p] = k.late[p] and b.cold
 
-            k.after.put(v, all)
+            k.after[v] = all
 
         for a in f.argsOf(v):
             k.needs(&live, a)
@@ -8592,7 +8595,7 @@ fn crosses(k: *mut Saver, b: *Basic, ends: *Vec<u32>):
 
 fn needs(k: *mut Saver, live: *mut Map<u32, bool>, v: u32):
     for p in k.pointersOf(v).of:
-        live.put(p, true)
+        live[p] = true
 
 
 // A place in the frame for a pointer.
@@ -8657,7 +8660,7 @@ fn heap(k: *mut Saver) -> u32 return k.f.pure(OP_DATA, PTR, [], u64(k.m.heapAt))
 
 // What a value is now, of what its pointers are.
 fn value(k: *mut Saver, v: u32) -> u32:
-    if known_ = k.now.get(v):
+    if known_ = k.now[v]:
         return known_
 
     f = k.f
@@ -8666,14 +8669,14 @@ fn value(k: *mut Saver, v: u32) -> u32:
     if k.at[v]:
         got = k.reads(k.var_[v], 0, k.inFrame(v))
 
-        k.now.put(v, got)
+        k.now[v] = got
 
         return got
 
     if x.op == OP_SLOT:
         got = f.past(k.its(), k.slots[u32(x.n)])
 
-        k.now.put(v, got)
+        k.now[v] = got
 
         return got
 
@@ -8692,32 +8695,34 @@ fn value(k: *mut Saver, v: u32) -> u32:
 
     got = f.less(u32(x.op), u32(x.kind), args.all(), x.n)
 
-    k.now.put(v, got)
+    k.now[v] = got
 
     return got
 
 
 // Where the frame is now.
 fn its(k: *mut Saver) -> u32:
-    if known_ = k.now.get(u32(0)):
+    if known_ = k.now[0]:
         return known_
 
     got = k.reads(k.var0, 0, IN_PTR)
 
-    k.now.put(u32(0), got)
+    k.now[0] = got
 
     return got
 
 
 fn isAt(k: *mut Saver, frame: u32):
     k.writes(k.var0, 0, IN_PTR, frame)
-    k.now.put(u32(0), frame)
+
+    k.now[0] = frame
 
 
 // Notes what a pointer is from now on.
 fn holds(k: *mut Saver, p: u32, v: u32):
     k.writes(k.var_[p], 0, k.inFrame(p), v)
-    k.now.put(p, v)
+
+    k.now[p] = v
 
 
 fn usesFrameSlot(k: *mut Saver, v: u32) -> bool:
@@ -8732,7 +8737,7 @@ fn blockNeedsGcFrame(k: *mut Saver, b: *Basic) -> bool:
     hasSlots = f.slots.size() != 0
 
     for v in b.does:
-        if k.after.get(v) != null or k.m.isCollecting(f.vals.at(v)):
+        if k.after[v] != null or k.m.isCollecting(f.vals.at(v)):
             return true
 
         if hasSlots for a in f.argsOf(v) if k.usesFrameSlot(a):
@@ -8852,10 +8857,11 @@ fn rewrites(k: *mut Saver):
 
     for v in range(1, k.at.size()) if k.at[v] and f.vals[v].op == OP_MORE:
         call = f.vals[v].args[0]
-        all  = more.get(call).orElse(new Pointers)
+        all  = more[call].orElse(new Pointers)
 
         all.of.pushBack(v)
-        more.put(call, all)
+
+        more[call] = all
 
     for i in range(k.g.order.size()):
         b = k.g.order[i]
@@ -8893,7 +8899,7 @@ fn rewrites(k: *mut Saver):
                 else:
                     x.args[n] = now_
 
-            if all = k.after.get(v):
+            if all = k.after[v]:
                 k.around(v, all)
 
                 k.last = v
@@ -8906,7 +8912,7 @@ fn rewrites(k: *mut Saver):
             if k.at[v]:
                 k.makes(v)
 
-            if all = more.get(v) for p in all.of:
+            if all = more[v] for p in all.of:
                 k.makes(p)
 
         if b.end == BRANCHES:
@@ -9512,7 +9518,7 @@ fn counted(w: *mut Writer):
             x = f.vals[v]
 
             if x.op == OP_MORE:
-                w.more.put(u64(x.args[0]) << 32 | x.n, v)
+                w.more[u64(x.args[0]) << 32 | x.n] = v
             else if not isFree(u32(x.op)) for a in f.argsOf(v):
                 w.use(a, i, u32(x.op))
 
@@ -10200,7 +10206,7 @@ fn given(w: *mut Writer, v: u32, shape: *Shape_):
 
         if not i:
             w.kept(v)
-        else if more = w.more.get(u64(v) << 32 | i):
+        else if more = w.more[u64(v) << 32 | i]:
             w.kept(more)
         else:
             w.byte(WASM_DROP)

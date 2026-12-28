@@ -242,13 +242,13 @@ const SHIFTS   = 8
 
 
 fn bindsOf(op: Str) -> u32:
-    return KNOWN.get(op) else:
+    return KNOWN[op] else:
         return 0
 
 
 fn know(all: Str, binds: u32):
     for word in all.all().split(' '):
-        KNOWN.put(Str(word), binds)
+        KNOWN[Str(word)] = binds
 
 
 fn knowAll():
@@ -351,7 +351,7 @@ fn token(l: *Lexer, kind: u32, of: []u8, column: usize) -> *Token:
         line   = l.line
         column = column
 
-    if kind == IDENT or kind == PUNCT if binds = KNOWN.get(of):
+    if kind == IDENT or kind == PUNCT if binds = KNOWN[of]:
         t.binds = binds
         t.word  = kind == IDENT
 
@@ -448,7 +448,7 @@ fn bracket(l: *mut Lexer, t: *Token) throws:
     if t.kind != PUNCT or t.text.all().size() != 1:
         return
 
-    b = t.text.all()[0]
+    b = t.text[0]
 
     if b == '(' or b == '[' or b == '{':
         l.brackets.pushBack(t)

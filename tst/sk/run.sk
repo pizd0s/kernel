@@ -34,9 +34,8 @@ fn node(name: Str) -> *mut Node:
         name = name
         next = NEWEST
 
-    NEWEST = n
-
-    BY_NAME.put(n.name, n)
+    NEWEST          = n
+    BY_NAME[n.name] = n
 
     return n
 
@@ -184,33 +183,34 @@ fn maps():
         if n = words.find(word):
             *n += 1
         else:
-            words.put(Str(word), 1)
+            words[Str(word)] = 1
 
-    a = words.get("a".all()) else fatal("no a")
+    a = words["a".all()] else fatal("no a")
 
-    bb = words.get("bb") else fatal("no bb")
+    bb = words["bb"] else fatal("no bb")
 
     need(a == 3 and bb == 2 and words.size() == 3, 26)
     need(words.has("ccc".all()) and not words.has("cc".all()), 27)
 
     wide: Map<u64, u64>
 
-    wide.put(u64(1) << 32, 1)
-    wide.put(u64(2) << 32, 2)
-    wide.put(0, 3)
+    wide[u64(1) << 32] = 1
+    wide[u64(2) << 32] = 2
+    wide[0]            = 3
 
-    x = wide.get(u64(2) << 32) else fatal("no wide")
+    x = wide[u64(2) << 32] else fatal("no wide")
 
     need(x == 2 and wide.size() == 3, 28)
 
     // Map.remove preserves insertion order and Map.clear empties it.
     ord: Map<Str, u32>
 
-    ord.put("first", 1)
-    ord.put("second", 2)
-    ord.put("third", 3)
+    ord["first"]  = 1
+    ord["second"] = 2
+    ord["third"]  = 3
+
     need(ord.remove("second".all()) and not ord.remove("second".all()), 29)
-    need(ord.size() == 2 and ord.get("second".all()) == null, 30)
+    need(ord.size() == 2 and ord["second".all()] == null, 30)
 
     joined: Buffer
 
@@ -273,11 +273,11 @@ fn strings():
         if p = counts.find(word):
             *p += 1
         else:
-            counts.put(Str(word), 1)
+            counts[Str(word)] = 1
 
-    c1 = counts.get("one".all()) else fatal("no one")
+    c1 = counts["one".all()] else fatal("no one")
 
-    c2 = counts.get("two") else fatal("no two")
+    c2 = counts["two"] else fatal("no two")
 
     need(c1 == 3 and c2 == 2 and counts.size() == 3, 306)
     need(counts.has("three".all()) and not counts.has("four".all()), 307)
@@ -311,37 +311,38 @@ fn hashMapsGC():
     n2 = node("hm_two")
     n3 = node("hm_three")
 
-    hm.put(n1.name, n1)
-    hm.put(n2.name, n2)
-    hm.put(n3.name, n3)
+    hm[n1.name] = n1
+    hm[n2.name] = n2
+    hm[n3.name] = n3
+
     need(hm.size() == 3 and hm.has("hm_one".all()), 310)
     need(hm.has("hm_two") and not hm.has("hm_four".all()), 311)
 
-    g1 = hm.get("hm_one".all()) else fatal("no hm_one")
+    g1 = hm["hm_one".all()] else fatal("no hm_one")
 
-    g2 = hm.get("hm_two") else fatal("no hm_two")
+    g2 = hm["hm_two"] else fatal("no hm_two")
 
-    need(g1 == n1 and g2 == n2 and hm.get("none".all()) == null, 312)
+    need(g1 == n1 and g2 == n2 and hm["none".all()] == null, 312)
     need(hm.remove("hm_two".all()) and not hm.remove("hm_two"), 313)
-    need(hm.size() == 2 and hm.get("hm_two".all()) == null, 314)
+    need(hm.size() == 2 and hm["hm_two".all()] == null, 314)
 
     // Nullable pointer value (?*Node): distinguish absent vs mapped to null.
     opt: HashMap<Str, ?*Node>
 
-    opt.put("nil", null)
-    opt.put("one", n1)
+    opt["nil"] = null
+    opt["one"] = n1
 
-    if gotNil = opt.get("nil".all()):
+    if gotNil = opt["nil".all()]:
         need(gotNil == null, 315)
     else:
         fatal("nil key missing")
 
-    if gotOne = opt.get("one".all()):
+    if gotOne = opt["one".all()]:
         need(gotOne == n1, 316)
     else:
         fatal("one key missing")
 
-    need(opt.get("missing".all()) == null, 317)
+    need(opt["missing".all()] == null, 317)
     need(opt.remove("nil".all()) and opt.size() == 1, 318)
 
     // Churn HashMap<Str, *Node> across GC collections.
@@ -358,7 +359,7 @@ fn hashMapsGC():
         made = new Node:
             name = k
 
-        churn.put(k, made)
+        churn[k] = made
 
         if i >= 200:
             old: Buffer
@@ -369,11 +370,11 @@ fn hashMapsGC():
 
     need(churn.size() == 200, 320)
 
-    k599 = churn.get("k599".all()) else fatal("no k599")
+    k599 = churn["k599".all()] else fatal("no k599")
 
     need(k599.name.is("k599"), 321)
     churn.clear()
-    need(churn.size() == 0 and churn.get("k599".all()) == null, 322)
+    need(churn.size() == 0 and churn["k599".all()] == null, 322)
 
 
 // ---- unions -----------------------------------------------------------------
@@ -504,9 +505,9 @@ fn unions() throws:
 
     n = node("marked")
 
-    n.marks.put(marks[0].name, marks[0])
+    n.marks[marks[0].name] = marks[0]
 
-    four = n.marks.get("four".all()) else fatal("no four")
+    four = n.marks["four".all()] else fatal("no four")
 
     deep = four.is.begin else fatal("no begin")
 
@@ -541,7 +542,7 @@ fn chain(n: u64, next: ?*mut Chain) -> *mut Chain:
 
     made.words.resize(500)
 
-    made.words.all()[7] = n
+    made.words[7] = n
 
     return made
 
@@ -567,7 +568,7 @@ fn held(deep: u64, before: []u64) -> u64:
 
     for i in irange(3):
         each(u64(i))
-        need(chain(1, null).words.all()[7] == 1, 41)
+        need(chain(1, null).words[7] == 1, 41)
 
     x   = mine.next
     sum = u64(0)
@@ -575,7 +576,7 @@ fn held(deep: u64, before: []u64) -> u64:
     for _ in irange(3):
         of = x else fatal("a short chain")
 
-        sum += of.words.all()[7]
+        sum += of.words[7]
         x    = of.next
 
     need(sum == 3 and x == null and count == 6 * deep, 42)
@@ -639,12 +640,12 @@ fn changed():
         for n in range(u32(0), 428):
             i = n * 7
 
-            all.all()[i] = new Few(turn * u64(10000) + i)
+            all[i] = new Few(turn * u64(10000) + i)
 
         for n in range(u32(0), 428):
             i = n * 7
 
-            x = all.all()[i] else fatal("none of what was put")
+            x = all[i] else fatal("none of what was put")
 
             need(x.n == turn * u64(10000) + i, 47)
 
@@ -653,7 +654,7 @@ fn changed():
         for n in range(u32(0), 428):
             i = n * 7
 
-            all.all()[i] = null
+            all[i] = null
 
         for i in irange(20):
             need(new Few(u64(i)).n == u64(i), 48)
@@ -661,7 +662,7 @@ fn changed():
         for n in range(u32(0), 428):
             i = n * 7
 
-            x = other.all()[i + 1] else fatal("none of what was copied")
+            x = other[i + 1] else fatal("none of what was copied")
 
             need(x.n == turn * u64(10000) + i, 49)
 
@@ -678,7 +679,7 @@ fn far() -> usize:
 
     much.resize(64 << 20)
 
-    at = block unsafe break cast<usize>(&much.all()[much.all().size() - 64])
+    at = block unsafe break cast<usize>(&much[much.all().size() - 64])
 
     much.resize(0)
 
@@ -775,7 +776,7 @@ fn dropped(n: u64) -> u64:
             much: Array<u8>
 
             much.resize(1 << 20)
-            need(much.all()[1000] == 0, 54)
+            need(much[1000] == 0, 54)
 
         return 0
 
@@ -798,21 +799,21 @@ fn crowded():
 
     for i in range(u32(0), trees.all().size()):
         if i % 2 == 0:
-            trees.all()[i] = Tree:
+            trees[i] = Tree:
                 twice = new Twice:
                     of = Tree:
                         leaf = i
         else:
-            trees.all()[i] = Tree:
+            trees[i] = Tree:
                 leaf = i
 
     for turn in range(u64(0), 6):
         for i in range(u32(0), all.all().size()):
             if (i + turn) % 3 == 0 or not turn:
-                all.all()[i] = new Crowd(new Few(turn + i), first, turn)
+                all[i] = new Crowd(new Few(turn + i), first, turn)
 
                 if i % 1000 == 0:
-                    first = all.all()[i]
+                    first = all[i]
 
         // The frames are in more than one piece in the middle of it.
         own: [2]u64
@@ -822,7 +823,7 @@ fn crowded():
         need(deeper(turn % 2 * 20_000 + 1, own.all().part(1, 1)) > 0, 51)
 
         for i in range(u32(0), all.all().size()):
-            x = all.all()[i] else fatal("none of what was put")
+            x = all[i] else fatal("none of what was put")
 
             need(x.few.n == x.n + i, 52)
 
@@ -831,7 +832,7 @@ fn crowded():
     for i in range(u32(0), trees.all().size()):
         want = block if i % 2 == 0 break i * 2 else break i
 
-        need(tcount.count(&trees.all()[i], 1) == want, 56)
+        need(tcount.count(&trees[i], 1) == want, 56)
 
     count = 0
 
@@ -974,9 +975,9 @@ fn auditGC():
         and s3.is("s:KEPT_HEAP")
         and s4.is("c:errno")
         and s5.size() == 3
-        and s5.all()[0] == 'a'
-        and s5.all()[1] == 0
-        and s5.all()[2] == 'b',
+        and s5[0] == 'a'
+        and s5[1] == 0
+        and s5[2] == 'b',
         67
     )
 

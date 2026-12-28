@@ -263,7 +263,7 @@ fn flag(p: *mut Parser) throws -> Str:
 
     name = p.name().text
 
-    FLAGS_ASKED.put(name, true)
+    FLAGS_ASKED[name] = true
 
     return filled("sk.%", name.all())
 

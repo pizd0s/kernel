@@ -160,10 +160,10 @@ fn hasRefs(e: *mut Escape, t: *Type) throws -> bool:
     if not t.isRecord():
         return false
 
-    if known_ = e.refs.get(t):
+    if known_ = e.refs[t]:
         return known_
 
-    e.refs.put(t, false)
+    e.refs[t] = false
 
     is_ = false
 
@@ -172,7 +172,7 @@ fn hasRefs(e: *mut Escape, t: *Type) throws -> bool:
     else for of in e.p.fieldsOf(t).types if e.hasRefs(of):
         is_ = true
 
-    e.refs.put(t, is_)
+    e.refs[t] = is_
 
     return is_
 
@@ -181,7 +181,7 @@ fn hasRefs(e: *mut Escape, t: *Type) throws -> bool:
 
 
 fn fnOf(e: *mut Escape, inst: *mut Instance) -> *mut EscFn:
-    if known_ = e.byId.get(inst.id):
+    if known_ = e.byId[inst.id]:
         return known_
 
     g = new EscFn:
@@ -194,7 +194,9 @@ fn fnOf(e: *mut Escape, inst: *mut Instance) -> *mut EscFn:
     g.leaksDeref.resize(n)
     g.returnsVal.resize(n)
     g.returnsDeref.resize(n)
-    e.byId.put(inst.id, g)
+
+    e.byId[inst.id] = g
+
     e.order.pushBack(g)
 
     return g

@@ -86,7 +86,7 @@ fn watch(s: *mut Service<T>, fd: *mut Fd) -> *mut Endpoint<T>:
         fd = fd.grab()
         id = s.nextId
 
-    s.endpoints.put(e.id, e)
+    s.endpoints[e.id] = e
 
     event = Event:
         events = c.EPOLLIN
@@ -195,11 +195,11 @@ fn wait(s: *mut Service<T>, last: *mut Fd, time: i32) -> *mut Endpoint<T>:
     count = u32(max(n, 0))
 
     for i in range(count) if s.events[i].ended():
-        if e = s.endpoints.get(s.events[i].id):
+        if e = s.endpoints[s.events[i].id]:
             yield e
 
     for i in range(count) if not s.events[i].ended():
-        if e = s.endpoints.get(s.events[i].id):
+        if e = s.endpoints[s.events[i].id]:
             yield e
 
     if not s.timed.size():

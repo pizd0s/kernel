@@ -15,6 +15,7 @@ enum:
     J_DICT
 
 
+@map
 struct Json:
     kind: u32
     text: Str
@@ -151,11 +152,11 @@ fn get(j: *Json, key: Str) -> ?*Json:
 
 
 fn must(j: *Json, key: Str) -> *Json:
-    return j.get(key) else:
+    return j[key] else:
         fatal(key)
 
 
-fn has(j: *Json, key: Str) -> bool return j.get(key) != null
+fn has(j: *Json, key: Str) -> bool return j[key] != null
 
 
 fn count(j: *Json) -> u32:
@@ -275,11 +276,10 @@ fn put(
     e  = new Entry(file, from, count, null)
     of = &n.of[group]
 
-    if was = of.get(name):
-        if not was.said().same(e.said()) and group != C_ABSENT:
-            n.twice.put(Str(name), true)
+    if was = of[name] if not was.said().same(e.said()) and group != C_ABSENT:
+        n.twice[Str(name)] = true
 
-    of.put(Str(name), e)
+    of[Str(name)] = e
 
 
 fn said(e: *Entry) -> []u8 return e.of.part(e.from, e.count)
@@ -304,7 +304,7 @@ fn find(
 ) throws -> ?Found:
     s = name.all().rest(2)
 
-    for group in range(from, until_) if e = n.of[group].get(s):
+    for group in range(from, until_) if e = n.of[group][s]:
         if n.twice.has(s):
             throw at.error("two libraries have a c.%, and each its own", Str(s))
 
@@ -329,7 +329,7 @@ fn json(e: *mut Entry) -> *Json:
 
 // The error of a name that is not there.
 fn none(n: *NamesOfC, name: Str, at: *Token) throws -> Found:
-    if e = n.of[C_ABSENT].get(name.all().rest(2)):
+    if e = n.of[C_ABSENT][name.all().rest(2)]:
         throw at.error("% is %", [name, e.json().text])
 
     throw at.error("C has no %", name)
@@ -376,7 +376,7 @@ fn typeOfC(j: *Json) -> *Type:
         if s.is("f32") or s.is("f64"):
             return named(IS_FLOAT, s)
 
-        return PLAIN.get(s) else fatal("shiton: a type of C's nobody knows")
+        return PLAIN[s] else fatal("shiton: a type of C's nobody knows")
 
     kind = j.of[0].text
     of   = j.of[1]
@@ -434,7 +434,7 @@ fn room(n: *NamesOfC, j: *Json) -> ?Room:
         return Room(size, size)
 
     if j.of[0].text.is("struct"):
-        e = n.of[C_STRUCTS].get(j.of[1].text) else:
+        e = n.of[C_STRUCTS][j.of[1].text] else:
             return null
 
         of = e.json()
@@ -497,7 +497,7 @@ fn record(n: *NamesOfC, name: Str) -> *mut Record:
 
     made.layout = layout
 
-    e = n.of[C_STRUCTS].get(name.all().rest(2)) else:
+    e = n.of[C_STRUCTS][name.all().rest(2)] else:
         return made
 
     of     = e.json()

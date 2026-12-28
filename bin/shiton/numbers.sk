@@ -229,7 +229,7 @@ fn hexed(n: u64) -> Str:
     left = n
 
     block done loop:
-        digits.pushBack("0123456789abcdef".all()[wrap<u32>(left & 15)])
+        digits.pushBack("0123456789abcdef"[wrap<u32>(left & 15)])
 
         left >>= 4
 

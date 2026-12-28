@@ -1191,9 +1191,6 @@ fn assign(
             rec = t.behind()
 
             if rec.isRecord() if k.p.record(rec.name).map:
-                if not k.p.hasRecordFn("put", rec.name, 3):
-                    throw at.error("@map % has no put(x, k, v)", rec.name)
-
                 val = block if g = given_:
                     break g
                 else if e = rhs:
@@ -1341,7 +1338,7 @@ fn functionOf(k: *mut Checker, v: *mut Value) throws -> *mut Value:
     name = v.is.vNamed else:
         return v
 
-    fns = k.p.functions.get(name).orElse(new Fns)
+    fns = k.p.functions[name].orElse(new Fns)
 
     for f in fns.of if f.yields:
         throw v.at.error("% yields: it is what a for goes through", name)
@@ -1491,7 +1488,7 @@ fn aside(
 // What the function of a name gives of a value, x.name(): none when there is no
 // such function of it.
 fn asks(k: *mut Checker, name: Str, x: *mut Value) throws -> ?*mut Value:
-    fns = k.p.functions.get(name) else:
+    fns = k.p.functions[name] else:
         return null
 
     fit: Vec<*mut Choice>

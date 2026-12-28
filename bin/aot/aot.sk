@@ -5051,17 +5051,17 @@ fn putDef(w: *mut Front, b: u32, l: u32, v: u32):
     if b < w.denseLimit:
         w.densePut(b, l, v)
     else if (b | l) < 65536:
-        w.defs.put(b << 16 | l, v)
+        w.defs[b << 16 | l] = v
     else:
-        w.defsBig.put(keyOf(b, l), v)
+        w.defsBig[keyOf(b, l)] = v
 
 
 @inline
 fn getDef(w: *Front, b: u32, l: u32) -> ?u32:
     if (b | l) < 65536:
-        return w.defs.get(b << 16 | l)
+        return w.defs[b << 16 | l]
 
-    return w.defsBig.get(keyOf(b, l))
+    return w.defsBig[keyOf(b, l)]
 
 
 // What a local is at the end of a block.
@@ -40017,7 +40017,7 @@ fn validateModule(m: *Module):
         if seen.has(name):
             fail("duplicate export name")
 
-        seen.put(name, true)
+        seen[name] = true
 
         if e.kind == OF_FUNC and e.of >= m.funcs.size():
             fail("unknown function", e.of)
@@ -40699,10 +40699,11 @@ fn buildObjectSymbols(lr: *mut LinkObjReader):
             if sym.flags & LINKED_EXPORTED:
                 key = Str(sname)
 
-                if idx = expSeen.get(key):
+                if idx = expSeen[key]:
                     lo.exportedFuncs[idx] = sym.index
                 else:
-                    expSeen.put(key, lo.exportedNames.size())
+                    expSeen[key] = lo.exportedNames.size()
+
                     lo.exportedNames.pushBack(sym.name)
                     lo.exportedFuncs.pushBack(sym.index)
 
@@ -40713,7 +40714,7 @@ fn buildObjectSymbols(lr: *mut LinkObjReader):
                 if lo.kernel.has(kkey):
                     linkFail("libc.wasm: kernel function ", short, " twice")
 
-                lo.kernel.put(kkey, sym.index)
+                lo.kernel[kkey] = sym.index
 
     // Sort exported functions lexicographically by name.
     for i in range(1, lo.exportedNames.size()):
@@ -40961,7 +40962,7 @@ fn linkTypeIndex(ls: *mut LinkState, t: u32, m: ?*mut Module) -> u32:
     raw = ls.lo.raw.partOf(ls.lo.types[t])
     key = Str(raw)
 
-    if have = ls.typeAt.get(key):
+    if have = ls.typeAt[key]:
         return have
 
     at  = ls.types.size()
@@ -40969,7 +40970,8 @@ fn linkTypeIndex(ls: *mut LinkState, t: u32, m: ?*mut Module) -> u32:
 
     ls.typeBuf.append(raw)
     ls.types.pushBack(LinkSlice(off, raw.size()))
-    ls.typeAt.put(key, at)
+
+    ls.typeAt[key] = at
 
     if mod = m:
         _ = mod.addFormRaw(raw)
@@ -40988,12 +40990,13 @@ fn linkFuncIdx(ls: *LinkState, symbol: u32) -> u32:
 fn linkTableSlot(ls: *mut LinkState, symbol: u32) -> u32:
     f = ls.linkFuncIdx(symbol)
 
-    if have = ls.slots.get(f):
+    if have = ls.slots[f]:
         return have
 
     at = ls.tableBase + ls.slotFuncs.size()
 
-    ls.slots.put(f, at)
+    ls.slots[f] = at
+
     ls.slotFuncs.pushBack(f)
 
     return at
@@ -41180,7 +41183,7 @@ fn bindAndCheck(cl: *mut CompileLinker) -> bool:
         if m.text(imp.module).is("kernel"):
             nm = m.text(imp.name)
 
-            if f = lo.kernel.get(nm):
+            if f = lo.kernel[nm]:
                 ls.bound[i] = f
                 anyBound    = true
             else if nm.is("sigaction") and not hasSignalAction:
@@ -41199,7 +41202,7 @@ fn bindAndCheck(cl: *mut CompileLinker) -> bool:
         k = Str(raw.all())
 
         if not ls.typeAt.has(k):
-            ls.typeAt.put(k, i)
+            ls.typeAt[k] = i
 
     loImported = lo.funcImports.size()
 
@@ -41277,7 +41280,9 @@ fn layoutCompileFuncs(cl: *mut CompileLinker):
         kb.append(m.text(imp.module))
         kb.pushBack(0)
         kb.append(m.text(imp.name))
-        haveImp.put(Str(kb.all()), ls.funcMap[i])
+
+        haveImp[Str(kb.all())] = ls.funcMap[i]
+
         cl.newImports.pushBack(imp)
 
     for i in range(loImported) if ls.used[i]:
@@ -41298,7 +41303,7 @@ fn layoutCompileFuncs(cl: *mut CompileLinker):
 
         kkey = Str(kb.all())
 
-        if at = haveImp.get(kkey):
+        if at = haveImp[kkey]:
             t = cl.newImports[at].form
 
             same_ = (
@@ -41319,9 +41324,8 @@ fn layoutCompileFuncs(cl: *mut CompileLinker):
         else:
             idx = cl.newImports.size()
 
-            ls.objMap[i] = idx
-
-            haveImp.put(kkey, idx)
+            ls.objMap[i]  = idx
+            haveImp[kkey] = idx
 
             form = ls.linkTypeIndex(imp.typ, m)
 
@@ -41442,7 +41446,7 @@ fn finishCompileModule(cl: *mut CompileLinker):
         if m.exports[i].kind == OF_FUNC:
             m.exports[i].of = m.funcMap[m.exports[i].of]
 
-        expHave.put(Str(m.text(m.exports[i].name)), true)
+        expHave[Str(m.text(m.exports[i].name))] = true
 
     for i in range(lo.exportedNames.size()):
         nm = lo.raw.partOf(lo.exportedNames[i])
@@ -41579,8 +41583,8 @@ fn linkNameSection(ls: *LinkState, subsections: []u8) -> Buffer:
                     if not named.has(to):
                         order.pushBack(to)
 
-                    named.put(to, LinkSlice(nat, nlen))
-                    fromProg.put(to, true)
+                    named[to]    = LinkSlice(nat, nlen)
+                    fromProg[to] = true
 
             for i in range(ls.objMap.size()) if ls.objMap[i] != UNLINKED:
                 nm = lo.names[i]
@@ -41592,16 +41596,17 @@ fn linkNameSection(ls: *LinkState, subsections: []u8) -> Buffer:
 
                 if nm.count and not named.has(to):
                     order.pushBack(to)
-                    named.put(to, nm)
-                    fromProg.put(to, false)
+
+                    named[to]    = nm
+                    fromProg[to] = false
 
             order.all().sorts(fn(x: u32) -> u32 return x)
             sub.leb(order.size())
 
             for idx in order:
-                sl = named.get(idx) else fail("aot: missing")
+                sl = named[idx] else fail("aot: missing")
 
-                isP = fromProg.get(idx) else fail("aot: missing")
+                isP = fromProg[idx] else fail("aot: missing")
 
                 bytes = block if isP:
                     break body.part(sl.at, sl.count)
@@ -41635,13 +41640,13 @@ fn linkNameSection(ls: *LinkState, subsections: []u8) -> Buffer:
                     if not nested.has(to):
                         order.pushBack(to)
 
-                    nested.put(to, LinkSlice(st, u32(sr.at) - st))
+                    nested[to] = LinkSlice(st, u32(sr.at) - st)
 
             order.all().sorts(fn(x: u32) -> u32 return x)
             sub.leb(order.size())
 
             for idx in order:
-                sl = nested.get(idx) else fail("aot: missing")
+                sl = nested[idx] else fail("aot: missing")
 
                 sub.leb(idx)
                 sub.append(body.part(sl.at, sl.count))
@@ -41805,7 +41810,7 @@ fn bindAndReadMeta(wl: *mut WasmLinker) -> bool:
         if imp.kind == 0 and wl.prog.partOf(imp.module).is("kernel"):
             nm = wl.prog.partOf(imp.name)
 
-            if f = lo.kernel.get(nm):
+            if f = lo.kernel[nm]:
                 ls.bound[i] = f
                 anyBound    = true
             else if nm.is("sigaction") and not hasSignalAction:
@@ -41842,7 +41847,7 @@ fn bindAndReadMeta(wl: *mut WasmLinker) -> bool:
             k = Str(raw)
 
             if not ls.typeAt.has(k):
-                ls.typeAt.put(k, idx)
+                ls.typeAt[k] = idx
 
     if fnSec = findProgSec(wl.secs.all(), 3):
         sr = reader(wl.prog.partOf(fnSec))
@@ -41944,7 +41949,9 @@ fn layoutLinkedFuncs(wl: *mut WasmLinker):
         kb.append(wl.prog.partOf(imp.module))
         kb.pushBack(0)
         kb.append(wl.prog.partOf(imp.name))
-        haveImp.put(Str(kb.all()), ls.funcMap[i])
+
+        haveImp[Str(kb.all())] = ls.funcMap[i]
+
         wl.mergedMod.pushBack(imp.module)
         wl.mergedNam.pushBack(imp.name)
         wl.mergedFromProg.pushBack(true)
@@ -41968,7 +41975,7 @@ fn layoutLinkedFuncs(wl: *mut WasmLinker):
 
         kkey = Str(kb.all())
 
-        if at = haveImp.get(kkey):
+        if at = haveImp[kkey]:
             t = wl.mergedTyp[at]
 
             same_ = (
@@ -41989,9 +41996,9 @@ fn layoutLinkedFuncs(wl: *mut WasmLinker):
         else:
             idx = wl.mergedTyp.size()
 
-            ls.objMap[i] = idx
+            ls.objMap[i]  = idx
+            haveImp[kkey] = idx
 
-            haveImp.put(kkey, idx)
             wl.mergedMod.pushBack(imp.module)
             wl.mergedNam.pushBack(imp.name)
             wl.mergedFromProg.pushBack(false)
@@ -42223,9 +42230,9 @@ fn buildAuxSections(wl: *mut WasmLinker):
             expEntries.named(nm)
             expEntries.pushBack(kind)
             expEntries.leb(idx)
-            expHave.put(Str(nm), true)
 
-            wl.expCount += 1
+            expHave[Str(nm)]  = true
+            wl.expCount      += 1
 
     for i in range(lo.exportedNames.size()):
         nm = lo.raw.partOf(lo.exportedNames[i])

@@ -10,7 +10,7 @@ var FLAGS_UP: HashMap<Str, bool>
 // Those a program asks for, raised or not.
 var FLAGS_ASKED: HashMap<Str, bool>
 
-fn raise(flag: Str) FLAGS_UP.put(flag, true)
+fn raise(flag: Str) FLAGS_UP[flag] = true
 fn isRaised(flag: []u8) -> bool return FLAGS_UP.has(flag)
 
 
@@ -66,7 +66,7 @@ fn isOf(e: *Expr) throws -> bool:
             return left or right
 
     if of = e.is.name if not of.name.all().has('.'):
-        FLAGS_ASKED.put(of.name, true)
+        FLAGS_ASKED[of.name] = true
 
         return isRaised(of.name.all())
 

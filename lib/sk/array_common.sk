@@ -1,0 +1,7 @@
+// Array<T> indexing shared across all targets.
+@inline
+fn at(a: *Array<T>, i: usize) -> *T return &a.all()[i]
+
+
+@inline
+fn at(a: *mut Array<T>, i: usize) -> *mut T return &a.all()[i]

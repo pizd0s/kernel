@@ -1,4 +1,6 @@
-// Str and C-string boundary helpers shared by all targets (Wasm, Go, Python).
+// Str indexing and C-string boundary helpers shared by all targets.
+@inline
+fn at(s: Str, i: usize) -> *u8 return &s.all()[i]
 
 
 // A null-terminated copy for C calls that expect const char*.

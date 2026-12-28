@@ -125,7 +125,7 @@ fn typeIntrinsic(p: *Program, t: *Type) -> u32:
     if not t.isRecord():
         return INT_NONE
 
-    if rec = p.records.get(t.name):
+    if rec = p.records[t.name]:
         return rec.intrinsic
 
     return INT_NONE
@@ -906,9 +906,9 @@ fn lookupHookFn(id: Str) -> u32:
     return INT_NONE
 
 
-fn hookFn(p: *Program, id: u32) -> ?*mut Fn return p.intFn.get(id)
-fn hookRecord(p: *Program, id: u32) -> ?*mut Record return p.intRecord.get(id)
-fn hookGlobal(p: *Program, id: u32) -> ?*mut Global_ return p.intGlobal.get(id)
+fn hookFn(p: *Program, id: u32) -> ?*mut Fn return p.intFn[id]
+fn hookRecord(p: *Program, id: u32) -> ?*mut Record return p.intRecord[id]
+fn hookGlobal(p: *Program, id: u32) -> ?*mut Global_ return p.intGlobal[id]
 
 
 fn registerHookStruct(p: *mut Program, r: *mut Record, id: Str) throws -> u32:
@@ -924,7 +924,7 @@ fn registerHookStruct(p: *mut Program, r: *mut Record, id: Str) throws -> u32:
         if p.intRecord.has(key):
             throw r.at.error("@intrinsic(\"str\") is already defined")
 
-        p.intRecord.put(key, r)
+        p.intRecord[key] = r
 
         return key
 
@@ -939,7 +939,7 @@ fn registerHookStruct(p: *mut Program, r: *mut Record, id: Str) throws -> u32:
     if p.intRecord.has(key):
         throw r.at.error("@intrinsic(\"error\") is already defined")
 
-    p.intRecord.put(key, r)
+    p.intRecord[key] = r
 
     return key
 
@@ -953,7 +953,7 @@ fn registerHookGlobal(p: *mut Program, g: *mut Global_, id: Str) throws -> u32:
     if p.intGlobal.has(key):
         throw g.at.error("@intrinsic(\"gc.heap\") is already defined")
 
-    p.intGlobal.put(key, g)
+    p.intGlobal[key] = g
 
     return key
 
@@ -1108,6 +1108,6 @@ fn registerHookFn(p: *mut Program, f: *mut Fn, id: Str) throws -> u32:
     if f.inferred:
         f.inferred = false
 
-    p.intFn.put(got, f)
+    p.intFn[got] = f
 
     return got

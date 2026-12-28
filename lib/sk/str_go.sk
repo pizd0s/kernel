@@ -3,6 +3,7 @@
 
 // Native Go string-backed immutable Str.
 @intrinsic("str")
+@vec
 struct Str
 
 

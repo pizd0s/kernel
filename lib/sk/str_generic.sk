@@ -9,6 +9,7 @@ struct StrHead:
 
 @intrinsic("str")
 @opaque
+@vec
 struct Str:
     data: Fam<StrHead, u8>
 

@@ -615,7 +615,7 @@ fn nameFitted(
 
     asFn = function(to_.to(), to_.takes(), to_.throws_)
 
-    fns = k.p.functions.get(name) else:
+    fns = k.p.functions[name] else:
         return null
 
     for f in fns.of:
@@ -697,7 +697,7 @@ fn misfit(k: *mut Checker, v: *Value, t: *Type) throws -> Str:
         return filled("this is %, and a % is needed", [k.saidOf(of), said(t)])
 
     if of = v.is.vNamed if t.there().kind == IS_FUNCTION:
-        if fns = k.p.functions.get(of) for f in fns.of if f.unsafe_:
+        if fns = k.p.functions[of] for f in fns.of if f.unsafe_:
             return filled(
                 "% is @unsafe: wrap it in a fn(...) with unsafe",
                 of.all()
@@ -883,7 +883,7 @@ fn valued(
         if s.all().size() != 1:
             throw at.error("a character is one byte")
 
-        return constant(num(s.all()[0]), basic(IS_NUMBER), at)
+        return constant(num(s[0]), basic(IS_NUMBER), at)
 
     if at.kind == STRING:
         return asValue(kText(at.string()), k.p.strOf(at), at)
@@ -947,7 +947,7 @@ fn nameOf(k: *mut Checker, name: Str, at: *Token) throws -> *mut Value:
 
         return v
 
-    if g = k.p.globals.get(name):
+    if g = k.p.globals[name]:
         t = k.p.knownGlobal(g)
 
         if value = g.value if g.fixed if n = value.known:
@@ -1056,7 +1056,7 @@ fn takesOfC(what: *Json) -> *Types:
 
 
 fn symbolOf(what: *Json, name: Str) -> Str:
-    if of = what.get("symbol"):
+    if of = what["symbol"]:
         return of.text
 
     return name
@@ -1139,7 +1139,7 @@ fn anything(k: *mut Checker, name: Str, v: *mut Value) throws -> *mut Value:
     t = v.t.there()
 
     if t.kind == IS_NUMBER:
-        for name_ in "i32 u32 i64".all().split(' ') if of = PLAIN.get(name_):
+        for name_ in "i32 u32 i64".all().split(' ') if of = PLAIN[name_]:
             if v.suits(of):
                 return k.given(v, of, v.at)
 
@@ -1450,7 +1450,7 @@ fn lambda(
         frame.leaves = leaves
 
         if not k.p.closures.has(t):
-            k.p.closures.put(t, true)
+            k.p.closures[t] = true
 
         return asValue(kLambda(frame), t, v.at)
 
@@ -1493,7 +1493,7 @@ fn takes(
     count = says_.types.size()
 
     if of.kind == IS_LETTER:
-        if t = letters.get(of.name) if t.kind != IS_NUMBER:
+        if t = letters[of.name] if t.kind != IS_NUMBER:
             return k.takes(v, e, t, letters)
 
         all: Vec<*Type>
@@ -1669,7 +1669,7 @@ fn fieldOf(
     else:
         break new Fields
 
-    to_ = fields.get(name) else:
+    to_ = fields[name] else:
         throw at.error("a % has no %", [said(t), name])
 
     if k.p.isClosed(t, at):

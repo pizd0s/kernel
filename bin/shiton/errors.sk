@@ -84,7 +84,7 @@ fn function(e: *mut Errors, x: *mut Instance) throws:
     if f.foreign or e.made.has(x.id):
         return
 
-    e.made.put(x.id, true)
+    e.made[x.id] = true
 
     w = new Thrower:
         says  = x.result
@@ -170,7 +170,7 @@ fn right(
 
     letters = new Letters
 
-    letters.put(f.letters[0], says_)
+    letters[f.letters[0]] = says_
 
     return call(e.p.instance(f, letters, at), of_)
 
@@ -189,7 +189,7 @@ fn wrong_(
 
     letters = new Letters
 
-    letters.put(f.letters[0], says_)
+    letters[f.letters[0]] = says_
 
     return call(e.p.instance(f, letters, at), why)
 
@@ -199,7 +199,7 @@ fn call(of_: *mut Instance, x: *mut Value) -> *mut Value:
 
 
 fn asks(e: *mut Errors, x: *mut Var, at: *Token) throws -> *Asks:
-    if known_ = e.asked.get(x.t):
+    if known_ = e.asked[x.t]:
         return known_
 
     k      = e.p.nobody()
@@ -207,7 +207,7 @@ fn asks(e: *mut Errors, x: *mut Var, at: *Token) throws -> *Asks:
     error_ = k.errorOf(x.of(at), at)
     made   = new Asks(value_.callee_(), error_.callee_())
 
-    e.asked.put(x.t, made)
+    e.asked[x.t] = made
 
     return made
 

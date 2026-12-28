@@ -9,6 +9,7 @@ struct ArrayBuf<T>:
 
 
 @opaque
+@vec
 struct Array<T>:
     buf: ?*mut ArrayBuf<T>
 

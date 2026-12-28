@@ -102,7 +102,7 @@ fn fileOf(path: Str) -> Str:
 // The names of a list, which a program's are not to be.
 fn words(of: *mut HashMap<Str, bool>, all: []Str):
     for line in all for word in line.all().split(' '):
-        of.put(Str(word), true)
+        of[Str(word)] = true
 
 
 // The way into a program, whose name this is.

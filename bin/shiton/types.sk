@@ -79,12 +79,11 @@ var FORMED: Map<Form, *Type>
 
 
 fn theOne(made: *mut Type) -> *Type:
-    if t = FORMED.get(Form(made)):
+    if t = FORMED[Form(made)]:
         return t
 
-    made.id = FORMED.size()
-
-    FORMED.put(Form(made), made)
+    made.id            = FORMED.size()
+    FORMED[Form(made)] = made
 
     return made
 
@@ -132,13 +131,14 @@ fn knowTypes():
             count = number(name.rest(1)).orElse(0)
 
         INTS.pushBack(t.theOne())
-        PLAIN.put(t.name, t.theOne())
 
-    PLAIN.put("usize", int(U32))
-    PLAIN.put("isize", int(I32))
-    PLAIN.put("bool", boolean())
-    PLAIN.put("Unit", nothing())
-    PLAIN.put("Never", basic(IS_NEVER))
+        PLAIN[t.name] = t.theOne()
+
+    PLAIN["usize"] = int(U32)
+    PLAIN["isize"] = int(I32)
+    PLAIN["bool"]  = boolean()
+    PLAIN["Unit"]  = nothing()
+    PLAIN["Never"] = basic(IS_NEVER)
 
 
 // ---- one of others ----------------------------------------------------------
@@ -283,7 +283,7 @@ fn behind(t: *Type) -> *Type:
 
 fn isNumeric(t: *Type) -> bool return t.kind == IS_INT or t.kind == IS_NUMBER
 fn isRecord(t: *Type) -> bool return t.kind == IS_STRUCT or t.kind == IS_UNION
-fn isSigned(t: *Type) -> bool return t.name.all()[0] == 'i'
+fn isSigned(t: *Type) -> bool return t.name[0] == 'i'
 fn isFnOfC(t: *Type) -> bool return t.kind == IS_FUNCTION and t.name.is("c.fn")
 
 
@@ -422,6 +422,7 @@ fn article(t: *Type) -> Str:
 
 
 // The types letters are: none of one that something else is to say.
+@map
 struct Letters:
     names: Vec<Str>
     types: Vec<?*Type>
@@ -464,7 +465,7 @@ fn copied(l: *Letters) -> *mut Letters:
 // A type with the types its letters are.
 fn replaced(t: *Type, l: *Letters) -> *Type:
     if t.kind == IS_LETTER:
-        return l.get(t.name) else:
+        return l[t.name] else:
             return t
 
     if not t.isOpen():
@@ -509,10 +510,10 @@ fn relaxed(t: *Type, of: *Type, l: *mut Letters) -> bool:
 
 fn unified(t: *Type, of: *Type, l: *mut Letters) -> bool:
     if of.kind == IS_LETTER:
-        if was = l.get(of.name):
+        if was = l[of.name]:
             return was == t
 
-        l.put(of.name, t)
+        l[of.name] = t
 
         return true
 
