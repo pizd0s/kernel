@@ -1,6 +1,6 @@
 // What C has, as bin/shiton/c.py wrote it down of the headers of libraries: all
 // of them are one c., and a type of C's is one of ours. A pointer of C's may be
-// null, a const char* is a cstr, and what a function is given of is c.fn(...),
+// null, a const char* is a ?*u8, and what a function is given of is c.fn(...),
 // the code of a function of a name and nothing it goes through.
 
 
@@ -61,7 +61,7 @@ fn need(r: *mut JsonReader, b: u8):
 
 fn read(r: *mut JsonReader) -> *Json:
     j = new Json:
-        text = Str("")
+        text = ""
 
     if r.takes('['):
         j.kind = J_LIST
@@ -82,7 +82,7 @@ fn read(r: *mut JsonReader) -> *Json:
         j.text = r.string()
     else:
         s     = r.of.all().rest(r.at)
-        count = s.while_ fn(b) return isWord(b) or "-+.".bytesOf().has(b)
+        count = s.while_ fn(b) return isWord(b) or "-+.".all().has(b)
 
         if not count:
             fatal("shiton: a file of names that is no JSON")
@@ -134,7 +134,7 @@ fn string(r: *mut JsonReader) -> Str:
 
 
 fn unescaped(letter: u8) -> u8:
-    of = ESCAPES.bytesOf()
+    of = ESCAPES.all()
     i  = usize(0)
 
     while i < of.size() step i += 2 if of[i] == letter:
@@ -143,19 +143,19 @@ fn unescaped(letter: u8) -> u8:
     return letter
 
 
-fn get(j: *Json, key: cstr) -> ?*Json:
+fn get(j: *Json, key: Str) -> ?*Json:
     for i in range(j.keys.size()) if j.keys[i].is(key):
         return j.of[i]
 
     return null
 
 
-fn must(j: *Json, key: cstr) -> *Json:
+fn must(j: *Json, key: Str) -> *Json:
     return j.get(key) else:
         fatal(key)
 
 
-fn has(j: *Json, key: cstr) -> bool return j.get(key) != null
+fn has(j: *Json, key: Str) -> bool return j.get(key) != null
 
 
 fn count(j: *Json) -> u32:
@@ -258,9 +258,8 @@ fn add(n: *mut NamesOfC, file: Str):
 fn groupOf(name: []u8) -> ?u32:
     i = u32(0)
 
-    for word in C_GROUP_NAMES.bytesOf().split(' ') step i += 1:
-        if word.same(name):
-            return i
+    for word in C_GROUP_NAMES.all().split(' ') step i += 1 if word.same(name):
+        return i
 
     return null
 
@@ -321,9 +320,7 @@ fn json(e: *mut Entry) -> *Json:
     s = e.said()
 
     // What is after the ':' of a name; one of a list says nothing.
-    of = json(
-        Str(block if s.size() > 1 break s.rest(1) else break "0".bytesOf())
-    )
+    of = json(Str(block if s.size() > 1 break s.rest(1) else break "0".all()))
 
     e.read = of
 
@@ -397,9 +394,6 @@ fn typeOfC(j: *Json) -> *Type:
             takes_.pushBack(typeOfC(x))
 
         return functionOfC(typeOfC(j.of[2]), takes_.all(), j.of.size() > 3)
-
-    if kind.is("*") and of.text.is("char"):
-        return maybe(basic(IS_CSTR))
 
     to_ = typeOfC(of)
 
@@ -483,7 +477,7 @@ fn nowhere(name: Str) -> *Token:
     return new Token:
         kind   = IDENT
         text   = name
-        path   = Str("<none>")
+        path   = "<none>"
         line   = 1
         column = 1
 

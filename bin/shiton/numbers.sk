@@ -139,7 +139,7 @@ fn foldedIn(op: Str, a: Num, b: Num, at: *Token, t: ?*Type) throws -> ?Num:
         width_ = block if of = t break of.count else break 64
 
         if b.below or b.size >= width_:
-            what = block if of = t break said(of) else break Str("number")
+            what = block if of = t break said(of) else break "number"
 
             throw at.error("a shift by % of a %", [said(b), what])
 
@@ -229,7 +229,7 @@ fn hexed(n: u64) -> Str:
     left = n
 
     block done loop:
-        digits.pushBack("0123456789abcdef".bytesOf()[wrap<u32>(left & 15)])
+        digits.pushBack("0123456789abcdef".all()[wrap<u32>(left & 15)])
 
         left >>= 4
 
@@ -287,7 +287,7 @@ fn escaped(at: *Token, letter: u8) throws -> u8:
     if letter == '0':
         return 0
 
-    of = ESCAPES.bytesOf()
+    of = ESCAPES.all()
     i  = usize(0)
 
     while i < of.size() step i += 2 if of[i] == letter:

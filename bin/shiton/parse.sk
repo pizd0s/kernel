@@ -86,7 +86,7 @@ fn construct(p: *mut Parser, path: Str, of: []u8) throws:
     p.takeOver(lex(path, of))
 
     for x in p.comments if x.token.line > 1:
-        if x.token.text.all().begins(BUILDING.bytesOf()):
+        if x.token.text.all().begins(BUILDING.all()):
             throw x.token.error("% is what a file begins with", BUILDING)
 
 
@@ -108,14 +108,14 @@ fn ahead(p: *Parser, count: usize) -> *Token:
     return p.tokens[min(p.i + count, p.tokens.size() - 1)]
 
 
-fn says(t: *Token, what: cstr) -> bool:
+fn says(t: *Token, what: Str) -> bool:
     return (t.kind == IDENT or t.kind == PUNCT) and t.text.is(what)
 
 
-fn sees(p: *Parser, what: cstr) -> bool return p.now().says(what)
+fn sees(p: *Parser, what: Str) -> bool return p.now().says(what)
 
 
-fn takes(p: *mut Parser, what: cstr) -> bool:
+fn takes(p: *mut Parser, what: Str) -> bool:
     if not p.sees(what):
         return false
 
@@ -133,13 +133,13 @@ fn takes(p: *mut Parser, kind: u32) -> bool:
     return true
 
 
-fn need(p: *mut Parser, what: cstr) throws -> *Token:
+fn need(p: *mut Parser, what: Str) throws -> *Token:
     t = p.now()
 
     if not p.takes(what):
         throw t.error(
             "% is needed here, not %",
-            quoted(what.bytesOf()).all(),
+            quoted(what.all()).all(),
             said(t).all()
         )
 
@@ -181,7 +181,7 @@ fn ends(p: *mut Parser) throws:
 
         throw p.now().error(
             "% ends here, not with %",
-            what.bytesOf(),
+            what.all(),
             said(p.now()).all()
         )
 
@@ -198,16 +198,16 @@ fn ended(p: *Parser) -> bool:
 
 fn said(t: *Token) -> Str:
     if t.kind == NEWLINE:
-        return Str("the end of a line")
+        return "the end of a line"
 
     if t.kind == INDENT:
-        return Str("a deeper line")
+        return "a deeper line"
 
     if t.kind == DEDENT:
-        return Str("the end of a block")
+        return "the end of a block"
 
     if t.kind == END:
-        return Str("the end")
+        return "the end"
 
     return quoted(t.text.all())
 
@@ -423,7 +423,7 @@ fn expression(p: *mut Parser, least: u32, gives: bool) throws -> Expr:
 
         p.i += block if shifts break 2 else break 1
 
-        word = block if shifts break Str(">>") else break op.text
+        word = block if shifts break ">>" else break op.text
 
         left = asExpr(
             new Binary(word, left, p.expression(binds + 1, gives)),
@@ -843,7 +843,7 @@ fn given(p: *mut Parser, call: Expr) throws -> Expr:
 // goes on with an if may have the else of that.
 fn giving(p: *mut Parser, at: *Token) throws -> Expr:
     name = block if p.sees(":") or p.sees("->") or p.now().isHeader():
-        break Str("")
+        break ""
     else:
         break p.name().text
 
@@ -889,7 +889,7 @@ fn apart(p: *mut Parser, at: *Token) throws -> Expr:
         throw last.word.error(
             "each way of a block may % by itself: there is no value %",
             at.text.all(),
-            "for it to give".bytesOf()
+            "for it to give".all()
         )
 
     return of
@@ -906,7 +906,7 @@ fn parts(p: *mut Parser) throws -> *Parts:
 
     while not p.takes(DEDENT):
         first = p.now()
-        name  = Str("")
+        name  = ""
 
         index: ?Expr
 
@@ -932,7 +932,7 @@ fn isHeader(t: *Token) -> bool:
     if t.kind != IDENT or not t.word:
         return false
 
-    for word in HEADERS.bytesOf().split(' ') if t.text.same(word):
+    for word in HEADERS.all().split(' ') if t.text.same(word):
         return true
 
     return t.text.is("return") or t.text.is("yield") or t.text.is("tail")
@@ -946,7 +946,7 @@ fn isBodyHeader(t: *Token) -> bool:
     if t.kind != IDENT or not t.word:
         return false
 
-    for word in BODY_HEADERS.bytesOf().split(' ') if t.text.same(word):
+    for word in BODY_HEADERS.all().split(' ') if t.text.same(word):
         return true
 
     return false
@@ -981,7 +981,7 @@ fn fill(p: *mut Parser, body: *mut Body, over: bool, other: bool) throws:
                 break ""
                 else
                 break ": what goes on from this begins with a word, as block _ is"
-            ).bytesOf()
+            ).all()
         )
 
     body.chains = true
@@ -1003,7 +1003,7 @@ fn isAssign(t: *Token) -> bool:
     if t.kind != PUNCT:
         return false
 
-    for op in ASSIGNS.bytesOf().split(' ') if t.text.same(op):
+    for op in ASSIGNS.all().split(' ') if t.text.same(op):
         return true
 
     return false
@@ -1067,7 +1067,7 @@ fn statement(p: *mut Parser, chained: bool) throws -> Step:
 
     if p.takes("block"):
         name = block if p.sees(":") or p.now().isHeader():
-            break Str("")
+            break ""
         else:
             break p.name().text
 
@@ -1185,7 +1185,7 @@ fn around(p: *Parser, name: []u8) -> ?Around:
 
 fn leaving(p: *mut Parser, at: *Token) throws -> Step:
     named    = p.now().kind == IDENT and p.around(p.now().text.all()) != null
-    nameless = p.around("".bytesOf()) != null
+    nameless = p.around("".all()) != null
     i        = p.blocks.size()
 
     while i > p.others and not named and not nameless:
@@ -1195,10 +1195,10 @@ fn leaving(p: *mut Parser, at: *Token) throws -> Step:
             throw at.error(
                 "this block has a name, and its break says it: break %, %",
                 p.blocks[i].name.all(),
-                "and what it gives".bytesOf()
+                "and what it gives".all()
             )
 
-    name = block if named or not nameless break p.name().text else break Str("")
+    name  = block if named or not nameless break p.name().text else break ""
     gives = block if of = p.around(name.all()) break of.gives else break false
 
     if not gives:
@@ -1380,20 +1380,20 @@ fn attributes(p: *mut Parser) throws -> Said:
 
 fn fnAttr(s: Said) -> ?Str:
     if s.entry:
-        return Str("entry")
+        return "entry"
 
     if s.cold:
-        return Str("cold")
+        return "cold"
 
     if s.inline:
-        return Str("inline")
+        return "inline"
 
     return null
 
 
 fn typeAttr(s: Said) -> ?Str:
     if s.opaque:
-        return Str("opaque")
+        return "opaque"
 
     return null
 

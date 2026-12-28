@@ -308,8 +308,8 @@ fn show(t: *mut PtyTerminal, b: u8) -> bool:
     return true
 
 
-fn show(t: *mut PtyTerminal, text: cstr):
-    for b in bytesOf(text):
+fn show(t: *mut PtyTerminal, text: Str):
+    for b in text.all():
         t.show(b)
 
 
@@ -1013,7 +1013,7 @@ fn sayName(t: *PtyTerminal, call: *mut Call<PtyOf>) throws:
         throw c.ENOTTY
 
     if master and not peer:
-        call.ok(bytesOf("/dev/ptmx"))
+        call.ok("/dev/ptmx".all())
     else:
         call.ok(t.path.all())
 
@@ -1197,16 +1197,12 @@ fn ptyNewTerminal(h: *Header) throws -> *mut PtyTerminal:
         input    = Ring<PtyTyped>(PTY_INPUT_MAX + 1)
         output   = Ring<u8>(16384)
 
-    path: [32]u8
-
-    count = block unsafe:
-        break c.snprintf(&path[0], path.size(), "/dev/pts/%u", number)
-
-    t.path.append(path.part(0, u32(count)))
+    t.path.append("/dev/pts/")
+    t.path.append(number)
 
     // 0620
     at, st = PTY_SERVICE.enroll(
-        block unsafe break t.path.string().past(5),
+        Str(t.path.all().rest(5)),
         c.S_IFCHR | 0x190,
         h.uid,
         PTY_TTY_GROUP
@@ -1364,7 +1360,7 @@ fn answered(call: *mut Call<PtyOf>) throws:
         t.answered(call)
 
 
-fn ptyRegister(name: cstr, master: bool) throws -> Stat:
+fn ptyRegister(name: Str, master: bool) throws -> Stat:
     at, st = PTY_SERVICE.enroll(name, c.S_IFCHR | 0x1b6) // 0666
 
     at.of.master = master
@@ -1372,11 +1368,11 @@ fn ptyRegister(name: cstr, master: bool) throws -> Stat:
     return st
 
 
-fn ptyMain(args: []cstr) -> i32:
+fn ptyMain(args: []Str) -> i32:
     up, first = ready(args)
 
     if first != args.size():
-        unsafe c.dprintf(c.STDERR_FILENO, "usage: pty [-r fd]\n")
+        errOut("usage: pty [-r fd]\n".all())
 
         return 2
 

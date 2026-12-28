@@ -755,11 +755,11 @@ fn xsiOnClose(e: *mut Endpoint<XsiOf>):
         xsiRetry()
 
 
-fn xsiMain(args: []cstr) -> i32:
+fn xsiMain(args: []Str) -> i32:
     up, first = ready(args)
 
     if first != args.size():
-        unsafe c.dprintf(c.STDERR_FILENO, "usage: xsi [-r fd]\n")
+        errOut("usage: xsi [-r fd]\n".all())
 
         return 2
 

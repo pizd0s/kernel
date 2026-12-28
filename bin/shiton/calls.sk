@@ -160,7 +160,7 @@ fn partsOf(
 
     if t.kind == IS_UNION:
         if not parts.of.size():
-            k.p.zeroed(t, at, Str("this is given no variant"))
+            k.p.zeroed(t, at, "this is given no variant")
 
             return
 
@@ -221,7 +221,7 @@ fn partsOf(
         one_ = block if t.kind == IS_STRUCT:
             break Which(fields.names[i], 0)
         else:
-            break Which(Str(""), i)
+            break Which("", i)
 
         block next:
             for x in *which if x.name.same(one_.name) and x.index == one_.index:
@@ -1086,7 +1086,7 @@ fn wrapOf(k: *mut Checker, e: *Call, at: *Token) throws -> *mut Value:
 fn isAddress(s: *Type) -> bool:
     t = s.there()
 
-    return t.kind == IS_POINTER or t.kind == IS_CSTR or t.isFnOfC()
+    return t.kind == IS_POINTER or t.isFnOfC()
 
 
 // cast<*mut T>(p): a pointer as one to a T, a number as where one is, or
@@ -1133,14 +1133,15 @@ fn embedded(e: *Call, at: *Token) throws -> *mut Value:
 
     name = args[0].at.string()
 
+    if name.all().has(0):
+        throw args[0].at.error("a file name has no 0 byte")
+
     path: Buffer
 
     path.append(at.path.all().part(0, at.path.all().directory()))
     path.append(name)
 
-    cpath = block unsafe break path.string()
-
-    of = readFile(cpath) else:
+    of = readFile(Str(path.all())) else:
         throw args[0].at.error("there is no file %", name)
 
     return asValue(kEmbed(Str(of.all())), slice_(int(U8), false), at)
@@ -1164,7 +1165,7 @@ fn wrapsOf(k: *mut Checker, e: *Call, at: *Token) throws -> *mut Value:
     if e.args.of.size() != 2 or e.types.size():
         throw at.error("% takes two numbers", e.name)
 
-    op  = wrapping(e.name).orElse(Str("+"))
+    op  = wrapping(e.name).orElse("+")
     two = k.peers(k.value(&e.args.of[0]), k.value(&e.args.of[1]), at)
     a   = k.concrete(two.a)
     b   = k.concrete(two.b)

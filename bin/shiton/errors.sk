@@ -42,7 +42,7 @@ fn errorOf(p: *Program, says_: *Type) -> *Type:
 
         return compound(kind, rec.name, [says_])
 
-    return compound(IS_UNION, Str("Error"), [says_])
+    return compound(IS_UNION, "Error", [says_])
 
 
 // What one of a function's type gives.
@@ -128,10 +128,10 @@ fn frame(e: *Errors) -> *mut Thrower return e.within[e.within.size() - 1]
 
 
 // A local of the program's text no name is of.
-fn local(e: *mut Errors, name: cstr, t: *Type, at: *Token) -> *mut Var:
+fn local(e: *mut Errors, name: Str, t: *Type, at: *Token) -> *mut Var:
     e.count += 1
 
-    name_ = filled("%__%", [Str(name), said(num(e.count))])
+    name_ = filled("%__%", [name, said(num(e.count))])
     x     = variable(name_, t, at, 0)
 
     x.changed = true
@@ -238,7 +238,7 @@ fn gives(s: *mut Steps, v: *mut Value, last: bool) -> *mut Value:
 fn asValue(s: *mut Steps, t: *Type, last: bool) -> *mut Value:
     s.label.last = last
 
-    made = new DoBlock(Str("block"), s.label, s.of)
+    made = new DoBlock("block", s.label, s.of)
 
     return asValue(kBlock(made), t, s.at)
 
@@ -343,7 +343,7 @@ fn raised(
 
 
 // A value in a local of its own.
-fn aside(e: *mut Errors, name: cstr, v: *mut Value, s: *mut Steps) -> *mut Var:
+fn aside(e: *mut Errors, name: Str, v: *mut Value, s: *mut Steps) -> *mut Var:
     x = e.local(name, v.t, s.at)
 
     s.put(DoLocal(x, v))
@@ -440,7 +440,7 @@ fn alone(e: *mut Errors, s: *mut Act) throws -> Act:
     if all.size() == 1:
         return all[0]
 
-    return asAct(new DoBlock(Str("_"), null, all), s.at)
+    return asAct(new DoBlock("_", null, all), s.at)
 
 
 fn step_(e: *mut Errors, s: *mut DoIf, at: *Token, to_: *mut Vec<Act>) throws:
@@ -663,7 +663,7 @@ fn step_(e: *mut Errors, s: *mut DoSay, at: *Token, to_: *mut Vec<Act>) throws:
     if none and v.is.vRaise != null:
         of_  = begun(at)
         _    = e.raised(v.of[0], null, of_)
-        made = new DoBlock(Str("_"), null, of_.of)
+        made = new DoBlock("_", null, of_.of)
 
         to_.pushBack(asAct(made, at))
 

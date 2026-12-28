@@ -293,6 +293,7 @@ struct Program:
     count:     u32
     spanOk:    bool
     mspanOk:   bool
+    strOk:     bool
 
 
 fn checked(items: *Vec<Item>, names: *mut NamesOfC) throws -> *mut Program:
@@ -338,7 +339,7 @@ fn checked(items: *Vec<Item>, names: *mut NamesOfC) throws -> *mut Program:
     p.checkAll()
 
     if f = p.entry if f.instances.size() if f.instances[0].result != int(I32):
-        throw f.at.error("@entry is fn(args: []cstr) -> i32")
+        throw f.at.error("@entry is fn(args: []Str) -> i32")
 
     return p
 
@@ -740,7 +741,12 @@ fn named(p: *mut Program, item: *Item) throws:
 
             record.fields.pushBack(Column(field.name, field.of, null))
 
-        if not of.foreign if hook = of.said.intrinsic:
+        if of.foreign and intId == INT_T_STR:
+            if p.intRecord.has(intId):
+                throw at.error("@intrinsic(\"str\") is already defined")
+
+            p.intRecord.put(intId, record)
+        else if not of.foreign if hook = of.said.intrinsic:
             record.intrinsic = p.registerHookStruct(record, hook)
 
         p.records.put(at.text, record)
@@ -824,13 +830,13 @@ fn isOfLanguage(name: Str) -> bool:
 // What is done by one of those that go around.
 fn wrapping(name: Str) -> ?Str:
     if name.is("wrapAdd"):
-        return Str("+")
+        return "+"
 
     if name.is("wrapSub"):
-        return Str("-")
+        return "-"
 
     if name.is("wrapMul"):
-        return Str("*")
+        return "*"
 
     return null
 
@@ -884,15 +890,20 @@ fn function(p: *mut Program, at: *Token, of: *mut Function) throws:
         if p.entry != null:
             throw at.error("@entry is already defined")
 
+        strArg = block if r = p.intRecord.get(u32(INT_T_STR)):
+            break slice_(compound(IS_STRUCT, r.name, []), false)
+        else:
+            break nothing()
+
         if (
             f.letters.size() > 0
             or f.params.size() != 1
-            or f.params[0] != slice_(basic(IS_CSTR), false)
+            or f.params[0] != strArg
             or not f.inferred and f.result != int(I32)
             or f.throws_
             or f.yields
         ):
-            throw at.error("@entry is fn(args: []cstr) -> i32")
+            throw at.error("@entry is fn(args: []Str) -> i32")
 
         p.entry = f
 
@@ -1072,7 +1083,7 @@ fn typeOf(
 
 
 fn defaultSpan(p: *mut Program, name: Str, changes: bool):
-    letter = Str("T")
+    letter = "T"
 
     r = new Record:
         name   = name
@@ -1083,18 +1094,18 @@ fn defaultSpan(p: *mut Program, name: Str, changes: bool):
 
     r.fields.pushBack(
         Column(
-            nowhere(Str("ptr")),
+            nowhere("ptr"),
             null,
             maybe(pointer(named(IS_LETTER, letter), changes))
         )
     )
 
-    r.fields.pushBack(Column(nowhere(Str("len")), null, int(U32)))
+    r.fields.pushBack(Column(nowhere("len"), null, int(U32)))
     p.records.put(name, r)
 
 
 fn spanOf(p: *mut Program, of: *Type, changes: bool) throws -> *Type:
-    name = Str(block if changes break "MutSpan" else break "Span")
+    name = block if changes break "MutSpan" else break "Span"
     ok   = block if changes break p.mspanOk else break p.spanOk
 
     if not ok:
@@ -1131,6 +1142,42 @@ fn spanOf(p: *mut Program, of: *Type, changes: bool) throws -> *Type:
             p.spanOk = true
 
     return slice_(of, changes)
+
+
+fn strOf(p: *mut Program, at: *Token) throws -> *Type:
+    r = p.intRecord.get(u32(INT_T_STR)) else:
+        throw at.error("a string needs @intrinsic(\"str\")")
+
+    t = compound(IS_STRUCT, r.name, [])
+
+    if not p.strOk:
+        if not r.foreign:
+            fields = p.fieldsOf(t)
+
+            ok = block:
+                if fields.types.size() != 1:
+                    break false
+
+                famT = fields.types[0]
+
+                if p.typeIntrinsic(famT) != INT_T_FAM or famT.of.size() != 2:
+                    break false
+
+                if famT.of[1] != int(U8) or not famT.of[0].isRecord():
+                    break false
+
+                hf = p.fieldsOf(famT.of[0])
+
+                break hf.types.size() == 1 and hf.types[0] == int(U32)
+
+            if not ok:
+                throw r.at.error(
+                    "@intrinsic(\"str\") has one field of Fam<H, u8> with H = usize"
+                )
+
+        p.strOk = true
+
+    return t
 
 
 fn typeOf(
@@ -1172,7 +1219,7 @@ fn typeOf(
     for x in s.items:
         of.pushBack(p.typeOf(&x, letters, auto))
 
-    return compound(IS_TUPLE, Str(""), of.all())
+    return compound(IS_TUPLE, "", of.all())
 
 
 fn typeOf(
@@ -1370,9 +1417,9 @@ fn fieldsOf(p: *mut Program, t: *Type) throws -> *Fields:
 // that is none; none when it is one.
 fn lacks(p: *mut Program, t: *Type) throws -> ?Str:
     if t.kind == IS_NEVER:
-        return Str("Never has none")
+        return "Never has none"
 
-    if t.kind == IS_POINTER or t.kind == IS_FUNCTION or t.kind == IS_CSTR:
+    if t.kind == IS_POINTER or t.kind == IS_FUNCTION:
         return filled("% is one", said(t).all())
 
     if t.kind == IS_ARRAY or t.kind == IS_TUPLE for x in t.of:
@@ -1426,7 +1473,7 @@ fn makersOf(p: *mut Program, name: Str) throws -> *Fns:
     letters = record.types.asLetters()
     of      = new Fns
 
-    if fns = p.functions.get(Str("construct")) for f in fns.of:
+    if fns = p.functions.get("construct") for f in fns.of:
         if f.params[0].to().name.same(name):
             of.of.pushBack(f)
 

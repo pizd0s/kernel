@@ -7,7 +7,6 @@ enum:
     IS_FLOAT // C's: nothing is done to one
     IS_BOOL
     IS_VOID
-    IS_CSTR
     IS_STRUCT
     IS_UNION
     IS_POINTER
@@ -117,16 +116,16 @@ fn nothing() -> *Type return basic(IS_VOID)
 fn boolean() -> *Type return basic(IS_BOOL)
 
 // The name of a type of each kind, when it has one of its own.
-const KINDS = "||bool|Unit|cstr|||||||||a number|null|a list|||Never|pending"
+const KINDS = "||bool|Unit|||||||||a number|null|a list|||Never|pending"
 
 
 fn knowTypes():
     kind_ = u32(0)
 
-    for name in KINDS.bytesOf().split('|') step kind_ += 1:
+    for name in KINDS.all().split('|') step kind_ += 1:
         BASICS.pushBack(named(kind_, Str(name)))
 
-    for name in "i8 i16 i32 i64 u8 u16 u32 u64".bytesOf().split(' '):
+    for name in "i8 i16 i32 i64 u8 u16 u32 u64".all().split(' '):
         t = new Type:
             kind  = IS_INT
             name  = Str(name)
@@ -135,12 +134,11 @@ fn knowTypes():
         INTS.pushBack(t.theOne())
         PLAIN.put(t.name, t.theOne())
 
-    PLAIN.put(Str("usize"), int(U32))
-    PLAIN.put(Str("isize"), int(I32))
-    PLAIN.put(Str("bool"), boolean())
-    PLAIN.put(Str("Unit"), nothing())
-    PLAIN.put(Str("Never"), basic(IS_NEVER))
-    PLAIN.put(Str("cstr"), basic(IS_CSTR))
+    PLAIN.put("usize", int(U32))
+    PLAIN.put("isize", int(I32))
+    PLAIN.put("bool", boolean())
+    PLAIN.put("Unit", nothing())
+    PLAIN.put("Never", basic(IS_NEVER))
 
 
 // ---- one of others ----------------------------------------------------------
@@ -157,7 +155,7 @@ fn named(kind: u32, name: Str) -> *Type:
 fn one(kind: u32, of: *Type, changes: bool) -> *Type:
     t = new Type:
         kind    = kind
-        name    = Str("")
+        name    = ""
         changes = changes
 
     t.of.pushBack(of)
@@ -184,7 +182,7 @@ fn sliceMut(t: *Type) -> bool:
 fn slice_(of: *Type, changes: bool) -> *Type:
     return compound(
         IS_STRUCT,
-        Str(block if changes break "MutSpan" else break "Span"),
+        block if changes break "MutSpan" else break "Span",
         [of]
     )
 
@@ -195,7 +193,7 @@ fn maybe(of: *Type) -> *Type return one(IS_MAYBE, of, false)
 fn array(of: *Type, count: usize) -> *Type:
     t = new Type:
         kind  = IS_ARRAY
-        name  = Str("")
+        name  = ""
         count = count
 
     t.of.pushBack(of)
@@ -217,7 +215,7 @@ fn compound(kind: u32, name: Str, of: []*Type) -> *Type:
 fn function(result: *Type, takes: []*Type, throws_: bool) -> *Type:
     t = new Type:
         kind    = IS_FUNCTION
-        name    = Str("")
+        name    = ""
         throws_ = throws_
 
     t.of.pushBack(result)
@@ -230,7 +228,7 @@ fn function(result: *Type, takes: []*Type, throws_: bool) -> *Type:
 fn functionOfC(result: *Type, takes: []*Type, any: bool) -> *Type:
     t = new Type:
         kind  = IS_FUNCTION
-        name  = Str("c.fn")
+        name  = "c.fn"
         count = block if any break 1 else break 0
 
     t.of.pushBack(result)

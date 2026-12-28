@@ -11,7 +11,7 @@
 // Of what the language does not let be: a word of it, and an abort, of which
 // the kernel says where it was.
 @cold
-fn stopped(text: cstr) -> Never:
+fn stopped(text: Str) -> Never:
     said("sk: ", text)
 
     unsafe c.abort()

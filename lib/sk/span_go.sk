@@ -38,7 +38,3 @@ fn part(s: []T, off: usize, count: usize) -> []T
 
 @intrinsic("span.part")
 fn part(s: []mut T, off: usize, count: usize) -> []mut T
-
-
-@intrinsic("cstr.bytesOf")
-fn bytesOf(text: cstr) -> []u8

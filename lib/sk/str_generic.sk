@@ -7,6 +7,7 @@ struct StrHead:
     count: usize
 
 
+@intrinsic("str")
 @opaque
 struct Str:
     data: Fam<StrHead, u8>
@@ -28,9 +29,6 @@ fn construct(s: *mut Str, bytes: []u8):
         MutSpan(s.data.items(h), n).copy(bytes)
 
 
-fn construct(s: *mut Str, of: cstr) *s = Str(of.bytesOf())
-
-
 @inline
 fn size(s: Str) -> usize:
     if h = s.data.head():
@@ -49,7 +47,7 @@ fn all(s: Str) -> []u8:
     return empty
 
 
-fn is(s: Str, of: cstr) -> bool return s.all().is(of)
+fn is(s: Str, of: Str) -> bool return s.same(of)
 fn hash(s: Str) -> u32 return hash(s.all())
 
 

@@ -51,7 +51,7 @@ fn append(v: *mut Vec<T>, items: []T)
 
 
 @intrinsic("vec.append")
-fn append(b: *mut Buffer, text: cstr)
+fn append(b: *mut Buffer, text: Str)
 
 
 @intrinsic("vec.resize")
@@ -88,11 +88,6 @@ fn construct(v: *mut Vec<T>, items: Iter<T>)
 
 @intrinsic("vec.fromIter")
 fn construct(v: *mut Vec<T>, items: TryIter<T>) throws
-
-
-@intrinsic("buf.string")
-@unsafe
-fn string(b: *mut Buffer) -> cstr
 
 
 fn room(v: *Vec<T>) -> usize return v.size()

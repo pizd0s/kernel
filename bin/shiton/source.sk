@@ -52,72 +52,64 @@ fn error(at: *Token, what: Str) -> Errno:
     return c.EINVAL
 
 
-fn error(at: *Token, what: cstr) -> Errno return at.error(Str(what))
+fn error(at: *Token, what: Str, more: Str, a: []u8) -> Errno:
+    return at.error(what, more.all(), a)
 
 
-// Words that go on: more is in the place of the %.
-fn error(at: *Token, what: cstr, more: cstr) -> Errno:
-    return at.error(what, more.bytesOf())
-
-
-fn error(at: *Token, what: cstr, more: cstr, a: []u8) -> Errno:
-    return at.error(what, more.bytesOf(), a)
-
-
-fn error(at: *Token, what: cstr, a: []u8) -> Errno:
+fn error(at: *Token, what: Str, a: []u8) -> Errno:
     return at.error(filled(what, a, a, a))
 
 
-fn error(at: *Token, what: cstr, a: []u8, b: []u8) -> Errno:
+fn error(at: *Token, what: Str, a: []u8, b: []u8) -> Errno:
     return at.error(filled(what, a, b, b))
 
 
-fn error(at: *Token, what: cstr, a: []u8, b: []u8, d: []u8) -> Errno:
+fn error(at: *Token, what: Str, a: []u8, b: []u8, d: []u8) -> Errno:
     return at.error(filled(what, a, b, d))
 
 
 // Where a file begins, or a line of it.
 fn placeOf(path: Str, line: u32) -> *Token:
     return new Token:
-        text   = Str("")
+        text   = ""
         path   = path
         line   = line
         column = 1
 
 
-fn filled(what: cstr, a: []u8) -> Str return filled(what, a, a, a)
-fn filled(what: cstr, a: []u8, b: []u8) -> Str return filled(what, a, b, b)
+fn filled(what: Str, a: []u8) -> Str return filled(what, a, a, a)
+fn filled(what: Str, a: []u8, b: []u8) -> Str return filled(what, a, b, b)
 
 
 // Of as many as there are places; words too long for a line are several.
-fn error(at: *Token, what: cstr, of: Str) -> Errno:
+fn error(at: *Token, what: Str, of: Str) -> Errno:
     return at.error(filled([what], [of]))
 
 
-fn error(at: *Token, what: cstr, of: []Str) -> Errno:
+fn error(at: *Token, what: Str, of: []Str) -> Errno:
     return at.error(filled([what], of))
 
 
-fn error(at: *Token, what: []cstr) -> Errno return at.error(what, Str(""))
+fn error(at: *Token, what: []Str) -> Errno return at.error(what, "")
 
 
-fn error(at: *Token, what: []cstr, of: Str) -> Errno:
+fn error(at: *Token, what: []Str, of: Str) -> Errno:
     return at.error(filled(what, [of]))
 
 
-fn error(at: *Token, what: []cstr, of: []Str) -> Errno:
+fn error(at: *Token, what: []Str, of: []Str) -> Errno:
     return at.error(filled(what, of))
 
 
-fn filled(what: cstr, of: []Str) -> Str return filled([what], of)
+fn filled(what: Str, of: []Str) -> Str return filled([what], of)
 
 
-fn filled(what: []cstr, of: []Str) -> Str:
+fn filled(what: []Str, of: []Str) -> Str:
     made: Buffer
 
     at = usize(0)
 
-    for part in what for letter in part.bytesOf():
+    for part in what for letter in part.all():
         if letter != '%':
             made.pushBack(letter)
         else:
@@ -129,12 +121,12 @@ fn filled(what: []cstr, of: []Str) -> Str:
 
 
 // Words with others in the place of each %.
-fn filled(what: cstr, a: []u8, b: []u8, d: []u8) -> Str:
+fn filled(what: Str, a: []u8, b: []u8, d: []u8) -> Str:
     made: Buffer
 
     at = 0
 
-    for letter in what.bytesOf():
+    for letter in what.all():
         if letter != '%':
             made.pushBack(letter)
         else:
@@ -192,7 +184,7 @@ fn isVowel(first: u8, second: u8) -> bool:
     if first == 'i':
         return isDigit(second)
 
-    return "AEIO".bytesOf().has(first) and isWord(second)
+    return "AEIO".all().has(first) and isWord(second)
 
 
 // What there is, or another when that is nothing.
@@ -254,8 +246,8 @@ fn bindsOf(op: Str) -> u32:
         return 0
 
 
-fn know(all: cstr, binds: u32):
-    for word in all.bytesOf().split(' '):
+fn know(all: Str, binds: u32):
+    for word in all.all().split(' '):
         KNOWN.put(Str(word), binds)
 
 
@@ -319,11 +311,11 @@ fn tokenOf(s: []u8) -> TokSpan:
     if s.begins("//"):
         return TokSpan(COMMENT, s.size())
 
-    if s.size() > 1 and "=<>.".bytesOf().has(s[1]):
-        for mark in TOKEN_MARKS.bytesOf().split(' ') if s.begins(mark):
+    if s.size() > 1 and "=<>.".all().has(s[1]):
+        for mark in TOKEN_MARKS.all().split(' ') if s.begins(mark):
             return TokSpan(PUNCT, mark.size())
 
-    if "{}[]();,:?~!+*/%&|^<>=.@-".bytesOf().has(b):
+    if "{}[]();,:?~!+*/%&|^<>=.@-".all().has(b):
         return TokSpan(PUNCT, 1)
 
     return TokSpan(NONE, 1)
@@ -367,14 +359,14 @@ fn token(l: *Lexer, kind: u32, of: []u8, column: usize) -> *Token:
 
 
 fn put(l: *mut Lexer, kind: u32, column: usize):
-    l.tokens.pushBack(l.token(kind, "".bytesOf(), column))
+    l.tokens.pushBack(l.token(kind, "".all(), column))
 
 
-fn wrongAt(l: *Lexer, column: usize, what: cstr) -> Errno:
-    return l.wrongAt(column, what, "".bytesOf())
+fn wrongAt(l: *Lexer, column: usize, what: Str) -> Errno:
+    return l.wrongAt(column, what, "".all())
 
 
-fn wrongAt(l: *Lexer, column: usize, what: cstr, s: []u8) -> Errno:
+fn wrongAt(l: *Lexer, column: usize, what: Str, s: []u8) -> Errno:
     return l.token(NONE, s, column).error(what, quoted(s).all())
 
 

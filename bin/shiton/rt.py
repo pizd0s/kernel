@@ -73,6 +73,12 @@ class Item_:
     def __eq__(self, other):
         return isinstance(other, Item_) and self.of is other.of and self.at == other.at
 
+    def __getitem__(self, s):
+        if isinstance(s, slice):
+            stop = None if s.stop is None else self.at + s.stop
+            return self.of[self.at + (s.start or 0):stop:s.step]
+        return self.of[self.at + s]
+
 
 class Struct_:
     _vals = {}
@@ -417,9 +423,13 @@ def map_iter_(b):
 
 
 def text_of_(p):
-    if not isinstance(p, Item_):
-        return bytes(p)
-    return bytes(p.of[p.at:p.of.index(0, p.at)])
+    if p is None:
+        return b""
+    if isinstance(p, Item_):
+        i = p.of.find(0, p.at)
+        return bytes(p.of[p.at:] if i < 0 else p.of[p.at:i])
+    i = p.find(0)
+    return bytes(p if i < 0 else p[:i])
 
 
 class Any_:
@@ -474,17 +484,17 @@ def form_(form, args):
         if m[1] == b"%":
             return b"%"
         x = next(args)
-        return (b"(null)" if x is None else x) if m[1] == b"s" else bytes([x]) if m[1] == b"c" else b"%x" % x if m[1] == b"x" else b"%d" % x
+        return (b"(null)" if x is None else text_of_(x)) if m[1] == b"s" else bytes([x]) if m[1] == b"c" else b"%x" % x if m[1] == b"x" else b"%d" % x
 
     return re.sub(rb"%[lzh]*([%scdux])", one, form)
 
 
 def c__dprintf(fd, form, *args):
-    return tried_(os.write, fd, form_(form, args))
+    return tried_(os.write, fd, form_(text_of_(form), args))
 
 
 def c__snprintf(to, count, form, *args):
-    text = form_(form, args)
+    text = form_(text_of_(form), args)
     if count:
         kept = text[:count - 1] + b"\0"
         if isinstance(to, Item_):
@@ -503,11 +513,11 @@ def c__abort():
 
 
 def c__strlen(text):
-    return len(text)
+    return len(text_of_(text))
 
 
 def c__atoi(text):
-    return int(text)
+    return int(text_of_(text))
 
 
 def c__abs(x):
@@ -515,7 +525,7 @@ def c__abs(x):
 
 
 def c__strerror(error):
-    return os.strerror(error).encode()
+    return os.strerror(error).encode() + b"\0"
 
 
 def c__memchr(p, byte, count):
@@ -527,7 +537,7 @@ def c__memchr(p, byte, count):
 
 
 def c__open(path, flags, *mode):
-    return tried_(os.open, path, flags, *mode)
+    return tried_(os.open, text_of_(path), flags, *mode)
 
 
 def c__close(fd):

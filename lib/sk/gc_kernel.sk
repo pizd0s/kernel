@@ -240,10 +240,21 @@ fn gcCollectIf(bytes: usize):
 
 
 @intrinsic("rt.started")
-fn started() -> *Heap:
+fn started() -> []Str:
     unsafe moreRoom(0)
 
-    return &KEPT_HEAP
+    out: Vec<Str>
+
+    if KEPT_HEAP.count unsafe:
+        raw = Span(cast<*?*u8>(KEPT_HEAP.items), KEPT_HEAP.count)
+
+        for i in range(KEPT_HEAP.count):
+            if p = raw[i]:
+                out.pushBack(Str(fromC(p)))
+            else:
+                out.pushBack("")
+
+    return out.all()
 
 
 @intrinsic("rt.ended")

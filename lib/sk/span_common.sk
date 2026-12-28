@@ -23,11 +23,11 @@ fn split(s: []u8, by: u8) -> []u8:
 
 
 // What is after a beginning, when that is one.
-fn after(s: []u8, start: cstr) -> ?[]u8:
+fn after(s: []u8, start: Str) -> ?[]u8:
     if not s.begins(start):
         return null
 
-    return s.rest(start.bytesOf().size())
+    return s.rest(start.size())
 
 
 // The number that digits are: none of what is no number, or too great a one.

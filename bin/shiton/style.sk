@@ -38,18 +38,17 @@ struct Piece:
 type Pieces = Vec<Piece>
 
 fn add(o: *mut Pieces, kind: u32, of: Str) o.pushBack(Piece(kind, of))
-fn mark(o: *mut Pieces, kind: u32) o.add(kind, Str(""))
+fn mark(o: *mut Pieces, kind: u32) o.add(kind, "")
 fn add(o: *mut Pieces, of: Str) o.add(WORDS, of)
-fn add(o: *mut Pieces, of: cstr) o.add(WORDS, Str(of))
-fn space(o: *mut Pieces) o.add(GAP, Str(" "))
+fn space(o: *mut Pieces) o.add(GAP, " ")
 
 
 // What brackets have in them, an item after another.
 fn listed(
     o: *mut Pieces,
-    left: cstr,
+    left: Str,
     count: usize,
-    right: cstr,
+    right: Str,
     one: fn(i: usize)
 ):
     if not count:
@@ -407,13 +406,13 @@ fn operand(o: *mut Pieces, e: *Expr):
 // An operand that gets brackets when it is too long for its line.
 fn bracketed(o: *mut Pieces, e: *Expr):
     o.mark(GROUP)
-    o.add(MARK, Str("("))
+    o.add(MARK, "(")
     o.mark(DEEPER)
     o.mark(GAP)
     o.operand(e)
     o.mark(LESS)
     o.mark(GAP)
-    o.add(MARK, Str(")"))
+    o.add(MARK, ")")
     o.mark(CLOSE)
 
 
@@ -1225,7 +1224,7 @@ fn beside(y: *mut Styler, line: u32) -> Str:
 
             return saidBy(comment.token)
 
-    return Str("")
+    return ""
 
 
 fn saidBy(t: *Token) -> Str:
@@ -1336,9 +1335,9 @@ fn foldable(y: *Styler, outerLine: u32, s: *Step) -> bool:
 fn row(depth: usize) -> *mut Row:
     return new Row:
         depth   = depth
-        key     = Str("")
-        op      = Str("")
-        comment = Str("")
+        key     = ""
+        op      = ""
+        comment = ""
 
 
 // Rows of a comment's lines.
@@ -1499,7 +1498,7 @@ fn isWrapped(all: *Links, count: usize, depth: usize) -> bool:
 
     o.joined(all, count)
 
-    ls = o.laid(depth, "".bytesOf())
+    ls = o.laid(depth, "".all())
 
     return ls.size() > 1
 
@@ -1600,7 +1599,7 @@ fn stepKind(
 fn putAligned(y: *mut Styler, s: *Step, depth: usize, line: u32):
     ko: Pieces
 
-    op = Str("=")
+    op = "="
 
     if a = s.is.assign_:
         ko.express(&a.to)
@@ -1662,7 +1661,7 @@ fn blockOf(y: *mut Styler, b: *Body, depth: usize):
         if aligns:
             y.putAligned(&s, depth, line)
         else:
-            y.linked(&all, depth, line, Str(""), 0, false, true)
+            y.linked(&all, depth, line, "", 0, false, true)
 
         y.bindStep(&s)
 
@@ -1814,7 +1813,7 @@ fn fit(all: *Links, depth: usize) -> usize:
 // The rows of a statement or a value, whose links are on one line as far as
 // they fit: whether something is under that.
 fn linked(y: *mut Styler, all: *Links, depth: usize, line: u32) -> bool:
-    return y.linked(all, depth, line, Str(""), 0, false, false)
+    return y.linked(all, depth, line, "", 0, false, false)
 
 
 fn linked(
@@ -1913,7 +1912,7 @@ fn closed(y: *mut Styler, s: *Step, depth: usize):
             o.add("else")
             all.goes(y, &o, body, other.line, false, null, true, false, false)
 
-        y.linked(&all, depth, other.line, Str(""), 0, true, false)
+        y.linked(&all, depth, other.line, "", 0, true, false)
 
 
 // ---- a file -----------------------------------------------------------------
@@ -2084,16 +2083,16 @@ fn attributes(f: *Function) -> Str:
         yield filled("@intrinsic(\"%\")", [id])
 
     if f.said.entry:
-        yield Str("@entry")
+        yield "@entry"
 
     if f.said.unsafe_:
-        yield Str("@unsafe")
+        yield "@unsafe"
 
     if f.said.cold:
-        yield Str("@cold")
+        yield "@cold"
 
     if f.said.inline:
-        yield Str("@inline")
+        yield "@inline"
 
 
 fn attributes(s: *Struct) -> Str:
@@ -2101,7 +2100,7 @@ fn attributes(s: *Struct) -> Str:
         yield filled("@intrinsic(\"%\")", [id])
 
     if s.said.opaque:
-        yield Str("@opaque")
+        yield "@opaque"
 
 
 fn attributes(g: *Global) -> Str:
@@ -2156,7 +2155,7 @@ fn item(y: *mut Styler, item: *Item, small: bool):
             for param in f.head.params if name = param.name:
                 all[0].names.pushBack(name.text)
 
-            y.linked(&all, 0, line, Str(""), 0, false, small)
+            y.linked(&all, 0, line, "", 0, false, small)
         else:
             y.line(line, &o, small)
 
@@ -2188,7 +2187,7 @@ fn item(y: *mut Styler, item: *Item, small: bool):
 
         for i in range(e.members.size()):
             member = e.members[i]
-            key    = Str("")
+            key    = ""
 
             if value = member.value:
                 key = member.name.text
@@ -2216,7 +2215,7 @@ fn item(y: *mut Styler, item: *Item, small: bool):
         swap(&r.rest, &o)
 
         r.key        = ko.flat()
-        r.op         = Str("=")
+        r.op         = "="
         r.sepComment = small
         r.comment    = y.beside(line)
 
@@ -2249,7 +2248,7 @@ fn item(y: *mut Styler, item: *Item, small: bool):
                 r.rest.joined(&all, all.fit(0))
 
                 r.key        = key
-                r.op         = Str("=")
+                r.op         = "="
                 r.sepComment = true
                 r.comment    = y.beside(line)
 
@@ -2261,7 +2260,7 @@ fn item(y: *mut Styler, item: *Item, small: bool):
 
                 all.links(y, &value, false)
                 all.begin(0, &o)
-                y.linked(&all, 0, line, Str(""), 0, false, false)
+                y.linked(&all, 0, line, "", 0, false, false)
         else:
             y.line(line, &o, small)
 
@@ -2298,14 +2297,14 @@ fn styled(y: *mut Styler) throws -> Str:
             return Str(made.all())
 
         r = y.rows[long] else:
-            return Str("")
+            return ""
 
         // The comment goes above what it is of, or under an else.
         lines: Vec<Str>
 
         lines.pushBack(r.comment)
 
-        r.comment = Str("")
+        r.comment = ""
 
         rows: Vec<?*mut Row>
 
@@ -2482,9 +2481,7 @@ fn filledLines(lines: *Vec<Str>, most: usize) -> Vec<Str>:
                 ruler.pushBack('-')
 
             out.pushBack(Str(ruler.all()))
-        else if (
-            s.size() == 2 or s.begins("//  ") or s.begins(BUILDING.bytesOf())
-        ):
+        else if s.size() == 2 or s.begins("//  ") or s.begins(BUILDING.all()):
             out.prosed(&prose, most)
             out.pushBack(line)
         else:
@@ -2497,7 +2494,7 @@ fn filledLines(lines: *Vec<Str>, most: usize) -> Vec<Str>:
 
 // What a ruler is of: "// ---- a title ------".
 fn titleOf(s: []u8) -> ?[]u8:
-    start = "// ---- ".bytesOf()
+    start = "// ---- ".all()
     count = s.size()
 
     while count and s[count - 1] == '-' block _ count -= 1
@@ -2626,9 +2623,9 @@ fn notInStyle(path: Str, number: u32, want: []u8) -> Errno:
     said_ = block if line.size():
         break line
     else if want.size():
-        break "an empty line".bytesOf()
+        break "an empty line".all()
     else:
-        break "nothing".bytesOf()
+        break "nothing".all()
 
     return placeOf(path, number).error(
         "not in the style, which has here\n    %\nshiton --style writes it",
@@ -2637,9 +2634,9 @@ fn notInStyle(path: Str, number: u32, want: []u8) -> Errno:
 
 
 // Writes a file in the style, if it is in another.
-fn style(path: cstr) throws:
+fn style(path: Str) throws:
     was = readFile(path)
-    now = styled(Str(path), was.all())
+    now = styled(path, was.all())
 
     if not now.all().same(was.all()):
         writeFile(path, now.all())

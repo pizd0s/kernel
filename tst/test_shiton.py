@@ -140,36 +140,36 @@ WRONG_PYTHON = {
         "        return x == 3\n\n"
         "    need(direct == 5)\n\n"
         "    empty: Str\n\n"
-        "    need(empty.size() == 0 and empty.is(\"\") and empty.same(Str(\"\")))\n\n"
+        "    need(empty.size() == 0 and empty.is(\"\") and empty.same(\"\"))\n\n"
         "    buf: Buffer\n\n"
         "    buf.append(\"hello\")\n\n"
         "    s1 = Str(buf.all())\n\n"
         "    buf[0] = 'X'\n\n"
         "    need(s1.is(\"hello\") and not s1.is(\"Xello\") and s1.size() == 5)\n"
-        "    need(s1.same(Str(\"hello\")) and s1.same(\"hello\".bytesOf()))\n"
-        "    need(not s1.same(buf.all()) and s1.hash() == Str(\"hello\").hash())\n\n"
+        "    need(s1.same(\"hello\") and s1.same(\"hello\".all()))\n"
+        "    need(not s1.same(buf.all()) and s1.hash() == \"hello\".hash())\n\n"
         "    opt: ?Str\n\n"
         "    need(opt == null and not opt)\n\n"
-        "    opt = Str(\"\")\n\n"
+        "    opt = \"\"\n\n"
         "    need(opt != null and opt)\n\n"
         "    if g = opt:\n"
         "        need(g.size() == 0 and g.is(\"\"))\n"
         "    else unsafe c.abort()\n\n"
         "    sm: Map<Str, u32>\n\n"
         "    sm.put(s1, 7)\n\n"
-        "    sv = sm.get(\"hello\".bytesOf()) else unsafe c.abort()\n\n"
-        "    need(sm.has(\"hello\".bytesOf()) and sv == 7)\n\n"
+        "    sv = sm.get(\"hello\".all()) else unsafe c.abort()\n\n"
+        "    need(sm.has(\"hello\".all()) and sv == 7)\n\n"
         "    out: Buffer\n\n"
         "    out.append(s1)\n"
-        "    out.append(Str(\"!\"))\n"
+        "    out.append(\"!\")\n"
         "    need(out.all().is(\"hello!\"))\n\n"
         "    hm: HashMap<Str, u32>\n\n"
-        "    hm.put(Str(\"a\"), 1)\n"
-        "    hm.put(Str(\"b\"), 2)\n"
-        "    need(hm.size() == 2 and hm.has(\"a\".bytesOf()) and not hm.has(\"c\".bytesOf()))\n\n"
-        "    hv = hm.get(\"a\".bytesOf()) else unsafe c.abort()\n\n"
-        "    need(hv == 1 and hm.remove(\"a\".bytesOf()) and not hm.remove(\"a\".bytesOf()))\n"
-        "    need(hm.size() == 1 and hm.get(\"a\".bytesOf()) == null)\n"
+        "    hm.put(\"a\", 1)\n"
+        "    hm.put(\"b\", 2)\n"
+        "    need(hm.size() == 2 and hm.has(\"a\".all()) and not hm.has(\"c\".all()))\n\n"
+        "    hv = hm.get(\"a\".all()) else unsafe c.abort()\n\n"
+        "    need(hv == 1 and hm.remove(\"a\".all()) and not hm.remove(\"a\".all()))\n"
+        "    need(hm.size() == 1 and hm.get(\"a\".all()) == null)\n"
         "    hm.clear()\n"
         "    need(hm.size() == 0)\n\n"
         "    optHm: HashMap<u32, ?u32>\n\n"
@@ -179,11 +179,11 @@ WRONG_PYTHON = {
     ): None,
 }
 WRONG_WASM = {
-    "@entry\nfn start() -> i32 return 0": "text:2:4: @entry is fn(args: []cstr) -> i32",
-    "fn main(args: []cstr) -> i32 return 0": "it:1:1: no way in: a program has an @entry fn(args: []cstr) -> i32",
-    "fn f() return": "it:1:1: no way in: a program has an @entry fn(args: []cstr) -> i32",
-    "@entry\nfn start(args: []cstr) -> i32 return 0": "<none>:1:1: a wasm is made with @intrinsic(\"gc.new\"), which is of lib/sk",
-    "@entry\nfn start(args: []cstr) -> i32:\n    when sk.wasm and not sk.go and not sk.python:\n        nobody()\n\n    return i32(args.size())": "text:4:9: no function is named nobody",
+    "@entry\nfn start() -> i32 return 0": "text:2:4: @entry is fn(args: []Str) -> i32",
+    "fn main(args: []Str) -> i32 return 0": "it:1:1: no way in: a program has an @entry fn(args: []Str) -> i32",
+    "fn f() return": "it:1:1: no way in: a program has an @entry fn(args: []Str) -> i32",
+    "@entry\nfn start(args: []Str) -> i32 return 0": "<none>:1:1: a wasm is made with @intrinsic(\"gc.new\"), which is of lib/sk",
+    "@entry\nfn start(args: []Str) -> i32:\n    when sk.wasm and not sk.go and not sk.python:\n        nobody()\n\n    return i32(args.size())": "text:4:9: no function is named nobody",
 }
 WRONG_WASM_IN = {
     "fn f():\n    when sk.kernel and sk.wasm and not sk.go unsafe c.getpid()": None,
@@ -198,7 +198,7 @@ fn need(right: bool):
 
 
 @entry
-fn startApp(args: []cstr) -> i32:
+fn startApp(args: []Str) -> i32:
     f()
 
     return 0
@@ -364,9 +364,10 @@ def made(program, paths):
     common = test_sk.COMMON[:test_sk.COMMON.index("@entry")]
     ((common, _),) = test_sk.styled([program], [common + MAIN])
     others = [*test_sk.CORE, ("common", common)]
+    ((wasm_str, _),) = test_sk.styled([program], [test_sk.MAIN])
     failed = []
 
-    for of, first, output in (WRONG_GO, others, "it.go"), (WRONG_PYTHON, others, "it.py"), (WRONG_WASM, [], "it.wasm"), (WRONG_WASM_IN, others, "it.wasm"):
+    for of, first, output in (WRONG_GO, others, "it.go"), (WRONG_PYTHON, others, "it.py"), (WRONG_WASM, [("common", wasm_str)], "it.wasm"), (WRONG_WASM_IN, others, "it.wasm"):
         for text, want in of.items():
             with tempfile.TemporaryDirectory() as where:
                 files = written([*first, ("text", text + "\n")], where)
@@ -409,9 +410,11 @@ def fewer(compiled, seed):
             ends = slow.result(), fast.result()
 
         failed += ["a shiton.go, status %d: %s" % end for end in ends if end != (0, "")] or differ(Path(where, "seed.go").read_text(), Path(where, "it.go").read_text(), "by the seed", "by the compiler")
-        Path(where, "loose").write_text("@entry\nfn startApp(args:[]cstr)->i32 return 0\n")
+        Path(where, "str_host").write_text("// sk:build go or python\n@intrinsic(\"str\")\nstruct Str\n")
+        Path(where, "str_wasm").write_text("// sk:build not go and not python\n@intrinsic(\"fam\")\nstruct Fam<S, T>\nstruct StrHead:\n    count: usize\n@intrinsic(\"str\")\nstruct Str:\n    data: Fam<StrHead, u8>\n")
+        Path(where, "loose").write_text("@entry\nfn startApp(args:[]Str)->i32 return 0\n")
         want = {"it.go": (0, ""), "it.py": (0, ""), "it.wasm": (1, "it.wasm: this compiler has no such output\n")}
-        failed += ["the seed, -o %s: %d, %s" % (output, *got) for output, end in want.items() if (got := run(where, sys.executable, "-B", seed, "--name", "it", "-o", output, "loose")) != end]
+        failed += ["the seed, -o %s: %d, %s" % (output, *got) for output, end in want.items() if (got := run(where, sys.executable, "-B", seed, "--name", "it", "-o", output, "str_host", "str_wasm", "loose")) != end]
 
     return failed
 

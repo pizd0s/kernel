@@ -477,7 +477,7 @@ fn unlink(call: *mut Call<MqOf>) throws:
     if call.h.uid and call.h.uid != q.uid:
         throw c.EACCES
 
-    q.name = Str("")
+    q.name = ""
 
     q.release()
     call.ok()
@@ -534,11 +534,11 @@ fn answered(call: *mut Call<MqOf>) throws:
         throw c.ENOTTY
 
 
-fn mqueueMain(args: []cstr) -> i32:
+fn mqueueMain(args: []Str) -> i32:
     up, first = ready(args)
 
     if first != args.size():
-        unsafe c.dprintf(c.STDERR_FILENO, "usage: mqueue [-r fd]\n")
+        errOut("usage: mqueue [-r fd]\n".all())
 
         return 2
 

@@ -3,16 +3,16 @@
 //     umount <where>
 
 
-fn umountMain(args: []cstr) -> i32:
+fn umountMain(args: []Str) -> i32:
     if args.size() != 2:
-        unsafe c.dprintf(c.STDERR_FILENO, "usage: umount <where>\n")
+        errOut("usage: umount <where>\n".all())
 
         return 2
 
-    unsafe if c.umount(args[1]):
-        why = c.errno.words()
+    zWhere = cBytes(args[1])
 
-        c.dprintf(c.STDERR_FILENO, "umount: %s: %s\n", args[1], why)
+    unsafe if c.umount(zWhere.all().items()):
+        errOut(["umount: ", args[1], ": ", c.errno.words(), "\n"])
 
         return 1
 

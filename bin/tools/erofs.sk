@@ -213,10 +213,10 @@ fn entries(n: ErofsNode, after: u64) throws -> Named:
         throw c.ENOTDIR
 
     if after < 1:
-        yield Named(n.at + 1, 1, row.mode, bytesOf("."))
+        yield Named(n.at + 1, 1, row.mode, ".".all())
 
     if after < 2:
-        yield Named(n.up().at + 1, 2, n.up().mode(), bytesOf(".."))
+        yield Named(n.up().at + 1, 2, n.up().mode(), "..".all())
 
     for i in range(u32(min(max(after, 2) - 2, u64(row.size))), row.size):
         e = &EROFS_IMAGE.entries[row.data + i]
@@ -358,17 +358,17 @@ fn load(i: *mut ErofsImage):
 var EROFS_SERVICE: Service<bool> // of rootfs's channel alone
 
 
-fn erofsMain(args: []cstr) -> i32:
+fn erofsMain(args: []Str) -> i32:
     if args.size() != 3:
-        unsafe c.dprintf(c.STDERR_FILENO, "usage: erofs <image> <channel>\n")
+        errOut("usage: erofs <image> <channel>\n".all())
 
         return 2
 
-    unsafe EROFS_IMAGE.file = Fd(c.atoi(args[1]))
+    EROFS_IMAGE.file = Fd(parseFd(args[1]))
 
     defer EROFS_IMAGE.file.close()
 
-    channel = block unsafe break Fd(c.atoi(args[2]))
+    channel = Fd(parseFd(args[2]))
 
     defer channel.close()
 

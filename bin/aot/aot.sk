@@ -42,14 +42,14 @@
 
 // The end, with what is wrong in words: of a module nobody can compile, or
 // that this compiler does not.
-fn fail(what: cstr) -> Never:
+fn fail(what: Str) -> Never:
     said("", what)
     leave(134)
 
 
-fn putCstr(buf: []mut u8, pos: usize, s: cstr) -> usize:
-    bs = s.bytesOf()
-    n  = min(bs.size(), buf.size() - 1 - pos)
+fn putStr(buf: []mut u8, pos: usize, s: Str) -> usize:
+    bs = s.all()
+    n  = min(bs.size(), buf.size() - pos)
 
     if n:
         buf.part(pos, n).copy(bs.part(0, n))
@@ -61,7 +61,7 @@ fn putU32(buf: []mut u8, pos: usize, v: u32) -> usize:
     room: [10]u8
 
     ds = v.digitsIn(room.all())
-    n  = min(ds.size(), buf.size() - 1 - pos)
+    n  = min(ds.size(), buf.size() - pos)
 
     if n:
         buf.part(pos, n).copy(ds.part(0, n))
@@ -69,65 +69,60 @@ fn putU32(buf: []mut u8, pos: usize, v: u32) -> usize:
     return pos + n
 
 
-fn fail(what: cstr, n: u32) -> Never:
+fn fail(what: Str, n: u32) -> Never:
     buf: [256]u8
 
-    p = putCstr(buf.all(), 0, what)
+    p = putStr(buf.all(), 0, what)
 
-    p      = putCstr(buf.all(), p, " ")
-    p      = putU32(buf.all(), p, n)
-    buf[p] = 0
+    p = putStr(buf.all(), p, " ")
+    p = putU32(buf.all(), p, n)
 
-    unsafe fail(cast<cstr>(&buf[0]))
+    fail(Str(buf.part(0, p)))
 
 
-fn fail(what: cstr, n: u32, rest: cstr) -> Never:
+fn fail(what: Str, n: u32, rest: Str) -> Never:
     buf: [256]u8
 
-    p = putCstr(buf.all(), 0, what)
+    p = putStr(buf.all(), 0, what)
 
-    p      = putCstr(buf.all(), p, " ")
-    p      = putU32(buf.all(), p, n)
-    p      = putCstr(buf.all(), p, rest)
-    buf[p] = 0
+    p = putStr(buf.all(), p, " ")
+    p = putU32(buf.all(), p, n)
+    p = putStr(buf.all(), p, rest)
 
-    unsafe fail(cast<cstr>(&buf[0]))
+    fail(Str(buf.part(0, p)))
 
 
-fn failHex(what: cstr, b: u8) -> Never:
-    digits = "0123456789abcdef".bytesOf()
+fn failHex(what: Str, b: u8) -> Never:
+    digits = "0123456789abcdef".all()
 
     buf: [256]u8
 
-    p = putCstr(buf.all(), 0, what)
+    p = putStr(buf.all(), 0, what)
 
-    p = putCstr(buf.all(), p, " 0x")
+    p = putStr(buf.all(), p, " 0x")
 
-    if p + 2 < buf.size():
+    if p + 2 <= buf.size():
         buf[p]      = digits[u32(b >> 4)]
         buf[p + 1]  = digits[u32(b & 15)]
         p          += 2
 
-    buf[p] = 0
-
-    unsafe fail(cast<cstr>(&buf[0]))
+    fail(Str(buf.part(0, p)))
 
 
-fn failPair(what: cstr, n: u32, mid: cstr, m: u32) -> Never:
+fn failPair(what: Str, n: u32, mid: Str, m: u32) -> Never:
     buf: [256]u8
 
-    p = putCstr(buf.all(), 0, what)
+    p = putStr(buf.all(), 0, what)
 
-    p      = putCstr(buf.all(), p, " ")
-    p      = putU32(buf.all(), p, n)
-    p      = putCstr(buf.all(), p, mid)
-    p      = putU32(buf.all(), p, m)
-    buf[p] = 0
+    p = putStr(buf.all(), p, " ")
+    p = putU32(buf.all(), p, n)
+    p = putStr(buf.all(), p, mid)
+    p = putU32(buf.all(), p, m)
 
-    unsafe fail(cast<cstr>(&buf[0]))
+    fail(Str(buf.part(0, p)))
 
 
-fn need(right: bool, what: cstr):
+fn need(right: bool, what: Str):
     if not right:
         fail(what)
 
@@ -3989,7 +3984,7 @@ enum:
 
 
 struct Does:
-    name: cstr
+    name: Str
     how:  u8
 
 
@@ -6296,8 +6291,8 @@ fn emitMinU32(w: *mut Front, a: u32, b: u32) -> u32:
 
 
 // Matches a function signature against a compact type string (e.g. "iii>i").
-fn sigIs(takes: []u8, gives: []u8, spec: cstr) -> bool:
-    s  = spec.bytesOf()
+fn sigIs(takes: []u8, gives: []u8, spec: Str) -> bool:
+    s  = spec.all()
     at = u32(0)
 
     for k in takes:
@@ -25753,7 +25748,7 @@ fn pool(e: *mut Maker):
 // ---- values in words --------------------------------------------------------
 
 
-fn kindName(kind: u32) -> cstr:
+fn kindName(kind: u32) -> Str:
     if kind == I32:
         return "i32"
 
@@ -25773,7 +25768,7 @@ fn kindName(kind: u32) -> cstr:
 
 
 fn hex(to: *mut Buffer, n: u64):
-    digits = "0123456789abcdef".bytesOf()
+    digits = "0123456789abcdef".all()
 
     to.append("0x")
 
@@ -39815,7 +39810,7 @@ fn parseU32Arg(bytes: []u8) -> ?u32:
     return u32(v)
 
 
-fn parseOptions(args: []cstr) -> Options:
+fn parseOptions(args: []Str) -> Options:
     o = Options:
         tail_      = true
         ranges     = true
@@ -39827,7 +39822,7 @@ fn parseOptions(args: []cstr) -> Options:
         fail(usage)
 
     at    = u32(1)
-    first = args[at].bytesOf()
+    first = args[at].all()
 
     if first.is("1"):
         o.run = RUN_PASS1
@@ -39846,7 +39841,7 @@ fn parseOptions(args: []cstr) -> Options:
     shardSet = false
 
     while at < args.size():
-        a = args[at].bytesOf()
+        a = args[at].all()
 
         if a.is("--plain"):
             if modeSet:
@@ -39895,7 +39890,7 @@ fn parseOptions(args: []cstr) -> Options:
             if o.run != RUN_PASS2 or shardSet or at + 1 >= args.size():
                 fail(usage)
 
-            spec  = args[at + 1].bytesOf()
+            spec  = args[at + 1].all()
             slash = NOWHERE
 
             block found for i in range(spec.size()) if spec[i] == '/':
@@ -39930,7 +39925,7 @@ fn parseOptions(args: []cstr) -> Options:
             if o.run != RUN_PASS3 or shardSet or at + 1 >= args.size():
                 fail(usage)
 
-            n = parseU32Arg(args[at + 1].bytesOf()) else:
+            n = parseU32Arg(args[at + 1].all()) else:
                 fail(usage)
 
             if n == 0 or n > 64:
@@ -40156,14 +40151,13 @@ fn bytesBefore(a: []u8, b: []u8) -> bool:
     return a.size() < b.size()
 
 
-fn linkFail(before: cstr, name: []u8, after: cstr) -> Never:
+fn linkFail(before: Str, name: []u8, after: Str) -> Never:
     b: Buffer
 
     b.append(before)
     b.append(name)
     b.append(after)
-
-    unsafe fail(b.string())
+    fail(Str(b.all()))
 
 
 fn lebWidth(v: u64) -> u32:
@@ -41552,7 +41546,7 @@ fn linkNameSection(ls: *LinkState, subsections: []u8) -> Buffer:
 
     out: Buffer
 
-    out.named("name".bytesOf())
+    out.named("name".all())
 
     r = reader(subsections)
 
@@ -42324,7 +42318,7 @@ fn writeLinkedOutput(wl: *mut WasmLinker):
     if wl.shift and not wl.moved:
         cs: Buffer
 
-        cs.named("vm.code_shift".bytesOf())
+        cs.named("vm.code_shift".all())
         cs.leb(wl.shift)
         wl.out.putSection(0, cs.all())
 
@@ -44637,7 +44631,7 @@ fn pass2(o: Options):
 
 
 fn appendHexByte(out: *mut Buffer, b: u8):
-    digits = "0123456789ABCDEF".bytesOf()
+    digits = "0123456789ABCDEF".all()
 
     out.pushBack(digits[u32(b >> 4)])
     out.pushBack(digits[u32(b & 15)])
@@ -45139,7 +45133,7 @@ struct TrampSpec:
     kSlot:   u32
     guests:  u8
     pointer: bool
-    name:    cstr
+    name:    Str
 
 
 const TRAMP_SPECS = [
@@ -45358,7 +45352,7 @@ fn appendDisplayName(out: *mut Buffer, bytes: []u8):
 
         return
 
-    digits = "0123456789ABCDEF".bytesOf()
+    digits = "0123456789ABCDEF".all()
 
     for ch in bytes:
         if ch < 32 or ch == 127:
@@ -46204,7 +46198,7 @@ fn buildRegionsAndGot(p3: *mut Pass3):
         )
 
     for tm in p3.trampMetas:
-        nameOff = p3.namesBuf.addRegionName(TRAMP_SPECS[tm.kind].name.bytesOf())
+        nameOff = p3.namesBuf.addRegionName(TRAMP_SPECS[tm.kind].name.all())
 
         p3.regions.pushBack(
             RegionInfo(
@@ -46460,7 +46454,7 @@ fn pass3(o: Options):
 
 
 @entry
-fn main(args: []cstr) -> i32:
+fn main(args: []Str) -> i32:
     o = parseOptions(args)
 
     if o.run == RUN_PASS1:

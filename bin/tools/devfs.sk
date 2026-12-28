@@ -373,14 +373,12 @@ fn answered(call: *mut Call<DevEnd>) throws:
 
 // Starts a service of the system's: with what every one is given, -r, and with
 // what is its own, the second of which is a descriptor for it alone.
-fn devfsStart(name: cstr, every: []cstr, own: []cstr):
+fn devfsStart(name: Str, every: []Str, own: []Str):
     child = block unsafe:
         got = c.fork()
 
         if got < 0:
-            why = c.errno.words()
-
-            c.dprintf(c.STDERR_FILENO, "devfs: fork: %s\n", why)
+            errOut(["devfs: fork: ", c.errno.words(), "\n"])
 
         break got
 
@@ -389,27 +387,23 @@ fn devfsStart(name: cstr, every: []cstr, own: []cstr):
 
     path: Buffer
 
-    path.append(bytesOf("/bin/"))
-    path.append(bytesOf(name))
+    path.append("/bin/")
+    path.append(name)
 
-    args: [6]?cstr
+    args: Vec<Str>
 
-    args[0] = name
+    args.pushBack(name)
+    args.append(every)
+    args.append(own)
 
-    for i in range(every.size()):
-        args[1 + i] = every[i]
+    if own.size() > 1 unsafe c.fcntl(parseFd(own[1]), c.F_SETFD, 0)
 
-    for i in range(own.size()):
-        args[1 + every.size() + i] = own[i]
+    full = Str(path.all())
+    e    = exec(full, args.all())
 
-    unsafe:
-        if own.size() > 1:
-            c.fcntl(c.atoi(own[1]), c.F_SETFD, 0)
+    errOut(["devfs: ", full, ": ", e.words(), "\n"])
 
-        e = exec(path.string(), &args[0])
-
-        c.dprintf(c.STDERR_FILENO, "devfs: %s: %s\n", path.string(), e.words())
-        c._exit(127)
+    unsafe c._exit(127)
 
 
 const DEVFS_SERVICES = [
@@ -423,17 +417,16 @@ const DEVFS_SERVICES = [
 ]
 
 
-fn devfsMain(args: []cstr) -> i32:
+fn devfsMain(args: []Str) -> i32:
     up, first = ready(args)
 
     if args.size() <= first or (args.size() - first) % 2 == 0:
-        unsafe:
-            c.dprintf(c.STDERR_FILENO, "usage: devfs [-r fd] <channel> ")
-
-            c.dprintf(
-                c.STDERR_FILENO,
+        errOut(
+            [
+                "usage: devfs [-r fd] <channel> ",
                 "[<disk> <fd>]... [net/<name> <fd>]...\n"
-            )
+            ]
+        )
 
         return 2
 
@@ -447,11 +440,11 @@ fn devfsMain(args: []cstr) -> i32:
     root = addDev(null, [], c.S_IFDIR | 0x1ed, uid, gid) // 0755
 
     // 0755
-    init = addDev(root, bytesOf("init"), c.S_IFDIR | 0x1ed, uid, gid)
+    init = addDev(root, "init".all(), c.S_IFDIR | 0x1ed, uid, gid)
 
-    addDev(init, bytesOf("ctl"), c.S_IFCHR | 0x180, uid, gid) // 0600
+    addDev(init, "ctl".all(), c.S_IFCHR | 0x180, uid, gid) // 0600
 
-    asked = block unsafe break Fd(c.atoi(args[first]))
+    asked = Fd(parseFd(args[first]))
 
     defer asked.close()
 
@@ -468,7 +461,7 @@ fn devfsMain(args: []cstr) -> i32:
     given = args.rest(first + 1)
 
     for i in range(given.size() / 2) unsafe:
-        c.fcntl(c.atoi(given[2 * i + 1]), c.F_SETFD, c.FD_CLOEXEC)
+        c.fcntl(parseFd(given[2 * i + 1]), c.F_SETFD, c.FD_CLOEXEC)
 
     every = args.part(1, first - 1)
 
@@ -480,16 +473,12 @@ fn devfsMain(args: []cstr) -> i32:
     for i in range(given.size() / 2):
         own = given.part(2 * i, 2)
 
-        if bytesOf(own[0]).begins("net/"):
-            devfsStart(
-                "inet",
-                every,
-                [block unsafe break own[0].past(4), own[1]]
-            )
+        if own[0].all().begins("net/"):
+            devfsStart("inet", every, [Str(own[0].all().rest(4)), own[1]])
         else:
             devfsStart("blk", every, own)
 
-        unsafe c.close(c.atoi(own[1]))
+        unsafe c.close(parseFd(own[1]))
 
     if up >= 0 unsafe c.close(up)
 

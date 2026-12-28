@@ -100,8 +100,8 @@ fn fileOf(path: Str) -> Str:
 
 
 // The names of a list, which a program's are not to be.
-fn words(of: *mut HashMap<Str, bool>, all: []cstr):
-    for line in all for word in line.bytesOf().split(' '):
+fn words(of: *mut HashMap<Str, bool>, all: []Str):
+    for line in all for word in line.all().split(' '):
         of.put(Str(word), true)
 
 
@@ -115,7 +115,7 @@ fn wayIn(p: *mut Program, name: Str) throws -> *mut Instance:
 
 fn noWayIn(name: Str) -> Errno:
     return placeOf(name, 1).error(
-        "no way in: a program has an @entry fn(args: []cstr) -> i32"
+        "no way in: a program has an @entry fn(args: []Str) -> i32"
     )
 
 
@@ -132,7 +132,7 @@ fn closes(p: *Program, t: *Type) -> bool:
 
 // Whether what may be none of a type is null then.
 fn isNullable(t: *Type) -> bool:
-    return t.kind == IS_POINTER or t.kind == IS_FUNCTION or t.kind == IS_CSTR
+    return t.kind == IS_POINTER or t.kind == IS_FUNCTION
 
 
 // The local that what a function is given is, when somebody reads it.

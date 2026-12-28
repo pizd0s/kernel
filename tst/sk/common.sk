@@ -59,7 +59,7 @@ fn last(_: u32, _: u32, x: u32) -> u32 return x
 fn overloads():
     small = u32(1)
     large = u64(1)
-    line  = Line(bytesOf("a"), 1)
+    line  = Line("a".all(), 1)
     pair  = Pair(small, small + 1)
     fixed = block unsafe break cast<*Line>(&line)
 
@@ -113,11 +113,11 @@ fn defers():
 
     text: Buffer
 
-    text.append(bytesOf("abc"))
+    text.append("abc")
 
     held = text.all()
 
-    text.append(bytesOf("defghijklmnopqrstuvwxyz"))
+    text.append("defghijklmnopqrstuvwxyz")
     need(text.size() == 26 and held.is("abc"), 29)
     text.resize(2)
     text.resize(4)
@@ -327,7 +327,7 @@ fn gcd(a: u32, b: u32) -> u32:
 
 fn loops():
     line = Line:
-        words = bytesOf("one three")
+        words = "one three".all()
 
     need(line.word().is("one") and line.at == 3, 60)
 
@@ -590,7 +590,7 @@ fn makes():
     need(why == 33 and GONE == 1, 103)
 
     three = Vec([1, 2, 3])
-    text  = Vec("abc".bytesOf())
+    text  = Vec("abc".all())
 
     need(three.size() == 3 and three[2] == 3 and text[1] == 'b', 108)
 
@@ -1286,17 +1286,17 @@ fn named(n: u32) throws -> Buffer:
     got = block:
         text: Buffer
 
-        text.append(bytesOf("of "))
+        text.append("of ")
 
         if n == 1:
-            text.append(bytesOf("one"))
+            text.append("one")
 
             break text
 
         if n > 5:
             throw i32(n)
 
-        text.append(bytesOf("many"))
+        text.append("many")
 
         break text
 
@@ -1868,7 +1868,7 @@ fn isFar():
 fn wide(x: T) -> u32:
     when T == u8:
         return 8 + x
-    else when T == cstr or sizeof(T) == 8:
+    else when T == Str or sizeof(T) == 8:
         return 64
 
     // Of one that has a way above none of this is there.
@@ -3151,7 +3151,7 @@ fn auditFixes():
     need(d2.a == 10 and d2.b == 20, 225)
 
     // Any on non-struct values (u32, Str).
-    sv  = Str("abc")
+    sv  = "abc"
     as_ = (&sv).any()
 
     gotS = as_.as<Str>() else fatal("as_.as<Str> null")
@@ -3169,7 +3169,7 @@ fn auditFixes():
     hb: Buffer
 
     hb.append("hello")
-    need(hash(hb.all()) == hash(Str("hello")), 229)
+    need(hash(hb.all()) == hash("hello"), 229)
 
     // Span.part evaluates offset expression once.
     calls = u32(0)
@@ -3179,7 +3179,7 @@ fn auditFixes():
 
         return 1
 
-    sl = "abcdef".bytesOf().part(bump(), 3)
+    sl = "abcdef".all().part(bump(), 3)
 
     need(calls == 1 and sl.is("bcd"), 230)
 

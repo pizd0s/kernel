@@ -331,6 +331,9 @@ func bytesOf__(text string) []byte { return unsafe.Slice(unsafe.StringData(text)
 
 // A string of C's from where its first byte is, and where that of one is.
 func text__(p *uint8) string {
+	if p == nil {
+		return ""
+	}
 	count := 0
 	for *(*uint8)(unsafe.Add(unsafe.Pointer(p), count)) != 0 {
 		count++
@@ -407,10 +410,11 @@ func form__(form string, args []any) []byte {
 		}
 		x := args[0]
 		args = args[1:]
-		if m, is := x.(maybe__[string]); is {
-			x = m.v
-			if !m.ok {
+		if p, is := x.(*uint8); is {
+			if p == nil {
 				x = "(null)"
+			} else {
+				x = text__(p)
 			}
 		}
 		switch form[i] {
@@ -425,12 +429,12 @@ func form__(form string, args []any) []byte {
 	return made
 }
 
-func c__dprintf(fd int32, form maybe__[string], args ...any) int32 {
-	return tried__(func() (int, error) { return syscall.Write(int(fd), form__(form.v, args)) })
+func c__dprintf(fd int32, form *uint8, args ...any) int32 {
+	return tried__(func() (int, error) { return syscall.Write(int(fd), form__(text__(form), args)) })
 }
 
-func c__snprintf(to *uint8, count uint32, form maybe__[string], args ...any) int32 {
-	text := form__(form.v, args)
+func c__snprintf(to *uint8, count uint32, form *uint8, args ...any) int32 {
+	text := form__(text__(form), args)
 	if count != 0 {
 		kept := text[:min(len(text), int(count)-1)]
 		copy(unsafe.Slice(to, count), kept)
@@ -442,11 +446,11 @@ func c__snprintf(to *uint8, count uint32, form maybe__[string], args ...any) int
 func c__exit(status int32) { os.Exit(int(status & 0xff)) }
 func c__abort()            { os.Exit(134) }
 
-func c__strlen(text maybe__[string]) uint32 { return uint32(len(text.v)) }
+func c__strlen(text *uint8) uint32 { return uint32(len(text__(text))) }
 
-func c__atoi(text maybe__[string]) int32 {
+func c__atoi(text *uint8) int32 {
 	var n int32
-	fmt.Sscanf(text.v, "%d", &n)
+	fmt.Sscanf(text__(text), "%d", &n)
 	return n
 }
 
@@ -465,12 +469,12 @@ func c__memchr(of *uint8, b int32, count uint32) *uint8 {
 	return (*uint8)(unsafe.Add(unsafe.Pointer(of), at))
 }
 
-func c__open(path maybe__[string], flags int32, mode ...any) int32 {
+func c__open(path *uint8, flags int32, mode ...any) int32 {
 	bits := uint32(0)
 	if len(mode) != 0 {
 		fmt.Sscan(fmt.Sprint(mode[0]), &bits)
 	}
-	return tried__(func() (int, error) { return syscall.Open(path.v, int(flags), bits) })
+	return tried__(func() (int, error) { return syscall.Open(text__(path), int(flags), bits) })
 }
 
 func c__close(fd int32) int32 {

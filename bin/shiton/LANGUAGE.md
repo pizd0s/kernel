@@ -30,7 +30,7 @@ fn need(right: bool):
 
 fn first():
     h = Hit: // some of its parts, and the rest are zeros
-        path   = "/a".bytesOf()
+        path   = "/a".all()
         status = 404
 
     need(h.size == 0 and h.verb.size() == 0)
@@ -40,7 +40,7 @@ fn first():
 
     need(not h.failed())
 
-    other = Hit("GET".bytesOf(), h.path, 200, 512) // or all of them
+    other = Hit("GET".all(), h.path, 200, 512) // or all of them
 
     need(other.path.is("/a"))
 ```
@@ -204,7 +204,7 @@ fn values(h: *Hit, hits: []Hit):
     else:
         break "ours"
 
-    need(kind.bytesOf().is("theirs"))
+    need(kind.is("theirs"))
 
     largest = block:
         n = u32(0)
@@ -287,19 +287,19 @@ fn sizeOf(text: []u8) -> u32:
     return n * 512
 
 
-fn sumOf(words: []cstr) -> u32:
+fn sumOf(words: []Str) -> u32:
     n = u32(0)
 
     for word in words block next:
-        n += word.bytesOf().number() else: // n is as it was
+        n += word.all().number() else: // n is as it was
             break next
 
     return n
 
 
-fn numbersOf(words: []cstr) -> u32:
+fn numbersOf(words: []Str) -> u32:
     for word in words block next:
-        yield word.bytesOf().number() else:
+        yield word.all().number() else:
             break next
 
 
@@ -319,7 +319,7 @@ fn elses(text: []u8):
 
     need(sumOf(words.all()) == 4)
     need(total(numbersOf(words.all())) == 4)
-    need(portOf("80".bytesOf()) == 80 and portOf(text) == 8080)
+    need(portOf("80".all()) == 80 and portOf(text) == 8080)
 ```
 
 When a value was asked for, such an `else` has to leave, and it leaves as any
@@ -408,7 +408,7 @@ fn mixed(hits: []Hit):
 
     // A part of a value, from a block.
     h = Hit:
-        path   = "/".bytesOf()
+        path   = "/".all()
         size   = size
         status = block if passed > 1 break 200 else break 500
 
@@ -546,7 +546,7 @@ fn lengthOf(path: ?[]u8) -> usize:
 
 
 fn maybes():
-    need(lengthOf(null) == 0 and lengthOf("/a".bytesOf()) == 2)
+    need(lengthOf(null) == 0 and lengthOf("/a".all()) == 2)
 
     row = [u32(1), null, 3]
     n   = u32(0)
@@ -590,13 +590,13 @@ fn asked(text: []u8) throws -> u32:
 
 
 fn errors():
-    h = parsed("GET / 200 512".bytesOf()) else:
+    h = parsed("GET / 200 512".all()) else:
         fatal("it is right")
 
     need(h.size == 512)
 
     why = block:
-        parsed("GET / x 512".bytesOf()) else e:
+        parsed("GET / x 512".all()) else e:
             break e
 
         break 0
@@ -619,7 +619,7 @@ the most specific one is called. A capital letter is any type:
 
 ```sk
 fn put(to: *mut Buffer, n: u32) to.append(n)
-fn put(to: *mut Buffer, text: cstr) to.append(text)
+fn put(to: *mut Buffer, text: Str) to.append(text)
 fn put(to: *mut Buffer, bytes: []u8) to.append(bytes)
 
 
@@ -641,8 +641,8 @@ fn puts():
     text: Buffer
 
     hits = [2]Hit:
-        [0] = Hit("GET".bytesOf(), "/a".bytesOf(), 200, 1)
-        [1] = Hit("GET".bytesOf(), "/b".bytesOf(), 404, 2)
+        [0] = Hit("GET".all(), "/a".all(), 200, 1)
+        [1] = Hit("GET".all(), "/b".all(), 404, 2)
 
     text.put(hits.all())
     need(text.all().is("/a 200, /b 404"))
@@ -680,12 +680,12 @@ fn functions():
 exit, `return`, `throw`, `break`, or before a `tail` call — in reverse order:
 
 ```sk
-fn quoted(to: *mut Buffer, text: cstr):
+fn quoted(to: *mut Buffer, text: Str):
     to.put("[")
 
     defer to.put("]")
 
-    if text.bytesOf().is("none"):
+    if text.is("none"):
         return
 
     to.put(text)
@@ -716,7 +716,7 @@ const SAMPLE = "GET / 200 512\nGET /a 404 9\nno line\nPOST /b 200 64"
 
 
 fn sequences():
-    all = SAMPLE.bytesOf()
+    all = SAMPLE.all()
 
     need(total(h.size for h in hitsOf(all)) == 585)
     need(total(h.size for h in hitsOf(all) if h.failed()) == 9)
@@ -824,7 +824,7 @@ enum:
     OTHER
 
 
-const VERBS = [2]cstr:
+const VERBS = [2]Str:
     [GET]  = "GET"
     [POST] = "POST"
 
@@ -879,7 +879,7 @@ any:
 fn width(x: T) -> u32:
     when T == u8:
         return 1
-    else when T == cstr or sizeof(T) == 8:
+    else when T == Str or sizeof(T) == 8:
         return 8
 
     return 4
@@ -891,7 +891,7 @@ fn chosen():
     how = block when sk.wasm break "wasm" else break "host"
 
     when sk.wasm if width(u16(1)) == 4:
-        need(how.bytesOf().is("wasm"))
+        need(how.is("wasm"))
 ```
 
 - It asks for a flag, `sk.wasm`, for a `const`, for the size of a type, and
@@ -956,10 +956,10 @@ fn collected():
     pages = Map<Str, *mut Page>()
     alias = pages
 
-    for h in hitsOf("GET /a 200 1\nGET /b 200 1\nGET /a 200 1".bytesOf()):
+    for h in hitsOf("GET /a 200 1\nGET /b 200 1\nGET /a 200 1".all()):
         alias.seen(h.path)
 
-    a = pages.get("/a".bytesOf()) else:
+    a = pages.get("/a".all()) else:
         fatal("no page")
 
     need(pages.size() == 2 and a.hits == 1)
@@ -1015,7 +1015,7 @@ fn takes(r: *Rule, h: *Hit) -> bool:
 
 fn ruled():
     under = Rule:
-        under = Str("/a")
+        under = "/a"
 
     over = Rule:
         over = 100
@@ -1023,7 +1023,7 @@ fn ruled():
     rule = Rule:
         both = new Both(under, over)
 
-    all = "GET /a 200 512\nGET /a 200 9\nGET /b 200 512".bytesOf()
+    all = "GET /a 200 512\nGET /a 200 9\nGET /b 200 512".all()
 
     need(total(h.size for h in hitsOf(all) if rule.takes(&h)) == 512)
 
@@ -1045,13 +1045,16 @@ Everything of C's is said by `c.`: functions, constants, structs, `errno`.
 `c.py` reads them from the headers with clang, so there is nothing to declare.
 
 ```sk
-fn opened(path: cstr) throws -> i32 unsafe:
-    fd = c.open(path, c.O_RDONLY | c.O_CLOEXEC)
+fn opened(path: Str) throws -> i32:
+    z = cBytes(path)
 
-    if fd < 0:
-        throw c.errno
+    unsafe:
+        fd = c.open(z.all().items(), c.O_RDONLY | c.O_CLOEXEC)
 
-    return fd
+        if fd < 0:
+            throw c.errno
+
+        return fd
 
 
 fn ofC():
@@ -1142,11 +1145,11 @@ fn report(log: []u8, to: *mut Buffer):
 
 
 @entry
-fn main(args: []cstr) -> i32:
+fn main(args: []Str) -> i32:
     hits = [
-        Hit("GET".bytesOf(), "/".bytesOf(), 200, 512),
-        Hit("GET".bytesOf(), "/a".bytesOf(), 404, 9),
-        Hit("POST".bytesOf(), "/b".bytesOf(), 200, 900)
+        Hit("GET".all(), "/".all(), 200, 512),
+        Hit("GET".all(), "/a".all(), 404, 9),
+        Hit("POST".all(), "/b".all(), 200, 900)
     ]
 
     need(args.size() == 1)
@@ -1160,8 +1163,8 @@ fn main(args: []cstr) -> i32:
     folded(hits.all(), &marks)
     need(marks.all().is("!.......>)]"))
     values(&hits[1], hits.all())
-    steps("a b c".bytesOf())
-    elses("x".bytesOf())
+    steps("a b c".all())
+    elses("x".all())
     need(firstBad1(hits.all()) == 9 and firstBad2(hits.all()) == 9)
     need(firstBad(hits.all()) == 9 and total(badOnes(hits.all())) == 9)
     ownHeaders()
@@ -1183,7 +1186,7 @@ fn main(args: []cstr) -> i32:
     numbers(5)
     chosen()
     marks.clear()
-    report("G /a 200 1\nG /b 404 1\nG /c 404 1\n".bytesOf(), &marks)
+    report("G /a 200 1\nG /b 404 1\nG /c 404 1\n".all(), &marks)
     need(marks.all().is("404 often, 200 once"))
 
     cnt = makeCounter(10)
@@ -1221,7 +1224,7 @@ fn main(args: []cstr) -> i32:
 - Above a `struct` or `union`: `@opaque` limits all field access and struct
   literals to its own file.
 - A program's entry point is any function marked `@entry` with signature
-  `fn(args: []cstr) -> i32` (at most one per program).
+  `fn(args: []Str) -> i32` (at most one per program).
 - A function with no `-> T` infers its return (or yielded) type from all its
   `return`/`tail` (or `yield`) statements, or `Unit` (0 bytes, constructed with
   `Unit()`) when it has none. Recursive functions whose result is used before
@@ -1290,15 +1293,15 @@ fn main(args: []cstr) -> i32:
 - Operations where the compiler trusts the programmer require an unsafe context
   (`unsafe:` block, single-line `unsafe stmt`, `defer unsafe stmt`,
   `block unsafe break expr`, or the body of an `@unsafe` function):
-  - `cast<*T>(p)`, `cast<*mut T>(p)`, `cast<cstr>(p)`, and `cast<usize>(p)`;
+  - `cast<*T>(p)`, `cast<*mut T>(p)`, and `cast<usize>(p)`;
   - calling C functions (`c.foo(...)` or through a `c.fn(...)` value), reading
     or writing C variables/macros (`c.errno`, `c.environ`), non-zero C pointer
     constants (`c.MAP_FAILED`, `c.SIG_IGN`), accessing C union fields or C
     flexible array fields (plain C structs and integer/string C constants are
     safe);
   - calling any `@unsafe` function, including `Span(p, n)`, `MutSpan(p, n)`,
-    `offset(p, i)`, `past(s, n)`, `Buffer.string()`, `Array.resizeRaw`,
-    `Fam.items`, `Fam.resizeRaw`, `rawZero`/`rawFill`/`rawCopy`, and `exec`.
+    `offset(p, i)`, `fromC(p)`, `Array.resizeRaw`, `Fam.items`,
+    `Fam.resizeRaw`, and `rawZero`/`rawFill`/`rawCopy`.
   - A lambda (`fn(...) ...`) inside `unsafe:` or `@unsafe fn` does not inherit
     the unsafe context.
 - `new T`, `new T(args...)`, and `new T:` allocate any non-`Never`, non-opaque-C
@@ -1317,9 +1320,10 @@ fn main(args: []cstr) -> i32:
   write. `clear()` mutates the header in place.
 - Synchronous C calls accept any pointer (syscalls do not trigger GC);
   `cast<usize>(p)` remains an unsafe cast.
-- `Str` is an immutable byte string (`Str(bytes)` or `Str("...")`): a value
-  type (a single 4-byte `Fam<StrHead, u8>` GC allocation on wasm, native
-  `string` in Go, `bytes` in Python).
+- `Str` is an immutable byte string (string literals `"..."` and `Str(bytes)`):
+  a value type (a single 4-byte `Fam<StrHead, u8>` pointer on wasm — compile-time
+  deduplicated in `.rodata` for literals and GC-allocated for dynamic strings —
+  native `string` in Go, `bytes` in Python). String literals may contain `\0`.
 - A key of a `Map` has a `hash(key)` and a `same(key, another)`. A `for` goes
   through a `Map` in the order its keys came; `HashMap<K, V>` is an unordered
   hash table (`size`, `has`, `get`, `put`, `remove`, `clear`, no `each` or
@@ -1332,9 +1336,10 @@ fn main(args: []cstr) -> i32:
 
 - A number goes where C takes a wider one. A constant has no type and is of any
   it fits.
-- C's `void*` is `*mut u8` (`const void*` is `*u8`); use `cast<*mut u8>(...)`
-  for pointers to other types. A `const char*` is a `?cstr`. It is given a
-  function that has a name.
+- C's `void*` is `*mut u8` (`const void*` and `const char*` are `?*u8`); use
+  `cast<*mut u8>(...)` for pointers to other types, `cBytes(s)` to pass a
+  null-terminated buffer to C, and `@unsafe fromC(p)` to read one back. It is
+  given a function that has a name.
 - A union's fields are in one place, bits are read and given by `=`, and `char
   name[]` is a pointer to its first.
 - There is no call of what is only in a header, `htons`, nor of `setjmp`. What

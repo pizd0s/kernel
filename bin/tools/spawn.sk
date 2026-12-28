@@ -13,7 +13,7 @@
 
 
 struct Class:
-    name: cstr
+    name: Str
     bit:  u32
 
 
@@ -27,18 +27,18 @@ const CLASSES = [
 
 
 fn spawnUsage() -> i32:
-    unsafe:
-        c.dprintf(
-            c.STDERR_FILENO,
-            "usage: spawn %s %s\nclasses:",
-            "[--asan] [--strace[=class,...]] [--out file] [--exec | --wait]",
-            "-- command [arg...]"
-        )
+    b: Buffer
 
-        for class in CLASSES:
-            c.dprintf(c.STDERR_FILENO, " %s", class.name)
+    b.append("usage: spawn ")
+    b.append("[--asan] [--strace[=class,...]] [--out file] [--exec | --wait]")
+    b.append(" -- command [arg...]\nclasses:")
 
-        c.dprintf(c.STDERR_FILENO, "\n")
+    for class in CLASSES:
+        b.pushBack(' ')
+        b.append(class.name)
+
+    b.pushBack('\n')
+    errOut(b.all())
 
     return 2
 
@@ -61,18 +61,18 @@ fn classesOf(list: []u8) -> u32:
 struct Asked:
     modes:   u32
     traced:  u32
-    out:     ?cstr
+    out:     ?Str
     waits:   bool
     command: usize // which of the arguments it is
 
 
-fn asked(args: []cstr) -> ?Asked:
+fn asked(args: []Str) -> ?Asked:
     a: Asked
 
     at = usize(1)
 
-    while at < args.size() and not bytesOf(args[at]).is("--"):
-        said = bytesOf(args[at])
+    while at < args.size() and not args[at].is("--"):
+        said = args[at].all()
 
         if said.is("--asan"):
             a.modes |= c.EXEC_ASAN
@@ -109,19 +109,22 @@ fn asked(args: []cstr) -> ?Asked:
 
 
 // The end of who could not do what it was to.
-fn spawnFailed(what: cstr, e: Errno, status: i32) -> Never unsafe:
-    c.dprintf(c.STDERR_FILENO, "spawn: %s: %s\n", what, e.words())
-    c._exit(status)
+fn spawnFailed(what: Str, e: Errno, status: i32) -> Never:
+    errOut(["spawn: ", what, ": ", e.words(), "\n"])
+
+    unsafe c._exit(status)
 
 
-fn spawnMain(args: []cstr) -> i32:
+fn spawnMain(args: []Str) -> i32:
     a = asked(args) else:
         return spawnUsage()
 
     sink = block if out = a.out:
+        z = cBytes(out)
+
         unsafe:
             how = c.O_WRONLY | c.O_CREAT | c.O_APPEND | c.O_CLOEXEC
-            fd  = c.open(out, how, 0x1a4) // 0644
+            fd  = c.open(z.all().items(), how, 0x1a4) // 0644
 
             if fd < 0:
                 spawnFailed(out, c.errno, 1)
@@ -143,18 +146,13 @@ fn spawnMain(args: []cstr) -> i32:
             a.modes | (block if a.traced != 0 break c.EXEC_TRACE else break 0)
         )
 
-        unsafe:
-            if c.execmode(modes, a.traced, sink):
-                spawnFailed("execmode", c.errno, 126)
+        unsafe if c.execmode(modes, a.traced, sink):
+            spawnFailed("execmode", c.errno, 126)
 
-            command = args[a.command]
-            e       = exec(command, &args[a.command])
+        command = args[a.command]
+        e       = exec(command, args.rest(a.command))
 
-            spawnFailed(
-                command,
-                e,
-                block if e == c.ENOENT break 127 else break 126
-            )
+        spawnFailed(command, e, block if e == c.ENOENT break 127 else break 126)
 
     return ended(child) else:
         return 1

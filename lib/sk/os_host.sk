@@ -9,44 +9,79 @@ fn leave(status: i32) -> Never unsafe c.exit(status)
 
 
 // A line for who ran the program.
-fn said(what: cstr, text: cstr) unsafe:
-    c.dprintf(c.STDERR_FILENO, "%s%s\n", what, text)
+fn said(what: Str, text: Str):
+    for s in [what, text, "\n"] if s.size() unsafe:
+        c.write(c.STDERR_FILENO, s.all().items(), s.size())
+
+
+fn saidOf(n: u32):
+    room: [10]u8
+
+    digits = n.digitsIn(room.all())
+
+    unsafe c.write(c.STDERR_FILENO, digits.items(), digits.size())
 
 
 // The end of the program: its words, and status 1.
-fn fatal(text: cstr) -> Never:
+fn fatal(text: Str) -> Never:
     said("", text)
     leave(1)
 
 
-fn fatal(text: cstr, number: i32) -> Never:
-    unsafe c.dprintf(c.STDERR_FILENO, "%s %d\n", text, number)
+fn fatal(text: Str, number: i32) -> Never:
+    if text.size() unsafe:
+        c.write(c.STDERR_FILENO, text.all().items(), text.size())
 
+    unsafe:
+        c.write(
+            c.STDERR_FILENO,
+            " -".all().items(),
+            block if number < 0 break 2 else break 1
+        )
+
+    saidOf(
+        wrap<u32>(
+            block if number < 0 break wrapSub(0, number) else break number
+        )
+    )
+
+    said("", "")
     leave(1)
 
 
 // The end of one that is to be past what there is.
 @intrinsic("trap.outside")
-fn outside(at: usize, count: usize) -> Never unsafe:
-    c.dprintf(c.STDERR_FILENO, "sk: %u of %u\n", at, count)
-    c.abort()
+fn outside(at: usize, count: usize) -> Never:
+    unsafe c.write(c.STDERR_FILENO, "sk: ".all().items(), 4)
+
+    saidOf(at)
+
+    unsafe c.write(c.STDERR_FILENO, " of ".all().items(), 4)
+
+    saidOf(count)
+    said("", "")
+
+    unsafe c.abort()
 
 
 // What an error is, in words.
-fn words(e: Errno) -> cstr unsafe:
+fn words(e: Errno) -> Str unsafe:
     text = c.strerror(e) else fatal("sk: an error of no words")
 
-    return cast<cstr>(text)
+    return Str(fromC(text))
 
 
 // The file of a path, by open's flags; the bits are those of one that is made.
-fn openFile(path: cstr, flags: i32, bits: i32) throws -> i32 unsafe:
-    fd = c.open(path, flags, bits)
+fn openFile(path: Str, flags: i32, bits: i32) throws -> i32:
+    z = cBytes(path)
 
-    if fd < 0:
-        throw c.errno
+    unsafe:
+        fd = c.open(z.all().items(), flags, bits)
 
-    return fd
+        if fd < 0:
+            throw c.errno
+
+        return fd
 
 
 // Whether a call was only cut short by a signal, which is nothing on host.

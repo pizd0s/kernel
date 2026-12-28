@@ -132,13 +132,14 @@ fn dnsCardOf(name: []u8) -> *mut DnsCard:
 // The name server of a card, as its stack says it: none of one that is not up,
 // or has none.
 fn dnsServerOf(card: []u8) -> ?u32:
-    path = Buffer(bytesOf("/dev/net/"))
+    path = Buffer("/dev/net/".all())
 
     path.append(card)
     path.append("/iface/status")
+    path.pushBack(0)
 
     status = block unsafe:
-        break Fd(c.open(path.string(), c.O_RDONLY | c.O_CLOEXEC))
+        break Fd(c.open(path.all().items(), c.O_RDONLY | c.O_CLOEXEC))
 
     defer status.close()
 
@@ -769,21 +770,20 @@ fn dnsOnClose(e: *mut Endpoint<DnsOf>):
         DNS_QUERIES.only fn(x) return not (*x).gone
 
 
-fn dnsRegister(name: cstr, whole: bool):
+fn dnsRegister(name: Str, whole: bool):
     at, st = DNS_SERVICE.enroll(name, c.S_IFREG | 0x1b6) else e: // 0666
-        unsafe:
-            c.dprintf(c.STDERR_FILENO, "dns: /dev/%s: %s\n", name, e.words())
-            c.exit(1)
+        errOut(["dns: /dev/", name, ": ", e.words(), "\n"])
+        leave(1)
 
     at.of.whole           = whole
     DNS_STATS[u32(whole)] = st
 
 
-fn dnsMain(args: []cstr) -> i32:
+fn dnsMain(args: []Str) -> i32:
     up, first = ready(args)
 
     if first != args.size():
-        unsafe c.dprintf(c.STDERR_FILENO, "usage: dns [-r fd]\n")
+        errOut("usage: dns [-r fd]\n".all())
 
         return 2
 

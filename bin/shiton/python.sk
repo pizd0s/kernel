@@ -145,7 +145,7 @@ struct Py:
     at:        ?*Token
 
 
-fn noPython(at: *Token, what: cstr, of: []Str) -> Errno:
+fn noPython(at: *Token, what: Str, of: []Str) -> Errno:
     return at.error("the Python %", filled(what, of))
 
 
@@ -159,15 +159,14 @@ fn say(y: *mut Py, what: Str):
     y.lines.pushBack(Str(b.all()))
 
 
-fn say(y: *mut Py, what: cstr) y.say(Str(what))
-fn say(y: *mut Py, what: cstr, of: Str) y.say(filled(what, [of]))
-fn say(y: *mut Py, what: cstr, of: []Str) y.say(filled(what, of))
+fn say(y: *mut Py, what: Str, of: Str) y.say(filled(what, [of]))
+fn say(y: *mut Py, what: Str, of: []Str) y.say(filled(what, of))
 
 
-fn named(y: *mut Py, name: cstr) -> Str:
+fn named(y: *mut Py, name: Str) -> Str:
     y.count += 1
 
-    return filled("_%_%", [Str(name), said(num(y.count))])
+    return filled("_%_%", [name, said(num(y.count))])
 
 
 fn own(y: *Py, name: Str) -> Str:
@@ -260,19 +259,22 @@ fn zero(y: *mut Py, t: *Type) throws -> Str:
     kind = t.kind
 
     if kind == IS_BOOL:
-        return Str("False")
+        return "False"
 
     if kind == IS_VOID:
-        return Str("()")
+        return "()"
 
     if kind == IS_INT:
-        return Str("0")
+        return "0"
 
     if kind == IS_FLOAT:
-        return Str("0.0")
+        return "0.0"
 
     if t.isSlice():
-        return Str(block if t.to().isByte() break "b''" else break "[]")
+        if t.to().isByte():
+            return "b''"
+
+        return "[]"
 
     if kind == IS_TUPLE:
         all: Vec<Str>
@@ -296,15 +298,15 @@ fn zero(y: *mut Py, t: *Type) throws -> Str:
         return filled(form, [y.zero(t.to()), count])
 
     if y.isVec(t) or y.isMap(t):
-        return Str("None")
+        return "None"
 
     if y.isStr(t):
-        return Str("b''")
+        return "b''"
 
     if y.isOwnRecord(t):
         return filled("%()", [y.className(t)])
 
-    return Str("None")
+    return "None"
 
 
 // Deep value copy expression for value types.
@@ -468,19 +470,17 @@ fn reachType(y: *mut Py, t: *Type) throws:
 
 
 fn reachMapKey(y: *mut Py, k: *Type) throws:
-    if fns = y.p.functions.get(Str("hash")) for f in fns.of:
-        for inst in f.instances:
-            if inst.params.size() == 1 and inst.params[0].behind() == k:
-                y.reachInst(inst)
+    if fns = y.p.functions.get("hash") for f in fns.of for inst in f.instances:
+        if inst.params.size() == 1 and inst.params[0].behind() == k:
+            y.reachInst(inst)
 
-    if fns = y.p.functions.get(Str("same")) for f in fns.of:
-        for inst in f.instances:
-            if (
-                inst.params.size() == 2
-                and inst.params[0].behind() == k
-                and inst.params[1].behind() == k
-            ):
-                y.reachInst(inst)
+    if fns = y.p.functions.get("same") for f in fns.of for inst in f.instances:
+        if (
+            inst.params.size() == 2
+            and inst.params[0].behind() == k
+            and inst.params[1].behind() == k
+        ):
+            y.reachInst(inst)
 
 
 fn reachInst(y: *mut Py, of: *mut Instance) throws:
@@ -856,7 +856,6 @@ fn valCallsKey(y: *Py, v: *Value, out: *mut Buffer) -> bool:
                 id != INT_MATH_MIN
                 and id != INT_MATH_MAX
                 and id != INT_ITER_RANGE
-                and id != INT_CSTR_BYTES_OF
                 and id != INT_STR_IS
                 and id != INT_STR_SAME
                 and id != INT_SPAN_SIZE
@@ -1089,7 +1088,7 @@ fn plan(y: *mut Py):
                     of    = inst
                     owner = owner
                     ctor  = ctor
-                    name  = Str("")
+                    name  = ""
                     poly  = hasKey
 
                 pf.insts.pushBack(inst)
@@ -1137,7 +1136,7 @@ fn registerOne(y: *mut Py, inst: *mut Instance):
         of    = inst
         owner = owner
         ctor  = ctor
-        name  = Str("")
+        name  = ""
 
     pf.insts.pushBack(inst)
     y.byInst.put(inst.id, pf)
@@ -1159,7 +1158,7 @@ fn nameClassMethods(y: *Py, cls: *mut PyClass, used: *mut HashMap<Str, bool>):
         unnamedCtors.pushBack(m)
 
     if unnamedCtors.size() > 0:
-        y.nameGroup(Str("make"), unnamedCtors.all(), 1, used, true)
+        y.nameGroup("make", unnamedCtors.all(), 1, used, true)
 
     // Methods grouped by base name.
     groups: HashMap<Str, *mut PyGroup>
@@ -1570,7 +1569,10 @@ fn py(y: *mut Py, v: *mut Value) throws -> Str:
         return y.written(&v.is, v)
 
     if v.t.kind == IS_BOOL:
-        return Str(block if n.isZero() break "False" else break "True")
+        if n.isZero():
+            return "False"
+
+        return "True"
 
     return said(n)
 
@@ -1616,7 +1618,7 @@ fn several(y: *mut Py, values: []*mut Value) throws -> *mut Texts:
     return y.several(values, false)
 
 
-fn kept(y: *mut Py, what: Str, name: cstr) -> Str:
+fn kept(y: *mut Py, what: Str, name: Str) -> Str:
     name_ = y.named(name)
 
     y.say("% = %", [name_, what])
@@ -1628,8 +1630,8 @@ fn onConst(_: *mut Py, _: *mut Value) throws -> Str:
     fatal("shiton: a number nobody knows, in Python")
 
 
-fn onUnit(_: *mut Py, _: *mut Value) throws -> Str return Str("()")
-fn onNull(_: *mut Py, _: *mut Value) throws -> Str return Str("None")
+fn onUnit(_: *mut Py, _: *mut Value) throws -> Str return "()"
+fn onNull(_: *mut Py, _: *mut Value) throws -> Str return "None"
 
 
 fn onText(_: *mut Py, x: Str, _: *mut Value) throws -> Str:
@@ -1664,8 +1666,8 @@ fn inPython(s: []u8) -> Str:
             b.pushBack(x)
         else:
             b.append("\\x")
-            b.pushBack("0123456789abcdef".bytesOf()[x >> 4])
-            b.pushBack("0123456789abcdef".bytesOf()[x & 15])
+            b.pushBack("0123456789abcdef".all()[x >> 4])
+            b.pushBack("0123456789abcdef".all()[x & 15])
 
     b.pushBack(quote)
 
@@ -1912,7 +1914,7 @@ fn operated(
         if t.isSigned():
             return filled("rem_(%, %)", [a, b])
 
-        return filled("% % %", [sa, Str("%"), sb])
+        return filled("% % %", [sa, "%", sb])
 
     return filled("% % %", [sa, op, sb])
 
@@ -2067,7 +2069,7 @@ fn onCompare(y: *mut Py, x: Str, v: *mut Value) throws -> Str:
         or b.is.vNull != null
         or t.kind == IS_POINTER and y.isThing(t.to())
     ):
-        op = Str(block if op.is("==") break "is" else break "is not")
+        op = block if op.is("==") break "is" else break "is not"
 
     return filled(
         "% % %",
@@ -2083,7 +2085,7 @@ fn onAs(y: *mut Py, v: *mut Value) throws -> Str:
         if not v.of[0].is.vUnit:
             y.say(y.py(v.of[0]))
 
-        return Str("()")
+        return "()"
 
     double = y.isDouble(v.t) and maybes(v.t) > maybes(v.of[0].t)
 
@@ -2122,12 +2124,6 @@ fn onCast(y: *mut Py, v: *mut Value) throws -> Str:
     if s.kind == IS_POINTER and t.kind == IS_POINTER:
         if not y.isThing(s.to()) and not y.isThing(t.to()):
             return of
-
-    if t.kind == IS_CSTR and s.isOfBytes():
-        return filled("text_of_(%)", [of])
-
-    if s.kind == IS_CSTR and t.isOfBytes():
-        return of
 
     throw v.at.noPython(
         "has no cast of a % to a %",
@@ -2407,7 +2403,10 @@ fn foreignOf(
     b0 = p0.behind()
 
     if id == INT_VEC_NEW:
-        return Str(block if y.isBuffer(b0) break "bytearray()" else break "[]")
+        if y.isBuffer(b0):
+            return "bytearray()"
+
+        return "[]"
 
     if id == INT_VEC_FROM_SLICE or id == INT_VEC_FROM_ITER:
         elem = b0.to()
@@ -2416,7 +2415,7 @@ fn foreignOf(
             return filled("bytearray(%)", [args[0]])
 
         if id == INT_VEC_FROM_SLICE and y.hasThings(elem):
-            cp = y.another(elem, Str("_x"))
+            cp = y.another(elem, "_x")
 
             return filled("[% for _x in %]", [cp, args[0]])
 
@@ -2465,7 +2464,7 @@ fn foreignOf(
             return filled("extend_buf_(%, %)", [args[0], args[1]])
 
         if y.hasThings(elem):
-            cp = y.another(elem, Str("_x"))
+            cp = y.another(elem, "_x")
 
             return filled(
                 "extend_vec_(%, [% for _x in %])",
@@ -2527,11 +2526,8 @@ fn foreignOf(
 
         return filled("only_box_(%, %)", [args[0], args[1]])
 
-    if id == INT_BUF_STRING:
-        return filled("bytes_vec_(%)", [args[0]])
-
     if id == INT_MAP_NEW:
-        return Str("{}")
+        return "{}"
 
     if id == INT_MAP_SIZE:
         return filled("len_vec_(%)", [args[0]])
@@ -2578,9 +2574,6 @@ fn foreignOf(
             return items
 
         return filled("Iter_(map_iter_, %)", [args[0]])
-
-    if id == INT_STR_FROM_CSTR:
-        return args[0]
 
     if id == INT_STR_FROM_BYTES:
         if y.isExactBytes(v.of[0]):
@@ -2676,9 +2669,6 @@ fn foreignOf(
             [y.mapKey(args[0], v.of[0], p0)]
         )
 
-    if id == INT_CSTR_BYTES_OF:
-        return args[0]
-
     if id == INT_MATH_MIN:
         return filled("min(%, %)", [args[0], args[1]])
 
@@ -2714,7 +2704,7 @@ fn isExactBytes(y: *Py, v: *Value) -> bool:
     if of = is_.vCall if of.fn_.foreign:
         id = of.fn_.intrinsic
 
-        if id == INT_CSTR_BYTES_OF or id == INT_BUF_STRING or id == INT_STR_ALL:
+        if id == INT_STR_ALL:
             return true
 
         if (
@@ -2803,7 +2793,7 @@ fn heads(y: *mut Py, vars: []?*mut Var, isMethod: bool) -> Str:
 
     for i in range(vars.size()):
         if i == 0 and isMethod:
-            names.pushBack(Str("self"))
+            names.pushBack("self")
         else if x = vars[i]:
             names.pushBack(y.target(x))
         else:
@@ -2918,7 +2908,7 @@ fn emitFn(y: *mut Py, pf: *mut PyFn, indent: u32) throws:
 
     if pf.owner != null if x0 = vars[0]:
         savedCalled = x0.called
-        x0.called   = Str("self")
+        x0.called   = "self"
 
     before: Vec<Str>
 
@@ -2932,7 +2922,7 @@ fn emitFn(y: *mut Py, pf: *mut PyFn, indent: u32) throws:
     headStr = block if pf.ctor:
         params: Vec<Str>
 
-        params.pushBack(Str("cls"))
+        params.pushBack("cls")
 
         for i in range(1, vars.size()):
             if x = vars[i]:
@@ -3407,7 +3397,7 @@ fn doChange(y: *mut Py, s: *DoChange) throws:
         return
 
     if not place.t.isSigned() and (op.is("/") or op.is("%")):
-        pyOp = Str(block if op.is("/") break "//" else break "%")
+        pyOp = block if op.is("/") break "//" else break "%"
 
         y.say("% %= %", [to_, pyOp, by])
 
@@ -3419,7 +3409,7 @@ fn doChange(y: *mut Py, s: *DoChange) throws:
 fn doSay(y: *mut Py, s: *DoSay) throws y.say(y.py(s.value))
 
 
-fn conditional(y: *mut Py, s: *DoIf, word: cstr) throws:
+fn conditional(y: *mut Py, s: *DoIf, word: Str) throws:
     t = s.test.t
 
     if x = s.named:
@@ -3431,11 +3421,11 @@ fn conditional(y: *mut Py, s: *DoIf, word: cstr) throws:
         else:
             of = y.given(s.test)
 
-            y.say("% (% := %) is not None:", [Str(word), y.target(x), of])
+            y.say("% (% := %) is not None:", [word, y.target(x), of])
 
         y.under(s.then.all(), [x])
     else:
-        y.say("% %:", [Str(word), y.py(s.test)])
+        y.say("% %:", [word, y.py(s.test)])
         y.under(s.then.all(), [])
 
     if not s.other.size():
@@ -3528,7 +3518,7 @@ fn doEach(y: *mut Py, s: *DoEach) throws:
 
 
 fn doLoop(y: *mut Py, s: *DoLoop) throws:
-    head = Str("while True:")
+    head = "while True:"
 
     first: ?*mut Value
 
@@ -3547,7 +3537,7 @@ fn doBlock(y: *mut Py, s: *DoBlock) throws:
 
         return
 
-    y.level(Str("while True:"), s.label, s.body.all(), [], null)
+    y.level("while True:", s.label, s.body.all(), [], null)
 
 
 fn doBreak(y: *mut Py, s: *DoBreak) throws:
@@ -3760,28 +3750,28 @@ fn fieldSpec(y: *mut Py, t: *Type) throws -> Str:
     kind = t.kind
 
     if kind == IS_BOOL:
-        return Str("bool = False")
+        return "bool = False"
 
     if kind == IS_INT:
-        return Str("int = 0")
+        return "int = 0"
 
     if kind == IS_FLOAT:
-        return Str("float = 0.0")
+        return "float = 0.0"
 
     if kind == IS_VOID:
-        return Str("object = ()")
+        return "object = ()"
 
     if t.isSlice():
         if t.to().isByte():
-            return Str("bytes = b''")
+            return "bytes = b''"
 
-        return Str("list = _field(default_factory=list)")
+        return "list = _field(default_factory=list)"
 
     if y.isVec(t) or y.isMap(t):
-        return Str("object = None")
+        return "object = None"
 
     if y.isStr(t):
-        return Str("bytes = b''")
+        return "bytes = b''"
 
     if y.hasThings(t):
         return filled("object = _field(default_factory=lambda: %)", [y.zero(t)])
@@ -3789,7 +3779,7 @@ fn fieldSpec(y: *mut Py, t: *Type) throws -> Str:
     if kind == IS_TUPLE:
         return filled("tuple = %", [y.zero(t)])
 
-    return Str("object = None")
+    return "object = None"
 
 
 fn part(b: *mut Buffer, lines: []Str):
@@ -3851,10 +3841,7 @@ fn asPython(p: *mut Program, name: Str) throws -> Str:
     b.part(y.globals.all())
 
     b.part(
-        [
-            Str("if __name__ == \"__main__\":"),
-            filled("    run_(%)", [mainPf.name])
-        ]
+        ["if __name__ == \"__main__\":", filled("    run_(%)", [mainPf.name])]
     )
 
     return Str(b.all())

@@ -112,7 +112,7 @@ fn choice(k: *mut Checker, s: *If, at: *Token) throws -> Done:
         else:
             leaves = k.block_(other, &body)
 
-    made = new DoBlock(Str("_"), null, body)
+    made = new DoBlock("_", null, body)
 
     return Done(asAct(made, at), leaves)
 
@@ -427,7 +427,7 @@ fn each(k: *mut Checker, s: *For, at: *Token) throws -> Act:
             not of.t.behind().isRecord()
             and kind != IS_ARRAY
             and kind != IS_LIST
-            or not k.p.functions.has(Str("each"))
+            or not k.p.functions.has("each")
         ):
             throw first.error(
                 [
@@ -437,15 +437,12 @@ fn each(k: *mut Checker, s: *For, at: *Token) throws -> Act:
                 article(of.t)
             )
 
-        of = k.chosen(Str("each"), first, [], of, [])
+        of = k.chosen("each", first, [], of, [])
 
         k.resolved(of)
 
         if not of.isYielding() and of.t.iterated() == null:
-            what = block if by = of.callOf():
-                break said(by.fn_)
-            else:
-                break Str("")
+            what = block if by = of.callOf() break said(by.fn_) else break ""
 
             throw first.error("% yields nothing", what)
 
@@ -604,7 +601,7 @@ fn step_(k: *mut Checker, s: *Unsafe, at: *Token) throws -> Done:
 
     frame.inUnsafe = wasUnsafe
 
-    return Done(asAct(new DoBlock(Str(""), null, body), at), leaves)
+    return Done(asAct(new DoBlock("", null, body), at), leaves)
 
 
 fn labelled(
@@ -686,11 +683,7 @@ fn valued(
 
         x.value = got
 
-    name = block if e.name.all().size() != 0:
-        break e.name
-    else:
-        break Str("block")
-
+    name = block if e.name.all().size() != 0 break e.name else break "block"
     made = new DoBlock(name, label, body)
 
     return asValue(kBlock(made), t, at)
@@ -729,9 +722,9 @@ fn goes(v: *mut Value, t: *Type) throws -> bool:
 fn agreedValues(
     at: *Token,
     values: []*mut Value,
-    what: cstr,
-    nullHint: cstr,
-    mixHint: cstr,
+    what: Str,
+    nullHint: Str,
+    mixHint: Str,
     deferNull: bool
 ) throws -> *Type:
     types: Vec<*Type>
@@ -783,7 +776,7 @@ fn agreedValues(
 
     throw at.error(
         "% %: of which type is it? Say it, %",
-        [Str(what), Str(b.all()), Str(mixHint)]
+        [what, Str(b.all()), mixHint]
     )
 
 
@@ -1160,7 +1153,7 @@ fn target(k: *mut Checker, e: *Expr) throws -> *mut Value:
         if of = name if own or not x:
             break of
 
-        break Str("what is behind a *T, with no mut,")
+        break "what is behind a *T, with no mut,"
 
     throw e.at.error("% is not to be changed", what)
 
@@ -1409,8 +1402,8 @@ fn aside(
 
 // What the function of a name gives of a value, x.name(): none when there is no
 // such function of it.
-fn asks(k: *mut Checker, name: cstr, x: *mut Value) throws -> ?*mut Value:
-    fns = k.p.functions.get(Str(name)) else:
+fn asks(k: *mut Checker, name: Str, x: *mut Value) throws -> ?*mut Value:
+    fns = k.p.functions.get(name) else:
         return null
 
     fit: Vec<*mut Choice>
@@ -1421,7 +1414,7 @@ fn asks(k: *mut Checker, name: cstr, x: *mut Value) throws -> ?*mut Value:
     if not fit.size():
         return null
 
-    got = k.chosen(Str(name), x.at, [], x, [])
+    got = k.chosen(name, x.at, [], x, [])
 
     k.resolved(got)
 
@@ -1528,4 +1521,4 @@ fn nameIn(s: *Step) -> Str:
     if assign = s.is.assign_ if assign.op.is("=") if name = assign.to.is.name:
         return name.name
 
-    return Str("value")
+    return "value"

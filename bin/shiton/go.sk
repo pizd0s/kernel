@@ -77,7 +77,7 @@ struct GoPiece:
     lines: Vec<Str>
 
 
-fn no(at: *Token, what: cstr, of: Str) -> Errno:
+fn no(at: *Token, what: Str, of: Str) -> Errno:
     return at.error(filled("the Go has no %", filled(what, [of]).all()))
 
 
@@ -91,16 +91,15 @@ fn say(g: *mut Go, what: Str):
     g.lines.pushBack(Str(b.all()))
 
 
-fn say(g: *mut Go, what: cstr) g.say(Str(what))
-fn say(g: *mut Go, what: cstr, of: Str) g.say(filled(what, [of]))
-fn say(g: *mut Go, what: cstr, of: []Str) g.say(filled(what, of))
+fn say(g: *mut Go, what: Str, of: Str) g.say(filled(what, [of]))
+fn say(g: *mut Go, what: Str, of: []Str) g.say(filled(what, of))
 
 
 // A name nothing else has.
-fn named(g: *mut Go, name: cstr) -> Str:
+fn named(g: *mut Go, name: Str) -> Str:
     g.count += 1
 
-    return filled("%__%", [Str(name), said(num(g.count))])
+    return filled("%__%", [name, said(num(g.count))])
 
 
 fn namedText(g: *mut Go, name: Str) -> Str:
@@ -152,16 +151,13 @@ fn typeAs(g: *mut Go, t: *Type) throws -> Str:
         return filled("float%", t.name.all().rest(1))
 
     if kind == IS_BOOL:
-        return Str("bool")
-
-    if kind == IS_CSTR:
-        return Str("string")
+        return "bool"
 
     if kind == IS_VOID:
-        return Str("struct{}")
+        return "struct{}"
 
     if kind == IS_NEVER:
-        return Str("")
+        return ""
 
     if kind == IS_POINTER:
         return filled("*%", [g.goType(t.to())])
@@ -227,7 +223,7 @@ fn typeAs(g: *mut Go, t: *Type) throws -> Str:
 
 
 fn hasCustomSame(p: *Program, t: *Type) -> bool:
-    fns = p.functions.get(Str("same")) else:
+    fns = p.functions.get("same") else:
         return false
 
     for f in fns.of if f.params.size() == 2:
@@ -252,7 +248,7 @@ fn hasCustomSame(p: *Program, t: *Type) -> bool:
 fn isComparableKey(g: *mut Go, t: *Type) throws -> bool:
     kind = t.kind
 
-    if kind == IS_INT or kind == IS_BOOL or kind == IS_FLOAT or kind == IS_CSTR:
+    if kind == IS_INT or kind == IS_BOOL or kind == IS_FLOAT:
         return true
 
     if kind == IS_POINTER:
@@ -297,10 +293,10 @@ fn structAs(g: *mut Go, t: *Type) throws -> Str:
     ti = g.p.typeIntrinsic(t)
 
     if ti == INT_T_ANY:
-        return Str("any")
+        return "any"
 
     if ti == INT_T_STR:
-        return Str("string")
+        return "string"
 
     if ti == INT_T_VEC:
         return filled("[]%", [g.goType(t.to())])
@@ -408,7 +404,7 @@ fn isCall(v: *Value) -> bool:
 
 fn piece(g: *mut Go, v: *mut Value) throws -> *mut GoPiece:
     made = new GoPiece:
-        text = Str("")
+        text = ""
 
     swap(&made.lines, &g.lines)
 
@@ -498,7 +494,10 @@ fn go(g: *mut Go, v: *mut Value) throws -> Str:
         return of
 
     if v.t.kind == IS_BOOL:
-        return Str(block if n.isZero() break "false" else break "true")
+        if n.isZero():
+            return "false"
+
+        return "true"
 
     if v.t.kind != IS_INT:
         fatal("shiton: a number of no type, in Go")
@@ -582,8 +581,8 @@ fn inGo(s: []u8) -> Str:
             b.pushBack(x)
         else:
             b.append("\\x")
-            b.pushBack("0123456789abcdef".bytesOf()[x >> 4])
-            b.pushBack("0123456789abcdef".bytesOf()[x & 15])
+            b.pushBack("0123456789abcdef".all()[x >> 4])
+            b.pushBack("0123456789abcdef".all()[x & 15])
 
     b.append("\"")
 
@@ -716,13 +715,6 @@ fn onCast(g: *mut Go, v: *mut Value) throws -> Str:
     if s.kind == IS_POINTER and t.kind == IS_POINTER:
         return filled("(%)(unsafe.Pointer(%))", [g.goType(t), of])
 
-    // Where a string of C's is, and what is there.
-    if v.t.kind == IS_CSTR and s.kind == IS_POINTER:
-        return filled("text__((*uint8)(unsafe.Pointer(%)))", [of])
-
-    if v.of[0].t.kind == IS_CSTR and t.kind == IS_POINTER:
-        return filled("(%)(unsafe.Pointer(ofText__(%)))", [g.goType(t), of])
-
     throw v.at.no("cast of % so", article(v.of[0].t))
 
 
@@ -832,7 +824,7 @@ fn worked(
 
     form = block if t.isSigned() break "%__(%, %)" else break "%U__(%, %)"
 
-    return filled(form, [Str(name), a, b])
+    return filled(form, [name, a, b])
 
 
 fn onWraps(g: *mut Go, x: Str, v: *mut Value) throws -> Str:
@@ -853,7 +845,7 @@ fn onField(g: *mut Go, x: Str, v: *mut Value) throws -> Str:
     return filled("%.%", [g.base(of), g.own(x)])
 
 
-fn onUnit(_: *mut Go, _: *mut Value) throws -> Str return Str("struct{}{}")
+fn onUnit(_: *mut Go, _: *mut Value) throws -> Str return "struct{}{}"
 
 
 fn placeOf(g: *mut Go, of: *mut Value) throws -> Str:
@@ -985,7 +977,7 @@ fn whole(g: *mut Go, t: *Type, which: *Vec<Which>, v: *mut Value) throws -> Str:
             return filled("(%)(nil)", [g.goType(t)])
 
         if ti == INT_T_STR:
-            return Str("\"\"")
+            return "\"\""
 
     b: Buffer
 
@@ -1145,11 +1137,11 @@ fn constructed(
     of: *mut Instance,
     t: *Type,
     args: []Str,
-    form: cstr
+    form: Str
 ) throws -> Str:
     all: Vec<Str>
 
-    all.pushBack(Str("x__"))
+    all.pushBack("x__")
     all.append(args)
 
     made = filled(
@@ -1234,9 +1226,6 @@ fn foreign(
     if id == INT_VEC_NEW:
         return filled("([]%)(nil)", [g.goType(of.params[0].behind().to())])
 
-    if id == INT_STR_FROM_CSTR:
-        return args[0]
-
     if id == INT_STR_FROM_BYTES:
         return filled("string(%)", [args[0]])
 
@@ -1300,9 +1289,6 @@ fn foreign(
         if id == INT_SPAN_PART:
             break "part"
 
-        if id == INT_CSTR_BYTES_OF:
-            break "bytesOf"
-
         if id == INT_VEC_PUSH_BACK:
             break "pushBack"
 
@@ -1320,7 +1306,7 @@ fn foreign(
 
         fatal("shiton: unhandled intrinsic in Go")
 
-    return filled("%__(%)", [Str(helper), args.listed()])
+    return filled("%__(%)", [helper, args.listed()])
 
 
 // ---- functions made in others -----------------------------------------------
@@ -1389,7 +1375,7 @@ fn heads(g: *mut Go, vars: []?*mut Var, types: []*Type) throws -> Str:
     for i in range(types.size()):
         b.append(block if i == 0 break "" else break ", ")
 
-        name = Str("_")
+        name = "_"
 
         if x = vars[i]:
             name = g.local(x)
@@ -1404,7 +1390,7 @@ fn heads(g: *mut Go, vars: []?*mut Var, types: []*Type) throws -> Str:
 // A function's result, after what it is given.
 fn resulting(g: *mut Go, t: *Type) throws -> Str:
     if t.kind == IS_NEVER:
-        return Str("")
+        return ""
 
     return filled(" %", [g.goType(t)])
 
@@ -1421,7 +1407,7 @@ fn onLambda(g: *mut Go, x: *mut Frame, v: *mut Value) throws -> Str:
         g.yieldErr = null
 
         if v.t.throws_:
-            g.yieldErr = Str("res__")
+            g.yieldErr = "res__"
 
         got = g.made(head, x.body.all(), basic(IS_NEVER))
 
@@ -1545,7 +1531,7 @@ fn body(g: *mut Go, of: *mut Instance, name: Str) throws:
     g.yieldErr = null
 
     if f.yields and of.gives != null:
-        g.yieldErr = Str("res__")
+        g.yieldErr = "res__"
 
     g.steps(of.body.all())
 
@@ -1576,7 +1562,7 @@ fn body(g: *mut Go, of: *mut Instance, name: Str) throws:
 // The name a new local has where Go is given what it is.
 fn target(g: *mut Go, x: *mut Var) throws -> Str:
     if x.name.is("_"):
-        x.called = Str("_")
+        x.called = "_"
 
     return g.local(x)
 

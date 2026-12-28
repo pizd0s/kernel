@@ -821,8 +821,8 @@ fn answered(s: *mut SockSocket, call: *mut Call<SockOf>) throws:
 // ---- the cards and their stacks, as they come -------------------------------
 
 
-fn path(card: *SockCard, file: cstr) -> Buffer:
-    path = Buffer(bytesOf("/dev/net/"))
+fn path(card: *SockCard, file: Str) -> Buffer:
+    path = Buffer("/dev/net/".all())
 
     path.append(card.name.all())
     path.append(file)
@@ -831,9 +831,13 @@ fn path(card: *SockCard, file: cstr) -> Buffer:
 
 
 // Watches a directory: none when it is not there.
-fn sockWatched(path: cstr, kind: u32) -> ?*mut Endpoint<SockOf>:
+fn sockWatched(path: []u8, kind: u32) -> ?*mut Endpoint<SockOf>:
+    z = cBytes(path)
+
     dir = block unsafe:
-        break Fd(c.open(path, c.O_RDONLY | c.O_DIRECTORY | c.O_CLOEXEC))
+        break Fd(
+            c.open(z.all().items(), c.O_RDONLY | c.O_DIRECTORY | c.O_CLOEXEC)
+        )
 
     defer dir.close()
 
@@ -884,19 +888,21 @@ fn names(e: *Endpoint<SockOf>) throws -> []u8:
 
 // Starts a card's stack.
 fn sockAttach(name: []u8) throws:
-    path = Buffer(bytesOf("/dev/net/"))
+    path = Buffer("/dev/net/".all())
 
     path.append(name)
     path.append("/ctl")
+    path.pushBack(0)
 
-    ctl = block unsafe break Fd(c.open(path.string(), c.O_WRONLY | c.O_CLOEXEC))
+    ctl = block unsafe:
+        break Fd(c.open(path.all().items(), c.O_WRONLY | c.O_CLOEXEC))
 
     defer ctl.close()
 
     if ctl.none() unsafe:
         throw c.errno
 
-    writeAll(ctl.get(), bytesOf("stack\n"))
+    writeAll(ctl.get(), "stack\n".all())
 
 
 fn sockCardCame(name: []u8):
@@ -906,18 +912,20 @@ fn sockCardCame(name: []u8):
     card = new SockCard:
         name = Buffer(name)
 
-    path  = card.path("")
-    cpath = block unsafe break path.string()
+    path = card.path("")
 
-    e = sockWatched(cpath, SOCK_END_OF_CARD) else:
+    e = sockWatched(path.all(), SOCK_END_OF_CARD) else:
         return
 
     e.of.card = card
 
     SOCK_CARDS.pushBack(card)
 
+    zPat  = cBytes(SOCK_PATTERN.all())
+    zName = cBytes(card.name.all())
+
     matched = block unsafe:
-        break c.fnmatch(SOCK_PATTERN.string(), card.name.string(), 0) == 0
+        break c.fnmatch(zPat.all().items(), zName.all().items(), 0) == 0
 
     if matched:
         sockAttach(name) else:
@@ -964,7 +972,7 @@ fn changed(e: *mut Endpoint<SockOf>) throws:
     for name in e.names():
         if kind == SOCK_END_DEV:
             if name.is("net") and not SOCK_NET.live():
-                if at = sockWatched("/dev/net", SOCK_END_NET):
+                if at = sockWatched("/dev/net".all(), SOCK_END_NET):
                     SOCK_NET = at
         else if kind == SOCK_END_NET:
             sockCardCame(name)
@@ -975,10 +983,9 @@ fn changed(e: *mut Endpoint<SockOf>) throws:
                 if name.is("stack") or name.is("status"):
                     card.connect()
             else if name.is("iface") and not card.files.live():
-                path  = card.path("/iface")
-                cpath = block unsafe break path.string()
+                path = card.path("/iface")
 
-                if at = sockWatched(cpath, SOCK_END_FILES):
+                if at = sockWatched(path.all(), SOCK_END_FILES):
                     at.of.card = card
                     card.files = at
 
@@ -1034,7 +1041,7 @@ fn openCtl(call: *mut Call<SockOf>) throws:
 
 
 fn sockState() -> Buffer:
-    text = Buffer(bytesOf("auto "))
+    text = Buffer("auto ".all())
 
     text.append(SOCK_PATTERN.all())
     text.append("\n")
@@ -1185,21 +1192,21 @@ fn sockOnClose(e: *mut Endpoint<SockOf>):
             card.files = null
 
 
-fn sockRegister(name: cstr, mode: u32, kind: u32) -> Stat:
-    at, st = SOCK_SERVICE.enroll(name, mode) else e unsafe:
-        c.dprintf(c.STDERR_FILENO, "sockmgr: /dev/%s: %s\n", name, e.words())
-        c.exit(1)
+fn sockRegister(name: Str, mode: u32, kind: u32) -> Stat:
+    at, st = SOCK_SERVICE.enroll(name, mode) else e:
+        errOut(["sockmgr: /dev/", name, ": ", e.words(), "\n"])
+        leave(1)
 
     at.of.kind = kind
 
     return st
 
 
-fn sockmgrMain(args: []cstr) -> i32:
+fn sockmgrMain(args: []Str) -> i32:
     up, first = ready(args)
 
     if first != args.size():
-        unsafe c.dprintf(c.STDERR_FILENO, "usage: sockmgr [-r fd]\n")
+        errOut("usage: sockmgr [-r fd]\n".all())
 
         return 2
 
@@ -1215,7 +1222,7 @@ fn sockmgrMain(args: []cstr) -> i32:
         SOCK_END_COMMANDS
     )
 
-    if not sockWatched("/dev", SOCK_END_DEV) unsafe:
+    if not sockWatched("/dev".all(), SOCK_END_DEV) unsafe:
         fatal("sockmgr: no watch of /dev: errno", c.errno)
 
     if up >= 0 unsafe c.close(up)

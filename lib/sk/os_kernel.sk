@@ -4,16 +4,14 @@
 // OS primitives for programs running directly on the pizdos kernel.
 const CTL_OPEN = 128
 
-var ERROR_WORDS: [64]u8
-
 // The end of the program, with a status.
 fn leave(status: i32) -> Never unsafe c._exit(status)
 
 
 // A line for who ran the program.
-fn said(what: cstr, text: cstr):
-    for s in [what, text, "\n"] unsafe:
-        c.write(c.STDERR_FILENO, cast<*u8>(s), c.strlen(s))
+fn said(what: Str, text: Str):
+    for s in [what, text, "\n"] if s.size() unsafe:
+        c.write(c.STDERR_FILENO, s.all().items(), s.size())
 
 
 fn saidOf(n: u32):
@@ -25,18 +23,19 @@ fn saidOf(n: u32):
 
 
 // The end of the program: its words, and status 1.
-fn fatal(text: cstr) -> Never:
+fn fatal(text: Str) -> Never:
     said("", text)
     leave(1)
 
 
-fn fatal(text: cstr, number: i32) -> Never:
-    unsafe:
-        c.write(c.STDERR_FILENO, cast<*u8>(text), c.strlen(text))
+fn fatal(text: Str, number: i32) -> Never:
+    if text.size() unsafe:
+        c.write(c.STDERR_FILENO, text.all().items(), text.size())
 
+    unsafe:
         c.write(
             c.STDERR_FILENO,
-            cast<*u8>(" -"),
+            " -".all().items(),
             block if number < 0 break 2 else break 1
         )
 
@@ -54,11 +53,11 @@ fn fatal(text: cstr, number: i32) -> Never:
 @intrinsic("trap.outside")
 fn outside(at: usize, count: usize) -> Never:
     // Nothing is made here: a program may end anywhere.
-    unsafe c.write(c.STDERR_FILENO, cast<*u8>("sk: "), 4)
+    unsafe c.write(c.STDERR_FILENO, "sk: ".all().items(), 4)
 
     saidOf(at)
 
-    unsafe c.write(c.STDERR_FILENO, cast<*u8>(" of "), 4)
+    unsafe c.write(c.STDERR_FILENO, " of ".all().items(), 4)
 
     saidOf(count)
     said("", "")
@@ -67,10 +66,13 @@ fn outside(at: usize, count: usize) -> Never:
 
 
 // What an error is, in words.
-fn words(e: Errno) -> cstr unsafe:
-    c.__kernel_strerror(e, &ERROR_WORDS[0], ERROR_WORDS.size())
+fn words(e: Errno) -> Str:
+    room: [64]u8
 
-    return cast<cstr>(&ERROR_WORDS)
+    unsafe:
+        c.__kernel_strerror(e, &room[0], room.size())
+
+        return Str(fromC(&room[0]))
 
 
 fn isAgain() -> bool unsafe return c.errno == c.EINTR
@@ -82,8 +84,8 @@ fn onWriteZero() throws:
 
 // The kernel knows no path: it is asked for by who has the files, from the root
 // or from where the program is.
-fn openFile(path: cstr, flags: i32, bits: i32) throws -> i32:
-    s = bytesOf(path)
+fn openFile(path: Str, flags: i32, bits: i32) throws -> i32:
+    s = path.all()
 
     if not s.size():
         throw c.ENOENT

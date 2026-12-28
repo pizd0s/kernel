@@ -24,7 +24,7 @@ struct DevSource:
     st:   Stat
 
 
-const DEV_NAMES = [5]cstr:
+const DEV_NAMES = [5]Str:
     [0] = "null"
     [1] = "zero"
     [2] = "full"
@@ -117,23 +117,17 @@ fn registerDevice(i: u32) throws:
     at.of = DevSource(DEV_KINDS[i], st)
 
 
-fn devicesMain(args: []cstr) -> i32:
+fn devicesMain(args: []Str) -> i32:
     up, first = ready(args)
 
     if first != args.size():
-        unsafe c.dprintf(c.STDERR_FILENO, "usage: devices [-r fd]\n")
+        errOut("usage: devices [-r fd]\n".all())
 
         return 2
 
     for i in range(DEV_NAMES.size()):
         registerDevice(i) else e:
-            unsafe:
-                c.dprintf(
-                    c.STDERR_FILENO,
-                    "devices: /dev/%s: %s\n",
-                    DEV_NAMES[i],
-                    e.words()
-                )
+            errOut(["devices: /dev/", DEV_NAMES[i], ": ", e.words(), "\n"])
 
             return 1
 

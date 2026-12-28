@@ -17,9 +17,9 @@ fn isRaised(flag: []u8) -> bool return FLAGS_UP.has(flag)
 // Whether a file is of the program that is made now.
 fn isBuilt(path: Str, of: []u8) throws -> bool:
     line  = of.upTo('\n')
-    count = BUILDING.bytesOf().size()
+    count = BUILDING.all().size()
 
-    if not line.begins(BUILDING.bytesOf()):
+    if not line.begins(BUILDING.all()):
         return true
 
     // Each word of it is where it is in the file.

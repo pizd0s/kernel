@@ -56,7 +56,7 @@ fn find(n: *Node) -> ?*Node:
     return n
 
 @entry
-fn main(args: []cstr) -> i32:
+fn main(args: []Str) -> i32:
     return i32(args.size())
 """
 
@@ -126,7 +126,7 @@ WRONG = {
     # Zeros are no *T.
     "fn f() -> u32:\n    p: *u32\n    return *p": "2:5: p is given no value: there is no *u32 of zeros, *u32 is one",
     "fn f() -> usize:\n    v: View\n    return v.name.size()": "2:5: v is given no value: there is no View of zeros, View.of is *Node",
-    "fn f() -> usize:\n    v = View:\n        name = \"a\".bytesOf()\n    return v.name.size()": "2:9: of is not said: there is no *Node of zeros, *Node is one",
+    "fn f() -> usize:\n    v = View:\n        name = \"a\".all()\n    return v.name.size()": "2:9: of is not said: there is no *Node of zeros, *Node is one",
     "fn f(n: *Node) -> usize:\n    v = View:\n        of = n\n    return v.name.size()": None,
     "fn f(n: *Node) -> u64:\n    all = [2]*Node:\n        [1] = n\n    return all[0].number": "2:11: [0] is not said: there is no *Node of zeros, *Node is one",
     "fn f():\n    call: fn()\n    call()": "2:5: call is given no value: there is no fn() of zeros, fn() is one",
@@ -146,11 +146,12 @@ WRONG = {
     "struct Saved:\n    at: *u64\n\nfn f(n: *Node) -> *Saved:\n    return new Saved(&n.number)": None,
     "struct Saved:\n    name: []u8\n\nvar SAVED: Saved": None,
     "struct Other:\n    a: u32\n\nvar KEPT: ?*Other": None,
-    "var NAMES: [2]cstr": "1:5: NAMES is given no value: there is no [2]cstr of zeros, cstr is one",
-    "const NAMES = [\"a\", \"b\"]\n\nfn f(i: u32) -> cstr:\n    return NAMES[i]": None,
+    "var NAMES: [2]Str": None,
+    "var PTRS: [2]*Node": "1:5: PTRS is given no value: there is no [2]*Node of zeros, *Node is one",
+    "const NAMES = [\"a\", \"b\"]\n\nfn f(i: u32) -> Str:\n    return NAMES[i]": None,
     "struct Many:\n    all: Vec<View>": None,
     "fn f(v: *mut Vec<*u32>):\n    return": None,
-    "fn f(n: *Node):\n    v = new View:\n        of = n\n        name = \"a\".bytesOf()\n    v.of = n": None,
+    "fn f(n: *Node):\n    v = new View:\n        of = n\n        name = \"a\".all()\n    v.of = n": None,
     "fn f(v: *mut View, n: *Node):\n    v.of = n": None,
     "fn f(v: *mut View, s: []u8):\n    v.name = s": None,
     "fn f() -> *u32:\n    x = u32(1)\n    return &x": None,
@@ -188,7 +189,7 @@ WRONG = {
     "@unsafe\nfn f(n: *Node) -> usize:\n    return cast<usize>(n)": None,
     "@unsafe\nfn f(n: usize) -> ?*Node:\n    return cast<?*Node>(n)": None,
     "@unsafe\nfn f(n: *mut Node):\n    c.fclose(n)": "3:14: this is a *mut Node, and a ?*mut c.__sFILE is needed",
-    "@unsafe\nfn f(n: *mut Node):\n    c.printf(\"%p\", n)": None,
+    "@unsafe\nfn f(n: *mut Node):\n    c.printf(null, n)": None,
     "@unsafe\nfn f(b: *mut Vec<u8>):\n    c.read(0, b.all().items(), b.size())": None,
     # An Any works with any *mut T.
     "fn f(n: *mut Node) -> bool:\n    t = Tree(n.any())\n    return t.is.as<Node>() == n": None,
@@ -466,21 +467,21 @@ WRONG = {
     "fn f() -> i32:\n    return c.vfork()": "2:12: C has no c.vfork",
     "fn f() -> u16:\n    return c.htons(1)": "2:12: C has no c.htons",
     "@unsafe\nfn f():\n    c.close()": "3:5: c.close takes 1, not 0",
-    "@unsafe\nfn f():\n    c.open(\"x\")": "3:5: c.open takes at least 2, not 1",
+    "@unsafe\nfn f():\n    c.open(null)": "3:5: c.open takes at least 2, not 1",
     "@unsafe\nfn f(fd: u32):\n    c.close(fd)": "3:13: this is a u32, and an i32 is needed: say i32(...)",
     "@unsafe\nfn f(fd: u16) -> i32:\n    return c.close(fd)": None,
     "fn f() -> u8:\n    return c.O_TRUNC": "2:12: 512 is no u8",
     "@unsafe\nfn f() throws:\n    if c.errno:\n        throw c.ENOENT\n    c.errno = 0": None,
     "fn f():\n    x = c.M_PI": "2:9: c.M_PI is a f64, and there are none in the language",
-    "@unsafe\nfn f() -> *mut c.FILE:\n    return c.fopen(\"x\", \"r\")": "3:12: this is a ?*mut c.__sFILE, which may be none, and a *mut c.__sFILE is needed: if x = ..., or an else",
-    "@unsafe\nfn f(s: *u8) -> usize:\n    return c.strlen(s)": "3:21: this is a *u8, and a ?cstr is needed",
-    "@unsafe\nfn f(s: cstr) -> usize:\n    return c.strlen(s)": None,
+    "@unsafe\nfn f() -> *mut c.FILE:\n    return c.fopen(null, null)": "3:12: this is a ?*mut c.__sFILE, which may be none, and a *mut c.__sFILE is needed: if x = ..., or an else",
+    "@unsafe\nfn f(s: Str) -> usize:\n    return c.strlen(s)": "3:21: this is a Str, and a ?*u8 is needed",
+    "@unsafe\nfn f(s: *u8) -> usize:\n    return c.strlen(s)": None,
     "@unsafe\nfn f(b: *mut Buffer):\n    c.memset(b, 0, 4)": "3:14: this is a *mut Vec<u8>, and a ?*mut u8 is needed",
     "@unsafe\nfn f(v: *mut View):\n    c.memset(v, 0, 4)": "3:14: this is a *mut View, and a ?*mut u8 is needed",
     "@unsafe\nfn f(n: *mut Node):\n    c.memset(cast<*mut u8>(n), 0, 4)": None,
     "@unsafe\nfn f(n: *Node):\n    c.memset(n, 0, 4)": "3:14: this is a *Node, and a ?*mut u8 is needed",
-    "@unsafe\nfn f():\n    c.printf(\"%d\", [1, 2])": "3:20: c.printf is given numbers and pointers, not a list",
-    "@unsafe\nfn f(v: View):\n    c.printf(\"%d\", v)": "3:20: c.printf is given numbers and pointers, not a View",
+    "@unsafe\nfn f():\n    c.printf(null, [1, 2])": "3:20: c.printf is given numbers and pointers, not a list",
+    "@unsafe\nfn f(v: View):\n    c.printf(null, v)": "3:20: c.printf is given numbers and pointers, not a View",
     "@unsafe\nfn f():\n    c.qsort(null, 0, 4, fn(a, b) return 0)": "3:25: C is given a function of a name",
     "fn by(a: u32, b: u32) -> i32:\n    return 0\n\n@unsafe\nfn f():\n    c.qsort(null, 0, 4, by)": "6:25: this is by, and a ?c.fn(?*u8, ?*u8) -> i32 is needed",
     "fn by(a: ?*u8, b: ?*u8) -> i32:\n    return 0\n\n@unsafe\nfn f():\n    c.qsort(null, 0, 4, by)": None,
@@ -538,7 +539,7 @@ WRONG = {
     # A function of C's is one of its types (only inside unsafe).
     "const WAYS = [1]fn(n: i32) -> i32:\n    [0] = fn(n) unsafe return c.abs(n)\n\nfn f(n: i32) -> i32:\n    way = WAYS[0]\n    return way(n)": None,
     "fn take(g: fn(n: i32) -> i32) _ = g\n\n@unsafe\nfn f() take(c.exit)": "4:13: this is a c.fn(i32), and a fn(i32) -> i32 is needed, by take(g: fn(i32) -> i32)",
-    "type Way = fn(text: cstr) -> i32\n\n@unsafe\nfn f() -> Way:\n    return Way(c.printf)": "5:16: this is a c.fn(?cstr, ...) -> i32, and a fn(cstr) -> i32 is needed",
+    "type Way = fn(text: *u8) -> i32\n\n@unsafe\nfn f() -> Way:\n    return Way(c.printf)": "5:16: this is a c.fn(?*u8, ...) -> i32, and a fn(*u8) -> i32 is needed",
     # What the compiler makes itself is what it says it does.
     "extern fn f(a: u32)": "1:1: a file is of functions, structs, unions, enums, types, consts and vars, not 'extern'",
     "fn f(extern: u32) -> u32:\n    return extern": None,
@@ -556,10 +557,10 @@ WRONG = {
     "fn f(inline: u32) -> u32:\n    return inline": None,
     "@cold\n@intrinsic(\"swap\")\nfn f(a: *mut T, b: *mut T)": "3:1: @cold is of a function that is written here",
     "@entry\n@intrinsic(\"swap\")\nfn f(a: *mut T, b: *mut T)": "3:1: @entry is of a function that is written here",
-    "@entry\n@intrinsic(\"rt.ended\")\nfn f(args: []cstr) -> i32 return 0": "3:1: @entry is not an @intrinsic",
+    "@entry\n@intrinsic(\"rt.ended\")\nfn f(args: []Str) -> i32 return 0": "3:1: @entry is not an @intrinsic",
     "@entry\nstruct NotEntry:\n    n: u32": "2:1: @entry is of a function",
-    "@entry\n@entry\nfn f(args: []cstr) -> i32 return 0": "2:2: @entry is said twice",
-    "@entry\nfn secondEntry(args: []cstr) -> i32 return 0": "2:4: @entry is already defined",
+    "@entry\n@entry\nfn f(args: []Str) -> i32 return 0": "2:2: @entry is said twice",
+    "@entry\nfn secondEntry(args: []Str) -> i32 return 0": "2:4: @entry is already defined",
     "fn main() return": None,
     "@cold\n@cold\nfn f():\n    return": "2:2: @cold is said twice",
     "@warm\nfn f():\n    return": "1:2: no attribute warm",
@@ -596,7 +597,8 @@ WRONG = {
     "fn no():\n    return\n\nfn f() -> Unit:\n    n = no()\n    return n": None,
     "fn die() -> Never:\n    unsafe c.abort()\n\nfn f():\n    n = die()": "5:9: this gives nothing",
     "fn f() -> u8:\n    return 'ab'": "2:12: a character is one byte",
-    "fn f() -> cstr:\n    return \"a\\0b\"": "2:12: a string ends with its first 0: none is in it",
+    "fn f() -> Str:\n    return \"a\\0b\"": None,
+    "fn f(cstr: u32) -> u32:\n    return cstr": None,
     "fn f():\n    all = (null, 1)\n    all = all": "2:12: which type is this of? Say it, T(...)",
     "fn f():\n    g = fn(b: Buffer) return\n    g = g": None,
     "fn by(give: fn(n: u32) -> *T) -> *T:\n    return give(1)\n\nfn f() -> *u32:\n    return by(fn(x) return x)": "5:15: this function gives a u32, and a *T is needed, by by(give: fn(u32) -> *T) -> *T",
@@ -624,7 +626,7 @@ WRONG = {
     "fn f(g: ?fn(n: u32)):\n    g(1)": "2:5: g may be none: if f = g, or an else",
     "fn f(n: u32):\n    n(1)": "2:5: a u32 is not called",
     "fn f(g: fn(n: u32)):\n    g(1, 2)": "2:5: g takes 1, not 2",
-    "@unsafe\nfn f():\n    g = c.dprintf\n    g(1, \"a\")": "4:5: g takes any arguments: only a function of C's by its name is called so",
+    "@unsafe\nfn f():\n    g = c.dprintf\n    g(1, null)": "4:5: g takes any arguments: only a function of C's by its name is called so",
     "fn f(n: ?*Node) -> bool:\n    return n.fresh()\n\nfn fresh(n: *Node) -> bool:\n    return n.number == 0": "2:14: this is a ?*Node, which may be none: if x = ..., or an else",
     "fn f(n: u32) -> u32:\n    return select(n, 1, 2)": "2:12: no function is named select",
     "fn f(n: u32) -> u32 if n == 0 return 1 else if n == 1 return 2 else return 3": None,
@@ -633,15 +635,15 @@ WRONG = {
     "fn f(n: u32) -> u32:\n    return wrapAdd(n)": "2:12: wrapAdd takes two numbers",
     "fn f() -> []u8:\n    return embed()": "2:12: embed takes a file's name, a string",
     "fn f() -> []u8:\n    return embed(\"a\", \"b\")": "2:12: embed takes a file's name, a string",
-    "fn f(name: cstr) -> []u8:\n    return embed(name)": "2:12: embed takes a file's name, a string",
+    "fn f(name: Str) -> []u8:\n    return embed(name)": "2:12: embed takes a file's name, a string",
     "fn f() -> []u8:\n    return embed<u8>(\"a\")": "2:12: embed takes a file's name, a string",
     "fn f() -> []u8:\n    return embed(\"no/such.txt\")": "2:18: there is no file no/such.txt",
     "fn f() -> []u8:\n    return embed(\"/\")": "2:18: there is no file /",
-    "fn f() -> []u8:\n    return embed(\"a\\0b\")": "2:18: a string ends with its first 0: none is in it",
+    "fn f() -> []u8:\n    return embed(\"a\\0b\")": "2:18: a file name has no 0 byte",
     "fn f() -> []mut u8:\n    return embed(\"/dev/null\")": "2:12: this is a []u8, and a []mut u8 is needed",
     "var TEXT = embed(\"/dev/null\")": None,
     "fn embed(n: u32) -> u32:\n    return n": "1:4: embed is there already",
-    "fn f(n: u32) -> cstr:\n    return cstr(n)": "2:12: no cstr is made so",
+    "fn f(n: u32):\n    _ = Never(n)": "2:9: no Never is made so",
     "fn f(n: u32) -> u32:\n    if m = n:\n        return m\n    return 0": "2:8: an if names what may be none: this is a u32. Is it m == ...?",
     "struct Row:\n    n: u32\n\nfn each(r: *Row) -> u32:\n    return r.n\n\nfn f(r: *Row):\n    for x in r:\n        c.exit(i32(x))": "8:14: each(r: *Row) -> u32 yields nothing",
     "fn pairs() -> (u32, u32):\n    yield (u32(1), u32(2))\n\nfn f():\n    for a, a in pairs():\n        c.exit(i32(a))": "5:12: a is there already",
@@ -791,8 +793,7 @@ WRONG = {
     "fn f(p: *u8) -> []u8:\n    return Span(p, 4)": "2:12: @unsafe Span is only inside unsafe",
     "fn f(p: *mut u8) -> []mut u8:\n    return MutSpan(p, 4)": "2:12: @unsafe MutSpan is only inside unsafe",
     "fn f(p: *u8) -> *u8:\n    return offset(p, 1)": "2:12: @unsafe offset is only inside unsafe",
-    "fn f(s: cstr) -> cstr:\n    return s.past(1)": "2:14: @unsafe past is only inside unsafe",
-    "fn f(b: *mut Buffer) -> cstr:\n    return b.string()": "2:14: @unsafe string is only inside unsafe",
+    "fn f(p: *u8) -> []u8:\n    return fromC(p)": "2:12: @unsafe fromC is only inside unsafe",
     "fn f(a: *mut Array<u8>):\n    a.resizeRaw(4)": "2:7: @unsafe resizeRaw is only inside unsafe",
     "struct H:\n    n: u32\n\nfn f(a: *mut Fam<H, u8>):\n    a.resizeRaw(0, 4)": "5:7: @unsafe resizeRaw is only inside unsafe",
     "struct H:\n    n: u32\n\nfn f(a: *Fam<H, u8>, h: *H) -> *u8:\n    return a.items(h)": "5:14: @unsafe items is only inside unsafe",
@@ -808,7 +809,7 @@ WRONG = {
     "fn f(fd: i32):\n    defer unsafe c.close(fd)": None,
     "fn f(p: *u8) -> usize:\n    unsafe:\n        unsafe:\n            a = cast<usize>(p)\n            _ = a\n        return a + cast<usize>(p)": "6:16: nothing is named a",
     "fn f(p: *u8) -> usize:\n    unsafe:\n        a = u32(0)\n        unsafe:\n            a = cast<usize>(p)\n        return a + cast<usize>(p)": None,
-    "@entry\n@unsafe\nfn main(args: []cstr) -> i32 return 0": "3:1: @entry is not @unsafe",
+    "@entry\n@unsafe\nfn main(args: []Str) -> i32 return 0": "3:1: @entry is not @unsafe",
     "@unsafe\n@unsafe\nfn f() return": "2:2: @unsafe is said twice",
     "@unsafe\nstruct A:\n    n: u32": "2:1: @unsafe is of a function",
     "@unsafe\nvar X: u32": "2:1: @unsafe is of a function",
@@ -847,7 +848,7 @@ fn h(a: u32) -> u32 return a
 // the way in
 @cold
 @entry
-fn main(args: []cstr) -> i32: // seldom
+fn main(args: []Str) -> i32: // seldom
     return 0
 """, """// what it is of
 @cold
@@ -864,7 +865,7 @@ fn h(a: u32) -> u32 return a
 // the way in
 @entry
 @cold
-fn main(args: []cstr) -> i32: // seldom
+fn main(args: []Str) -> i32: // seldom
     return 0
 """),
     ("""const a=1
@@ -1267,7 +1268,7 @@ STYLE_SHORT = {
     "fn f():\n    defer unsafe:\n        c.close(fd)\n": "fn f() defer unsafe c.close(fd)\n",
     "fn f(p: *u8) -> usize:\n    unsafe:\n        return cast<usize>(p)\n": "fn f(p: *u8) -> usize unsafe return cast<usize>(p)\n",
     "fn f(a: bool, p: *u8) -> usize:\n    if a unsafe return cast<usize>(p)\n    return 0\n": "fn f(a: bool, p: *u8) -> usize:\n    if a unsafe:\n        return cast<usize>(p)\n\n    return 0\n",
-    "fn bytesOf(text: cstr) -> []u8:\n    unsafe return Span(cast<*u8>(text), c.strlen(text))\n": "fn bytesOf(text: cstr) -> []u8 unsafe:\n    return Span(cast<*u8>(text), c.strlen(text))\n",
+    "fn fromC(text: *u8, extra: usize) -> []u8:\n    unsafe return Span(text, c.strlen(text) + extra)\n": "fn fromC(text: *u8, extra: usize) -> []u8 unsafe:\n    return Span(text, c.strlen(text) + extra)\n",
     "fn f() -> usize:\n    x = block:\n        unsafe:\n            break cast<usize>(p)\n    return x\n": "fn f() -> usize:\n    x = block unsafe break cast<usize>(p)\n\n    return x\n",
     "fn f() -> u32:\n    x = block:\n        if a:\n            break 1\n        else:\n            unsafe:\n                break c.open(p, 0)\n    return x\n": "fn f() -> u32:\n    x = block if a break 1 else unsafe break c.open(p, 0)\n\n    return x\n",
 }
@@ -1294,7 +1295,7 @@ UNSTYLED = {
     "@entry\nstruct A:\n    a: u32\n": "2:1: @entry is of a function",
     "@unsafe\nstruct A:\n    a: u32\n": "2:1: @unsafe is of a function",
     "@unsafe\n@unsafe\nfn f() return\n": "2:2: @unsafe is said twice",
-    "@entry\n@unsafe\nfn main(args: []cstr) -> i32 return 0\n": "3:1: @entry is not @unsafe",
+    "@entry\n@unsafe\nfn main(args: []Str) -> i32 return 0\n": "3:1: @entry is not @unsafe",
     "fn f():\n    break\n": "2:10: a name is needed here, not the end of a line",
     "fn f():\n    x = block a:\n        break\n": "3:9: this block has a name, and its break says it: break a, and what it gives",
     "fn f():\n    x = block a:\n        break 1\n": "3:9: this block has a name, and its break says it: break a, and what it gives",
@@ -1461,13 +1462,13 @@ fn safe(a: u32, b: u32) -> u32:
     return div(a, b) else e:
         return u32(e)
 """: None,
-    "@entry\nfn run(args: []cstr) return 0": None,
-    "@entry\nfn badArgs() -> i32 return 0": "2:4: @entry is fn(args: []cstr) -> i32",
-    "@entry\nfn badRet(args: []cstr) -> u32 return 0": "2:4: @entry is fn(args: []cstr) -> i32",
-    "@entry\nfn badInferred(args: []cstr):\n    _ = args": "2:4: @entry is fn(args: []cstr) -> i32",
-    "@entry\nfn badThrows(args: []cstr) throws -> i32 return 0": "2:4: @entry is fn(args: []cstr) -> i32",
-    "@entry\nfn badGeneric<T>(args: []cstr) -> i32 return 0": "2:4: @entry is fn(args: []cstr) -> i32",
-    "@entry\nfn first(args: []cstr) -> i32 return 0\n\n@entry\nfn second(args: []cstr) -> i32 return 0": "5:4: @entry is already defined",
+    "@entry\nfn run(args: []Str) return 0": None,
+    "@entry\nfn badArgs() -> i32 return 0": "2:4: @entry is fn(args: []Str) -> i32",
+    "@entry\nfn badRet(args: []Str) -> u32 return 0": "2:4: @entry is fn(args: []Str) -> i32",
+    "@entry\nfn badInferred(args: []Str):\n    _ = args": "2:4: @entry is fn(args: []Str) -> i32",
+    "@entry\nfn badThrows(args: []Str) throws -> i32 return 0": "2:4: @entry is fn(args: []Str) -> i32",
+    "@entry\nfn badGeneric<T>(args: []Str) -> i32 return 0": "2:4: @entry is fn(args: []Str) -> i32",
+    "@entry\nfn first(args: []Str) -> i32 return 0\n\n@entry\nfn second(args: []Str) -> i32 return 0": "5:4: @entry is already defined",
 }
 
 # What a when leaves of a program, and which files a program is of. None is right,
@@ -1500,9 +1501,9 @@ FLAGS = [
     ("", "fn f(n: u32):\n    when n > 2:\n        return", "2:12: a when asks what the compiler knows: a flag, sk.wasm, a const, the size of a number's type, or which type one is"),
     ("", "fn f(n: u32):\n    when sk.no and n > 2:\n        return", None),
     ("", "fn f(n: u32):\n    when not sk.no or n > 2:\n        return", None),
-    ("", "fn f(n: T) -> cstr:\n    when T == u8:\n        return n.byte\n    else when sizeof(T) == 8:\n        return n.wide\n    return \"other\"\n\n@unsafe\nfn g():\n    c.puts(f(u32(1)))", None),
-    ("", "fn f(n: T) -> cstr:\n    when T == u8:\n        return n.byte\n    return \"other\"\n\n@unsafe\nfn g():\n    c.puts(f(u8(1)))", "3:18: a u8 has no byte\n    in f of T = u8, text:8:12"),
-    ("", "fn f(n: T) -> cstr:\n    when T != u8 and sizeof(T) == 8:\n        return n.wide\n    return \"other\"\n\n@unsafe\nfn g():\n    c.puts(f(u64(1)))", "3:18: a u64 has no wide\n    in f of T = u64, text:8:12"),
+    ("", "fn f(n: T) -> Str:\n    when T == u8:\n        return n.byte\n    else when sizeof(T) == 8:\n        return n.wide\n    return \"other\"\n\nfn g():\n    _ = f(u32(1))", None),
+    ("", "fn f(n: T) -> Str:\n    when T == u8:\n        return n.byte\n    return \"other\"\n\nfn g():\n    _ = f(u8(1))", "3:18: a u8 has no byte\n    in f of T = u8, text:7:9"),
+    ("", "fn f(n: T) -> Str:\n    when T != u8 and sizeof(T) == 8:\n        return n.wide\n    return \"other\"\n\nfn g():\n    _ = f(u64(1))", "3:18: a u64 has no wide\n    in f of T = u64, text:7:9"),
     ("", "type Word = u32\n\nfn f():\n    when Word == u32 and Node != View:\n        nobody()", "5:9: no function is named nobody"),
     ("", "fn f():\n    when u8 < u16:\n        return", "2:13: of two types a when asks == or !="),
     ("", "fn f():\n    when u8 == 8:\n        return", "2:16: a when asks of a type that has a name"),
@@ -1538,6 +1539,16 @@ FLAGS = [
 ]
 
 MAIN = """
+@intrinsic("fam")
+struct Fam<S, T>
+
+struct StrHead:
+    count: usize
+
+@intrinsic("str")
+struct Str:
+    data: Fam<StrHead, u8>
+
 fn helper() return
 """
 

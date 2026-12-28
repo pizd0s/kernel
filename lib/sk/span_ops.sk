@@ -23,7 +23,7 @@ fn same(a: []u8, b: []u8) -> bool:
     return memSame(a, b)
 
 
-fn is(s: []u8, text: cstr) -> bool return s.same(bytesOf(text))
+fn is(s: []u8, text: Str) -> bool return s.same(text.all())
 
 
 // What a for goes through, in for x in s: the items there were at its start.
@@ -32,8 +32,8 @@ fn each(s: []T) -> T:
         yield s[i]
 
 
-fn begins(s: []u8, with: cstr) -> bool:
-    head = bytesOf(with)
+fn begins(s: []u8, with: Str) -> bool:
+    head = with.all()
 
     return s.size() >= head.size() and s.part(0, head.size()).same(head)
 

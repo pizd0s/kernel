@@ -56,16 +56,12 @@ fn rest(s: []T, off: usize) -> []T
 fn rest(s: []mut T, off: usize) -> []mut T
 
 
-@intrinsic("cstr.bytesOf")
-fn bytesOf(text: cstr) -> []u8
-
-
 @intrinsic("span.same")
 fn same(a: []u8, b: []u8) -> bool
 
 
 @intrinsic("span.is")
-fn is(s: []u8, text: cstr) -> bool
+fn is(s: []u8, text: Str) -> bool
 
 
 @intrinsic("span.each")
@@ -73,7 +69,7 @@ fn each(s: []T) -> Iter<T>
 
 
 @intrinsic("span.begins")
-fn begins(s: []u8, with: cstr) -> bool
+fn begins(s: []u8, with: Str) -> bool
 
 
 @intrinsic("span.ends")

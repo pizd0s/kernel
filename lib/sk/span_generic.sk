@@ -84,14 +84,3 @@ fn part(s: []mut T, off: usize, count: usize) -> []mut T:
         return MutSpan(offset(p, off), count)
 
     outside(off, s.len)
-
-
-// The bytes of a string, without the 0 after them.
-fn bytesOf(text: cstr) -> []u8 unsafe:
-    return Span(cast<*u8>(text), c.strlen(text))
-
-
-// What of a string is after as many bytes.
-@unsafe
-fn past(s: cstr, count: usize) -> cstr:
-    return cast<cstr>(wrapAdd(cast<usize>(s), count))

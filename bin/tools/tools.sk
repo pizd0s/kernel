@@ -13,8 +13,8 @@
 
 
 struct Tool:
-    name: cstr
-    main: fn(args: []cstr) -> i32
+    name: Str
+    main: fn(args: []Str) -> i32
 
 
 const TOOLS = [15]Tool:
@@ -35,6 +35,26 @@ const TOOLS = [15]Tool:
     [14] = Tool("xsi", xsiMain)
 
 
+fn errOut(text: []u8):
+    if text.size() unsafe c.write(c.STDERR_FILENO, text.items(), text.size())
+
+
+fn errOut(parts: []Str):
+    b: Buffer
+
+    for p in parts:
+        b.append(p)
+
+    errOut(b.all())
+
+
+fn parseFd(s: Str) -> i32:
+    if n = s.all().number():
+        return i32(n)
+
+    return 0
+
+
 // What of a path is after its last "/".
 fn toolNameOf(path: []u8) -> []u8:
     name: []u8
@@ -46,9 +66,9 @@ fn toolNameOf(path: []u8) -> []u8:
 
 
 @entry
-fn main(args: []cstr) -> i32:
+fn main(args: []Str) -> i32:
     block none for i in range(args.size()):
-        name = toolNameOf(bytesOf(args[i]))
+        name = toolNameOf(args[i].all())
 
         for tool in TOOLS.each() if name.is(tool.name):
             return tool.main(args.rest(i))
@@ -56,12 +76,15 @@ fn main(args: []cstr) -> i32:
         if not name.is("tools"):
             break none
 
-    unsafe:
-        c.dprintf(c.STDERR_FILENO, "usage: tools <tool> [arg...]\ntools:")
+    b: Buffer
 
-        for tool in TOOLS.each():
-            c.dprintf(c.STDERR_FILENO, " %s", tool.name)
+    b.append("usage: tools <tool> [arg...]\ntools:")
 
-        c.dprintf(c.STDERR_FILENO, "\n")
+    for tool in TOOLS.each():
+        b.pushBack(' ')
+        b.append(tool.name)
+
+    b.pushBack('\n')
+    errOut(b.all())
 
     return 2

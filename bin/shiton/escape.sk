@@ -145,7 +145,7 @@ struct BaseOf:
 fn hasRefs(e: *mut Escape, t: *Type) throws -> bool:
     kind = t.kind
 
-    if kind == IS_POINTER or kind == IS_CSTR:
+    if kind == IS_POINTER:
         return true
 
     if kind == IS_FUNCTION:

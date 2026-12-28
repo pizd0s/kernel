@@ -673,12 +673,12 @@ fn entries(n: *mut TmpNode, after: u64) throws -> Named:
         throw c.ENOTDIR
 
     if after < 1:
-        yield Named(n.ino, 1, n.mode(), bytesOf("."))
+        yield Named(n.ino, 1, n.mode(), ".".all())
 
     if after < 2:
         up = n.up()
 
-        yield Named(up.ino, 2, up.mode(), bytesOf(".."))
+        yield Named(up.ino, 2, up.mode(), "..".all())
 
     for i in range(firstAfter(&n.order, after), n.order.size()):
         if e = n.order[i].entry:
@@ -904,13 +904,13 @@ fn answered(call: *mut Call<TmpOpen>) throws:
         answer(&TMP_TREE, call)
 
 
-fn tmpfsMain(args: []cstr) -> i32:
+fn tmpfsMain(args: []Str) -> i32:
     if args.size() != 2:
-        unsafe c.dprintf(c.STDERR_FILENO, "usage: tmpfs <channel>\n")
+        errOut("usage: tmpfs <channel>\n".all())
 
         return 2
 
-    channel = block unsafe break Fd(c.atoi(args[1]))
+    channel = Fd(parseFd(args[1]))
 
     defer channel.close()
 

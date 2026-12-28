@@ -1,2 +1,20 @@
-// Str helpers shared by all targets (Wasm, Go, Python).
-fn append(b: *mut Buffer, s: Str) b.append(s.all())
+// Str and C-string boundary helpers shared by all targets (Wasm, Go, Python).
+
+
+// A null-terminated copy for C calls that expect const char*.
+fn cBytes(s: []u8) -> Buffer:
+    b: Buffer
+
+    b.reserve(s.size() + 1)
+    b.append(s)
+    b.pushBack(0)
+
+    return b
+
+
+fn cBytes(s: Str) -> Buffer return cBytes(s.all())
+
+
+// The bytes of a null-terminated C string, without the trailing 0.
+@unsafe
+fn fromC(text: *u8) -> []u8 return Span(text, c.strlen(text))

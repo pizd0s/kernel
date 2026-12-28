@@ -5,17 +5,19 @@
 //     mount <where> <what>
 
 
-fn mountMain(args: []cstr) -> i32:
+fn mountMain(args: []Str) -> i32:
     if args.size() != 3:
-        unsafe c.dprintf(c.STDERR_FILENO, "usage: mount <where> <what>\n")
+        errOut("usage: mount <where> <what>\n".all())
 
         return 2
 
-    unsafe if c.mount(args[2], args[1], null, 0, null):
-        why   = c.errno.words()
-        words = "mount: %s on %s: %s\n"
+    zWhat  = cBytes(args[2])
+    zWhere = cBytes(args[1])
 
-        c.dprintf(c.STDERR_FILENO, words, args[2], args[1], why)
+    unsafe if c.mount(zWhat.all().items(), zWhere.all().items(), null, 0, null):
+        errOut(
+            ["mount: ", args[2], " on ", args[1], ": ", c.errno.words(), "\n"]
+        )
 
         return 1
 

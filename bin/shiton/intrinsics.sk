@@ -29,7 +29,6 @@ enum:
     INT_FAM_ITEMS
     INT_FAM_RESIZE_RAW
     INT_STR_FROM_BYTES
-    INT_STR_FROM_CSTR
     INT_STR_SIZE
     INT_STR_ALL
     INT_STR_IS
@@ -48,7 +47,6 @@ enum:
     INT_SPAN_ENDS
     INT_SPAN_HAS
     INT_SPAN_HASH
-    INT_CSTR_BYTES_OF
     INT_VEC_NEW
     INT_VEC_FROM_SLICE
     INT_VEC_FROM_ITER
@@ -66,7 +64,6 @@ enum:
     INT_VEC_ADDED
     INT_VEC_EACH
     INT_VEC_ONLY
-    INT_BUF_STRING
     INT_MAP_NEW
     INT_MAP_SIZE
     INT_MAP_HAS
@@ -111,10 +108,10 @@ const T_ALL    = u32(7)
 
 
 fn targetBit() -> u32:
-    if isRaised("go".bytesOf()):
+    if isRaised("go".all()):
         return T_GO
 
-    if isRaised("python".bytesOf()):
+    if isRaised("python".all()):
         return T_PYTHON
 
     return T_WASM
@@ -229,9 +226,6 @@ fn lookupCompilerFn(id: Str) -> (u32, u32):
     if id.is("str.fromBytes"):
         return intHit(INT_STR_FROM_BYTES, T_GO | T_PYTHON)
 
-    if id.is("str.fromCstr"):
-        return intHit(INT_STR_FROM_CSTR, T_GO | T_PYTHON)
-
     if id.is("str.size"):
         return intHit(INT_STR_SIZE, T_GO | T_PYTHON)
 
@@ -286,9 +280,6 @@ fn lookupCompilerFn(id: Str) -> (u32, u32):
     if id.is("span.hash"):
         return intHit(INT_SPAN_HASH, T_PYTHON)
 
-    if id.is("cstr.bytesOf"):
-        return intHit(INT_CSTR_BYTES_OF, T_GO | T_PYTHON)
-
     if id.is("vec.new"):
         return intHit(INT_VEC_NEW, T_GO | T_PYTHON)
 
@@ -339,9 +330,6 @@ fn lookupCompilerFn(id: Str) -> (u32, u32):
 
     if id.is("vec.only"):
         return intHit(INT_VEC_ONLY, T_PYTHON)
-
-    if id.is("buf.string"):
-        return intHit(INT_BUF_STRING, T_PYTHON)
 
     if id.is("map.new"):
         return intHit(INT_MAP_NEW, T_GO | T_PYTHON)
@@ -528,14 +516,6 @@ fn compilerFnFits(p: *Program, f: *Fn, got: u32) -> bool:
             and res == v
         )
 
-    if got == INT_STR_FROM_CSTR:
-        return (
-            n == 2
-            and p.isPtrToInt(f.params[0], INT_T_STR, true)
-            and f.params[1] == basic(IS_CSTR)
-            and res == v
-        )
-
     if got == INT_STR_SIZE:
         return n == 1 and p.isTypeInt(f.params[0], INT_T_STR) and res == u
 
@@ -551,7 +531,7 @@ fn compilerFnFits(p: *Program, f: *Fn, got: u32) -> bool:
         return (
             n == 2
             and p.isTypeInt(f.params[0], INT_T_STR)
-            and f.params[1] == basic(IS_CSTR)
+            and p.isTypeInt(f.params[1], INT_T_STR)
             and res == b
         )
 
@@ -632,7 +612,7 @@ fn compilerFnFits(p: *Program, f: *Fn, got: u32) -> bool:
         return (
             n == 2
             and isImmutBytes(f.params[0])
-            and f.params[1] == basic(IS_CSTR)
+            and p.isTypeInt(f.params[1], INT_T_STR)
             and res == b
         )
 
@@ -654,14 +634,6 @@ fn compilerFnFits(p: *Program, f: *Fn, got: u32) -> bool:
 
     if got == INT_SPAN_HASH:
         return n == 1 and isImmutBytes(f.params[0]) and res == u
-
-    if got == INT_CSTR_BYTES_OF:
-        return (
-            n == 1
-            and f.params[0] == basic(IS_CSTR)
-            and isByteSlice(res, false)
-            and not res.sliceMut()
-        )
 
     if got == INT_VEC_NEW:
         return (
@@ -750,7 +722,7 @@ fn compilerFnFits(p: *Program, f: *Fn, got: u32) -> bool:
             f.params[1].isSlice()
             and not f.params[1].sliceMut()
             and f.params[1].to() == elem
-            or elem == int(U8) and f.params[1] == basic(IS_CSTR)
+            or elem == int(U8) and p.isTypeInt(f.params[1], INT_T_STR)
         )
 
     if got == INT_VEC_RESIZE or got == INT_VEC_CUT:
@@ -791,14 +763,6 @@ fn compilerFnFits(p: *Program, f: *Fn, got: u32) -> bool:
         elem = f.params[0].to().to()
 
         return f.params[1] == function(b, [pointer(elem, false)], false)
-
-    if got == INT_BUF_STRING:
-        return (
-            n == 1
-            and p.isPtrToInt(f.params[0], INT_T_VEC, true)
-            and f.params[0].to().to() == int(U8)
-            and res == basic(IS_CSTR)
-        )
 
     if got == INT_MAP_NEW or got == INT_MAP_CLEAR:
         return n == 1 and p.isMapPtr(f.params[0], true) and res == v
@@ -842,7 +806,7 @@ fn compilerFnFits(p: *Program, f: *Fn, got: u32) -> bool:
 
         mt = f.params[0].to()
 
-        return res == iterOf(compound(IS_TUPLE, Str(""), [mt.of[0], mt.of[1]]))
+        return res == iterOf(compound(IS_TUPLE, "", [mt.of[0], mt.of[1]]))
 
     if got == INT_MATH_MIN or got == INT_MATH_MAX:
         return (
@@ -948,6 +912,22 @@ fn hookGlobal(p: *Program, id: u32) -> ?*mut Global_ return p.intGlobal.get(id)
 
 
 fn registerHookStruct(p: *mut Program, r: *mut Record, id: Str) throws -> u32:
+    if id.is("str"):
+        if (T_WASM & targetBit()) == 0:
+            throw r.at.error("no struct intrinsic \"%\"", id)
+
+        if r.isUnion or r.types.size() != 0:
+            throw r.at.error("@intrinsic(\"str\") takes 0 type parameters")
+
+        key = u32(INT_T_STR)
+
+        if p.intRecord.has(key):
+            throw r.at.error("@intrinsic(\"str\") is already defined")
+
+        p.intRecord.put(key, r)
+
+        return key
+
     if not id.is("error"):
         throw r.at.error("no struct intrinsic \"%\"", id)
 
@@ -1100,7 +1080,12 @@ fn hookFnFits(p: *Program, f: *Fn, got: u32) -> bool:
         )
 
     if got == INT_HOOK_RT_STARTED:
-        return n == 0 and isPtrTo(res, false)
+        return (
+            n == 0
+            and res.isSlice()
+            and not res.sliceMut()
+            and p.isTypeInt(res.to(), INT_T_STR)
+        )
 
     if got == INT_HOOK_RT_ENDED:
         return n == 1 and f.params[0] == int(I32) and res == v

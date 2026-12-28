@@ -30,7 +30,7 @@ const USAGE = [
 ]
 
 
-fn readFile(path: cstr) throws -> Buffer:
+fn readFile(path: Str) throws -> Buffer:
     fd = openFile(path, c.O_RDONLY | c.O_CLOEXEC, 0)
 
     defer unsafe c.close(fd)
@@ -40,7 +40,7 @@ fn readFile(path: cstr) throws -> Buffer:
     return all
 
 
-fn writeFile(path: cstr, of: []u8) throws:
+fn writeFile(path: Str, of: []u8) throws:
     flags = c.O_WRONLY | c.O_CREAT | c.O_TRUNC | c.O_CLOEXEC
     fd    = openFile(path, flags, 0x1b6)
 
@@ -61,20 +61,20 @@ struct Options:
     to:   ?Str
 
 
-fn parsed(o: *mut Options, path: cstr) throws:
+fn parsed(o: *mut Options, path: Str) throws:
     all = readFile(path)
 
     when sk.style if o.to:
-        inStyle(Str(path), all.all())
+        inStyle(path, all.all())
 
-    built = isBuilt(Str(path), all.all())
+    built = isBuilt(path, all.all())
 
     // A file of another program is read all the same: it is to be right, and a
     // flag may be asked for there only.
     when not sk.style if not built:
         return
 
-    p     = Parser(Str(path), all.all())
+    p     = Parser(path, all.all())
     items = p.file()
 
     if built:
@@ -82,16 +82,16 @@ fn parsed(o: *mut Options, path: cstr) throws:
 
 
 // What there is after a command: names of C's, and files.
-fn options(o: *mut Options, args: []cstr) throws:
+fn options(o: *mut Options, args: []Str) throws:
     i = usize(0)
 
     while i < args.size():
-        arg = args[i].bytesOf()
+        arg = args[i].all()
 
         if arg.is("--flag") and i + 1 < args.size():
             i += 1
 
-            o.flags.pushBack(Str(args[i]))
+            o.flags.pushBack(args[i])
         else if arg.is("--c") and i + 1 < args.size():
             i += 1
 
@@ -105,10 +105,10 @@ fn options(o: *mut Options, args: []cstr) throws:
             o.given = true
         else if arg.is("--name") and i + 1 < args.size():
             i      += 1
-            o.name  = Str(args[i])
+            o.name  = args[i]
         else if arg.is("-o") and i + 1 < args.size():
             i    += 1
-            o.to  = Str(args[i])
+            o.to  = args[i]
         else:
             o.files.pushBack(i)
 
@@ -125,17 +125,17 @@ fn raiseAll(o: *Options) throws:
         knowAll()
 
     if not o.given:
-        raise(Str(own[3]))
+        raise(own[3])
 
     if to_ = o.to:
-        for i in irange(3) if to_.all().ends(ends_[i].bytesOf()):
-            raise(Str(own[i]))
+        for i in irange(3) if to_.all().ends(ends_[i].all()):
+            raise(own[i])
 
             made = true
 
         // The same as text, for who looks at it.
-        when sk.to_wasm if to_.all().ends(".ir".bytesOf()):
-            raise(Str("wasm"))
+        when sk.to_wasm if to_.all().ends(".ir".all()):
+            raise("wasm")
 
             made = true
 
@@ -145,8 +145,8 @@ fn raiseAll(o: *Options) throws:
                 "name ends"
             )
 
-    if isRaised("wasm".bytesOf()):
-        raise(Str(own[4]))
+    if isRaised("wasm".all()):
+        raise(own[4])
 
     for flag in o.flags:
         for name in own if flag.is(name):
@@ -158,7 +158,7 @@ fn raiseAll(o: *Options) throws:
         raise(flag)
 
 
-fn wrongFlag(flag: Str, what: cstr) -> Errno:
+fn wrongFlag(flag: Str, what: Str) -> Errno:
     return placeOf(filled("--flag %", flag.all()), 0).error(what)
 
 
@@ -178,7 +178,7 @@ fn areAsked(o: *Options) throws:
 
 
 // Says an error: where it is in a file, or why there is no file.
-fn saidOf(path: cstr, e: Errno):
+fn saidOf(path: Str, e: Errno):
     said_: Buffer
 
     if error = WRONG:
@@ -196,20 +196,14 @@ fn saidOf(path: cstr, e: Errno):
 
 
 fn writeAs(path: Str, of: Str) throws:
-    b: Buffer
-
-    b.append(path)
-
-    cpath = block unsafe break b.string()
-
-    writeFile(cpath, of.all()) else e:
-        saidOf(cpath, e)
+    writeFile(path, of.all()) else e:
+        saidOf(path, e)
 
         throw e
 
 
 // Looks at a program, and makes what is to be made of it.
-fn program(args: []cstr) throws:
+fn program(args: []Str) throws:
     knowTypes()
 
     o = Options:
@@ -245,13 +239,13 @@ fn program(args: []cstr) throws:
     to_ = o.to else:
         return
 
-    if not isRaised("python".bytesOf()):
+    if not isRaised("python".all()):
         p.unthrown() else e:
             saidOf("shiton", e)
 
             throw e
 
-    made = p.madeAs(o.name.orElse(Str("program")), to_) else e:
+    made = p.madeAs(o.name.orElse("program"), to_) else e:
         saidOf("shiton", e)
 
         throw e
@@ -262,23 +256,23 @@ fn program(args: []cstr) throws:
 // A program as the file of a name. Which outputs there are is for who made the
 // compiler to say: all of them, but in the one it is first made by.
 fn madeAs(p: *mut Program, name: Str, to_: Str) throws -> Str:
-    when sk.to_go if isRaised("go".bytesOf()):
+    when sk.to_go if isRaised("go".all()):
         return asGo(p, name)
 
-    when sk.to_python if isRaised("python".bytesOf()):
+    when sk.to_python if isRaised("python".all()):
         return asPython(p, name)
 
-    when sk.to_wasm if isRaised("wasm".bytesOf()):
-        return asWasm(p, name, to_.all().ends(".ir".bytesOf()))
+    when sk.to_wasm if isRaised("wasm".all()):
+        return asWasm(p, name, to_.all().ends(".ir".all()))
 
     throw placeOf(to_, 0).error("this compiler has no such output")
 
 
 @entry
-fn main(args: []cstr) -> i32:
+fn main(args: []Str) -> i32:
     status = 0
 
-    if args.size() > 2 and args[1].bytesOf().is("--style") when sk.style:
+    if args.size() > 2 and args[1].all().is("--style") when sk.style:
         for path in args.rest(2):
             style(path) else e:
                 saidOf(path, e)
@@ -287,13 +281,13 @@ fn main(args: []cstr) -> i32:
 
         return status
 
-    if args.size() > 2 and args[1].bytesOf().is("--check"):
+    if args.size() > 2 and args[1].all().is("--check"):
         program(args.rest(2)) else:
             return 1
 
         return 0
 
-    if args.size() > 4 and args[1].bytesOf().is("--name"):
+    if args.size() > 4 and args[1].all().is("--name"):
         program(args.rest(1)) else:
             return 1
 
