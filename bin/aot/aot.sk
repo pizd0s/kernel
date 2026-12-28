@@ -39647,7 +39647,7 @@ fn emitStage(
 
 
 // Makes the code of a function.
-fn compiles(
+fn compileBody(
     c_: *mut Compiler,
     index: u32,
     body: []u8,
@@ -44325,7 +44325,7 @@ fn compilePass2Body(
 
         return
 
-    res     = c_.compiles(m.imports.size() + fnBody, body, base, remap)
+    res     = c_.compileBody(m.imports.size() + fnBody, body, base, remap)
     a       = res.a
     codeLen = a.code.size()
     pcOff   = out.pcsp.size()
