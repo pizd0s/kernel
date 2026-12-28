@@ -27,18 +27,17 @@ const CLASSES = [
 
 
 fn spawnUsage() -> i32:
-    b: Buffer
+    msg = fmtStr fn(f):
+        _ = f.out("usage: spawn ").out(
+            "[--asan] [--strace[=class,...]] [--out file] [--exec | --wait]"
+        ).out(" -- command [arg...]\nclasses:")
 
-    b.append("usage: spawn ")
-    b.append("[--asan] [--strace[=class,...]] [--out file] [--exec | --wait]")
-    b.append(" -- command [arg...]\nclasses:")
+        for class in CLASSES:
+            _ = f.outChar(' ').out(class.name)
 
-    for class in CLASSES:
-        b.pushBack(' ')
-        b.append(class.name)
+        _ = f.nl()
 
-    b.pushBack('\n')
-    errOut(b.all())
+    errOut(msg.all())
 
     return 2
 

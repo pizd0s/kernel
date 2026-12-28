@@ -154,35 +154,25 @@ fn registeredBlk(name: Str, first: u64, length: u64) -> bool:
 // Starts /bin/fuse2fs for the file system of a partition, with the descriptor
 // ready, which it closes once it is up.
 fn fileSystem(name: Str, number: u32, ready: i32):
-    path: Buffer
+    path = fmtStr(
+        fn(f) _ = f.out("/dev/blk/").out(name).outChar('/').out(number).out(
+            "/data"
+        )
+    )
 
-    path.append("/dev/blk/")
-    path.append(name)
-    path.pushBack('/')
-    path.append(number)
-    path.append("/data")
-
-    fsName: Buffer
-
-    fsName.append("blk/")
-    fsName.append(name)
-    fsName.pushBack('/')
-    fsName.append(number)
-    fsName.append("/fs")
+    fsName = fmtStr(
+        fn(f) _ = f.out("blk/").out(name).outChar('/').out(number).out("/fs")
+    )
 
     args: Vec<Str>
 
     args.pushBack("fuse2fs")
-    args.pushBack(Str(path.all()))
-    args.pushBack(Str(fsName.all()))
+    args.pushBack(path)
+    args.pushBack(fsName)
 
     if ready >= 0:
-        options: Buffer
-
-        options.append("ready=")
-        options.append(u32(ready))
         args.pushBack("-o")
-        args.pushBack(Str(options.all()))
+        args.pushBack(fmtStr(fn(f) _ = f.out("ready=").out(u32(ready))))
 
     pid = block unsafe break c.fork()
 
@@ -258,19 +248,11 @@ fn partitions(name: Str, size: u64, ready: i32):
 fn partition(name: Str, number: u32, e: *GptEntry, ready: i32):
     first = e.first * BLK_SECTOR
 
-    path: Buffer
+    path = fmtStr(
+        fn(f) _ = f.out("blk/").out(name).outChar('/').out(number).out("/data")
+    )
 
-    path.append("blk/")
-    path.append(name)
-    path.pushBack('/')
-    path.append(number)
-    path.append("/data")
-
-    if not registeredBlk(
-        Str(path.all()),
-        first,
-        (e.last - e.first + 1) * BLK_SECTOR
-    ):
+    if not registeredBlk(path, first, (e.last - e.first + 1) * BLK_SECTOR):
         return
 
     magic: [2]u8
@@ -304,13 +286,9 @@ fn blkMain(args: []Str) -> i32:
 
         break got
 
-    path: Buffer
+    path = fmtStr(fn(f) _ = f.out("blk/").out(name).out("/data"))
 
-    path.append("blk/")
-    path.append(name)
-    path.append("/data")
-
-    if not registeredBlk(Str(path.all()), 0, u64(size)):
+    if not registeredBlk(path, 0, u64(size)):
         return 1
 
     partitions(name, u64(size), up)

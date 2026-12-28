@@ -76,15 +76,14 @@ fn main(args: []Str) -> i32:
         if not name.is("tools"):
             break none
 
-    b: Buffer
+    msg = fmtStr fn(f):
+        _ = f.out("usage: tools <tool> [arg...]\ntools:")
 
-    b.append("usage: tools <tool> [arg...]\ntools:")
+        for tool in TOOLS.each():
+            _ = f.outChar(' ').out(tool.name)
 
-    for tool in TOOLS.each():
-        b.pushBack(' ')
-        b.append(tool.name)
+        _ = f.nl()
 
-    b.pushBack('\n')
-    errOut(b.all())
+    errOut(msg.all())
 
     return 2

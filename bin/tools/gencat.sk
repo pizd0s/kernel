@@ -399,16 +399,12 @@ fn catTell(name: Str, text: []u8, start: usize):
 
     bad = text.part(start, s.at - start)
 
-    b: Buffer
+    msg = fmtStr fn(f):
+        _ = f.out("gencat: ").out(name).outChar(':').out(number).out(": ").out(
+            bad
+        ).out(": not a line of a message file").nl()
 
-    b.append("gencat: ")
-    b.append(name)
-    b.pushBack(':')
-    b.append(number)
-    b.append(": ")
-    b.append(bad)
-    b.append(": not a line of a message file\n")
-    errOut(b.all())
+    errOut(msg.all())
 
 
 // ---- the program ------------------------------------------------------------
@@ -436,9 +432,7 @@ fn catContents(path: Str) throws -> Buffer:
 // The catalog in place of what its path has.
 fn catSave(path: Str, bytes: []u8) throws:
     if path.is("-"):
-        f = File(c.STDOUT_FILENO)
-
-        writeAll(Writer(&f), bytes)
+        sysO().out(bytes).flush()
 
         return
 

@@ -132,11 +132,9 @@ fn dnsCardOf(name: []u8) -> *mut DnsCard:
 // The name server of a card, as its stack says it: none of one that is not up,
 // or has none.
 fn dnsServerOf(card: []u8) -> ?u32:
-    path = Buffer("/dev/net/".all())
-
-    path.append(card)
-    path.append("/iface/status")
-    path.pushBack(0)
+    path = cBytes(
+        fmtStr(fn(f) _ = f.out("/dev/net/").out(card).out("/iface/status"))
+    )
 
     status = block unsafe:
         break Fd(c.open(path.all().items(), c.O_RDONLY | c.O_CLOEXEC))
@@ -527,24 +525,24 @@ fn answered(q: *mut DnsQuery, m: []u8) throws:
     text: Buffer
     name: Buffer
 
+    f = Fmt(&text)
+
     for r in m.dnsRecords() block next:
         if r.kind == c.ns_t_a and r.length == 4:
-            text.append(r.owner.all())
-            text.append(" a ")
-            text.appendAddress(network(m.dnsWord(r.at)))
+            _ = f.out(r.owner.all()).out(" a ").out(
+                Ipv4(network(m.dnsWord(r.at)))
+            )
 
             found = true
         else if r.kind == c.ns_t_cname:
             m.nameAt(r.at, &name) else:
                 break next
 
-            text.append(r.owner.all())
-            text.append(" cname ")
-            text.append(name.all())
+            _ = f.out(r.owner.all()).out(" cname ").out(name.all())
         else:
             break next
 
-        text.append("\n")
+        _ = f.nl()
 
         // One past the half is none (RFC 2181, 8).
         ttl = min(ttl, block if r.ttl > c.INT_MAX break 0 else break r.ttl)

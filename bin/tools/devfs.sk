@@ -385,10 +385,7 @@ fn devfsStart(name: Str, every: []Str, own: []Str):
     if child:
         return
 
-    path: Buffer
-
-    path.append("/bin/")
-    path.append(name)
+    full = fmtStr(fn(f) _ = f.out("/bin/").out(name))
 
     args: Vec<Str>
 
@@ -398,8 +395,7 @@ fn devfsStart(name: Str, every: []Str, own: []Str):
 
     if own.size() > 1 unsafe c.fcntl(parseFd(own[1]), c.F_SETFD, 0)
 
-    full = Str(path.all())
-    e    = exec(full, args.all())
+    e = exec(full, args.all())
 
     errOut(["devfs: ", full, ": ", e.words(), "\n"])
 

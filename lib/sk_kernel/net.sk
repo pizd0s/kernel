@@ -34,9 +34,13 @@ fn addressOf(text: []u8) -> u32:
     return at.s_addr
 
 
-fn appendAddress(b: *mut Buffer, address: u32):
+struct Ipv4:
+    addr: u32
+
+
+fn output(f: *mut Fmt, ip: Ipv4) throws:
     for i in irange(4):
         if i:
-            b.append(".")
+            _ = f.outChar('.')
 
-        b.append(address >> 8 * i & 0xff)
+        _ = f.out(ip.addr >> 8 * i & 0xff)

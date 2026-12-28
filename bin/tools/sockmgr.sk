@@ -1042,22 +1042,21 @@ fn openCtl(call: *mut Call<SockOf>) throws:
     call.open(&what).of.kind = SOCK_END_OF_CTL
 
 
-fn sockState() -> Buffer:
-    text = Buffer("auto ".all())
-
-    text.append(SOCK_PATTERN.all())
-    text.append("\n")
+fn writeSockState(f: *mut Fmt) throws:
+    _ = f.out("auto ").out(SOCK_PATTERN.all()).nl()
 
     for x in sockStacks():
-        text.append("stack ")
-        text.append(x.name.all())
-        text.append(" inet ")
-        text.appendAddress(x.address)
-        text.append("/")
-        text.append(x.prefix)
-        text.append(" gateway ")
-        text.appendAddress(x.router)
-        text.append("\n")
+        _ = f.out("stack ").out(x.name.all()).out(" inet ").out(
+            Ipv4(x.address)
+        ).outChar('/').out(x.prefix).out(" gateway ").out(Ipv4(x.router)).nl()
+
+
+fn sockState() -> Buffer:
+    text: Buffer
+
+    f = Fmt(&text)
+
+    writeSockState(&f) else fatal("sockmgr: state format failed")
 
     return text
 

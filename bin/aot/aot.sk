@@ -47,79 +47,20 @@ fn fail(what: Str) -> Never:
     leave(134)
 
 
-fn putStr(buf: []mut u8, pos: usize, s: Str) -> usize:
-    bs = s.all()
-    n  = min(bs.size(), buf.size() - pos)
-
-    if n:
-        buf.part(pos, n).copy(bs.part(0, n))
-
-    return pos + n
-
-
-fn putU32(buf: []mut u8, pos: usize, v: u32) -> usize:
-    room: [10]u8
-
-    ds = v.digitsIn(room.all())
-    n  = min(ds.size(), buf.size() - pos)
-
-    if n:
-        buf.part(pos, n).copy(ds.part(0, n))
-
-    return pos + n
-
-
 fn fail(what: Str, n: u32) -> Never:
-    buf: [256]u8
-
-    p = putStr(buf.all(), 0, what)
-
-    p = putStr(buf.all(), p, " ")
-    p = putU32(buf.all(), p, n)
-
-    fail(Str(buf.part(0, p)))
+    fail(fmtStr(fn(f) _ = f.out(what).outChar(' ').out(n)))
 
 
 fn fail(what: Str, n: u32, rest: Str) -> Never:
-    buf: [256]u8
-
-    p = putStr(buf.all(), 0, what)
-
-    p = putStr(buf.all(), p, " ")
-    p = putU32(buf.all(), p, n)
-    p = putStr(buf.all(), p, rest)
-
-    fail(Str(buf.part(0, p)))
+    fail(fmtStr(fn(f) _ = f.out(what).outChar(' ').out(n).out(rest)))
 
 
 fn failHex(what: Str, b: u8) -> Never:
-    digits = "0123456789abcdef".all()
-
-    buf: [256]u8
-
-    p = putStr(buf.all(), 0, what)
-
-    p = putStr(buf.all(), p, " 0x")
-
-    if p + 2 <= buf.size():
-        buf[p]      = digits[u32(b >> 4)]
-        buf[p + 1]  = digits[u32(b & 15)]
-        p          += 2
-
-    fail(Str(buf.part(0, p)))
+    fail(fmtStr(fn(f) _ = f.out(what).out(" 0x").outHex(b, 2)))
 
 
 fn failPair(what: Str, n: u32, mid: Str, m: u32) -> Never:
-    buf: [256]u8
-
-    p = putStr(buf.all(), 0, what)
-
-    p = putStr(buf.all(), p, " ")
-    p = putU32(buf.all(), p, n)
-    p = putStr(buf.all(), p, mid)
-    p = putU32(buf.all(), p, m)
-
-    fail(Str(buf.part(0, p)))
+    fail(fmtStr(fn(f) _ = f.out(what).outChar(' ').out(n).out(mid).out(m)))
 
 
 fn need(right: bool, what: Str):
@@ -25776,136 +25717,103 @@ fn kindName(kind: u32) -> Str:
         return ""
 
 
-fn hex(to: *mut Buffer, n: u64):
-    digits = "0123456789abcdef".all()
-
-    to.append("0x")
-
-    shift = u32(60)
-
-    while shift and not n >> shift & 15 step shift -= 4 block _ _ = 0
-
-    loop:
-        to.pushBack(digits[u32(n >> shift & 15)])
-
-        if not shift:
-            return
-
-        shift -= 4
-
-
-// A function as its values, for who looks at what the compiler does.
-fn shown(f: *Func, to: *mut Buffer):
-    to.append("f")
-    to.append(f.index)
-    to.append(":\n")
+fn shownFmt(f: *Func, o: *mut Fmt) throws:
+    _ = o.outChar('f').out(f.index).out(":\n")
 
     for b in range(f.blocks.size()):
         blk = f.blocks[b]
-
-        to.append("b")
-        to.append(b)
-        to.append(":")
+        _   = o.outChar('b').out(b).outChar(':')
 
         for e in f.into(b):
-            to.append(" <b")
-            to.append(f.edges[e].from)
+            _ = o.out(" <b").out(f.edges[e].from)
 
-        to.append("\n")
+        _ = o.nl()
 
         for v in f.valsOf(b):
             x = f.vals[v]
 
-            to.append("    v")
-            to.append(v)
-            to.append(" = ")
-            to.append(DOES[x.op].name)
-            to.append(" ")
-            to.append(kindName(u32(x.kind)))
+            _ = o.out("    v").out(v).out(" = ").out(DOES[x.op].name).outChar(
+                ' '
+            ).out(kindName(u32(x.kind)))
 
             for a in f.argsOf(v):
-                to.append(" v")
-                to.append(a)
+                _ = o.out(" v").out(a)
 
             if x.n or x.op == OP_CONST:
-                to.append(" ")
-                to.hex(x.n)
+                _ = o.out(" 0x").outHex(x.n)
 
             if x.of:
-                to.append(" of ")
-                to.append(u32(x.of))
+                _ = o.out(" of ").out(u32(x.of))
 
-            to.append("\n")
+            _ = o.nl()
 
-        to.append("    ")
+        _ = o.out("    ")
 
         if blk.end == JUMPS:
-            to.append("jump")
+            _ = o.out("jump")
         else if blk.end == BRANCHES:
-            to.append("branch v")
-            to.append(blk.test)
+            _ = o.out("branch v").out(blk.test)
         else if blk.end == SWITCHES:
-            to.append("switch v")
-            to.append(blk.test)
+            _ = o.out("switch v").out(blk.test)
         else if blk.end == RETURNS:
-            to.append("return")
+            _ = o.out("return")
 
             for v in f.more.part(blk.code, blk.count):
-                to.append(" v")
-                to.append(v)
+                _ = o.out(" v").out(v)
         else if blk.end == BLOCK_TRAPS:
-            to.append("trap ")
-            to.append(blk.code)
+            _ = o.out("trap ").out(blk.code)
         else:
-            to.append("open")
+            _ = o.out("open")
 
         for e in f.outOf(b):
-            to.append(" b")
-            to.append(f.edges[e].to)
+            _ = o.out(" b").out(f.edges[e].to)
 
-        to.append("\n")
+        _ = o.nl()
+
+
+// A function as its values, for who looks at what the compiler does.
+fn shown(f: *Func, to: *mut Buffer):
+    o = Fmt(to)
+
+    shownFmt(f, &o) else fatal("aot: shown failed")
 
 
 const HOWS = ["move", "any", "any+", "reg", "reg+", "end", "brief", "room"]
 
 
-// The steps of a function, with what each needs and where that is.
-fn shown(k: *Code, to: *mut Buffer):
+fn shownCodeFmt(k: *Code, o: *mut Fmt) throws:
     for i in range(k.steps.size()):
         s = k.steps[i]
-
-        to.append(2 * i)
-        to.append(" b")
-        to.append(s.b)
-        to.append(" ")
+        _ = o.out(2 * i).out(" b").out(s.b).outChar(' ')
 
         if s.v:
-            to.append("v")
-            to.append(s.v)
-            to.append(" ")
-            to.append(DOES[k.f.vals[s.v].op].name)
+            _ = o.outChar('v').out(s.v).outChar(' ').out(
+                DOES[k.f.vals[s.v].op].name
+            )
         else:
-            to.append(
+            _ = o.out(
                 block if k.begins[s.b] == i break "begins" else break "ends"
             )
 
         for n in k.needs.part(s.first, s.count):
-            to.append(" ")
-
-            to.append(
+            _ = o.outChar(' ').out(
                 block
                 if n.how < OUT
                 break HOWS[min(u32(n.how), ROOM)]
                 else
                 break "="
+            ).out(":v").out(n.v).outChar('@').out(
+                block if n.loc > 0xffff break 0xffff else break n.loc
             )
 
-            to.append(":v")
-            to.append(n.v)
-            to.append("@")
-            to.append(block if n.loc > 0xffff break 0xffff else break n.loc)
+        _ = o.nl()
 
-        to.append("\n")
+
+// The steps of a function, with what each needs and where that is.
+fn shown(k: *Code, to: *mut Buffer):
+    o = Fmt(to)
+
+    shownCodeFmt(k, &o) else fatal("aot: shown failed")
 
 
 // ---- the passes -------------------------------------------------------------
