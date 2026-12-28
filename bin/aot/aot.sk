@@ -44555,14 +44555,7 @@ fn pass2(o: Options):
 // ---- Symbols and ABI helpers for Pass 3 -------------------------------------
 
 
-fn appendHexByte(out: *mut Buffer, b: u8):
-    digits = "0123456789ABCDEF".all()
-
-    out.pushBack(digits[u32(b >> 4)])
-    out.pushBack(digits[u32(b & 15)])
-
-
-fn appendSymPart(out: *mut Buffer, bytes: []u8):
+fn writeSymPart(o: *mut Fmt, bytes: []u8) throws:
     for ch in bytes:
         ok = (
             (ch >= 'a' and ch <= 'z')
@@ -44571,42 +44564,55 @@ fn appendSymPart(out: *mut Buffer, bytes: []u8):
         )
 
         if ok:
-            out.pushBack(ch)
+            _ = o.outChar(ch)
         else:
-            out.pushBack('_')
-            out.appendHexByte(ch)
+            _ = o.outChar('_').outHEX(ch, 2)
 
 
-fn appendSymTypes(out: *mut Buffer, kinds: []u8):
+fn writeSymTypes(o: *mut Fmt, kinds: []u8) throws:
     for k in kinds:
-        if k == I32:
-            out.pushBack('i')
+        ch = block if k == I32:
+            break u8('i')
         else if k == I64:
-            out.pushBack('I')
+            break u8('I')
         else if k == F32:
-            out.pushBack('f')
+            break u8('f')
         else:
-            out.pushBack('F')
+            break u8('F')
+
+        _ = o.outChar(ch)
 
 
-fn appendImportSym(out: *mut Buffer, m: *Module, imp: Import):
-    out.append("vm.import.")
-    out.appendSymPart(m.text(imp.module))
-    out.pushBack('.')
-    out.appendSymPart(m.text(imp.name))
-    out.pushBack('.')
-    out.appendSymTypes(m.takes(imp.form))
-    out.pushBack('.')
-    out.appendSymTypes(m.gives(imp.form))
+fn writeImportSym(o: *mut Fmt, m: *Module, imp: Import) throws:
+    _ = o.out("vm.import.")
+
+    writeSymPart(o, m.text(imp.module))
+
+    _ = o.outChar('.')
+
+    writeSymPart(o, m.text(imp.name))
+
+    _ = o.outChar('.')
+
+    writeSymTypes(o, m.takes(imp.form))
+
+    _ = o.outChar('.')
+
+    writeSymTypes(o, m.gives(imp.form))
 
 
-fn appendExportSym(out: *mut Buffer, m: *Module, name: Named, form: u32):
-    out.append("vm.export.")
-    out.appendSymPart(m.text(name))
-    out.pushBack('.')
-    out.appendSymTypes(m.takes(form))
-    out.pushBack('.')
-    out.appendSymTypes(m.gives(form))
+fn writeExportSym(o: *mut Fmt, m: *Module, name: Named, form: u32) throws:
+    _ = o.out("vm.export.")
+
+    writeSymPart(o, m.text(name))
+
+    _ = o.outChar('.')
+
+    writeSymTypes(o, m.takes(form))
+
+    _ = o.outChar('.')
+
+    writeSymTypes(o, m.gives(form))
 
 
 struct GoLoc:
@@ -46056,17 +46062,18 @@ fn buildRegionsAndGot(p3: *mut Pass3):
 
     p3.namesBuf.pushBack(0) // Go names table begins with a leading NUL byte
 
-    rname: Buffer
-
     for am in p3.adapterMetas:
-        rname.cut(0)
-        rname.append("vm.adapter.")
-        rname.appendSymPart(m.text(m.imports[am.impIdx].module))
-        rname.pushBack('.')
-        rname.appendSymPart(m.text(m.imports[am.impIdx].name))
+        rname = fmtStr fn(o):
+            _ = o.out("vm.adapter.")
 
-        if am.isJump:
-            rname.append(".jump")
+            writeSymPart(o, m.text(m.imports[am.impIdx].module))
+
+            _ = o.outChar('.')
+
+            writeSymPart(o, m.text(m.imports[am.impIdx].name))
+
+            if am.isJump:
+                _ = o.out(".jump")
 
         nameOff = p3.namesBuf.addRegionName(rname.all())
 
@@ -46139,11 +46146,8 @@ fn buildRegionsAndGot(p3: *mut Pass3):
         )
 
     for tk in p3.thunkMetas:
-        e = m.exports[tk.expIdx]
-
-        rname.cut(0)
-        rname.appendExportSym(m, e.name, m.funcs[e.of])
-
+        e       = m.exports[tk.expIdx]
+        rname   = fmtStr(fn(o) writeExportSym(o, m, e.name, m.funcs[e.of]))
         nameOff = p3.namesBuf.addRegionName(rname.all())
 
         p3.exportSyms.pushBack(
@@ -46163,13 +46167,16 @@ fn buildRegionsAndGot(p3: *mut Pass3):
             )
         )
 
+    gotFmt = Fmt(&p3.gotBuf)
+
     for id in p3.gotList:
         if id < K_COUNT:
-            p3.gotBuf.append(K_NAMES[id])
+            _ = gotFmt.out(K_NAMES[id]) else fatal("aot: got format failed")
         else:
-            p3.gotBuf.appendImportSym(m, m.imports[id - K_COUNT])
+            writeImportSym(&gotFmt, m, m.imports[id - K_COUNT]) else:
+                fatal("aot: got format failed")
 
-        p3.gotBuf.pushBack(0)
+        _ = gotFmt.outChar(0) else fatal("aot: got format failed")
 
 
 fn buildPcln(p3: *mut Pass3):

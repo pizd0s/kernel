@@ -87,7 +87,7 @@ struct PtyOf:
 struct PtyTerminal:
     number:     usize
     gone:       bool
-    path:       Buffer                // its slave's
+    path:       Str                   // its slave's
     name:       ?*mut Endpoint<PtyOf> // what that is opened on
     st:         Stat
     master:     ?*mut Endpoint<PtyOf>
@@ -1193,12 +1193,10 @@ fn ptyNewTerminal(h: *Header) throws -> *mut PtyTerminal:
 
     t = new PtyTerminal:
         number   = number
+        path     = fmtStr(fn(f) _ = f.out("/dev/pts/").out(number))
         settings = ptyNewSettings()
         input    = Ring<PtyTyped>(PTY_INPUT_MAX + 1)
         output   = Ring<u8>(16384)
-
-    t.path.append("/dev/pts/")
-    t.path.append(number)
 
     // 0620
     at, st = PTY_SERVICE.enroll(

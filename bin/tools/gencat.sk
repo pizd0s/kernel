@@ -441,13 +441,8 @@ fn catSave(path: Str, bytes: []u8) throws:
 
         return
 
-    beside: Buffer
-
-    beside.append(path)
-    beside.append(".tmp")
-    beside.pushBack(0)
-
-    how = c.O_WRONLY | c.O_CREAT | c.O_TRUNC | c.O_CLOEXEC
+    beside = cBytes(fmtStr(fn(f) _ = f.out(path).out(".tmp")))
+    how    = c.O_WRONLY | c.O_CREAT | c.O_TRUNC | c.O_CLOEXEC
 
     fd = block unsafe: // 0666
         break Fd(c.open(beside.all().items(), how, 0x1b6))

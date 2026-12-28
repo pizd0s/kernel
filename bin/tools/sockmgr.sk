@@ -821,13 +821,8 @@ fn answered(s: *mut SockSocket, call: *mut Call<SockOf>) throws:
 // ---- the cards and their stacks, as they come -------------------------------
 
 
-fn path(card: *SockCard, file: Str) -> Buffer:
-    path = Buffer("/dev/net/".all())
-
-    path.append(card.name.all())
-    path.append(file)
-
-    return path
+fn path(card: *SockCard, file: Str) -> Str:
+    return fmtStr(fn(f) _ = f.out("/dev/net/").out(card.name.all()).out(file))
 
 
 // Watches a directory: none when it is not there.
@@ -888,11 +883,7 @@ fn names(e: *Endpoint<SockOf>) throws -> []u8:
 
 // Starts a card's stack.
 fn sockAttach(name: []u8) throws:
-    path = Buffer("/dev/net/".all())
-
-    path.append(name)
-    path.append("/ctl")
-    path.pushBack(0)
+    path = cBytes(fmtStr(fn(f) _ = f.out("/dev/net/").out(name).out("/ctl")))
 
     ctl = block unsafe:
         break Fd(c.open(path.all().items(), c.O_WRONLY | c.O_CLOEXEC))
