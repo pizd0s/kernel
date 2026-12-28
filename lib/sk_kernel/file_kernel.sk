@@ -48,3 +48,20 @@ fn close(f: *mut File):
         unsafe c.close(f.fd)
 
         f.fd = -1
+
+
+fn readFile(path: Str) throws -> Buffer:
+    f = File(openFile(path, c.O_RDONLY | c.O_CLOEXEC, 0))
+
+    defer f.close()
+
+    return readAll(Reader(&f))
+
+
+fn writeFile(path: Str, data: []u8) throws:
+    flags = c.O_WRONLY | c.O_CREAT | c.O_TRUNC | c.O_CLOEXEC
+    f     = File(openFile(path, flags, 0x1b6))
+
+    defer f.close()
+
+    writeAll(Writer(&f), data)
