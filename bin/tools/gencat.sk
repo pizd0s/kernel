@@ -493,7 +493,7 @@ fn gencatMain(args: []Str) -> i32:
     out = args[1]
 
     if not out.is("-"):
-        catMerge(out) else e if e != c.ENOENT:
+        catMerge(out) else e if e.errno() != c.ENOENT:
             return catFailed(out, "not a message catalog")
 
     for i in range(2, args.size()):

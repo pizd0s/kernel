@@ -767,7 +767,7 @@ fn xsiMain(args: []Str) -> i32:
 
     // 0666
     XSI_SERVICE.enroll("ipc/xsi", c.S_IFCHR | 0x1b6) else e:
-        fatal("xsi: no ipc/xsi: errno", e)
+        fatal("xsi: no ipc/xsi: errno", e.errno())
 
     unsafe c.signal(c.SIGPIPE, c.SIG_IGN)
 

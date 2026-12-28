@@ -272,7 +272,7 @@ fn open(n: *mut DevNode, call: *mut Call<DevEnd>, made: bool) throws:
     at = to.fd.get()
 
     at.post(&h, bytesOf(&perm), [call.where()], c.MSG_DONTWAIT) else e:
-        throw (block if e == c.EAGAIN break c.EAGAIN else break c.ENXIO)
+        throw (block if e.errno() == c.EAGAIN break c.EAGAIN else break c.ENXIO)
 
 
 // A name goes with its service, and with nothing else.

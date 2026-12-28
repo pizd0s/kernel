@@ -339,6 +339,7 @@ fn ok(to: i32) to.send(OP_OK, 0, [], [])
 fn ok(to: i32, body: []u8) to.send(OP_OK, 0, body, [])
 fn ok(to: i32, what: *T) to.ok(bytesOf(what))
 fn fail(to: i32, e: Errno) to.send(OP_ERR, u32(e), [], [])
+fn fail(to: i32, e: Err) to.fail(e.code.orElse(c.EIO))
 
 // What was opened, with no file of the server's: a FIFO.
 fn opened(to: i32, what: *Opened) to.send(OP_OK, 1, bytesOf(what), [])

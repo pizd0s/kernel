@@ -222,10 +222,12 @@ fn hand(
     asked.arg = h.op
 
     to.fd.get().post(&asked, out.all(), fds, c.MSG_DONTWAIT) else e:
-        if e == c.EMSGSIZE:
+        if e.errno() == c.EMSGSIZE:
             throw e
 
-        throw (block if e == c.EAGAIN break c.ENOBUFS else break c.ENETDOWN)
+        throw (
+            block if e.errno() == c.EAGAIN break c.ENOBUFS else break c.ENETDOWN
+        )
 
 
 // The call that takes a socket to a stack: sockmgr's end of its channel goes
@@ -1065,7 +1067,7 @@ fn command(call: *mut Call<SockOf>) throws:
 
     for line in text.all().split('\n') if line.size():
         if name = line.after("attach "):
-            sockAttach(name) else e if e != c.EBUSY:
+            sockAttach(name) else e if e.errno() != c.EBUSY:
                 throw e
         else if name = line.after("auto "):
             SOCK_PATTERN = Buffer(name)

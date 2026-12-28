@@ -95,7 +95,9 @@ fn kernelIO():
     // openFile + File + Reader/Writer/Closer on /dev/null and /no/such.
     why = block:
         fd = openFile("/no/such", c.O_RDONLY | c.O_CLOEXEC, 0) else e:
-            break e
+            need(e.what().size() > 0, 1)
+
+            break e.errno()
 
         defer unsafe c.close(fd)
 

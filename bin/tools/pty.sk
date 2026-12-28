@@ -1379,10 +1379,10 @@ fn ptyMain(args: []Str) -> i32:
     PTY_SERVICE.onClose = ptyOnClose
 
     PTY_PTMX = ptyRegister("ptmx", true) else e:
-        fatal("pty: no /dev/ptmx: errno", e)
+        fatal("pty: no /dev/ptmx: errno", e.errno())
 
     ptyRegister("tty", false) else e:
-        fatal("pty: no /dev/tty: errno", e)
+        fatal("pty: no /dev/tty: errno", e.errno())
 
     unsafe c.signal(c.SIGPIPE, c.SIG_IGN)
 

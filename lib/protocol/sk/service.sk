@@ -240,7 +240,7 @@ fn next(s: *mut Service<T>, e: *mut Endpoint<T>) -> *mut Call<T>:
         return
 
     came = e.fd.get().receive(s.packet.all(), &s.rights) else why:
-        if why != c.EAGAIN and why != c.EINTR:
+        if why.errno() != c.EAGAIN and why.errno() != c.EINTR:
             s.close(e)
 
         return
@@ -452,6 +452,7 @@ fn ok(call: *Call<T>, what: U) call.where().ok(&what)
 fn opened(call: *Call<T>, what: *Opened) call.where().opened(what)
 fn handed(call: *Call<T>, file: *Fd) call.where().handed(file)
 fn fail(call: *Call<T>, e: Errno) call.where().fail(e)
+fn fail(call: *Call<T>, e: Err) call.where().fail(e)
 
 
 // A new open file is the answer: what is asked of it comes on the endpoint this
@@ -558,7 +559,7 @@ fn seek(call: *mut Call<T>, size: u64) throws -> u64:
 
 // A device for its files: the number of a pair, which no other has.
 fn device() -> u64:
-    ends = pair() else e fatal("service: a pair for a device: errno", e)
+    ends = pair() else e fatal("service: a pair for a device: errno", e.errno())
 
     defer ends.close()
 

@@ -348,7 +348,7 @@ fn consoleMain(args: []Str) -> i32:
     defer t.master.close()
 
     slave = t.open(null, window) else e:
-        fatal("console: openpty: errno", e)
+        fatal("console: openpty: errno", e.errno())
 
     defer slave.close()
 

@@ -546,7 +546,7 @@ fn mqueueMain(args: []Str) -> i32:
 
     // 0666
     MQ_SERVICE.enroll("ipc/mq", c.S_IFCHR | 0x1b6) else e:
-        fatal("mqueue: no ipc/mq: errno", e)
+        fatal("mqueue: no ipc/mq: errno", e.errno())
 
     unsafe c.signal(c.SIGPIPE, c.SIG_IGN)
 
