@@ -79,7 +79,7 @@ var MQ_SERVICE = Service<MqOf>()
 
 
 fn mqNamed(name: []u8) -> ?*mut MqQueue:
-    for q in MQ_QUEUES if not q.gone and q.name.all().same(name):
+    for q in MQ_QUEUES if not q.gone and q.name.all() == name:
         return q
 
     return null

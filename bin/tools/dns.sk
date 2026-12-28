@@ -103,7 +103,7 @@ fn dnsAfter(a: []u8, b: []u8) -> bool:
 
 
 fn dnsCardOf(name: []u8) -> *mut DnsCard:
-    for x in DNS_CARDS if x.name.all().same(name):
+    for x in DNS_CARDS if x.name.all() == name:
         return x
 
     card = &DnsCard:
@@ -363,7 +363,7 @@ fn recall(q: *mut DnsQuery) -> bool:
     for i in range(DNS_KEPT.size()):
         k = &DNS_KEPT[i]
 
-        if k.over > now and k.name.all().same(q.name.all()):
+        if k.over > now and k.name.all() == q.name.all():
             q.answer.append(k.answer.all())
 
             return true
@@ -563,9 +563,7 @@ fn wants(q: *DnsQuery, m: []u8, name: []u8, card: *DnsCard, from: u32) -> bool:
     server = q.servers[q.turn % q.servers.size()]
 
     return (
-        server.card == card
-        and server.address == from
-        and q.name.all().same(name)
+        server.card == card and server.address == from and q.name.all() == name
     )
 
 
@@ -640,7 +638,7 @@ fn ask(q: *mut DnsQuery, call: *mut Call<DnsOf>) throws:
     while end and text[end - 1] <= ' ':
         end -= 1
 
-    if end < 2 or not text.part(end - 2, 2).is(" a"):
+    if end < 2 or text.part(end - 2, 2) != " a":
         throw c.EINVAL
 
     // The dot after the last label is the root's.

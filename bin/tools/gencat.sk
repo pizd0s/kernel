@@ -416,7 +416,7 @@ fn catTell(name: Str, text: []u8, start: usize):
 
 
 fn catContents(path: Str) throws -> Buffer:
-    if path.is("-"):
+    if path == "-":
         f = File(c.STDIN_FILENO)
 
         return readAll(Reader(&f))
@@ -436,7 +436,7 @@ fn catContents(path: Str) throws -> Buffer:
 
 // The catalog in place of what its path has.
 fn catSave(path: Str, bytes: []u8) throws:
-    if path.is("-"):
+    if path == "-":
         sysO().out(bytes).flush()
 
         return
@@ -486,7 +486,7 @@ fn gencatMain(args: []Str) -> i32:
 
     out = args[1]
 
-    if not out.is("-"):
+    if out != "-":
         catMerge(out) else e if e.errno() != c.ENOENT:
             return catFailed(out, "not a message catalog")
 

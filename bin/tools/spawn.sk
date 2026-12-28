@@ -50,7 +50,7 @@ fn classesOf(list: []u8) -> u32:
 
     for name in list.split(','):
         all |= block:
-            for class in CLASSES if name.is(class.name):
+            for class in CLASSES if name == class.name:
                 break class.bit
 
             return 0
@@ -71,12 +71,12 @@ fn asked(args: []Str) -> ?Asked:
     a  = Asked()
     at = usize(1)
 
-    while at < args.size() and not args[at].is("--"):
+    while at < args.size() and args[at] != "--":
         said = args[at].all()
 
-        if said.is("--asan"):
+        if said == "--asan":
             a.modes |= c.EXEC_ASAN
-        else if said.is("--strace"):
+        else if said == "--strace":
             a.traced = (
                 c.TRACE_SYSTEM
                 | c.TRACE_PROCESS
@@ -88,12 +88,12 @@ fn asked(args: []Str) -> ?Asked:
 
             if not a.traced:
                 return null
-        else if said.is("--out") and at + 1 < args.size():
+        else if said == "--out" and at + 1 < args.size():
             at    += 1
             a.out  = args[at]
-        else if said.is("--exec"):
+        else if said == "--exec":
             a.waits = false
-        else if said.is("--wait"):
+        else if said == "--wait":
             a.waits = true
         else:
             return null

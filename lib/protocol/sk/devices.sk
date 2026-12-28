@@ -131,7 +131,7 @@ fn written(call: *mut Call<T>, most: u32) throws -> Buffer:
 // -r fd, before what else a service is given: what it closes once it is up. And
 // where its other arguments begin.
 fn ready(args: []Str) -> (i32, usize):
-    if args.size() > 2 and args[1].is("-r"):
+    if args.size() > 2 and args[1] == "-r":
         if fd = args[2].all().number():
             return (i32(fd), u32(3))
 

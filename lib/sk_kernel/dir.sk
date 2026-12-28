@@ -20,5 +20,5 @@ fn namesIn(path: Str) -> []u8:
 
             name = fromC(&entry.d_name[0])
 
-            if not name.is(".") and not name.is(".."):
+            if name != "." and name != "..":
                 yield name

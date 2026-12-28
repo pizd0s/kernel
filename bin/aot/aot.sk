@@ -773,7 +773,7 @@ fn kernelLibcName(m: *Module, fnIdx: u32) -> []u8:
 // Kernel function name for an import of "kernel" or a linked __kernel_X.
 fn kernelFuncName(m: *Module, fnIdx: u32) -> []u8:
     if fnIdx < m.imports.size():
-        if m.text(m.imports[fnIdx].module).is("kernel"):
+        if m.text(m.imports[fnIdx].module) == "kernel":
             return m.text(m.imports[fnIdx].name)
 
         return m.names.part(0, 0)
@@ -787,12 +787,12 @@ fn importMayShrink(m: *Module, impIdx: u32) -> bool:
 
     imp = &m.imports[impIdx]
 
-    if not m.text(imp.module).is("kernel"):
+    if m.text(imp.module) != "kernel":
         return true
 
     nm = m.text(imp.name)
 
-    return nm.is("__kernel_gc_new") or nm.is("__kernel_gc_collect")
+    return nm == "__kernel_gc_new" or nm == "__kernel_gc_collect"
 
 
 @inline
@@ -823,8 +823,8 @@ fn initTablesAndAllocator(m: *mut Module):
 
     for i in range(m.imports.size()):
         if (
-            m.text(m.imports[i].module).is("kernel")
-            and m.text(m.imports[i].name).is("malloc")
+            m.text(m.imports[i].module) == "kernel"
+            and m.text(m.imports[i].name) == "malloc"
         ):
             form  = m.funcs[i]
             takes = m.takes(form)
@@ -868,11 +868,11 @@ fn initTablesAndAllocator(m: *mut Module):
 
 fn isReturnsTwice(name: []u8) -> bool:
     return (
-        name.is("setjmp")
-        or name.is("_setjmp")
-        or name.is("sigsetjmp")
-        or name.is("vfork")
-        or name.is("_Fork")
+        name == "setjmp"
+        or name == "_setjmp"
+        or name == "sigsetjmp"
+        or name == "vfork"
+        or name == "_Fork"
     )
 
 
@@ -1490,7 +1490,7 @@ fn customFromSource(
 
     nm = nameBuf.all()
 
-    if nm.is("vm.code_shift"):
+    if nm == "vm.code_shift":
         if onlyKernel:
             buf = Buffer()
 
@@ -1501,13 +1501,13 @@ fn customFromSource(
             m.codeShift = r.u32leb()
         else:
             s.skip(u64(rem))
-    else if nm.is("name"):
+    else if nm == "name":
         m.readOptionalNamesStream(s, rem, onlyKernel)
-    else if nm.is(".debug_line"):
+    else if nm == ".debug_line":
         s.readIntoBuf(&m.debugLine, rem)
-    else if nm.is(".debug_line_str"):
+    else if nm == ".debug_line_str":
         s.readIntoBuf(&m.debugLineStr, rem)
-    else if nm.is(".debug_str"):
+    else if nm == ".debug_str":
         s.readIntoBuf(&m.debugStr, rem)
     else:
         s.skip(u64(rem))
@@ -6278,27 +6278,27 @@ fn sigIs(takes: []u8, gives: []u8, spec: Str) -> bool:
 
 // Lowers a direct call to one of the 50 kernel.* / __kernel_* intrinsics.
 fn emitCtypeIntrinsic(w: *mut Front, nm: []u8) -> bool:
-    if nm.is("isdigit"):
+    if nm == "isdigit":
         w.push(w.emitInRange(w.pop(I32), '0', 10))
 
         return true
 
-    if nm.is("islower"):
+    if nm == "islower":
         w.push(w.emitInRange(w.pop(I32), 'a', 26))
 
         return true
 
-    if nm.is("isupper"):
+    if nm == "isupper":
         w.push(w.emitInRange(w.pop(I32), 'A', 26))
 
         return true
 
-    if nm.is("isalpha"):
+    if nm == "isalpha":
         w.push(w.emitLetter(w.pop(I32), 26))
 
         return true
 
-    if nm.is("isalnum"):
+    if nm == "isalnum":
         x = w.pop(I32)
         a = w.emitLetter(x, 26)
         d = w.emitInRange(x, '0', 10)
@@ -6307,7 +6307,7 @@ fn emitCtypeIntrinsic(w: *mut Front, nm: []u8) -> bool:
 
         return true
 
-    if nm.is("isxdigit"):
+    if nm == "isxdigit":
         x = w.pop(I32)
         a = w.emitLetter(x, 6)
         d = w.emitInRange(x, '0', 10)
@@ -6316,12 +6316,12 @@ fn emitCtypeIntrinsic(w: *mut Front, nm: []u8) -> bool:
 
         return true
 
-    if nm.is("isascii"):
+    if nm == "isascii":
         w.push(w.emitInRange(w.pop(I32), 0, 128))
 
         return true
 
-    if nm.is("isblank"):
+    if nm == "isblank":
         x  = w.pop(I32)
         sp = w.emit(OP_EQ, I32, [x, w.emitC32(32)], 0)
         tb = w.emit(OP_EQ, I32, [x, w.emitC32(9)], 0)
@@ -6330,7 +6330,7 @@ fn emitCtypeIntrinsic(w: *mut Front, nm: []u8) -> bool:
 
         return true
 
-    if nm.is("iscntrl"):
+    if nm == "iscntrl":
         x  = w.pop(I32)
         lo = w.emitInRange(x, 0, 32)
         dl = w.emit(OP_EQ, I32, [x, w.emitC32(127)], 0)
@@ -6339,17 +6339,17 @@ fn emitCtypeIntrinsic(w: *mut Front, nm: []u8) -> bool:
 
         return true
 
-    if nm.is("isgraph"):
+    if nm == "isgraph":
         w.push(w.emitInRange(w.pop(I32), 0x21, 0x5e))
 
         return true
 
-    if nm.is("isprint"):
+    if nm == "isprint":
         w.push(w.emitInRange(w.pop(I32), 0x20, 0x5f))
 
         return true
 
-    if nm.is("ispunct"):
+    if nm == "ispunct":
         x = w.pop(I32)
 
         alnum = w.emit(
@@ -6366,7 +6366,7 @@ fn emitCtypeIntrinsic(w: *mut Front, nm: []u8) -> bool:
 
         return true
 
-    if nm.is("isspace"):
+    if nm == "isspace":
         x  = w.pop(I32)
         ws = w.emitInRange(x, 9, 5)
         sp = w.emit(OP_EQ, I32, [x, w.emitC32(32)], 0)
@@ -6375,7 +6375,7 @@ fn emitCtypeIntrinsic(w: *mut Front, nm: []u8) -> bool:
 
         return true
 
-    if nm.is("tolower"):
+    if nm == "tolower":
         x  = w.pop(I32)
         up = w.emitInRange(x, 'A', 26)
         sh = w.emit(OP_SHL, I32, [up, w.emitC32(5)], 0)
@@ -6384,7 +6384,7 @@ fn emitCtypeIntrinsic(w: *mut Front, nm: []u8) -> bool:
 
         return true
 
-    if nm.is("toupper"):
+    if nm == "toupper":
         x  = w.pop(I32)
         lo = w.emitInRange(x, 'a', 26)
         sh = w.emit(OP_SHL, I32, [lo, w.emitC32(5)], 0)
@@ -6393,7 +6393,7 @@ fn emitCtypeIntrinsic(w: *mut Front, nm: []u8) -> bool:
 
         return true
 
-    if nm.is("abs") or nm.is("labs"):
+    if nm == "abs" or nm == "labs":
         x    = w.pop(I32)
         sign = w.emit(OP_SHR_S, I32, [x, w.emitC32(31)], 0)
         xr   = w.emit(OP_XOR, I32, [x, sign], 0)
@@ -6408,23 +6408,23 @@ fn emitCtypeIntrinsic(w: *mut Front, nm: []u8) -> bool:
 fn emitMem3Intrinsic(w: *mut Front, nm: []u8) -> bool:
     f = w.f
 
-    if nm.is("memcpy") or nm.is("memmove") or nm.is("mempcpy"):
+    if nm == "memcpy" or nm == "memmove" or nm == "mempcpy":
         n   = w.pop(I32)
         src = w.pop(I32)
         dst = w.pop(I32)
         v   = w.emit(OP_MEM_COPY, 0, [dst, src, n], 0)
 
-        if nm.is("memcpy") or nm.is("mempcpy"):
+        if nm == "memcpy" or nm == "mempcpy":
             f.vals[v].of = 2
 
-        if nm.is("mempcpy"):
+        if nm == "mempcpy":
             w.push(w.emit(OP_ADD, I32, [dst, n], 0))
         else:
             w.push(dst)
 
         return true
 
-    if nm.is("memset"):
+    if nm == "memset":
         n   = w.pop(I32)
         val = w.pop(I32)
         dst = w.pop(I32)
@@ -6434,7 +6434,7 @@ fn emitMem3Intrinsic(w: *mut Front, nm: []u8) -> bool:
 
         return true
 
-    if nm.is("memcmp") or nm.is("bcmp"):
+    if nm == "memcmp" or nm == "bcmp":
         n = w.pop(I32)
         b = w.pop(I32)
         a = w.pop(I32)
@@ -6443,7 +6443,7 @@ fn emitMem3Intrinsic(w: *mut Front, nm: []u8) -> bool:
 
         return true
 
-    if nm.is("memchr"):
+    if nm == "memchr":
         n  = w.pop(I32)
         ch = w.pop(I32)
         s  = w.pop(I32)
@@ -6452,7 +6452,7 @@ fn emitMem3Intrinsic(w: *mut Front, nm: []u8) -> bool:
 
         return true
 
-    if nm.is("strncmp"):
+    if nm == "strncmp":
         n  = w.pop(I32)
         b  = w.pop(I32)
         a  = w.pop(I32)
@@ -6473,7 +6473,7 @@ fn emitMem3Intrinsic(w: *mut Front, nm: []u8) -> bool:
 
         return true
 
-    if nm.is("strncpy") or nm.is("stpncpy"):
+    if nm == "strncpy" or nm == "stpncpy":
         n = w.pop(I32)
         s = w.pop(I32)
         d = w.pop(I32)
@@ -6486,11 +6486,11 @@ fn emitMem3Intrinsic(w: *mut Front, nm: []u8) -> bool:
         endAt = w.emit(OP_ADD, I32, [d, r], 0)
 
         w.emit(OP_MEM_FILL, 0, [endAt, w.emitC32(0), rest], 0)
-        w.push(block if nm.is("stpncpy") break endAt else break d)
+        w.push(block if nm == "stpncpy" break endAt else break d)
 
         return true
 
-    if nm.is("strncat"):
+    if nm == "strncat":
         n    = w.pop(I32)
         s    = w.pop(I32)
         d    = w.pop(I32)
@@ -6503,7 +6503,7 @@ fn emitMem3Intrinsic(w: *mut Front, nm: []u8) -> bool:
 
         return true
 
-    if nm.is("strlcpy"):
+    if nm == "strlcpy":
         n      = w.pop(I32)
         s      = w.pop(I32)
         d      = w.pop(I32)
@@ -6519,7 +6519,7 @@ fn emitMem3Intrinsic(w: *mut Front, nm: []u8) -> bool:
 
         return true
 
-    if nm.is("strlcat"):
+    if nm == "strlcat":
         n       = w.pop(I32)
         s       = w.pop(I32)
         d       = w.pop(I32)
@@ -6545,7 +6545,7 @@ fn emitMem3Intrinsic(w: *mut Front, nm: []u8) -> bool:
 fn emitStr2Intrinsic(w: *mut Front, nm: []u8) -> bool:
     f = w.f
 
-    if nm.is("strnlen"):
+    if nm == "strnlen":
         n = w.pop(I32)
         s = w.pop(I32)
 
@@ -6553,7 +6553,7 @@ fn emitStr2Intrinsic(w: *mut Front, nm: []u8) -> bool:
 
         return true
 
-    if nm.is("strcpy") or nm.is("stpcpy"):
+    if nm == "strcpy" or nm == "stpcpy":
         s   = w.pop(I32)
         d   = w.pop(I32)
         len = w.emit(OP_STRLEN, I32, [s], 0)
@@ -6561,14 +6561,14 @@ fn emitStr2Intrinsic(w: *mut Front, nm: []u8) -> bool:
 
         f.vals[cp].of = 1
 
-        if nm.is("stpcpy"):
+        if nm == "stpcpy":
             w.push(w.emit(OP_ADD, I32, [d, len], 0))
         else:
             w.push(d)
 
         return true
 
-    if nm.is("strcat"):
+    if nm == "strcat":
         s    = w.pop(I32)
         d    = w.pop(I32)
         dlen = w.emit(OP_STRLEN, I32, [d], 0)
@@ -6583,12 +6583,12 @@ fn emitStr2Intrinsic(w: *mut Front, nm: []u8) -> bool:
         return true
 
     if (
-        nm.is("strcmp")
-        or nm.is("strcoll")
-        or nm.is("strspn")
-        or nm.is("strcspn")
-        or nm.is("strstr")
-        or nm.is("strpbrk")
+        nm == "strcmp"
+        or nm == "strcoll"
+        or nm == "strspn"
+        or nm == "strcspn"
+        or nm == "strstr"
+        or nm == "strpbrk"
     ):
         b = w.pop(I32)
         a = w.pop(I32)
@@ -6598,13 +6598,13 @@ fn emitStr2Intrinsic(w: *mut Front, nm: []u8) -> bool:
 
         r = w.emit(OP_STR_PAIR, I32, [a, b], 0)
 
-        kind = block -> u8 if nm.is("strcmp") or nm.is("strcoll"):
+        kind = block -> u8 if nm == "strcmp" or nm == "strcoll":
             break u8(0)
-        else if nm.is("strspn"):
+        else if nm == "strspn":
             break u8(1)
-        else if nm.is("strcspn"):
+        else if nm == "strcspn":
             break u8(2)
-        else if nm.is("strstr"):
+        else if nm == "strstr":
             break u8(3)
         else:
             break u8(4)
@@ -6615,13 +6615,13 @@ fn emitStr2Intrinsic(w: *mut Front, nm: []u8) -> bool:
 
         return true
 
-    if nm.is("strchr") or nm.is("index") or nm.is("strchrnul"):
+    if nm == "strchr" or nm == "index" or nm == "strchrnul":
         ch  = w.pop(I32)
         s   = w.pop(I32)
         len = w.emit(OP_STRLEN, I32, [s], 0)
         r   = w.emit(OP_MEMCHR, I32, [s, ch, len], 0)
 
-        f.vals[r].of = block if nm.is("strchrnul") break u8(2) else break u8(1)
+        f.vals[r].of = block if nm == "strchrnul" break u8(2) else break u8(1)
 
         w.push(r)
 
@@ -6639,7 +6639,7 @@ fn emitKernelIntrinsic(w: *mut Front, target: u32, nm: []u8) -> bool:
     if sigIs(takes, gives, "i>i") and w.emitCtypeIntrinsic(nm):
         return true
 
-    if sigIs(takes, gives, "l>l") and nm.is("llabs"):
+    if sigIs(takes, gives, "l>l") and nm == "llabs":
         x    = w.pop(I64)
         c63  = w.emit(OP_CONST, I64, [], 63)
         sign = w.emit(OP_SHR_S, I64, [x, c63], 0)
@@ -6653,12 +6653,12 @@ fn emitKernelIntrinsic(w: *mut Front, target: u32, nm: []u8) -> bool:
         return false
 
     if sigIs(takes, gives, "i>i"):
-        if nm.is("strlen"):
+        if nm == "strlen":
             w.push(w.emit(OP_STRLEN, I32, [w.pop(I32)], 0))
 
             return true
 
-        if nm.is("strdup") and m.allocator != NOWHERE:
+        if nm == "strdup" and m.allocator != NOWHERE:
             s    = w.pop(I32)
             len  = w.emit(OP_STRLEN, I32, [s], 0)
             size = w.emit(OP_ADD, I32, [len, w.emitC32(1)], 0)
@@ -6677,7 +6677,7 @@ fn emitKernelIntrinsic(w: *mut Front, target: u32, nm: []u8) -> bool:
     if sigIs(takes, gives, "iii>i") and w.emitMem3Intrinsic(nm):
         return true
 
-    if sigIs(takes, gives, "iii>") and nm.is("bcopy"):
+    if sigIs(takes, gives, "iii>") and nm == "bcopy":
         n = w.pop(I32)
         d = w.pop(I32)
         s = w.pop(I32)
@@ -6686,10 +6686,7 @@ fn emitKernelIntrinsic(w: *mut Front, target: u32, nm: []u8) -> bool:
 
         return true
 
-    if (
-        sigIs(takes, gives, "ii>")
-        and (nm.is("bzero") or nm.is("explicit_bzero"))
-    ):
+    if sigIs(takes, gives, "ii>") and (nm == "bzero" or nm == "explicit_bzero"):
         n = w.pop(I32)
         d = w.pop(I32)
 
@@ -6700,7 +6697,7 @@ fn emitKernelIntrinsic(w: *mut Front, target: u32, nm: []u8) -> bool:
     if sigIs(takes, gives, "ii>i") and w.emitStr2Intrinsic(nm):
         return true
 
-    if sigIs(takes, gives, "iiii>i") and nm.is("memmem"):
+    if sigIs(takes, gives, "iiii>i") and nm == "memmem":
         nl = w.pop(I32)
         n  = w.pop(I32)
         hl = w.pop(I32)
@@ -6755,8 +6752,8 @@ fn callsBy(w: *mut Front, form: u32):
 
             if (
                 not m.returnsTwice(target)
-                and m.takes(cform).same(m.takes(form))
-                and m.gives(cform).same(m.gives(form))
+                and m.takes(cform) == m.takes(form)
+                and m.gives(cform) == m.gives(form)
             ):
                 w.called(OP_CALL, cform, u64(target), 0)
 
@@ -6858,8 +6855,8 @@ fn tailCallsBy(w: *mut Front, form: u32):
 
             if (
                 not m.returnsTwice(target)
-                and m.takes(cform).same(m.takes(form))
-                and m.gives(cform).same(m.gives(form))
+                and m.takes(cform) == m.takes(form)
+                and m.gives(cform) == m.gives(form)
             ):
                 w.tailCalled(false, cform, u64(target), 0)
 
@@ -6874,7 +6871,7 @@ fn tailCalled(w: *mut Front, by: bool, form: u32, n: u64, which: u32):
     takes = m.takes(form)
     gives = m.gives(form)
 
-    if not gives.same(m.gives(f.form)):
+    if gives != m.gives(f.form):
         fail("type mismatch: a return_call with another result")
 
     if w.stack.size() - w.frames[w.frames.size() - 1].height < takes.size():
@@ -26680,8 +26677,8 @@ fn inlineCalls(
 
                         if (
                             not m.returnsTwice(target)
-                            and m.takes(cform).same(m.takes(form))
-                            and m.gives(cform).same(m.gives(form))
+                            and m.takes(cform) == m.takes(form)
+                            and m.gives(cform) == m.gives(form)
                         ):
                             newCount = args.size() - 1
 
@@ -39597,13 +39594,13 @@ fn parseOptions(args: []Str) -> Options:
     at    = u32(1)
     first = args[at].all()
 
-    if first.is("1"):
+    if first == "1":
         o.run = RUN_PASS1
-    else if first.is("2"):
+    else if first == "2":
         o.run = RUN_PASS2
-    else if first.is("3"):
+    else if first == "3":
         o.run = RUN_PASS3
-    else if first.is("--link"):
+    else if first == "--link":
         o.run = RUN_LINK
     else:
         fail(usage)
@@ -39616,21 +39613,21 @@ fn parseOptions(args: []Str) -> Options:
     while at < args.size():
         a = args[at].all()
 
-        if a.is("--plain"):
+        if a == "--plain":
             if modeSet:
                 fail(usage)
 
             o.ranges  = false
             modeSet   = true
             at       += 1
-        else if a.is("--tail-profile"):
+        else if a == "--tail-profile":
             if modeSet:
                 fail(usage)
 
             o.profile  = true
             modeSet    = true
             at        += 1
-        else if a.is("--asan"):
+        else if a == "--asan":
             if modeSet:
                 fail(usage)
 
@@ -39639,7 +39636,7 @@ fn parseOptions(args: []Str) -> Options:
             o.asan    = true
             modeSet   = true
             at       += 1
-        else if a.is("--strict"):
+        else if a == "--strict":
             if modeSet:
                 fail(usage)
 
@@ -39647,19 +39644,19 @@ fn parseOptions(args: []Str) -> Options:
             o.ranges  = false
             modeSet   = true
             at       += 1
-        else if a.is("--shrinks"):
+        else if a == "--shrinks":
             if o.shrinks:
                 fail(usage)
 
             o.shrinks  = true
             at        += 1
-        else if a.is("--libc"):
+        else if a == "--libc":
             if o.libc:
                 fail(usage)
 
             o.libc  = true
             at     += 1
-        else if a.is("--shard"):
+        else if a == "--shard":
             if o.run != RUN_PASS2 or shardSet or at + 1 >= args.size():
                 fail(usage)
 
@@ -39687,14 +39684,14 @@ fn parseOptions(args: []Str) -> Options:
             o.shardCount  = n
             shardSet      = true
             at           += 2
-        else if a.is("--pipe"):
+        else if a == "--pipe":
             if o.run != RUN_PASS2 or shardSet:
                 fail(usage)
 
             o.pipe    = true
             shardSet  = true
             at       += 1
-        else if a.is("--shards"):
+        else if a == "--shards":
             if o.run != RUN_PASS3 or shardSet or at + 1 >= args.size():
                 fail(usage)
 
@@ -39707,7 +39704,7 @@ fn parseOptions(args: []Str) -> Options:
             o.shardCount  = n
             shardSet      = true
             at           += 2
-        else if a.is("--after-code"):
+        else if a == "--after-code":
             if o.run != RUN_PASS3 or o.afterCode:
                 fail(usage)
 
@@ -40304,7 +40301,7 @@ fn scanSections(lr: *mut LinkObjReader):
         else if sec.id == 11:
             lr.dataSec = sec.body
             lr.dataAt  = idx
-        else if sec.id == 0 and lo.raw.partOf(sec.name).is("linking"):
+        else if sec.id == 0 and lo.raw.partOf(sec.name) == "linking":
             after = sec.name.at + sec.name.count
 
             lr.linkSec = LinkSlice(after, sec.body.at + sec.body.count - after)
@@ -40790,8 +40787,7 @@ fn linkGlobalIdx(ls: *LinkState, symbol: u32) -> u32:
     ok = (
         sym.flags & LINKED_UNDEFINED != 0
         and sym.index < lo.globalImports.size()
-        and lo.raw.partOf(lo.globalImports[sym.index].name)
-            .is("__stack_pointer")
+        and lo.raw.partOf(lo.globalImports[sym.index].name) == "__stack_pointer"
     )
 
     need(ok, "libc.wasm: a global that is no __stack_pointer")
@@ -40808,7 +40804,7 @@ fn linkTableIdx(ls: *mut LinkState, symbol: u32) -> u32:
         sym.flags & LINKED_UNDEFINED != 0
         and sym.index < lo.tableImports.size()
         and lo.raw.partOf(lo.tableImports[sym.index].name)
-            .is("__indirect_function_table")
+        == "__indirect_function_table"
     )
 
     need(ok, "libc.wasm: a table that is no __indirect_function_table")
@@ -40941,7 +40937,7 @@ fn bindAndCheck(cl: *mut CompileLinker) -> bool:
     hasSignalAction = false
 
     for e in m.exports:
-        if e.kind == OF_FUNC and m.text(e.name).is("__call_signal_action"):
+        if e.kind == OF_FUNC and m.text(e.name) == "__call_signal_action":
             hasSignalAction = true
 
     anyBound = false
@@ -40949,13 +40945,13 @@ fn bindAndCheck(cl: *mut CompileLinker) -> bool:
     for i in range(m.imports.size()):
         imp = m.imports[i]
 
-        if m.text(imp.module).is("kernel"):
+        if m.text(imp.module) == "kernel":
             nm = m.text(imp.name)
 
             if f = lo.kernel[nm]:
                 ls.bound[i] = f
                 anyBound    = true
-            else if nm.is("sigaction") and not hasSignalAction:
+            else if nm == "sigaction" and not hasSignalAction:
                 anyBound = true
 
     if not anyBound:
@@ -40983,7 +40979,7 @@ fn bindAndCheck(cl: *mut CompileLinker) -> bool:
             have < ls.types.size()
             and want < lo.types.size()
             and ls.typeBuf.partOf(ls.types[have])
-                .same(lo.raw.partOf(lo.types[want]))
+            == lo.raw.partOf(lo.types[want])
         )
 
         if not same_:
@@ -40999,9 +40995,9 @@ fn bindAndCheck(cl: *mut CompileLinker) -> bool:
     for e in m.exports if e.kind == OF_GLOBAL:
         nm = m.text(e.name)
 
-        if nm.is("__stack_pointer"):
+        if nm == "__stack_pointer":
             ls.stack = i32(e.of)
-        else if nm.is("__heap_base"):
+        else if nm == "__heap_base":
             cl.heapGlobal = i32(e.of)
 
     need(
@@ -41058,7 +41054,7 @@ fn layoutCompileFuncs(cl: *mut CompileLinker):
         modB = lo.raw.partOf(imp.module)
         namB = lo.raw.partOf(imp.name)
 
-        if not modB.is("kernel") or lo.kernel.has(namB):
+        if modB != "kernel" or lo.kernel.has(namB):
             linkFail("libc.wasm: ", namB, " is undefined")
 
         need(imp.typ < lo.types.size(), "libc.wasm: an import of no type")
@@ -41077,7 +41073,7 @@ fn layoutCompileFuncs(cl: *mut CompileLinker):
             same_ = (
                 t < ls.types.size()
                 and ls.typeBuf.partOf(ls.types[t])
-                    .same(lo.raw.partOf(lo.types[imp.typ]))
+                == lo.raw.partOf(lo.types[imp.typ])
             )
 
             if not same_:
@@ -41226,7 +41222,7 @@ fn finishCompileModule(cl: *mut CompileLinker):
 fn linkModuleForCompile(m: *mut Module, libcFd: i32, libcSegs: *mut LibcSegs):
     hasKernel = false
 
-    for imp in m.imports if m.text(imp.module).is("kernel"):
+    for imp in m.imports if m.text(imp.module) == "kernel":
         hasKernel = true
 
     if not hasKernel:
@@ -41536,7 +41532,7 @@ fn readProgramHeader(
             )
 
     for imp in *progImports:
-        if imp.kind == 0 and prog.partOf(imp.module).is("kernel"):
+        if imp.kind == 0 and prog.partOf(imp.module) == "kernel":
             return true
 
     return false
@@ -41558,7 +41554,7 @@ fn bindAndReadMeta(wl: *mut WasmLinker) -> bool:
             kind = sr.byte()
             _    = sr.u32leb()
 
-            if kind == 0 and nm.is("__call_signal_action"):
+            if kind == 0 and nm == "__call_signal_action":
                 hasSignalAction = true
 
     anyBound = false
@@ -41566,13 +41562,13 @@ fn bindAndReadMeta(wl: *mut WasmLinker) -> bool:
     for i in range(wl.progImports.size()):
         imp = wl.progImports[i]
 
-        if imp.kind == 0 and wl.prog.partOf(imp.module).is("kernel"):
+        if imp.kind == 0 and wl.prog.partOf(imp.module) == "kernel":
             nm = wl.prog.partOf(imp.name)
 
             if f = lo.kernel[nm]:
                 ls.bound[i] = f
                 anyBound    = true
-            else if nm.is("sigaction") and not hasSignalAction:
+            else if nm == "sigaction" and not hasSignalAction:
                 anyBound = true
 
     if not anyBound:
@@ -41624,7 +41620,7 @@ fn bindAndReadMeta(wl: *mut WasmLinker) -> bool:
             have < ls.types.size()
             and want < lo.types.size()
             and ls.typeBuf.partOf(ls.types[have])
-                .same(lo.raw.partOf(lo.types[want]))
+            == lo.raw.partOf(lo.types[want])
         )
 
         if not same_:
@@ -41645,9 +41641,9 @@ fn bindAndReadMeta(wl: *mut WasmLinker) -> bool:
             kind = sr.byte()
             idx  = sr.u32leb()
 
-            if kind == 3 and nm.is("__stack_pointer"):
+            if kind == 3 and nm == "__stack_pointer":
                 ls.stack = i32(idx)
-            else if kind == 3 and nm.is("__heap_base"):
+            else if kind == 3 and nm == "__heap_base":
                 wl.heapGlobal = i32(idx)
 
     need(wl.heapGlobal >= 0, "wasm: no __heap_base")
@@ -41720,7 +41716,7 @@ fn layoutLinkedFuncs(wl: *mut WasmLinker):
         modB = lo.raw.partOf(imp.module)
         namB = lo.raw.partOf(imp.name)
 
-        if not modB.is("kernel") or lo.kernel.has(namB):
+        if modB != "kernel" or lo.kernel.has(namB):
             linkFail("libc.wasm: ", namB, " is undefined")
 
         need(imp.typ < lo.types.size(), "libc.wasm: an import of no type")
@@ -41739,7 +41735,7 @@ fn layoutLinkedFuncs(wl: *mut WasmLinker):
             same_ = (
                 t < ls.types.size()
                 and ls.typeBuf.partOf(ls.types[t])
-                    .same(lo.raw.partOf(lo.types[imp.typ]))
+                == lo.raw.partOf(lo.types[imp.typ])
             )
 
             if not same_:
@@ -42133,11 +42129,11 @@ fn writeLinkedOutput(wl: *mut WasmLinker):
         nm = wl.prog.partOf(sec.name)
 
         if (
-            not nm.is("linking")
+            nm != "linking"
             and not nm.begins("reloc.")
             and not (wl.moved and nm.begins(".debug_"))
         ):
-            if nm.is("name"):
+            if nm == "name":
                 after = sec.name.at + sec.name.count
                 sub = wl.prog.part(after, sec.body.at + sec.body.count - after)
                 nb  = wl.ls.linkNameSection(sub)
@@ -42202,7 +42198,7 @@ fn findStackPointer(m: *Module, minDataOff: u64) -> i32:
         return -1
 
     for e in m.exports:
-        if e.kind == OF_GLOBAL and m.text(e.name).is("__stack_pointer"):
+        if e.kind == OF_GLOBAL and m.text(e.name) == "__stack_pointer":
             if e.of >= m.globals.size():
                 return -1
 
@@ -42987,17 +42983,17 @@ fn inlineCallOk(m: *Module, fnIdx: u32, callee0: u32, remap: bool) -> bool:
     nm = m.kernelFuncName(eff)
 
     return (
-        nm.is("memcpy")
-        or nm.is("memmove")
-        or nm.is("memset")
-        or nm.is("bcopy")
-        or nm.is("bzero")
-        or nm.is("explicit_bzero")
-        or nm.is("abs")
-        or nm.is("labs")
-        or nm.is("llabs")
-        or nm.is("tolower")
-        or nm.is("toupper")
+        nm == "memcpy"
+        or nm == "memmove"
+        or nm == "memset"
+        or nm == "bcopy"
+        or nm == "bzero"
+        or nm == "explicit_bzero"
+        or nm == "abs"
+        or nm == "labs"
+        or nm == "llabs"
+        or nm == "tolower"
+        or nm == "toupper"
         or nm.begins("is")
     )
 
@@ -43204,7 +43200,7 @@ fn checkForward(
 
     cform = m.funcs[target]
 
-    if not m.takes(cform).same(takes) or not m.gives(cform).same(gives):
+    if m.takes(cform) != takes or m.gives(cform) != gives:
         return
 
     if target < m.imports.size():

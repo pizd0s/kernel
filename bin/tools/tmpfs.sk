@@ -203,7 +203,7 @@ fn has(n: *TmpNode, ino: u64) -> bool return n.ino == ino
 
 
 fn has(e: *TmpEntry, key: TmpNameKey) -> bool:
-    return e.dir == key.dir and same(e.name(), key.name)
+    return e.dir == key.dir and e.name() == key.name
 
 
 fn name(e: *TmpEntry) -> []u8 return e.text.all()
@@ -652,7 +652,7 @@ fn find(n: *mut TmpNode, name: []u8, h: *Header) throws -> *mut TmpNode:
     if not n.may(h, SEARCH):
         throw c.EACCES
 
-    if name.is(".."):
+    if name == "..":
         return n.up()
 
     entry = n.lookup(name) else:

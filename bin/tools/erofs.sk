@@ -179,7 +179,7 @@ fn find(n: ErofsNode, name: []u8, h: *Header) throws -> ErofsNode:
     if not n.may(h, SEARCH):
         throw c.EACCES
 
-    if name.is(".."):
+    if name == "..":
         return n.up()
 
     return n.child(name) else:
@@ -311,7 +311,7 @@ fn load(i: *mut ErofsImage):
             fatal("erofs: no image: errno", c.errno)
 
     if (
-        not h.magic.is("PZIM")
+        h.magic != "PZIM"
         or h.version != 3
         or not h.nodes
         or i64(h.size) != st.st_size

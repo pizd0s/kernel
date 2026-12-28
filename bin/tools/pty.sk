@@ -995,7 +995,7 @@ fn setSize(t: *mut PtyTerminal, call: *mut Call<PtyOf>) throws:
 
     call.end()
 
-    changed = not bytesOf(&size).same(bytesOf(&t.size))
+    changed = bytesOf(&size) != bytesOf(&t.size)
 
     t.size = size
 

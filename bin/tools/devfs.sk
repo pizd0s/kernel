@@ -71,7 +71,7 @@ fn names(dir: *mut DevNode) -> *mut DevNode:
 
 
 fn child(dir: *mut DevNode, name: []u8) -> ?*mut DevNode:
-    for n in dir.names() if n.name.all().same(name):
+    for n in dir.names() if n.name.all() == name:
         return n
 
     return null
@@ -215,7 +215,7 @@ fn find(n: *mut DevNode, name: []u8, h: *Header) throws -> *mut DevNode:
     if not n.may(h, SEARCH):
         throw c.EACCES
 
-    if name.is(".."):
+    if name == "..":
         return n.parent else fatal("devfs: no parent")
 
     return n.child(name) else:

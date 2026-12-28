@@ -222,7 +222,7 @@ fn partitions(name: Str, size: u64, ready: i32):
     if not loaded:
         return
 
-    if not table.magic.is("EFI PART"):
+    if table.magic != "EFI PART":
         return
 
     if table.entrySize < 128 or table.entrySize > 4096 or table.count > 1024:
@@ -238,7 +238,7 @@ fn partitions(name: Str, size: u64, ready: i32):
             return
 
         if (
-            not e.kind.same(none.all())
+            e.kind != none.all()
             and e.last >= e.first
             and e.last < size / BLK_SECTOR
         ):

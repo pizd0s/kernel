@@ -70,10 +70,10 @@ fn main(args: []Str) -> i32:
     block none for i in range(args.size()):
         name = toolNameOf(args[i].all())
 
-        for tool in TOOLS.each() if name.is(tool.name):
+        for tool in TOOLS.each() if name == tool.name:
             return tool.main(args.rest(i))
 
-        if not name.is("tools"):
+        if name != "tools":
             break none
 
     msg = fmtStr fn(f):

@@ -140,7 +140,7 @@ fn sockOwner(address: u32) throws -> *mut SockCard:
 // The one a socket goes by to an address.
 fn route(s: *SockSocket, to: u32) throws -> *mut SockCard:
     if s.device.size():
-        for x in sockStacks() if x.name.all().same(s.device.all()):
+        for x in sockStacks() if x.name.all() == s.device.all():
             return x
 
         throw c.ENETUNREACH
@@ -257,7 +257,7 @@ fn go(s: *mut SockSocket, call: *mut Call<SockOf>, card: *SockCard) throws:
 fn isFor(s: *SockSocket, card: *SockCard) -> bool:
     address = s.bound.sin_addr.s_addr
 
-    if s.device.size() and not s.device.all().same(card.name.all()):
+    if s.device.size() and s.device.all() != card.name.all():
         return false
 
     return not address or address == card.address
@@ -450,9 +450,8 @@ fn clashes(s: *SockSocket, x: *SockSocket, address: u32) -> bool:
     its    = x.bound.sin_addr.s_addr
     shares = s.has(c.SO_REUSEPORT)
 
-    if s.device.size() and x.device.size():
-        if not s.device.all().same(x.device.all()):
-            return false
+    if s.device.size() and x.device.size() if s.device.all() != x.device.all():
+        return false
 
     if shares and x.has(c.SO_REUSEPORT):
         return false
@@ -895,7 +894,7 @@ fn sockAttach(name: []u8) throws:
 
 
 fn sockCardCame(name: []u8):
-    for x in SOCK_CARDS if not x.gone and x.name.all().same(name):
+    for x in SOCK_CARDS if not x.gone and x.name.all() == name:
         return
 
     card = &SockCard:
@@ -960,7 +959,7 @@ fn changed(e: *mut Endpoint<SockOf>) throws:
 
     for name in e.names():
         if kind == SOCK_END_DEV:
-            if name.is("net") and not SOCK_NET.live():
+            if name == "net" and not SOCK_NET.live():
                 if at = sockWatched("/dev/net".all(), SOCK_END_NET):
                     SOCK_NET = at
         else if kind == SOCK_END_NET:
@@ -969,9 +968,9 @@ fn changed(e: *mut Endpoint<SockOf>) throws:
             card = e.of.card else fatal("sockmgr: missing card")
 
             if kind == SOCK_END_FILES:
-                if name.is("stack") or name.is("status"):
+                if name == "stack" or name == "status":
                     card.connect()
-            else if name.is("iface") and not card.files.live():
+            else if name == "iface" and not card.files.live():
                 path = card.path("/iface")
 
                 if at = sockWatched(path.all(), SOCK_END_FILES):

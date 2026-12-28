@@ -399,7 +399,7 @@ fn text(call: *mut Call<T>) -> []u8:
 
 // An error for a name no directory takes.
 fn check(name: []u8) throws:
-    if name.is(".") or name.is("..") or name.has('/'):
+    if name == "." or name == ".." or name.has('/'):
         throw c.EINVAL
 
     if name.size() > c.NAME_MAX:
