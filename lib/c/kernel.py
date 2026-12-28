@@ -1,5 +1,5 @@
 """What a program has of C, which is what the kernel has (its Go and libc.wasm),
-as JSON for the compiler: of what bin/shiton/c.py wrote of lib/c, its numbers
+as JSON for the compiler: of what `shiton bind` wrote of lib/c, its numbers
 and types and the functions of the kernel. A program is linked with no libc.a:
 it calls the kernel's import, which is given the size after each pointer to a
 struct of its.

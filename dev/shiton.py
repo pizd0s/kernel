@@ -1,10 +1,9 @@
 #!/usr/bin/env python3
-"""Build the Shiton compiler, libsk.a, and extract c.py from the upstream
-pizd0s/shiton release tarball.
+"""Build the Shiton compiler and libsk.a from the upstream pizd0s/shiton
+release tarball.
 
-    shiton.py <go> <go.py> <shiton-tarball> <out-shiton> <out-libsk.a> <out-c.py>
+    shiton.py <go> <go.py> <shiton-tarball> <out-shiton> <out-libsk.a>
 """
-import shutil
 import subprocess
 import sys
 import tarfile
@@ -13,7 +12,7 @@ from pathlib import Path
 
 
 def main():
-    go, go_py, tarball, out_shiton, out_libsk, out_c_py = sys.argv[1:7]
+    go, go_py, tarball, out_shiton, out_libsk = sys.argv[1:6]
 
     with tempfile.TemporaryDirectory() as tmp:
         work = Path(tmp)
@@ -52,11 +51,11 @@ def main():
         )
         subprocess.run([sys.executable, "-B", go_py, "build", go, str(first_go), str(first_bin)], check=True)
 
-        # Stage 2: first compiler -> full compiler (all targets + style).
+        # Stage 2: first compiler -> full compiler (all targets + style + bind).
         subprocess.run(
             [
                 str(first_bin), "cc", "--name", "shiton",
-                "--flag", "to_go", "--flag", "to_python", "--flag", "to_wasm", "--flag", "style",
+                "--flag", "to_go", "--flag", "to_python", "--flag", "to_wasm", "--flag", "style", "--flag", "bind",
                 "-o", str(shiton_go), *full_core, *srcs,
             ],
             check=True,
@@ -64,12 +63,9 @@ def main():
         Path(out_shiton).parent.mkdir(parents=True, exist_ok=True)
         subprocess.run([sys.executable, "-B", go_py, "build", go, str(shiton_go), out_shiton], check=True)
 
-        # Standard library archive (libsk.a) and Clang header extractor (c.py).
+        # Standard library archive (libsk.a).
         Path(out_libsk).parent.mkdir(parents=True, exist_ok=True)
         subprocess.run([out_shiton, "ar", "-o", out_libsk, *full_core], check=True)
-
-        Path(out_c_py).parent.mkdir(parents=True, exist_ok=True)
-        shutil.copyfile(tree / "bin" / "shiton" / "c.py", out_c_py)
 
 
 if __name__ == "__main__":

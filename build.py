@@ -38,7 +38,7 @@ E2FSPROGS = "1.47.4"
 DOOMGENERIC = "e257a09527062bfb986b6e5e0780839b6cbd5b71"
 PYTHON = "3.14.10"
 STR = "e96fca3f07464a01a4a0f52deb0f6e69be293bd3"
-SHITON = "7e0f8b9117e605402878deca65349ce373894d38"
+SHITON = "11690998178f8220ad9f4f59ceb5447088fbbb5d"
 LLVM = "23.1.5"
 FREEBSD = "14.3"
 OPTIMIZED_ROUTINES = "26.07"
@@ -174,20 +174,20 @@ str_tarball = fetch(
 shiton_tarball = fetch(
     "shiton_tarball",
     f"https://github.com/pizd0s/shiton/archive/{SHITON}.tar.gz",
-    "11f0d7bd8fffeba45da2d016ba5542bdbcaa0f0e0caad156a9237bbe0d6ba42c",
+    "2ef0c3859748aab406dc8326b3abd896a4c7f0270819dbb647ff71390f7e8a9d",
     f"$(B)/ext/shiton-{SHITON}.tar.gz",
 )
 
-# Upstream Shiton compiler, standard library archive (libsk.a), and Clang header
-# extractor (c.py), bootstrapped from the pinned pizd0s/shiton release tarball.
+# Upstream Shiton compiler and standard library archive (libsk.a), bootstrapped
+# from the pinned pizd0s/shiton release tarball.
 shiton = command(
     name="shiton",
     inputs=["$(S)/dev/shiton.py", "$(S)/dev/go.py"],
-    outputs=["$(B)/bin/shiton/shiton", "$(B)/lib/sk/libsk.a", "$(B)/bin/shiton/c.py"],
+    outputs=["$(B)/bin/shiton/shiton", "$(B)/lib/sk/libsk.a"],
     deps=[shiton_tarball],
     cmd=[
         "python3", "$(S)/dev/shiton.py", GO, "$(S)/dev/go.py", shiton_tarball.outputs[0],
-        "$(B)/bin/shiton/shiton", "$(B)/lib/sk/libsk.a", "$(B)/bin/shiton/c.py",
+        "$(B)/bin/shiton/shiton", "$(B)/lib/sk/libsk.a",
     ],
     descr="SK",
     color="cyan",
@@ -438,7 +438,7 @@ libc = command(
     color="green",
 )
 
-# What the headers of a C library say, for a program of .sk (upstream c.py):
+# What the headers of a C library say, for a program of .sk (`shiton bind`):
 # its structs, functions and constants, as names.json, made again when a
 # header of it changes; uses are the libraries whose headers its own include.
 def names(name, headers, library=None, uses=()):
@@ -448,7 +448,7 @@ def names(name, headers, library=None, uses=()):
         inputs=[*LIBC_HEADERS],
         outputs=[output],
         deps=[shiton, *([library] if library else []), *uses],
-        cmd=["python3", shiton.outputs[2], CLANG, output, "$(S)/lib/c/include", *(["--of", library.outputs[1]] if library else []),
+        cmd=[shiton.outputs[0], "bind", CLANG, output, "$(S)/lib/c/include", *(["--of", library.outputs[1]] if library else []),
              *(arg for used in uses for arg in ("--with", used.outputs[1])), *headers],
         descr="HD",
         color="green",

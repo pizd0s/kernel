@@ -15,10 +15,13 @@ if [ ! -d "$SHITON_SRC" ]; then
     mv "$TMPDIR/shiton"/shiton-* "$SHITON_SRC"
 fi
 
-python3 "$SHITON_SRC/bin/sk/shiton.py" cc --flag to_wasm -o "$B/bin/shiton/shiton.py" "$SHITON_SRC"/lib/sk/*.sk "$SHITON_SRC"/bin/shiton/*.sk
-python3 "$B/bin/shiton/shiton.py" ar -o "$B/lib/sk/libsk.a" "$SHITON_SRC"/lib/sk/*.sk
+python3 "$SHITON_SRC/bin/sk/shiton.py" cc --name ragel -o "$B/bin/shiton/ragel.py" "$SHITON_SRC"/lib/sk/*.sk "$SHITON_SRC"/bin/ragel/*.sk
+python3 "$B/bin/shiton/ragel.py" -o "$B/lib/sk/json_scan.sk" "$SHITON_SRC/lib/sk/json.rl"
+python3 "$B/bin/shiton/ragel.py" -o "$B/lib/sk/toml_scan.sk" "$SHITON_SRC/lib/sk/toml.rl"
+python3 "$SHITON_SRC/bin/sk/shiton.py" cc --flag to_wasm --flag bind -o "$B/bin/shiton/shiton.py" "$SHITON_SRC"/lib/sk/*.sk "$SHITON_SRC"/bin/shiton/*.sk
+python3 "$B/bin/shiton/shiton.py" ar -o "$B/lib/sk/libsk.a" "$SHITON_SRC"/lib/sk/*.sk "$B/lib/sk/json_scan.sk" "$B/lib/sk/toml_scan.sk"
 python3 "$B/bin/shiton/shiton.py" ar -o "$B/lib/protocol/libprotocol.a" "$S"/lib/protocol/sk/*.sk
-python3 "$SHITON_SRC/bin/shiton/c.py" $CC "$B/lib/c/names.json" "$S/lib/c/include" $(cd "$S/lib/c/include" && find . -name '*.h' | sed 's|^\./||' | sort)
+python3 "$B/bin/shiton/shiton.py" bind $CC "$B/lib/c/names.json" "$S/lib/c/include" $(cd "$S/lib/c/include" && find . -name '*.h' | sed 's|^\./||' | sort)
 python3 "$S/lib/c/kernel.py" "$B/lib/c/kernel.json" "$B/lib/c/names.json" "$S/bin/vm/kernel.go" "$S/lib/c/src/kernel.c" "$B/lib/libc/libc.wasm"
 python3 "$B/bin/shiton/shiton.py" ar -o "$B/lib/c/libkernel.a" --c "$B/lib/c/kernel.json" "$S"/lib/sk_kernel/*.sk
 
