@@ -26,21 +26,24 @@ def main():
         srcs = [str(p) for p in sorted((tree / "bin" / "shiton").glob("*.sk"))]
         seed = str(tree / "bin" / "sk" / "shiton.py")
 
-        ragel_py = work / "ragel.py"
+        ragel_core = [p for p in core if not p.endswith(("/json.sk", "/json_common.sk", "/toml.sk", "/toml_common.sk"))]
+        ragel_go = work / "ragel.go"
+        ragel_bin = work / "ragel"
         json_scan = work / "json_scan.sk"
         toml_scan = work / "toml_scan.sk"
         first_go = work / "first.go"
         first_bin = work / "first"
         shiton_go = work / "shiton.go"
 
-        # Stage 0: bootstrap ragel.py directly from the checked-in Python seed
-        # (Python uses native json/tomllib intrinsics, so no generated .rl scanners are needed).
+        # Stage 0: bootstrap ragel via Go directly from the checked-in Python seed
+        # (ragel does not use JSON/TOML, so json.sk/toml.sk are excluded here).
         subprocess.run(
-            [sys.executable, "-B", seed, "cc", "--name", "ragel", "-o", str(ragel_py), *core, *ragel_srcs],
+            [sys.executable, "-B", seed, "cc", "--name", "ragel", "-o", str(ragel_go), *ragel_core, *ragel_srcs],
             check=True,
         )
-        subprocess.run([sys.executable, "-B", str(ragel_py), "-o", str(json_scan), str(tree / "lib" / "sk" / "json.rl")], check=True)
-        subprocess.run([sys.executable, "-B", str(ragel_py), "-o", str(toml_scan), str(tree / "lib" / "sk" / "toml.rl")], check=True)
+        subprocess.run([sys.executable, "-B", go_py, "build", go, str(ragel_go), str(ragel_bin)], check=True)
+        subprocess.run([str(ragel_bin), "-o", str(json_scan), str(tree / "lib" / "sk" / "json.rl")], check=True)
+        subprocess.run([str(ragel_bin), "-o", str(toml_scan), str(tree / "lib" / "sk" / "toml.rl")], check=True)
 
         full_core = [*core, str(json_scan), str(toml_scan)]
 
