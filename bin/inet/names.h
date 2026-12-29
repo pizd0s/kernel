@@ -14,8 +14,11 @@
 #define poll bsd_poll
 #define printf bsd_printf
 #define realloc bsd_realloc
+#define snprintf bsd_snprintf
+#define sprintf bsd_sprintf
 #define strlcpy bsd_strlcpy
 #define strdup bsd_strdup
 #define strnlen bsd_strnlen
 #define vasprintf bsd_vasprintf
 #define vprintf bsd_vprintf
+#define vsnprintf bsd_vsnprintf

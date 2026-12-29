@@ -487,3 +487,366 @@ net/vnet.h, called through its vnet_sysinit.
  	*laddrp = laddr.s_addr;
  	*lportp = lport;
  	if ((flags & INPBIND_FIB) != 0)
+--- a/lib/opt/opt_global.h
++++ b/lib/opt/opt_global.h
+@@ -3,4 +3,4 @@
+ #define SX_NOINLINE 1
+ #define DEV_RANDOM 1
+ #define NO_EVENTTIMERS 1
+-#define VIMAGE 1
++/* VIMAGE disabled: single-vnet for moving GC */
+--- a/lib/ff_freebsd_init.c
++++ b/lib/ff_freebsd_init.c
+@@ -210,8 +210,12 @@
+      */
+     ff_callout_thread_init();
+ 
++#ifdef VIMAGE
+     v = vnet_alloc();
+     curthread->td_vnet = v;
++#else
++    v = NULL;
++#endif
+     /* Must precede lo_set_defaultaddr(): it socreate()s, whose vnet comes
+      * from the cred's prison. */
+     if (td_i != NULL)
+@@ -323,13 +327,9 @@
+      * past the single-page slab threshold, which sets UMA_ZFLAG_VTOSLAB and
+      * makes keg_alloc_slab() call vsetzoneslab() during uma_startup1().
+      */
+-    num_hash_buckets = 8192;
+-    uma_page_slab_hash = (struct uma_page_head *)kmem_malloc(sizeof(struct uma_page)*num_hash_buckets, M_ZERO);
+-    uma_page_mask = num_hash_buckets - 1;
+-
+-    boot_pages = 16;
+-    bootmem = (void *)kmem_malloc(boot_pages*PAGE_SIZE, M_ZERO);
+-    //uma_startup(bootmem, boot_pages);
++    (void)num_hash_buckets;
++    (void)boot_pages;
++    bootmem = NULL;
+     uma_startup1((vm_offset_t)bootmem);
+     uma_startup2();
+ 
+@@ -342,7 +342,9 @@
+      * vnet0 for the whole thread_mode=0 single-thread path (sysctl loop,
+      * lo_set_defaultaddr, ff_run/main_loop). Per-thread td_vnet is CM5.
+      */
++#ifdef VIMAGE
+     curthread->td_vnet = vnet0;
++#endif
+ 
+     /*
+      * ECN switch (default off for zero-regression vs CM0-3). Real tcp_ecn.c
+--- a/freebsd/sys/cdefs.h
++++ b/freebsd/sys/cdefs.h
+@@ -349,7 +349,7 @@
+  * We define this here since <stddef.h>, <sys/queue.h>, and <sys/types.h>
+  * require it.
+  */
+-#define	__offsetof(type, field)	 __builtin_offsetof(type, field)
++#define	__offsetof(type, field)	((__size_t)(__uintptr_t)&(((type *)0)->field))
+ #define	__rangeof(type, start, end) \
+ 	(__offsetof(type, end) - __offsetof(type, start))
+ 
+--- a/freebsd/sys/pcpu.h
++++ b/freebsd/sys/pcpu.h
+@@ -82,7 +82,7 @@
+ #define	DPCPU_DECLARE(t, n)	extern t DPCPU_NAME(n)
+ /* struct _hack is to stop this from being used with the static keyword. */
+ #define	DPCPU_DEFINE(t, n)	\
+-    struct _hack; t DPCPU_NAME(n) __section(DPCPU_SETNAME) __used
++    struct _hack; t DPCPU_NAME(n)
+ #if defined(KLD_MODULE) && (defined(__aarch64__) || defined(__riscv) \
+ 		|| defined(__powerpc64__) || defined(__i386__))
+ /*
+@@ -101,17 +101,17 @@
+  * VNET_DEFINE_STATIC also has the same workaround.
+  */
+ #define	DPCPU_DEFINE_STATIC(t, n)	\
+-    t DPCPU_NAME(n) __section(DPCPU_SETNAME) __used
++    static t DPCPU_NAME(n)
+ #else
+ #define	DPCPU_DEFINE_STATIC(t, n)	\
+-    static t DPCPU_NAME(n) __section(DPCPU_SETNAME) __used
++    static t DPCPU_NAME(n)
+ #endif
+ 
+ /*
+  * Accessors with a given base.
+  */
+ #define	_DPCPU_PTR(b, n)						\
+-    (__typeof(DPCPU_NAME(n))*)((b) + (uintptr_t)&DPCPU_NAME(n))
++    (&DPCPU_NAME(n))
+ #define	_DPCPU_GET(b, n)	(*_DPCPU_PTR(b, n))
+ #define	_DPCPU_SET(b, n, v)	(*_DPCPU_PTR(b, n) = v)
+ 
+--- a/freebsd/kern/subr_pcpu.c
++++ b/freebsd/kern/subr_pcpu.c
+@@ -103,12 +103,8 @@
+ 
+ 	TSENTER();
+ 	pcpu = pcpu_find(cpuid);
+-	pcpu->pc_dynamic = (uintptr_t)dpcpu - DPCPU_START;
+-
+-	/*
+-	 * Initialize defaults from our linker section.
+-	 */
+-	memcpy(dpcpu, (void *)DPCPU_START, DPCPU_BYTES);
++	(void)dpcpu;
++	pcpu->pc_dynamic = 0;
+ 
+ 	/*
+ 	 * Place it in the global pcpu offset array.
+--- a/freebsd/sys/tree.h
++++ b/freebsd/sys/tree.h
+@@ -320,38 +320,33 @@
+ #define RB_ENTRY(type)							\
+ struct {								\
+ 	struct type *rbe_link[3];					\
++	__uintptr_t rbe_bits;						\
+ }
+ 
+ /*
+- * With the expectation that any object of struct type has an
+- * address that is a multiple of 4, and that therefore the
+- * 2 least significant bits of a pointer to struct type are
+- * always zero, this implementation sets those bits to indicate
+- * that the left or right child of the tree node is "red".
++ * Untagged parent pointers for moving/compacting GC: rank color bits live in
++ * rbe_bits rather than in the low 2 bits of rbe_link[0].
+  */
+ #define _RB_LINK(elm, dir, field)	(elm)->field.rbe_link[dir]
+ #define _RB_UP(elm, field)		_RB_LINK(elm, 0, field)
+ #define _RB_L				((__uintptr_t)1)
+ #define _RB_R				((__uintptr_t)2)
+ #define _RB_LR				((__uintptr_t)3)
+-#define _RB_BITS(elm)			(*(__uintptr_t *)&elm)
+-#define _RB_BITSUP(elm, field)		_RB_BITS(_RB_UP(elm, field))
+-#define _RB_PTR(elm)			(__typeof(elm))			\
+-					((__uintptr_t)elm & ~_RB_LR)
+-
+-#define RB_PARENT(elm, field)		_RB_PTR(_RB_UP(elm, field))
++#define _RB_BITSUP(elm, field)		((elm)->field.rbe_bits)
++
++#define RB_PARENT(elm, field)		_RB_UP(elm, field)
+ #define RB_LEFT(elm, field)		_RB_LINK(elm, _RB_L, field)
+ #define RB_RIGHT(elm, field)		_RB_LINK(elm, _RB_R, field)
+ #define RB_ROOT(head)			(head)->rbh_root
+ #define RB_EMPTY(head)			(RB_ROOT(head) == NULL)
+ 
+ #define RB_SET_PARENT(dst, src, field) do {				\
+-	_RB_BITSUP(dst, field) = (__uintptr_t)src |			\
+-	    (_RB_BITSUP(dst, field) & _RB_LR);				\
++	_RB_UP(dst, field) = (src);					\
+ } while (/*CONSTCOND*/ 0)
+ 
+ #define RB_SET(elm, parent, field) do {					\
+-	_RB_UP(elm, field) = parent;					\
++	_RB_UP(elm, field) = (parent);					\
++	_RB_BITSUP(elm, field) = 0;					\
+ 	RB_LEFT(elm, field) = RB_RIGHT(elm, field) = NULL;		\
+ } while (/*CONSTCOND*/ 0)
+ 
+@@ -499,17 +494,18 @@
+ attr int								\
+ name##_RB_RANK(struct type *elm)					\
+ {									\
+-	struct type *left, *right, *up;					\
++	struct type *left, *right;					\
++	__uintptr_t up_bits;						\
+ 	int left_rank, right_rank;					\
+ 									\
+ 	if (elm == NULL)						\
+ 		return (0);						\
+-	up = _RB_UP(elm, field);					\
++	up_bits = _RB_BITSUP(elm, field);				\
+ 	left = RB_LEFT(elm, field);					\
+-	left_rank = ((_RB_BITS(up) & _RB_L) ? 2 : 1) +			\
++	left_rank = ((up_bits & _RB_L) ? 2 : 1) +			\
+ 	    name##_RB_RANK(left);					\
+ 	right = RB_RIGHT(elm, field);					\
+-	right_rank = ((_RB_BITS(up) & _RB_R) ? 2 : 1) +			\
++	right_rank = ((up_bits & _RB_R) ? 2 : 1) +			\
+ 	    name##_RB_RANK(right);					\
+ 	if (left_rank != right_rank ||					\
+ 	    (left_rank == 2 && left == NULL && right == NULL) ||	\
+@@ -537,14 +533,15 @@
+ 	 * when a value has been assigned to 'child' in the previous    \
+ 	 * one.								\
+ 	 */								\
+-	struct type *child, *child_up, *gpar;				\
+-	__uintptr_t elmdir, sibdir;					\
++	struct type *child, *gpar;					\
++	__uintptr_t child_bits, gpar_bits, elmdir, sibdir;		\
+ 									\
+ 	do {								\
+ 		/* the rank of the tree rooted at elm grew */		\
+ 		gpar = _RB_UP(parent, field);				\
++		gpar_bits = _RB_BITSUP(parent, field);			\
+ 		elmdir = RB_RIGHT(parent, field) == elm ? _RB_R : _RB_L; \
+-		if (_RB_BITS(gpar) & elmdir) {				\
++		if (gpar_bits & elmdir) {				\
+ 			/* shorten the parent-elm edge to rebalance */	\
+ 			_RB_BITSUP(parent, field) ^= elmdir;		\
+ 			return (NULL);					\
+@@ -552,13 +549,13 @@
+ 		sibdir = elmdir ^ _RB_LR;				\
+ 		/* the other edge must change length */			\
+ 		_RB_BITSUP(parent, field) ^= sibdir;			\
+-		if ((_RB_BITS(gpar) & _RB_LR) == 0) {			\
++		if ((gpar_bits & _RB_LR) == 0) {			\
+ 			/* both edges now short, retry from parent */	\
+ 			child = elm;					\
+ 			elm = parent;					\
+ 			continue;					\
+ 		}							\
+-		_RB_UP(parent, field) = gpar = _RB_PTR(gpar);		\
++		_RB_BITSUP(parent, field) = 0;				\
+ 		if (_RB_BITSUP(elm, field) & elmdir) {			\
+ 			/*						\
+ 			 * Exactly one of the edges descending from elm \
+@@ -581,16 +578,16 @@
+ 			 *				x		\
+ 			 */						\
+ 			RB_ROTATE(elm, child, elmdir, field);		\
+-			child_up = _RB_UP(child, field);		\
+-			if (_RB_BITS(child_up) & sibdir)		\
++			child_bits = _RB_BITSUP(child, field);		\
++			if (child_bits & sibdir)			\
+ 				_RB_BITSUP(parent, field) ^= elmdir;	\
+-			if (_RB_BITS(child_up) & elmdir)		\
++			if (child_bits & elmdir)			\
+ 				_RB_BITSUP(elm, field) ^= _RB_LR;	\
+ 			else						\
+ 				_RB_BITSUP(elm, field) ^= elmdir;	\
+ 			/* if child is a leaf, don't augment elm,	\
+ 			 * since it is restored to be a leaf again. */	\
+-			if ((_RB_BITS(child_up) & _RB_LR) == 0)		\
++			if ((child_bits & _RB_LR) == 0)			\
+ 				elm = child;				\
+ 		} else							\
+ 			child = elm;					\
+@@ -611,6 +608,7 @@
+ 		 */							\
+ 		RB_ROTATE(parent, child, sibdir, field);		\
+ 		_RB_UP(child, field) = gpar;				\
++		_RB_BITSUP(child, field) = 0;				\
+ 		RB_SWAP_CHILD(head, gpar, parent, child, field);	\
+ 		/*							\
+ 		 * Elements rotated down have new, smaller subtrees,	\
+@@ -640,14 +638,14 @@
+ name##_RB_REMOVE_COLOR(struct name *head,				\
+     struct type *parent, struct type *elm)				\
+ {									\
+-	struct type *gpar, *sib, *up;					\
+-	__uintptr_t elmdir, sibdir;					\
++	struct type *gpar, *sib;					\
++	__uintptr_t elmdir, sibdir, gpar_bits, up_bits;			\
+ 									\
+ 	if (RB_RIGHT(parent, field) == elm &&				\
+ 	    RB_LEFT(parent, field) == elm) {				\
+ 		/* Deleting a leaf that is an only-child creates a	\
+ 		 * rank-2 leaf. Demote that leaf. */			\
+-		_RB_UP(parent, field) = _RB_PTR(_RB_UP(parent, field));	\
++		_RB_BITSUP(parent, field) = 0;				\
+ 		elm = parent;						\
+ 		if ((parent = _RB_UP(elm, field)) == NULL)		\
+ 			return (NULL);					\
+@@ -656,29 +654,26 @@
+ 		/* the rank of the tree rooted at elm shrank */		\
+ 		gpar = _RB_UP(parent, field);				\
+ 		elmdir = RB_RIGHT(parent, field) == elm ? _RB_R : _RB_L; \
+-		_RB_BITS(gpar) ^= elmdir;				\
+-		if (_RB_BITS(gpar) & elmdir) {				\
++		gpar_bits = _RB_BITSUP(parent, field) ^ elmdir;		\
++		if (gpar_bits & elmdir) {				\
+ 			/* lengthen the parent-elm edge to rebalance */	\
+-			_RB_UP(parent, field) = gpar;			\
++			_RB_BITSUP(parent, field) = gpar_bits;		\
+ 			return (NULL);					\
+ 		}							\
+-		if (_RB_BITS(gpar) & _RB_LR) {				\
++		if (gpar_bits & _RB_LR) {				\
+ 			/* shorten other edge, retry from parent */	\
+-			_RB_BITS(gpar) ^= _RB_LR;			\
+-			_RB_UP(parent, field) = gpar;			\
+-			gpar = _RB_PTR(gpar);				\
++			_RB_BITSUP(parent, field) = gpar_bits ^ _RB_LR;	\
+ 			continue;					\
+ 		}							\
+ 		sibdir = elmdir ^ _RB_LR;				\
+ 		sib = _RB_LINK(parent, sibdir, field);			\
+-		up = _RB_UP(sib, field);				\
+-		_RB_BITS(up) ^= _RB_LR;					\
+-		if ((_RB_BITS(up) & _RB_LR) == 0) {			\
++		up_bits = _RB_BITSUP(sib, field) ^ _RB_LR;		\
++		if ((up_bits & _RB_LR) == 0) {				\
+ 			/* shorten edges descending from sib, retry */	\
+-			_RB_UP(sib, field) = up;			\
++			_RB_BITSUP(sib, field) = up_bits;		\
+ 			continue;					\
+ 		}							\
+-		if ((_RB_BITS(up) & sibdir) == 0) {			\
++		if ((up_bits & sibdir) == 0) {			\
+ 			/*						\
+ 			 * The edge descending from 'sib' away from	\
+ 			 * 'parent' is long.  The short edge descending	\
+@@ -702,20 +697,20 @@
+ 			elm = _RB_LINK(sib, elmdir, field);		\
+ 			/* elm is a 1-child.  First rotate at elm. */	\
+ 			RB_ROTATE(sib, elm, sibdir, field);		\
+-			up = _RB_UP(elm, field);			\
++			up_bits = _RB_BITSUP(elm, field);		\
+ 			_RB_BITSUP(parent, field) ^=			\
+-			    (_RB_BITS(up) & elmdir) ? _RB_LR : elmdir;	\
++			    (up_bits & elmdir) ? _RB_LR : elmdir;	\
+ 			_RB_BITSUP(sib, field) ^=			\
+-			    (_RB_BITS(up) & sibdir) ? _RB_LR : sibdir;	\
++			    (up_bits & sibdir) ? _RB_LR : sibdir;	\
+ 			_RB_BITSUP(elm, field) |= _RB_LR;		\
+ 		} else {						\
+-			if ((_RB_BITS(up) & elmdir) == 0 &&		\
++			if ((up_bits & elmdir) == 0 &&			\
+ 			    RB_STRICT_HST && elm != NULL) {		\
+ 				/* if parent does not become a leaf,	\
+ 				   do not demote parent yet. */		\
+ 				_RB_BITSUP(parent, field) ^= sibdir;	\
+ 				_RB_BITSUP(sib, field) ^= _RB_LR;	\
+-			} else if ((_RB_BITS(up) & elmdir) == 0) {	\
++			} else if ((up_bits & elmdir) == 0) {		\
+ 				/* demote parent. */			\
+ 				_RB_BITSUP(parent, field) ^= elmdir;	\
+ 				_RB_BITSUP(sib, field) ^= sibdir;	\
+@@ -766,13 +761,15 @@
+ name##_RB_REMOVE(struct name *head, struct type *out)			\
+ {									\
+ 	struct type *child, *in, *opar, *parent;			\
++	__uintptr_t opar_bits;						\
+ 									\
+ 	child = RB_LEFT(out, field);					\
+ 	in = RB_RIGHT(out, field);					\
+ 	opar = _RB_UP(out, field);					\
++	opar_bits = _RB_BITSUP(out, field);				\
+ 	if (in == NULL || child == NULL) {				\
+ 		in = child = (in == NULL ? child : in);			\
+-		parent = opar = _RB_PTR(opar);				\
++		parent = opar;						\
+ 	} else {							\
+ 		parent = in;						\
+ 		while (RB_LEFT(in, field))				\
+@@ -787,11 +784,13 @@
+ 			RB_LEFT(parent, field) = child;			\
+ 		}							\
+ 		_RB_UP(in, field) = opar;				\
+-		opar = _RB_PTR(opar);					\
++		_RB_BITSUP(in, field) = opar_bits;			\
+ 	}								\
+ 	RB_SWAP_CHILD(head, opar, out, in, field);			\
+-	if (child != NULL)						\
++	if (child != NULL) {						\
+ 		_RB_UP(child, field) = parent;				\
++		_RB_BITSUP(child, field) = 0;				\
++	}								\
+ 	if (parent != NULL) {						\
+ 		opar = name##_RB_REMOVE_COLOR(head, parent, child);	\
+ 		/* if rotation has made 'parent' the root of the same	\

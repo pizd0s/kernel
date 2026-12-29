@@ -831,6 +831,11 @@ func (p *Process) collectAll(top uint32, need uint64) {
 		m.settle(stack)
 		m.roots()
 		m.lives()
+
+		// Clear stale bytes from the moved region and settle the pool extent
+		// before p.ensure() below can grow memory.
+		clear(i.region[base+uint64(m.next):])
+		i.pool.settle(i.extent, uint64(len(i.region)))
 	} else {
 		m.to, m.own = i.mem, i.mem
 
@@ -879,14 +884,7 @@ func (p *Process) collectAll(top uint32, need uint64) {
 
 	i.cut(wantPages)
 	clear(i.mem[:keptMarks])
-
-	if ok {
-		// There may be what is another's.
-		clear(i.region[base+uint64(m.next):])
-		i.pool.settle(i.extent, uint64(len(i.region)))
-	} else {
-		i.pool.less(i.extent, uint64(len(i.region)))
-	}
+	i.pool.less(i.extent, uint64(len(i.region)))
 
 	p.keptTrace(fmt.Sprintf("all, %s, in %d pages of %d,", how, i.memory.pages, had), m.next-k.low, top-k.low, len(m.frames))
 

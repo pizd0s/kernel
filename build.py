@@ -38,7 +38,7 @@ E2FSPROGS = "1.47.4"
 DOOMGENERIC = "e257a09527062bfb986b6e5e0780839b6cbd5b71"
 PYTHON = "3.14.10"
 STR = "e96fca3f07464a01a4a0f52deb0f6e69be293bd3"
-SHITON = "35726d697e30b3f1e5f95d96601ed41d66785c06"
+SHITON = "843c92b69b3e033225732bbd50956391635713e7"
 LLVM = "23.1.5"
 FREEBSD = "14.3"
 OPTIMIZED_ROUTINES = "26.07"
@@ -174,7 +174,7 @@ str_tarball = fetch(
 shiton_tarball = fetch(
     "shiton_tarball",
     f"https://github.com/pizd0s/shiton/archive/{SHITON}.tar.gz",
-    "a26858881ba8a4cb7d3d3b8e57bd66d3d9adce96bd1ad77b607e08a5fc99bf52",
+    "5b581e71811c04d4851c369c12c9b699337ebf223209328996220e180b894eb0",
     f"$(B)/ext/shiton-{SHITON}.tar.gz",
 )
 
@@ -1020,17 +1020,20 @@ fuse2fs = command(
 fuse2fs_exe = executable("fuse2fs_exe", fuse2fs, "$(B)/bin/fuse2fs/fuse2fs")
 
 # inet, the system's TCP/IP: FreeBSD's stack as F-Stack runs it in a
-# program, on the network device of vm run --net (bin/inet).
+# program, compiled through Shiton's C frontend so the stack and its
+# service layer share pizdos's unified moving/compacting GC (bin/inet).
 inet = command(
     name="inet",
-    inputs=["$(S)/bin/inet/make.py", "$(S)/bin/inet/fstack-wasm32.patch", "$(S)/bin/inet/names.h", "$(S)/bin/inet/glue.c",
-            "$(S)/bin/inet/address.c", "$(S)/bin/inet/host.c", *build.glob("$(S)/bin/inet/*.h"), *build.glob("$(S)/bin/inet/*.cpp"),
-            *build.glob("$(S)/bin/inet/machine/*.h"), *PROTOCOL_SOURCES, *PROTOCOL_HEADERS, "$(S)/dev/wasm.py", *LIBC_HEADERS],
+    inputs=["$(S)/bin/inet/make.py", "$(S)/bin/inet/fstack-wasm32.patch", "$(S)/bin/inet/names.h",
+            "$(S)/bin/inet/uma_gc.c", "$(S)/bin/inet/glue.c", "$(S)/bin/inet/address.c",
+            *build.glob("$(S)/bin/inet/*.sk"), *build.glob("$(S)/bin/inet/machine/*.h"),
+            "$(S)/dev/wasm.py"],
     outputs=["$(B)/bin/inet/inet.wasm"],
-    deps=[libc, fstack_tarball],
-    cmd=["python3", "$(S)/bin/inet/make.py", CLANG, WASM_LD, "$(S)/lib/c/include", libc.outputs[0], fstack_tarball.outputs[0],
+    deps=[shiton, libkernel, libprotocol, fstack_tarball],
+    cmd=["python3", "$(S)/bin/inet/make.py", CLANG, shiton.outputs[0], shiton.outputs[1],
+         libkernel.outputs[0], libprotocol.outputs[0], fstack_tarball.outputs[0],
          "$(B)/bin/inet/inet.wasm"],
-    descr="CC",
+    descr="SK",
     color="cyan",
 )
 inet_exe = executable("inet_exe", inet, "$(B)/bin/inet/inet")

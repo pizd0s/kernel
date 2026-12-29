@@ -1,0 +1,159 @@
+// FreeBSD TCP/IP stack lifecycle, clock ticks, and interface attachment.
+
+
+const STACK_HZ = i32(100)
+
+var STACK_NAME    = ""
+var STACK_STARTED = false
+var STACK_CLOCKED = false
+var STACK_START   = i64(0)
+var STACK_TICKED  = i64(0)
+
+fn stackReadClock() INET_NOW = uptime()
+fn stackNowMs() -> i64 return i64(INET_NOW / 1_000_000)
+fn stackNow() -> i64 return i64(INET_NOW / 1000)
+
+
+fn inetFmtIp(addr: u32) -> Str:
+    s = fmtStr fn(f):
+        _ = f.out(addr & 0xff)
+            .outChar('.')
+            .out((addr >> 8) & 0xff)
+            .outChar('.')
+            .out((addr >> 16) & 0xff)
+            .outChar('.')
+            .out((addr >> 24) & 0xff)
+
+    return s
+
+
+fn inetPrefixLen(mask: u32) -> u32 return u32(cPopcnt32(mask))
+
+
+fn stackBoot():
+    stackReadClock()
+
+    unsafe if inet_boot_stack(STACK_HZ, 64 << 20) != 0:
+        fatal("inet: the stack does not start")
+
+
+fn stackLoopback():
+    stackBoot()
+    stackReadClock()
+
+    STACK_START   = stackNowMs()
+    STACK_STARTED = true
+
+
+fn stackStart(card: i32, named: Str, mac: []u8, lease: Lease):
+    inetCard(card)
+    stackBoot()
+
+    STACK_NAME = named
+
+    zName   = cBytes(named)
+    zAddr   = cBytes(inetFmtIp(lease.address))
+    zMask   = cBytes(inetFmtIp(lease.mask))
+    zBcast  = cBytes(inetFmtIp(lease.address | ~lease.mask))
+    zGw     = cBytes(inetFmtIp(lease.router))
+    macCopy = [6]u8()
+
+    macCopy.all().copy(mac.part(0, 6))
+
+    unsafe:
+        rc = inet_attach_card(
+            zName.all().items(),
+            &macCopy[0],
+            zAddr.all().items(),
+            zMask.all().items(),
+            zBcast.all().items(),
+            zGw.all().items(),
+            1500
+        )
+
+        if rc != 0:
+            fatal("inet: the card does not attach")
+
+    stackReadClock()
+
+    STACK_START   = stackNowMs()
+    STACK_STARTED = true
+
+
+fn stackLease(had: Lease, lease: Lease) -> i32:
+    if (
+        had.address == lease.address
+        and had.mask == lease.mask
+        and had.router == lease.router
+    ):
+        return 0
+
+    stackClock()
+
+    zName = cBytes(STACK_NAME)
+
+    unsafe:
+        return inet_address(
+            zName.all().items(),
+            had.address,
+            had.router,
+            lease.address,
+            lease.mask,
+            lease.router
+        )
+
+
+fn stackClock():
+    if not STACK_STARTED:
+        return
+
+    stackReadClock()
+
+    STACK_CLOCKED = true
+
+    due = (stackNowMs() - STACK_START) / i64(1000 / STACK_HZ)
+
+    if due > STACK_TICKED unsafe:
+        ff_hardclock_ticks(i32(due - STACK_TICKED))
+
+        STACK_TICKED = due
+
+        ff_update_current_ts()
+
+
+fn stackFrames():
+    stackClock()
+
+    if inetReceive() < 0:
+        fatal("inet: the card is gone")
+
+    unsafe:
+        ff_tcp_hpts_softclock()
+        ff_swi_net_excute()
+
+
+fn stackTicks() -> i32:
+    if not STACK_CLOCKED:
+        stackClock()
+
+    STACK_CLOCKED = false
+
+    unsafe:
+        ff_tcp_hpts_softclock()
+        ff_swi_net_excute()
+
+        next = ff_callout_next()
+
+        if next < 0:
+            return -1
+
+        left = (
+            STACK_START
+            + (STACK_TICKED + i64(next)) * i64(1000 / STACK_HZ)
+            - stackNowMs()
+        )
+
+        if left <= 0:
+            return 0
+
+        return i32(min(left, i64(c.INT_MAX)))

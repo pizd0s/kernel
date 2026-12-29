@@ -1,0 +1,599 @@
+// Host interface for FreeBSD's F-Stack TCP/IP stack: memory on the unified
+// moving/compacting GC heap (KEPT_DYNAMIC via c_mem.sk), clocks, randomness,
+// environment, FreeBSD->Linux errno translation, logging, single-queue stubs,
+// and the SOCK_SEQPACKET Ethernet frame device from `vm run --net`.
+
+
+struct InetCounts:
+    inFrames:  u64
+    inBytes:   u64
+    outFrames: u64
+    outBytes:  u64
+    dropped:   u64
+
+
+var INET_COUNTS   = InetCounts()
+var INET_NOW      = u64(0)
+var INET_CARD     = i32(-1)
+var INET_IF_CTX   = ?*mut u8()
+var INET_NOW_SEC  = i64(0)
+var INET_NOW_NSEC = i32(0)
+var INET_TAKEN    = ?fn(frame: []u8) -> bool()
+var INET_TX_FRAME = [65536]u8()
+
+fn inetCard(fd: i32) INET_CARD = fd
+
+
+// ---- memory (all on unified KEPT_DYNAMIC GC heap) ---------------------------
+
+
+fn ff_mmap(_: ?*mut u8, len: u64, _: i32, _: i32, _: i32, _: u64) -> ?*mut u8:
+    unsafe:
+        p = cMalloc(wrap<usize>(len))
+
+        if p == null:
+            return cPtrFromInt(0xffff_ffff)
+
+        return p
+
+
+fn ff_munmap(_: ?*mut u8, _: u64) -> i32 return 0
+fn ff_malloc(size: u64) -> ?*mut u8 unsafe return cMalloc(wrap<usize>(size))
+
+
+fn ff_calloc(number: u64, size: u64) -> ?*mut u8 unsafe:
+    return cCalloc(wrap<usize>(number), wrap<usize>(size))
+
+
+fn ff_realloc(p: ?*mut u8, size: u64) -> ?*mut u8 unsafe:
+    return cRealloc(p, wrap<usize>(size))
+
+
+fn ff_free(p: ?*mut u8) unsafe cFree(p)
+
+
+// ---- clocks -----------------------------------------------------------------
+
+
+const FF_CLOCK_REALTIME = i32(0)
+const FF_NSEC_PER_SEC   = u64(1_000_000_000)
+
+
+fn ff_clock_gettime(id: i32, sec: ?*mut u8, nsec: ?*mut u8) unsafe:
+    ts = c.timespec()
+
+    clk = block if id == FF_CLOCK_REALTIME:
+        break c.CLOCK_REALTIME
+    else:
+        break c.CLOCK_MONOTONIC
+
+    c.clock_gettime(clk, &ts)
+    cStoreI64(sec, ts.tv_sec)
+    cStoreI32(nsec, i32(ts.tv_nsec))
+
+
+fn ff_clock_gettime_ns(id: i32) -> u64 unsafe:
+    ts = c.timespec()
+
+    clk = block if id == FF_CLOCK_REALTIME:
+        break c.CLOCK_REALTIME
+    else:
+        break c.CLOCK_MONOTONIC
+
+    c.clock_gettime(clk, &ts)
+
+    return u64(ts.tv_sec) * FF_NSEC_PER_SEC + u64(ts.tv_nsec)
+
+
+fn ff_get_tsc_ns() -> u64 return INET_NOW
+
+
+fn ff_update_current_ts() unsafe:
+    ts = c.timespec()
+
+    c.clock_gettime(c.CLOCK_REALTIME, &ts)
+
+    INET_NOW_SEC  = ts.tv_sec
+    INET_NOW_NSEC = i32(ts.tv_nsec)
+
+
+fn ff_get_current_time(sec: ?*mut u8, nsec: ?*mut u8) unsafe:
+    if not INET_NOW_SEC:
+        ff_update_current_ts()
+
+    cStoreI64(sec, INET_NOW_SEC)
+    cStoreI32(nsec, INET_NOW_NSEC)
+
+
+// ---- randomness, environment, errno, logging --------------------------------
+
+
+fn ff_arc4rand(ptr: ?*mut u8, len: u32, _: i32) unsafe:
+    at = u32(0)
+
+    while at < len:
+        n   = min(len - at, u32(256))
+        dst = cPtrAdd(ptr, wrap<i32>(at))
+
+        if c.getentropy(dst, n) != 0:
+            fatal("inet: getentropy: errno", c.errno)
+
+        cTagClearRange(cPtrAddr(dst), n)
+
+        at += n
+
+
+fn ff_arc4random() -> u32 unsafe:
+    r = u32(0)
+
+    if c.getentropy(cast<*mut u8>(&r), 4) != 0:
+        fatal("inet: getentropy: errno", c.errno)
+
+    return r
+
+
+fn ff_setenv(name: ?*mut u8, value: ?*mut u8) -> i32 unsafe:
+    return c.setenv(cast<?*u8>(name), cast<?*u8>(value), 1)
+
+
+fn ff_getenv(name: ?*mut u8) -> ?*mut u8 unsafe:
+    return cast<?*mut u8>(c.getenv(cast<?*u8>(name)))
+
+
+fn ff_os_errno(error: i32) unsafe:
+    mapped = block -> i32:
+        if error == 1:
+            break c.EPERM
+
+        if error == 2:
+            break c.ENOENT
+
+        if error == 3:
+            break c.ESRCH
+
+        if error == 4:
+            break c.EINTR
+
+        if error == 5:
+            break c.EIO
+
+        if error == 6:
+            break c.ENXIO
+
+        if error == 7:
+            break c.E2BIG
+
+        if error == 8:
+            break c.ENOEXEC
+
+        if error == 9:
+            break c.EBADF
+
+        if error == 10:
+            break c.ECHILD
+
+        if error == 11:
+            break c.EDEADLK
+
+        if error == 12:
+            break c.ENOMEM
+
+        if error == 13:
+            break c.EACCES
+
+        if error == 14:
+            break c.EFAULT
+
+        if error == 15:
+            break c.ENOTBLK
+
+        if error == 16:
+            break c.EBUSY
+
+        if error == 17:
+            break c.EEXIST
+
+        if error == 18:
+            break c.EXDEV
+
+        if error == 19:
+            break c.ENODEV
+
+        if error == 20:
+            break c.ENOTDIR
+
+        if error == 21:
+            break c.EISDIR
+
+        if error == 22:
+            break c.EINVAL
+
+        if error == 23:
+            break c.ENFILE
+
+        if error == 24:
+            break c.EMFILE
+
+        if error == 25:
+            break c.ENOTTY
+
+        if error == 26:
+            break c.ETXTBSY
+
+        if error == 27:
+            break c.EFBIG
+
+        if error == 28:
+            break c.ENOSPC
+
+        if error == 29:
+            break c.ESPIPE
+
+        if error == 30:
+            break c.EROFS
+
+        if error == 31:
+            break c.EMLINK
+
+        if error == 32:
+            break c.EPIPE
+
+        if error == 33:
+            break c.EDOM
+
+        if error == 34:
+            break c.ERANGE
+
+        if error == 35:
+            break c.EWOULDBLOCK
+
+        if error == 36:
+            break c.EINPROGRESS
+
+        if error == 37:
+            break c.EALREADY
+
+        if error == 38:
+            break c.ENOTSOCK
+
+        if error == 39:
+            break c.EDESTADDRREQ
+
+        if error == 40:
+            break c.EMSGSIZE
+
+        if error == 41:
+            break c.EPROTOTYPE
+
+        if error == 42:
+            break c.ENOPROTOOPT
+
+        if error == 43:
+            break c.EPROTONOSUPPORT
+
+        if error == 44:
+            break c.ESOCKTNOSUPPORT
+
+        if error == 45:
+            break c.ENOTSUP
+
+        if error == 46:
+            break c.EPFNOSUPPORT
+
+        if error == 47:
+            break c.EAFNOSUPPORT
+
+        if error == 48:
+            break c.EADDRINUSE
+
+        if error == 49:
+            break c.EADDRNOTAVAIL
+
+        if error == 50:
+            break c.ENETDOWN
+
+        if error == 51:
+            break c.ENETUNREACH
+
+        if error == 52:
+            break c.ENETRESET
+
+        if error == 53:
+            break c.ECONNABORTED
+
+        if error == 54:
+            break c.ECONNRESET
+
+        if error == 55:
+            break c.ENOBUFS
+
+        if error == 56:
+            break c.EISCONN
+
+        if error == 57:
+            break c.ENOTCONN
+
+        if error == 58:
+            break c.ESHUTDOWN
+
+        if error == 59:
+            break c.ETOOMANYREFS
+
+        if error == 60:
+            break c.ETIMEDOUT
+
+        if error == 61:
+            break c.ECONNREFUSED
+
+        if error == 62:
+            break c.ELOOP
+
+        if error == 63:
+            break c.ENAMETOOLONG
+
+        if error == 64:
+            break c.EHOSTDOWN
+
+        if error == 65:
+            break c.EHOSTUNREACH
+
+        if error == 66:
+            break c.ENOTEMPTY
+
+        if error == 68:
+            break c.EUSERS
+
+        if error == 69:
+            break c.EDQUOT
+
+        if error == 70:
+            break c.ESTALE
+
+        if error == 71:
+            break c.EREMOTE
+
+        if error == 77:
+            break c.ENOLCK
+
+        if error == 78:
+            break c.ENOSYS
+
+        if error == 82:
+            break c.EIDRM
+
+        if error == 83:
+            break c.ENOMSG
+
+        if error == 84:
+            break c.EOVERFLOW
+
+        if error == 85:
+            break c.ECANCELED
+
+        if error == 86:
+            break c.EILSEQ
+
+        if error == 89:
+            break c.EBADMSG
+
+        if error == 90:
+            break c.EMULTIHOP
+
+        if error == 91:
+            break c.ENOLINK
+
+        if error == 92:
+            break c.EPROTO
+
+        break error
+
+    c.errno = mapped
+
+
+fn inet_log_line(level: u32, buf: ?*mut u8, len: u32) unsafe:
+    if level > 4:
+        k = cBytes("INET_LOG")
+
+        if c.getenv(k.all().items()) == null:
+            return
+
+    if len if p = buf:
+        c.write(c.STDERR_FILENO, p, len)
+
+
+fn inet_panic_line(buf: ?*mut u8, len: u32) unsafe:
+    c.write(c.STDERR_FILENO, "inet: panic: ".all().items(), 13)
+
+    if len if p = buf:
+        c.write(c.STDERR_FILENO, p, len)
+
+    c.write(c.STDERR_FILENO, "\n".all().items(), 1)
+    c.abort()
+
+
+// ---- single-queue / RSS / flow stubs ----------------------------------------
+
+
+fn ff_cur_proc_id() -> i32 return 0
+fn ff_in_pcbladdr(_: u16, _: ?*mut u8, _: u16, _: ?*mut u8) -> i32 return 0
+fn ff_rss_check(_: ?*mut u8, _: u32, _: u32, _: u16, _: u16) -> i32 return 1
+
+
+fn ff_rss_check6(_: ?*mut u8, _: ?*mut u8, _: ?*mut u8, _: u16, _: u16) -> i32:
+    return 1
+
+
+fn ff_rss_adjust_sport(
+    _: ?*mut u8,
+    _: u32,
+    _: u32,
+    _: u16,
+    _: ?*mut u8,
+    _: u16,
+    _: u16
+) -> i32:
+    return -1
+
+
+fn ff_rss_adjust_sport6(
+    _: ?*mut u8,
+    _: ?*mut u8,
+    _: ?*mut u8,
+    _: u16,
+    _: ?*mut u8,
+    _: u16,
+    _: u16
+) -> i32:
+    return -1
+
+
+fn ff_rss_tbl_set_portrange(_: u16, _: u16) -> i32 return 0
+
+
+fn ff_rss_tbl_get_portrange(
+    _: u32,
+    _: u32,
+    _: u16,
+    _: ?*mut u8,
+    _: ?*mut u8,
+    _: ?*mut u8
+) -> i32:
+    return -1
+
+
+fn ff_rss_tbl6_set_portrange(_: u16, _: u16) -> i32 return 0
+
+
+fn ff_rss_tbl6_get_portrange(
+    _: ?*mut u8,
+    _: ?*mut u8,
+    _: u16,
+    _: ?*mut u8,
+    _: ?*mut u8,
+    _: ?*mut u8
+) -> i32:
+    return -1
+
+
+fn ff_flow_map_active() -> i32 return 0
+
+
+fn ff_flow_map_admit(_: ?*mut u8, created: ?*mut u8) -> i32 unsafe:
+    if created != null:
+        cStoreI32(created, 0)
+
+    return 1
+
+
+fn ff_flow_map_lookup(_: ?*mut u8) -> i32 return 0
+fn ff_flow_map_lport_ok(_: u16) -> i32 return 1
+fn ff_flow_map_revoke(_: ?*mut u8) -> i32 return 0
+fn ff_flow_peer_note(_: ?*mut u8) return
+fn ff_flow_peer_recording() -> i32 return 0
+
+
+// ---- network card bridge ----------------------------------------------------
+
+
+fn ff_dpdk_register_if(sc: ?*mut u8, ifp: ?*mut u8, cfg: ?*mut u8) -> ?*mut u8:
+    unsafe:
+        ctx = inet_ctx_alloc(sc, ifp, cfg)
+
+        if ctx != null:
+            INET_IF_CTX = ctx
+
+        return ctx
+
+
+fn ff_dpdk_deregister_if(ctx: ?*mut u8) unsafe:
+    if cPtrEq(ctx, INET_IF_CTX):
+        INET_IF_CTX = null
+
+    cFree(ctx)
+
+
+fn ff_dpdk_if_get_mtu(ctx: ?*mut u8, mtu: ?*mut u8) -> i32 unsafe:
+    cStoreU16(mtu, inet_ctx_get_mtu(ctx))
+
+    return 0
+
+
+fn ff_dpdk_if_set_mtu(ctx: ?*mut u8, mtu: u16) -> i32 unsafe:
+    inet_ctx_set_mtu(ctx, mtu)
+
+    return 0
+
+
+fn ff_dpdk_if_send(_: ?*mut u8, m: ?*mut u8, total: i32) -> i32 unsafe:
+    if (
+        total <= 0
+        or usize(total) > INET_TX_FRAME.size()
+        or ff_mbuf_copydata(m, &INET_TX_FRAME[0], 0, total) != 0
+    ):
+        ff_mbuf_free(m)
+
+        return -1
+
+    ff_mbuf_free(m)
+
+    if (
+        c.send(INET_CARD, &INET_TX_FRAME[0], usize(total), c.MSG_DONTWAIT)
+        == total
+    ):
+        INET_COUNTS.outFrames += 1
+        INET_COUNTS.outBytes  += u64(total)
+    else:
+        INET_COUNTS.dropped += 1
+
+    return 0
+
+
+fn ff_dpdk_pktmbuf_free(m: ?*mut u8) unsafe cFree(m)
+
+
+fn inetReceive() -> i32 unsafe:
+    room   = usize(2048)
+    frames = i32(0)
+
+    loop:
+        b = cMalloc(room)
+
+        if b == null:
+            return frames
+
+        n = c.recv(INET_CARD, b, room, c.MSG_DONTWAIT)
+
+        if n <= 0 or INET_IF_CTX == null:
+            cFree(b)
+
+            if n == 0:
+                return -1
+
+            return frames
+
+        cTagClearRange(cPtrAddr(b), usize(n))
+
+        INET_COUNTS.inFrames += 1
+        INET_COUNTS.inBytes  += u64(n)
+
+        handled = false
+
+        if taken = INET_TAKEN:
+            frame = Span(cast<*u8>(cNonNull(b)), usize(n))
+
+            if taken(frame):
+                cFree(b)
+
+                handled = true
+
+        if not handled:
+            m = ff_mbuf_gethdr(b, u16(n), b, u16(n), 0)
+
+            if m == null:
+                INET_COUNTS.dropped += 1
+
+                cFree(b)
+            else:
+                ff_veth_process_packet(inet_ctx_ifp(INET_IF_CTX), m)
+
+                frames += 1
