@@ -41,6 +41,27 @@ fn ff_munmap(_: ?*mut u8, _: u64) -> i32 return 0
 fn ff_malloc(size: u64) -> ?*mut u8 unsafe return cMalloc(wrap<usize>(size))
 
 
+fn ff_malloc_noptr(size: u64) -> ?*mut u8 unsafe:
+    return cMallocBytes(wrap<usize>(size))
+
+
+fn ff_malloc_noptr_uninit(size: u64) -> ?*mut u8 unsafe:
+    return cMallocBytesUninit(wrap<usize>(size))
+
+
+fn ff_copy_bytes(dst: ?*mut u8, src: ?*mut u8, n: usize) unsafe if n if d = dst:
+    if s = src:
+        rawCopyBytes(d, s, n)
+
+
+fn ff_copy_bytes_clear(dst: ?*mut u8, src: ?*mut u8, n: usize) unsafe if n:
+    if d = dst if s = src:
+        rawCopyBytes(d, s, n)
+
+        if n <= 256:
+            cTagClearRange(cast<usize>(d), n)
+
+
 fn ff_calloc(number: u64, size: u64) -> ?*mut u8 unsafe:
     return cCalloc(wrap<usize>(number), wrap<usize>(size))
 
@@ -556,7 +577,7 @@ fn inetReceive() -> i32 unsafe:
     frames = i32(0)
 
     loop:
-        b = cMalloc(room)
+        b = cMallocBytesUninit(room)
 
         if b == null:
             return frames
@@ -570,8 +591,6 @@ fn inetReceive() -> i32 unsafe:
                 return -1
 
             return frames
-
-        cTagClearRange(cPtrAddr(b), usize(n))
 
         INET_COUNTS.inFrames += 1
         INET_COUNTS.inBytes  += u64(n)

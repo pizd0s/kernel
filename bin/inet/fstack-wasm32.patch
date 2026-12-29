@@ -850,3 +850,38 @@ net/vnet.h, called through its vnet_sysinit.
  	if (parent != NULL) {						\
  		opar = name##_RB_REMOVE_COLOR(head, parent, child);	\
  		/* if rotation has made 'parent' the root of the same	\
+--- a/lib/ff_kern_subr.c
++++ b/lib/ff_kern_subr.c
+@@ -159,6 +159,9 @@
+ 
+ }
+ 
++extern void ff_copy_bytes(void *dst, const void *src, size_t n);
++extern void ff_copy_bytes_clear(void *dst, const void *src, size_t n);
++
+ int
+ uiomove(void *cp, int n, struct uio *uio)
+ {
+@@ -195,18 +198,18 @@
+             if (ticks - PCPU_GET(switchticks) >= hogticks)
+                 uio_yield();
+             if (uio->uio_rw == UIO_READ)
+-                error = copyout(cp, iov->iov_base, cnt);
++                ff_copy_bytes(iov->iov_base, cp, cnt);
+             else
+-                error = copyin(iov->iov_base, cp, cnt);
++                ff_copy_bytes_clear(cp, iov->iov_base, cnt);
+             if (error)
+                 goto out;
+             break;
+ 
+         case UIO_SYSSPACE:
+             if (uio->uio_rw == UIO_READ)
+-                bcopy(cp, iov->iov_base, cnt);
++                ff_copy_bytes(iov->iov_base, cp, cnt);
+             else
+-                bcopy(iov->iov_base, cp, cnt);
++                ff_copy_bytes_clear(cp, iov->iov_base, cnt);
+             break;
+         case UIO_NOCOPY:
+             break;

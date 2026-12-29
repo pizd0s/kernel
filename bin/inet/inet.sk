@@ -512,8 +512,6 @@ fn inetExpire() -> i32:
 
 
 fn inetRunLoop():
-    gcManual(true)
-
     last = Fd()
 
     defer last.close()
@@ -521,15 +519,24 @@ fn inetRunLoop():
     while INET_SERVICE.count and not INET_SERVICE.ended:
         due = inetExpire()
 
-        for e in INET_SERVICE.wait(&last, due) for call in INET_SERVICE.next(e):
-            inetHandle(call)
-            last.close()
+        if INET_STACK == STACK_UP and not SOCK_LIVE.size() unsafe:
+            uma_drain_caches()
 
-            last = call.to.grab()
+        had = false
 
-        _ = inetExpire()
+        for e in INET_SERVICE.wait(&last, due):
+            if not had:
+                stackClock()
 
-        gcCollectIf(64 << 10)
+                had = true
+
+            for call in INET_SERVICE.next(e):
+                inetHandle(call)
+                last.close()
+
+                last = call.to.grab()
+
+        if not had and INET_STACK == STACK_UP unsafe uma_drain_caches()
 
 
 fn inetServeLoopback(readyFd: i32) -> i32:

@@ -221,7 +221,7 @@ inet_set_nonblock(int fd)
 int
 inet_kq_watch(int kq, int fd, uint32_t id)
 {
-	struct kevent change[2];
+	static struct kevent change[2];
 
 	bzero(change, sizeof(change));
 	EV_SET(&change[0], (uintptr_t)fd, EVFILT_READ, EV_ADD, 0, 0,
@@ -234,7 +234,7 @@ inet_kq_watch(int kq, int fd, uint32_t id)
 int
 inet_kq_poll(int kq, uint32_t *ids, int16_t *filters, uint16_t *flags, int max)
 {
-	struct kevent events[64];
+	static struct kevent events[64];
 	struct timespec zero;
 	int lim, n, i;
 

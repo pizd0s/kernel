@@ -26,6 +26,7 @@ struct InetWaiting:
 
 struct InetSocket:
     id:       u32
+    liveIdx:  usize
     ff:       i32
     sockType: i32
     end:      *mut Endpoint<InetOf>
@@ -36,10 +37,20 @@ struct InetSocket:
     gone:     bool
 
 
-var SOCK_KQ      = i32(-1)
-var SOCK_NEXT_ID = u32(0)
-var SOCK_BY_ID   = Map<u32, *mut InetSocket>()
-var SOCK_IO_BUF  = [65536]u8()
+var SOCK_KQ       = i32(-1)
+var SOCK_SLOTS    = Vec<?*mut InetSocket>()
+var SOCK_FREE     = Vec<u32>()
+var SOCK_LIVE     = Vec<*mut InetSocket>()
+var SOCK_TURN     = Vec<*mut InetSocket>()
+var SOCK_IDS      = [64]u32()
+var SOCK_FILTERS  = [64]i16()
+var SOCK_FLAGS    = [64]u16()
+var SOCK_FROM     = [128]u8()
+var SOCK_FROM_LEN = u32(0)
+var SOCK_PEEK     = u8(0)
+var SOCK_IO_BUF   = [65536]u8()
+var SOCK_RECV_BUF = [140]u8()
+var SOCK_COUNT    = u32(0)
 
 
 struct SliceCursor:
@@ -47,6 +58,7 @@ struct SliceCursor:
     at:   usize
 
 
+@inline
 fn curTakeU32(cur: *mut SliceCursor) -> ?u32:
     if cur.data.size() - cur.at < 4:
         return null
@@ -58,6 +70,7 @@ fn curTakeU32(cur: *mut SliceCursor) -> ?u32:
     return v
 
 
+@inline
 fn curTakeAddr(cur: *mut SliceCursor) -> ?[]u8:
     n = curTakeU32(cur) else:
         return null
@@ -189,7 +202,18 @@ fn sockAdopt(
     nonblock: bool,
     channel: *mut Fd
 ) -> *mut InetSocket:
-    SOCK_NEXT_ID += 1
+    if not SOCK_SLOTS.size():
+        SOCK_SLOTS.pushBack(null)
+
+    id = block -> u32:
+        if SOCK_FREE.size() if reused = SOCK_FREE.pop():
+            break reused
+
+        next = u32(SOCK_SLOTS.size())
+
+        SOCK_SLOTS.pushBack(null)
+
+        break next
 
     e = INET_SERVICE.watch(channel)
 
@@ -198,15 +222,17 @@ fn sockAdopt(
     e.nonblock = nonblock
 
     s = &InetSocket:
-        id       = SOCK_NEXT_ID
+        id       = id
+        liveIdx  = SOCK_LIVE.size()
         ff       = ff
         sockType = sockType
         end      = e
 
-    e.of.kind        = INET_END_SOCKET
-    e.of.sock        = s
-    SOCK_BY_ID[s.id] = s
+    e.of.kind             = INET_END_SOCKET
+    e.of.sock             = s
+    SOCK_SLOTS[usize(id)] = s
 
+    SOCK_LIVE.pushBack(s)
     sockWatchKq(s)
 
     return s
@@ -225,11 +251,9 @@ fn sockDrained(s: *mut InetSocket):
     if ((s.ready | s.told) & u32(c.POLLIN)) == 0:
         return
 
-    next = u8(0)
-
     unsafe:
         if (
-            ff_recvfrom(s.ff, &next, 1, c.MSG_PEEK, null, null) < 0
+            ff_recvfrom(s.ff, &SOCK_PEEK, 1, c.MSG_PEEK, null, null) < 0
             and c.errno == c.EAGAIN
         ):
             s.ready = s.ready & ~u32(c.POLLIN)
@@ -265,7 +289,43 @@ fn sockForget(s: *mut InetSocket):
 
     unsafe _ = ff_close(s.ff)
 
-    SOCK_BY_ID.remove(s.id)
+    if usize(s.id) < SOCK_SLOTS.size():
+        SOCK_SLOTS[usize(s.id)] = null
+
+        SOCK_FREE.pushBack(s.id)
+
+    idx  = s.liveIdx
+    last = SOCK_LIVE.size() - 1
+
+    if idx < last:
+        moved = SOCK_LIVE[last]
+
+        SOCK_LIVE[idx] = moved
+        moved.liveIdx  = idx
+
+    _ = SOCK_LIVE.pop()
+
+
+fn sockDone(replyFd: i32, err: i32, data: []u8) -> u32:
+    if err != 0:
+        replyFd.fail(err)
+    else:
+        replyFd.ok(data)
+
+    return OUT_DONE
+
+
+fn sockAgain(
+    replyFd: i32,
+    nonblock: bool,
+    now: bool,
+    wait: u32,
+    err: i32
+) -> u32:
+    if err == c.EAGAIN and not nonblock and not now:
+        return wait
+
+    return sockDone(replyFd, err, [])
 
 
 fn sockRun(
@@ -277,27 +337,12 @@ fn sockRun(
     nonblock: bool
 ) -> u32:
     cur = SliceCursor(body, 0)
-
-    done = fn(err: i32, data: []u8) -> u32:
-        none = Fd()
-
-        sockReply(replyFd, false, &none, err, data)
-
-        return OUT_DONE
-
     now = false
-
-    again = fn(wait: u32, err: i32) -> u32:
-        if err == c.EAGAIN and not nonblock and not now:
-            return wait
-
-        return done(err, [])
-
-    op = h.op
+    op  = h.op
 
     if op == CTL_BIND:
         addr = curTakeAddr(&cur) else:
-            return done(c.EINVAL, [])
+            return sockDone(replyFd, c.EINVAL, [])
 
         rc = block unsafe:
             p = block if addr.size():
@@ -310,11 +355,11 @@ fn sockRun(
 
             break c.errno
 
-        return done(rc, [])
+        return sockDone(replyFd, rc, [])
 
     if op == CTL_CONNECT:
         addr = curTakeAddr(&cur) else:
-            return done(c.EINVAL, [])
+            return sockDone(replyFd, c.EINVAL, [])
 
         err = block unsafe:
             p = block if addr.size():
@@ -333,7 +378,7 @@ fn sockRun(
         if (err == c.EINPROGRESS or err == c.EALREADY) and not nonblock:
             return OUT_WRITE
 
-        return done(err, [])
+        return sockDone(replyFd, err, [])
 
     if op == CTL_LISTEN:
         err = block unsafe:
@@ -342,7 +387,7 @@ fn sockRun(
 
             break c.errno
 
-        return done(err, [])
+        return sockDone(replyFd, err, [])
 
     if op == CTL_ACCEPT:
         peer    = [128]u8()
@@ -358,9 +403,9 @@ fn sockRun(
             aborted = s.sockmgrs and err == c.EAGAIN
 
             if aborted:
-                return done(c.ECONNABORTED, [])
+                return sockDone(replyFd, c.ECONNABORTED, [])
 
-            return again(OUT_READ, err)
+            return sockAgain(replyFd, nonblock, now, OUT_READ, err)
 
         unsafe _ = inet_set_nonblock(conn)
 
@@ -371,7 +416,7 @@ fn sockRun(
         ) else:
             unsafe _ = ff_close(conn)
 
-            return done(c.ENOMEM, [])
+            return sockDone(replyFd, c.ENOMEM, [])
 
         _, connEnd = made
 
@@ -385,19 +430,20 @@ fn sockRun(
 
         if op == OP_SEND:
             given = curTakeU32(&cur) else:
-                return done(c.EINVAL, [])
+                return sockDone(replyFd, c.EINVAL, [])
 
             a = curTakeAddr(&cur) else:
-                return done(c.EINVAL, [])
+                return sockDone(replyFd, c.EINVAL, [])
 
             if cur.at != cur.data.size():
-                return done(c.EINVAL, [])
+                return sockDone(replyFd, c.EINVAL, [])
 
             addr  = a
             now   = (given & u32(c.MSG_DONTWAIT)) != 0
             flags = wrap<i32>(given & ~u32(c.MSG_DONTWAIT | c.MSG_NOSIGNAL))
         else if body.size() != 12 or (getU32Le(body, 8) & 4) != 0:
-            return done(
+            return sockDone(
+                replyFd,
                 block if memfd < 0 break c.EINVAL else break c.ESPIPE,
                 []
             )
@@ -406,7 +452,8 @@ fn sockRun(
             memfd < 0
             or (s.sockType == c.SOCK_DGRAM and h.arg > SOCK_IO_BUF.size())
         ):
-            return done(
+            return sockDone(
+                replyFd,
                 block if memfd < 0 break c.EINVAL else break c.EMSGSIZE,
                 []
             )
@@ -415,7 +462,7 @@ fn sockRun(
         got  = block unsafe break c.pread(memfd, &SOCK_IO_BUF[0], want, 0)
 
         if got != i32(want):
-            return done(c.EIO, [])
+            return sockDone(replyFd, c.EIO, [])
 
         n = block unsafe:
             ap = block if addr.size():
@@ -445,83 +492,110 @@ fn sockRun(
         if n < 0:
             err = block unsafe break c.errno
 
-            return again(OUT_WRITE, err)
+            return sockAgain(replyFd, nonblock, now, OUT_WRITE, err)
 
-        count = u32(n)
+        SOCK_COUNT = u32(n)
 
-        return done(0, bytesOf(&count))
+        return sockDone(replyFd, 0, bytesOf(&SOCK_COUNT))
 
     if op == OP_RECV or op == OP_READ:
         flags = i32(0)
 
         if op == OP_RECV:
             given = curTakeU32(&cur) else:
-                return done(c.EINVAL, [])
+                return sockDone(replyFd, c.EINVAL, [])
 
             now   = (given & u32(c.MSG_DONTWAIT)) != 0
             flags = wrap<i32>(given & ~u32(c.MSG_DONTWAIT | c.MSG_NOSIGNAL))
         else if body.size() != 12 or (getU32Le(body, 8) & 4) != 0:
-            return done(
+            return sockDone(
+                replyFd,
                 block if memfd < 0 break c.EINVAL else break c.ESPIPE,
                 []
             )
 
         if memfd < 0:
-            return done(c.EINVAL, [])
+            return sockDone(replyFd, c.EINVAL, [])
 
-        from    = [128]u8()
-        fromLen = u32(from.size())
-        room    = min(usize(h.arg), SOCK_IO_BUF.size())
+        room = min(usize(h.arg), SOCK_IO_BUF.size())
 
-        n = block unsafe:
+        n = block -> i32 unsafe:
+            if s.sockType == c.SOCK_STREAM:
+                SOCK_FROM_LEN = 0
+
+                break ff_recvfrom(
+                    s.ff,
+                    &SOCK_IO_BUF[0],
+                    room,
+                    flags,
+                    null,
+                    null
+                )
+
+            SOCK_FROM_LEN = u32(SOCK_FROM.size())
+
             break ff_recvfrom(
                 s.ff,
                 &SOCK_IO_BUF[0],
                 room,
                 flags,
-                &from[0],
-                cast<*mut u8>(&fromLen)
+                &SOCK_FROM[0],
+                cast<*mut u8>(&SOCK_FROM_LEN)
             )
 
         if n < 0:
             err = block unsafe break c.errno
 
-            return again(OUT_READ, err)
+            return sockAgain(replyFd, nonblock, now, OUT_READ, err)
 
         if (
             s.sockType == c.SOCK_DGRAM
             and n == 0
-            and fromLen == 0
+            and SOCK_FROM_LEN == 0
             and (op == OP_RECV or h.arg != 0)
         ):
-            return again(OUT_READ, c.EAGAIN)
+            return sockAgain(replyFd, nonblock, now, OUT_READ, c.EAGAIN)
 
         if n > 0:
             wrote = block unsafe:
                 break c.pwrite(memfd, &SOCK_IO_BUF[0], usize(n), 0)
 
             if wrote != n:
-                return done(c.EIO, [])
+                return sockDone(replyFd, c.EIO, [])
 
         if (flags & c.MSG_PEEK) == 0:
             sockDrained(s)
 
-        if s.sockType == c.SOCK_STREAM:
-            fromLen = 0
-
         if op == OP_READ:
-            count = u32(n)
+            SOCK_COUNT = u32(n)
 
-            return done(0, bytesOf(&count))
+            return sockDone(replyFd, 0, bytesOf(&SOCK_COUNT))
 
-        said = Buffer()
+        v = u32(n)
 
-        said.pushU32Le(u32(n))
-        said.pushU32Le(0)
-        said.pushU32Le(fromLen)
-        said.append(from.all().part(0, fromLen))
+        SOCK_RECV_BUF[0]  = u8(v & 0xff)
+        SOCK_RECV_BUF[1]  = u8((v >> 8) & 0xff)
+        SOCK_RECV_BUF[2]  = u8((v >> 16) & 0xff)
+        SOCK_RECV_BUF[3]  = u8(v >> 24)
+        SOCK_RECV_BUF[4]  = 0
+        SOCK_RECV_BUF[5]  = 0
+        SOCK_RECV_BUF[6]  = 0
+        SOCK_RECV_BUF[7]  = 0
+        SOCK_RECV_BUF[8]  = u8(SOCK_FROM_LEN & 0xff)
+        SOCK_RECV_BUF[9]  = u8((SOCK_FROM_LEN >> 8) & 0xff)
+        SOCK_RECV_BUF[10] = u8((SOCK_FROM_LEN >> 16) & 0xff)
+        SOCK_RECV_BUF[11] = u8(SOCK_FROM_LEN >> 24)
 
-        return done(0, said.all())
+        if SOCK_FROM_LEN > 0:
+            SOCK_RECV_BUF.all()
+                .rest(12)
+                .copy(SOCK_FROM.all().part(0, usize(SOCK_FROM_LEN)))
+
+        return sockDone(
+            replyFd,
+            0,
+            SOCK_RECV_BUF.all().part(0, 12 + usize(SOCK_FROM_LEN))
+        )
 
     if op == CTL_SOCKNAME:
         name    = [128]u8()
@@ -534,23 +608,23 @@ fn sockRun(
             break ff_getsockname(s.ff, &name[0], cast<*mut u8>(&nameLen))
 
         if r == 0:
-            return done(0, name.all().part(0, nameLen))
+            return sockDone(replyFd, 0, name.all().part(0, nameLen))
 
         err = block unsafe break c.errno
 
-        return done(err, [])
+        return sockDone(replyFd, err, [])
 
     if op == CTL_GETSOCKOPT:
         level = curTakeU32(&cur) else:
-            return done(c.EINVAL, [])
+            return sockDone(replyFd, c.EINVAL, [])
 
         name = curTakeU32(&cur) else:
-            return done(c.EINVAL, [])
+            return sockDone(replyFd, c.EINVAL, [])
 
         if level == u32(c.SOL_SOCKET) and name == u32(c.SO_TYPE):
             t = s.sockType
 
-            return done(0, bytesOf(&t))
+            return sockDone(replyFd, 0, bytesOf(&t))
 
         val    = [256]u8()
         valLen = u32(val.size())
@@ -567,7 +641,7 @@ fn sockRun(
         if r != 0:
             err = block unsafe break c.errno
 
-            return done(err, [])
+            return sockDone(replyFd, err, [])
 
         if (
             level == u32(c.SOL_SOCKET)
@@ -576,16 +650,16 @@ fn sockRun(
         ):
             tv = sockTimeoutOf(val.all())
 
-            return done(0, bytesOf(&tv))
+            return sockDone(replyFd, 0, bytesOf(&tv))
 
-        return done(0, val.all().part(0, valLen))
+        return sockDone(replyFd, 0, val.all().part(0, valLen))
 
     if op == CTL_SETSOCKOPT:
         level = curTakeU32(&cur) else:
-            return done(c.EINVAL, [])
+            return sockDone(replyFd, c.EINVAL, [])
 
         name = curTakeU32(&cur) else:
-            return done(c.EINVAL, [])
+            return sockDone(replyFd, c.EINVAL, [])
 
         err = sockSetOption(
             s.ff,
@@ -595,7 +669,7 @@ fn sockRun(
             cur.data.rest(cur.at)
         )
 
-        return done(err, [])
+        return sockDone(replyFd, err, [])
 
     if op == CTL_SHUTDOWN:
         err = block unsafe:
@@ -604,16 +678,16 @@ fn sockRun(
 
             break c.errno
 
-        return done(err, [])
+        return sockDone(replyFd, err, [])
 
     if op == OP_FSTAT:
         st = Stat:
             mode  = c.S_IFSOCK | 0x1ff
             nlink = 1
 
-        return done(0, bytesOf(&st))
+        return sockDone(replyFd, 0, bytesOf(&st))
 
-    return done(unserved(op), [])
+    return sockDone(replyFd, unserved(op), [])
 
 
 fn sockWait(
@@ -837,8 +911,6 @@ fn socketsHand(call: *mut Call<InetOf>):
 
 
 fn socketsHandle(call: *mut Call<InetOf>):
-    stackClock()
-
     s = call.on.of.sock else:
         call.fail(c.EINVAL)
 
@@ -889,49 +961,49 @@ fn socketsTurn() -> i32:
     if SOCK_KQ < 0:
         return -1
 
-    for _, s in SOCK_BY_ID:
+    for s in SOCK_LIVE:
         s.ready = 0
-
-    ids     = [64]u32()
-    filters = [64]i16()
-    flags   = [64]u16()
 
     n = block unsafe:
         break inet_kq_poll(
             SOCK_KQ,
-            cast<*mut u8>(&ids[0]),
-            cast<*mut u8>(&filters[0]),
-            cast<*mut u8>(&flags[0]),
+            cast<*mut u8>(&SOCK_IDS[0]),
+            cast<*mut u8>(&SOCK_FILTERS[0]),
+            cast<*mut u8>(&SOCK_FLAGS[0]),
             64
         )
 
-    for i in range(usize(max(n, 0))) if s = SOCK_BY_ID[ids[i]]:
-        isRead = filters[i] == EVFILT_READ_VAL
+    for i in range(usize(max(n, 0))):
+        id = usize(SOCK_IDS[i])
 
-        s.ready = (
-            s.ready | u32(block if isRead break c.POLLIN else break c.POLLOUT)
-        )
+        if id < SOCK_SLOTS.size() if s = SOCK_SLOTS[id]:
+            isRead = SOCK_FILTERS[i] == EVFILT_READ_VAL
 
-        if (flags[i] & EV_EOF_VAL) != 0:
             s.ready = (
                 s.ready
-                | (block if isRead break READ_ENDED else break WRITE_ENDED)
+                | u32(block if isRead break c.POLLIN else break c.POLLOUT)
             )
 
-    list = Vec<*mut InetSocket>()
+            if (SOCK_FLAGS[i] & EV_EOF_VAL) != 0:
+                s.ready = (
+                    s.ready
+                    | (block if isRead break READ_ENDED else break WRITE_ENDED)
+                )
 
-    for _, s in SOCK_BY_ID:
+    SOCK_TURN.cut(0)
+
+    for s in SOCK_LIVE:
         if (s.ready & (READ_ENDED | WRITE_ENDED)) == (READ_ENDED | WRITE_ENDED):
             s.ready = s.ready | u32(c.POLLHUP)
 
         s.ready = s.ready & ~(READ_ENDED | WRITE_ENDED)
 
-        list.pushBack(s)
+        SOCK_TURN.pushBack(s)
 
     now = stackNow()
     due = i64(-1)
 
-    for s in list if not s.gone:
+    for s in SOCK_TURN if not s.gone:
         for side in range(usize(2)) if w = s.waiting[side]:
             mask = block -> u32:
                 if side == 0:

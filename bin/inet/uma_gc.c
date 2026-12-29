@@ -17,6 +17,38 @@
 #include "ff_host_interface.h"
 
 extern void smr_init(void);
+extern void *ff_malloc_noptr(uint64_t size);
+extern void *ff_malloc_noptr_uninit(uint64_t size);
+
+static int
+uma_is_noptr_name(const char *name)
+{
+	if (name == NULL)
+		return (0);
+	return (strcmp(name, "mbuf_cluster") == 0 ||
+	    strcmp(name, "mbuf_jumbo_page") == 0 ||
+	    strcmp(name, "mbuf_jumbo_9k") == 0 ||
+	    strcmp(name, "mbuf_jumbo_16k") == 0 ||
+	    strcmp(name, "mbuf_ext_refcnt") == 0);
+}
+
+static int
+uma_cache_cap_for(const char *name)
+{
+	if (name == NULL)
+		return (0);
+	if (strcmp(name, "mbuf") == 0 ||
+	    strcmp(name, "mbuf_packet") == 0 ||
+	    strcmp(name, "mbuf_cluster") == 0 ||
+	    strcmp(name, "mbuf_jumbo_page") == 0 ||
+	    strcmp(name, "mbuf_ext_refcnt") == 0)
+		return (512);
+	if (strcmp(name, "mbuf_jumbo_16k") == 0)
+		return (128);
+	if (strcmp(name, "mbuf_jumbo_9k") == 0)
+		return (64);
+	return (0);
+}
 
 struct uma_zone {
 	const char	*name;
@@ -32,12 +64,72 @@ struct uma_zone {
 	void		*arg;
 	struct uma_zone	*primary;
 	uint32_t	flags;
+	int		noptr;
+	void		**cache;
+	int		cache_n;
+	int		cache_max;
+	struct uma_zone	*cache_next;
 	smr_t		smr;
 	int		max_items;
 	int		cur_items;
 	uma_maxaction_t	maxaction;
 	const char	*warning;
 };
+
+static struct uma_zone *uma_cached_zones;
+
+static void
+uma_zone_enable_cache(struct uma_zone *z, const char *name)
+{
+	int cap;
+
+	cap = uma_cache_cap_for(name);
+	if (cap <= 0)
+		return;
+	z->cache = ff_calloc((uint64_t)cap, sizeof(void *));
+	if (z->cache == NULL)
+		return;
+	z->cache_max = cap;
+	z->cache_n = 0;
+	z->cache_next = uma_cached_zones;
+	uma_cached_zones = z;
+}
+
+static void
+uma_zone_drain_one(struct uma_zone *zone)
+{
+	int i;
+	void *item;
+
+	if (zone == NULL || zone->cache == NULL)
+		return;
+	while (zone->cache_n > 0) {
+		i = --zone->cache_n;
+		item = zone->cache[i];
+		zone->cache[i] = NULL;
+		if (item == NULL)
+			continue;
+		if (zone->zfini != NULL)
+			zone->zfini(item, (int)zone->size);
+		if (zone->fini != NULL)
+			zone->fini(item, (int)zone->size);
+		if (zone->zrelease != NULL)
+			zone->zrelease(zone->arg, &item, 1);
+		else
+			ff_free(item);
+	}
+}
+
+void
+uma_drain_caches(void)
+{
+	struct uma_zone *z;
+
+	for (z = uma_cached_zones; z != NULL; z = z->cache_next) {
+		if (z->cache_n > 0)
+			uma_zone_drain_one(z);
+	}
+}
 
 static unsigned int uma_cache_align_mask = 63;
 
@@ -82,6 +174,8 @@ uma_zcreate(const char *name, size_t size, uma_ctor ctor, uma_dtor dtor,
 	z->init = uminit;
 	z->fini = fini;
 	z->flags = flags;
+	z->noptr = uma_is_noptr_name(name);
+	uma_zone_enable_cache(z, name);
 	if ((flags & UMA_ZONE_SMR) != 0)
 		z->smr = smr_create(name, 0, 0);
 	return (z);
@@ -106,6 +200,7 @@ uma_zsecond_create(const char *name, uma_ctor ctor, uma_dtor dtor,
 	z->ctor = ctor;
 	z->dtor = dtor;
 	z->flags = UMA_ZONE_SECONDARY;
+	uma_zone_enable_cache(z, name);
 	return (z);
 }
 
@@ -137,19 +232,31 @@ uma_zdestroy(uma_zone_t zone)
 {
 	if (zone == NULL)
 		return;
+	uma_zone_drain_one(zone);
 	if (zone->smr != NULL && (zone->flags & UMA_ZONE_SMR) != 0)
 		smr_destroy(zone->smr);
 	ff_free(zone);
 }
 
-void *
-uma_zalloc_arg(uma_zone_t zone, void *arg, int flags)
+static void
+uma_zfree_slow(uma_zone_t zone, void *item)
+{
+	if (zone->zfini != NULL)
+		zone->zfini(item, (int)zone->size);
+	if (zone->fini != NULL)
+		zone->fini(item, (int)zone->size);
+	if (zone->zrelease != NULL)
+		zone->zrelease(zone->arg, &item, 1);
+	else
+		ff_free(item);
+}
+
+static void *
+uma_zalloc_slow(uma_zone_t zone, void *arg, int flags)
 {
 	void *item;
 	size_t sz;
 
-	if (zone == NULL)
-		return (NULL);
 	if (zone->max_items > 0 && zone->cur_items >= zone->max_items) {
 		if (zone->maxaction != NULL)
 			zone->maxaction(zone, flags);
@@ -162,7 +269,14 @@ uma_zalloc_arg(uma_zone_t zone, void *arg, int flags)
 			return (NULL);
 	} else {
 		sz = zone->size > 0 ? zone->size : 1;
-		item = ff_calloc(1, sz);
+		if (zone->noptr) {
+			if ((flags & M_ZERO) != 0)
+				item = ff_malloc_noptr(sz);
+			else
+				item = ff_malloc_noptr_uninit(sz);
+		} else {
+			item = ff_malloc(sz);
+		}
 		if (item == NULL)
 			return (NULL);
 	}
@@ -183,18 +297,35 @@ uma_zalloc_arg(uma_zone_t zone, void *arg, int flags)
 		return (NULL);
 	}
 	if (zone->ctor != NULL && zone->ctor(item, (int)zone->size, arg, flags) != 0) {
-		if (zone->zfini != NULL)
-			zone->zfini(item, (int)zone->size);
-		if (zone->fini != NULL)
-			zone->fini(item, (int)zone->size);
-		if (zone->zrelease != NULL)
-			zone->zrelease(zone->arg, &item, 1);
-		else
-			ff_free(item);
+		uma_zfree_slow(zone, item);
 		return (NULL);
 	}
 	zone->cur_items++;
 	return (item);
+}
+
+void *
+uma_zalloc_arg(uma_zone_t zone, void *arg, int flags)
+{
+	void *item;
+
+	if (zone == NULL)
+		return (NULL);
+	if (zone->cache_n > 0 && (flags & M_ZERO) == 0 &&
+	    (zone->max_items <= 0 || zone->cur_items < zone->max_items)) {
+		int idx = --zone->cache_n;
+
+		item = zone->cache[idx];
+		zone->cache[idx] = NULL;
+		if (zone->ctor != NULL &&
+		    zone->ctor(item, (int)zone->size, arg, flags) != 0) {
+			uma_zfree_slow(zone, item);
+			return (NULL);
+		}
+		zone->cur_items++;
+		return (item);
+	}
+	return (uma_zalloc_slow(zone, arg, flags));
 }
 
 void *
@@ -223,16 +354,13 @@ uma_zfree_arg(uma_zone_t zone, void *item, void *arg)
 		return;
 	if (zone->dtor != NULL)
 		zone->dtor(item, (int)zone->size, arg);
-	if (zone->zfini != NULL)
-		zone->zfini(item, (int)zone->size);
-	if (zone->fini != NULL)
-		zone->fini(item, (int)zone->size);
 	if (zone->cur_items > 0)
 		zone->cur_items--;
-	if (zone->zrelease != NULL)
-		zone->zrelease(zone->arg, &item, 1);
-	else
-		ff_free(item);
+	if (zone->cache_n < zone->cache_max) {
+		zone->cache[zone->cache_n++] = item;
+		return;
+	}
+	uma_zfree_slow(zone, item);
 }
 
 void
@@ -257,6 +385,7 @@ void
 uma_reclaim(int req)
 {
 	(void)req;
+	uma_drain_caches();
 }
 
 void
@@ -264,21 +393,22 @@ uma_reclaim_domain(int req, int domain)
 {
 	(void)req;
 	(void)domain;
+	uma_drain_caches();
 }
 
 void
 uma_zone_reclaim(uma_zone_t zone, int req)
 {
-	(void)zone;
 	(void)req;
+	uma_zone_drain_one(zone);
 }
 
 void
 uma_zone_reclaim_domain(uma_zone_t zone, int req, int domain)
 {
-	(void)zone;
 	(void)req;
 	(void)domain;
+	uma_zone_drain_one(zone);
 }
 
 void
