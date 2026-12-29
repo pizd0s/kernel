@@ -322,12 +322,15 @@ fn receive(from: i32, to: []mut u8, rights: *mut Rights) throws -> Came unsafe:
         m.msg_controllen >= sizeof(c.cmsghdr)
         and rights.head.cmsg_level == c.SOL_SOCKET
         and rights.head.cmsg_type == c.SCM_RIGHTS
+        and rights.head.cmsg_len >= sizeof(c.cmsghdr)
     )
+
+    avail = min(rights.head.cmsg_len, m.msg_controllen)
 
     return Came:
         bytes = u32(n)
         fds   = block if brings:
-            break (rights.head.cmsg_len - sizeof(c.cmsghdr)) / sizeof(i32)
+            break min((avail - sizeof(c.cmsghdr)) / sizeof(i32), RIGHTS_MAX)
         else:
             break 0
 

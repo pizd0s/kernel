@@ -311,13 +311,18 @@ fn reads(n: N, call: *mut Call<T>) throws:
     if not on.reads:
         throw c.EBADF
 
-    from  = block if io.there break io.off else break on.pos
-    bytes = n.read(from, call.h.arg)
+    from = block if io.there break io.off else break on.pos
+
+    room = u32(
+        min(u64(call.h.arg), u64(c.INT64_MAX) - min(from, u64(c.INT64_MAX)))
+    )
+
+    bytes = n.read(from, room)
 
     call.give(bytes, 0)
 
     if not io.there:
-        on.pos = from + bytes.size()
+        on.pos = min(from + bytes.size(), u64(c.INT64_MAX))
 
     call.ok(bytes.size())
 
@@ -336,8 +341,15 @@ fn writes(n: N, call: *mut Call<T>) throws:
     else:
         break on.pos
 
+    room = u32(
+        min(u64(call.h.arg), u64(c.INT64_MAX) - min(to, u64(c.INT64_MAX)))
+    )
+
+    if call.h.arg and not room:
+        throw c.EFBIG
+
     memory = call.memory()
-    bytes  = n.write(to, call.h.arg)
+    bytes  = n.write(to, room)
 
     if bytes.size():
         got = block unsafe break c.pread(memory, bytes.items(), bytes.size(), 0)
@@ -346,6 +358,6 @@ fn writes(n: N, call: *mut Call<T>) throws:
             throw c.EIO
 
     if not io.there:
-        on.pos = to + bytes.size()
+        on.pos = min(to + bytes.size(), u64(c.INT64_MAX))
 
     call.ok(bytes.size())

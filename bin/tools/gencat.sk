@@ -240,10 +240,12 @@ fn number(s: *mut CatSource, most: u32) throws -> u32:
     n = u32(0)
 
     while s.see() >= '0' and s.see() <= '9' step s.at += 1:
-        n = n * 10 + (s.see() - '0')
+        d = u32(s.see() - '0')
 
-        if n > most:
+        if d > most or n > (most - d) / 10:
             throw c.EINVAL
+
+        n = n * 10 + d
 
     if not n:
         throw c.EINVAL
@@ -488,7 +490,12 @@ fn gencatMain(args: []Str) -> i32:
 
     if out != "-":
         catMerge(out) else e if e.errno() != c.ENOENT:
-            return catFailed(out, "not a message catalog")
+            why = block if e.errno() == c.EINVAL:
+                break "not a message catalog"
+            else:
+                break e.words()
+
+            return catFailed(out, why)
 
     for i in range(2, args.size()):
         text = catContents(args[i]) else e:

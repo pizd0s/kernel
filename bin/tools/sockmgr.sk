@@ -868,11 +868,15 @@ fn names(e: *Endpoint<SockOf>) throws -> []u8:
 
         left = got.part(0, u32(n))
 
-        while left.size():
+        block parse while left.size():
             kind = left[0]
-            name = left.rest(1).upTo(0)
+            rest = left.rest(1)
+            name = rest.upTo(0)
 
-            left = left.rest(name.size() + 2)
+            if name.size() == rest.size():
+                break parse
+
+            left = rest.rest(name.size() + 1)
 
             if kind == c.WATCH_EXISTING or kind == c.WATCH_ADDED:
                 yield name
@@ -995,7 +999,7 @@ fn said(card: *mut SockCard, text: []u8):
 
     for s in SOCK_SOCKETS if not s.gone and s.listening and s.isFor(card):
         s.listenOn(card) else:
-            return
+            _ = 0
 
 
 // ---- the files --------------------------------------------------------------

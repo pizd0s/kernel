@@ -228,11 +228,23 @@ fn partitions(name: Str, size: u64, ready: i32):
     if table.entrySize < 128 or table.entrySize > 4096 or table.count > 1024:
         return
 
+    sectors = size / BLK_SECTOR
+
+    if table.entries >= sectors:
+        return
+
+    base = table.entries * BLK_SECTOR
+
     for i in range(table.count):
         e    = GptEntry()
         none = [16]u8()
-        at   = table.entries * BLK_SECTOR + i * table.entrySize
-        ok   = block unsafe break blkLoad(bytesIn(&e), at)
+        off  = u64(i) * u64(table.entrySize)
+
+        if off > size - base:
+            return
+
+        at = base + off
+        ok = block unsafe break blkLoad(bytesIn(&e), at)
 
         if not ok:
             return

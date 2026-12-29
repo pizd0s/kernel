@@ -879,11 +879,14 @@ fn write(n: *mut TmpNode, off: u64, count: u32) throws -> []mut u8:
     if n.kind != TMP_FILE:
         throw c.EINVAL
 
+    if not count:
+        return []mut u8()
+
     size = n.size()
     end  = max(size + TMP_CAPACITY - TMP_TREE.used, off)
     some = min(u64(count), end - off)
 
-    if count and not some:
+    if not some:
         throw c.ENOSPC
 
     if off + some > size:

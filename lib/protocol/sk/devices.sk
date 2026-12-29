@@ -132,9 +132,9 @@ fn written(call: *mut Call<T>, most: u32) throws -> Buffer:
 // where its other arguments begin.
 fn ready(args: []Str) -> (i32, usize):
     if args.size() > 2 and args[1] == "-r":
-        if fd = args[2].all().number():
+        if fd = args[2].all().number() if fd <= u32(c.INT_MAX):
             return (i32(fd), u32(3))
 
-        return (0, u32(3))
+        return (-1, u32(3))
 
     return (-1, u32(1))

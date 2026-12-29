@@ -217,7 +217,8 @@ fn set(t: *mut PtyTerminal, settings: *c.termios):
 
         t.line.resize(0)
 
-        t.lines = 0
+        t.literal = false
+        t.lines   = 0
     else if last = t.input.last():
         last.ends = true
         t.lines   = 1

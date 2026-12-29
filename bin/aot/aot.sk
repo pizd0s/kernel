@@ -120,12 +120,12 @@ fn uleb(r: *mut ByteReader, bits: u32) -> u64:
         shift += 7
 
         if not b & 128:
-            if shift > bits + 6 or (shift > bits and b >> (bits + 7 - shift)):
+            if shift > bits and b >> (bits + 7 - shift):
                 fail("malformed module: a number too long")
 
             return n
 
-        if shift >= bits + 7:
+        if shift >= bits:
             fail("malformed module: a number too long")
 
 
@@ -154,12 +154,24 @@ fn sleb(r: *mut ByteReader, bits: u32) -> u64:
         shift += 7
 
         if not b & 128:
+            if shift > bits:
+                keep = bits + 7 - shift
+                sign = (b >> (keep - 1)) & 1
+
+                want = block if sign != 0:
+                    break (u8(1) << (7 - keep)) - 1
+                else:
+                    break u8(0)
+
+                if (b >> keep) != want:
+                    fail("malformed module: a number too long")
+
             if shift < 64 and b & 64:
                 n |= ~u64(0) << shift
 
             return n
 
-        if shift >= bits + 7:
+        if shift >= bits:
             fail("malformed module: a number too long")
 
 
@@ -422,12 +434,24 @@ fn i32leb(s: *mut Source) -> u32:
         shift += 7
 
         if not b & 128:
+            if shift > 32:
+                keep = 39 - shift
+                sign = (b >> (keep - 1)) & 1
+
+                want = block if sign != 0:
+                    break (u8(1) << (7 - keep)) - 1
+                else:
+                    break u8(0)
+
+                if (b >> keep) != want:
+                    fail("malformed module: a number too long")
+
             if shift < 64 and b & 64:
                 n |= ~u64(0) << shift
 
             return wrap<u32>(n)
 
-        if shift >= 39:
+        if shift >= 32:
             fail("malformed module: a number too long")
 
 
@@ -1702,7 +1726,7 @@ fn emitRow(d: *mut DwarfLineDecoder, endSeq: bool):
     d.m.lineRows.pushBack(
         LineRow(
             wrap<u32>(d.address),
-            d.fileBase + wrap<u32>(d.file),
+            wrapAdd(d.fileBase, wrap<u32>(d.file)),
             wrap<u32>(d.line),
             d.seq,
             endSeq
@@ -1843,8 +1867,15 @@ fn runProgram(d: *mut DwarfLineDecoder):
         if op >= u8(d.opcodeBase):
             adj = u64(op) - d.opcodeBase
 
-            d.address += adj / d.lineRange * d.minInst
-            d.line    += d.lineBase + i64(adj % d.lineRange)
+            d.address = wrapAdd(
+                d.address,
+                wrapMul(adj / d.lineRange, d.minInst)
+            )
+
+            d.line = wrapAdd(
+                d.line,
+                wrapAdd(d.lineBase, i64(adj % d.lineRange))
+            )
 
             d.emitRow(false)
         else if op == 0:
@@ -1853,22 +1884,28 @@ fn runProgram(d: *mut DwarfLineDecoder):
         else if op == 1:
             d.emitRow(false)
         else if op == 2:
-            d.address += d.r.dUleb() * d.minInst
+            d.address = wrapAdd(d.address, wrapMul(d.r.dUleb(), d.minInst))
         else if op == 3:
-            d.line += d.r.dSleb()
+            d.line = wrapAdd(d.line, d.r.dSleb())
         else if op == 4:
             d.file = d.r.dUleb()
         else if op == 5 or op == 12:
             _ = d.r.dUleb()
         else if op == 8:
-            d.address += (255 - d.opcodeBase) / d.lineRange * d.minInst
+            d.address = wrapAdd(
+                d.address,
+                wrapMul((255 - d.opcodeBase) / d.lineRange, d.minInst)
+            )
         else if op == 9:
-            d.address += d.r.dFixed(2)
+            d.address = wrapAdd(d.address, d.r.dFixed(2))
         else if op != 6 and op != 7 and op != 10 and op != 11:
-            nOps = u32(d.stdLengths[u32(op) - 1])
+            idx = u32(op) - 1
 
-            for _ in range(nOps):
-                _ = d.r.dUleb()
+            if idx < d.stdLengths.size():
+                nOps = u32(d.stdLengths[idx])
+
+                for _ in range(nOps):
+                    _ = d.r.dUleb()
 
 
 fn decodeUnit(d: *mut DwarfLineDecoder) -> bool:
@@ -1993,7 +2030,7 @@ fn dataSection(m: *mut Module, s: *mut Source, bytes: fn(piece: []u8)):
         if not m.memories:
             fail("unknown memory")
 
-        // An offset is a constant of at most ten bytes, and its end.
+        // An offset is a constant of at most five bytes, and its end.
         offset = block:
             op = s.byte()
 
@@ -2003,16 +2040,7 @@ fn dataSection(m: *mut Module, s: *mut Source, bytes: fn(piece: []u8)):
             if op != 0x41:
                 fail("type mismatch: a constant of another type")
 
-            n     = u32(0)
-            shift = u32(0)
-
-            loop step shift += 7:
-                b = s.byte()
-
-                n |= u32(b & 127) << (shift & 31)
-
-                if not b & 128:
-                    break n
+            break s.i32leb()
 
         if s.byte() != 0x0b:
             fail("constant expression required")
@@ -39750,12 +39778,6 @@ fn validateModule(m: *Module):
         g0 = m.globals[0]
 
         if g0.kind == I32 and g0.changes and g0.bits < SLACK:
-            fail("unsupported: data or the stack in the first KiB of memory")
-
-    if m.tail_ and m.globals.size():
-        g = m.globals[0]
-
-        if g.kind == I32 and g.changes and g.bits < SLACK:
             fail("unsupported: data or the stack in the first KiB of memory")
 
 

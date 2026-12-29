@@ -371,18 +371,25 @@ fn recall(q: *mut DnsQuery) -> bool:
     return false
 
 
-// In the place of the one that is over first.
+// In place of an existing entry for the same name, or the one over first.
 fn keepAnswer(q: *DnsQuery, ttl: u32):
     if not ttl:
         return
 
-    first = u32(0)
+    slot = u32(0)
 
-    for i in range(1, DNS_KEPT.size()):
-        if DNS_KEPT[i].over < DNS_KEPT[first].over:
-            first = i
+    block picked:
+        for i in range(DNS_KEPT.size()):
+            if DNS_KEPT[i].name.all() == q.name.all():
+                slot = i
 
-    DNS_KEPT[first] = DnsKept:
+                break picked
+
+        for i in range(1, DNS_KEPT.size()):
+            if DNS_KEPT[i].over < DNS_KEPT[slot].over:
+                slot = i
+
+    DNS_KEPT[slot] = DnsKept:
         name   = Str(q.name.all())
         answer = Buffer(q.answer.all())
         over   = uptime() + u64(ttl) * 1_000_000_000

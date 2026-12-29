@@ -38,7 +38,7 @@ E2FSPROGS = "1.47.4"
 DOOMGENERIC = "e257a09527062bfb986b6e5e0780839b6cbd5b71"
 PYTHON = "3.14.10"
 STR = "e96fca3f07464a01a4a0f52deb0f6e69be293bd3"
-SHITON = "975d0aaf5e04f1bdf5255986e4a12971e57e0ae1"
+SHITON = "da4b1e1813f66edcec35b278e564e229d7bba89a"
 LLVM = "23.1.5"
 FREEBSD = "14.3"
 OPTIMIZED_ROUTINES = "26.07"
@@ -174,7 +174,7 @@ str_tarball = fetch(
 shiton_tarball = fetch(
     "shiton_tarball",
     f"https://github.com/pizd0s/shiton/archive/{SHITON}.tar.gz",
-    "2e31872659f63b83c9282e7e9269e44d660be735deaa97912a33891f19408c79",
+    "8e620f70e38a67e11b1223a0e4ddab32fe96d21a3f924895951ec71501817e02",
     f"$(B)/ext/shiton-{SHITON}.tar.gz",
 )
 
@@ -1818,6 +1818,7 @@ boot_releases = command(
 
 E2E_TESTED = {
     "aot": [aot, vm, chaos_check, rootfs],
+    "aot_audit": [aot_native],
     "asan": [vm, rootfs, tests_image],
     "asan_bounds": [vm, aot_native, wazero, rootfs],
     "bounded_copy_loops": [vm, aot_native, wazero, rootfs],
@@ -1875,6 +1876,7 @@ APPLICATION_TESTED = {
     "rootfs": [vm, rootfs],
     "console": [vm, rootfs],
     "devices": [vm, rootfs, devices_service],
+    "tools_audit": [vm, rootfs, tools],
     "disks": [vm, rootfs],
     "mounts": [vm, rootfs, watch_dir],
     "net": [vm, net_probe, inet_exe, rootfs, inet_sockets],

@@ -49,10 +49,10 @@ fn errOut(parts: []Str):
 
 
 fn parseFd(s: Str) -> i32:
-    if n = s.all().number():
+    if n = s.all().number() if n <= u32(c.INT_MAX):
         return i32(n)
 
-    return 0
+    return -1
 
 
 // What of a path is after its last "/".

@@ -162,8 +162,9 @@ fn patience(s: *Service<T>) -> i32:
         return -1
 
     left = first - min(uptime(), first)
+    ms   = left / 1_000_000 + u64(left % 1_000_000 != 0)
 
-    return i32(min((left + 999_999) / 1_000_000, u64(c.INT_MAX)))
+    return i32(min(ms, u64(c.INT_MAX)))
 
 
 // ---- the calls --------------------------------------------------------------

@@ -332,7 +332,29 @@ fn register(call: *mut Call<DevEnd>) throws:
         if not part.size():
             throw c.EINVAL
 
-    dir  = DEV_TREE.top()
+    // Validate path components against existing entries before creating any
+    // intermediate directories so failed registrations leave no orphans.
+    cur  = ?*mut DevNode(DEV_TREE.top())
+    name = []u8()
+
+    for part in path.split('/'):
+        if name.size() if d = cur:
+            if nxt = d.child(name):
+                if not nxt.bits.isDir():
+                    throw c.ENOTDIR
+
+                cur = nxt
+            else:
+                cur = null
+
+        name = part
+
+    if d = cur if d.child(name):
+        throw c.EEXIST
+
+    e   = call.service.watch(&end)
+    dir = DEV_TREE.top()
+
     name = []u8()
 
     for part in path.split('/'):
@@ -341,12 +363,8 @@ fn register(call: *mut Call<DevEnd>) throws:
 
         name = part
 
-    if dir.child(name):
-        throw c.EEXIST
-
     mode = call.h.arg & (c.S_IFMT | 0xfff) // 07777
     n    = addDev(dir, name, mode, call.h.uid, call.h.gid)
-    e    = call.service.watch(&end)
 
     e.of = DevEnd(DEV_END_FILE, n)
     n.to = e
