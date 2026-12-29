@@ -38,7 +38,7 @@ E2FSPROGS = "1.47.4"
 DOOMGENERIC = "e257a09527062bfb986b6e5e0780839b6cbd5b71"
 PYTHON = "3.14.10"
 STR = "e96fca3f07464a01a4a0f52deb0f6e69be293bd3"
-SHITON = "081c28dfb518098f7a969a67a4d42197b0fcf5aa"
+SHITON = "35726d697e30b3f1e5f95d96601ed41d66785c06"
 LLVM = "23.1.5"
 FREEBSD = "14.3"
 OPTIMIZED_ROUTINES = "26.07"
@@ -174,7 +174,7 @@ str_tarball = fetch(
 shiton_tarball = fetch(
     "shiton_tarball",
     f"https://github.com/pizd0s/shiton/archive/{SHITON}.tar.gz",
-    "b54bb926720df70588c3f1cbfee7a48d1c6646217b7983a5838717df0dda1b3c",
+    "a26858881ba8a4cb7d3d3b8e57bd66d3d9adce96bd1ad77b607e08a5fc99bf52",
     f"$(B)/ext/shiton-{SHITON}.tar.gz",
 )
 
@@ -756,15 +756,20 @@ libprotocol = sk_library("libprotocol", SK_PROTOCOL, "$(B)/lib/protocol/libproto
 libkernel = sk_library("libkernel", SK_KERNEL, "$(B)/lib/c/libkernel.a", c_names=[libc_kernel])
 
 
-# A program of .sk: what the compiler makes of its sources and .a libraries,
-# with upstream libsk.a and the kernel's overlay (libkernel.a).
-def sk_program(name, sources, output, libs=(), made=(), embedded=()):
+# A program of .sk (and optional .c via Shiton's C frontend): what the compiler
+# makes of its sources and .a libraries, with upstream libsk.a and libkernel.a.
+def sk_program(name, sources, output, libs=(), made=(), embedded=(), cflags=()):
+    c_args = (
+        ["--clang", CLANG, *(arg for fl in cflags for arg in ("--cflag", fl))]
+        if cflags or any(s.endswith((".c", ".c.json")) for s in sources)
+        else []
+    )
     return command(
         name="%s_sk" % name,
         inputs=[*sources, *embedded],
         outputs=[output],
         deps=[shiton, libkernel, *libs, *made],
-        cmd=[shiton.outputs[0], "cc", "--name", name, "-o", output,
+        cmd=[shiton.outputs[0], "cc", "--name", name, *c_args, "-o", output,
              libkernel.outputs[0], shiton.outputs[1], *(lib.outputs[0] for lib in libs),
              *sources, *(node.outputs[0] for node in made)],
         descr="SK",
@@ -1401,15 +1406,14 @@ clang = command(
 llvm_exe = executable("llvm_exe", clang, "$(B)/bin/clang/llvm", level=3)
 
 # pzd packs a module into an executable inside the system, as dev/exe.py
-# does outside: test_clang runs what clang links there.
-pzd_module = command(
-    name="pzd_module",
-    inputs=[*LIBC_HEADERS, "$(S)/bin/pzd/pzd.c", "$(S)/tst/libc/make.py", "$(S)/dev/wasm.py"],
-    outputs=["$(B)/bin/pzd/pzd.wasm"],
-    deps=[libc],
-    cmd=["python3", "$(S)/tst/libc/make.py", CLANG, WASM_LD, "$(S)/bin/pzd/pzd.c", "$(S)/lib/c/include", libc.outputs[0], "$(B)/bin/pzd/pzd.wasm"],
-    descr="CC",
-    color="green",
+# does outside: test_clang runs what clang links there. Compiled through
+# Shiton's C frontend so it runs directly under the moving/compacting GC.
+pzd_module = sk_program(
+    "pzd",
+    ["$(S)/bin/pzd/pzd.c"],
+    "$(B)/bin/pzd/pzd.wasm",
+    embedded=LIBC_HEADERS,
+    cflags=["-nostdinc", "-I$(S)/lib/c/include"],
 )
 pzd = executable("pzd", pzd_module, "$(B)/bin/pzd/pzd")
 

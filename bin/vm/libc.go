@@ -36,6 +36,10 @@ func libc__kernel_gc_manual(on uint32) {
 	proc().libc__kernel_gc_manual(on)
 }
 
+func libc__kernel_gc_tags(state uint32) {
+	proc().libc__kernel_gc_tags(state)
+}
+
 func libc__kernel_program(buf, size uint32) uint32 {
 	return proc().libc__kernel_program(buf, size)
 }
