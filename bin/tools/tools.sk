@@ -55,20 +55,10 @@ fn parseFd(s: Str) -> i32:
     return -1
 
 
-// What of a path is after its last "/".
-fn toolNameOf(path: []u8) -> []u8:
-    name = []u8()
-
-    for part in path.split('/'):
-        name = part
-
-    return name
-
-
 @entry
 fn main(args: []Str) -> i32:
     block none for i in range(args.size()):
-        name = toolNameOf(args[i].all())
+        name = pathBase(args[i])
 
         for tool in TOOLS.each() if name == tool.name:
             return tool.main(args.rest(i))

@@ -484,8 +484,8 @@ fn devfsMain(args: []Str) -> i32:
     for i in range(given.size() / 2):
         own = given.part(2 * i, 2)
 
-        if own[0].all().begins("net/"):
-            devfsStart("inet", every, [Str(own[0].all().rest(4)), own[1]])
+        if rest = own[0].after("net/"):
+            devfsStart("inet", every, [rest, own[1]])
         else:
             devfsStart("blk", every, own)
 

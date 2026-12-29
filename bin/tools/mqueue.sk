@@ -168,13 +168,7 @@ fn tell(q: *mut MqQueue):
 fn put(q: *mut MqQueue, m: *mut MqMessage):
     q.messages.only fn(x) return not (*x).gone
 
-    at = q.messages.size()
-
-    block found for i in range(q.messages.size()):
-        if q.messages[i].prio < m.prio:
-            at = i
-
-            break found
+    at = q.messages.all().bisect(fn(x) return x.prio < m.prio)
 
     q.messages.pushBack(m)
 

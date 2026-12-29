@@ -83,8 +83,8 @@ fn asked(args: []Str) -> ?Asked:
                 | c.TRACE_SIGNALS
                 | c.TRACE_FAULTS
             )
-        else if said.begins("--strace="):
-            a.traced = classesOf(said.rest(9))
+        else if rest = said.after("--strace="):
+            a.traced = classesOf(rest)
 
             if not a.traced:
                 return null

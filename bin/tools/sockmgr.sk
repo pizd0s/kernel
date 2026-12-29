@@ -987,11 +987,14 @@ fn changed(e: *mut Endpoint<SockOf>) throws:
 fn said(card: *mut SockCard, text: []u8):
     for line in text.split('\n'):
         if x = line.after("inet "):
-            address = x.upTo('/')
-            bits    = x.rest(min(address.size() + 1, x.size()))
+            address, bits = x.splitOnce('/')
 
             card.address = addressOf(address)
-            card.prefix  = block if n = bits.number() break n else break 0
+
+            card.prefix = block if b = bits:
+                break b.number().orElse(0)
+            else:
+                break 0
         else if x = line.after("gateway "):
             card.router = addressOf(x)
 

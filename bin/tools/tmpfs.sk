@@ -24,105 +24,6 @@ const TMP_CAPACITY  = u64(1 << 30)
 const TMP_NODES_MAX = u64(TMP_CAPACITY / BLOCK_SIZE)
 
 
-// ---- a table ----------------------------------------------------------------
-
-
-struct TmpCell<T>:
-    hash: u32
-    item: ?*mut T
-
-
-// Open addressing, linear probing, removal by shifting back what follows: a
-// cell keeps the hash of its item, which a probe compares first. A key is
-// anything with key.hash() that an item.has(key).
-struct TmpTable<T>:
-    cells: Vec<TmpCell<T>>
-    mask:  u32
-    count: u32
-
-
-fn find(t: *TmpTable<T>, key: K) -> ?*mut T:
-    if not t.count:
-        return null
-
-    hash = key.hash()
-    i    = hash & t.mask
-
-    loop step i += 1:
-        cell = &t.cells[i & t.mask]
-
-        item = cell.item else:
-            return null
-
-        if cell.hash == hash and item.has(key):
-            return item
-
-
-fn insert(t: *mut TmpTable<T>, hash: u32, item: *mut T):
-    if (t.count + 1) * 2 > t.cells.size():
-        t.grow()
-
-    t.put(hash, item)
-
-    t.count += 1
-
-
-fn put(t: *mut TmpTable<T>, hash: u32, item: *mut T):
-    i = hash & t.mask
-
-    loop step i += 1 if not t.cells[i & t.mask].item:
-        t.cells[i & t.mask] = TmpCell(hash, item)
-
-        return
-
-
-fn grow(t: *mut TmpTable<T>):
-    size = block if t.count != 0 break (t.mask + 1) * 2 else break 16
-
-    next = TmpTable<T>:
-        mask  = size - 1
-        count = t.count
-
-    next.cells.resize(size)
-
-    for cell in t.cells if item = cell.item:
-        next.put(cell.hash, item)
-
-    swap(t, &next)
-
-
-// Whether what is at j stays there when hole is emptied: its home is in
-// (hole, j], cyclically.
-@inline
-fn tmpStays(hole: u32, home: u32, j: u32, mask: u32) -> bool:
-    return (wrapSub(j, home) & mask) < (wrapSub(j, hole) & mask)
-
-
-fn erase(t: *mut TmpTable<T>, hash: u32, item: *T):
-    if not t.count:
-        fatal("tmpfs: no such item in a table")
-
-    i = hash & t.mask
-
-    while t.cells[i & t.mask].item != item step i += 1:
-        if not t.cells[i & t.mask].item:
-            fatal("tmpfs: no such item in a table")
-
-    hole = i & t.mask
-
-    i = hole + 1
-
-    while t.cells[i & t.mask].item step i += 1:
-        at = i & t.mask
-
-        if not tmpStays(hole, t.cells[at].hash & t.mask, at, t.mask):
-            t.cells[hole] = t.cells[at]
-            hole          = at
-
-    t.cells[hole]  = TmpCell<T>(0, null)
-    t.count       -= 1
-
-
 // ---- the tree ---------------------------------------------------------------
 
 
@@ -171,8 +72,7 @@ struct TmpEntry:
     dir:  *mut TmpNode
     node: *mut TmpNode
     pos:  u64
-    text: Buffer
-    hash: u32
+    text: Str
 
 
 // A directory's entries in the order of their positions; a removed one leaves
@@ -183,7 +83,12 @@ struct TmpSlot:
 
 
 struct TmpNameKey:
-    dir:  *TmpNode
+    dir:  u64
+    name: Str
+
+
+struct TmpNameRef:
+    dir:  u64
     name: []u8
 
 
@@ -193,34 +98,39 @@ struct TmpTree:
     nodes:  u64 // the nodes there are
     used:   u64 // the bytes the files hold
     dev:    u64 // the device of the tree's files
-    byIno:  TmpTable<TmpNode>
-    byName: TmpTable<TmpEntry>
+    byIno:  HashMap<u64, *mut TmpNode>
+    byName: HashMap<TmpNameKey, *mut TmpEntry>
 
 
 var TMP_TREE = TmpTree()
 
-fn has(n: *TmpNode, ino: u64) -> bool return n.ino == ino
-
-
-fn has(e: *TmpEntry, key: TmpNameKey) -> bool:
-    return e.dir == key.dir and e.name() == key.name
-
-
 fn name(e: *TmpEntry) -> []u8 return e.text.all()
 
 
-// FNV-1a over the directory and the name.
-fn hash(key: TmpNameKey) -> u32:
-    h = u64(0xcbf2_9ce4_8422_2325) ^ key.dir.ino
+fn same(a: TmpNameKey, b: TmpNameKey) -> bool:
+    return a.dir == b.dir and a.name == b.name
 
-    for byte in key.name:
+
+fn same(a: TmpNameKey, b: TmpNameRef) -> bool:
+    return a.dir == b.dir and a.name == b.name
+
+
+// FNV-1a over the directory and the name.
+fn tmpNameHash(dir: u64, name: []u8) -> u32:
+    h = u64(0xcbf2_9ce4_8422_2325) ^ dir
+
+    for byte in name:
         h = wrapMul(h ^ byte, u64(0x100_0000_01b3))
 
     return h.hash()
 
 
+fn hash(key: TmpNameKey) -> u32 return tmpNameHash(key.dir, key.name.all())
+fn hash(key: TmpNameRef) -> u32 return tmpNameHash(key.dir, key.name)
+
+
 fn lookup(dir: *TmpNode, name: []u8) -> ?*mut TmpEntry:
-    return TMP_TREE.byName.find(TmpNameKey(dir, name))
+    return TMP_TREE.byName[TmpNameRef(dir.ino, name)]
 
 
 fn touch(n: *mut TmpNode):
@@ -265,7 +175,7 @@ fn tmpNewNode(kind: u32, perm: u32, uid: u32, gid: u32) -> *mut TmpNode:
         mtime = t
         ctime = t
 
-    TMP_TREE.byIno.insert(n.ino.hash(), n)
+    TMP_TREE.byIno[n.ino] = n
 
     return n
 
@@ -282,7 +192,7 @@ fn release(n: *mut TmpNode):
 
             n.bytes.clear()
 
-        TMP_TREE.byIno.erase(n.ino.hash(), n)
+        _ = TMP_TREE.byIno.remove(n.ino)
 
         TMP_TREE.nodes -= 1
         n.released      = true
@@ -293,32 +203,23 @@ fn release(n: *mut TmpNode):
 
 // The first slot past a position.
 fn firstAfter(slots: *Vec<TmpSlot>, pos: u64) -> usize:
-    lo = usize(0)
-    hi = slots.size()
-
-    while lo < hi:
-        mid = lo + (hi - lo) / 2
-
-        if slots[mid].pos <= pos:
-            lo = mid + 1
-        else:
-            hi = mid
-
-    return lo
+    return slots.all().bisect(fn(s) return s.pos > pos)
 
 
 // Puts a name for a node in a directory, after every entry there.
 fn place(dir: *mut TmpNode, name: []u8, n: *mut TmpNode, t: u64):
     dir.given += 1
 
+    owned = Str(name)
+
     e = &TmpEntry:
         dir  = dir
         node = n
         pos  = 2 + dir.given // after "." and ".."
-        hash = TmpNameKey(dir, name).hash()
+        text = owned
 
-    e.text.append(name)
-    TMP_TREE.byName.insert(e.hash, e)
+    TMP_TREE.byName[TmpNameKey(dir.ino, owned)] = e
+
     dir.order.pushBack(TmpSlot(e.pos, e))
 
     dir.names += 1
@@ -338,7 +239,8 @@ fn place(dir: *mut TmpNode, name: []u8, n: *mut TmpNode, t: u64):
 fn unplace(dir: *mut TmpNode, e: *mut TmpEntry, t: u64) -> *mut TmpNode:
     n = e.node
 
-    TMP_TREE.byName.erase(e.hash, e)
+    if not TMP_TREE.byName.remove(TmpNameKey(dir.ino, e.text)):
+        fatal("tmpfs: no such item in a table")
 
     at = firstAfter(&dir.order, e.pos - 1)
 
@@ -641,7 +543,7 @@ fn top(t: *mut TmpTree) -> *mut TmpNode:
     return t.root else fatal("tmpfs: no root")
 
 
-fn node(t: *mut TmpTree, ino: u64) -> ?*mut TmpNode return t.byIno.find(ino)
+fn node(t: *mut TmpTree, ino: u64) -> ?*mut TmpNode return t.byIno[ino]
 fn statfs(n: *TmpNode) -> Statfs return tmpStatfs()
 
 

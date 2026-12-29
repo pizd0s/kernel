@@ -190,40 +190,23 @@ fn name(r: *mut ByteReader) -> []u8 return r.take(r.u32leb())
 
 
 @inline
-fn word(b: *mut Buffer, n: u32):
-    b.pushBack(wrap<u8>(n))
-    b.pushBack(wrap<u8>(n >> 8))
-    b.pushBack(wrap<u8>(n >> 16))
-    b.pushBack(wrap<u8>(n >> 24))
+fn word(b: *mut Buffer, n: u32) b.pushU32Le(n)
 
 
 @inline
-fn long(b: *mut Buffer, n: u64):
-    b.word(wrap<u32>(n))
-    b.word(wrap<u32>(n >> 32))
+fn long(b: *mut Buffer, n: u64) b.pushU64Le(n)
 
 
 @inline
-fn wordAt(b: []u8, at: usize) -> u32:
-    return (
-        u32(b[at])
-        | u32(b[at + 1]) << 8
-        | u32(b[at + 2]) << 16
-        | u32(b[at + 3]) << 24
-    )
+fn wordAt(b: []u8, at: usize) -> u32 return getU32Le(b, at)
 
 
 @inline
-fn longAt(b: []u8, at: usize) -> u64:
-    return u64(b.wordAt(at)) | u64(b.wordAt(at + 4)) << 32
+fn longAt(b: []u8, at: usize) -> u64 return getU64Le(b, at)
 
 
 @inline
-fn putWord(b: []mut u8, at: usize, n: u32):
-    b[at]     = wrap<u8>(n)
-    b[at + 1] = wrap<u8>(n >> 8)
-    b[at + 2] = wrap<u8>(n >> 16)
-    b[at + 3] = wrap<u8>(n >> 24)
+fn putWord(b: []mut u8, at: usize, n: u32) putU32Le(b, at, n)
 
 
 // A number of no sign as Go writes one (binary.Uvarint), and as a module does.
@@ -251,46 +234,6 @@ fn align(b: *mut Buffer, to: usize):
 
 fn aligned(n: u32, to: u32) -> u32 return wrapAdd(n, to - 1) & ~(to - 1)
 fn aligned(n: u64, to: u64) -> u64 return wrapAdd(n, to - 1) & ~(to - 1)
-
-
-// Puts things in the order of a number each has.
-fn sorts(s: []mut T, key: fn(x: T) -> u32):
-    if s.size() < 16:
-        for i in range(1, max(s.size(), 1)):
-            x = s[i]
-            j = i
-
-            while j and key(s[j - 1]) > key(x) step j -= 1:
-                s[j] = s[j - 1]
-
-            s[j] = x
-
-        return
-
-    // A heap, the greatest first, and then each of the greatest to the end.
-    for i in range(s.size() / 2):
-        s.sinks(s.size() / 2 - 1 - i, s.size(), key)
-
-    for i in range(1, s.size()):
-        swap(&s[0], &s[s.size() - i])
-        s.sinks(0, s.size() - i, key)
-
-
-fn sinks(s: []mut T, from: u32, count: u32, key: fn(x: T) -> u32):
-    i = from
-
-    while 2 * i + 1 < count:
-        j = 2 * i + 1
-
-        if j + 1 < count and key(s[j + 1]) > key(s[j]):
-            j += 1
-
-        if key(s[j]) <= key(s[i]):
-            return
-
-        swap(&s[i], &s[j])
-
-        i = j
 
 
 // ---- files ------------------------------------------------------------------
@@ -1248,18 +1191,6 @@ fn readIntoBuf(s: *mut Source, dst: *mut Buffer, len: u32):
 
 
 // Checks RFC 3629 UTF-8 validity for optional debug function names.
-fn utf8Valid(bytes: []u8) -> bool:
-    i = u32(0)
-
-    block ascii while i + 8 <= bytes.size():
-        if (bytes.longAt(i) & u64(0x8080_8080_8080_8080)) == 0:
-            i += 8
-        else:
-            break ascii
-
-    return bytes.rest(i).isValidUtf8()
-
-
 fn optU32(bytes: []u8, pos: *mut u32) -> ?u32:
     v     = u32(0)
     shift = u32(0)
@@ -1386,7 +1317,7 @@ fn readOptionalNamesStream(
                     if blen > 9 and blen <= 256:
                         nm = s.take(blen)
 
-                        if not utf8Valid(nm):
+                        if not nm.isValidUtf8():
                             break done
 
                         if nm.begins("__kernel_"):
@@ -1410,7 +1341,7 @@ fn readOptionalNamesStream(
 
                         break scratch.all()
 
-                    if not utf8Valid(nm):
+                    if not nm.isValidUtf8():
                         break done
 
                     target = idx
@@ -1667,35 +1598,6 @@ fn dwarfForm(
 
 fn rowLess(a: LineRow, b: LineRow) -> bool:
     return a.addr < b.addr or (a.addr == b.addr and a.seq < b.seq)
-
-
-fn sinkLineRows(rows: []mut LineRow, from: u32, count: u32):
-    i = from
-
-    while 2 * i + 1 < count:
-        j = 2 * i + 1
-
-        if j + 1 < count and rowLess(rows[j], rows[j + 1]):
-            j += 1
-
-        if not rowLess(rows[i], rows[j]):
-            return
-
-        swap(&rows[i], &rows[j])
-
-        i = j
-
-
-fn sortLineRows(rows: []mut LineRow):
-    if rows.size() < 2:
-        return
-
-    for i in range(rows.size() / 2):
-        sinkLineRows(rows, rows.size() / 2 - 1 - i, rows.size())
-
-    for i in range(1, rows.size()):
-        swap(&rows[0], &rows[rows.size() - i])
-        sinkLineRows(rows, 0, rows.size() - i)
 
 
 struct DwarfFmt:
@@ -1993,7 +1895,7 @@ fn decodeDebugLines(m: *mut Module):
         if not d.decodeUnit():
             break units
 
-    sortLineRows(m.lineRows.all())
+    m.lineRows.all().sort(rowLess)
 
 
 // The body of the next function: its bytes, there until the next is read.
@@ -19106,7 +19008,7 @@ fn sortHotSlots(sl: *mut Slotter):
     for col in range(s.slots):
         order.pushBack(col)
 
-    order.all().sorts fn(col) return ~u32(min(weights[col], u64(0xffff_ffff)))
+    order.all().sort(fn(a, b) return weights[a] > weights[b])
 
     remap = Vec<u32>()
 
@@ -39753,7 +39655,7 @@ fn validateModule(m: *Module):
         for fnIdx in m.listedOf(&e) if fnIdx >= m.funcs.size():
             fail("unknown function", fnIdx)
 
-    seen = HashMap<Str, bool>()
+    seen = HashSet<Str>()
 
     for e in m.exports:
         name = Str(m.text(e.name))
@@ -39761,7 +39663,7 @@ fn validateModule(m: *Module):
         if seen.has(name):
             fail("duplicate export name")
 
-        seen[name] = true
+        seen.add(name)
 
         if e.kind == OF_FUNC and e.of >= m.funcs.size():
             fail("unknown function", e.of)
@@ -40133,7 +40035,7 @@ fn parseLinkRelocs(r: *mut ByteReader, dst: *mut Vec<LinkReloc>):
 
         dst.pushBack(LinkReloc(kind, offset, index, addend))
 
-    dst.all().sorts(fn(x: LinkReloc) -> u32 return x.offset)
+    dst.all().sort(fn(a, b) return a.offset < b.offset)
 
 
 fn placeLinkRelocs(pieces: []mut LinkPiece, relocs: []mut LinkReloc):
@@ -41166,13 +41068,13 @@ fn finishCompileModule(cl: *mut CompileLinker):
         if nm.size():
             m.setFuncName(ls.objMap[loImported + f], nm)
 
-    expHave = HashMap<Str, bool>()
+    expHave = HashSet<Str>()
 
     for i in range(m.exports.size()):
         if m.exports[i].kind == OF_FUNC:
             m.exports[i].of = m.funcMap[m.exports[i].of]
 
-        expHave[Str(m.text(m.exports[i].name))] = true
+        expHave.add(Str(m.text(m.exports[i].name)))
 
     for i in range(lo.exportedNames.size()):
         nm = lo.raw.partOf(lo.exportedNames[i])
@@ -41290,7 +41192,7 @@ fn linkNameSection(ls: *LinkState, subsections: []u8) -> Buffer:
         else if id == 1:
             sub      = Buffer()
             named    = HashMap<u32, LinkSlice>()
-            fromProg = HashMap<u32, bool>()
+            fromProg = HashSet<u32>()
             order    = Vec<u32>()
             sr       = reader(body)
 
@@ -41307,8 +41209,9 @@ fn linkNameSection(ls: *LinkState, subsections: []u8) -> Buffer:
                     if not named.has(to):
                         order.pushBack(to)
 
-                    named[to]    = LinkSlice(nat, nlen)
-                    fromProg[to] = true
+                    named[to] = LinkSlice(nat, nlen)
+
+                    fromProg.add(to)
 
             for i in range(ls.objMap.size()) if ls.objMap[i] != UNLINKED:
                 nm = lo.names[i]
@@ -41321,18 +41224,15 @@ fn linkNameSection(ls: *LinkState, subsections: []u8) -> Buffer:
                 if nm.count and not named.has(to):
                     order.pushBack(to)
 
-                    named[to]    = nm
-                    fromProg[to] = false
+                    named[to] = nm
 
-            order.all().sorts(fn(x: u32) -> u32 return x)
+            order.all().sort()
             sub.leb(order.size())
 
             for idx in order:
                 sl = named[idx] else fail("aot: missing")
 
-                isP = fromProg[idx] else fail("aot: missing")
-
-                bytes = block if isP:
+                bytes = block if fromProg.has(idx):
                     break body.part(sl.at, sl.count)
                 else:
                     break lo.raw.partOf(sl)
@@ -41365,7 +41265,7 @@ fn linkNameSection(ls: *LinkState, subsections: []u8) -> Buffer:
 
                     nested[to] = LinkSlice(st, u32(sr.at) - st)
 
-            order.all().sorts(fn(x: u32) -> u32 return x)
+            order.all().sort()
             sub.leb(order.size())
 
             for idx in order:
@@ -41928,7 +41828,7 @@ fn buildAuxSections(wl: *mut WasmLinker):
     lo         = wl.lo
     ls         = wl.ls
     expEntries = Buffer()
-    expHave    = HashMap<Str, bool>()
+    expHave    = HashSet<Str>()
 
     if eSec = findProgSec(wl.secs.all(), 7):
         sr = reader(wl.prog.partOf(eSec))
@@ -41944,8 +41844,7 @@ fn buildAuxSections(wl: *mut WasmLinker):
             expEntries.named(nm)
             expEntries.pushBack(kind)
             expEntries.leb(idx)
-
-            expHave[Str(nm)] = true
+            expHave.add(Str(nm))
 
     for i in range(lo.exportedNames.size()) step wl.expCount += 1:
         nm = lo.raw.partOf(lo.exportedNames[i])
@@ -44972,14 +44871,7 @@ fn sortUniqueU32(list: *mut Vec<u32>):
     if n <= 1:
         return
 
-    for i in range(1, n):
-        x = list[i]
-        j = i
-
-        while j > 0 and list[j - 1] > x step j -= 1:
-            list[j] = list[j - 1]
-
-        list[j] = x
+    list.all().sort()
 
     out = u32(1)
 
@@ -44990,20 +44882,10 @@ fn sortUniqueU32(list: *mut Vec<u32>):
 
 
 fn gotSlotOffset(gotList: []u32, id: u32) -> i32:
-    lo = u32(0)
-    hi = gotList.size()
+    mid = gotList.bisect(id)
 
-    while lo < hi:
-        mid = (lo + hi) / 2
-        v   = gotList[mid]
-
-        if v == id:
-            return -8 * i32(gotList.size() - mid)
-
-        if v < id:
-            lo = mid + 1
-        else:
-            hi = mid
+    if mid < gotList.size() and gotList[mid] == id:
+        return -8 * i32(gotList.size() - mid)
 
     fail("aot: unresolved GOT id", id)
 

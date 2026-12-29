@@ -95,13 +95,6 @@ var DNS_STATS   = [2]Stat() // dns/query's, and dns/message's
 // ---- the servers ------------------------------------------------------------
 
 
-fn dnsAfter(a: []u8, b: []u8) -> bool:
-    order = block unsafe:
-        break c.memcmp(a.items(), b.items(), min(a.size(), b.size()))
-
-    return order > 0 or order == 0 and a.size() > b.size()
-
-
 fn dnsCardOf(name: []u8) -> *mut DnsCard:
     for x in DNS_CARDS if x.name.all() == name:
         return x
@@ -109,13 +102,7 @@ fn dnsCardOf(name: []u8) -> *mut DnsCard:
     card = &DnsCard:
         name = Str(name)
 
-    at = DNS_CARDS.size()
-
-    block found for i in range(DNS_CARDS.size()):
-        if DNS_CARDS[i].name.all().dnsAfter(name):
-            at = i
-
-            break found
+    at = DNS_CARDS.all().bisect(fn(x) return x.name.all() > name)
 
     DNS_CARDS.pushBack(card)
 
@@ -132,19 +119,9 @@ fn dnsCardOf(name: []u8) -> *mut DnsCard:
 // The name server of a card, as its stack says it: none of one that is not up,
 // or has none.
 fn dnsServerOf(card: []u8) -> ?u32:
-    path = cBytes(
-        fmtStr(fn(f) _ = f.out("/dev/net/").out(card).out("/iface/status"))
-    )
+    path = fmtStr(fn(f) _ = f.out("/dev/net/").out(card).out("/iface/status"))
 
-    status = block unsafe:
-        break Fd(c.open(path.all().items(), c.O_RDONLY | c.O_CLOEXEC))
-
-    defer status.close()
-
-    if status.none():
-        return null
-
-    text = readAll(Reader(&status)) else:
+    text = readFile(path) else:
         return null
 
     for line in text.all().split('\n') if server = line.after("dns "):
@@ -205,27 +182,12 @@ fn open(card: *mut DnsCard) -> ?*mut Endpoint<DnsOf>:
 // ---- messages ---------------------------------------------------------------
 
 
-fn dnsHalf(m: []u8, at: usize) -> u32 return u32(m[at]) << 8 | m[at + 1]
-
-
-fn dnsWord(m: []u8, at: usize) -> u32:
-    return m.dnsHalf(at) << 16 | m.dnsHalf(at + 2)
-
-
-fn appendHalf(m: *mut Buffer, x: u32):
-    m.pushBack(wrap<u8>(x >> 8))
-    m.pushBack(wrap<u8>(x))
-
+fn dnsHalf(m: []u8, at: usize) -> u32 return u32(getU16Be(m, at))
+fn dnsWord(m: []u8, at: usize) -> u32 return getU32Be(m, at)
+fn appendHalf(m: *mut Buffer, x: u32) m.pushU16Be(wrap<u16>(x))
 
 // A byte a name may have: no space and no control.
 fn isOfDnsName(b: u8) -> bool return b > ' ' and b != 0x7f
-
-
-fn dnsLowered(b: u8) -> u8:
-    if b >= 'A' and b <= 'Z':
-        return b | 0x20
-    else:
-        return b
 
 
 // The question of a name's addresses, of the internet, that wants all of the
@@ -309,7 +271,7 @@ fn nameAt(m: []u8, from: usize, name: *mut Buffer) throws -> usize:
 
 fn dnsLower(name: *mut Buffer):
     for i in range(name.size()):
-        name[i] = name[i].dnsLowered()
+        name[i] = name[i].toLower()
 
 
 // A record of an answer: whose it is, and where its data is in the message.

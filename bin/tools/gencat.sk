@@ -38,13 +38,8 @@ var CAT_TEXTS    = Buffer()
 
 // Where a message is, or would be.
 fn catPlace(set: u32, number: u32) -> usize:
-    for i in range(CAT_MESSAGES.size()):
-        m = CAT_MESSAGES[i]
-
-        if m.set > set or m.set == set and m.number >= number:
-            return i
-
-    return CAT_MESSAGES.size()
+    return CAT_MESSAGES.all()
+        .bisect(fn(m) return m.set > set or m.set == set and m.number >= number)
 
 
 fn catPut(set: u32, number: u32, text: []u8):
@@ -83,19 +78,10 @@ fn catWordAt(s: []u8, at: usize) throws -> u32:
     if at > s.size() or s.size() - at < 4:
         throw c.EINVAL
 
-    return (
-        u32(s[at]) << 24
-        | u32(s[at + 1]) << 16
-        | u32(s[at + 2]) << 8
-        | s[at + 3]
-    )
+    return getU32Be(s, at)
 
 
-fn catPutWord(b: *mut Buffer, n: u32):
-    b.pushBack(u8(n >> 24))
-    b.pushBack(u8(n >> 16 & 0xff))
-    b.pushBack(u8(n >> 8 & 0xff))
-    b.pushBack(u8(n & 0xff))
+fn catPutWord(b: *mut Buffer, n: u32) b.pushU32Be(n)
 
 
 // Puts what a catalog has, or throws for one that is none.
@@ -423,17 +409,7 @@ fn catContents(path: Str) throws -> Buffer:
 
         return readAll(Reader(&f))
 
-    z = cBytes(path)
-
-    fd = block unsafe:
-        break Fd(c.open(z.all().items(), c.O_RDONLY | c.O_CLOEXEC))
-
-    defer fd.close()
-
-    if fd.none() unsafe:
-        throw c.errno
-
-    return readAll(Reader(&fd))
+    return readFile(path)
 
 
 // The catalog in place of what its path has.

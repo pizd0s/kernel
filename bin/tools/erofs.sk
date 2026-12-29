@@ -101,36 +101,13 @@ fn may(n: ErofsNode, h: *Header, want: u32) -> bool:
 fn text(e: *ErofsEntry) -> []u8 return EROFS_IMAGE.names.part(e.name, e.length)
 
 
-fn erofsCompare(a: []u8, b: []u8) -> i32:
-    order = block unsafe:
-        break c.memcmp(a.items(), b.items(), min(a.size(), b.size()))
-
-    if order:
-        return order
-
-    if a.size() < b.size():
-        return -1
-    else:
-        return i32(a.size() > b.size())
-
-
 // The node a name of a directory is of.
 fn child(dir: ErofsNode, name: []u8) -> ?ErofsNode:
-    low  = dir.row().data
-    high = low + dir.row().size
+    entries = EROFS_IMAGE.entries.part(dir.row().data, dir.row().size)
+    at      = entries.bisect(fn(e) return compare(e.text(), name) >= 0)
 
-    while low < high:
-        mid   = low + (high - low) / 2
-        e     = &EROFS_IMAGE.entries[mid]
-        order = erofsCompare(e.text(), name)
-
-        if not order:
-            return ErofsNode(e.node)
-
-        if order < 0:
-            low = mid + 1
-        else:
-            high = mid
+    if at < entries.size() and entries[at].text() == name:
+        return ErofsNode(entries[at].node)
 
     return null
 

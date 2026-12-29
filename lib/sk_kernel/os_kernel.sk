@@ -101,9 +101,9 @@ fn openFile(path: Str, flags: i32, bits: i32) throws -> i32:
 
     asked = Buffer()
 
-    asked.putWord(CTL_OPEN)
-    asked.putWord(u32(flags & ~c.O_CLOEXEC))
-    asked.putWord(mode)
+    asked.pushU32Le(CTL_OPEN)
+    asked.pushU32Le(u32(flags & ~c.O_CLOEXEC))
+    asked.pushU32Le(mode)
     asked.append(s)
 
     root = c.AT_FDROOT
@@ -126,11 +126,6 @@ fn openFile(path: Str, flags: i32, bits: i32) throws -> i32:
         throw c.EIO
 
     return fd
-
-
-fn putWord(b: *mut Buffer, n: u32):
-    for i in irange(4):
-        b.pushBack(u8(n >> 8 * i & 255))
 
 
 @intrinsic("rt.started")
