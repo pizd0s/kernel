@@ -38,7 +38,7 @@ E2FSPROGS = "1.47.4"
 DOOMGENERIC = "e257a09527062bfb986b6e5e0780839b6cbd5b71"
 PYTHON = "3.14.10"
 STR = "e96fca3f07464a01a4a0f52deb0f6e69be293bd3"
-SHITON = "2b24b0f7a87acaae017476ff89af12d511755a00"
+SHITON = "e8dc09e00fe22326148df3fca07017ba25de2d3c"
 LLVM = "23.1.5"
 FREEBSD = "14.3"
 OPTIMIZED_ROUTINES = "26.07"
@@ -174,7 +174,7 @@ str_tarball = fetch(
 shiton_tarball = fetch(
     "shiton_tarball",
     f"https://github.com/pizd0s/shiton/archive/{SHITON}.tar.gz",
-    "31a6bc7b60727d165d19901e21ac12a5434e4114b085936e3176799033822471",
+    "a3293263258161dd245bdae42c2ed5fcd5e9a24777f99e08c7ca9a7a38e034ac",
     f"$(B)/ext/shiton-{SHITON}.tar.gz",
 )
 
@@ -756,20 +756,15 @@ libprotocol = sk_library("libprotocol", SK_PROTOCOL, "$(B)/lib/protocol/libproto
 libkernel = sk_library("libkernel", SK_KERNEL, "$(B)/lib/c/libkernel.a", c_names=[libc_kernel])
 
 
-# A program of .sk (and optional .c via Shiton's C frontend): what the compiler
-# makes of its sources and .a libraries, with upstream libsk.a and libkernel.a.
-def sk_program(name, sources, output, libs=(), made=(), embedded=(), cflags=()):
-    c_args = (
-        ["--clang", CLANG, *(arg for fl in cflags for arg in ("--cflag", fl))]
-        if cflags or any(s.endswith((".c", ".c.json")) for s in sources)
-        else []
-    )
+# A program of .sk: what the compiler makes of its sources and .a libraries,
+# with upstream libsk.a and the kernel's overlay (libkernel.a).
+def sk_program(name, sources, output, libs=(), made=(), embedded=()):
     return command(
         name="%s_sk" % name,
         inputs=[*sources, *embedded],
         outputs=[output],
         deps=[shiton, libkernel, *libs, *made],
-        cmd=[shiton.outputs[0], "cc", "--name", name, *c_args, "-o", output,
+        cmd=[shiton.outputs[0], "cc", "--name", name, "-o", output,
              libkernel.outputs[0], shiton.outputs[1], *(lib.outputs[0] for lib in libs),
              *sources, *(node.outputs[0] for node in made)],
         descr="SK",
@@ -1020,20 +1015,17 @@ fuse2fs = command(
 fuse2fs_exe = executable("fuse2fs_exe", fuse2fs, "$(B)/bin/fuse2fs/fuse2fs")
 
 # inet, the system's TCP/IP: FreeBSD's stack as F-Stack runs it in a
-# program, compiled through Shiton's C frontend so the stack and its
-# service layer share pizdos's unified moving/compacting GC (bin/inet).
+# program, on the network device of vm run --net (bin/inet).
 inet = command(
     name="inet",
-    inputs=["$(S)/bin/inet/make.py", "$(S)/bin/inet/fstack-wasm32.patch", "$(S)/bin/inet/names.h",
-            "$(S)/bin/inet/uma_gc.c", "$(S)/bin/inet/glue.c", "$(S)/bin/inet/address.c",
-            *build.glob("$(S)/bin/inet/*.sk"), *build.glob("$(S)/bin/inet/machine/*.h"),
-            "$(S)/dev/wasm.py"],
+    inputs=["$(S)/bin/inet/make.py", "$(S)/bin/inet/fstack-wasm32.patch", "$(S)/bin/inet/names.h", "$(S)/bin/inet/glue.c",
+            "$(S)/bin/inet/address.c", "$(S)/bin/inet/host.c", *build.glob("$(S)/bin/inet/*.h"), *build.glob("$(S)/bin/inet/*.cpp"),
+            *build.glob("$(S)/bin/inet/machine/*.h"), *PROTOCOL_SOURCES, *PROTOCOL_HEADERS, "$(S)/dev/wasm.py", *LIBC_HEADERS],
     outputs=["$(B)/bin/inet/inet.wasm"],
-    deps=[shiton, libkernel, libprotocol, fstack_tarball],
-    cmd=["python3", "$(S)/bin/inet/make.py", CLANG, shiton.outputs[0], shiton.outputs[1],
-         libkernel.outputs[0], libprotocol.outputs[0], fstack_tarball.outputs[0],
+    deps=[libc, fstack_tarball],
+    cmd=["python3", "$(S)/bin/inet/make.py", CLANG, WASM_LD, "$(S)/lib/c/include", libc.outputs[0], fstack_tarball.outputs[0],
          "$(B)/bin/inet/inet.wasm"],
-    descr="SK",
+    descr="CC",
     color="cyan",
 )
 inet_exe = executable("inet_exe", inet, "$(B)/bin/inet/inet")
@@ -1409,14 +1401,15 @@ clang = command(
 llvm_exe = executable("llvm_exe", clang, "$(B)/bin/clang/llvm", level=3)
 
 # pzd packs a module into an executable inside the system, as dev/exe.py
-# does outside: test_clang runs what clang links there. Compiled through
-# Shiton's C frontend so it runs directly under the moving/compacting GC.
-pzd_module = sk_program(
-    "pzd",
-    ["$(S)/bin/pzd/pzd.c"],
-    "$(B)/bin/pzd/pzd.wasm",
-    embedded=LIBC_HEADERS,
-    cflags=["-nostdinc", "-I$(S)/lib/c/include"],
+# does outside: test_clang runs what clang links there.
+pzd_module = command(
+    name="pzd_module",
+    inputs=[*LIBC_HEADERS, "$(S)/bin/pzd/pzd.c", "$(S)/tst/libc/make.py", "$(S)/dev/wasm.py"],
+    outputs=["$(B)/bin/pzd/pzd.wasm"],
+    deps=[libc],
+    cmd=["python3", "$(S)/tst/libc/make.py", CLANG, WASM_LD, "$(S)/bin/pzd/pzd.c", "$(S)/lib/c/include", libc.outputs[0], "$(B)/bin/pzd/pzd.wasm"],
+    descr="CC",
+    color="green",
 )
 pzd = executable("pzd", pzd_module, "$(B)/bin/pzd/pzd")
 

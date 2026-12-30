@@ -50,8 +50,7 @@ struct Service<T>:
     epoll:     Fd
     count:     usize // of its endpoints
     nextId:    u64
-    slots:     Vec<?*mut Endpoint<T>>
-    freeSlots: Vec<u32>
+    endpoints: HashMap<u64, *mut Endpoint<T>>
     onClose:   ?fn(e: *mut Endpoint<T>)
     timed:     Vec<*mut Endpoint<T>>
     ended:     bool
@@ -81,22 +80,13 @@ struct Call<T>:
 fn watch(s: *mut Service<T>, fd: *mut Fd) -> *mut Endpoint<T>:
     if s.epoll.none() unsafe s.epoll = Fd(c.epoll_create1(c.EPOLL_CLOEXEC))
 
-    slot = usize(0)
-
-    if popped = s.freeSlots.pop():
-        slot = usize(popped)
-    else:
-        slot = s.slots.size()
-
-        s.slots.pushBack(null)
-
     s.nextId += 1
 
     e = &Endpoint<T>:
         fd = fd.grab()
-        id = (s.nextId << 32) | u64(slot)
+        id = s.nextId
 
-    s.slots[slot] = e
+    s.endpoints[e.id] = e
 
     event = Event:
         events = c.EPOLLIN
@@ -122,12 +112,7 @@ fn close(s: *mut Service<T>, e: *mut Endpoint<T>):
 
     unsafe c.epoll_ctl(s.epoll.get(), c.EPOLL_CTL_DEL, e.fd.get(), null)
 
-    slot = usize(e.id & 0xffff_ffff)
-
-    if slot < s.slots.size() if cur = s.slots[slot] if cur.id == e.id:
-        s.slots[slot] = null
-
-        s.freeSlots.pushBack(u32(slot))
+    s.endpoints.remove(e.id)
 
     s.count -= 1
 
@@ -211,17 +196,11 @@ fn wait(s: *mut Service<T>, last: *mut Fd, time: i32) -> *mut Endpoint<T>:
     count = u32(max(n, 0))
 
     for i in range(count) if s.events[i].ended():
-        id   = s.events[i].id
-        slot = usize(id & 0xffff_ffff)
-
-        if slot < s.slots.size() if e = s.slots[slot] if e.id == id:
+        if e = s.endpoints[s.events[i].id]:
             yield e
 
     for i in range(count) if not s.events[i].ended():
-        id   = s.events[i].id
-        slot = usize(id & 0xffff_ffff)
-
-        if slot < s.slots.size() if e = s.slots[slot] if e.id == id:
+        if e = s.endpoints[s.events[i].id]:
             yield e
 
     if not s.timed.size():

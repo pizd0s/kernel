@@ -55,12 +55,10 @@ const (
 
 	// How much is made between two collections of it: as much as there is of the
 	// old, within these.
-	keptYoung     = 2 << 20
-	keptYoungMost = 8 << 20
-	// The least that gets old between two collections of all, and the growth
-	// factor over live data before collecting all.
-	keptLeast  = 8 << 20
-	keptGrowth = 3
+	keptYoung     = 128 << 10
+	keptYoungMost = 2 << 20
+	// The least that gets old between two collections of all.
+	keptLeast = 2 << 20
 
 	// The first piece for frames, and what is under them always: a function that
 	// calls nobody asks for no more (FRAME_SPARE in bin/shiton/wasm.sk).
@@ -68,9 +66,8 @@ const (
 	keptSpare = 4 << 10
 
 	// The pages of what is noted, and how many of these there are: another is as
-	// one so many before it. Starts are tracked per 512-byte block (keptBlock).
+	// one so many before it.
 	keptPage  = 12
-	keptBlock = 9
 	keptMarks = 64 << 10
 
 	// How many things are known at once to live and are not looked into yet.
@@ -80,12 +77,9 @@ const (
 	// offsets; bit 30 says the map is a 4-word FAM descriptor
 	// [tailOff, keptFam, headMap, tailMap]; bit 31 of a descriptor's tag
 	// offset says the tag is u16 (else u8).
-	// A header map of keptDynamic (2) means each 4-byte word in the object is
-	// tagged by 1 bit in the dynamic pointer bitmap (tagsAt / tagsCap).
-	keptTagged  = uint32(1 << 31)
-	keptFam     = uint32(1 << 30)
-	keptWide    = uint32(1 << 31)
-	keptDynamic = uint32(2)
+	keptTagged = uint32(1 << 31)
+	keptFam    = uint32(1 << 30)
+	keptWide   = uint32(1 << 31)
 )
 
 type Kept struct {
@@ -106,13 +100,6 @@ type Kept struct {
 	manual  bool
 	realEnd uint32
 	debug   *MemDebug
-
-	// Optional 1-bit-per-4-byte-word dynamic pointer bitmap for C objects.
-	// tagsState (< low) holds [base: u32, cap: u32]; tagsAt is an of==0 object
-	// in the GC heap holding the bitmap bytes.
-	tagsState uint32
-	tagsAt    uint32
-	tagsCap   uint32
 }
 
 // KeptStack is a piece for frames, from its first byte till where the first is.
@@ -299,257 +286,6 @@ func (p *Process) libc__kernel_gc_manual(on uint32) {
 	k.manual = on != 0
 }
 
-func (p *Process) libc__kernel_gc_tags(state uint32) {
-	k := p.keeper()
-
-	if state&3 != 0 || uint64(state)+8 > uint64(k.low) {
-		p.keptBroken()
-	}
-
-	if k.tagsState != 0 {
-		if k.tagsState != state {
-			p.keptBroken()
-		}
-
-		return
-	}
-
-	k.tagsState = state
-	top := p.keptTop()
-	p.nursery(top)
-}
-
-func tagsNeeded(bytes uint64) uint32 {
-	// Include 8 trailing guard bytes so unaligned 8-byte u64 tag reads at
-	// (addr >> 5) stay strictly in bounds up to the end of linear memory.
-	return uint32((((bytes + 31) >> 5) + 15) &^ 7)
-}
-
-func tagBit(tags []byte, addr, base uint32) bool {
-	if addr < base {
-		return false
-	}
-
-	d := addr - base
-	i := d >> 5
-
-	return i < uint32(len(tags)) && tags[i]&(1<<((d>>2)&7)) != 0
-}
-
-func setTagBit(tags []byte, addr, base uint32) {
-	d := addr - base
-	i := d >> 5
-
-	if i < uint32(len(tags)) {
-		tags[i] |= 1 << ((d >> 2) & 7)
-	}
-}
-
-func clearTagBit(tags []byte, addr, base uint32) {
-	d := addr - base
-	i := d >> 5
-
-	if i < uint32(len(tags)) {
-		tags[i] &^= 1 << ((d >> 2) & 7)
-	}
-}
-
-// copyTagBits copies 1-bit-per-4-byte-word tags for [srcAddr..srcAddr+size)
-// into [dstAddr..dstAddr+size). Caller must ensure dst is pre-cleared if
-// clearZero is false; when clearZero is true, 0 bits are also written.
-func copyTagBits(dst []byte, dstBase, dstAddr uint32, src []byte, srcBase, srcAddr, size uint32, clearZero bool) {
-	n := size &^ 3
-	if n == 0 || srcAddr < srcBase || dstAddr < dstBase {
-		return
-	}
-
-	off := uint32(0)
-
-	if (dstAddr-dstBase)&31 == (srcAddr-srcBase)&31 {
-		for off < n && (srcAddr+off-srcBase)&31 != 0 {
-			if tagBit(src, srcAddr+off, srcBase) {
-				setTagBit(dst, dstAddr+off, dstBase)
-			} else if clearZero {
-				clearTagBit(dst, dstAddr+off, dstBase)
-			}
-			off += 4
-		}
-
-		if rem := (n - off) >> 5; rem > 0 {
-			si := (srcAddr + off - srcBase) >> 5
-			di := (dstAddr + off - dstBase) >> 5
-			if si < uint32(len(src)) && di < uint32(len(dst)) {
-				count := min(rem, uint32(len(src))-si, uint32(len(dst))-di)
-				if clearZero {
-					copy(dst[di:di+count], src[si:si+count])
-				} else {
-					i := uint32(0)
-					for ; i+8 <= count; i += 8 {
-						if w := binary.LittleEndian.Uint64(src[si+i:]); w != 0 {
-							cur := binary.LittleEndian.Uint64(dst[di+i:])
-							binary.LittleEndian.PutUint64(dst[di+i:], cur|w)
-						}
-					}
-					for ; i < count; i++ {
-						if b := src[si+i]; b != 0 {
-							dst[di+i] |= b
-						}
-					}
-				}
-			}
-			off += rem << 5
-		}
-
-		for ; off < n; off += 4 {
-			if tagBit(src, srcAddr+off, srcBase) {
-				setTagBit(dst, dstAddr+off, dstBase)
-			} else if clearZero {
-				clearTagBit(dst, dstAddr+off, dstBase)
-			}
-		}
-
-		return
-	}
-
-	if !clearZero {
-		for off < n && (srcAddr+off-srcBase)&31 != 0 {
-			if tagBit(src, srcAddr+off, srcBase) {
-				setTagBit(dst, dstAddr+off, dstBase)
-			}
-			off += 4
-		}
-
-		for off+256 <= n {
-			si := (srcAddr + off - srcBase) >> 5
-			if si+8 > uint32(len(src)) {
-				break
-			}
-			w := binary.LittleEndian.Uint64(src[si:])
-			for w != 0 {
-				b := uint32(bits.TrailingZeros64(w))
-				w &= w - 1
-				setTagBit(dst, dstAddr+off+b*4, dstBase)
-			}
-			off += 256
-		}
-
-		for off+32 <= n {
-			si := (srcAddr + off - srcBase) >> 5
-			if si >= uint32(len(src)) {
-				break
-			}
-			tb := src[si]
-			for tb != 0 {
-				b := uint32(bits.TrailingZeros8(tb))
-				tb &= tb - 1
-				setTagBit(dst, dstAddr+off+b*4, dstBase)
-			}
-			off += 32
-		}
-
-		for ; off < n; off += 4 {
-			if tagBit(src, srcAddr+off, srcBase) {
-				setTagBit(dst, dstAddr+off, dstBase)
-			}
-		}
-
-		return
-	}
-
-	for ; off < n; off += 4 {
-		if tagBit(src, srcAddr+off, srcBase) {
-			setTagBit(dst, dstAddr+off, dstBase)
-		} else {
-			clearTagBit(dst, dstAddr+off, dstBase)
-		}
-	}
-}
-
-func clearTagBits(tags []byte, base, addr, size uint32) {
-	n := size &^ 3
-	if n == 0 || addr < base {
-		return
-	}
-
-	off := uint32(0)
-
-	for off < n && (addr+off-base)&31 != 0 {
-		clearTagBit(tags, addr+off, base)
-		off += 4
-	}
-
-	if rem := (n - off) >> 5; rem > 0 {
-		i := (addr + off - base) >> 5
-		if i < uint32(len(tags)) {
-			count := min(rem, uint32(len(tags))-i)
-			clear(tags[i : i+count])
-		}
-		off += rem << 5
-	}
-
-	for ; off < n; off += 4 {
-		clearTagBit(tags, addr+off, base)
-	}
-}
-
-// syncTags ensures the dynamic tag bitmap covers all of current linear memory.
-func (p *Process) syncTags(top *uint32) {
-	k := p.kept
-
-	if k.tagsState == 0 {
-		return
-	}
-
-	memLen := uint64(len(p.mem()))
-
-	if k.tagsAt != 0 && uint64(k.tagsCap)*32 >= memLen {
-		return
-	}
-
-	wantCap := max(tagsNeeded(memLen), k.tagsCap*2)
-
-	for {
-		need := keptSize(wantCap)
-		end := uint64(*top) + need
-
-		if end > math.MaxUint32 || !p.ensure(end) {
-			p.crash("out of memory", SIGABRT)
-		}
-
-		memLen = uint64(len(p.mem()))
-
-		if uint64(wantCap)*32 >= memLen {
-			break
-		}
-
-		wantCap = tagsNeeded(memLen)
-	}
-
-	at := *top
-	need := keptSize(wantCap)
-	mem := p.mem()
-
-	put32(mem, at, 0)
-	put32(mem, at+4, wantCap)
-	clear(mem[at+keptHead : at+uint32(need)])
-
-	if k.tagsAt != 0 && k.tagsCap > 0 {
-		copy(mem[at+keptHead:], mem[k.tagsAt+keptHead:k.tagsAt+keptHead+k.tagsCap])
-	}
-
-	oldTop := at
-	*top = at + uint32(need)
-
-	if oldTop == k.young {
-		k.holds(oldTop, *top)
-	}
-
-	k.tagsAt = at
-	k.tagsCap = wantCap
-	put32(mem, k.tagsState, at+keptHead)
-	put32(mem, k.tagsState+4, wantCap)
-}
-
 // keptMost is how much is made between two collections, when there is so much of
 // the old.
 func keptMost(old uint32) uint32 {
@@ -582,24 +318,6 @@ func (p *Process) nursery(top uint32) {
 		}
 	}
 
-	if k.tagsState != 0 {
-		p.syncTags(&top)
-
-		if end < uint64(top) {
-			end = uint64(top)
-		}
-
-		if !p.ensure(end) {
-			end = p.inst.memory.pages * pageSize
-		}
-
-		p.syncTags(&top)
-
-		if end < uint64(top) {
-			end = uint64(top)
-		}
-	}
-
 	end32 := uint32(min(end, math.MaxUint32) &^ 7)
 	k.realEnd = end32
 	p.put32(k.at+heapTop, top)
@@ -617,17 +335,14 @@ func (k *Kept) holds(at, end uint32) {
 	k.young = end
 }
 
-// covers notes on which 128-byte blocks' starts a thing is.
+// covers notes on which pages' starts a thing is.
 func covers(starts []uint32, at, end uint32) []uint32 {
-	first, last := (uint64(at)+1<<keptBlock-1)>>keptBlock, (uint64(end)+1<<keptBlock-1)>>keptBlock
-	if last <= first {
-		return starts
-	}
-	if uint64(len(starts)) < last {
-		starts = append(starts, make([]uint32, last-uint64(len(starts)))...)
-	}
-	for block := first; block < last; block++ {
-		starts[block] = at
+	for page := (uint64(at) + 1<<keptPage - 1) >> keptPage; page<<keptPage < uint64(end); page++ {
+		for uint64(len(starts)) <= page {
+			starts = append(starts, 0)
+		}
+
+		starts[page] = at
 	}
 
 	return starts
@@ -764,11 +479,6 @@ type Collection struct {
 	missed       uint32 // the first of those there was no room for in todo
 	lines        []KeptLine
 	nextObj      map[uint32]MemObj
-
-	// Dynamic 1-bit-per-4-byte-word tag bitmaps when k.tagsState != 0.
-	oldTags     []byte
-	newTags     []byte
-	newTagsBase uint32
 }
 
 // KeptLine is of 64 times 8 bytes: which of them live, and how many bytes do that
@@ -780,8 +490,6 @@ type KeptLine struct {
 
 // keptSpares are where what lives of the young is put before it is put back.
 var keptSpares = sync.Pool{New: func() any { return new([]byte) }}
-var keptTagSpares = sync.Pool{New: func() any { return new([]byte) }}
-var keptFreshSpares = sync.Pool{New: func() any { return new([]uint32) }}
 
 // collect makes room for need: of the young, or of all when it is time.
 func (p *Process) collect(need uint64, whole bool) {
@@ -818,31 +526,12 @@ func (p *Process) collectYoung(top uint32) {
 	oldYoung := k.young
 	m := Collection{p: p, k: k, from: mem, to: *spare, own: mem, least: k.young, top: top, base: k.young, next: k.young, starts: k.starts}
 
-	var tagSpare *[]byte
-
-	if k.tagsState != 0 && k.tagsAt != 0 {
-		m.oldTags = mem[k.tagsAt+keptHead : k.tagsAt+keptHead+k.tagsCap]
-		m.newTagsBase = k.young &^ 31
-		need := int(tagsNeeded(uint64(top - m.newTagsBase)))
-		tagSpare = keptTagSpares.Get().(*[]byte)
-		if len(*tagSpare) < need {
-			*tagSpare = make([]byte, max(need, int(tagsNeeded(keptYoung))))
-		}
-		m.newTags = (*tagSpare)[:need]
-	}
-
 	if k.debug != nil && !k.debug.skip {
 		m.nextObj = make(map[uint32]MemObj, 256)
 	}
 
 	m.chain()
 	m.roots()
-
-	newTagsObj := k.tagsAt
-
-	if k.tagsState != 0 && k.tagsAt >= k.young {
-		newTagsObj = m.moved(k.tagsAt)
-	}
 
 	for _, f := range m.frames {
 		m.points(&m.from, get32(mem, f), f, get32(mem, get32(mem, f)))
@@ -855,34 +544,6 @@ func (p *Process) collectYoung(top uint32) {
 		copy(mem[k.young:], m.to[:m.next-k.young])
 	}
 
-	if k.tagsState != 0 && k.tagsAt != 0 {
-		if k.tagsAt >= k.young {
-			k.tagsAt = newTagsObj
-			put32(mem, k.tagsState, k.tagsAt+keptHead)
-		}
-
-		dstTags := mem[k.tagsAt+keptHead : k.tagsAt+keptHead+k.tagsCap]
-
-		if m.next > k.young {
-			copyTagBits(dstTags, 0, k.young, m.newTags, m.newTagsBase, k.young, m.next-k.young, true)
-		}
-
-		if top > m.next {
-			clearTagBits(dstTags, 0, m.next, top-m.next)
-		}
-
-		if tagSpare != nil {
-			used := min(len(m.newTags), int(tagsNeeded(uint64(m.next-m.newTagsBase))))
-			clear(m.newTags[:used])
-			if cap(m.newTags) > cap(*tagSpare) {
-				*tagSpare = m.newTags
-			}
-			if len(*tagSpare) <= int(tagsNeeded(keptYoungMost)) {
-				keptTagSpares.Put(tagSpare)
-			}
-		}
-	}
-
 	marks := min((uint64(len(mem))+1<<keptPage-1)>>keptPage, keptMarks)
 	clear(mem[:marks])
 
@@ -890,12 +551,6 @@ func (p *Process) collectYoung(top uint32) {
 
 	if len(*spare) <= keptYoungMost {
 		keptSpares.Put(spare)
-	}
-
-	if m.fresh != nil && cap(m.fresh) <= (keptYoungMost>>keptBlock)+2 {
-		fp := new([]uint32)
-		*fp = m.fresh[:cap(m.fresh)]
-		keptFreshSpares.Put(fp)
 	}
 
 	p.keptTrace("the young", m.next-k.young, top-k.young, len(m.frames))
@@ -936,12 +591,6 @@ func (p *Process) collectAll(top uint32, need uint64) {
 	m.from = i.mem
 	how := "in place"
 
-	if k.tagsState != 0 && k.tagsAt != 0 {
-		m.oldTags = slices.Clone(m.from[k.tagsAt+keptHead : k.tagsAt+keptHead+k.tagsCap])
-		m.newTags = make([]byte, tagsNeeded(uint64(top)+more))
-		copyTagBits(m.newTags, 0, keptMarks, m.oldTags, 0, keptMarks, k.low-keptMarks, false)
-	}
-
 	if ok {
 		i.shift(at, base+uint64(k.low), used)
 
@@ -951,11 +600,6 @@ func (p *Process) collectAll(top uint32, need uint64) {
 		m.settle(stack)
 		m.roots()
 		m.lives()
-
-		// Clear stale bytes from the moved region and settle the pool extent
-		// before p.ensure() below can grow memory.
-		clear(i.region[base+uint64(m.next):])
-		i.pool.settle(i.extent, uint64(len(i.region)))
 	} else {
 		m.to, m.own = i.mem, i.mem
 
@@ -963,48 +607,17 @@ func (p *Process) collectAll(top uint32, need uint64) {
 	}
 
 	had := i.memory.pages
-	wantPages := (uint64(m.next) + need + uint64(keptMost(m.next-k.low)) + pageSize - 1) / pageSize
 
-	if k.tagsState != 0 {
-		wantPages = max(wantPages, i.obj.meta.memory.min)
-		tagCap := tagsNeeded(wantPages * pageSize)
-
-		for {
-			endWithTags := uint64(m.next) + keptSize(tagCap)
-			np := max((endWithTags+need+uint64(keptMost(uint32(endWithTags)-k.low))+pageSize-1)/pageSize, i.obj.meta.memory.min)
-			nc := tagsNeeded(np * pageSize)
-
-			if nc <= tagCap {
-				wantPages = np
-
-				break
-			}
-
-			tagCap = nc
-		}
-
-		needTags := keptSize(tagCap)
-
-		if uint64(m.next)+needTags > math.MaxUint32 || !p.ensure(uint64(m.next)+needTags) {
-			p.crash("out of memory", SIGABRT)
-		}
-
-		tagObj := m.next
-		put32(i.mem, tagObj, 0)
-		put32(i.mem, tagObj+4, tagCap)
-		clear(i.mem[tagObj+keptHead : tagObj+uint32(needTags)])
-		copy(i.mem[tagObj+keptHead:], m.newTags[:min(len(m.newTags), int(tagCap))])
-		m.starts = covers(m.starts, tagObj, tagObj+uint32(needTags))
-		k.tagsAt = tagObj
-		k.tagsCap = tagCap
-		m.next = tagObj + uint32(needTags)
-		put32(i.mem, k.tagsState, tagObj+keptHead)
-		put32(i.mem, k.tagsState+4, tagCap)
-	}
-
-	i.cut(wantPages)
+	i.cut((uint64(m.next) + need + uint64(keptMost(m.next-k.low)) + pageSize - 1) / pageSize)
 	clear(i.mem[:keptMarks])
-	i.pool.less(i.extent, uint64(len(i.region)))
+
+	if ok {
+		// There may be what is another's.
+		clear(i.region[base+uint64(m.next):])
+		i.pool.settle(i.extent, uint64(len(i.region)))
+	} else {
+		i.pool.less(i.extent, uint64(len(i.region)))
+	}
 
 	p.keptTrace(fmt.Sprintf("all, %s, in %d pages of %d,", how, i.memory.pages, had), m.next-k.low, top-k.low, len(m.frames))
 
@@ -1013,7 +626,7 @@ func (p *Process) collectAll(top uint32, need uint64) {
 	}
 
 	k.starts, k.young, k.whole = m.starts, m.next, false
-	k.limit = uint32(min(uint64(m.next)+max(keptGrowth*uint64(m.next-k.low), keptLeast), math.MaxUint32))
+	k.limit = uint32(min(uint64(m.next)+uint64(max(m.next-k.low, keptLeast)), math.MaxUint32))
 	p.put32(k.at+heapTop, k.young)
 }
 
@@ -1157,141 +770,57 @@ func (m *Collection) settle(room uint64) {
 
 // roots are the pointers in what the program has of its own.
 func (m *Collection) roots() {
-	if at := get32(m.own, m.k.at+heapRoots); at != 0 {
-		low := uint64(m.k.low)
+	at := get32(m.own, m.k.at+heapRoots)
 
-		if uint64(at)+4 > low {
-			m.p.keptBroken()
-		}
-
-		raw := get32(m.own, at)
-		count := raw &^ keptTagged
-
-		if uint64(at)+4+4*uint64(count) > low {
-			m.p.keptBroken()
-		}
-
-		for n := range count {
-			x := get32(m.own, at+4+4*n)
-
-			if uint64(x&^1)+4 > low {
-				m.p.keptBroken()
-			}
-
-			m.point(&m.own, x&^1, x&1 != 0)
-		}
-
-		if raw&keptTagged != 0 {
-			pos := uint64(at) + 4 + 4*uint64(count)
-
-			if pos+4 > low {
-				m.p.keptBroken()
-			}
-
-			tagCount := get32(m.own, uint32(pos))
-			pos += 4
-
-			if pos+16*uint64(tagCount) > low {
-				m.p.keptBroken()
-			}
-
-			tags := unsafe.Slice((*uint32)(unsafe.Pointer(&m.own[pos])), 4*tagCount)
-
-			for i := 0; i < len(tags); i += 4 {
-				if sub, subAt := m.tagged(m.own, 0, m.k.low, tags[i:i+4]); sub != 0 {
-					m.points(&m.own, sub, subAt, get32(m.own, sub))
-				}
-			}
-		}
-	}
-
-	if m.oldTags != nil && m.k.low > keptMarks {
-		if m.least == m.k.low {
-			m.scanDynamic(&m.own, 0, keptMarks, m.k.low-keptMarks, m.oldTags, 0)
-		} else {
-			marks := m.own[:keptMarks]
-			end := (uint64(m.k.low) + 1<<keptPage - 1) >> keptPage
-
-			for page := uint64(keptMarks) >> keptPage; page < end; {
-				if page&7 == 0 && page+8 <= end && binary.LittleEndian.Uint64(marks[page%keptMarks:]) == 0 {
-					page += 8
-
-					continue
-				}
-
-				if marks[page%keptMarks] != 0 {
-					from := max(uint32(page<<keptPage), keptMarks)
-					to := min(uint32((page+1)<<keptPage), m.k.low)
-					m.scanDynamic(&m.own, 0, from, to-from, m.oldTags, 0)
-				}
-
-				page++
-			}
-		}
-	}
-}
-
-func (m *Collection) scanDynamic(in *[]byte, baseAddr, at, size uint32, tags []byte, tagsBase uint32) {
-	n := size &^ 3
-	if n == 0 {
+	if at == 0 {
 		return
 	}
 
-	guestAt := baseAddr + at
-	if guestAt < tagsBase {
+	low := uint64(m.k.low)
+
+	if uint64(at)+4 > low {
+		m.p.keptBroken()
+	}
+
+	raw := get32(m.own, at)
+	count := raw &^ keptTagged
+
+	if uint64(at)+4+4*uint64(count) > low {
+		m.p.keptBroken()
+	}
+
+	for n := range count {
+		x := get32(m.own, at+4+4*n)
+
+		if uint64(x&^1)+4 > low {
+			m.p.keptBroken()
+		}
+
+		m.point(&m.own, x&^1, x&1 != 0)
+	}
+
+	if raw&keptTagged == 0 {
 		return
 	}
 
-	off := uint32(0)
+	pos := uint64(at) + 4 + 4*uint64(count)
 
-	for off < n && (guestAt+off-tagsBase)&31 != 0 {
-		if tagBit(tags, guestAt+off, tagsBase) {
-			if to := get32(*in, at+off); to-m.least <= m.top-m.least {
-				m.point(in, at+off, true)
-			}
-		}
-		off += 4
+	if pos+4 > low {
+		m.p.keptBroken()
 	}
 
-	for off+256 <= n {
-		bi := (guestAt + off - tagsBase) >> 5
-		if bi+8 > uint32(len(tags)) {
-			break
-		}
-		w := binary.LittleEndian.Uint64(tags[bi:])
-		for w != 0 {
-			b := uint32(bits.TrailingZeros64(w))
-			w &= w - 1
-			o := off + b*4
-			if to := get32(*in, at+o); to-m.least <= m.top-m.least {
-				m.point(in, at+o, true)
-			}
-		}
-		off += 256
+	tagCount := get32(m.own, uint32(pos))
+	pos += 4
+
+	if pos+16*uint64(tagCount) > low {
+		m.p.keptBroken()
 	}
 
-	for off+32 <= n {
-		bi := (guestAt + off - tagsBase) >> 5
-		if bi >= uint32(len(tags)) {
-			break
-		}
-		tb := tags[bi]
-		for tb != 0 {
-			b := uint32(bits.TrailingZeros8(tb))
-			tb &= tb - 1
-			o := off + b*4
-			if to := get32(*in, at+o); to-m.least <= m.top-m.least {
-				m.point(in, at+o, true)
-			}
-		}
-		off += 32
-	}
+	tags := unsafe.Slice((*uint32)(unsafe.Pointer(&m.own[pos])), 4*tagCount)
 
-	for ; off < n; off += 4 {
-		if tagBit(tags, guestAt+off, tagsBase) {
-			if to := get32(*in, at+off); to-m.least <= m.top-m.least {
-				m.point(in, at+off, true)
-			}
+	for i := 0; i < len(tags); i += 4 {
+		if sub, subAt := m.tagged(m.own, 0, m.k.low, tags[i:i+4]); sub != 0 {
+			m.points(&m.own, sub, subAt, get32(m.own, sub))
 		}
 	}
 }
@@ -1322,25 +851,14 @@ func (m *Collection) page(page uint32) {
 	at := m.k.low
 
 	if from > at {
-		at = m.k.starts[from>>keptBlock]
+		at = m.k.starts[page]
 	}
 
 	for at < end {
 		size := m.sizeAt(at)
 
 		if of := get32(m.from, at); of != 0 {
-			if of == keptDynamic {
-				if m.oldTags != nil {
-					objFrom := (max(at+keptHead, from) + 3) &^ 3
-					objEnd := min(at+keptHead+(get32(m.from, at+4)&^3), end)
-
-					if objFrom < objEnd {
-						m.scanDynamic(&m.from, 0, objFrom, objEnd-objFrom, m.oldTags, 0)
-					}
-				}
-			} else {
-				m.part(of, at+keptHead, get32(m.from, at+4), from, end)
-			}
+			m.part(of, at+keptHead, get32(m.from, at+4), from, end)
 		}
 
 		at += size
@@ -1415,13 +933,7 @@ func (m *Collection) lives() {
 		size := get32(m.to, at-m.base+4)
 
 		if of := get32(m.to, at-m.base); of != 0 {
-			if of == keptDynamic {
-				if m.newTags != nil {
-					m.scanDynamic(&m.to, m.base, at-m.base+keptHead, size, m.newTags, m.newTagsBase)
-				}
-			} else {
-				m.points(&m.to, of, at-m.base+keptHead, size)
-			}
+			m.points(&m.to, of, at-m.base+keptHead, size)
 		}
 
 		at += uint32(keptSize(size))
@@ -1654,34 +1166,24 @@ func (m *Collection) framed(to uint32) int {
 // thingOf is where the thing starts that a pointer is to: the last there is
 // before it.
 func (m *Collection) thingOf(to uint32) uint32 {
-	at, block := m.k.low, (to-keptHead)>>keptBlock
+	at, page := m.k.low, (to-keptHead)>>keptPage
 
 	if to-keptHead < m.k.young {
-		if block > m.k.low>>keptBlock {
-			at = m.k.starts[block]
+		if page > m.k.low>>keptPage {
+			at = m.k.starts[page]
 		}
 	} else {
-		if at = m.k.young; block > at>>keptBlock {
+		if at = m.k.young; page > at>>keptPage {
 			if m.fresh == nil {
 				m.parse()
 			}
 
-			at = m.fresh[block-m.k.young>>keptBlock]
+			at = m.fresh[page-m.k.young>>keptPage]
 		}
 	}
 
-	from := m.from
-	top := uint64(m.top)
-
 	for {
-		if uint64(at)+keptHead > top {
-			m.p.keptBroken()
-		}
-		size := keptHead + (uint64(binary.LittleEndian.Uint32(from[at+4:]))+7)&^7
-		if uint64(at)+size > top {
-			m.p.keptBroken()
-		}
-		next := at + uint32(size)
+		next := at + m.sizeAt(at)
 
 		if uint64(next)+keptHead > uint64(to) {
 			return at
@@ -1691,32 +1193,16 @@ func (m *Collection) thingOf(to uint32) uint32 {
 	}
 }
 
-// parse finds on which blocks' starts each of the young is.
+// parse finds on which pages' starts each of the young is.
 func (m *Collection) parse() {
-	first := m.k.young >> keptBlock
-	need := int(m.top>>keptBlock - first + 1)
-	fp := keptFreshSpares.Get().(*[]uint32)
-	if cap(*fp) < need {
-		*fp = make([]uint32, need)
-	}
-	fresh := (*fp)[:need]
-	m.fresh = fresh
-
-	from := m.from
-	top := uint64(m.top)
+	first := m.k.young >> keptPage
+	m.fresh = make([]uint32, m.top>>keptPage-first+1)
 
 	for at := m.k.young; at < m.top; {
-		if uint64(at)+keptHead > top {
-			m.p.keptBroken()
-		}
-		size := keptHead + (uint64(binary.LittleEndian.Uint32(from[at+4:]))+7)&^7
-		if uint64(at)+size > top {
-			m.p.keptBroken()
-		}
-		end := at + uint32(size)
+		end := at + m.sizeAt(at)
 
-		for block := (at-1)>>keptBlock + 1; block <= (end-1)>>keptBlock; block++ {
-			fresh[block-first] = at
+		for page := (at-1)>>keptPage + 1; page <= (end-1)>>keptPage; page++ {
+			m.fresh[page-first] = at
 		}
 
 		at = end
@@ -1747,22 +1233,8 @@ func (m *Collection) moved(at uint32) uint32 {
 	copy(m.to[to-m.base:], m.from[at:at+size])
 	put32(m.from, at, to|1)
 
-	if of == keptDynamic && m.oldTags != nil && m.newTags != nil {
-		rawSize := get32(m.to, to-m.base+4)
-		need := tagsNeeded(uint64(to-m.newTagsBase) + uint64(size))
-
-		if uint64(need) > uint64(len(m.newTags)) {
-			grow := max(uint64(need), uint64(len(m.newTags))*2)
-			buf := make([]byte, grow)
-			copy(buf, m.newTags)
-			m.newTags = buf
-		}
-
-		copyTagBits(m.newTags, m.newTagsBase, to+keptHead, m.oldTags, 0, at+keptHead, rawSize, false)
-	}
-
-	// It is on the start of a block.
-	if (to-1)>>keptBlock != (to+size-1)>>keptBlock {
+	// It is on the start of a page.
+	if (to-1)>>keptPage != (to+size-1)>>keptPage {
 		m.starts = covers(m.starts, to, to+size)
 	}
 
@@ -1892,17 +1364,7 @@ func (m *Collection) mark(at uint32) {
 
 func (m *Collection) looks(at uint32) {
 	m.sizeAt(at)
-	of := get32(m.from, at) &^ 1
-
-	if of == keptDynamic {
-		if m.oldTags != nil {
-			m.scanDynamic(&m.from, 0, at+keptHead, get32(m.from, at+4), m.oldTags, 0)
-		}
-
-		return
-	}
-
-	m.points(&m.from, of, at+keptHead, get32(m.from, at+4))
+	m.points(&m.from, get32(m.from, at)&^1, at+keptHead, get32(m.from, at+4))
 }
 
 func (m *Collection) look() {
@@ -1975,13 +1437,7 @@ func (m *Collection) down() {
 		if of := get32(m.from, at); of&1 != 0 {
 			put32(m.from, at, of-1)
 
-			if of-1 == keptDynamic {
-				if m.oldTags != nil {
-					rawSize := get32(m.from, at+4)
-					m.scanDynamic(&m.from, 0, at+keptHead, rawSize, m.oldTags, 0)
-					copyTagBits(m.newTags, 0, next+keptHead, m.oldTags, 0, at+keptHead, rawSize, false)
-				}
-			} else if of != 1 {
+			if of != 1 {
 				m.points(&m.from, of-1, at+keptHead, get32(m.from, at+4))
 			}
 

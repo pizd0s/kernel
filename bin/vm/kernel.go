@@ -541,7 +541,6 @@ func (k *Kernel) functionTable() map[string]any {
 		"__kernel_gc_room":                 libc__kernel_gc_room,
 		"__kernel_gc_collect":              libc__kernel_gc_collect,
 		"__kernel_gc_manual":               libc__kernel_gc_manual,
-		"__kernel_gc_tags":                 libc__kernel_gc_tags,
 		"read":                             libcRead,
 		"write":                            libcWrite,
 		"readv":                            libcReadv,

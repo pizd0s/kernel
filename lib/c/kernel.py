@@ -32,7 +32,6 @@ OWN = {
     "gc_room": ("__kernel_gc_room", [PLACE, "u32"], "void", False),
     "gc_collect": ("__kernel_gc_collect", ["u32"], "void", True),
     "gc_manual": ("__kernel_gc_manual", ["u32"], "void", False),
-    "gc_tags": ("__kernel_gc_tags", [PLACE], "void", False),
     "__kernel_strerror": ("__kernel_strerror", [NUMBER, PLACE, "u32"], "void", False),
 }
 
