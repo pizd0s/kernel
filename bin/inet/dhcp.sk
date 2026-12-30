@@ -349,10 +349,10 @@ fn dhcpFrame(frame: []u8) -> bool:
 
 
 fn dhcpTimer() -> i32:
-    now = dhcpNowMs()
-
     if DHCP_STATE == DHCP_RELEASED:
         return -1
+
+    now = dhcpNowMs()
 
     if DHCP_STATE == DHCP_DISCOVERING or DHCP_STATE == DHCP_REQUESTING:
         if now >= DHCP_DUE:

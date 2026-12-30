@@ -69,11 +69,6 @@ VPATH = [
 
 SK_SOURCES = ["host.sk", "dhcp.sk", "stack.sk", "sockets.sk", "inet.sk"]
 
-SKIP_KEYS = {
-    "range", "includedFrom", "expansionLoc", "spellingLoc", "presumedLoc",
-    "tokLen", "col", "offset", "valueCategory", "canOverflow", "isReferenced", "isUsed",
-}
-
 
 def found(tree, name):
     for directory in VPATH:
@@ -137,35 +132,19 @@ def generated(cc, tree, gen):
         shutil.copy(header, ours / header.name)
 
 
-def strip_node(x):
-    if isinstance(x, dict):
-        return {k: strip_node(v) for k, v in x.items() if k not in SKIP_KEYS}
-    if isinstance(x, list):
-        return [strip_node(v) for v in x]
-    return x
-
-
 def dump_one(job):
-    cc, cflags, ast_dir, idx, src = job
-    out_json = ast_dir / f"{idx:03d}_{src.stem}.c.json"
-    out_lay = ast_dir / f"{idx:03d}_{src.stem}.c.layout"
-    r1 = subprocess.run(
-        [cc, *cflags, "-Xclang", "-ast-dump=json", "-fsyntax-only", str(src)],
+    shiton, cc, cflags, ast_dir, idx, src = job
+    out_bast = ast_dir / f"{idx:03d}_{src.stem}.c.bast"
+    r = subprocess.run(
+        [shiton, "c-pack", cc, str(out_bast), str(src), "--", *cflags],
         capture_output=True,
     )
-    if r1.returncode != 0:
-        raise RuntimeError(f"clang AST failed on {src}:\n{r1.stderr.decode(errors='replace')}")
-    compact = json.dumps(strip_node(json.loads(r1.stdout)), separators=(",", ":")).encode()
-    out_json.write_bytes(compact)
-    r2 = subprocess.run(
-        [cc, *cflags, "-Xclang", "-fdump-record-layouts-complete",
-         "-Xclang", "-fdump-record-layouts-simple", "-fsyntax-only", str(src)],
-        capture_output=True,
-    )
-    if r2.returncode != 0:
-        raise RuntimeError(f"clang layout failed on {src}:\n{r2.stderr.decode(errors='replace')}")
-    out_lay.write_bytes(r2.stdout)
-    return out_json
+    if r.returncode != 0:
+        raise RuntimeError(
+            f"shiton c-pack failed on {src}:\n"
+            f"{r.stderr.decode(errors='replace')}{r.stdout.decode(errors='replace')}"
+        )
+    return out_bast
 
 
 def main():
@@ -205,10 +184,10 @@ def main():
         )
         ast_dir = work / "ast"
         ast_dir.mkdir(parents=True)
-        jobs = [(cc, cflags, ast_dir, i, src) for i, src in enumerate(sources)]
+        jobs = [(shiton, cc, cflags, ast_dir, i, src) for i, src in enumerate(sources)]
         ctx = multiprocessing.get_context("fork")
-        with ProcessPoolExecutor(max_workers=os.cpu_count() or 8, mp_context=ctx) as ex:
-            json_files = list(ex.map(dump_one, jobs))
+        with ProcessPoolExecutor(max_workers=min(12, os.cpu_count() or 8), mp_context=ctx) as ex:
+            bast_files = list(ex.map(dump_one, jobs))
 
         sk_files = [HERE / name for name in SK_SOURCES]
         subprocess.run(
@@ -216,7 +195,7 @@ def main():
                 shiton, "cc", "--name", "inet", "-o", str(output),
                 libkernel, libsk, libprotocol,
                 *(str(p) for p in sk_files),
-                *(str(p) for p in json_files),
+                *(str(p) for p in bast_files),
             ],
             check=True,
         )

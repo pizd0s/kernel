@@ -503,7 +503,7 @@ fn inetExpire() -> i32:
         return dhcpTimer()
 
     if INET_STACK == STACK_UP:
-        lease = dhcpTimer()
+        lease = block if INET_LOOPBACK break i32(-1) else break dhcpTimer()
         due   = stackTicks()
 
         return inetSooner(inetSooner(lease, due), socketsTurn())

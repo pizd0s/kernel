@@ -238,7 +238,7 @@ uma_zdestroy(uma_zone_t zone)
 	ff_free(zone);
 }
 
-static void
+static __attribute__((cold)) void
 uma_zfree_slow(uma_zone_t zone, void *item)
 {
 	if (zone->zfini != NULL)
@@ -251,7 +251,7 @@ uma_zfree_slow(uma_zone_t zone, void *item)
 		ff_free(item);
 }
 
-static void *
+static __attribute__((cold)) void *
 uma_zalloc_slow(uma_zone_t zone, void *arg, int flags)
 {
 	void *item;
