@@ -151,9 +151,9 @@ fn mqForget(waiting: *mut Vec<*mut Endpoint<MqOf>>):
 fn events(q: *MqQueue) -> u32:
     room = q.count < q.limit
 
-    return (
-        (block if q.count != 0 break c.POLLIN else break 0)
-        | (block if room break c.POLLOUT else break 0)
+    return u32(
+        (block if q.count != 0 break c.POLLIN else break i32(0))
+        | (block if room break c.POLLOUT else break i32(0))
     )
 
 
@@ -185,7 +185,7 @@ fn put(q: *mut MqQueue, m: *mut MqMessage):
 fn give(to: i32, m: *mut MqMessage):
     out = &MQ_SERVICE.out
 
-    out.resize(0)
+    out.resize(u32(0))
     out.append(bytesOf(&m.prio))
     out.append(m.bytes.all())
     to.ok(out.all())
@@ -197,9 +197,9 @@ fn give(to: i32, m: *mut MqMessage):
 fn notify(q: *mut MqQueue, pid: u32, uid: u32):
     n = q.notice
 
-    q.notice = MqNotice(null, 0, 0, 0, 0)
+    q.notice = MqNotice(null, u32(0), u32(0), u32(0), u32(0))
 
-    if not n.of.live() or n.how != c.SIGEV_SIGNAL:
+    if not n.of.live() or n.how != u32(c.SIGEV_SIGNAL):
         return
 
     info = c.siginfo_t:
@@ -234,7 +234,7 @@ fn term(call: *mut Call<MqOf>) throws -> MqUntil:
 // The same of uptime(), 0 for no end.
 fn due(u: *MqUntil) throws -> u64:
     if not u.timed:
-        return 0
+        return u64(0)
 
     at    = nanoseconds(u.sec, u.nsec)
     since = now()
@@ -353,7 +353,7 @@ fn ask(q: *mut MqQueue, call: *mut Call<MqOf>) throws:
     value = call.take<u32>()
 
     if q.notice.of.live() unsafe:
-        if c.kill(i32(q.notice.pid), 0) == 0 or c.errno == c.EPERM:
+        if c.kill(i32(q.notice.pid), i32(0)) == 0 or c.errno == c.EPERM:
             throw c.EBUSY
 
     q.notice = MqNotice(call.on, pid, how, signo, value)
@@ -363,14 +363,17 @@ fn ask(q: *mut MqQueue, call: *mut Call<MqOf>) throws:
 
 fn unask(q: *mut MqQueue, call: *mut Call<MqOf>) throws:
     if call.take<u32>() == q.notice.pid:
-        q.notice = MqNotice(null, 0, 0, 0, 0)
+        q.notice = MqNotice(null, u32(0), u32(0), u32(0), u32(0))
 
     call.ok()
 
 
 fn attributes(q: *MqQueue, call: *mut Call<MqOf>):
-    flags = u32(block if call.on.nonblock break c.O_NONBLOCK else break 0)
-    said  = [u32(q.limit), q.size, q.count, flags]
+    flags = u32(
+        block -> i32 if call.on.nonblock break c.O_NONBLOCK else break i32(0)
+    )
+
+    said = [u32(q.limit), q.size, q.count, flags]
 
     call.ok(said)
 
@@ -378,8 +381,8 @@ fn attributes(q: *MqQueue, call: *mut Call<MqOf>):
 fn stat(q: *MqQueue) -> Stat:
     return Stat:
         ino   = q.ino
-        mode  = c.S_IFREG | q.perm
-        nlink = 1
+        mode  = u32(c.S_IFREG) | q.perm
+        nlink = u32(1)
         uid   = q.uid
         gid   = q.gid
         atime = q.made
@@ -396,23 +399,23 @@ fn open(call: *mut Call<MqOf>) throws:
     limit  = call.take<u32>()
     size   = call.take<u32>()
     name   = call.text()
-    access = flags & c.O_ACCMODE
+    access = flags & u32(c.O_ACCMODE)
 
-    if not name.size() or name.has('/') or access == c.O_ACCMODE:
+    if not name.size() or name.has(u8('/')) or access == u32(c.O_ACCMODE):
         throw c.EINVAL
 
-    if name.size() > c.NAME_MAX:
+    if name.size() > u32(c.NAME_MAX):
         throw c.ENAMETOOLONG
 
     if q = mqNamed(name):
-        want = block -> u32 if access == c.O_RDONLY:
+        want = block -> u32 if access == u32(c.O_RDONLY):
             break READ
-        else if access == c.O_WRONLY:
+        else if access == u32(c.O_WRONLY):
             break WRITE
         else:
             break READ | WRITE
 
-        if (flags & c.O_CREAT) != 0 and (flags & c.O_EXCL) != 0:
+        if (flags & u32(c.O_CREAT)) != 0 and (flags & u32(c.O_EXCL)) != 0:
             throw c.EEXIST
 
         if not call.h.may(want, q.perm, q.uid, q.gid):
@@ -422,7 +425,7 @@ fn open(call: *mut Call<MqOf>) throws:
 
         return
 
-    if (flags & c.O_CREAT) == 0:
+    if (flags & u32(c.O_CREAT)) == 0:
         throw c.ENOENT
 
     limit = block if limit == 0 break MQ_DEFAULT_LIMIT else break limit
@@ -534,12 +537,12 @@ fn mqueueMain(args: []Str) -> i32:
     if first != args.size():
         errOut("usage: mqueue [-r fd]\n".all())
 
-        return 2
+        return i32(2)
 
     MQ_SERVICE.onClose = mqOnClose
 
     // 0666
-    MQ_SERVICE.enroll("ipc/mq", c.S_IFCHR | 0x1b6) else e:
+    MQ_SERVICE.enroll("ipc/mq", u32(c.S_IFCHR | 0x1b6)) else e:
         fatal("mqueue: no ipc/mq: errno", e.errno())
 
     unsafe c.signal(c.SIGPIPE, c.SIG_IGN)
@@ -549,4 +552,4 @@ fn mqueueMain(args: []Str) -> i32:
     for call in MQ_SERVICE.calls():
         call.answered() else e call.fail(e)
 
-    return 0
+    return i32(0)

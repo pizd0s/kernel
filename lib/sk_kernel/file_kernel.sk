@@ -17,7 +17,7 @@ const:
 
 fn read(f: *mut File, buf: []mut u8) throws -> usize:
     if not buf.size():
-        return 0
+        return usize(0)
 
     loop:
         n = block unsafe break c.read(f.fd, buf.items(), buf.size())
@@ -31,7 +31,7 @@ fn read(f: *mut File, buf: []mut u8) throws -> usize:
 
 fn write(f: *mut File, bytes: []u8) throws -> usize:
     if not bytes.size():
-        return 0
+        return usize(0)
 
     loop:
         n = block unsafe break c.write(f.fd, bytes.items(), bytes.size())
@@ -47,11 +47,11 @@ fn close(f: *mut File):
     if f.fd >= 0:
         unsafe c.close(f.fd)
 
-        f.fd = -1
+        f.fd = i32(-1)
 
 
 fn readFile(path: Str) throws -> Buffer:
-    f = File(openFile(path, c.O_RDONLY | c.O_CLOEXEC, 0))
+    f = File(openFile(path, c.O_RDONLY | c.O_CLOEXEC, i32(0)))
 
     defer f.close()
 
@@ -60,7 +60,7 @@ fn readFile(path: Str) throws -> Buffer:
 
 fn writeFile(path: Str, data: []u8) throws:
     flags = c.O_WRONLY | c.O_CREAT | c.O_TRUNC | c.O_CLOEXEC
-    f     = File(openFile(path, flags, 0x1b6))
+    f     = File(openFile(path, flags, i32(0x1b6)))
 
     defer f.close()
 

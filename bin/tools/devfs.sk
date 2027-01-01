@@ -49,7 +49,7 @@ struct DevTree:
 // What an endpoint is of: rootfs's channel, an open of init/ctl, or a file,
 // whose name goes when that is closed.
 enum:
-    DEV_END_CHANNEL = 1
+    DEV_END_CHANNEL = u32(1)
     DEV_END_REGISTRY
     DEV_END_FILE
 
@@ -132,7 +132,8 @@ fn remove(n: *mut DevNode):
         n.notice(NOTICE_GONE, [])
 
     dir.notice(
-        WATCH_REMOVED | (block if isDir break NOTICE_DIRECTORY else break 0),
+        WATCH_REMOVED
+        | (block -> u32 if isDir break NOTICE_DIRECTORY else break u32(0)),
         n.name.all()
     )
 
@@ -201,11 +202,11 @@ fn stat(n: *DevNode) -> Stat:
 
 fn statfs(_: *DevNode) -> Statfs:
     return Statfs:
-        files   = DEV_TREE.nodes.size()
+        files   = u64(DEV_TREE.nodes.size())
         dev     = DEV_TREE.dev
         bsize   = u32(BLOCK_SIZE)
-        namemax = c.NAME_MAX
-        flags   = c.ST_RDONLY
+        namemax = u32(c.NAME_MAX)
+        flags   = u32(c.ST_RDONLY)
 
 
 fn find(n: *mut DevNode, name: []u8, h: *Header) throws -> *mut DevNode:
@@ -257,7 +258,7 @@ fn open(n: *mut DevNode, call: *mut Call<DevEnd>, made: bool) throws:
 
         e.of.kind = DEV_END_REGISTRY
         e.answers = true
-        e.writes  = (call.h.arg & c.O_ACCMODE) != c.O_RDONLY
+        e.writes  = (call.h.arg & u32(c.O_ACCMODE)) != u32(c.O_RDONLY)
 
         call.handed(&ends.theirs)
 
@@ -293,7 +294,7 @@ fn directory(dir: *mut DevNode, name: []u8) throws -> *mut DevNode:
 
         return n
 
-    n = addDev(dir, name, c.S_IFDIR | 0x1ed, 0, 0) // 0755
+    n = addDev(dir, name, u32(c.S_IFDIR | 0x1ed), u32(0), u32(0)) // 0755
 
     dir.notice(WATCH_ADDED | NOTICE_DIRECTORY, name)
 
@@ -307,13 +308,13 @@ fn register(call: *mut Call<DevEnd>) throws:
     if not call.on.writes:
         throw c.EBADF
 
-    kind = call.h.arg & c.S_IFMT
+    kind = call.h.arg & u32(c.S_IFMT)
 
     if (
-        kind != c.S_IFCHR
-        and kind != c.S_IFBLK
-        and kind != c.S_IFSOCK
-        and kind != c.S_IFREG
+        kind != u32(c.S_IFCHR)
+        and kind != u32(c.S_IFBLK)
+        and kind != u32(c.S_IFSOCK)
+        and kind != u32(c.S_IFREG)
     ):
         throw c.EINVAL
 
@@ -326,7 +327,7 @@ fn register(call: *mut Call<DevEnd>) throws:
     if not path.size() or path[path.size() - 1] == '/':
         throw c.EINVAL
 
-    for part in path.split('/'):
+    for part in path.split(u8('/')):
         check(part)
 
         if not part.size():
@@ -337,7 +338,7 @@ fn register(call: *mut Call<DevEnd>) throws:
     cur  = ?*mut DevNode(DEV_TREE.top())
     name = []u8()
 
-    for part in path.split('/'):
+    for part in path.split(u8('/')):
         if name.size() if d = cur:
             if nxt = d.child(name):
                 if not nxt.bits.isDir():
@@ -357,13 +358,13 @@ fn register(call: *mut Call<DevEnd>) throws:
 
     name = []u8()
 
-    for part in path.split('/'):
+    for part in path.split(u8('/')):
         if name.size():
             dir = dir.directory(name)
 
         name = part
 
-    mode = call.h.arg & (c.S_IFMT | 0xfff) // 07777
+    mode = call.h.arg & u32(c.S_IFMT | 0xfff) // 07777
     n    = addDev(dir, name, mode, call.h.uid, call.h.gid)
 
     e.of = DevEnd(DEV_END_FILE, n)
@@ -408,13 +409,13 @@ fn devfsStart(name: Str, every: []Str, own: []Str):
     args.append(every)
     args.append(own)
 
-    if own.size() > 1 unsafe c.fcntl(parseFd(own[1]), c.F_SETFD, 0)
+    if own.size() > 1 unsafe c.fcntl(parseFd(own[1]), c.F_SETFD, i32(0))
 
     e = exec(full, args.all())
 
     errOut(["devfs: ", full, ": ", e.words(), "\n"])
 
-    unsafe c._exit(127)
+    unsafe c._exit(i32(127))
 
 
 const DEVFS_SERVICES = [
@@ -439,7 +440,7 @@ fn devfsMain(args: []Str) -> i32:
             ]
         )
 
-        return 2
+        return i32(2)
 
     DEVFS_SERVICE.onClose = devfsOnClose
 
@@ -448,12 +449,12 @@ fn devfsMain(args: []Str) -> i32:
 
     DEV_TREE.dev = device()
 
-    root = addDev(null, [], c.S_IFDIR | 0x1ed, uid, gid) // 0755
+    root = addDev(null, [], u32(c.S_IFDIR | 0x1ed), uid, gid) // 0755
 
     // 0755
-    init = addDev(root, "init".all(), c.S_IFDIR | 0x1ed, uid, gid)
+    init = addDev(root, "init".all(), u32(c.S_IFDIR | 0x1ed), uid, gid)
 
-    addDev(init, "ctl".all(), c.S_IFCHR | 0x180, uid, gid) // 0600
+    addDev(init, "ctl".all(), u32(c.S_IFCHR | 0x180), uid, gid) // 0600
 
     asked = Fd(parseFd(args[first]))
 
@@ -474,7 +475,7 @@ fn devfsMain(args: []Str) -> i32:
     for i in range(given.size() / 2) unsafe:
         c.fcntl(parseFd(given[2 * i + 1]), c.F_SETFD, c.FD_CLOEXEC)
 
-    every = args.part(1, first - 1)
+    every = args.part(usize(1), first - 1)
 
     for name in DEVFS_SERVICES:
         devfsStart(name, every, [])
@@ -482,7 +483,7 @@ fn devfsMain(args: []Str) -> i32:
     devfsStart("inet", every, ["lo"])
 
     for i in range(given.size() / 2):
-        own = given.part(2 * i, 2)
+        own = given.part(2 * i, usize(2))
 
         if rest = own[0].after("net/"):
             devfsStart("inet", every, [rest, own[1]])
@@ -496,4 +497,4 @@ fn devfsMain(args: []Str) -> i32:
     for call in DEVFS_SERVICE.calls():
         call.answered() else e call.fail(e)
 
-    return 0
+    return i32(0)

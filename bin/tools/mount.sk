@@ -9,16 +9,31 @@ fn mountMain(args: []Str) -> i32:
     if args.size() != 3:
         errOut("usage: mount <where> <what>\n".all())
 
-        return 2
+        return i32(2)
 
     zWhat  = cBytes(args[2])
     zWhere = cBytes(args[1])
 
-    unsafe if c.mount(zWhat.all().items(), zWhere.all().items(), null, 0, null):
-        errOut(
-            ["mount: ", args[2], " on ", args[1], ": ", c.errno.words(), "\n"]
-        )
+    unsafe:
+        if c.mount(
+            zWhat.all().items(),
+            zWhere.all().items(),
+            null,
+            u32(0),
+            null
+        ):
+            errOut(
+                [
+                    "mount: ",
+                    args[2],
+                    " on ",
+                    args[1],
+                    ": ",
+                    c.errno.words(),
+                    "\n"
+                ]
+            )
 
-        return 1
+            return i32(1)
 
-    return 0
+    return i32(0)

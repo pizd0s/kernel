@@ -7,13 +7,13 @@ fn umountMain(args: []Str) -> i32:
     if args.size() != 2:
         errOut("usage: umount <where>\n".all())
 
-        return 2
+        return i32(2)
 
     zWhere = cBytes(args[1])
 
     unsafe if c.umount(zWhere.all().items()):
         errOut(["umount: ", args[1], ": ", c.errno.words(), "\n"])
 
-        return 1
+        return i32(1)
 
-    return 0
+    return i32(0)

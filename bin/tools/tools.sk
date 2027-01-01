@@ -52,7 +52,7 @@ fn parseFd(s: Str) -> i32:
     if n = s.all().number() if n <= u32(c.INT_MAX):
         return i32(n)
 
-    return -1
+    return i32(-1)
 
 
 @entry
@@ -70,10 +70,10 @@ fn main(args: []Str) -> i32:
         _ = f.out("usage: tools <tool> [arg...]\ntools:")
 
         for tool in TOOLS.each():
-            _ = f.outChar(' ').out(tool.name)
+            _ = f.outChar(u8(' ')).out(tool.name)
 
         _ = f.nl()
 
     errOut(msg.all())
 
-    return 2
+    return i32(2)

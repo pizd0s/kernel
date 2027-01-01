@@ -55,7 +55,12 @@ fn enroll(
     got = Enrolled()
 
     n = block unsafe:
-        break c.recv(REGISTRY.get(), cast<*mut u8>(&got), sizeof(Enrolled), 0)
+        break c.recv(
+            REGISTRY.get(),
+            cast<*mut u8>(&got),
+            sizeof(Enrolled),
+            i32(0)
+        )
 
     if n >= i32(sizeof(Header)) and got.h.op == OP_ERR:
         throw i32(got.h.arg)
@@ -74,7 +79,7 @@ fn openReady(call: *mut Call<T>) throws -> *mut Endpoint<T>:
 
     what = Opened:
         kind   = OPENED_FILE
-        events = c.POLLIN | c.POLLOUT
+        events = u32(c.POLLIN | c.POLLOUT)
 
     return call.open(&what)
 
@@ -117,7 +122,7 @@ fn written(call: *mut Call<T>, most: u32) throws -> Buffer:
     text.resize(call.h.arg)
 
     n = block unsafe:
-        break c.pread(call.memory(), text.all().items(), text.size(), 0)
+        break c.pread(call.memory(), text.all().items(), text.size(), i64(0))
 
     if n != i32(text.size()):
         throw c.EIO
@@ -135,6 +140,6 @@ fn ready(args: []Str) -> (i32, usize):
         if fd = args[2].all().number() if fd <= u32(c.INT_MAX):
             return (i32(fd), u32(3))
 
-        return (-1, u32(3))
+        return (i32(-1), u32(3))
 
-    return (-1, u32(1))
+    return (i32(-1), u32(1))

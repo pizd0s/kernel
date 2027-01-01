@@ -86,13 +86,13 @@ fn catPutWord(b: *mut Buffer, n: u32) b.pushU32Be(n)
 
 // Puts what a catalog has, or throws for one that is none.
 fn catLoad(s: []u8) throws:
-    sets = s.catWordAt(4)
-    rows = u64(CAT_HEAD_SIZE) + s.catWordAt(12)
-    text = u64(CAT_HEAD_SIZE) + s.catWordAt(16)
+    sets = s.catWordAt(usize(4))
+    rows = u64(CAT_HEAD_SIZE) + s.catWordAt(usize(12))
+    text = u64(CAT_HEAD_SIZE) + s.catWordAt(usize(16))
 
     if (
-        s.catWordAt(0) != CAT_MAGIC
-        or u64(CAT_HEAD_SIZE) + s.catWordAt(8) != s.size()
+        s.catWordAt(usize(0)) != CAT_MAGIC
+        or u64(CAT_HEAD_SIZE) + s.catWordAt(usize(8)) != s.size()
         or u64(CAT_HEAD_SIZE) + u64(sets) * CAT_ROW_SIZE > rows
         or rows > text
         or text > s.size()
@@ -114,7 +114,7 @@ fn catLoad(s: []u8) throws:
             if at >= s.size():
                 throw c.EINVAL
 
-            words = s.rest(u32(at)).upTo(0)
+            words = s.rest(u32(at)).upTo(u8(0))
 
             if at + words.size() == s.size():
                 throw c.EINVAL
@@ -165,7 +165,7 @@ fn catalog() -> Buffer:
 
     for m in CAT_MESSAGES:
         out.append(CAT_TEXTS.part(m.at, m.length))
-        out.pushBack(0)
+        out.pushBack(u8(0))
 
     return out
 
@@ -183,12 +183,12 @@ fn isBlank(b: u8) -> bool return b == ' ' or b == '\t'
 fn isEnd(b: u8) -> bool return b == 0 or b == '\n'
 
 // The byte that is next, or some after it: 0 past the end.
-fn see(s: *CatSource) -> u8 return s.see(0)
+fn see(s: *CatSource) -> u8 return s.see(usize(0))
 
 
 fn see(s: *CatSource, past: usize) -> u8:
     if s.at + past >= s.text.size():
-        return 0
+        return u8(0)
 
     return s.text[s.at + past]
 
@@ -244,7 +244,7 @@ fn number(s: *mut CatSource, most: u32) throws -> u32:
 fn message(s: *mut CatSource, quote: u8, out: *mut Buffer):
     quoted = quote != 0 and s.see() == quote
 
-    out.resize(0)
+    out.resize(u32(0))
 
     if quoted:
         s.at += 1
@@ -266,22 +266,22 @@ fn message(s: *mut CatSource, quote: u8, out: *mut Buffer):
 // What a backslash and the byte after it are: \n of C's, or itself.
 fn escaped(b: u8) -> u8:
     if b == 'n':
-        return '\n'
+        return u8('\n')
 
     if b == 't':
-        return '\t'
+        return u8('\t')
 
     if b == 'v':
-        return 0xb
+        return u8(0xb)
 
     if b == 'b':
-        return 8
+        return u8(8)
 
     if b == 'r':
-        return '\r'
+        return u8('\r')
 
     if b == 'f':
-        return 0xc
+        return u8(0xc)
 
     return b
 
@@ -325,11 +325,11 @@ fn line(s: *mut CatSource, r: *mut CatReading) throws:
         s.at += 1
 
         if s.word("set", false):
-            r.set = s.number(c.NL_SETMAX)
+            r.set = s.number(u32(c.NL_SETMAX))
         else if s.word("delset", false):
-            catDrop(s.number(c.NL_SETMAX), null)
+            catDrop(s.number(u32(c.NL_SETMAX)), null)
         else if s.word("quote", true):
-            r.quote = block if s.see().isEnd() break 0 else break s.see()
+            r.quote = block if s.see().isEnd() break u8(0) else break s.see()
 
         s.toEnd()
 
@@ -338,7 +338,7 @@ fn line(s: *mut CatSource, r: *mut CatReading) throws:
     if s.see().isEnd():
         return
 
-    n = s.number(c.NL_MSGMAX)
+    n = s.number(u32(c.NL_MSGMAX))
 
     if s.see().isEnd():
         catDrop(r.set, n)
@@ -356,10 +356,10 @@ fn line(s: *mut CatSource, r: *mut CatReading) throws:
 
 // Takes what a message file says; false for one that is none, which is told.
 fn catParse(name: Str, text: []u8) -> bool:
-    s = CatSource(text, 0)
+    s = CatSource(text, usize(0))
 
     r = CatReading:
-        set = c.NL_SETD
+        set = u32(c.NL_SETD)
 
     // Each line, and the end of it.
     while s.at < text.size():
@@ -378,7 +378,7 @@ fn catParse(name: Str, text: []u8) -> bool:
 fn catTell(name: Str, text: []u8, start: usize):
     number = u32(1)
 
-    for b in text.part(0, start) if b == '\n':
+    for b in text.part(usize(0), start) if b == '\n':
         number += 1
 
     s = CatSource(text, start)
@@ -390,7 +390,7 @@ fn catTell(name: Str, text: []u8, start: usize):
     msg = fmtStr fn(f):
         _ = f.out("gencat: ")
             .out(name)
-            .outChar(':')
+            .outChar(u8(':'))
             .out(number)
             .out(": ")
             .out(bad)
@@ -423,7 +423,7 @@ fn catSave(path: Str, bytes: []u8) throws:
     how    = c.O_WRONLY | c.O_CREAT | c.O_TRUNC | c.O_CLOEXEC
 
     fd = block unsafe: // 0666
-        break Fd(c.open(beside.all().items(), how, 0x1b6))
+        break Fd(c.open(beside.all().items(), how, i32(0x1b6)))
 
     defer fd.close()
 
@@ -453,14 +453,14 @@ fn catReplace(fd: *mut Fd, beside: *Buffer, path: Str, bytes: []u8) throws:
 fn catFailed(path: Str, why: Str) -> i32:
     errOut(["gencat: ", path, ": ", why, "\n"])
 
-    return 1
+    return i32(1)
 
 
 fn gencatMain(args: []Str) -> i32:
     if args.size() < 3:
         errOut("usage: gencat <catfile> <msgfile>...\n".all())
 
-        return 2
+        return i32(2)
 
     out = args[1]
 
@@ -473,19 +473,19 @@ fn gencatMain(args: []Str) -> i32:
 
             return catFailed(out, why)
 
-    for i in range(2, args.size()):
+    for i in range(u32(2), args.size()):
         text = catContents(args[i]) else e:
             return catFailed(args[i], e.words())
 
-        if not catParse(args[i], text.all().upTo(0)):
-            return 1
+        if not catParse(args[i], text.all().upTo(u8(0))):
+            return i32(1)
 
     made = catalog()
 
     catSave(out, made.all()) else e:
         return catFailed(out, e.words())
 
-    return 0
+    return i32(0)
 
 
 // Takes the messages of a catalog there is.

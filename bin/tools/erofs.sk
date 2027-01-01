@@ -115,7 +115,7 @@ fn child(dir: ErofsNode, name: []u8) -> ?ErofsNode:
 // ---- its calls, as lib/protocol/sk/files.sk has them ------------------------
 
 
-fn top(_: *ErofsImage) -> ErofsNode return ErofsNode(0)
+fn top(_: *ErofsImage) -> ErofsNode return ErofsNode(u32(0))
 
 
 fn node(i: *ErofsImage, ino: u64) -> ?ErofsNode:
@@ -129,8 +129,8 @@ fn stat(n: ErofsNode) -> Stat:
     row = n.row()
 
     return Stat:
-        ino   = n.at + 1
-        size  = block if row.mode.isDir() break 0 else break row.size
+        ino   = u64(n.at + 1)
+        size  = block if row.mode.isDir() break u64(0) else break u64(row.size)
         mode  = row.mode
         nlink = row.nlink
         uid   = row.uid
@@ -142,11 +142,11 @@ fn stat(n: ErofsNode) -> Stat:
 fn statfs(_: ErofsNode) -> Statfs:
     return Statfs:
         blocks  = (EROFS_IMAGE.used + BLOCK_SIZE - 1) / BLOCK_SIZE
-        files   = EROFS_IMAGE.nodes.size()
+        files   = u64(EROFS_IMAGE.nodes.size())
         dev     = EROFS_IMAGE.dev
         bsize   = u32(BLOCK_SIZE)
-        namemax = c.NAME_MAX
-        flags   = c.ST_RDONLY
+        namemax = u32(c.NAME_MAX)
+        flags   = u32(c.ST_RDONLY)
 
 
 fn find(n: ErofsNode, name: []u8, h: *Header) throws -> ErofsNode:
@@ -190,15 +190,20 @@ fn entries(n: ErofsNode, after: u64) throws -> Named:
         throw c.ENOTDIR
 
     if after < 1:
-        yield Named(n.at + 1, 1, row.mode, ".".all())
+        yield Named(u64(n.at + 1), u64(1), row.mode, ".".all())
 
     if after < 2:
-        yield Named(n.up().at + 1, 2, n.up().mode(), "..".all())
+        yield Named(u64(n.up().at + 1), u64(2), n.up().mode(), "..".all())
 
-    for i in range(u32(min(max(after, 2) - 2, u64(row.size))), row.size):
+    for i in range(u32(min(max(after, u64(2)) - 2, u64(row.size))), row.size):
         e = &EROFS_IMAGE.entries[row.data + i]
 
-        yield Named(e.node + 1, u64(i) + 3, ErofsNode(e.node).mode(), e.text())
+        yield Named(
+            u64(e.node + 1),
+            u64(i) + 3,
+            ErofsNode(e.node).mode(),
+            e.text()
+        )
 
 
 fn wayUp(n: ErofsNode) throws -> []u8:
@@ -220,7 +225,7 @@ struct ErofsSaid:
 fn open(n: ErofsNode, call: *mut Call<bool>, made: bool) throws:
     n.admit(call, made)
 
-    if (call.h.arg & (c.O_ACCMODE | c.O_TRUNC)) != c.O_RDONLY:
+    if (call.h.arg & u32((c.O_ACCMODE | c.O_TRUNC))) != u32(c.O_RDONLY):
         throw c.EROFS
 
     row   = n.row()
@@ -231,7 +236,7 @@ fn open(n: ErofsNode, call: *mut Call<bool>, made: bool) throws:
         break Fd(
             c.subfile(
                 EROFS_IMAGE.file.get(),
-                row.data,
+                i64(row.data),
                 row.size,
                 cast<*u8>(&said),
                 sizeof(ErofsSaid),
@@ -303,7 +308,7 @@ fn load(i: *mut ErofsImage):
         if c.fstat(i.file.get(), &st):
             fatal("erofs: no image: errno", c.errno)
 
-        i.read(bytesIn(&h), 0) else:
+        i.read(bytesIn(&h), u32(0)) else:
             fatal("erofs: no image: errno", c.errno)
 
     if (
@@ -336,7 +341,7 @@ fn load(i: *mut ErofsImage):
         ):
             fatal("erofs: out of the image is its node", i32(at))
 
-        if (n.mode & c.S_IFMT) == c.S_IFREG:
+        if (n.mode & u32(c.S_IFMT)) == u32(c.S_IFREG):
             i.used += n.size
 
     for at in range(h.entries):
@@ -358,7 +363,7 @@ fn erofsMain(args: []Str) -> i32:
     if args.size() != 3:
         errOut("usage: erofs <image> <channel>\n".all())
 
-        return 2
+        return i32(2)
 
     EROFS_IMAGE.file = Fd(parseFd(args[1]))
 
@@ -381,4 +386,4 @@ fn erofsMain(args: []Str) -> i32:
     for call in EROFS_SERVICE.calls():
         answer(&EROFS_IMAGE, call) else e call.fail(e)
 
-    return 0
+    return i32(0)

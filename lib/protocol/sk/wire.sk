@@ -4,7 +4,7 @@
 
 // A file system's, by node.
 enum:
-    FS_LOOKUP = 32
+    FS_LOOKUP = u32(32)
     FS_GETATTR
     FS_READLINK
     FS_READDIR
@@ -28,7 +28,7 @@ enum:
 
 // An open file's.
 enum:
-    OP_READ = 64
+    OP_READ = u32(64)
     OP_WRITE
     OP_READDIR
     OP_FSTAT
@@ -48,14 +48,14 @@ enum:
 
 // A device's, and a terminal's.
 enum:
-    OP_OPEN = 96
+    OP_OPEN = u32(96)
     OP_REGISTER
-    OP_SET_CTTY = 112
+    OP_SET_CTTY = u32(112)
 
 
 // Answers.
 enum:
-    OP_OK = 128
+    OP_OK = u32(128)
     OP_ERR
     OP_BACKGROUND
     OP_MOVE
@@ -63,15 +63,15 @@ enum:
 
 // A socket's, and a stack's.
 enum:
-    OP_SEND = 144
+    OP_SEND = u32(144)
     OP_RECV
-    OP_STACK = 160
+    OP_STACK = u32(160)
     OP_HAND
 
 
 // What an open brings.
 enum:
-    OPENED_FILE = 1
+    OPENED_FILE = u32(1)
     OPENED_TERMINAL
     OPENED_DIR
     OPENED_PATH
@@ -80,7 +80,7 @@ enum:
 
 // How a terminal's control of the caller's session goes, by SETCTTY.
 enum:
-    CTTY_TAKE = 1
+    CTTY_TAKE = u32(1)
     CTTY_GONE
     CTTY_DROPPED
 
@@ -150,10 +150,11 @@ struct Statfs:
     flags:   u32
 
 
-const STATFS_SIZE = 52 // of a Statfs as it is sent, to the end of its fields
-const PACKET_MAX  = 65536
+// of a Statfs as it is sent, to the end of its fields
+const STATFS_SIZE = usize(52)
+const PACKET_MAX  = usize(65536)
 const BODY_MAX    = PACKET_MAX - 24
-const RIGHTS_MAX  = 32
+const RIGHTS_MAX  = usize(32)
 
 
 // ---- descriptors ------------------------------------------------------------
@@ -173,7 +174,7 @@ fn none(f: *Fd) -> bool return f.past == 0
 fn give(f: *mut Fd) -> i32:
     fd = f.get()
 
-    f.past = 0
+    f.past = i32(0)
 
     return fd
 
@@ -181,7 +182,7 @@ fn give(f: *mut Fd) -> i32:
 fn grab(f: *mut Fd) -> Fd:
     got = *f
 
-    f.past = 0
+    f.past = i32(0)
 
     return got
 
@@ -220,7 +221,7 @@ fn pair() throws -> Pair:
         if c.socketpair(
             c.AF_UNIX,
             c.SOCK_SEQPACKET | c.SOCK_CLOEXEC,
-            0,
+            i32(0),
             &ends[0]
         ):
             throw c.errno
@@ -260,7 +261,7 @@ fn post(to: i32, h: *Header, body: []u8, fds: []i32, how: i32) throws unsafe:
 
     m = c.msghdr:
         msg_iov    = &parts[0]
-        msg_iovlen = block if body.size() != 0 break 2 else break 1
+        msg_iovlen = block if body.size() != 0 break i32(2) else break i32(1)
 
     rights = Rights()
 
@@ -281,7 +282,7 @@ fn post(to: i32, h: *Header, body: []u8, fds: []i32, how: i32) throws unsafe:
 
 // Sends one to who, when it does not take it any more, is told no other way.
 fn send(to: i32, h: *Header, body: []u8, fds: []i32):
-    to.post(h, body, fds, 0) else:
+    to.post(h, body, fds, i32(0)) else:
         return
 
 
@@ -309,7 +310,7 @@ fn receive(from: i32, to: []mut u8, rights: *mut Rights) throws -> Came unsafe:
 
     m = c.msghdr:
         msg_iov        = &parts[0]
-        msg_iovlen     = 1
+        msg_iovlen     = i32(1)
         msg_control    = cast<*mut u8>(rights)
         msg_controllen = sizeof(Rights)
 
@@ -332,29 +333,29 @@ fn receive(from: i32, to: []mut u8, rights: *mut Rights) throws -> Came unsafe:
         fds   = block if brings:
             break min((avail - sizeof(c.cmsghdr)) / sizeof(i32), RIGHTS_MAX)
         else:
-            break 0
+            break u32(0)
 
 
 // ---- answers ----------------------------------------------------------------
 
 
-fn ok(to: i32) to.send(OP_OK, 0, [], [])
-fn ok(to: i32, body: []u8) to.send(OP_OK, 0, body, [])
+fn ok(to: i32) to.send(OP_OK, u32(0), [], [])
+fn ok(to: i32, body: []u8) to.send(OP_OK, u32(0), body, [])
 fn ok(to: i32, what: *T) to.ok(bytesOf(what))
 fn fail(to: i32, e: Errno) to.send(OP_ERR, u32(e), [], [])
 fn fail(to: i32, e: Err) to.fail(e.code.orElse(c.EIO))
 
 // What was opened, with no file of the server's: a FIFO.
-fn opened(to: i32, what: *Opened) to.send(OP_OK, 1, bytesOf(what), [])
+fn opened(to: i32, what: *Opened) to.send(OP_OK, u32(1), bytesOf(what), [])
 
 
 // What was opened, and its end.
 fn opened(to: i32, what: *Opened, end: *Fd):
-    to.send(OP_OK, 1, bytesOf(what), [end.get()])
+    to.send(OP_OK, u32(1), bytesOf(what), [end.get()])
 
 
 // A file of the kernel's, which answers what is asked of it itself.
-fn handed(to: i32, file: *Fd) to.send(OP_OK, 0, [], [file.get()])
+fn handed(to: i32, file: *Fd) to.send(OP_OK, u32(0), [], [file.get()])
 
 
 // Why a call is none of what it is made on, by what POSIX has it fail with.

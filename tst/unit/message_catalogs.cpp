@@ -1,3 +1,4 @@
+//@ host: false
 //@ env: LC_ALL=C
 //@ compile-flags: -g -D_GNU_SOURCE
 //@ stdout: "message catalogs: ok\n"
@@ -38,11 +39,18 @@ int main() {
     errno = 0;
     assert(bindtextdomain(longName, "/run") == nullptr && errno == EINVAL);
 
-    // Messages come in UTF-8 and no other codeset.
+    // A domain has no bound codeset until bind_textdomain_codeset sets one;
+    // only UTF-8 is accepted, and a rejected call keeps what was bound.
     errno = 0;
-    assert(bind_textdomain_codeset("tools", "UTF-8") == nullptr && errno == 0);
     assert(bind_textdomain_codeset("tools", nullptr) == nullptr && errno == 0);
+    assert(bind_textdomain_codeset(nullptr, "UTF-8") == nullptr && bind_textdomain_codeset("", "UTF-8") == nullptr && errno == 0);
+    assert(strcmp(bind_textdomain_codeset("tools", "UTF-8"), "UTF-8") == 0 && errno == 0);
+    assert(strcmp(bind_textdomain_codeset("tools", nullptr), "UTF-8") == 0 && errno == 0);
+    assert(bind_textdomain_codeset("other", nullptr) == nullptr && errno == 0);
     assert(bind_textdomain_codeset("tools", "KOI8-R") == nullptr && errno == EINVAL);
+    errno = 0;
+    assert(strcmp(bind_textdomain_codeset("tools", nullptr), "UTF-8") == 0 && errno == 0);
+    assert(bind_textdomain_codeset(longName, "UTF-8") == nullptr && errno == EINVAL);
 
     assert(gettext(message) == message);
     puts("message catalogs: ok");

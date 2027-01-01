@@ -44,9 +44,9 @@ const BLOCK_SIZE = u64(4096)
 
 // What who asks may want of a node.
 enum:
-    SEARCH = 1 // or execute
-    WRITE  = 2
-    READ   = 4
+    SEARCH = u32(1) // or execute
+    WRITE  = u32(2)
+    READ   = u32(4)
 
 
 // A name of a directory: the next is after its pos.
@@ -60,8 +60,8 @@ struct Named:
 // ---- what who asks may do ---------------------------------------------------
 
 
-fn isDir(mode: u32) -> bool return (mode & c.S_IFMT) == c.S_IFDIR
-fn isLink(mode: u32) -> bool return (mode & c.S_IFMT) == c.S_IFLNK
+fn isDir(mode: u32) -> bool return (mode & u32(c.S_IFMT)) == u32(c.S_IFDIR)
+fn isLink(mode: u32) -> bool return (mode & u32(c.S_IFMT)) == u32(c.S_IFLNK)
 
 
 // Root everything but executing what nobody may, the owner what the owner's
@@ -71,12 +71,12 @@ fn may(h: *Header, want: u32, mode: u32, uid: u32, gid: u32) -> bool:
         // 0111
         return (want & SEARCH) == 0 or mode.isDir() or (mode & 0x49) != 0
 
-    bits = mode >> block if h.uid == uid:
-        break 6
+    bits = mode >> block -> u32 if h.uid == uid:
+        break u32(6)
     else if h.gid == gid:
-        break 3
+        break u32(3)
     else:
-        break 0
+        break u32(0)
 
     return (bits & want) == want
 
@@ -86,20 +86,20 @@ fn may(h: *Header, want: u32, mode: u32, uid: u32, gid: u32) -> bool:
 // who asks made it now.
 fn admit(n: N, call: *Call<T>, made: bool) throws:
     flags  = call.h.arg
-    access = flags & c.O_ACCMODE
+    access = flags & u32(c.O_ACCMODE)
     mode   = n.mode()
 
-    if (flags & c.O_DIRECTORY) != 0 and not mode.isDir():
+    if (flags & u32(c.O_DIRECTORY)) != 0 and not mode.isDir():
         throw c.ENOTDIR
 
     if mode.isLink():
         throw c.ELOOP
 
-    changes = access != c.O_RDONLY or (flags & c.O_TRUNC) != 0
+    changes = access != u32(c.O_RDONLY) or (flags & u32(c.O_TRUNC)) != 0
 
     want = u32(
-        (block if access != c.O_WRONLY break READ else break 0)
-        | (block if changes break WRITE else break 0)
+        (block if access != u32(c.O_WRONLY) break READ else break u32(0))
+        | (block if changes break WRITE else break u32(0))
     )
 
     if not made and not n.may(&call.h, want):
@@ -129,10 +129,10 @@ fn answer(fs: *mut F, call: *mut Call<T>) throws:
     if op == FS_ROOT:
         root = Root(
             fs.top().stat(),
-            block if fs.changes() break FS_NOCACHE else break 0
+            block if fs.changes() break FS_NOCACHE else break u32(0)
         )
 
-        call.ok(bytesOf(&root).part(0, sizeof(Stat) + sizeof(u32)))
+        call.ok(bytesOf(&root).part(usize(0), sizeof(Stat) + sizeof(u32)))
 
         return
 
@@ -172,7 +172,7 @@ fn answer(fs: *mut F, call: *mut Call<T>) throws:
         n.link(to, call.rest(), h)
         call.ok()
     else if op == FS_UNLINK:
-        dir = (h.arg & c.AT_REMOVEDIR) != 0
+        dir = (h.arg & u32(c.AT_REMOVEDIR)) != 0
 
         call.ok(n.unlink(call.rest(), dir, h))
     else if op == FS_RENAME:
@@ -250,7 +250,7 @@ fn times(n: N, call: *mut Call<T>) throws:
 fn space(n: N, call: *mut Call<T>) throws:
     s = n.statfs()
 
-    call.ok(bytesOf(&s).part(0, STATFS_SIZE))
+    call.ok(bytesOf(&s).part(usize(0), STATFS_SIZE))
 
 
 // The entries after a position, as many as who asks has room for: each takes
@@ -260,7 +260,7 @@ fn list(n: N, call: *mut Call<T>) throws:
     room  = min(call.h.arg, BODY_MAX)
     out   = &call.service.out
 
-    out.resize(0)
+    out.resize(u32(0))
 
     block full for e in n.entries(after):
         need = (19 + e.name.size() + 1 + 7) & ~u32(7)
@@ -274,7 +274,7 @@ fn list(n: N, call: *mut Call<T>) throws:
         out.append(bytesOf(&e.pos))
         out.pushBack(u8(e.mode >> 12 & 0xf)) // DT_* are S_IF*'s bits
         out.append(e.name)
-        out.pushBack(0)
+        out.pushBack(u8(0))
 
     call.ok(out.all())
 
@@ -291,13 +291,13 @@ fn path(n: N, call: *mut Call<T>) throws:
 
     out = &call.service.out
 
-    out.resize(max(size, 1))
+    out.resize(max(size, usize(1)))
 
-    (*out)[0] = '/'
+    (*out)[0] = u8('/')
 
     for name in n.wayUp():
         size         -= name.size() + 1
-        (*out)[size]  = '/'
+        (*out)[size]  = u8('/')
 
         out.part(size + 1, name.size()).copy(name)
 
@@ -319,7 +319,7 @@ fn reads(n: N, call: *mut Call<T>) throws:
 
     bytes = n.read(from, room)
 
-    call.give(bytes, 0)
+    call.give(bytes, u64(0))
 
     if not io.there:
         on.pos = min(from + bytes.size(), u64(c.INT64_MAX))
@@ -352,7 +352,8 @@ fn writes(n: N, call: *mut Call<T>) throws:
     bytes  = n.write(to, room)
 
     if bytes.size():
-        got = block unsafe break c.pread(memory, bytes.items(), bytes.size(), 0)
+        got = block unsafe:
+            break c.pread(memory, bytes.items(), bytes.size(), i64(0))
 
         if got != i32(bytes.size()):
             throw c.EIO

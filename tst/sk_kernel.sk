@@ -23,7 +23,7 @@ fn need(ok: bool, which: i32):
 fn far() -> usize:
     much = Buffer()
 
-    much.resize(64 << 20)
+    much.resize(u32(64 << 20))
 
     at = block unsafe break cast<usize>(&much[much.size() - 64])
 
@@ -35,7 +35,7 @@ fn far() -> usize:
 @cold
 fn lessens():
     for i in irange(300_000):
-        need((&Few(u64(i))).n == u64(i), 50)
+        need((&Few(u64(i))).n == u64(i), i32(50))
 
 
 fn stale(which: u32) -> u32:
@@ -43,7 +43,7 @@ fn stale(which: u32) -> u32:
         return staleBoth(far())
 
     if which == 24:
-        return staleAll(far(), 8)
+        return staleAll(far(), u32(8))
 
     unsafe:
         p   = cast<*u8>(far())
@@ -79,8 +79,8 @@ fn staleAll(at: usize, count: u32) -> u32:
     sum = u32(0)
     i   = u32(0)
 
-    while i != count step i = wrapAdd(i, 1) unsafe:
-        p = cast<*mut u32>(wrapAdd(at, wrapMul(i, 4)))
+    while i != count step i = wrapAdd(i, u32(1)) unsafe:
+        p = cast<*mut u32>(wrapAdd(at, wrapMul(i, u32(4))))
 
         *p = i
 
@@ -93,19 +93,19 @@ fn staleAll(at: usize, count: u32) -> u32:
 
 fn kernelIO():
     // openFile + File + Reader/Writer/Closer on /dev/null and /no/such.
-    why = block:
-        fd = openFile("/no/such", c.O_RDONLY | c.O_CLOEXEC, 0) else e:
-            need(e.what().size() > 0, 1)
+    why = block -> i32:
+        fd = openFile("/no/such", c.O_RDONLY | c.O_CLOEXEC, i32(0)) else e:
+            need(e.what().size() > 0, i32(1))
 
             break e.errno()
 
         defer unsafe c.close(fd)
 
-        break 0
+        break i32(0)
 
-    need(why == c.ENOENT and words(why).size() > 0, 1)
+    need(why == c.ENOENT and words(why).size() > 0, i32(1))
 
-    fd = openFile("/dev/null", c.O_RDWR | c.O_CLOEXEC, 0) else:
+    fd = openFile("/dev/null", c.O_RDWR | c.O_CLOEXEC, i32(0)) else:
         fatal("no /dev/null")
 
     f = File(fd)
@@ -116,19 +116,19 @@ fn kernelIO():
 
     got = readAll(Reader(&f)) else fatal("read /dev/null")
 
-    need(got.size() == 0, 2)
+    need(got.size() == 0, i32(2))
 
     // time.sk
     t0 = uptime()
     t1 = now()
 
-    need(t0 >= 0 and t1 >= 0, 3)
+    need(t0 >= 0 and t1 >= 0, i32(3))
 
     // GC churn + linked list + interior pointers + Map + Str under vm/gc.go.
     head = ?*mut Node()
     m    = Map<Str, *mut Few>()
 
-    for i in range(u64(0), 1500):
+    for i in range(u64(0), u64(1500)):
         head = &Node(i, head)
 
         if i % 50 == 0:
@@ -149,16 +149,16 @@ fn kernelIO():
         sum += n.v
         cur  = n.next
 
-    need(sum == 1499 * 1500 / 2, 4)
+    need(sum == 1499 * 1500 / 2, i32(4))
 
     hit = m["1450"] else fatal("missing key")
 
-    need(hit.n == 14503, 5)
+    need(hit.n == 14503, i32(5))
 
 
 @entry
 fn main(args: []Str) -> i32:
-    need(args.size() >= 2, 10)
+    need(args.size() >= 2, i32(10))
 
     which = args[1].all().number() else fatal("bad arg")
 
@@ -167,4 +167,4 @@ fn main(args: []Str) -> i32:
 
     kernelIO()
 
-    return 0
+    return i32(0)

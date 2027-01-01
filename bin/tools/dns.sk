@@ -124,7 +124,7 @@ fn dnsServerOf(card: []u8) -> ?u32:
     text = readFile(path) else:
         return null
 
-    for line in text.all().split('\n') if server = line.after("dns "):
+    for line in text.all().split(u8('\n')) if server = line.after("dns "):
         address = addressOf(server)
 
         if address:
@@ -137,7 +137,7 @@ fn dnsServerOf(card: []u8) -> ?u32:
 // asked before may be on its way to it, and its name may come again.
 fn findServers(q: *mut DnsQuery):
     for card in DNS_CARDS:
-        card.server = 0
+        card.server = u32(0)
 
     for name in namesIn("/dev/net") if server = dnsServerOf(name):
         dnsCardOf(name).server = server
@@ -154,7 +154,7 @@ fn open(card: *mut DnsCard) -> ?*mut Endpoint<DnsOf>:
         return e
 
     kind = c.SOCK_DGRAM | c.SOCK_NONBLOCK | c.SOCK_CLOEXEC
-    fd   = block unsafe break Fd(c.socket(c.AF_INET, kind, 0))
+    fd   = block unsafe break Fd(c.socket(c.AF_INET, kind, i32(0)))
 
     defer fd.close()
 
@@ -201,12 +201,12 @@ fn dnsAskMsg(m: *mut Buffer, name: []u8) throws:
         throw c.ENOENT
 
     m.clear()
-    m.appendHalf(0) // the id, each server's own
-    m.appendHalf(0x100)
-    m.appendHalf(1)
-    m.resize(12)
+    m.appendHalf(u32(0)) // the id, each server's own
+    m.appendHalf(u32(0x100))
+    m.appendHalf(u32(1))
+    m.resize(u32(12))
 
-    for label in name.split('.'):
+    for label in name.split(u8('.')):
         if not label.size() or label.size() > 63:
             throw c.ENOENT
 
@@ -216,9 +216,9 @@ fn dnsAskMsg(m: *mut Buffer, name: []u8) throws:
         m.pushBack(u8(label.size()))
         m.append(label)
 
-    m.pushBack(0)
-    m.appendHalf(1)
-    m.appendHalf(1)
+    m.pushBack(u8(0))
+    m.appendHalf(u32(1))
+    m.appendHalf(u32(1))
 
 
 // The name at a place of a message, its pointers followed, in lower case where
@@ -289,13 +289,13 @@ fn dnsRecords(m: []u8) throws -> *DnsRecord:
     at     = usize(12)
     record = DnsRecord()
 
-    for _ in range(m.dnsHalf(4)):
+    for _ in range(m.dnsHalf(usize(4))):
         at = m.nameAt(at, &record.owner) + 4
 
     if at > m.size():
         throw c.EBADMSG
 
-    for _ in range(m.dnsHalf(6)):
+    for _ in range(m.dnsHalf(usize(6))):
         end = m.nameAt(at, &record.owner) else:
             return
 
@@ -312,7 +312,7 @@ fn dnsRecords(m: []u8) throws -> *DnsRecord:
 
         at = record.at + record.length
 
-        if m.dnsHalf(end + 2) == c.ns_c_in:
+        if m.dnsHalf(end + 2) == u32(c.ns_c_in):
             yield &record
 
 
@@ -347,7 +347,7 @@ fn keepAnswer(q: *DnsQuery, ttl: u32):
 
                 break picked
 
-        for i in range(1, DNS_KEPT.size()):
+        for i in range(u32(1), DNS_KEPT.size()):
             if DNS_KEPT[i].over < DNS_KEPT[slot].over:
                 slot = i
 
@@ -379,14 +379,14 @@ fn asks(q: *mut DnsQuery, server: *DnsServer) -> bool:
     socket = server.card.open() else:
         return false
 
-    unsafe if c.getentropy(cast<*mut u8>(&q.id), 2):
+    unsafe if c.getentropy(cast<*mut u8>(&q.id), u32(2)):
         fatal("dns: getentropy: errno", c.errno)
 
     q.question[0] = wrap<u8>(q.id >> 8)
     q.question[1] = wrap<u8>(q.id)
 
     to = c.sockaddr_in:
-        sin_family = c.AF_INET
+        sin_family = u16(c.AF_INET)
         sin_port   = network(u16(53))
 
     to.sin_addr.s_addr = server.address
@@ -396,7 +396,7 @@ fn asks(q: *mut DnsQuery, server: *DnsServer) -> bool:
             socket.fd.get(),
             q.question.all().items(),
             q.question.size(),
-            0,
+            i32(0),
             cast<*c.sockaddr>(&to),
             sizeof(c.sockaddr_in)
         )
@@ -423,7 +423,9 @@ fn ask(q: *mut DnsQuery):
     q.answer = q.failed
     q.failed = Buffer()
 
-    q.finish(block if q.answer.size() != 0 break 0 else break c.ETIMEDOUT)
+    q.finish(
+        block -> i32 if q.answer.size() != 0 break i32(0) else break c.ETIMEDOUT
+    )
 
 
 fn askNext(q: *mut DnsQuery):
@@ -445,7 +447,7 @@ fn start(q: *mut DnsQuery, call: *mut Call<DnsOf>) throws:
 
     w.of.query = q
     q.waits    = w
-    q.turn     = 0
+    q.turn     = u32(0)
 
     q.ask()
 
@@ -470,7 +472,7 @@ fn answeredWhole(q: *mut DnsQuery, m: []u8):
     else:
         q.answer = said
 
-        q.finish(0)
+        q.finish(i32(0))
 
 
 // A server's answer: the end of the question, or the next one's turn.
@@ -494,13 +496,13 @@ fn answered(q: *mut DnsQuery, m: []u8) throws:
     f     = Fmt(&text)
 
     for r in m.dnsRecords() block next:
-        if r.kind == c.ns_t_a and r.length == 4:
+        if r.kind == u32(c.ns_t_a) and r.length == 4:
             _ = f.out(r.owner.all())
                 .out(" a ")
                 .out(Ipv4(network(m.dnsWord(r.at))))
 
             found = true
-        else if r.kind == c.ns_t_cname:
+        else if r.kind == u32(c.ns_t_cname):
             m.nameAt(r.at, &name) else:
                 break next
 
@@ -511,7 +513,10 @@ fn answered(q: *mut DnsQuery, m: []u8) throws:
         _ = f.nl()
 
         // One past the half is none (RFC 2181, 8).
-        ttl = min(ttl, block if r.ttl > c.INT_MAX break 0 else break r.ttl)
+        ttl = min(
+            ttl,
+            block -> u32 if r.ttl > u32(c.INT_MAX) break u32(0) else break r.ttl
+        )
 
     if not found:
         q.finish(c.ENOENT)
@@ -521,12 +526,12 @@ fn answered(q: *mut DnsQuery, m: []u8) throws:
     q.answer = text
 
     q.keepAnswer(ttl)
-    q.finish(0)
+    q.finish(i32(0))
 
 
 // Whether an answer from a server of a card's is to what a query asked last.
 fn wants(q: *DnsQuery, m: []u8, name: []u8, card: *DnsCard, from: u32) -> bool:
-    if not q.waits.live() or q.id != m.dnsHalf(0):
+    if not q.waits.live() or q.id != m.dnsHalf(usize(0)):
         return false
 
     server = q.servers[q.turn % q.servers.size()]
@@ -554,7 +559,7 @@ fn received(e: *mut Endpoint<DnsOf>) throws:
                 e.fd.get(),
                 &got[0],
                 got.size(),
-                0,
+                i32(0),
                 cast<*mut c.sockaddr>(&from),
                 &size
             )
@@ -567,13 +572,13 @@ fn received(e: *mut Endpoint<DnsOf>) throws:
 
             break got_
 
-        m = got.part(0, u32(n))
+        m = got.part(usize(0), u32(n))
 
         block next if n >= 12 and (m[2] & 0x80) != 0:
             if from.sin_port != network(u16(53)):
                 break next
 
-            m.nameAt(12, &name) else:
+            m.nameAt(usize(12), &name) else:
                 break next
 
             name.dnsLower()
@@ -601,19 +606,24 @@ fn ask(q: *mut DnsQuery, call: *mut Call<DnsOf>) throws:
     if call.h.arg > DNS_NAME_MAX + 16:
         throw c.ENOENT // longer than a name can be
 
-    text = call.written(DNS_NAME_MAX + 16)
+    text = call.written(u32(DNS_NAME_MAX + 16))
     end  = text.size()
 
     while end and text[end - 1] <= ' ':
         end -= 1
 
-    if end < 2 or text.part(end - 2, 2) != " a":
+    if end < 2 or text.part(end - 2, usize(2)) != " a":
         throw c.EINVAL
 
     // The dot after the last label is the root's.
-    end    -= 2
-    end    -= block if end > 1 and text[end - 1] == '.' break 1 else break 0
-    q.name  = Buffer(text.part(0, end))
+    end -= 2
+
+    end -= block if end > 1 and text[end - 1] == '.':
+        break u32(1)
+    else:
+        break u32(0)
+
+    q.name = Buffer(text.part(usize(0), end))
 
     q.name.dnsLower()
     q.question.dnsAskMsg(q.name.all())
@@ -630,16 +640,16 @@ fn askWhole(q: *mut DnsQuery, call: *mut Call<DnsOf>) throws:
     if call.h.arg > DNS_QUESTION_MAX:
         throw c.EMSGSIZE
 
-    m = call.written(DNS_QUESTION_MAX)
+    m = call.written(u32(DNS_QUESTION_MAX))
 
-    if m.size() < 12 or (m[2] & 0x80) != 0 or not m.all().dnsHalf(4):
+    if m.size() < 12 or (m[2] & 0x80) != 0 or not m.all().dnsHalf(usize(4)):
         throw c.EINVAL
 
-    m.all().nameAt(12, &q.name) else:
+    m.all().nameAt(usize(12), &q.name) else:
         throw c.EINVAL
 
     q.name.dnsLower()
-    q.asker.all().copy(m.part(0, 2))
+    q.asker.all().copy(m.part(usize(0), usize(2)))
 
     q.question = m
 
@@ -653,7 +663,7 @@ fn write(q: *mut DnsQuery, call: *mut Call<DnsOf>) throws:
     q.answer.clear()
     q.failed.clear()
 
-    call.on.pos = 0
+    call.on.pos = u64(0)
 
     if q.whole:
         q.askWhole(call)
@@ -673,7 +683,7 @@ fn opened(call: *mut Call<DnsOf>) throws:
         kind   = OPENED_FILE
         dev    = st.dev
         ino    = st.ino
-        events = c.POLLIN | c.POLLOUT
+        events = u32(c.POLLIN | c.POLLOUT)
 
     e = call.open(&what)
 
@@ -732,9 +742,9 @@ fn dnsOnClose(e: *mut Endpoint<DnsOf>):
 
 
 fn dnsRegister(name: Str, whole: bool):
-    at, st = DNS_SERVICE.enroll(name, c.S_IFREG | 0x1b6) else e: // 0666
+    at, st = DNS_SERVICE.enroll(name, u32(c.S_IFREG | 0x1b6)) else e: // 0666
         errOut(["dns: /dev/", name, ": ", e.words(), "\n"])
-        leave(1)
+        leave(i32(1))
 
     at.of.whole           = whole
     DNS_STATS[u32(whole)] = st
@@ -746,7 +756,7 @@ fn dnsMain(args: []Str) -> i32:
     if first != args.size():
         errOut("usage: dns [-r fd]\n".all())
 
-        return 2
+        return i32(2)
 
     DNS_SERVICE.onClose = dnsOnClose
 
@@ -758,4 +768,4 @@ fn dnsMain(args: []Str) -> i32:
     for call in DNS_SERVICE.calls():
         call.answered() else e call.fail(e)
 
-    return 0
+    return i32(0)

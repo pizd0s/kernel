@@ -82,7 +82,7 @@ struct SockSocket:
 // call that waits; and the watches, of /dev, of /dev/net, of a card's directory
 // and of its iface.
 enum:
-    SOCK_END_SOCKETS = 1
+    SOCK_END_SOCKETS = u32(1)
     SOCK_END_COMMANDS
     SOCK_END_OF_SOCKET
     SOCK_END_OF_CTL
@@ -98,7 +98,7 @@ enum:
 // Whether a listener has a connection, as its stack said. One that was asked
 // for a connection says it again after that.
 enum:
-    SOCK_NOTHING
+    SOCK_NOTHING = u32(0)
     SOCK_READY
     SOCK_ASKED
 
@@ -170,7 +170,7 @@ fn home(s: *SockSocket, address: u32) throws -> *mut SockCard:
     if address:
         return sockOwner(address)
 
-    return s.route(0) else:
+    return s.route(u32(0)) else:
         if s.device.size():
             throw c.EADDRNOTAVAIL
 
@@ -192,8 +192,14 @@ fn hand(
     to = card.stack.live() else:
         throw c.ENETDOWN
 
-    bound = bytesOf(&s.bound)
-        .part(0, block if s.isBound() break sizeof(c.sockaddr_in) else break 0)
+    bound = bytesOf(&s.bound).part(
+        usize(0),
+        block -> u32
+        if s.isBound()
+        break sizeof(c.sockaddr_in)
+        else
+        break u32(0)
+    )
 
     end = s.end.live() else fatal("sockmgr: closed socket")
 
@@ -202,14 +208,15 @@ fn hand(
     count = s.options.size()
     out   = &SOCK_SERVICE.out
 
-    out.resize(0)
+    out.resize(u32(0))
     out.append(bytesOf(&said))
     out.append(bound)
     out.append(bytesOf(&count))
 
     for o in s.options:
         out.append(
-            bytesOf(&o).part(0, sizeof(SockOption) - SOCK_VALUE_MAX + o.length)
+            bytesOf(&o)
+                .part(usize(0), sizeof(SockOption) - SOCK_VALUE_MAX + o.length)
         )
 
     out.append(body)
@@ -239,14 +246,14 @@ fn go(s: *mut SockSocket, call: *mut Call<SockOf>, card: *SockCard) throws:
 
     fds = [RIGHTS_MAX]i32()
 
-    fds.copy(call.service.rights.fds.part(0, count))
+    fds.copy(call.service.rights.fds.part(usize(0), count))
 
     end = s.end.live() else fatal("sockmgr: closed socket")
 
     fds[count]     = end.fd.get()
     fds[count + 1] = call.where()
 
-    s.hand(card, &call.h, call.body, fds.part(0, count + 2))
+    s.hand(card, &call.h, call.body, fds.part(usize(0), count + 2))
     SOCK_SERVICE.close(end)
 
 
@@ -311,7 +318,7 @@ fn listenOn(s: *mut SockSocket, card: *mut SockCard) throws:
     if not came.fds:
         return
 
-    for i in range(1, came.fds) unsafe c.close(rights.fds[i])
+    for i in range(u32(1), came.fds) unsafe c.close(rights.fds[i])
 
     end = Fd(rights.fds[0])
 
@@ -350,7 +357,9 @@ fn is(s: *SockSocket, ready: u32) -> bool:
 
 // What poll finds of a socket that listens.
 fn tell(s: *mut SockSocket):
-    events = u32(block if s.is(SOCK_READY) break c.POLLIN else break 0)
+    events = u32(
+        block -> i32 if s.is(SOCK_READY) break c.POLLIN else break i32(0)
+    )
 
     if events != s.told:
         s.told = events
@@ -379,7 +388,7 @@ fn goOn(s: *mut SockSocket):
 // ---- a socket's calls -------------------------------------------------------
 
 
-fn isStream(s: *SockSocket) -> bool return s.kind == c.SOCK_STREAM
+fn isStream(s: *SockSocket) -> bool return s.kind == u32(c.SOCK_STREAM)
 fn isBound(s: *SockSocket) -> bool return s.bound.sin_family != 0
 
 
@@ -397,7 +406,7 @@ fn address(call: *mut Call<SockOf>) throws -> ?c.sockaddr_in:
     if length > given.size() or length < sizeof(c.sa_family_t):
         throw c.EINVAL
 
-    unsafe bytesIn(&a).copy(given.part(0, min(length, size)))
+    unsafe bytesIn(&a).copy(given.part(usize(0), min(length, size)))
 
     if a.sin_family == c.AF_INET and length < size:
         throw c.EINVAL
@@ -417,18 +426,22 @@ fn make(s: *mut SockSocket, call: *mut Call<SockOf>) throws:
     if s.kind:
         throw c.EINVAL
 
-    if family != c.AF_INET:
+    if family != u32(c.AF_INET):
         throw c.EAFNOSUPPORT
 
-    if kind != c.SOCK_STREAM and kind != c.SOCK_DGRAM:
+    if kind != u32(c.SOCK_STREAM) and kind != u32(c.SOCK_DGRAM):
         throw c.EPROTOTYPE
 
-    if protocol and protocol != c.IPPROTO_TCP and protocol != c.IPPROTO_UDP:
+    if (
+        protocol
+        and protocol != u32(c.IPPROTO_TCP)
+        and protocol != u32(c.IPPROTO_UDP)
+    ):
         throw c.EPROTONOSUPPORT
 
     own = u32(
         block
-        if kind == c.SOCK_STREAM
+        if kind == u32(c.SOCK_STREAM)
         break c.IPPROTO_TCP
         else
         break c.IPPROTO_UDP
@@ -448,15 +461,15 @@ fn make(s: *mut SockSocket, call: *mut Call<SockOf>) throws:
 // but where SO_REUSEADDR lets it not be.
 fn clashes(s: *SockSocket, x: *SockSocket, address: u32) -> bool:
     its    = x.bound.sin_addr.s_addr
-    shares = s.has(c.SO_REUSEPORT)
+    shares = s.has(u32(c.SO_REUSEPORT))
 
     if s.device.size() and x.device.size() if s.device.all() != x.device.all():
         return false
 
-    if shares and x.has(c.SO_REUSEPORT):
+    if shares and x.has(u32(c.SO_REUSEPORT)):
         return false
 
-    if its and address or shares or s.has(c.SO_REUSEADDR):
+    if its and address or shares or s.has(u32(c.SO_REUSEADDR)):
         return its == address
 
     return true
@@ -479,7 +492,7 @@ var SOCK_NEXT_FREE = u32()
 // A port of all addresses for one that asks for none: the socket's name says it
 // before the socket listens or connects.
 fn freePort(s: *SockSocket) throws -> u16:
-    for _ in range(SOCK_FIRST_FREE, 65536):
+    for _ in range(SOCK_FIRST_FREE, u32(65536)):
         port = SOCK_FIRST_FREE + SOCK_NEXT_FREE
 
         at = c.sockaddr_in:
@@ -569,19 +582,25 @@ fn receive(s: *mut SockSocket, call: *mut Call<SockOf>) throws:
     if s.isStream():
         throw c.ENOTCONN
 
-    flags = block if call.h.op == OP_RECV break call.take<u32>() else break 0
+    flags = block -> u32 if call.h.op == OP_RECV:
+        break call.take<u32>()
+    else:
+        break u32(0)
 
-    if call.on.nonblock or (flags & c.MSG_DONTWAIT) != 0:
+    if call.on.nonblock or (flags & u32(c.MSG_DONTWAIT)) != 0:
         throw c.EAGAIN
 
-    s.go(call, s.home(0))
+    s.go(call, s.home(u32(0)))
 
 
 fn listen(s: *mut SockSocket, call: *mut Call<SockOf>) throws:
     if not s.isStream():
         throw c.EOPNOTSUPP
 
-    s.backlog = block if call.h.arg > c.INT_MAX break 0 else break call.h.arg
+    s.backlog = block if call.h.arg > u32(c.INT_MAX):
+        break u32(0)
+    else:
+        break call.h.arg
 
     if s.listening:
         for l in s.listeners if not l.closed:
@@ -594,7 +613,7 @@ fn listen(s: *mut SockSocket, call: *mut Call<SockOf>) throws:
     was = s.bound
 
     if not s.isBound():
-        s.bound.sin_family = c.AF_INET
+        s.bound.sin_family = u16(c.AF_INET)
         s.bound.sin_port   = s.freePort()
 
     for x in sockStacks() if s.isFor(x):
@@ -658,7 +677,7 @@ fn option(s: *SockSocket, level: u32, name: u32) -> ?usize:
 
 // Whether one of those that are on or off is on.
 fn has(s: *SockSocket, name: u32) -> bool:
-    i = s.option(c.SOL_SOCKET, name) else:
+    i = s.option(u32(c.SOL_SOCKET), name) else:
         return false
 
     for b in s.options[i].value if b:
@@ -673,8 +692,8 @@ fn setOption(s: *mut SockSocket, call: *mut Call<SockOf>) throws:
     name  = call.take<u32>()
     value = call.rest()
 
-    if level == c.SOL_SOCKET and name == c.SO_BINDTODEVICE:
-        s.device = Str(value.upTo(0))
+    if level == u32(c.SOL_SOCKET) and name == u32(c.SO_BINDTODEVICE):
+        s.device = Str(value.upTo(u8(0)))
 
         call.ok()
 
@@ -698,21 +717,21 @@ fn setOption(s: *mut SockSocket, call: *mut Call<SockOf>) throws:
         s.options.pushBack(o)
 
     for l in s.listeners if not l.closed:
-        l.fd.get().send(CTL_SETSOCKOPT, 0, body, [])
+        l.fd.get().send(CTL_SETSOCKOPT, u32(0), body, [])
 
     call.ok()
 
 
 const SOCK_ZEROS = [
     u32(c.SO_ERROR),
-    c.SO_DEBUG,
-    c.SO_REUSEADDR,
-    c.SO_REUSEPORT,
-    c.SO_DONTROUTE,
-    c.SO_BROADCAST,
-    c.SO_KEEPALIVE,
-    c.SO_OOBINLINE,
-    c.SO_LINGER
+    u32(c.SO_DEBUG),
+    u32(c.SO_REUSEADDR),
+    u32(c.SO_REUSEPORT),
+    u32(c.SO_DONTROUTE),
+    u32(c.SO_BROADCAST),
+    u32(c.SO_KEEPALIVE),
+    u32(c.SO_OOBINLINE),
+    u32(c.SO_LINGER)
 ]
 
 
@@ -726,42 +745,42 @@ fn getOption(s: *SockSocket, call: *mut Call<SockOf>) throws:
     if i = s.option(level, name):
         o = s.options.at(i)
 
-        call.ok(o.value.part(0, o.length))
+        call.ok(o.value.part(usize(0), o.length))
 
         return
 
-    if level != c.SOL_SOCKET:
+    if level != u32(c.SOL_SOCKET):
         throw c.ENOPROTOOPT
 
-    if name == c.SO_LINGER:
+    if name == u32(c.SO_LINGER):
         never = c.linger()
 
         call.ok(never)
 
         return
 
-    if name == c.SO_RCVTIMEO or name == c.SO_SNDTIMEO:
+    if name == u32(c.SO_RCVTIMEO) or name == u32(c.SO_SNDTIMEO):
         forever = c.timeval()
 
         call.ok(forever)
 
         return
 
-    value = block -> u32 if name == c.SO_TYPE:
+    value = block -> u32 if name == u32(c.SO_TYPE):
         break s.kind
-    else if name == c.SO_ACCEPTCONN:
+    else if name == u32(c.SO_ACCEPTCONN):
         break u32(s.listening)
-    else if name == c.SO_SNDBUF:
-        break (block if s.isStream() break 32768 else break 9216)
-    else if name == c.SO_RCVBUF:
-        break (block if s.isStream() break 65536 else break 42080)
-    else if name == c.SO_RCVLOWAT:
-        break 1
-    else if name == c.SO_SNDLOWAT:
-        break 2048
+    else if name == u32(c.SO_SNDBUF):
+        break (block if s.isStream() break u32(32768) else break u32(9216))
+    else if name == u32(c.SO_RCVBUF):
+        break (block if s.isStream() break u32(65536) else break u32(42080))
+    else if name == u32(c.SO_RCVLOWAT):
+        break u32(1)
+    else if name == u32(c.SO_SNDLOWAT):
+        break u32(2048)
     else:
         for x in SOCK_ZEROS if x == name:
-            break 0
+            break u32(0)
 
         throw c.ENOPROTOOPT
 
@@ -794,7 +813,7 @@ fn answered(s: *mut SockSocket, call: *mut Call<SockOf>) throws:
     else if op == CTL_SOCKNAME and not call.h.arg:
         name = s.bound
 
-        name.sin_family = c.AF_INET
+        name.sin_family = u16(c.AF_INET)
 
         call.ok(name)
     else if op == CTL_SOCKNAME or op == CTL_SHUTDOWN:
@@ -807,8 +826,8 @@ fn answered(s: *mut SockSocket, call: *mut Call<SockOf>) throws:
         s.receive(call)
     else if op == OP_FSTAT:
         st = Stat:
-            mode  = c.S_IFSOCK | 0x1ff // 0777
-            nlink = 1
+            mode  = u32(c.S_IFSOCK | 0x1ff) // 0777
+            nlink = u32(1)
 
         call.ok(st)
     else:
@@ -866,12 +885,12 @@ fn names(e: *Endpoint<SockOf>) throws -> []u8:
         if n <= 0:
             throw c.ENOENT
 
-        left = got.part(0, u32(n))
+        left = got.part(usize(0), u32(n))
 
         block parse while left.size():
             kind = left[0]
-            rest = left.rest(1)
-            name = rest.upTo(0)
+            rest = left.rest(usize(1))
+            name = rest.upTo(u8(0))
 
             if name.size() == rest.size():
                 break parse
@@ -917,7 +936,7 @@ fn sockCardCame(name: []u8):
     zName = cBytes(card.name.all())
 
     matched = block unsafe:
-        break c.fnmatch(zPat.all().items(), zName.all().items(), 0) == 0
+        break c.fnmatch(zPat.all().items(), zName.all().items(), i32(0)) == 0
 
     if matched:
         sockAttach(name) else:
@@ -931,7 +950,7 @@ fn connect(card: *mut SockCard):
         return
 
     at = c.sockaddr_un:
-        sun_family = c.AF_UNIX
+        sun_family = u16(c.AF_UNIX)
 
     path = card.path("/iface/stack")
 
@@ -941,7 +960,7 @@ fn connect(card: *mut SockCard):
     unsafe bytesIn(&at.sun_path).copy(path.all())
 
     to = block unsafe:
-        break Fd(c.socket(c.AF_UNIX, c.SOCK_SEQPACKET | c.SOCK_CLOEXEC, 0))
+        break Fd(c.socket(c.AF_UNIX, c.SOCK_SEQPACKET | c.SOCK_CLOEXEC, i32(0)))
 
     defer to.close()
 
@@ -985,16 +1004,16 @@ fn changed(e: *mut Endpoint<SockOf>) throws:
 // A stack says its state, a line each: as it is connected to, and as that
 // changes. The sockets that are to listen on such a card do from now on.
 fn said(card: *mut SockCard, text: []u8):
-    for line in text.split('\n'):
+    for line in text.split(u8('\n')):
         if x = line.after("inet "):
-            address, bits = x.splitOnce('/')
+            address, bits = x.splitOnce(u8('/'))
 
             card.address = addressOf(address)
 
             card.prefix = block if b = bits:
-                break b.number().orElse(0)
+                break b.number().orElse(u32(0))
             else:
-                break 0
+                break u32(0)
         else if x = line.after("gateway "):
             card.router = addressOf(x)
 
@@ -1011,13 +1030,13 @@ fn said(card: *mut SockCard, text: []u8):
 fn openSocket(call: *mut Call<SockOf>) throws:
     what = Opened:
         kind   = OPENED_FILE
-        events = c.POLLOUT
+        events = u32(c.POLLOUT)
 
     e = call.open(&what)
 
     s = &SockSocket:
         end  = e
-        told = c.POLLOUT
+        told = u32(c.POLLOUT)
 
     e.of.kind   = SOCK_END_OF_SOCKET
     e.of.socket = s
@@ -1030,7 +1049,7 @@ fn openCtl(call: *mut Call<SockOf>) throws:
         kind   = OPENED_FILE
         dev    = SOCK_CTL_STAT.dev
         ino    = SOCK_CTL_STAT.ino
-        events = c.POLLIN | c.POLLOUT
+        events = u32(c.POLLIN | c.POLLOUT)
 
     call.open(&what).of.kind = SOCK_END_OF_CTL
 
@@ -1043,7 +1062,7 @@ fn writeSockState(f: *mut Fmt) throws:
             .out(x.name.all())
             .out(" inet ")
             .out(Ipv4(x.address))
-            .outChar('/')
+            .outChar(u8('/'))
             .out(x.prefix)
             .out(" gateway ")
             .out(Ipv4(x.router))
@@ -1060,9 +1079,9 @@ fn sockState() -> Buffer:
 
 
 fn command(call: *mut Call<SockOf>) throws:
-    text = call.written(255)
+    text = call.written(u32(255))
 
-    for line in text.all().split('\n') if line.size():
+    for line in text.all().split(u8('\n')) if line.size():
         if name = line.after("attach "):
             sockAttach(name) else e if e.errno() != c.EBUSY:
                 throw e
@@ -1086,7 +1105,7 @@ fn ctl(call: *mut Call<SockOf>) throws:
     else if op == OP_FSTAT:
         call.ok(SOCK_CTL_STAT)
     else if op == OP_SEEK:
-        call.ok(call.seek(0))
+        call.ok(call.seek(u64(0)))
     else:
         throw unserved(op)
 
@@ -1120,7 +1139,7 @@ fn answered(call: *mut Call<SockOf>) throws:
             card.said(call.body)
     else if kind == SOCK_END_LISTENS:
         if op == OP_READY:
-            e.of.ready = block if (call.h.arg & c.POLLIN) != 0:
+            e.of.ready = block if (call.h.arg & u32(c.POLLIN)) != 0:
                 break SOCK_READY
             else:
                 break SOCK_NOTHING
@@ -1194,7 +1213,7 @@ fn sockOnClose(e: *mut Endpoint<SockOf>):
 fn sockRegister(name: Str, mode: u32, kind: u32) -> Stat:
     at, st = SOCK_SERVICE.enroll(name, mode) else e:
         errOut(["sockmgr: /dev/", name, ": ", e.words(), "\n"])
-        leave(1)
+        leave(i32(1))
 
     at.of.kind = kind
 
@@ -1207,17 +1226,19 @@ fn sockmgrMain(args: []Str) -> i32:
     if first != args.size():
         errOut("usage: sockmgr [-r fd]\n".all())
 
-        return 2
+        return i32(2)
 
     SOCK_SERVICE.onClose = sockOnClose
 
     SOCK_PATTERN.append("*")
-    sockRegister("sockmgr/socket", c.S_IFCHR | 0x1b6, SOCK_END_SOCKETS) // 0666
+
+    // 0666
+    sockRegister("sockmgr/socket", u32(c.S_IFCHR | 0x1b6), SOCK_END_SOCKETS)
 
     // 0644
     SOCK_CTL_STAT = sockRegister(
         "sockmgr/ctl",
-        c.S_IFREG | 0x1a4,
+        u32(c.S_IFREG | 0x1a4),
         SOCK_END_COMMANDS
     )
 
@@ -1229,4 +1250,4 @@ fn sockmgrMain(args: []Str) -> i32:
     for call in SOCK_SERVICE.calls():
         call.answered() else e call.fail(e)
 
-    return 0
+    return i32(0)

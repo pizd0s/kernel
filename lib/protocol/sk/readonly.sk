@@ -28,7 +28,7 @@ fn changes(dir: N, name: []u8, h: *Header) throws:
 
 fn create(n: N, name: []u8, _: u32, flags: u32, h: *Header) throws -> (N, bool):
     if n.mode().isDir() if found = n.child(name):
-        if flags & c.O_EXCL:
+        if flags & u32(c.O_EXCL):
             throw c.EEXIST
 
         return (found, false)

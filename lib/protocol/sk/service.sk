@@ -89,7 +89,7 @@ fn watch(s: *mut Service<T>, fd: *mut Fd) -> *mut Endpoint<T>:
     s.endpoints[e.id] = e
 
     event = Event:
-        events = c.EPOLLIN
+        events = u32(c.EPOLLIN)
         id     = e.id
 
     unsafe:
@@ -159,7 +159,7 @@ fn wake(s: *mut Service<T>, e: *mut Endpoint<T>, at: u64):
 // How long to wait for what comes, until the first of the times: epoll's.
 fn patience(s: *Service<T>) -> i32:
     first = min(e.due for e in s.timed if not e.closed and e.due) else:
-        return -1
+        return i32(-1)
 
     left = first - min(uptime(), first)
     ms   = left / 1_000_000 + u64(left % 1_000_000 != 0)
@@ -170,7 +170,8 @@ fn patience(s: *Service<T>) -> i32:
 // ---- the calls --------------------------------------------------------------
 
 
-fn ended(e: *Event) -> bool return (e.events & (c.EPOLLHUP | c.EPOLLERR)) != 0
+fn ended(e: *Event) -> bool:
+    return (e.events & u32(c.EPOLLHUP | c.EPOLLERR)) != 0
 
 
 // The endpoints something came on, those that ended first: what else came was
@@ -183,7 +184,7 @@ fn wait(s: *mut Service<T>, last: *mut Fd, time: i32) -> *mut Endpoint<T>:
             s.epoll.get(),
             last.give(),
             events,
-            64,
+            i32(64),
             time,
             null
         )
@@ -193,7 +194,7 @@ fn wait(s: *mut Service<T>, last: *mut Fd, time: i32) -> *mut Endpoint<T>:
 
         break got
 
-    count = u32(max(n, 0))
+    count = u32(max(n, i32(0)))
 
     for i in range(count) if s.events[i].ended():
         if e = s.endpoints[s.events[i].id]:
@@ -214,7 +215,7 @@ fn wait(s: *mut Service<T>, last: *mut Fd, time: i32) -> *mut Endpoint<T>:
         e = s.timed[i]
 
         if not e.closed and e.due and e.due <= now:
-            e.due  = 0
+            e.due  = u64(0)
             e.late = true
 
             yield e
@@ -254,7 +255,7 @@ fn next(s: *mut Service<T>, e: *mut Endpoint<T>) -> *mut Call<T>:
     call = Call<T>:
         on      = e
         service = s
-        body    = s.packet.part(0, came.bytes)
+        body    = s.packet.part(usize(0), came.bytes)
         brought = came.fds
 
     defer call.closeUnused()
@@ -267,7 +268,7 @@ fn next(s: *mut Service<T>, e: *mut Endpoint<T>) -> *mut Call<T>:
         return
 
     call.body = call.rest()
-    call.at   = 0
+    call.at   = usize(0)
 
     if call.h.op >= OP_OK and call.h.op <= OP_MOVE:
         return
@@ -290,8 +291,8 @@ fn next(s: *mut Service<T>, e: *mut Endpoint<T>) -> *mut Call<T>:
             return
 
         if call.h.op == OP_SETFL:
-            e.append   = (call.h.arg & c.O_APPEND) != 0
-            e.nonblock = (call.h.arg & c.O_NONBLOCK) != 0
+            e.append   = (call.h.arg & u32(c.O_APPEND)) != 0
+            e.nonblock = (call.h.arg & u32(c.O_NONBLOCK)) != 0
 
             call.ok()
 
@@ -331,7 +332,7 @@ fn calls(s: *mut Service<T>) -> *mut Call<T>:
 
             last = call.to.grab()
 
-        gcCollectIf(64 << 10)
+        gcCollectIf(usize(64 << 10))
 
 
 // There are no more calls after those that came by now.
@@ -342,7 +343,7 @@ fn stop(s: *mut Service<T>) s.ended = true
 fn came(s: *mut Service<T>) -> *mut Call<T>:
     none = Fd()
 
-    if s.count for e in s.wait(&none, 0) for call in s.next(e):
+    if s.count for e in s.wait(&none, i32(0)) for call in s.next(e):
         yield call
 
 
@@ -391,7 +392,7 @@ fn rest(call: *mut Call<T>) -> []u8:
 
 // The bytes up to a 0, or to the end.
 fn text(call: *mut Call<T>) -> []u8:
-    text = call.body.rest(call.at).upTo(0)
+    text = call.body.rest(call.at).upTo(u8(0))
 
     call.at = min(call.at + text.size() + 1, call.body.size())
 
@@ -400,10 +401,10 @@ fn text(call: *mut Call<T>) -> []u8:
 
 // An error for a name no directory takes.
 fn check(name: []u8) throws:
-    if name == "." or name == ".." or name.has('/'):
+    if name == "." or name == ".." or name.has(u8('/')):
         throw c.EINVAL
 
-    if name.size() > c.NAME_MAX:
+    if name.size() > u32(c.NAME_MAX):
         throw c.ENAMETOOLONG
 
 
@@ -468,13 +469,13 @@ fn open(call: *Call<T>, what: *Opened, flags: u32) throws -> *mut Endpoint<T>:
 
     defer ends.close()
 
-    access = flags & c.O_ACCMODE
+    access = flags & u32(c.O_ACCMODE)
     e      = call.service.watch(&ends.ours)
 
-    e.reads    = access != c.O_WRONLY
-    e.writes   = access != c.O_RDONLY
-    e.append   = (flags & c.O_APPEND) != 0
-    e.nonblock = (flags & c.O_NONBLOCK) != 0
+    e.reads    = access != u32(c.O_WRONLY)
+    e.writes   = access != u32(c.O_RDONLY)
+    e.append   = (flags & u32(c.O_APPEND)) != 0
+    e.nonblock = (flags & u32(c.O_NONBLOCK)) != 0
 
     said = *what
 
@@ -498,16 +499,16 @@ fn tell(e: *Endpoint<T>, events: u32) e.fd.get().send(OP_READY, events, [], [])
 
 fn flags(e: *Endpoint<T>) -> u32:
     access = block -> u32 if not e.writes:
-        break c.O_RDONLY
+        break u32(c.O_RDONLY)
     else if e.reads:
-        break c.O_RDWR
+        break u32(c.O_RDWR)
     else:
-        break c.O_WRONLY
+        break u32(c.O_WRONLY)
 
     return (
         access
-        | (block if e.append break c.O_APPEND else break 0)
-        | (block if e.nonblock break c.O_NONBLOCK else break 0)
+        | (block if e.append break u32(c.O_APPEND) else break u32(0))
+        | (block if e.nonblock break u32(c.O_NONBLOCK) else break u32(0))
     )
 
 
@@ -523,7 +524,7 @@ fn io(call: *mut Call<T>) throws -> Io:
 
     call.end()
 
-    if flags & ~u32(4) or off > c.INT64_MAX:
+    if flags & ~u32(4) or off > u64(c.INT64_MAX):
         throw c.EINVAL
 
     return Io(off, flags != 0)
@@ -535,11 +536,11 @@ fn seek(call: *mut Call<T>, size: u64) throws -> u64:
 
     call.end()
 
-    from = block -> i64 if call.h.arg == c.SEEK_SET:
-        break 0
-    else if call.h.arg == c.SEEK_CUR:
+    from = block -> i64 if call.h.arg == u32(c.SEEK_SET):
+        break i64(0)
+    else if call.h.arg == u32(c.SEEK_CUR):
         break i64(call.on.pos)
-    else if call.h.arg == c.SEEK_END:
+    else if call.h.arg == u32(c.SEEK_END):
         break i64(size)
     else:
         throw c.EINVAL

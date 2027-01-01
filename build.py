@@ -38,7 +38,7 @@ E2FSPROGS = "1.47.4"
 DOOMGENERIC = "e257a09527062bfb986b6e5e0780839b6cbd5b71"
 PYTHON = "3.14.10"
 STR = "e96fca3f07464a01a4a0f52deb0f6e69be293bd3"
-SHITON = "e8dc09e00fe22326148df3fca07017ba25de2d3c"
+SHITON = "dd147ebd14c36773d24a411dfb6cc4b4841785d8"
 LLVM = "23.1.5"
 FREEBSD = "14.3"
 OPTIMIZED_ROUTINES = "26.07"
@@ -174,7 +174,7 @@ str_tarball = fetch(
 shiton_tarball = fetch(
     "shiton_tarball",
     f"https://github.com/pizd0s/shiton/archive/{SHITON}.tar.gz",
-    "a3293263258161dd245bdae42c2ed5fcd5e9a24777f99e08c7ca9a7a38e034ac",
+    "591020c2c3d61c96ba1d1491b18dc70e3f20de12aa2dd381d219627b8bc3ad5c",
     f"$(B)/ext/shiton-{SHITON}.tar.gz",
 )
 
@@ -204,7 +204,7 @@ llvm_tarball = fetch(
 # and more (lib/libc/freebsd): its release's src.txz.
 freebsd_tarball = fetch(
     "freebsd_tarball",
-    f"http://ftp-archive.freebsd.org/pub/FreeBSD-Archive/old-releases/amd64/{FREEBSD}-RELEASE/src.txz",
+    f"https://ftpmirror.your.org/pub/FreeBSD-Archive/old-releases/amd64/{FREEBSD}-RELEASE/src.txz",
     "a93adfc20d8f783ceb2c09c5d37e8591ce973944b01362146f99242223904ab6",
     f"$(B)/ext/freebsd-{FREEBSD}-src.txz",
 )

@@ -7,16 +7,17 @@
 #include <strings.h>
 
 /*
- * Message catalogs, as musl has them where no catalog is found. lib/c has
- * the one locale, C with UTF-8 strings (locale.c), and in it no message is
- * translated: every gettext gives the message it was asked for, a plural
- * one by n. The domains keep what a program says of them, the current one
- * and each one's directory, for the program to ask back; the one codeset a
- * domain's messages can be given in is UTF-8.
+ * Message catalogs in the C.UTF-8 locale. lib/c has the one locale, C with
+ * UTF-8 strings (locale.c), and in it no message is translated: every
+ * gettext gives the message it was asked for, a plural one by n. Each domain
+ * keeps its bound directory and codeset for the program to ask back, and the
+ * current domain is "messages" until textdomain names another; the one
+ * codeset a domain's messages can be bound to is UTF-8.
  */
 struct domain {
     struct domain* next;
     char* directory;
+    char* codeset;
     char name[];
 };
 
@@ -45,16 +46,42 @@ char* __kernel_textdomain(const char* name) {
     return current;
 }
 
-char* __kernel_bindtextdomain(const char* name, const char* directory) {
-    if (!name) {
+static struct domain* find_domain(const char* name) {
+    for (struct domain* d = domains; d; d = d->next) {
+        if (strcmp(d->name, name) == 0) {
+            return d;
+        }
+    }
+
+    return 0;
+}
+
+static struct domain* ensure_domain(const char* name, size_t n) {
+    struct domain* d = find_domain(name);
+
+    if (d) {
+        return d;
+    }
+
+    d = calloc(1, sizeof *d + n + 1);
+
+    if (!d) {
         return 0;
     }
 
-    struct domain* d = domains;
+    memcpy(d->name, name, n + 1);
+    d->next = domains;
+    domains = d;
 
-    while (d && strcmp(d->name, name)) {
-        d = d->next;
+    return d;
+}
+
+char* __kernel_bindtextdomain(const char* name, const char* directory) {
+    if (!name || !*name) {
+        return 0;
     }
+
+    struct domain* d = find_domain(name);
 
     if (!directory) {
         return d ? d->directory : 0;
@@ -74,18 +101,12 @@ char* __kernel_bindtextdomain(const char* name, const char* directory) {
         return 0;
     }
 
+    d = ensure_domain(name, n);
+
     if (!d) {
-        d = calloc(1, sizeof *d + n + 1);
+        free(copy);
 
-        if (!d) {
-            free(copy);
-
-            return 0;
-        }
-
-        memcpy(d->name, name, n + 1);
-        d->next = domains;
-        domains = d;
+        return 0;
     }
 
     free(d->directory);
@@ -95,11 +116,42 @@ char* __kernel_bindtextdomain(const char* name, const char* directory) {
 }
 
 char* __kernel_bind_textdomain_codeset(const char* name, const char* codeset) {
-    if (codeset && strcasecmp(codeset, "UTF-8")) {
-        errno = EINVAL;
+    if (!name || !*name) {
+        return 0;
     }
 
-    return 0;
+    struct domain* d = find_domain(name);
+
+    if (!codeset) {
+        return d ? d->codeset : 0;
+    }
+
+    size_t n = strlen(name);
+
+    if (n > NAME_MAX || (strcasecmp(codeset, "UTF-8") && strcasecmp(codeset, "UTF8"))) {
+        errno = EINVAL;
+
+        return 0;
+    }
+
+    char* copy = strdup(codeset);
+
+    if (!copy) {
+        return 0;
+    }
+
+    d = ensure_domain(name, n);
+
+    if (!d) {
+        free(copy);
+
+        return 0;
+    }
+
+    free(d->codeset);
+    d->codeset = copy;
+
+    return copy;
 }
 
 char* __kernel_dcngettext(const char* domain, const char* one, const char* many, unsigned long n, int category) {

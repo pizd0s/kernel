@@ -26,6 +26,6 @@ fn nanoseconds(sec: i64, nsec: i64) throws -> u64:
         throw c.EINVAL
 
     if sec < 0:
-        return 0
+        return u64(0)
 
     return min(u64(sec), u64(9_223_372_036)) * 1_000_000_000 + u64(nsec)

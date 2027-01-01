@@ -55,7 +55,7 @@ fn construct(x: *mut PtyTyped, byte: u8) x.byte = byte
 // drains, which waits for its output to go; the master is shown that, and
 // types.
 enum:
-    PTY_READS
+    PTY_READS = u32(0)
     PTY_WRITES
     PTY_DRAINS
     PTY_SHOWS
@@ -137,28 +137,28 @@ fn ptySignalGroup(group: u32, signal: i32):
 // The special characters of a new terminal, and that a read of it is of one
 // byte at least.
 const PTY_KEYS = [32]u8:
-    [c.VINTR]    = 0x03 // ^C
-    [c.VQUIT]    = 0x1c // ^\
-    [c.VERASE]   = 0x7f
-    [c.VKILL]    = 0x15 // ^U
-    [c.VEOF]     = 0x04 // ^D
-    [c.VMIN]     = 1
-    [c.VSTART]   = 0x11 // ^Q
-    [c.VSTOP]    = 0x13 // ^S
-    [c.VSUSP]    = 0x1a // ^Z
-    [c.VREPRINT] = 0x12 // ^R
-    [c.VDISCARD] = 0x0f // ^O
-    [c.VWERASE]  = 0x17 // ^W
-    [c.VLNEXT]   = 0x16 // ^V
+    [u32(c.VINTR)]    = u8(0x03) // ^C
+    [u32(c.VQUIT)]    = u8(0x1c) // ^\
+    [u32(c.VERASE)]   = u8(0x7f)
+    [u32(c.VKILL)]    = u8(0x15) // ^U
+    [u32(c.VEOF)]     = u8(0x04) // ^D
+    [u32(c.VMIN)]     = u8(1)
+    [u32(c.VSTART)]   = u8(0x11) // ^Q
+    [u32(c.VSTOP)]    = u8(0x13) // ^S
+    [u32(c.VSUSP)]    = u8(0x1a) // ^Z
+    [u32(c.VREPRINT)] = u8(0x12) // ^R
+    [u32(c.VDISCARD)] = u8(0x0f) // ^O
+    [u32(c.VWERASE)]  = u8(0x17) // ^W
+    [u32(c.VLNEXT)]   = u8(0x16) // ^V
 
 
 // What it is as it comes: lines are edited, echoed, and are signals' too.
 fn ptyNewSettings() -> c.termios:
     s = c.termios:
-        c_iflag = c.ICRNL | c.IXON
-        c_oflag = c.OPOST | c.ONLCR
-        c_cflag = c.CS8 | c.CREAD
-        c_lflag = (
+        c_iflag = u32(c.ICRNL | c.IXON)
+        c_oflag = u32(c.OPOST | c.ONLCR)
+        c_cflag = u32(c.CS8 | c.CREAD)
+        c_lflag = u32(
             c.ISIG
             | c.ICANON
             | c.IEXTEN
@@ -172,8 +172,8 @@ fn ptyNewSettings() -> c.termios:
     s.c_cc.copy(PTY_KEYS.all())
 
     unsafe:
-        c.cfsetispeed(&s, c.B38400)
-        c.cfsetospeed(&s, c.B38400)
+        c.cfsetispeed(&s, u32(c.B38400))
+        c.cfsetospeed(&s, u32(c.B38400))
 
     return s
 
@@ -201,11 +201,11 @@ fn isKey(t: *PtyTerminal, b: u8, which: u32) -> bool:
 // New ones. What the slave has to read, it reads across a change of ICANON: as
 // bytes, or as one line.
 fn set(t: *mut PtyTerminal, settings: *c.termios):
-    lines = t.does(c.ICANON)
+    lines = t.does(u32(c.ICANON))
 
     t.settings = *settings
 
-    if lines == t.does(c.ICANON):
+    if lines == t.does(u32(c.ICANON)):
         return
 
     if lines:
@@ -215,13 +215,13 @@ fn set(t: *mut PtyTerminal, settings: *c.termios):
         for b in t.line.all():
             t.input.push(PtyTyped(b))
 
-        t.line.resize(0)
+        t.line.resize(u32(0))
 
         t.literal = false
-        t.lines   = 0
+        t.lines   = u32(0)
     else if last = t.input.last():
         last.ends = true
-        t.lines   = 1
+        t.lines   = u32(1)
 
 
 // ---- the output -------------------------------------------------------------
@@ -242,56 +242,60 @@ fn ptyIsWord(b: u8) -> bool:
 
 // Whether a byte goes on a character of UTF-8's.
 fn goesOn(t: *PtyTerminal, b: u8) -> bool:
-    return t.takes(c.IUTF8) and b & 0xc0 == 0x80
+    return t.takes(u32(c.IUTF8)) and b & 0xc0 == 0x80
 
 
 // The column after a byte is out, of one that moves it on.
 fn after(t: *PtyTerminal, column: usize, b: u8) -> usize:
     if b == '\t':
-        return wrapAdd(column | 7, 1)
+        return wrapAdd(column | 7, u32(1))
 
     return wrapAdd(
         column,
-        block if ptyIsControl(b) or t.goesOn(b) break 0 else break 1
+        block -> u32
+        if ptyIsControl(b) or t.goesOn(b)
+        break u32(0)
+        else
+        break u32(1)
     )
 
 
 // Puts a byte through the output processing to what the master reads: false
 // when there is no room for it.
 fn show(t: *mut PtyTerminal, b: u8) -> bool:
-    if not t.gives(c.OPOST):
+    if not t.gives(u32(c.OPOST)):
         return t.output.push(b)
 
-    if b == '\n' and t.gives(c.ONLCR):
+    if b == '\n' and t.gives(u32(c.ONLCR)):
         if t.output.left() < 2:
             return false
 
-        t.output.push('\r')
-        t.output.push('\n')
+        t.output.push(u8('\r'))
+        t.output.push(u8('\n'))
 
-        t.column = 0
+        t.column = u32(0)
 
         return true
 
-    if b == '\t' and t.settings.c_oflag & c.TABDLY == c.XTABS:
+    if b == '\t' and t.settings.c_oflag & u32(c.TABDLY) == u32(c.XTABS):
         spaces = 8 - (t.column & 7)
 
         if t.output.left() < spaces:
             return false
 
         for _ in range(spaces):
-            t.output.push(' ')
+            t.output.push(u8(' '))
 
         t.column = t.after(t.column, b)
 
         return true
 
-    if b == '\r' and t.gives(c.ONOCR) and not t.column:
+    if b == '\r' and t.gives(u32(c.ONOCR)) and not t.column:
         return true
 
-    out = block if b == '\r' and t.gives(c.OCRNL):
-        break '\n'
-    else if ptyIsLower(b) and t.gives(c.OLCUC):
+    out = block -> u8 if b == '\r' and t.gives(u32(c.OCRNL)):
+        break u8('\n')
+    else if ptyIsLower(b) and t.gives(u32(c.OLCUC)):
         break b - 0x20
     else:
         break b
@@ -299,10 +303,10 @@ fn show(t: *mut PtyTerminal, b: u8) -> bool:
     if not t.output.push(out):
         return false
 
-    t.column = block if out == '\r' or out == '\n' and t.gives(c.ONLRET):
-        break 0
+    t.column = block if out == '\r' or out == '\n' and t.gives(u32(c.ONLRET)):
+        break u32(0)
     else if out == '\b':
-        break t.column - min(t.column, 1)
+        break t.column - min(t.column, u32(1))
     else:
         break t.after(t.column, out)
 
@@ -317,11 +321,11 @@ fn show(t: *mut PtyTerminal, text: Str):
 // Echoes a byte of the input, where the settings say so: with ECHOCTL a control
 // character as ^X, but a tab and a newline.
 fn echo(t: *mut PtyTerminal, b: u8):
-    if not t.does(c.ECHO):
+    if not t.does(u32(c.ECHO)):
         return
 
-    if t.does(c.ECHOCTL) and ptyIsControl(b) and b != '\t' and b != '\n':
-        t.show('^')
+    if t.does(u32(c.ECHOCTL)) and ptyIsControl(b) and b != '\t' and b != '\n':
+        t.show(u8('^'))
         t.show(b ^ 0x40)
     else:
         t.show(b)
@@ -338,7 +342,11 @@ fn end(t: *PtyTerminal) -> usize:
         column = block if b != '\t' and ptyIsControl(b):
             break wrapAdd(
                 column,
-                block if t.does(c.ECHOCTL) break 2 else break 0
+                block -> u32
+                if t.does(u32(c.ECHOCTL))
+                break u32(2)
+                else
+                break u32(0)
             )
         else:
             break t.after(column, b)
@@ -349,8 +357,8 @@ fn end(t: *PtyTerminal) -> usize:
 // Puts a byte there. One there is no room for is lost, with a bell for IMAXBEL.
 fn edit(t: *mut PtyTerminal, b: u8):
     if t.line.size() + t.input.size() >= PTY_INPUT_MAX:
-        if t.takes(c.IMAXBEL) and t.does(c.ECHO):
-            t.show('\a')
+        if t.takes(u32(c.IMAXBEL)) and t.does(u32(c.ECHO)):
+            t.show(u8('\a'))
 
         return
 
@@ -363,37 +371,40 @@ fn edit(t: *mut PtyTerminal, b: u8):
 
 // Takes back the echo of a character that was erased by a key.
 fn rub(t: *mut PtyTerminal, was: u8, key: u8, word: bool):
-    if not t.does(c.ECHO):
+    if not t.does(u32(c.ECHO)):
         return
 
-    if not t.does(c.ECHOE) and not word:
+    if not t.does(u32(c.ECHOE)) and not word:
         t.echo(key)
     else if was == '\t':
         at = t.end()
 
         for _ in range(at, t.after(at, was)):
-            t.show('\b')
+            t.show(u8('\b'))
     else if not ptyIsControl(was):
         t.show("\b \b")
-    else if t.does(c.ECHOCTL):
+    else if t.does(u32(c.ECHOCTL)):
         t.show("\b \b\b \b")
 
 
 // Takes off its end what VERASE, VWERASE or VKILL does.
 fn erase(t: *mut PtyTerminal, key: u8):
-    all  = t.isKey(key, c.VKILL)
-    word = not all and not t.isKey(key, c.VERASE)
-    rubs = t.does(c.ECHO) and t.does(c.ECHOK) and t.does(c.ECHOKE)
+    all  = t.isKey(key, u32(c.VKILL))
+    word = not all and not t.isKey(key, u32(c.VERASE))
+
+    rubs = (
+        t.does(u32(c.ECHO)) and t.does(u32(c.ECHOK)) and t.does(u32(c.ECHOKE))
+    )
 
     if not t.line.size():
         return
 
-    if all and not (rubs and t.does(c.ECHOE)):
-        t.line.resize(0)
+    if all and not (rubs and t.does(u32(c.ECHOE))):
+        t.line.resize(u32(0))
         t.echo(key)
 
-        if t.does(c.ECHO) and t.does(c.ECHOK):
-            t.show('\n')
+        if t.does(u32(c.ECHO)) and t.does(u32(c.ECHOK)):
+            t.show(u8('\n'))
 
         t.began = t.column
 
@@ -429,10 +440,10 @@ fn endLine(t: *mut PtyTerminal, last: PtyTyped):
 
     t.input.push(last)
 
-    t.typed  = 0
+    t.typed  = u64(0)
     t.lines += 1
 
-    t.line.resize(0)
+    t.line.resize(u32(0))
 
     t.began = t.column
 
@@ -443,16 +454,16 @@ fn endLine(t: *mut PtyTerminal, last: PtyTyped):
 fn flushInput(t: *mut PtyTerminal):
     t.input.clear()
 
-    t.lines = 0
+    t.lines = u32(0)
 
-    t.line.resize(0)
+    t.line.resize(u32(0))
 
     t.literal = false
 
 
 // A special character that is a signal to the foreground group.
 fn raise(t: *mut PtyTerminal, key: u8, signal: i32):
-    if not t.does(c.NOFLSH):
+    if not t.does(u32(c.NOFLSH)):
         t.flushInput()
         t.output.clear()
 
@@ -466,7 +477,7 @@ fn raise(t: *mut PtyTerminal, key: u8, signal: i32):
 // A byte the master wrote, through the slave's input processing: false when it
 // found no room, and nothing of it was taken.
 fn type_(t: *mut PtyTerminal, byte: u8) -> bool:
-    b = block if t.takes(c.ISTRIP) break byte & 0x7f else break byte
+    b = block if t.takes(u32(c.ISTRIP)) break byte & 0x7f else break byte
 
     if t.literal:
         t.literal = false
@@ -475,49 +486,49 @@ fn type_(t: *mut PtyTerminal, byte: u8) -> bool:
 
         return true
 
-    if b == '\r' and t.takes(c.IGNCR):
+    if b == '\r' and t.takes(u32(c.IGNCR)):
         return true
 
-    key = block if b == '\r' and t.takes(c.ICRNL):
-        break '\n'
-    else if b == '\n' and t.takes(c.INLCR):
-        break '\r'
+    key = block -> u8 if b == '\r' and t.takes(u32(c.ICRNL)):
+        break u8('\n')
+    else if b == '\n' and t.takes(u32(c.INLCR)):
+        break u8('\r')
     else:
         break b
 
-    if t.takes(c.IXON):
-        stop = t.isKey(key, c.VSTOP)
+    if t.takes(u32(c.IXON)):
+        stop = t.isKey(key, u32(c.VSTOP))
 
-        if stop or t.isKey(key, c.VSTART):
+        if stop or t.isKey(key, u32(c.VSTART)):
             t.stopped = stop
 
             return true
 
-        if t.takes(c.IXANY):
+        if t.takes(u32(c.IXANY)):
             t.stopped = false
 
-    if t.does(c.ISIG):
-        signal = block if t.isKey(key, c.VINTR):
+    if t.does(u32(c.ISIG)):
+        signal = block -> i32 if t.isKey(key, u32(c.VINTR)):
             break c.SIGINT
-        else if t.isKey(key, c.VQUIT):
+        else if t.isKey(key, u32(c.VQUIT)):
             break c.SIGQUIT
-        else if t.isKey(key, c.VSUSP):
+        else if t.isKey(key, u32(c.VSUSP)):
             break c.SIGTSTP
         else:
-            break 0
+            break i32(0)
 
         if signal:
             t.raise(key, signal)
 
             return true
 
-    if t.does(c.ICANON):
+    if t.does(u32(c.ICANON)):
         return t.typeLine(key)
 
     if not t.input.push(PtyTyped(key)):
         return false
 
-    t.typed = 0
+    t.typed = u64(0)
 
     t.echo(key)
 
@@ -526,29 +537,29 @@ fn type_(t: *mut PtyTerminal, byte: u8) -> bool:
 
 // The same where the input is lines, which are edited.
 fn typeLine(t: *mut PtyTerminal, key: u8) -> bool:
-    more = t.does(c.IEXTEN)
+    more = t.does(u32(c.IEXTEN))
 
     if (
-        t.isKey(key, c.VERASE)
-        or t.isKey(key, c.VKILL)
-        or more and t.isKey(key, c.VWERASE)
+        t.isKey(key, u32(c.VERASE))
+        or t.isKey(key, u32(c.VKILL))
+        or more and t.isKey(key, u32(c.VWERASE))
     ):
         t.erase(key)
 
         return true
 
-    if more and t.isKey(key, c.VLNEXT):
+    if more and t.isKey(key, u32(c.VLNEXT)):
         t.literal = true
 
-        if t.does(c.ECHO) and t.does(c.ECHOCTL):
+        if t.does(u32(c.ECHO)) and t.does(u32(c.ECHOCTL)):
             t.show("^\b")
 
         return true
 
-    if more and t.isKey(key, c.VREPRINT):
-        if t.does(c.ECHO):
+    if more and t.isKey(key, u32(c.VREPRINT)):
+        if t.does(u32(c.ECHO)):
             t.echo(key)
-            t.show('\n')
+            t.show(u8('\n'))
 
             t.began = t.column
 
@@ -557,9 +568,13 @@ fn typeLine(t: *mut PtyTerminal, key: u8) -> bool:
 
         return true
 
-    ends = key == '\n' or t.isKey(key, c.VEOL) or more and t.isKey(key, c.VEOL2)
+    ends = (
+        key == '\n'
+        or t.isKey(key, u32(c.VEOL))
+        or more and t.isKey(key, u32(c.VEOL2))
+    )
 
-    if not ends and not t.isKey(key, c.VEOF):
+    if not ends and not t.isKey(key, u32(c.VEOF)):
         t.edit(key)
 
         return true
@@ -567,7 +582,7 @@ fn typeLine(t: *mut PtyTerminal, key: u8) -> bool:
     if not t.input.left():
         return false
 
-    if key == '\n' and t.does(c.ECHONL) and not t.does(c.ECHO):
+    if key == '\n' and t.does(u32(c.ECHONL)) and not t.does(u32(c.ECHO)):
         t.show(key)
     else if ends:
         t.echo(key)
@@ -583,14 +598,20 @@ fn typeLine(t: *mut PtyTerminal, key: u8) -> bool:
 // Whether a read of the slave finds what it waits for: a line, or VMIN bytes,
 // with VTIME one.
 fn isReadable(t: *PtyTerminal) -> bool:
-    if t.does(c.ICANON):
+    if t.does(u32(c.ICANON)):
         return t.lines != 0
 
-    timed = t.settings.c_cc[c.VTIME] != 0
+    timed = t.settings.c_cc[u32(c.VTIME)] != 0
 
     return (
         t.input.size()
-        >= (block if timed break 1 else break u32(t.settings.c_cc[c.VMIN]))
+        >= (
+            block -> u32
+            if timed
+            break u32(1)
+            else
+            break u32(t.settings.c_cc[u32(c.VMIN)])
+        )
     )
 
 
@@ -598,33 +619,29 @@ fn isReadable(t: *PtyTerminal) -> bool:
 // since it began, or since a byte came, one that was there before the read as
 // it began. 0 for never.
 fn due(t: *PtyTerminal, k: *PtyTask) -> u64:
-    time = u64(t.settings.c_cc[c.VTIME]) * 100_000_000
+    time = u64(t.settings.c_cc[u32(c.VTIME)]) * 100_000_000
 
-    if k.kind != PTY_READS or not time or t.does(c.ICANON):
-        return 0
+    if k.kind != PTY_READS or not time or t.does(u32(c.ICANON)):
+        return u64(0)
 
-    if not t.settings.c_cc[c.VMIN]:
+    if not t.settings.c_cc[u32(c.VMIN)]:
         return k.since + time
 
     if t.input.size() != 0:
         return max(t.typed, k.since) + time
     else:
-        return 0
+        return u64(0)
 
 
 fn isOver(t: *PtyTerminal, k: *PtyTask) -> bool:
     if t.isHungUp() or not k.length:
         return true
 
-    if t.does(c.ICANON):
+    if t.does(u32(c.ICANON)):
         return t.lines != 0
 
-    timed = t.settings.c_cc[c.VTIME] != 0
-
-    want = max(
-        u32(t.settings.c_cc[c.VMIN]),
-        block if timed break 1 else break 0
-    )
+    timed = t.settings.c_cc[u32(c.VTIME)] != 0
+    want  = max(u32(t.settings.c_cc[u32(c.VMIN)]), u32(timed))
 
     if t.input.size() >= want:
         return true
@@ -656,7 +673,7 @@ fn read(t: *mut PtyTerminal, to: []mut u8) -> usize:
 // Moves on what a write is of, as far as there is room: whether all of it went.
 fn move(t: *mut PtyTerminal, k: *PtyTask, done: *mut u32) -> bool:
     while *done < k.length and (k.kind == PTY_TYPES or not t.stopped):
-        room = PTY_SOME.part(0, min(k.length - *done, PTY_SOME.size()))
+        room = PTY_SOME.part(usize(0), min(k.length - *done, PTY_SOME.size()))
 
         n = block unsafe:
             break c.pread(k.memory.get(), room.items(), room.size(), i64(*done))
@@ -664,7 +681,7 @@ fn move(t: *mut PtyTerminal, k: *PtyTask, done: *mut u32) -> bool:
         if n <= 0:
             return true
 
-        for b in room.part(0, u32(n)) step *done += 1:
+        for b in room.part(usize(0), u32(n)) step *done += 1:
             went = block if k.kind == PTY_TYPES:
                 break t.type_(b)
             else:
@@ -679,7 +696,7 @@ fn move(t: *mut PtyTerminal, k: *PtyTask, done: *mut u32) -> bool:
 // Goes on with a call, whose done is how much of it is: whether it is over, or
 // why it is with nothing done.
 fn goesOn(t: *mut PtyTerminal, k: *mut PtyTask, done: *mut u32) throws -> bool:
-    room = PTY_SOME.part(0, min(k.length, PTY_SOME.size()))
+    room = PTY_SOME.part(usize(0), min(k.length, PTY_SOME.size()))
 
     if k.kind == PTY_READS or k.kind == PTY_SHOWS:
         if k.kind == PTY_READS:
@@ -691,14 +708,14 @@ fn goesOn(t: *mut PtyTerminal, k: *mut PtyTask, done: *mut u32) throws -> bool:
 
             return false
 
-        n = block if k.kind == PTY_SHOWS:
+        n = block -> u32 if k.kind == PTY_SHOWS:
             break t.output.pop(room)
         else if t.isHungUp():
-            break 0
+            break u32(0)
         else:
             break t.read(room)
 
-        unsafe c.pwrite(k.memory.get(), room.items(), n, 0)
+        unsafe c.pwrite(k.memory.get(), room.items(), n, i64(0))
 
         *done = n
 
@@ -825,26 +842,32 @@ fn start(t: *mut PtyTerminal, call: *mut Call<PtyOf>, k: *mut PtyTask) throws:
 fn events(t: *PtyTerminal, master: bool) -> u32:
     if not master:
         if t.isHungUp():
-            return c.POLLIN | c.POLLOUT | c.POLLERR | c.POLLHUP
+            return u32(c.POLLIN | c.POLLOUT | c.POLLERR | c.POLLHUP)
 
         goes = not t.stopped and t.output.left() != 0
 
-        return (
-            (block if t.isReadable() break c.POLLIN else break 0)
-            | (block if goes break c.POLLOUT else break 0)
+        return u32(
+            (block if t.isReadable() break c.POLLIN else break i32(0))
+            | (block if goes break c.POLLOUT else break i32(0))
         )
 
     alone = not t.hasSlaves()
 
-    room = block if t.does(c.ICANON):
+    room = block if t.does(u32(c.ICANON)):
         break t.line.size() + t.input.size() < PTY_INPUT_MAX
     else:
         break t.input.left() != 0
 
-    return (
-        (block if alone or t.output.size() != 0 break c.POLLIN else break 0)
-        | (block if room break c.POLLOUT else break 0)
-        | (block if alone break c.POLLHUP else break 0)
+    return u32(
+        (
+            block
+            if alone or t.output.size() != 0
+            break c.POLLIN
+            else
+            break i32(0)
+        )
+        | (block if room break c.POLLOUT else break i32(0))
+        | (block if alone break c.POLLHUP else break i32(0))
     )
 
 
@@ -924,21 +947,21 @@ fn setAttributes(t: *mut PtyTerminal, call: *mut Call<PtyOf>) throws:
 
     call.end()
 
-    if how > c.TCSAFLUSH:
+    if how > u32(c.TCSAFLUSH):
         throw c.EINVAL
 
-    if how != c.TCSANOW and not call.on.of.master:
+    if how != u32(c.TCSANOW) and not call.on.of.master:
         k = PtyTask:
             kind     = PTY_DRAINS
             sets     = true
-            flushes  = how == c.TCSAFLUSH
+            flushes  = how == u32(c.TCSAFLUSH)
             settings = settings
 
         t.start(call, &k)
 
         return
 
-    if how == c.TCSAFLUSH:
+    if how == u32(c.TCSAFLUSH):
         t.flushInput()
 
     t.set(&settings)
@@ -951,20 +974,20 @@ fn setAttributes(t: *mut PtyTerminal, call: *mut Call<PtyOf>) throws:
 fn flush(t: *mut PtyTerminal, call: *mut Call<PtyOf>) throws:
     queue = call.take<u32>()
 
-    if queue > c.TCIOFLUSH:
+    if queue > u32(c.TCIOFLUSH):
         throw c.EINVAL
 
     master = call.on.of.master
 
     if (
-        queue == c.TCIOFLUSH
-        or queue == (block if master break c.TCOFLUSH else break c.TCIFLUSH)
+        queue == u32(c.TCIOFLUSH)
+        or queue == u32(block if master break c.TCOFLUSH else break c.TCIFLUSH)
     ):
         t.flushInput()
 
     if (
-        queue == c.TCIOFLUSH
-        or queue == (block if master break c.TCIFLUSH else break c.TCOFLUSH)
+        queue == u32(c.TCIOFLUSH)
+        or queue == u32(block if master break c.TCIFLUSH else break c.TCOFLUSH)
     ):
         t.output.clear()
 
@@ -975,14 +998,18 @@ fn flush(t: *mut PtyTerminal, call: *mut Call<PtyOf>) throws:
 fn flow(t: *mut PtyTerminal, call: *mut Call<PtyOf>) throws:
     action = call.take<u32>()
 
-    if action == c.TCOOFF or action == c.TCOON:
-        t.stopped = action == c.TCOOFF
-    else if action == c.TCIOFF or action == c.TCION:
+    if action == u32(c.TCOOFF) or action == u32(c.TCOON):
+        t.stopped = action == u32(c.TCOOFF)
+    else if action == u32(c.TCIOFF) or action == u32(c.TCION):
         key = t.settings.c_cc[
-            block if action == c.TCIOFF break c.VSTOP else break c.VSTART
+            block
+            if action == u32(c.TCIOFF)
+            break u32(c.VSTOP)
+            else
+            break u32(c.VSTART)
         ]
 
-        if key != c._POSIX_VDISABLE:
+        if key != u8(c._POSIX_VDISABLE):
             t.output.push(key)
     else:
         throw c.EINVAL
@@ -1044,8 +1071,8 @@ fn control(t: *mut PtyTerminal, call: *mut Call<PtyOf>) throws:
         if how == CTTY_DROPPED:
             ptySignalGroup(t.foreground, c.SIGCONT)
 
-        t.session    = 0
-        t.foreground = 0
+        t.session    = u32(0)
+        t.foreground = u32(0)
 
     call.ok()
 
@@ -1069,7 +1096,7 @@ fn setForeground(t: *mut PtyTerminal, call: *mut Call<PtyOf>) throws:
     if call.on.of.master or not t.session or t.session != call.h.sid:
         throw c.ENOTTY
 
-    if t.holdsBack(call, c.SIGTTOU):
+    if t.holdsBack(call, u32(c.SIGTTOU)):
         return
 
     t.foreground = group
@@ -1100,7 +1127,7 @@ fn ctl(t: *mut PtyTerminal, call: *mut Call<PtyOf>) throws:
         or ctl == CTL_SET_WINSIZE
     )
 
-    if changes and t.holdsBack(call, c.SIGTTOU):
+    if changes and t.holdsBack(call, u32(c.SIGTTOU)):
         return
 
     if ctl == CTL_TCGETATTR:
@@ -1151,14 +1178,14 @@ fn answered(t: *mut PtyTerminal, call: *mut Call<PtyOf>) throws:
     op     = call.h.op
 
     if op == OP_READ:
-        if not t.holdsBack(call, c.SIGTTIN):
+        if not t.holdsBack(call, u32(c.SIGTTIN)):
             t.transfer(
                 call,
                 on.reads,
                 block if master break PTY_SHOWS else break PTY_READS
             )
     else if op == OP_WRITE:
-        if not t.does(c.TOSTOP) or not t.holdsBack(call, c.SIGTTOU):
+        if not t.does(u32(c.TOSTOP)) or not t.holdsBack(call, u32(c.SIGTTOU)):
             t.transfer(
                 call,
                 on.writes,
@@ -1196,15 +1223,15 @@ fn ptyNewTerminal(h: *Header) throws -> *mut PtyTerminal:
         number   = number
         path     = fmtStr(fn(f) _ = f.out("/dev/pts/").out(number))
         settings = ptyNewSettings()
-        input    = Ring<PtyTyped>(PTY_INPUT_MAX + 1)
-        output   = Ring<u8>(16384)
+        input    = Ring<PtyTyped>(u32(PTY_INPUT_MAX + 1))
+        output   = Ring<u8>(usize(16384))
 
     // 0620
     at, st = PTY_SERVICE.enroll(
-        Str(t.path.all().rest(5)),
-        c.S_IFCHR | 0x190,
+        Str(t.path.all().rest(usize(5))),
+        u32(c.S_IFCHR | 0x190),
         h.uid,
-        PTY_TTY_GROUP
+        u32(PTY_TTY_GROUP)
     )
 
     at.of.terminal = t
@@ -1278,15 +1305,21 @@ fn opened(call: *mut Call<PtyOf>) throws:
 
 
 // The master went: the leader of the session the terminal controls hears SIGHUP
-// and SIGCONT, and its name goes. The reads the slave waits on find the end of
-// it all, as any after them.
+// and SIGCONT, the reads the slave waits on end with EIO, and its name goes.
 fn hangUp(t: *mut PtyTerminal):
     if t.session unsafe:
         c.kill(wrap<i32>(t.session), c.SIGHUP)
         c.kill(wrap<i32>(t.session), c.SIGCONT)
 
-    t.session    = 0
-    t.foreground = 0
+    for i in range(t.waiting.size()):
+        w = t.waiting[i]
+
+        if not w.closed and w.of.task.kind == PTY_READS:
+            w.fd.get().fail(c.EIO)
+            PTY_SERVICE.close(w)
+
+    t.session    = u32(0)
+    t.foreground = u32(0)
 
     t.unname()
 
@@ -1360,7 +1393,7 @@ fn answered(call: *mut Call<PtyOf>) throws:
 
 
 fn ptyRegister(name: Str, master: bool) throws -> Stat:
-    at, st = PTY_SERVICE.enroll(name, c.S_IFCHR | 0x1b6) // 0666
+    at, st = PTY_SERVICE.enroll(name, u32(c.S_IFCHR | 0x1b6)) // 0666
 
     at.of.master = master
 
@@ -1373,7 +1406,7 @@ fn ptyMain(args: []Str) -> i32:
     if first != args.size():
         errOut("usage: pty [-r fd]\n".all())
 
-        return 2
+        return i32(2)
 
     PTY_SERVICE.onClose = ptyOnClose
 
@@ -1390,4 +1423,4 @@ fn ptyMain(args: []Str) -> i32:
     for call in PTY_SERVICE.calls():
         call.answered() else e call.fail(e)
 
-    return 0
+    return i32(0)

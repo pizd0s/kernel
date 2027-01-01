@@ -4,7 +4,7 @@
 
 // A terminal's, and ctlInq an events file's too.
 enum:
-    CTL_INQ = 1
+    CTL_INQ = u32(1)
     CTL_OUTQ
     CTL_TCGETATTR
     CTL_TCSETATTR
@@ -21,7 +21,7 @@ enum:
 
 // A socket's: ctlSocket of an open of sockmgr's socket, the others of a socket.
 enum:
-    CTL_SOCKET = 48
+    CTL_SOCKET = u32(48)
     CTL_BIND
     CTL_CONNECT
     CTL_SENDTO
@@ -43,7 +43,7 @@ fn unwrap(call: *mut Call<T>):
     if call.h.op != OP_CTL or call.body.size() < size:
         return
 
-    unsafe bytesIn(&head).copy(call.body.part(0, size))
+    unsafe bytesIn(&head).copy(call.body.part(usize(0), size))
 
     if head[0] < CTL_BIND or head[0] > CTL_SHUTDOWN:
         return
@@ -55,7 +55,7 @@ fn unwrap(call: *mut Call<T>):
 
 // mqueue's: the first two of an open of ipc/mq, the others of a queue.
 enum:
-    CTL_MQ_OPEN = 64
+    CTL_MQ_OPEN = u32(64)
     CTL_MQ_UNLINK
     CTL_MQ_SEND
     CTL_MQ_RECEIVE
@@ -66,7 +66,7 @@ enum:
 
 // xsi's, of an open of ipc/xsi.
 enum:
-    CTL_MSGGET = 96
+    CTL_MSGGET = u32(96)
     CTL_MSGSND
     CTL_MSGRCV
     CTL_MSGCTL

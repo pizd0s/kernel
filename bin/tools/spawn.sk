@@ -18,11 +18,11 @@ struct Class:
 
 
 const CLASSES = [
-    Class("system", c.TRACE_SYSTEM),
-    Class("library", c.TRACE_LIBRARY),
-    Class("process", c.TRACE_PROCESS),
-    Class("signals", c.TRACE_SIGNALS),
-    Class("faults", c.TRACE_FAULTS)
+    Class("system", u32(c.TRACE_SYSTEM)),
+    Class("library", u32(c.TRACE_LIBRARY)),
+    Class("process", u32(c.TRACE_PROCESS)),
+    Class("signals", u32(c.TRACE_SIGNALS)),
+    Class("faults", u32(c.TRACE_FAULTS))
 ]
 
 
@@ -35,25 +35,25 @@ fn spawnUsage() -> i32:
             .out(" -- command [arg...]\nclasses:")
 
         for class in CLASSES:
-            _ = f.outChar(' ').out(class.name)
+            _ = f.outChar(u8(' ')).out(class.name)
 
         _ = f.nl()
 
     errOut(msg.all())
 
-    return 2
+    return i32(2)
 
 
 // The classes a list names, 0 for one that names what is none.
 fn classesOf(list: []u8) -> u32:
     all = u32(0)
 
-    for name in list.split(','):
+    for name in list.split(u8(',')):
         all |= block:
             for class in CLASSES if name == class.name:
                 break class.bit
 
-            return 0
+            return u32(0)
 
     return all
 
@@ -75,9 +75,9 @@ fn asked(args: []Str) -> ?Asked:
         said = args[at].all()
 
         if said == "--asan":
-            a.modes |= c.EXEC_ASAN
+            a.modes |= u32(c.EXEC_ASAN)
         else if said == "--strace":
-            a.traced = (
+            a.traced = u32(
                 c.TRACE_SYSTEM
                 | c.TRACE_PROCESS
                 | c.TRACE_SIGNALS
@@ -124,35 +124,40 @@ fn spawnMain(args: []Str) -> i32:
 
         unsafe:
             how = c.O_WRONLY | c.O_CREAT | c.O_APPEND | c.O_CLOEXEC
-            fd  = c.open(z.all().items(), how, 0x1a4) // 0644
+            fd  = c.open(z.all().items(), how, i32(0x1a4)) // 0644
 
             if fd < 0:
-                spawnFailed(out, c.errno, 1)
+                spawnFailed(out, c.errno, i32(1))
 
             break fd
     else:
-        break (block if a.traced != 0 break c.STDERR_FILENO else break -1)
+        break (block if a.traced != 0 break c.STDERR_FILENO else break i32(-1))
 
     child = block unsafe:
-        got = block if a.waits break c.fork() else break 0
+        got = block if a.waits break c.fork() else break i32(0)
 
         if got < 0:
-            spawnFailed("fork", c.errno, 1)
+            spawnFailed("fork", c.errno, i32(1))
 
         break got
 
     if not child:
         modes = (
-            a.modes | (block if a.traced != 0 break c.EXEC_TRACE else break 0)
+            a.modes
+            | (block if a.traced != 0 break u32(c.EXEC_TRACE) else break u32(0))
         )
 
         unsafe if c.execmode(modes, a.traced, sink):
-            spawnFailed("execmode", c.errno, 126)
+            spawnFailed("execmode", c.errno, i32(126))
 
         command = args[a.command]
         e       = exec(command, args.rest(a.command))
 
-        spawnFailed(command, e, block if e == c.ENOENT break 127 else break 126)
+        spawnFailed(
+            command,
+            e,
+            block if e == c.ENOENT break i32(127) else break i32(126)
+        )
 
     return ended(child) else:
-        return 1
+        return i32(1)

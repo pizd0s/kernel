@@ -34,11 +34,11 @@ fn onEnd(_: i32) CHILD_ENDED = true
 
 fn onKey(signal: i32):
     which = block -> u32 if signal == c.SIGINT:
-        break 0
+        break u32(0)
     else if signal == c.SIGQUIT:
-        break 1
+        break u32(1)
     else:
-        break 2
+        break u32(2)
 
     KEYED[which] = true
 
@@ -87,7 +87,7 @@ fn typeKeys(t: *mut ConsoleTerm):
         return
 
     mode  = c.termios()
-    which = [u32(c.VINTR), c.VQUIT, c.VSUSP]
+    which = [u32(c.VINTR), u32(c.VQUIT), u32(c.VSUSP)]
     got   = block unsafe break c.tcgetattr(t.master.get(), &mode)
 
     if got:
@@ -98,7 +98,7 @@ fn typeKeys(t: *mut ConsoleTerm):
 
         b = mode.c_cc[which[i]]
 
-        if b != c._POSIX_VDISABLE:
+        if b != u8(c._POSIX_VDISABLE):
             t.hold(b)
 
 
@@ -125,9 +125,9 @@ fn inputEnded(t: *mut ConsoleTerm):
     if got:
         return
 
-    if mode.c_lflag & c.ICANON:
-        t.hold(mode.c_cc[c.VEOF])
-        t.hold(mode.c_cc[c.VEOF])
+    if mode.c_lflag & u32(c.ICANON):
+        t.hold(mode.c_cc[u32(c.VEOF)])
+        t.hold(mode.c_cc[u32(c.VEOF)])
 
 
 // Takes what the console has, as much as there is room for: false once it has
@@ -162,12 +162,12 @@ fn show(t: *ConsoleTerm, to: i32) -> bool:
     bytes = [4096]u8()
 
     unsafe:
-        n = c.read(t.master.get(), &bytes[0], 4096)
+        n = c.read(t.master.get(), &bytes[0], u32(4096))
 
         if n > 0:
             f = File(to)
 
-            writeAll(Writer(&f), bytes.part(0, u32(n))) else:
+            writeAll(Writer(&f), bytes.part(usize(0), u32(n))) else:
                 return false
 
             return true
@@ -179,10 +179,10 @@ fn show(t: *ConsoleTerm, to: i32) -> bool:
 fn showRest(t: *ConsoleTerm, to: i32):
     more = c.pollfd:
         fd     = t.master.get()
-        events = c.POLLIN
+        events = i16(c.POLLIN)
 
     while t.show(to):
-        ready = block unsafe break c.poll(&more, 1, 0)
+        ready = block unsafe break c.poll(&more, u32(1), i32(0))
 
         if ready <= 0:
             return
@@ -224,7 +224,7 @@ fn register(s: *mut ConsoleSys) throws:
 
     unsafe c.fcntl(s.slave.get(), c.F_SETFD, c.FD_CLOEXEC)
 
-    at, _ = CONSOLE_SERVICE.enroll("console", c.S_IFCHR | 0x192) // 0622
+    at, _ = CONSOLE_SERVICE.enroll("console", u32(c.S_IFCHR | 0x192)) // 0622
 
     s.name = at
 
@@ -235,8 +235,8 @@ fn consoleAnswered(call: *mut Call<bool>) throws:
     if call.h.op != OP_OPEN:
         throw c.EINVAL
 
-    flags = call.h.arg & (c.O_ACCMODE | c.O_NONBLOCK | c.O_APPEND)
-    how   = i32(flags | c.O_NOCTTY | c.O_CLOEXEC)
+    flags = call.h.arg & u32((c.O_ACCMODE | c.O_NONBLOCK | c.O_APPEND))
+    how   = i32(flags | u32(c.O_NOCTTY) | u32(c.O_CLOEXEC))
     file  = block unsafe break Fd(c.open(&CONSOLE_SYS.path[0], how))
 
     defer file.close()
@@ -254,21 +254,21 @@ fn consoleAnswered(call: *mut Call<bool>) throws:
 fn consoleStart(slave: i32, args: []Str) -> Never unsafe:
     if (
         c.setsid() < 0
-        or c.ioctl(slave, c.TIOCSCTTY, 0)
+        or c.ioctl(slave, u32(c.TIOCSCTTY), i32(0))
         or c.dup2(slave, c.STDIN_FILENO) < 0
         or c.dup2(slave, c.STDOUT_FILENO) < 0
         or c.dup2(slave, c.STDERR_FILENO) < 0
     ):
         errOut(["console: the terminal: ", c.errno.words(), "\n"])
-        c._exit(127)
+        c._exit(i32(127))
 
     if slave > c.STDERR_FILENO:
         c.close(slave)
 
-    e = exec(args[1], args.rest(2))
+    e = exec(args[1], args.rest(usize(2)))
 
     errOut(["console: ", args[1], ": ", e.words(), "\n"])
-    c._exit(127)
+    c._exit(i32(127))
 
 
 // What poll is asked of a descriptor, of none for -1.
@@ -283,27 +283,36 @@ fn pollAsked(fd: i32, events: i16) -> c.pollfd:
 fn turn(t: *mut ConsoleTerm, input: *mut bool) -> bool:
     // Once the input ended its descriptor is out of the poll, whose POLLHUP for
     // it would end every poll at once.
-    from = block if *input and t.count < HELD_MAX:
+    from = block -> i32 if *input and t.count < HELD_MAX:
         break c.STDIN_FILENO
     else:
-        break -1
+        break i32(-1)
 
-    calls = block if name = CONSOLE_SYS.name.live():
+    calls = block -> i32 if name = CONSOLE_SYS.name.live():
         break name.fd.get()
     else:
-        break -1
+        break i32(-1)
 
     fds = [
-        pollAsked(from, c.POLLIN),
+        pollAsked(from, i16(c.POLLIN)),
         pollAsked(
             t.master.get(),
-            c.POLLIN | (block if t.count != 0 break c.POLLOUT else break 0)
+            i16(
+                c.POLLIN
+                | (
+                    block -> i32
+                    if t.count != 0
+                    break c.POLLOUT
+                    else
+                    break i32(0)
+                )
+            )
         ),
-        pollAsked(CONSOLE_SYS.terminal.master.get(), c.POLLIN),
-        pollAsked(calls, c.POLLIN)
+        pollAsked(CONSOLE_SYS.terminal.master.get(), i16(c.POLLIN)),
+        pollAsked(calls, i16(c.POLLIN))
     ]
 
-    unsafe if c.poll(&fds[0], 4, -1) < 0:
+    unsafe if c.poll(&fds[0], u32(4), i32(-1)) < 0:
         return c.errno == c.EINTR
 
     if fds[0].revents and not t.fill():
@@ -311,14 +320,14 @@ fn turn(t: *mut ConsoleTerm, input: *mut bool) -> bool:
 
         t.inputEnded()
 
-    if t.count and fds[1].revents & c.POLLOUT:
+    if t.count and fds[1].revents & i16(c.POLLOUT):
         t.drainHeld()
 
-    if fds[1].revents & (c.POLLIN | c.POLLHUP | c.POLLERR):
+    if fds[1].revents & i16(c.POLLIN | c.POLLHUP | c.POLLERR):
         if not t.show(c.STDOUT_FILENO):
             return false
 
-    if fds[2].revents & c.POLLIN:
+    if fds[2].revents & i16(c.POLLIN):
         CONSOLE_SYS.terminal.show(c.STDERR_FILENO)
 
     if fds[3].revents for call in CONSOLE_SERVICE.came():
@@ -331,7 +340,7 @@ fn consoleMain(args: []Str) -> i32:
     if args.size() < 3:
         errOut("usage: console <path> <arg0> [arg...]\n".all())
 
-        return 2
+        return i32(2)
 
     size = c.winsize()
 
@@ -377,7 +386,7 @@ fn consoleMain(args: []Str) -> i32:
 
     while not CHILD_ENDED and t.turn(&input):
         t.signalled()
-        gcCollectIf(64 << 10)
+        gcCollectIf(u32(64 << 10))
 
     // What the program left on the terminals goes out first.
     t.showRest(c.STDOUT_FILENO)
@@ -386,4 +395,4 @@ fn consoleMain(args: []Str) -> i32:
         CONSOLE_SYS.terminal.showRest(c.STDERR_FILENO)
 
     return ended(child) else:
-        return 0
+        return i32(0)
